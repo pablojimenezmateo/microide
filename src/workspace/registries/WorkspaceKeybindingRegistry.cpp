@@ -1853,7 +1853,8 @@ bool ParseKeyChord(std::string_view chord, SDL_Keycode* key_out, SDL_Keymod* mod
       {"backspace", SDLK_BACKSPACE}, {"delete", SDLK_DELETE}, {"insert", SDLK_INSERT},
       {"home", SDLK_HOME},       {"end", SDLK_END},           {"pageup", SDLK_PAGEUP},
       {"pagedown", SDLK_PAGEDOWN}, {"up", SDLK_UP},           {"down", SDLK_DOWN},
-      {"left", SDLK_LEFT},       {"right", SDLK_RIGHT},
+      {"left", SDLK_LEFT},       {"right", SDLK_RIGHT},       {"menu", SDLK_APPLICATION},
+      {"kp_add", SDLK_KP_PLUS},  {"kp_subtract", SDLK_KP_MINUS},
   };
   for (const auto& [name, key] : kNamedKeys) {
     if (lower_key == name) {

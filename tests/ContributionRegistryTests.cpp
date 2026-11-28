@@ -143,6 +143,17 @@ void TestParseKeyChordSingleKey() {
   Expect(mods == SDL_KMOD_NONE, "F8 should have no modifiers");
 }
 
+void TestParseKeyChordNamesTheKeysADriverSends() {
+  SDL_Keycode key = SDLK_UNKNOWN;
+  SDL_Keymod mods = SDL_KMOD_NONE;
+  Expect(ParseKeyChord("Menu", &key, &mods) && key == SDLK_APPLICATION && mods == SDL_KMOD_NONE,
+         "Menu is the context-menu key X11 reports as SDLK_APPLICATION");
+  Expect(ParseKeyChord("ctrl+KP_Add", &key, &mods) && key == SDLK_KP_PLUS && mods == SDL_KMOD_CTRL,
+         "KP_Add is the keypad's plus");
+  Expect(ParseKeyChord("ctrl+KP_Subtract", &key, &mods) && key == SDLK_KP_MINUS && mods == SDL_KMOD_CTRL,
+         "KP_Subtract is the keypad's minus");
+}
+
 void TestParseKeyChordResolvesKeycodesByName() {
   SDL_Keycode key = SDLK_UNKNOWN;
   SDL_Keymod mods = SDL_KMOD_NONE;
@@ -1531,6 +1542,7 @@ void RegisterContributionRegistryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "KeybindingRegistry/FindUnknown", TestKeybindingRegistryFindUnknown);
   AddTest(tests, "KeybindingRegistry/ParseKeyChordSingleKey",
           TestParseKeyChordSingleKey);
+  AddTest(tests, "ContributionRegistry/ParseKeyChordNamesTheKeysADriverSends", TestParseKeyChordNamesTheKeysADriverSends);
   AddTest(tests, "KeybindingRegistry/ContextsOverlapFollowsDispatch",
           TestKeybindingContextsOverlapFollowsDispatch);
   AddTest(tests, "KeybindingRegistry/BuiltinKeybindingsDoNotShadowEachOther",
