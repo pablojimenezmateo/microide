@@ -450,7 +450,8 @@ util::JsonValue ControlChannelService::HandleQuery(const std::string& verb,
     util::JsonObject result;
     result["crashFlushArmed"] = util::JsonValue(state.crash_flush_armed);
     result["writesSettled"] = util::JsonValue(state.writes_settled);
-    result["staged"] = util::JsonValue(!state.crash_flush_armed && state.writes_settled);
+    result["writeFailing"] = util::JsonValue(state.write_failing);
+    result["staged"] = util::JsonValue(!state.crash_flush_armed && state.writes_settled && !state.write_failing);
     return util::JsonValue(std::move(result));
   }
   if (verb == "action-counts") {

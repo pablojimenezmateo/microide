@@ -795,6 +795,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                 return ControlPersistenceState{
                     .crash_flush_armed = shell->session_flush_.armed(),
                     .writes_settled = shell->persistence_service_.WritesSettled(),
+                    .write_failing = shell->persistence_service_.WriteFailing(),
                 };
               },
       });

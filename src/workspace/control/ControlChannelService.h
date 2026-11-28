@@ -55,6 +55,7 @@ std::string ControlListInstancesText();
 struct ControlPersistenceState {
   bool crash_flush_armed = false;
   bool writes_settled = true;
+  bool write_failing = false;
 };
 
 class ControlChannelService {

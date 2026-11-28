@@ -411,10 +411,16 @@ void TestWorkspaceShellASessionThatCannotBeSavedSaysUnsavedWorkIsUnprotected() {
   Expect(said.find("session state") != std::string::npos && said.find("space") != std::string::npos &&
              said.find("crash") != std::string::npos,
          "a session the disk cannot take says so and what it costs: '" + said + "'");
+  WorkspaceShellTestAccess::FlushPendingStateWrites(shell);
+  const util::JsonValue unlanded = WorkspaceShellTestAccess::ControlQuery(shell, "persistence");
+  Expect(unlanded["writesSettled"].AsBool() && !unlanded["staged"].AsBool() && unlanded["writeFailing"].AsBool(),
+         "a session write that settled by failing is not staged: the kill oracle reads staged as protected");
   const bool retried =
       WaitUntil([&]() { return warning().empty(); }, std::chrono::milliseconds(5000), std::chrono::milliseconds(50));
   Expect(retried, "with nothing else written and no edit, the failed session is retried until it lands, which "
                   "takes the warning down");
+  WorkspaceShellTestAccess::FlushPendingStateWrites(shell);
+  Expect(WorkspaceShellTestAccess::ControlQuery(shell, "persistence")["staged"].AsBool(), "and once it lands, staged");
 
   util::SetCrashPointHook(nullptr);
 }

@@ -361,10 +361,13 @@ clean document's file has that digest, and a dirty one comes back with it after
 a kill -9 and a relaunch (`dev-docs/project/safety-plan.md` W4).
 
 **Whether unsaved work is staged (`persistence`).** `{crashFlushArmed,
-writesSettled, staged}`: the crash-safety flush is armed while an unsaved change
-waits out its debounce (`CrashSafetyFlushSchedule`), and writes are settled once
-every record write handed to the persistence worker has finished. `staged` is
-both: a kill -9 now loses nothing that was unsaved. The QA monkey's kill oracle
+writesSettled, writeFailing, staged}`: the crash-safety flush is armed while an
+unsaved change waits out its debounce (`CrashSafetyFlushSchedule`), writes are
+settled once every record write handed to the persistence worker has finished,
+and a write is failing while a record the worker could not write waits for its
+retry (`PersistedRecordWriteQueue::RetryFailedWritesIfDue`). `staged` is none
+armed, all settled and none failing: a kill -9 now loses nothing that was unsaved.
+A write that settled by failing is not staged. The QA monkey's kill oracle
 waits for it instead of sleeping a fixed time, so a flush that never lands is a
 finding of its own rather than a lost buffer that might have been slow.
 

@@ -49,6 +49,7 @@ class PersistenceService {
   void FlushPendingWrites() const { write_queue_.Flush(); }
 
   bool WritesSettled() const { return write_queue_.settled(); }
+  bool WriteFailing() const { return write_queue_.CurrentFailure().has_value(); }
 
   struct WriteFailureChange {
     std::optional<std::string> message;
