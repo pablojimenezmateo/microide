@@ -54,6 +54,10 @@ class PersistenceService {
     std::optional<std::string> message;
   };
   std::optional<WriteFailureChange> TakeWriteFailureChange() const;
+  [[nodiscard]] std::optional<std::uint64_t> FailedWriteRetryDelayMs(std::uint64_t now_ms) const {
+    return write_queue_.RetryDelayMs(now_ms);
+  }
+  void RetryFailedWritesIfDue(std::uint64_t now_ms) const { (void)write_queue_.RetryFailedWritesIfDue(now_ms); }
 
  private:
   mutable std::unordered_map<std::string, std::vector<std::byte>> backup_recovery_baseline_;

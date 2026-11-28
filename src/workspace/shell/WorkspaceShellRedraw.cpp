@@ -526,6 +526,12 @@ std::optional<Uint32> WorkspaceShell::NextAnimationDelayMs() const {
       next_delay = *session_flush_delay;
     }
   }
+  if (const auto retry = persistence_service_.FailedWriteRetryDelayMs(SDL_GetTicks()); retry.has_value()) {
+    const Uint32 retry_ms = static_cast<Uint32>(*retry);
+    if (!next_delay.has_value() || retry_ms < *next_delay) {
+      next_delay = retry_ms;
+    }
+  }
   return next_delay;
 }
 
@@ -675,6 +681,7 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWake() {
 
 WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::HandleScheduledWake");
+  persistence_service_.RetryFailedWritesIfDue(SDL_GetTicks());
   if (const auto change = persistence_service_.TakeWriteFailureChange(); change.has_value()) {
     if (change->message.has_value()) {
       Notify(NotificationService::Request{.tone = NotificationService::Tone::Error,

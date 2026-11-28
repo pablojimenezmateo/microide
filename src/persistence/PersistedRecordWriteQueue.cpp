@@ -1,5 +1,7 @@
 #include "persistence/PersistedRecordWriteQueue.h"
 
+#include <algorithm>
+
 #include "persistence/PersistedRecordWriter.h"
 #include "util/Log.h"
 #include "util/TextFileIO.h"
@@ -118,6 +120,37 @@ void PersistedRecordWriteQueue::RetryFailedWrites() {
 
 void PersistedRecordWriteQueue::Flush() { queue_.Flush(); }
 
+std::uint64_t PersistedRecordWriteQueue::RetryBackoffMs(std::uint32_t attempts) {
+  return std::min(kMaxRetryMs, kFirstRetryMs << std::min<std::uint32_t>(attempts, 5));
+}
+
+std::optional<std::uint64_t> PersistedRecordWriteQueue::RetryDelayMs(std::uint64_t now_ms) const {
+  std::lock_guard lock(memo_mutex_);
+  if (failures_.empty()) {
+    return std::nullopt;
+  }
+  return retry_at_ms_.has_value() && *retry_at_ms_ > now_ms ? *retry_at_ms_ - now_ms : 0;
+}
+
+std::optional<std::uint64_t> PersistedRecordWriteQueue::RetryFailedWritesIfDue(std::uint64_t now_ms) {
+  {
+    std::lock_guard lock(memo_mutex_);
+    if (failures_.empty()) {
+      return std::nullopt;
+    }
+    if (!retry_at_ms_.has_value()) {
+      retry_at_ms_ = now_ms + RetryBackoffMs(retry_attempts_);
+    }
+    if (now_ms < *retry_at_ms_) {
+      return *retry_at_ms_ - now_ms;
+    }
+    ++retry_attempts_;
+    retry_at_ms_ = now_ms + RetryBackoffMs(retry_attempts_);
+  }
+  queue_.Post([this]() { RetryFailedWrites(); });
+  return RetryBackoffMs(retry_attempts_);
+}
+
 void PersistedRecordWriteQueue::NoteOnDiskBody(const std::filesystem::path& path,
                                                const std::vector<std::byte>& body) {
   std::lock_guard lock(memo_mutex_);
@@ -151,6 +184,10 @@ void PersistedRecordWriteQueue::SetFailureLocked(const std::string& key, std::op
     if (it != failures_.end()) {
       failures_.erase(it);
       failure_revision_.fetch_add(1, std::memory_order_acq_rel);
+    }
+    if (failures_.empty()) {
+      retry_at_ms_.reset();
+      retry_attempts_ = 0;
     }
     return;
   }

@@ -43,6 +43,9 @@ class PersistedRecordWriteQueue {
     std::string reason;
   };
   std::optional<WriteFailure> CurrentFailure() const;
+
+  [[nodiscard]] std::optional<std::uint64_t> RetryDelayMs(std::uint64_t now_ms) const;
+  std::optional<std::uint64_t> RetryFailedWritesIfDue(std::uint64_t now_ms);
   std::uint64_t failure_revision() const { return failure_revision_.load(std::memory_order_acquire); }
 
   bool settled() const {
@@ -51,6 +54,9 @@ class PersistedRecordWriteQueue {
 
  private:
   static constexpr std::size_t kMaxMemoizedBodyBytes = 1024ull * 1024;
+  static constexpr std::uint64_t kFirstRetryMs = 1000;
+  static constexpr std::uint64_t kMaxRetryMs = 30000;
+  static std::uint64_t RetryBackoffMs(std::uint32_t attempts);
 
   void ApplyWrite(const std::filesystem::path& path, const std::string& key, std::vector<std::byte> body,
                   std::uint32_t capability_flags);
@@ -64,6 +70,8 @@ class PersistedRecordWriteQueue {
     std::uint32_t capability_flags = 0;
   };
   std::map<std::string, FailedWrite> failures_;
+  std::optional<std::uint64_t> retry_at_ms_;
+  std::uint32_t retry_attempts_ = 0;
   std::atomic<std::uint64_t> failure_revision_{0};
 
   void SetFailureLocked(const std::string& key, std::optional<FailedWrite> failure);

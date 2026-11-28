@@ -272,6 +272,33 @@ void TestServiceLoadSeesAnUnflushedSave() {
 
 }
 
+void TestAFailedRecordIsRetriedOnItsOwnWithBackoff() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path blocker = temp_dir.path() / "blocked";
+  WriteFile(blocker, "not a directory");
+  const std::filesystem::path path = blocker / "session";
+  PersistedRecordWriteQueue queue;
+  Expect(!queue.RetryDelayMs(0).has_value(), "nothing failed: no retry, no wakeup");
+  queue.Queue(path, Body("unsaved edits"), 1u);
+  queue.Flush();
+  Expect(queue.CurrentFailure().has_value(), "the write failed");
+  Expect(queue.RetryDelayMs(1000) == 0u, "a failure nobody has scheduled is due at once");
+  Expect(queue.RetryFailedWritesIfDue(1000) == 1000u, "and is retried a second after it is seen");
+  Expect(queue.RetryFailedWritesIfDue(1500) == 500u, "not before");
+  queue.RetryFailedWritesIfDue(2000);
+  queue.Flush();
+  Expect(queue.CurrentFailure().has_value(), "the disk still refuses it");
+  Expect(queue.RetryFailedWritesIfDue(2000) == 2000u, "so the next try waits twice as long");
+
+  std::error_code error;
+  std::filesystem::remove(blocker, error);
+  queue.RetryFailedWritesIfDue(4000);
+  queue.Flush();
+  Expect(!queue.CurrentFailure().has_value() && ReadRecordText(path) == "unsaved edits",
+         "with room again it lands, though nothing else was written: a crash loses nothing");
+  Expect(!queue.RetryDelayMs(4000).has_value(), "and the retries stop");
+}
+
 void TestAFailedRecordIsRetriedWhenAnotherOneLands() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path blocker = temp_dir.path() / "blocked";
@@ -313,6 +340,8 @@ void RegisterPersistedRecordWriteQueueTests(std::vector<TestCase>& tests) {
           TestDeleteAndWriteResolveInSubmissionOrder);
   AddTest(tests, "PersistedRecordWriteQueue/MemoNeverSkipsAWriteThatIsNotOnDisk",
           TestMemoNeverSkipsAWriteThatIsNotOnDisk);
+  AddTest(tests, "PersistedRecordWriteQueue/AFailedRecordIsRetriedOnItsOwnWithBackoff",
+          TestAFailedRecordIsRetriedOnItsOwnWithBackoff);
   AddTest(tests, "PersistedRecordWriteQueue/AFailedRecordIsRetriedWhenAnotherOneLands",
           TestAFailedRecordIsRetriedWhenAnotherOneLands);
   AddTest(tests, "PersistedRecordWriteQueue/FailedWriteIsRetriedOnTheNextSave",
