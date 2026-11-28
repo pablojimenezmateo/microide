@@ -1,5 +1,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/EditorTabService.h"
+#include "workspace/registries/WorkspaceCommandRegistry.h"
+#include "workspace/WorkspaceCommandParsing.h"
 
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/ShellGlueCache.h"
@@ -241,6 +243,16 @@ void WorkspaceShell::ConsumeControlCallbacks() {
   control_channel_service_.ConsumeControlCallbacks();
 }
 
+namespace {
+
+bool CommandResultIsASave(std::string_view command_line) {
+  const ParsedCommandLine parsed = ParseCommandLine(command_line);
+  const ActionSpec* spec = parsed.tokens.empty() ? nullptr : FindWorkspaceActionByCommand(parsed.tokens.front().text);
+  return spec != nullptr && (spec->id == ActionId::Save || spec->id == ActionId::SaveAll);
+}
+
+}
+
 ControlChannelService::CommandOutcome WorkspaceShell::ExecuteControlCommand(
     const std::string& command_line) {
   ControlChannelService::CommandOutcome outcome;
@@ -249,7 +261,8 @@ ControlChannelService::CommandOutcome WorkspaceShell::ExecuteControlCommand(
   (void)MakeEditorTabService().TakeLandedSaveFailures();
   outcome.ok = MakeCommandLineCoordinator().ExecuteCommandLine(command_line);
   file_io_.writes.Flush();
-  if (const std::vector<std::string> failed = MakeEditorTabService().TakeLandedSaveFailures(); !failed.empty()) {
+  if (const std::vector<std::string> failed = MakeEditorTabService().TakeLandedSaveFailures();
+      !failed.empty() && CommandResultIsASave(command_line)) {
     outcome.ok = false;
     feedback = failed.front();
   }

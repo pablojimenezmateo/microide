@@ -279,6 +279,25 @@ void TestWorkspaceShellAFailedSaveSaysWhy() {
          "the edit is kept, the file untouched");
 }
 
+void TestWorkspaceShellAKeyThatStartsAFailingSaveIsStillDelivered() {
+  util::CrashPointControl::Install();
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "notes.txt";
+  WriteFile(source, "base text\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, source);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("edited ");
+  std::string arm_error;
+  Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing", &arm_error), "armed: " + arm_error);
+  const auto key = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "key ctrl+s");
+  util::CrashPointControl::Disarm();
+  Expect(key.ok, "the key is delivered: what a key starts is not the key's to report (" + key.error + ")");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).dirty() && ReadFile(source) == "base text\n",
+         "and the save it started failed, keeping the edit");
+}
+
 void TestWorkspaceShellADiskFailureDuringASaveKeepsTheEditAndSaysWhy() {
   util::CrashPointControl::Install();
   for (const std::string_view site : {"durable.writing", "durable.fsyncing", "durable.renaming"}) {
@@ -1655,6 +1674,8 @@ void RegisterWorkspaceShellPromptTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAReplaceAllThatCannotWriteOneFileKeepsItAndSaysWhich);
   AddTest(tests, "WorkspaceShell/ASessionThatCannotBeSavedSaysUnsavedWorkIsUnprotected",
           TestWorkspaceShellASessionThatCannotBeSavedSaysUnsavedWorkIsUnprotected);
+  AddTest(tests, "WorkspaceShell/AKeyThatStartsAFailingSaveIsStillDelivered",
+          TestWorkspaceShellAKeyThatStartsAFailingSaveIsStillDelivered);
   AddTest(tests, "WorkspaceShell/ADiskFailureDuringASaveKeepsTheEditAndSaysWhy",
           TestWorkspaceShellADiskFailureDuringASaveKeepsTheEditAndSaysWhy);
   AddTest(tests, "WorkspaceShell/AFailedSaveSaysWhy", TestWorkspaceShellAFailedSaveSaysWhy);
