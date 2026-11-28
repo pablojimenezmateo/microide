@@ -1203,17 +1203,20 @@ class Monkey:
     def ime_action(self) -> str:
         """An input method at work (the control channel's compose command, which
         sends SDL's text-editing events): a few composition updates, a key the
-        composition takes in between, then a commit, a cancel, or the
-        composition left in flight for whatever comes next. Nothing may reach
-        the buffer before the commit."""
+        composition takes in between (once it has started: before that a key
+        is typing), then a commit, a cancel, or the composition left in flight
+        for whatever comes next. Nothing may reach the buffer before the
+        commit."""
         buffer = self.app.query("buffer")
         revision = buffer.get("revision") if buffer.get("kind") == "editor" else None
         reading = self.rng.choice(IME_READINGS)
+        composing = False
         for end in range(1, len(reading) + 1):
             if self.rng.random() < 0.6 or end == len(reading):
                 start = self.rng.randint(0, end - 1)
                 self.app.send_line(f"compose edit {start} {self.rng.randint(0, end - start)} {reading[:end]}")
-            if self.rng.random() < 0.15:
+                composing = True
+            if composing and self.rng.random() < 0.15:
                 self.app.key(self.rng.choice(["Left", "Right", "BackSpace", "space", "Down"]))
         if revision is not None:
             now = self.app.query("buffer")
