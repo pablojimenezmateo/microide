@@ -181,6 +181,8 @@ class KeyInputCoordinator {
   bool HandleOverlayKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleSharedBufferSearchKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool DispatchKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  bool KeyTypesText(SDL_Keycode key, SDL_Keymod modifiers) const;
+  void SwallowItsTextInput();
   void MoveOverlayListSelection(std::size_t& selected_index, std::size_t item_count, int delta);
   template <typename Fn>
   void EnsureRedraw(Fn&& request_redraw) {

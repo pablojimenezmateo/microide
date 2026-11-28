@@ -129,6 +129,27 @@ void TestCompositionSwallowsItsConversionKeys() {
          "the caret stays where the composition is anchored");
 }
 
+void TestSpaceConvertsTheCompositionRatherThanTypingIntoTheBuffer() {
+  EditorFixture fixture("ab\n");
+  WorkspaceShell& shell = fixture.shell;
+  fixture.viewport().MoveCursorTo(0, 1);
+  shell.HandleEvent(EditingEvent("ni", 0, 2));
+
+  shell.HandleEvent(KeyDownEvent(SDLK_SPACE));
+  shell.HandleEvent(InputEvent(" "));
+
+  Expect(fixture.viewport().SerializeText() == "ab\n",
+         "space is the input method's conversion key: neither its key nor its text reaches the buffer under the "
+         "preview, got: " + fixture.viewport().SerializeText());
+  Expect(TestAccess::TextComposition(shell).text == "ni", "and the composition is still in flight");
+
+  shell.HandleEvent(InputEvent("\xe4\xbd\xa0"));
+  shell.HandleEvent(KeyDownEvent(SDLK_SPACE));
+  shell.HandleEvent(InputEvent(" "));
+  Expect(fixture.viewport().SerializeText() == "a\xe4\xbd\xa0 b\n",
+         "once it is committed, space types a space again, got: " + fixture.viewport().SerializeText());
+}
+
 void TestCompositionDoesNotSwallowChords() {
   EditorFixture fixture("ab\n");
   WorkspaceShell& shell = fixture.shell;
@@ -190,6 +211,8 @@ void RegisterImeCompositionTests(std::vector<TestCase>& tests) {
           TestCompositionUpdateReplacesRatherThanAppends);
   AddTest(tests, "ImeComposition/CommitReachesEveryCaret", TestCommitReachesEveryCaret);
   AddTest(tests, "ImeComposition/SwallowsItsConversionKeys", TestCompositionSwallowsItsConversionKeys);
+  AddTest(tests, "ImeComposition/SpaceConvertsTheCompositionRatherThanTypingIntoTheBuffer",
+          TestSpaceConvertsTheCompositionRatherThanTypingIntoTheBuffer);
   AddTest(tests, "ImeComposition/DoesNotSwallowChords", TestCompositionDoesNotSwallowChords);
   AddTest(tests, "ImeComposition/ConversionKeysWorkNormallyWithoutAComposition",
           TestConversionKeysWorkNormallyWithoutAComposition);

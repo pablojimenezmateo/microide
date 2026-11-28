@@ -51,15 +51,22 @@ bool KeyInputCoordinator::HandleKeyDown(const SDL_KeyboardEvent& event) {
                                               ? operations_.current_text_input_surface()
                                               : TextInputSurface::None;
   const bool handled = DispatchKeyDown(event, modifiers);
-  const bool printable = (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0 &&
-                         operations_.keycode_to_ascii &&
-                         operations_.keycode_to_ascii(event.key, modifiers) != '\0';
-  if (handled && printable && operations_.set_swallow_next_text_input &&
-      operations_.current_text_input_surface &&
+  if (handled && KeyTypesText(event.key, modifiers) && operations_.current_text_input_surface &&
       operations_.current_text_input_surface() != surface_before) {
-    operations_.set_swallow_next_text_input(true);
+    SwallowItsTextInput();
   }
   return handled;
+}
+
+bool KeyInputCoordinator::KeyTypesText(SDL_Keycode key, SDL_Keymod modifiers) const {
+  return (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0 && operations_.keycode_to_ascii &&
+         operations_.keycode_to_ascii(key, modifiers) != '\0';
+}
+
+void KeyInputCoordinator::SwallowItsTextInput() {
+  if (operations_.set_swallow_next_text_input) {
+    operations_.set_swallow_next_text_input(true);
+  }
 }
 
 bool KeyInputCoordinator::DispatchKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
@@ -100,6 +107,9 @@ bool KeyInputCoordinator::DispatchKeyDown(const SDL_KeyboardEvent& event, SDL_Ke
     return HandleSettingsOverlayKeyDown(event, modifiers);
   }
   if (services_.text_input.CompositionConsumesKey(event.key, modifiers)) {
+    if (KeyTypesText(event.key, modifiers)) {
+      SwallowItsTextInput();
+    }
     return true;
   }
   if (prompts_.surface_visible) {

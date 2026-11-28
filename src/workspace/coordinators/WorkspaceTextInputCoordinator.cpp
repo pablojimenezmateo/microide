@@ -58,6 +58,7 @@ bool TextInputCoordinator::CompositionConsumesKey(SDL_Keycode key, SDL_Keymod mo
   }
 
   switch (key) {
+    case SDLK_SPACE:
     case SDLK_BACKSPACE:
     case SDLK_DELETE:
     case SDLK_ESCAPE:
