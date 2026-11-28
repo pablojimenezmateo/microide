@@ -133,6 +133,7 @@ std::optional<std::uint64_t> PersistedRecordWriteQueue::RetryDelayMs(std::uint64
 }
 
 std::optional<std::uint64_t> PersistedRecordWriteQueue::RetryFailedWritesIfDue(std::uint64_t now_ms) {
+  std::uint64_t next_retry_ms = 0;
   {
     std::lock_guard lock(memo_mutex_);
     if (failures_.empty()) {
@@ -145,10 +146,11 @@ std::optional<std::uint64_t> PersistedRecordWriteQueue::RetryFailedWritesIfDue(s
       return *retry_at_ms_ - now_ms;
     }
     ++retry_attempts_;
-    retry_at_ms_ = now_ms + RetryBackoffMs(retry_attempts_);
+    next_retry_ms = RetryBackoffMs(retry_attempts_);
+    retry_at_ms_ = now_ms + next_retry_ms;
   }
   queue_.Post([this]() { RetryFailedWrites(); });
-  return RetryBackoffMs(retry_attempts_);
+  return next_retry_ms;
 }
 
 void PersistedRecordWriteQueue::NoteOnDiskBody(const std::filesystem::path& path,
