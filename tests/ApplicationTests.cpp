@@ -1,9 +1,12 @@
 #include "TestSupport.h"
+#include "util/Log.h"
 #include "TestSupportSdl.h"
 
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <algorithm>
+#include <tuple>
 #include <thread>
 #include <string>
 #include <string_view>
@@ -388,6 +391,34 @@ void TestSceneTextureSurvivesScaledLogicalPresentation() {
   SDL_DestroyWindow(window);
 }
 
+void TestARenderDeviceEventIsLoggedAndRepaintsTheWindow() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  HeadlessHomeGuard homes(temp_dir.path());
+  const std::filesystem::path project = temp_dir.path() / "project";
+  std::filesystem::create_directories(project);
+  app::AppStartupOptions options = HeadlessStartupOptions();
+  options.project_path = project;
+  app::Application application(options);
+  Expect(ApplicationTestAccess::Initialize(application), "headless Initialize() should succeed");
+  std::vector<std::string> logged;
+  util::SetLogSink([&logged](std::string_view line) { logged.emplace_back(line); });
+  for (const auto& [type, name, repaints] : {std::tuple{SDL_EVENT_RENDER_TARGETS_RESET, "targets reset", true},
+                                             std::tuple{SDL_EVENT_RENDER_DEVICE_RESET, "device reset", true},
+                                             std::tuple{SDL_EVENT_RENDER_DEVICE_LOST, "device lost", false}}) {
+    SDL_Event event{};
+    event.type = type;
+    logged.clear();
+    const auto result = ApplicationTestAccess::HandleEvent(application, event);
+    Expect(result.handled, std::string(name) + " is handled");
+    Expect(!repaints || result.redraw.full, std::string(name) + ": what the renderer kept is gone, so all of it is painted again");
+    Expect(std::any_of(logged.begin(), logged.end(),
+                       [name](const std::string& line) { return line.find(std::string("microide render: ") + name) != std::string::npos; }),
+           std::string(name) + " says so in the log: a crash after it is otherwise unexplained");
+  }
+  util::SetLogSink(nullptr);
+}
+
 void TestExposeRePresentsRetainedSceneInsteadOfRerendering() {
   EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
@@ -637,6 +668,8 @@ AddTest(tests, "Application/ALateWakeIsDescribed", TestALateWakeIsDescribed);
           TestHeadlessRendersRetainedSceneFrame);
   AddTest(tests, "Application/SceneTextureSurvivesScaledLogicalPresentation",
           TestSceneTextureSurvivesScaledLogicalPresentation);
+  AddTest(tests, "Application/ARenderDeviceEventIsLoggedAndRepaintsTheWindow",
+          TestARenderDeviceEventIsLoggedAndRepaintsTheWindow);
   AddTest(tests, "Application/ExposeRePresentsRetainedSceneInsteadOfRerendering",
           TestExposeRePresentsRetainedSceneInsteadOfRerendering);
   AddTest(tests, "Application/HeadlessReinitializeAfterShutdown",

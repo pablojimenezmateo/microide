@@ -5,6 +5,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "util/Log.h"
 #include "workspace/WorkspaceStartupOptions.h"
 
 #include <algorithm>
@@ -656,6 +657,18 @@ workspace::WorkspaceShell::EventResult Application::HandleEvent(const SDL_Event&
       presentation_state_dirty_ = true;
       UpdateRendererPresentation();
       return HandledWithFullRedraw();
+    case SDL_EVENT_RENDER_TARGETS_RESET:
+    case SDL_EVENT_RENDER_DEVICE_RESET:
+      util::Log(event.type == SDL_EVENT_RENDER_TARGETS_RESET
+                    ? "microide render: targets reset (the renderer lost what its targets held; repainting)"
+                    : "microide render: device reset (the renderer recreated its device; repainting)");
+      scene_texture_.Destroy();
+      redraw_verifier_.Destroy();
+      presentation_state_dirty_ = true;
+      return HandledWithFullRedraw();
+    case SDL_EVENT_RENDER_DEVICE_LOST:
+      util::Log("microide render: device lost (the renderer could not recover its device)");
+      return workspace::WorkspaceShell::EventResult{.handled = true, .redraw = {}};
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_RESTORED:
