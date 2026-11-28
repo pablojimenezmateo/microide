@@ -397,9 +397,7 @@ struct PreparedFrameState {
     MergeTabState* merge = nullptr;
   };
   std::vector<EditorPassPane> editor_pass_panes;
-  struct OverlayPointerPaint {
-    std::vector<bool> row_hovered;
-    bool scrollbar_dragged = false;
+  struct FindWidgetPointerPaint {
     std::array<bool, kFindWidgetMaxToggles> toggle_hovered{};
     bool prev_hovered = false;
     bool next_hovered = false;
@@ -407,7 +405,13 @@ struct PreparedFrameState {
     bool replace_hovered = false;
     bool replace_all_hovered = false;
   };
+  struct OverlayPointerPaint {
+    std::vector<bool> row_hovered;
+    bool scrollbar_dragged = false;
+    FindWidgetPointerPaint find_widget;
+  };
   OverlayPointerPaint overlay_pointer;
+  FindWidgetPointerPaint terminal_find_pointer;
   struct EditorAreaChromePaint {
     struct Divider {
       SDL_FRect rect{};

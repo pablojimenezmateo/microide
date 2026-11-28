@@ -1050,7 +1050,7 @@
   void RenderOverlaySurface(SDL_Renderer* renderer,
                             const WorkspaceLayout& layout,
                             const OverlaySurfaceViewModel& overlay_vm);
-  void RenderFindWidget(SDL_Renderer* renderer, const OverlayFindWidgetViewModel& fw_vm);
+  void RenderFindWidget(SDL_Renderer* renderer, const OverlayFindWidgetViewModel& fw_vm, const PreparedFrameState::FindWidgetPointerPaint& pointer);
   void RenderDebugToolbar(SDL_Renderer* renderer) const;
   void PaintEditorAreaChrome(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
   std::optional<float> DebugToolbarAvoidBelowY(const WorkspaceLayout& layout) const;

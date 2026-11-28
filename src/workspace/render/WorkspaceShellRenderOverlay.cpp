@@ -18,7 +18,7 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
 
   if (overlay_vm.mode == OverlayMode::BufferSearch ||
       overlay_vm.mode == OverlayMode::BufferReplace) {
-    RenderFindWidget(renderer, overlay_vm.find_widget);
+    RenderFindWidget(renderer, overlay_vm.find_widget, frame_state_.overlay_pointer.find_widget);
     return;
   }
 
@@ -122,8 +122,8 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
   }
 }
 
-void WorkspaceShell::RenderFindWidget(SDL_Renderer* renderer,
-                                      const OverlayFindWidgetViewModel& fw_vm) {
+void WorkspaceShell::RenderFindWidget(SDL_Renderer* renderer, const OverlayFindWidgetViewModel& fw_vm,
+                                      const PreparedFrameState::FindWidgetPointerPaint& pointer) {
   const FindWidgetLayout& fw = fw_vm.fw;
   if (fw.widget.w <= 0.0f || fw.widget.h <= 0.0f) {
     return;
@@ -143,7 +143,6 @@ void WorkspaceShell::RenderFindWidget(SDL_Renderer* renderer,
   };
 
   enum class Icon { Prev, Next, Close };
-  const PreparedFrameState::OverlayPointerPaint& pointer = frame_state_.overlay_pointer;
   const auto icon_button = [&](const SDL_FRect& rect, Icon icon, bool enabled, bool pointer_over) {
     if (rect.w <= 0.0f) {
       return;

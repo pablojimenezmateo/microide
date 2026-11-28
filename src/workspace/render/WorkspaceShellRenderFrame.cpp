@@ -64,6 +64,20 @@ using namespace detail;
 
 namespace {
 
+template <typename PointerOver>
+PreparedFrameState::FindWidgetPointerPaint FindWidgetPointer(const FindWidgetLayout& fw, const PointerOver& over) {
+  PreparedFrameState::FindWidgetPointerPaint pointer;
+  for (std::size_t i = 0; i < fw.toggle_count && i < fw.toggle_buttons.size(); ++i) {
+    pointer.toggle_hovered[i] = over(fw.toggle_buttons[i]);
+  }
+  pointer.prev_hovered = over(fw.prev_button);
+  pointer.next_hovered = over(fw.next_button);
+  pointer.close_hovered = over(fw.close_button);
+  pointer.replace_hovered = over(fw.replace_button);
+  pointer.replace_all_hovered = over(fw.replace_all_button);
+  return pointer;
+}
+
 constexpr int kOverviewPrioDiagError = 90;
 constexpr int kOverviewPrioDiagWarning = 80;
 constexpr int kOverviewPrioSearchActive = 70;
@@ -731,9 +745,12 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
     const BottomPanelSurfaceViewModel& panel = *prepare_cached_bottom_panel_vm_;
     std::optional<SDL_FRect> bar;
     PaintFingerprint key;
+    PreparedFrameState::FindWidgetPointerPaint& pointer = frame_state_.terminal_find_pointer;
+    pointer = {};
     if (panel.content == PanelContentKind::Terminal && panel.find_visible) {
       const OverlayFindWidgetViewModel& find = panel.find;
       const FindWidgetLayout& fw = find.fw;
+      pointer = FindWidgetPointer(fw, [this](const SDL_FRect& rect) { return PointerOver(rect); });
       bar = fw.widget;
       key.Add(fw.search_field)
           .Add(find.search_focused)
@@ -743,10 +760,12 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
           .Add(find.has_matches)
           .Add(find.has_query);
       for (std::size_t index = 0; index < fw.toggle_count; ++index) {
-        key.Add(fw.toggle_buttons[index]).Add(find.toggles[index].active).Add(PointerOver(fw.toggle_buttons[index]));
+        key.Add(fw.toggle_buttons[index]).Add(find.toggles[index].active).Add(pointer.toggle_hovered[index]);
       }
-      for (const SDL_FRect* button : {&fw.prev_button, &fw.next_button, &fw.close_button}) {
-        key.Add(*button).Add(PointerOver(*button));
+      for (const auto& [button, hovered] : {std::pair{fw.prev_button, pointer.prev_hovered},
+                                            std::pair{fw.next_button, pointer.next_hovered},
+                                            std::pair{fw.close_button, pointer.close_hovered}}) {
+        key.Add(button).Add(hovered);
       }
     }
     chrome_unit(bar, key.value(), ChromePainter::BottomPanel);
@@ -2667,23 +2686,20 @@ void WorkspaceShell::PrepareOverlayUnits(const WorkspaceLayout& layout, bool ove
       const OverlayFindWidgetViewModel& fw_vm = vm.find_widget;
       const FindWidgetLayout& fw = fw_vm.fw;
       unit(fw.widget, card);
+      pointer.find_widget = FindWidgetPointer(fw, [this](const SDL_FRect& rect) { return PointerOver(rect); });
+      const PreparedFrameState::FindWidgetPointerPaint& find_pointer = pointer.find_widget;
       for (std::size_t i = 0; i < fw.toggle_count && i < fw.toggle_buttons.size(); ++i) {
-        pointer.toggle_hovered[i] = PointerOver(fw.toggle_buttons[i]);
         unit(fw.toggle_buttons[i], PaintFingerprint()
                                        .Add(fw_vm.toggles[i].label)
                                        .Add(fw_vm.toggles[i].active)
-                                       .Add(pointer.toggle_hovered[i])
+                                       .Add(find_pointer.toggle_hovered[i])
                                        .value());
       }
-      pointer.prev_hovered = PointerOver(fw.prev_button);
-      pointer.next_hovered = PointerOver(fw.next_button);
-      pointer.close_hovered = PointerOver(fw.close_button);
-      pointer.replace_hovered = PointerOver(fw.replace_button);
-      pointer.replace_all_hovered = PointerOver(fw.replace_all_button);
       for (const auto& [button, hovered] :
-           {std::pair{fw.prev_button, pointer.prev_hovered}, std::pair{fw.next_button, pointer.next_hovered},
-            std::pair{fw.close_button, pointer.close_hovered}, std::pair{fw.replace_button, pointer.replace_hovered},
-            std::pair{fw.replace_all_button, pointer.replace_all_hovered}}) {
+           {std::pair{fw.prev_button, find_pointer.prev_hovered}, std::pair{fw.next_button, find_pointer.next_hovered},
+            std::pair{fw.close_button, find_pointer.close_hovered},
+            std::pair{fw.replace_button, find_pointer.replace_hovered},
+            std::pair{fw.replace_all_button, find_pointer.replace_all_hovered}}) {
         unit(button, PaintFingerprint()
                          .Add(button)
                          .Add(hovered)

@@ -510,6 +510,32 @@ void TestLeavingAFindToggleOverTheSidebarRepaintsIt() {
   }
 }
 
+void TestHoveringTheEditorFindCloseLeavesTheTerminalFindCloseUnlit() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.cpp", "alpha\nbeta\n");
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  TestAccess::SetFocusPanel(fixture.shell);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "terminal-find"), "terminal-find opens the terminal's find bar");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the terminal's find bar");
+  TestAccess::SetFocusEditor(fixture.shell);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search zzz"), "search opens the editor's find widget");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the editor's find widget");
+  const std::optional<SDL_FRect> editor_close = fixture.ElementRect("button:find/close");
+  const std::optional<SDL_FRect> terminal_close = fixture.ElementRect("button:terminal-find/close");
+  Expect(editor_close.has_value(), "the editor's find widget shows a close button");
+  Expect(terminal_close.has_value(), "the terminal's find bar shows a close button");
+  if (!editor_close.has_value() || !terminal_close.has_value()) {
+    return;
+  }
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(editor_close->x + editor_close->w / 2.0f,
+                                                                      editor_close->y + editor_close->h / 2.0f)}),
+                      "onto the editor find widget's close button, with the terminal's elsewhere");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(editor_close->x - 40.0f, editor_close->y + 60.0f)}),
+                      "off it again");
+}
+
 void TestAFocusMoveByTheMaximizedPanelRulePaintsTheRingInItsFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -10172,6 +10198,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAnOpenMenuRepaintsARowWhoseEnablementChanges);
   AddTest(tests, "QaFlowRegression/APaletteCardOverTheMenuBarKeepsItsItemUnlit",
           TestAPaletteCardOverTheMenuBarKeepsItsItemUnlit);
+  AddTest(tests, "QaFlowRegression/HoveringTheEditorFindCloseLeavesTheTerminalFindCloseUnlit",
+          TestHoveringTheEditorFindCloseLeavesTheTerminalFindCloseUnlit);
   AddTest(tests, "QaFlowRegression/LeavingAFindToggleOverTheSidebarRepaintsIt",
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
 }

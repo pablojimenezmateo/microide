@@ -533,7 +533,7 @@ void WorkspaceShell::RenderBottomPanelSurface(SDL_Renderer* renderer,
   if (terminal_panel) {
     render_terminal_panes();
     if (panel_vm.find_visible) {
-      RenderFindWidget(renderer, panel_vm.find);
+      RenderFindWidget(renderer, panel_vm.find, frame_state_.terminal_find_pointer);
     }
     if (panel_vm.focus == FocusTarget::Panel) {
       DrawSurfaceFocusRing(renderer, layout.bottom_panel);
