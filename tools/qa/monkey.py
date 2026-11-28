@@ -906,6 +906,7 @@ class Monkey:
         self._tooling_ready = False
         self.data = mo.DataOracle(app)
         self.undo = mo.UndoAlgebra(app, random.Random(seed ^ 0x0DD))
+        self._ime_buffer: dict[str, Any] | None = None
         self.resources = mo.ResourceOracle(app)
         self.liveness = mo.Liveness(app)
         self.frames = mo.FrameLatency(app)
@@ -1207,8 +1208,8 @@ class Monkey:
         is typing), then a commit, a cancel, or the composition left in flight
         for whatever comes next. Nothing may reach the buffer before the
         commit."""
-        buffer = self.app.query("buffer")
-        revision = buffer.get("revision") if buffer.get("kind") == "editor" else None
+        self.app.record_external({"oracle": "ime-begin"})
+        self._ime_begin()
         reading = self.rng.choice(IME_READINGS)
         composing = False
         for end in range(1, len(reading) + 1):
@@ -1218,19 +1219,28 @@ class Monkey:
                 composing = True
             if composing and self.rng.random() < 0.15:
                 self.app.key(self.rng.choice(["Left", "Right", "BackSpace", "space", "Down"]))
-        if revision is not None:
-            now = self.app.query("buffer")
-            if now.get("kind") == "editor" and now.get("path") == buffer.get("path") \
-                    and now.get("revision") != revision:
-                self._report(f"ime at step {self.step_index}",
-                             [("state", f"an IME composition changed {Path(buffer.get('path') or '').name} "
-                                        "before it was committed")])
+        self.app.record_external({"oracle": "ime-end"})
+        self._ime_check(f"ime at step {self.step_index}")
         ending = self.rng.choices(["commit", "cancel", "leave"], weights=[6, 2, 2])[0]
         if ending == "commit":
             self.app.send_line("compose commit " + self.rng.choice(IME_CONVERSIONS.get(reading, [reading])))
         elif ending == "cancel":
             self.app.send_line("compose cancel")
         return f"ime:{ending}"
+
+    def _ime_begin(self) -> None:
+        buffer = self.app.query("buffer")
+        self._ime_buffer = buffer if buffer.get("kind") == "editor" and buffer.get("revision") is not None else None
+
+    def _ime_check(self, label: str) -> None:
+        before, self._ime_buffer = self._ime_buffer, None
+        if before is None:
+            return
+        now = self.app.query("buffer")
+        if now.get("kind") == "editor" and now.get("path") == before.get("path") \
+                and now.get("revision") != before.get("revision"):
+            self._report(label, [("state", f"an IME composition changed {Path(before.get('path') or '').name} "
+                                           "before it was committed")])
 
     def burst_action(self) -> str:
         """Key repeat or several actions back to back, with no settle and no
@@ -2091,6 +2101,10 @@ class Monkey:
         elif name == "converge" and self.converge is not None:
             self._report_with_evidence(label, self.converge.check(), self.converge.evidence)
             self.converge.evidence = {}
+        elif name == "ime-begin":
+            self._ime_begin()
+        elif name == "ime-end":
+            self._ime_check(label)
         elif name == "undo":
             self.app.in_oracle = True
             try:
