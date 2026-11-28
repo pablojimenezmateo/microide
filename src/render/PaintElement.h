@@ -19,6 +19,7 @@ struct PaintOverrun {
   SDL_FRect draw_logical{};
   SDL_FPoint scale{1.0f, 1.0f};
   std::string extent;
+  std::vector<void*> stack;
 };
 
 bool PaintOverrunRecordingEnabled();

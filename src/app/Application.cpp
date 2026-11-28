@@ -4,6 +4,7 @@
 #include "render/ScopedRenderClip.h"
 
 #include <SDL3/SDL.h>
+#include <execinfo.h>
 
 #include "util/Log.h"
 #include "workspace/WorkspaceStartupOptions.h"
@@ -703,6 +704,21 @@ workspace::WorkspaceShell::EventResult Application::HandleEvent(const SDL_Event&
   return result;
 }
 
+void Application::LogOverrunStackOnce(const render::PaintOverrun& overrun) {
+  if (overrun.stack.empty() || !overrun_stacks_logged_.insert(overrun.element).second) {
+    return;
+  }
+  std::string report = "microide paint-overrun stack (" + overrun.element + "), the first of this process:";
+  if (char** symbols = ::backtrace_symbols(overrun.stack.data(), static_cast<int>(overrun.stack.size()));
+      symbols != nullptr) {
+    for (std::size_t i = 1; i < overrun.stack.size(); ++i) {
+      report += "\n  #" + std::to_string(i) + " " + symbols[i];
+    }
+    std::free(symbols);  // NOLINT(cppcoreguidelines-no-malloc): backtrace_symbols' contract
+  }
+  util::Log(report);
+}
+
 void Application::PresentRetainedScene() {
   SDL_RenderTexture(renderer_, scene_texture_.texture(), nullptr, nullptr);
   SDL_RenderPresent(renderer_);
@@ -879,6 +895,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
                 overrun.element_logical.y, overrun.element_logical.w, overrun.element_logical.h,
                 overrun.draw_logical.x, overrun.draw_logical.y, overrun.draw_logical.w, overrun.draw_logical.h,
                 overrun.scale.x, overrun.scale.y, overrun.extent.empty() ? "-" : overrun.extent.c_str());
+        LogOverrunStackOnce(overrun);
       }
     }
     SDL_SetRenderTarget(renderer_, nullptr);

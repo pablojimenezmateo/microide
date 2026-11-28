@@ -250,6 +250,9 @@ void TestAPaintElementClipsAndReportsADrawPastItsRect() {
   Expect(overruns.size() == 1 && overruns.front().element == "tab:0/main.cpp" &&
              overruns.front().draw_rect.w == 21 && overruns.front().element_rect.w == 20,
          "a fill one pixel past its element is reported, naming it");
+  Expect(!overruns.empty() && overruns.front().stack.size() >= 2,
+         "with the stack of the draw that overran: a pass-level overrun names no element, and the soak "
+         "could not tell which painter drew it");
   Expect(canvas.PixelAt(30, 15).r != 255, "and clipped: the pixel past the element is not drawn");
   Expect(canvas.PixelAt(29, 15).r == 255, "while the element's own last column is");
   Expect(canvas.PixelAt(25, 25).b == 255 || canvas.PixelAt(25, 25).r == 255,

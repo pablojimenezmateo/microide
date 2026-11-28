@@ -1,9 +1,13 @@
 #pragma once
 
+#include "render/PaintElement.h"
+
 #include <SDL3/SDL.h>
 
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <set>
 #include <optional>
 #include <vector>
 
@@ -41,6 +45,7 @@ class Application {
               const char* reason = "full",
               bool prepared_only = false);
   void PresentRetainedScene();
+  void LogOverrunStackOnce(const render::PaintOverrun& overrun);
   bool UpdateRendererPresentation(int* logical_width = nullptr, int* logical_height = nullptr);
   void ApplyMinimumWindowSize(SDL_FPoint window_per_unit);
   void ReseedPointerAndForceCursorReassert();
@@ -66,6 +71,7 @@ class Application {
   SceneTexturePresenter scene_texture_;
   RedrawTraceAccumulator redraw_trace_;
   RedrawVerifier redraw_verifier_;
+  std::set<std::string> overrun_stacks_logged_;
   std::uint64_t frame_index_ = 0;
   DirtyRegionAnalysis dirty_region_analysis_;
 

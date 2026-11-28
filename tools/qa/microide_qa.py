@@ -445,6 +445,29 @@ _RAW_FRAME = re.compile(r"^(?P<module>[^\s(]+)\((?P<symbol>[^+)]*)\+?(?P<offset>
 _DIAGNOSTIC_FRAMES = ("CrashDiagnostics.h", "crash_diagnostics_detail", "__restore_rt")
 
 
+def overrun_stack(log: str, element: str) -> str | None:
+    """The stack the app logged for the first overrun of `element` in this
+    process (`microide paint-overrun stack (<element>)` and its `  #N` frames),
+    or None: a pass-level overrun names no element, and this is what drew.
+
+    >>> log = "\\n".join(["x", "microide paint-overrun stack (pass:editor), the first of this process:",
+    ...                    "  #1 a(+0x1) [0x9]", "  #2 b(+0x2) [0x8]", "QA-OVERRUN frame=3 element=pass:editor"])
+    >>> overrun_stack(log, "pass:editor")
+    'microide paint-overrun stack (pass:editor), the first of this process:\\n  #1 a(+0x1) [0x9]\\n  #2 b(+0x2) [0x8]'
+    >>> overrun_stack(log, "tab") is None
+    True
+    """
+    lines = log.splitlines()
+    head = f"microide paint-overrun stack ({element})"
+    for i, line in enumerate(lines):
+        if line.startswith(head):
+            end = i + 1
+            while end < len(lines) and lines[end].startswith("  #"):
+                end += 1
+            return "\n".join(lines[i:end])
+    return None
+
+
 def damage_requests_before(log: str, frame: int) -> list[str]:
     """The repaint requests the app logged for frame `frame` (MICROIDE_TRACE_DAMAGE):
     each `microide damage:` block between the previous frame's line and the
@@ -3012,6 +3035,7 @@ class App:
         if self.crash_stack and any(f.kind == "crash" for f in found):
             (folder / "crash-stack.txt").write_text(self.crash_stack)
         self._write_damage_requests(folder, found)
+        self._write_overrun_stacks(folder, found)
         # A persisted record the app read but could not decode: its framing and
         # checksum held, so the file is exactly what the encoder wrote and the
         # decoder refused -- the bytes are the evidence, and the app's next save
@@ -3076,6 +3100,24 @@ class App:
                                                                  for line in stack)]), Path(self.binary))
                            if self.binary else block)
         (folder / "damage-requests.txt").write_text("\n".join(out) + "\n")
+
+    def _write_overrun_stacks(self, folder: Path, found: list[Finding]) -> None:
+        """For a draw outside its element or pass (QA-OVERRUN element=E): the stack
+        of the first such draw, symbolized -- which painter drew it."""
+        elements = sorted({m.group(1) for f in found if (m := re.search(r"QA-OVERRUN frame=\S+ element=(\S+)", f.detail))})
+        if not elements:
+            return
+        log = self.log_tail(4 * 1024 * 1024)
+        out: list[str] = []
+        for element in elements[:4]:
+            block = overrun_stack(log, element)
+            if block is None:
+                out.append(f"== {element}: no stack logged (an earlier launch logged it, or the build predates it)")
+                continue
+            head, *stack = block.splitlines()
+            out.append(symbolize_backtrace("\n".join([head, *(re.sub(r"^\s*#\d+\s+", "", line) for line in stack)]),
+                                           Path(self.binary)) if self.binary else block)
+        (folder / "overrun-stack.txt").write_text("\n".join(out) + "\n")
 
     def _write_state_snapshot(self, folder: Path) -> None:
         """state.json: the app's answers to its state queries now. Best effort and

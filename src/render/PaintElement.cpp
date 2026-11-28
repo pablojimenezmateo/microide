@@ -1,5 +1,7 @@
 #include "render/PaintElement.h"
 
+#include <execinfo.h>
+
 #include <algorithm>
 #include <cstdlib>
 
@@ -22,6 +24,13 @@ bool& RecordingFlag() {
 thread_local PaintElement* t_innermost = nullptr;
 thread_local PaintPassScope* t_pass = nullptr;
 thread_local std::vector<PaintOverrun> t_overruns;
+
+std::vector<void*> CallerStack() {
+  constexpr int kFrames = 16;
+  std::vector<void*> frames(kFrames);
+  frames.resize(static_cast<std::size_t>(std::max(0, ::backtrace(frames.data(), kFrames))));
+  return frames;
+}
 
 bool Contains(const SDL_Rect& outer, const SDL_Rect& inner) {
   return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w &&
@@ -52,7 +61,7 @@ void NotePaint(SDL_Renderer* renderer, const SDL_FRect& logical) {
   if (std::none_of(t_overruns.begin(), t_overruns.end(),
                    [name](const PaintOverrun& seen) { return seen.element == name; })) {
     t_overruns.push_back(PaintOverrun{std::string(name), t_innermost->snapped(), drawn, t_innermost->logical(), logical,
-                                      device_pixel_snap_detail::DeviceScale(renderer)});
+                                      device_pixel_snap_detail::DeviceScale(renderer), std::string(), CallerStack()});
   }
 }
 
@@ -114,7 +123,7 @@ void PaintPassScope::Check(SDL_Renderer* renderer, const SDL_FRect& logical) con
                    [this](const PaintOverrun& seen) { return seen.element == name_; })) {
     t_overruns.push_back(PaintOverrun{name_, SDL_Rect{}, SnapToDevicePixels(renderer, visible), SDL_FRect{}, visible,
                                       device_pixel_snap_detail::DeviceScale(renderer),
-                                      describe_ != nullptr ? describe_(context_) : std::string()});
+                                      describe_ != nullptr ? describe_(context_) : std::string(), CallerStack()});
   }
 }
 
