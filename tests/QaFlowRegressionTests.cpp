@@ -536,6 +536,46 @@ void TestHoveringTheEditorFindCloseLeavesTheTerminalFindCloseUnlit() {
                       "off it again");
 }
 
+void TestNarrowingTheIndentWidthRepaintsTheIndentGuides() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("hook.sh", "if true\nthen\n        i=0\n        while true\n        do\n                echo x\n        done\nfi\n");
+  for (const std::string_view width : {"1", "4", "2"}) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.indent_width " + std::string(width)),
+           "the indent width is set");
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
+                        "the frame after the indent width becomes " + std::string(width));
+  }
+}
+
+void TestNarrowingTheIndentWidthRepaintsADiffsIndentGuides() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  const std::string body =
+      "if true\nthen\n        i=0\n        while true\n        do\n                echo x\n        done\n\tfi\n";
+  FlowFixture fixture("left.sh", body);
+  const std::filesystem::path right = fixture.root / "right.sh";
+  WriteFile(right, body + "echo end\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files " + fixture.file.string() + " " + right.string()),
+         "compare-files should open a diff");
+  TestAccess::SettleCompareLoads(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the diff");
+  for (const std::string_view width : {"1", "4", "2"}) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.indent_width " + std::string(width)),
+           "the indent width is set");
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
+                        "the diff's frame after the indent width becomes " + std::string(width));
+  }
+  for (const std::string_view size : {"8", "2"}) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.tab_size " + std::string(size)),
+           "the tab size is set");
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
+                        "the diff's frame after the tab size becomes " + std::string(size));
+  }
+}
+
 void TestAFocusMoveByTheMaximizedPanelRulePaintsTheRingInItsFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -2267,6 +2307,28 @@ void TestAnEditInOneHalfOfASplitShowsInTheOther() {
          "the edit lands in the focused pane");
   const std::string shown = TestAccess::GroupActiveViewport(fixture.shell, other).VisibleLineLayoutRef(0).text;
   Expect(shown == "split edited", "the other pane draws the edited line, not '" + shown + "'");
+}
+
+void TestChangingTheTabSizeRepaintsAMergesTabbedText() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "zero\n\tone\n\t\ttwo\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\n\tone incoming\n\t\ttwo\n");
+  WriteFile(fixture.root / "current.txt", "zero\n\tone current\n\t\ttwo\n");
+  WriteFile(fixture.root / "result.txt",
+            "zero\n<<<<<<< HEAD\n\tone current\n=======\n\tone incoming\n>>>>>>> in\n\t\ttwo\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the merge editor");
+  for (const std::string_view size : {"8", "2"}) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.tab_size " + std::string(size)),
+           "the tab size is set");
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
+                        "the merge's frame after the tab size becomes " + std::string(size));
+  }
 }
 
 void TestTogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh() {
@@ -10200,6 +10262,12 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAPaletteCardOverTheMenuBarKeepsItsItemUnlit);
   AddTest(tests, "QaFlowRegression/HoveringTheEditorFindCloseLeavesTheTerminalFindCloseUnlit",
           TestHoveringTheEditorFindCloseLeavesTheTerminalFindCloseUnlit);
+  AddTest(tests, "QaFlowRegression/NarrowingTheIndentWidthRepaintsTheIndentGuides",
+          TestNarrowingTheIndentWidthRepaintsTheIndentGuides);
+  AddTest(tests, "QaFlowRegression/NarrowingTheIndentWidthRepaintsADiffsIndentGuides",
+          TestNarrowingTheIndentWidthRepaintsADiffsIndentGuides);
+  AddTest(tests, "QaFlowRegression/ChangingTheTabSizeRepaintsAMergesTabbedText",
+          TestChangingTheTabSizeRepaintsAMergesTabbedText);
   AddTest(tests, "QaFlowRegression/LeavingAFindToggleOverTheSidebarRepaintsIt",
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
 }
