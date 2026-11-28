@@ -31,7 +31,7 @@ std::vector<PaintOverrun> TakePaintOverruns();
 
 class PaintPassScope {
  public:
-  using Covers = bool (*)(const void* context, const SDL_FRect& visible);
+  using Covers = bool (*)(const void* context, const SDL_FRect& visible, SDL_FPoint device_scale);
   using Describe = std::string (*)(const void* context);
   PaintPassScope(SDL_Renderer* renderer, std::string_view name, Covers covers, const void* context,
                  Describe describe = nullptr);

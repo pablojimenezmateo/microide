@@ -5,6 +5,7 @@
 #include "render/SurfacePrimitives.h"
 #include "render/ScopedRenderClip.h"
 #include "support/SoftwareCanvas.h"
+#include "workspace/render/PreparedFrameState.h"
 
 #include <string>
 #include <cmath>
@@ -262,7 +263,7 @@ void TestAPaintElementClipsAndReportsADrawPastItsRect() {
 
 namespace {
 
-bool CoversOnlyTheLeftEighty(const void*, const SDL_FRect& drawn) {
+bool CoversOnlyTheLeftEighty(const void*, const SDL_FRect& drawn, SDL_FPoint) {
   return drawn.x >= 0.0f && drawn.x + drawn.w <= 80.0f + 1.0f;
 }
 
@@ -289,6 +290,45 @@ void TestAPassIsHeldToWhatItDrawsInsideTheWindow() {
   Expect(beyond.empty(), "but a draw past the window's edge paints nothing and is not an overrun");
 }
 
+
+std::vector<render::PaintOverrun> OverrunsOfAPassDrawing(SDL_Renderer* renderer, const SDL_FRect& extent,
+                                                         const SDL_FRect& drawn) {
+  workspace::PaintPassExtent pass_extent;
+  pass_extent.Add(extent);
+  const bool was = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  {
+    const render::PaintPassScope pass(renderer, "editor", &workspace::PaintPassExtent::CoversThunk, &pass_extent);
+    render::FillRect(renderer, drawn, SDL_Color{0, 255, 0, 255});
+  }
+  std::vector<render::PaintOverrun> overruns = render::TakePaintOverruns();
+  render::SetPaintOverrunRecording(was);
+  return overruns;
+}
+
+void TestAPassIsHeldToTheDevicePixelsItsExtentSnapsTo() {
+  EnsureDummySdlVideoInitialized();
+  {
+    SoftwareCanvas canvas(1250, 500);
+    Expect(SDL_SetRenderLogicalPresentation(canvas.renderer(), 1000, 400, SDL_LOGICAL_PRESENTATION_STRETCH),
+           "the canvas should take a 1.25x presentation");
+    const SDL_FRect pane{393.0f, 118.0f, 280.0f, 200.0f};
+    Expect(OverrunsOfAPassDrawing(canvas.renderer(), pane, SDL_FRect{584.0f, 125.0f, 92.0f, 37.6f}).empty(),
+           "at 1.25 a pane ending at 673 clips and damages through 676, so text drawn to 676 stays inside the pass");
+    Expect(OverrunsOfAPassDrawing(canvas.renderer(), pane, SDL_FRect{584.0f, 125.0f, 93.0f, 10.0f}).size() == 1,
+           "but a draw past 676 leaves what any clip of the pane repaints, and is an overrun");
+  }
+  {
+    SoftwareCanvas canvas(200, 100);
+    const SDL_FRect pane{10.0f, 10.0f, 80.0f, 20.0f};
+    Expect(OverrunsOfAPassDrawing(canvas.renderer(), pane, SDL_FRect{10.0f, 10.0f, 80.0f, 20.0f}).empty(),
+           "at scale 1 a draw filling the pane is inside it");
+    Expect(OverrunsOfAPassDrawing(canvas.renderer(), pane, SDL_FRect{10.0f, 10.0f, 80.5f, 20.0f}).size() == 1,
+           "and half a pixel past it reaches a device pixel no clip of the pane repaints");
+  }
+}
+
 }
 
 void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
@@ -304,6 +344,8 @@ void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ScopedRenderClip/APaintElementClipsAndReportsADrawPastItsRect",
           TestAPaintElementClipsAndReportsADrawPastItsRect);
   AddTest(tests, "ScopedRenderClip/APassIsHeldToWhatItDrawsInsideTheWindow", TestAPassIsHeldToWhatItDrawsInsideTheWindow);
+  AddTest(tests, "ScopedRenderClip/APassIsHeldToTheDevicePixelsItsExtentSnapsTo",
+          TestAPassIsHeldToTheDevicePixelsItsExtentSnapsTo);
 }
 
 }

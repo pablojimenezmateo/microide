@@ -35,6 +35,10 @@ cover the same device pixels at every UI scale.
 - **WHEN** a divider at scale 1.5 is damaged and repainted
 - **THEN** the damage covers every device pixel the divider's fill touches
 
+#### Scenario: A pass's draws are held to the pixels its extents snap to
+- **WHEN** a skippable paint pass draws while overrun recording is on
+- **THEN** a draw whose device pixels lie in the snapped rect of one of the pass's prepared extents is inside the pass, and a draw reaching any other device pixel is a `pass:` overrun
+
 ### Requirement: Elements tile their strip
 
 The elements of a strip (tab strips, the panel tab row, toolbars) SHALL tile it:

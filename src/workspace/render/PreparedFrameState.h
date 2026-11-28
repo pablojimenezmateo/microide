@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "editor/EditorViewRenderer.h"
+#include "render/DevicePixelSnap.h"
 #include "terminal/TerminalCell.h"
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/HoverCardPaint.h"
@@ -280,16 +281,17 @@ class PaintPassExtent {
     return std::any_of(rects_.begin(), rects_.end(), overlaps) || (spill_.has_value() && overlaps(*spill_));
   }
   bool Empty() const { return rects_.size() == 0 && !spill_.has_value(); }
-  bool Covers(const SDL_FRect& drawn) const {
-    constexpr float kSlack = 1.0f;
-    const auto holds = [&drawn](const SDL_FRect& r) {
-      return drawn.x >= r.x - kSlack && drawn.y >= r.y - kSlack && drawn.x + drawn.w <= r.x + r.w + kSlack &&
-             drawn.y + drawn.h <= r.y + r.h + kSlack;
+  bool Covers(const SDL_FRect& drawn, SDL_FPoint device_scale) const {
+    const SDL_Rect pixels = render::SnapToDevicePixels(drawn, device_scale);
+    const auto holds = [&](const SDL_FRect& r) {
+      const SDL_Rect hull = render::SnapToDevicePixels(r, device_scale);
+      return pixels.x >= hull.x && pixels.y >= hull.y && pixels.x + pixels.w <= hull.x + hull.w &&
+             pixels.y + pixels.h <= hull.y + hull.h;
     };
     return std::any_of(rects_.begin(), rects_.end(), holds) || (spill_.has_value() && holds(*spill_));
   }
-  static bool CoversThunk(const void* extent, const SDL_FRect& drawn) {
-    return static_cast<const PaintPassExtent*>(extent)->Covers(drawn);
+  static bool CoversThunk(const void* extent, const SDL_FRect& drawn, SDL_FPoint device_scale) {
+    return static_cast<const PaintPassExtent*>(extent)->Covers(drawn, device_scale);
   }
   std::string Describe() const {
     std::string out;
