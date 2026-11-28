@@ -848,6 +848,59 @@ void TestWorkspaceShellARestoredDiffReadsNothingUntilShown() {
          "once shown it loads the same diff, editable");
 }
 
+void TestWorkspaceShellAnUnsavedDiffSideSurvivesASecondCrashBeforeItIsShown() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "CMakeLists.txt";
+  WriteFile(source, "one\ntwo\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  std::filesystem::create_directories(home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+  InitializeGitRepo(root);
+  CommitAll(root, "base fixture", "base fixture");
+  WriteFile(source, "one\ntwo changed\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"), "the diff opens");
+  WorkspaceShellTestAccess::SettleCompareLoads(shell);
+  std::filesystem::remove(source);
+  auto& right = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;
+  right.MoveCursorTo(0, 0);
+  right.InsertText("kept ");
+  Expect(right.dirty(), "the working side holds an edit of a file that is gone from disk");
+  const std::string unsaved = right.SerializeDocumentText();
+  WorkspaceShellTestAccess::SaveSessionState(shell);
+
+  {
+    WorkspaceShell once;
+    WorkspaceShellTestAccess::SetProjectRoot(once, root);
+    Expect(WorkspaceShellTestAccess::RestoreSessionState(once), "the session restores");
+    WorkspaceShellTestAccess::SaveSessionState(once);
+  }
+
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "and restores again after a second crash");
+  bool listed = false;
+  const util::JsonValue documents = WorkspaceShellTestAccess::ControlQuery(restored, "documents");
+  for (const util::JsonValue& document : documents.AsArray()) {
+    listed = listed || (document["surface"].AsString() == "compare" && document["dirty"].AsBool());
+  }
+  Expect(listed, "before the diff is shown, the documents query lists its unsaved side: the QA oracles read it");
+  WorkspaceShellTestAccess::SettleCompareLoads(restored);
+  bool back = false;
+  std::string seen;
+  for (std::size_t tab = 0; tab < WorkspaceShellTestAccess::GroupTabCount(restored, 0); ++tab) {
+    if (const editor::TextViewport* view = WorkspaceShellTestAccess::GroupTabViewport(restored, 0, tab)) {
+      seen += " [" + view->path().filename().string() + (view->dirty() ? "*" : "") + "]";
+      back = back || (view->dirty() && view->SerializeDocumentText() == unsaved);
+    }
+  }
+  Expect(back, "the unsaved edit comes back, in a diff or an editor, from a restore not yet shown:" + seen);
+}
+
 void TestWorkspaceShellRestoreSessionPreservesRenamedWorkingTreeCompareState() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -4173,6 +4226,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesBranchCompareState",
           TestWorkspaceShellRestoreSessionPreservesBranchCompareState);
   AddTest(tests, "WorkspaceShell/ARestoredDiffReadsNothingUntilShown", TestWorkspaceShellARestoredDiffReadsNothingUntilShown);
+  AddTest(tests, "WorkspaceShell/AnUnsavedDiffSideSurvivesASecondCrashBeforeItIsShown",
+          TestWorkspaceShellAnUnsavedDiffSideSurvivesASecondCrashBeforeItIsShown);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesRenamedWorkingTreeCompareState",
           TestWorkspaceShellRestoreSessionPreservesRenamedWorkingTreeCompareState);
   AddTest(tests, "WorkspaceShell/RestoreClampsOutOfRangeSelectedLaunchConfig",

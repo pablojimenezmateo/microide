@@ -891,7 +891,9 @@ util::JsonValue ControlChannelService::BuildDocuments(const util::JsonValue& arg
       for (const TabEntry& tab : group.open_tabs) {
         const editor::TextViewport* loaded =
             tab.kind != surface                 ? nullptr
-            : surface != TabEntry::Kind::Merge ? LoadedBufferViewOf(tab)
+            : surface == TabEntry::Kind::Editor ? LoadedBufferViewOf(tab)
+            : surface == TabEntry::Kind::Compare ? (LoadedBufferViewOf(tab) != nullptr ? LoadedBufferViewOf(tab)
+                                                                                     : UnsavedCompareSide(tab))
             : tab.merge.has_value() && tab.merge->result_viewport.dirty() ? &tab.merge->result_viewport
                                                                            : nullptr;
         if (loaded == nullptr) {

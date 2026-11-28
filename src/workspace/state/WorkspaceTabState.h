@@ -412,6 +412,10 @@ inline bool TabEntryIsDirty(const TabEntry& tab) {
   }
   return tab.editor_state->viewport.dirty();
 }
+
+[[nodiscard]] inline const editor::TextViewport* UnsavedCompareSide(const TabEntry& tab) {
+  return tab.kind == TabEntry::Kind::Compare && TabEntryIsDirty(tab) ? &tab.compare->right_viewport : nullptr;
+}
 static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
 
 [[nodiscard]] inline const editor::TextViewport* LoadedBufferViewOf(const TabEntry& tab) {

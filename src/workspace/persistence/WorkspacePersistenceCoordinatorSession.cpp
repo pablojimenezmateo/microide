@@ -612,7 +612,7 @@ void PersistenceCoordinator::SaveSessionState() {
       if (tab.kind != TabEntry::Kind::Compare && !unkept_merge) {
         continue;
       }
-      const editor::TextViewport* side = unkept_merge ? &tab.merge->result_viewport : LoadedBufferViewOf(tab);
+      const editor::TextViewport* side = unkept_merge ? &tab.merge->result_viewport : UnsavedCompareSide(tab);
       if (side != nullptr && side->dirty() && !side->path().empty() && FitsDirtySnapshotBudget(*side)) {
         unsaved_diff_sides.push_back(UnkeptText{.view = side, .merge = unkept_merge ? &*tab.merge : nullptr});
       }
@@ -658,7 +658,7 @@ void PersistenceCoordinator::SaveSessionState() {
             tab.kind == TabEntry::Kind::Compare ? BuildPersistedCompareTabState(tab) : BuildPersistedMergeTabState(tab);
         const editor::TextViewport* side =
             persisted_tab.has_value()                ? nullptr
-            : tab.kind == TabEntry::Kind::Compare    ? LoadedBufferViewOf(tab)
+            : tab.kind == TabEntry::Kind::Compare    ? UnsavedCompareSide(tab)
             : tab.merge.has_value()                  ? &tab.merge->result_viewport
                                                      : nullptr;
         const auto unkept = std::find_if(unsaved_diff_sides.begin(), unsaved_diff_sides.end(),
@@ -760,8 +760,7 @@ PersistenceCoordinator::BuildPersistedCompareTabState(
   persisted_tab.compare_review_mode = compare::CompareReviewModeLabel(tab.compare->review_mode);
   persisted_tab.compare_staging_view =
       compare::WorkingTreeStagingViewLabel(tab.compare->staging_view);
-  if (const editor::TextViewport* right = LoadedBufferViewOf(tab);
-      right != nullptr && right->dirty() && !right->path().empty()) {
+  if (const editor::TextViewport* right = UnsavedCompareSide(tab); right != nullptr && !right->path().empty()) {
     if (FitsDirtySnapshotBudget(*right)) {
       persisted_tab.path = right->path().lexically_normal();
       StageDirtyBuffer(*right, persisted_tab.path, persisted_tab);
