@@ -752,6 +752,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                     .conflicts = count(sync.conflicts),
                     .blocked = count(sync.blocked),
                     .held_deletes = count(sync.held_deletes),
+                    .review_read = snapshot->review_read,
                 };
               },
           .keybindings = [shell]() -> const std::vector<ResolvedKeybinding>& {

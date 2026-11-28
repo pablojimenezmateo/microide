@@ -276,6 +276,7 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
     const std::shared_ptr<remote::RemoteServerClient> client = project.session().connection()->client();
     if (client != nullptr && entry.roaming_checked.lock() != client) {
       entry.roaming_checked = client;
+      entry.review_read = false;
       CheckRoamingSession(tree, entry);
     }
   }
@@ -554,6 +555,7 @@ std::optional<RemoteHostService::ProjectSnapshot> RemoteHostService::SnapshotOf(
       .host_root = record.host_root,
       .state = it->second.status.state,
       .sync = it->second.project->engine().status(),
+      .review_read = it->second.review_read,
   };
 }
 
@@ -882,6 +884,7 @@ void RemoteHostService::OnRoamingReview(const std::filesystem::path& tree, const
     return;
   }
   Project& entry = it->second;
+  entry.review_read = true;
   entry.review_on_host = text.value_or(std::string());
   if (text.has_value() && operations_.take_review) {
     operations_.take_review(tree, *text);

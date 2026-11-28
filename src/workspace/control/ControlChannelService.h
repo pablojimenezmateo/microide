@@ -38,6 +38,7 @@ struct ControlRemoteProjectInfo {
   std::int64_t conflicts = 0;
   std::int64_t blocked = 0;
   std::int64_t held_deletes = 0;
+  bool review_read = false;
 };
 
 struct ControlInstanceDescriptor {

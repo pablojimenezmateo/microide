@@ -424,9 +424,11 @@ has not been handled yet (answered, failed or timed out), across all sessions.
 
 **Remote projects.** For a remote active project `status` carries
 `remote: {host, hostRoot, state, files, filesPending, unsentPushes, conflicts,
-blocked, heldDeletes}` (`blocked`: saves the host refused for the path itself --
+blocked, heldDeletes, reviewRead}` (`blocked`: saves the host refused for the path itself --
 not a regular file there, permission -- which no reconnect sends; each has a row
-with Retry and Replace on Host, `remote-blocked <path|root> <retry|replace>`);
+with Retry and Replace on Host, `remote-blocked <path|root> <retry|replace>`;
+`reviewRead`: the branch review the host keeps has been read and merged since the
+link last came up -- until then a review change may still go out with that merge);
 `state` is the connection's (`disconnected`, `connecting`,
 `needs-auth`, `starting`, `installing`, `reconnecting`, `offline`) or, on a live
 link, `syncing` until the first sync lands and `ready` after. `projects` marks a

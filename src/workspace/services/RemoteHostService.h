@@ -137,6 +137,7 @@ class RemoteHostService {
     std::string host_root;
     project::remote::RemoteHostSession::State state{};
     project::remote::MirrorSyncEngine::Status sync;
+    bool review_read = false;
   };
   std::optional<ProjectSnapshot> SnapshotOf(const std::filesystem::path& root) const;
   bool UploadDroppedFile(const std::filesystem::path& root, const terminal::HostIdentity& terminal,
@@ -243,6 +244,7 @@ class RemoteHostService {
     std::optional<RoamingSession> roaming_pending;
     std::weak_ptr<project::remote::RemoteServerClient> roaming_checked;
     bool review_changed = false;
+    bool review_read = false;
     std::string review_on_host;
   };
   struct TerminalEdit {

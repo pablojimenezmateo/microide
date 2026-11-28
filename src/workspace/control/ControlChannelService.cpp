@@ -1354,6 +1354,7 @@ util::JsonValue ControlChannelService::BuildStatus() const {
       remote_object["conflicts"] = util::JsonValue(remote->conflicts);
       remote_object["blocked"] = util::JsonValue(remote->blocked);
       remote_object["heldDeletes"] = util::JsonValue(remote->held_deletes);
+      remote_object["reviewRead"] = util::JsonValue(remote->review_read);
       object["remote"] = util::JsonValue(std::move(remote_object));
     }
   }

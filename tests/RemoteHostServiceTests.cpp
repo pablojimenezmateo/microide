@@ -1761,6 +1761,15 @@ void TestOpenFolderOnHostEditsTheHostTree() {
       compare::BranchReviewStateService& review = WorkspaceShellTestAccess::CurrentProjectState(shell).branch_review;
       const compare::BranchReviewTargetIdentity target =
           compare::MakeBranchReviewTargetIdentity(mirror, "origin/main", "HEAD", "origin/main", 1);
+      Expect(WaitUntil(
+                 [&] {
+                   Pump(shell);
+                   const auto snapshot = hosts.SnapshotOf(mirror);
+                   return snapshot.has_value() && snapshot->review_read;
+                 },
+                 std::chrono::seconds(20), std::chrono::milliseconds(10)),
+             "the connect reads the host's review first: a note made before that read lands goes out with the "
+             "merge it starts, not on its own");
       review.SetNote(target, compare::BranchReviewNoteScope::File, mirror / "agent.c", std::nullopt, "noted on this machine");
       hosts.ReviewChanged(mirror);
       for (int i = 0; i < 20; ++i) {
