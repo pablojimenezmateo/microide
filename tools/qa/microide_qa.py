@@ -3013,6 +3013,15 @@ class App:
         if timeline := interleave_timeline(self.actions, tail.splitlines()):
             (folder / "timeline.txt").write_text(timeline)
         (folder / "machine.txt").write_text(machine_pressure())
+        # On Wayland the compositor decides what the window gets: a close the
+        # app logs as "the window manager closed the window" says why only here,
+        # and the run's work tree holding it is removed at the end.
+        compositor_log = self.work / "weston.log"
+        if self.wayland and compositor_log.is_file():
+            with open(compositor_log, "rb") as log:
+                log.seek(0, os.SEEK_END)
+                log.seek(max(0, log.tell() - 64 * 1024))
+                (folder / "weston-log.txt").write_bytes(log.read())
         self._write_state_snapshot(folder)
         if self.recording and self._trace_dir is not None:
             # Which of the run's traces holds this finding, and how far into it.

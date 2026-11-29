@@ -54,5 +54,28 @@ class UndecodableRecordEvidenceTests(unittest.TestCase):
             self.assertEqual((folder / "undecodable-config.bak").read_bytes(), b"MIDE\x00older")
 
 
+
+class CompositorLogEvidenceTests(unittest.TestCase):
+    def test_a_wayland_finding_keeps_what_the_compositor_said(self) -> None:
+        # qa-wayland at 73bf206d4: two flows ended with "the window manager closed
+        # the window", and weston.log went with the run's work tree.
+        for wayland in (True, False):
+            with tempfile.TemporaryDirectory() as work:
+                (Path(work) / "weston.log").write_text("[12:00] kiosk-shell: closing unresponsive client\n")
+                app = q.App(binary=Path("/bin/true"), work=Path(work), display="wayland:mqa-wl" if wayland else ":0",
+                            size=(800, 600), env={})
+                app.shots = Path(work) / "shots"
+                app.log_path = Path(work) / "microide.log"
+                app.log_path.write_text("")
+                app.alive = lambda: False  # type: ignore[method-assign]
+                with mock.patch.object(type(app), "wayland", new_callable=mock.PropertyMock, return_value=wayland):
+                    app._write_finding("crash", [q.Finding("crash", "microide exited (0)")])
+                folder = next(app.shots.glob("finding-*"))
+                kept = folder / "weston-log.txt"
+                self.assertEqual(kept.is_file(), wayland)
+                if wayland:
+                    self.assertIn("closing unresponsive client", kept.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
