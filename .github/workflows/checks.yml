@@ -41,8 +41,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config ccache lld git \
             libpcre2-dev liblua5.4-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
@@ -146,8 +146,8 @@ jobs:
 
       - name: Install build and QA dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config ccache lld git \
             libpcre2-dev liblua5.4-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
@@ -196,8 +196,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config ccache lld git clang \
             libpcre2-dev liblua5.4-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
@@ -243,8 +243,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config ccache lld git \
             libpcre2-dev liblua5.4-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
@@ -288,8 +288,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config ccache lld git clang \
             libpcre2-dev liblua5.4-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
@@ -331,8 +331,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config ccache lld git \
             clang llvm \
             libpcre2-dev liblua5.4-dev libfreetype-dev libharfbuzz-dev \
@@ -380,8 +380,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
             build-essential cmake ninja-build pkg-config ccache lld git \
             libpcre2-dev liblua5.4-dev libfreetype-dev libharfbuzz-dev \
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
@@ -423,8 +423,8 @@ jobs:
         run: |
           deb="$(ls build/microide_*_amd64.deb)"
           docker run --rm -v "$PWD:/w" -w /w ubuntu:24.04 bash -euxc '
-            apt-get update -qq
-            apt-get install -y --no-install-recommends ./'"$deb"'
+            apt-get -o Acquire::Retries=5 update -qq
+            apt-get -o Acquire::Retries=5 install -y --no-install-recommends ./'"$deb"'
             SDL_VIDEODRIVER=dummy microide --version
           '
 
