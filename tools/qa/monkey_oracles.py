@@ -194,6 +194,10 @@ class DataOracle:
         # mismatch that does not replay still says how the two sides differ.
         self.evidence: dict[str, bytes] = {}
         self.untitled_evidence: dict[str, bytes] = {}
+        # The `persistence` query's last answer to wait_staged: kept with the
+        # kill's documents (kill-documents.json), so a flush that never staged
+        # says whether it stayed armed, unsettled or failing.
+        self.last_staging: dict[str, Any] = {}
         # How each kill at a named crash point ended, for the run's summary:
         # `hit:<site>` (the app killed itself there) or `missed` (the trigger
         # passed no such boundary). An oracle that only ever missed checked
@@ -558,7 +562,7 @@ class DataOracle:
         by_first = {_doc_key(d): d for d in restored}
         after = [by_first.get(_doc_key(d), d) for d in after] + \
                 [d for d in restored if _doc_key(d) not in {_doc_key(a) for a in after}]
-        self.last_kill = {"before": before, "after": after}
+        self.last_kill = {"before": before, "after": after, "staging": self.last_staging}
         # The files a dirty buffer was saved to before the kill, by the file they
         # resolve to: back clean, and its file holds what it came back with. An
         # autosave (`after_delay`, or one the trigger's edit set off) may write every
@@ -732,11 +736,14 @@ class DataOracle:
     def wait_staged(self, limit_s: float) -> bool | None:
         """Polls the `persistence` query until it answers staged: True when it did,
         False when it never did within `limit_s`, None from a binary that predates
-        the query (a replay against an older build), which keeps the plain sleep."""
+        the query (a replay against an older build), which keeps the plain sleep.
+        Its last answer stays in `last_staging`: which of armed, settled and
+        writeFailing kept it from staged is the evidence a timeout needs."""
         deadline = time.monotonic() + limit_s
         while True:
             try:
-                if self.app.query("persistence").get("staged"):
+                self.last_staging = self.app.query("persistence")
+                if self.last_staging.get("staged"):
                     return True
             except q.QaFailure as failure:
                 if "unknown query" in str(failure):

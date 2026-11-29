@@ -2114,10 +2114,12 @@ class Kill9ProcedureTests(unittest.TestCase):
 
     def test_a_flush_that_never_stages_is_a_finding_and_an_old_binary_is_not(self):
         app = self.app()
-        app.persistence = {"staged": False}
-        _, found, _ = self.run_kill(app)
+        app.persistence = {"staged": False, "armed": False, "settled": True, "writeFailing": True}
+        oracle, found, _ = self.run_kill(app)
         self.assertIn("the crash-safety flush did not stage the unsaved buffers within 20s of quiet "
                       "(the `persistence` query never answered staged)", found)
+        # Soak 5fae008f5eb2: which condition held it back is the evidence.
+        self.assertEqual(oracle.last_kill["staging"], app.persistence)
         app = self.app()
         app.persistence = monkey_oracles.q.QaFailure("unknown query \"persistence\"")
         _, found, _ = self.run_kill(app)
@@ -2133,7 +2135,7 @@ class Kill9ProcedureTests(unittest.TestCase):
         self.assertEqual(oracle.last_kill_state, app.work / "kill-state")
         self.assertEqual((app.work / "kill-state" / "projects" / "session").read_text(), "record")
         self.assertFalse((app.work / "kill-state" / "stale").exists(), "the previous kill's copy is replaced")
-        self.assertEqual(set(oracle.last_kill), {"before", "after"})
+        self.assertEqual(set(oracle.last_kill), {"before", "after", "staging"})
         self.assertIn("/p/b/y.txt", [doc["path"] for doc in oracle.last_kill["before"]])
         app = _RelaunchingApp()
         oracle, _, _ = self.run_kill(app)
