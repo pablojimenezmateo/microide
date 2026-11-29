@@ -183,6 +183,28 @@ def mirror_hashes(mirror: Path) -> dict[str, str]:
             for p in mirror.rglob("*") if p.is_file() and ".git/" not in p.as_posix()}
 
 
+def choose_again(remote: dict, action: str, chosen_again: bool) -> bool:
+    """Whether a fault-matrix resolve cell picks its side again: the fault
+    interrupted the first pick (the conflict is still up) and the link is back.
+    A pick while the host is unreachable fails by design and leaves the conflict
+    (MirrorSyncEngine::ResolveNow), and the cell picks again only once: picked
+    mid-outage, it waited out its 120 s on a conflict nothing would settle.
+
+    >>> choose_again({"conflicts": 1, "state": "ready"}, "resolve", False)
+    True
+    >>> choose_again({"conflicts": 1, "state": "reconnecting"}, "resolve", False)
+    False
+    >>> choose_again({"conflicts": 1, "state": "ready"}, "resolve", True)
+    False
+    >>> choose_again({"conflicts": 0, "state": "ready"}, "resolve", False)
+    False
+    >>> choose_again({"conflicts": 1, "state": "ready"}, "push", False)
+    False
+    """
+    return action == "resolve" and not chosen_again and bool(remote.get("conflicts")) \
+        and remote.get("state") == "ready"
+
+
 def wait_for(pred, timeout: float, every: float = 0.25):
     t0 = time.monotonic()
     while time.monotonic() - t0 < timeout:
@@ -1025,6 +1047,12 @@ class Suite:
                     if not ready:
                         self.record(cell + ".starts-ready", False, msg)
                         continue
+                    if leftover := self.remote().get("conflicts"):
+                        # A cell before this one left a conflict: this cell's own
+                        # would be indistinguishable from it, and every later cell
+                        # failed behind it.
+                        self.record(cell + ".starts-clean", False, f"{leftover} conflict(s) left from before")
+                        continue
                     app.send("open", EDIT_FILE); app.send("focus", "editor"); app.settle(0.3)
                     if action == "resolve":
                         app.send("remote-disconnect", host.name); app.settle(1.0)
@@ -1055,8 +1083,7 @@ class Suite:
                         mirror_lines = path.read_text(errors="replace").splitlines() if path.exists() else []
                         r = self.remote()
                         seen.update(remote=r, host=host_lines[:2], mirror=mirror_lines[:2])
-                        if r.get("conflicts") and action == "resolve" and not seen.get("chosen_again"):
-                            # The resolution the fault interrupted, chosen again.
+                        if choose_again(r, action, bool(seen.get("chosen_again"))):
                             seen["chosen_again"] = True
                             app.send("remote-resolve-all", side)
                             return None
