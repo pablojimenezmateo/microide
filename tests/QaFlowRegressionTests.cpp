@@ -1137,6 +1137,52 @@ void TestATabGhostOverANarrowerStripStaysInsideIt() {
                       "dropping it in the middle strip");
 }
 
+void TestATabGhostOverAShorterStripStaysInsideIt() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("first.txt", "first\n", 640, 300);
+  for (int split = 0; split < 4; ++split) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-down"), "split-down should run");
+  }
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "five panes stacked in a short window");
+  std::vector<SDL_FRect> tabs;
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    if (entry["kind"].AsString() != "tab") {
+      continue;
+    }
+    const auto& r = entry["rect"].AsArray();
+    tabs.push_back(SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                             static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
+  }
+  std::sort(tabs.begin(), tabs.end(), [](const SDL_FRect& a, const SDL_FRect& b) { return a.h > b.h; });
+  Expect(tabs.size() == 5, "one tab in each of the five panes");
+  if (tabs.size() != 5) {
+    return;
+  }
+  const SDL_FRect source = tabs.front();
+  const SDL_FRect target = tabs.back();
+  Expect(target.h < source.h, "a pane's strip is shorter than a whole tab (the case under test)");
+  const float x0 = source.x + source.w / 2.0f;
+  const float y0 = source.y + source.h / 2.0f;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(x0, y0),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x0, y0)}),
+                      "pressing a whole tab");
+  const float x1 = target.x + target.w + 40.0f;
+  const float y1 = target.y + target.h / 2.0f;
+  for (int step = 1; step <= 6; ++step) {
+    const float x = x0 + (x1 - x0) * static_cast<float>(step) / 6.0f;
+    const float y = y0 + (y1 - y0) * static_cast<float>(step) / 6.0f;
+    SDL_Event motion = MouseMotionEvent(x, y);
+    motion.motion.state = SDL_BUTTON_LMASK;
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {motion}),
+                        "dragging the tab over the short strip, step " + std::to_string(step));
+  }
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x1, y1)}),
+                      "dropping it in the short strip");
+}
+
 void TestAPanelShownMaximizedTakesTheKeyboardAtOnce() {
   for (const bool by_wake : {true, false}) {
     FlowFixture fixture("notes.txt", "notes\n");
@@ -9934,6 +9980,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAPointerOnAToastHoversNoMenuRowBeneathIt);
   AddTest(tests, "QaFlowRegression/ATabGhostOverANarrowerStripStaysInsideIt",
           TestATabGhostOverANarrowerStripStaysInsideIt);
+  AddTest(tests, "QaFlowRegression/ATabGhostOverAShorterStripStaysInsideIt",
+          TestATabGhostOverAShorterStripStaysInsideIt);
   AddTest(tests, "QaFlowRegression/APointerMovingOntoAToastUnlightsTheMenuRowItLeft",
           TestAPointerMovingOntoAToastUnlightsTheMenuRowItLeft);
   AddTest(tests, "QaFlowRegression/APointerMovingOntoAToastUnlightsTheTabItLeft",
