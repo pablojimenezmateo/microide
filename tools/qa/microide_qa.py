@@ -3246,9 +3246,11 @@ _STEPPING_KEYS = {"Left", "Right", "KP_Left", "KP_Right"}
 # same way. The toolbar over chrome (a banner, the find widget, a panel button)
 # is still a collision: those do not move out from under it.
 _FLOATS_OVER_CONTENT = ("button:debug-toolbar/",)
-# A diff's collapsed-lines bar ("Show all", "Show 20 more") is a row of the
-# compare's content like a lens is of the editor's (soak 4df2b07d4b82).
-_EDITOR_CONTENT_PREFIXES = ("button:lens/", "button:compare/context-")
+# A diff's collapsed-lines bar ("Show all", "Show 20 more"), a hunk's review
+# and comment buttons and a note's are rows of the compare's content, as a lens
+# is of the editor's (soak 4df2b07d4b82); its header buttons are not.
+_EDITOR_CONTENT_PREFIXES = ("button:lens/", "button:compare/context-", "button:compare/hunk-",
+                            "button:compare/note-")
 
 
 def _floats_over(a: str, b: str) -> bool:

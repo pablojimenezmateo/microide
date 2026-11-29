@@ -40,6 +40,17 @@ class OverlapOracleTests(unittest.TestCase):
                  ("button:debug-toolbar/continue", [1246, 104, 26, 26]))
         self.assertEqual(self.overlaps(ui), [])
 
+    def test_the_debug_toolbar_floats_over_a_diffs_hunk_and_note_rows(self) -> None:
+        # Soak 4df2b07d4b82 again on 971aa93de: a hunk's "toggle reviewed" and a
+        # note's edit button are rows of the diff that scroll with it too.
+        for row in ("button:compare/hunk-1/toggle-reviewed", "button:compare/hunk-1/comment",
+                    "button:compare/note-0/edit"):
+            ui = _ui((row, [657, 191, 116, 16]), ("button:debug-toolbar/continue", [667, 174, 26, 26]))
+            self.assertEqual(self.overlaps(ui), [], row)
+        ui = _ui(("button:compare/previous-change", [657, 191, 116, 16]),
+                 ("button:debug-toolbar/continue", [667, 174, 26, 26]))
+        self.assertEqual(len(self.overlaps(ui)), 1, "the diff's header buttons do not scroll: still a collision")
+
     def test_two_lenses_on_each_other_still_are(self) -> None:
         ui = _ui(("button:lens/a", [10, 10, 100, 16]), ("button:lens/b", [50, 12, 100, 16]))
         self.assertEqual(len(self.overlaps(ui)), 1)
