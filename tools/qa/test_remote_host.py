@@ -49,6 +49,34 @@ class ContentSetTests(unittest.TestCase):
         # as a copy are all as the sync defines them.
         self.assertEqual(self.diff(), [])
 
+    def _submodule(self) -> None:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        source = self.host.parent / "sub-source"
+        _write(source / "sub.txt", "in the submodule\n")
+        _write(source / ".gitignore", "*.log\n")
+        for args in (("init", "-q", "-b", "main"), ("add", "-A"),
+                     ("-c", "user.name=qa", "-c", "user.email=qa@example.com", "commit", "-q", "-m", "sub")):
+            subprocess.run(["git", "-C", str(source), *args], check=True, env=env)
+        subprocess.run(["git", "-C", str(self.host), "-c", "protocol.file.allow=always", "submodule", "add", "-q",
+                        str(source), "qa-sub"], check=True, env=env)
+        _write(self.mirror / "qa-sub" / "sub.txt", "in the submodule\n")
+        _write(self.mirror / "qa-sub" / ".gitignore", "*.log\n")
+        _write(self.mirror / ".gitmodules", (self.host / ".gitmodules").read_text())
+
+    def test_a_checked_out_submodules_files_are_the_hosts(self) -> None:
+        # Soak cf7d5083ef32: the server lists a checked-out submodule with its own
+        # ls-files (WorkspaceTree::ListGitRepository) and the mirror holds
+        # qa-sub/sub.txt; the oracle's one ls-files saw only the gitlink.
+        self._submodule()
+        self.assertEqual(self.diff(), [])
+        _write(self.host / "qa-sub" / "new.txt", "made on the host\n")
+        self.assertEqual(self.diff(), ["qa-sub/new.txt"])
+
+    def test_a_file_a_submodule_ignores_is_not_owed_to_the_host(self) -> None:
+        self._submodule()
+        _write(self.mirror / "qa-sub" / "run.log", "local\n")
+        self.assertEqual(self.diff(), [])
+
     def test_an_ignored_file_in_the_mirror_is_not_owed_to_the_host(self) -> None:
         _write(self.mirror / "build" / "local.o", "x\n")
         self.assertEqual(self.diff(), [])

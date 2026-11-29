@@ -98,19 +98,68 @@ def _git_paths(root: Path, *args: str, stdin: str | None = None) -> set[str]:
     return {p for p in result.stdout.split("\0") if p}
 
 
+MAX_SUBMODULE_DEPTH = 4  # WorkspaceTree.cpp's kMaxSubmoduleDepth
+
+
+def _repository_paths(root: Path, prefix: str = "", depth: int = 0,
+                      submodules: list[str] | None = None) -> set[str]:
+    """What the server lists for the repository at `root`
+    (WorkspaceTree::ListGitRepository): its tracked and untracked-but-not-ignored
+    paths, and in place of each checked-out submodule's gitlink, that submodule's
+    own listing, MAX_SUBMODULE_DEPTH levels down. A nested repository ls-files
+    reports with a trailing slash (untracked) is not descended. Each submodule's
+    path goes into `submodules`."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                            capture_output=True, text=True, env=env, timeout=60).stdout.split("\0")
+    out: set[str] = set()
+    for raw in listed:
+        path = raw.rstrip("/")
+        if not path:
+            continue
+        full = f"{prefix}/{path}" if prefix else path
+        checkout = root / path
+        if not raw.endswith("/") and depth < MAX_SUBMODULE_DEPTH and checkout.is_dir() \
+                and not checkout.is_symlink() and os.path.lexists(checkout / ".git"):
+            if submodules is not None:
+                submodules.append(full)
+            out.add(full)
+            out |= _repository_paths(checkout, full, depth + 1, submodules)
+            continue
+        out.add(full)
+    return out
+
+
+def _ignored(root: Path, paths: list[str], submodules: list[str]) -> set[str]:
+    """Which of `paths` (relative to `root`) their own repository ignores: one
+    inside a submodule is asked of that submodule, which the superproject's
+    check-ignore refuses to answer for."""
+    owners: dict[str, list[str]] = {}
+    for path in paths:
+        owner = max((s for s in submodules if path.startswith(s + "/")), key=len, default="")
+        owners.setdefault(owner, []).append(path[len(owner) + 1:] if owner else path)
+    ignored: set[str] = set()
+    for owner, relative in owners.items():
+        found = _git_paths(root / owner if owner else root, "check-ignore", "--stdin", "-z",
+                           stdin="\0".join(relative) + "\0")
+        ignored |= {f"{owner}/{p}" if owner else p for p in found}
+    return ignored
+
+
 def content_set(host_root: Path, mirror: Path) -> tuple[dict[str, str], dict[str, str]]:
     """Both sides of a remote project as the sync defines it
     (dev-docs/design/remote-projects.md, "Content set, decided on the server"):
-    the host's tracked and untracked-but-not-ignored files, and every mirror file
-    the host's ignore rules would not exclude (one created in the editor is owed
-    to the host; an ignored one never syncs). {relative path: fingerprint}."""
-    host_paths = _git_paths(host_root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    the host's tracked and untracked-but-not-ignored files, checked-out
+    submodules' included, and every mirror file the host's ignore rules would not
+    exclude (one created in the editor is owed to the host; an ignored one never
+    syncs). {relative path: fingerprint}."""
+    submodules: list[str] = []
+    host_paths = _repository_paths(host_root, submodules=submodules)
     mirror_paths = {path.relative_to(mirror).as_posix() for path in mirror.rglob("*")
                     if (path.is_file() or path.is_symlink())
                     and path.relative_to(mirror).parts[0] != ".git"}
     only_mirror = sorted(mirror_paths - host_paths)
-    ignored = _git_paths(host_root, "check-ignore", "--stdin", "-z",
-                         stdin="\0".join(only_mirror) + "\0") if only_mirror else set()
+    ignored = _ignored(host_root, only_mirror, submodules) if only_mirror else set()
     host = {p: f for p in host_paths if (f := _fingerprint(host_root / p)) is not None}
     # A host file that is there but cannot be read (mode 000, the outside world's
     # chmod): the sync reports it unreadable and leaves the mirror's last copy
