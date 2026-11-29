@@ -1333,9 +1333,18 @@ class RemoteConvergenceTests(unittest.TestCase):
         oracle = self.oracle or monkey_oracles.RemoteConvergence(app, self.mirror, self.host, "remote-open host:/root")
         oracle.app = app
         self.slept = []
+        # A clock that moves only when the oracle sleeps: with the real one a slow
+        # runner passed the shrunk deadline before the poll after a reconnect, and
+        # CI reported "did not settle" for a project that settled on that poll.
+        clock = [0.0]
+
+        def sleep(seconds):
+            self.slept.append(seconds)
+            clock[0] += seconds
         with mock.patch.dict(sys.modules, {"remote_host": fake_host}), \
                 mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 0.0001), \
-                mock.patch.object(monkey_oracles.time, "sleep", self.slept.append):
+                mock.patch.object(monkey_oracles.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(monkey_oracles.time, "sleep", sleep):
             found = oracle.check()
         self.assertTrue(all(kind == "remote" for kind, _ in found), found)
         return oracle, app, [message for _, message in found]
