@@ -1239,6 +1239,12 @@ class Monkey:
         before, self._ime_buffer = self._ime_buffer, None
         if before is None:
             return
+        # The commit or cancel comes after this check, so a composition the app
+        # took is still in flight here. With none, the keys in between were
+        # ordinary keys (a replay of a run recorded before `compose edit` could
+        # be refused sends them whatever the app answered).
+        if not self.app.query("ui").get("composing", True):
+            return
         now = self.app.query("buffer")
         if now.get("kind") == "editor" and now.get("path") == before.get("path") \
                 and now.get("revision") != before.get("revision"):

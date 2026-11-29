@@ -147,6 +147,7 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
   object["focus"] = util::JsonValue(std::string(ControlUiFocusName(state.surface.focus)));
   object["textInput"] = util::JsonValue(std::string(ControlUiTextInputName(
       operations.text_input ? operations.text_input() : context.text_input.active_surface)));
+  object["composing"] = util::JsonValue(!context.text_input.composition.text.empty());
 
   util::JsonObject sidebar;
   sidebar["visible"] = util::JsonValue(HasArea(layout->sidebar));

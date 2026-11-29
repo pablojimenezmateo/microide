@@ -162,6 +162,16 @@ void TestTheComposeCommandIsRefusedWhereNoTextInputTakesIt() {
          "and nothing is composed or typed");
 }
 
+void TestTheUiQuerySaysWhetherACompositionIsInFlight() {
+  EditorFixture fixture("ab\n");
+  WorkspaceShell& shell = fixture.shell;
+  Expect(!TestAccess::ControlUi(shell)["composing"].AsBool(), "no composition at first");
+  shell.HandleEvent(EditingEvent("\xe3\x81\x8b", 0, 1));
+  Expect(TestAccess::ControlUi(shell)["composing"].AsBool(), "the ui query says one is in flight");
+  shell.HandleEvent(EditingEvent("", 0, 0));
+  Expect(!TestAccess::ControlUi(shell)["composing"].AsBool(), "and that it ended");
+}
+
 void TestCompositionDoesNotSwallowChords() {
   EditorFixture fixture("ab\n");
   WorkspaceShell& shell = fixture.shell;
@@ -227,6 +237,8 @@ void RegisterImeCompositionTests(std::vector<TestCase>& tests) {
           TestSpaceConvertsTheCompositionRatherThanTypingIntoTheBuffer);
   AddTest(tests, "ImeComposition/TheComposeCommandIsRefusedWhereNoTextInputTakesIt",
           TestTheComposeCommandIsRefusedWhereNoTextInputTakesIt);
+  AddTest(tests, "ImeComposition/TheUiQuerySaysWhetherACompositionIsInFlight",
+          TestTheUiQuerySaysWhetherACompositionIsInFlight);
   AddTest(tests, "ImeComposition/DoesNotSwallowChords", TestCompositionDoesNotSwallowChords);
   AddTest(tests, "ImeComposition/ConversionKeysWorkNormallyWithoutAComposition",
           TestConversionKeysWorkNormallyWithoutAComposition);

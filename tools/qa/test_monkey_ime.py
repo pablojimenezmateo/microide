@@ -15,6 +15,8 @@ class _Recorder:
         self.composes = True
 
     def query(self, verb, args=None):
+        if verb == "ui":
+            return {"composing": self.composes}
         return {"kind": "editor", "path": "/p/a.txt", "revision": self.revision}
 
     def record_external(self, row) -> None:
@@ -62,6 +64,17 @@ class ImeSourceTests(unittest.TestCase):
             monkey.ime_action()
             self.assertFalse(any(kind == "key" for kind, _ in monkey.app.sent),
                              f"seed {seed}: a key with no composition held: {monkey.app.sent}")
+
+    def test_an_edit_with_no_composition_held_is_not_the_compositions(self) -> None:
+        # The replay of 50f38fe4e1e3 re-sent the recorded BackSpace though the
+        # app now refuses the `compose edit` before it; the edit it made is the
+        # editor's.
+        replayed = _monkey(7)
+        replayed.app.composes = False
+        replayed.replay_oracle({"oracle": "ime-begin"})
+        replayed.app.revision = 2
+        replayed.replay_oracle({"oracle": "ime-end"})
+        replayed._report.assert_not_called()
 
     def test_the_check_is_recorded_so_a_replay_runs_it_where_the_run_did(self) -> None:
         # Every IME signature read "0 of N replays": the comparison lived inside
