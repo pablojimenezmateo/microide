@@ -1295,6 +1295,7 @@ SyntaxState StateForFiletype(std::string_view filetype) {
 }
 
 void CompileDefinition(std::uint32_t definition_id) {
+  std::shared_lock<std::shared_mutex> lock(RegistryMutex());
   EnsureDefinitionCompiled(GetRegistry(), definition_id);
 }
 

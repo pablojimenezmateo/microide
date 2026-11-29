@@ -1,10 +1,12 @@
 #include "TestSupport.h"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "editor/RuntimeSyntaxRegistry.h"
@@ -269,6 +271,23 @@ void TestNonAsciiLineKeepsUnicodeWordBoundaries() {
   Expect(RenderWordKinds("int") == "KKK", "the keyword rule fires on a bare keyword line");
 }
 
+void TestAPrewarmCompileRacesNoReload() {
+  ScopedGoldGrammar grammar;
+  const std::uint32_t id = microide::editor::runtime_syntax::StateForFiletype("goldskip").definition_id;
+  std::atomic<bool> stop{false};
+  std::thread worker([&] {
+    while (!stop.load()) {
+      microide::editor::runtime_syntax::CompileDefinition(id);
+    }
+  });
+  for (int i = 0; i < 500; ++i) {
+    ReloadDefinitions({ScopedGoldGrammar::MakeGoldDefinition()});
+  }
+  stop = true;
+  worker.join();
+  ExpectKinds("\"a\"", "SSS");
+}
+
 }
 
 
@@ -318,6 +337,7 @@ void TestSyntaxHighlighterRandomLinesKeepPerByteCoverage() {
 }
 
 void RegisterRuntimeSyntaxSkipTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RuntimeSyntaxSkip/APrewarmCompileRacesNoReload", TestAPrewarmCompileRacesNoReload);
   AddTest(tests, "RuntimeSyntaxSkip/RandomLinesKeepPerByteCoverage",
           TestSyntaxHighlighterRandomLinesKeepPerByteCoverage);
   AddTest(tests, "RuntimeSyntaxSkip/AsciiAndUnicodeCompilationsAgreeOnAsciiInput",
