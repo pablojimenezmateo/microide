@@ -4929,10 +4929,16 @@ void TestWorkspaceShellLayoutMemoTracksEveryInput() {
   expect_moved("a bottom panel height change");
   WorkspaceShellTestAccess::SetStatusBarVisible(shell, false);
   expect_moved("hiding the status bar");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "set-setting debug.enabled true"),
+         "the debug pane is debugging's: it is laid out only while debugging is on");
   WorkspaceShellTestAccess::SetDebugPaneVisible(shell, true);
   expect_moved("showing the debug pane");
   WorkspaceShellTestAccess::SetDebugPaneWidth(shell, 400.0f);
   expect_moved("a debug pane width change");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "set-setting debug.enabled false"), "debugging off");
+  expect_moved("turning debugging off, which hides the debug pane");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "set-setting debug.enabled true"), "debugging on");
+  expect_moved("turning it back on, which brings the pane back");
   WorkspaceShellTestAccess::SetLayoutModeOverride(shell, LayoutModeInputs::Override::Compact);
   expect_moved("forcing the compact layout mode");
   WorkspaceShellTestAccess::SetLayoutModeOverride(shell, LayoutModeInputs::Override::Auto);

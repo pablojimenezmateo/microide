@@ -576,6 +576,23 @@ void TestNarrowingTheIndentWidthRepaintsADiffsIndentGuides() {
   }
 }
 
+void TestHidingTheRightPaneRepaintsItsDivider() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.cpp", "alpha\nbeta\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting debug.enabled true"), "debugging is on");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "debugging on");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "the right pane opens");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the right pane shown");
+  Expect(TestAccess::CurrentLayout(fixture.shell).right_pane.w > 0.0f, "the right pane has room");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting debug.enabled false"), "debugging is off");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
+                      "the frame after debugging is turned off, which hides the right pane and its divider");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting debug.enabled true"), "debugging is on again");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the frame that brings them back");
+}
+
 void TestAFocusMoveByTheMaximizedPanelRulePaintsTheRingInItsFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -10268,6 +10285,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestNarrowingTheIndentWidthRepaintsADiffsIndentGuides);
   AddTest(tests, "QaFlowRegression/ChangingTheTabSizeRepaintsAMergesTabbedText",
           TestChangingTheTabSizeRepaintsAMergesTabbedText);
+  AddTest(tests, "QaFlowRegression/HidingTheRightPaneRepaintsItsDivider", TestHidingTheRightPaneRepaintsItsDivider);
   AddTest(tests, "QaFlowRegression/LeavingAFindToggleOverTheSidebarRepaintsIt",
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
 }
