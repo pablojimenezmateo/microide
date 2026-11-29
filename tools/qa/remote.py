@@ -1610,10 +1610,15 @@ class Suite:
             plugins.mkdir(parents=True, exist_ok=True)
             shutil.copytree(REPO / "plugins" / "cpp-lsp", plugins / "cpp-lsp", dirs_exist_ok=True)
             app.settle(0.5)
+            before = max((n.get("seq", 0) for n in self.recent_notifs()), default=0)
             reply = app.send("plugins-reload")
             # The reload runs on the plugin worker; its summary arrives as a toast.
-            toast, dt = wait_for(lambda: next((n["message"] for n in self.notifs()
-                                               if "Loaded 1 plugin" in n["message"]), None), 10, 0.25)
+            # From `recent`, by posting number, like F's reconnecting row: a toast
+            # gone before the next poll answers is only ever seen there (the
+            # qa-remote slow-link run at 01b6c3be7 missed it once in 10 s).
+            toast, dt = wait_for(lambda: next((n["message"] for n in self.recent_notifs()
+                                               if n.get("seq", 0) > before and "Loaded 1 plugin" in n["message"]),
+                                              None), 10, 0.25)
             self.record("H.cpp-lsp-plugin-loaded", toast is not None,
                         f"{reply} toast={toast!r} after {dt:.1f}s")
             app.settle(1.0)
