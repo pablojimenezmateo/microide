@@ -655,6 +655,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteCompose(const std::v
       return reject(std::string(kUsage));
     }
     composition(text, *start, *length);
+    if (!context_.CompositionInFlight()) {
+      return reject("nothing here takes a composition: no text input is active");
+    }
     return DispatchResult::Handled;
   }
   if (verb == "commit" && !text.empty()) {

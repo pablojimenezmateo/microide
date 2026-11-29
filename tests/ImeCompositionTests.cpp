@@ -150,6 +150,18 @@ void TestSpaceConvertsTheCompositionRatherThanTypingIntoTheBuffer() {
          "once it is committed, space types a space again, got: " + fixture.viewport().SerializeText());
 }
 
+void TestTheComposeCommandIsRefusedWhereNoTextInputTakesIt() {
+  EditorFixture fixture("ab\n");
+  WorkspaceShell& shell = fixture.shell;
+  TestAccess::ShowTreeSidebar(shell);
+  TestAccess::SetFocusSidebar(shell);
+  const auto reply = TestAccess::ExecuteControlCommand(shell, "compose edit 0 1 \xe3\x81\x8b");
+  Expect(!reply.ok, "with the keyboard on the file tree no text input is active, so no input method could compose: "
+                    "compose edit says so instead of answering ok");
+  Expect(TestAccess::TextComposition(shell).text.empty() && fixture.viewport().SerializeText() == "ab\n",
+         "and nothing is composed or typed");
+}
+
 void TestCompositionDoesNotSwallowChords() {
   EditorFixture fixture("ab\n");
   WorkspaceShell& shell = fixture.shell;
@@ -213,6 +225,8 @@ void RegisterImeCompositionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ImeComposition/SwallowsItsConversionKeys", TestCompositionSwallowsItsConversionKeys);
   AddTest(tests, "ImeComposition/SpaceConvertsTheCompositionRatherThanTypingIntoTheBuffer",
           TestSpaceConvertsTheCompositionRatherThanTypingIntoTheBuffer);
+  AddTest(tests, "ImeComposition/TheComposeCommandIsRefusedWhereNoTextInputTakesIt",
+          TestTheComposeCommandIsRefusedWhereNoTextInputTakesIt);
   AddTest(tests, "ImeComposition/DoesNotSwallowChords", TestCompositionDoesNotSwallowChords);
   AddTest(tests, "ImeComposition/ConversionKeysWorkNormallyWithoutAComposition",
           TestConversionKeysWorkNormallyWithoutAComposition);

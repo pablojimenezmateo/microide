@@ -1658,6 +1658,10 @@ void WorkspaceActionContext::InjectInputEvent(const SDL_Event& event, SDL_Keymod
   util::InvokeIfSet(operations_.inject_input_event, event, modifiers);
 }
 
+bool WorkspaceActionContext::CompositionInFlight() const {
+  return operations_.composition_in_flight && operations_.composition_in_flight();
+}
+
 bool WorkspaceActionContext::ShowHoverAtCaret() {
   return operations_.show_hover_at_caret && operations_.show_hover_at_caret();
 }

@@ -1204,8 +1204,8 @@ class Monkey:
     def ime_action(self) -> str:
         """An input method at work (the control channel's compose command, which
         sends SDL's text-editing events): a few composition updates, a key the
-        composition takes in between (once it has started: before that a key
-        is typing), then a commit, a cancel, or the composition left in flight
+        composition takes in between (once the app holds one: before that, or
+        where no text input takes it, a key is typing), then a commit, a cancel, or the composition left in flight
         for whatever comes next. Nothing may reach the buffer before the
         commit."""
         self.app.record_external({"oracle": "ime-begin"})
@@ -1215,8 +1215,11 @@ class Monkey:
         for end in range(1, len(reading) + 1):
             if self.rng.random() < 0.6 or end == len(reading):
                 start = self.rng.randint(0, end - 1)
-                self.app.send_line(f"compose edit {start} {self.rng.randint(0, end - start)} {reading[:end]}")
-                composing = True
+                reply = self.app.send_line(f"compose edit {start} {self.rng.randint(0, end - start)} {reading[:end]}")
+                # Refused where no text input is active (a code-actions list up,
+                # the keyboard on the tree): no input method composes there, and
+                # a key sent then is the editor's own, not the composition's.
+                composing = bool(reply.get("ok", False))
             if composing and self.rng.random() < 0.15:
                 self.app.key(self.rng.choice(["Left", "Right", "BackSpace", "space", "Down"]))
         self.app.record_external({"oracle": "ime-end"})

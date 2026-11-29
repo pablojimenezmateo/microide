@@ -661,6 +661,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 dispatch_injected(event);
                 held = previous;
               },
+          .composition_in_flight = [this]() { return !context_.text_input.composition.text.empty(); },
           .show_hover_at_caret =
               [this]() {
                 const editor::TextViewport* viewport = ActiveEditableViewport();

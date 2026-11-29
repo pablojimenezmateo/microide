@@ -499,7 +499,10 @@ The last four are the agent-facing ones (ported 2026-10-07 from the never-merged
   text-editing event, through the window's real input path), `compose commit
   <text>` types the converted text and ends the composition, and `compose
   cancel` drops it. The text may hold spaces; nothing reaches the buffer until
-  the commit.
+  the commit. `compose edit` is refused ("nothing here takes a composition")
+  where no text input is active -- the keyboard on the tree, a code-actions
+  list up -- as no input method composes there; a key sent then is an ordinary
+  key.
 
 Agent navigation commands: `reveal <path> <line[:col]>` opens the file, puts the
 caret on the 1-based line and centres it (a large file still loading lands there

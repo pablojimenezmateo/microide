@@ -12,6 +12,7 @@ class _Recorder:
         self.sent: list[tuple[str, str]] = []
         self.recorded: list[dict] = []
         self.revision = 1
+        self.composes = True
 
     def query(self, verb, args=None):
         return {"kind": "editor", "path": "/p/a.txt", "revision": self.revision}
@@ -21,7 +22,7 @@ class _Recorder:
 
     def send_line(self, line, timeout=15.0, record=True):
         self.sent.append(("line", line))
-        return {}
+        return {"ok": self.composes}
 
     def key(self, name):
         self.sent.append(("key", name))
@@ -50,6 +51,17 @@ class ImeSourceTests(unittest.TestCase):
             self.assertFalse(any(kind == "key" for kind, _ in sent[:first_edit]),
                              f"seed {seed}: a key before the composition started: {sent}")
             monkey._report.assert_not_called()
+
+    def test_no_key_goes_out_where_the_app_refuses_the_composition(self) -> None:
+        # Soak 50f38fe4e1e3: a code-actions list was up, so no text input was
+        # active and `compose edit` composed nothing; the BackSpace sent next was
+        # the editor's and the check booked its edit against the composition.
+        for seed in range(300):
+            monkey = _monkey(seed)
+            monkey.app.composes = False
+            monkey.ime_action()
+            self.assertFalse(any(kind == "key" for kind, _ in monkey.app.sent),
+                             f"seed {seed}: a key with no composition held: {monkey.app.sent}")
 
     def test_the_check_is_recorded_so_a_replay_runs_it_where_the_run_did(self) -> None:
         # Every IME signature read "0 of N replays": the comparison lived inside
