@@ -588,6 +588,8 @@ bool WorkspaceActionContext::OpenOptionalArgumentPicker(ActionId id) {
       }
       return OpenHostPick(title, spec->command_name);
     }
+    case ActionId::RemoteOpenFolder:
+      return OpenRecentRemoteFolderPick();
     default:
       return false;
   }
@@ -694,6 +696,29 @@ bool WorkspaceActionContext::OpenHostPick(std::string_view title, std::string_vi
                                   .primary_label = std::move(host)});
   }
   services_.quick_pick.Open(QuickPickService::CommandChoices(std::string(title), "hosts", std::move(items)));
+  return true;
+}
+
+bool WorkspaceActionContext::OpenRecentRemoteFolderPick() {
+  RemoteHostService* hosts = RemoteHosts();
+  if (hosts == nullptr) {
+    return false;
+  }
+  const std::vector<project::ProjectId> recent = hosts->RecentFolders();
+  if (recent.empty()) {
+    return false;
+  }
+  std::vector<QuickPickItem> items;
+  items.reserve(recent.size() + 1);
+  for (const project::ProjectId& id : recent) {
+    items.push_back(QuickPickItem{.value = "remote-open " + QuoteCommandArg(id.Location()),
+                                  .primary_label = id.Label(),
+                                  .secondary_label = id.Location()});
+  }
+  items.push_back(QuickPickItem{.value = "remote-open",
+                                .primary_label = "Enter a host and folder\u2026",
+                                .secondary_label = "[user@]host[:port]:/path"});
+  services_.quick_pick.Open(QuickPickService::CommandChoices("Open Folder on Host", "folders", std::move(items)));
   return true;
 }
 

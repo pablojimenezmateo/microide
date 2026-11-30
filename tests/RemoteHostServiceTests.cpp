@@ -13,6 +13,7 @@
 #include "workspace/git/BranchReviewStateBridge.h"
 #include "workspace/persistence/RoamingReview.h"
 #include "workspace/FileUri.h"
+#include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/services/AssistService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -1373,6 +1374,31 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
     });
     Expect(WorkspaceShellTestAccess::OverlayVisible(shell) && pick.title == "Remove Mirror" && listed,
            "Remove Mirror… lists the closed mirror among " + std::to_string(pick.items.size()));
+    SDL_Event escape{};
+    escape.type = SDL_EVENT_KEY_DOWN;
+    escape.key.key = SDLK_ESCAPE;
+    (void)shell.HandleEvent(escape);
+  }
+  Expect(WorkspaceShellTestAccess::ExecuteMenuAction(shell, ActionId::RemoteOpenFolder),
+         "Open Folder on Host runs from the menu");
+  {
+    const auto& pick = WorkspaceShellTestAccess::QuickPick(shell);
+    Expect(WorkspaceShellTestAccess::OverlayVisible(shell) && pick.title == "Open Folder on Host" &&
+               pick.items.size() >= 2 && pick.items.front().primary_label == "app" &&
+               pick.items.front().secondary_label == target + ":" + (host_root.string()) &&
+               pick.items.front().value == "remote-open " + workspace::QuoteCommandArg(target + ":" + host_root.string()) &&
+               pick.items.back().value == "remote-open",
+           "it lists the recent remote folder first and ends with typing one in, among " +
+               std::to_string(pick.items.size()));
+    SDL_Event escape{};
+    escape.type = SDL_EVENT_KEY_DOWN;
+    escape.key.key = SDLK_ESCAPE;
+    (void)shell.HandleEvent(escape);
+  }
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open") &&
+             WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
+         "the pick's last row, remote-open without a folder, opens the host and folder prompt");
+  {
     SDL_Event escape{};
     escape.type = SDL_EVENT_KEY_DOWN;
     escape.key.key = SDLK_ESCAPE;

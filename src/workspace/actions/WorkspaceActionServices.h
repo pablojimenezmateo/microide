@@ -457,6 +457,7 @@ class WorkspaceActionContext {
   bool OpenArgumentPicker(ActionId id);
   bool OpenOptionalArgumentPicker(ActionId id);
   bool OpenHostPick(std::string_view title, std::string_view command_line);
+  bool OpenRecentRemoteFolderPick();
   bool OpenFileHistoryPick(const std::vector<project::remote::FileVersionHistory::Version>& versions,
                            std::string_view file_name);
   bool OpenWorktreePick();

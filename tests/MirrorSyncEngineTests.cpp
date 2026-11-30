@@ -125,6 +125,18 @@ void TestMirrorRecordsChangedOnHost() {
   const auto* doomed = find("doomed.txt");
   Expect(doomed != nullptr && doomed->kind == Kind::Deleted, "a host delete is listed");
   Expect(session.engine->status().host_changes >= 3, "the status counts them");
+  const auto announced = session.engine->HostChangesSince(0);
+  Expect(announced.files == 3 && !announced.more, "since nothing was announced, all three are new");
+  Expect(session.engine->HostChangesSince(announced.through).files == 0,
+         "once announced, the same changes are not new again");
+  WriteFile(session.host / "later.txt", "l\n");
+  session.Sync();
+  const auto later = session.engine->HostChangesSince(announced.through);
+  Expect(later.files == 1 && !later.more,
+         "one more change on the host is one new file, not the list's running total of " +
+             std::to_string(session.engine->status().host_changed_files));
+  std::filesystem::remove(session.host / "later.txt");
+  session.Sync();
 
   std::filesystem::remove(session.host / "new.txt");
   session.Sync();
@@ -135,6 +147,15 @@ void TestMirrorRecordsChangedOnHost() {
   session.engine->ClearHostChanges();
   Expect(session.engine->HostChanges().empty() && session.engine->status().host_changes == 0,
          "Clear empties the list");
+
+  const std::uint64_t before_flood = session.engine->HostChangesSince(0).through;
+  for (std::size_t i = 0; i <= remote::MirrorSyncEngine::kMaxHostChanges; ++i) {
+    WriteFile(session.host / ("flood-" + std::to_string(i) + ".txt"), "f\n");
+  }
+  session.Sync();
+  const auto flood = session.engine->HostChangesSince(before_flood);
+  Expect(flood.files == remote::MirrorSyncEngine::kMaxHostChanges && flood.more,
+         "past the list's cap the tally says there were more, not the cap as an exact count");
 }
 
 void TestMirrorKeepsEveryReplacedVersionOfAFile() {

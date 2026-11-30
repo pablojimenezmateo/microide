@@ -2086,7 +2086,10 @@ holding every remote verb that needs no typed argument with the prefix dropped -
 Open Folder on Host…; Show Status, Show Changed on Host, Show Host Server Log;
 Forward a Port…, Stop Forwarding a Port…; Reconnect, Disconnect, Stop Host Server;
 Remove Mirror… -- dimmed, never hidden, while there is nothing for them to act on
-(the File menu no longer carries an Open Folder on Host twin); the host's status
+(the File menu no longer carries an Open Folder on Host twin). Open Folder on Host…
+run without a folder lists the recent remote folders in a pick, most recent first,
+ending with *Enter a host and folder…* for the typed `[user@]host[:port]:/path`
+prompt; with no recent remote folder it opens that prompt directly. The host's status
 segment, which opens that menu (§ 7.4); the Terminal menu
 (`New Local Terminal`, `Remote: Open Local Terminal` / `remote-local-terminal`,
 under New Terminal: a shell on this machine, prefixed `local · `, offered only in a
@@ -2266,7 +2269,10 @@ is unusable when agents rewrite hundreds at a time. Only a change to a file the
 user has **open and dirty** notifies individually, because only that one needs a
 decision. Everything else is counted: remote changes are summarized at most once
 every 30 seconds as *"41 files changed on host"* with a **Show** action opening
-§ 7.9, and a burst that triggers the § 6.3 resync path reports once as the branch
+§ 7.9. The count is the files changed since the previous summary, never the running
+total of the Changed on Host list: that list is capped at 2000 entries, and a total
+would repeat "2000 files changed" on every later edit once one large pull filled it.
+A summary past the cap says *"Over 2000 files"*. A burst that triggers the § 6.3 resync path reports once as the branch
 or resync event rather than as its contents.
 
 ### 7.7 Conflict flow

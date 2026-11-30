@@ -813,9 +813,20 @@ void MirrorSyncEngine::RecordHostChangeLocked(const std::string& path, HostChang
         oldest = candidate;
       }
     }
+    evicted_host_change_sequence_ = std::max(evicted_host_change_sequence_, oldest->second.sequence);
     host_changes_.erase(oldest);
   }
   status_.host_changed_files = host_changes_.size();
+}
+
+MirrorSyncEngine::HostChangeTally MirrorSyncEngine::HostChangesSince(std::uint64_t sequence) const {
+  std::lock_guard lock(mutex_);
+  HostChangeTally tally{.more = evicted_host_change_sequence_ > sequence, .through = host_change_sequence_};
+  for (const auto& [path, change] : host_changes_) {
+    (void)path;
+    tally.files += change.sequence > sequence ? 1 : 0;
+  }
+  return tally;
 }
 
 std::vector<MirrorSyncEngine::HostChange> MirrorSyncEngine::HostChanges() const {

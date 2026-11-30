@@ -6646,8 +6646,15 @@ void TestTheRemoteSegmentOpensTheRemoteMenu() {
   if (row) {
     (void)fixture.Click(*row);
     Expect(!TestAccess::MenuBarOpen(fixture.shell), "running a row should close the menu");
-    Expect(!TestAccess::ControlUi(fixture.shell)["modal"].IsNull(),
-           "Open Folder on Host… should open the host prompt");
+    const auto& recents = TestAccess::RecentProjects(fixture.shell);
+    if (std::any_of(recents.begin(), recents.end(), [](const auto& id) { return id.IsRemote(); })) {
+      Expect(TestAccess::OverlayVisible(fixture.shell) &&
+                 TestAccess::QuickPick(fixture.shell).title == "Open Folder on Host",
+             "with recent remote folders, Open Folder on Host… should offer them");
+    } else {
+      Expect(!TestAccess::ControlUi(fixture.shell)["modal"].IsNull(),
+             "Open Folder on Host… should open the host prompt");
+    }
   }
 }
 

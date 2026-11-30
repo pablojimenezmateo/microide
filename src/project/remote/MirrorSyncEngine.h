@@ -78,6 +78,11 @@ class MirrorSyncEngine {
     std::uint64_t sequence = 0;
   };
   static constexpr std::size_t kMaxHostChanges = 2000;
+  struct HostChangeTally {
+    std::size_t files = 0;
+    bool more = false;
+    std::uint64_t through = 0;
+  };
 
   struct Callbacks {
     std::function<void()> changed;
@@ -136,6 +141,7 @@ class MirrorSyncEngine {
   std::vector<Conflict> ConflictDetails() const;
   void ApproveHeldDeletes();
   std::vector<HostChange> HostChanges() const;
+  HostChangeTally HostChangesSince(std::uint64_t sequence) const;
   void ClearHostChanges();
   void FetchPreviousCopy(std::string path, HostCopyDone done);
   std::vector<FileVersionHistory::Version> FileVersions(std::string_view path) const;
@@ -237,6 +243,7 @@ class MirrorSyncEngine {
   std::uint64_t set_aside_serial_ = 0;
   std::unordered_map<std::string, HostChange> host_changes_;
   std::uint64_t host_change_sequence_ = 0;
+  std::uint64_t evicted_host_change_sequence_ = 0;
   FileVersionHistory history_;
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;

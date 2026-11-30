@@ -216,6 +216,7 @@ class RemoteHostService {
   };
   std::vector<ForwardedPort> ForwardedPorts() const;
   std::vector<project::ProjectId> RemovableMirrors() const;
+  std::vector<project::ProjectId> RecentFolders() const;
   static bool HasMirrorOnDisk(const project::ProjectId& id);
 
  private:
@@ -234,6 +235,7 @@ class RemoteHostService {
     std::vector<std::string> blocked_rows;
     std::size_t seen_host_changes = 0;
     std::optional<std::chrono::steady_clock::time_point> host_changes_announced;
+    std::uint64_t announced_host_change_sequence = 0;
     std::uint64_t pending_revision = 0;
     editor::WelcomeRemoteStatus status_block;
     std::vector<project::remote::ServerTerminal> unclaimed_terminals;

@@ -410,13 +410,19 @@ void RemoteHostService::PublishHostChanges(const std::filesystem::path& tree, Pr
       (entry.host_changes_announced.has_value() && now - *entry.host_changes_announced < kAnnounceEvery)) {
     return;
   }
+  const remote::MirrorSyncEngine::HostChangeTally tally =
+      entry.project->engine().HostChangesSince(entry.announced_host_change_sequence);
+  if (tally.files == 0) {
+    return;
+  }
   entry.host_changes_announced = now;
-  const std::size_t count = sync.host_changed_files;
+  entry.announced_host_change_sequence = tally.through;
   operations_.notify(NotificationService::Request{
       .tone = NotificationService::Tone::Info,
       .key = "remote.changes." + tree.string(),
-      .message = std::to_string(count) + (count == 1 ? " file" : " files") + " changed on " +
-                 entry.host + InProject(entry.host, entry.host_root),
+      .message = (tally.more ? "Over " : "") + std::to_string(tally.files) +
+                 (tally.files == 1 && !tally.more ? " file" : " files") + " changed on " + entry.host +
+                 InProject(entry.host, entry.host_root),
       .actions = {NotificationAction{.label = "Show",
                                      .id = ActionId::RemoteShowHostChanges,
                                      .args = {tree.string()}}},
@@ -1649,6 +1655,18 @@ std::vector<project::ProjectId> RemoteHostService::RemovableMirrors() const {
       .open_generation = open_generation_,
       .any = !mirrors.empty()};
   return mirrors;
+}
+
+std::vector<project::ProjectId> RemoteHostService::RecentFolders() const {
+  std::vector<project::ProjectId> folders;
+  if (operations_.recent_projects) {
+    for (const project::ProjectId& id : operations_.recent_projects()) {
+      if (id.IsRemote()) {
+        folders.push_back(id);
+      }
+    }
+  }
+  return folders;
 }
 
 bool RemoteHostService::StopServer(std::string_view host) {
