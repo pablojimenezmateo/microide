@@ -1246,8 +1246,12 @@ class Monkey:
         if not self.app.query("ui").get("composing", True):
             return
         now = self.app.query("buffer")
+        # An edit leaves the buffer modified. A revision that moved under a
+        # buffer still clean is the file arriving from disk: a load that
+        # finished or a reload after an external write (soak ea7db6f5327a, a
+        # 50 MB file opened 175 ms before the composition).
         if now.get("kind") == "editor" and now.get("path") == before.get("path") \
-                and now.get("revision") != before.get("revision"):
+                and now.get("revision") != before.get("revision") and now.get("dirty", True):
             self._report(label, [("state", f"an IME composition changed {Path(before.get('path') or '').name} "
                                            "before it was committed")])
 

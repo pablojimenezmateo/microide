@@ -12,12 +12,13 @@ class _Recorder:
         self.sent: list[tuple[str, str]] = []
         self.recorded: list[dict] = []
         self.revision = 1
+        self.dirty = True
         self.composes = True
 
     def query(self, verb, args=None):
         if verb == "ui":
             return {"composing": self.composes}
-        return {"kind": "editor", "path": "/p/a.txt", "revision": self.revision}
+        return {"kind": "editor", "path": "/p/a.txt", "revision": self.revision, "dirty": self.dirty}
 
     def record_external(self, row) -> None:
         self.recorded.append(row)
@@ -91,6 +92,22 @@ class ImeSourceTests(unittest.TestCase):
         replayed._report.assert_called_once()
         self.assertIn("an IME composition changed a.txt before it was committed",
                       replayed._report.call_args.args[1][0][1])
+
+    def test_a_file_that_arrives_from_disk_during_a_composition_is_not_its_edit(self) -> None:
+        # Soak ea7db6f5327a, every sighting a huge<n>.txt: the 50 MB file was
+        # opened just before the composition and its load landed inside it.
+        monkey = _monkey(7)
+        monkey.app.dirty = False
+        monkey.replay_oracle({"oracle": "ime-begin"})
+        monkey.app.revision = 2
+        monkey.replay_oracle({"oracle": "ime-end"})
+        monkey._report.assert_not_called()
+
+        monkey.replay_oracle({"oracle": "ime-begin"})
+        monkey.app.revision = 3
+        monkey.app.dirty = True
+        monkey.replay_oracle({"oracle": "ime-end"})
+        monkey._report.assert_called_once()
 
 
 if __name__ == "__main__":
