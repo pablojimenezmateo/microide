@@ -527,6 +527,22 @@ committed `terminal_scroll_long_output` baseline once sat at 29,643 p50
 allocations against a live ~2,221, which fabricates a huge phantom improvement.
 Prefer a same-session A/B against a `main` worktree.
 
+### `ResizeWindow` does not change the width a frame is laid out at
+
+`PumpFrames` and `PumpPartialFrame` render at a fixed 1920x1080, so a phase that
+calls `ResizeWindow` and pumps a frame delivers the resize event and nothing more:
+the editor keeps its columns (188 before and after, measured 2026-12-01) and no
+width-dependent table is rebuilt. `moby.resize_at_end` and the other resize phases
+measure the event, not a relayout.
+
+To measure a width change, change a pane's width inside the fixed frame.
+`editor_soft_wrap_large_file_width_change` toggles the sidebar and asserts through
+`EditorEnsureWrappedRowLayoutsRebuilds` that every toggle rebuilt the wrapped-row
+table, so the phase fails loudly if it stops measuring the rebuild. It is advisory
+(`baseline_gated = false`): its first numbers were taken with the soak running
+(50 MB of 345-character lines, RelWithDebInfo+lto: 125 ms to enable wrap, 520 ms
+for eight width changes, 65 ms each). Promote it with a baseline from a quiet box.
+
 ### Standalone vs full-suite gaps are a lead, not a known artifact
 
 **Since 2026-08-07 each scenario runs in its OWN CHILD PROCESS** (`--no-isolate`

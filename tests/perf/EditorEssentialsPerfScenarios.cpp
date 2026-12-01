@@ -647,22 +647,28 @@ void RunEditorSaveNormalization(ScenarioContext& context) {
   context.PumpFrames(1);
 }
 
-void RunEditorSaveLargeBuffer(ScenarioContext& context) {
+std::filesystem::path WriteFiftyMegabyteFixture(const char* scenario_name, const std::string& line) {
   std::error_code ec;
-  const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "microide_perf_save_large";
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path(ec) / (std::string("microide_perf_") + scenario_name);
   std::filesystem::create_directories(dir, ec);
   const std::filesystem::path file = dir / "large.txt";
   {
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    std::string line(120, 'x');
-    line.back() = '\n';
-    for (int i = 0; i < 50 * 1024 * 1024 / 120; ++i) {
+    for (std::size_t i = 0; i < std::size_t{50} * 1024 * 1024 / line.size(); ++i) {
       out << line;
     }
   }
   if (!std::filesystem::exists(file, ec)) {
-    throw std::runtime_error("editor_save_large_buffer: could not write the fixture");
+    throw std::runtime_error(std::string(scenario_name) + ": could not write the fixture");
   }
+  return file;
+}
+
+void RunEditorSaveLargeBuffer(ScenarioContext& context) {
+  std::string line(120, 'x');
+  line.back() = '\n';
+  const std::filesystem::path file = WriteFiftyMegabyteFixture("editor_save_large_buffer", line);
   (void)context.Open("tests/perf/fixtures/small_project");
   context.OpenTab(file);
   context.PumpFrames(2);
@@ -674,7 +680,64 @@ void RunEditorSaveLargeBuffer(ScenarioContext& context) {
   });
   context.SettleFileWrites();
   context.PumpFrames(1);
-  std::filesystem::remove_all(dir, ec);
+  std::error_code ec;
+  std::filesystem::remove_all(file.parent_path(), ec);
+}
+
+void RunEditorSoftWrapLargeFileWidthChange(ScenarioContext& context) {
+  static constexpr char kScenario[] = "editor_soft_wrap_large_file_width_change";
+  std::string line = "00000000 ";
+  for (int i = 0; i < 6; ++i) {
+    line += "lorem ipsum dolor sit amet, consectetur adipiscing elit ";
+  }
+  line += '\n';
+  const std::filesystem::path file = WriteFiftyMegabyteFixture(kScenario, line);
+  (void)context.Open("tests/perf/fixtures/small_project");
+  context.OpenTab(file);
+  context.PumpFrames(2);
+  const std::size_t line_count = context.ActiveViewport().line_count();
+  if (line_count < 100000) {
+    throw std::runtime_error(std::string(kScenario) + ": the fixture did not load (" +
+                             std::to_string(line_count) + " lines)");
+  }
+
+  context.Measure("soft_wrap_large_file.enable_wrap", [&] {
+    context.SetSetting("editor.wrap", "word");
+    context.PumpFrames(1);
+  });
+  if (!context.ActiveViewport().soft_wrap()) {
+    throw std::runtime_error(std::string(kScenario) + ": editor.wrap=word did not reach the viewport");
+  }
+  if (context.ActiveViewport().visual_line_count() < line_count + line_count / 2) {
+    throw std::runtime_error(std::string(kScenario) + ": the lines did not wrap");
+  }
+
+  static constexpr int kWidthChanges = 8;
+  const std::uint64_t rebuilds_before = microide::util::ReadPerformanceCounter(
+      microide::util::PerfCounterId::EditorEnsureWrappedRowLayoutsRebuilds);
+  bool toggled = true;
+  context.Measure("soft_wrap_large_file.width_change_frames", [&] {
+    for (int i = 0; i < kWidthChanges; ++i) {
+      toggled = context.ExecuteCommand("sidebar-toggle") && toggled;
+      context.PumpFrames(1);
+    }
+  });
+  if (!toggled) {
+    throw std::runtime_error(std::string(kScenario) + ": sidebar-toggle failed");
+  }
+  const std::uint64_t rebuilds = microide::util::ReadPerformanceCounter(
+                                     microide::util::PerfCounterId::EditorEnsureWrappedRowLayoutsRebuilds) -
+                                 rebuilds_before;
+  if (rebuilds < kWidthChanges) {
+    throw std::runtime_error(std::string(kScenario) + ": " + std::to_string(kWidthChanges) +
+                             " width changes rebuilt the wrapped-row table " +
+                             std::to_string(rebuilds) + " times; the phase no longer measures the rebuild");
+  }
+
+  context.SetSetting("editor.wrap", "off");
+  context.PumpFrames(1);
+  std::error_code ec;
+  std::filesystem::remove_all(file.parent_path(), ec);
 }
 
 void RunSettingsChangeManyTabs(ScenarioContext& context) {
@@ -1294,6 +1357,12 @@ const ScenarioRegistration g_perf_editor_save_large_buffer({Scenario{
     .name = "editor_save_large_buffer",
     .smoke = false,
     .run = RunEditorSaveLargeBuffer,
+}});
+const ScenarioRegistration g_perf_editor_soft_wrap_large_file_width_change({Scenario{
+    .name = "editor_soft_wrap_large_file_width_change",
+    .smoke = false,
+    .baseline_gated = false,
+    .run = RunEditorSoftWrapLargeFileWidthChange,
 }});
 const ScenarioRegistration g_perf_editor_indent_detect_open({Scenario{
     .name = "editor_indent_detect_open",
