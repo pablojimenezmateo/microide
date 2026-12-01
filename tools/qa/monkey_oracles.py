@@ -1319,6 +1319,7 @@ class Liveness:
 
 _FRAME_LINE = re.compile(r"microide redraw frame: frame=(\d+) reason=(\S+) requested=(\S+) rendered=(\S+) "
                          r".*? elapsed=([0-9.]+) ms")
+_FRAME_PHASE = re.compile(r" (prepare|verify|present)=([0-9.]+)")
 
 
 class FrameLatency:
@@ -1326,7 +1327,13 @@ class FrameLatency:
     app's redraw trace (`microide redraw frame: ... elapsed=N ms`): the time
     between the input and the picture, which an answer's latency (Liveness)
     does not see when the slow part is the paint. One finding per run per frame
-    reason; the redraw trace before it is the evidence."""
+    reason; the redraw trace before it is the evidence.
+
+    The time the redraw verifier took (`verify=`, a second full render and a
+    pixel compare that only a QA run pays, inside a partial frame's `elapsed`)
+    is not the frame's: three quarters of the slow frames the soak filed were
+    partial ones (soak 7668ea621386). The evidence names where the rest went
+    (`prepare=`, `present=`; what is left is the paint)."""
 
     def __init__(self, app: q.App, budget: float = 0.5):
         self.app = app
@@ -1346,14 +1353,23 @@ class FrameLatency:
         lines = text.splitlines()
         for index, line in enumerate(lines):
             match = _FRAME_LINE.search(line)
-            if match is None or float(match.group(5)) <= self.budget_ms:
+            if match is None:
+                continue
+            phases = {name: float(ms) for name, ms in _FRAME_PHASE.findall(line)}
+            took = float(match.group(5)) - phases.get("verify", 0.0)
+            if took <= self.budget_ms:
                 continue
             reason = match.group(2)
             if reason in self.reported:
                 continue
             self.reported.add(reason)
-            self.evidence = {"frame-latency.txt": "\n".join(lines[max(0, index - 40):index + 1]).encode() + b"\n"}
-            return [("latency", f"a {reason} frame took {float(match.group(5)):.0f} ms to prepare and paint "
+            paint = took - phases.get("prepare", 0.0) - phases.get("present", 0.0)
+            where = (f"{took:.0f} ms of the frame's own: prepare {phases['prepare']:.0f}, paint {paint:.0f}, "
+                     f"present {phases.get('present', 0.0):.0f}; the redraw verifier's "
+                     f"{phases.get('verify', 0.0):.0f} ms not counted\n") if "prepare" in phases else ""
+            self.evidence = {"frame-latency.txt": "\n".join(lines[max(0, index - 40):index + 1]).encode() + b"\n"
+                             + where.encode()}
+            return [("latency", f"a {reason} frame took {took:.0f} ms to prepare and paint "
                                 f"({match.group(3)} requested, {match.group(4)} rendered; budget "
                                 f"{self.budget_ms:.0f} ms)")]
         return []

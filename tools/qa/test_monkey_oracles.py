@@ -880,6 +880,22 @@ class FrameLatencyTest(unittest.TestCase):
         app.log += self.frame(3, 900.0)
         self.assertEqual(oracle.check(), [], "a second slow frame of the same reason is not filed again")
 
+    def test_the_redraw_verifiers_time_is_not_the_frames(self) -> None:
+        # Soak 7668ea621386: `elapsed` of a partial frame includes the QA verifier's
+        # second full render and pixel compare.
+        app = self.FakeApp()
+        oracle = monkey_oracles.FrameLatency(app, budget=0.5)
+        oracle.budget_ms = 500.0
+        oracle.check()
+        app.log += self.frame(1, 900.0).rstrip("\n") + " mono=1.000 prepare=20.00 verify=700.00 present=30.00\n"
+        self.assertEqual(oracle.check(), [], "200 ms of its own: within the budget")
+        app.log += self.frame(2, 1500.0).rstrip("\n") + " mono=2.000 prepare=600.00 verify=700.00 present=50.00\n"
+        found = oracle.check()
+        self.assertEqual([kind for kind, _ in found], ["latency"])
+        self.assertIn("took 800 ms", found[0][1])
+        self.assertIn(b"prepare 600, paint 150, present 50; the redraw verifier's 700 ms not counted",
+                      oracle.evidence["frame-latency.txt"])
+
 
 class InvariantOracleTests(unittest.TestCase):
     def app(self, answers):

@@ -768,6 +768,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
     util::PerformanceTrace::Scope prepare_scope("Application::WorkspacePrepareFrame");
     frame_token = workspace_shell_.PrepareFrameOnce(renderer_, width, height);
   }
+  const Uint64 prepare_ns = SDL_GetTicksNS() - render_start;
   if (const workspace::RenderInvalidation prepared =
           workspace_shell_.ConsumePendingRenderInvalidation();
       prepared_only && scene_texture_ready && scene_texture_.valid()) {
@@ -820,7 +821,8 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
                                           .rendered_clip_count = 0,
                                           .frame_index = frame_index_,
                                           .reason = "fallback-full",
-                                          .elapsed_ns = SDL_GetTicksNS() - render_start});
+                                          .elapsed_ns = SDL_GetTicksNS() - render_start,
+                                          .prepare_ns = prepare_ns});
   };
   if (scene_texture_ready) {
     if (!SDL_SetRenderTarget(renderer_, scene_texture_.texture())) {
@@ -876,6 +878,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
     }
 
     SDL_SetRenderClipRect(renderer_, nullptr);
+    const Uint64 verify_start = SDL_GetTicksNS();
     if (redraw_verifier_.enabled() && presentation.has_value() && !full_redraw && !dirty_rects.empty()) {
       redraw_verifier_.Verify(
           renderer_, scene_texture_.texture(), RenderPresentationOf(*presentation),
@@ -899,10 +902,13 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
       }
     }
     SDL_SetRenderTarget(renderer_, nullptr);
+    const Uint64 present_start = SDL_GetTicksNS();
+    const Uint64 verify_ns = present_start - verify_start;
     {
       util::PerformanceTrace::Scope present_scope("Application::PresentRetainedScene");
       PresentRetainedScene();
     }
+    const Uint64 present_ns = SDL_GetTicksNS() - present_start;
     util::AddPerformanceCounter(util::PerfCounterId::RenderFramesRetained);
     scene_texture_.MarkValid();
     if (!full_redraw && util::PerformanceTrace::Enabled() &&
@@ -919,6 +925,9 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
                                           .frame_index = frame_index_,
                                           .reason = reason,
                                           .elapsed_ns = SDL_GetTicksNS() - render_start,
+                                          .prepare_ns = prepare_ns,
+                                          .verify_ns = verify_ns,
+                                          .present_ns = present_ns,
                                           .dirty_bounds = dirty_bounds,
                                           .event_type = std::exchange(frame_event_type_, 0)});
   } else {

@@ -16,6 +16,9 @@ struct RedrawFrameStats {
   std::uint64_t frame_index = 0;
   const char* reason = nullptr;
   Uint64 elapsed_ns = 0;
+  Uint64 prepare_ns = 0;
+  Uint64 verify_ns = 0;
+  Uint64 present_ns = 0;
   SDL_FRect dirty_bounds{};
   std::uint32_t event_type = 0;
 };
