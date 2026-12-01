@@ -1472,10 +1472,16 @@ manifest hash. So:
 ```
 
 - **Connecting** runs `ssh -o BatchMode=yes -S <ctl> -o ControlMaster=auto
-  -o ControlPersist=10m -fN -- <host>`. `BatchMode` makes a passphrase, password or
-  2FA prompt fail fast instead of hanging on a TTY nobody can see. Nothing else is
-  asked of the host: no inbound port, no forwarding, no `sshd_config` change, no
-  root (§ 1).
+  -o ControlPersist=10m -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -fN --
+  <host>`. `BatchMode` makes a passphrase, password or 2FA prompt fail fast instead
+  of hanging on a TTY nobody can see. Nothing else is asked of the host: no inbound
+  port, no forwarding, no `sshd_config` change, no root (§ 1). A master that is
+  already there is reused only after `true` runs through it within 15 s: `-O check`
+  proves the local ssh process answers, not that the network behind it does, and a
+  master whose link died while the laptop slept (or that an earlier run started
+  without `ServerAliveInterval`, and that a still-attached channel keeps out of
+  `ControlPersist`) passes the check while every channel on it hangs. A master that
+  fails the probe is closed with `-O exit` and a new one is opened.
 - **NeedsAuth** opens a terminal tab in the panel running the same command
   *without* `BatchMode` and *with* a pty: the user answers the prompt in the
   terminal they already have, including an unknown host key. The session watches

@@ -446,7 +446,8 @@ std::vector<std::string> RemoteHostSession::SshArgv(bool batch) const {
 
 std::vector<std::string> RemoteHostSession::MasterArgv(bool batch) const {
   std::vector<std::string> argv = SshArgv(batch);
-  argv.insert(argv.end(), {"-o", "ControlMaster=auto", "-o", "ControlPersist=10m", "-fN"});
+  argv.insert(argv.end(), {"-o", "ControlMaster=auto", "-o", "ControlPersist=10m", "-o",
+                           "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-fN"});
   if (batch) {
     argv.insert(argv.end(), {"-E", (control_path().string() + ".log")});
   }
@@ -527,6 +528,37 @@ bool RemoteHostSession::MasterAlive() {
                                              .silence_stderr = true,
                                              .timeout_ms = 10000})
       .success();
+}
+
+bool RemoteHostSession::MasterResponds() {
+  return platform::LocalProcessLauncher()
+      .Run(RemoteArgv("true"),
+           platform::SubprocessOptions{
+               .capture_stdout = false,
+               .capture_stderr = false,
+               .silence_stderr = true,
+               .timeout_ms = static_cast<int>(config_.master_probe_timeout.count())})
+      .success();
+}
+
+void RemoteHostSession::CloseMaster() {
+  std::vector<std::string> argv = SshArgv(true);
+  argv.insert(argv.end(), {"-O", "exit", "--", config_.target.host});
+  (void)platform::LocalProcessLauncher().Run(
+      argv, platform::SubprocessOptions{.capture_stdout = false,
+                                        .capture_stderr = false,
+                                        .silence_stderr = true,
+                                        .timeout_ms = 10000});
+}
+
+bool RemoteHostSession::EnsureMaster(bool reconnecting) {
+  if (MasterAlive()) {
+    if (MasterResponds()) {
+      return true;
+    }
+    CloseMaster();
+  }
+  return BringUpMaster(reconnecting);
 }
 
 bool RemoteHostSession::BringUpMaster(bool reconnecting) {
@@ -630,7 +662,7 @@ bool RemoteHostSession::Attempt(bool reconnecting) {
            "and '/': " + config_.server_socket_dir);
     return false;
   }
-  if (!MasterAlive() && !BringUpMaster(reconnecting)) {
+  if (!EnsureMaster(reconnecting)) {
     return false;
   }
   Report(reconnecting ? State::Reconnecting : State::StartingServer,

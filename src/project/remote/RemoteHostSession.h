@@ -84,6 +84,7 @@ class RemoteHostSession {
     std::chrono::milliseconds max_backoff{30000};
     std::chrono::milliseconds auth_poll{500};
     std::chrono::milliseconds auth_timeout{5 * 60 * 1000};
+    std::chrono::milliseconds master_probe_timeout{15000};
     std::shared_ptr<HostPortForwards> forwards;
   };
 
@@ -124,6 +125,9 @@ class RemoteHostSession {
   void Run();
   bool Attempt(bool reconnecting);
   bool MasterAlive();
+  bool MasterResponds();
+  void CloseMaster();
+  bool EnsureMaster(bool reconnecting);
   bool BringUpMaster(bool reconnecting);
   std::shared_ptr<RemoteServerClient> StartServer(bool* not_installed, bool* incompatible,
                                                   std::string* error);

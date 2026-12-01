@@ -14,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -253,6 +254,38 @@ void TestNeedsAuthWaitsForTheInteractiveMaster() {
   Expect(platform::LocalProcessLauncher().Run(interactive, {}).success(),
          "the user authenticates in the terminal");
   Expect(WaitForState(session, State::Ready), "and the session reaches Ready: " + log.Error());
+}
+
+void Touch(const std::filesystem::path& path) { std::ofstream{path}; }
+
+void TestAMasterWhoseLinkDiedIsReplaced() {
+  FakeHost host;
+  StateLog log;
+  RemoteHostSession::Config config = host.Config();
+  config.master_probe_timeout = std::chrono::milliseconds(500);
+  RemoteHostSession session(std::move(config), log.Listener());
+  const std::vector<std::string> master = session.InteractiveMasterArgv();
+  Expect(std::find(master.begin(), master.end(), "ServerAliveInterval=15") != master.end(),
+         "the master probes its link, so a dead one closes on its own");
+
+  const std::filesystem::path control = session.control_path();
+  std::filesystem::create_directories(control.parent_path());
+  Touch(control);
+  Touch(control.string() + ".dead");
+  session.Connect();
+  Expect(WaitForState(session, State::Ready),
+         "a stale master left by an earlier run is closed and a new one opened: " + log.Error());
+  Expect(!std::filesystem::exists(control.string() + ".dead"), "the dead master is gone");
+
+  Touch(control.string() + ".dead");
+  const auto client = session.connection()->client();
+  client->peer().Fail("the network behind the master went away");
+  Expect(WaitUntil([&] { return log.Saw(State::Reconnecting); }, std::chrono::seconds(10)),
+         "the session notices and reconnects");
+  Expect(WaitForState(session, State::Ready), "through a new master: " + log.Error());
+  Expect(session.connection()->client() != client &&
+             !std::filesystem::exists(control.string() + ".dead"),
+         "the reconnect replaced the master instead of hanging on it");
 }
 
 void TestLinkDeathReconnectsAndTerminalsResume() {
@@ -523,6 +556,8 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
           TestTheClientsOwnServerVariablesDoNotReachTheHost);
   AddTest(tests, "RemoteHostSession/NeedsAuthWaitsForTheInteractiveMaster",
           TestNeedsAuthWaitsForTheInteractiveMaster);
+  AddTest(tests, "RemoteHostSession/AMasterWhoseLinkDiedIsReplaced",
+          TestAMasterWhoseLinkDiedIsReplaced);
   AddTest(tests, "RemoteHostSession/LinkDeathReconnectsAndTerminalsResume",
           TestLinkDeathReconnectsAndTerminalsResume);
   AddTest(tests, "RemoteHostSession/HostProcessSurvivesAReconnectAndEndsOnDisconnect",
