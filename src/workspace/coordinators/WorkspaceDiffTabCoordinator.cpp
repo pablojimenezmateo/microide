@@ -520,6 +520,7 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
         compare.right_viewport.SetReadOnly(false);
       }
       if (!read_ok || !result.left_ok || !result.right_ok) {
+        compare.right_viewport.TraceBufferIo("compare-load-failed");
         if (!right_held) {
           compare.right_editable = false;
           compare.right_view_active = false;
@@ -558,6 +559,7 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
         compare.review_files = std::move(*result.review_files);
         compare.review_file_index = IndexOfReviewFile(compare.review_files, compare.path, state_.root);
       }
+      compare.right_viewport.TraceBufferIo(right_held ? "compare-load-held" : "compare-load");
       AdoptLiveBufferForCompareRightSide(state_.editor_groups, compare,
                                          &compare.right_viewport);
       util::InvokeIfSet(operations_.refresh_compare_tab_derived_state, compare);

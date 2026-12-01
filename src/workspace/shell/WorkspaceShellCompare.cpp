@@ -143,9 +143,10 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
         rebuilt->compare->model.rows.empty()
             ? 0
             : std::min(compare_tab.selected_row, rebuilt->compare->model.rows.size() - 1);
-    AdoptLiveBufferForCompareRightSide(context_.current_project_state.editor_groups,
-                                       *rebuilt->compare, &compare_tab.right_viewport);
   }
+  rebuilt->compare->right_viewport.TraceBufferIo("compare-rebuild");
+  AdoptLiveBufferForCompareRightSide(context_.current_project_state.editor_groups, *rebuilt->compare,
+                                     &compare_tab.right_viewport);
   RefreshCompareTabDerivedState(*rebuilt->compare);
   return rebuilt;
 }

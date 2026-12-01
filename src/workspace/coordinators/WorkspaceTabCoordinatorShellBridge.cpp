@@ -370,8 +370,10 @@ void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion com
               LiveBufferViewOfPath(context_.current_project_state.editor_groups, path);
           live != nullptr) {
         editor_state.viewport = *live;
+        editor_state.viewport.TraceBufferIo("editor-adopt");
       } else {
         editor_state.viewport = std::move(loaded);
+        editor_state.viewport.TraceBufferIo("editor-load");
       }
       ApplyEditorPreferences(editor_state.viewport);
       ApplyDetectedIndentOnOpen(editor_state.viewport);

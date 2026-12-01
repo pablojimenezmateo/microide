@@ -708,6 +708,7 @@ inline bool AdoptLiveBufferForCompareRightSide(const std::vector<EditorGroup>& g
   adopted.ApplyRestoredViewState(right.cursor_line(), right.cursor_column(), right.scroll_line(),
                                  right.horizontal_scroll());
   right = std::move(adopted);
+  right.TraceBufferIo("compare-adopt");
   compare_tab.derived_fingerprint_valid = false;
   return true;
 }
@@ -720,6 +721,7 @@ inline void RepointCompareRightSideToReloadedBuffer(CompareTabState& compare_tab
   restored_view.ApplyRestoredViewState(right.cursor_line(), right.cursor_column(),
                                        right.scroll_line(), right.horizontal_scroll());
   right = std::move(restored_view);
+  right.TraceBufferIo("compare-repoint");
   compare_tab.derived_fingerprint_valid = false;
 }
 

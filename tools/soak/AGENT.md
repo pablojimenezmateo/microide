@@ -80,7 +80,11 @@ only, a failing-first test for every fix, one commit per fix, and a TD entry in
    finding, which label disagrees with which buffer fact; for `data`, which file
    and which bytes (`mismatch-<file>.buffer/.disk/.txt`) and the file's history --
    every read, write, adopted baseline and undo-to-clean the app logged for it
-   (`mismatch-<file>.io.txt`, from `MICROIDE_TRACE_BUFFER_IO`). A `data`
+   (`mismatch-<file>.io.txt`, from `MICROIDE_TRACE_BUFFER_IO`). The same trace
+   names which buffer (`doc=`) each tab took and from where: `editor-load` /
+   `editor-adopt`, `compare-load` / `compare-load-held` / `compare-load-failed`,
+   `compare-rebuild`, `compare-adopt`, `compare-repoint` -- two `doc=` values for
+   one path is a `buffers` invariant finding in the making. A `data`
    signature keys on the file's NAME only, so one signature holds every way that
    file has gone wrong: read the history before assuming the old mechanism; for `undo`, the action list before the sampled undo;
    for `remote`, each side's bytes (`diff-<file>.host/.mirror/.txt`) and every
