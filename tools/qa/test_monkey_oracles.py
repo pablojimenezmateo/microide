@@ -1549,6 +1549,19 @@ class ResourceOracleProcessTests(unittest.TestCase):
         app.query.side_effect = RuntimeError("busy")
         self.assertEqual(monkey_oracles.ResourceOracle(app).sample()["panes"], 0)
 
+    def test_terminal_panes_of_a_project_in_the_background_are_counted(self):
+        # Soak 2d33d0bc377e: 78 `term`, then project-next -- the 70 shells belonged to
+        # the project left behind, and `terminals` listed the active one's 5 only.
+        app = self.app()
+        answers = {"projects": [{"index": 0, "active": False, "terminalPanes": 70},
+                                {"index": 1, "active": True, "terminalPanes": 5}],
+                   "terminals": [{"panes": [1]}] * 5}
+        app.query.side_effect = lambda verb, *args: answers[verb]
+        self.assertEqual(monkey_oracles.ResourceOracle(app).sample()["panes"], 75)
+        answers["projects"] = [{"index": 0, "active": True}]
+        self.assertEqual(monkey_oracles.ResourceOracle(app).sample()["panes"], 5,
+                         "a binary that does not count them answers for the active project")
+
     def test_the_evidence_names_children_descriptors_threads_and_memory(self):
         oracle = monkey_oracles.ResourceOracle(self.app())
         oracle.sample()

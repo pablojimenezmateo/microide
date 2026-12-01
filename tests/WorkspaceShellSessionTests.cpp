@@ -135,6 +135,40 @@ void TestWorkspaceShellTerminalLayoutRevivesAcrossSessions() {
          "terminal.restore_sessions off opens the default terminal only");
 }
 
+void TestWorkspaceShellProjectsQueryCountsEveryProjectsTerminalPanes() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path alpha = temp_dir.path() / "alpha";
+  const std::filesystem::path beta = temp_dir.path() / "beta";
+  WriteFile(alpha / "README.md", "alpha\n");
+  WriteFile(beta / "README.md", "beta\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  std::filesystem::create_directories(home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home",
+                                         temp_dir.path() / "xdg-config-home");
+  WorkspaceShell shell;
+  const auto panes = [&shell] {
+    const util::JsonValue projects = WorkspaceShellTestAccess::ExecuteControlQuery(shell, "projects");
+    std::vector<std::int64_t> counts;
+    for (const util::JsonValue& project : projects.AsArray()) {
+      counts.push_back(project["terminalPanes"].AsInt(-1));
+    }
+    return counts;
+  };
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, alpha, false, false), "alpha opens");
+  const std::int64_t alpha_opened_with = panes().at(0);
+  WorkspaceShellTestAccess::AddTerminalTab(shell);
+  WorkspaceShellTestAccess::AddTerminalTab(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, beta, false, false), "beta opens beside it");
+  const std::int64_t beta_opened_with = panes().at(1);
+  WorkspaceShellTestAccess::AddTerminalTab(shell);
+  const std::vector<std::int64_t> expected{alpha_opened_with + 2, beta_opened_with + 1};
+  Expect(alpha_opened_with >= 0 && beta_opened_with >= 0 && panes() == expected,
+         "a project in the background still names the terminals it keeps running");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "back to alpha");
+  Expect(panes() == expected, "and so does the one just left");
+}
+
 void TestWorkspaceShellProjectSwitchKeepsAMaximizedPanel() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path alpha = temp_dir.path() / "alpha";
@@ -4386,6 +4420,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellProjectSwitchKeepsAMaximizedPanel);
   AddTest(tests, "WorkspaceShell/EveryProjectSwitchKeepsAMaximizedPanel",
           TestWorkspaceShellEveryProjectSwitchKeepsAMaximizedPanel);
+  AddTest(tests, "WorkspaceShell/ProjectsQueryCountsEveryProjectsTerminalPanes",
+          TestWorkspaceShellProjectsQueryCountsEveryProjectsTerminalPanes);
   AddTest(tests, "WorkspaceShell/ShutdownPreservesDistinctWorkspaceProjectRoots",
           TestWorkspaceShellShutdownPreservesDistinctWorkspaceProjectRoots);
 }

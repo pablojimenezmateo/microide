@@ -1268,6 +1268,14 @@ util::JsonValue ControlChannelService::BuildProjects() const {
     project_object["active"] = util::JsonValue(i == catalog.active_index);
     project_object["loaded"] =
         util::JsonValue(i == catalog.active_index || (entry != nullptr && entry->initialized));
+    const ProjectWorkspaceState* state = i == catalog.active_index ? &context_->current_project_state : entry;
+    std::int64_t terminal_panes = 0;
+    if (state != nullptr) {
+      for (const std::unique_ptr<TerminalTabState>& tab : state->terminal_tabs) {
+        terminal_panes += tab != nullptr ? static_cast<std::int64_t>(tab->pane_count()) : 0;
+      }
+    }
+    project_object["terminalPanes"] = util::JsonValue(terminal_panes);
     if (const project::ProjectId::Remote* remote = context_->ProjectCatalogId(i).remote()) {
       project_object["host"] = util::JsonValue(remote->host);
       project_object["hostRoot"] = util::JsonValue(remote->host_root);

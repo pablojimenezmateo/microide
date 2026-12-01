@@ -433,7 +433,9 @@ link last came up -- until then a review change may still go out with that merge
 `state` is the connection's (`disconnected`, `connecting`,
 `needs-auth`, `starting`, `installing`, `reconnecting`, `offline`) or, on a live
 link, `syncing` until the first sync lands and `ready` after. `projects` marks a
-remote entry with `host` and `hostRoot`. A driver waits on `state == "ready"`
+remote entry with `host` and `hostRoot`. Every `projects` entry carries
+`terminalPanes`, the terminal panes that project holds open: a project in the
+background keeps its shells running, and `terminals` lists the active one's only. A driver waits on `state == "ready"`
 instead of reading the sync row's text.
 
 **Editor banner buttons.** A `save` refused because the file changed on disk

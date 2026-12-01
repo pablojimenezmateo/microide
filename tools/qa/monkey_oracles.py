@@ -1180,7 +1180,18 @@ class ResourceOracle:
         return sample
 
     def _terminal_panes(self) -> int:
+        """The terminal panes open in EVERY open project: one left in the background
+        keeps its shells running, and `terminals` answers for the active project
+        alone (soak 2d33d0bc377e: 70 shells of the project just switched away from
+        read as a leak). A binary from before `projects` counted them answers
+        `terminals` only."""
         try:
+            projects = self.app.query("projects")
+            counted = [p["terminalPanes"] for p in projects
+                       if isinstance(p, dict) and isinstance(p.get("terminalPanes"), int)] \
+                if isinstance(projects, list) else []
+            if counted:
+                return sum(counted)
             tabs = self.app.query("terminals")
         except Exception:  # noqa: BLE001 - a busy app: count none, the budgets stay strict
             return 0
