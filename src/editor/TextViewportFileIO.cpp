@@ -245,7 +245,7 @@ void TextViewport::TraceBufferIo(std::string_view event) const {
   if (!BufferIoTraceEnabled() || document_ == nullptr) {
     return;
   }
-  TraceBufferIo(event, SerializeDocumentText());
+  util::Log(BufferIoTraceLine(event));
 }
 
 void TextViewport::TraceBufferIo(std::string_view event, std::string_view bytes) const {
@@ -259,13 +259,31 @@ void TextViewport::TraceBufferIo(std::string_view event, std::size_t size, std::
   if (!BufferIoTraceEnabled() || document_ == nullptr) {
     return;
   }
+  util::Log(BufferIoTraceLine(event, size, sha));
+}
+
+std::string TextViewport::BufferIoTraceLine(std::string_view event) const {
+  if (document_ == nullptr) {
+    return {};
+  }
+  if (document_->lines.ByteSize() > kBufferIoDigestBudgetBytes) {
+    return BufferIoTraceLine(event, document_->lines.ByteSize(), "unhashed");
+  }
+  const std::string bytes = SerializeDocumentText();
+  util::Sha256 sha;
+  sha.Update(bytes);
+  return BufferIoTraceLine(event, bytes.size(), sha.FinishHex().substr(0, 12));
+}
+
+std::string TextViewport::BufferIoTraceLine(std::string_view event, std::size_t size,
+                                            std::string_view sha) const {
   const util::FileSignature& disk = document_->disk_signature;
-  util::Log(std::format(
+  return std::format(
       "microide buffer-io: {} path={} doc={} rev={} dirty={} bytes={} sha={} "
       "disk_exists={} disk_size={} disk_mtime={} disk_racy={}",
       event, document_->path.string(), static_cast<const void*>(document_.get()),
       content_revision(), document_->dirty ? 1 : 0, size, sha,
-      disk.exists ? 1 : 0, disk.size, disk.mtime_ticks, disk.racy ? 1 : 0));
+      disk.exists ? 1 : 0, disk.size, disk.mtime_ticks, disk.racy ? 1 : 0);
 }
 
 bool TextViewport::Save(project::FileWriteGate& gate, std::error_code* error, SaveTransforms transforms) {

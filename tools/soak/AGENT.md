@@ -86,7 +86,9 @@ only, a failing-first test for every fix, one commit per fix, and a TD entry in
    names which buffer (`doc=`) each tab took and from where: `editor-load` /
    `editor-adopt`, `compare-load` / `compare-load-held` / `compare-load-failed`,
    `compare-rebuild`, `compare-adopt`, `compare-repoint` -- two `doc=` values for
-   one path is a `buffers` invariant finding in the making. A `data`
+   one path is a `buffers` invariant finding in the making. A buffer over 1 MiB
+   is traced as `sha=unhashed` with its size: these events run on the main
+   thread, and hashing the 50 MB fixture there was itself a slow frame. A `data`
    signature keys on the file's NAME only, so one signature holds every way that
    file has gone wrong: read the history before assuming the old mechanism; for `undo`, the action list before the sampled undo;
    for `remote`, each side's bytes (`diff-<file>.host/.mirror/.txt`) and every

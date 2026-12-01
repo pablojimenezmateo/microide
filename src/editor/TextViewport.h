@@ -486,8 +486,11 @@ class TextViewport {
   void TraceBufferIo(std::string_view event) const;
   void TraceBufferIo(std::string_view event, std::string_view bytes) const;
   void TraceBufferIo(std::string_view event, std::size_t size, std::string_view sha) const;
+  static constexpr std::size_t kBufferIoDigestBudgetBytes = std::size_t{1} << 20;
+  std::string BufferIoTraceLine(std::string_view event) const;
 
  private:
+  std::string BufferIoTraceLine(std::string_view event, std::size_t size, std::string_view sha) const;
   using SecondaryCaret = TextViewportUndoHistory::SecondaryCaret;
   using ViewState = TextViewportUndoHistory::ViewState;
   using HistoryEntry = TextViewportUndoHistory::Entry;

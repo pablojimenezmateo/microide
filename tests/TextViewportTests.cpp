@@ -4581,6 +4581,25 @@ void TestHighlightCheckpointBackfillServiceRunsOnWorkerThread() {
          "installed worker-computed checkpoints should yield exact multiline comment state");
 }
 
+void TestTextViewportBufferIoTraceHashesOnlyWithinItsBudget() {
+  microide::editor::TextViewport small;
+  small.LoadContent("alpha\nbeta\n", "/tmp/buffer-io-small.txt");
+  const std::string small_line = small.BufferIoTraceLine("probe");
+  Expect(small_line.find("buffer-io: probe path=/tmp/buffer-io-small.txt") != std::string::npos &&
+             small_line.find(" bytes=11 sha=") != std::string::npos &&
+             small_line.find("sha=unhashed") == std::string::npos,
+         "a small document's trace line carries its size and digest: " + small_line);
+
+  microide::editor::TextViewport large;
+  large.LoadContent(std::string(microide::editor::TextViewport::kBufferIoDigestBudgetBytes + 1, 'x'),
+                    "/tmp/buffer-io-large.txt");
+  const std::string large_line = large.BufferIoTraceLine("probe");
+  Expect(large_line.find(" sha=unhashed ") != std::string::npos &&
+             large_line.find(" bytes=" + std::to_string(large.content_bytes()) + " ") != std::string::npos,
+         "a document over the digest budget is traced by size alone, so a trace on the main thread "
+         "never serialises and hashes it: " + large_line.substr(0, 200));
+}
+
 void TestTextViewportOccurrenceSeedSpanUsesWordUnderCaret() {
   TextViewport viewport;
   viewport.LoadContent("aaa name bbb name\n", "/tmp/oc-caret.txt");
@@ -6361,6 +6380,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverRandomHistories",
           TestTextViewportTypingOnTheWidestLineDoesNotRescanTheWidthTable);
   AddTest(tests, "TextViewport/MaxVisualColumnsUpdatesIncrementally",
           TestTextViewportMaxVisualColumnsUpdatesIncrementally);
+  AddTest(tests, "TextViewport/BufferIoTraceHashesOnlyWithinItsBudget",
+          TestTextViewportBufferIoTraceHashesOnlyWithinItsBudget);
   AddTest(tests, "TextViewport/OccurrenceSeedSpanUsesWordUnderCaret",
           TestTextViewportOccurrenceSeedSpanUsesWordUnderCaret);
   AddTest(tests, "TextViewport/OccurrenceSeedSpanUsesTrailingEdgeAdjacentWord",
