@@ -137,6 +137,11 @@ class TextLayout {
            util::GridCellWidth(util::DecodeUtf8Codepoint(text.substr(offset, length)));
   }
 
+  static constexpr std::size_t kWrappedRowBudget = std::size_t{1} << 22;
+  static std::size_t WrapColumnsWithinRowBudget(std::size_t visible_columns, std::size_t content_bytes) {
+    return std::max({visible_columns, std::size_t{1}, content_bytes / kWrappedRowBudget});
+  }
+
   template <typename EmitFn>
   static void WrapLineSegments(std::string_view line_text,
                                std::size_t tab_size,

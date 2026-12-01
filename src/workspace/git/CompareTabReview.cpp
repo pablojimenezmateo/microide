@@ -385,9 +385,11 @@ void EnsureCompareWrapLayout(const CompareTabState& compare_tab,
                              std::size_t right_columns) {
   const std::uint64_t content_key =
       compare_tab.presentation_revision * 0x9E3779B97F4A7C15ull ^ compare_tab.model_revision;
+  const std::size_t left_bytes = compare_tab.left_content != nullptr ? compare_tab.left_content->size() : 0;
   compare_tab.wrap_layout.Ensure(
-      content_key, soft_wrap, left_columns,
-      right_columns, compare_tab.right_viewport.tab_size(),
+      content_key, soft_wrap, editor::TextLayout::WrapColumnsWithinRowBudget(left_columns, left_bytes),
+      editor::TextLayout::WrapColumnsWithinRowBudget(right_columns, compare_tab.right_viewport.content_bytes()),
+      compare_tab.right_viewport.tab_size(),
       CompareTabPresentationRowCount(compare_tab),
       [&compare_tab](std::size_t unit) { return CompareWrapUnitText(compare_tab, unit); });
 }

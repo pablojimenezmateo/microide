@@ -62,8 +62,24 @@ static void TestCompareReviewLabelsRoundTrip() {
          "unknown labels read as the defaults");
 }
 
+void TestCompareWrapLayoutKeepsAHugeSidesRowsWithinBudget() {
+  const std::size_t budget = microide::editor::TextLayout::kWrappedRowBudget;
+  microide::workspace::CompareTabState compare_tab;
+  compare_tab.left_content = microide::compare::MakeCompareText(std::string(3 * budget, 'a'));
+  compare_tab.right_viewport.LoadContent(std::string(5 * budget, 'b'), "/tmp/huge.txt");
+  microide::workspace::EnsureCompareWrapLayout(compare_tab, true, 1, 2);
+  Expect(compare_tab.wrap_layout.active() && compare_tab.wrap_layout.built_left_columns() == 3 &&
+             compare_tab.wrap_layout.built_right_columns() == 5,
+         "a pane too narrow for a huge side wraps it wider: its rows stay within the budget");
+  microide::workspace::EnsureCompareWrapLayout(compare_tab, true, 60, 70);
+  Expect(compare_tab.wrap_layout.built_left_columns() == 60 && compare_tab.wrap_layout.built_right_columns() == 70,
+         "and at the pane's own width once that is wide enough");
+}
+
 void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "CompareReview/LabelsRoundTrip", TestCompareReviewLabelsRoundTrip);
+  AddTest(tests, "CompareReview/WrapLayoutKeepsAHugeSidesRowsWithinBudget",
+          TestCompareWrapLayoutKeepsAHugeSidesRowsWithinBudget);
   tests.push_back(
       {"CompareReview/UnmarkCommandsReachTheReviewService",
        [] {

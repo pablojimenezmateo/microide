@@ -37,6 +37,25 @@ bool IsBoundary(std::string_view line, std::size_t column) {
   return TextLayout::ClampTextColumn(line, column) == column;
 }
 
+void TestWrapColumnsKeepAHugeDocumentsRowsWithinBudget() {
+  const std::size_t budget = TextLayout::kWrappedRowBudget;
+  Expect(TextLayout::WrapColumnsWithinRowBudget(80, 0) == 80 && TextLayout::WrapColumnsWithinRowBudget(4, budget) == 4,
+         "a document the budget holds wraps at the pane's width");
+  Expect(TextLayout::WrapColumnsWithinRowBudget(0, 10) == 1, "never at no column at all");
+  Expect(TextLayout::WrapColumnsWithinRowBudget(2, 50 * budget) == 50 &&
+             TextLayout::WrapColumnsWithinRowBudget(80, 50 * budget) == 80,
+         "a pane too narrow for a huge document wraps it wider, so its rows stay within the budget");
+
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent(std::string(12 * budget, 'a'), "/tmp/huge.txt");
+  viewport.SetViewportSize(10, 1);
+  Expect(viewport.content_bytes() == 12 * budget && viewport.wrap_columns() == 12 &&
+             viewport.visible_columns() < 12,
+         "the viewport wraps by that width: its narrowest pane on a huge line is not a row per few characters");
+  viewport.SetViewportSize(10, 40);
+  Expect(viewport.wrap_columns() == 40, "and by its own once that is wide enough");
+}
+
 void TestVisualColumnsAreIdentityMatchesTheWalk() {
   bool saw_identity = false;
   bool saw_non_identity = false;
@@ -895,6 +914,8 @@ void TestMeasureLineFactsRecordsTabIndentation() {
 }
 
 void RegisterTextLayoutTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextLayout/WrapColumnsKeepAHugeDocumentsRowsWithinBudget",
+          TestWrapColumnsKeepAHugeDocumentsRowsWithinBudget);
   AddTest(tests, "TextLayout/SoftWrapTypingKeepsThePlainPrefixMemo",
           TestSoftWrapTypingKeepsThePlainPrefixMemo);
   AddTest(tests, "TextLayout/CachePlainPrefixMemoSurvivesAnEdit",

@@ -28,6 +28,7 @@ class TextBuffer {
   }
 
   std::size_t LineCount() const noexcept { return tree_.LineCount(); }
+  std::size_t ByteSize() const noexcept { return tree_.ByteSize(); }
   std::size_t size() const noexcept { return tree_.LineCount(); }
   bool empty() const noexcept { return tree_.Empty(); }
 

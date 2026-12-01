@@ -1322,7 +1322,7 @@ void TextViewport::UpdateWrappedRowsAfterEdit(std::size_t start_line,
                                               std::size_t edit_column) {
   util::PerformanceTrace::Scope perf_scope("TextViewport::UpdateWrappedRowsAfterEdit");
   layout_cache_.UpdateWrappedRowsAfterEdit(start_line, removed_count, inserted_count,
-                                           document_->lines, tab_size_, visible_columns_,
+                                           document_->lines, tab_size_, wrap_columns(),
                                            soft_wrap_, folding_model_,
                                            document_->layout_shape_revision,
                                            document_->content_revision, edit_column);
@@ -1336,7 +1336,7 @@ std::string TextViewport::VerifyDerivedCachesForTesting() const {
   if (!document_) {
     return {};
   }
-  return layout_cache_.VerifyAgainstFreshBuildForTesting(document_->lines, tab_size_, visible_columns_, soft_wrap_,
+  return layout_cache_.VerifyAgainstFreshBuildForTesting(document_->lines, tab_size_, wrap_columns(), soft_wrap_,
                                                          folding_model_, document_->layout_shape_revision,
                                                          document_->content_revision);
 }
@@ -1345,7 +1345,7 @@ void TextViewport::EnsureWrappedRowLayouts() const {
   if (!document_) {
     return;
   }
-  layout_cache_.EnsureWrappedRowLayouts(document_->lines, tab_size_, visible_columns_, soft_wrap_,
+  layout_cache_.EnsureWrappedRowLayouts(document_->lines, tab_size_, wrap_columns(), soft_wrap_,
                                         folding_model_, document_->layout_shape_revision,
                                         document_->content_revision);
 }

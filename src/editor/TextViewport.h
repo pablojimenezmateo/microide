@@ -289,6 +289,10 @@ class TextViewport {
   void SetStickyBandRows(std::size_t rows) { sticky_band_rows_ = rows; }
   std::size_t sticky_band_rows() const { return sticky_band_rows_; }
   std::size_t visible_columns() const { return visible_columns_; }
+  std::size_t content_bytes() const { return document_ != nullptr ? document_->lines.ByteSize() : 0; }
+  std::size_t wrap_columns() const {
+    return TextLayout::WrapColumnsWithinRowBudget(visible_columns_, content_bytes());
+  }
   std::size_t line_count() const { return document_->lines.size(); }
   std::uint64_t content_revision() const {
     return document_ != nullptr ? document_->content_revision : 0;
