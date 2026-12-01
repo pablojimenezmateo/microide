@@ -343,40 +343,56 @@ void RefillOccurrenceScanCache(const editor::TextViewport& viewport,
   const auto& lines = viewport.lines();
   const std::string_view needle_view(needle.data(), needle.size());
 
+  const auto emit = [&](std::size_t line_index, std::size_t start_column, std::size_t end_column,
+                        bool primary) {
+    if (start_column >= end_column) {
+      return;
+    }
+    scan_cache.ranges.push_back(editor::OccurrenceRange{
+        .line_index = line_index,
+        .start_column = start_column,
+        .end_column = end_column,
+        .is_primary_seed = primary,
+    });
+  };
+  const auto emit_run = [&](std::size_t line_index, std::size_t run_start, std::size_t run_end) {
+    if (line_index != seed_line || run_end <= seed_start || run_start >= seed_end) {
+      emit(line_index, run_start, run_end, false);
+      return;
+    }
+    const std::size_t seed_part_start = std::max(run_start, seed_start);
+    const std::size_t seed_part_end = std::min(run_end, seed_end);
+    emit(line_index, run_start, seed_part_start, false);
+    emit(line_index, seed_part_start, seed_part_end,
+         seed_part_start == seed_start && seed_part_end == seed_end);
+    emit(line_index, seed_part_end, run_end, false);
+  };
+
+  thread_local std::string lowered_haystack;
   auto append_occurrences = [&](std::size_t line_index, std::string_view haystack,
                                 std::size_t haystack_base) {
-    const auto emit = [&](std::size_t match_start, std::size_t match_end) {
-      const std::size_t start_column = haystack_base + match_start;
-      const std::size_t end_column = haystack_base + match_end;
-      const bool primary = line_index == seed_line && start_column == seed_start &&
-                           end_column == seed_end;
-      scan_cache.ranges.push_back(editor::OccurrenceRange{
-          .line_index = line_index,
-          .start_column = start_column,
-          .end_column = end_column,
-          .is_primary_seed = primary,
-      });
-    };
-    if (occurrences_case_sensitive) {
-      for (std::size_t pos = 0; pos <= haystack.size();) {
-        const std::size_t found = haystack.find(needle_view, pos);
-        if (found == std::string::npos) {
-          break;
-        }
-        emit(found, found + needle_view.size());
-        pos = found + 1;
-      }
-    } else {
-      thread_local std::string lowered_haystack;
+    std::string_view text = haystack;
+    std::string_view sought = needle_view;
+    if (!occurrences_case_sensitive) {
       util::ToLowerAsciiInto(haystack, lowered_haystack);
-      for (std::size_t pos = 0; pos <= lowered_haystack.size();) {
-        const std::size_t found = lowered_haystack.find(lowered_needle, pos);
-        if (found == std::string::npos) {
+      text = lowered_haystack;
+      sought = lowered_needle;
+    }
+    for (std::size_t pos = 0; pos <= text.size();) {
+      const std::size_t found = text.find(sought, pos);
+      if (found == std::string_view::npos) {
+        break;
+      }
+      std::size_t run_end = found + sought.size();
+      for (;;) {
+        const std::size_t last_overlapping = text.rfind(sought, run_end - 1);
+        if (last_overlapping + sought.size() <= run_end) {
           break;
         }
-        emit(found, found + lowered_needle.size());
-        pos = found + 1;
+        run_end = last_overlapping + sought.size();
       }
+      emit_run(line_index, haystack_base + found, haystack_base + run_end);
+      pos = run_end;
     }
   };
 

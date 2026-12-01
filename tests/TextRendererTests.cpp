@@ -2657,6 +2657,46 @@ void TestRenderViewModelBuilderOccurrencesMatchWordInstancesInView() {
          "visible logical line should surface every viewport-visible textual match");
 }
 
+void TestRenderViewModelBuilderOccurrencesOfARepeatingSelectionDoNotOverlap() {
+  microide::workspace::WorkspaceContext ctx;
+  microide::workspace::RenderViewModelBuilder builder(ctx);
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent(std::string(3000, 'y') + "\nxyxyxyx\n", "/tmp/occ-repeating.txt");
+  viewport.SetScrollLine(0);
+  viewport.SetViewportSize(8, 120);
+  viewport.MoveCursorTo(0, 100, false);
+  viewport.MoveCursorTo(0, 600, true);
+  const auto vm = builder.BuildEditorViewModel(viewport, 8, nullptr, true, false);
+  const auto ranges = vm.occurrence_ranges;
+  Expect(ranges.size() == 3,
+         "a selection that repeats at every column is one run split around the selection; got " +
+             std::to_string(ranges.size()));
+  std::size_t primary = 0;
+  for (std::size_t i = 0; i < ranges.size(); ++i) {
+    if (ranges[i].is_primary_seed) {
+      ++primary;
+      Expect(ranges[i].start_column == 100 && ranges[i].end_column == 600,
+             "the primary occurrence is the selection itself");
+    }
+    if (i > 0 && ranges[i].line_index == ranges[i - 1].line_index) {
+      Expect(ranges[i].start_column >= ranges[i - 1].end_column,
+             "occurrence ranges on a line do not overlap");
+    }
+  }
+  Expect(primary == 1, "the selection is the one primary occurrence");
+
+  viewport.MoveCursorTo(1, 2, false);
+  viewport.MoveCursorTo(1, 5, true);
+  const auto alternating = builder.BuildEditorViewModel(viewport, 8, nullptr, true, false);
+  Expect(alternating.occurrence_ranges.size() == 3 &&
+             alternating.occurrence_ranges[0].start_column == 0 &&
+             alternating.occurrence_ranges[0].end_column == 2 &&
+             alternating.occurrence_ranges[1].is_primary_seed &&
+             alternating.occurrence_ranges[2].start_column == 5 &&
+             alternating.occurrence_ranges[2].end_column == 7,
+         "an occurrence that overlaps the selection shows only the part outside it");
+}
+
 void TestRenderViewModelBuilderOccurrenceSeedAndScanCachesHitOnStableFrames() {
   microide::workspace::WorkspaceContext ctx;
   microide::workspace::RenderViewModelBuilder builder(ctx);
@@ -3499,6 +3539,9 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer render view model occurrence scan lists every visible match on a line",
           TestRenderViewModelBuilderOccurrencesMatchWordInstancesInView);
+  AddTest(tests,
+          "TextRenderer render view model occurrences of a repeating selection do not overlap",
+          TestRenderViewModelBuilderOccurrencesOfARepeatingSelectionDoNotOverlap);
   AddTest(tests,
           "TextRenderer render view model occurrence scan cache hits stable frames then invalidates",
           TestRenderViewModelBuilderOccurrenceSeedAndScanCachesHitOnStableFrames);
