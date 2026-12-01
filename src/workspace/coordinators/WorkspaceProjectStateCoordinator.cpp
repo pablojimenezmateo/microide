@@ -410,7 +410,6 @@ bool WorkspaceShell::InitializeCurrentProject(const project::ProjectId& id,
         startup_view.OpenFile(candidate)) {
       ApplyEditorPreferences(startup_view);
       ApplyDetectedIndentOnOpen(startup_view);
-      context_.current_project_state.focused_group().welcome_surface.viewport = startup_view;
       context_.current_project_state.directory_tree.SelectPath(candidate);
       MakeSidebarService().RevealSelectedTreeLine();
       context_.current_project_state.focused_group().open_tabs.push_back(TabEntry{

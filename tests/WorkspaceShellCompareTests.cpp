@@ -3283,6 +3283,34 @@ void TestWorkspaceShellCompareWithClipboardOpensPlainCompare() {
          "the right pane should be editable when its side is a real file");
 }
 
+void TestWorkspaceShellCompareWithClipboardFromACompareTabComparesItsFile() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path other = root / "other.txt";
+  WriteFile(root / "README.md", "readme\n");
+  WriteFile(other, "other\n");
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::SetClipboardTextReader(
+      shell, []() { return std::optional<std::string>("clipboard body\n"); });
+  Expect(WorkspaceShellTestAccess::TabDisplayTitle(shell, 0) == "README.md",
+         "the project opens on its README");
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, other), "open the file to compare");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "compare-clipboard"),
+         "the clipboard compares with the open file");
+  Expect(WorkspaceShellTestAccess::ActiveCompare(shell).right_label == "other.txt",
+         "the open file is the right side");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "compare-clipboard"),
+         "the clipboard compares again from the compare tab");
+  Expect(WorkspaceShellTestAccess::ActiveTabIsCompare(shell), "a compare tab is active");
+  const auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
+  Expect(compare.right_label == "other.txt" && compare.right_viewport.SerializeText() == "other\n",
+         "from a compare tab the clipboard compares with that tab's file, not the file the project "
+         "opened on; got " + compare.right_label + ": " + compare.right_viewport.SerializeText());
+}
+
 void TestWorkspaceShellCompareDragAutoscrollsAndKeepsGranularity() {
   EnsureDummySdlVideo();
 
@@ -3872,6 +3900,8 @@ void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSelectForCompareThenCompareWithSelected);
   AddTest(tests, "WorkspaceShell/CompareWithClipboardOpensPlainCompare",
           TestWorkspaceShellCompareWithClipboardOpensPlainCompare);
+  AddTest(tests, "WorkspaceShell/CompareWithClipboardFromACompareTabComparesItsFile",
+          TestWorkspaceShellCompareWithClipboardFromACompareTabComparesItsFile);
   AddTest(tests, "WorkspaceShell/WorkingTreeCompareOpensOnFirstChange",
           TestWorkspaceShellWorkingTreeCompareOpensOnFirstChange);
   AddTest(tests, "WorkspaceShell/CompareHunkJumpMovesTheEditableCaret",
