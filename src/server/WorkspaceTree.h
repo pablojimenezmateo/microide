@@ -44,10 +44,11 @@ class WorkspaceTree {
     std::vector<std::string> touched;
     std::vector<std::string> deleted_directories;
     bool full = false;
+    bool repository_changed = false;
   };
   std::optional<Manifest> UpdateManifest(const Changes& changes, std::string* error,
                                          const std::function<bool()>& cancelled = {});
-  bool last_update_was_full() const { return last_update_was_full_; }
+  bool last_update_relisted() const { return last_update_relisted_; }
 
   std::optional<std::vector<std::string>> SearchPaths(std::string* error);
 
@@ -93,6 +94,7 @@ class WorkspaceTree {
                          const std::string& prefix = {});
   std::string OverLimitMessage() const;
   void PublishCountsLocked();
+  void CollectUnwatchedMembersLocked();
   void LoadCache();
   void SaveCacheLocked();
 
@@ -109,7 +111,7 @@ class WorkspaceTree {
   std::vector<std::string> unwatched_members_;
   std::unordered_map<std::string, std::vector<std::string>> link_followers_;
   bool built_ = false;
-  bool last_update_was_full_ = false;
+  bool last_update_relisted_ = false;
   bool cache_dirty_ = false;
   std::atomic<std::size_t> manifest_files_{0};
   std::atomic<std::size_t> hashed_files_{0};

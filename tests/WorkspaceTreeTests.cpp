@@ -261,7 +261,7 @@ void TestWorkspaceTreeIncrementalUpdateMatchesAFullBuild() {
       WorkspaceTree::Changes{.touched = {"src/f3.c", "src/new.c", "debug.log", "src/f7.c", "doomed"},
                              .deleted_directories = {"doomed"}},
       &error);
-  Expect(updated.has_value() && !tree.last_update_was_full(), "an incremental update: " + error);
+  Expect(updated.has_value() && !tree.last_update_relisted(), "an incremental update: " + error);
   Expect(tree.last_hashed_files() == 2, "only the changed and the new file are hashed");
   WorkspaceTree fresh(root);
   const auto full = fresh.BuildManifest(&error);
@@ -270,7 +270,7 @@ void TestWorkspaceTreeIncrementalUpdateMatchesAFullBuild() {
 
   WriteFile(root / ".gitignore", "*.log\nsrc/new.c\n");
   const auto after_rules = tree.UpdateManifest(WorkspaceTree::Changes{.touched = {".gitignore"}}, &error);
-  Expect(after_rules.has_value() && tree.last_update_was_full(),
+  Expect(after_rules.has_value() && tree.last_update_relisted(),
          "a .gitignore edit rebuilds: membership rules changed");
   Expect(std::none_of(after_rules->rows->begin(), after_rules->rows->end(),
                       [](const ManifestRow& row) { return row.path == "src/new.c"; }),
@@ -388,7 +388,7 @@ void TestWorkspaceTreeDescendsIntoSubmodules() {
   WriteFile(sub / "new.o", "ignored by the submodule");
   const auto updated = tree.UpdateManifest(
       WorkspaceTree::Changes{.touched = {"vendor/lib/new.c", "vendor/lib/new.o"}}, &error);
-  Expect(updated.has_value() && !tree.last_update_was_full(), "an incremental update: " + error);
+  Expect(updated.has_value() && !tree.last_update_relisted(), "an incremental update: " + error);
   Expect(Find(*updated, "vendor/lib/new.c") != nullptr && Find(*updated, "vendor/lib/new.o") == nullptr,
          "the submodule's repository admits its new file and refuses its ignored one");
 }
@@ -431,6 +431,49 @@ void TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes() {
 
 }
 
+void TestWorkspaceTreeRelistsWhenOnlyTheIndexMoved() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  InitializeGitRepo(root);
+  WriteFile(root / ".gitignore", "*.log\n");
+  WriteFile(root / "top.c", "top");
+  CommitAll(root, "init", "top");
+  const std::filesystem::path nested = root / "vendor/lib";
+  InitializeGitRepo(nested);
+  WriteFile(nested / "lib.c", "lib");
+  CommitAll(nested, "nested", "lib");
+  WriteFile(root / "build.log", "ignored until it is tracked");
+  WorkspaceTree tree(root, WorkspaceTree::Options{.racy_window_ns = 0});
+  std::string error;
+  const auto before = tree.BuildManifest(&error);
+  Expect(before.has_value(), "built: " + error);
+  Expect(Paths(*before) == std::vector<std::string>{".gitignore", "top.c", "vendor/lib"},
+         "an untracked nested repository is a row that is not descended, an ignored file is out");
+
+  Expect(RunGitCommand(root, {"add", "-f", "build.log", "vendor/lib"}) == 0, "the index takes both");
+  const auto joined = tree.UpdateManifest(WorkspaceTree::Changes{.repository_changed = true}, &error);
+  Expect(joined.has_value() && tree.last_update_relisted(), "an index change relists: " + error);
+  Expect(tree.last_hashed_files() == 2, "and hashes only what joined the content set");
+  {
+    WorkspaceTree fresh(root);
+    const auto full = fresh.BuildManifest(&error);
+    Expect(full.has_value() && *joined->rows == *full->rows,
+           "the same rows as a full build: the gitlink's files and the force-added file are in");
+  }
+  Expect(Find(*joined, "vendor/lib/lib.c") != nullptr && Find(*joined, "build.log") != nullptr,
+         "paths no write touched are members once the index names them");
+
+  WriteFile(nested / "later.c", "later");
+  const auto inside = tree.UpdateManifest(WorkspaceTree::Changes{.touched = {"vendor/lib/later.c"}}, &error);
+  Expect(inside.has_value() && Find(*inside, "vendor/lib/later.c") != nullptr,
+         "a file made in the new gitlink's checkout is asked of that repository");
+
+  Expect(RunGitCommand(root, {"rm", "-q", "-f", "--cached", "build.log", "vendor/lib"}) == 0, "the index drops both");
+  const auto left = tree.UpdateManifest(WorkspaceTree::Changes{.repository_changed = true}, &error);
+  Expect(left.has_value() && Paths(*left) == Paths(*before),
+         "what the index no longer names leaves the content set: " + error);
+}
+
 void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceTree/GitContentSet", TestWorkspaceTreeGitContentSet);
   AddTest(tests, "WorkspaceTree/WalksWithoutGit", TestWorkspaceTreeWalksWithoutGit);
@@ -451,6 +494,7 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
           TestWorkspaceTreeDoesNotTrustARacyCacheEntry);
   AddTest(tests, "WorkspaceTree/Symlinks", TestWorkspaceTreeSymlinks);
   AddTest(tests, "WorkspaceTree/DescendsIntoSubmodules", TestWorkspaceTreeDescendsIntoSubmodules);
+  AddTest(tests, "WorkspaceTree/RelistsWhenOnlyTheIndexMoved", TestWorkspaceTreeRelistsWhenOnlyTheIndexMoved);
   AddTest(tests, "WorkspaceWatch/PollsTrackedFilesItsFilterPrunes",
           TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes);
 }

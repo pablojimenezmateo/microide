@@ -570,6 +570,15 @@ host notices when the link drops.
   `.git/info/exclude` as a content-set invalidation and re-runs the set command,
   taking the § 6.3 resync path if the membership diff is large. Without that
   rule, files silently enter or leave the project and nothing reports it.
+  **The index is part of it too**: `git add -f` of an ignored file, `git rm
+  --cached`, a nested repository committed as a gitlink (or one a `merge --abort`
+  takes back out of the index) change membership with no working file touched,
+  and the watcher never reports `.git/`. So a watch batch in which the repository's
+  index or HEAD moved (`Changes::repository_changed`, from the batch's
+  `GitRepositoryMetadataTracker` sample) re-runs the set command and diffs it
+  against the last manifest: paths that joined are stat'ed and hashed, rows that
+  left are dropped, every other row is kept as it is (no full re-stat, no cache
+  rewrite). Soak d873c7f8f536 / cf7d5083ef32.
 - **A tree too large to mirror fails loudly, it does not truncate.** Every number
   in this document is this repository: 4,258 files, 26.4 MiB. `remote.max_file_bytes`
   caps a single file, and the primitives underneath already carry limits of their

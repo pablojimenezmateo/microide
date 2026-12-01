@@ -520,32 +520,34 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::BuildManifestLocked(
   last_git_ = manifest.git;
   PublishCountsLocked();
   built_ = true;
+  CollectUnwatchedMembersLocked();
+  return manifest;
+}
+
+void WorkspaceTree::CollectUnwatchedMembersLocked() {
   unwatched_members_.clear();
-  {
-    project::ProjectTraversalFilter filter(root_);
-    std::unordered_map<std::string, bool> pruned;
-    const std::function<bool(const std::string&)> is_pruned = [&](const std::string& directory) -> bool {
-      if (directory.empty()) {
-        return false;
-      }
-      if (const auto it = pruned.find(directory); it != pruned.end()) {
-        return it->second;
-      }
-      const std::size_t slash = directory.rfind('/');
-      const bool result = is_pruned(slash == std::string::npos ? std::string() : directory.substr(0, slash)) ||
-                          filter.ShouldSkipDirectory(root_ / directory);
-      pruned.emplace(directory, result);
-      return result;
-    };
-    for (const ManifestRow& row : *manifest.rows) {
-      const std::size_t slash = row.path.rfind('/');
-      if (slash != std::string::npos && row.kind != ManifestEntryKind::Submodule &&
-          is_pruned(row.path.substr(0, slash))) {
-        unwatched_members_.push_back(row.path);
-      }
+  project::ProjectTraversalFilter filter(root_);
+  std::unordered_map<std::string, bool> pruned;
+  const std::function<bool(const std::string&)> is_pruned = [&](const std::string& directory) -> bool {
+    if (directory.empty()) {
+      return false;
+    }
+    if (const auto it = pruned.find(directory); it != pruned.end()) {
+      return it->second;
+    }
+    const std::size_t slash = directory.rfind('/');
+    const bool result = is_pruned(slash == std::string::npos ? std::string() : directory.substr(0, slash)) ||
+                        filter.ShouldSkipDirectory(root_ / directory);
+    pruned.emplace(directory, result);
+    return result;
+  };
+  for (const ManifestRow& row : *last_rows_) {
+    const std::size_t slash = row.path.rfind('/');
+    if (slash != std::string::npos && row.kind != ManifestEntryKind::Submodule &&
+        is_pruned(row.path.substr(0, slash))) {
+      unwatched_members_.push_back(row.path);
     }
   }
-  return manifest;
 }
 
 std::string WorkspaceTree::OverLimitMessage() const {
@@ -583,10 +585,26 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
   };
   if (!built_ || changes.full ||
       std::any_of(changes.touched.begin(), changes.touched.end(), changes_membership_rules)) {
-    last_update_was_full_ = true;
+    last_update_relisted_ = true;
     return BuildManifestLocked(error, cancelled);
   }
-  last_update_was_full_ = false;
+  std::optional<std::vector<std::string>> members;
+  if (changes.repository_changed) {
+    bool git = false;
+    if (last_git_) {
+      members = ContentSet(&git, error);
+      if (!members.has_value()) {
+        return std::nullopt;
+      }
+    }
+    if (!git || members->size() > options_.max_files) {
+      last_update_relisted_ = true;
+      return BuildManifestLocked(error, cancelled);
+    }
+    std::sort(members->begin(), members->end());
+    members->erase(std::unique(members->begin(), members->end()), members->end());
+  }
+  last_update_relisted_ = members.has_value();
   const UniqueFd root_fd(::open(root_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   if (root_fd.Get() < 0) {
     *error = "cannot open " + root_.string() + ": " + std::string(std::strerror(errno));
@@ -629,8 +647,20 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
       return std::nullopt;
     }
     recompute.insert(recompute.end(), admitted->begin(), admitted->end());
-    std::sort(recompute.begin(), recompute.end());
   }
+  if (members.has_value()) {
+    auto row = last_rows_->begin();
+    for (const std::string& member : *members) {
+      while (row != last_rows_->end() && row->path < member) {
+        ++row;
+      }
+      if (row == last_rows_->end() || row->path != member) {
+        recompute.push_back(member);
+      }
+    }
+  }
+  std::sort(recompute.begin(), recompute.end());
+  recompute.erase(std::unique(recompute.begin(), recompute.end()), recompute.end());
   std::optional<std::vector<ManifestRow>> fresh =
       RowsFor(recompute, root_fd.Get(), cancelled, error, cache_);
   cache_dirty_ = cache_dirty_ || !recompute.empty();
@@ -646,6 +676,16 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
     }
     return false;
   };
+  std::size_t next_member = 0;
+  const auto left_the_content_set = [&](const std::string& path) {
+    if (!members.has_value()) {
+      return false;
+    }
+    while (next_member < members->size() && (*members)[next_member] < path) {
+      ++next_member;
+    }
+    return next_member == members->size() || (*members)[next_member] != path;
+  };
   std::vector<ManifestRow> rows;
   rows.reserve(last_rows_->size() + fresh->size());
   std::size_t f = 0;
@@ -658,7 +698,7 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
       continue;
     }
     if (std::binary_search(touched.begin(), touched.end(), row.path) ||
-        under_deleted_directory(row.path)) {
+        under_deleted_directory(row.path) || left_the_content_set(row.path)) {
       cache_.erase(row.path);
       continue;
     }
@@ -678,6 +718,9 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
   manifest.id = next_manifest_id_++;
   last_rows_ = manifest.rows;
   PublishCountsLocked();
+  if (members.has_value()) {
+    CollectUnwatchedMembersLocked();
+  }
   return manifest;
 }
 

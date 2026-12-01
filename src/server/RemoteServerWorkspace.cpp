@@ -392,6 +392,7 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
     std::lock_guard pending(tree.watch_mutex);
     changes = std::exchange(tree.watch_changes, {});
   }
+  changes.repository_changed = !repository.empty();
   std::string error;
   std::optional<WorkspaceTree::Manifest> manifest =
       tree.tree.UpdateManifest(changes, &error, [&tree]() { return tree.closing.load(); });
@@ -399,7 +400,7 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
     util::Log("watch batch for " + tree.tree.root().string() + " failed: " + error);
     return;
   }
-  if (tree.tree.last_update_was_full() && tree.watch) {
+  if (tree.tree.last_update_relisted() && tree.watch) {
     tree.watch->SetPolledPaths(tree.tree.UnwatchedMembers());
   }
   std::shared_ptr<const std::vector<remote::ManifestRow>> current = std::move(manifest->rows);
