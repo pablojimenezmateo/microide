@@ -612,7 +612,7 @@ bool Utf8IsIdentifierCodepoint(char32_t cp) {
   if (cp >= 0x2190 && cp <= 0x2BFF) return false;
   if (cp >= 0x3000 && cp <= 0x303F) return false;
   if (cp >= 0x1F000 && cp <= 0x1FBFF) return false;
-  if (cp == 0xA0 || cp == 0x3000) return false;
+  if (cp == 0xA0 || cp == 0x3000 || cp == 0xFEFF) return false;
   return true;
 }
 

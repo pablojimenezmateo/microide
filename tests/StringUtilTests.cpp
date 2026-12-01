@@ -500,6 +500,8 @@ void TestStringUtilUnicodeCaseFold() {
   Expect(Utf8IsIdentifierCodepoint(0x53D8), "CJK 变 is identifier content");
   Expect(!Utf8IsIdentifierCodepoint(U' '), "space is not identifier content");
   Expect(!Utf8IsIdentifierCodepoint(0x2013), "en-dash is not identifier content");
+  Expect(!Utf8IsIdentifierCodepoint(0xFEFF),
+         "a byte order mark is not identifier content, like the other zero-width characters");
   Expect(!Utf8IsIdentifierCodepoint(0x1F600), "😀 is not identifier content");
   Expect(!Utf8IsIdentifierCodepoint(0x1F468), "👨 is not identifier content");
   Expect(!Utf8IsIdentifierCodepoint(0x1F1E9), "a regional indicator is not identifier content");

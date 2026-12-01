@@ -123,6 +123,13 @@ void TestLexerReadsCommentsStringsAndOperators() {
   Expect(tokens == expected, "lexer should keep strings, comments and operator runs whole");
 }
 
+void TestLexerKeepsAByteOrderMarkOutOfTheWordAfterIt() {
+  const std::vector<std::string> expected = {"\xEF\xBB\xBF", "with", "a", "mark"};
+  Expect(Tokens("\xEF\xBB\xBFwith a mark") == expected,
+         "a byte order mark is a token of its own, so a line break after it changes no token");
+  Expect(Tokens("\xEF\xBB\xBF\nwith a mark") == expected, "broken onto its own line, the same tokens");
+}
+
 void TestLexerApostropheInWordIsNotAQuote() {
   const auto tokens = Tokens("don't stop 'q'", PythonSyntax());
   Expect(std::find(tokens.begin(), tokens.end(), "'q'") != tokens.end(),
@@ -809,6 +816,8 @@ void RegisterStructuralDiffTests(std::vector<TestCase>& tests) {
           TestLexerReadsCommentsStringsAndOperators);
   AddTest(tests, "StructuralDiff/LexerApostropheInWordIsNotAQuote",
           TestLexerApostropheInWordIsNotAQuote);
+  AddTest(tests, "StructuralDiff/LexerKeepsAByteOrderMarkOutOfTheWordAfterIt",
+          TestLexerKeepsAByteOrderMarkOutOfTheWordAfterIt);
   AddTest(tests, "StructuralDiff/LexerSpansLinesForBlockCommentsAndTripleQuotes",
           TestLexerSpansLinesForBlockCommentsAndTripleQuotes);
   AddTest(tests, "StructuralDiff/UnbalancedDelimitersBecomePunctuation",

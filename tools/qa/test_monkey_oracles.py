@@ -3107,7 +3107,7 @@ class StructuralDiffDetailTests(StructuralDiffOracleTests):
 
     def test_a_comment_or_a_quote_anywhere_in_the_hunk_excuses_its_marks(self):
         for left, right in (("a  # x", "a # x"), ("a /* x */", "a  /* x */"), ("a // b", "a  // b"),
-                            ("f('a  b')", "f('a b')")):
+                            ("f('a  b')", "f('a b')"), ("  `code` text", "`code` text")):
             _, found = self.check([_diff_row(left_text=left, right_text=right, left_spans=[[0, 1]])])
             self.assertEqual(found, [], left)
 

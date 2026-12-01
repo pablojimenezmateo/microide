@@ -1471,7 +1471,11 @@ class StructuralDiffOracle:
     Rows with cut text (`textTruncated`) are skipped, and a cut row list is
     checked only up to the cut, hunk by complete hunk."""
 
-    _QUOTES_OR_COMMENTS = ('"', "'", "//", "/*", "#")
+    # The backtick too: it is a string quote of the diff's default syntax
+    # (DiffSyntax::string_quotes) and its strings span lines, so re-indenting a
+    # Markdown line of inline code changes a string's text (soak 96055d2c8eec,
+    # 173 of its sightings: CHANGELOG.md continuation lines, the backtick marked).
+    _QUOTES_OR_COMMENTS = ('"', "'", "`", "//", "/*", "#")
     # The diff's own token rule (src/compare/DiffSyntax.cpp): a word, a run of
     # ASCII operator characters as ONE token (`->`, `+=`, `.-`), or any other
     # single non-space character -- a bracket, a quote, `,` or `;`, a non-ASCII
