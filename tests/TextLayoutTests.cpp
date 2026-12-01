@@ -273,6 +273,65 @@ void TestWrapRowsPartitionTheLineAndResumeFromAnyBoundary() {
   }
 }
 
+void TestWrapOfOneCellPerByteRunsMatchesTheCellByCellWalk() {
+  std::uint64_t state = 0xD1B54A32D192ED03ull;
+  const auto next = [&state](std::uint64_t bound) {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    return bound == 0 ? 0 : static_cast<std::size_t>(state % bound);
+  };
+  static constexpr const char* kOneCellAtoms[] = {"a", " ", "  ", "word", "longerword", "-", ",",
+                                                  "lorem ipsum dolor sit amet ", "\x01"};
+  static constexpr const char* kOtherAtoms[] = {"\t", "\xE4\xB8\xAD", "e\xCC\x81",
+                                                "\xF0\x9F\x98\x80", "\xCC\x81"};
+  struct Row {
+    std::size_t start;
+    std::size_t end;
+    std::size_t indent;
+    bool operator==(const Row&) const = default;
+  };
+  for (int trial = 0; trial < 2000; ++trial) {
+    std::string line(next(4) == 0 ? next(6) : 0, ' ');
+    const std::size_t atoms = next(40);
+    const std::size_t other_one_in = 2 + next(40);
+    for (std::size_t i = 0; i < atoms; ++i) {
+      line += next(other_one_in) == 0 ? kOtherAtoms[next(std::size(kOtherAtoms))]
+                                      : kOneCellAtoms[next(std::size(kOneCellAtoms))];
+    }
+    const std::size_t tab_size = 2 + next(7);
+    const std::size_t wrap_columns = 1 + next(40);
+    const std::size_t resume_byte =
+        next(3) == 0 ? TextLayout::ClampTextColumn(line, next(line.size() + 1)) : 0;
+    const std::size_t visual_base =
+        TextLayout::VisualColumnForTextColumn(line, resume_byte, tab_size);
+    const std::size_t hanging = TextLayout::HangingIndentFor(line, tab_size, wrap_columns);
+    const std::string_view tail = std::string_view(line).substr(resume_byte);
+
+    std::vector<Row> rows;
+    TextLayout::WrapLineSegmentsFrom(tail, tab_size, wrap_columns, visual_base, hanging,
+                                     [&](std::size_t start, std::size_t end, std::size_t indent) {
+                                       rows.push_back(Row{start, end, indent});
+                                     });
+    std::vector<Row> walked;
+    if (tail.empty()) {
+      walked.push_back(Row{visual_base, visual_base, visual_base == 0 ? 0 : hanging});
+    } else {
+      TextLayout::WrapRowStart row{.text = 0, .visual = visual_base};
+      while (TextLayout::WrapOneRowCellByCell(
+          tail, tab_size, wrap_columns, hanging, row,
+          [&](std::size_t start, std::size_t end, std::size_t indent) {
+            walked.push_back(Row{start, end, indent});
+          })) {
+      }
+    }
+    Expect(rows == walked,
+           "the rows of a line equal the cell-by-cell walk's: trial " + std::to_string(trial) +
+               " wrap=" + std::to_string(wrap_columns) + " tab=" + std::to_string(tab_size) +
+               " from=" + std::to_string(resume_byte) + " line=[" + line + "]");
+  }
+}
+
 void TestWrapCountsWideGlyphsAsTwoCells() {
   const std::string_view line = "ab\xE4\xB8\xAD\xE6\x96\x87";
   std::vector<std::pair<std::size_t, std::size_t>> rows;
@@ -954,6 +1013,8 @@ void RegisterTextLayoutTests(std::vector<TestCase>& tests) {
           TestWideAndZeroWidthCodepointsTakeTheirCells);
   AddTest(tests, "TextLayout/WrapRowsPartitionTheLineAndResumeFromAnyBoundary",
           TestWrapRowsPartitionTheLineAndResumeFromAnyBoundary);
+  AddTest(tests, "TextLayout/WrapOfOneCellPerByteRunsMatchesTheCellByCellWalk",
+          TestWrapOfOneCellPerByteRunsMatchesTheCellByCellWalk);
   AddTest(tests, "TextLayout/WrapCountsWideGlyphsAsTwoCells",
           TestWrapCountsWideGlyphsAsTwoCells);
   AddTest(tests, "TextLayout/ResolveVisualColumnMatchesTextLayout",

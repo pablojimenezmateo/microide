@@ -541,7 +541,9 @@ To measure a width change, change a pane's width inside the fixed frame.
 table, so the phase fails loudly if it stops measuring the rebuild. It is advisory
 (`baseline_gated = false`): its first numbers were taken with the soak running
 (50 MB of 345-character lines, RelWithDebInfo+lto: 125 ms to enable wrap, 520 ms
-for eight width changes, 65 ms each). Promote it with a baseline from a quiet box.
+for eight width changes, 65 ms each). With the wrap breaking whole rows inside a
+run of one-cell bytes instead of walking every cell, the same run measures 13 ms
+and 58 ms (7 ms each). Promote it with a baseline from a quiet box.
 
 ### Standalone vs full-suite gaps are a lead, not a known artifact
 

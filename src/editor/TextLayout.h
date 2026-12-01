@@ -170,6 +170,11 @@ class TextLayout {
     return std::min(indent_visual, wrap_columns / 2);
   }
 
+  struct WrapRowStart {
+    std::size_t text = 0;
+    std::size_t visual = 0;
+  };
+
   template <typename EmitFn>
   static void WrapLineSegmentsFrom(std::string_view tail,
                                    std::size_t tab_size,
@@ -177,60 +182,75 @@ class TextLayout {
                                    std::size_t visual_base,
                                    std::size_t hanging_indent,
                                    EmitFn&& emit) {
-    const std::string_view line_text = tail;
-    if (line_text.empty()) {
+    if (tail.empty()) {
       emit(visual_base, visual_base, visual_base == 0 ? std::size_t{0} : hanging_indent);
       return;
     }
-
-    std::size_t row_start_visual = visual_base;
-    std::size_t row_start_text = 0;
-    std::size_t last_break_visual = visual_base;
-    std::size_t last_break_text = 0;
-    std::size_t visual = visual_base;
-    std::size_t i = 0;
-    const std::size_t line_size = line_text.size();
-    while (i < line_size) {
-      const char ch = line_text[i];
-      std::size_t next_i = i;
-      const std::size_t next_visual =
-          AdvanceVisualColumnAt(visual, line_text, i, tab_size, &next_i);
-      const std::size_t seq_len = next_i - i;
-      const std::size_t effective_wrap =
-          wrap_columns - (row_start_visual == 0 ? 0 : hanging_indent);
-
-      if (next_visual > visual && next_visual - row_start_visual > effective_wrap &&
-          visual > row_start_visual) {
-        std::size_t break_visual;
-        std::size_t break_text;
-        if (last_break_text > row_start_text && last_break_visual > row_start_visual) {
-          break_visual = last_break_visual;
-          break_text = last_break_text;
-        } else {
-          break_visual = visual;
-          break_text = i;
-        }
-        emit(row_start_visual, break_visual, row_start_visual == 0 ? std::size_t{0} : hanging_indent);
-        row_start_visual = break_visual;
-        row_start_text = break_text;
-        last_break_visual = row_start_visual;
-        last_break_text = row_start_text;
-        visual = break_visual;
-        i = break_text;
-        continue;
+    WrapRowStart row{.text = 0, .visual = visual_base};
+    std::size_t one_cell_per_byte_end = 0;
+    for (;;) {
+      if (one_cell_per_byte_end <= row.text) {
+        one_cell_per_byte_end = row.text + util::FirstNonAsciiOrByte(tail.substr(row.text), '\t');
       }
-
-      const bool zero_width = next_visual == visual;
-      visual = next_visual;
-      i += seq_len;
-      if (ch == ' ' || ch == '\t') {
-        last_break_visual = visual;
-        last_break_text = i;
-      } else if (zero_width && last_break_text == i - seq_len) {
-        last_break_text = i;
+      std::size_t row_indent = 0;
+      std::size_t row_cells = 0;
+      for (;;) {
+        row_indent = row.visual == 0 ? std::size_t{0} : hanging_indent;
+        row_cells = wrap_columns - row_indent;
+        if (row_cells == 0 || row_cells >= one_cell_per_byte_end - row.text) {
+          break;
+        }
+        const std::size_t last_space = tail.substr(row.text, row_cells).rfind(' ');
+        const std::size_t advance = last_space == std::string_view::npos ? row_cells : last_space + 1;
+        emit(row.visual, row.visual + advance, row_indent);
+        row.text += advance;
+        row.visual += advance;
+      }
+      if (one_cell_per_byte_end == tail.size() && row_cells != 0) {
+        emit(row.visual, row.visual + (tail.size() - row.text), row_indent);
+        return;
+      }
+      if (!WrapOneRowCellByCell(tail, tab_size, wrap_columns, hanging_indent, row, emit)) {
+        return;
       }
     }
-    emit(row_start_visual, visual, row_start_visual == 0 ? std::size_t{0} : hanging_indent);
+  }
+
+  template <typename EmitFn>
+  static bool WrapOneRowCellByCell(std::string_view tail,
+                                   std::size_t tab_size,
+                                   std::size_t wrap_columns,
+                                   std::size_t hanging_indent,
+                                   WrapRowStart& row,
+                                   EmitFn&& emit) {
+    const WrapRowStart start = row;
+    const std::size_t row_indent = start.visual == 0 ? std::size_t{0} : hanging_indent;
+    const std::size_t row_cells = wrap_columns - row_indent;
+    WrapRowStart last_break = start;
+    std::size_t visual = start.visual;
+    std::size_t i = start.text;
+    while (i < tail.size()) {
+      const char ch = tail[i];
+      std::size_t next_i = i;
+      const std::size_t next_visual = AdvanceVisualColumnAt(visual, tail, i, tab_size, &next_i);
+      if (next_visual > visual && next_visual - start.visual > row_cells && visual > start.visual) {
+        const bool break_after_space = last_break.text > start.text && last_break.visual > start.visual;
+        row = break_after_space ? last_break : WrapRowStart{.text = i, .visual = visual};
+        emit(start.visual, row.visual, row_indent);
+        return true;
+      }
+      const bool zero_width = next_visual == visual;
+      const std::size_t sequence_start = i;
+      visual = next_visual;
+      i = next_i;
+      if (ch == ' ' || ch == '\t') {
+        last_break = WrapRowStart{.text = i, .visual = visual};
+      } else if (zero_width && last_break.text == sequence_start) {
+        last_break.text = i;
+      }
+    }
+    emit(start.visual, visual, row_indent);
+    return false;
   }
 
   static std::size_t WrapLineRowCount(std::string_view line_text,
