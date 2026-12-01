@@ -818,7 +818,7 @@ static void ApplyChoiceForTab(TextViewport& viewport,
   edits.reserve(order.size());
   for (std::size_t idx : order) {
     const SelectionRange r = ranges[idx];
-    viewport.ReplaceRange(r, text, false);
+    viewport.ReplaceRange(r, text);
     const std::ptrdiff_t delta = static_cast<std::ptrdiff_t>(text.size()) -
                                  (static_cast<std::ptrdiff_t>(r.end.column) -
                                   static_cast<std::ptrdiff_t>(r.start.column));
@@ -1067,8 +1067,7 @@ static void ReplaceInMirrors(TextViewport& viewport, SnippetSessionState& sessio
       continue;
     }
     viewport.ReplaceRange(
-        SelectionRange{TextPosition{r.start.line, start_col}, TextPosition{r.start.line, end_col}},
-        text, false);
+        SelectionRange{TextPosition{r.start.line, start_col}, TextPosition{r.start.line, end_col}}, text);
     const std::ptrdiff_t delta = static_cast<std::ptrdiff_t>(text.size()) -
                                  static_cast<std::ptrdiff_t>(end_col - start_col);
     edits.push_back(AppliedMirrorEdit{idx, r.start.line, end_col, delta});

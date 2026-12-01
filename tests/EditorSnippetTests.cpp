@@ -299,6 +299,38 @@ void TestSnippetExpansionSingleUndoStep() {
   session.Reset(nullptr);
 }
 
+void TestSnippetTypedPlaceholderTextSurvivesUndoThenRedo() {
+  for (const bool committed : {false, true}) {
+    const std::string when = committed ? " (session committed)" : " (session still open)";
+    TextViewport viewport;
+    viewport.LoadContent("x\nint main() {}\n", "/tmp/snippet.cpp");
+    viewport.MoveCursorTo(0, 1);
+    SnippetSessionState session;
+    viewport.BeginUndoGroup();
+    SelectionRange trigger{{0, 0}, {0, 1}};
+    Expect(ExpandSnippetAtSelection(viewport, session, trigger, "pair<${1:First}, ${2:Second}> ${1:First}"),
+           "expands" + when);
+    Expect(SnippetTryInsertText(viewport, session, "e\xCC\x81"), "typing replaces the default" + when);
+    Expect(SnippetTryInsertText(viewport, session, "\xCE\xA9"), "and extends it" + when);
+    Expect(SnippetTryBackspace(viewport, session), "a backspace in the placeholder" + when);
+    Expect(SnippetTryInsertText(viewport, session, "z"), "and another keystroke" + when);
+    if (committed) {
+      viewport.MoveCursorTo(1, 3);
+      SnippetOnCaretMoved(viewport, session);
+      Expect(!session.active, "leaving the placeholder commits the session");
+    }
+    const std::string typed = viewport.SerializeDocumentText();
+    Expect(typed == "pair<e\xCC\x81z, Second> e\xCC\x81z\nint main() {}\n", "the typed text is in every mirror" + when);
+    Expect(viewport.Undo(), "one undo" + when);
+    Expect(viewport.SerializeDocumentText() == "x\nint main() {}\n",
+           "takes the whole session back: expansion and what was typed into it" + when);
+    Expect(viewport.Redo(), "one redo" + when);
+    Expect(viewport.SerializeDocumentText() == typed,
+           "brings back what was typed, not the snippet's defaults" + when);
+    session.Reset(nullptr);
+  }
+}
+
 void TestSnippetEngineIgnoresInsertWhenSessionInactive() {
   TextViewport viewport;
   viewport.LoadContent("ok", "/tmp/snippet.cpp");
@@ -789,6 +821,8 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorSnippet/ExitWhenCaretLeavesPlaceholder",
           TestSnippetExitWhenCaretLeavesPlaceholder);
   AddTest(tests, "EditorSnippet/ExpansionSingleUndoStep", TestSnippetExpansionSingleUndoStep);
+  AddTest(tests, "EditorSnippet/TypedPlaceholderTextSurvivesUndoThenRedo",
+          TestSnippetTypedPlaceholderTextSurvivesUndoThenRedo);
   AddTest(tests, "EditorSnippet/InsertIgnoredWhenSessionInactive",
           TestSnippetEngineIgnoresInsertWhenSessionInactive);
   AddTest(tests, "EditorSnippet/ParseFallbackDollarLiteral", TestSnippetParseFallbackLeavesDollarLiteral);
