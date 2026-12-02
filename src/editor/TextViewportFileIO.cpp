@@ -503,19 +503,22 @@ void TextViewport::LoadContent(std::string_view content,
   if (encoding == TextEncoding::Bytes) {
     ResetState(SplitOnLineFeedOnly(content), path, line_ending.value_or(LineEnding::LF),
                false, encoding, false, false);
-    return;
+  } else {
+    const bool utf8_bom = util::HasUtf8Bom(content);
+    if (utf8_bom) {
+      content.remove_prefix(util::kUtf8Bom.size());
+      encoding = DetectEncoding(content);
+    }
+    const LineEndingMetadata metadata = AnalyzeLineEndings(content);
+    ResetStateFromText(CanonicalizeLineEndingsToLf(content, metadata), path,
+                       line_ending.value_or(metadata.line_ending),
+                       line_ending.has_value() ? false : metadata.mixed_line_endings,
+                       encoding, false, false);
+    document_->utf8_bom = utf8_bom;
   }
-  const bool utf8_bom = util::HasUtf8Bom(content);
-  if (utf8_bom) {
-    content.remove_prefix(util::kUtf8Bom.size());
-    encoding = DetectEncoding(content);
+  if (!path.empty()) {
+    TraceBufferIo("load-content");
   }
-  const LineEndingMetadata metadata = AnalyzeLineEndings(content);
-  ResetStateFromText(CanonicalizeLineEndingsToLf(content, metadata), path,
-                     line_ending.value_or(metadata.line_ending),
-                     line_ending.has_value() ? false : metadata.mixed_line_endings,
-                     encoding, false, false);
-  document_->utf8_bom = utf8_bom;
 }
 
 bool TextViewport::ApplyFormattedText(std::string_view text) {
