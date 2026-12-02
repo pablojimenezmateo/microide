@@ -181,6 +181,33 @@ void TestAPickerTallerThanTheEditorAreaRepaintsBelowIt() {
              " -- the rest kept the last frame's text (the tails of an empty-state line over the panel's tabs)");
 }
 
+void TestAContextMenuTallerThanTheRoomBesideItsAnchorStaysInTheWindow() {
+  constexpr int kWidth = 640;
+  constexpr int kHeight = 400;
+  for (const float anchor_y : {20.0f, 150.0f, 330.0f, 390.0f, 430.0f}) {
+    FlowFixture fixture("calc.txt", Lines(30), kWidth, kHeight);
+    TestAccess::OpenTreeContextMenuForPath(fixture.shell, workspace::TreeContextTargetKind::File, fixture.file,
+                                           SDL_FRect{27.0f, anchor_y, 0.0f, 18.0f});
+    fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the context menu");
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    int items = 0;
+    for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+      const std::string name = entry["name"].AsString();
+      if (!name.starts_with("menu-item:context/")) {
+        continue;
+      }
+      ++items;
+      const auto& rect = entry["rect"].AsArray();
+      Expect(rect[0].AsInt() >= 0 && rect[1].AsInt() >= 0 && rect[0].AsInt() + rect[2].AsInt() <= kWidth &&
+                 rect[1].AsInt() + rect[3].AsInt() <= kHeight,
+             name + " at y " + std::to_string(rect[1].AsInt()) + ".." +
+                 std::to_string(rect[1].AsInt() + rect[3].AsInt()) + " is outside a " + std::to_string(kHeight) +
+                 " px high window (menu anchored at y " + std::to_string(static_cast<int>(anchor_y)) + ")");
+    }
+    Expect(items > 10, "the file's context menu lists its items");
+  }
+}
+
 void TestHunkButtonsMarkAndUnmarkAChange() {
   ReviewScene scene;
   Expect(scene.Button("compare/hunk-0/toggle-reviewed").has_value() && scene.Button("compare/hunk-0/comment"),
@@ -518,6 +545,8 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
           TestAResultLandingWhileAFrameIsPreparedClosesThePickerItTakesFocusFrom);
   AddTest(tests, "ReviewControls/APickerTallerThanTheEditorAreaRepaintsBelowIt",
           TestAPickerTallerThanTheEditorAreaRepaintsBelowIt);
+  AddTest(tests, "ReviewControls/AContextMenuTallerThanTheRoomBesideItsAnchorStaysInTheWindow",
+          TestAContextMenuTallerThanTheRoomBesideItsAnchorStaysInTheWindow);
   AddTest(tests, "ReviewControls/HunkButtonsMarkAndUnmarkAChange", TestHunkButtonsMarkAndUnmarkAChange);
   AddTest(tests, "ReviewControls/CommentsShowUnderTheirChange", TestCommentsShowUnderTheirChange);
   AddTest(tests, "ReviewControls/CommentPromptPinsItsChange", TestCommentPromptPinsItsChange);

@@ -225,13 +225,20 @@ std::optional<SDL_FRect> WorkspaceShell::ComputePopupMenuRect(
 
   float width = std::max(raw_width, 172.0f);
   float height = total_height;
+  const float top_limit = bounds.y + 4.0f;
+  const float bottom_limit = bounds.y + bounds.h - 4.0f;
   float y = anchor_rect.y + std::max(0.0f, anchor_rect.h) - 1.0f;
-  const float below = bounds.y + bounds.h - 4.0f - y;
-  const float above = anchor_rect.y + 1.0f - (bounds.y + 4.0f);
+  const float below = bottom_limit - y;
+  const float above_edge = std::min(anchor_rect.y + 1.0f, bottom_limit);
+  const float above = above_edge - top_limit;
   if (height > below && height <= above) {
-    y = anchor_rect.y - height + 1.0f;
+    y = above_edge - height;
   } else if (height > below) {
-    height = std::max(kWorkspaceMenuPopupItemHeight + kPopupInset * 2.0f, below);
+    const bool opens_upward = above > below;
+    height = std::max(kWorkspaceMenuPopupItemHeight + kPopupInset * 2.0f, std::max(below, above));
+    if (opens_upward) {
+      y = above_edge - height;
+    }
     const std::size_t columns = PopupColumnsAtHeight(items, height);
     width = (raw_width - kPopupInset * 2.0f) * static_cast<float>(columns) +
             kPopupColumnGap * static_cast<float>(columns - 1) + kPopupInset * 2.0f;

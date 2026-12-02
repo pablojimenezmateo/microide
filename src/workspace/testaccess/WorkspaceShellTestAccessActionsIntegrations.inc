@@ -218,8 +218,9 @@
   static void FinishTrackedLspRequest(WorkspaceShell& shell) { shell.lsp_service_.FinishTrackedLspRequest(); }
   static void OpenTreeContextMenuForPath(WorkspaceShell& shell,
                                          TreeContextTargetKind target,
-                                         const std::filesystem::path& path) {
-    shell.MakeMenuCoordinator().OpenTreeContextMenu(target, path, SDL_FRect{0, 0, 0, 0});
+                                         const std::filesystem::path& path,
+                                         const SDL_FRect& anchor = SDL_FRect{0, 0, 0, 0}) {
+    shell.MakeMenuCoordinator().OpenTreeContextMenu(target, path, anchor);
   }
   static void SetTreeContextMenuTargetForTest(WorkspaceShell& shell, TreeContextTargetKind target) {
     shell.context_.menu_state.tree_context_menu.target = target;
