@@ -142,6 +142,12 @@ only, a failing-first test for every fix, one commit per fix, and a TD entry in
    `outside`: never damaged), whether it is a one-pixel line, and (since
    2026-11-11) the smallest `ui` element under the box (`button:search/replace-all`,
    `scrollbar:editor/vertical`, `-` for none), which the label shows in brackets.
+   A signature of today can hold unrelated defects too, and one stale frame is
+   filed under two or three of them, so the count of open paint entries is not
+   the work: `tools/soak/stale_sheet.py --hours 30 --out sheet.png` lists the
+   distinct stale regions of the last day and lays their reference and retained
+   crops side by side (22 events in twelve hours were eight causes on
+   2026-12-02, three of them behind eleven signatures).
    Older signatures lack some of these and can hold unrelated defects (250931ec505a
    held a lit button and a stray scrollbar); they stop being seen once the
    runner builds the change.
