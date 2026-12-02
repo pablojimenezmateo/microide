@@ -95,6 +95,14 @@ void PointAtFakeHost(WorkspaceShell& shell, const FakeSshHost& host, bool needs_
 
 void RemoveFakeMaster(const std::string& target);
 
+std::string WhatTheShellSaid(WorkspaceShell& shell) {
+  std::string said = "feedback '" + WorkspaceShellTestAccess::CommandFeedbackText(shell) + "', notifications:";
+  for (const auto& row : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
+    said += " | " + row.message;
+  }
+  return said;
+}
+
 const workspace::NotificationService::Notification* FindRow(WorkspaceShell& shell, std::string_view key) {
   for (const auto& row : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
     if (row.key == key) {
@@ -660,7 +668,11 @@ void TestConflictMergesThreeWaysToTheHost() {
   DisconnectAndWait(shell, target);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(2, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("X");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), "the save succeeds locally");
+  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), [&] {
+    return "the save succeeds locally: " + WhatTheShellSaid(shell) + "; the mirror file holds '" + ReadFile(file) +
+           "', the buffer has " + std::to_string(WorkspaceShellTestAccess::ActiveEditor(shell).lines().size()) +
+           " lines";
+  });
   WriteFile(host_root / "notes.txt", "A\nb\nc\n");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnects");
   const std::string row_key = "remote.conflict." + file.string();
