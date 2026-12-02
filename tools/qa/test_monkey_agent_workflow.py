@@ -16,6 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import findings as fnd  # noqa: E402
 import microide_qa as q  # noqa: E402
 import monkey as mk  # noqa: E402
 import remote_host as rh  # noqa: E402
@@ -222,6 +223,45 @@ class RoamingTests(unittest.TestCase):
         monkey.replay_external(row)
         self.assertEqual(app.did, [("record_external", row),
                                    ("query", "crash-points", {"arm": "delay=1200:read.opening#1"})])
+
+    def test_a_repeated_finding_keeps_the_folder_a_new_one_shares_with_it(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            earlier, shared = Path(scratch) / "finding-01-earlier", Path(scratch) / "finding-02-kill"
+            for folder in (earlier, shared):
+                folder.mkdir()
+            app = RecordingApp()
+            app.last_ui, app.actions, app.crash_stack = {}, [], ""
+            repeated = q.Finding("data", "after a kill: the buffer of a.txt was lost")
+            fresh = q.Finding("focus", "after a kill: the caret is nowhere")
+            repeated.screenshot = fresh.screenshot = str(shared / "now.png")
+            app.findings = [repeated, fresh]
+            monkey = _monkey(app)
+            monkey.step_index, monkey.state = 7, ""
+            seen = fnd.signature("data", repeated.detail, "", fnd.stale_context(repeated.detail, None, None))
+            monkey.signatures = {seen: {"signature": seen, "count": 1, "evidence": str(earlier)}}
+            monkey._dedupe(0)
+            self.assertEqual(app.findings, [fresh])
+            self.assertEqual(monkey.signatures[seen]["count"], 2)
+            self.assertTrue(shared.is_dir(), "the folder the new finding's evidence is in")
+
+    def test_a_repeated_finding_alone_in_its_folder_gives_it_up(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            earlier, again = Path(scratch) / "finding-01-earlier", Path(scratch) / "finding-02-again"
+            for folder in (earlier, again):
+                folder.mkdir()
+            app = RecordingApp()
+            app.last_ui, app.actions, app.crash_stack = {}, [], ""
+            repeated = q.Finding("data", "after a kill: the buffer of a.txt was lost")
+            repeated.screenshot = str(again / "now.png")
+            app.findings = [repeated]
+            monkey = _monkey(app)
+            monkey.step_index, monkey.state = 7, ""
+            seen = fnd.signature("data", repeated.detail, "", fnd.stale_context(repeated.detail, None, None))
+            monkey.signatures = {seen: {"signature": seen, "count": 1, "evidence": str(earlier)}}
+            monkey._dedupe(0)
+            self.assertEqual(app.findings, [])
+            self.assertFalse(again.exists())
+            self.assertTrue(earlier.is_dir())
 
     def test_leaving_for_another_application_is_a_remote_action(self) -> None:
         app = RecordingApp()

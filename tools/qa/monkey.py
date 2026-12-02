@@ -2028,8 +2028,13 @@ class Monkey:
 
     def _dedupe(self, since: int) -> None:
         """Drops findings since index `since` whose signature this run has seen,
-        counting them; the first of each keeps its evidence directory."""
+        counting them; the first of each keeps its evidence directory. One
+        report's findings share a directory, so a repeated one gives it up only
+        when no first sighting is in it: removed under a new finding, the kill
+        report then wrote into nothing and the job died with every finding it
+        had (soak 66baa621cacb)."""
         kept = self.app.findings[:since]
+        given_up: set[Path] = set()
         ui = self.app.last_ui or {}
         for finding in self.app.findings[since:]:
             context = fnd.stale_context(finding.detail, ui.get("surfaces"), ui.get("elements"))
@@ -2044,9 +2049,8 @@ class Monkey:
             evidence = Path(finding.screenshot).parent if finding.screenshot else None
             if entry is not None:
                 entry["count"] += 1
-                if evidence is not None and evidence.name.startswith("finding-") and \
-                        str(evidence) != entry.get("evidence"):
-                    shutil.rmtree(evidence, ignore_errors=True)
+                if evidence is not None and evidence.name.startswith("finding-"):
+                    given_up.add(evidence)
                 continue
             self.signatures[signature] = {
                 "signature": signature, "kind": finding.kind, "detail": finding.detail[:2000],
@@ -2056,6 +2060,10 @@ class Monkey:
             }
             kept.append(finding)
         self.app.findings[:] = kept
+        held = {entry.get("evidence") for entry in self.signatures.values()}
+        for evidence in given_up:
+            if str(evidence) not in held:
+                shutil.rmtree(evidence, ignore_errors=True)
 
     # ---- driving -------------------------------------------------------------------
 
