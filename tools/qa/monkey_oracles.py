@@ -1347,18 +1347,9 @@ def waited_for_the_channels_own_flush(stall: str) -> bool:
     return "FileWriteService::Flush" in stall and "ExecuteControlCommand" in stall
 
 
-def at_release_speed(took: float, computing: float) -> float:
-    """`took` with the part of it spent computing counted at a release build's
-    speed (q.COMPUTE_FACTOR): the soak's unoptimised build hashes, splits and
-    wraps five times slower, and a budget it misses for that alone says nothing
-    of the product. Waiting -- I/O, a lock, a child -- counts whole."""
-    computing = min(took, computing)
-    return took - computing + computing / q.COMPUTE_FACTOR
-
-
 class Liveness:
     """Every control answer within `budget` seconds (stretched by the slow
-    factor), its computing judged at a release build's speed (at_release_speed).
+    factor), its computing judged at a release build's speed (q.at_release_speed).
     One finding per run per query verb or command (latency_subject).
 
     Whose seconds they were is read off the app's main thread (App.note_latency:
@@ -1409,7 +1400,7 @@ class Liveness:
             if blocked > ran and waited_for_the_channels_own_flush(stall):
                 self.starved += 1
                 return []
-            judged = at_release_speed(seconds, ran)
+            judged = q.at_release_speed(seconds, ran)
             if judged <= self.budget:
                 return []
             if judged != seconds:
@@ -1501,7 +1492,7 @@ class FrameLatency:
             # 20582af046cc on bd4e46103).
             took = float(match.group(5)) - verify - present
             computing = min(took, phases.get("cpu", 0.0))
-            judged = at_release_speed(took, computing)
+            judged = q.at_release_speed(took, computing)
             if judged <= self.budget_ms:
                 continue
             reason = match.group(2)

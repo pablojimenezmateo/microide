@@ -1393,6 +1393,22 @@ class App:
             raise
         return connection
 
+    def _late_for_the_builds_speed(self, started: float, timeout: float,
+                                   sched_before: tuple[float, float] | None) -> bool:
+        """Whether an answer past its timeout is late only because this build
+        computes slowly: the time since `started`, with the main thread's time on
+        a CPU counted at a release build's speed, is still within `timeout`.
+        "Got no reply: timed out" was filed for a main thread that computed
+        through the whole wait on the unoptimised build, most often under rr,
+        where it also runs alone on one core (soak d3f7c53a3cd7, 7ff52075dc30:
+        14 of the last 20 sightings recorded jobs)."""
+        if sched_before is None:
+            return False
+        now = self._main_thread_sched()
+        if now is None:
+            return False
+        return at_release_speed(time.monotonic() - started, now[0] - sched_before[0]) < timeout
+
     def _socket_request(self, payload: dict[str, Any], timeout: float, what: str) -> dict[str, Any]:
         """One request (`command` or `query`) over the persistent control socket,
         after the app has taken the input sent before it; returns the reply."""
@@ -1440,6 +1456,12 @@ class App:
                             helpers_from = (self._helper_threads_queued(), time.monotonic())
                             profiler = MainThreadProfiler.start(self)
                     remaining = deadline - time.monotonic()
+                    if remaining <= 0 and self._late_for_the_builds_speed(started, timeout, sched_before):
+                        # Still within the timeout at a release build's speed:
+                        # the answer is waited for, and the liveness oracle
+                        # judges how long it took.
+                        deadline = time.monotonic() + MAIN_THREAD_SAMPLE_S
+                        remaining = MAIN_THREAD_SAMPLE_S
                     if remaining <= 0:
                         raise socket.timeout("timed out")
                     self._socket.settimeout(min(remaining, MAIN_THREAD_SAMPLE_S) if late
@@ -3599,6 +3621,15 @@ def sched_account(seconds: float, ran: float, queued: float) -> str:
     starved = " (a starved machine)" if is_starved(seconds, queued) else ""
     return (f"main thread over {seconds:.2f}s: {ran:.2f}s on a CPU, {queued:.2f}s waiting for one{starved}, "
             f"{blocked:.2f}s blocked")
+
+
+def at_release_speed(took: float, computing: float) -> float:
+    """`took` with the part of it spent computing counted at a release build's
+    speed (COMPUTE_FACTOR): the soak's unoptimised builds hash, split and wrap
+    five times slower, and a budget missed for that alone says nothing of the
+    product. Waiting -- I/O, a lock, a child -- counts whole."""
+    computing = min(took, computing)
+    return took - computing + computing / COMPUTE_FACTOR
 
 
 def helpers_starved(helpers: tuple[float, float] | None) -> bool:
