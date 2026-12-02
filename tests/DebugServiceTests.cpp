@@ -536,7 +536,7 @@ void TestDapManagerCountsTheRequestsStillInFlight() {
                "threads", util::JsonValue(nullptr), [](const codec::DapResponse&) {}),
            "a threads request is sent");
   }
-  Expect(manager.PendingRequestCount() == 2,
+  Expect(PollUntil(manager, [&]() { return manager.PendingRequestCount() == 2; }),
          "two threads requests the adapter never answers while the program runs are in flight, counted " +
              std::to_string(manager.PendingRequestCount()));
   manager.ShutdownAll();
