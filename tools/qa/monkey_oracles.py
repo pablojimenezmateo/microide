@@ -1348,6 +1348,19 @@ class FrameLatency:
         self.reported: set[str] = set()
         self.evidence: dict[str, bytes] = {}
 
+    @staticmethod
+    def _earlier_scopes(lines: list[str], index: int) -> list[str]:
+        """The slow frame's `[perf]` scope lines above the forty quoted before it.
+        The app prints a frame's scopes as they close and its damage traces
+        after them, ten lines each: the forty lines before a slow frame were
+        all damage, and the scope that took the time -- `RefreshBufferSearch`,
+        1180 ms, soak 7668ea621386 -- was only in the log's tail. Back to the
+        frame before, whose scopes are its own."""
+        start = index
+        while start > 0 and _FRAME_LINE.search(lines[start - 1]) is None:
+            start -= 1
+        return [line for line in lines[start:max(start, index - 40)] if line.startswith("[perf]")]
+
     def check(self) -> list[tuple[str, str]]:
         self.evidence = {}
         size = self.app._log_size()
@@ -1362,19 +1375,19 @@ class FrameLatency:
             if match is None:
                 continue
             phases = {name: float(ms) for name, ms in _FRAME_PHASE.findall(line)}
-            took = float(match.group(5)) - phases.get("verify", 0.0)
+            present, verify = phases.get("present", 0.0), phases.get("verify", 0.0)
+            took = float(match.group(5)) - verify
             if took <= self.budget_ms:
                 continue
             reason = match.group(2)
             if reason in self.reported:
                 continue
             self.reported.add(reason)
-            paint = took - phases.get("prepare", 0.0) - phases.get("present", 0.0)
-            where = (f"{took:.0f} ms of the frame's own: prepare {phases['prepare']:.0f}, paint {paint:.0f}, "
-                     f"present {phases.get('present', 0.0):.0f}; the redraw verifier's "
-                     f"{phases.get('verify', 0.0):.0f} ms not counted\n") if "prepare" in phases else ""
-            self.evidence = {"frame-latency.txt": "\n".join(lines[max(0, index - 40):index + 1]).encode() + b"\n"
-                             + where.encode()}
+            where = (f"{took:.0f} ms of the frame's own: prepare {phases['prepare']:.0f}, "
+                     f"paint {took - phases['prepare'] - present:.0f}, present {present:.0f}; "
+                     f"the redraw verifier's {verify:.0f} ms not counted\n") if "prepare" in phases else ""
+            trace = self._earlier_scopes(lines, index) + lines[max(0, index - 40):index + 1]
+            self.evidence = {"frame-latency.txt": "\n".join(trace).encode() + b"\n" + where.encode()}
             return [("latency", f"a {reason} frame took {took:.0f} ms to prepare and paint "
                                 f"({match.group(3)} requested, {match.group(4)} rendered; budget "
                                 f"{self.budget_ms:.0f} ms)")]

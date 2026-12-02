@@ -2313,6 +2313,40 @@ class FrameLatencyEdgeTests(unittest.TestCase):
         oracle.check()
         self.assertEqual(oracle.evidence, {}, "a check that files nothing keeps none")
 
+    def test_a_frame_that_names_only_its_preparation_has_no_present_or_verifier_time(self):
+        app = self.App()
+        oracle = self.oracle(app)
+        oracle.check()
+        line = self.frame(1, 900.0).rstrip("\n") + " prepare=700.00\n"
+        app.log += line
+        oracle.check()
+        self.assertEqual(oracle.evidence["frame-latency.txt"].decode(),
+                         line + "900 ms of the frame's own: prepare 700, paint 200, present 0; "
+                                "the redraw verifier's 0 ms not counted\n")
+
+    def test_the_frames_scopes_above_the_quoted_lines_are_kept(self):
+        app = self.App()
+        oracle = self.oracle(app)
+        oracle.check()
+        damage = "".join(f"microide damage: {i}\n" for i in range(39))
+        app.log += ("[perf] of the frame before\n" + self.frame(1, 10.0) + "[perf] first\nnoise\n[perf] second\n"
+                    + "[perf] top of the quoted lines\n" + damage + self.frame(2, 900.0) + "after\n")
+        oracle.check()
+        self.assertEqual(oracle.evidence["frame-latency.txt"].decode(),
+                         "[perf] first\n[perf] second\n[perf] top of the quoted lines\n" + damage
+                         + self.frame(2, 900.0))
+
+    def test_the_first_frames_scopes_are_kept_from_the_start_of_the_window(self):
+        app = self.App()
+        oracle = self.oracle(app)
+        oracle.check()
+        damage = "".join(f"microide damage: {i}\n" for i in range(50))
+        app.log += "[perf] early\n" + damage + self.frame(1, 900.0) + "after\n"
+        oracle.check()
+        evidence = oracle.evidence["frame-latency.txt"].decode()
+        self.assertTrue(evidence.startswith("[perf] early\nmicroide damage: 10\n"), evidence[:80])
+        self.assertEqual(evidence.count("\n"), 42)
+
     def test_a_new_reason_after_a_reported_one_in_the_same_window_is_filed(self):
         app = self.App()
         oracle = self.oracle(app)
