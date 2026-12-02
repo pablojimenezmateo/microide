@@ -994,6 +994,27 @@ class LivenessTests(unittest.TestCase):
         oracle.app.slowest_answer = (repr("format-document"), 9.0)
         self.assertEqual(len(oracle.check()), 1, "another subject is filed")
 
+    def test_an_answers_computing_is_judged_at_the_speed_of_a_release_build(self):
+        with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            oracle = self.oracle(self.app(seconds=6.0, sched=(5.0, 0.0)))
+            self.assertEqual(oracle.check(), [], "1 s waiting and 5 s computing at a fifth of the speed: 2.0 s")
+            self.assertEqual(oracle.reported, set(), "and its subject may still be filed")
+            oracle.app.slowest_answer, oracle.app.slowest_sched = ("query 'ui'", 6.05), (5.0, 0.0)
+            self.assertEqual(oracle.check(), [("latency", "the ui query took 6.05s to answer (budget 2.0s); "
+                                                          "its main thread was mostly computing")])
+            self.assertIn("5.00s of it computing, counted as 1.00s (this build computes 5 times slower than a "
+                          "release one): 2.05s against the budget", oracle.evidence["latency.txt"].decode())
+            blocked = self.oracle(self.app(seconds=6.0, sched=(1.0, 0.0)))
+            self.assertEqual(len(blocked.check()), 1, "5 s blocked are counted whole")
+            clamped = self.oracle(self.app(seconds=2.5, sched=(9.0, 0.0)))
+            self.assertEqual(clamped.check(), [], "no more computing than the answer took: 0.5 s")
+        whole = self.oracle(self.app(seconds=6.0, sched=(5.0, 0.0)))
+        self.assertEqual(len(whole.check()), 1, "a release build is judged as it runs")
+        self.assertNotIn("counted as", whole.evidence["latency.txt"].decode())
+        unknown = self.oracle(self.app(seconds=6.0))
+        with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            self.assertEqual(len(unknown.check()), 1, "with no account of the thread the answer counts whole")
+
     def test_a_late_answer_without_a_watchdog_stack_says_so(self):
         oracle = self.oracle(self.app(seconds=3.0))
         oracle.check()

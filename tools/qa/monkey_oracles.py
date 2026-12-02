@@ -1337,9 +1337,19 @@ def latency_subject(what: str) -> str:
     return what
 
 
+def at_release_speed(took: float, computing: float) -> float:
+    """`took` with the part of it spent computing counted at a release build's
+    speed (q.COMPUTE_FACTOR): the soak's unoptimised build hashes, splits and
+    wraps five times slower, and a budget it misses for that alone says nothing
+    of the product. Waiting -- I/O, a lock, a child -- counts whole."""
+    computing = min(took, computing)
+    return took - computing + computing / q.COMPUTE_FACTOR
+
+
 class Liveness:
     """Every control answer within `budget` seconds (stretched by the slow
-    factor). One finding per run per query verb or command (latency_subject).
+    factor), its computing judged at a release build's speed (at_release_speed).
+    One finding per run per query verb or command (latency_subject).
 
     Whose seconds they were is read off the app's main thread (App.note_latency:
     /proc's schedstat around the request). A thread that was runnable and not
@@ -1386,6 +1396,14 @@ class Liveness:
                 # lost-wake fix: every remaining sighting in libvulkan_lvp).
                 self.starved += 1
                 return []
+            judged = at_release_speed(seconds, ran)
+            if judged <= self.budget:
+                return []
+            if judged != seconds:
+                computing = min(seconds, ran)
+                account += (f"\n{computing:.2f}s of it computing, counted as {computing / q.COMPUTE_FACTOR:.2f}s "
+                            f"(this build computes {q.COMPUTE_FACTOR:g} times slower than a release one): "
+                            f"{judged:.2f}s against the budget")
             where = "; its main thread was mostly " + ("computing" if ran >= blocked else
                                                        "blocked (I/O, a lock, a child)")
         self.reported.add(subject)
@@ -1465,7 +1483,7 @@ class FrameLatency:
             present, verify = phases.get("present", 0.0), phases.get("verify", 0.0)
             took = float(match.group(5)) - verify
             computing = min(took, phases.get("cpu", 0.0))
-            judged = took - computing + computing / q.COMPUTE_FACTOR
+            judged = at_release_speed(took, computing)
             if judged <= self.budget_ms:
                 continue
             reason = match.group(2)
