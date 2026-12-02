@@ -812,6 +812,27 @@ bool RemoteHostSession::StopServer(std::string* error) {
   return result.success();
 }
 
+bool RemoteHostSession::LinkAlive() const {
+  const auto client = connection_->client();
+  return client != nullptr && client->connected();
+}
+
+void RemoteHostSession::ReconnectUntilReady() {
+  std::chrono::milliseconds delay = config_.min_backoff;
+  for (bool first = true;; first = false) {
+    Report(first ? State::Reconnecting : State::Offline, "reconnecting to " + config_.target.Display());
+    if (Attempt(true)) {
+      return;
+    }
+    const Status failed = status();
+    Report(State::Offline, "offline: retrying in " + std::to_string(delay.count() / 1000) + " s", failed.error);
+    if (!WaitFor(delay)) {
+      return;
+    }
+    delay = std::min(delay * 2, config_.max_backoff);
+  }
+}
+
 void RemoteHostSession::Run() {
   for (;;) {
     Wake wake = Wake::None;
@@ -827,7 +848,13 @@ void RemoteHostSession::Run() {
     switch (wake) {
       case Wake::Connect: {
         const State state = status().state;
-        if (state == State::Ready || state == State::Connecting) {
+        if (state == State::Connecting) {
+          break;
+        }
+        if (state == State::Ready) {
+          if (!LinkAlive()) {
+            ReconnectUntilReady();
+          }
           break;
         }
         (void)Attempt(state == State::Offline);
@@ -849,23 +876,8 @@ void RemoteHostSession::Run() {
         break;
       }
       case Wake::LinkDied: {
-        if (status().state != State::Ready) {
-          break;
-        }
-        std::chrono::milliseconds delay = config_.min_backoff;
-        for (bool first = true;; first = false) {
-          Report(first ? State::Reconnecting : State::Offline,
-                 "reconnecting to " + config_.target.Display());
-          if (Attempt(true)) {
-            break;
-          }
-          const Status failed = status();
-          Report(State::Offline, "offline: retrying in " + std::to_string(delay.count() / 1000) + " s",
-                 failed.error);
-          if (!WaitFor(delay)) {
-            break;
-          }
-          delay = std::min(delay * 2, config_.max_backoff);
+        if (status().state == State::Ready) {
+          ReconnectUntilReady();
         }
         break;
       }

@@ -315,6 +315,32 @@ void TestLinkDeathReconnectsAndTerminalsResume() {
   terminal.Stop();
 }
 
+void TestAReconnectRequestDoesNotHideALinkThatDied() {
+  FakeHost host;
+  RemoteHostSession* live = nullptr;
+  std::atomic<int> ready_reports{0};
+  std::shared_ptr<remote::RemoteServerClient> first_client;
+  RemoteHostSession session(host.Config(), [&](const RemoteHostSession::Status& status) {
+    if (status.state != State::Ready || ready_reports.fetch_add(1) != 0) {
+      return;
+    }
+    first_client = live->connection()->client();
+    first_client->peer().Fail("simulated link death");
+    live->Connect();
+  });
+  live = &session;
+  session.Connect();
+  Expect(WaitUntil([&] { return ready_reports.load() >= 1; }, std::chrono::seconds(20)), "ready once");
+  Expect(WaitUntil(
+             [&] {
+               const auto client = session.connection()->client();
+               return session.status().state == State::Ready && client != nullptr && client->connected();
+             },
+             std::chrono::seconds(8), std::chrono::milliseconds(5)),
+         "a reconnect asked for as the link dies still leaves the session on a live connection");
+  Expect(session.connection()->client() != first_client, "over a new connection");
+}
+
 void TestPortForwardsRideTheMasterAndSurviveANewOne() {
   FakeHost host;
   StateLog log;
@@ -560,6 +586,8 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
           TestAMasterWhoseLinkDiedIsReplaced);
   AddTest(tests, "RemoteHostSession/LinkDeathReconnectsAndTerminalsResume",
           TestLinkDeathReconnectsAndTerminalsResume);
+  AddTest(tests, "RemoteHostSession/AReconnectRequestDoesNotHideALinkThatDied",
+          TestAReconnectRequestDoesNotHideALinkThatDied);
   AddTest(tests, "RemoteHostSession/HostProcessSurvivesAReconnectAndEndsOnDisconnect",
           TestHostProcessSurvivesAReconnectAndEndsOnDisconnect);
   AddTest(tests, "RemoteHostSession/PortForwardsRideTheMasterAndSurviveANewOne",

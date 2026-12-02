@@ -149,6 +149,8 @@ class RemoteHostSession {
     RemoteHostSession* session = nullptr;
   };
   void LinkDied();
+  bool LinkAlive() const;
+  void ReconnectUntilReady();
 
   Config config_;
   Listener listener_;
