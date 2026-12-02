@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <chrono>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -122,6 +124,35 @@ void TestReviewButtonsAreListedOnlyWhereTheDiffIsShown() {
                  std::to_string(surface_bottom));
     }
   }
+}
+
+void TestAResultLandingWhileAFrameIsPreparedClosesThePickerItTakesFocusFrom() {
+  ReviewScene scene;
+  WorkspaceShell& shell = scene.fixture.shell;
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint-mark"), "a checkpoint is marked");
+  TestAccess::FlushPendingFileReads(shell);
+  WriteFile(scene.fixture.root / "calc.txt", Lines(30, 7, 25));
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint"), "the review is asked for");
+  Expect(TestAccess::PendingFileReadCount(shell) > 0, "and is gathered off the shell thread");
+  Expect(TestAccess::ExecuteCommandLine(shell, "language-mode"), "a picker opens meanwhile");
+  util::JsonValue ui = TestAccess::ControlUi(shell);
+  Expect(ui["textInput"].AsString() == "quick-pick" && ui["focus"].AsString() == "overlay",
+         "the picker has the keys and the text: focus " + ui["focus"].AsString() + ", text " +
+             ui["textInput"].AsString());
+
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (TestAccess::PendingFileReadCount(shell) > 0 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  shell.Render(scene.fixture.canvas.renderer(), scene.fixture.width, scene.fixture.height);
+
+  ui = TestAccess::ControlUi(shell);
+  const bool picker_has_text = ui["textInput"].AsString() == "quick-pick";
+  Expect(picker_has_text == (ui["focus"].AsString() == "overlay"),
+         "the review landed while the frame was prepared and took the focus: the keys go to " +
+             ui["focus"].AsString() + " and typed text to " + ui["textInput"].AsString());
 }
 
 void TestHunkButtonsMarkAndUnmarkAChange() {
@@ -457,6 +488,8 @@ void TestStatusBarCountsTheWorktrees() {
 void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewControls/ReviewButtonsAreListedOnlyWhereTheDiffIsShown",
           TestReviewButtonsAreListedOnlyWhereTheDiffIsShown);
+  AddTest(tests, "ReviewControls/AResultLandingWhileAFrameIsPreparedClosesThePickerItTakesFocusFrom",
+          TestAResultLandingWhileAFrameIsPreparedClosesThePickerItTakesFocusFrom);
   AddTest(tests, "ReviewControls/HunkButtonsMarkAndUnmarkAChange", TestHunkButtonsMarkAndUnmarkAChange);
   AddTest(tests, "ReviewControls/CommentsShowUnderTheirChange", TestCommentsShowUnderTheirChange);
   AddTest(tests, "ReviewControls/CommentPromptPinsItsChange", TestCommentPromptPinsItsChange);

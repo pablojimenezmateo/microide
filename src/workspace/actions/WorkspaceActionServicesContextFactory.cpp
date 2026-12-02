@@ -283,6 +283,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
               if (completion.status != project::FileReadService::Status::Cancelled &&
                   context_.current_project_state.root == root) {
                 apply();
+                EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
               }
             },
         .read_path = false,
