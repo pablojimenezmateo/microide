@@ -973,6 +973,16 @@ inline bool ModalOverlayLostFocus(const ProjectWorkspaceState& state) {
   }
 }
 
+template <typename Dismiss>
+void EndModalOverlayThatLostFocus(ProjectWorkspaceState& state, Dismiss&& dismiss) {
+  if (!ModalOverlayLostFocus(state)) {
+    return;
+  }
+  const FocusTarget kept = state.surface.focus;
+  dismiss();
+  state.surface.focus = kept;
+}
+
 inline void HideOverlay(ProjectWorkspaceState& state) {
   state.overlay.visible = false;
   if (state.surface.focus == FocusTarget::Overlay) {

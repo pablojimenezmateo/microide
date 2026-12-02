@@ -268,11 +268,7 @@ ControlChannelService::CommandOutcome WorkspaceShell::ExecuteControlCommand(
     outcome.ok = false;
     feedback = failed.front();
   }
-  if (ModalOverlayLostFocus(context_.current_project_state)) {
-    const FocusTarget kept = context_.current_project_state.surface.focus;
-    DismissOverlay();
-    context_.current_project_state.surface.focus = kept;
-  }
+  EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
   if (glue_->remote_host_service != nullptr) {
     glue_->remote_host_service->SetHostViewVisible(HostViewShown(context_.current_project_state.sidebar),
                                                    context_.current_project_state.root);

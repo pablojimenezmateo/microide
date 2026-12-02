@@ -6,13 +6,16 @@
 #include "platform/ProcessLauncher.h"
 #include "project/GitRepository.h"
 #include "project/GitWorkingTreeSnapshot.h"
+#include "util/JsonValue.h"
 #include "workspace/git/ReviewSessionCoordinator.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace microide::tests {
@@ -476,6 +479,40 @@ void TestReviewCheckpointLeavesSaveTemporariesOut() {
   }
 }
 
+void TestAReviewThatLandsUnderAnOverlayEndsIt() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "one.txt", "a\nb\nc\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint-mark"), "a checkpoint is marked");
+  TestAccess::FlushPendingFileReads(shell);
+  WriteFile(repo_path / "one.txt", "a\nB\nc\n");
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint"), "the review is accepted");
+  Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == 0, "the review has not landed yet");
+  Expect(TestAccess::ExecuteControlCommand(shell, "command-palette list").ok, "the palette opens over it");
+  util::JsonValue ui = TestAccess::ControlQuery(shell, "ui");
+  Expect(ui["overlay"]["visible"].AsBool() && ui["focus"].AsString() == "overlay",
+         "the palette is shown and has the focus: " + ui["focus"].AsString());
+
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (CountTabsOfKind(shell, TabEntry::Kind::Compare) == 0 && std::chrono::steady_clock::now() < deadline) {
+    (void)TestAccess::ReloadProjectIfFilesChanged(shell, false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == 1,
+         "the review lands from the main loop: " + TestAccess::CommandFeedbackText(shell));
+  ui = TestAccess::ControlQuery(shell, "ui");
+  Expect(!ui["overlay"]["visible"].AsBool() || ui["focus"].AsString() == "overlay",
+         "a shown overlay keeps the focus; focus=" + ui["focus"].AsString() + " textInput=" +
+             ui["textInput"].AsString());
+  Expect(ui["focus"].AsString() == "editor" && !ui["overlay"]["visible"].AsBool(),
+         "the review's first tab has the focus and the palette is gone; focus=" + ui["focus"].AsString());
+}
+
 void TestReviewNotesAreHandedOverAsReferences() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -587,6 +624,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestMergeHeaderRepaintsWhenTheResultGoesStale);
   AddTest(tests, "ReviewSession/ConflictsOpensMergeTabsPerConflict",
           TestReviewConflictsOpensMergeTabsPerConflict);
+  AddTest(tests, "ReviewSession/AReviewThatLandsUnderAnOverlayEndsIt",
+          TestAReviewThatLandsUnderAnOverlayEndsIt);
 }
 
 }

@@ -613,6 +613,7 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged(bool force_check) {
   }
   file_index_refresh_mailbox_.Drain();
   project_replace_mailbox_.Drain();
+  EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
   project_file_event_pending_.store(false, std::memory_order_release);
   const bool index_metadata_pending =
       file_index_has_pending_changes_.exchange(false, std::memory_order_acq_rel);

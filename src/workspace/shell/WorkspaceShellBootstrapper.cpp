@@ -157,11 +157,7 @@ WorkspaceShell::EventResult WorkspaceShell::HandleEvent(const SDL_Event& event) 
   if (context_.interaction_state.drag_target != drag_before) {
     result.redraw.frame = true;
   }
-  if (ModalOverlayLostFocus(context_.current_project_state)) {
-    const FocusTarget kept = context_.current_project_state.surface.focus;
-    DismissOverlay();
-    context_.current_project_state.surface.focus = kept;
-  }
+  EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
   InvalidateGhostTextIfStale();
   SamplePluginEditorEvents();
   MaybeArmAutosaveTimer();
