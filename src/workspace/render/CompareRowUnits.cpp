@@ -213,20 +213,18 @@ void AppendCompareRowUnits(const CompareTabState& compare, const CompareRowGeome
     const std::size_t first_line = right_lines.front().line;
     const std::size_t last_line = right_lines.back().line;
     for (const editor::PublishedDiagnostic& diagnostic : inputs.diagnostics) {
-      const bool forward = diagnostic.range.start.line < diagnostic.range.end.line ||
-                           (diagnostic.range.start.line == diagnostic.range.end.line &&
-                            diagnostic.range.start.column <= diagnostic.range.end.column);
-      const editor::TextPosition& start = forward ? diagnostic.range.start : diagnostic.range.end;
-      const editor::TextPosition& end = forward ? diagnostic.range.end : diagnostic.range.start;
-      if (end.line < first_line || start.line > last_line) {
+      const editor::SelectionRange& range = diagnostic.range;
+      if (range.end.line < first_line || range.start.line > last_line) {
         continue;
       }
-      auto it = std::lower_bound(right_lines.begin(), right_lines.end(), start.line,
+      auto it = std::lower_bound(right_lines.begin(), right_lines.end(), range.start.line,
                                  [](const RightLine& ref, std::size_t wanted) { return ref.line < wanted; });
-      for (; it != right_lines.end() && it->line <= end.line; ++it) {
-        keys[it->row] = Mix(Mix(Mix(keys[it->row], 0xD0 + static_cast<std::uint64_t>(diagnostic.severity)),
-                                it->line == start.line ? start.column : 0),
-                            it->line == end.line ? end.column : ~std::uint64_t{0});
+      for (; it != right_lines.end() && it->line <= range.end.line; ++it) {
+        if (const auto span = editor::DiagnosticSpanOnLine(diagnostic, it->line); span.has_value()) {
+          keys[it->row] = Mix(Mix(Mix(keys[it->row], 0xD0 + static_cast<std::uint64_t>(diagnostic.severity)),
+                                  span->start_column),
+                              span->end_column);
+        }
       }
     }
   }

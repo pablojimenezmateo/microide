@@ -33,6 +33,26 @@ Diagnostic MakeDiagnostic(std::size_t start_line,
   };
 }
 
+void TestDiagnosticsStoreOrdersARangePublishedEndFirst() {
+  DiagnosticsStore store;
+  const std::filesystem::path path = "/tmp/project/main.cpp";
+  Expect(store.ReplaceForOwnerFile("lsp", path, {MakeDiagnostic(5, 0, 2, 7, DiagnosticSeverity::Error, "reversed")}),
+         "a range published end first should publish");
+  const auto* published = store.FindByPath(path);
+  Expect(published != nullptr && published->size() == 1, "the reversed diagnostic should be kept");
+  const SelectionRange ordered{.start = TextPosition{2, 7}, .end = TextPosition{5, 0}};
+  Expect(published->front().range == ordered, "a range published end first should be stored start first");
+  Expect(microide::editor::DiagnosticSpanOnLine(published->front(), 3).has_value(),
+         "a row inside a range published end first should be covered");
+  Expect(!microide::editor::DiagnosticSpanOnLine(published->front(), 5).has_value(),
+         "a range ending at the start of a row should not cover that row");
+
+  Expect(store.TransformOwnerFile("lsp", path,
+                                  [](SelectionRange range) { return SelectionRange{range.end, range.start}; }),
+         "a transform should apply");
+  Expect(store.FindByPath(path)->front().range == ordered, "a range a transform turns round should be stored start first");
+}
+
 void TestDiagnosticsStoreMergesOwnersPerFile() {
   DiagnosticsStore store;
   const std::filesystem::path path = "/tmp/project/main.cpp";
@@ -421,6 +441,7 @@ void TestDiagnosticsStorePathRevisionMovesWithItsOwnFileOnly() {
 void RegisterDiagnosticsStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DiagnosticsStore/CapsMergedMultiOwnerCount",
           TestDiagnosticsStoreCapsMergedMultiOwnerCount);
+  AddTest(tests, "DiagnosticsStore/OrdersARangePublishedEndFirst", TestDiagnosticsStoreOrdersARangePublishedEndFirst);
   AddTest(tests, "DiagnosticsStore/CapsPerFileCount", TestDiagnosticsStoreCapsPerFileCount);
   AddTest(tests, "DiagnosticsStore/FlagsTruncatedFiles",
           TestDiagnosticsStoreFlagsTruncatedFiles);

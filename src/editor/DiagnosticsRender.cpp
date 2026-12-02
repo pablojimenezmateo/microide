@@ -23,15 +23,7 @@ int DiagnosticSeverityRank(DiagnosticSeverity severity) {
 }
 
 bool DiagnosticCoversLine(const PublishedDiagnostic& diagnostic, std::size_t line_index) {
-  const auto& range = diagnostic.range;
-  if (line_index < range.start.line || line_index > range.end.line) {
-    return false;
-  }
-  if (line_index == range.end.line && range.end.line > range.start.line &&
-      range.end.column == 0) {
-    return false;
-  }
-  return true;
+  return DiagnosticSpanOnLine(diagnostic, line_index).has_value();
 }
 
 }
@@ -122,17 +114,15 @@ std::optional<SDL_FRect> DiagnosticUnderlineRectWithMap(
     std::string_view text, std::size_t line_index, std::size_t horizontal_scroll,
     std::size_t visible_columns, std::size_t tab_size, const PublishedDiagnostic& diagnostic,
     const TextLayout::LineVisualColumnMap* visual_map) {
-  if (line_height <= 0.0f || visible_columns == 0 ||
-      !DiagnosticCoversLine(diagnostic, line_index)) {
+  if (line_height <= 0.0f || visible_columns == 0) {
     return std::nullopt;
   }
-
-  const std::size_t raw_start_column =
-      line_index == diagnostic.range.start.line ? diagnostic.range.start.column : 0;
-  const std::size_t raw_end_column =
-      line_index == diagnostic.range.end.line ? diagnostic.range.end.column : text.size();
-  const std::size_t clamped_start = std::min(raw_start_column, text.size());
-  const std::size_t clamped_end = std::min(raw_end_column, text.size());
+  const std::optional<DiagnosticLineSpan> span = DiagnosticSpanOnLine(diagnostic, line_index);
+  if (!span.has_value()) {
+    return std::nullopt;
+  }
+  const std::size_t clamped_start = std::min(span->start_column, text.size());
+  const std::size_t clamped_end = std::min(span->end_column, text.size());
 
   std::size_t start_visual = VisualColumnFor(text, clamped_start, tab_size, visual_map);
   std::size_t end_visual = VisualColumnFor(text, clamped_end, tab_size, visual_map);

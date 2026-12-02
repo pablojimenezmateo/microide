@@ -2522,6 +2522,28 @@ void TestEditorRowsRepaintWhatChangedWithNoDamageRequest() {
   fixture.ExpectFresh(nothing_announced(), "a diagnostic published with no damage request");
 }
 
+void TestRowsInsideADiagnosticRepaintWhenItsRangeChangesShape() {
+  FlowFixture fixture("rows.cpp", "int a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\nint e = 5;\nint f = 6;\nint g = 7;\n");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  workspace::RenderInvalidation nothing;
+  nothing.rects.push_back(SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f});
+  const auto publish = [&](editor::TextPosition start, editor::TextPosition end, const char* what) {
+    std::vector<editor::Diagnostic> squiggles{editor::Diagnostic{
+        .range = editor::SelectionRange{.start = start, .end = end},
+        .severity = editor::DiagnosticSeverity::Error,
+        .message = "shape"}};
+    (void)TestAccess::CurrentProjectState(fixture.shell)
+        .diagnostics_store.ReplaceForOwnerFile("qa", viewport.path(), std::move(squiggles));
+    fixture.ExpectFresh(nothing, what);
+  };
+  publish({.line = 5, .column = 0}, {.line = 1, .column = 400}, "a range published end first");
+  publish({.line = 1, .column = 0}, {.line = 3, .column = 400}, "the same rows in a range published start first");
+  publish({.line = 1, .column = 0}, {.line = 3, .column = 0}, "a range ending at the start of a row");
+  publish({.line = 3, .column = 0}, {.line = 3, .column = 0}, "an empty range at the start of that row");
+}
+
 void TestEditorRowsRecolourWhenACommentOpensAboveThem() {
   FlowFixture fixture("rows.cpp", "int a = 1;\nint b = 2;\nint c = 3;\nint d = 4;\nint e = 5;\n");
   editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
@@ -2800,8 +2822,13 @@ void TestEditorRowDamageFollowsEveryStateTransition() {
           std::vector<editor::Diagnostic> squiggles;
           for (std::size_t n = pick(3); n > 0; --n) {
             const auto at = random_position();
+            editor::TextPosition end = rng() % 2 == 0 ? editor::TextPosition{.line = at.line, .column = at.column + 3}
+                                                      : random_position();
+            if (rng() % 4 == 0) {
+              end.column = 0;
+            }
             squiggles.push_back(editor::Diagnostic{
-                .range = editor::SelectionRange{.start = at, .end = {.line = at.line, .column = at.column + 3}},
+                .range = editor::SelectionRange{.start = at, .end = end},
                 .severity = rng() % 2 == 0 ? editor::DiagnosticSeverity::Error : editor::DiagnosticSeverity::Warning,
                 .message = "prop"});
           }
@@ -10077,6 +10104,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestADeeplyIndentedTreeRowKeepsItsLabelInsideTheRow);
   AddTest(tests, "QaFlowRegression/ACaretMoveThatScrollsTheMergePanesRepaintsThemAll",
           TestACaretMoveThatScrollsTheMergePanesRepaintsThemAll);
+  AddTest(tests, "QaFlowRegression/RowsInsideADiagnosticRepaintWhenItsRangeChangesShape",
+          TestRowsInsideADiagnosticRepaintWhenItsRangeChangesShape);
   AddTest(tests, "QaFlowRegression/EditorRowsRecolourWhenACommentOpensAboveThem",
           TestEditorRowsRecolourWhenACommentOpensAboveThem);
   AddTest(tests, "QaFlowRegression/EditorRowsRepaintTheirIndentGuides", TestEditorRowsRepaintTheirIndentGuides);

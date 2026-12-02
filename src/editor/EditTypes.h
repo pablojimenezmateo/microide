@@ -45,6 +45,10 @@ inline bool operator==(const SelectionRange& lhs, const SelectionRange& rhs) {
   return lhs.start == rhs.start && lhs.end == rhs.end;
 }
 
+inline SelectionRange OrderedRange(const SelectionRange& range) {
+  return PositionBefore(range.end, range.start) ? SelectionRange{range.end, range.start} : range;
+}
+
 inline bool RangeContains(const SelectionRange& outer, const SelectionRange& inner) {
   return !PositionBefore(inner.start, outer.start) && !PositionBefore(outer.end, inner.end);
 }

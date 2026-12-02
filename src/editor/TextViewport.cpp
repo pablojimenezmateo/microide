@@ -1351,7 +1351,7 @@ void TextViewport::EnsureWrappedRowLayouts() const {
 }
 
 SelectionRange TextViewport::NormalizeRange(const SelectionRange& range) {
-  return IsBefore(range.start, range.end) ? range : SelectionRange{range.end, range.start};
+  return OrderedRange(range);
 }
 
 bool TextViewport::IsBefore(const TextPosition& lhs, const TextPosition& rhs) {

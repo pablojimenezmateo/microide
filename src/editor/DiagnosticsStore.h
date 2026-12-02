@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -59,6 +60,15 @@ DiagnosticSeverity ParseDiagnosticSeverity(std::string_view token);
 std::span<const PublishedDiagnostic> FilterDiagnosticsAtLeastSeverity(
     std::span<const PublishedDiagnostic> in, DiagnosticSeverity min_severity,
     std::vector<PublishedDiagnostic>& scratch);
+
+struct DiagnosticLineSpan {
+  std::size_t start_column = 0;
+  std::size_t end_column = 0;
+
+  static constexpr std::size_t kToLineEnd = ~std::size_t{0};
+};
+
+std::optional<DiagnosticLineSpan> DiagnosticSpanOnLine(const PublishedDiagnostic& diagnostic, std::size_t line_index);
 
 std::vector<PublishedDiagnostic> SelectContextDiagnostics(
     std::span<const PublishedDiagnostic> in, const SelectionRange& want, std::size_t max_count,

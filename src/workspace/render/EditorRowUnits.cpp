@@ -173,8 +173,10 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
     }
   }
   for (const editor::PublishedDiagnostic& diagnostic : inputs.diagnostics) {
-    ForRangeLines(by_line, diagnostic.range, [&](std::size_t row, std::uint64_t from, std::uint64_t to) {
-      fold_into(row, 0xD0 + static_cast<std::uint64_t>(diagnostic.severity), from, to);
+    ForRangeLines(by_line, diagnostic.range, [&](std::size_t row, std::uint64_t, std::uint64_t) {
+      if (const auto span = editor::DiagnosticSpanOnLine(diagnostic, by_line[row].line); span.has_value()) {
+        fold_into(row, 0xD0 + static_cast<std::uint64_t>(diagnostic.severity), span->start_column, span->end_column);
+      }
     });
   }
   for (const auto& [line, hash] : inputs.occurrence_lines) {
@@ -229,10 +231,10 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
         continue;
       }
       for (const std::size_t line : inputs.sticky_lines) {
-        if (diagnostic.range.start.line <= line && line <= diagnostic.range.end.line) {
+        if (const auto span = editor::DiagnosticSpanOnLine(diagnostic, line); span.has_value()) {
           band = Mix(Mix(Mix(Mix(band, line), 0xD0 + static_cast<std::uint64_t>(diagnostic.severity)),
-                         diagnostic.range.start.line == line ? diagnostic.range.start.column : 0),
-                     diagnostic.range.end.line == line ? diagnostic.range.end.column : ~std::uint64_t{0});
+                         span->start_column),
+                     span->end_column);
         }
       }
     }

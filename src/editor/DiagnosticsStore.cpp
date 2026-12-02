@@ -112,7 +112,7 @@ std::vector<PublishedDiagnostic> CollectPublishedDiagnostics(std::string_view ow
     published.push_back(PublishedDiagnostic{
         .owner = std::string(owner),
         .path = path,
-        .range = diagnostic.range,
+        .range = OrderedRange(diagnostic.range),
         .severity = diagnostic.severity,
         .message = std::move(diagnostic.message),
     });
@@ -120,6 +120,20 @@ std::vector<PublishedDiagnostic> CollectPublishedDiagnostics(std::string_view ow
   return published;
 }
 
+}
+
+std::optional<DiagnosticLineSpan> DiagnosticSpanOnLine(const PublishedDiagnostic& diagnostic, std::size_t line_index) {
+  const SelectionRange& range = diagnostic.range;
+  if (line_index < range.start.line || line_index > range.end.line) {
+    return std::nullopt;
+  }
+  if (line_index == range.end.line && range.end.line > range.start.line && range.end.column == 0) {
+    return std::nullopt;
+  }
+  return DiagnosticLineSpan{
+      .start_column = line_index == range.start.line ? range.start.column : 0,
+      .end_column = line_index == range.end.line ? range.end.column : DiagnosticLineSpan::kToLineEnd,
+  };
 }
 
 std::string DiagnosticsStore::PathKey(const std::filesystem::path& path) {
@@ -334,7 +348,7 @@ bool DiagnosticsStore::TransformOwnerFile(
   }
 
   for (PublishedDiagnostic& diagnostic : file_it->second.diagnostics) {
-    diagnostic.range = transform(diagnostic.range);
+    diagnostic.range = OrderedRange(transform(diagnostic.range));
   }
   SortDiagnostics(&file_it->second.diagnostics);
   RebuildPath(path_key);
