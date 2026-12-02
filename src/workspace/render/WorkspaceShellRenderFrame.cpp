@@ -1754,10 +1754,17 @@ void WorkspaceShell::PrepareWindowChromeUnits(FramePrepPass& pass) {
       });
     }
     PaintFingerprint key;
+    std::optional<SDL_FRect> all_items;
     for (const PreparedFrameState::WindowChromePaint::StatusItem& item : items) {
       key.Add(FingerprintOf(item));
+      if (all_items.has_value()) {
+        SDL_GetRectUnionFloat(&*all_items, &item.rect, &*all_items);
+      } else {
+        all_items = item.rect;
+      }
     }
     frame_state_.status_items_hash = key.value();
+    chrome_unit(all_items, key.value(), ChromePainter::WindowChrome);
   }
   PrepareTabStripUnits(pass);
 }
