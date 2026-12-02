@@ -77,6 +77,14 @@ P_MAX_SIZE = 1 << 5
 
 
 _load_lock = threading.Lock()
+# Opening and closing a display are the two Xlib calls that are not private to
+# one connection: both go through process-wide state in libX11, libxcb and libXau
+# (the display list, the authority file's name buffer, the descriptor a closing
+# connection gives back while its structure is still being freed). The suite's
+# scenario threads each own a display and start and stop at any moment; the qa-asan
+# lane's driver aborted in XOpenDisplay on a corrupted heap (2026-12-02, libX11
+# 1.8.7, two scenario threads). One display is opened or closed at a time.
+_display_lifetime_lock = threading.Lock()
 
 
 def _load() -> bool:
@@ -163,7 +171,8 @@ class XTest:
         # MQA_XTEST=0 drives the display through xdotool instead (a comparison
         # when an input-dependent flow behaves differently).
         if os.environ.get("MQA_XTEST", "1") != "0" and _load():
-            self._dpy = _x11.XOpenDisplay(display.encode())
+            with _display_lifetime_lock:
+                self._dpy = _x11.XOpenDisplay(display.encode())
         self._keycodes: dict[str, tuple[int, bool]] = {}
 
     def available(self) -> bool:
@@ -171,7 +180,8 @@ class XTest:
 
     def close(self) -> None:
         if self._dpy:
-            _x11.XCloseDisplay(self._dpy)
+            with _display_lifetime_lock:
+                _x11.XCloseDisplay(self._dpy)
             self._dpy = None
 
     # ---- screen ------------------------------------------------------------
