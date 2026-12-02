@@ -1078,12 +1078,14 @@ class IdleOracleCheckTests(unittest.TestCase):
     def test_a_busy_main_thread_is_one_finding_with_what_it_did(self):
         frames = [f"microide redraw frame: frame={i} reason=scheduled-partial dirty=1 bounds=1,2,3,4"
                   for i in range(3)]
-        oracle, found = self.run_window([0, 40], logged=frames + ["other line"],
-                                        samples=("ep_poll epoll_wait", "futex_wait futex"))
+        with mock.patch.object(monkey_oracles.IdleOracle, "WAKES_PER_FRAME", 1.0):
+            oracle, found = self.run_window([0, 40], logged=frames + ["other line"],
+                                            samples=("ep_poll epoll_wait", "futex_wait futex"))
         self.assertEqual(found, [("idle", "the main thread woke 1000 times a second while the app was idle "
                                           "(budget 250)")])
         self.assertTrue(oracle.reported)
-        self.assertIn("voluntary wakes/s: 1000 (budget 250)", oracle.evidence)
+        self.assertIn("voluntary wakes/s: 1000 (budget 250, and 75 allowed for 75 frames/s at 1 a frame)",
+                      oracle.evidence)
         self.assertIn("frames in the window: 3 {'scheduled-partial': 3}", oracle.evidence)
         self.assertIn("log lines in the window: 4", oracle.evidence)
         self.assertIn("ep_poll epoll_wait", oracle.evidence)
@@ -1091,6 +1093,30 @@ class IdleOracleCheckTests(unittest.TestCase):
         oracle.app.settle_quiet.reset_mock()
         self.assertEqual(oracle.check(), [], "one finding per run")
         oracle.app.settle_quiet.assert_not_called()
+
+    FRAME = "microide redraw frame: frame=1 reason=prepared dirty=1 bounds=1,2,3,4"
+
+    def test_the_wakes_of_the_frames_painted_are_the_frames(self):
+        with mock.patch.object(monkey_oracles.IdleOracle, "FRAME_BUDGET_PER_SECOND", 1000.0):
+            oracle, found = self.run_window([0, 14], logged=[self.FRAME])
+            self.assertEqual(found, [], "350 wakes/s with 25 frames/s: 250 and 100 for each frame")
+            self.assertFalse(oracle.reported)
+            _, found = self.run_window([0, 115], logged=[self.FRAME])
+            self.assertEqual(found, [("idle", "the main thread woke 2875 times a second while the app was idle "
+                                              "(budget 250)")], "over what one frame allows: 250 + 2500")
+            _, found = self.run_window([0, 110], logged=[self.FRAME])
+            self.assertEqual(found, [], "2750 is exactly it")
+
+    def test_an_idle_app_that_keeps_painting_is_a_finding_of_its_own(self):
+        oracle, found = self.run_window([0, 2], logged=[self.FRAME])
+        self.assertEqual(found, [("idle", "the app painted 25 frames a second while it was idle (budget 20)")])
+        self.assertTrue(oracle.reported)
+        self.assertIn("frames in the window: 1 {'prepared': 1}", oracle.evidence)
+        with mock.patch.object(monkey_oracles.IdleOracle, "FRAME_BUDGET_PER_SECOND", 25.0):
+            _, found = self.run_window([0, 2], logged=[self.FRAME])
+        self.assertEqual(found, [], "exactly the frame budget is within it")
+        _, found = self.run_window([0, 2], logged=["a line that is no frame"])
+        self.assertEqual(found, [])
 
     def test_the_budget_is_per_second_at_its_edge(self):
         _, found = self.run_window([0, 10])
@@ -3758,7 +3784,8 @@ class IdleEvidenceDetailTests(IdleOracleCheckTests):
                                                               .decode("utf-8", "replace")]
         oracle, found = self.run_window([0, 40], logged=lines, samples=("ep_poll epoll_wait",))
         evidence = oracle.evidence.splitlines()
-        self.assertEqual(evidence[:4], ["voluntary wakes/s: 1000 (budget 250)",
+        self.assertEqual(evidence[:4], ["voluntary wakes/s: 1000 (budget 250, and 5000 allowed for 50 frames/s "
+                                        "at 100 a frame)",
                                         "frames in the window: 2 {'scheduled-partial': 2}",
                                         "repainted bounds (x,y,w,h), most common first:",
                                         "    2  1,2,3,4  under: -"])

@@ -1721,6 +1721,17 @@ class IdleOracle:
     switches are left out: they count the machine's load, not the app."""
 
     BUDGET_PER_SECOND = 250.0
+    # What painting one frame costs the main thread in waits here: the software
+    # rasterizer's threads and, twice over, the redraw verifier's second render
+    # and readback. Measured idle with the caret blinking (2026-12-02): 11
+    # wakes/s without the verifier, 77 with it, at two frames a second; a
+    # sighting's 6 frames went with 382. The wakes of the frames painted are
+    # the frames' -- 182 sightings of soak a64655101a5a counted them as a spin.
+    WAKES_PER_FRAME = 100.0
+    # An idle app paints the caret's blink, a notification leaving, a late
+    # result: a few frames a second. A surface that keeps asking for frames is
+    # the repaint loop the wake count used to stand in for.
+    FRAME_BUDGET_PER_SECOND = 20.0
 
     def __init__(self, app: q.App):
         self.app = app
@@ -1779,20 +1790,26 @@ class IdleOracle:
         if before is None or after is None:
             return []
         rate = (after - before) / window
-        if rate > self.BUDGET_PER_SECOND * max(1.0, q.SLOW_FACTOR):
-            logged: list[str] = []
-            if log_start is not None:
-                try:
-                    with open(log_path, "rb") as log:
-                        log.seek(log_start)
-                        logged = log.read().decode(errors="replace").splitlines()
-                except OSError:
-                    pass
-            frames = [line for line in logged if "redraw frame" in line]
+        logged: list[str] = []
+        if log_start is not None:
+            try:
+                with open(log_path, "rb") as log:
+                    log.seek(log_start)
+                    logged = log.read().decode(errors="replace").splitlines()
+            except OSError:
+                pass
+        frames = [line for line in logged if "redraw frame" in line]
+        frame_rate = len(frames) / window
+        stretch = max(1.0, q.SLOW_FACTOR)
+        for_frames = frame_rate * self.WAKES_PER_FRAME
+        woke = rate > self.BUDGET_PER_SECOND * stretch + for_frames
+        repainted = frame_rate > self.FRAME_BUDGET_PER_SECOND * stretch
+        if woke or repainted:
             reasons = collections.Counter(
                 _trace_field(line, "reason=") for line in frames if "reason=" in line)
             self.evidence = "\n".join([
-                f"voluntary wakes/s: {rate:.0f} (budget {self.BUDGET_PER_SECOND:.0f})",
+                f"voluntary wakes/s: {rate:.0f} (budget {self.BUDGET_PER_SECOND:.0f}, and {for_frames:.0f} "
+                f"allowed for {frame_rate:.0f} frames/s at {self.WAKES_PER_FRAME:.0f} a frame)",
                 f"frames in the window: {len(frames)} {dict(reasons)}",
                 *self._repainted_regions(frames),
                 f"log lines in the window: {len(logged)}",
@@ -1802,8 +1819,11 @@ class IdleOracle:
                 *(f"  {line}" for line in logged[-40:]),
             ]) + "\n"
             self.reported = True
-            return [("idle", f"the main thread woke {rate:.0f} times a second while the app was idle "
-                             f"(budget {self.BUDGET_PER_SECOND:.0f})")]
+            if woke:
+                return [("idle", f"the main thread woke {rate:.0f} times a second while the app was idle "
+                                 f"(budget {self.BUDGET_PER_SECOND:.0f})")]
+            return [("idle", f"the app painted {frame_rate:.0f} frames a second while it was idle "
+                             f"(budget {self.FRAME_BUDGET_PER_SECOND:.0f})")]
         return []
 
     def _repainted_regions(self, frames: list[str]) -> list[str]:
