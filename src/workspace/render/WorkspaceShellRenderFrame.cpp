@@ -2724,7 +2724,11 @@ void WorkspaceShell::PrepareOverlayUnits(const WorkspaceLayout& layout, bool ove
                          .value());
       }
     } else {
-      unit(vm.caret_anchored ? vm.overlay_rect : layout.overlay_anchor, card);
+      SDL_FRect backdrop_and_card = vm.overlay_rect;
+      if (!vm.caret_anchored) {
+        SDL_GetRectUnionFloat(&layout.overlay_anchor, &vm.overlay_rect, &backdrop_and_card);
+      }
+      unit(backdrop_and_card, card);
       pointer.row_hovered.resize(vm.rows.size());
       for (std::size_t row = 0; row < vm.rows.size(); ++row) {
         const OverlayListRowViewModel& item = vm.rows[row];

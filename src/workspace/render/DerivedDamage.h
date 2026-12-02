@@ -101,6 +101,16 @@ class DerivedDamage {
         std::count_if(painted.begin(), painted.end(), [](const Unit& unit) { return unit.rect.w > 0.0f && unit.rect.h > 0.0f; }));
   }
 
+  std::vector<SDL_FRect> LaidOutUnitRects(DerivedSurface surface) const {
+    std::vector<SDL_FRect> rects;
+    for (const Unit& unit : surfaces_[static_cast<std::size_t>(surface)].painted) {
+      if (unit.rect.w > 0.0f && unit.rect.h > 0.0f) {
+        rects.push_back(unit.rect);
+      }
+    }
+    return rects;
+  }
+
   template <typename Damage>
   void Commit(DerivedSurface surface, Damage&& damage, Coalesce coalesce = Coalesce::Bounding) {
     Surface& table = Table(surface);

@@ -511,6 +511,9 @@
   static std::size_t DerivedUnitCount(const WorkspaceShell& shell, DerivedSurface surface) {
     return shell.frame_state_.derived_damage.LaidOutUnitCount(surface);
   }
+  static std::vector<SDL_FRect> DerivedUnitRects(const WorkspaceShell& shell, DerivedSurface surface) {
+    return shell.frame_state_.derived_damage.LaidOutUnitRects(surface);
+  }
   static void ShowProblemsSidebar(WorkspaceShell& shell) { shell.ShowProblemsSidebar(); }
   static SDL_FRect SearchSidebarStatusRect(const WorkspaceShell& shell) {
     return shell.frame_state_.search_sidebar.status_rect;

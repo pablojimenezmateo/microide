@@ -155,6 +155,32 @@ void TestAResultLandingWhileAFrameIsPreparedClosesThePickerItTakesFocusFrom() {
              ui["focus"].AsString() + " and typed text to " + ui["textInput"].AsString());
 }
 
+void TestAPickerTallerThanTheEditorAreaRepaintsBelowIt() {
+  FlowFixture fixture("calc.txt", Lines(30), 1399, 600);
+  WorkspaceShell& shell = fixture.shell;
+  TestAccess::SetBottomPanelHeight(shell, 366.0f);
+  TestAccess::NoteLayoutInputsChanged(shell);
+  Expect(TestAccess::ExecuteCommandLine(shell, "language-mode"), "a picker opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the picker over a short editor area");
+  const SDL_FRect picker = TestAccess::ActiveOverlayRect(shell);
+  const util::JsonValue ui = TestAccess::ControlUi(shell);
+  const auto& area = ui["surfaces"]["editorSurface"].AsArray();
+  Expect(area.size() == 4 && picker.y + picker.h > static_cast<float>(area[1].AsInt() + area[3].AsInt()),
+         "the picker is taller than the editor area and reaches over the bottom panel");
+  const std::vector<SDL_FRect> units = TestAccess::DerivedUnitRects(shell, workspace::DerivedSurface::Overlay);
+  Expect(!units.empty(), "the picker lays out its units");
+  if (units.empty()) {
+    return;
+  }
+  const SDL_FRect& card = units.front();
+  Expect(card.x <= picker.x && card.y <= picker.y && card.x + card.w >= picker.x + picker.w &&
+             card.y + card.h >= picker.y + picker.h,
+         "what repaints when the picker's card changes covers the card: it ends at y " +
+             std::to_string(static_cast<int>(card.y + card.h)) + ", the picker at " +
+             std::to_string(static_cast<int>(picker.y + picker.h)) +
+             " -- the rest kept the last frame's text (the tails of an empty-state line over the panel's tabs)");
+}
+
 void TestHunkButtonsMarkAndUnmarkAChange() {
   ReviewScene scene;
   Expect(scene.Button("compare/hunk-0/toggle-reviewed").has_value() && scene.Button("compare/hunk-0/comment"),
@@ -490,6 +516,8 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
           TestReviewButtonsAreListedOnlyWhereTheDiffIsShown);
   AddTest(tests, "ReviewControls/AResultLandingWhileAFrameIsPreparedClosesThePickerItTakesFocusFrom",
           TestAResultLandingWhileAFrameIsPreparedClosesThePickerItTakesFocusFrom);
+  AddTest(tests, "ReviewControls/APickerTallerThanTheEditorAreaRepaintsBelowIt",
+          TestAPickerTallerThanTheEditorAreaRepaintsBelowIt);
   AddTest(tests, "ReviewControls/HunkButtonsMarkAndUnmarkAChange", TestHunkButtonsMarkAndUnmarkAChange);
   AddTest(tests, "ReviewControls/CommentsShowUnderTheirChange", TestCommentsShowUnderTheirChange);
   AddTest(tests, "ReviewControls/CommentPromptPinsItsChange", TestCommentPromptPinsItsChange);
