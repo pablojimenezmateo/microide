@@ -32,6 +32,7 @@ from typing import Any
 import microide_qa as q
 
 STAGING_MARKER = ".microide-staging."  # util::kTemporaryStagingMarker
+FILE_WRITE_WAIT_S = 5.0
 # How long the crash-safety flush may take to stage unsaved buffers once edits
 # are quiet: CrashSafetyFlushSchedule::kQuietMs (2.5 s) plus a margin for the write.
 CRASH_SAFETY_QUIET_S = 3.5
@@ -331,10 +332,15 @@ class DataOracle:
         return _logged_history(self.app, "microide buffer-io:", path, keep)
 
     def staging_leftovers(self, pid: int | None) -> list[Path]:
-        """Save temporaries of process `pid` under the project (its own saves
-        are done once it is idle, so one left is a leak of the save path)."""
+        """Save temporaries of process `pid` under the project once none of
+        its file writes is in flight (`persistence.fileWritesInFlight`): a
+        save's temporary exists for as long as its write runs, so one left
+        after the last write is a leak of the save path. Nothing is judged
+        while a write is still running when the wait ends."""
         project = self.app.project
         if project is None or pid is None:
+            return []
+        if in_flight_after(self.app, "fileWritesInFlight", FILE_WRITE_WAIT_S, query="persistence"):
             return []
         found = []
         for root, dirs, files in os.walk(project):
@@ -792,16 +798,16 @@ CHAOS_LONGEST_S = 2.0
 SETTLE_S = CHAOS_LONGEST_S + 8.0
 
 
-def in_flight_after(app: Any, field: str, wait_s: float) -> int | None:
-    """The requests the app still counts in flight under `field` of the
-    `status` query (`lspRequestsInFlight`, `dapRequestsInFlight`) once they
-    reach none or `wait_s` (stretched by the slow factor) has passed; None when
-    the app does not answer. A binary without the field -- an old finding's
-    replay -- reads as none."""
+def in_flight_after(app: Any, field: str, wait_s: float, query: str = "status") -> int | None:
+    """What the app still counts in flight under `field` of the `query` query
+    (`status`: `lspRequestsInFlight`, `dapRequestsInFlight`; `persistence`:
+    `fileWritesInFlight`) once it reaches none or `wait_s` (stretched by the
+    slow factor) has passed; None when the app does not answer. A binary
+    without the field -- an old finding's replay -- reads as none."""
     deadline = time.monotonic() + wait_s * q.SLOW_FACTOR
     while True:
         try:
-            in_flight = int(app.query("status").get(field) or 0)
+            in_flight = int(app.query(query).get(field) or 0)
         except q.QaFailure:
             return None
         if in_flight == 0 or _past(deadline):

@@ -1788,12 +1788,15 @@ class CleanBufferTests(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(self.dir, ignore_errors=True))
 
-    def oracle(self, docs, content=None):
+    def oracle(self, docs, content=None, file_writes_in_flight=()):
         app = mock.Mock()
         app.work = self.dir
         app.project = self.dir
+        in_flight = list(file_writes_in_flight)
 
         def query(verb, args=None):
+            if verb == "persistence":
+                return {"fileWritesInFlight": in_flight.pop(0) if len(in_flight) > 1 else (in_flight or [0])[0]}
             if verb == "documents" and args and "content" in args:
                 return content or []
             return [dict(doc) for doc in docs]
@@ -1879,6 +1882,16 @@ class CleanBufferTests(unittest.TestCase):
         self.assertEqual(oracle.staging_leftovers(None), [])
         app.project = None
         self.assertEqual(oracle.staging_leftovers(42), [])
+
+    def test_a_save_temporary_is_judged_only_once_no_file_write_is_in_flight(self):
+        temporary = self.dir / ".a.txt.microide-staging.42.3"
+        temporary.write_text("")
+        with mock.patch.object(monkey_oracles, "FILE_WRITE_WAIT_S", 0.05):
+            oracle, _ = self.oracle([], file_writes_in_flight=[1])
+            self.assertEqual(oracle.staging_leftovers(42), [], "the write that owns it is still running")
+            oracle, app = self.oracle([], file_writes_in_flight=[2, 1, 0])
+            self.assertEqual(oracle.staging_leftovers(42), [temporary], "left after the last write landed")
+            self.assertEqual([c.args[0] for c in app.query.call_args_list], ["persistence"] * 3)
 
 
 class UndoAlgebraGuardTests(unittest.TestCase):

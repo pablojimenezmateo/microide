@@ -451,6 +451,7 @@ util::JsonValue ControlChannelService::HandleQuery(const std::string& verb,
     result["crashFlushArmed"] = util::JsonValue(state.crash_flush_armed);
     result["writesSettled"] = util::JsonValue(state.writes_settled);
     result["writeFailing"] = util::JsonValue(state.write_failing);
+    result["fileWritesInFlight"] = util::JsonValue(static_cast<std::int64_t>(state.file_writes_in_flight));
     result["staged"] = util::JsonValue(!state.crash_flush_armed && state.writes_settled && !state.write_failing);
     return util::JsonValue(std::move(result));
   }

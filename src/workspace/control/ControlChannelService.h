@@ -57,6 +57,7 @@ struct ControlPersistenceState {
   bool crash_flush_armed = false;
   bool writes_settled = true;
   bool write_failing = false;
+  int file_writes_in_flight = 0;
 };
 
 class ControlChannelService {

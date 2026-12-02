@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -258,6 +259,49 @@ void TestAnEditorSaveGoesThroughTheProjectsGateEvenAfterAReload() {
          "and the save after the reload still went through the project's gate");
 }
 
+class HeldGate final : public FileWriteGate {
+ public:
+  std::promise<void> entered;
+  std::promise<void> release;
+  Result WriteText(const std::filesystem::path& path, std::string_view text, Signature signature,
+                   util::WriteTarget target) override {
+    entered.set_value();
+    release.get_future().wait();
+    return LocalFileWriteGate().WriteText(path, text, signature, target);
+  }
+  TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
+    return LocalFileWriteGate().ApplyTreeOps(ops);
+  }
+  void DisposeStaged(std::span<const std::filesystem::path> staged) override {
+    LocalFileWriteGate().DisposeStaged(staged);
+  }
+};
+
+void TestThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands() {
+  using microide::workspace::WorkspaceShell;
+  using TA = WorkspaceShell::TestAccess;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "note.txt";
+  WriteFile(file, "one\n");
+
+  WorkspaceShell shell;
+  TA::SetProjectRoot(shell, root);
+  HeldGate gate;
+  TA::SetProjectWriteGate(shell, gate);
+  Expect(TA::OpenFileInNewTab(shell, file), "open the file");
+  Expect(TA::HandleTextInput(shell, "x"), "edit it");
+  const auto in_flight = [&shell] { return TA::ControlQuery(shell, "persistence")["fileWritesInFlight"].AsInt(); };
+  Expect(in_flight() == 0, "nothing is being written before the save");
+  Expect(TA::BeginSaveTab(shell, TA::GroupActiveTabIndex(shell, 0)), "the save starts");
+  gate.entered.get_future().wait();
+  Expect(in_flight() == 1, "the save counts while the write thread is still inside it");
+  gate.release.set_value();
+  TA::SettleFileWrites(shell);
+  Expect(in_flight() == 0, "and no longer once the write has landed");
+  Expect(ReadFile(file) == "xone\n", "the save wrote the edit, got: " + ReadFile(file));
+}
+
 void TestReloadingIdenticalContentKeepsTheEditHistory() {
   using microide::workspace::WorkspaceShell;
   using TA = WorkspaceShell::TestAccess;
@@ -332,6 +376,8 @@ void RegisterFileWriteGateTests(std::vector<TestCase>& tests) {
           TestReloadingIdenticalContentKeepsTheEditHistory);
   AddTest(tests, "FileWriteGate/AnEditorSaveGoesThroughTheProjectsGateEvenAfterAReload",
           TestAnEditorSaveGoesThroughTheProjectsGateEvenAfterAReload);
+  AddTest(tests, "FileWriteGate/ThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands",
+          TestThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands);
   AddTest(tests, "FileWriteGate/GateSkipsTheSignatureStatByDefault",
           TestGateSkipsTheSignatureStatByDefault);
 }
