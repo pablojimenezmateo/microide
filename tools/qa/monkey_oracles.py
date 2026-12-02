@@ -911,8 +911,8 @@ class UndoAlgebra:
             return []  # the commands moved focus somewhere else: not this rule's case
         if after.get("text") != before.get("text"):
             if self._churned_during_check(before.get("path"), started):
-                # The monkey's ExternalChurn rewrote this file under the clean
-                # buffer while the commands ran, and the buffer reloaded it: the
+                # The monkey's ExternalChurn or an external step rewrote this file
+                # under the clean buffer while the commands ran, and it reloaded: the
                 # text moved for a reason that is not undo or redo (soak
                 # d6710c671734, "churn 13\n" prepended between two undos).
                 return []
@@ -931,15 +931,27 @@ class UndoAlgebra:
         return in_flight_after(self.app, "lspRequestsInFlight", LSP_ANSWER_WAIT_S) == 0
 
     def _churned_during_check(self, path: str | None, started: float) -> bool:
-        """A churn row for `path` from the reload grace before the check began
-        on: ExternalChurn records each row before its write, so a rewrite the
-        check could have seen is already in the list."""
+        """A write to `path` from outside the app, from the reload grace before
+        the check began on: each row is recorded before its write, so a rewrite
+        the check could have seen is already in the list."""
         if not path:
             return False
         relative = _project_relative(self.app, path)
         since = started - CHURN_RELOAD_GRACE_S
-        return any(row.get("churn") == relative and row.get("t", since) >= since
+        return any(self._wrote_from_outside(row, relative) and row.get("t", since) >= since
                    for row in reversed(self.app.actions[-64:]))
+
+    @staticmethod
+    def _wrote_from_outside(row: dict[str, Any], relative: str) -> bool:
+        """The churn's rewrite of the file, the monkey's external step on it, or
+        a git step, which may rewrite any file. The external steps were not
+        counted: an append 160 ms before an edit reached the buffer after the
+        undo had made it clean, the reload dropped the history, and the redo
+        had nothing to redo (soak c19406b0ce20, both sightings)."""
+        if row.get("churn") == relative:
+            return True
+        step = str(row.get("external") or "")
+        return bool(step) and (row.get("target") == relative or step.startswith("git-"))
 
 
 class ResourceOracle:

@@ -3980,6 +3980,21 @@ class UndoChurnWindowTests(unittest.TestCase):
         self.assertFalse(self.oracle([{"churn": "b.txt", "t": started}])._churned_during_check("/w/a.txt", started))
         self.assertFalse(self.oracle([{"churn": "a.txt", "t": started}])._churned_during_check(None, started))
 
+    def test_an_external_step_on_the_file_or_a_git_step_counts_like_the_churn(self):
+        started = 100.0
+
+        def churned(row):
+            return self.oracle([row])._churned_during_check("/w/a.txt", started)
+        self.assertTrue(churned({"external": "append", "target": "a.txt", "t": started}))
+        self.assertFalse(churned({"external": "append", "target": "b.txt", "t": started}), "another file's")
+        self.assertTrue(churned({"external": "git-switch", "target": "b.txt", "t": started}),
+                        "a git step may rewrite any file")
+        self.assertFalse(churned({"external": "digit-switch", "target": "b.txt", "t": started}))
+        self.assertFalse(churned({"external": "append", "target": "a.txt", "t": started - 60}), "long before")
+        self.assertFalse(churned({"external": "", "target": "a.txt", "t": started}))
+        self.assertFalse(churned({"target": "a.txt", "t": started}), "a row that is no outside step")
+        self.assertFalse(churned({"line": "open a.txt", "t": started}))
+
     def test_only_the_last_sixty_four_rows_are_read(self):
         row = {"churn": "a.txt", "t": 100.0}
         self.assertTrue(self.oracle([row] + [{}] * 63)._churned_during_check("/w/a.txt", 100.0))
