@@ -1041,8 +1041,10 @@ std::optional<CompareInput> WorkspaceActionContext::ResolveCurrentCompareInput(
   }
 
   {
+    const TabEntry::EditorTabState* editor_tab = services_.editor_tabs.ActiveEditorTab();
+    const bool stands_in_for_unread_content = editor_tab != nullptr && editor_tab->content_pending();
     if (editor::TextViewport* viewport = services_.editor_tabs.ActiveEditorViewport();
-        viewport != nullptr && !viewport->is_placeholder()) {
+        viewport != nullptr && !viewport->is_placeholder() && !stands_in_for_unread_content) {
       const std::filesystem::path path = viewport->path().lexically_normal();
       CompareInput input;
       input.content = viewport->SerializeDocumentText();
