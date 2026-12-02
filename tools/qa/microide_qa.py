@@ -815,6 +815,11 @@ class App:
             # One line per read, write, adopted baseline and undo-to-clean of a
             # buffer: the history a data finding's evidence quotes for its file.
             "MICROIDE_TRACE_BUFFER_IO": "1",
+            # One `[perf]` line per traced scope that took 150 ms or more: what a
+            # frame over its latency budget spent the time in, which the frame
+            # line's prepare= total does not say (frame-latency.txt quotes them).
+            "MICROIDE_PERF_TRACE": "1",
+            "MICROIDE_PERF_TRACE_MIN_MS": "150",
             # One line per sync-engine decision about a path holding something of
             # the user's (a save, a blocked save, a conflict): the history a remote
             # finding's evidence quotes for its file (diff-<file>.sync.txt).

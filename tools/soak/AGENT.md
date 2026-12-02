@@ -77,7 +77,10 @@ only, a failing-first test for every fix, one commit per fix, and a TD entry in
    (the main thread's time on a CPU, waiting for one, blocked, and its stack
    from the app's stall watchdog), or for a slow FRAME `frame-latency.txt`: the
    redraw trace up to it and where its time went (`prepare=`, paint, `present=`;
-   the redraw verifier's `verify=` is QA's own and not counted); `state.json` is the app's answers to its
+   the redraw verifier's `verify=` is QA's own and not counted), with a `[perf]`
+   line for every traced scope of that frame that took 150 ms or more
+   (`MICROIDE_PERF_TRACE`, indented by nesting: the innermost line is where the
+   time went); `state.json` is the app's answers to its
    state queries when ANY finding was made; for a `state`
    finding, which label disagrees with which buffer fact; for `data`, which file
    and which bytes (`mismatch-<file>.buffer/.disk/.txt`) and the file's history --
