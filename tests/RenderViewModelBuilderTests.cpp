@@ -93,6 +93,22 @@ void TestBuilderConstructsAllSurfaceViewModels() {
          "BuildSettingsOverlay should report invisible when the service is closed");
 }
 
+void TestAQuickPicksEmptyStateNamesWhatItLists() {
+  WorkspaceContext context;
+  auto& pick = context.current_project_state.overlay.workflow.quick_pick;
+  pick.title = "Select Language Mode";
+  pick.noun = "languages";
+  context.current_project_state.overlay.visible = true;
+  context.current_project_state.overlay.mode = microide::workspace::OverlayMode::QuickPick;
+  RenderViewModelBuilder builder(context);
+  TextRenderer text_renderer;
+  const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f, LayoutModeInputs{}, true);
+  microide::workspace::OverlaySurfaceViewModel vm;
+  builder.BuildOverlaySurfaceInto(vm, layout, layout.overlay_anchor, text_renderer);
+  Expect(vm.empty_label == "No matching languages",
+         "a language picker with nothing matching says so, not \"" + std::string(vm.empty_label) + "\"");
+}
+
 void TestPickerChromeFitsANarrowOverlay() {
   WorkspaceContext context;
   auto& pick = context.current_project_state.overlay.workflow.quick_pick;
@@ -1851,6 +1867,8 @@ void TestWindowTitleIsValidUtf8ForAnyFileName() {
 void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RenderViewModelBuilder/WindowTitleIsValidUtf8ForAnyFileName",
           TestWindowTitleIsValidUtf8ForAnyFileName);
+  AddTest(tests, "RenderViewModelBuilder/AQuickPicksEmptyStateNamesWhatItLists",
+          TestAQuickPicksEmptyStateNamesWhatItLists);
   AddTest(tests, "RenderViewModelBuilder/PickerChromeFitsANarrowOverlay", TestPickerChromeFitsANarrowOverlay);
   AddTest(tests, "RenderViewModelBuilder/APickersSummaryLineFitsItsBox", TestAPickersSummaryLineFitsItsBox);
   AddTest(tests, "RenderViewModelBuilder/SidebarSurfaceResolvesPluginViews", TestSidebarSurfaceResolvesPluginViews);

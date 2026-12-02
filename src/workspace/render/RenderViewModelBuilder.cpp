@@ -918,7 +918,7 @@ class ListOverlayBuilder {
   void QuickPick() {
     const QuickPickState& picker = overlay_.workflow.quick_pick;
     std::string& scratch = ComposeScratch();
-    scratch = FormatEmptyState("matching launch configurations");
+    scratch = FormatEmptyState("matching " + picker.noun);
     FillPickerChrome(
         picker.title.empty() ? std::string_view("Select Launch Configuration") : picker.title,
         std::string_view{}, picker.query, TextInputSurface::QuickPick, picker.summary_line,
