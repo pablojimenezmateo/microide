@@ -208,6 +208,30 @@ void TestAContextMenuTallerThanTheRoomBesideItsAnchorStaysInTheWindow() {
   }
 }
 
+void TestACompletionListStaysInTheEditorAreaWhateverItsCaretIs() {
+  FlowFixture fixture("calc.txt", Lines(30));
+  WorkspaceShell& shell = fixture.shell;
+  auto& overlay = TestAccess::CurrentProjectState(shell).overlay;
+  overlay.visible = true;
+  overlay.mode = workspace::OverlayMode::Completion;
+  const util::JsonValue ui = TestAccess::ControlUi(shell);
+  const auto& area = ui["surfaces"]["editorSurface"].AsArray();
+  Expect(area.size() == 4, "the editor area is laid out");
+  if (area.size() != 4) {
+    return;
+  }
+  const float area_bottom = static_cast<float>(area[1].AsInt() + area[3].AsInt());
+  for (const float caret_y : {200.0f, area_bottom - 30.0f, area_bottom + 40.0f, area_bottom + 400.0f}) {
+    overlay.caret_anchor = SDL_FRect{500.0f, caret_y, 2.0f, 18.0f};
+    const SDL_FRect list = TestAccess::ActiveOverlayRect(shell);
+    Expect(list.y >= static_cast<float>(area[1].AsInt()) && list.y + list.h <= area_bottom,
+           "the list for a caret at y " + std::to_string(static_cast<int>(caret_y)) + " spans y " +
+               std::to_string(static_cast<int>(list.y)) + ".." + std::to_string(static_cast<int>(list.y + list.h)) +
+               "; the editor area ends at " + std::to_string(static_cast<int>(area_bottom)) +
+               " (a caret scrolled out of a short pane put the list over the panel and past the window)");
+  }
+}
+
 void TestHunkButtonsMarkAndUnmarkAChange() {
   ReviewScene scene;
   Expect(scene.Button("compare/hunk-0/toggle-reviewed").has_value() && scene.Button("compare/hunk-0/comment"),
@@ -547,6 +571,8 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
           TestAPickerTallerThanTheEditorAreaRepaintsBelowIt);
   AddTest(tests, "ReviewControls/AContextMenuTallerThanTheRoomBesideItsAnchorStaysInTheWindow",
           TestAContextMenuTallerThanTheRoomBesideItsAnchorStaysInTheWindow);
+  AddTest(tests, "ReviewControls/ACompletionListStaysInTheEditorAreaWhateverItsCaretIs",
+          TestACompletionListStaysInTheEditorAreaWhateverItsCaretIs);
   AddTest(tests, "ReviewControls/HunkButtonsMarkAndUnmarkAChange", TestHunkButtonsMarkAndUnmarkAChange);
   AddTest(tests, "ReviewControls/CommentsShowUnderTheirChange", TestCommentsShowUnderTheirChange);
   AddTest(tests, "ReviewControls/CommentPromptPinsItsChange", TestCommentPromptPinsItsChange);

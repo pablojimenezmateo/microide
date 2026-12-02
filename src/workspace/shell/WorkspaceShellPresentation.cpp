@@ -159,13 +159,14 @@ SDL_FRect WorkspaceShell::ComputeCaretAnchoredOverlayRect(const SDL_FRect& edito
   }
   x = std::max(x, editor_area.x + kMargin);
 
+  const float top = editor_area.y + kMargin;
+  const float lowest_top = std::max(top, editor_area.y + editor_area.h - height - kMargin);
   float y = caret_anchor.y + caret_anchor.h + 2.0f;
-  if (y + height > editor_area.y + editor_area.h - kMargin) {
+  if (y > lowest_top) {
     const float above_y = caret_anchor.y - height - 2.0f;
-    y = above_y >= editor_area.y + kMargin
-            ? above_y
-            : std::max(editor_area.y + kMargin, editor_area.y + editor_area.h - height - kMargin);
+    y = above_y >= top ? above_y : lowest_top;
   }
+  y = std::clamp(y, top, lowest_top);
 
   return SDL_FRect{std::floor(x), std::floor(y), std::floor(width), std::floor(height)};
 }
