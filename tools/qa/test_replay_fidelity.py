@@ -131,6 +131,45 @@ class CrashTests(unittest.TestCase):
         self.assertEqual(lines[1], "#0 0x70e988 in ?? ?? [microide+0x70e988]")
         self.assertEqual(lines[2], "#1 0x27 in abort ?? [libc.so.6+0x27]")
 
+    def test_a_frame_resolved_once_is_not_looked_up_again(self):
+        runs = []
+
+        def addr2line(command, **kwargs):
+            addresses = command[command.index("-a") + 1:]
+            runs.append(addresses)
+            out = "".join(f"{address}\nfn_{address[2:]}\n/w/src/a.cpp:{int(address, 16)}\n" for address in addresses)
+            return mock.Mock(stdout=out)
+
+        def stack(*offsets):
+            return "microide damage: 1,2,3,4\n" + "".join(f"/opt/bin/qa-app(+{offset}) [0x55d0c0a0e988]\n"
+                                                           for offset in offsets)
+        binary = Path("/opt/bin/qa-app")
+        with mock.patch.object(q.subprocess, "run", side_effect=addr2line), \
+                mock.patch.object(q.shutil, "which", return_value="/usr/bin/addr2line"):
+            first = q.symbolize_backtrace(stack("0x11", "0x21"), binary)
+            second = q.symbolize_backtrace(stack("0x11", "0x31", "0x21"), binary)
+            third = q.symbolize_backtrace(stack("0x21", "0x11"), binary)
+        self.assertEqual(runs, [["0x10", "0x20"], ["0x30"]], "the debug info is loaded for the new frame alone")
+        self.assertEqual(first.splitlines()[1:], ["#0 0x11 in fn_10 /w/src/a.cpp:16", "#1 0x21 in fn_20 /w/src/a.cpp:32"])
+        self.assertEqual(second.splitlines()[1:], ["#0 0x11 in fn_10 /w/src/a.cpp:16", "#1 0x31 in fn_30 /w/src/a.cpp:48",
+                                                   "#2 0x21 in fn_20 /w/src/a.cpp:32"])
+        self.assertEqual(third.splitlines()[1:], ["#0 0x21 in fn_20 /w/src/a.cpp:32", "#1 0x11 in fn_10 /w/src/a.cpp:16"])
+
+    def test_a_lookup_that_failed_is_tried_again(self):
+        binary = Path("/opt/bin/qa-app-2")
+        block = "microide damage: 1,2,3,4\n/opt/bin/qa-app-2(+0x41) [0x55d0c0a0e988]\n"
+        answers = iter([q.subprocess.TimeoutExpired("addr2line", 1), mock.Mock(stdout="0x40\nfn\n/w/src/b.cpp:7\n")])
+
+        def addr2line(command, **kwargs):
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with mock.patch.object(q.subprocess, "run", side_effect=addr2line), \
+                mock.patch.object(q.shutil, "which", return_value="/usr/bin/addr2line"):
+            self.assertEqual(q.symbolize_backtrace(block, binary).splitlines()[1], "#0 0x41 in ?? ?? [qa-app-2+0x41]")
+            self.assertEqual(q.symbolize_backtrace(block, binary).splitlines()[1], "#0 0x41 in fn /w/src/b.cpp:7")
+
     def test_a_crash_is_keyed_on_our_frames_with_or_without_debug_info(self):
         with_lines = ("#0 0x1 in abort ?? [libc.so.6+0x1]\n"
                       "#1 0x70e988 in microide::app::Application::Run() /w/src/app/Application.cpp:293\n"

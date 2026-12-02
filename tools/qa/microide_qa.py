@@ -507,6 +507,39 @@ def damage_requests_before(log: str, frame: int) -> list[str]:
     return ["\n".join(block) for block in blocks]
 
 
+# What addr2line said of each frame, by binary: {binary: {address: [function file:line, ...]}}.
+_RESOLVED_FRAMES: dict[str, dict[str, list[str]]] = {}
+
+
+def _resolve_frames(binary: Path, addresses: list[str], timeout: float) -> dict[str, list[str]]:
+    """Every address of `binary` resolved so far, after one addr2line run for
+    those of `addresses` not among them. A stale frame's evidence symbolizes
+    each of its repaint requests, dozens of stacks that share most frames, and
+    a run per stack loaded the binary's compressed debug info each time: on a
+    loaded machine a job spent its whole budget there and was killed with
+    every finding it had (soak d6ce3e4a2de6)."""
+    known = _RESOLVED_FRAMES.setdefault(str(binary), {})
+    missing = sorted(set(addresses) - known.keys())
+    tool = shutil.which("addr2line")
+    if not missing or tool is None:
+        return known
+    try:
+        out = subprocess.run([tool, "-e", str(binary), "-f", "-C", "-i", "-a", *missing],
+                             capture_output=True, text=True, timeout=timeout, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return known
+    blocks: list[list[str]] = []
+    for line in out.splitlines():
+        if line.startswith("0x"):
+            blocks.append([])
+        elif blocks:
+            blocks[-1].append(line)
+    for address, parts in zip(missing, blocks):
+        known[address] = [f"{parts[i]} {parts[i + 1].split(' (discriminator')[0]}"
+                          for i in range(0, len(parts) - 1, 2)]
+    return known
+
+
 def symbolize_backtrace(block: str, binary: Path, timeout: float = 120.0) -> str:
     """A crash or stall block of the app's log with its frames resolved: one
     `#N 0xOFF in function file:line` per frame (the shape findings.stack_key
@@ -521,26 +554,11 @@ def symbolize_backtrace(block: str, binary: Path, timeout: float = 120.0) -> str
     name = Path(binary).name
     ours = [(index, match) for index, match in frames
             if Path(match["module"]).name == name and not match["symbol"] and match["offset"]]
-    resolved: dict[int, list[str]] = {}
-    tool = shutil.which("addr2line")
-    if ours and tool is not None:
-        # A return address is the instruction AFTER the call: one byte back is
-        # inside the call, on the caller's line.
-        addresses = [hex(max(0, int(match["offset"], 16) - 1)) for _, match in ours]
-        try:
-            out = subprocess.run([tool, "-e", str(binary), "-f", "-C", "-i", "-a", *addresses],
-                                 capture_output=True, text=True, timeout=timeout, check=False).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            out = ""
-        blocks: list[list[str]] = []
-        for line in out.splitlines():
-            if line.startswith("0x"):
-                blocks.append([])
-            elif blocks:
-                blocks[-1].append(line)
-        for (index, _), parts in zip(ours, blocks):
-            resolved[index] = [f"{parts[i]} {parts[i + 1].split(' (discriminator')[0]}"
-                               for i in range(0, len(parts) - 1, 2)]
+    # A return address is the instruction AFTER the call: one byte back is
+    # inside the call, on the caller's line.
+    addresses = [hex(max(0, int(match["offset"], 16) - 1)) for _, match in ours]
+    known = _resolve_frames(Path(binary), addresses, timeout)
+    resolved = {index: known[address] for (index, _), address in zip(ours, addresses) if address in known}
     header = [line for index, line in enumerate(lines) if not any(index == i for i, _ in frames)]
     out_lines = header[:1]
     number = 0
