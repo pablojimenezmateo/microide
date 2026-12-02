@@ -3,11 +3,14 @@
 #include "TestSupportSdl.h"
 
 #include "platform/FileIndexWatcher.h"
+#include "util/PerformanceCounters.h"
 #include "workspace/BufferFindScope.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <thread>
@@ -978,6 +981,61 @@ void TestWorkspaceShellBufferFindInSelectionScopesMatchesAndReplace() {
          "with the toggle off the cats outside the old scope match again");
 }
 
+void TestWorkspaceShellAnEditUnderTheFindWidgetSearchesOnlyTheEditedLines() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "workspace";
+  const std::filesystem::path source = root / "many.txt";
+  static constexpr std::size_t kLines = 4000;
+  std::string content;
+  for (std::size_t i = 0; i < kLines; ++i) {
+    content += "lorem ipsum cat " + std::to_string(i) + "\n";
+  }
+  WriteFile(source, content);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  editor::TextViewport& viewport = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(SendKeyDown(shell, SDLK_F, SDL_KMOD_CTRL), "Ctrl+F should open the find widget");
+  WorkspaceShellTestAccess::SetBufferSearchQueryAndRefresh(shell, "cat");
+  Expect(WorkspaceShellTestAccess::BufferSearchMatchCount(shell) == kLines, "every line has one cat");
+
+  const auto scanned_by_the_next_refresh = [&] {
+    const std::uint64_t before =
+        util::ReadPerformanceCounter(util::PerfCounterId::SearchBufferRefreshLinesScanned);
+    WorkspaceShellTestAccess::RefreshBufferSearchIfStale(shell);
+    return util::ReadPerformanceCounter(util::PerfCounterId::SearchBufferRefreshLinesScanned) - before;
+  };
+
+  viewport.JumpCursorTo(kLines / 2, 0);
+  viewport.InsertText("cat and\nCat ");
+  std::uint64_t scanned = scanned_by_the_next_refresh();
+  Expect(WorkspaceShellTestAccess::BufferSearchMatchCount(shell) == kLines + 2,
+         "the two typed cats are found: " +
+             std::to_string(WorkspaceShellTestAccess::BufferSearchMatchCount(shell)));
+  Expect(scanned <= 2, "an edit searches its own lines again, not the document: " + std::to_string(scanned) +
+                           " lines scanned");
+
+  viewport.Undo();
+  scanned = scanned_by_the_next_refresh();
+  Expect(WorkspaceShellTestAccess::BufferSearchMatchCount(shell) == kLines,
+         "an undo takes the typed cats away again: " +
+             std::to_string(WorkspaceShellTestAccess::BufferSearchMatchCount(shell)));
+  Expect(scanned <= 2, "an undo searches its own lines again, not the document: " + std::to_string(scanned) +
+                           " lines scanned");
+
+  viewport.JumpCursorTo(10, 0);
+  viewport.InsertText("x");
+  viewport.JumpCursorTo(20, 0);
+  viewport.InsertText("cat ");
+  scanned = scanned_by_the_next_refresh();
+  Expect(WorkspaceShellTestAccess::BufferSearchMatchCount(shell) == kLines + 1,
+         "two edits between refreshes are searched in full and found: " +
+             std::to_string(WorkspaceShellTestAccess::BufferSearchMatchCount(shell)));
+  Expect(scanned >= kLines, "two edits between refreshes are not followed one by one");
+}
+
 void TestBufferFindScopeFollowsEdits() {
   using microide::workspace::BufferSearchState;
   editor::TextViewport viewport;
@@ -1725,6 +1783,8 @@ void RegisterWorkspaceShellSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSearchResultsTypeToNavigate);
   AddTest(tests, "WorkspaceShell/WorkbenchShortcutsWorkFromTheTree",
           TestWorkspaceShellWorkbenchShortcutsWorkFromTheTree);
+  AddTest(tests, "WorkspaceShell/AnEditUnderTheFindWidgetSearchesOnlyTheEditedLines",
+          TestWorkspaceShellAnEditUnderTheFindWidgetSearchesOnlyTheEditedLines);
   AddTest(tests, "WorkspaceShell/FindMatchesFollowAnEditUnderTheWidget",
           TestWorkspaceShellFindMatchesFollowAnEditUnderTheWidget);
   AddTest(tests, "WorkspaceShell/FindMatchCountFollowsAnAnnouncedEdit",

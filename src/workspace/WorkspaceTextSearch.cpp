@@ -4,6 +4,7 @@
 #include <cctype>
 #include <limits>
 #include <string>
+#include <utility>
 
 #include "util/StringUtil.h"
 
@@ -376,6 +377,33 @@ bool AppendLineLiteralMatches(std::size_t line_index,
 }
 
 template <typename LineAt>
+bool AppendLiteralMatchesInLines(std::size_t first_line,
+                                 std::size_t end_line,
+                                 LineAt&& line_at,
+                                 std::string_view query,
+                                 const BufferSearchOptions& options,
+                                 std::vector<editor::SelectionRange>& matches) {
+  std::string folded_query;
+  if (!options.case_sensitive) {
+    util::Utf8CaseFoldInto(query, folded_query);
+  }
+  const std::string_view needle = options.case_sensitive ? query : std::string_view(folded_query);
+  std::string folded_line;
+  for (std::size_t line_index = first_line; line_index < end_line; ++line_index) {
+    const std::string_view raw_line = line_at(line_index);
+    std::string_view haystack = raw_line;
+    if (!options.case_sensitive) {
+      util::Utf8CaseFoldInto(raw_line, folded_line);
+      haystack = folded_line;
+    }
+    if (!AppendLineLiteralMatches(line_index, haystack, 0, needle, options, matches)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template <typename LineAt>
 std::vector<editor::SelectionRange> FindLiteralMatchesImpl(std::size_t line_count,
                                                            LineAt&& line_at,
                                                            std::string_view query,
@@ -389,30 +417,13 @@ std::vector<editor::SelectionRange> FindLiteralMatchesImpl(std::size_t line_coun
     return matches;
   }
 
-  std::string folded_query;
-  if (!options.case_sensitive) {
-    util::Utf8CaseFoldInto(query, folded_query);
-  }
-  const std::string_view needle = options.case_sensitive ? query : std::string_view(folded_query);
-  std::string folded_line;
   const std::size_t first_line = options.scope.has_value() ? options.scope->start.line : 0;
   const std::size_t end_line =
       options.scope.has_value() ? std::min(line_count, options.scope->end.line + 1) : line_count;
-  for (std::size_t line_index = first_line; line_index < end_line; ++line_index) {
-    const std::string_view raw_line = line_at(line_index);
-    std::string_view haystack = raw_line;
-    if (!options.case_sensitive) {
-      util::Utf8CaseFoldInto(raw_line, folded_line);
-      haystack = folded_line;
-    }
-    if (!AppendLineLiteralMatches(line_index, haystack, 0, needle, options, matches)) {
-      if (truncated != nullptr) {
-        *truncated = true;
-      }
-      return matches;
-    }
+  const bool complete = AppendLiteralMatchesInLines(first_line, end_line, line_at, query, options, matches);
+  if (truncated != nullptr) {
+    *truncated = !complete;
   }
-
   return matches;
 }
 
@@ -436,6 +447,37 @@ std::vector<editor::SelectionRange> FindLiteralSearchMatches(
   return FindLiteralMatchesImpl(
       buffer.LineCount(), [&](std::size_t i) { return buffer.LineView(i); }, query, options,
       truncated);
+}
+
+FollowedSearchMatches FollowLiteralSearchMatchesThroughEdit(const editor::TextBuffer& buffer,
+                                                           std::string_view query,
+                                                           std::vector<editor::SelectionRange> matches,
+                                                           const editor::AppliedEdit& edit,
+                                                           BufferSearchOptions options) {
+  const bool reversed = editor::PositionBefore(edit.range_before.end, edit.range_before.start);
+  const std::size_t first_line = (reversed ? edit.range_before.end : edit.range_before.start).line;
+  const std::size_t old_last_line = (reversed ? edit.range_before.start : edit.range_before.end).line;
+  const std::size_t new_last_line = editor::AppliedEditInsertedEnd(edit).line;
+  const auto starts_before = [](const editor::SelectionRange& match, std::size_t line) {
+    return match.start.line < line;
+  };
+  const auto stale_begin = std::lower_bound(matches.begin(), matches.end(), first_line, starts_before);
+  const auto stale_end = std::lower_bound(stale_begin, matches.end(), old_last_line + 1, starts_before);
+  for (auto match = stale_end; match != matches.end(); ++match) {
+    match->start.line = match->start.line - old_last_line + new_last_line;
+    match->end.line = match->end.line - old_last_line + new_last_line;
+  }
+
+  const std::size_t end_line = std::min(buffer.LineCount(), new_last_line + 1);
+  std::vector<editor::SelectionRange> rescanned;
+  (void)AppendLiteralMatchesInLines(
+      first_line, end_line, [&](std::size_t i) { return buffer.LineView(i); }, query, options, rescanned);
+  matches.insert(matches.erase(stale_begin, stale_end), rescanned.begin(), rescanned.end());
+  if (matches.size() > kMaxBufferSearchMatches) {
+    matches.resize(kMaxBufferSearchMatches);
+  }
+  return FollowedSearchMatches{.matches = std::move(matches),
+                               .lines_scanned = end_line > first_line ? end_line - first_line : 0};
 }
 
 AddCursorMatchScan CollectAddCursorMatchRanges(const editor::TextBuffer& buffer,

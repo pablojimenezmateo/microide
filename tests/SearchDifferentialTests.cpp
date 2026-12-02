@@ -1,11 +1,15 @@
 #include "TestSupport.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "editor/EditTypes.h"
 #include "editor/TextBuffer.h"
 #include "util/RegexUtil.h"
 #include "workspace/WorkspaceTextSearch.h"
@@ -18,6 +22,7 @@ using microide::editor::TextBuffer;
 using microide::workspace::BufferSearchOptions;
 using microide::workspace::FindLiteralSearchMatches;
 using microide::workspace::FindRegexSearchMatches;
+using microide::workspace::FollowLiteralSearchMatchesThroughEdit;
 using microide::workspace::RefineLiteralSearchMatches;
 
 struct Rng {
@@ -192,6 +197,92 @@ void TestIncrementalRefineEqualsAFreshScan() {
   }
 }
 
+std::vector<std::string> ApplyEdit(const std::vector<std::string>& lines,
+                                   const microide::editor::TextPosition& start,
+                                   const microide::editor::TextPosition& end,
+                                   std::string_view replacement) {
+  std::string joined = lines[start.line].substr(0, start.column);
+  joined += replacement;
+  joined += lines[end.line].substr(end.column);
+  std::vector<std::string> edited(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(start.line));
+  std::size_t from = 0;
+  while (true) {
+    const std::size_t at = joined.find('\n', from);
+    if (at == std::string::npos) {
+      edited.push_back(joined.substr(from));
+      break;
+    }
+    edited.push_back(joined.substr(from, at - from));
+    from = at + 1;
+  }
+  edited.insert(edited.end(), lines.begin() + static_cast<std::ptrdiff_t>(end.line) + 1, lines.end());
+  return edited;
+}
+
+std::size_t ScalarBoundaryAtOrBefore(std::string_view line, std::size_t column) {
+  while (column > 0 && column < line.size() && (static_cast<unsigned char>(line[column]) & 0xC0) == 0x80) {
+    --column;
+  }
+  return column;
+}
+
+void TestMatchesFollowedThroughAnEditEqualAFreshScan() {
+  static const std::vector<std::string> replacements = {
+      "",       "a",          "alpha",       "\n",       "al\npha", "ALPHA alpha\nan ana\n",
+      "\n\n", "x alpha x", "é\nCAFÉ ana", "aa\naaa", " ",        "pha",
+  };
+  std::size_t compared = 0;
+  std::size_t total_matches = 0;
+  for (std::uint64_t seed = 1; seed <= 120; ++seed) {
+    Rng rng(seed ^ 0xED17ull);
+    const std::vector<std::string> lines = BuildDocument(rng);
+    if (lines.empty()) {
+      continue;
+    }
+    const TextBuffer buffer(lines);
+    for (int round = 0; round < 6; ++round) {
+      microide::editor::TextPosition start{rng.Below(lines.size()), 0};
+      start.column = ScalarBoundaryAtOrBefore(lines[start.line], rng.Below(lines[start.line].size() + 1));
+      microide::editor::TextPosition end{start.line + rng.Below(std::min<std::size_t>(3, lines.size() - start.line)), 0};
+      end.column = ScalarBoundaryAtOrBefore(lines[end.line], rng.Below(lines[end.line].size() + 1));
+      if (end.line == start.line && end.column < start.column) {
+        std::swap(start.column, end.column);
+      }
+      const std::string& replacement = replacements[rng.Below(replacements.size())];
+      const std::vector<std::string> edited_lines = ApplyEdit(lines, start, end, replacement);
+      const TextBuffer edited(edited_lines);
+      const bool reversed = rng.Below(2) == 1;
+      const microide::editor::AppliedEdit edit{
+          .range_before = reversed ? SelectionRange{end, start} : SelectionRange{start, end},
+          .replacement_text = replacement,
+      };
+      for (const std::string& query : QueryPool()) {
+        for (const bool case_sensitive : {false, true}) {
+          for (const bool whole_word : {false, true}) {
+            const BufferSearchOptions options{.case_sensitive = case_sensitive, .whole_word = whole_word, .scope = {}};
+            const auto before = FindLiteralSearchMatches(buffer, query, options);
+            const auto fresh = FindLiteralSearchMatches(edited, query, options);
+            const auto followed = FollowLiteralSearchMatchesThroughEdit(edited, query, before, edit, options);
+            ++compared;
+            total_matches += fresh.size();
+            Expect(Same(followed.matches, fresh),
+                   "matches followed through an edit must equal a fresh scan" + Describe(seed, query, options) +
+                       "\n  edit: " + std::to_string(start.line) + ":" + std::to_string(start.column) + "-" +
+                       std::to_string(end.line) + ":" + std::to_string(end.column) + " -> " + replacement +
+                       "\n  followed: " + Render(followed.matches) + "\n  fresh:    " + Render(fresh));
+            Expect(followed.lines_scanned <= 3,
+                   "only the edited lines are searched again, not " + std::to_string(followed.lines_scanned) +
+                       Describe(seed, query, options));
+          }
+        }
+      }
+    }
+  }
+  Expect(compared > 10000 && total_matches > 5000,
+         "the corpus must actually compare matches, saw " + std::to_string(compared) + " comparisons and " +
+             std::to_string(total_matches) + " matches");
+}
+
 void TestRegexOfAnEscapedLiteralFindsTheLiteralSpans() {
   std::size_t compared = 0;
   for (std::uint64_t seed = 1; seed <= 400; ++seed) {
@@ -268,6 +359,8 @@ void RegisterSearchDifferentialTests(std::vector<TestCase>& tests) {
           TestSnapshotAndBufferScannersAgree);
   AddTest(tests, "SearchDifferential/IncrementalRefineEqualsAFreshScan",
           TestIncrementalRefineEqualsAFreshScan);
+  AddTest(tests, "SearchDifferential/MatchesFollowedThroughAnEditEqualAFreshScan",
+          TestMatchesFollowedThroughAnEditEqualAFreshScan);
   AddTest(tests, "SearchDifferential/RegexOfAnEscapedLiteralFindsTheLiteralSpans",
           TestRegexOfAnEscapedLiteralFindsTheLiteralSpans);
   AddTest(tests, "SearchDifferential/MatchSetsAreOrderedNonOverlappingAndInBounds",

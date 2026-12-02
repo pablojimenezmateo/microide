@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "editor/EditTypes.h"
 #include "editor/TextBuffer.h"
 #include "editor/TextViewport.h"
 #include "util/RegexUtil.h"
@@ -62,6 +63,17 @@ std::vector<editor::SelectionRange> RefineLiteralSearchMatches(
     const std::vector<editor::SelectionRange>& previous,
     BufferSearchOptions options = {},
     bool* truncated = nullptr);
+
+struct FollowedSearchMatches {
+  std::vector<editor::SelectionRange> matches;
+  std::size_t lines_scanned = 0;
+};
+
+FollowedSearchMatches FollowLiteralSearchMatchesThroughEdit(const editor::TextBuffer& buffer,
+                                                           std::string_view query,
+                                                           std::vector<editor::SelectionRange> matches,
+                                                           const editor::AppliedEdit& edit,
+                                                           BufferSearchOptions options = {});
 
 bool QueryExtendsCaseInsensitive(std::string_view prefix, std::string_view query);
 

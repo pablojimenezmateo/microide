@@ -4,9 +4,11 @@
 #include "util/PerformanceTrace.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "util/PathMatch.h"
@@ -197,6 +199,7 @@ void WorkspaceShell::RefreshBufferSearch(bool reveal) {
       buffer_search.scope.has_value() ? std::optional(buffer_search.scope->range) : std::nullopt;
 
   auto& incremental = buffer_search.incremental;
+  std::size_t lines_scanned = buffer.LineCount();
   if (buffer_search.regex) {
     const util::CompiledRegex pattern = CompileBufferSearchRegex(query, buffer_search.match_case);
     buffer_search.matches = pattern.valid()
@@ -216,10 +219,24 @@ void WorkspaceShell::RefreshBufferSearch(bool reveal) {
                             incremental.document == viewport->document_identity() &&
                             incremental.content_revision == content_revision &&
                             !incremental.query.empty() && query_extends;
-    buffer_search.matches =
-        can_refine ? RefineLiteralSearchMatches(buffer, query, buffer_search.matches,
-                                                OptionsOf(buffer_search))
-                   : FindLiteralSearchMatches(buffer, query, OptionsOf(buffer_search));
+    const bool same_search_before_an_edit =
+        incremental.valid && options_unchanged && !find_scope.has_value() &&
+        incremental.viewport == static_cast<const void*>(viewport) &&
+        incremental.document == viewport->document_identity() && incremental.query == query &&
+        buffer_search.matches.size() < kMaxBufferSearchMatches;
+    const editor::AppliedEdit* edit =
+        same_search_before_an_edit ? viewport->AppliedEditFromRevision(incremental.content_revision) : nullptr;
+    if (edit != nullptr) {
+      FollowedSearchMatches followed = FollowLiteralSearchMatchesThroughEdit(
+          buffer, query, std::move(buffer_search.matches), *edit, OptionsOf(buffer_search));
+      buffer_search.matches = std::move(followed.matches);
+      lines_scanned = followed.lines_scanned;
+    } else {
+      buffer_search.matches =
+          can_refine ? RefineLiteralSearchMatches(buffer, query, buffer_search.matches,
+                                                  OptionsOf(buffer_search))
+                     : FindLiteralSearchMatches(buffer, query, OptionsOf(buffer_search));
+    }
     incremental.valid = true;
     incremental.viewport = viewport;
     incremental.document = viewport->document_identity();
@@ -233,8 +250,7 @@ void WorkspaceShell::RefreshBufferSearch(bool reveal) {
   buffer_search.matches_viewport = viewport;
   buffer_search.matches_document = viewport->document_identity();
   buffer_search.matches_content_revision = content_revision;
-  util::AddPerformanceCounter(util::PerfCounterId::SearchBufferRefreshLinesScanned,
-                              buffer.LineCount());
+  util::AddPerformanceCounter(util::PerfCounterId::SearchBufferRefreshLinesScanned, lines_scanned);
 
   buffer_search.selected_index = 0;
   if (!buffer_search.matches.empty()) {
