@@ -67,6 +67,10 @@ void PrepareCompareVisibleLayoutsForWindow(CompareTabState& compare_tab,
   if (visual_start_row >= clamped_end) {
     return;
   }
+  const std::size_t window_layouts = 2 * (clamped_end - visual_start_row);
+  if (cache.live_count + window_layouts > CompareVisibleLayoutCache::kLimit) {
+    ResetCompareVisibleLayoutCache(compare_tab);
+  }
 
   const auto ensure_layout = [&](std::size_t model_row,
                                  bool right_side,
@@ -83,13 +87,12 @@ void PrepareCompareVisibleLayoutsForWindow(CompareTabState& compare_tab,
         .tab_size = tab_size,
         .right_side = right_side,
     };
-    LayoutIndexProbe probe = ProbeLayoutIndex(cache, key);
+    const LayoutIndexProbe probe = ProbeLayoutIndex(cache, key);
     if (probe.found) {
       return;
     }
     if (cache.live_count >= CompareVisibleLayoutCache::kLimit) {
-      ResetCompareVisibleLayoutCache(compare_tab);
-      probe = ProbeLayoutIndex(cache, key);
+      return;
     }
     const std::size_t slot = cache.live_count;
     if (slot == cache.layouts.size()) {

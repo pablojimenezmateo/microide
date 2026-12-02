@@ -2,6 +2,7 @@
 #include "TestSupportSdl.h"
 #include "WorkspaceShellEventHelpers.h"
 #include "support/FlowFixture.h"
+#include "workspace/render/CompareVisibleLayoutCache.h"
 #include "support/GitSidebarWait.h"
 
 #include <algorithm>
@@ -230,6 +231,45 @@ void TestACompletionListStaysInTheEditorAreaWhateverItsCaretIs() {
                "; the editor area ends at " + std::to_string(static_cast<int>(area_bottom)) +
                " (a caret scrolled out of a short pane put the list over the panel and past the window)");
   }
+}
+
+void TestADiffRowKeepsItsLayoutWhenTheCacheFillsUpWhileItsWindowIsPrepared() {
+  ReviewScene scene(Lines(30), Lines(30, 3, 25));
+  workspace::CompareTabState& tab = scene.Tab();
+  const std::size_t visual_rows = workspace::CompareTabVisualRowCount(tab);
+  Expect(visual_rows >= 6, "the diff shows several rows");
+  constexpr std::size_t kLimit = workspace::CompareVisibleLayoutCache::kLimit;
+  for (std::size_t columns = 200; tab.visible_layouts.live_count + 3 < kLimit; ++columns) {
+    const std::size_t before = tab.visible_layouts.live_count;
+    workspace::PrepareCompareVisibleLayoutsForWindow(tab, columns % visual_rows, columns % visual_rows + 1, columns,
+                                                     columns);
+    if (tab.visible_layouts.live_count < before) {
+      break;
+    }
+  }
+  Expect(tab.visible_layouts.live_count + 3 >= kLimit && tab.visible_layouts.live_count <= kLimit,
+         "the cache is nearly full of other layouts: " + std::to_string(tab.visible_layouts.live_count));
+
+  constexpr std::size_t kColumns = 77;
+  workspace::PrepareCompareVisibleLayoutsForWindow(tab, 0, visual_rows, kColumns, kColumns);
+  std::size_t checked = 0;
+  for (std::size_t visual = 0; visual < visual_rows; ++visual) {
+    const workspace::DiffWrapRow wrap = tab.wrap_layout.RowAt(visual);
+    const compare::ComparePresentationRow* presentation = workspace::CompareTabPresentationRowAt(tab, wrap.unit);
+    if (presentation == nullptr || presentation->kind != compare::ComparePresentationRowKind::Model ||
+        presentation->model_row_index >= tab.model.rows.size()) {
+      continue;
+    }
+    const compare::CompareRow& row = tab.model.rows[presentation->model_row_index];
+    if (row.right_line > 0 && wrap.right_present) {
+      ++checked;
+      Expect(workspace::CompareVisibleLayoutForRow(tab, presentation->model_row_index, true, tab.horizontal_scroll,
+                                                   kColumns) != nullptr,
+             "row " + std::to_string(visual) + " of the window just prepared has its layout: without it a "
+             "changed span's byte offsets are painted as columns, two cells too far past an emoji");
+    }
+  }
+  Expect(checked >= 4, "the window's rows were checked");
 }
 
 void TestHunkButtonsMarkAndUnmarkAChange() {
@@ -573,6 +613,8 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
           TestAContextMenuTallerThanTheRoomBesideItsAnchorStaysInTheWindow);
   AddTest(tests, "ReviewControls/ACompletionListStaysInTheEditorAreaWhateverItsCaretIs",
           TestACompletionListStaysInTheEditorAreaWhateverItsCaretIs);
+  AddTest(tests, "ReviewControls/ADiffRowKeepsItsLayoutWhenTheCacheFillsUpWhileItsWindowIsPrepared",
+          TestADiffRowKeepsItsLayoutWhenTheCacheFillsUpWhileItsWindowIsPrepared);
   AddTest(tests, "ReviewControls/HunkButtonsMarkAndUnmarkAChange", TestHunkButtonsMarkAndUnmarkAChange);
   AddTest(tests, "ReviewControls/CommentsShowUnderTheirChange", TestCommentsShowUnderTheirChange);
   AddTest(tests, "ReviewControls/CommentPromptPinsItsChange", TestCommentPromptPinsItsChange);
