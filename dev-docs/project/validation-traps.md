@@ -1766,6 +1766,7 @@ with the GCC macro alone is reached only in its GCC form.
 | frame-token `SDL_assert` (was `#if defined(__SANITIZE_ADDRESS__)`) | `src/app/Application.cpp` | armed | was `qa-asan` only -- the unit `asan` lane never runs the app loop; now `#if !defined(NDEBUG)`, so `qa`, `qa-scale`, `qa-wayland` and the soak's default jobs arm it too |
 | `MQA_SLOW_FACTOR` (every driver timeout x factor) | `tools/qa/microide_qa.py` | stretched | `qa-asan` (3), the soak's sanitizer jobs (2-5) |
 | | | 1x | `qa`, `qa-scale`, `qa-wayland`, the soak's default and release jobs |
+| `MQA_COMPUTE_FACTOR` (a slow frame's CPU time / factor; its waiting counts whole) | `tools/qa/monkey_oracles.py` `FrameLatency`, from the frame line's `cpu=` | stretched | the soak's unoptimised default build (5); 1 everywhere else |
 | monkey liveness budget, 2.5 s x `MQA_SLOW_FACTOR` | `tools/qa/monkey_oracles.py` | finding (`latency`) | every monkey run; the soak re-checks a `latency` finding before calling it deterministic |
 
 ## The Test Environment's Default Configuration

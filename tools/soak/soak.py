@@ -121,6 +121,7 @@ class Build:
     slow: float              # MQA_SLOW_FACTOR
     env: dict[str, str] = field(default_factory=dict)
     prefix: list[str] = field(default_factory=list)  # e.g. setarch -R for TSan
+    compute: float = 1.0     # MQA_COMPUTE_FACTOR
     # A clang source-coverage build: its jobs leave raw profiles, merged into
     # the soak's profile when each is reaped (codecov.py).
     coverage: bool = False
@@ -135,8 +136,12 @@ BUILDS = {
     # locals or types to watch.
     # -gz: the sections compressed, 280 MB where plain -g is 600 (the binary is
     # copied per commit, and every kept trace holds a link to its own).
+    # No build type, so unoptimised: it answers and waits like the release build
+    # (slow 1) and computes 5 to 20 times slower -- a literal scan of the 50 MB
+    # fixture took 1268 ms in it and 55 in the release build. 5, the low end:
+    # what is still over a budget at a fifth is slow in a release build too.
     "default": Build("default", "build", ["-S", ".", "-B", "build", "-DCMAKE_CXX_FLAGS=-g -gz",
-                                          "-DCMAKE_C_FLAGS=-g -gz"], 1.0),
+                                          "-DCMAKE_C_FLAGS=-g -gz"], 1.0, compute=5.0),
     "release": Build("release", "build-release", ["-S", ".", "-B", "build-release",
                                                   "-DCMAKE_BUILD_TYPE=Release"], 1.0),
     "asan": Build("asan", "build/microide-asan", ["--preset", "microide-asan"], 3.0),
@@ -530,6 +535,21 @@ JobType("window-manager", 2, "default", "layout", env=(("MQA_WM", "openbox"),)),
 # The builds whose jobs may run under `rr record` (tools/qa/recording.py): the
 # sanitizer builds are slow enough already and say what they find themselves.
 RECORD_BUILDS = frozenset({"default"})
+
+
+def pace_env(slow: float, build: str) -> dict[str, str]:
+    """What tells the QA driver how slow the binary is: `slow` stretches its
+    waits and budgets, the build's `compute` only what the app spent computing.
+    Every run of the driver gets both -- a job, and the replays that re-check
+    its findings, or a slow frame filed by one would be judged anew by another.
+
+    >>> pace_env(3.0, "default")
+    {'MQA_SLOW_FACTOR': '3.0', 'MQA_COMPUTE_FACTOR': '5.0'}
+    >>> pace_env(1, "release"), pace_env(2, "a build since removed")["MQA_COMPUTE_FACTOR"]
+    ({'MQA_SLOW_FACTOR': '1', 'MQA_COMPUTE_FACTOR': '1.0'}, '1.0')
+    """
+    known = BUILDS.get(build)
+    return {"MQA_SLOW_FACTOR": str(slow), "MQA_COMPUTE_FACTOR": str(known.compute if known else 1.0)}
 # Profiles that are not recorded: none now. rr stops a recording, app and all,
 # at a system call it does not implement, and upstream rr does not implement
 # tee(2), which this machine's coreutils (cat, head, seq, yes) call: the
@@ -894,7 +914,7 @@ def start_job(job_type: JobType, state: dict[str, Any], rng: random.Random) -> J
             # A real-size cell stays one: without this a run's own resizes and
             # `ui-scale 999999` took most cells tiny within minutes.
             command += ["--min-logical", f"{TINY_LOGICAL[0]}x{TINY_LOGICAL[1]}"]
-    env = {**os.environ, "MQA_SLOW_FACTOR": str(slow), **build.env, **dict(job_type.env),
+    env = {**os.environ, **pace_env(slow, build.name), **build.env, **dict(job_type.env),
            # driver.log as it stands when the job dies: block-buffered, a job the
            # hard timeout killed left it empty -- even its first line -- and
            # its finding said nothing (soak dd0052b5e422, fe426d7e7bf9, a4d46bd5fdb4).
@@ -1064,7 +1084,7 @@ def hunt_finding(sig: str, state: dict[str, Any], log, runs: int = HUNT_RUNS, mo
         command = ["nice", "-n", "19", "ionice", "-c3", sys.executable, str(driver / "tools" / "qa" / "run.py"),
                    "--binary", good["binary"], "--out", str(out), "replay", str(replay), "--paced",
                    *(["--rr", mode] if mode in recording.RR_MODES else [])]
-        env = {**os.environ, "MQA_SLOW_FACTOR": str(slow)}
+        env = {**os.environ, **pace_env(slow, "default")}
         env.pop("MQA_RR", None)
         with contextlib.suppress(subprocess.TimeoutExpired):
             subprocess.run(command, cwd=driver, env=env, capture_output=True, text=True, timeout=3000)
@@ -1676,7 +1696,8 @@ def write_finding_md(bundle: Path) -> None:
     stack = fnd.stack_key(log_text, frames=8)
     run_py = "tools/qa/run.py"
     slow = meta.get("slow", 1)
-    env = f"MQA_SLOW_FACTOR={slow} " if slow != 1 else ""
+    env = "".join(f"{name}={value} " for name, value in pace_env(slow, meta.get("build", "default")).items()
+                  if float(value) != 1)
     quiet = quiet_for(entry) if entry else None
     lines = [
         f"# {finding['label']}",
@@ -1836,7 +1857,7 @@ def check_finding(sig: str, state: dict[str, Any], log) -> None:
         # zero from replays that never ran is not one.
         log(f"  {sig}: no {meta.get('build', 'default')} binary to replay it with; left unmeasured")
         return
-    env = {**os.environ, "MQA_SLOW_FACTOR": str(meta.get("slow", 1))}
+    env = {**os.environ, **pace_env(meta.get("slow", 1), meta.get("build", "default"))}
     minimize = [sys.executable, str(driver_root(state) / "tools" / "soak" / "minimize.py"), str(replay),
                 "--signature", sig, "--binary", binary, "--out", str(bundle)]
     runs = check_runs(meta["finding"])

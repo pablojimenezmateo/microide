@@ -5,6 +5,7 @@
 #include <string>
 
 #include "app/SdlWaker.h"
+#include "util/TraceChannel.h"
 
 namespace microide::app {
 
@@ -13,13 +14,15 @@ void RedrawTraceAccumulator::Configure(bool enabled, bool verbose) {
   verbose_ = verbose;
 }
 
+double RedrawTraceAccumulator::ThreadCpuMsWhenVerbose() const { return verbose_ ? util::ThreadCpuMs() : 0.0; }
+
 void RedrawTraceAccumulator::Record(const RedrawFrameStats& stats) {
   const char* reason = stats.reason != nullptr ? stats.reason : "unknown";
   if (verbose_) {
     const SDL_FRect& bounds = stats.dirty_bounds;
     const std::string event = stats.event_type != 0 ? " event=" + SdlEventName(stats.event_type) : std::string();
     SDL_Log(
-        "microide redraw frame: frame=%llu reason=%s requested=%s rendered=%s promoted=%s dirty=%zu clips=%zu elapsed=%.2f ms bounds=%d,%d,%d,%d%s mono=%.3f prepare=%.2f verify=%.2f present=%.2f",
+        "microide redraw frame: frame=%llu reason=%s requested=%s rendered=%s promoted=%s dirty=%zu clips=%zu elapsed=%.2f ms bounds=%d,%d,%d,%d%s mono=%.3f prepare=%.2f verify=%.2f present=%.2f cpu=%.2f",
         static_cast<unsigned long long>(stats.frame_index), reason, stats.full_redraw_requested ? "full" : "partial",
         stats.full_redraw ? "full" : "partial", stats.promoted_partial_to_full ? "yes" : "no",
         stats.dirty_rect_count, stats.rendered_clip_count,
@@ -27,7 +30,7 @@ void RedrawTraceAccumulator::Record(const RedrawFrameStats& stats) {
         static_cast<int>(bounds.y), static_cast<int>(bounds.w), static_cast<int>(bounds.h), event.c_str(),
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),
         static_cast<double>(stats.prepare_ns) / 1'000'000.0, static_cast<double>(stats.verify_ns) / 1'000'000.0,
-        static_cast<double>(stats.present_ns) / 1'000'000.0);
+        static_cast<double>(stats.present_ns) / 1'000'000.0, stats.own_cpu_ms);
   }
 
   if (!enabled_) {

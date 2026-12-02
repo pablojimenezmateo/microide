@@ -1325,7 +1325,7 @@ class Liveness:
 
 _FRAME_LINE = re.compile(r"microide redraw frame: frame=(\d+) reason=(\S+) requested=(\S+) rendered=(\S+) "
                          r".*? elapsed=([0-9.]+) ms")
-_FRAME_PHASE = re.compile(r" (prepare|verify|present)=([0-9.]+)")
+_FRAME_PHASE = re.compile(r" (prepare|verify|present|cpu)=([0-9.]+)")
 
 
 class FrameLatency:
@@ -1339,7 +1339,14 @@ class FrameLatency:
     pixel compare that only a QA run pays, inside a partial frame's `elapsed`)
     is not the frame's: three quarters of the slow frames the soak filed were
     partial ones (soak 7668ea621386). The evidence names where the rest went
-    (`prepare=`, `present=`; what is left is the paint)."""
+    (`prepare=`, `present=`; what is left is the paint).
+
+    What the frame spent computing (`cpu=`, the main thread's CPU time over the
+    frame's own work) is judged at the speed of a release build
+    (q.COMPUTE_FACTOR): the soak's default build is unoptimised, and the literal
+    scan of a 50 MB document that kept soak 7668ea621386 open took 1268 ms in it
+    and 55 in the release build. What it spent waiting -- on a file, a lock, a
+    child, the GPU -- is as long in either, and counts whole."""
 
     def __init__(self, app: q.App, budget: float = 0.5):
         self.app = app
@@ -1377,7 +1384,9 @@ class FrameLatency:
             phases = {name: float(ms) for name, ms in _FRAME_PHASE.findall(line)}
             present, verify = phases.get("present", 0.0), phases.get("verify", 0.0)
             took = float(match.group(5)) - verify
-            if took <= self.budget_ms:
+            computing = min(took, phases.get("cpu", 0.0))
+            judged = took - computing + computing / q.COMPUTE_FACTOR
+            if judged <= self.budget_ms:
                 continue
             reason = match.group(2)
             if reason in self.reported:
@@ -1386,6 +1395,10 @@ class FrameLatency:
             where = (f"{took:.0f} ms of the frame's own: prepare {phases['prepare']:.0f}, "
                      f"paint {took - phases['prepare'] - present:.0f}, present {present:.0f}; "
                      f"the redraw verifier's {verify:.0f} ms not counted\n") if "prepare" in phases else ""
+            if judged != took:
+                where += (f"{computing:.0f} ms of it computing, counted as {computing / q.COMPUTE_FACTOR:.0f} "
+                          f"(this build computes {q.COMPUTE_FACTOR:g} times slower than a release one): "
+                          f"{judged:.0f} ms against the budget\n")
             trace = self._earlier_scopes(lines, index) + lines[max(0, index - 40):index + 1]
             self.evidence = {"frame-latency.txt": "\n".join(trace).encode() + b"\n" + where.encode()}
             return [("latency", f"a {reason} frame took {took:.0f} ms to prepare and paint "

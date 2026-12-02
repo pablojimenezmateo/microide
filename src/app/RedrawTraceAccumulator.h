@@ -19,6 +19,7 @@ struct RedrawFrameStats {
   Uint64 prepare_ns = 0;
   Uint64 verify_ns = 0;
   Uint64 present_ns = 0;
+  double own_cpu_ms = 0.0;
   SDL_FRect dirty_bounds{};
   std::uint32_t event_type = 0;
 };
@@ -33,6 +34,7 @@ class RedrawTraceAccumulator {
 
   bool enabled() const { return enabled_; }
   bool verbose() const { return verbose_; }
+  double ThreadCpuMsWhenVerbose() const;
 
   void Record(const RedrawFrameStats& stats);
 

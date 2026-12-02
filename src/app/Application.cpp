@@ -755,6 +755,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
   }
 
   const Uint64 render_start = SDL_GetTicksNS();
+  const double cpu_start_ms = redraw_trace_.ThreadCpuMsWhenVerbose();
   bool scene_texture_ready = false;
   {
     util::PerformanceTrace::Scope scene_texture_scope("Application::EnsureSceneTexture");
@@ -822,7 +823,8 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
                                           .frame_index = frame_index_,
                                           .reason = "fallback-full",
                                           .elapsed_ns = SDL_GetTicksNS() - render_start,
-                                          .prepare_ns = prepare_ns});
+                                          .prepare_ns = prepare_ns,
+                                          .own_cpu_ms = redraw_trace_.ThreadCpuMsWhenVerbose() - cpu_start_ms});
   };
   if (scene_texture_ready) {
     if (!SDL_SetRenderTarget(renderer_, scene_texture_.texture())) {
@@ -879,6 +881,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
 
     SDL_SetRenderClipRect(renderer_, nullptr);
     const Uint64 verify_start = SDL_GetTicksNS();
+    const double verify_cpu_start_ms = redraw_trace_.ThreadCpuMsWhenVerbose();
     if (redraw_verifier_.enabled() && presentation.has_value() && !full_redraw && !dirty_rects.empty()) {
       redraw_verifier_.Verify(
           renderer_, scene_texture_.texture(), RenderPresentationOf(*presentation),
@@ -904,6 +907,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
     SDL_SetRenderTarget(renderer_, nullptr);
     const Uint64 present_start = SDL_GetTicksNS();
     const Uint64 verify_ns = present_start - verify_start;
+    const double verify_cpu_ms = redraw_trace_.ThreadCpuMsWhenVerbose() - verify_cpu_start_ms;
     {
       util::PerformanceTrace::Scope present_scope("Application::PresentRetainedScene");
       PresentRetainedScene();
@@ -928,6 +932,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
                                           .prepare_ns = prepare_ns,
                                           .verify_ns = verify_ns,
                                           .present_ns = present_ns,
+                                          .own_cpu_ms = redraw_trace_.ThreadCpuMsWhenVerbose() - cpu_start_ms - verify_cpu_ms,
                                           .dirty_bounds = dirty_bounds,
                                           .event_type = std::exchange(frame_event_type_, 0)});
   } else {

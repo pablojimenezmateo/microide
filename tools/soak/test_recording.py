@@ -116,6 +116,8 @@ class RecordingTests(unittest.TestCase):
             job = self.soak.start_job(self.job_type("editing"), state, random.Random(1))
         env = popen.call_args.kwargs["env"]
         self.assertEqual((env["MQA_RR"], env["MQA_SLOW_FACTOR"]), ("chaos", "5.0"))
+        self.assertEqual(env["MQA_COMPUTE_FACTOR"], str(self.soak.BUILDS["default"].compute),
+                         "and how much slower its build computes")
         self.assertIn("editing/default+rr-chaos/", job.cell)
         self.assertFalse(self.soak.cell_is_tiny(job.cell) and "1440x900@1" in job.cell)
         with mock.patch.object(self.soak, "choose_recording", return_value=""), \

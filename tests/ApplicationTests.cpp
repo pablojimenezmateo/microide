@@ -230,6 +230,27 @@ void TestRedrawTraceFrameLinesCarryTheMonotonicClock() {
          "on the clock the QA driver stamps its rows with (CLOCK_MONOTONIC): " + captured);
 }
 
+void TestRedrawTraceFrameLinesCarryTheFramesOwnCpuTime() {
+  static std::string captured;
+  captured.clear();
+  SDL_LogOutputFunction previous = nullptr;
+  void* previous_data = nullptr;
+  SDL_GetLogOutputFunction(&previous, &previous_data);
+  SDL_SetLogOutputFunction([](void*, int, SDL_LogPriority, const char* message) { captured = message; }, nullptr);
+  RedrawTraceAccumulator accumulator;
+  Expect(accumulator.ThreadCpuMsWhenVerbose() == 0.0, "a frame nobody traces reads no clock");
+  accumulator.Configure(false, true);
+  const double started = accumulator.ThreadCpuMsWhenVerbose();
+  volatile std::uint64_t spun = 0;
+  while (accumulator.ThreadCpuMsWhenVerbose() - started < 2.0) {
+    spun = spun + 1;
+  }
+  accumulator.Record(RedrawFrameStats{.full_redraw = true, .reason = "full", .present_ns = 3'000'000, .own_cpu_ms = 12.5});
+  SDL_SetLogOutputFunction(previous, previous_data);
+  Expect(captured.ends_with(" present=3.00 cpu=12.50"),
+         "the frame line ends with the CPU time of the frame's own work: " + captured);
+}
+
 void TestRedrawTraceAccumulatorIgnoresFramesWhenDisabled() {
   RedrawTraceAccumulator accumulator;
   accumulator.Record(RedrawFrameStats{.full_redraw = true, .reason = "full"});
@@ -656,6 +677,8 @@ AddTest(tests, "Application/ALateWakeIsDescribed", TestALateWakeIsDescribed);
           TestEventDrainBudgetYieldsOnlyWithPendingRedraw);
   AddTest(tests, "Application/RedrawTraceFrameLinesCarryTheMonotonicClock",
           TestRedrawTraceFrameLinesCarryTheMonotonicClock);
+  AddTest(tests, "Application/RedrawTraceFrameLinesCarryTheFramesOwnCpuTime",
+          TestRedrawTraceFrameLinesCarryTheFramesOwnCpuTime);
   AddTest(tests, "Application/RedrawTraceAccumulatorCountsAndFlushes",
           TestRedrawTraceAccumulatorCountsAndFlushes);
   AddTest(tests, "Application/RedrawTraceAccumulatorIgnoresFramesWhenDisabled",

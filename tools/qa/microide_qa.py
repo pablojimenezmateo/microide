@@ -278,6 +278,11 @@ WINDOW_MANAGER = os.environ.get("MQA_WM", "")
 # timeout is multiplied by it (a coverage build ran `control-list` past the 3 s a
 # fast build answers in 50 ms).
 SLOW_FACTOR = float(os.environ.get("MQA_SLOW_FACTOR", "1"))
+# How much slower than a release build the binary under test computes, where
+# that is not what stretches its waits too: an unoptimised build answers and
+# waits like a release one and runs its own loops 5 to 20 times slower. Only the
+# time a thing spent computing is divided by it (FrameLatency).
+COMPUTE_FACTOR = float(os.environ.get("MQA_COMPUTE_FACTOR", "1"))
 # The git view's elements: their rows move whenever a git refresh lands.
 GIT_VIEW_ELEMENTS = ("row:git/", "button:git/", "field:git/")
 # Integer output scale for the Wayland backend: 2 is a HiDPI screen.

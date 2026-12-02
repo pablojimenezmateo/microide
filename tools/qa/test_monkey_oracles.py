@@ -2324,6 +2324,56 @@ class FrameLatencyEdgeTests(unittest.TestCase):
                          line + "900 ms of the frame's own: prepare 700, paint 200, present 0; "
                                 "the redraw verifier's 0 ms not counted\n")
 
+    def test_a_frames_computing_is_judged_at_the_builds_speed_and_its_waiting_as_it_is(self):
+        # Soak 7668ea621386 on the unoptimised build: 1268 ms of a literal scan
+        # that a release build does in 55.
+        app = self.App()
+        oracle = self.oracle(app)
+        oracle.check()
+        with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            app.log += self.frame(1, 1400.0).rstrip("\n") + " prepare=1300.00 verify=100.00 present=5.00 cpu=1250.00\n"
+            self.assertEqual(oracle.check(), [], "50 ms waiting and 1250 computing, a fifth of it counted: 300")
+            app.log += self.frame(2, 2500.0).rstrip("\n") + " prepare=2500.00 verify=0.00 present=0.00 cpu=2500.00\n"
+            self.assertEqual(oracle.check(), [], "2500 ms computing counts as 500: the budget, not over it")
+        self.assertEqual(oracle.reported, set())
+
+    def test_a_frame_over_the_budget_at_the_builds_speed_is_filed_with_its_account(self):
+        app = self.App()
+        oracle = self.oracle(app)
+        oracle.check()
+        line = self.frame(1, 1000.0).rstrip("\n") + " prepare=900.00 verify=100.00 present=10.00 cpu=250.00\n"
+        with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            app.log += line
+            found = oracle.check()
+        self.assertEqual(found, [("latency", "a prepared frame took 900 ms to prepare and paint "
+                                             "(partial requested, full rendered; budget 500 ms)")])
+        self.assertEqual(oracle.evidence["frame-latency.txt"].decode(),
+                         line + "900 ms of the frame's own: prepare 900, paint -10, present 10; "
+                                "the redraw verifier's 100 ms not counted\n"
+                                "250 ms of it computing, counted as 50 (this build computes 5 times "
+                                "slower than a release one): 700 ms against the budget\n")
+
+    def test_a_frame_never_computes_longer_than_it_took(self):
+        app = self.App()
+        oracle = self.oracle(app)
+        oracle.check()
+        with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            app.log += self.frame(1, 600.0).rstrip("\n") + " prepare=590.00 verify=0.00 present=5.00 cpu=9000.00\n"
+            self.assertEqual(oracle.check(), [], "600 ms, all of it computing: 120")
+            app.log += self.frame(2, 2600.0).rstrip("\n") + " prepare=2590.00 verify=0.00 present=5.00 cpu=9000.00\n"
+            self.assertEqual(len(oracle.check()), 1, "2600 ms, all of it computing: 520")
+
+    def test_a_release_builds_computing_is_counted_whole(self):
+        app = self.App()
+        oracle = self.oracle(app)
+        oracle.check()
+        line = self.frame(1, 900.0).rstrip("\n") + " prepare=700.00 verify=0.00 present=0.00 cpu=900.00\n"
+        app.log += line
+        self.assertEqual(len(oracle.check()), 1)
+        self.assertEqual(oracle.evidence["frame-latency.txt"].decode(),
+                         line + "900 ms of the frame's own: prepare 700, paint 200, present 0; "
+                                "the redraw verifier's 0 ms not counted\n")
+
     def test_the_frames_scopes_above_the_quoted_lines_are_kept(self):
         app = self.App()
         oracle = self.oracle(app)
