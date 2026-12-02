@@ -180,8 +180,9 @@ class MirrorSyncEngine {
 
   void SyncNow();
   void ReconcileRowLocked(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
+  enum class HostHeld { AsListed, ThePushToo };
   bool ReconcileDeleteLocked(std::map<std::string, MirrorStore::Entry, std::less<>>::iterator it,
-                             Plan& plan);
+                             Plan& plan, HostHeld host_held);
   void HoldMassDeleteLocked(Plan& plan, std::size_t previously_remote);
   void OnRepositoryMovedLocked(Plan& plan);
   bool InBranchEventLocked() const;

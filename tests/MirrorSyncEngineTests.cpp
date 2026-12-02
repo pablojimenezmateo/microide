@@ -726,6 +726,39 @@ void TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost() {
              " blocked=" + std::to_string(status.blocked) + " " + status.error);
 }
 
+void TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror() {
+  MirrorSession session;
+  WriteFile(session.host / "d/a.txt", "a\n");
+  session.Connect();
+  session.Sync();
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  Expect(gate.WriteText(session.Tree("d/made-here.txt"), "made in the mirror\n").ok, "a new file is saved");
+  session.engine->Flush();
+  Expect(std::filesystem::exists(session.host / "d/made-here.txt"), "the host gets it");
+
+  std::filesystem::remove(session.host / "d/made-here.txt");
+  session.Sync();
+  session.engine->Flush();
+  Expect(!std::filesystem::exists(session.Tree("d/made-here.txt")),
+         "the host deleted the file after it was pushed: the mirror's copy, unchanged since, goes too -- it "
+         "stayed for good as a file only the mirror had");
+  Expect(!session.store->entries().contains("d/made-here.txt"), "and its record with it");
+  const auto status = session.engine->status();
+  Expect(status.dirty == 0 && status.blocked == 0 && status.error.empty(),
+         "nothing is unsent or blocked: dirty=" + std::to_string(status.dirty) +
+             " blocked=" + std::to_string(status.blocked) + " " + status.error);
+
+  Expect(gate.WriteText(session.Tree("d/edited-since.txt"), "first\n").ok, "another new file is saved");
+  session.engine->Flush();
+  std::filesystem::remove(session.host / "d/edited-since.txt");
+  WriteFile(session.Tree("d/edited-since.txt"), "edited here after the push\n");
+  session.Sync();
+  session.engine->Flush();
+  Expect(std::filesystem::exists(session.Tree("d/edited-since.txt")) &&
+             ReadFile(session.Tree("d/edited-since.txt")) == "edited here after the push\n",
+         "a copy changed here since the push is kept");
+}
+
 void TestMirrorASaveThroughALinkPushesTheFileItNames() {
   MirrorSession session;
   WriteFile(session.host / "target.txt", "base\n");
@@ -1720,6 +1753,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorTreeOpsThroughAFolderLinkReachTheHost);
   AddTest(tests, "MirrorSyncEngine/ACopiedFolderDoesNotSendAWritersLeftoverToTheHost",
           TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost);
+  AddTest(tests, "MirrorSyncEngine/AFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror",
+          TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror);
   AddTest(tests, "MirrorSyncEngine/ASaveThroughALinkPushesTheFileItNames",
           TestMirrorASaveThroughALinkPushesTheFileItNames);
   AddTest(tests, "MirrorSyncEngine/ASaveTheHostRefusesIsBlockedNotUnsent",

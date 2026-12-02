@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <format>
+#include <set>
+#include <string_view>
 #include <utility>
 
 #include "project/remote/TreeFiles.h"
@@ -1138,8 +1140,15 @@ void MirrorSyncEngine::ReconcileRowLocked(ManifestRow row, Plan& plan, std::uint
 
 bool MirrorSyncEngine::ReconcileDeleteLocked(std::map<std::string, MirrorStore::Entry,
                                                       std::less<>>::iterator it,
-                                             Plan& plan) {
+                                             Plan& plan, HostHeld host_held) {
   MirrorStore::Entry& entry = it->second;
+  if (host_held == HostHeld::ThePushToo && entry.local_only && !entry.push_pending && !entry.conflict &&
+      entry.blocked.empty() && entry.base.has_value()) {
+    entry.local_only = false;
+    entry.has_remote = true;
+    entry.remote = MirrorStore::RemoteContent{};
+    entry.remote.hash = *entry.base;
+  }
   if (status_.synced_once && entry.has_remote && entry.remote.kind == ManifestEntryKind::File) {
     RecordHostChangeLocked(it->first, HostChange::Kind::Deleted, entry.remote.hash);
   }
@@ -1267,8 +1276,11 @@ void MirrorSyncEngine::SyncNow() {
     held_deletes_.clear();
     status_.unreadable = 0;
     status_.first_unreadable.clear();
+    std::set<std::string_view> pushed_before_this_manifest;
     for (auto& [path, entry] : store_.entries()) {
-      (void)path;
+      if (entry.pushed_manifest != 0 && manifest->id > entry.pushed_manifest) {
+        pushed_before_this_manifest.insert(path);
+      }
       entry.pushed_manifest = 0;
     }
     std::vector<std::string> listed;
@@ -1281,7 +1293,9 @@ void MirrorSyncEngine::SyncNow() {
     for (auto it = entries.begin(); it != entries.end();) {
       const auto next = std::next(it);
       if (!std::binary_search(listed.begin(), listed.end(), it->first)) {
-        ReconcileDeleteLocked(it, plan);
+        ReconcileDeleteLocked(it, plan,
+                              pushed_before_this_manifest.contains(it->first) ? HostHeld::ThePushToo
+                                                                              : HostHeld::AsListed);
       }
       it = next;
     }
@@ -1423,7 +1437,8 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
       for (const std::string& path : delta.deleted) {
         const auto it = store_.entries().find(path);
         if (it != store_.entries().end() && delta.manifest_id > it->second.pushed_manifest) {
-          ReconcileDeleteLocked(it, plan);
+          ReconcileDeleteLocked(it, plan,
+                                it->second.pushed_manifest != 0 ? HostHeld::ThePushToo : HostHeld::AsListed);
         }
       }
       HoldMassDeleteLocked(plan, previously_remote);
@@ -2088,7 +2103,7 @@ void MirrorSyncEngine::ReconcileMissingPulls(const std::vector<std::string>& pat
       if (it != store_.entries().end() && it->second.has_remote &&
           it->second.remote.kind == ManifestEntryKind::File && !it->second.push_pending &&
           !it->second.conflict) {
-        ReconcileDeleteLocked(it, plan);
+        ReconcileDeleteLocked(it, plan, HostHeld::AsListed);
       }
     }
     HoldMassDeleteLocked(plan, previously_remote);
