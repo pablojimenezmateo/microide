@@ -469,6 +469,38 @@ void TestDocumentsQueryHashesWhatASaveWrites() {
   }
 }
 
+void TestDocumentsQueryHashesADocumentOncePerContent() {
+  UiFixture fixture;
+  WriteFile(fixture.root / "big.txt", std::string(64 * 1024, 'x') + "\n");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "big.txt");
+  const auto digest_of = [&](std::string_view suffix) {
+    const util::JsonValue documents = TestAccess::ControlQuery(fixture.shell, "documents");
+    for (const util::JsonValue& doc : documents.AsArray()) {
+      if (doc["path"].AsString().ends_with(suffix)) {
+        return doc["sha256"].AsString() + ":" + std::to_string(doc["bytes"].AsInt());
+      }
+    }
+    return std::string("missing");
+  };
+  const std::string first = digest_of("big.txt");
+  const std::size_t hashed = TestAccess::ControlDocumentDigestsComputed(fixture.shell);
+  Expect(hashed > 0 && first != "missing",
+         "the first answer hashes the document: " + std::to_string(hashed) + " computed, digest " + first);
+  Expect(digest_of("big.txt") == first && digest_of("big.txt") == first, "the same content has the same digest");
+  Expect(TestAccess::ControlDocumentDigestsComputed(fixture.shell) == hashed,
+         "and is not serialised and hashed again for each answer: the data oracle asks every few steps, and a "
+         "50 MB buffer cost seconds of the shell thread each time (" +
+             std::to_string(TestAccess::ControlDocumentDigestsComputed(fixture.shell) - hashed) + " more)");
+
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "type \"y\""), "an edit");
+  const std::string edited = digest_of("big.txt");
+  Expect(edited != first && edited.ends_with(":" + std::to_string(64 * 1024 + 2)), "an edit changes the digest");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "undo"), "the edit undone");
+  Expect(digest_of("big.txt") == first, "and the digest of the content it returns to is the first one");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "line-ending crlf"), "the line ending changed");
+  Expect(digest_of("big.txt") != first, "what a save would write changed with the line ending");
+}
+
 void TestDocumentsQueryListsAFileOpenOnlyInADiff() {
   UiFixture fixture;
   const std::filesystem::path path = fixture.root / "crlf.txt";
@@ -1097,6 +1129,8 @@ void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlUiQuery/InvariantsQueryHoldsAndNamesBrokenRules",
           TestInvariantsQueryHoldsAndNamesBrokenRules);
   AddTest(tests, "ControlUiQuery/DocumentsQueryHashesWhatASaveWrites", TestDocumentsQueryHashesWhatASaveWrites);
+  AddTest(tests, "ControlUiQuery/DocumentsQueryHashesADocumentOncePerContent",
+          TestDocumentsQueryHashesADocumentOncePerContent);
   AddTest(tests, "ControlUiQuery/DocumentsQueryListsAFileOpenOnlyInADiff", TestDocumentsQueryListsAFileOpenOnlyInADiff);
   AddTest(tests, "ControlUiQuery/DocumentsQueryListsATypedMergeResult", TestDocumentsQueryListsATypedMergeResult);
   AddTest(tests, "ControlUiQuery/AFieldBehindAConfirmationDialogTakesNoClick",

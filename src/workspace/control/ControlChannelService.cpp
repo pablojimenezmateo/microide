@@ -907,7 +907,21 @@ util::JsonValue ControlChannelService::BuildDocuments(const util::JsonValue& arg
         }
         seen.push_back(view.document_identity());
         const bool opaque = view.encoding() == editor::TextViewport::TextEncoding::Bytes;
-        const std::string bytes = view.SerializeDocumentText();
+        const bool wants_content = !content_path.empty() && view.path().generic_string() == content_path;
+        const std::uint32_t written_form = static_cast<std::uint32_t>(view.line_ending()) << 8 |
+                                           static_cast<std::uint32_t>(view.encoding()) << 1 |
+                                           (view.has_utf8_bom() ? 1u : 0u);
+        DocumentDigest& digest = document_digests_[view.document_identity()];
+        std::string bytes;
+        if (wants_content || digest.sha256.empty() || digest.content_revision != view.content_revision() ||
+            digest.written_form != written_form) {
+          bytes = view.SerializeDocumentText();
+          digest = DocumentDigest{.content_revision = view.content_revision(),
+                                  .written_form = written_form,
+                                  .bytes = bytes.size(),
+                                  .sha256 = util::Sha256Hex(bytes)};
+          ++document_digests_computed_;
+        }
         util::JsonObject object;
         object["path"] = util::JsonValue(view.path().generic_string());
         object["title"] = util::JsonValue(tab.title);
@@ -922,13 +936,13 @@ util::JsonValue ControlChannelService::BuildDocuments(const util::JsonValue& arg
         object["encoding"] = util::JsonValue(std::string(
             opaque ? "bytes" : view.encoding() == editor::TextViewport::TextEncoding::ASCII ? "ascii" : "utf8"));
         object["mixedLineEndings"] = util::JsonValue(view.has_mixed_line_endings());
-        object["bytes"] = util::JsonValue(static_cast<std::int64_t>(bytes.size()));
-        object["sha256"] = util::JsonValue(util::Sha256Hex(bytes));
+        object["bytes"] = util::JsonValue(static_cast<std::int64_t>(digest.bytes));
+        object["sha256"] = util::JsonValue(digest.sha256);
         if (all_projects) {
           object["project"] = util::JsonValue(project->root.generic_string());
           object["active"] = util::JsonValue(active);
         }
-        if (!content_path.empty() && view.path().generic_string() == content_path) {
+        if (wants_content) {
           static constexpr char kHex[] = "0123456789abcdef";
           std::string hex;
           hex.reserve(bytes.size() * 2);
@@ -943,6 +957,9 @@ util::JsonValue ControlChannelService::BuildDocuments(const util::JsonValue& arg
     }
     }
   }
+  std::erase_if(document_digests_, [&seen](const auto& entry) {
+    return std::find(seen.begin(), seen.end(), entry.first) == seen.end();
+  });
   return util::JsonValue(std::move(documents));
 }
 

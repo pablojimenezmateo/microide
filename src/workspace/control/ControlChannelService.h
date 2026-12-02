@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "platform/ControlSocketServer.h"
@@ -121,6 +122,7 @@ class ControlChannelService {
                               std::string* error) const {
     return HandleQuery(verb, args, ok, error);
   }
+  std::size_t DocumentDigestsComputed() const { return document_digests_computed_; }
 
  private:
   util::JsonValue HandleQuery(const std::string& verb, const util::JsonValue& args, bool* ok,
@@ -136,6 +138,14 @@ class ControlChannelService {
   util::JsonValue BuildSettings() const;
   util::JsonValue BuildEditor() const;
   util::JsonValue BuildDocuments(const util::JsonValue& args) const;
+  struct DocumentDigest {
+    std::uint64_t content_revision = 0;
+    std::uint32_t written_form = 0;
+    std::size_t bytes = 0;
+    std::string sha256;
+  };
+  mutable std::unordered_map<const void*, DocumentDigest> document_digests_;
+  mutable std::size_t document_digests_computed_ = 0;
   util::JsonValue BuildSurface() const;
   util::JsonValue BuildCommands() const;
   util::JsonValue BuildTerminals() const;
