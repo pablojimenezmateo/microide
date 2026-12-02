@@ -280,6 +280,37 @@ void TestReindentedCommentIsLayoutOnly() {
   }
 }
 
+void TestAHunkOverTheByteBudgetIsLeftToItsLines() {
+  std::vector<std::string> owned;
+  const std::size_t line_count = compare::kStructuralDiffHunkByteBudget / 16;
+  for (std::size_t index = 0; index < line_count; ++index) {
+    owned.push_back("value_" + std::to_string(index) + " = compute(" + std::to_string(index * 7) + ");");
+  }
+  const std::vector<std::string_view> big(owned.begin(), owned.end());
+  const std::vector<std::string_view> small{"int total = 0;", "return total;"};
+
+  compare::HunkRefinement refinement;
+  compare::HunkRefinementStats stats;
+  compare::RefineHunk(small, big, *CSyntax(), refinement, &stats);
+  Expect(stats.structural_hunks == 0 && stats.flat_fallback_hunks == 0 && stats.graph_vertices == 0,
+         "a hunk of " + std::to_string(line_count) + " lines is not lexed and matched token by token (" +
+             std::to_string(stats.structural_hunks) + " structural, " +
+             std::to_string(stats.flat_fallback_hunks) + " flat, " + std::to_string(stats.graph_vertices) +
+             " vertices): typing into a diff with a 50 MB side spent most of each key there");
+  Expect(stats.unrefined_hunks == 1, "it is counted as left unrefined");
+  Expect(refinement.rows.size() == big.size() && refinement.rows[0].left == 0 && refinement.rows[0].right == 0 &&
+             refinement.rows[2].left == compare::kNoHunkLine && refinement.rows[2].right == 2,
+         "its lines are paired in order");
+  Expect(refinement.left_spans.size() == 2 && refinement.left_spans[1].size() == 1 &&
+             refinement.right_spans.size() == big.size() && refinement.right_spans.back().size() == 1,
+         "and each line is marked changed as a whole");
+
+  compare::HunkRefinementStats within;
+  compare::RefineHunk(small, std::span(big).first(8), *CSyntax(), refinement, &within);
+  Expect(within.structural_hunks + within.flat_fallback_hunks == 1 && within.unrefined_hunks == 0,
+         "a hunk within the budget is still refined");
+}
+
 void TestFlatFallbackMatchesEqualTokensInOrder() {
   const std::string a = "(a b) (c d)";
   const std::string b = "(a x) (y d)";
@@ -863,6 +894,7 @@ void RegisterStructuralDiffTests(std::vector<TestCase>& tests) {
   AddTest(tests, "StructuralDiff/ReindentedMoveIsStillAMove", TestReindentedMoveIsStillAMove);
   AddTest(tests, "StructuralDiff/TrivialOrEditedLinesAreNotMoves", TestTrivialOrEditedLinesAreNotMoves);
   AddTest(tests, "StructuralDiff/MovesAreBetweenHunksOnly", TestMovesAreBetweenHunksOnly);
+  AddTest(tests, "StructuralDiff/AHunkOverTheByteBudgetIsLeftToItsLines", TestAHunkOverTheByteBudgetIsLeftToItsLines);
 }
 
 }

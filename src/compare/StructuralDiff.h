@@ -25,6 +25,7 @@ struct StructuralDiffStats {
 inline constexpr std::size_t kStructuralSearchMaxTokenProduct = 16'384;
 
 inline constexpr std::size_t kStructuralDiffVertexBudget = 250'000;
+inline constexpr std::size_t kStructuralDiffHunkByteBudget = std::size_t{1} << 20;
 
 void MatchSyntaxTrees(const DiffSyntaxTree& lhs,
                       const DiffSyntaxTree& rhs,

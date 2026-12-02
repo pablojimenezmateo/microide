@@ -518,6 +518,25 @@ void ZipHunk(std::size_t left_count, std::size_t right_count, std::vector<HunkRo
   }
 }
 
+namespace {
+
+bool HunkBytesExceed(std::span<const std::string_view> left_lines,
+                     std::span<const std::string_view> right_lines,
+                     std::size_t budget) {
+  std::size_t bytes = 0;
+  for (const std::span<const std::string_view> side : {left_lines, right_lines}) {
+    for (const std::string_view line : side) {
+      bytes += line.size() + 1;
+      if (bytes > budget) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+}
+
 void RefineHunk(std::span<const std::string_view> left_lines,
                 std::span<const std::string_view> right_lines,
                 const DiffSyntax& syntax,
@@ -528,7 +547,9 @@ void RefineHunk(std::span<const std::string_view> left_lines,
   ResetSpans(out.left_spans, left_lines.size());
   ResetSpans(out.right_spans, right_lines.size());
 
-  if (left_lines.empty() || right_lines.empty()) {
+  const bool one_sided = left_lines.empty() || right_lines.empty();
+  const bool over_budget = !one_sided && HunkBytesExceed(left_lines, right_lines, kStructuralDiffHunkByteBudget);
+  if (one_sided || over_budget) {
     for (std::size_t line = 0; line < left_lines.size(); ++line) {
       AddSpan(out.left_spans[line], left_lines[line], 0, left_lines[line].size());
     }
@@ -536,6 +557,9 @@ void RefineHunk(std::span<const std::string_view> left_lines,
       AddSpan(out.right_spans[line], right_lines[line], 0, right_lines[line].size());
     }
     ZipHunk(left_lines.size(), right_lines.size(), out.rows);
+    if (over_budget && stats != nullptr) {
+      ++stats->unrefined_hunks;
+    }
     return;
   }
 

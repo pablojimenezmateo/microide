@@ -30,6 +30,7 @@ struct HunkRefinement {
 struct HunkRefinementStats {
   std::size_t structural_hunks = 0;
   std::size_t flat_fallback_hunks = 0;
+  std::size_t unrefined_hunks = 0;
   std::size_t graph_vertices = 0;
   std::size_t cached_hunks = 0;
 };
