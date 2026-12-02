@@ -5,6 +5,7 @@
 #include <fstream>
 #include <utility>
 
+#include "util/CrashPoint.h"
 #include "util/PerformanceTrace.h"
 
 namespace microide::project {
@@ -48,6 +49,7 @@ std::uint64_t FileReadService::Begin(Request request) {
                     on_complete = std::move(request.on_complete)](
                        const util::CancellationToken&) mutable {
     util::PerformanceTrace::Scope perf_scope("FileReadService::Read");
+    util::CrashPoint("read.opening", path.native());
     Completion completion;
     completion.id = id;
     completion.path = path;

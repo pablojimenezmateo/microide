@@ -360,6 +360,8 @@ class DataOracle:
             answer = {}
         if answer.get("installed"):
             for site in answer.get("sites", []):
+                if (site.get("site") or "").startswith("read."):
+                    continue  # a read's start, there for a delay rule: no write to split
                 for name in (site.get("files") or {}):
                     if site.get("site") and name:
                         self.known_points.add((site["site"], name))

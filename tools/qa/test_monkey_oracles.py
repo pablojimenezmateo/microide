@@ -1674,6 +1674,13 @@ class CrashPointTests(unittest.TestCase):
         self.assertEqual(oracle.crash_points(), [("durable.renaming", "recents"), ("durable.renaming", "session"),
                                                  ("durable.writing", "config (staging)")])
 
+    def test_the_start_of_a_read_is_no_boundary_to_kill_at(self):
+        oracle, _ = self.oracle({"crash-points": {"installed": True, "sites": [
+            {"site": "read.opening", "files": {"huge0.txt": 2}},
+            {"site": "durable.renaming", "files": {"session": 1}},
+            {"site": "tree.read.marker", "files": {"a": 1}}]}})
+        self.assertEqual(oracle.crash_points(), [("durable.renaming", "session"), ("tree.read.marker", "a")])
+
     def test_a_binary_without_crash_points_knows_none(self):
         oracle, _ = self.oracle({"crash-points": {"installed": False, "sites": [
             {"site": "durable.writing", "files": {"session": 1}}]}})

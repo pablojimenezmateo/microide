@@ -214,6 +214,15 @@ class RoamingTests(unittest.TestCase):
         monkey.replay_external({"external": "remote-roam", "target": "", "counter": 9})
         monkey.host.leave_session.assert_called_once_with(monkey.files, 9)
 
+    def test_a_replay_holds_the_same_read_as_long(self) -> None:
+        app = RecordingApp()
+        monkey = _monkey(app)
+        monkey.host, monkey.world = None, Path("/nonexistent")
+        row = {"external": "slowread", "target": "delay=1200:read.opening#1"}
+        monkey.replay_external(row)
+        self.assertEqual(app.did, [("record_external", row),
+                                   ("query", "crash-points", {"arm": "delay=1200:read.opening#1"})])
+
     def test_leaving_for_another_application_is_a_remote_action(self) -> None:
         app = RecordingApp()
         monkey = _monkey(app, 0.9, 0.1)

@@ -487,6 +487,9 @@ EXTERNAL_OPS = ("rewrite", "append", "truncate", "crlf", "create-tree", "delete-
 # names: a file this big (two slots, qa-big/), a submodule whose repository sits
 # beside the project, and a history this many commits deeper (once a project).
 BIG_FILE_BYTES = 50 * 1024 * 1024
+# How long the read of such a file is held when the monkey plays a slow disk
+# under its open (the app's `delay=` crash-point rule at `read.opening`).
+SLOW_READ_MS = (400, 1200, 2500)
 SUBMODULE_SOURCE = "qa-submodule-src"
 LONG_HISTORY_COMMITS = 3000
 # The `project` source's second project: a clone of the run's own beside it, so
@@ -1521,6 +1524,16 @@ class Monkey:
             # The pick over the trees as they now are.
             self.app.send_line("git-worktrees")
         elif op == "huge-file" and self.rng.random() < 0.5:
+            if self.rng.random() < 0.6:
+                # A slow disk under that open: the tab stands in, empty and
+                # read-only, while the read is held, and the steps that follow act
+                # on a file whose content has not arrived. On a fast disk that
+                # window is a step or two wide (soak f04443d283bd: a compare taken
+                # in it made the stand-in the file's buffer, and a save then wrote
+                # it over 50 MB).
+                rule = f"delay={self.rng.choice(SLOW_READ_MS)}:read.opening#1"
+                self.app.record_external({"external": "slowread", "target": rule})
+                self._hold_next_read(rule)
             self.app.send_line(f"open qa-big/huge{self.counter % 2}.txt")
         elif reviewed:
             self.app.send_line("review-checkpoint")
@@ -1829,6 +1842,12 @@ class Monkey:
         self._report_kill(f"kill -9 at step {self.step_index}", self.data.kill9_and_check(self.rng, choose=choose))
         return "kill9:point" if choose is not None else "kill9"
 
+    def _hold_next_read(self, rule: str) -> None:
+        """Arms a delay at the start of the app's next off-thread file read (the
+        crash-points query's delay= rule; a binary without it reads at once)."""
+        with contextlib.suppress(q.QaFailure):
+            self.app.query("crash-points", {"arm": rule})
+
     def diskfull_action(self) -> str:
         """A full disk at one write step of saving the focused, dirty file (the
         crash-points query's fail=ENOSPC rule, util/CrashPoint.h FaultPoint):
@@ -1974,6 +1993,8 @@ class Monkey:
             target = row.get("target", "")
             replayed = self._fail_session_flush(target) if "@session " in target else self._fail_save(target)
             self._report("disk full (replayed)", replayed)
+        elif row.get("external") == "slowread":
+            self._hold_next_read(row.get("target", ""))
         elif row.get("external") == "remote-fault":
             if self.host is not None:
                 self.host.fault(row.get("target", ""))
