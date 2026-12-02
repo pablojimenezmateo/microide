@@ -580,14 +580,16 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
   const CompareControlGeometry controls = MakeCompareControlGeometry(surface_rect, surface);
   const CompareHeaderButtonRects header =
       BuildCompareHeaderButtonRects(text_renderer, controls, compare_tab);
-  for (const auto& [rect, name] :
-       {std::pair{header.previous, "compare/previous-change"}, std::pair{header.next, "compare/next-change"},
-        std::pair{header.file_reviewed, "compare/file-reviewed"}}) {
+  const auto add_button_on_surface = [&](const std::optional<SDL_FRect>& rect, std::string name,
+                                         std::string value = {}) {
     SDL_FRect shown{};
     if (rect.has_value() && SDL_GetRectIntersectionFloat(&*rect, &surface_rect, &shown)) {
-      AddControlUiElement(out, kButton, name, shown);
+      AddControlUiElement(out, kButton, std::move(name), shown, std::move(value));
     }
-  }
+  };
+  add_button_on_surface(header.previous, "compare/previous-change");
+  add_button_on_surface(header.next, "compare/next-change");
+  add_button_on_surface(header.file_reviewed, "compare/file-reviewed");
   for (int row = 0; row < surface.visible_rows; ++row) {
     const std::optional<CompareControlRow> control_row = CompareControlRowAt(compare_tab, row);
     if (!control_row.has_value()) {
@@ -602,8 +604,8 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
                                       ? "detached-" + std::to_string(compare::CompareDetachedNoteIndex(note_hunk))
                                       : std::string("file")) +
                                  "/";
-      AddControlUiElement(out, kButton, prefix + "edit", note.edit, control_row->row->summary_text);
-      AddControlUiElement(out, kButton, prefix + "delete", note.remove);
+      add_button_on_surface(note.edit, prefix + "edit", control_row->row->summary_text);
+      add_button_on_surface(note.remove, prefix + "delete");
       continue;
     }
     const int hunk = control_row->controls_hunk;
@@ -613,13 +615,9 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
     const CompareHunkReviewRects hunk_controls =
         BuildCompareHunkReviewRects(text_renderer, controls, compare_tab, hunk, row);
     const std::string prefix = "compare/hunk-" + std::to_string(hunk) + "/";
-    if (hunk_controls.toggle.has_value()) {
-      AddControlUiElement(out, kButton, prefix + "toggle-reviewed", *hunk_controls.toggle,
+    add_button_on_surface(hunk_controls.toggle, prefix + "toggle-reviewed",
                           std::string(CompareHunkToggleLabel(CompareHunkReviewStatus(compare_tab, hunk))));
-    }
-    if (hunk_controls.comment.has_value()) {
-      AddControlUiElement(out, kButton, prefix + "comment", *hunk_controls.comment);
-    }
+    add_button_on_surface(hunk_controls.comment, prefix + "comment");
   }
   int block = 0;
   const float bottom = surface_rect.y + surface_rect.h;
@@ -633,26 +631,9 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
     const CollapsedContextActionRects rects = BuildCollapsedContextActionRects(
         text_renderer, hit->block_rect, hit->row->previous_hunk_index >= 0, hit->row->next_hunk_index >= 0);
     const std::string prefix = "compare/context-" + std::to_string(block++) + "/";
-    const auto on_surface = [&](const SDL_FRect& rect) -> std::optional<SDL_FRect> {
-      SDL_FRect visible{};
-      if (!SDL_GetRectIntersectionFloat(&rect, &surface_rect, &visible)) {
-        return std::nullopt;
-      }
-      return visible;
-    };
-    if (rects.previous_rect.has_value()) {
-      if (const auto visible = on_surface(*rects.previous_rect)) {
-        AddControlUiElement(out, kButton, prefix + "previous", *visible);
-      }
-    }
-    if (const auto visible = on_surface(rects.all_rect)) {
-      AddControlUiElement(out, kButton, prefix + "all", *visible, std::to_string(hit->row->collapsed_line_count));
-    }
-    if (rects.next_rect.has_value()) {
-      if (const auto visible = on_surface(*rects.next_rect)) {
-        AddControlUiElement(out, kButton, prefix + "next", *visible);
-      }
-    }
+    add_button_on_surface(rects.previous_rect, prefix + "previous");
+    add_button_on_surface(rects.all_rect, prefix + "all", std::to_string(hit->row->collapsed_line_count));
+    add_button_on_surface(rects.next_rect, prefix + "next");
   }
 }
 

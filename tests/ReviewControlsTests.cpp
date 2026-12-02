@@ -97,6 +97,33 @@ struct ReviewScene {
   FlowFixture fixture;
 };
 
+void TestReviewButtonsAreListedOnlyWhereTheDiffIsShown() {
+  for (int height = 300; height >= 120; height -= 10) {
+    ReviewScene scene(Lines(30), Lines(30, 1, 25), FlowFixture::kWidth, height);
+    const std::optional<SDL_FRect> comment = scene.Button("compare/hunk-0/comment");
+    const bool shown_whole = comment.has_value() && comment->h >= 16.0f;
+    if (shown_whole) {
+      scene.Click("compare/hunk-0/comment", "opening the comment prompt");
+      scene.TypeComment("noted", "leaving a note under the first change");
+    }
+    const util::JsonValue ui = TestAccess::ControlUi(scene.fixture.shell);
+    const auto& surface = ui["surfaces"]["editorSurface"].AsArray();
+    const std::int64_t surface_bottom = surface.size() == 4 ? surface[1].AsInt() + surface[3].AsInt() : 0;
+    for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+      const std::string name = entry["name"].AsString();
+      if (!name.starts_with("button:compare/")) {
+        continue;
+      }
+      const auto& rect = entry["rect"].AsArray();
+      const std::int64_t bottom = rect[1].AsInt() + rect[3].AsInt();
+      Expect(rect[3].AsInt() > 0 && bottom <= surface_bottom,
+             name + " is listed at y " + std::to_string(rect[1].AsInt()) + ".." + std::to_string(bottom) +
+                 " in a window " + std::to_string(height) + " high, where the diff's pane ends at " +
+                 std::to_string(surface_bottom));
+    }
+  }
+}
+
 void TestHunkButtonsMarkAndUnmarkAChange() {
   ReviewScene scene;
   Expect(scene.Button("compare/hunk-0/toggle-reviewed").has_value() && scene.Button("compare/hunk-0/comment"),
@@ -428,6 +455,8 @@ void TestStatusBarCountsTheWorktrees() {
 }
 
 void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "ReviewControls/ReviewButtonsAreListedOnlyWhereTheDiffIsShown",
+          TestReviewButtonsAreListedOnlyWhereTheDiffIsShown);
   AddTest(tests, "ReviewControls/HunkButtonsMarkAndUnmarkAChange", TestHunkButtonsMarkAndUnmarkAChange);
   AddTest(tests, "ReviewControls/CommentsShowUnderTheirChange", TestCommentsShowUnderTheirChange);
   AddTest(tests, "ReviewControls/CommentPromptPinsItsChange", TestCommentPromptPinsItsChange);
