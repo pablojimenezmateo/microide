@@ -178,8 +178,11 @@ void PlanTerminalRow(const terminal::TerminalLine& line,
   const auto is_wide_lead = [&](std::size_t column) {
     return column + 1 < line.cells.size() && line.cells[column + 1].style.wide_trailing();
   };
+  const auto is_cut_by_the_last_column = [&](std::size_t column) {
+    return is_wide_lead(column) && column + 1 >= visible;
+  };
   for (std::size_t column = 0; column < visible;) {
-    if (line.cells[column].style.wide_trailing()) {
+    if (line.cells[column].style.wide_trailing() || is_cut_by_the_last_column(column)) {
       ++column;
       continue;
     }

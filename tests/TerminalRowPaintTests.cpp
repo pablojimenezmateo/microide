@@ -193,6 +193,29 @@ void TestWideGlyphIsEmphasizedWithItsLead() {
          "so both halves of the glyph are washed");
 }
 
+void TestAWideGlyphCutByThePanesEdgeIsNotDrawn() {
+  TerminalLine line = MakeLine("ab  c");
+  line.cells[2].SetUtf8("\xe4\xb8\xad");
+  line.cells[3].style.set(terminal::cell_attr::kWideTrailing, true);
+  TerminalRowPaintPlan plan;
+
+  PlanTerminalRow(line, 3, {}, Palette(), plan);
+  for (const TerminalRowPaintPlan::TextRun& run : plan.text_runs) {
+    Expect(run.end <= 3 && plan.RunText(run).find("\xe4\xb8\xad") == std::string_view::npos,
+           "a glyph two cells wide whose second cell is past the pane's last column would be drawn "
+           "over the pane's edge; run " + std::to_string(run.column) + ".." + std::to_string(run.end) +
+               " draws [" + std::string(plan.RunText(run)) + "]");
+  }
+  Expect(TextColorAt(plan, 0).has_value(), "the cells before it are still drawn");
+
+  PlanTerminalRow(line, 4, {}, Palette(), plan);
+  bool drawn = false;
+  for (const TerminalRowPaintPlan::TextRun& run : plan.text_runs) {
+    drawn = drawn || plan.RunText(run).find("\xe4\xb8\xad") != std::string_view::npos;
+  }
+  Expect(drawn, "with both of its cells in the pane it is drawn");
+}
+
 void TestFindMatchesWashAndSelectionOutranksThem() {
   const TerminalLine line = MakeLine("foo foo foo");
   const std::vector<terminal::TerminalSearchMatch> matches{
@@ -398,6 +421,8 @@ void RegisterTerminalRowPaintTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalRowPaint/EmphasisKeepsHiddenHiddenAndLowContrastLegible",
           TestEmphasisKeepsHiddenHiddenAndLowContrastLegible);
   AddTest(tests, "TerminalRowPaint/WideGlyphIsEmphasizedWithItsLead", TestWideGlyphIsEmphasizedWithItsLead);
+  AddTest(tests, "TerminalRowPaint/AWideGlyphCutByThePanesEdgeIsNotDrawn",
+          TestAWideGlyphCutByThePanesEdgeIsNotDrawn);
   AddTest(tests, "TerminalRowPaint/FindMatchesWashAndSelectionOutranksThem",
           TestFindMatchesWashAndSelectionOutranksThem);
   AddTest(tests, "TerminalRowPaint/RowSelectionEmphasisMatchesContainsCell",
