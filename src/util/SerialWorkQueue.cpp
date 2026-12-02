@@ -126,11 +126,14 @@ void SerialWorkQueue::PostLatest(std::string key, std::function<void()> task, Sh
 }
 
 void SerialWorkQueue::Cancel() {
-  std::lock_guard lock(mutex_);
-  for (auto& job : queue_) {
-    job.cancelled = job.cancelled || !job.durable;
+  {
+    std::lock_guard lock(mutex_);
+    for (auto& job : queue_) {
+      job.cancelled = job.cancelled || !job.durable;
+    }
+    ClearKeyIndexLocked();
   }
-  ClearKeyIndexLocked();
+  key_settled_.notify_all();
 }
 
 void SerialWorkQueue::Drain() {
@@ -180,6 +183,20 @@ void SerialWorkQueue::Flush() {
   flushed.wait();
 }
 
+void SerialWorkQueue::FlushKey(const std::string& key) {
+  std::unique_lock lock(mutex_);
+  if (stop_ || !started_.load(std::memory_order_acquire)) {
+    return;
+  }
+  if (const auto queued = keyed_index_.find(key);
+      queued != keyed_index_.end() && queued->second != queue_.begin()) {
+    queue_.splice(queue_.begin(), queue_, queued->second);
+  }
+  key_settled_.wait(lock, [this, &key] {
+    return stop_ || (!keyed_index_.contains(key) && running_key_ != key);
+  });
+}
+
 void SerialWorkQueue::Shutdown(std::chrono::milliseconds deadline) {
   {
     std::lock_guard lock(mutex_);
@@ -193,6 +210,7 @@ void SerialWorkQueue::Shutdown(std::chrono::milliseconds deadline) {
     stop_ = true;
   }
   cv_.notify_all();
+  key_settled_.notify_all();
   if (worker_.joinable()) {
     (void)deadline;
     worker_.join();
@@ -227,6 +245,7 @@ void SerialWorkQueue::WorkerMain() {
       }
       job = std::move(*front);
       queue_.pop_front();
+      running_key_ = job.key;
     }
     if (job.task && (!job.cancelled || job.run_even_if_cancelled)) {
       try {
@@ -237,6 +256,11 @@ void SerialWorkQueue::WorkerMain() {
         std::fprintf(stderr, "[work-queue] job threw a non-standard exception\n");
       }
     }
+    {
+      std::lock_guard lock(mutex_);
+      running_key_.clear();
+    }
+    key_settled_.notify_all();
     util::InvokeIfSet(hooks_.on_complete);
   }
 }

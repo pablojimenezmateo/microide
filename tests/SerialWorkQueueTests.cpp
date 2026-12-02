@@ -57,6 +57,76 @@ void TestRunsJobsInFifoOrder() {
   }
 }
 
+void TestFlushKeyWaitsForThatKeysWorkAlone() {
+  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager);
+  std::mutex mutex;
+  std::vector<std::string> order;
+  std::atomic<bool> release{false};
+  std::atomic<bool> blocker_running{false};
+  const auto note = [&mutex, &order](std::string name) {
+    std::lock_guard lock(mutex);
+    order.push_back(std::move(name));
+  };
+  queue.PostLatest("blocker", [&]() {
+    blocker_running.store(true);
+    while (!release.load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    note("blocker");
+  });
+  Expect(WaitFor([&]() { return blocker_running.load(); }), "the first job is running");
+  queue.PostLatest("a", [&]() { note("a"); });
+  queue.PostLatest("b", [&]() { note("b"); });
+
+  queue.FlushKey("nothing-queued");
+  {
+    std::lock_guard lock(mutex);
+    Expect(order.empty(), "a key with no work pending is flushed at once, whatever else is running");
+  }
+
+  std::atomic<bool> flushed{false};
+  std::thread waiter([&]() {
+    queue.FlushKey("b");
+    flushed.store(true);
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  Expect(!flushed.load(), "a key whose work is queued is waited for");
+  release.store(true);
+  waiter.join();
+  {
+    std::lock_guard lock(mutex);
+    Expect(order.size() >= 2 && order[0] == "blocker" && order[1] == "b",
+           "and its work goes ahead of the other keys' queued work, so the wait is no longer than it must be");
+  }
+  queue.Flush();
+  std::lock_guard lock(mutex);
+  Expect(order.size() == 3 && order[2] == "a", "the other keys' work still runs");
+}
+
+void TestFlushKeyWaitsForItsRunningJob() {
+  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager);
+  std::atomic<bool> release{false};
+  std::atomic<bool> running{false};
+  std::atomic<bool> done{false};
+  queue.PostLatest("a", [&]() {
+    running.store(true);
+    while (!release.load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    done.store(true);
+  });
+  Expect(WaitFor([&]() { return running.load(); }), "the job is running");
+  std::thread releaser([&]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    release.store(true);
+  });
+  queue.FlushKey("a");
+  Expect(done.load(), "a flush of a key whose job is running returns once the job has finished");
+  releaser.join();
+  SerialWorkQueue idle;
+  idle.FlushKey("a");
+}
+
 void TestPostLatestCollapsesQueuedButNotStarted() {
   SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager);
   std::mutex mutex;
@@ -406,6 +476,8 @@ void RegisterSerialWorkQueueTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SerialWorkQueue/ThrowingJobDoesNotKillWorker", TestThrowingJobDoesNotKillWorker);
   AddTest(tests, "SerialWorkQueue/DrainQuiescesButKeepsWorkerUsable",
           TestDrainQuiescesButKeepsWorkerUsable);
+  AddTest(tests, "SerialWorkQueue/FlushKeyWaitsForThatKeysWorkAlone", TestFlushKeyWaitsForThatKeysWorkAlone);
+  AddTest(tests, "SerialWorkQueue/FlushKeyWaitsForItsRunningJob", TestFlushKeyWaitsForItsRunningJob);
   AddTest(tests, "SerialWorkQueue/PostLatestKeyedDedupIsPerKeyAndOrdered",
           TestPostLatestKeyedDedupIsPerKeyAndOrdered);
   AddTest(tests, "SerialWorkQueue/DepthBudgetShedsOldestDroppableOnly",

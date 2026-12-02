@@ -31,6 +31,7 @@ class PersistedRecordWriteQueue {
                     std::uint32_t capability_flags);
 
   void Flush();
+  void FlushRecord(const std::filesystem::path& path);
 
   void NoteOnDiskBody(const std::filesystem::path& path, const std::vector<std::byte>& body);
 

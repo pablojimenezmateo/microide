@@ -49,6 +49,7 @@ class SerialWorkQueue {
   void Drain();
 
   void Flush();
+  void FlushKey(const std::string& key);
 
   void Shutdown(std::chrono::milliseconds deadline = std::chrono::milliseconds(2000));
 
@@ -76,6 +77,8 @@ class SerialWorkQueue {
   std::string thread_name_;
   std::mutex mutex_;
   std::condition_variable cv_;
+  std::condition_variable key_settled_;
+  std::string running_key_;
   std::list<Job> queue_;
   std::unordered_map<std::string, JobIter> keyed_index_;
   std::thread worker_;

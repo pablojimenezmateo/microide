@@ -120,6 +120,8 @@ void PersistedRecordWriteQueue::RetryFailedWrites() {
 
 void PersistedRecordWriteQueue::Flush() { queue_.Flush(); }
 
+void PersistedRecordWriteQueue::FlushRecord(const std::filesystem::path& path) { queue_.FlushKey(MemoKey(path)); }
+
 std::uint64_t PersistedRecordWriteQueue::RetryBackoffMs(std::uint32_t attempts) {
   return std::min(kMaxRetryMs, kFirstRetryMs << std::min<std::uint32_t>(attempts, 5));
 }

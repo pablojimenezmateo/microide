@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -59,6 +60,45 @@ void TestEncodedWriteLandsCoalescesAndDropsAFailedEncode() {
   queue.QueueEncoded(path, [](std::vector<std::byte>*) { return false; }, 1u);
   queue.Flush();
   Expect(ReadRecordText(path) == "latest", "a failed encode leaves the record as it was");
+}
+
+void TestALoadWaitsForItsOwnRecordsWriteAlone() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path slow = temp_dir.path() / "other-project.session";
+  const std::filesystem::path wanted = temp_dir.path() / "this-project.config";
+  PersistedRecordWriteQueue queue;
+  queue.Queue(wanted, Body("as saved"), 1u);
+  queue.Flush();
+
+  std::atomic<bool> release{false};
+  std::atomic<bool> encoding{false};
+  queue.QueueEncoded(slow, [&](std::vector<std::byte>* body) {
+    encoding.store(true);
+    while (!release.load()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    *body = Body("slow");
+    return true;
+  }, 1u);
+  while (!encoding.load()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  queue.FlushRecord(wanted);
+  Expect(!queue.settled() && ReadRecordText(wanted) == "as saved",
+         "a record nothing is writing is read while another record's write is still under way: a project "
+         "opened seconds late behind the session write of the one it replaced");
+
+  queue.Queue(wanted, Body("newer"), 1u);
+  std::thread releaser([&]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    release.store(true);
+  });
+  queue.FlushRecord(wanted);
+  Expect(ReadRecordText(wanted) == "newer", "a record with a write queued is read after that write: " +
+                                                ReadRecordText(wanted));
+  releaser.join();
+  queue.Flush();
 }
 
 void TestSettledWaitsForEveryQueuedJobIncludingCoalescedOnes() {
@@ -348,6 +388,8 @@ void RegisterPersistedRecordWriteQueueTests(std::vector<TestCase>& tests) {
           TestFailedWriteIsRetriedOnTheNextSave);
   AddTest(tests, "PersistedRecordWriteQueue/ManyRecordsAllLandWithTheirOwnBodies",
           TestManyRecordsAllLandWithTheirOwnBodies);
+  AddTest(tests, "PersistedRecordWriteQueue/ALoadWaitsForItsOwnRecordsWriteAlone",
+          TestALoadWaitsForItsOwnRecordsWriteAlone);
   AddTest(tests, "PersistedRecordWriteQueue/ServiceLoadSeesAnUnflushedSave",
           TestServiceLoadSeesAnUnflushedSave);
 }

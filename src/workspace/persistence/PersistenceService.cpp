@@ -46,7 +46,7 @@ bool LoadStructuredRecord(const std::filesystem::path& path,
   const std::string key = GuardKey(path);
   {
     util::PerformanceTrace::Scope scope("persistence::LoadFlushWait");
-    write_queue.Flush();
+    write_queue.FlushRecord(path);
   }
   const auto record = persistence::PersistedRecordReader::ReadFile(path);
   if (!record.has_value()) {
