@@ -630,6 +630,7 @@ class ResourceOracleTests(unittest.TestCase):
         threads = evidence["threads.txt"].decode()
         self.assertIn("(   3, -3)  gone-worker", threads)
         self.assertIn("largest resident mappings (kB):", evidence["memory.txt"].decode())
+        self.assertIn("% zero", evidence["memory-contents.txt"].decode())
 
 
     def test_the_rss_timeline_names_the_actions_of_the_largest_growth(self) -> None:
@@ -3391,6 +3392,66 @@ class MemoryReportTests(unittest.TestCase):
         report = monkey_oracles.ResourceOracle.memory_report(
             "Swap:  0 kB [a:b]\n", "50-60 rwxp 0 0:0 1 /jit\nRss: 9 kB\n")
         self.assertEqual(report, "Swap:  0 kB [a:b]\nlargest resident mappings (kB):\n           9  /jit\n")
+
+    def test_the_anonymous_regions_each_by_itself_largest_first(self):
+        regions = monkey_oracles.ResourceOracle.anonymous_regions(self.SMAPS)
+        self.assertEqual(regions, [(300, 0x55b0, 0x55b1, "[heap]"), (200, 0x7f00, 0x7f01, ""),
+                                   (50, 0x55b0, 0x55b1, "[heap]")])
+        self.assertEqual(monkey_oracles.ResourceOracle.anonymous_regions(self.SMAPS, most=1),
+                         [(300, 0x55b0, 0x55b1, "[heap]")])
+
+    def test_only_eight_regions_and_none_from_what_is_no_mapping(self):
+        smaps = ("Rss: 7 kB\nVmFlags: rd wr\nSize: 4 kB\nKernelPageSize: 4 kB\n1-2 r\nRss: 9 kB\n" +
+                 "".join(f"{i + 1:x}000-{i + 1:x}fff rw-p 0 0:0 0\nRss: {100 + i} kB\n" for i in range(10)) +
+                 "f000-ffff rw-p 0 0:0 0 [stack]\nRss: 999 kB\n")
+        regions = monkey_oracles.ResourceOracle.anonymous_regions(smaps)
+        self.assertEqual(len(regions), 8)
+        self.assertEqual(regions[0], (109, 0xa000, 0xafff, ""))
+        self.assertEqual(regions[-1], (102, 0x3000, 0x3fff, ""))
+
+    def test_a_sample_says_how_much_is_zero_how_much_text_and_how_it_starts(self):
+        describe = monkey_oracles.ResourceOracle.describe_bytes
+        self.assertEqual(describe(b"ab\x00\x00"), " 50% zero  50% text  |ab..|")
+        self.assertEqual(describe(b"\x00" * 8), "100% zero   0% text  |........|")
+        self.assertEqual(describe(b" ~\t\n\x7f\x1f\x80\xff"), "  0% zero  50% text  | ~......|")
+        self.assertEqual(describe(b"x" * 95 + b"yz" + b"\x00" * 3), "  3% zero  97% text  |" + "x" * 95 + "y|")
+
+    def test_each_region_with_samples_spread_over_it(self):
+        asked = []
+
+        def read(address, size):
+            asked.append((address, size))
+            return b"" if address == 0x4000000 else b"A" * 4
+
+        report = monkey_oracles.ResourceOracle.contents_report(
+            [(2048, 0x4000000, 0x4000000 + 3 * 8192, ""), (12, 0x10000, 0x10000 + 4096 * 3, "[heap]")], read, samples=3)
+        self.assertEqual(report,
+                         "the anonymous regions with the most resident memory, and samples of each:\n"
+                         "      2048 kB resident of 24 kB at 4000000 [anonymous]"
+                         "  (64 MB-aligned: a thread's malloc arena)\n"
+                         "    +0x2000    0% zero 100% text  |AAAA|\n"
+                         "    +0x4000    0% zero 100% text  |AAAA|\n"
+                         "        12 kB resident of 12 kB at 10000 [heap]\n"
+                         "    +0x0    0% zero 100% text  |AAAA|\n"
+                         "    +0x1000    0% zero 100% text  |AAAA|\n"
+                         "    +0x2000    0% zero 100% text  |AAAA|\n")
+        self.assertEqual(asked, [(0x4000000, 256), (0x4002000, 256), (0x4004000, 256),
+                                 (0x10000, 256), (0x11000, 256), (0x12000, 256)])
+
+    def test_six_samples_of_a_region_and_one_that_is_not_an_arena(self):
+        report = monkey_oracles.ResourceOracle.contents_report(
+            [(1, 0x4000000 + 4096, 0x4000000 + 4096 + 6 * 4096 * 5 + 4000, "")], lambda address, size: b"\x00")
+        lines = report.splitlines()
+        self.assertEqual(lines[1], "         1 kB resident of 123 kB at 4001000 [anonymous]")
+        self.assertEqual([line.split()[0] for line in lines[2:]],
+                         ["+0x0", "+0x5000", "+0xa000", "+0xf000", "+0x14000", "+0x19000"])
+
+    def test_this_process_says_what_its_own_memory_holds(self):
+        import os
+        report = monkey_oracles.ResourceOracle._memory_contents(os.getpid())
+        self.assertIn("the anonymous regions with the most resident memory", report)
+        self.assertIn("% zero", report)
+        self.assertEqual(monkey_oracles.ResourceOracle._memory_contents(2 ** 22 + 7), "")
 
     def test_a_line_that_only_looks_like_a_mapping_is_not_one(self):
         smaps = ("10-20 r--p 0 0:0 1 /real\nRss: 1 kB\n"

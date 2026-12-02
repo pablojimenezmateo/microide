@@ -1044,6 +1044,71 @@ class ResourceOracle:
         return "\n".join(lines) + "\n"
 
     @staticmethod
+    def anonymous_regions(smaps: str, most: int = 8) -> list[tuple[int, int, int, str]]:
+        """(resident kB, start, end, name) of the mappings no file backs -- [heap]
+        and the unnamed ones, where malloc's big blocks and its threads' arenas
+        are -- that hold the most resident memory, largest first."""
+        regions: list[tuple[int, int, int, str]] = []
+        span: tuple[int, int, str] | None = None
+        for line in smaps.splitlines():
+            head = line.split()
+            if head and "-" in head[0] and ":" not in head[0] and len(head) >= 5:
+                name = head[5] if len(head) >= 6 else ""
+                low, _, high = head[0].partition("-")
+                span = (int(low, 16), int(high, 16), name) if name in ("", "[heap]") else None
+            elif line.startswith("Rss:") and span is not None:
+                regions.append((int(line.split()[1]), *span))
+        return sorted(regions, reverse=True)[:most]
+
+    @staticmethod
+    def describe_bytes(data: bytes) -> str:
+        """What a sample of memory looks like: how much of it is zero, how much
+        is text, and the text it starts with."""
+        zero = sum(1 for byte in data if byte == 0)
+        text = sum(1 for byte in data if 32 <= byte < 127 or byte in (9, 10))
+        shown = "".join(chr(byte) if 32 <= byte < 127 else "." for byte in data[:96])
+        return f"{100 * zero // len(data):3d}% zero {100 * text // len(data):3d}% text  |{shown}|"
+
+    ARENA_ALIGNMENT = 64 * 1024 * 1024
+
+    @staticmethod
+    def contents_report(regions: list[tuple[int, int, int, str]], read: Any, samples: int = 6) -> str:
+        """`memory-contents.txt`: each of the largest anonymous regions by itself
+        -- one region of gigabytes is one table, dozens of 64 MB ones are the
+        threads' malloc arenas -- with samples of what it holds, spread over it:
+        a file's text, a table of pointers and a freed, zeroed arena each look
+        like nothing else. `read(address, size)` is the process's memory, or
+        b"" where it cannot be read."""
+        lines = ["the anonymous regions with the most resident memory, and samples of each:"]
+        for resident, start, end, name in regions:
+            arena = "  (64 MB-aligned: a thread's malloc arena)" if start % ResourceOracle.ARENA_ALIGNMENT == 0 else ""
+            lines.append(f"{resident:10d} kB resident of {(end - start) // 1024} kB at {start:x} {name or '[anonymous]'}{arena}")
+            for index in range(samples):
+                offset = (end - start) * index // samples // 4096 * 4096
+                data = read(start + offset, 256)
+                if data:
+                    lines.append(f"    +{offset:#x}  {ResourceOracle.describe_bytes(data)}")
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _memory_contents(pid: int) -> str:  # pragma: no mutate
+        try:  # pragma: no mutate
+            smaps = Path(f"/proc/{pid}/smaps").read_text()  # pragma: no mutate
+            memory = os.open(f"/proc/{pid}/mem", os.O_RDONLY)  # pragma: no mutate
+        except OSError:  # pragma: no mutate
+            return ""  # pragma: no mutate
+
+        def read(address: int, size: int) -> bytes:  # pragma: no mutate
+            try:  # pragma: no mutate
+                return os.pread(memory, size, address)  # pragma: no mutate
+            except OSError:  # pragma: no mutate
+                return b""  # pragma: no mutate
+        try:  # pragma: no mutate
+            return ResourceOracle.contents_report(ResourceOracle.anonymous_regions(smaps), read)  # pragma: no mutate
+        finally:  # pragma: no mutate
+            os.close(memory)  # pragma: no mutate
+
+    @staticmethod
     def _memory(pid: int) -> str:
         texts = []
         for name in ("smaps_rollup", "smaps"):
@@ -1143,7 +1208,8 @@ class ResourceOracle:
         out = {"children.txt": self.children_report(children, self._uptime(), os.sysconf("SC_CLK_TCK")).encode(),
                "fds.txt": self.fds_report(self._fd_targets(pid)).encode(),
                "threads.txt": self.threads_report(self._thread_names(pid), self.baseline_threads).encode(),
-               "memory.txt": self._memory(pid).encode()}
+               "memory.txt": self._memory(pid).encode(),
+               "memory-contents.txt": self._memory_contents(pid).encode()}
         work = getattr(self.app, "work", None)
         logs = sorted(Path(work).glob("microide*.log"), key=lambda p: p.stat().st_mtime) if work else []
         log_text = ""
