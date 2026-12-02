@@ -38,6 +38,8 @@ bool SyncTreeFilesystem(const std::filesystem::path& root);
 
 std::optional<std::int64_t> TreeWriteTemporaryOwner(std::string_view name);
 bool TreeWriteTemporaryIsAbandoned(std::string_view name);
+[[nodiscard]] bool IsWriteTemporary(std::string_view name);
+[[nodiscard]] bool WriteTemporaryIsAbandoned(std::string_view name);
 
 FileOpResult WriteTreeFile(const std::filesystem::path& root, std::string_view path,
                                 std::string_view content, const Precondition& expect,

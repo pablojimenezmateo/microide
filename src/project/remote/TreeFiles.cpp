@@ -1,5 +1,6 @@
 #include "project/remote/TreeFiles.h"
 
+#include "util/DurableFile.h"
 #include "util/CrashPoint.h"
 #include "util/PerformanceCounters.h"
 #include "util/PosixFd.h"
@@ -255,6 +256,14 @@ bool TreeWriteTemporaryIsAbandoned(std::string_view name) {
   }
   const pid_t pid = static_cast<pid_t>(*owner);
   return pid != ::getpid() && ::kill(pid, 0) != 0 && errno == ESRCH;
+}
+
+bool IsWriteTemporary(std::string_view name) {
+  return util::IsTemporaryStagingFilename(name) || TreeWriteTemporaryOwner(name).has_value();
+}
+
+bool WriteTemporaryIsAbandoned(std::string_view name) {
+  return TreeWriteTemporaryIsAbandoned(name) || util::TemporaryStagingIsAbandoned(name);
 }
 
 FileOpResult ReadTreeFile(const std::filesystem::path& root, std::string_view path,

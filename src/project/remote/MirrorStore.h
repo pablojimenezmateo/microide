@@ -109,6 +109,7 @@ class MirrorStore {
   std::mutex& PathLock(std::string_view path);
 
  private:
+  void RemoveAbandonedWriteTemporaries() const;
   std::filesystem::path directory_;
   std::filesystem::path tree_;
   std::filesystem::path meta_;

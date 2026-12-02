@@ -1,3 +1,4 @@
+#include "project/remote/TreeFiles.h"
 #include "project/remote/MirrorWriteGate.h"
 
 #include "util/TextFileIO.h"
@@ -115,7 +116,7 @@ void ReplayCopiedTree(const MirrorWriteGate& gate, MirrorSyncEngine& engine, con
     }
     if (it->is_directory(error) && !it->is_symlink(error)) {
       replay.push_back({Kind::CreateDirectory, *relative, {}});
-    } else {
+    } else if (!IsWriteTemporary(it->path().filename().string())) {
       engine.NotifyLocalWrite(*relative);
     }
   }

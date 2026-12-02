@@ -1333,7 +1333,7 @@ void MirrorSyncEngine::AdoptUntrackedLocalFilesLocked() {
       continue;
     }
     const std::string name = it->path().filename().string();
-    if (util::IsTemporaryStagingFilename(name) || TreeWriteTemporaryOwner(name).has_value()) {
+    if (IsWriteTemporary(name)) {
       continue;
     }
     std::string relative = it->path().lexically_relative(store_.tree()).generic_string();

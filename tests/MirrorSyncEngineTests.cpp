@@ -700,6 +700,32 @@ void TestMirrorTreeOpsThroughAFolderLinkReachTheHost() {
              " blocked=" + std::to_string(status.blocked) + " " + status.error);
 }
 
+void TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost() {
+  MirrorSession session;
+  WriteFile(session.host / "d/a.txt", "a\n");
+  session.Connect();
+  session.Sync();
+  const std::string leftover = ".a.txt.microide-2147483646-1.tmp";
+  WriteFile(session.Tree("d") / leftover, "ha");
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  using TreeOp = project::FileWriteGate::TreeOp;
+  const std::vector<TreeOp> ops = {
+      TreeOp{.kind = TreeOp::Kind::Copy, .path = session.Tree("d"), .new_path = session.Tree("e")}};
+  const auto applied = gate.ApplyTreeOps(ops);
+  Expect(applied.ok, "the folder is copied: " + applied.error_message);
+  session.engine->Flush();
+  session.Sync();
+  Expect(std::filesystem::exists(session.host / "e/a.txt"), "the copy reaches the host");
+  Expect(!std::filesystem::exists(session.host / "e" / leftover) &&
+             !session.store->entries().contains("e/" + leftover),
+         "the temporary a killed writer left in the folder is not a file of the project: it was pushed to the "
+         "host, deleted there, and stayed in the mirror's record as a file only it had");
+  const auto status = session.engine->status();
+  Expect(status.dirty == 0 && status.blocked == 0 && status.error.empty(),
+         "nothing is unsent or blocked: dirty=" + std::to_string(status.dirty) +
+             " blocked=" + std::to_string(status.blocked) + " " + status.error);
+}
+
 void TestMirrorASaveThroughALinkPushesTheFileItNames() {
   MirrorSession session;
   WriteFile(session.host / "target.txt", "base\n");
@@ -1692,6 +1718,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorRoutingSendsAMirrorPathToItsMirrorsGate);
   AddTest(tests, "MirrorSyncEngine/TreeOpsThroughAFolderLinkReachTheHost",
           TestMirrorTreeOpsThroughAFolderLinkReachTheHost);
+  AddTest(tests, "MirrorSyncEngine/ACopiedFolderDoesNotSendAWritersLeftoverToTheHost",
+          TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost);
   AddTest(tests, "MirrorSyncEngine/ASaveThroughALinkPushesTheFileItNames",
           TestMirrorASaveThroughALinkPushesTheFileItNames);
   AddTest(tests, "MirrorSyncEngine/ASaveTheHostRefusesIsBlockedNotUnsent",

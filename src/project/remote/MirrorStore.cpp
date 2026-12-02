@@ -157,6 +157,27 @@ std::filesystem::path MirrorStore::DefaultDirectory(std::string_view host,
          Component(host) / slug;
 }
 
+void MirrorStore::RemoveAbandonedWriteTemporaries() const {
+  std::vector<std::filesystem::path> abandoned;
+  for (const std::filesystem::path& root : {staging(), tree_}) {
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator
+             it(root, std::filesystem::directory_options::skip_permission_denied, ec),
+         end;
+         !ec && it != end; it.increment(ec)) {
+      std::error_code status_error;
+      if (it->is_regular_file(status_error) && !it->is_symlink(status_error) &&
+          WriteTemporaryIsAbandoned(it->path().filename().string())) {
+        abandoned.push_back(it->path());
+      }
+    }
+  }
+  for (const std::filesystem::path& path : abandoned) {
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+  }
+}
+
 bool MirrorStore::Open(std::string* error) {
   for (const std::filesystem::path& dir : {directory_, tree_, meta_, staging()}) {
     if (!platform::EnsureSecurePrivateDirectory(dir)) {
@@ -164,16 +185,7 @@ bool MirrorStore::Open(std::string* error) {
       return false;
     }
   }
-  {
-    std::error_code ec;
-    for (std::filesystem::directory_iterator it(staging(), ec), end; !ec && it != end; it.increment(ec)) {
-      const std::string name = it->path().filename().string();
-      if (TreeWriteTemporaryIsAbandoned(name) || util::TemporaryStagingIsAbandoned(name)) {
-        std::error_code ignored;
-        std::filesystem::remove(it->path(), ignored);
-      }
-    }
-  }
+  RemoveAbandonedWriteTemporaries();
   entries_.clear();
   pending_tree_ops_.clear();
   pulled_unsaved_.clear();

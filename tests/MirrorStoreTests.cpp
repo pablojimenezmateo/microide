@@ -265,12 +265,23 @@ void TestMirrorStoreOpenSweepsAbandonedStaging() {
   Expect(std::filesystem::is_directory(store.staging()), "the staging directory exists");
   const std::filesystem::path abandoned = store.staging() / ".big.bin.microide-2147483646-0.tmp";
   const std::filesystem::path live = store.staging() / (".a.txt.microide-" + std::to_string(::getpid()) + "-1.tmp");
+  const std::filesystem::path in_tree = store.tree() / "src/deep/.main.cpp.microide-2147483646-3.tmp";
+  const std::filesystem::path live_in_tree =
+      store.tree() / "src" / (".b.txt.microide-" + std::to_string(::getpid()) + "-2.tmp");
+  const std::filesystem::path a_file = store.tree() / "src/deep/main.cpp";
   WriteFile(abandoned, "partial");
   WriteFile(live, "in progress");
+  WriteFile(in_tree, "partial");
+  WriteFile(live_in_tree, "in progress");
+  WriteFile(a_file, "int main() {}\n");
   MirrorStore reopened(temp.path() / "mirror");
   Expect(reopened.Open(&error), "reopens: " + error);
   Expect(!std::filesystem::exists(abandoned), "a crashed writer's temporary is removed");
   Expect(std::filesystem::exists(live), "a live writer's stays");
+  Expect(!std::filesystem::exists(in_tree),
+         "a crashed writer's temporary beside the file it was writing, in the project's tree, is removed too");
+  Expect(std::filesystem::exists(live_in_tree) && std::filesystem::exists(a_file),
+         "a live writer's and the project's files stay");
 }
 
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
