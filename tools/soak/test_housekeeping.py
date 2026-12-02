@@ -6,6 +6,7 @@ import os
 import random
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -301,6 +302,30 @@ class BinaryInUseTests(unittest.TestCase):
         self.assertFalse(idle.parent.exists(), "superseded, and nothing runs it")
         self.assertTrue(starting.exists(), "a job started on it minutes ago may not have spawned yet")
         self.assertTrue(current.exists(), "the current build stays")
+
+    def test_a_build_supersedes_the_last_one_only_once_the_loop_starts_jobs_on_it(self):
+        soak = scratch_soak(self)
+        old = self._binary(soak, "aaaaaaaaaaaa", 20 * 60)
+        new = self._binary(soak, "bbbbbbbbbbbb", 0)
+        release = threading.Event()
+
+        def fake_build(state: dict, log) -> None:
+            state["good"]["default"] = {"sha": "b" * 40, "binary": str(new)}
+            state["built_sha"] = "b" * 40
+            release.wait(5.0)
+
+        live = {"good": {"default": {"sha": "a" * 40, "binary": str(old)}}}
+        with mock.patch.object(soak, "build_all", fake_build), \
+                mock.patch.object(soak, "live_process_names", return_value=b""):
+            build = soak.BackgroundBuild(live, lambda line: None)
+            release.set()
+            build.thread.join(5.0)
+            self.assertEqual(live["good"]["default"]["binary"], str(old), "the loop still starts jobs on it")
+            self.assertTrue(old.exists())
+            self.assertIsNone(build.finish(live))
+        self.assertEqual(live["good"]["default"]["binary"], str(new))
+        self.assertFalse(old.parent.exists(), "superseded now that no job can start on it")
+        self.assertTrue(new.exists())
 
     def test_a_directory_whose_name_extends_a_named_one_is_not_kept_by_it(self):
         soak = scratch_soak(self)

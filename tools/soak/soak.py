@@ -220,6 +220,7 @@ class BackgroundBuild:
         for key, value in self.after.items():
             if self.before.get(key) != value:
                 state[key] = value
+        prune_superseded(state)
         return self.error
 
 
@@ -274,9 +275,19 @@ def build_all(state: dict[str, Any], log) -> None:
                             cell=build.name, detail=tail)
     state["built_sha"] = head
     state["driver"] = str(snapshot_driver(head))
-    prune_binaries(good)
-    prune_drivers(state)
     refresh_surface(state, log, inventory=True)
+
+
+def prune_superseded(state: dict[str, Any]) -> None:
+    """The binaries and driver snapshots a finished build replaced, for whoever
+    holds the state jobs start from, once that state names the new build. The
+    build pruned them itself, on its copy of the state, seconds before the loop
+    took the new build over: a job the loop started in between was given a
+    binary just removed and ended in three seconds (soak 6a8bab5043ad,
+    89a4437078a2, ab3bacbd4195 -- the builds few jobs run on, so nothing live
+    named them)."""
+    prune_binaries(state.get("good", {}))
+    prune_drivers(state)
 
 
 SURFACE_SUMMARY = SOAK / "surface-summary.json"
@@ -3359,6 +3370,7 @@ def cmd_hunt(args: argparse.Namespace) -> int:
 def cmd_build(args: argparse.Namespace) -> int:
     state = load_state()
     build_all(state, print)
+    prune_superseded(state)
     save_state(state)
     return 0
 

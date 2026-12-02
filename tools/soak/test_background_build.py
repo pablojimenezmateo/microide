@@ -6,6 +6,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -13,6 +14,13 @@ import soak  # noqa: E402
 
 
 class BackgroundBuildTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # What a finished build supersedes is test_housekeeping's: these states
+        # name no binaries, and the soak directory is the machine's own.
+        patcher = mock.patch.object(soak, "prune_superseded")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_the_loop_keeps_its_own_changes_and_takes_the_builds(self) -> None:
         release = threading.Event()
 
