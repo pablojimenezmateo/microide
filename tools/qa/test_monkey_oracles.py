@@ -889,13 +889,24 @@ class FrameLatencyTest(unittest.TestCase):
         oracle.budget_ms = 500.0
         oracle.check()
         app.log += self.frame(1, 900.0).rstrip("\n") + " mono=1.000 prepare=20.00 verify=700.00 present=30.00\n"
-        self.assertEqual(oracle.check(), [], "200 ms of its own: within the budget")
+        self.assertEqual(oracle.check(), [], "170 ms of its own: within the budget")
         app.log += self.frame(2, 1500.0).rstrip("\n") + " mono=2.000 prepare=600.00 verify=700.00 present=50.00\n"
         found = oracle.check()
         self.assertEqual([kind for kind, _ in found], ["latency"])
-        self.assertIn("took 800 ms", found[0][1])
-        self.assertIn(b"prepare 600, paint 150, present 50; the redraw verifier's 700 ms not counted",
-                      oracle.evidence["frame-latency.txt"])
+        self.assertIn("took 750 ms", found[0][1])
+        self.assertIn(b"prepare 600, paint 150; the renderer's 50 ms to present and the redraw verifier's 700 ms "
+                      b"not counted", oracle.evidence["frame-latency.txt"])
+
+    def test_the_renderers_time_to_present_is_not_the_frames(self) -> None:
+        # Soak 20582af046cc: 30 ms to prepare, 5 to paint, 503 waiting in present.
+        app = self.FakeApp()
+        oracle = monkey_oracles.FrameLatency(app, budget=0.5)
+        oracle.budget_ms = 500.0
+        oracle.check()
+        app.log += self.frame(1, 538.0).rstrip("\n") + " mono=1.000 prepare=30.00 verify=0.00 present=503.00\n"
+        self.assertEqual(oracle.check(), [], "35 ms of its own")
+        app.log += self.frame(2, 1004.0).rstrip("\n") + " mono=2.000 prepare=300.00 verify=0.00 present=503.00\n"
+        self.assertIn("took 501 ms", oracle.check()[0][1])
 
 
 class InvariantOracleTests(unittest.TestCase):
@@ -1014,6 +1025,20 @@ class LivenessTests(unittest.TestCase):
         unknown = self.oracle(self.app(seconds=6.0))
         with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
             self.assertEqual(len(unknown.check()), 1, "with no account of the thread the answer counts whole")
+
+    def test_a_wait_in_the_channels_own_flush_of_the_writes_is_counted_not_filed(self):
+        stack = ("#7 0x1 in microide::project::FileWriteService::Flush() /w/src/project/FileWriteService.cpp:36\n"
+                 "#8 0x2 in microide::workspace::WorkspaceShell::ExecuteControlCommand(std::string const&) /w/x.cpp:264\n")
+        oracle = self.oracle(self.app(what=repr("set-setting a b"), seconds=6.0, sched=(0.1, 0.0), stall=stack))
+        self.assertEqual(oracle.check(), [])
+        self.assertEqual(oracle.starved, 1)
+        computing = self.oracle(self.app(seconds=6.0, sched=(5.0, 0.0), stall=stack))
+        self.assertEqual(len(computing.check()), 1, "an answer that computed is the app's own time")
+        for other in ("#7 0x1 in microide::project::FileWriteService::Flush() /w/a.cpp:36\n#8 0x2 in Save()\n",
+                      "#8 0x2 in microide::workspace::WorkspaceShell::ExecuteControlCommand() /w/x.cpp:264\n", ""):
+            elsewhere = self.oracle(self.app(seconds=6.0, sched=(0.1, 0.0), stall=other))
+            self.assertEqual(len(elsewhere.check()), 1, "a wait anywhere else is filed")
+            self.assertEqual(elsewhere.starved, 0)
 
     def test_a_late_answer_without_a_watchdog_stack_says_so(self):
         oracle = self.oracle(self.app(seconds=3.0))
@@ -2376,8 +2401,8 @@ class FrameLatencyEdgeTests(unittest.TestCase):
         app.log += line
         oracle.check()
         self.assertEqual(oracle.evidence["frame-latency.txt"].decode(),
-                         line + "900 ms of the frame's own: prepare 700, paint 200, present 0; "
-                                "the redraw verifier's 0 ms not counted\n")
+                         line + "900 ms of the frame's own: prepare 700, paint 200; the renderer's 0 ms to "
+                                "present and the redraw verifier's 0 ms not counted\n")
 
     def test_a_frames_computing_is_judged_at_the_builds_speed_and_its_waiting_as_it_is(self):
         # Soak 7668ea621386 on the unoptimised build: 1268 ms of a literal scan
@@ -2396,15 +2421,15 @@ class FrameLatencyEdgeTests(unittest.TestCase):
         app = self.App()
         oracle = self.oracle(app)
         oracle.check()
-        line = self.frame(1, 1000.0).rstrip("\n") + " prepare=900.00 verify=100.00 present=10.00 cpu=250.00\n"
+        line = self.frame(1, 1010.0).rstrip("\n") + " prepare=880.00 verify=100.00 present=10.00 cpu=250.00\n"
         with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
             app.log += line
             found = oracle.check()
         self.assertEqual(found, [("latency", "a prepared frame took 900 ms to prepare and paint "
                                              "(partial requested, full rendered; budget 500 ms)")])
         self.assertEqual(oracle.evidence["frame-latency.txt"].decode(),
-                         line + "900 ms of the frame's own: prepare 900, paint -10, present 10; "
-                                "the redraw verifier's 100 ms not counted\n"
+                         line + "900 ms of the frame's own: prepare 880, paint 20; the renderer's 10 ms to "
+                                "present and the redraw verifier's 100 ms not counted\n"
                                 "250 ms of it computing, counted as 50 (this build computes 5 times "
                                 "slower than a release one): 700 ms against the budget\n")
 
@@ -2426,8 +2451,8 @@ class FrameLatencyEdgeTests(unittest.TestCase):
         app.log += line
         self.assertEqual(len(oracle.check()), 1)
         self.assertEqual(oracle.evidence["frame-latency.txt"].decode(),
-                         line + "900 ms of the frame's own: prepare 700, paint 200, present 0; "
-                                "the redraw verifier's 0 ms not counted\n")
+                         line + "900 ms of the frame's own: prepare 700, paint 200; the renderer's 0 ms to "
+                                "present and the redraw verifier's 0 ms not counted\n")
 
     def test_the_frames_scopes_above_the_quoted_lines_are_kept(self):
         app = self.App()

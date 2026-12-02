@@ -1337,6 +1337,16 @@ def latency_subject(what: str) -> str:
     return what
 
 
+def waited_for_the_channels_own_flush(stall: str) -> bool:
+    """The answer was late in the control channel's own wait: after every
+    command it flushes the file writes, so that a save answers once the file
+    holds the bytes. The soak runs its jobs at idle I/O priority, and under
+    its load that wait is seconds of a disk the app was not given -- a wait no
+    user's command makes (soak a5277452f7a1, 4fcc0bde5147: set-setting and
+    git-worktrees, the stall stack in FileWriteService::Flush)."""
+    return "FileWriteService::Flush" in stall and "ExecuteControlCommand" in stall
+
+
 def at_release_speed(took: float, computing: float) -> float:
     """`took` with the part of it spent computing counted at a release build's
     speed (q.COMPUTE_FACTOR): the soak's unoptimised build hashes, splits and
@@ -1394,6 +1404,9 @@ class Liveness:
                 # Blocked on the app's own threads, which the machine starved: the
                 # soak's CPU renderer under full load (soak 049ca74b0cee, after the
                 # lost-wake fix: every remaining sighting in libvulkan_lvp).
+                self.starved += 1
+                return []
+            if blocked > ran and waited_for_the_channels_own_flush(stall):
                 self.starved += 1
                 return []
             judged = at_release_speed(seconds, ran)
@@ -1481,7 +1494,12 @@ class FrameLatency:
                 continue
             phases = {name: float(ms) for name, ms in _FRAME_PHASE.findall(line)}
             present, verify = phases.get("present", 0.0), phases.get("verify", 0.0)
-            took = float(match.group(5)) - verify
+            # Preparing and painting are the app's; presenting is the renderer's.
+            # Here that is a software rasterizer whose threads the soak's load
+            # starves: a frame that prepared in 30 ms and painted in 5 waited
+            # 503 ms in present with 0.06 ms of CPU, and was filed (soak
+            # 20582af046cc on bd4e46103).
+            took = float(match.group(5)) - verify - present
             computing = min(took, phases.get("cpu", 0.0))
             judged = at_release_speed(took, computing)
             if judged <= self.budget_ms:
@@ -1491,7 +1509,7 @@ class FrameLatency:
                 continue
             self.reported.add(reason)
             where = (f"{took:.0f} ms of the frame's own: prepare {phases['prepare']:.0f}, "
-                     f"paint {took - phases['prepare'] - present:.0f}, present {present:.0f}; "
+                     f"paint {took - phases['prepare']:.0f}; the renderer's {present:.0f} ms to present and "
                      f"the redraw verifier's {verify:.0f} ms not counted\n") if "prepare" in phases else ""
             if judged != took:
                 where += (f"{computing:.0f} ms of it computing, counted as {computing / q.COMPUTE_FACTOR:.0f} "
