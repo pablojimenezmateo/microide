@@ -1359,6 +1359,22 @@ class App:
             self._record({"line": line})
         return self._socket_request({"command": line}, timeout, repr(line))
 
+    @staticmethod
+    def _connect(path: str, timeout: float) -> socket.socket:
+        """A connection to the control socket within `timeout`, or OSError. A
+        connect to a listener that takes no connection -- a hung or stopped app,
+        its backlog full -- blocks for good: the driver sat in connect() until
+        the job's hard timeout, and the hang it was looking at went unreported
+        (soak da61699edf24)."""
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.settimeout(max(timeout, 0.05))
+        try:
+            connection.connect(path)
+        except OSError:
+            connection.close()
+            raise
+        return connection
+
     def _socket_request(self, payload: dict[str, Any], timeout: float, what: str) -> dict[str, Any]:
         """One request (`command` or `query`) over the persistent control socket,
         after the app has taken the input sent before it; returns the reply."""
@@ -1375,11 +1391,9 @@ class App:
                 if self.dying():
                     raise AppGone("the app is gone: no control socket to connect to")
                 raise QaFailure("no control socket to connect to")
-            self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
-                self._socket.connect(path)
+                self._socket = self._connect(path, timeout)
             except OSError as error:
-                self._socket = None
                 if self.dying():
                     raise AppGone(f"the app is gone: {error}") from error
                 raise QaFailure(f"the control socket refused the connection: {error}") from error
@@ -2537,8 +2551,7 @@ class App:
                 listing = _last_json(self._control(["control-list"]).stdout) or {}
                 if not listing.get("socket"):
                     return None
-                self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                self._socket.connect(listing["socket"])
+                self._socket = self._connect(listing["socket"], deadline - time.monotonic())
             request_id = self._next_id
             self._next_id += 1
             self._socket.sendall(json.dumps({"id": request_id, "query": "idle", "args": {"wait": True}}).encode()
