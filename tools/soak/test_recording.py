@@ -118,6 +118,9 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual((env["MQA_RR"], env["MQA_SLOW_FACTOR"]), ("chaos", "5.0"))
         self.assertEqual(env["MQA_COMPUTE_FACTOR"], str(self.soak.BUILDS["default"].compute),
                          "and how much slower its build computes")
+        self.assertEqual({name: build.compute for name, build in self.soak.BUILDS.items()},
+                         {"default": 5.0, "release": 1.0, "asan": 5.0, "ubsan": 5.0, "tsan": 5.0, "coverage": 1.0},
+                         "the unoptimised builds, the sanitizers' among them")
         self.assertIn("editing/default+rr-chaos/", job.cell)
         self.assertFalse(self.soak.cell_is_tiny(job.cell) and "1440x900@1" in job.cell)
         with mock.patch.object(self.soak, "choose_recording", return_value=""), \

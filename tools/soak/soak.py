@@ -144,9 +144,13 @@ BUILDS = {
                                           "-DCMAKE_C_FLAGS=-g -gz"], 1.0, compute=5.0),
     "release": Build("release", "build-release", ["-S", ".", "-B", "build-release",
                                                   "-DCMAKE_BUILD_TYPE=Release"], 1.0),
-    "asan": Build("asan", "build/microide-asan", ["--preset", "microide-asan"], 3.0),
-    "ubsan": Build("ubsan", "build/microide-ubsan", ["--preset", "microide-ubsan"], 2.0),
-    "tsan": Build("tsan", "build/microide-tsan", ["--preset", "microide-tsan"], 5.0,
+    # The sanitizer presets are Debug builds: unoptimised like the default one
+    # (compute 5), and the sanitizer's own cost on top is their slow factor. An
+    # asan frame that laid out the editor pane for 2.9 s of CPU was filed
+    # against a 1.5 s budget (soak 11e88fb8a903, ff8c93da8c38).
+    "asan": Build("asan", "build/microide-asan", ["--preset", "microide-asan"], 3.0, compute=5.0),
+    "ubsan": Build("ubsan", "build/microide-ubsan", ["--preset", "microide-ubsan"], 2.0, compute=5.0),
+    "tsan": Build("tsan", "build/microide-tsan", ["--preset", "microide-tsan"], 5.0, compute=5.0,
                   prefix=["setarch", "-R"]),
     # What the soak executes of src/ at all (codecov.py): the surface inventory
     # says which commands and keys were reached, this says what they ran. -O1,
