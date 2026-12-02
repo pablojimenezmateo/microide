@@ -1075,8 +1075,8 @@ class App:
             # saved as "1" -- must not land in a repository anyone cares about.
             self.proc = subprocess.Popen(args, env=self.env, stdout=log, stderr=subprocess.STDOUT,
                                          start_new_session=True, cwd=self.work)
-        _wait(lambda: self._control_ready() or not self.alive(), 20.0,
-              "the control channel never came up")
+        self._stall_captured = False
+        self._wait_for_startup(self._control_ready, 20.0, "the control channel never came up")
         if not self.alive():
             raise QaFailure(f"microide exited at startup; log: {self.log_path}")
         # Ready means its first frame is on screen (MICROIDE_TRACE_REDRAW_VERBOSE
@@ -1085,8 +1085,8 @@ class App:
         # under software-rendered weston (scale 2) blocked in that present for
         # longer than it and the 5 s wait after -- `open`, then no frame and no tab
         # (qa-wayland: overlays, menus, overlay-backdrop, menu-clicks on one run).
-        _wait(lambda: self._first_frame_presented() or not self.alive(), 20.0,
-              "the window never presented its first frame")
+        self._wait_for_startup(self._first_frame_presented, 20.0,
+                               "the window never presented its first frame")
         if not self.alive():
             raise QaFailure(f"microide exited at startup; log: {self.log_path}")
         # Looked up once the first frame is presented, when the window surely exists.
@@ -1132,6 +1132,21 @@ class App:
         with contextlib.suppress(OSError):
             return self.log_path.read_bytes().count(b"microide redraw frame:")
         return -1
+
+    def _wait_for_startup(self, arrived: Callable[[], bool], timeout: float, message: str) -> None:
+        """Waits for a step of the app's startup, or for the app to exit. A step
+        that never arrives is filed with where the app's threads were and whose
+        time the wait was: the only stack such a finding carried was taken later,
+        while its evidence queries were being answered -- a `documents` query
+        hashing a 50 MB file, which said nothing about the 60 s before it
+        (soak 0c77eec57d5e, a tsan relaunch)."""
+        sched_before = self._main_thread_sched()
+        started = time.monotonic()
+        try:
+            _wait(lambda: arrived() or not self.alive(), timeout, message)
+        except QaFailure:
+            self.capture_stall(message, sched_before, time.monotonic() - started)
+            raise
 
     def _first_frame_presented(self) -> bool:
         with contextlib.suppress(OSError):

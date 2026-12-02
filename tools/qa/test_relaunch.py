@@ -78,5 +78,32 @@ class RelaunchTests(unittest.TestCase):
         self.assertEqual(spawned, [None, Path(work) / "proj"])
 
 
+class StartupWaitTests(unittest.TestCase):
+    def _app(self, alive: bool) -> tuple[q.App, list[tuple]]:
+        app = q.App.__new__(q.App)
+        captured: list[tuple] = []
+        app.alive = lambda: alive  # type: ignore[method-assign]
+        app._main_thread_sched = lambda: (1.0, 2.0)  # type: ignore[method-assign]
+        app.capture_stall = lambda why, before=None, waited=0.0: captured.append((why, before, waited))  # type: ignore[method-assign]
+        return app, captured
+
+    def test_a_startup_step_that_never_arrives_is_filed_with_the_apps_stacks(self):
+        app, captured = self._app(alive=True)
+        with self.assertRaises(q.QaFailure):
+            app._wait_for_startup(lambda: False, 0.15 / q.SLOW_FACTOR, "the window never presented its first frame")
+        self.assertEqual(len(captured), 1)
+        why, before, waited = captured[0]
+        self.assertEqual(why, "the window never presented its first frame")
+        self.assertEqual(before, (1.0, 2.0))
+        self.assertGreater(waited, 0.1)
+
+    def test_a_step_that_arrives_and_an_app_that_exits_capture_nothing(self):
+        app, captured = self._app(alive=True)
+        app._wait_for_startup(lambda: True, 5.0, "never")
+        gone, captured_gone = self._app(alive=False)
+        gone._wait_for_startup(lambda: False, 5.0, "never")
+        self.assertEqual(captured + captured_gone, [])
+
+
 if __name__ == "__main__":
     unittest.main()
