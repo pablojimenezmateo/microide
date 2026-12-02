@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "workspace/state/WorkspacePromptState.h"
@@ -38,10 +39,18 @@ class SaveContinuationQueue {
     std::vector<SaveContinuation> ready;
     std::vector<SaveContinuation> cancelled;
   };
+  struct SettledSave {
+    std::uint64_t tab_id = 0;
+    bool saved = false;
+  };
 
   std::uint64_t Add(SaveContinuation continuation);
 
   Settled Complete(std::uint64_t tab_id, bool saved);
+
+  void NoteSettled(std::uint64_t tab_id, bool saved) { settled_saves_.push_back({tab_id, saved}); }
+  bool HasSettled() const { return !settled_saves_.empty(); }
+  std::vector<SettledSave> TakeSettled() { return std::exchange(settled_saves_, {}); }
 
   std::optional<SaveContinuation> Remove(std::uint64_t id);
 
@@ -51,6 +60,7 @@ class SaveContinuationQueue {
 
  private:
   std::vector<SaveContinuation> continuations_;
+  std::vector<SettledSave> settled_saves_;
   std::uint64_t next_id_ = 1;
 };
 

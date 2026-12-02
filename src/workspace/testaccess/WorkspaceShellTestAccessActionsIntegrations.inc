@@ -150,7 +150,7 @@
                             WorkspaceShell::ActionSource source =
                                 WorkspaceShell::ActionSource::Menu) {
     const bool handled = ActionCoordinator(shell.MakeActionContext()).Execute(id, std::move(args), source);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
     return handled;
   }
   static bool OpenPlainComparison(WorkspaceShell& shell, CompareInput left, CompareInput right) {
@@ -399,22 +399,31 @@
   static AssistService& Assist(WorkspaceShell& shell) { return shell.assist_service_; }
   static bool SaveTabDeferred(WorkspaceShell& shell, std::size_t index) {
     const bool saved = shell.SaveTab(index, SaveMode::Deferred);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
     return saved;
   }
-  static void SettleFileWrites(WorkspaceShell& shell) { shell.file_io_.writes.Flush(); }
+  static void SettleFileWrites(WorkspaceShell& shell) {
+    shell.file_io_.writes.Flush();
+    shell.MakeDirtyPromptCoordinator(shell.MakeEditorTabService(), shell.MakePromptSurfaceService())
+        .RunSettledSaves();
+  }
   static bool BeginSaveTab(WorkspaceShell& shell, std::size_t index) { return shell.SaveTab(index, SaveMode::Deferred); }
   static int PendingFileWriteCount(const WorkspaceShell& shell) { return shell.file_io_.writes.PendingCount(); }
+  static bool BeginSaveThenCloseTab(WorkspaceShell& shell, std::size_t index) {
+    EditorTabService& editor_tabs = shell.MakeEditorTabService();
+    PromptSurfaceService& prompt_surfaces = shell.MakePromptSurfaceService();
+    return shell.MakeDirtyPromptCoordinator(editor_tabs, prompt_surfaces).SaveThenClose(index);
+  }
   static bool SaveThenCloseTab(WorkspaceShell& shell, std::size_t index) {
     EditorTabService& editor_tabs = shell.MakeEditorTabService();
     PromptSurfaceService& prompt_surfaces = shell.MakePromptSurfaceService();
     const bool saved = shell.MakeDirtyPromptCoordinator(editor_tabs, prompt_surfaces).SaveThenClose(index);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
     return saved;
   }
   static int DrainSaveFormatterCompletions(WorkspaceShell& shell) {
     const int drained = shell.save_formatter_service_.DrainCompletions();
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
     return drained;
   }
   static void FlushPendingFileReads(WorkspaceShell& shell) {
@@ -481,7 +490,7 @@
   static bool AutosaveArmed(const WorkspaceShell& shell) { return shell.autosave_armed_; }
   static void MaybeAutosaveDirtyTabs(WorkspaceShell& shell, bool on_focus_change) {
     shell.MaybeAutosaveDirtyTabs(on_focus_change);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
   }
   static bool SelectTreePath(WorkspaceShell& shell, const std::filesystem::path& path) {
     return shell.context_.current_project_state.directory_tree.SelectPath(path);
@@ -785,7 +794,7 @@
     event.key = key;
     event.mod = modifiers;
     const bool handled = shell.MakeKeyInputCoordinator().HandleKeyDown(event);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
     return handled;
   }
   static bool OpenCommitWorkflow(WorkspaceShell& shell) { return shell.OpenCommitWorkflow(); }

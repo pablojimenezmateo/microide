@@ -246,6 +246,33 @@ void TestSaveThenCloseIsImmediateWithoutAFormatter() {
          "and the tab is already closed");
 }
 
+void TestABlockingSaveDoesNotCloseAnotherTabUnderItself() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  const std::filesystem::path first = OpenOneFileProject(shell, temp_dir, "hello world\n");
+  const std::filesystem::path second = first.parent_path() / "second.txt";
+  WriteFile(second, "second\n");
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, second), "the second tab opens");
+  WorkspaceShellTestAccess::FlushPendingFileReads(shell);
+  WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, 0).InsertText("x");
+  WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, 1).InsertText("y");
+
+  Expect(WorkspaceShellTestAccess::BeginSaveThenCloseTab(shell, 0), "save-then-close of the first tab starts");
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 2,
+         "the first tab waits for its write");
+  Expect(WorkspaceShellTestAccess::SaveTab(shell, 1), "the blocking save of the second tab succeeds");
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 2,
+         "the save lets the first tab's write land without closing that tab underneath itself");
+
+  Expect(ReadFile(second) == "ysecond\n", "the second tab's own text is written, got: " + ReadFile(second));
+  Expect(ReadFile(first) == "xhello world\n", "the first tab's write landed first, got: " + ReadFile(first));
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1 &&
+             WorkspaceShellTestAccess::FocusedGroupTabPath(shell, 0) == second,
+         "the main loop closes the first tab once its save has settled, and the second stays");
+  Expect(!WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, 0).dirty(), "the second tab is clean");
+}
+
 void TestADeferredSaveLeavesTheBufferDirtyUntilItWrites() {
   TemporaryDirectory temp_dir;
   WorkspaceShell shell;
@@ -558,6 +585,8 @@ void RegisterSaveFormatterPipelineTests(std::vector<TestCase>& tests) {
           TestSaveThenCloseWaitsForTheWriteWithoutBlocking);
   AddTest(tests, "SaveFormatterPipeline/SaveThenCloseIsImmediateWithoutAFormatter",
           TestSaveThenCloseIsImmediateWithoutAFormatter);
+  AddTest(tests, "SaveFormatterPipeline/ABlockingSaveDoesNotCloseAnotherTabUnderItself",
+          TestABlockingSaveDoesNotCloseAnotherTabUnderItself);
   AddTest(tests, "SaveFormatterPipeline/DeferredSaveAppliesTheFormatterWhenItReturns",
           TestDeferredSaveAppliesTheFormatterWhenItReturns);
   AddTest(tests, "SaveFormatterPipeline/ACompareTabSaveDefersItsFormatter",

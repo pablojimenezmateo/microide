@@ -42,10 +42,12 @@ class DirtyPromptCoordinator {
   bool SaveThenClose(std::size_t index);
 
   void SettleSave(std::uint64_t tab_id, bool saved);
+  void RunSettledSaves();
   void SettleOrphanedRun(std::uint64_t run_id);
   bool CancelSaveContinuation(std::uint64_t id);
 
  private:
+  void CompleteSave(std::uint64_t tab_id, bool saved);
   std::optional<std::size_t> FindProjectIndexByRoot(const std::filesystem::path& root) const;
   bool SaveDirtyTabs(std::span<const std::size_t> tab_indices);
   bool SwitchProjectByRoot(const std::filesystem::path& root);

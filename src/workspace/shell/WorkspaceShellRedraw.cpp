@@ -30,6 +30,7 @@
 #include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/coordinators/SelectionAutoscroll.h"
 #include "workspace/coordinators/WorkspaceCompareMouseCoordinator.h"
+#include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/coordinators/WorkspaceEditorMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceMergeMouseCoordinator.h"
 #include "workspace/coordinators/WorkspacePanelMouseCoordinator.h"
@@ -604,6 +605,9 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged(bool force_check) {
   save_formatter_service_.DrainCompletions();
   file_io_.reads.DrainCompletions();
   file_io_.writes.DrainCompletions();
+  if (context_.save_continuations.HasSettled()) {
+    MakeDirtyPromptCoordinator(MakeEditorTabService(), MakePromptSurfaceService()).RunSettledSaves();
+  }
   if (glue_->remote_host_service != nullptr) {
     glue_->remote_host_service->DrainCompletions();
   }

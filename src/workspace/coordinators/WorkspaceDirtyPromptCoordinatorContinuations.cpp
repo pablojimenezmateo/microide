@@ -55,6 +55,18 @@ bool DirtyPromptCoordinator::SaveThenClose(std::size_t index) {
 }
 
 void DirtyPromptCoordinator::SettleSave(std::uint64_t tab_id, bool saved) {
+  context_.save_continuations.NoteSettled(tab_id, saved);
+}
+
+void DirtyPromptCoordinator::RunSettledSaves() {
+  while (context_.save_continuations.HasSettled()) {
+    for (const SaveContinuationQueue::SettledSave& settled : context_.save_continuations.TakeSettled()) {
+      CompleteSave(settled.tab_id, settled.saved);
+    }
+  }
+}
+
+void DirtyPromptCoordinator::CompleteSave(std::uint64_t tab_id, bool saved) {
   SaveContinuationQueue::Settled settled = context_.save_continuations.Complete(tab_id, saved);
   for (const SaveContinuation& continuation : settled.cancelled) {
     CancelContinuation(continuation, "a file could not be saved");

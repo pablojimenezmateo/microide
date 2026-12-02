@@ -422,16 +422,16 @@
   }
   static void ConfirmPromptSurface(WorkspaceShell& shell) {
     shell.ConfirmPromptSurface();
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
   }
   static void ConfirmPromptSurfaceSavingDirtyBuffers(WorkspaceShell& shell) {
     shell.ConfirmPromptSurface(DirtyPathResolution::Save);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
   }
   static void ConfirmPromptSurface(WorkspaceShell& shell, int selected_button) {
     shell.context_.prompts.surface.selected_button = selected_button;
     shell.ConfirmPromptSurface();
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
   }
   static bool OpenWorkingTreeComparisonUnsettled(WorkspaceShell& shell, const std::filesystem::path& path,
                                                  const std::string& left_ref, const std::string& left_label) {
@@ -546,7 +546,7 @@
   }
   static bool ExecuteActionFromMenu(WorkspaceShell& shell, WorkspaceShell::ActionId id) {
     const bool handled = ActionCoordinator(shell.MakeActionContext()).Execute(id, {}, WorkspaceShell::ActionSource::Menu);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
     return handled;
   }
   static bool ExecuteProjectOpenFromCommand(WorkspaceShell& shell) {
@@ -671,7 +671,7 @@
   }
   static void CloseTab(WorkspaceShell& shell, std::size_t index) {
     shell.CloseTab(index);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
   }
   static void CloseProject(WorkspaceShell& shell, std::size_t index) { shell.CloseProject(index); }
   static void OpenFile(WorkspaceShell& shell, const std::filesystem::path& path) {
@@ -845,7 +845,7 @@
   }
   static bool ExecuteCommandLine(WorkspaceShell& shell, const std::string& command_line) {
     const bool handled = shell.MakeCommandLineCoordinator().ExecuteCommandLine(command_line);
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
     return handled;
   }
   static void EnsurePluginWorkerStarted(WorkspaceShell& shell) {
@@ -893,7 +893,7 @@
   }
   static void FlushPendingSaveFormatters(WorkspaceShell& shell) {
     shell.save_formatter_service_.FlushPendingRuns();
-    shell.file_io_.writes.Flush();
+    SettleFileWrites(shell);
   }
   static int PendingSaveFormatterCount(const WorkspaceShell& shell) {
     return shell.save_formatter_service_.PendingCount();

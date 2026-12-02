@@ -23,6 +23,7 @@
 #include "workspace/lsp/LspViewportPositions.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
+#include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/coordinators/WorkspaceSidebarCoordinator.h"
 
 namespace microide::workspace {
@@ -261,6 +262,7 @@ ControlChannelService::CommandOutcome WorkspaceShell::ExecuteControlCommand(
   (void)MakeEditorTabService().TakeLandedSaveFailures();
   outcome.ok = MakeCommandLineCoordinator().ExecuteCommandLine(command_line);
   file_io_.writes.Flush();
+  MakeDirtyPromptCoordinator(MakeEditorTabService(), MakePromptSurfaceService()).RunSettledSaves();
   if (const std::vector<std::string> failed = MakeEditorTabService().TakeLandedSaveFailures();
       !failed.empty() && CommandResultIsASave(command_line)) {
     outcome.ok = false;
