@@ -402,6 +402,7 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
 }
 
 void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::FrameState");
   SDL_Renderer* const renderer = pass.renderer;
   const int width = pass.width;
   const int height = pass.height;
@@ -491,6 +492,7 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::ResolveFrameLayout(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::FrameLayout");
   ProjectWorkspaceState& project_state = *pass.project_state;
 
   const std::uint64_t layout_generation_before = layout_memo_generation_;
@@ -526,6 +528,7 @@ void WorkspaceShell::ResolveFrameLayout(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::ChromeFrame");
   const int width = pass.width;
   const int height = pass.height;
   const BottomPanelSurfaceViewModel& panel_vm = *pass.panel_vm;
@@ -615,6 +618,7 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::FrameCompletions");
   const SidebarSurfaceViewModel& sidebar_vm = *pass.sidebar_vm;
   const BottomPanelSurfaceViewModel& panel_vm = *pass.panel_vm;
   ProjectWorkspaceState& project_state = *pass.project_state;
@@ -775,6 +779,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PrepareEditorPaneMetrics(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::EditorPaneMetrics");
   ProjectWorkspaceState& project_state = *pass.project_state;
   WorkspaceLayout& layout = pass.layout;
   {
@@ -941,6 +946,7 @@ struct WorkspaceShell::EditorPanesPass {
 };
 
 void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::EditorPaneUnits");
   ProjectWorkspaceState& project_state = *pass.project_state;
   WorkspaceLayout& layout = pass.layout;
   const auto chrome_unit = [&pass](const std::optional<SDL_FRect>& rect, std::uint64_t key,
@@ -1640,6 +1646,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
 }
 
 void WorkspaceShell::PrepareWorkbenchChromeUnits(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::WorkbenchChromeUnits");
   ProjectWorkspaceState& project_state = *pass.project_state;
   WorkspaceLayout& layout = pass.layout;
   const auto chrome_unit = [&pass](const std::optional<SDL_FRect>& rect, std::uint64_t key,
@@ -1706,6 +1713,7 @@ void WorkspaceShell::PrepareWorkbenchChromeUnits(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PrepareWindowChromeUnits(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::WindowChromeUnits");
   WorkspaceLayout& layout = pass.layout;
   const auto chrome_unit = [&pass](const std::optional<SDL_FRect>& rect, std::uint64_t key,
                                    ChromePainter painter) { pass.ChromeUnit(rect, key, painter); };
@@ -1815,6 +1823,7 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::ResolvePointerOccluder(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::PointerOccluder");
   ProjectWorkspaceState& project_state = *pass.project_state;
   WorkspaceLayout& layout = pass.layout;
   frame_state_.pointer_occluder.reset();
@@ -1875,6 +1884,7 @@ void WorkspaceShell::ResolvePointerOccluder(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PreparePanelSurfaces(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::PanelSurfaces");
   SDL_Renderer* const renderer = pass.renderer;
   WorkspaceLayout& layout = pass.layout;
   const NotificationsViewModel& toasts = pass.toasts;
@@ -2159,6 +2169,7 @@ void WorkspaceShell::PrepareDebugPaneSurface(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::SidebarSurfaces");
   SDL_Renderer* const renderer = pass.renderer;
   const SidebarSurfaceViewModel& sidebar_vm = *pass.sidebar_vm;
   WorkspaceLayout& layout = pass.layout;
@@ -2478,6 +2489,7 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::HoverFrame");
   ProjectWorkspaceState& project_state = *pass.project_state;
   WorkspaceLayout& layout = pass.layout;
   const auto chrome_unit = [&pass](const std::optional<SDL_FRect>& rect, std::uint64_t key,
@@ -2639,6 +2651,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PrepareTextInputOverlays(FramePrepPass& pass) {
+  util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::TextInputOverlays");
   const WorkspaceLayout& layout = pass.layout;
   std::optional<SDL_FRect> active_editor_pane;
   for (const EditorPaneLayout& pane : ComputeEditorPaneLayouts(layout)) {

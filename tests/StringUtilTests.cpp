@@ -10,6 +10,7 @@
 #include "util/TraceChannel.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -768,6 +769,37 @@ void TestTraceChannelAggregatesSelfTimeBelowChildren() {
   ::unsetenv("MICROIDE_TEST_TRACE_AGGREGATE");
 }
 
+void TestATraceStreamLineCarriesTheScopesCpuTime() {
+  using microide::util::FormatTraceStreamLine;
+  Expect(FormatTraceStreamLine({.prefix = "perf",
+                                .elapsed_ms = 64190.92,
+                                .duration_ms = 1032.69,
+                                .cpu_ms = 12.3,
+                                .depth = 2,
+                                .label = "WorkspaceShell::PrepareFrameOnce"}) ==
+             "[perf] 64190.92 ms total |  1032.69 ms |    12.30 ms cpu |     WorkspaceShell::PrepareFrameOnce",
+         "a stream line names the wall time, then the cpu time, then the indented label");
+}
+
+void TestTheThreadCpuClockStandsStillWhileTheThreadWaits() {
+  using microide::util::ThreadCpuMs;
+  const auto wall_ms_since = [](std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  };
+
+  const double before_wait = ThreadCpuMs();
+  const auto wait_start = std::chrono::steady_clock::now();
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  const double waited_cpu_ms = ThreadCpuMs() - before_wait;
+  Expect(waited_cpu_ms < wall_ms_since(wait_start) / 4.0, "a sleeping thread spends almost no cpu time");
+
+  const double before_work = ThreadCpuMs();
+  const auto work_start = std::chrono::steady_clock::now();
+  while (ThreadCpuMs() - before_work < 20.0) {
+  }
+  Expect(wall_ms_since(work_start) >= 19.0, "cpu time never runs ahead of the wall clock");
+}
+
 void TestTraceChannelCapsDistinctLabels() {
   using microide::util::TraceChannel;
   using microide::util::TraceScope;
@@ -931,6 +963,9 @@ void RegisterStringUtilTests(std::vector<TestCase>& tests) {
   AddTest(tests, "Util/SaturatingMath", TestSaturatingMath);
   AddTest(tests, "Util/TraceChannelAggregatesSelfTimeBelowChildren",
           TestTraceChannelAggregatesSelfTimeBelowChildren);
+  AddTest(tests, "Util/ATraceStreamLineCarriesTheScopesCpuTime", TestATraceStreamLineCarriesTheScopesCpuTime);
+  AddTest(tests, "Util/TheThreadCpuClockStandsStillWhileTheThreadWaits",
+          TestTheThreadCpuClockStandsStillWhileTheThreadWaits);
   AddTest(tests, "Util/TraceChannelCapsDistinctLabels", TestTraceChannelCapsDistinctLabels);
   AddTest(tests, "Util/TraceChannelKeepsNestingPerThread",
           TestTraceChannelKeepsNestingPerThread);

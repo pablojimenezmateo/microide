@@ -36,10 +36,15 @@ The tracer writes timing lines to stderr.
 Example output:
 
 ```text
-[startup]    75.57 ms total |    72.30 ms |   WorkspaceShell::Initialize
-[startup]    76.33 ms total |     0.73 ms |   TextRenderer::EnsureInitialized
-[startup]    83.06 ms total |     7.47 ms | Application::FirstRender
+[startup]    75.57 ms total |    72.30 ms |    70.91 ms cpu |   WorkspaceShell::Initialize
+[startup]    76.33 ms total |     0.73 ms |     0.71 ms cpu |   TextRenderer::EnsureInitialized
+[startup]    83.06 ms total |     7.47 ms |     2.10 ms cpu | Application::FirstRender
 ```
+
+The columns are when the scope closed, how long it took on the wall clock, and
+how much of that its thread spent on the CPU. A scope whose cpu time is far
+below its duration was waiting (I/O, a lock, a child process, or a machine too
+busy to schedule it), not computing.
 
 ## Ranked Summary
 

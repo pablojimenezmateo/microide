@@ -4,7 +4,9 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <mutex>
 #include <unordered_map>
 
@@ -301,6 +303,9 @@ void TraceScope::Begin(TraceChannel& channel, std::string_view label) {
   parent_ = g_active_scope[slot_];
   g_active_scope[slot_] = this;
   depth_ = parent_ == nullptr ? 0 : parent_->depth_ + 1;
+  if (channel.StreamEnabled()) {
+    cpu_start_ms_ = ThreadCpuMs();
+  }
   start_ = Clock::now();
 }
 
@@ -321,10 +326,33 @@ void TraceScope::End() {
     return;
   }
 
-  const double elapsed_ms = DurationMs(end - channel_->Origin());
-  std::fprintf(stderr, "[%s] %8.2f ms total | %8.2f ms | %*s%s\n", channel_->prefix_, elapsed_ms,
-               duration_ms, depth_ * 2, "", label_.c_str());
+  const std::string line = FormatTraceStreamLine({.prefix = channel_->prefix_,
+                                                  .elapsed_ms = DurationMs(end - channel_->Origin()),
+                                                  .duration_ms = duration_ms,
+                                                  .cpu_ms = ThreadCpuMs() - cpu_start_ms_,
+                                                  .depth = depth_,
+                                                  .label = label_});
+  std::fprintf(stderr, "%s\n", line.c_str());
   std::fflush(stderr);
+}
+
+std::string FormatTraceStreamLine(const TraceStreamLine& line) {
+  std::array<char, 96> head{};
+  const int written = std::snprintf(head.data(), head.size(), "[%.*s] %8.2f ms total | %8.2f ms | %8.2f ms cpu | ",
+                                    static_cast<int>(line.prefix.size()), line.prefix.data(), line.elapsed_ms,
+                                    line.duration_ms, line.cpu_ms);
+  std::string text(head.data(), static_cast<std::size_t>(std::clamp(written, 0, static_cast<int>(head.size()) - 1)));
+  text.append(static_cast<std::size_t>(std::max(0, line.depth)) * 2, ' ');
+  text.append(line.label);
+  return text;
+}
+
+double ThreadCpuMs() {
+  timespec now{};
+  if (::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now) != 0) {
+    return 0.0;
+  }
+  return static_cast<double>(now.tv_sec) * 1000.0 + static_cast<double>(now.tv_nsec) / 1'000'000.0;
 }
 
 }

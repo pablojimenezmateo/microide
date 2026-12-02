@@ -72,6 +72,18 @@ class TraceChannel {
   std::unique_ptr<Impl> impl_;
 };
 
+struct TraceStreamLine {
+  std::string_view prefix;
+  double elapsed_ms = 0.0;
+  double duration_ms = 0.0;
+  double cpu_ms = 0.0;
+  int depth = 0;
+  std::string_view label;
+};
+
+[[nodiscard]] std::string FormatTraceStreamLine(const TraceStreamLine& line);
+[[nodiscard]] double ThreadCpuMs();
+
 class TraceScope {
  public:
   TraceScope(TraceChannel& channel, std::string_view label) {
@@ -98,6 +110,7 @@ class TraceScope {
   std::string label_;
   std::chrono::steady_clock::time_point start_{};
   double child_ms_ = 0.0;
+  double cpu_start_ms_ = 0.0;
   int depth_ = 0;
 };
 
