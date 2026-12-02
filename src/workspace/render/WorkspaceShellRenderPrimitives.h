@@ -763,7 +763,7 @@ inline std::size_t ForEachWrappedLabelLine(const render::TextRenderer& text_rend
         push(text_renderer.TruncateToWidthEphemeralView(text.substr(line_start), max_width));
         return emitted;
       }
-      push(text.substr(line_start, line_end - line_start));
+      push(text_renderer.TruncateToWidthEphemeralView(text.substr(line_start, line_end - line_start), max_width));
       line_start = word_start;
     }
     line_end = word_end;

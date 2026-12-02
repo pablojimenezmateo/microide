@@ -450,6 +450,29 @@ void TestWrappedPlaceholderWrapsInsteadOfTruncating() {
          "the single line must still fit the rail width");
 }
 
+void TestAWrappedLineHoldingOneLongWordStaysInItsBox() {
+  using microide::workspace::detail::ForEachWrappedLabelLine;
+
+  TextRenderer text_renderer;
+  std::string unbroken = "@@";
+  for (int index = 0; index < 60; ++index) {
+    unbroken += "\xe4\xbd\xa0\xe5\xa5\xbd";
+  }
+  const std::string text = "Discard the selected hunk? " + unbroken + " taskflow is a tiny scheduler";
+  const float box_width = 300.0f;
+
+  std::vector<std::string> lines;
+  ForEachWrappedLabelLine(text_renderer, text, box_width, 6,
+                          [&](std::size_t, std::string_view line) { lines.emplace_back(line); });
+  Expect(lines.size() >= 3, "the text wraps over several lines");
+  for (const std::string& line : lines) {
+    Expect(text_renderer.MeasureWidth(line) <= box_width,
+           "a line that is one word wider than the box is cut to it, not drawn across the window: " +
+               std::to_string(text_renderer.MeasureWidth(line)) + " px in a box of 300");
+  }
+  Expect(lines.back().find("scheduler") != std::string::npos, "and the words after it still follow");
+}
+
 void TestBuilderStatusBarSurfacesTooltipFromService() {
   WorkspaceContext context;
   StatusBarService service;
@@ -1906,6 +1929,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestProjectSearchSidebarStatusFitsSidebarWidth);
   AddTest(tests, "RenderViewModelBuilder/WrappedPlaceholderWrapsInsteadOfTruncating",
           TestWrappedPlaceholderWrapsInsteadOfTruncating);
+  AddTest(tests, "RenderViewModelBuilder/AWrappedLineHoldingOneLongWordStaysInItsBox",
+          TestAWrappedLineHoldingOneLongWordStaysInItsBox);
   AddTest(tests, "RenderViewModelBuilder/StatusBarSurfacesTooltipFromService",
           TestBuilderStatusBarSurfacesTooltipFromService);
   AddTest(tests, "RenderViewModelBuilder/MarksExecutionLineOnlyForMatchingFile",
