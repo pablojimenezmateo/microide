@@ -54,6 +54,7 @@ PersistenceCoordinator& WorkspaceShell::MakePersistenceCoordinator() {
           .project_state_directory = [this]() { return ProjectStateDirectory(); },
           .persistence_service = &persistence_service_,
           .apply_editor_preferences_to_all_tabs = [this]() { ApplyEditorPreferencesToAllTabs(); },
+          .activate_current_tab_after_state_load = [this]() { ActivateCurrentTabAfterStateLoad(); },
           .apply_editor_preferences =
               [this](editor::TextViewport& viewport) { ApplyEditorPreferences(viewport); },
           .apply_detected_indent_on_open =

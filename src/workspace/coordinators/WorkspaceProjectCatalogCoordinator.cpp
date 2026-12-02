@@ -108,6 +108,9 @@ bool ProjectCatalogCoordinator::RestoreAfterRemoval(std::size_t preferred_index,
 
 void ProjectCatalogCoordinator::PersistActiveEntry() {
   if (!context_.HasActiveProjectCatalogEntry()) {
+    if (context_.project_catalog.entries.empty()) {
+      operations_.save_session_state();
+    }
     return;
   }
   util::PerformanceTrace::ScopeLabel perf_label("ProjectCatalogCoordinator::PersistActiveEntry");
@@ -150,9 +153,7 @@ ProjectCatalogCoordinator::ActivationCheckpoint ProjectCatalogCoordinator::Captu
       .had_active_project = context_.HasActiveProjectCatalogEntry(),
       .previous_active_index = context_.project_catalog.active_index,
   };
-  if (checkpoint.had_active_project) {
-    PersistActiveEntry();
-  }
+  PersistActiveEntry();
   return checkpoint;
 }
 

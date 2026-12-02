@@ -81,6 +81,9 @@ bool LifecycleCoordinator::Initialize(const std::filesystem::path& project_root)
   }
 
   if (project_root.empty()) {
+    if (!operations_.skip_workspace_session_restore()) {
+      (void)services_.persistence.RestoreSessionOfNoProject();
+    }
     operations_.reload_plugins_for_current_project();
     return true;
   }
@@ -357,12 +360,7 @@ LifecycleCoordinator& WorkspaceShell::MakeLifecycleCoordinator() {
                   }
                 }
               },
-          .persist_active_project =
-              [this]() {
-                if (HasActiveProjectCatalogEntry()) {
-                  MakeProjectCatalogService().PersistActiveEntry();
-                }
-              },
+          .persist_active_project = [this]() { MakeProjectCatalogService().PersistActiveEntry(); },
           .shutdown_project_search_runtime = [this]() { project_search_runtime_.Shutdown(); },
           .stop_debug_sessions =
               [this]() {

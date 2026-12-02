@@ -2377,6 +2377,82 @@ void TestWorkspaceShellRestoreSessionKeepsUnsavedEditsMadeInAFileCompare() {
          "right.txt's tab holds the unsaved text, got " + std::string(editor.lines().LineView(0)));
 }
 
+struct LooseDiffWithNoProject {
+  TemporaryDirectory temp_dir;
+  std::filesystem::path root = temp_dir.path() / "project";
+  std::filesystem::path left = temp_dir.path() / "loose" / "left.txt";
+  std::filesystem::path right = temp_dir.path() / "loose" / "right.txt";
+  std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::path home = (WriteFile(root / "a.txt", "a\n"), WriteFile(left, "one\n"), WriteFile(right, "two\n"),
+                                std::filesystem::create_directories(xdg_state_home),
+                                std::filesystem::create_directories(xdg_config_home),
+                                std::filesystem::create_directories(temp_dir.path() / "home"), temp_dir.path() / "home");
+  ScopedEnvVar scoped_home{"HOME", home.string()};
+  ScopedSessionAppHomes scoped_app_homes{xdg_state_home, xdg_config_home};
+
+  void EditTheRightSide(WorkspaceShell& shell) const {
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    Expect(WorkspaceShellTestAccess::CurrentProjectState(shell).root.empty(), "no project is open");
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "compare-files " + left.string() + " " + right.string()),
+           "compare-files opens the diff with no project");
+    WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.MoveCursorTo(0, 0);
+    Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "an edit in its editable side");
+  }
+
+  void ExpectTheUnsavedTextIsBack(WorkspaceShell& shell, const std::string& when) const {
+    Expect(WorkspaceShellTestAccess::CurrentProjectState(shell).root.empty(), when + ": no project is open");
+    Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1 &&
+               !WorkspaceShellTestAccess::ActiveTabIsCompare(shell),
+           when + ": one tab is there, an editor tab (" +
+               std::to_string(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell)) + ")");
+    if (WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) != 1 ||
+        WorkspaceShellTestAccess::ActiveTabIsCompare(shell)) {
+      return;
+    }
+    const editor::TextViewport& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+    Expect(editor.path() == right && editor.dirty() && editor.lines().LineView(0) == "unsaved two",
+           when + ": on the right-hand file, holding the unsaved text");
+  }
+};
+
+void TestWorkspaceShellADiffsUnsavedTextWithNoProjectComesBackAfterACrash() {
+  const LooseDiffWithNoProject loose;
+  {
+    WorkspaceShell shell;
+    loose.EditTheRightSide(shell);
+    WorkspaceShellTestAccess::SaveWorkspaceSession(shell);
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  }
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1280, 720);
+  Expect(WorkspaceShellTestAccess::RestoreWorkspaceSession(restored), "the workspace with no project comes back");
+  loose.ExpectTheUnsavedTextIsBack(restored, "after the crash");
+}
+
+void TestWorkspaceShellADiffsUnsavedTextWithNoProjectComesBackAtAFirstLaunch() {
+  const LooseDiffWithNoProject loose;
+  {
+    WorkspaceShell shell;
+    loose.EditTheRightSide(shell);
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  }
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1280, 720);
+  Expect(restored.Initialize({}), "a launch with no project and no workspace on record");
+  loose.ExpectTheUnsavedTextIsBack(restored, "after the crash");
+}
+
+void TestWorkspaceShellADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt() {
+  const LooseDiffWithNoProject loose;
+  WorkspaceShell shell;
+  loose.EditTheRightSide(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, loose.root, false, false), "a project opens over it");
+  Expect(WorkspaceShellTestAccess::CurrentProjectState(shell).root == loose.root, "and is the window's project");
+  WorkspaceShellTestAccess::CloseProject(shell, 0);
+  loose.ExpectTheUnsavedTextIsBack(shell, "once the project is closed again");
+}
+
 void TestWorkspaceShellRestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -4306,6 +4382,12 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionKeepsUnsavedEditsMadeInAFileCompare);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone",
           TestWorkspaceShellRestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone);
+  AddTest(tests, "WorkspaceShell/ADiffsUnsavedTextWithNoProjectComesBackAfterACrash",
+          TestWorkspaceShellADiffsUnsavedTextWithNoProjectComesBackAfterACrash);
+  AddTest(tests, "WorkspaceShell/ADiffsUnsavedTextWithNoProjectComesBackAtAFirstLaunch",
+          TestWorkspaceShellADiffsUnsavedTextWithNoProjectComesBackAtAFirstLaunch);
+  AddTest(tests, "WorkspaceShell/ADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt",
+          TestWorkspaceShellADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt);
   AddTest(tests, "WorkspaceShell/ACrashRestoredBufferDoesNotOverwriteAChangeMadeWhileDown",
           TestWorkspaceShellACrashRestoredBufferDoesNotOverwriteAChangeMadeWhileDown);
   AddTest(tests, "WorkspaceShell/CrashSafetyFlushTimerArmsOnEdit",

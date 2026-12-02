@@ -139,6 +139,7 @@ void WorkspaceShell::ResetProjectCatalogToWelcomeState() {
   context_.project_catalog.active_index = 0;
   context_.project_catalog.tab_scroll_index = 0;
   ResetProjectScopedState(true);
+  (void)MakePersistenceCoordinator().RestoreSessionOfNoProject();
   (void)StartFileIndexWatcherForCurrentProject();
   ReloadPluginsForCurrentProject();
   RequestPreparedFrame();

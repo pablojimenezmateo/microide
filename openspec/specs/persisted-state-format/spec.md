@@ -51,6 +51,11 @@ A project session SHALL carry the unsaved text of every loaded file buffer, whic
 - **WHEN** a compare tab the session does not persist (a compare of two files) holds unsaved text in its editable side
 - **THEN** the session SHALL carry that text in an editor record for the file -- the record of an editor tab already open on it, or one written in the compare tab's place -- and the restore SHALL bring it back in exactly one editor tab
 
+#### Scenario: A window with no project open
+- **WHEN** no project is open and a tab the window holds (a compare of two files) has unsaved text
+- **THEN** that text SHALL be staged as in a project, in a session record of the window's own (`no-project-session`, beside `workspace-session`)
+- **AND** the record SHALL be written before a project opens over the window, and restored whenever the window is left with no project: at a launch that opens none, and when the last project closes
+
 ### Requirement: A merge's typed result is staged with its conflicts
 
 A project session SHALL carry the unsaved text of a merge tab's result, and the crash-safety flush SHALL arm for an edit to it. The record SHALL carry the text with the same snapshot fields an editor record uses, and one conflict-span record per tracked conflict (hunk index, first and end line in that text, last choice, valid, resolved), because a line typed above a conflict moves it.

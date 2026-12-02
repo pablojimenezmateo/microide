@@ -23,6 +23,7 @@ class PersistenceCoordinator {
     std::function<std::filesystem::path()> project_state_directory;
     const PersistenceService* persistence_service = nullptr;
     std::function<void()> apply_editor_preferences_to_all_tabs;
+    std::function<void()> activate_current_tab_after_state_load;
     std::function<void(editor::TextViewport&)> apply_editor_preferences;
     std::function<void(editor::TextViewport&)> apply_detected_indent_on_open;
     std::function<std::optional<TabEntry>(const std::filesystem::path&,
@@ -66,6 +67,7 @@ class PersistenceCoordinator {
   void SaveConfigState() const;
   void MaterializeCanonicalPreferences();
   bool RestoreSessionState();
+  bool RestoreSessionOfNoProject();
   void SaveSessionState();
   bool SaveTerminalLayout(const std::filesystem::path& root, TerminalLayoutRecord layout);
   bool RestoreWorkspaceSession();

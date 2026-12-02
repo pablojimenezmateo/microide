@@ -178,8 +178,12 @@ void PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(std::size_t byte
 }
 
 std::filesystem::path PersistenceCoordinator::SessionStatePath() const {
-  return CurrentProjectState().root.empty() ? std::filesystem::path{}
-                                            : operations_.project_state_directory() / "session";
+  if (!CurrentProjectState().root.empty()) {
+    return operations_.project_state_directory() / "session";
+  }
+  const std::filesystem::path workspace_session = WorkspaceSessionStatePath();
+  return workspace_session.empty() ? std::filesystem::path{}
+                                   : workspace_session.parent_path() / "no-project-session";
 }
 
 std::optional<TabEntry> PersistenceCoordinator::RestoreCompareTab(
@@ -317,6 +321,15 @@ std::optional<TabEntry> PersistenceCoordinator::RestoreMergeTab(
   merge_state.result_viewport.SetHorizontalScroll(merge_state.horizontal_scroll);
   merge_state.scroll_row = static_cast<int>(merge_state.result_viewport.scroll_line());
   return merge_tab;
+}
+
+bool PersistenceCoordinator::RestoreSessionOfNoProject() {
+  if (!CurrentProjectState().root.empty() || !RestoreSessionState()) {
+    return false;
+  }
+  operations_.apply_editor_preferences_to_all_tabs();
+  operations_.activate_current_tab_after_state_load();
+  return true;
 }
 
 bool PersistenceCoordinator::RestoreSessionState() {
@@ -558,10 +571,6 @@ void PersistenceCoordinator::RestoreSessionLayout(
 }
 
 void PersistenceCoordinator::SaveSessionState() {
-  if (CurrentProjectState().root.empty()) {
-    return;
-  }
-
   operations_.sync_active_editor_tab();
 
   const std::filesystem::path session_path = SessionStatePath();
