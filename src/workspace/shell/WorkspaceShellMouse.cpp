@@ -322,7 +322,8 @@ std::optional<bool> WorkspaceShell::MouseDownOnDividersAndPanels(const SDL_Event
     if (divider_reset_click) {
       const float window_width = CurrentWindowRect().has_value() ? CurrentWindowRect()->w : 0.0f;
       context_.current_project_state.sidebar.width =
-          ClampSidebarWidth(kWorkspaceDefaultSidebarWidth, window_width);
+          ClampSidebarWidth(kWorkspaceDefaultSidebarWidth, window_width,
+                            EditorAreaMinimumSize(context_.current_project_state.editor_split).width);
       ClearDragState();
       RequestSidebarLayoutChangeRedraw(layout);
       return true;
@@ -339,7 +340,8 @@ std::optional<bool> WorkspaceShell::MouseDownOnDividersAndPanels(const SDL_Event
                                                ? layout.sidebar.w
                                                : 0.0f;
       context_.current_project_state.debug_pane.width = ClampRightPaneWidth(
-          kWorkspaceDefaultRightPaneWidth, window_width, resolved_sidebar_width);
+          kWorkspaceDefaultRightPaneWidth, window_width, resolved_sidebar_width,
+          EditorAreaMinimumSize(context_.current_project_state.editor_split).width);
       ClearDragState();
       NoteLayoutInputsChanged();
       EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });

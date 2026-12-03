@@ -127,6 +127,7 @@ std::optional<SDL_FRect> WorkspaceShell::CurrentWindowRect() const {
 WorkspaceLayoutInputs WorkspaceShell::CurrentLayoutInputs(float window_width,
                                                           float window_height) const {
   const ProjectWorkspaceState& state = context_.current_project_state;
+  const EditorAreaMinimum editor_area_min = EditorAreaMinimumSize(state.editor_split);
   return WorkspaceLayoutInputs{
       .window_width = window_width,
       .window_height = window_height,
@@ -140,6 +141,8 @@ WorkspaceLayoutInputs WorkspaceShell::CurrentLayoutInputs(float window_width,
       .right_pane_width = state.debug_pane.width,
       .project_tab_strip_visible = ProjectTabStripVisible(),
       .bottom_panel_maximized = state.panel.maximized,
+      .editor_area_min_width = editor_area_min.width,
+      .editor_area_min_height = editor_area_min.height,
   };
 }
 

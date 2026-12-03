@@ -10,9 +10,9 @@ constexpr float kBodyDropEdgeFraction = 0.2f;
 
 }
 
-EditorBodyDrop EditorBodyDropAt(const SDL_FRect& pane, float x, float y, bool can_split) {
+EditorBodyDrop EditorBodyDropAt(const SDL_FRect& pane, float x, float y, EditorSplitRoom room) {
   EditorBodyDrop drop{.zone = EditorBodyDropZone::Center, .region = pane};
-  if (!can_split || pane.w <= 0.0f || pane.h <= 0.0f) {
+  if ((!room.beside && !room.stacked) || pane.w <= 0.0f || pane.h <= 0.0f) {
     return drop;
   }
   const float left = (x - pane.x) / pane.w;
@@ -21,6 +21,10 @@ EditorBodyDrop EditorBodyDropAt(const SDL_FRect& pane, float x, float y, bool ca
   const float bottom = 1.0f - top;
   const float nearest = std::min(std::min(left, right), std::min(top, bottom));
   if (nearest >= kBodyDropEdgeFraction) {
+    return drop;
+  }
+  const bool sideways = nearest == left || nearest == right;
+  if (sideways ? !room.beside : !room.stacked) {
     return drop;
   }
   const float half_w = pane.w * 0.5f;

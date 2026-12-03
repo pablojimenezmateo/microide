@@ -480,9 +480,16 @@ bool ActionAvailability::IsEnabled(ActionId id) const {
     case ActionId::Search:
       return operations_.active_tab_is_editor();
     case ActionId::SplitEditorRight:
-    case ActionId::SplitEditorDown:
-      return operations_.active_tab_is_editor() &&
-             operations_.editor_group_count() < kMaxEditorGroups;
+    case ActionId::SplitEditorDown: {
+      if (!operations_.active_tab_is_editor() || operations_.editor_group_count() >= kMaxEditorGroups) {
+        return false;
+      }
+      if (!operations_.editor_split_room) {
+        return true;
+      }
+      const EditorSplitRoom room = operations_.editor_split_room();
+      return id == ActionId::SplitEditorRight ? room.beside : room.stacked;
+    }
     case ActionId::FocusOtherGroup:
     case ActionId::FocusEditorGroupLeft:
     case ActionId::FocusEditorGroupRight:

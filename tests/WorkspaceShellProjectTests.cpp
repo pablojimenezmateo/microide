@@ -1985,6 +1985,48 @@ void TestWorkspaceShellSplitPaneRevealsItsNewTab() {
   }
 }
 
+void TestWorkspaceShellSplitStopsWhereThePanesWouldGoUnderTheirMinimum() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path alpha = root / "alpha.txt";
+  WriteFile(alpha, "alpha\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 640, 900);
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, alpha), "alpha should open");
+  while (WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical)) {
+  }
+  const std::size_t columns = WorkspaceShellTestAccess::EditorGroupCount(shell);
+  Expect(columns >= 2 && columns < microide::workspace::kMaxEditorGroups,
+         "a 640 px window takes some columns and not the cap: " + std::to_string(columns));
+  Expect(!WorkspaceShellTestAccess::IsActionEnabled(shell, microide::workspace::ActionId::SplitEditorRight),
+         "Split Right is disabled where another column would not fit");
+  Expect(WorkspaceShellTestAccess::IsActionEnabled(shell, microide::workspace::ActionId::SplitEditorDown),
+         "Split Down is still offered: there is room to stack");
+  Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "split-right") &&
+             WorkspaceShellTestAccess::EditorGroupCount(shell) == columns,
+         "and the command adds none: " + WorkspaceShellTestAccess::CommandFeedbackText(shell));
+  const microide::workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(shell);
+  for (const auto& group :
+       microide::workspace::ComputeEditorGroupRects(layout, WorkspaceShellTestAccess::EditorSplit(shell)).groups) {
+    Expect(group.editor_surface.w >= microide::workspace::kWorkspaceMinEditorPaneWidth,
+           "every column keeps the minimum width: " + std::to_string(group.editor_surface.w));
+  }
+
+  WorkspaceShellTestAccess::ShowTreeSidebar(shell);
+  WorkspaceShellTestAccess::SetSidebarWidth(shell, 600.0f);
+  const microide::workspace::WorkspaceLayout with_sidebar = WorkspaceShellTestAccess::CurrentLayout(shell);
+  Expect(with_sidebar.editor_area.w >=
+             microide::workspace::EditorSplitMinimumSize(WorkspaceShellTestAccess::EditorSplit(shell)).width,
+         "a sidebar asked to be wider leaves the panes their minimum: editor area " +
+             std::to_string(with_sidebar.editor_area.w));
+
+  WorkspaceShellTestAccess::SetWindowSize(shell, 2400, 900);
+  Expect(WorkspaceShellTestAccess::IsActionEnabled(shell, microide::workspace::ActionId::SplitEditorRight),
+         "a wider window has room again");
+}
+
 void TestWorkspaceShellSplitStopsAtTheGroupCap() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1993,6 +2035,7 @@ void TestWorkspaceShellSplitStopsAtTheGroupCap() {
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 2400, 900);
   Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, alpha), "alpha should open");
 
   while (WorkspaceShellTestAccess::EditorGroupCount(shell) < microide::workspace::kMaxEditorGroups) {
@@ -8147,7 +8190,7 @@ void TestWorkspaceShellSplitContextMenuAvailabilityAndTreeOpen() {
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1000, 700);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 2400, 900);
 
   Expect(!WorkspaceShellTestAccess::IsActionEnabled(shell, ActionId::SplitEditorRight),
          "split-right should be disabled with no active editor");
@@ -8475,6 +8518,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellFileFinderOpensIntoTheFocusedPane);
   AddTest(tests, "WorkspaceShell/SplitStopsAtTheGroupCap",
           TestWorkspaceShellSplitStopsAtTheGroupCap);
+  AddTest(tests, "WorkspaceShell/SplitStopsWhereThePanesWouldGoUnderTheirMinimum",
+          TestWorkspaceShellSplitStopsWhereThePanesWouldGoUnderTheirMinimum);
   AddTest(tests, "WorkspaceShell/WheelScrollsPaneUnderPointer",
           TestWorkspaceShellWheelScrollsPaneUnderPointer);
   AddTest(tests, "WorkspaceShell/GotoAndJumpCommandsUseTypedNavigationRequests",

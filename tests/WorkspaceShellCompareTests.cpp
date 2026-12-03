@@ -2223,10 +2223,12 @@ void TestWorkspaceShellCompareInAPaneNarrowerThanItsDividerStaysInsideIt() {
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 640, 600);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 4096, 600);
   WorkspaceShellTestAccess::OpenFile(shell, source);
-  while (WorkspaceShellTestAccess::ActiveTabSurface(shell).w > 12.0f &&
-         WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical)) {
+  while (WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical)) {
+  }
+  for (int width = 1200; width > 120 && WorkspaceShellTestAccess::ActiveTabSurface(shell).w > 12.0f; width -= 8) {
+    WorkspaceShellTestAccess::SetWindowSize(shell, width, 600);
   }
   Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"), "the diff opens");
   Expect(WorkspaceShellTestAccess::ActiveTabIsCompare(shell), "in the focused pane");
@@ -2288,10 +2290,12 @@ void TestWorkspaceShellMergeInAPaneNarrowerThanItsDividersStaysInsideIt() {
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 640, 600);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 4096, 600);
   WorkspaceShellTestAccess::OpenFile(shell, source);
-  while (WorkspaceShellTestAccess::ActiveTabSurface(shell).w > 12.0f &&
-         WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical)) {
+  while (WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical)) {
+  }
+  for (int width = 1200; width > 120 && WorkspaceShellTestAccess::ActiveTabSurface(shell).w > 12.0f; width -= 8) {
+    WorkspaceShellTestAccess::SetWindowSize(shell, width, 600);
   }
   Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, base, incoming, source, source), "the merge opens");
   const SDL_FRect pane = WorkspaceShellTestAccess::ActiveTabSurface(shell);

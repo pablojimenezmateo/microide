@@ -190,6 +190,7 @@ class TabCoordinator {
   void CollapseFocusedGroup();
   void CollapseGroupAt(std::size_t gi);
   std::size_t AdjacentGroupInDirection(EditorGroupDirection direction) const;
+  bool SplitWouldFit(const std::function<std::size_t(EditorSplitTree&)>& reshape) const;
   bool RelocateEditorGroup(std::size_t from,
                            std::size_t target,
                            EditorSplitOrientation orientation,

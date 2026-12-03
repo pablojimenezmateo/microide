@@ -712,8 +712,10 @@ PanelMouseCoordinator& WorkspaceShell::MakePanelMouseCoordinator() {
           .active_editor_viewport = [this]() { return ActiveEditorViewport(); },
           .current_window_rect = [this]() { return CurrentWindowRect(); },
           .clamp_bottom_panel_height =
-              [](float desired_height, float window_height) {
-                return ClampBottomPanelHeight(desired_height, window_height);
+              [this](float desired_height, float window_height) {
+                return ClampBottomPanelHeight(
+                    desired_height, window_height,
+                    EditorAreaMinimumSize(context_.current_project_state.editor_split).height);
               },
           .active_plugin_surface = [this]() -> const editor::SurfaceContent* {
             const auto& panel = context_.current_project_state.panel;

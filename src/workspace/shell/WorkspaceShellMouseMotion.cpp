@@ -155,7 +155,9 @@ std::optional<bool> WorkspaceShell::MotionDuringDrag(const SDL_Event& event, con
 
     if (context_.interaction_state.drag_target == DragTarget::SidebarDivider) {
       const float window_width = CurrentWindowRect().has_value() ? CurrentWindowRect()->w : 0.0f;
-      context_.current_project_state.sidebar.width = ClampSidebarWidth(static_cast<float>(event.motion.x), window_width);
+      context_.current_project_state.sidebar.width =
+          ClampSidebarWidth(static_cast<float>(event.motion.x), window_width,
+                            EditorAreaMinimumSize(context_.current_project_state.editor_split).width);
       RequestSidebarLayoutChangeRedraw(drag_layout);
       return true;
     }
@@ -166,7 +168,8 @@ std::optional<bool> WorkspaceShell::MotionDuringDrag(const SDL_Event& event, con
                                                ? drag_layout.sidebar.w
                                                : 0.0f;
       context_.current_project_state.debug_pane.width = ClampRightPaneWidth(
-          window_width - static_cast<float>(event.motion.x), window_width, resolved_sidebar_width);
+          window_width - static_cast<float>(event.motion.x), window_width, resolved_sidebar_width,
+          EditorAreaMinimumSize(context_.current_project_state.editor_split).width);
       NoteLayoutInputsChanged();
       EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
       return true;
@@ -182,8 +185,8 @@ std::optional<bool> WorkspaceShell::MotionDuringDrag(const SDL_Event& event, con
         }
         const float pointer = divider.vertical ? static_cast<float>(event.motion.x)
                                                : static_cast<float>(event.motion.y);
-        context_.current_project_state.editor_split.ResizeDivider(
-            node, boundary, (pointer - divider.pair_start) / divider.pair_extent);
+        context_.current_project_state.editor_split.ResizeDivider(node, boundary,
+                                                                  EditorSplitDividerShare(divider, pointer));
         NoteLayoutInputsChanged();
         EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
         break;

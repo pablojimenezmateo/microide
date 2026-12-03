@@ -111,6 +111,11 @@ bool TabCoordinator::MoveTabToNewGroup(std::size_t from_group,
   if (pane_count_preserving) {
     return RelocateEditorGroup(from_group, target_group, orientation, insert_before);
   }
+  if (!SplitWouldFit([&](EditorSplitTree& tree) {
+        return tree.InsertLeaf(target_group, orientation, insert_before);
+      })) {
+    return false;
+  }
 
   const std::size_t carved_index =
       state_.editor_split.InsertLeaf(target_group, orientation, insert_before);
@@ -168,6 +173,9 @@ bool TabCoordinator::SplitEditorGroup(EditorSplitOrientation orientation) {
   }
   if (const TabEntry& active = source.active_tab();
       active.kind != TabEntry::Kind::Editor || !active.editor_state.has_value()) {
+    return false;
+  }
+  if (!SplitWouldFit([&](EditorSplitTree& tree) { return tree.InsertLeaf(focused, orientation, false); })) {
     return false;
   }
   SyncActiveEditorTabMetadata();
@@ -268,10 +276,27 @@ bool TabCoordinator::MoveEditorGroupInDirection(EditorGroupDirection direction) 
       horizontal ? EditorSplitOrientation::Vertical : EditorSplitOrientation::Horizontal, before);
 }
 
+bool TabCoordinator::SplitWouldFit(const std::function<std::size_t(EditorSplitTree&)>& reshape) const {
+  EditorSplitTree reshaped = state_.editor_split;
+  if (reshape(reshaped) == EditorSplitTree::kNoLeaf) {
+    return false;
+  }
+  if (!operations_.editor_group_rects) {
+    return true;
+  }
+  const SDL_FRect area = operations_.editor_group_rects().area;
+  const bool same_panes_already_cramped =
+      reshaped.leaf_count() == state_.editor_split.leaf_count() && !EditorSplitFitsArea(state_.editor_split, area);
+  return EditorSplitFitsArea(reshaped, area) || same_panes_already_cramped;
+}
+
 bool TabCoordinator::RelocateEditorGroup(std::size_t from,
                                          std::size_t target,
                                          EditorSplitOrientation orientation,
                                          bool before) {
+  if (!SplitWouldFit([&](EditorSplitTree& tree) { return tree.MoveLeaf(from, target, orientation, before); })) {
+    return false;
+  }
   const std::size_t landed = state_.editor_split.MoveLeaf(from, target, orientation, before);
   if (landed == EditorSplitTree::kNoLeaf) {
     return false;

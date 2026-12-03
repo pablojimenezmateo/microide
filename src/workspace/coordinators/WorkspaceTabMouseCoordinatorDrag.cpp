@@ -161,7 +161,10 @@ void TabMouseCoordinator::ResolveEditorBodyDrop(const EditorGroupRectsLayout& re
     const bool can_split = (!state_.editor_split.full() || source_gives_up_its_pane) &&
                            (gi != tab_drag_state_.source_group_index ||
                             state_.editor_groups[gi].open_tabs.size() >= 2);
-    const auto [zone, region] = EditorBodyDropAt(pane, x, y, can_split);
+    const EditorSplitRoom room = !can_split                  ? EditorSplitRoom{}
+                                 : source_gives_up_its_pane ? EditorSplitRoom{.beside = true, .stacked = true}
+                                                            : EditorSplitRoomAt(state_.editor_split, gi, rects.area);
+    const auto [zone, region] = EditorBodyDropAt(pane, x, y, room);
     if (zone == EditorBodyDropZone::Center && gi == tab_drag_state_.source_group_index) {
       return;
     }

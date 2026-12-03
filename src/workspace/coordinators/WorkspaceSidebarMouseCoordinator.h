@@ -72,7 +72,7 @@ class SidebarMouseCoordinator {
     std::function<SDL_FRect(const SDL_FRect&)> tree_sidebar_refresh_button_rect;
     std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)> compute_tree_sidebar_list_layout;
     std::function<EditorGroupRectsLayout(const WorkspaceLayout&)> compute_editor_group_rects;
-    std::function<bool()> editor_area_full;
+    std::function<EditorSplitRoom(std::size_t group, const SDL_FRect& area)> editor_split_room;
     std::function<std::optional<SDL_FRect>(const WorkspaceLayout&)> terminal_drop_rect;
     std::function<bool(const std::filesystem::path&, std::size_t group)> open_path_in_group;
     std::function<bool(const std::filesystem::path&, std::size_t group, EditorSplitOrientation, bool insert_before)>

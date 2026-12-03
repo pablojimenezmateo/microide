@@ -55,6 +55,16 @@ struct FlowFixture {
 
   void PinCaret() { workspace::WorkspaceShell::TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); }
 
+  template <typename Reshape>
+  void WhileTheWindowIsRoomy(Reshape&& reshape) {
+    using Access = workspace::WorkspaceShell::TestAccess;
+    Access::SetWindowSize(shell, 4096, 4096);
+    Access::NoteLayoutInputsChanged(shell);
+    reshape();
+    Access::SetWindowSize(shell, width, height);
+    Access::NoteLayoutInputsChanged(shell);
+  }
+
   std::optional<SDL_FRect> ElementRect(std::string_view name) {
     const util::JsonValue ui = workspace::WorkspaceShell::TestAccess::ControlUi(shell);
     for (const util::JsonValue& entry : ui["elements"].AsArray()) {

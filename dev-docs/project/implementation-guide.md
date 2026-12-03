@@ -48,6 +48,15 @@ The current SDL shell already includes:
   pane including one that is already half of a split; a pane emptied by a drag collapses and its
   room goes back to its siblings. Capped at `kMaxEditorGroups` (8) so every layout container
   stays heap-free
+- a minimum editor pane size (`kWorkspaceMinEditorPaneWidth` x `kWorkspaceMinEditorPaneHeight`,
+  120 x 96 layout units), held in one place each: `ComputeEditorGroupRects` gives every pane its
+  minimum before the weights share the rest; a split, a tab dropped on a pane edge and a path
+  dropped from the tree are offered only where another pane fits (`EditorSplitRoomAt`, which the
+  menus' availability, the drop zones and the tab coordinator all ask); a divider stops at its
+  neighbours' minimums (`EditorSplitDividerShare`); and the sidebar, the right pane and the bottom
+  panel leave the editor area what its panes need (`EditorAreaMinimumSize`). The one way under
+  the minimum is a window too small for the panes it already has (shrunk, or a session restored
+  into a smaller one): the panes then share what there is by their weights
 - a shared decorated text-grid render path across editor, compare, and merge surfaces, so row
   fills, syntax runs, and underline semantics do not degrade just because a file or diff is large
 - checkpointed syntax-highlight state in `TextViewport`, so random jumps in large files reuse

@@ -124,7 +124,10 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
               },
           .compute_editor_group_rects =
               [this](const WorkspaceLayout& layout) { return ComputeEditorGroupRectsForState(layout); },
-          .editor_area_full = [this]() { return context_.current_project_state.editor_split.full(); },
+          .editor_split_room =
+              [this](std::size_t group, const SDL_FRect& area) {
+                return EditorSplitRoomAt(context_.current_project_state.editor_split, group, area);
+              },
           .terminal_drop_rect = [this](const WorkspaceLayout& layout) -> std::optional<SDL_FRect> {
             if (!BottomPanelVisible() || context_.current_project_state.panel.content != PanelContentKind::Terminal) {
               return std::nullopt;

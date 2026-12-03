@@ -51,8 +51,9 @@ void SidebarMouseCoordinator::ResolvePathDropTarget(const WorkspaceLayout& layou
       if (!on_strip && !Contains(group.editor_surface, x, y)) {
         continue;
       }
-      const bool can_split = !on_strip && !(operations_.editor_area_full && operations_.editor_area_full());
-      const EditorBodyDrop drop = EditorBodyDropAt(group.editor_surface, x, y, can_split);
+      const EditorSplitRoom room =
+          on_strip || !operations_.editor_split_room ? EditorSplitRoom{} : operations_.editor_split_room(gi, rects.area);
+      const EditorBodyDrop drop = EditorBodyDropAt(group.editor_surface, x, y, room);
       drag.target = PathDragState::Target::EditorGroup;
       drag.group_index = gi;
       drag.zone = drop.zone;

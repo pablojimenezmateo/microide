@@ -226,7 +226,8 @@ float WorkspaceActionContext::CurrentWindowWidth() const {
 }
 
 void WorkspaceActionContext::SetSidebarWidth(float width) {
-  state_.sidebar.width = ClampSidebarWidth(width, std::max(1.0f, CurrentWindowWidth()));
+  state_.sidebar.width = ClampSidebarWidth(width, std::max(1.0f, CurrentWindowWidth()),
+                                           EditorAreaMinimumSize(state_.editor_split).width);
 }
 
 void WorkspaceActionContext::RefreshProjectFiles() {
@@ -1361,7 +1362,7 @@ bool WorkspaceActionContext::SplitEditorGroup(EditorSplitOrientation orientation
     return util::Fail(error_message, "Failed to open file: " + path.string());
   }
   if (!services_.editor_tabs.SplitEditorGroup(orientation)) {
-    return util::Fail(error_message, "Failed to split the active editor");
+    return util::Fail(error_message, "No room for another editor group");
   }
   if (open_path && !operations_.replace_active_editor_view(opened_view)) {
     return util::Fail(error_message, "Failed to open in the split: " + path.string());

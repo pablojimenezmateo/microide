@@ -1121,7 +1121,7 @@ void TestATabGhostOverANarrowerStripStaysInsideIt() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  FlowFixture fixture("a-rather-long-file-name-for-the-ghost.txt", "first\n", 640, 300);
+  FlowFixture fixture("a-rather-long-file-name-for-the-ghost.txt", "first\n", 960, 300);
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "split-right should run");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "split-right again, halving the right pane");
   fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a wide pane and two narrow ones");
@@ -1165,9 +1165,11 @@ void TestATabGhostOverAShorterStripStaysInsideIt() {
   return;
 #endif
   FlowFixture fixture("first.txt", "first\n", 640, 300);
-  for (int split = 0; split < 4; ++split) {
-    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-down"), "split-down should run");
-  }
+  fixture.WhileTheWindowIsRoomy([&] {
+    for (int split = 0; split < 4; ++split) {
+      Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-down"), "split-down should run");
+    }
+  });
   fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "five panes stacked in a short window");
   std::vector<SDL_FRect> tabs;
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
@@ -6174,10 +6176,10 @@ void TestMergeToolbarStaysInsideAShortPane() {
          "the merge editor should open");
   TestAccess::OpenTerminalViaService(fixture.shell);
   bool squeezed = false;
-  for (const float panel : {500.0f, 540.0f, 580.0f, 620.0f, 660.0f}) {
-    TestAccess::SetBottomPanelHeight(fixture.shell, panel);
+  for (const int window_height : {340, 310, 280, 250, 220}) {
+    TestAccess::SetWindowSize(fixture.shell, FlowFixture::kWidth, window_height);
     TestAccess::NoteLayoutInputsChanged(fixture.shell);
-    fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, window_height);
     const SDL_FRect pane = TestAccess::ActiveTabSurface(fixture.shell);
     if (pane.h <= 0.0f || pane.h >= 56.0f) {
       continue;
@@ -6590,7 +6592,8 @@ void TestAPaneNarrowedToItsMinimumPaintsNothingOutsideIt() {
   if (TestAccess::CurrentLayout(fixture.shell).bottom_panel.h > 0.0f) {
     Expect(TestAccess::ExecuteCommandLine(fixture.shell, "panel-toggle"), "panel-toggle should run");
   }
-  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "split-right should run");
+  fixture.WhileTheWindowIsRoomy(
+      [&] { Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "split-right should run"); });
   workspace::RenderInvalidation full;
   full.full = true;
   fixture.ExpectFresh(full, "two panes beside the sidebar");

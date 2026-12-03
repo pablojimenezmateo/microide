@@ -20,8 +20,6 @@ constexpr float kResizeHandleThickness = kWorkspaceResizeHandleThickness;
 constexpr float kScrollbarThickness = kWorkspaceScrollbarThickness;
 constexpr float kScrollbarInset = kWorkspaceScrollbarInset;
 constexpr float kScrollbarMinThumbLength = kWorkspaceScrollbarMinThumbLength;
-constexpr float kMinEditorAreaWidth = kWorkspaceMinEditorAreaWidth;
-constexpr float kMinEditorAreaHeight = kWorkspaceMinEditorAreaHeight;
 constexpr float kBottomPanelHeaderHeight = kWorkspaceBottomPanelHeaderHeight;
 constexpr float kOverlayMinWidth = 520.0f;
 constexpr float kOverlayMaxWidth = 840.0f;
@@ -64,15 +62,18 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   const float chrome_top = kMenuBarHeight + (project_tab_strip_visible ? kProjectTabStripHeight : 0.0f);
   const float resolved_bottom_panel_height =
       panel_maximized         ? std::max(0.0f, window_height - chrome_top)
-      : bottom_panel_visible  ? ClampBottomPanelHeight(bottom_panel_height, window_height)
-                              : 0.0f;
+      : bottom_panel_visible
+          ? ClampBottomPanelHeight(bottom_panel_height, window_height, inputs.editor_area_min_height)
+          : 0.0f;
   const float resolved_sidebar_width =
-      sidebar_visible ? ClampSidebarWidth(sidebar_width, window_width) : 0.0f;
-  const bool right_pane_effective_visible = right_pane_visible && layout_mode != LayoutMode::Compact &&
-                                            RightPaneFits(window_width, resolved_sidebar_width);
+      sidebar_visible ? ClampSidebarWidth(sidebar_width, window_width, inputs.editor_area_min_width) : 0.0f;
+  const bool right_pane_effective_visible =
+      right_pane_visible && layout_mode != LayoutMode::Compact &&
+      RightPaneFits(window_width, resolved_sidebar_width, inputs.editor_area_min_width);
   const float resolved_right_pane_width =
       right_pane_effective_visible
-          ? ClampRightPaneWidth(right_pane_width, window_width, resolved_sidebar_width)
+          ? ClampRightPaneWidth(right_pane_width, window_width, resolved_sidebar_width,
+                                inputs.editor_area_min_width)
           : 0.0f;
   const float status_bar_height =
       reserve_status_bar && !panel_maximized ? kWorkspaceStatusBarHeight : 0.0f;
@@ -172,10 +173,102 @@ SDL_FRect FocusedGroupSurface(const WorkspaceLayout& layout,
   return FocusedGroupSurface(ComputeEditorGroupRects(layout, split), focused_group, layout);
 }
 
+namespace {
+
+using PaneMinimums = std::array<EditorAreaMinimum, EditorSplitTree::kMaxNodes>;
+
+EditorAreaMinimum FillPaneMinimums(const EditorSplitTree& split, std::uint8_t index, PaneMinimums& minimums) {
+  const EditorSplitTree::Node& node = split.node(index);
+  EditorAreaMinimum minimum{kWorkspaceMinEditorPaneWidth, kWorkspaceMinEditorPaneHeight};
+  if (!node.leaf()) {
+    const bool vertical = node.orientation == EditorSplitOrientation::Vertical;
+    const float dividers = kEditorSplitDividerThickness * static_cast<float>(node.children.size() - 1);
+    minimum = vertical ? EditorAreaMinimum{dividers, 0.0f} : EditorAreaMinimum{0.0f, dividers};
+    for (const std::uint8_t child : node.children) {
+      const EditorAreaMinimum of_child = FillPaneMinimums(split, child, minimums);
+      if (vertical) {
+        minimum.width += of_child.width;
+        minimum.height = std::max(minimum.height, of_child.height);
+      } else {
+        minimum.width = std::max(minimum.width, of_child.width);
+        minimum.height += of_child.height;
+      }
+    }
+  }
+  minimums[index] = minimum;
+  return minimum;
+}
+
+void GiveEachChildItsMinimum(std::span<float> extents, std::span<const float> minimums, float available) {
+  float needed = 0.0f;
+  for (const float minimum : minimums) {
+    needed += minimum;
+  }
+  if (needed > available) {
+    return;
+  }
+  float deficit = 0.0f;
+  float slack = 0.0f;
+  for (std::size_t i = 0; i < extents.size(); ++i) {
+    deficit += std::max(0.0f, minimums[i] - extents[i]);
+    slack += std::max(0.0f, extents[i] - minimums[i]);
+  }
+  if (deficit <= 0.0f || slack <= 0.0f) {
+    return;
+  }
+  float given = 0.0f;
+  for (std::size_t i = 0; i + 1 < extents.size(); ++i) {
+    extents[i] = extents[i] < minimums[i]
+                     ? minimums[i]
+                     : std::max(minimums[i], std::floor(extents[i] - deficit * (extents[i] - minimums[i]) / slack));
+    given += extents[i];
+  }
+  extents.back() = std::max(0.0f, available - given);
+}
+
+}
+
+EditorAreaMinimum EditorSplitMinimumSize(const EditorSplitTree& split) {
+  PaneMinimums minimums{};
+  return FillPaneMinimums(split, split.root(), minimums);
+}
+
+EditorAreaMinimum EditorAreaMinimumSize(const EditorSplitTree& split) {
+  const EditorAreaMinimum panes = EditorSplitMinimumSize(split);
+  return EditorAreaMinimum{std::max(kWorkspaceMinEditorAreaWidth, panes.width),
+                           std::max(kWorkspaceMinEditorAreaHeight, panes.height)};
+}
+
+bool EditorSplitFitsArea(const EditorSplitTree& split, const SDL_FRect& area) {
+  if (area.w <= 0.0f || area.h <= 0.0f) {
+    return true;
+  }
+  const EditorAreaMinimum minimum = EditorSplitMinimumSize(split);
+  return minimum.width <= area.w && minimum.height <= area.h;
+}
+
+EditorSplitRoom EditorSplitRoomAt(const EditorSplitTree& split, std::size_t leaf, const SDL_FRect& area) {
+  const auto fits = [&](EditorSplitOrientation orientation) {
+    EditorSplitTree with_another_pane = split;
+    return with_another_pane.InsertLeaf(leaf, orientation, false) != EditorSplitTree::kNoLeaf &&
+           EditorSplitFitsArea(with_another_pane, area);
+  };
+  return EditorSplitRoom{.beside = fits(EditorSplitOrientation::Vertical),
+                         .stacked = fits(EditorSplitOrientation::Horizontal)};
+}
+
+float EditorSplitDividerShare(const EditorSplitDividerRect& divider, float pointer) {
+  const float share = (pointer - divider.pair_start) / divider.pair_extent;
+  const float least = divider.first_min / divider.pair_extent;
+  const float most = 1.0f - divider.second_min / divider.pair_extent;
+  return least <= most ? std::clamp(share, least, most) : share;
+}
+
 EditorGroupRectsLayout ComputeEditorGroupRects(const WorkspaceLayout& layout,
                                                const EditorSplitTree& split) {
   util::AddPerformanceCounter(util::PerfCounterId::WorkspaceEditorGroupRectBuilds);
   EditorGroupRectsLayout result;
+  result.area = layout.editor_area;
   if (!split.is_split()) {
     result.groups.push_back(
         EditorGroupRects{layout.tab_strip, layout.breadcrumb, layout.editor_surface});
@@ -187,6 +280,8 @@ EditorGroupRectsLayout ComputeEditorGroupRects(const WorkspaceLayout& layout,
     std::uint8_t node = 0;
     SDL_FRect rect{};
   };
+  PaneMinimums minimums{};
+  FillPaneMinimums(split, split.root(), minimums);
   util::InlineVector<Frame, EditorSplitTree::kMaxNodes> stack;
   stack.push_back(Frame{split.root(), layout.editor_area});
   while (!stack.empty()) {
@@ -215,6 +310,11 @@ EditorGroupRectsLayout ComputeEditorGroupRects(const WorkspaceLayout& layout,
       extents.push_back(extent);
       remaining = std::max(0.0f, remaining - extent);
     }
+    util::InlineVector<float, kMaxEditorGroups> child_minimums;
+    for (const std::uint8_t child : node.children) {
+      child_minimums.push_back(vertical ? minimums[child].width : minimums[child].height);
+    }
+    GiveEachChildItsMinimum({extents.data(), extents.size()}, {child_minimums.data(), child_minimums.size()}, avail);
 
     float cursor = vertical ? frame.rect.x : frame.rect.y;
     util::InlineVector<Frame, kMaxEditorGroups> children;
@@ -233,6 +333,8 @@ EditorGroupRectsLayout ComputeEditorGroupRects(const WorkspaceLayout& layout,
             .vertical = vertical,
             .pair_start = cursor - extents[i],
             .pair_extent = extents[i] + extents[i + 1],
+            .first_min = child_minimums[i],
+            .second_min = child_minimums[i + 1],
         });
         cursor += divider;
       }
@@ -318,39 +420,39 @@ namespace {
 constexpr float kSideSurfaceMinWidth = 120.0f;
 }
 
-float ClampSidebarWidth(float width, float window_width) {
+float ClampSidebarWidth(float width, float window_width, float editor_area_min_width) {
   const float viable_min_width = kSideSurfaceMinWidth;
-  const float max_width = std::max(viable_min_width, window_width - kMinEditorAreaWidth - kDivider);
+  const float max_width = std::max(viable_min_width, window_width - editor_area_min_width - kDivider);
   return std::clamp(width, viable_min_width, max_width);
 }
 
 namespace {
 
-float RightPaneAvailableWidth(float window_width, float sidebar_width) {
+float RightPaneAvailableWidth(float window_width, float sidebar_width, float editor_area_min_width) {
   const float sidebar_reserve = sidebar_width > 0.0f ? sidebar_width + kDivider : 0.0f;
-  return window_width - sidebar_reserve - kMinEditorAreaWidth - kDivider;
+  return window_width - sidebar_reserve - editor_area_min_width - kDivider;
 }
 
 }
 
-bool RightPaneFits(float window_width, float sidebar_width) {
-  return RightPaneAvailableWidth(window_width, sidebar_width) >= kSideSurfaceMinWidth;
+bool RightPaneFits(float window_width, float sidebar_width, float editor_area_min_width) {
+  return RightPaneAvailableWidth(window_width, sidebar_width, editor_area_min_width) >= kSideSurfaceMinWidth;
 }
 
-float ClampRightPaneWidth(float width, float window_width, float sidebar_width) {
+float ClampRightPaneWidth(float width, float window_width, float sidebar_width, float editor_area_min_width) {
   const float viable_min_width = kSideSurfaceMinWidth;
-  const float available = RightPaneAvailableWidth(window_width, sidebar_width);
+  const float available = RightPaneAvailableWidth(window_width, sidebar_width, editor_area_min_width);
   const float max_width =
       std::min(kWorkspaceMaxRightPaneWidth, std::max(viable_min_width, available));
   return std::clamp(width, viable_min_width, max_width);
 }
 
-float ClampBottomPanelHeight(float height, float window_height) {
+float ClampBottomPanelHeight(float height, float window_height, float editor_area_min_height) {
   const float content_height =
       std::max(0.0f, window_height - kMenuBarHeight - kProjectTabStripHeight - kTabStripHeight);
   const float viable_min_height = kBottomPanelHeaderHeight + kScrollbarThickness + 14.0f;
   const float min_height = std::min(viable_min_height, content_height);
-  const float max_height = std::max(min_height, content_height - kMinEditorAreaHeight);
+  const float max_height = std::max(min_height, content_height - editor_area_min_height);
   return std::clamp(height, min_height, max_height);
 }
 

@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 
 namespace microide::workspace {
@@ -11,6 +12,6 @@ struct EditorBodyDrop {
   SDL_FRect region{};
 };
 
-EditorBodyDrop EditorBodyDropAt(const SDL_FRect& pane, float x, float y, bool can_split);
+EditorBodyDrop EditorBodyDropAt(const SDL_FRect& pane, float x, float y, EditorSplitRoom room);
 
 }

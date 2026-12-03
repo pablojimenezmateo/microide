@@ -6,6 +6,7 @@
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/render/OverviewRuler.h"
+#include "workspace/EditorBodyDrop.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 
@@ -901,6 +902,87 @@ void TestWorkspaceLayoutInputsStructMatchesPositionalForm() {
   v = inputs;
   v.project_tab_strip_visible = true;
   expect_field("project_tab_strip_visible", v);
+}
+
+void TestWorkspaceEditorPanesKeepTheirMinimumSize() {
+  using microide::workspace::EditorSplitOrientation;
+  using microide::workspace::EditorSplitTree;
+  using microide::workspace::kWorkspaceMinEditorPaneHeight;
+  using microide::workspace::kWorkspaceMinEditorPaneWidth;
+  const auto layout = microide::workspace::ComputeLayout(1000.0f, 700.0f, false, false, 0.0f, 0.0f);
+
+  EditorSplitTree beside;
+  beside.InsertLeaf(0, EditorSplitOrientation::Vertical, false);
+  beside.InsertLeaf(1, EditorSplitOrientation::Vertical, false);
+  Expect(beside.ResizeDivider(beside.root(), 0, 0.0f), "a divider pulled as far as its weights go");
+  const auto rects = microide::workspace::ComputeEditorGroupRects(layout, beside);
+  Expect(rects.groups.size() == 3, "three panes side by side");
+  float total = 0.0f;
+  for (const auto& group : rects.groups) {
+    Expect(group.editor_surface.w >= kWorkspaceMinEditorPaneWidth,
+           "each pane keeps the minimum width where the area has room: " + std::to_string(group.editor_surface.w));
+    total += group.editor_surface.w;
+  }
+  for (const auto& divider : rects.dividers) {
+    total += divider.rect.w;
+  }
+  Expect(std::fabs(total - layout.editor_area.w) < 0.5f, "and together they fill the area: " + std::to_string(total));
+
+  const auto minimum = microide::workspace::EditorSplitMinimumSize(beside);
+  Expect(minimum.width == 3.0f * kWorkspaceMinEditorPaneWidth + 2.0f * rects.dividers[0].rect.w &&
+             minimum.height == kWorkspaceMinEditorPaneHeight,
+         "three panes side by side need three widths, two dividers and one height");
+
+  EditorSplitTree nested = beside;
+  nested.InsertLeaf(0, EditorSplitOrientation::Horizontal, false);
+  const auto nested_minimum = microide::workspace::EditorSplitMinimumSize(nested);
+  Expect(nested_minimum.width == minimum.width && nested_minimum.height > 2.0f * kWorkspaceMinEditorPaneHeight,
+         "a pane split in two rows makes its column need two heights");
+
+  microide::workspace::WorkspaceLayout cramped = layout;
+  cramped.editor_area.w = 200.0f;
+  const auto squeezed = microide::workspace::ComputeEditorGroupRects(cramped, beside);
+  float squeezed_total = 0.0f;
+  for (const auto& group : squeezed.groups) {
+    Expect(group.editor_surface.w >= 0.0f, "a pane in an area too small for the minimums has no negative width");
+    squeezed_total += group.editor_surface.w;
+  }
+  Expect(squeezed_total <= 200.0f, "and the panes share what there is: " + std::to_string(squeezed_total));
+
+  Expect(microide::workspace::EditorSplitFitsArea(beside, layout.editor_area) &&
+             !microide::workspace::EditorSplitFitsArea(beside, cramped.editor_area),
+         "the panes fit the roomy area and not the cramped one");
+  SDL_FRect two_columns = layout.editor_area;
+  two_columns.w = minimum.width + 10.0f;
+  const auto room = microide::workspace::EditorSplitRoomAt(beside, 0, two_columns);
+  Expect(!room.beside && room.stacked, "an area with room for no fourth column still has room to stack a pane");
+
+  const auto& divider = rects.dividers[0];
+  Expect(microide::workspace::EditorSplitDividerShare(divider, divider.pair_start - 500.0f) * divider.pair_extent >=
+             divider.first_min - 0.01f,
+         "a divider dragged past its first pane stops at that pane's minimum");
+  Expect((1.0f - microide::workspace::EditorSplitDividerShare(divider, divider.pair_start + 5000.0f)) *
+                 divider.pair_extent >=
+             divider.second_min - 0.01f,
+         "and past its second pane at that one's");
+}
+
+void TestEditorBodyDropOffersOnlyTheSplitsThatFit() {
+  using microide::workspace::EditorBodyDropAt;
+  using microide::workspace::EditorBodyDropZone;
+  using microide::workspace::EditorSplitRoom;
+  const SDL_FRect pane{100.0f, 100.0f, 400.0f, 300.0f};
+  Expect(EditorBodyDropAt(pane, 105.0f, 250.0f, EditorSplitRoom{.beside = true, .stacked = true}).zone ==
+             EditorBodyDropZone::Left,
+         "an edge with room offers the split");
+  Expect(EditorBodyDropAt(pane, 105.0f, 250.0f, EditorSplitRoom{.beside = false, .stacked = true}).zone ==
+             EditorBodyDropZone::Center,
+         "the left edge offers no split when there is no room for a pane beside");
+  Expect(EditorBodyDropAt(pane, 300.0f, 105.0f, EditorSplitRoom{.beside = false, .stacked = true}).zone ==
+             EditorBodyDropZone::Top,
+         "while the top edge still does");
+  Expect(EditorBodyDropAt(pane, 300.0f, 105.0f, EditorSplitRoom{}).zone == EditorBodyDropZone::Center,
+         "and no edge does when nothing fits");
 }
 
 void TestWorkspaceEditorGroupDividersStayInsideAnAreaTooNarrowForThem() {
@@ -1857,6 +1939,9 @@ void RegisterWorkspaceShellSharedLayoutTests(std::vector<TestCase>& tests) {
           TestWorkspaceSharedBottomPanelLineIndexAtY);
   AddTest(tests, "WorkspaceShared/CompareCollapsedContextBlockRect",
           TestWorkspaceSharedCompareCollapsedContextBlockRect);
+  AddTest(tests, "WorkspaceShared/EditorPanesKeepTheirMinimumSize", TestWorkspaceEditorPanesKeepTheirMinimumSize);
+  AddTest(tests, "WorkspaceShared/EditorBodyDropOffersOnlyTheSplitsThatFit",
+          TestEditorBodyDropOffersOnlyTheSplitsThatFit);
   AddTest(tests, "WorkspaceShared/RightPaneLayout", TestWorkspaceSharedRightPaneLayout);
   AddTest(tests, "WorkspaceShared/ProjectTabStripVisibility",
           TestWorkspaceSharedProjectTabStripVisibility);
