@@ -498,6 +498,31 @@ void TestMemoryQueryAccountsEachOpenViewOnce() {
          "the totals carry what the rows do");
 }
 
+void TestMemoryQueryAccountsADiffsTables() {
+  UiFixture fixture;
+  std::string left;
+  std::string right;
+  for (int line = 0; line < 2000; ++line) {
+    left += "line " + std::to_string(line) + " of the left side\n";
+    right += "line " + std::to_string(line) + (line % 50 == 0 ? " changed on the right\n" : " of the left side\n");
+  }
+  WriteFile(fixture.root / "left.txt", left);
+  WriteFile(fixture.root / "right.txt", right);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files left.txt right.txt"), "the diff opens");
+  const util::JsonValue memory = TestAccess::ControlQuery(fixture.shell, "memory");
+  std::int64_t diff = 0;
+  for (const util::JsonValue& view : memory["views"].AsArray()) {
+    if (view["kind"].AsString() == "compare-right") {
+      diff = view["diff"].AsInt();
+    } else {
+      Expect(view["diff"].AsInt() == 0, "only a diff tab has a diff's tables");
+    }
+  }
+  Expect(diff > static_cast<std::int64_t>(left.size()),
+         "a diff accounts its left text and its row tables: " + std::to_string(diff));
+  Expect(memory["totals"]["diff"].AsInt() == diff, "and the totals carry it");
+}
+
 void TestDocumentsQueryHashesADocumentOncePerContent() {
   UiFixture fixture;
   WriteFile(fixture.root / "big.txt", std::string(64 * 1024, 'x') + "\n");
@@ -1159,6 +1184,7 @@ void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
           TestInvariantsQueryHoldsAndNamesBrokenRules);
   AddTest(tests, "ControlUiQuery/DocumentsQueryHashesWhatASaveWrites", TestDocumentsQueryHashesWhatASaveWrites);
   AddTest(tests, "ControlUiQuery/MemoryQueryAccountsEachOpenViewOnce", TestMemoryQueryAccountsEachOpenViewOnce);
+  AddTest(tests, "ControlUiQuery/MemoryQueryAccountsADiffsTables", TestMemoryQueryAccountsADiffsTables);
   AddTest(tests, "ControlUiQuery/DocumentsQueryHashesADocumentOncePerContent",
           TestDocumentsQueryHashesADocumentOncePerContent);
   AddTest(tests, "ControlUiQuery/DocumentsQueryListsAFileOpenOnlyInADiff", TestDocumentsQueryListsAFileOpenOnlyInADiff);

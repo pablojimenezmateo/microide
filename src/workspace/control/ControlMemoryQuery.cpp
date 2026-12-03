@@ -20,6 +20,24 @@ struct ViewOfTab {
   const char* kind = "editor";
 };
 
+std::size_t TextBytes(const compare::CompareTextBuffer& text) { return text != nullptr ? text->capacity() : 0; }
+
+std::size_t DiffBytes(const CompareTabState& compare) {
+  std::size_t bytes = TextBytes(compare.left_content);
+  if (compare.model.left_source != compare.left_content) {
+    bytes += TextBytes(compare.model.left_source);
+  }
+  if (compare.model.right_source != compare.left_content && compare.model.right_source != compare.model.left_source) {
+    bytes += TextBytes(compare.model.right_source);
+  }
+  bytes += compare.model.rows.capacity() * sizeof(compare::CompareRow);
+  bytes += compare.model.hunks.capacity() * sizeof(compare::CompareHunk);
+  bytes += compare.presentation.rows.capacity() * sizeof(compare::ComparePresentationRow);
+  bytes += compare.wrap_layout.ApproximateResidentBytes();
+  bytes += (compare.left_line_rows.capacity() + compare.right_line_rows.capacity()) * sizeof(std::uint32_t);
+  return bytes;
+}
+
 ViewOfTab LoadedViewOf(const TabEntry& tab) {
   if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
     return {&tab.compare->right_viewport, "compare-right"};
@@ -43,6 +61,7 @@ util::JsonValue BuildControlMemoryJson(const WorkspaceContext& context) {
   std::vector<const void*> documents;
   editor::TextViewportDerivedCacheBytes caches;
   std::size_t text_bytes = 0;
+  std::size_t diff_bytes = 0;
   util::JsonArray views;
   for (const ProjectWorkspaceState* project : projects) {
     for (const EditorGroup& group : project->editor_groups) {
@@ -72,6 +91,10 @@ util::JsonValue BuildControlMemoryJson(const WorkspaceContext& context) {
         row["highlightTokens"] = Bytes(bytes.highlight_tokens);
         row["highlightStates"] = Bytes(bytes.highlight_states);
         row["caretCaches"] = Bytes(bytes.caret_caches);
+        const std::size_t diff =
+            tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() ? DiffBytes(*tab.compare) : 0;
+        row["diff"] = Bytes(diff);
+        diff_bytes += diff;
         views.push_back(util::JsonValue(std::move(row)));
         caches.layout_cache += bytes.layout_cache;
         caches.highlight_tokens += bytes.highlight_tokens;
@@ -92,6 +115,7 @@ util::JsonValue BuildControlMemoryJson(const WorkspaceContext& context) {
   totals["highlightTokens"] = Bytes(caches.highlight_tokens);
   totals["highlightStates"] = Bytes(caches.highlight_states);
   totals["caretCaches"] = Bytes(caches.caret_caches);
+  totals["diff"] = Bytes(diff_bytes);
   util::JsonObject memory;
   memory["views"] = util::JsonValue(std::move(views));
   memory["totals"] = util::JsonValue(std::move(totals));

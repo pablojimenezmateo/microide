@@ -354,7 +354,8 @@ run), which is how `tools/qa`'s `keys` and `context-menus` sweeps press everythi
 per loaded view of every project (an editor tab's buffer, a diff's right side, a
 merge's result) with `{project, group, tab, kind, path, document, lines,
 textBytes, undoHistory, layoutCache, highlightTokens, highlightStates,
-caretCaches}` in bytes. Views of one buffer share a `document` number, and the
+caretCaches, diff}` in bytes (`diff`: a diff tab's left text, its row and
+presentation tables and its wrap layout). Views of one buffer share a `document` number, and the
 text and the undo history are counted on the first of them only. It is what the
 editor itself accounts for; the soak's leak finding saves it
 (`memory-views.json`) beside the process's own figures, so the difference is

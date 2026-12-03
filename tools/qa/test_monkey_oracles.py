@@ -1702,6 +1702,37 @@ class ResourceBudgetTests(unittest.TestCase):
                           "the app's children grew by 49 over the run (2 -> 51; budget 48)"])
         self.assertEqual(self.check({"fds": 1000}, reported={"fds"}), [], "once per run")
 
+    def test_memory_the_open_views_account_for_is_not_a_leak(self):
+        totals = {"documents": 3, "textBytes": 50 << 20, "diff": 400 << 20, "layoutCache": 62 << 20}
+        held_kb = (512 << 20) // 1024
+        with mock.patch.object(monkey_oracles.ResourceOracle, "open_views_kb", return_value=held_kb):
+            self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_000 + held_kb}), [])
+            self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_000 + held_kb + 1}),
+                             [f"the app's rss_kb grew by {1_500_000 + held_kb + 1} over the run "
+                              f"(100000 -> {100_000 + 1_500_000 + held_kb + 1}; budget 1500000, "
+                              f"plus {held_kb} its open views account for)"])
+            self.assertEqual(self.check({"fds": 50 + 257}),
+                             ["the app's fds grew by 257 over the run (50 -> 307; budget 256)"],
+                             "what the views hold is memory, not descriptors")
+        app = mock.Mock()
+        app.query.return_value = {"views": [], "totals": totals}
+        self.assertEqual(monkey_oracles.ResourceOracle(app).open_views_kb(), held_kb, "the totals, less the count")
+        app.query.assert_called_once_with("memory")
+        app.query.return_value = {}
+        self.assertEqual(monkey_oracles.ResourceOracle(app).open_views_kb(), 0, "a binary without the query")
+        app.query.side_effect = RuntimeError("busy")
+        self.assertEqual(monkey_oracles.ResourceOracle(app).open_views_kb(), 0, "an app that does not answer")
+
+    def test_the_views_are_asked_only_once_the_budget_is_passed(self):
+        with mock.patch.object(monkey_oracles.ResourceOracle, "open_views_kb", return_value=0) as asked:
+            self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_000}), [])
+            asked.assert_not_called()
+            self.assertEqual(len(self.check({"rss_kb": 100_000 + 1_500_001})), 1)
+            asked.assert_called_once()
+            asked.reset_mock()
+            self.assertEqual(self.check({"rss_kb": 9_000_000}, reported={"rss_kb"}), [])
+            asked.assert_not_called()
+
     def test_open_terminal_panes_are_allowed_what_they_hold(self):
         self.assertEqual(self.check({"fds": 50 + 256 + 40, "panes": 10}), [])
         self.assertEqual(self.check({"fds": 50 + 256 + 41, "panes": 10}),

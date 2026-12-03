@@ -34,6 +34,9 @@ class DiffWrapLayout {
   };
 
   bool active() const { return active_; }
+  std::size_t ApproximateResidentBytes() const {
+    return rows_.capacity() * sizeof(DiffWrapRow) + first_row_.capacity() * sizeof(std::uint32_t);
+  }
   std::size_t built_left_columns() const { return built_left_columns_; }
   std::size_t built_right_columns() const { return built_right_columns_; }
 

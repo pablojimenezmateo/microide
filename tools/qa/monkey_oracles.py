@@ -1307,15 +1307,34 @@ class ResourceOracle:
         for name, budget in budgets.items():
             grown = sample[name] - self.baseline[name]
             held = self.PER_PANE[name] * opened
-            if grown - held > budget and name not in self.reported:
-                self.reported.add(name)
-                if not self.evidence and self.pid is not None:
-                    self.evidence = self._what_it_holds(self.pid)
-                out.append(("leak", f"the app's {name} grew by {grown} over the run "
-                                    f"({self.baseline[name]} -> {sample[name]}; budget {budget}"
-                                    + (f", plus {held} for {opened} more open terminal pane(s)" if held else "")
-                                    + ")"))
+            if grown - held <= budget or name in self.reported:
+                continue
+            # Asked only once the budget is passed: the answer walks every view.
+            views = self.open_views_kb() if name == "rss_kb" else 0
+            if grown - held - views <= budget:
+                continue
+            self.reported.add(name)
+            if not self.evidence and self.pid is not None:
+                self.evidence = self._what_it_holds(self.pid)
+            out.append(("leak", f"the app's {name} grew by {grown} over the run "
+                                f"({self.baseline[name]} -> {sample[name]}; budget {budget}"
+                                + (f", plus {held} for {opened} more open terminal pane(s)" if held else "")
+                                + (f", plus {views} its open views account for" if views else "")
+                                + ")"))
         return out
+
+    def open_views_kb(self) -> int:
+        """What the app accounts to its open views (the `memory` query's totals:
+        text, undo history, caches, a diff's tables), in kB. Memory in use for
+        what is open is not a leak: two diffs of a 50 MB file held 2.2 GB, all of
+        it given back when they closed, and were filed as one 38 times (soak
+        e53948e728c8). A binary without the query, or one that does not answer,
+        accounts for nothing and the budget stands."""
+        try:
+            totals = self.app.query("memory").get("totals") or {}
+            return sum(int(value) for key, value in totals.items() if key != "documents") // 1024
+        except Exception:  # noqa: BLE001 - no answer, or not this query's: nothing accounted
+            return 0
 
 
 def latency_subject(what: str) -> str:
