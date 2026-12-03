@@ -238,14 +238,17 @@ bool WorkspaceTree::ListGitRepository(const std::filesystem::path& dir,
       if (pathspecs.empty() && !nested_untracked && depth < kMaxSubmoduleDepth) {
         std::error_code ec;
         const std::filesystem::path checkout = dir / std::string(path);
-        if (std::filesystem::is_directory(std::filesystem::symlink_status(checkout, ec)) &&
-            std::filesystem::exists(std::filesystem::symlink_status(checkout / ".git", ec))) {
-          submodule_roots_.push_back(full);
-          out.push_back(full);
-          if (!ListGitRepository(checkout, {}, depth + 1, out, error, full)) {
-            return false;
+        if (std::filesystem::is_directory(std::filesystem::symlink_status(checkout, ec))) {
+          if (!std::filesystem::exists(std::filesystem::symlink_status(checkout / ".git", ec))) {
+            unpopulated_gitlinks_.push_back(full);
+          } else {
+            submodule_roots_.push_back(full);
+            out.push_back(full);
+            if (!ListGitRepository(checkout, {}, depth + 1, out, error, full)) {
+              return false;
+            }
+            continue;
           }
-          continue;
         }
       }
       out.push_back(std::move(full));
@@ -263,6 +266,7 @@ std::optional<std::vector<std::string>> WorkspaceTree::ContentSet(bool* git, std
          project::GitAvailability::Repository;
   if (*git) {
     submodule_roots_.clear();
+    unpopulated_gitlinks_.clear();
     if (!ListGitRepository(root_, {}, 0, paths, error)) {
       return std::nullopt;
     }
@@ -729,6 +733,30 @@ void WorkspaceTree::PublishCountsLocked() {
   hashed_files_.store(cache_.size(), std::memory_order_relaxed);
 }
 
+bool WorkspaceTree::ListSubmodulesCheckedOutSince(const std::vector<std::string>& candidates,
+                                                  std::vector<std::string>& admitted, std::string* error) {
+  for (auto gitlink = unpopulated_gitlinks_.begin(); gitlink != unpopulated_gitlinks_.end();) {
+    const bool touched = std::any_of(candidates.begin(), candidates.end(), [&](const std::string& path) {
+      return path.size() > gitlink->size() && path.compare(0, gitlink->size(), *gitlink) == 0 &&
+             path[gitlink->size()] == '/';
+    });
+    std::error_code ec;
+    if (!touched || !std::filesystem::exists(std::filesystem::symlink_status(root_ / *gitlink / ".git", ec))) {
+      ++gitlink;
+      continue;
+    }
+    const std::string root = std::move(*gitlink);
+    gitlink = unpopulated_gitlinks_.erase(gitlink);
+    submodule_roots_.push_back(root);
+    admitted.push_back(root);
+    if (!ListGitRepository(root_ / root, {}, 1, admitted, error, root)) {
+      return false;
+    }
+  }
+  std::sort(submodule_roots_.begin(), submodule_roots_.end());
+  return true;
+}
+
 std::optional<std::vector<std::string>> WorkspaceTree::AdmitCandidates(
     const std::vector<std::string>& candidates, std::string* error) {
   std::vector<std::string> admitted;
@@ -749,6 +777,9 @@ std::optional<std::vector<std::string>> WorkspaceTree::AdmitCandidates(
       }
     }
     return admitted;
+  }
+  if (!ListSubmodulesCheckedOutSince(candidates, admitted, error)) {
+    return std::nullopt;
   }
   std::map<std::string, std::vector<std::string>> by_owner;
   for (const std::string& path : candidates) {

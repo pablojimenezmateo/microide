@@ -393,6 +393,44 @@ void TestWorkspaceTreeDescendsIntoSubmodules() {
          "the submodule's repository admits its new file and refuses its ignored one");
 }
 
+void TestWorkspaceTreeAdmitsASubmoduleCheckedOutAfterItWasListed() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  InitializeGitRepo(root);
+  WriteFile(root / "top.c", "top");
+  const std::filesystem::path sub = root / "vendor/lib";
+  InitializeGitRepo(sub);
+  WriteFile(sub / "lib.c", "lib");
+  CommitAll(sub, "sub", "submodule");
+  CommitAll(root, "init", "with gitlink");
+  const std::filesystem::path parked = temp.path() / "parked";
+  std::filesystem::rename(sub, parked);
+  std::filesystem::create_directories(sub);
+  WorkspaceTree tree(root, WorkspaceTree::Options{.racy_window_ns = 0});
+  std::string error;
+  const auto manifest = tree.BuildManifest(&error);
+  Expect(manifest.has_value(), "a tree with an emptied submodule builds: " + error);
+  Expect(Find(*manifest, "top.c") != nullptr && Find(*manifest, "vendor/lib/lib.c") == nullptr,
+         "an emptied submodule lists none of its files");
+
+  std::filesystem::remove(sub);
+  std::filesystem::rename(parked, sub);
+  const auto updated = tree.UpdateManifest(
+      WorkspaceTree::Changes{.touched = {"vendor/lib/.git", "vendor/lib/lib.c"}}, &error);
+  Expect(updated.has_value() && !tree.last_update_relisted(), "an incremental update: " + error);
+  Expect(updated.has_value() && Find(*updated, "vendor/lib/lib.c") != nullptr,
+         "a submodule checked out after the listing admits its files");
+  const ManifestRow* link = updated.has_value() ? Find(*updated, "vendor/lib") : nullptr;
+  Expect(link != nullptr && link->kind == ManifestEntryKind::Submodule,
+         "and its gitlink row says it is a submodule again");
+
+  WriteFile(sub / "more.c", "more");
+  const auto later =
+      tree.UpdateManifest(WorkspaceTree::Changes{.touched = {"vendor/lib/more.c"}}, &error);
+  Expect(later.has_value() && Find(*later, "vendor/lib/more.c") != nullptr,
+         "and its own repository is asked about what changes inside it afterwards");
+}
+
 void TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "repo";
@@ -494,6 +532,8 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
           TestWorkspaceTreeDoesNotTrustARacyCacheEntry);
   AddTest(tests, "WorkspaceTree/Symlinks", TestWorkspaceTreeSymlinks);
   AddTest(tests, "WorkspaceTree/DescendsIntoSubmodules", TestWorkspaceTreeDescendsIntoSubmodules);
+  AddTest(tests, "WorkspaceTree/AdmitsASubmoduleCheckedOutAfterItWasListed",
+          TestWorkspaceTreeAdmitsASubmoduleCheckedOutAfterItWasListed);
   AddTest(tests, "WorkspaceTree/RelistsWhenOnlyTheIndexMoved", TestWorkspaceTreeRelistsWhenOnlyTheIndexMoved);
   AddTest(tests, "WorkspaceWatch/PollsTrackedFilesItsFilterPrunes",
           TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes);

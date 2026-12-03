@@ -86,6 +86,8 @@ class WorkspaceTree {
   std::optional<std::vector<project::remote::ManifestRow>> RowsFor(
       std::vector<std::string> paths, int root_fd, const std::function<bool()>& cancelled,
       std::string* error, std::unordered_map<std::string, CacheEntry>& out_cache);
+  bool ListSubmodulesCheckedOutSince(const std::vector<std::string>& candidates, std::vector<std::string>& admitted,
+                                     std::string* error);
   std::optional<std::vector<std::string>> AdmitCandidates(const std::vector<std::string>& candidates,
                                                           std::string* error);
   bool ListGitRepository(const std::filesystem::path& dir,
@@ -108,6 +110,7 @@ class WorkspaceTree {
       std::make_shared<const std::vector<project::remote::ManifestRow>>();
   bool last_git_ = false;
   std::vector<std::string> submodule_roots_;
+  std::vector<std::string> unpopulated_gitlinks_;
   std::vector<std::string> unwatched_members_;
   std::unordered_map<std::string, std::vector<std::string>> link_followers_;
   bool built_ = false;
