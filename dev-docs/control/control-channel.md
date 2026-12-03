@@ -169,7 +169,7 @@ Query verbs: `debug-state`, `breakpoints`, `function-breakpoints`,
 `exception-filters`, `tabs`, `projects`, `status`, `launch-configs`, `adapters`,
 `editor`, `commands`, `terminals`, `terminal-output`, `notifications`,
 `keybindings`, `settings`, `ui`, `buffer`, `documents`, `output`, `action-counts`, `hit-test`,
-`surface`, `persistence`, `compare`, `idle`, `crash-points`, `invariants`, `code-coverage`. `ControlQueryVerbs()` is the one list: the dispatcher refuses a verb
+`surface`, `persistence`, `compare`, `idle`, `crash-points`, `invariants`, `code-coverage`, `memory`. `ControlQueryVerbs()` is the one list: the dispatcher refuses a verb
 missing from it, and a test asks every listed verb.
 
 **What the structure must hold (`invariants`).** `{ok, violations: [{rule, detail}],
@@ -349,6 +349,16 @@ whether it was rejected. A `menu-item:` row also carries the `command` it runs.
 With `MICROIDE_QA_ACTION_DRY_RUN=1` at startup every key-, menu- and
 pointer-driven action records its receipt and runs nothing (control commands still
 run), which is how `tools/qa`'s `keys` and `context-menus` sweeps press everything.
+
+**What the open views hold (`memory`).** `{views: [...], totals: {...}}`: one row
+per loaded view of every project (an editor tab's buffer, a diff's right side, a
+merge's result) with `{project, group, tab, kind, path, document, lines,
+textBytes, undoHistory, layoutCache, highlightTokens, highlightStates,
+caretCaches}` in bytes. Views of one buffer share a `document` number, and the
+text and the undo history are counted on the first of them only. It is what the
+editor itself accounts for; the soak's leak finding saves it
+(`memory-views.json`) beside the process's own figures, so the difference is
+what something else holds.
 
 **What is open, and what a save would write (`documents`).** One row per open
 file buffer in the current project, however many tabs show it: `{path, title,

@@ -27,6 +27,7 @@
 #include "util/StringUtil.h"
 #include "workspace/control/ControlCompareQuery.h"
 #include "workspace/control/ControlInvariantsQuery.h"
+#include "workspace/control/ControlMemoryQuery.h"
 #include "workspace/control/ControlProtocol.h"
 #include "workspace/WorkspaceTerminalSelection.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
@@ -389,6 +390,12 @@ util::JsonValue ControlChannelService::HandleQuery(const std::string& verb,
   }
   if (verb == "documents") {
     return BuildDocuments(args);
+  }
+  if (verb == "memory") {
+    return context_ != nullptr ? BuildControlMemoryJson(*context_) : util::JsonValue(util::JsonObject{});
+  }
+  if (verb == "memory") {
+    return context_ != nullptr ? BuildControlMemoryJson(*context_) : util::JsonValue(util::JsonObject{});
   }
   if (verb == "surface") {
     return BuildSurface();

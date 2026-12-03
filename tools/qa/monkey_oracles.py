@@ -1214,6 +1214,17 @@ class ResourceOracle:
                 continue
         return targets
 
+    def _memory_views(self) -> str:  # pragma: no mutate
+        """`memory-views.json`: what the app accounts to each open view (the
+        `memory` query: text, undo history, layout and highlight caches) and
+        their totals. A leak finding held 2.5 GB of heap for 100 MB of open
+        documents (soak e53948e728c8) with nothing saying whether the documents'
+        own caches and histories were that heap or something else held it."""
+        try:
+            return json.dumps(self.app.query("memory"), indent=1, sort_keys=True)
+        except Exception as error:  # noqa: BLE001 - evidence, never the finding's failure
+            return json.dumps({"error": str(error)})
+
     def _what_it_holds(self, pid: int) -> dict[str, bytes]:
         pids = self._child_pids(pid)
         children = [child for child in map(self._read_child, pids) if child is not None]
@@ -1221,7 +1232,8 @@ class ResourceOracle:
                "fds.txt": self.fds_report(self._fd_targets(pid)).encode(),
                "threads.txt": self.threads_report(self._thread_names(pid), self.baseline_threads).encode(),
                "memory.txt": self._memory(pid).encode(),
-               "memory-contents.txt": self._memory_contents(pid).encode()}
+               "memory-contents.txt": self._memory_contents(pid).encode(),
+               "memory-views.json": self._memory_views().encode()}
         work = getattr(self.app, "work", None)
         logs = sorted(Path(work).glob("microide*.log"), key=lambda p: p.stat().st_mtime) if work else []
         log_text = ""

@@ -469,6 +469,35 @@ void TestDocumentsQueryHashesWhatASaveWrites() {
   }
 }
 
+void TestMemoryQueryAccountsEachOpenViewOnce() {
+  UiFixture fixture;
+  WriteFile(fixture.root / "big.txt", std::string(64 * 1024, 'x') + "\n");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "big.txt");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "type \"y\""), "an edit, for an undo entry");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "a second view of the same buffer");
+  const util::JsonValue memory = TestAccess::ControlQuery(fixture.shell, "memory");
+  std::int64_t views = 0;
+  std::int64_t text = 0;
+  std::int64_t undo = 0;
+  std::int64_t document = -1;
+  for (const util::JsonValue& view : memory["views"].AsArray()) {
+    if (!view["path"].AsString().ends_with("big.txt")) {
+      continue;
+    }
+    ++views;
+    text += view["textBytes"].AsInt();
+    undo += view["undoHistory"].AsInt();
+    Expect(document < 0 || document == view["document"].AsInt(), "two views of one buffer share its document number");
+    document = view["document"].AsInt();
+  }
+  Expect(views == 2, "both views of the buffer are listed: " + std::to_string(views));
+  Expect(text >= 64 * 1024 && text < 2 * 64 * 1024,
+         "the buffer's text is counted once, not once per view: " + std::to_string(text));
+  Expect(undo > 0, "the edit's undo history is accounted: " + std::to_string(undo));
+  Expect(memory["totals"]["textBytes"].AsInt() >= text && memory["totals"]["undoHistory"].AsInt() >= undo,
+         "the totals carry what the rows do");
+}
+
 void TestDocumentsQueryHashesADocumentOncePerContent() {
   UiFixture fixture;
   WriteFile(fixture.root / "big.txt", std::string(64 * 1024, 'x') + "\n");
@@ -1129,6 +1158,7 @@ void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlUiQuery/InvariantsQueryHoldsAndNamesBrokenRules",
           TestInvariantsQueryHoldsAndNamesBrokenRules);
   AddTest(tests, "ControlUiQuery/DocumentsQueryHashesWhatASaveWrites", TestDocumentsQueryHashesWhatASaveWrites);
+  AddTest(tests, "ControlUiQuery/MemoryQueryAccountsEachOpenViewOnce", TestMemoryQueryAccountsEachOpenViewOnce);
   AddTest(tests, "ControlUiQuery/DocumentsQueryHashesADocumentOncePerContent",
           TestDocumentsQueryHashesADocumentOncePerContent);
   AddTest(tests, "ControlUiQuery/DocumentsQueryListsAFileOpenOnlyInADiff", TestDocumentsQueryListsAFileOpenOnlyInADiff);

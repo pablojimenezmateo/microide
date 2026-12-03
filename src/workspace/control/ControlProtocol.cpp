@@ -6,7 +6,7 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr std::array<std::string_view, 29> kQueryVerbs = {
+constexpr std::array<std::string_view, 30> kQueryVerbs = {
     "debug-state",     "breakpoints",   "function-breakpoints", "exception-filters",
     "tabs",            "projects",      "status",               "launch-configs",
     "adapters",        "editor",        "commands",             "terminals",
@@ -14,7 +14,7 @@ constexpr std::array<std::string_view, 29> kQueryVerbs = {
     "ui",              "buffer",        "documents",            "output",
     "action-counts",   "hit-test",      "surface",              "persistence",
     "compare",         "idle",          "crash-points",         "invariants",
-    "code-coverage",
+    "code-coverage",   "memory",
 };
 
 }
