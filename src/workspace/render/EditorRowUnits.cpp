@@ -194,6 +194,10 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
     ForRangeLines(by_line, *inputs.active_search_match,
                   [&](std::size_t row, std::uint64_t from, std::uint64_t to) { fold_into(row, 0xF1, from, to); });
   }
+  if (inputs.find_scope.has_value()) {
+    ForRangeLines(by_line, *inputs.find_scope,
+                  [&](std::size_t row, std::uint64_t from, std::uint64_t to) { fold_into(row, 0xF5, from, to); });
+  }
   if (inputs.blame != nullptr && inputs.blame->visible) {
     for (const editor::EditorBlameLine& blame : inputs.blame->lines) {
       const std::uint64_t text = util::Fnv1aBytes(util::kFnv1aOffsetBasis, blame.text);

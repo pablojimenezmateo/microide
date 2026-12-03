@@ -737,6 +737,29 @@ void TestFindWidgetReplaceRepaintsTheDirtyTab() {
          "Replace All should replace both matches");
 }
 
+void TestRowsRepaintWhenTheFindScopeMovesOverThem() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("scope.txt", "total one\ntotal two\ntotal three\ntotal four\ntotal five\ntotal six\n");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_F, SDL_KMOD_CTRL), TextInputEvent("zz")}),
+                      "Ctrl+F and a query that matches nothing");
+  workspace::BufferSearchState& search =
+      TestAccess::CurrentProjectState(fixture.shell).overlay.workflow.buffer_search;
+  workspace::RenderInvalidation nothing;
+  nothing.rects.push_back(SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f});
+  search.scope = workspace::BufferSearchState::Scope{
+      .range = editor::SelectionRange{.start = {.line = 0, .column = 0}, .end = {.line = 1, .column = 5}},
+      .document = viewport.document_identity(),
+      .content_revision = viewport.content_revision()};
+  fixture.ExpectFresh(nothing, "a find scope over the first two rows");
+  search.scope->range.end = editor::TextPosition{.line = 4, .column = 3};
+  fixture.ExpectFresh(nothing, "the find scope grown over three more rows");
+  search.scope->range.start = editor::TextPosition{.line = 3, .column = 2};
+  fixture.ExpectFresh(nothing, "the find scope leaving the rows it started on");
+}
+
 void TestBannerReloadRepaintsTheCleanTab() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -10104,6 +10127,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestADeeplyIndentedTreeRowKeepsItsLabelInsideTheRow);
   AddTest(tests, "QaFlowRegression/ACaretMoveThatScrollsTheMergePanesRepaintsThemAll",
           TestACaretMoveThatScrollsTheMergePanesRepaintsThemAll);
+  AddTest(tests, "QaFlowRegression/RowsRepaintWhenTheFindScopeMovesOverThem",
+          TestRowsRepaintWhenTheFindScopeMovesOverThem);
   AddTest(tests, "QaFlowRegression/RowsInsideADiagnosticRepaintWhenItsRangeChangesShape",
           TestRowsInsideADiagnosticRepaintWhenItsRangeChangesShape);
   AddTest(tests, "QaFlowRegression/EditorRowsRecolourWhenACommentOpensAboveThem",

@@ -1596,6 +1596,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .folds = folds,
       .fold_marks = paint.view_model.fold_gutter_marks,
       .active_search_match = focused ? ActiveBufferSearchMatch() : std::nullopt,
+      .find_scope = paint.find_scope,
       .blame = paint.blame,
   };
   AppendEditorRowUnits(inputs, frame_state_.editor_row_keys, units);
