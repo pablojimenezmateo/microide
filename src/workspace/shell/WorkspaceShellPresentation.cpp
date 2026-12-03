@@ -119,12 +119,7 @@ std::string WorkspaceShell::ProjectTabDisplayTitle(std::size_t index) const {
   }
   const project::ProjectId& id = context_.ProjectCatalogId(index);
   const std::string label = id.empty() ? "Welcome" : id.Label();
-  std::string title = HasDirtyEditorTabForProject(index) ? "*" + label : label;
-  if (const ProjectWorkspaceState* project = BackgroundProjectEntry(context_, index);
-      project != nullptr && TerminalPanelService::HasUnseenTerminalActivity(*project)) {
-    title += " \xe2\x80\xa2";
-  }
-  return title;
+  return HasDirtyEditorTabForProject(index) ? "*" + label : label;
 }
 
 std::string WorkspaceShell::ProjectTabTooltipLabel(std::size_t index) const {

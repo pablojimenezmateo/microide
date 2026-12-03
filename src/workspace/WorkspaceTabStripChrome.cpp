@@ -141,6 +141,8 @@ WorkspaceTabStripChrome::RefreshProjectStripSources() const {
         .secondary_title = std::move(secondary_title),
         .remote_state = remote_state,
         .needs_you = project != nullptr && TerminalTabsNeedYou(project->terminal_tabs),
+        .unseen_activity =
+            !is_active_project && project != nullptr && TerminalPanelService::HasUnseenTerminalActivity(*project),
     });
   }
   ++sources.version;

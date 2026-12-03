@@ -3014,15 +3014,21 @@ void TestWorkspaceShellTerminalNotificationToastsFromABackgroundProject() {
   }
   Expect(!toast.empty(), "a background project's terminal notification toasts at once");
   Expect(toast.find("alpha") != std::string::npos, "and names the project it came from: " + toast);
-  Expect(WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0) == "alpha \xe2\x80\xa2",
-         "alpha's project tab is marked: " + WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0));
+  const auto alpha_tab = WorkspaceShellTestAccess::VisibleProjectTab(shell, 0);
+  Expect(alpha_tab.has_value() && alpha_tab->activity_dot && !alpha_tab->bell_mark,
+         "alpha's project tab is marked with the activity dot by its close button");
+  Expect(WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0) == "alpha",
+         "not with a glyph in its name, where it read as a second ' · ' before a remote host: " +
+             WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0));
   Expect(WorkspaceShellTestAccess::ProjectTabTooltipLabel(shell, 0).find("A terminal printed or rang") !=
              std::string::npos,
          "and its tooltip says why");
-  Expect(WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 1) == "beta", "the front project is not");
+  const auto beta_tab = WorkspaceShellTestAccess::VisibleProjectTab(shell, 1);
+  Expect(beta_tab.has_value() && !beta_tab->activity_dot, "the front project is not");
 
   Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to alpha");
-  Expect(WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0) == "alpha",
+  const auto alpha_in_front = WorkspaceShellTestAccess::VisibleProjectTab(shell, 0);
+  Expect(alpha_in_front.has_value() && !alpha_in_front->activity_dot,
          "in front, its terminal tab carries the mark instead");
   Expect(WorkspaceShellTestAccess::TerminalTabHasUnseenBell(shell, 0),
          "its terminal tab carries the mark back to the front");
