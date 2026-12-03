@@ -479,6 +479,7 @@ class LspClient {
   void Shutdown();
 
   bool IsShutdownComplete() const;
+  bool DrainRetired();
 
  private:
   struct Impl;

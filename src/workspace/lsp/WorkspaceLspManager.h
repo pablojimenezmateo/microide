@@ -89,7 +89,8 @@ class LspManager {
   ServerEntry* ResolveEntry(const std::string& language_id);
   const ServerEntry* ResolveEntry(const std::string& language_id) const;
   LspClient* EnsureStarted(ServerEntry& entry);
-  void CollectRetiredClients();
+  enum class RetiredCallbacks { Leave, Deliver };
+  void CollectRetiredClients(RetiredCallbacks callbacks = RetiredCallbacks::Leave);
 };
 
 }

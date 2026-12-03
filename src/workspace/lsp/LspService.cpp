@@ -1276,8 +1276,7 @@ void LspService::DrainRetiringClients() {
     if (*read_it == nullptr) {
       continue;
     }
-    (*read_it)->DrainCallbacks();
-    if ((*read_it)->IsShutdownComplete()) {
+    if ((*read_it)->DrainRetired()) {
       (*read_it)->Shutdown();
       continue;
     }

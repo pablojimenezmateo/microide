@@ -241,12 +241,7 @@ void LspManager::DrainCallbacks() {
       entry.client->DrainCallbacks();
     }
   }
-  for (auto& client : retiring_clients_) {
-    if (client != nullptr) {
-      client->DrainCallbacks();
-    }
-  }
-  CollectRetiredClients();
+  CollectRetiredClients(RetiredCallbacks::Deliver);
 }
 
 bool LspManager::IsServerRunning(const std::string& language_id) const {
@@ -330,10 +325,11 @@ bool LspManager::InstallTestClientIntoExistingForTesting(const std::string& lang
   return true;
 }
 
-void LspManager::CollectRetiredClients() {
+void LspManager::CollectRetiredClients(RetiredCallbacks callbacks) {
   auto write_it = retiring_clients_.begin();
   for (auto read_it = retiring_clients_.begin(); read_it != retiring_clients_.end(); ++read_it) {
-    if (*read_it != nullptr && (*read_it)->IsShutdownComplete()) {
+    if (*read_it != nullptr && (callbacks == RetiredCallbacks::Deliver ? (*read_it)->DrainRetired()
+                                                                        : (*read_it)->IsShutdownComplete())) {
       (*read_it)->Shutdown();
       continue;
     }

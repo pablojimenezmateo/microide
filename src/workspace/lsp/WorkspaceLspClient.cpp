@@ -316,6 +316,12 @@ void LspClient::Shutdown() {
 
 bool LspClient::IsShutdownComplete() const { return impl_->IsShutdownComplete(); }
 
+bool LspClient::DrainRetired() {
+  const bool ended = impl_->IsShutdownComplete();
+  DrainCallbacks();
+  return ended;
+}
+
 void LspClient::SetMaxQueuedBytesForTesting(std::size_t bytes) {
   std::lock_guard lock(impl_->send_mutex);
   impl_->max_queued_bytes_ = bytes;

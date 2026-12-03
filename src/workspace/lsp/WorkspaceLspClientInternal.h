@@ -211,9 +211,8 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
   }
 
   void ResetProtocolState() {
+    FailPendingRequests(false);
     std::lock_guard lock(mutex);
-    pending_requests.clear();
-    main_mailbox.Clear();
     document_versions.clear();
     retired_document_versions.clear();
     shutdown_response_received = false;

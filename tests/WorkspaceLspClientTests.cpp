@@ -430,6 +430,39 @@ time.sleep(10)
   Expect(client.IsShutdownComplete(), "pre-init server shutdown should complete after explicit wait");
 }
 
+void TestWorkspaceLspClientShutdownAnswersTheRequestsStillPending() {
+  TemporaryDirectory temp_dir;
+  const auto marker_path = temp_dir.path() / "pending.txt";
+  const auto server_path = temp_dir.path() / "server.py";
+  WriteFile(
+      server_path,
+      std::string(R"py(import pathlib
+import sys
+import time
+
+pathlib.Path(sys.argv[1]).write_text("started\n", encoding="utf-8")
+time.sleep(10)
+)py"));
+
+  LspClient client;
+  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
+                      "file:///tmp", "python"),
+         "the silent server should start");
+  for (int attempt = 0; attempt < 100 && !std::filesystem::exists(marker_path); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  int answers = 0;
+  bool answered_by_the_server = true;
+  client.RequestHoverAsync("file:///tmp/a.py", LspClient::Position{0, 0}, [&](LspResult<util::JsonValue> result) {
+    ++answers;
+    answered_by_the_server = result.answered();
+  });
+  client.Shutdown();
+  Expect(client.DrainRetired(), "a client whose shutdown has completed reports it with its last drain");
+  Expect(answers == 1 && !answered_by_the_server,
+         "a request still pending when the session ends is told once that the server did not answer");
+}
+
 void TestWorkspaceLspClientReadinessSnapshotTracksProgress() {
 
   TemporaryDirectory temp_dir;
@@ -2542,6 +2575,8 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestWorkspaceLspClientShutdownClosesStdinAfterExitNotification);
   AddTest(tests, "WorkspaceLspClient/BeginShutdownCancelsPreInitServerImmediately",
           TestWorkspaceLspClientBeginShutdownCancelsPreInitServerImmediately);
+  AddTest(tests, "WorkspaceLspClient/ShutdownAnswersTheRequestsStillPending",
+          TestWorkspaceLspClientShutdownAnswersTheRequestsStillPending);
   AddTest(tests, "WorkspaceLspClient/ReadinessSnapshotTracksProgress",
           TestWorkspaceLspClientReadinessSnapshotTracksProgress);
   AddTest(tests, "WorkspaceLspClient/DidOpenQueuedBeforeInitializeStillDeliversFullText",
