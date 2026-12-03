@@ -55,6 +55,7 @@ SingleLineSnapshot SingleLineEditor::Snapshot() const {
 }
 
 void SingleLineEditor::SetText(std::string text) {
+  (void)util::TruncateUtf8ToByteBudget(text, kMaxBytes);
   if (text.find_first_of("\r\n") != std::string::npos) {
     text = CollapseLineBreaksToSpaces(text);
   }
@@ -64,6 +65,7 @@ void SingleLineEditor::SetText(std::string text) {
 }
 
 void SingleLineEditor::Append(std::string text) {
+  (void)util::TruncateUtf8ToByteBudget(text, kMaxBytes - std::min(kMaxBytes, text_.size()));
   if (text.empty()) {
     return;
   }
@@ -120,6 +122,10 @@ std::string SingleLineEditor::SelectedText() const {
 }
 
 bool SingleLineEditor::Insert(std::string_view input) {
+  Normalize();
+  const auto selection = Selection();
+  const std::size_t kept = text_.size() - (selection.has_value() ? selection->end - selection->start : 0);
+  input = input.substr(0, util::Utf8ByteBudgetPrefixLength(input, kMaxBytes - std::min(kMaxBytes, kept)));
   if (input.empty()) {
     return false;
   }

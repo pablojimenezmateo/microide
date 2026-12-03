@@ -20,6 +20,8 @@ struct SingleLineSnapshot {
 
 class SingleLineEditor {
  public:
+  static constexpr std::size_t kMaxBytes = 64 * 1024;
+
   SingleLineEditor() = default;
   explicit SingleLineEditor(std::string text);
 

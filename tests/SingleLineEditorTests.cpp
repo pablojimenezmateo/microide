@@ -7,6 +7,7 @@
 
 #include "editor/SingleLineEditor.h"
 #include "editor/SingleLineKeyHandler.h"
+#include "util/StringUtil.h"
 
 namespace microide::tests {
 namespace {
@@ -64,6 +65,35 @@ void TestSingleLineEditorExtendSelectionToAnchorsAtTheCaret() {
   editor.SetCaret(0);
   editor.ExtendSelectionTo(3);
   Expect(editor.Insert("Y") && editor.text() == "Yg me", "typing replaces a dragged selection (" + editor.text() + ")");
+}
+
+void TestSingleLineEditorHoldsNoMoreThanItsLimit() {
+  using microide::editor::SingleLineEditor;
+  const std::string huge = [] {
+    std::string text;
+    while (text.size() < 4 * SingleLineEditor::kMaxBytes) {
+      text += "f\xC3\xBC" "nfzig megabytes\n";
+    }
+    return text;
+  }();
+  SingleLineEditor pasted;
+  Expect(pasted.Paste(huge), "a paste far over the limit inserts what fits");
+  Expect(pasted.text().size() <= SingleLineEditor::kMaxBytes && pasted.text().size() > SingleLineEditor::kMaxBytes - 64,
+         "and stops at the limit: " + std::to_string(pasted.text().size()));
+  Expect(microide::util::IsValidUtf8(pasted.text()), "on a character boundary");
+  Expect(pasted.text().find('\n') == std::string::npos, "with its line breaks collapsed as ever");
+
+  SingleLineEditor set;
+  set.SetText(huge);
+  Expect(set.text().size() <= SingleLineEditor::kMaxBytes, "text set from a huge selection is held to the limit too");
+
+  SingleLineEditor full(std::string(SingleLineEditor::kMaxBytes, 'a'));
+  Expect(!full.Insert("b") && full.text().size() == SingleLineEditor::kMaxBytes,
+         "a full field takes no more and keeps what it has");
+  full.Append("b");
+  Expect(full.text().size() == SingleLineEditor::kMaxBytes, "nor by appending");
+  full.SelectAll();
+  Expect(full.Insert("replaced") && full.text() == "replaced", "typing over a selection has the selection's room");
 }
 
 void TestSingleLineEditorSupportsSelectAllCopyCutPaste() {
@@ -295,6 +325,7 @@ void RegisterSingleLineEditorTests(std::vector<TestCase>& tests) {
           TestSingleLineEditorWordStepOverSelectionMovesFromTheCaret);
   AddTest(tests, "SingleLineEditor/SupportsMovementAndSelectionInvariants",
           TestSingleLineEditorSupportsMovementAndSelectionInvariants);
+  AddTest(tests, "SingleLineEditor/HoldsNoMoreThanItsLimit", TestSingleLineEditorHoldsNoMoreThanItsLimit);
   AddTest(tests, "SingleLineEditor/SupportsSelectAllCopyCutPaste",
           TestSingleLineEditorSupportsSelectAllCopyCutPaste);
   AddTest(tests, "SingleLineEditor/StripsLineBreaksOnInsert",
