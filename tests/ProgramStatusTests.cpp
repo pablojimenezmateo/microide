@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <thread>
 #include <string_view>
@@ -59,6 +60,12 @@ const ProgramStatusRecord* AsRecord(const ProgramStatusCommand& command) {
   return std::get_if<ProgramStatusRecord>(&command);
 }
 
+std::optional<ProgramStatusRecord> RecordOf(std::string_view payload) {
+  const ProgramStatusCommand command = ParseProgramStatus(payload);
+  const ProgramStatusRecord* record = AsRecord(command);
+  return record != nullptr ? std::optional<ProgramStatusRecord>(*record) : std::nullopt;
+}
+
 bool Ignored(std::string_view payload) {
   return std::holds_alternative<ProgramStatusIgnored>(ParseProgramStatus(payload));
 }
@@ -88,27 +95,27 @@ void TestQueryAndClear() {
 }
 
 void TestMalformedPairsAreSkippedAndBadReportsDropped() {
-  const auto* skipped = AsRecord(ParseProgramStatus("junk:state=working: app = cargo :bad key=x:x=a b"));
-  Expect(skipped != nullptr && skipped->app == "cargo", "pairs without '=' or with bad keys/values are skipped");
-  const auto* repeated = AsRecord(ParseProgramStatus("state=idle:state=done:future=1"));
-  Expect(repeated != nullptr && repeated->state == ProgramState::Done, "the last repeat wins, unknown keys ignored");
+  const std::optional<ProgramStatusRecord> skipped = RecordOf("junk:state=working: app = cargo :bad key=x:x=a b");
+  Expect(skipped.has_value() && skipped->app == "cargo", "pairs without '=' or with bad keys/values are skipped");
+  const std::optional<ProgramStatusRecord> repeated = RecordOf("state=idle:state=done:future=1");
+  Expect(repeated.has_value() && repeated->state == ProgramState::Done, "the last repeat wins, unknown keys ignored");
   Expect(Ignored("app=x"), "no state");
   Expect(Ignored("state=sleeping"), "unknown state");
   Expect(Ignored("state=done:msg=A"), "invalid base64");
   Expect(Ignored("state=done:msg=A=B="), "padding in the middle");
-  const auto* odd_value = AsRecord(ParseProgramStatus("state=done:msg=@@@@"));
-  Expect(odd_value != nullptr && odd_value->msg.empty(), "a value outside the value set is a skipped pair");
+  const std::optional<ProgramStatusRecord> odd_value = RecordOf("state=done:msg=@@@@");
+  Expect(odd_value.has_value() && odd_value->msg.empty(), "a value outside the value set is a skipped pair");
   Expect(Ignored("state=done:msg=" + Base64("line\nbreak")), "a control character in msg");
   Expect(Ignored("state=done:msg=" + Base64("c1 \xc2\x85 next")), "a C1 control in msg");
   Expect(Ignored("state=done:title=" + Base64("\xff\xfe")), "title that is not UTF-8");
-  const auto* kindless = AsRecord(ParseProgramStatus("state=working:kind=permission:progress=101"));
-  Expect(kindless != nullptr && kindless->kind == ProgramBlockKind::None &&
+  const std::optional<ProgramStatusRecord> kindless = RecordOf("state=working:kind=permission:progress=101");
+  Expect(kindless.has_value() && kindless->kind == ProgramBlockKind::None &&
              kindless->progress == terminal::kProgramProgressUnknown,
          "kind only with blocked; progress past 100 is indeterminate");
-  const auto* done = AsRecord(ParseProgramStatus("state=done:progress=50"));
-  Expect(done != nullptr && done->progress == terminal::kProgramProgressUnknown, "progress only while running");
-  const auto* odd_app = AsRecord(ParseProgramStatus("state=idle:app=a,b"));
-  Expect(odd_app != nullptr && odd_app->app.empty(), "an app outside its character set counts as absent");
+  const std::optional<ProgramStatusRecord> done = RecordOf("state=done:progress=50");
+  Expect(done.has_value() && done->progress == terminal::kProgramProgressUnknown, "progress only while running");
+  const std::optional<ProgramStatusRecord> odd_app = RecordOf("state=idle:app=a,b");
+  Expect(odd_app.has_value() && odd_app->app.empty(), "an app outside its character set counts as absent");
 }
 
 void TestLimitsBothSides() {
