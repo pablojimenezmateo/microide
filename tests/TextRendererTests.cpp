@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "TestSupportSdl.h"
 
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
@@ -196,12 +197,6 @@ class CountingTextBackend final : public microide::render::TextRendererBackend {
   std::vector<DrawCall> draw_calls_;
 };
 
-void EnsureDummySdlVideo() {
-  static ScopedEnvVar video_driver("SDL_VIDEODRIVER", "dummy");
-  static const bool initialized = SDL_Init(SDL_INIT_VIDEO);
-  Expect(initialized, "SDL should initialize with the dummy video driver");
-}
-
 
 const CountingTextBackend::DrawCall* FindDrawCall(const std::vector<CountingTextBackend::DrawCall>& calls,
                                                   std::string_view text,
@@ -372,7 +367,7 @@ std::size_t CountPixelDifferencesInRect(SDL_Surface* lhs,
 }
 
 void TestSdlTtfAsciiUiLabelsDoNotIntroduceExtraGlyphGaps() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   const SDL_Color background = SDL_Color{0x00, 0x00, 0x00, 0xff};
   const SDL_Color foreground = SDL_Color{0xff, 0xff, 0xff, 0xff};
 
@@ -458,7 +453,7 @@ TTF_Font* OpenTestMonospaceFont() {
 }
 
 void TestAsciiGlyphAtlasMatchesPerColorRendering() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TTF_Font* font = OpenTestMonospaceFont();
   Expect(font != nullptr, "atlas pixel-identity test should find a usable monospace font");
 
@@ -505,7 +500,7 @@ void TestAsciiGlyphAtlasMatchesPerColorRendering() {
 }
 
 void TestAGlyphNoFallbackHasIsFoundWithFontconfig() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   if (microide::render::SdlTtfTextBackend::FaceCoveringCodepointForTesting(0x274C).empty()) {
     std::fprintf(stderr, "skipped: this machine has no monochrome face with U+274C\n");
     return;
@@ -537,7 +532,7 @@ void TestAGlyphNoFallbackHasIsFoundWithFontconfig() {
 }
 
 void TestAFallbackQueryIsAskedOncePerCodepoint() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(400, 40);
   auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
   Expect(backend != nullptr, "the real SDL_ttf backend builds");
@@ -573,7 +568,7 @@ void TestAFallbackQueryIsAskedOncePerCodepoint() {
 }
 
 void TestEphemeralRunsMatchTheCachedCompositePath() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(160, 40);
 
   auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
@@ -629,7 +624,7 @@ void TestEphemeralRunsMatchTheCachedCompositePath() {
 }
 
 void TestAsciiGlyphAtlasKeepsCoverageUnderAlphaLessFormat() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TTF_Font* font = OpenTestMonospaceFont();
   Expect(font != nullptr, "alpha-less atlas test should find a usable monospace font");
 
@@ -711,7 +706,7 @@ void TestGlyphSurfaceFormatChoiceAlwaysCarriesAlpha() {
 }
 
 void TestAsciiGlyphAtlasCoversPrintableRange() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TTF_Font* font = OpenTestMonospaceFont();
   Expect(font != nullptr, "atlas coverage test should find a usable monospace font");
 
@@ -738,7 +733,7 @@ void TestAsciiGlyphAtlasCoversPrintableRange() {
 }
 
 void TestGlyphClusterAtlasMatchesDirectRendering() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TTF_Font* font = OpenTestMonospaceFont();
   Expect(font != nullptr, "cluster atlas test should find a usable monospace font");
 
@@ -816,7 +811,7 @@ void TestGlyphClusterAtlasMatchesDirectRendering() {
 }
 
 void TestGlyphClusterAtlasStopsAtItsSlotCap() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TTF_Font* font = OpenTestMonospaceFont();
   Expect(font != nullptr, "cluster cap test should find a usable monospace font");
 
@@ -848,7 +843,7 @@ void TestGlyphClusterAtlasStopsAtItsSlotCap() {
 }
 
 void TestSdlTtfNonAsciiMeasuresAndDrawsOnTheCellGrid() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 120);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -898,7 +893,7 @@ void TestSdlTtfNonAsciiMeasuresAndDrawsOnTheCellGrid() {
 }
 
 void TestSdlTtfAWideSymbolOverhangsIntoTheBlankCellAfterIt() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 120);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -944,7 +939,7 @@ void TestSdlTtfAWideSymbolOverhangsIntoTheBlankCellAfterIt() {
 }
 
 void TestSdlTtfAsciiRepeatedGlyphsMeasureByCharWidth() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 120);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -960,7 +955,7 @@ void TestSdlTtfAsciiRepeatedGlyphsMeasureByCharWidth() {
 }
 
 void TestSdlTtfTextureCacheLruProtectsARepeatedlyDrawnString() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 96);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -998,7 +993,7 @@ void TestSdlTtfTextureCacheLruProtectsARepeatedlyDrawnString() {
 }
 
 void TestSdlTtfAsciiPrefixGlyphStaysFixedWhenAppendingMatches() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas single_canvas(320, 96);
   SoftwareCanvas triple_canvas(320, 96);
   microide::render::TextRenderer single_renderer;
@@ -1043,7 +1038,7 @@ void TestSdlTtfAsciiPrefixGlyphStaysFixedWhenAppendingMatches() {
 }
 
 void TestSdlTtfBlendedTextKeepsTransparentCorners() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(160, 80);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -1072,7 +1067,7 @@ void TestSdlTtfBlendedTextKeepsTransparentCorners() {
 }
 
 void TestSdlTtfAsciiGlyphsStayWithinLineBands() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
 
   microide::render::TextRenderer renderer;
@@ -1127,7 +1122,7 @@ void TestSdlTtfAsciiGlyphsStayWithinLineBands() {
 }
 
 void TestSdlTtfSetFontPointSizeResizesGlyphMetrics() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -1168,7 +1163,7 @@ void TestSdlTtfSetFontPointSizeResizesGlyphMetrics() {
 }
 
 void TestSdlTtfFontSizeSetBeforeInitializeIsKept() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
   microide::render::TextRenderer reference;
   reference.EnsureInitialized(canvas.renderer());
@@ -1200,7 +1195,7 @@ void TestSdlTtfStyledFacesResolveToTheFamilysFilesOrSynthesize() {
          "no bold italic file: synthesized");
   Expect(SdlTtfTextBackend::StyledFaceFile(regular, FontStyle::Regular).empty(), "regular is the file itself");
 
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 60);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -1228,7 +1223,7 @@ void TestSdlTtfStyledFacesResolveToTheFamilysFilesOrSynthesize() {
 }
 
 void TestSdlTtfSetFontFamilyResilientToUnresolved() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -1250,7 +1245,7 @@ void TestSdlTtfSetFontFamilyResilientToUnresolved() {
 }
 
 void TestSdlTtfAFragmentOfAFamilyNameIsNoFamily() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -1290,7 +1285,7 @@ void TestSdlTtfAFragmentOfAFamilyNameIsNoFamily() {
 }
 
 void TestSdlTtfRepeatedFontFamilySwapsStayFunctional() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -1315,7 +1310,7 @@ void TestSdlTtfRepeatedFontFamilySwapsStayFunctional() {
 }
 
 void TestSdlTtfAvailableFontFamiliesWellFormed() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
@@ -1351,7 +1346,7 @@ void TestSdlTtfFontDisplayNameCollapsesWeightVariants() {
 #endif
 
 void TestDecoratedTextGridRendererPaintsRowFillAndUnderline() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(160, 48);
 
   Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255),
@@ -1404,7 +1399,7 @@ void TestDecoratedTextGridRendererPaintsRowFillAndUnderline() {
 }
 
 void TestEditorViewRendererPaintsSelectedRowsAndInlineHighlightsThroughDecoratedGrid() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 72);
 
   Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255),
@@ -1477,7 +1472,7 @@ void TestEditorViewRendererPaintsSelectedRowsAndInlineHighlightsThroughDecorated
 }
 
 void TestEditorViewRendererReadsLinesWithoutMaterializingThem() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 240);
   microide::render::TextRenderer text_renderer;
   TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
@@ -1504,7 +1499,7 @@ void TestEditorViewRendererReadsLinesWithoutMaterializingThem() {
 }
 
 void TestEditorViewRendererUsesWrappedRowsAndSuppressesContinuationGutterNumbers() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(84, 90);
 
   microide::render::TextRenderer text_renderer;
@@ -1535,7 +1530,7 @@ void TestEditorViewRendererUsesWrappedRowsAndSuppressesContinuationGutterNumbers
 }
 
 void TestEditorViewRendererSearchHighlightsTrackHorizontalScroll() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 72);
 
   Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255),
@@ -1607,7 +1602,7 @@ void TestEditorViewRendererSearchHighlightsTrackHorizontalScroll() {
 
 #ifndef NDEBUG
 void TestEditorViewRendererReusesWrapCacheAcrossFrames() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(84, 90);
 
   microide::render::TextRenderer text_renderer;
@@ -1638,7 +1633,7 @@ void TestEditorViewRendererReusesWrapCacheAcrossFrames() {
 #endif
 
 void TestEditorViewRendererAdvancesPastWrappedEmptyLines() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(84, 90);
 
   microide::render::TextRenderer text_renderer;
@@ -1669,7 +1664,7 @@ void TestEditorViewRendererAdvancesPastWrappedEmptyLines() {
 }
 
 void TestEditorViewRendererClipsWrappedSelectionsPerRow() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(84, 90);
 
   Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255),
@@ -1742,7 +1737,7 @@ void TestEditorViewRendererClipsWrappedSelectionsPerRow() {
 }
 
 void TestEditorViewRendererPaintsDiagnosticUnderlines() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 72);
 
   Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255),
@@ -1924,7 +1919,7 @@ void TestDiagnosticRangesAreHalfOpenAtLineEnd() {
 }
 
 void TestEditorViewRendererPaintsDiagnosticGutterMarkers() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 72);
 
   Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255),
@@ -2047,7 +2042,7 @@ void TestEditorViewRendererFoldGutterColumnClearsWideLineNumbers() {
 }
 
 void TestEditorViewRendererPaintsFoldGutterMarkers() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 72);
 
   Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255),
@@ -2087,7 +2082,7 @@ void TestEditorViewRendererPaintsFoldGutterMarkers() {
 }
 
 void TestEditorViewRendererFoldGutterMarkerTracksCollapsedState() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 72);
 
   microide::render::TextRenderer text_renderer;
@@ -2121,7 +2116,7 @@ void TestEditorViewRendererFoldGutterMarkerTracksCollapsedState() {
 }
 
 void TestEditorViewRendererBracketMatchCacheReusesAcrossFramesWithoutChange() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 120);
 
   microide::render::TextRenderer text_renderer;
@@ -2156,7 +2151,7 @@ void TestEditorViewRendererBracketMatchCacheReusesAcrossFramesWithoutChange() {
 }
 
 void TestEditorViewRendererBracketMatchCacheInvalidatesOnCaretMove() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 120);
 
   microide::render::TextRenderer text_renderer;
@@ -2187,7 +2182,7 @@ void TestEditorViewRendererBracketMatchCacheInvalidatesOnCaretMove() {
 }
 
 void TestEditorViewRendererBracketMatchCacheClearsWhenToggleOff() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 120);
 
   microide::render::TextRenderer text_renderer;
@@ -2219,7 +2214,7 @@ void TestEditorViewRendererBracketMatchCacheClearsWhenToggleOff() {
 }
 
 void TestEditorViewRendererIndentGuidesCacheReusesAcrossUnchangedFrames() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 120);
 
   microide::render::TextRenderer text_renderer;
@@ -2256,7 +2251,7 @@ void TestEditorViewRendererIndentGuidesCacheReusesAcrossUnchangedFrames() {
 }
 
 void TestEditorViewRendererIndentGuidesCacheInvalidatesOnCaretMove() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 120);
 
   microide::render::TextRenderer text_renderer;
@@ -2283,7 +2278,7 @@ void TestEditorViewRendererIndentGuidesCacheInvalidatesOnCaretMove() {
 }
 
 void TestEditorViewRendererIndentGuidesClearOnToggleOff() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 120);
 
   microide::render::TextRenderer text_renderer;
@@ -2461,7 +2456,7 @@ void TestTextRendererFacesAreMadeOnFirstUseAndFollowTheFont() {
 }
 
 void TestTextBackendPoolKeepsEachRenderersCompositesApart() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 80);
   const auto pool = std::make_shared<microide::render::TextBackendPool>();
   microide::render::TextRenderer chrome(pool);
@@ -2848,7 +2843,7 @@ void TestRenderViewModelBuilderStickyScrollCacheHitsUntilScrollOrFoldRevision() 
 }
 
 void TestEditorEssentialsDisablingLayersClearsRendererCaches() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(360, 220);
 
   microide::render::TextRenderer text_renderer;
@@ -2922,7 +2917,7 @@ void TestEditorEssentialsDisablingLayersClearsRendererCaches() {
 }
 
 void TestTextBlitsAreClipInvariantAtFractionalScale() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   constexpr float kScale = 1.75f;
   constexpr int kWidth = 420;
   constexpr int kHeight = 48;
@@ -3143,7 +3138,7 @@ void ExpectWhitespaceMarkerParity(std::string_view content,
                                   bool soft_wrap,
                                   bool expect_wrapped_rows,
                                   const char* what) {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   const SDL_Color background{0x08, 0x08, 0x08, 0xff};
   const SDL_FRect rect{0.0f, 0.0f, static_cast<float>(canvas_width),
                        static_cast<float>(canvas_height)};
@@ -3229,7 +3224,7 @@ struct WhitespaceWalkReading {
 void ExpectWhitespaceWalkBytes(std::string_view content,
                                bool use_view_model,
                                WhitespaceWalkReading& out) {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   const SDL_Color background{0x08, 0x08, 0x08, 0xff};
   const SDL_FRect rect{0.0f, 0.0f, 96.0f, 700.0f};
 

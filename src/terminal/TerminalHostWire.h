@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "terminal/ProgramStatus.h"
 #include "terminal/TerminalCell.h"
 #include "terminal/TerminalInput.h"
 
@@ -81,6 +82,7 @@ struct TerminalHostFrame {
   std::optional<std::string> open_url;
   std::optional<TerminalHostEdit> edit;
   std::vector<TerminalHostCellExtra> extras;
+  std::optional<std::vector<ProgramStatusRecord>> program_status;
 
   bool has(std::uint16_t bit) const { return (flags & bit) != 0; }
 };

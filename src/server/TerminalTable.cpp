@@ -519,7 +519,8 @@ void TerminalTable::Run() {
       client->seen_generation = terminal.output_generation.load(std::memory_order_acquire);
       terminal.session.CaptureForHost(
           client->builder.capture_from(),
-          client->builder.capture_lines_before_screen(terminal.prefetch_lines), capture);
+          client->builder.capture_lines_before_screen(terminal.prefetch_lines),
+          client->builder.program_status_generation(), capture);
       const bool answered = unanswered && capture.output_count > client->written_output;
       const std::uint64_t echo_ack = answered || timed_out ? client->written_seq : client->echo_ack;
       terminal::TerminalHostFrame& header = capture.header;

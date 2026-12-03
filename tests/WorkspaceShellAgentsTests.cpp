@@ -1,0 +1,219 @@
+#include "TestSupport.h"
+#include "TestSupportSdl.h"
+
+#include "support/RetainedRedraw.h"
+#include "support/SoftwareCanvas.h"
+
+#include "TerminalSessionTestAccess.h"
+#include "util/JsonValue.h"
+#include "workspace/TerminalAttention.h"
+#include "workspace/services/AgentStatusService.h"
+#include "workspace/shell/WorkspaceShellTestAccess.h"
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace microide::tests {
+namespace {
+
+using workspace::WorkspaceShell;
+using WorkspaceShellTestAccess = WorkspaceShell::TestAccess;
+using SidebarItem = plugin::PluginHost::SidebarItem;
+
+constexpr int kWidth = 1280;
+constexpr int kHeight = 720;
+
+struct AgentsFixture {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  SoftwareCanvas canvas{kWidth, kHeight};
+
+  AgentsFixture() {
+    EnsureDummySdlVideoInitialized();
+    for (const char* name : {"alpha", "beta"}) {
+      WriteFile(temp_dir.path() / name / "a.txt", "a\n");
+    }
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, temp_dir.path() / "alpha"), "alpha opens");
+    WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+    WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+    WorkspaceShellTestAccess::AddTerminalTab(shell);
+    for (std::size_t tab = 0; tab < 2; ++tab) {
+      TerminalSessionTestAccess::Reset(Session(tab), 24, 80);
+    }
+  }
+
+  terminal::TerminalSession& Session(std::size_t tab) {
+    return WorkspaceShellTestAccess::TerminalTabSession(shell, tab);
+  }
+  void Report(terminal::TerminalSession& session, std::string_view payload) {
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b]7501;" + std::string(payload) + "\x07");
+    WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
+  }
+  void Paint() { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); }
+  const std::vector<SidebarItem>& Rows() { return WorkspaceShellTestAccess::PluginSidebarItems(shell); }
+  std::string Outline() {
+    std::string out;
+    for (const SidebarItem& row : Rows()) {
+      out.append(static_cast<std::size_t>(row.depth) * 2, ' ').append(row.label);
+      if (!row.detail.empty()) {
+        out.append(" [").append(row.detail).append("]");
+      }
+      out.append(row.dimmed ? " (dim)" : "").append("\n");
+    }
+    return out;
+  }
+};
+
+void TestAgentsViewListsReportsGroupedByUrgency() {
+  AgentsFixture f;
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
+  f.Paint();
+  Expect(f.Rows().empty() && !WorkspaceShellTestAccess::PluginSidebarPlaceholder(f.shell).empty(),
+         "with no report the view says what it lists");
+
+  f.Report(f.Session(0), "state=working:app=builder:progress=40");
+  f.Report(f.Session(1), "state=blocked:kind=permission:app=agent:msg=" + std::string("UnVuIG1ha2U/"));
+  f.Report(f.Session(1), "state=working:id=sub:title=" + std::string("U3RlcA"));
+  f.Paint();
+  const std::string outline = f.Outline();
+  Expect(outline == "alpha [1 needs you]\n"
+                    "  agent [needs permission \xe2\x80\x94 Run make?]\n"
+                    "    Step [working]\n"
+                    "  builder [working 40%]\n",
+         "one group, the blocked agent first with its child under it, then the working one:\n" + outline);
+  Expect(f.Rows()[1].status == SidebarItem::Status::Blocked && f.Rows()[3].status == SidebarItem::Status::Working,
+         "rows carry their state for the mark");
+  const std::vector<bool> marks = WorkspaceShellTestAccess::BottomPanelTerminalMarks(f.shell);
+  Expect(marks == std::vector<bool>{false, true},
+         "the blocked agent's terminal tab carries the needs-you mark: " + std::to_string(marks.size()) +
+             (marks.size() == 2 ? std::string(marks[0] ? " 1" : " 0") + (marks[1] ? "1" : "0") : ""));
+
+  f.Report(f.Session(1), "state=clear");
+  f.Paint();
+  Expect(f.Outline() == "alpha\n  builder [working 40%]\n", "a clear removes the pane's rows:\n" + f.Outline());
+}
+
+void TestAFinishedAgentDimsOnceSeenAndStays() {
+  AgentsFixture f;
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "the first terminal is shown");
+  WorkspaceShellTestAccess::InteractionState_(f.shell).window_has_input_focus = false;
+  f.Report(f.Session(1), "state=done:app=agent");
+  f.Paint();
+  Expect(f.Outline() == "alpha [1 needs you]\n  agent [done]\n", "an unseen result needs you:\n" + f.Outline());
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 1), "its terminal is shown");
+  f.Paint();
+  Expect(f.Outline() == "alpha [1 needs you]\n  agent [done]\n",
+         "shown while the window is unfocused it is not seen yet:\n" + f.Outline());
+  WorkspaceShellTestAccess::InteractionState_(f.shell).window_has_input_focus = true;
+  f.Paint();
+  Expect(f.Outline() == "alpha\n  agent [done] (dim)\n", "seen with the focus, it dims and stays:\n" + f.Outline());
+  Expect(!WorkspaceShellTestAccess::IsActionEnabled(f.shell, WorkspaceShell::ActionId::AgentsFocus),
+         "and nothing needs you any more");
+  f.Report(f.Session(1), "state=done:app=agent:msg=YWdhaW4");
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "back to the other terminal");
+  f.Paint();
+  Expect(f.Outline() == "alpha [1 needs you]\n  agent [done \xe2\x80\x94 again]\n",
+         "a new result while away needs you again:\n" + f.Outline());
+}
+
+void TestClickingAnAgentBringsItsProjectAndPaneForward() {
+  AgentsFixture f;
+  terminal::TerminalSession& agent = f.Session(1);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(f.shell, f.temp_dir.path() / "beta"), "beta opens in front");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
+  f.Report(agent, "state=blocked:kind=question:app=agent");
+  f.Paint();
+  Expect(f.Outline() == "alpha [1 needs you]\n  agent [has a question]\n",
+         "beta's view lists alpha's waiting agent:\n" + f.Outline());
+  const std::optional<WorkspaceShell::VisibleStripTab> alpha_tab = WorkspaceShellTestAccess::VisibleProjectTab(f.shell, 0);
+  Expect(alpha_tab.has_value() && alpha_tab->bell_mark, "alpha's project tab carries the needs-you mark");
+  Expect(WorkspaceShellTestAccess::ProjectTabTooltipLabel(f.shell, 0).find("needs you") != std::string::npos,
+         "and its tooltip says why");
+
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 1);
+  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(f.shell), "the row opens");
+  Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 &&
+             WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 1 &&
+             WorkspaceShellTestAccess::PanelContent(f.shell) == WorkspaceShell::PanelContentKind::Terminal,
+         "alpha comes forward with the agent's terminal shown");
+  Expect(WorkspaceShellTestAccess::SidebarViewId(f.shell) == "agents", "and the Agents view comes with it");
+  f.Paint();
+  Expect(f.Outline() == "alpha [1 needs you]\n  agent [has a question]\n",
+         "a blocked agent still needs you after being seen:\n" + f.Outline());
+
+  Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "agents-focus 999999"),
+         "a terminal that is gone is refused");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "agents-focus"),
+         "with no argument the command goes to the agent that needs you");
+}
+
+void TestAgentAlertsAnnounceWithoutStickingABell() {
+  const workspace::TerminalAlertOutcome outcome = workspace::DecideTerminalAlert(workspace::TerminalAlert{
+      .program_status = true,
+      .title = "agent needs you",
+      .terminal_label = "sh",
+      .tab_on_screen = false,
+      .window_focused = false,
+  });
+  Expect(!outcome.mark_tab, "the needs-you mark is derived, so no bell is latched");
+  Expect(!outcome.toast.empty() && outcome.desktop.has_value() && outcome.flag_window,
+         "but it toasts, flags the window and posts to the desktop like a notification");
+}
+
+void TestASettledRosterRebuildsNothingAndRepaintsItsRows() {
+  AgentsFixture f;
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
+  f.Report(f.Session(0), "state=working:app=a");
+  f.Paint();
+  const std::uint64_t revision = WorkspaceShellTestAccess::AgentStatus(f.shell).revision;
+  f.Paint();
+  TerminalSessionTestAccess::AppendOutput(f.Session(0), "plain output\r\n");
+  WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(f.shell);
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::AgentStatus(f.shell).revision == revision, "output without a report does not rebuild the roster");
+
+  f.Report(f.Session(0), "state=error:app=a");
+  const workspace::RenderInvalidation redraw = f.shell.ConsumePendingRenderInvalidation();
+  const render::PixelDiffResult diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight, redraw);
+  Expect(diff.count == 0, "a row's new state is painted by the next partial frame: " + DescribePixelDiff(diff));
+  Expect(WorkspaceShellTestAccess::AgentStatus(f.shell).revision == revision + 1, "one report, one rebuild");
+}
+
+void TestTheControlChannelReportsAgentsAndTheirInvariant() {
+  AgentsFixture f;
+  f.Report(f.Session(1), "state=blocked:app=agent");
+  f.Report(f.Session(1), "state=done:id=sub");
+  f.Paint();
+  const util::JsonValue ui = WorkspaceShellTestAccess::ControlQuery(f.shell, "ui");
+  const util::JsonArray& agents = ui["agents"].AsArray();
+  Expect(agents.size() == 1 && agents[0]["terminal"].AsInt() == 1 && agents[0]["needsYou"].AsBool() &&
+             !agents[0]["remote"].AsBool() && agents[0]["records"].AsArray().size() == 2 &&
+             agents[0]["records"].AsArray()[0]["state"].AsString() == "blocked",
+         "ui lists the agent pane with its records: " + util::SerializeJson(ui["agents"]));
+  Expect(WorkspaceShellTestAccess::ControlQuery(f.shell, "invariants")["ok"].AsBool(), "a real roster holds");
+
+  auto& records = WorkspaceShellTestAccess::CurrentProjectState(f.shell).terminal_tabs[1]->active()->program_status;
+  std::swap(records[0], records[1]);
+  const util::JsonValue broken = WorkspaceShellTestAccess::ControlQuery(f.shell, "invariants");
+  Expect(!broken["ok"].AsBool() && util::SerializeJson(broken).find("\"agents\"") != std::string::npos,
+         "a cached table out of id order is reported: " + util::SerializeJson(broken));
+}
+
+}
+
+void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/Agents/ViewListsReportsGroupedByUrgency", TestAgentsViewListsReportsGroupedByUrgency);
+  AddTest(tests, "WorkspaceShell/Agents/AFinishedAgentDimsOnceSeenAndStays", TestAFinishedAgentDimsOnceSeenAndStays);
+  AddTest(tests, "WorkspaceShell/Agents/ClickingAnAgentBringsItsProjectAndPaneForward",
+          TestClickingAnAgentBringsItsProjectAndPaneForward);
+  AddTest(tests, "WorkspaceShell/Agents/AlertsAnnounceWithoutStickingABell", TestAgentAlertsAnnounceWithoutStickingABell);
+  AddTest(tests, "WorkspaceShell/Agents/ASettledRosterRebuildsNothingAndRepaintsItsRows",
+          TestASettledRosterRebuildsNothingAndRepaintsItsRows);
+  AddTest(tests, "WorkspaceShell/Agents/TheControlChannelReportsAgentsAndTheirInvariant",
+          TestTheControlChannelReportsAgentsAndTheirInvariant);
+}
+
+}

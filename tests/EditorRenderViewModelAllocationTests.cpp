@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "TestSupportSdl.h"
 
 #include "support/SoftwareCanvas.h"
 
@@ -281,15 +282,9 @@ void TestPerFrameCacheInvalidationKeysModelAndBuilder() {
 }
 
 #if MICROIDE_HAS_SDL3_TTF
-void EnsureDummySdlVideo() {
-  static ScopedEnvVar video_driver("SDL_VIDEODRIVER", "dummy");
-  static const bool initialized = SDL_Init(SDL_INIT_VIDEO);
-  Expect(initialized, "SDL should initialize with the dummy video driver");
-}
-
 
 void TestIndentGuideRunsPreserveCapacityAcrossStableRenders() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(240, 140);
   microide::render::TextRenderer text_renderer;
   microide::render::Theme theme = microide::render::MakeDefaultTheme();
@@ -323,7 +318,7 @@ void TestIndentGuideRunsPreserveCapacityAcrossStableRenders() {
 
 void TestPerFrameCacheInvalidationKeysRenderPaths() {
   {
-    EnsureDummySdlVideo();
+    EnsureDummySdlVideoInitialized();
     SoftwareCanvas canvas(200, 120);
     microide::render::TextRenderer text_renderer;
     microide::render::Theme theme = microide::render::MakeDefaultTheme();
@@ -352,7 +347,7 @@ void TestPerFrameCacheInvalidationKeysRenderPaths() {
   }
 
   {
-    EnsureDummySdlVideo();
+    EnsureDummySdlVideoInitialized();
     SoftwareCanvas canvas(220, 140);
     microide::render::TextRenderer text_renderer;
     microide::render::Theme theme = microide::render::MakeDefaultTheme();
@@ -379,7 +374,7 @@ void TestPerFrameCacheInvalidationKeysRenderPaths() {
 }
 
 void TestRendererCachesReuseWarmEntriesAcrossViewportSwitches() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(240, 140);
   microide::render::TextRenderer text_renderer;
   microide::render::Theme theme = microide::render::MakeDefaultTheme();
@@ -430,7 +425,7 @@ void TestRendererCachesReuseWarmEntriesAcrossViewportSwitches() {
 }
 
 void TestRowMatchFillsSurviveHorizontalScrollNarrowing() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   microide::render::TextRenderer text_renderer;
   microide::render::Theme theme = microide::render::MakeDefaultTheme();
 

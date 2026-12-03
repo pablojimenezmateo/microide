@@ -1,3 +1,4 @@
+#include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/services/TerminalPanelService.h"
 
 #include <algorithm>
@@ -272,7 +273,7 @@ std::optional<TerminalAlertTarget> TerminalPanelService::NextAlert(
   const auto rang = [&](std::size_t project, std::size_t first, std::size_t last) -> std::optional<TerminalAlertTarget> {
     const auto& tabs = projects[project]->terminal_tabs;
     for (std::size_t tab = first; tab < std::min(last, tabs.size()); ++tab) {
-      if (tabs[tab] != nullptr && tabs[tab]->has_unseen_bell) {
+      if (tabs[tab] != nullptr && TerminalTabWantsAttention(*tabs[tab])) {
         return TerminalAlertTarget{.project = project, .tab = tab};
       }
     }
@@ -405,6 +406,18 @@ bool TerminalPanelService::ActivateTerminalTab(std::size_t index) {
   return true;
 }
 
+bool TerminalPanelService::FocusPane(std::size_t tab, std::size_t pane) {
+  if (tab >= state_.terminal_tabs.size() || state_.terminal_tabs[tab] == nullptr ||
+      pane >= state_.terminal_tabs[tab]->pane_count()) {
+    return false;
+  }
+  if (state_.terminal_tabs[tab]->active_pane != pane) {
+    operations_.clear_terminal_selection();
+    state_.terminal_tabs[tab]->active_pane = pane;
+  }
+  return ActivateTerminalTab(tab);
+}
+
 bool TerminalPanelService::FindHostTerminal(const terminal::HostIdentity& identity, bool focus) {
   for (std::size_t t = 0; t < state_.terminal_tabs.size(); ++t) {
     TerminalTabState& tab = *state_.terminal_tabs[t];
@@ -414,8 +427,7 @@ bool TerminalPanelService::FindHostTerminal(const terminal::HostIdentity& identi
         continue;
       }
       if (focus) {
-        tab.active_pane = p;
-        (void)ActivateTerminalTab(t);
+        (void)FocusPane(t, p);
       }
       return true;
     }

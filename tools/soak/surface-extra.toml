@@ -35,6 +35,10 @@ covered_by = "monkey `terminal` source (floods, alternate screen, titles, a page
 kind = "window system"
 covered_by = "monkey `terminal` source (BEL, OSC 9 and OSC 777 -- markup, an over-long body, a loop -- printed after the focus left; the desktop notification goes to tools/qa/desktopbin/notify-send, never the session's daemon); qa scenario terminal-alert-unfocused checks what is posted. X only"
 
+[item."program status reports (OSC 7501) and the Agents view"]
+kind = "process"
+covered_by = "monkey `terminal` source (TERMINAL_ALERTS: a blocked agent, a nested child and its clear, a result, a prompt dropping the transient records, the `?` query, malformed and over-long reports, 300 records past the per-terminal cap, a loop of states; focused and unfocused), the `invariants` oracle's `agents` rule on every check; qa scenario agents-view (flows_agents.py: two projects, click-to-focus, seen, prompt and exit drops); remote suite G.host-agent (a host terminal's report reaches the client as a remote agent)"
+
 [item."plugin APIs"]
 kind = "plugins"
 covered_by = "qa scenarios plugin-* (flows_plugin_api.py); the monkey runs with the bundled plugins only"

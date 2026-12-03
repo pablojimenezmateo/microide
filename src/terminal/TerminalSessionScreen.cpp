@@ -485,6 +485,7 @@ void TerminalSession::ResetEmulationStateLocked() {
   child_pid_ = -1;
   running_ = false;
   stop_requested_ = false;
+  program_status_.Reset();
 
   current_style_ = TerminalStyle{};
   pen_link_uri_.clear();

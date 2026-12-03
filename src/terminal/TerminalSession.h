@@ -3,6 +3,7 @@
 #include "util/Rgba8.h"
 #include "platform/ProcessLauncher.h"
 #include "platform/TerminalBackend.h"
+#include "terminal/ProgramStatus.h"
 #include "terminal/TerminalCell.h"
 #include "terminal/TerminalHoverAffordance.h"
 #include "terminal/TerminalCellExtraTable.h"
@@ -76,13 +77,7 @@ class TerminalSession {
                              std::vector<TerminalLine>& out) const;
   bool SnapshotLineRangeIfChanged(std::size_t start_row, std::size_t max_lines, std::uint64_t previous_generation,
                                   TerminalLineRangeSnapshot* snapshot, TerminalCursorSnapshot* cursor = nullptr) const;
-  struct SearchScan {
-    std::size_t line_count = 0;
-    std::size_t stable_row_end = 0;
-    std::uint64_t trim_total = 0;
-    bool full_rescan = false;
-    bool truncated = false;
-  };
+  using SearchScan = TerminalSearchScan;
   SearchScan FindMatches(const TerminalSearchQuery& query,
                          std::size_t start_row,
                          std::uint64_t expected_trim_total,
@@ -109,11 +104,10 @@ class TerminalSession {
   std::optional<std::string> ConsumePendingClipboardText();
   void SetDefaultColors(util::Rgba8 foreground, util::Rgba8 background);
   bool ConsumeBell();
-  struct Notification {
-    std::string title;
-    std::string body;
-  };
+  using Notification = TerminalHostNotification;
   std::optional<Notification> ConsumeNotification();
+  std::uint64_t ProgramStatusGeneration() const { return program_status_.published_generation(); }
+  std::vector<ProgramStatusRecord> ProgramStatusSnapshot(std::uint64_t* generation = nullptr) const;
   TerminalHostRequests ConsumeHostRequests();
   std::string LinkUri(std::uint16_t extra) const;
   bool ConsumeOversizedOsc52Dropped();
@@ -164,8 +158,10 @@ class TerminalSession {
     std::vector<TerminalLine> lines;
     std::uint64_t generation = 0;
     std::uint64_t output_count = 0;
+    std::uint64_t program_status_generation = 0;
   };
-  void CaptureForHost(std::uint64_t from, std::size_t max_lines_before_screen, HostCapture& out);
+  void CaptureForHost(std::uint64_t from, std::size_t max_lines_before_screen,
+                      std::uint64_t known_program_status_generation, HostCapture& out);
   std::uint64_t CaptureHostHistory(std::uint64_t before, std::size_t count,
                                    std::vector<TerminalLine>& out) const;
   void SetOutputObserver(std::function<void()> observer);
@@ -285,6 +281,7 @@ class TerminalSession {
   bool oversized_osc52_dropped_ = false;
   bool pending_bell_ = false;
   std::optional<Notification> pending_notification_;
+  ProgramStatusChannel program_status_;
   bool pending_host_bell_ = false;
   bool use_alternate_screen_ = false;
   TerminalMouseModes mouse_;

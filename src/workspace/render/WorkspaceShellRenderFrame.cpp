@@ -1,4 +1,5 @@
 #include "render/SurfacePrimitives.h"
+#include "workspace/services/AgentStatusService.h"
 #include "workspace/services/SidebarService.h"
 
 #include "workspace/OpenDocumentWatch.h"
@@ -435,6 +436,9 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
     TerminalPanelService& terminal_panel = MakeTerminalPanelService();
     terminal_panel.SyncPanelMaximizedWithFocus();
     terminal_panel.NoteActiveTabShown();
+  }
+  if (AgentStatusService agents(context_); agents.Refresh() && agents.ViewShown()) {
+    MakeSidebarService().RefreshHostView();
   }
   SDL_Window* render_window = SDL_GetRenderWindow(renderer);
   {
@@ -2352,7 +2356,14 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
       inputs.list = ComputePluginSidebarListLayout(layout.sidebar, inputs.row_count);
       inputs.row_at = [&plugin](std::size_t i) {
         const auto& item = plugin.items[i];
-        return SidebarListRow{item.label, item.detail, item.depth, item.collapsible, item.collapsed};
+        return SidebarListRow{.primary = item.label,
+                              .secondary = item.detail,
+                              .depth = item.depth,
+                              .collapsible = item.collapsible,
+                              .collapsed = item.collapsed,
+                              .status = item.status,
+                              .dimmed = item.dimmed,
+                              .remote_state = item.remote_state};
       };
       inputs.placeholder = plugin.placeholder;
       inputs.placeholder_is_error = plugin.placeholder_is_error;

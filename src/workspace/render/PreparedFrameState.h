@@ -84,6 +84,8 @@ struct DebugModeTabPaint {
   bool active = false;
 };
 
+using SidebarRowStatus = plugin::PluginHost::SidebarItem::Status;
+
 enum class GitPanelInk : std::uint8_t { Muted, Secondary, Primary, Error };
 enum class GitPanelTone : std::uint8_t { Neutral, Accent, Destructive };
 struct GitPanelButtonPaint {
@@ -687,6 +689,9 @@ struct PreparedFrameState {
     bool collapsed = false;
     bool selected = false;
     bool emphasized = false;
+    SidebarRowStatus status = SidebarRowStatus::None;
+    bool dimmed = false;
+    std::optional<editor::WelcomeStageState> remote_state;
     std::size_t primary_at = 0;
     std::size_t primary_length = 0;
     std::size_t secondary_at = 0;

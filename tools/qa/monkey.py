@@ -216,7 +216,11 @@ TERMINAL_LINES = [
 # inside the window, the window flagged and a desktop notification (the
 # notify-send stand-in, microide_qa.DESKTOPBIN) when another application has the
 # focus. Markup, a body past the length cap, text past ASCII, empty fields and a
-# loop faster than the one-a-second limit.
+# loop faster than the one-a-second limit. And OSC 7501 program status (the Agents
+# view, the needs-you tab marks): a blocked agent with a question, a nested child
+# and its clear, a result, a prompt (OSC 133 A) dropping the transient records,
+# malformed and over-long reports, more records than the per-terminal cap, and a
+# loop of state changes.
 TERMINAL_ALERTS = [
     "printf '\\a'",
     "printf '\\033]9;qa: the build finished\\007'",
@@ -225,6 +229,18 @@ TERMINAL_ALERTS = [
     "printf '\\033]9;h\\303\\251llo \\344\\275\\240\\345\\245\\275 \\360\\237\\230\\200\\007'",
     "printf '\\033]777;notify;;\\007'",
     "for i in 1 2 3 4 5 6; do printf '\\033]9;loop %s\\007' $i; sleep 0.05; done",
+    "printf '\\033]7501;state=blocked:kind=question:app=qa-agent:msg=V2hpY2ggYnJhbmNoPw\\007'",
+    "printf '\\033]7501;state=working:id=sub/task:progress=40:title=U3RlcA\\007'",
+    "printf '\\033]7501;state=clear:id=sub\\007'",
+    "printf '\\033]7501;state=done:app=qa-job:msg=YnVpbGQgb2s\\033\\\\'",
+    "printf '\\033]7501;state=error:id=deploy:msg=w6kgZmFpbGVk\\007'",
+    "printf '\\033]133;A\\007'",
+    "printf '\\033]7501;?\\007'",
+    "printf '\\033]7501;state=sleeping\\007\\033]7501;state=done:msg=A\\007\\033]7501;state=done:id=a//b\\007'",
+    "printf '\\033]7501;state=done:title=%s\\007' \"$(head -c 600 /dev/zero | base64 -w0)\"",
+    "for i in $(seq 1 300); do printf '\\033]7501;state=working:id=r%s\\007' $i; done",
+    "for s in working blocked done error idle; do printf '\\033]7501;state=%s:app=qa-loop\\007' $s; sleep 0.03; done",
+    "printf '\\033]7501;state=clear\\007'",
 ]
 TERMINAL_LINES += [alert + "\n" for alert in TERMINAL_ALERTS]
 

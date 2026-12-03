@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include <unistd.h>
 
@@ -126,6 +127,20 @@ void TerminalSession::HandleOscSequenceLocked(std::string_view sequence) {
     return;
   }
 
+  if (command == "7501") {
+    if (const std::string_view reply = program_status_.Handle(payload); !reply.empty()) {
+      SendBytesLocked(std::string(reply));
+    }
+    return;
+  }
+
+  if (command == "133") {
+    if (payload == "A" || payload.starts_with("A;")) {
+      program_status_.DropTransient();
+    }
+    return;
+  }
+
   if (command == "22") {
     if (const std::optional<TerminalPointerShape> shape = TerminalPointerShapeFromOsc22(payload);
         shape.has_value() && *shape != mouse_.pointer_shape) {
@@ -200,6 +215,22 @@ void TerminalSession::HandleOscSequenceLocked(std::string_view sequence) {
     current_extra_ = InternExtraLocked(pen_link_uri_, pen_underline_color_);
     return;
   }
+}
+
+std::optional<TerminalSession::Notification> TerminalSession::ConsumeNotification() {
+  std::scoped_lock lock(mutex_);
+  std::optional<Notification> pending = std::move(pending_notification_);
+  pending_notification_.reset();
+  return pending;
+}
+
+std::vector<ProgramStatusRecord> TerminalSession::ProgramStatusSnapshot(std::uint64_t* generation) const {
+  std::scoped_lock lock(mutex_);
+  if (generation != nullptr) {
+    *generation = program_status_.table().generation();
+  }
+  const std::span<const ProgramStatusRecord> records = program_status_.table().records();
+  return {records.begin(), records.end()};
 }
 
 std::uint16_t TerminalSession::InternExtraLocked(std::string_view uri, TerminalColor underline_color) {

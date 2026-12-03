@@ -713,6 +713,7 @@
   static WorkspaceShell::SidebarMode SidebarMode(const WorkspaceShell& shell) {
     return shell.ActiveSidebarMode();
   }
+  static const AgentStatusState& AgentStatus(const WorkspaceShell& shell) { return shell.context_.agent_status; }
   static const std::string& SidebarViewId(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.sidebar.view_id;
   }  static const std::vector<plugin::PluginHost::SidebarItem>& PluginSidebarItems(

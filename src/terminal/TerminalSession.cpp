@@ -138,6 +138,7 @@ bool TerminalSession::StartArgv(const platform::ProcessLauncher& launcher,
               const bool emit_exit_marker = !stop_requested_;
               running_ = false;
               child_pid_ = -1;
+              program_status_.DropTransient();
               if (emit_exit_marker) {
                 EmitProcessExitMarkerLocked();
               }
@@ -575,13 +576,6 @@ void TerminalSession::SetDefaultColors(util::Rgba8 foreground, util::Rgba8 backg
     SendBytesLocked(util::IsDarkColor(default_background_) ? "\x1b[?997;1n" : "\x1b[?997;2n");
   }
   FlushPendingReply();
-}
-
-std::optional<TerminalSession::Notification> TerminalSession::ConsumeNotification() {
-  std::scoped_lock lock(mutex_);
-  std::optional<Notification> pending = std::move(pending_notification_);
-  pending_notification_.reset();
-  return pending;
 }
 
 bool TerminalSession::ConsumeBell() {

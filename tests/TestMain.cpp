@@ -138,6 +138,7 @@ void RegisterWorkspaceShellSharedSearchTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceShellSharedTerminalTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests);
+void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceStatusBarTests(std::vector<TestCase>& tests);
 void RegisterNotificationServiceTests(std::vector<TestCase>& tests);
 void RegisterContributionRegistryTests(std::vector<TestCase>& tests);
@@ -309,6 +310,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterWorkspaceShellSessionTests(tests);
   RegisterWorkspaceShellSourceControlTests(tests);
   RegisterWorkspaceShellTerminalTests(tests);
+  RegisterWorkspaceShellAgentsTests(tests);
   RegisterGitServiceTests(tests);
   RegisterRuntimeSyntaxSkipTests(tests);
   RegisterLineIndentScanTests(tests);

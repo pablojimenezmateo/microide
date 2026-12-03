@@ -8,6 +8,8 @@
 
 #include "workspace/actions/WorkspaceActionRequests.h"
 #include "workspace/WorkspaceCommandParsing.h"
+#include "workspace/registries/WorkspaceSidebarRegistry.h"
+#include "workspace/services/AgentStatusService.h"
 #include "workspace/services/TerminalPanelService.h"
 
 namespace microide::workspace {
@@ -65,6 +67,32 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSearch(
       }
       return context_.terminal_panel().ActivateTerminalTab(target->tab) ? DispatchResult::Handled
                                                                          : reject("No terminal");
+    }
+    case ActionId::AgentsFocus: {
+      std::optional<std::uint64_t> serial;
+      if (!args.empty()) {
+        serial = AgentStatusService::RowSerial("pane:" + args[0]);
+        if (!serial.has_value()) {
+          return reject("usage: agents-focus [terminal-serial]");
+        }
+      }
+      const std::optional<AgentPaneLocation> target = context_.LocateAgentPane(serial);
+      if (!target.has_value()) {
+        return reject(serial.has_value() ? "That terminal is gone" : "No agent needs you");
+      }
+      const bool follow = context_.SidebarShowsView("agents");
+      if (target->project != context_.ActiveProjectIndex() &&
+          (!context_.SwitchProject(target->project, false) || context_.ActiveProjectIndex() != target->project)) {
+        return reject("The project with that terminal could not be brought forward");
+      }
+      if (follow && !context_.SidebarShowsView("agents")) {
+        if (const SidebarViewSpec* view = FindBuiltinSidebarView(SidebarMode::Agents); view != nullptr) {
+          (void)context_.ShowSidebarView(SidebarViewInfo{.id = view->id, .label = view->label, .mode = view->mode},
+                                         {}, {});
+        }
+      }
+      return context_.terminal_panel().FocusPane(target->tab, target->pane) ? DispatchResult::Handled
+                                                                            : reject("That terminal is gone");
     }
     case ActionId::TerminalSelectAll:
       if (!context_.terminal_panel().SelectAll()) {

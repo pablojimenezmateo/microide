@@ -1,3 +1,4 @@
+#include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/services/TabStripService.h"
 
 #include <algorithm>
@@ -204,6 +205,7 @@ std::vector<VisibleStripTab> TabStripService::ComputeVisibleProjectTabs(
       tab.show_badge = badge_styles[tab.index].show_badge;
       tab.secondary_title = badge_styles[tab.index].secondary_title;
       tab.remote_state = badge_styles[tab.index].remote_state;
+      tab.bell_mark = badge_styles[tab.index].needs_you;
     }
   }
   return tabs;
@@ -534,7 +536,7 @@ std::uint64_t TabStripService::ComputeBottomPanelTabsFingerprint(
     hash = HashMix(hash, pane != nullptr && pane->session.is_host_terminal() ? std::uint64_t{1}
                                                                             : std::uint64_t{0});
     hash = HashMix(hash, terminal_tab->has_unseen_output ? std::uint64_t{1} : std::uint64_t{0});
-    hash = HashMix(hash, terminal_tab->has_unseen_bell ? std::uint64_t{1} : std::uint64_t{0});
+    hash = HashMix(hash, TerminalTabWantsAttention(*terminal_tab) ? std::uint64_t{1} : std::uint64_t{0});
     hash = HashMix(hash, pane != nullptr && pane->session.host_link_down() ? std::uint64_t{1} : std::uint64_t{0});
   }
   hash = HashMix(hash, static_cast<std::uint64_t>(state.panel.content));
@@ -589,7 +591,7 @@ const std::vector<BottomPanelTabModel>& TabStripService::BuildBottomPanelTabs(
         .label = label,
         .tooltip_label = label,
         .activity = terminal_tab->has_unseen_output,
-        .bell = terminal_tab->has_unseen_bell,
+        .bell = TerminalTabWantsAttention(*terminal_tab),
         .detached = detached,
     });
   }

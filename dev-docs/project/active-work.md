@@ -348,7 +348,10 @@ make the editor an agent harness (`openspec/specs/non-ai-product-scope`). Not
 done, and worth doing only when asked for: File History exists for remote
 projects only (a local project has no mirror holding earlier contents), and a
 local project's terminals take neither `$EDITOR` nor `$BROWSER` requests (their
-programs reach the desktop and their own editor themselves).
+programs reach the desktop and their own editor themselves). On 2026-12-03 the
+sidebar gained the Agents view (`openspec/changes/program-status-agents`): what
+programs report with OSC 7501, across every project tab, local and remote, the ones
+waiting on the user first, with needs-you marks on the project and terminal tabs.
 
 > Decisions already made with the user — do not re-ask:
 > - Notification actions are **VS Code-style inline buttons**; each is an

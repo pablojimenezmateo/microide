@@ -17,6 +17,7 @@ struct DesktopNotification {
 struct TerminalAlert {
   bool bell = false;
   bool notification = false;
+  bool program_status = false;
   std::string_view title;
   std::string_view body;
   std::string_view project_label;

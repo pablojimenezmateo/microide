@@ -286,6 +286,7 @@ void TerminalSession::FullResetLocked() {
   cursor_row_ = PrimaryScreenTopLocked();
   cursor_column_ = 0;
   EraseInDisplayLocked(2);
+  program_status_.Reset();
   AdvanceSnapshotGenerationLocked();
 }
 

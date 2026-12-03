@@ -20,6 +20,10 @@
 #include "project/ProjectLocality.h"
 #include "util/JsonValue.h"
 
+namespace microide::editor {
+enum class WelcomeStageState;
+}
+
 namespace microide::plugin {
 
 class PluginThread;
@@ -46,6 +50,7 @@ class PluginHost {
   };
 
   struct SidebarItem {
+    enum class Status : std::uint8_t { None, Idle, Working, Blocked, Done, Error };
     std::string label;
     std::string detail;
     std::filesystem::path path;
@@ -55,6 +60,9 @@ class PluginHost {
     int depth = 0;
     bool collapsible = false;
     bool collapsed = false;
+    Status status = Status::None;
+    bool dimmed = false;
+    std::optional<editor::WelcomeStageState> remote_state;
   };
 
   struct HoverResult {

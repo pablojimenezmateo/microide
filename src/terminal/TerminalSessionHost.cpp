@@ -5,6 +5,7 @@
 
 #include "platform/ProcessLauncher.h"
 #include "terminal/TerminalInternalConstants.h"
+#include "util/StringUtil.h"
 
 namespace microide::terminal {
 
@@ -15,17 +16,12 @@ std::string GapText(std::uint64_t count) {
          " not transferred \xe2\x8b\xaf";
 }
 
-std::size_t Utf8Length(unsigned char lead) {
-  return lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
-}
-
 TerminalLine MakeStatusLine(std::string_view text, bool dim) {
   TerminalLine line;
   TerminalStyle style;
   style.set(cell_attr::kDim, dim);
   for (std::size_t at = 0; at < text.size();) {
-    const std::size_t length =
-        std::min(Utf8Length(static_cast<unsigned char>(text[at])), text.size() - at);
+    const std::size_t length = std::max<std::size_t>(1, util::Utf8SequenceLength(text, at));
     TerminalCell cell;
     cell.SetUtf8(text.substr(at, length));
     cell.style = style;
@@ -124,8 +120,7 @@ void TerminalSession::StopHost(const std::shared_ptr<TerminalHostChannel>& chann
   }
   std::scoped_lock lock(mutex_);
   if (channel != nullptr) {
-    prediction_.Withdraw(PredictionViewLocked());
-    prediction_.Clear();
+    prediction_.WithdrawAndClear(PredictionViewLocked());
     host_.channel.reset();
     host_.primary_stash.reset();
   }
@@ -213,8 +208,7 @@ void TerminalSession::DetachFromHost() {
     if (host_.channel != channel) {
       return;
     }
-    prediction_.Withdraw(PredictionViewLocked());
-    prediction_.Clear();
+    prediction_.WithdrawAndClear(PredictionViewLocked());
     host_.channel.reset();
     running_ = false;
     host_.detached_identity = std::move(identity);
@@ -507,6 +501,7 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
       pending_notification_ = Notification{.title = std::move(frame.notification->title),
                                            .body = std::move(frame.notification->body)};
     }
+    program_status_.Replace(std::move(frame.program_status));
     prediction_.Judge(frame.echo_ack, PredictionViewLocked());
     AdvanceSnapshotGenerationLocked();
   }
@@ -523,8 +518,10 @@ void TerminalSession::HostEnded(HostEnd end, std::string_view reason) {
     }
     running_ = false;
     host_.link_down = link_lost;
-    prediction_.Withdraw(PredictionViewLocked());
-    prediction_.Clear();
+    if (!link_lost) {
+      program_status_.DropTransient();
+    }
+    prediction_.WithdrawAndClear(PredictionViewLocked());
     const std::string line = link_lost ? "[connection to the host lost: " + std::string(reason) + "]"
                                        : "[" + std::string(reason) + ": the shell ended; Enter starts a new one]";
     InsertHostRule(lines_, host_, scrollback_trim_total_, cursor_row_, MakeStatusLine(line, false));
@@ -544,8 +541,7 @@ std::optional<TerminalSession::HostResumePoint> TerminalSession::host_resume_poi
 void TerminalSession::ReattachHost(std::shared_ptr<TerminalHostChannel> channel) {
   {
     std::scoped_lock lock(mutex_);
-    prediction_.Withdraw(PredictionViewLocked());
-    prediction_.Clear();
+    prediction_.WithdrawAndClear(PredictionViewLocked());
     host_.channel = std::move(channel);
     host_.next_input_seq = 1;
     running_ = host_.channel != nullptr;
@@ -772,7 +768,7 @@ std::uint64_t TerminalSession::CaptureHostHistory(std::uint64_t before, std::siz
 }
 
 void TerminalSession::CaptureForHost(std::uint64_t from, std::size_t max_lines_before_screen,
-                                     HostCapture& out) {
+                                     std::uint64_t known_program_status_generation, HostCapture& out) {
   std::scoped_lock lock(mutex_);
   TerminalHostFrame& header = out.header;
   header.rows = static_cast<std::uint32_t>(std::max<std::size_t>(1, rows_));
@@ -814,6 +810,7 @@ void TerminalSession::CaptureForHost(std::uint64_t from, std::size_t max_lines_b
                                                    .body = std::move(pending_notification_->body)};
     pending_notification_.reset();
   }
+  header.program_status = program_status_.ChangedSince(known_program_status_generation, out.program_status_generation);
 
   std::uint64_t first = use_alternate_screen_ ? 0 : std::max(from, scrollback_trim_total_);
   if (!use_alternate_screen_ && screen_top - std::min(first, screen_top) > max_lines_before_screen) {

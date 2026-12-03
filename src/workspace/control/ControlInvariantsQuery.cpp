@@ -9,6 +9,7 @@
 
 #include "editor/TextViewport.h"
 #include "workspace/EditorSplitTree.h"
+#include "workspace/services/AgentStatusService.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
 namespace microide::workspace {
@@ -58,6 +59,10 @@ WorkspaceInvariantReport CheckWorkspaceInvariants(const ProjectWorkspaceState& p
   if (!groups.empty() && project.focused_group_index >= groups.size()) {
     violate("groups", "the focused group is " + std::to_string(project.focused_group_index) + " of " +
                           std::to_string(groups.size()));
+  }
+
+  for (std::string& fault : AgentStatusService::Faults(project)) {
+    violate("agents", std::move(fault));
   }
 
   std::set<std::uint64_t> stable_ids;

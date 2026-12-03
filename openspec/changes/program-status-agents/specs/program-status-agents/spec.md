@@ -1,0 +1,83 @@
+# Spec Delta
+
+## Purpose
+
+How terminal programs report their status with OSC 7501 and how the workspace
+shows, across every open project, which of them needs the user.
+
+## ADDED Requirements
+
+### Requirement: Terminals keep OSC 7501 program status records
+
+A terminal SHALL parse OSC 7501 reports as the Program Status Protocol specifies:
+`key=value` pairs separated by `:`, `msg` and `title` base64, records keyed by id
+with `/` children, a report replacing its record whole, `clear` removing the
+addressed record and its descendants. A pair whose key or value breaks the
+protocol's character set SHALL be skipped.
+
+#### Scenario: Clear removes a subtree
+- **WHEN** records `deploy`, `deploy/us-east` and `deploy/eu-west` exist and the program sends `state=clear:id=deploy`
+- **THEN** none of the three remains
+
+### Requirement: Reports outside the protocol's limits are ignored
+
+A report that breaks a length limit, carries invalid base64, decodes to a control
+character or names an unknown state SHALL be ignored whole. At most 256 records SHALL
+be kept per terminal, the least recently updated evicted. `OSC 7501 ; ?` SHALL be
+answered with `OSC 7501 ; ? ST`.
+
+#### Scenario: A malformed report changes nothing
+- **WHEN** a program sends a report whose `msg` is not base64
+- **THEN** the terminal's records are as they were
+
+### Requirement: Transient records end with their program
+
+`working`, `blocked` and `idle` records SHALL be removed when the terminal's process
+exits or a new shell prompt begins (OSC 133 `A`); `done` and `error` SHALL remain
+until replaced or cleared. A full reset (RIS) SHALL remove every record.
+
+#### Scenario: An agent exits to the shell
+- **WHEN** a program reported `working` and the shell then prints its prompt with OSC 133 A
+- **THEN** the record is gone
+
+### Requirement: Host terminals carry their records to every client
+
+A host terminal (local host server or remote host) SHALL send its whole record table
+to a client whenever the table changed since that client last received it, and on
+attach.
+
+#### Scenario: Reattach shows the agent that is waiting
+- **WHEN** a remote agent reported `blocked` while no client was attached and a client attaches
+- **THEN** the client's Agents view lists it as blocked
+
+### Requirement: The Agents view lists who needs the user across projects
+
+The sidebar SHALL offer an `Agents` view listing every terminal pane with a record in
+every open project, grouped by project and marked local or remote as the project tab
+is. Groups holding a pane that needs the user SHALL sort first; rows SHALL sort
+blocked, unseen error, unseen done, working, idle, seen error, seen done. Activating a
+row SHALL bring its project forward, show its terminal tab and focus its pane.
+
+#### Scenario: A blocked agent in a background project
+- **WHEN** a terminal in a project that is not in front reports `blocked`
+- **THEN** the Agents view lists it first, the project tab and the terminal tab show the needs-you mark, and clicking the row brings that project forward with that terminal focused
+
+### Requirement: A record needs the user until it is seen
+
+A record needs the user when it is `blocked`, or `done`/`error` and not yet seen. It
+is seen once its terminal tab was shown while the window had the focus; a seen row
+SHALL be dimmed and stay listed. The project and terminal tabs holding a record that
+needs the user SHALL carry the needs-you mark.
+
+#### Scenario: A finished agent once looked at
+- **WHEN** a terminal reported `done` and the user shows that terminal tab with the window focused
+- **THEN** its row is dimmed, the needs-you marks for it clear, and the row stays until the program replaces or clears it
+
+### Requirement: No program status costs nothing
+
+With no program reporting, the terminal tick SHALL not allocate, copy records or
+rebuild the view for program status.
+
+#### Scenario: Idle terminals
+- **WHEN** terminals print output that contains no OSC 7501 report
+- **THEN** the roster is not rebuilt and no frame is requested on its account

@@ -490,6 +490,16 @@
     }
     return labels;
   }
+  static std::vector<bool> BottomPanelTerminalMarks(WorkspaceShell& shell) {
+    std::vector<bool> marks;
+    for (const BottomPanelTabModel& tab : shell.tab_strip_service_.BuildBottomPanelTabs(
+             shell.context_.current_project_state, shell.output_channels_.Channels())) {
+      if (tab.kind == BottomPanelTabKind::Terminal) {
+        marks.push_back(tab.bell);
+      }
+    }
+    return marks;
+  }
   static std::vector<std::string> BottomPanelTabDisplayTitles(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     const SDL_FRect panel_header =

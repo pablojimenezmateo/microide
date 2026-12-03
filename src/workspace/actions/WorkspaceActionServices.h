@@ -28,6 +28,7 @@ class AssistService;
 class DebugService;
 class TerminalPanelService;
 struct TerminalAlertTarget;
+struct AgentPaneLocation;
 class TabCoordinator;
 using EditorTabService = TabCoordinator;
 class TextInputCoordinator;
@@ -264,6 +265,8 @@ class WorkspaceActionContext {
   std::size_t ProjectCount() const;
   std::size_t ActiveProjectIndex() const;
   std::optional<TerminalAlertTarget> NextTerminalAlert() const;
+  std::optional<AgentPaneLocation> LocateAgentPane(std::optional<std::uint64_t> serial) const;
+  bool SidebarShowsView(std::string_view view_id) const;
   std::filesystem::path ProjectRoot() const;
   bool OpenProject(const std::filesystem::path& project_root,
                    bool restore_persistence,

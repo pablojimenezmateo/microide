@@ -10,6 +10,17 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Added
 
+- **Who needs you, across every project.** Programs in a terminal that report
+  their state with OSC 7501 -- an agent waiting for permission or an answer, a
+  job that finished or failed, with nested sub-tasks -- are listed in the new
+  **Agents** sidebar view, grouped by project tab (local and remote marked as the
+  tabs are) with whatever waits on you first. A click, or `agents-focus`, brings
+  the project and the terminal forward; a result you have seen dims and sinks.
+  The project and terminal tabs carry the needs-you mark, Next Alert walks to
+  them, and a program that blocks or finishes while the window is unfocused
+  posts a desktop notification. Records from a host's terminal reach the client
+  as remote agents; working and blocked records end at the next prompt (OSC 133
+  A) or when the program exits.
 - **Review a change where you read it.** On a review diff (a branch review, a
   review since a checkpoint, `review-branch <ref>`) the change under the pointer
   -- or holding the selection -- shows **Mark Reviewed** (**Unmark** once it is)

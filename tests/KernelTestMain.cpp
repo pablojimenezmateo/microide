@@ -84,6 +84,7 @@ void RegisterRemoteProjectTests(std::vector<TestCase>& tests);
 void RegisterProjectIdTests(std::vector<TestCase>& tests);
 void RegisterRemoteWorkspaceTests(std::vector<TestCase>& tests);
 void RegisterTerminalHostTests(std::vector<TestCase>& tests);
+void RegisterProgramStatusTests(std::vector<TestCase>& tests);
 void RegisterRemoteTerminalTests(std::vector<TestCase>& tests);
 void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests);
 void RegisterRemoteFrameTransportTests(std::vector<TestCase>& tests);
@@ -110,6 +111,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterProjectIdTests(tests);
   RegisterRemoteWorkspaceTests(tests);
   RegisterTerminalHostTests(tests);
+  RegisterProgramStatusTests(tests);
   RegisterRemoteTerminalTests(tests);
   RegisterRemoteHostSessionTests(tests);
   RegisterRemoteFrameTransportTests(tests);

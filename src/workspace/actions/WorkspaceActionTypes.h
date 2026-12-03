@@ -163,6 +163,7 @@ enum class ActionId {
   TerminalNext,
   TerminalPrev,
   TerminalNextAlert,
+  AgentsFocus,
   TerminalRelaunch,
   TerminalSelectAll,
   TerminalToggle,

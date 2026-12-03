@@ -24,6 +24,49 @@ constexpr std::uint8_t kHasOpenUrl = 1u << 5;
 constexpr std::uint8_t kHasUnderlineColors = 1u << 6;
 constexpr std::uint8_t kHasEdit = 1u << 7;
 
+constexpr std::uint8_t kHasProgramStatus = 1u << 0;
+
+void PutProgramStatus(std::string& out, const std::vector<ProgramStatusRecord>& records) {
+  PutVarint(out, records.size());
+  for (const ProgramStatusRecord& record : records) {
+    PutBytes(out, record.id);
+    out.push_back(static_cast<char>(record.state));
+    out.push_back(static_cast<char>(record.kind));
+    out.push_back(static_cast<char>(record.progress));
+    PutBytes(out, record.app);
+    PutBytes(out, record.title);
+    PutBytes(out, record.msg);
+    PutVarint(out, record.serial);
+  }
+}
+
+std::optional<std::vector<ProgramStatusRecord>> GetProgramStatus(ByteReader& in) {
+  const std::uint64_t count = in.Varint();
+  if (in.failed() || count > ProgramStatusLimits::kRecords) {
+    return std::nullopt;
+  }
+  std::vector<ProgramStatusRecord> records(static_cast<std::size_t>(count));
+  for (ProgramStatusRecord& record : records) {
+    record.id = std::string(in.Bytes(ProgramStatusLimits::kIdBytes));
+    const std::uint64_t state = in.Le(1);
+    const std::uint64_t kind = in.Le(1);
+    record.progress = static_cast<std::uint8_t>(in.Le(1));
+    record.app = std::string(in.Bytes(ProgramStatusLimits::kAppBytes));
+    record.title = std::string(in.Bytes(ProgramStatusLimits::kTitleBytes));
+    record.msg = std::string(in.Bytes(ProgramStatusLimits::kMsgBytes));
+    record.serial = in.Varint();
+    if (in.failed() || state >= kProgramStateCount || kind >= kProgramBlockKindCount) {
+      return std::nullopt;
+    }
+    record.state = static_cast<ProgramState>(state);
+    record.kind = static_cast<ProgramBlockKind>(kind);
+    if (!IsValidProgramStatusRecord(record)) {
+      return std::nullopt;
+    }
+  }
+  return records;
+}
+
 void PutRgba(std::string& out, const util::Rgba8& color) {
   out.push_back(static_cast<char>(color.r));
   out.push_back(static_cast<char>(color.g));
@@ -250,6 +293,10 @@ void EncodeTerminalHostFrame(std::string& out, const TerminalHostFrame& frame) {
     PutVarint(out, edit->line);
     PutBytes(out, edit->text);
   }
+  out.push_back(static_cast<char>(frame.program_status ? kHasProgramStatus : 0));
+  if (frame.program_status) {
+    PutProgramStatus(out, *frame.program_status);
+  }
 }
 
 std::optional<TerminalHostFrame> DecodeTerminalHostFrame(std::string_view bytes) {
@@ -386,6 +433,16 @@ std::optional<TerminalHostFrame> DecodeTerminalHostFrame(std::string_view bytes)
     }
     edit.line = static_cast<std::uint32_t>(line);
     frame.edit = std::move(edit);
+  }
+  const std::uint64_t more = in.Le(1);
+  if ((more & ~static_cast<std::uint64_t>(kHasProgramStatus)) != 0) {
+    return std::nullopt;
+  }
+  if ((more & kHasProgramStatus) != 0) {
+    frame.program_status = GetProgramStatus(in);
+    if (!frame.program_status) {
+      return std::nullopt;
+    }
   }
   if (in.failed() || !in.at_end()) {
     return std::nullopt;

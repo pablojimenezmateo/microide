@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "TestSupportSdl.h"
 
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
@@ -28,12 +29,6 @@ namespace {
 
 using microide::workspace::WorkspaceShell;
 using WorkspaceShellTestAccess = microide::workspace::WorkspaceShell::TestAccess;
-
-void EnsureDummySdlVideo() {
-  static ScopedEnvVar video_driver("SDL_VIDEODRIVER", "dummy");
-  static const bool initialized = SDL_Init(SDL_INIT_VIDEO);
-  Expect(initialized, "SDL should initialize with the dummy video driver");
-}
 
 
 int CountNonBackgroundPixels(SDL_Surface* surface,
@@ -283,7 +278,7 @@ void TestWorkspaceShellScheduledWakeSkipsCaretAfterIdleStop() {
 }
 
 void TestWorkspaceShellTerminalCaretCoversAWideGlyphWhole() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
@@ -336,7 +331,7 @@ void TestWorkspaceShellTerminalAsciiPromptMatchesDirectStringRendering() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #else
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   WorkspaceShell shell;
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
@@ -426,7 +421,7 @@ void TestWorkspaceShellTerminalCaretBlinkRetainedRedrawPreservesGlyphEdges() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #else
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   static constexpr int kCanvasWidth = 1280;
   static constexpr int kCanvasHeight = 720;
@@ -499,7 +494,7 @@ void TestWorkspaceShellTerminalCaretBlinkRetainedRedrawPreservesGlyphEdges() {
 }
 
 void TestWorkspaceShellTerminalReverseVideoPaintsThePane() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
   WorkspaceShell shell;
@@ -538,7 +533,7 @@ void TestWorkspaceShellTerminalReverseVideoPaintsThePane() {
 }
 
 void TestWorkspaceShellTerminalSelectionWashesCellsAndLineBreaks() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
   WorkspaceShell shell;
@@ -589,7 +584,7 @@ void TestWorkspaceShellTerminalSelectionWashesCellsAndLineBreaks() {
 }
 
 void TestWorkspaceShellTerminalAlternateScreenDropsTheSelection() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
   WorkspaceShell shell;
@@ -635,7 +630,7 @@ void TestWorkspaceShellTerminalAlternateScreenDropsTheSelection() {
 }
 
 void TestWorkspaceShellTerminalCursorTakesTheProgramsShape() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
   WorkspaceShell shell;
@@ -1797,7 +1792,7 @@ void TestWorkspaceShellTerminalLinkUnderlinesOnHover() {
 }
 
 void TestWorkspaceShellTerminalLinkUnderlineTakesTheLinksColour() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
   TemporaryDirectory temp_dir;
@@ -2523,7 +2518,7 @@ struct SplitTerminalFixture {
   SoftwareCanvas canvas{1280, 720};
 
   SplitTerminalFixture() : root(temp_dir.path() / "project") {
-    EnsureDummySdlVideo();
+    EnsureDummySdlVideoInitialized();
     WriteFile(root / "README.md", "root\n");
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
     WorkspaceShellTestAccess::EnsureTerminalTab(shell);
@@ -3034,7 +3029,7 @@ void TestWorkspaceShellTerminalNotificationToastsFromABackgroundProject() {
 }
 
 void TestWorkspaceShellNextTerminalAlertCrossesTabsAndProjects() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path alpha = temp_dir.path() / "alpha";
   const std::filesystem::path beta = temp_dir.path() / "beta";

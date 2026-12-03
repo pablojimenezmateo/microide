@@ -1,3 +1,4 @@
+#include "workspace/services/AgentStatusService.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/CompareInput.h"
@@ -431,6 +432,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   const util::Rgba8 default_background{theme_.surface_background.r, theme_.surface_background.g,
                                        theme_.surface_background.b, 0xff};
   bool host_terminal_unrecorded = false;
+  bool program_status_changed = false;
   InteractionState& interaction = context_.interaction_state;
   const auto& front_tabs = context_.current_project_state.terminal_tabs;
   std::optional<bool> alert_setting;
@@ -469,15 +471,23 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
         const bool bell = pane->session.ConsumeBell();
         const std::optional<terminal::TerminalSession::Notification> notification =
             pane->session.ConsumeNotification();
-        if (bell || notification.has_value()) {
+        const std::uint64_t program_status_before = pane->program_status_generation;
+        const std::optional<AgentStatusAlert> agent = AgentStatusService::CacheProgramStatus(*pane);
+        program_status_changed = program_status_changed || pane->program_status_generation != program_status_before;
+        if (bell || notification.has_value() || agent.has_value()) {
           const std::string terminal_label = pane->session.LaunchLabel();
           const bool in_front = &tabs == &front_tabs;
           const std::string front_label = in_front ? context_.current_project_state.id.Label() : std::string();
           TerminalAlertOutcome alert = DecideTerminalAlert(TerminalAlert{
               .bell = bell,
               .notification = notification.has_value(),
-              .title = notification.has_value() ? std::string_view(notification->title) : std::string_view(),
-              .body = notification.has_value() ? std::string_view(notification->body) : std::string_view(),
+              .program_status = agent.has_value(),
+              .title = notification.has_value() ? std::string_view(notification->title)
+                       : agent.has_value()      ? std::string_view(agent->title)
+                                                : std::string_view(),
+              .body = notification.has_value() ? std::string_view(notification->body)
+                      : agent.has_value()      ? std::string_view(agent->body)
+                                               : std::string_view(),
               .project_label = in_front ? std::string_view(front_label) : project_label,
               .terminal_label = terminal_label,
               .project_in_front = in_front,
@@ -561,7 +571,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   if (BottomPanelVisible() != panel_visible_before) {
     NoteLayoutInputsChanged();
   }
-  if (panel_visible_before || BottomPanelVisible()) {
+  if (panel_visible_before || BottomPanelVisible() || program_status_changed) {
     RequestPreparedFrame();
   } else if (badge_changed) {
   }

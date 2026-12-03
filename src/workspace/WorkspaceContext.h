@@ -5,6 +5,7 @@
 #include <string>
 
 #include "platform/SubprocessSandbox.h"
+#include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 #include "workspace/state/WorkspaceMenuState.h"
 #include "workspace/state/WorkspaceProjectState.h"
@@ -26,6 +27,7 @@ struct WorkspaceContext {
   std::vector<std::string> disabled_keybinding_ids;
   std::vector<std::string> disabled_plugin_ids;
   std::set<std::string> transient_setting_keys;
+  AgentStatusState agent_status;
 
   std::string render_driver_name;
   bool render_is_gpu = false;

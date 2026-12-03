@@ -14,7 +14,38 @@ namespace microide::workspace {
 
 using namespace detail;
 
-namespace {}
+namespace {
+
+std::optional<SDL_Color> StatusColor(const render::Theme& theme, SidebarRowStatus status) {
+  switch (status) {
+    case SidebarRowStatus::None:
+      return std::nullopt;
+    case SidebarRowStatus::Idle:
+      return theme.text_muted;
+    case SidebarRowStatus::Working:
+      return theme.accent;
+    case SidebarRowStatus::Blocked:
+      return theme.diagnostic_warning;
+    case SidebarRowStatus::Done:
+      return theme.diff_added;
+    case SidebarRowStatus::Error:
+      return theme.diagnostic_error;
+  }
+  return std::nullopt;
+}
+
+void DrawStatusMark(SDL_Renderer* renderer, const SDL_FRect& row, float slot_x, SDL_Color color, bool hollow) {
+  constexpr float kMark = 7.0f;
+  const SDL_FRect mark{std::floor(slot_x + (kWorkspaceSidebarTreeChevronSlotWidth - kMark) * 0.5f),
+                       std::floor(row.y + (row.h - kMark) * 0.5f), kMark, kMark};
+  if (hollow) {
+    OutlineRect(renderer, mark, color);
+  } else {
+    FillRect(renderer, mark, color);
+  }
+}
+
+}
 
 SDL_FRect SidebarPlaceholderBox(const SDL_FRect& sidebar, const ScrollableListLayout& list) {
   const float top = list.row_y + 4.0f;
@@ -35,7 +66,9 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
     const render::Theme& theme = *inputs.theme;
     std::uint64_t style = MixRowKey(0x5157u, inputs.text_renderer->MetricsGeneration());
     for (const SDL_Color color : {theme.row_highlight, theme.surface_background, theme.text_primary,
-                                  theme.text_secondary, theme.text_muted, theme.diff_deleted, theme.accent}) {
+                                  theme.text_secondary, theme.text_muted, theme.diff_deleted, theme.accent,
+                                  theme.diff_added, theme.diagnostic_warning, theme.diagnostic_error,
+                                  theme.text_disabled}) {
       style = MixRowKey(style, RowKeyColorBits(color));
     }
     const ScrollableListLayout& layout = inputs.list;
@@ -84,7 +117,7 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
       painted.selected = index == inputs.selected_index;
       painted.emphasized = painted.selected || inputs.pointer_over(painted.rect);
       painted.label_x = painted.rect.x + 6.0f;
-      if (item.depth > 0 || item.collapsible) {
+      if (item.depth > 0 || item.collapsible || item.status != SidebarRowStatus::None) {
         painted.tree_x = painted.rect.x + 6.0f + static_cast<float>(item.depth) * kWorkspaceSidebarTreeIndentWidth;
         painted.label_x = painted.tree_x + kWorkspaceSidebarTreeChevronSlotWidth + 4.0f;
         painted.chevron = item.collapsible;
@@ -99,8 +132,15 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
       std::uint64_t key = MixRowKeyRect(style, painted.rect);
       key = MixRowKeyText(MixRowKeyText(key, item.primary), item.secondary);
       key = MixRowKey(key, RowKeyFloatBits(painted.label_x) << 32 | RowKeyFloatBits(painted.tree_x));
+      painted.status = item.status;
+      painted.dimmed = item.dimmed;
+      painted.remote_state = item.remote_state;
       key = MixRowKey(key, (painted.selected ? 1u : 0u) | (painted.emphasized ? 2u : 0u) |
-                               (painted.chevron ? 4u : 0u) | (painted.collapsed ? 8u : 0u));
+                               (painted.chevron ? 4u : 0u) | (painted.collapsed ? 8u : 0u) |
+                               (painted.dimmed ? 16u : 0u) | (static_cast<std::uint64_t>(painted.status) << 8) |
+                               (painted.remote_state.has_value()
+                                    ? (1u + static_cast<std::uint64_t>(*painted.remote_state)) << 16
+                                    : 0u));
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, painted.rect), .fingerprint = key});
     }
@@ -121,10 +161,18 @@ void PaintSidebarList(SDL_Renderer* renderer, const PreparedFrameState& frame, c
     DrawSelectableRowBackground(renderer, theme, row.rect, theme.surface_background, row.emphasized, row.selected);
     if (row.chevron) {
       DrawChevron(renderer, row.tree_x, row.rect.y + row.rect.h * 0.5f, !row.collapsed, theme.text_muted);
+    } else if (const std::optional<SDL_Color> color = StatusColor(theme, row.status); color.has_value()) {
+      DrawStatusMark(renderer, row.rect, row.tree_x, row.dimmed ? theme.text_disabled : *color,
+                     row.status == SidebarRowStatus::Idle || row.dimmed);
+    }
+    if (constexpr int kCorner = 6; row.remote_state.has_value() && row.rect.h >= kCorner && row.rect.w >= kCorner) {
+      DrawRemoteCorner(renderer, row.rect.x, row.rect.y, kCorner, editor::WelcomeStageColor(theme, *row.remote_state));
     }
     DrawPrimarySecondaryRowText(text_renderer, renderer, row.rect, row.label_x, row.rect.x + row.rect.w - 6.0f,
-                                row.emphasized ? theme.text_primary : theme.text_secondary,
-                                row.emphasized ? theme.text_secondary : theme.text_muted, background,
+                                row.dimmed       ? theme.text_muted
+                                : row.emphasized ? theme.text_primary
+                                                 : theme.text_secondary,
+                                row.dimmed || !row.emphasized ? theme.text_muted : theme.text_secondary, background,
                                 text.substr(row.primary_at, row.primary_length),
                                 text.substr(row.secondary_at, row.secondary_length), 0.62f);
   }

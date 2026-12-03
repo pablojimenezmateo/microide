@@ -179,7 +179,9 @@ a focused group that exists (`groups`), an active tab that exists and a payload
 for each tab's kind (`tabs`), one Untitled number per unsaved buffer (`untitled`),
 one buffer per file however many tabs and editable compare sides show it (`buffers`),
 every caret and anchor inside its buffer (`carets`), and with `{"deep": true}` the
-focused editor's derived layout tables against a fresh build (`caches`). Every
+focused editor's derived layout tables against a fresh build (`caches`), and every
+terminal pane's cached OSC 7501 records well formed -- valid, in id order, under the
+per-terminal cap (`agents`). Every
 other oracle reads a symptom, often hundreds of actions after the state went
 wrong; the QA monkey asks this every few steps, so a broken rule is found next to
 the action that broke it. Read-only.
@@ -260,13 +262,17 @@ binding runs, as the `ui` action receipt names it), `chord` spelled as the menus
 `skipsTerminal`.
 
 **What is on screen (`ui`).** The locator surface for automation (`tools/qa`):
-`{window:{width,height,scale,focused}, focus, textInput, composing, modal, sidebar:{visible,view,temporary},
+`{window:{width,height,scale,focused}, focus, textInput, composing, modal, sidebar:{visible,view,temporary}, agents,
 overlay:{visible,mode}, menu:{open,menu,activeItem,submenu,contextMenu,overflow,rowsRun,lastRun},
 panel:{visible,content,maximized}, surfaces:{menuBar,projectTabStrip,tabStrip,
 breadcrumb,editorSurface,sidebar,rightPane,bottomPanel,statusBar}, elements:[...]}`.
 `modal` names the surface that owns the keyboard and pointer (`settings`, `help`,
 `prompt`, `unsaved-prompt`) or is null. `textInput` names where typed text goes, and
-`composing` says whether an input method's composition is in flight there. Each element is `{name, kind, rect:[x,y,w,h], label?, enabled?, active?,
+`composing` says whether an input method's composition is in flight there. `agents` lists
+every terminal pane, in every project tab, that holds OSC 7501 program status records:
+`{serial, project, terminal, pane, remote, needsYou, records:[{id, state, seen, needsYou}]}`
+(`serial` is what `agents-focus <serial>` takes; `project` indexes the `projects` query).
+Each element is `{name, kind, rect:[x,y,w,h], label?, enabled?, active?,
 selected?}` in layout units -- the coordinates the app's mouse paths test, which are window coordinates only at `ui.scale` 1 on a 1x display. `window.scale` is `[x, y]` window coordinates per layout unit (ui.scale and the display's pixel density): a driver multiplies a rect, or any geometry field below, by it before pointing (tools/qa's App does it in one place). Names, by kind:
 
 | name | element |

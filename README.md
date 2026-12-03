@@ -139,6 +139,13 @@ for what is actually measured, and what is not.
   the desktop until you come back, and a notification is also posted as a desktop notification
   naming the project and terminal (`terminal.alert_when_unfocused`, on by default; needs
   `notify-send`)
+- **Agents view: who needs you, across every project**: programs that report their state with
+  OSC 7501 (an agent waiting for permission or an answer, a build that finished or failed) are
+  listed in the sidebar's **Agents** view, grouped by project tab (local or remote, marked as the
+  project tabs are), the ones waiting on you first, with nested sub-tasks under them. Clicking a
+  row brings its project and terminal forward (`agents-focus`); a result you have looked at dims.
+  Project and terminal tabs carry the needs-you mark, and entering blocked, done or error while
+  the window is unfocused posts a desktop notification
 - **Paste a screenshot**: with an image and no text on the clipboard, paste saves the image and
   types its path, as dropping the file does — on a host terminal the image is sent to the host first
 - **Relaunch** an exited terminal in place (`Enter` in the dead pane, or Terminal ▸ Relaunch
@@ -929,6 +936,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `term-next`
 - `term-prev`
 - `term-next-alert`
+- `agents-focus [terminal-serial]`
 - `term-relaunch`
 - `term-select-all`
 - `term-toggle`

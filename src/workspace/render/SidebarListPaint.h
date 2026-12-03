@@ -4,7 +4,10 @@
 
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <string_view>
+
+#include "editor/WelcomeView.h"
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
@@ -19,6 +22,9 @@ struct SidebarListRow {
   int depth = 0;
   bool collapsible = false;
   bool collapsed = false;
+  SidebarRowStatus status = SidebarRowStatus::None;
+  bool dimmed = false;
+  std::optional<editor::WelcomeStageState> remote_state;
 };
 
 SDL_FRect SidebarPlaceholderBox(const SDL_FRect& sidebar, const ScrollableListLayout& list);

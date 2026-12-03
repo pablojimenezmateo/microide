@@ -41,6 +41,9 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
       DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,
                              tab.active ? palette.active_glyph : palette.inactive_glyph,
                              tab.active ? palette.active_text : palette.inactive_text);
+      if (tab.bell_mark) {
+        DrawStripTabActivityMark(renderer, tab.rect, tab.close_rect, true, theme_.diagnostic_warning);
+      }
     }
     DrawTabStripOverflowButton(text_renderer_, renderer, theme_, strip.overflow_left.rect, false,
                                strip.overflow_left.hidden, strip.overflow_left.hovered);

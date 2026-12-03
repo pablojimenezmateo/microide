@@ -76,6 +76,7 @@ struct ProjectTabBadgeStyle {
   bool show_badge = false;
   std::string secondary_title;
   std::optional<editor::WelcomeStageState> remote_state;
+  bool needs_you = false;
 };
 
 class TabStripService {

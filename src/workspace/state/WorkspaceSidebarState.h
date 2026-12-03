@@ -43,17 +43,18 @@ enum class SidebarMode {
   HostChanges,
   Host,
   Conflicts,
+  Agents,
 };
 
 constexpr bool UsesPluginItemSurface(SidebarMode mode) {
   return mode == SidebarMode::Plugin || mode == SidebarMode::Outline ||
          mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
-         mode == SidebarMode::Conflicts;
+         mode == SidebarMode::Conflicts || mode == SidebarMode::Agents;
 }
 
 constexpr bool IsHostOwnedItemView(SidebarMode mode) {
   return mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
-         mode == SidebarMode::Conflicts;
+         mode == SidebarMode::Conflicts || mode == SidebarMode::Agents;
 }
 
 struct SidebarModeTab {

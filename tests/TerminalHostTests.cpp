@@ -307,7 +307,8 @@ void TestClientMirrorsTheHostAsItScrolls() {
   mirror.ExpectSame("after a keystroke");
 
   mirror.host.CaptureForHost(mirror.builder.capture_from(),
-                             mirror.builder.capture_lines_before_screen(500), mirror.capture);
+                             mirror.builder.capture_lines_before_screen(500),
+                             mirror.builder.program_status_generation(), mirror.capture);
   Expect(mirror.builder.UpToDate(mirror.capture), "an unchanged terminal is up to date");
 }
 

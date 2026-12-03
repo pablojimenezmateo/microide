@@ -600,11 +600,11 @@ void TestWorkspaceSidebarRegistry() {
 
   microide::plugin::PluginHost plugin_host;
   const auto views = SidebarViews(plugin_host);
-  Expect(views.size() == 9, "sidebar registry should expose nine built-in views");
+  Expect(views.size() == 10, "sidebar registry should expose ten built-in views");
   Expect(views[0].id == "tree" && views[0].label == "Project" &&
              views[1].id == "search" && views[2].id == "git" && views[3].id == "problems" &&
-             views[4].id == "tests" && views[5].id == "outline" && views[6].id == "host-changes" &&
-             views[7].id == "host" && views[8].id == "conflicts",
+             views[4].id == "tests" && views[5].id == "outline" && views[6].id == "agents" &&
+             views[7].id == "host-changes" && views[8].id == "host" && views[9].id == "conflicts",
          "sidebar registry should preserve built-in view declaration ordering");
 
   const SidebarViewRequest search_request =

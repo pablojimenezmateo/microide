@@ -1,3 +1,4 @@
+#include "workspace/services/AgentStatusService.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/actions/WorkspaceActionServices.h"
 
@@ -103,6 +104,15 @@ std::optional<TerminalAlertTarget> WorkspaceActionContext::NextTerminalAlert() c
   return TerminalPanelService::NextAlert(projects, project_catalog_.active_index);
 }
 
+std::optional<AgentPaneLocation> WorkspaceActionContext::LocateAgentPane(std::optional<std::uint64_t> serial) const {
+  const AgentProjects projects{.catalog = project_catalog_, .current = state_};
+  return serial.has_value() ? AgentStatusService::Locate(projects, *serial) : AgentStatusService::MostUrgent(projects);
+}
+
+bool WorkspaceActionContext::SidebarShowsView(std::string_view view_id) const {
+  return state_.sidebar.visible && state_.sidebar.view_id == view_id;
+}
+
 std::filesystem::path WorkspaceActionContext::ProjectRoot() const {
   return state_.root;
 }
@@ -177,6 +187,7 @@ bool WorkspaceActionContext::ShowSidebarView(const SidebarViewInfo& view,
     case SidebarMode::HostChanges:
     case SidebarMode::Host:
     case SidebarMode::Conflicts:
+    case SidebarMode::Agents:
       services_.sidebar.ShowHostView(view.mode);
       return true;
     case SidebarMode::Plugin:
@@ -200,6 +211,7 @@ bool WorkspaceActionContext::ToggleSidebarView(const SidebarViewInfo& view,
     case SidebarMode::HostChanges:
     case SidebarMode::Host:
     case SidebarMode::Conflicts:
+    case SidebarMode::Agents:
     case SidebarMode::Plugin:
       if (same_view) {
         services_.sidebar.Close();

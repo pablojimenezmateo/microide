@@ -4,11 +4,12 @@ namespace microide::workspace {
 
 TerminalAlertOutcome DecideTerminalAlert(const TerminalAlert& alert) {
   TerminalAlertOutcome outcome;
-  if (!alert.bell && !alert.notification) {
+  const bool announces = alert.notification || alert.program_status;
+  if (!alert.bell && !announces) {
     return outcome;
   }
-  outcome.mark_tab = !alert.tab_on_screen;
-  if (alert.notification && !alert.tab_on_screen) {
+  outcome.mark_tab = !alert.tab_on_screen && (alert.bell || alert.notification);
+  if (announces && !alert.tab_on_screen) {
     if (!alert.project_in_front && !alert.project_label.empty()) {
       outcome.toast.append(alert.project_label).append(" — ");
     }
@@ -25,7 +26,7 @@ TerminalAlertOutcome DecideTerminalAlert(const TerminalAlert& alert) {
     return outcome;
   }
   outcome.flag_window = true;
-  if (alert.notification) {
+  if (announces) {
     DesktopNotification desktop;
     if (!alert.project_label.empty()) {
       desktop.summary.append(alert.project_label).append(" — ");

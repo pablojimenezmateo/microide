@@ -438,6 +438,9 @@ void SidebarCoordinator::RecomputePluginSidebarPlaceholder() {
     plugin.placeholder = mode == SidebarMode::HostChanges ? std::string("Nothing changed on the host since you connected")
                          : mode == SidebarMode::Host  ? std::string("Not connected to a host")
                          : mode == SidebarMode::Conflicts ? std::string("No conflicts: the host and the mirror agree")
+                         : mode == SidebarMode::Agents
+                             ? std::string("No terminal program reports its status. Agents and scripts that "
+                                           "send OSC 7501 are listed here, from every open project.")
                                                       : FormatEmptyState(mode == SidebarMode::Outline ? "symbols" : "items");
   } else {
     plugin.placeholder.clear();

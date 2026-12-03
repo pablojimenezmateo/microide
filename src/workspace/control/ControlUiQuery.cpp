@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "workspace/WorkspaceContext.h"
+#include "workspace/services/AgentStatusService.h"
 #include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
@@ -22,6 +23,31 @@ util::JsonValue RectJson(const SDL_FRect& rect) {
 }
 
 bool HasArea(const SDL_FRect& rect) { return rect.w > 0.0f && rect.h > 0.0f; }
+
+util::JsonValue AgentsJson(const WorkspaceContext& context) {
+  util::JsonArray panes;
+  for (const AgentRosterPane& pane : AgentStatusService::Roster(AgentStatusService::ProjectsOf(context))) {
+    util::JsonObject entry;
+    entry["serial"] = util::JsonValue(static_cast<std::int64_t>(pane.serial));
+    entry["project"] = util::JsonValue(static_cast<std::int64_t>(pane.location.project));
+    entry["terminal"] = util::JsonValue(static_cast<std::int64_t>(pane.location.tab));
+    entry["pane"] = util::JsonValue(static_cast<std::int64_t>(pane.location.pane));
+    entry["remote"] = util::JsonValue(pane.remote);
+    entry["needsYou"] = util::JsonValue(pane.needs_you);
+    util::JsonArray records;
+    for (const AgentRosterRecord& record : pane.records) {
+      util::JsonObject item;
+      item["id"] = util::JsonValue(record.id);
+      item["state"] = util::JsonValue(std::string(terminal::ProgramStateName(record.state)));
+      item["seen"] = util::JsonValue(record.seen);
+      item["needsYou"] = util::JsonValue(record.needs_you);
+      records.push_back(util::JsonValue(std::move(item)));
+    }
+    entry["records"] = util::JsonValue(std::move(records));
+    panes.push_back(util::JsonValue(std::move(entry)));
+  }
+  return util::JsonValue(std::move(panes));
+}
 
 util::JsonValue OptionalStringJson(const std::string& text) {
   return text.empty() ? util::JsonValue(nullptr) : util::JsonValue(text);
@@ -154,6 +180,7 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
   sidebar["view"] = util::JsonValue(state.sidebar.view_id);
   sidebar["temporary"] = util::JsonValue(state.sidebar.temporary);
   object["sidebar"] = util::JsonValue(std::move(sidebar));
+  object["agents"] = AgentsJson(context);
 
   {
     const std::string modal = operations.modal ? operations.modal() : std::string{};

@@ -78,7 +78,8 @@ struct Mirror {
   void Write(std::string_view bytes) { TerminalSessionTestAccess::AppendOutput(host, bytes); }
 
   bool Sync(std::size_t budget = 1u << 30, std::uint64_t echo_ack = 0) {
-    host.CaptureForHost(builder.capture_from(), builder.capture_lines_before_screen(500), capture);
+    host.CaptureForHost(builder.capture_from(), builder.capture_lines_before_screen(500),
+                        builder.program_status_generation(), capture);
     builder.Build(capture, budget, frame);
     frame.echo_ack = echo_ack;
     std::string wire;

@@ -1,3 +1,5 @@
+#include "workspace/services/AgentStatusService.h"
+#include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/actions/WorkspaceActionAvailability.h"
 
@@ -406,10 +408,14 @@ bool ActionAvailability::IsEnabled(ActionId id) const {
     case ActionId::TerminalNext:
     case ActionId::TerminalPrev:
       return context_.current_project_state.terminal_tabs.size() > 1;
+    case ActionId::AgentsFocus:
+      return AgentStatusService::MostUrgent(AgentProjects{.catalog = context_.project_catalog,
+                                                          .current = context_.current_project_state})
+          .has_value();
     case ActionId::TerminalNextAlert: {
       const auto rang = [](const ProjectWorkspaceState& state) {
         return std::ranges::any_of(state.terminal_tabs,
-                                   [](const auto& tab) { return tab != nullptr && tab->has_unseen_bell; });
+                                   [](const auto& tab) { return tab != nullptr && TerminalTabWantsAttention(*tab); });
       };
       const auto& catalog = context_.project_catalog;
       for (std::size_t i = 0; i < catalog.entries.size(); ++i) {

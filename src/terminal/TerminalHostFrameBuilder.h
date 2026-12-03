@@ -25,6 +25,7 @@ class TerminalHostFrameBuilder {
                     std::size_t scrollback_budget_bytes, TerminalHostFrame& frame);
 
   bool UpToDate(const TerminalSession::HostCapture& capture) const;
+  std::uint64_t program_status_generation() const { return program_status_generation_; }
 
   static std::size_t EstimateLineBytes(const TerminalLine& line);
 
@@ -37,6 +38,7 @@ class TerminalHostFrameBuilder {
   std::uint64_t generation_ = 0;
   std::string title_;
   std::string working_directory_;
+  std::uint64_t program_status_generation_ = 0;
 };
 
 }

@@ -47,8 +47,9 @@ What it checks, each as the user would see it, with the measured latencies:
                                 on both sides, and the two trees equal -- no stray
                                 temporary either side (tests/MirrorFaultMatrixTests.cpp is
                                 the same at every wire frame, in-process)
-  G  terminals                  Terminal > New prints the host's `hostname`; Remote:
-                                Open Local Terminal runs a shell on this machine
+  G  terminals                  Terminal > New prints the host's `hostname`; a program
+                                status report (OSC 7501) there lists a remote agent;
+                                Remote: Open Local Terminal runs a shell on this machine
   H  clangd on the host         go to definition in a self-contained file
   I  host branch switch         no crash; the tree follows
   J  agent churn                saves land while N host agents rewrite the tree; the
@@ -1589,6 +1590,14 @@ class Suite:
             out, dt = wait_for(lambda: (lambda o: o if f"QA-TERM-{hostname}" in o.get("text", "") else None)(
                 app.query("terminal-output")), 20, 0.5)
             self.record("G.host-terminal", out is not None, f"{reply} {dt:.2f}s")
+            # A program in the host's terminal reports through OSC 7501: the record
+            # crosses the wire and is listed as a remote agent that needs the user.
+            app.send("type", "printf '\\033]7501;state=blocked:kind=question:app=qa-host-agent\\007'")
+            app.send("key", "enter")
+            agent, dt = wait_for(lambda: next((p for p in app.query("ui").get("agents", [])
+                                               if p.get("remote") and p.get("needsYou")), None), 20, 0.5)
+            self.record("G.host-agent", agent is not None, f"{dt:.2f}s {json.dumps(app.query('ui').get('agents'))[:200]}")
+            app.send("type", "printf '\\033]7501;state=clear\\007'"); app.send("key", "enter")
             app.screenshot("G-terminal")
             # Remote: Open Local Terminal runs HERE. The loopback host is this machine,
             # so the hostname cannot tell them apart: the app's isolated config

@@ -1,3 +1,4 @@
+#include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -135,6 +136,12 @@ std::string WorkspaceShell::ProjectTabTooltipLabel(std::size_t index) const {
   if (const ProjectWorkspaceState* project = BackgroundProjectEntry(context_, index);
       project != nullptr && TerminalPanelService::HasUnseenTerminalActivity(*project)) {
     label += "\nA terminal printed or rang since you left";
+  }
+  if (const ProjectWorkspaceState* project = index == context_.project_catalog.active_index
+                                                 ? &context_.current_project_state
+                                                 : context_.project_catalog.entries[index].get();
+      project != nullptr && TerminalTabsNeedYou(project->terminal_tabs)) {
+    label += "\nA program in a terminal needs you";
   }
   return label;
 }

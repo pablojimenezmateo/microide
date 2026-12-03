@@ -475,6 +475,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/terminal/TerminalSessionInputEncoding.cpp
   src/terminal/TerminalSessionModes.cpp
   src/terminal/TerminalSessionOsc.cpp
+  src/terminal/ProgramStatus.cpp
   src/terminal/TerminalCellExtraTable.cpp
   src/terminal/TerminalSessionOutput.cpp
   src/terminal/TerminalSessionScreen.cpp
@@ -773,6 +774,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/services/RemoteHostServiceTerminalEdit.cpp
   src/workspace/services/RemoteHostActivityRows.cpp
   src/workspace/services/TerminalPanelService.cpp
+  src/workspace/services/AgentStatusService.cpp
   src/workspace/services/QuickPickService.cpp
   src/workspace/services/TerminalFindService.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormat.cpp
@@ -1524,6 +1526,7 @@ add_executable(microide_tests
   tests/WorkspaceShellSharedSearchTests.cpp
   tests/WorkspaceShellSharedTerminalTests.cpp
   tests/WorkspaceShellTerminalTests.cpp
+  tests/WorkspaceShellAgentsTests.cpp
   tests/ContributionRegistryTests.cpp
   tests/Phase4Tests.cpp
   tests/Phase5Tests.cpp
@@ -1733,6 +1736,7 @@ add_executable(microide_kernel_tests
   tests/TerminalSearchTests.cpp
   tests/TerminalHoverAffordanceTests.cpp
   tests/TerminalHostTests.cpp
+  tests/ProgramStatusTests.cpp
   tests/TerminalSessionTests.cpp
   tests/TestRunnerCliTests.cpp
   tests/TestSupportTests.cpp
@@ -1934,6 +1938,10 @@ if(MICROIDE_FUZZ)
   # from the host's server and an input batch from the client.
   add_executable(TerminalHostWireFuzz
     src/terminal/TerminalHostWire.cpp
+    src/terminal/ProgramStatus.cpp
+    src/terminal/TerminalBase64.cpp
+    src/util/Parse.cpp
+    ${MICROIDE_INSTRUMENTATION_SOURCES}
     tests/fuzz/TerminalHostWireFuzz.cpp
   )
   microide_configure_fuzz_target(TerminalHostWireFuzz)
@@ -2006,6 +2014,15 @@ if(MICROIDE_FUZZ)
   target_link_libraries(StructuralDiffFuzz PRIVATE ${MICROIDE_KERNEL_LIBS})
   microide_configure_fuzz_target(StructuralDiffFuzz)
 
+  add_executable(ProgramStatusParseFuzz
+    src/terminal/ProgramStatus.cpp
+    src/terminal/TerminalBase64.cpp
+    src/util/Parse.cpp
+    ${MICROIDE_INSTRUMENTATION_SOURCES}
+    tests/fuzz/ProgramStatusParseFuzz.cpp
+  )
+  microide_configure_fuzz_target(ProgramStatusParseFuzz)
+
   add_executable(TerminalCsiParserFuzz
     src/util/Parse.cpp
     src/terminal/TerminalCsiParser.cpp
@@ -2031,6 +2048,7 @@ if(MICROIDE_FUZZ)
   src/util/Log.cpp  # TerminalLifeTrace's line (TerminalBackend calls it)
     src/terminal/TerminalSessionSgr.cpp
     src/terminal/TerminalSessionOsc.cpp
+    src/terminal/ProgramStatus.cpp
     src/terminal/TerminalCellExtraTable.cpp
     src/terminal/TerminalSessionModes.cpp
     src/terminal/TerminalSessionInput.cpp

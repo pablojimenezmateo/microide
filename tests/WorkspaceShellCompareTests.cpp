@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "TestSupportSdl.h"
 
 #include "platform/ProcessLauncher.h"
 #include "project/GitRepository.h"
@@ -51,12 +52,6 @@ std::array<SDL_FRect, 2> MergeDividerRectsOf(microide::workspace::WorkspaceShell
 }
 
 #if MICROIDE_HAS_SDL3_TTF
-
-void EnsureDummySdlVideo() {
-  static ScopedEnvVar video_driver("SDL_VIDEODRIVER", "dummy");
-  static const bool initialized = SDL_Init(SDL_INIT_VIDEO);
-  Expect(initialized, "SDL should initialize with the dummy video driver");
-}
 
 
 #endif
@@ -1841,7 +1836,7 @@ void TestWorkspaceShellCompareRenderPaintsDiagnosticGutterMarkers() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "src" / "main.cpp";
@@ -1895,7 +1890,7 @@ void TestWorkspaceShellCompareRenderReusesVisibleLayoutCache() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "src" / "main.cpp";
@@ -2317,7 +2312,7 @@ void TestWorkspaceShellCompareRenderKeepsDividerBorderOnUnchangedRows() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "src" / "main.cpp";
@@ -2678,7 +2673,7 @@ void TestWorkspaceShellCompareHorizontalScrollRepaintsTheSurface() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "notes.md";
@@ -2720,7 +2715,7 @@ void TestWorkspaceShellCompareInASplitStaysInItsPane() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "notes.md";
@@ -2842,7 +2837,7 @@ void TestWorkspaceShellCompareTypingRepaintsTheHorizontalThumb() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "notes.md";
@@ -2884,7 +2879,7 @@ void TestWorkspaceShellComparePaintsOfOneFrameAgree() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "big.cpp";
@@ -2929,7 +2924,7 @@ void TestWorkspaceShellCompareSyntaxCatchUpSchedulesTheNextFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "big.cpp";
@@ -3316,7 +3311,7 @@ void TestWorkspaceShellCompareWithClipboardFromACompareTabComparesItsFile() {
 }
 
 void TestWorkspaceShellCompareDragAutoscrollsAndKeepsGranularity() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -3378,7 +3373,7 @@ void TestWorkspaceShellCompareDragAutoscrollsAndKeepsGranularity() {
 }
 
 void TestWorkspaceShellMergeDragAutoscrollsAndKeepsGranularity() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -3692,7 +3687,7 @@ void TestWorkspaceShellCompareMultiCaretIsPainted() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   const std::filesystem::path source = root / "src" / "main.cpp";

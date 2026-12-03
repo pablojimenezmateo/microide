@@ -47,12 +47,6 @@ SDL_Color ReadSurfacePixelOrThrow(SDL_Surface* surface, int x, int y) {
 
 #if MICROIDE_HAS_SDL3_TTF
 
-void EnsureDummySdlVideo() {
-  static ScopedEnvVar video_driver("SDL_VIDEODRIVER", "dummy");
-  static const bool initialized = SDL_Init(SDL_INIT_VIDEO);
-  Expect(initialized, "SDL should initialize with the dummy video driver");
-}
-
 #endif
 
 void TestWorkspaceShellMenuBarOmitsRemovedMenus() {
@@ -1107,7 +1101,7 @@ void TestWorkspaceShellTabTooltipRendersAboveSidebar() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1453,7 +1447,7 @@ void TestWorkspaceShellStatusBarSegmentsExplainThemselvesOnHover() {
          "a flipped tooltip should stay inside the window");
 
 #if MICROIDE_HAS_SDL3_TTF
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(1280, 720);
   shell.Render(canvas.renderer(), 1280, 720);
   SDL_Surface* pixels = SDL_RenderReadPixels(canvas.renderer(), nullptr);
@@ -1534,7 +1528,7 @@ void TestWorkspaceShellGitSidebarTooltipUsesSharedCompactCard() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -1581,7 +1575,7 @@ void TestWorkspaceShellOpeningAMenuByClickKeepsTheSidebar() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   for (const char* name : {"alpha.cpp", "beta.cpp", "gamma.cpp", "README.md"}) {
@@ -1636,7 +1630,7 @@ void TestWorkspaceShellHoveringIntoAClickedMenuRepaintsItsFirstRow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -1696,7 +1690,7 @@ void TestWorkspaceShellEscapeFromFindInFilesRepaintsTheField() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -1733,7 +1727,7 @@ void TestWorkspaceShellRowUnderAnOpenMenuDoesNotHoverThroughIt() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   for (const char* name : {"alpha.cpp", "beta.cpp", "gamma.cpp", "delta.cpp", "epsilon.cpp",
@@ -1787,7 +1781,7 @@ void TestWorkspaceShellMenuRowOverTheSidebarViewButtonsRunsTheRow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -1866,7 +1860,7 @@ void TestWorkspaceShellMenuTakingTheKeyboardRepaintsTheFieldFocusRing() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -1915,7 +1909,7 @@ void TestWorkspaceShellOpeningAMenuTakesTheCaretOffScreen() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   std::string body;
@@ -1963,7 +1957,7 @@ void TestWorkspaceShellEditRepaintsEveryPaneOfTheDocument() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\nint other = 2;\n");
@@ -1997,7 +1991,7 @@ void TestWorkspaceShellTerminalIsFixedForAPreparedFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2036,7 +2030,7 @@ void TestWorkspaceShellMaximizedPanelPaintsNoHiddenSurface() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2070,7 +2064,7 @@ void TestWorkspaceShellAStatusSegmentModalOwnsThePointer() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2137,7 +2131,7 @@ void TestBreadcrumbFolderAtNamesTheSegmentUnderTheClick() {
 }
 
 void TestWorkspaceShellChromeSegmentsAreInteractive() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "src" / "ui" / "view.cpp", "int v = 1;\n");
@@ -2199,7 +2193,7 @@ void TestWorkspaceShellSettingsOverAFocusedTerminalHidesItsCaret() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2244,7 +2238,7 @@ void TestWorkspaceShellClosingAnAnchoredMenuReleasesItsButton() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2296,7 +2290,7 @@ void TestWorkspaceShellAModalReleasesAHoveredWindowControl() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2338,7 +2332,7 @@ void TestWorkspaceShellMenuBarFitsOrOverflowsNeverTruncates() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2391,7 +2385,7 @@ void TestWorkspaceShellMenuArrowsWalkOnlyTheMenuBar() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2430,7 +2424,7 @@ void TestWorkspaceShellPanelHeaderButtonRepaintsItsHover() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2468,7 +2462,7 @@ void TestWorkspaceShellRemoteProjectTabShowsHostAndConnectionCorner() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path local_root = temp_dir.path() / "local";
   const std::filesystem::path remote_root = temp_dir.path() / "app";
@@ -2530,7 +2524,7 @@ void TestWorkspaceShellEmptyTerminalPanelShowsItsNewTerminalButton() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2564,7 +2558,7 @@ void TestWorkspaceShellDroppingAPanelTabClearsItsGhost() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2627,7 +2621,7 @@ void TestWorkspaceShellClosingSettingsOverTheFindWidgetRepaintsItsArea() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2662,7 +2656,7 @@ void TestWorkspaceShellSidebarDividerDragPaintsCleanly() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2707,7 +2701,7 @@ void TestWorkspaceShellPanelDividerResetRepaintsTheLayout() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2746,7 +2740,7 @@ void TestWorkspaceShellAStackedModalRedimsTheWindow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2786,7 +2780,7 @@ void TestWorkspaceShellTabTooltipFollowsATabMovedUnderThePointer() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2825,7 +2819,7 @@ void TestWorkspaceShellNarrowGitViewKeepsItsLabelsInside() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2860,7 +2854,7 @@ void TestWorkspaceShellTreeFollowingTheActiveTabRepaints() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2894,7 +2888,7 @@ void TestWorkspaceShellEditorSplitDividerDragPaintsCleanly() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2943,7 +2937,7 @@ void TestWorkspaceShellPaneTabStripRepaintKeepsTheSplitDivider() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -2983,7 +2977,7 @@ void TestWorkspaceShellSaveAsRepaintsTheTabTitle() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "blocker.txt", "a file, so nothing can be created under it\n");
@@ -3022,7 +3016,7 @@ void TestWorkspaceShellAPromptOverSettingsOwnsThePointer() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -3077,7 +3071,7 @@ void TestWorkspaceShellSettingsFilterTextStaysInItsBar() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -3101,7 +3095,7 @@ void TestWorkspaceShellReplacingTheFindWidgetRepaintsItsMatches() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "notes.md", "}b\nalpha alpha\n");
@@ -3133,7 +3127,7 @@ void TestWorkspaceShellAnEditorRepaintKeepsTheDebugPaneDivider() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int alpha = 1;\n");
@@ -3171,7 +3165,7 @@ void TestWorkspaceShellASaveRepaintsTheDirtyMarker() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "notes.md", "# notes\n");
@@ -3202,7 +3196,7 @@ void TestWorkspaceShellSidebarShowRepaintsTheMovedEditor() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "notes.md", "# notes\nsome text\n");
@@ -3233,7 +3227,7 @@ void TestWorkspaceShellASaveRepaintsTheProjectTabsDirtyMarker() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path other = temp_dir.path() / "other";
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -3269,7 +3263,7 @@ void TestWorkspaceShellATreeThatMovedRepaintsOnAnUnrelatedFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   for (int i = 0; i < 60; ++i) {
@@ -3302,7 +3296,7 @@ void TestWorkspaceShellASplitDividerThatMovedRepaintsOnAnUnrelatedFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -3352,7 +3346,7 @@ void TestWorkspaceShellBlinkInALowerPaneKeepsTheDivider() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\nint other = 2;\n");
@@ -3387,7 +3381,7 @@ void TestWorkspaceShellTerminalFindBarOwnsTheBlink() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -3431,7 +3425,7 @@ void TestWorkspaceShellCaretBlinkIsDecidedOncePerFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -3471,7 +3465,7 @@ void TestWorkspaceShellOpenedPaletteShowsItsCaretOnTheFirstFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -3505,7 +3499,7 @@ void TestWorkspaceShellUnfocusedEditorDoesNotPaintTheBlinkingCaret() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
@@ -3548,7 +3542,7 @@ void TestWorkspaceShellEditorRepaintUnderAnOpenMenuKeepsTheEditor() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = root / "wide.cpp";
@@ -3610,7 +3604,7 @@ void TestWorkspaceShellProjectTabTooltipDismissRetainedRedrawMatchesFullRender()
 #if defined(__SANITIZE_THREAD__)
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path first_root = temp_dir.path() / "first-project";
@@ -3690,7 +3684,7 @@ void TestWorkspaceShellPromptInputRendersSharedFramedField() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -3741,7 +3735,7 @@ void TestWorkspaceShellSettingsRowsLiftOnHover() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -3790,7 +3784,7 @@ void TestWorkspaceShellPluginSurfacePanelDrawsItsFocusRing() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4050,7 +4044,7 @@ void TestWorkspaceShellSecondarySidebarsDoNotPaintTheFileTree() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4348,7 +4342,7 @@ void TestWorkspaceShellTabContextActionsCloseAdjacentTabs() {
 
 #if MICROIDE_HAS_SDL3_TTF
 void TestWorkspaceShellSidebarModeRetainedRedrawMatchesFullRender() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4407,7 +4401,7 @@ void TestWorkspaceShellSidebarModeRetainedRedrawMatchesFullRender() {
 }
 
 void TestWorkspaceShellOpenFileInNewTabRetainedRedrawMatchesFullRender() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4473,7 +4467,7 @@ void TestWorkspaceShellOpenFileInNewTabRetainedRedrawMatchesFullRender() {
 }
 
 void TestWorkspaceShellPartialRedrawWithoutCompareTabSkipsCompareSurfaceRender() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4508,7 +4502,7 @@ void TestWorkspaceShellPartialRedrawWithoutCompareTabSkipsCompareSurfaceRender()
 }
 
 void TestWorkspaceShellSettingsFontRowRendersStoredValueWithoutDanglingView() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   static constexpr int kCanvasWidth = 1280;
   static constexpr int kCanvasHeight = 800;
@@ -4570,7 +4564,7 @@ void TestWorkspaceShellBottomEdgeNewlineRetainedRedrawMatchesFullRender() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #else
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4651,7 +4645,7 @@ void TestWorkspaceShellBottomEdgeNewlineRetainedRedrawMatchesFullRender() {
 }
 
 void TestWorkspaceShellSidebarResizeRequestsFullRedrawAndMatchesFullRender() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4753,7 +4747,7 @@ void TestWorkspaceShellSidebarResizeRequestsFullRedrawAndMatchesFullRender() {
 }
 
 void TestWorkspaceShellBottomPanelResizeRequestsFullRedrawAndSettleFrames() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4845,7 +4839,7 @@ void TestWorkspaceShellBottomPanelResizeRequestsFullRedrawAndSettleFrames() {
 }
 
 void TestWorkspaceShellPrepareFrameSkipsLayoutWhenNotDirty() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
 
@@ -4861,7 +4855,7 @@ void TestWorkspaceShellPrepareFrameSkipsLayoutWhenNotDirty() {
 }
 
 void TestWorkspaceShellPrepareFrameRecomputesLayoutAfterResize() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
 
@@ -4879,7 +4873,7 @@ void TestWorkspaceShellLayoutMemoTracksEveryInput() {
   using microide::workspace::ComputeLayout;
   using microide::workspace::LayoutModeInputs;
   using microide::workspace::WorkspaceLayout;
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path first = temp_dir.path() / "first";
   const std::filesystem::path second = temp_dir.path() / "second";
@@ -4961,7 +4955,7 @@ void TestWorkspaceShellEditorGroupRectsMemoFollowsTheTree() {
   using microide::workspace::EditorGroupRectsLayout;
   using microide::workspace::EditorSplitOrientation;
   using microide::workspace::WorkspaceLayout;
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path alpha = root / "alpha.txt";
@@ -5027,7 +5021,7 @@ void TestWorkspaceShellEditorGroupRectsMemoFollowsTheTree() {
 }
 
 void TestWorkspaceShellRenderBuildsEditorViewModelOncePerSimplePaneFrame() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(1280, 720);
 
   TemporaryDirectory temp_dir;
@@ -5050,7 +5044,7 @@ void TestWorkspaceShellRenderBuildsEditorViewModelOncePerSimplePaneFrame() {
 }
 
 void TestWorkspaceShellFoldingRefreshRunsOncePerPreparedFrame() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(1280, 720);
 
   TemporaryDirectory temp_dir;
@@ -5084,7 +5078,7 @@ void TestWorkspaceShellFoldingRefreshRunsOncePerPreparedFrame() {
 }
 
 void TestWorkspaceShellFramePrepCountersRunOncePerPreparedFrame() {
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(1280, 720);
 
   TemporaryDirectory temp_dir;
@@ -5639,7 +5633,7 @@ void TestWorkspaceShellTabTitleChangeRepaintsTheStrip() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
   TemporaryDirectory temp;
@@ -5772,7 +5766,7 @@ void TestWorkspaceShellPaletteRowOverATabStripRepaintsOnHover() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
   TemporaryDirectory temp;
@@ -5814,7 +5808,7 @@ void TestWorkspaceShellBracketPairBrokenByAnEditRepaintsTheOpener() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  EnsureDummySdlVideo();
+  EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
   TemporaryDirectory temp;

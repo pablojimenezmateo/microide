@@ -1,3 +1,4 @@
+#include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/WorkspaceTabStripChrome.h"
 
@@ -79,7 +80,8 @@ std::uint64_t WorkspaceTabStripChrome::ComputeProjectStripFingerprint() const {
     fingerprint = util::Fnv1aValue(fingerprint, color_key);
     fingerprint = util::Fnv1aValue(
         fingerprint,
-        !is_active_project && project != nullptr && TerminalPanelService::HasUnseenTerminalActivity(*project) ? 1u : 0u);
+        (!is_active_project && project != nullptr && TerminalPanelService::HasUnseenTerminalActivity(*project) ? 1u : 0u) |
+            (project != nullptr && TerminalTabsNeedYou(project->terminal_tabs) ? 2u : 0u));
     std::uint64_t remote_key = 0;
     if (context_->ProjectCatalogId(i).IsRemote()) {
       remote_key = 1u + (project != nullptr
@@ -138,6 +140,7 @@ WorkspaceTabStripChrome::RefreshProjectStripSources() const {
         .show_badge = layout_mode_service_->CurrentMode() != LayoutMode::Compact,
         .secondary_title = std::move(secondary_title),
         .remote_state = remote_state,
+        .needs_you = project != nullptr && TerminalTabsNeedYou(project->terminal_tabs),
     });
   }
   ++sources.version;

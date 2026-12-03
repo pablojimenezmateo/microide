@@ -1,5 +1,6 @@
 #include <memory>
 
+#include "workspace/services/AgentStatusService.h"
 #include "workspace/coordinators/WorkspaceSidebarCoordinator.h"
 
 #include <utility>
@@ -386,6 +387,9 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
           .open_commit_workflow = [this]() { return OpenCommitWorkflow(); },
           .host_view_rows =
               [this](SidebarMode mode) {
+                if (mode == SidebarMode::Agents) {
+                  return AgentStatusService(context_).Rows();
+                }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
                 if (hosts == nullptr) {
                   return std::vector<plugin::PluginHost::SidebarItem>{};
@@ -396,6 +400,12 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
               },
           .open_host_view_row =
               [this, run_row_command](SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
+                if (mode == SidebarMode::Agents) {
+                  const std::optional<std::uint64_t> serial = AgentStatusService::RowSerial(item.id);
+                  return serial.has_value() &&
+                         ActionCoordinator(MakeActionContext())
+                             .Execute(ActionId::AgentsFocus, {std::to_string(*serial)}, ActionSource::Shortcut);
+                }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
                 if (hosts == nullptr) {
                   return false;
@@ -416,6 +426,9 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
               },
           .toggle_host_view_row =
               [this](SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
+                if (mode == SidebarMode::Agents) {
+                  return AgentStatusService(context_).ToggleGroup(item.id);
+                }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
                 return mode == SidebarMode::Host && hosts != nullptr && hosts->ToggleHostGroup(item.id);
               },

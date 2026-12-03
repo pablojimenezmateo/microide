@@ -1299,7 +1299,8 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
       case SidebarMode::Outline:
       case SidebarMode::HostChanges:
       case SidebarMode::Host:
-      case SidebarMode::Conflicts: {
+      case SidebarMode::Conflicts:
+      case SidebarMode::Agents: {
         const std::size_t count = context_.current_project_state.sidebar.plugin.items.size();
         return row_band(ComputePluginSidebarListLayout(layout.sidebar, count), count);
       }

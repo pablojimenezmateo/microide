@@ -880,6 +880,16 @@ inline void DrawPrimarySecondaryRowText(const render::TextRenderer& text_rendere
              text_renderer.TruncateToWidthEphemeralView(secondary, secondary_width));
 }
 
+inline void DrawRemoteCorner(SDL_Renderer* renderer, float left, float top, int size, SDL_Color color) {
+  render::SetDrawColor(renderer, color);
+  const float x = std::floor(left);
+  const float y = std::floor(top);
+  for (int row = 0; row < size; ++row) {
+    render::RenderClipStableLine(renderer, x, y + static_cast<float>(row), x + static_cast<float>(size - 1 - row),
+                                 y + static_cast<float>(row));
+  }
+}
+
 struct StripTabRemoteMark {
   std::string_view secondary_label;
   std::optional<editor::WelcomeStageState> state;
@@ -956,14 +966,8 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
   }
   if (remote.state.has_value() &&
       rect.h >= 8.0f + (accent_on_top ? kAccentThickness : 0.0f) && rect.w >= 8.0f) {
-    constexpr int kCorner = 8;
-    render::SetDrawColor(renderer, editor::WelcomeStageColor(theme, *remote.state));
-    const float x = std::floor(rect.x);
-    const float y = std::floor(rect.y + (accent_on_top ? kAccentThickness : 0.0f));
-    for (int row = 0; row < kCorner; ++row) {
-      render::RenderClipStableLine(renderer, x, y + static_cast<float>(row),
-                     x + static_cast<float>(kCorner - 1 - row), y + static_cast<float>(row));
-    }
+    DrawRemoteCorner(renderer, rect.x, rect.y + (accent_on_top ? kAccentThickness : 0.0f), 8,
+                     editor::WelcomeStageColor(theme, *remote.state));
   }
 }
 

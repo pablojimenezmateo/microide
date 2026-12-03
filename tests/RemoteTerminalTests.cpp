@@ -132,6 +132,41 @@ void TestHostTerminalRunsTheShellOnTheHost() {
   session.Stop();
 }
 
+void TestHostTerminalCarriesProgramStatusToTheClient() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path host = dir.scratch() / "host" / "project";
+  const std::filesystem::path mirror = dir.scratch() / "mirror" / "project";
+  std::filesystem::create_directories(host);
+  std::filesystem::create_directories(mirror);
+  auto client = Connect(dir);
+  const remote::RemoteProcessLauncher launcher(client, remote::RemotePathMap(mirror, host),
+                                               {.host_paths_readable_locally = true});
+  TerminalSession session;
+  Expect(session.Start(launcher, mirror, {}, "sh"), "the host terminal starts");
+  const auto states = [&] {
+    std::string out;
+    for (const terminal::ProgramStatusRecord& record : session.ProgramStatusSnapshot()) {
+      out.append(record.id).append("=").append(terminal::ProgramStateName(record.state)).append(" ");
+    }
+    return out;
+  };
+  TypeLine(session, "printf '\\033]7501;state=blocked:kind=permission:app=qa\\007\\033]7501;state=done:id=d\\033\\\\'");
+  Expect(WaitUntil([&] { return states() == "=blocked d=done "; }, std::chrono::seconds(10)),
+         [&] { return "the host's records reach the client; got '" + states() + "'"; });
+  const std::vector<terminal::ProgramStatusRecord> records = session.ProgramStatusSnapshot();
+  Expect(records.size() == 2 && records[0].kind == terminal::ProgramBlockKind::Permission && records[0].app == "qa",
+         "every field crosses the wire");
+  TypeLine(session, "printf '\\033]133;A\\007'");
+  Expect(WaitUntil([&] { return states() == "d=done "; }, std::chrono::seconds(10)),
+         [&] { return "a prompt on the host drops the blocked record; got '" + states() + "'"; });
+  TypeLine(session, "printf '\\033]7501;state=working\\007'; exit");
+  Expect(WaitUntil([&] { return !session.running(); }, std::chrono::seconds(10)), "the shell exits on the host");
+  Expect(WaitUntil([&] { return states() == "d=done "; }, std::chrono::seconds(10)),
+         [&] { return "the shell's exit drops the working record and keeps the result; got '" + states() + "'"; });
+  session.Stop();
+}
+
 void TestHostTerminalBrowserOpensOnTheClient() {
   ShortServerDir dir;
   StartServer(dir);
@@ -1045,6 +1080,8 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
           TestHostTerminalEditorFallsBackAndIsAbandoned);
   AddTest(tests, "RemoteTerminal/HostTerminalRunsTheShellOnTheHost",
           TestHostTerminalRunsTheShellOnTheHost);
+  AddTest(tests, "RemoteTerminal/HostTerminalCarriesProgramStatusToTheClient",
+          TestHostTerminalCarriesProgramStatusToTheClient);
   AddTest(tests, "RemoteTerminal/ALiveTerminalWhoseServerRestartedEndsAndSaysWhy",
           TestALiveTerminalWhoseServerRestartedEndsAndSaysWhy);
   AddTest(tests, "RemoteTerminal/HostTerminalSurvivesADroppedConnection",

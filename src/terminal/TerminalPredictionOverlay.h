@@ -39,6 +39,10 @@ class TerminalPredictionOverlay {
   bool Withdraw(View view);
   bool Judge(std::uint64_t echo_ack, View view);
   void Clear();
+  void WithdrawAndClear(View view) {
+    (void)Withdraw(view);
+    Clear();
+  }
 
   std::size_t pending() const { return pending_.size(); }
   bool suppressed() const { return suppressed_; }

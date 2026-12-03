@@ -86,6 +86,7 @@ class TerminalPanelService {
   bool MoveActiveTerminalTabTo(std::size_t index);
   bool CycleTerminalTab(int delta);
   bool ActivateTerminalTab(std::size_t index);
+  bool FocusPane(std::size_t tab, std::size_t pane);
   bool FindHostTerminal(const terminal::HostIdentity& identity, bool focus);
 
   bool SplitActivePane();

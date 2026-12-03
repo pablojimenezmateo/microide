@@ -12,6 +12,7 @@ void TerminalHostFrameBuilder::Reset() {
   shadow_top_ = 0;
   shadow_.clear();
   generation_ = 0;
+  program_status_generation_ = 0;
   title_.clear();
   working_directory_.clear();
 }
@@ -29,7 +30,7 @@ std::size_t TerminalHostFrameBuilder::EstimateLineBytes(const TerminalLine& line
 
 bool TerminalHostFrameBuilder::UpToDate(const TerminalSession::HostCapture& capture) const {
   return !reset_ && capture.generation == generation_ && !capture.header.clipboard &&
-         !capture.header.notification &&
+         !capture.header.notification && capture.program_status_generation == program_status_generation_ &&
          capture.header.title.value_or(std::string()) == title_ &&
          capture.header.working_directory.value_or(std::string()) == working_directory_;
 }
@@ -51,6 +52,11 @@ std::size_t TerminalHostFrameBuilder::Build(const TerminalSession::HostCapture& 
   frame.clipboard = header.clipboard;
   frame.notification = header.notification;
   frame.extras.clear();
+  frame.program_status.reset();
+  if (capture.program_status_generation != program_status_generation_ && header.program_status) {
+    frame.program_status = header.program_status;
+    program_status_generation_ = capture.program_status_generation;
+  }
 
   const bool alternate = header.has(TerminalHostFrame::kAlternateScreen);
   const bool shadow_valid = !reset_ && alternate == alternate_;
