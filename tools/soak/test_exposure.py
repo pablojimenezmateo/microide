@@ -82,10 +82,11 @@ class LedgerVerdictTests(unittest.TestCase):
         self.soak.RUN_LOG.write_text("".join(json.dumps(row) + "\n" for row in rows))
         self.soak._EXPOSURE = None
 
-    def sight(self, sig: str, when: float, commit: str = "old") -> None:
+    def sight(self, sig: str, when: float, commit: str = "old", kind: str = "data",
+              label: str = "data: lost") -> None:
         event = "seen" if sig in self.book.entries() else "new"
         with mock.patch("ledger.time.time", return_value=when):
-            self.book.append(sig, event, kind="data", label="data: lost", commit=commit, cell=CELL)
+            self.book.append(sig, event, kind=kind, label=label, commit=commit, cell=CELL)
 
     def test_a_fix_no_replay_reproduced_waits_for_exposure(self):
         for when in (100.0, 200.0, 300.0, 400.0):
@@ -161,6 +162,35 @@ class LedgerVerdictTests(unittest.TestCase):
         self.assertEqual(entries["claimed"].status, "claimed", "someone is working on it")
         self.sight("gone", 9500.0)
         self.assertEqual(self.book.entries()["gone"].status, "reopened")
+
+    def test_a_stale_frame_not_seen_for_two_weeks_is_closed_whatever_was_due(self):
+        day = 86400.0
+        stale = {"kind": "log", "label": "log: [editorSurface|outside|area|-] QA-STALE frame=<n>"}
+        self.sight("paint", 100.0, **stale)
+        self.sight("paint-claimed", 100.0, **stale)
+        self.book.append("paint-claimed", "claimed", by="agent")
+        self.sight("lost", 100.0)
+        # Seen once in a hundred runs, then one run a day: far too few due for the 1% bar.
+        self.write_runs(runs("editing", range(0, 101)) + runs("editing", [100 + n * day for n in range(1, 16)]))
+        log: list[str] = []
+        self.soak.close_quiet(log.append, now=100.0 + 13 * day)
+        self.assertEqual(self.book.entries()["paint"].status, "new", "thirteen days: not yet")
+        self.soak.close_quiet(log.append, now=100.0 + 15 * day)
+        entries = self.book.entries()
+        self.assertEqual(entries["paint"].status, "closed")
+        self.assertIn("closed paint", log[-1])
+        self.assertIn("15 days", log[-1])
+        self.assertEqual(entries["paint-claimed"].status, "claimed", "someone is working on it")
+        self.assertEqual(entries["lost"].status, "new", "lost data waits for the 1% bar, however old")
+        self.sight("paint", 100.0 + 16 * day, **stale)
+        self.assertEqual(self.book.entries()["paint"].status, "reopened")
+
+    def test_a_stale_frame_whose_job_type_stopped_running_stays_open(self):
+        day = 86400.0
+        self.sight("paint", 100.0, kind="log", label="log: [editorSurface|outside|area|-] QA-STALE frame=<n>")
+        self.write_runs(runs("editing", range(0, 101)) + runs("layout", [100 + n * day for n in range(1, 30)]))
+        self.soak.close_quiet(lambda _: None, now=100.0 + 29 * day)
+        self.assertEqual(self.book.entries()["paint"].status, "new", "nothing ran that could have shown it")
 
     def test_a_job_type_the_soak_stopped_running_closes_nothing(self):
         for when in (100.0, 200.0, 300.0, 400.0):

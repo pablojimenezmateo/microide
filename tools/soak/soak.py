@@ -2011,7 +2011,15 @@ def verify_by_exposure(log) -> None:
         log(f"verified {entry.sig} by exposure ({quiet.describe()}); pruned {freed / 1e6:.1f} MB")
 
 
-def close_quiet(log) -> None:
+# A stale frame not seen for this long is closed whatever its old rate says was
+# due. Most stale-paint signatures were seen once or twice: at such a rate the 1%
+# bar wants months of silence, and 420 of the ledger's 523 open paint entries had
+# not been seen for a week (2026-12-03), nearly all with no replay that shows
+# them and many filed two or three to a frame. One sighting reopens it.
+STALE_FRAME_CLOSED_AFTER_S = 14 * 86400.0
+
+
+def close_quiet(log, now: float | None = None) -> None:
     """Books `closed` for the open findings the soak has stopped showing for
     good: CLOSED_EXPECTED sightings due at the old rate, over runs of the job
     types that showed them, and none seen (exposure.py) -- fixed by a commit
@@ -2020,16 +2028,24 @@ def close_quiet(log) -> None:
     TSan cell, dead for four days) closes nothing. A claimed one is someone's
     work and stays. Any later sighting reopens it (Ledger.entries), and its
     bundle keeps the replay; the evidence goes, as a verified one's does."""
+    now = time.time() if now is None else now
     for entry in ledger().entries().values():
         if entry.status not in ("new", "reopened"):
             continue
         quiet = quiet_for(entry)
-        if quiet is None or quiet.expected < ex.CLOSED_EXPECTED:
+        if quiet is None:
+            continue
+        unseen = now - entry.last_seen
+        if quiet.expected >= ex.CLOSED_EXPECTED:
+            why = quiet.describe()
+        elif impact_tier(entry) == TIER_NAMES.index("paint") and quiet.runs > 0 and unseen >= STALE_FRAME_CLOSED_AFTER_S:
+            why = f"a stale frame not seen for {int(unseen // 86400)} days, {quiet.runs} run(s) of its jobs since"
+        else:
             continue
         ledger().append(entry.sig, "closed", by="exposure", runs=quiet.runs, expected=round(quiet.expected, 1),
-                        note=f"quiet: {quiet.describe()}")
+                        note=f"quiet: {why}")
         freed = prune_verified_bundle(FINDINGS / entry.sig)
-        log(f"closed {entry.sig} ({quiet.describe()}); pruned {freed / 1e6:.1f} MB")
+        log(f"closed {entry.sig} ({why}); pruned {freed / 1e6:.1f} MB")
 
 
 def verify_fixed(state: dict[str, Any], log) -> None:

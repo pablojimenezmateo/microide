@@ -36,7 +36,10 @@ only, a failing-first test for every fix, one commit per fix, and a TD entry in
    none came -- probably gone; leave it unless you know better. At 4.6 due
    the runner books it `closed` (`close_quiet`) and any later sighting reopens
    it; close one by hand with `soak.py ledger close SIG REASON` when it was the
-   harness's fault, not the app's. `[rr]` marks a
+   harness's fault, not the app's. A stale frame (`QA-STALE`) is also closed
+   once it has not been seen for 14 days while its jobs kept running, whatever
+   was due: most were seen once or twice, and at such a rate the 1% bar wants
+   months. `[rr]` marks a
    finding with a recording (below). Each is tagged with its impact tier
    (`soak.py` `priority_key`):
    `severe` (crash, sanitizer report, `data`, `undo`, `leak`), `behaviour`
