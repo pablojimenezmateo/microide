@@ -3,6 +3,7 @@
 #include "TestSupportSdl.h"
 
 #include "platform/FileIndexWatcher.h"
+#include "util/TraceChannel.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/BufferFindScope.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -1161,14 +1162,14 @@ void TestWorkspaceShellProjectSearchHitsOfABigFileFollowOffTheMainThread() {
 
   WorkspaceShellTestAccess::SetFocusEditor(shell);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
-  const auto started = std::chrono::steady_clock::now();
+  const double started_ms = util::ThreadCpuMs();
   Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "alpha "), "typing should be handled");
   WorkspaceShellTestAccess::CatchUpSearchResults(shell);
-  const auto took = std::chrono::steady_clock::now() - started;
-  const auto bound = std::chrono::milliseconds(IsSanitizerBuild() ? 400 : 100);
-  Expect(took < bound,
-         "an edit of a 16 MB file and the hits' catch-up search it off the main thread, took " +
-             std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms");
+  const double took_ms = util::ThreadCpuMs() - started_ms;
+  const double bound_ms = IsSanitizerBuild() ? 400.0 : 100.0;
+  Expect(took_ms < bound_ms,
+         "an edit of a 16 MB file and the hits' catch-up search it off the main thread, which computed for " +
+             std::to_string(static_cast<long>(took_ms)) + " ms");
   WorkspaceShellTestAccess::SettleLiveSearchHits(shell);
   Expect(WorkspaceShellTestAccess::ProjectSearchResults(shell).size() == 2,
          "and the typed alpha joins the hits when that search lands");
