@@ -118,6 +118,17 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
   if (glue_->remote_host_service != nullptr) {
     return *glue_->remote_host_service;
   }
+  const auto bring_project_forward = [this](const std::filesystem::path& root) {
+    if (context_.current_project_state.root == root) {
+      return true;
+    }
+    for (std::size_t i = 0; i < context_.project_catalog.entries.size(); ++i) {
+      if (context_.ProjectCatalogRoot(i) == root) {
+        return SwitchProject(i, false) && context_.current_project_state.root == root;
+      }
+    }
+    return false;
+  };
   glue_->remote_host_service = std::make_unique<RemoteHostService>(RemoteHostService::Operations{
       .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
       .dismiss_notification =
@@ -220,18 +231,26 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
             return claims;
           },
       .attach_host_terminal =
-          [this](const std::filesystem::path& root, terminal::HostIdentity identity, bool focus) {
-            TerminalPanelService& panel = MakeTerminalPanelService();
+          [this, bring_project_forward](const std::filesystem::path& root, terminal::HostIdentity identity,
+                                        bool focus) {
             if (focus) {
-              return context_.current_project_state.root == root &&
-                     panel.OpenTerminalAttached(std::move(identity));
+              return bring_project_forward(root) && MakeTerminalPanelService().OpenTerminalAttached(std::move(identity));
             }
             ProjectWorkspaceState* state = context_.ProjectStateForRoot(root);
-            return state != nullptr && panel.AdoptHostTerminal(*state, std::move(identity));
+            return state != nullptr && MakeTerminalPanelService().AdoptHostTerminal(*state, std::move(identity));
           },
       .host_terminal_tab =
           [this](const terminal::HostIdentity& identity, bool focus) {
-            return MakeTerminalPanelService().FindHostTerminal(identity, focus);
+            const std::optional<AgentPaneLocation> found = AgentStatusService::LocatePane(
+                AgentStatusService::ProjectsOf(context_), [&identity](const TerminalPaneState& pane) {
+                  return pane.launcher == nullptr && pane.session.host_identity() == identity;
+                });
+            if (!found.has_value() || !focus) {
+              return found.has_value();
+            }
+            return SwitchProject(found->project, false) &&
+                   context_.project_catalog.active_index == found->project &&
+                   MakeTerminalPanelService().FocusPane(found->tab, found->pane);
           },
       .type_into_host_terminal =
           [this](const std::filesystem::path& root, const terminal::HostIdentity& identity, std::string text) {

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -60,6 +61,8 @@ class AgentStatusService {
   static std::optional<std::uint64_t> RowSerial(std::string_view row_id);
   static std::string_view StatePhrase(const terminal::ProgramStatusRecord& record, std::string& scratch);
 
+  static std::optional<AgentPaneLocation> LocatePane(const AgentProjects& projects,
+                                                     const std::function<bool(const TerminalPaneState&)>& matches);
   static std::optional<AgentPaneLocation> Locate(const AgentProjects& projects, std::uint64_t serial);
   static std::optional<AgentPaneLocation> MostUrgent(const AgentProjects& projects);
   static std::vector<AgentRosterPane> Roster(const AgentProjects& projects);

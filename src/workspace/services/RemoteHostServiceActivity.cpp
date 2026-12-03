@@ -216,6 +216,21 @@ std::pair<std::string, std::string_view> RemoteHostService::HostOfRow(std::strin
   return {std::move(host), id};
 }
 
+std::filesystem::path RemoteHostService::HostTerminalProject(std::string_view host, std::uint64_t handle,
+                                                             const std::filesystem::path& active_root) const {
+  const auto status = last_status_.find(host);
+  const remote::ServerTerminal* terminal =
+      status != last_status_.end() ? FindTerminal(status->second, handle) : nullptr;
+  for (const auto& [tree, entry] : projects_) {
+    if (terminal != nullptr && !entry.closed && entry.host == host && entry.host_root == terminal->root) {
+      return tree;
+    }
+  }
+  const auto active = projects_.find(active_root);
+  return active != projects_.end() && !active->second.closed && active->second.host == host ? active_root
+                                                                                             : std::filesystem::path();
+}
+
 std::optional<RemoteHostService::RowCommand> RemoteHostService::HostRowOpenCommand(std::string_view id) const {
   const auto [view_host, local] = HostOfRow(id);
   const std::optional<HostRowId> row = ParseHostRowId(local);

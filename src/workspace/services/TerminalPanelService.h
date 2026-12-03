@@ -72,6 +72,7 @@ class TerminalPanelService {
 
   void ReleaseHostTerminals(ProjectWorkspaceState& state) const;
   static bool HasHostOpenInFlight(const ProjectWorkspaceState& state);
+
   static bool HasUnseenTerminalActivity(const ProjectWorkspaceState& state);
   static std::optional<TerminalAlertTarget> NextAlert(std::span<const ProjectWorkspaceState* const> projects,
                                                       std::size_t active);
@@ -87,7 +88,6 @@ class TerminalPanelService {
   bool CycleTerminalTab(int delta);
   bool ActivateTerminalTab(std::size_t index);
   bool FocusPane(std::size_t tab, std::size_t pane);
-  bool FindHostTerminal(const terminal::HostIdentity& identity, bool focus);
 
   bool SplitActivePane();
   bool CloseActivePane();

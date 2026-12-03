@@ -624,6 +624,63 @@ void TestHostTerminalLifetimeAndUnclaimedTerminals() {
   held.Stop();
 }
 
+void TestAHostTerminalOpenedFromTheHostViewGoesToItsOwnProject() {
+  ScopedAppHomes homes;
+  FakeSshHost host;
+  const std::filesystem::path first_root = host.home / "src" / "first";
+  const std::filesystem::path second_root = host.home / "src" / "second";
+  WriteFile(first_root / "a.txt", "a\n");
+  WriteFile(second_root / "b.txt", "b\n");
+  const std::string target = Target("fake-own");
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + first_root.string()),
+         "the first project opens");
+  TerminalSession& first = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+  Expect(PumpUntil(shell, [&] { return first.running() && first.host_identity().handle != 0; }),
+         "its terminal starts");
+  const std::uint64_t handle = first.host_identity().handle;
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "term"), "and a second tab, so the first is not in front");
+  const std::size_t first_project = WorkspaceShellTestAccess::ActiveProjectIndex(shell);
+  const std::size_t first_tabs = WorkspaceShellTestAccess::TerminalTabCount(shell);
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + second_root.string()),
+         "a second project on the same host, in front");
+  Expect(PumpUntil(shell,
+                   [&] {
+                     if (WorkspaceShellTestAccess::TerminalTabCount(shell) == 0) {
+                       return false;
+                     }
+                     TerminalSession& own = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+                     return own.running() && own.host_identity().handle != 0 && own.host_identity().handle != handle;
+                   }),
+         "with its own terminal, connected");
+  const std::size_t second_project = WorkspaceShellTestAccess::ActiveProjectIndex(shell);
+  Expect(second_project != first_project, "it is another project");
+  const std::size_t second_tabs = WorkspaceShellTestAccess::TerminalTabCount(shell);
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-attach-terminals " + target + " " +
+                                                                 std::to_string(handle)),
+         "the Host view's row for the first project's terminal is clicked");
+  Expect(WorkspaceShellTestAccess::ActiveProjectIndex(shell) == first_project,
+         "the project that has the terminal comes forward");
+  Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == first_tabs, "with no tab added to it");
+  Expect(WorkspaceShellTestAccess::TerminalTabSession(shell, WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell))
+                 .host_identity()
+                 .handle == handle,
+         "and that terminal's tab is the one shown");
+  std::size_t held_by_second = 0;
+  for (const auto& tab : WorkspaceShellTestAccess::ProjectState(shell, second_project).terminal_tabs) {
+    for (const auto& pane : tab->panes) {
+      held_by_second += pane != nullptr && pane->session.host_identity().handle == handle ? 1 : 0;
+    }
+  }
+  Expect(held_by_second == 0 && WorkspaceShellTestAccess::ProjectState(shell, second_project).terminal_tabs.size() ==
+                                    second_tabs,
+         "the project that was in front gets no copy of it");
+  shell.Shutdown();
+}
+
 void TestAnUnclaimedTerminalIsAdoptedByItsBackgroundProject() {
   ScopedAppHomes homes;
   FakeSshHost host;
@@ -723,6 +780,8 @@ void RegisterRemoteTerminalRestoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminalRestore/HostTerminalLifetimeAndUnclaimedTerminals",
           TestHostTerminalLifetimeAndUnclaimedTerminals);
   AddTest(tests, "RemoteTerminalRestore/AHostTerminalArmsTheCrashSafetyFlush", TestAHostTerminalArmsTheCrashSafetyFlush);
+  AddTest(tests, "RemoteTerminalRestore/AHostTerminalOpenedFromTheHostViewGoesToItsOwnProject",
+          TestAHostTerminalOpenedFromTheHostViewGoesToItsOwnProject);
   AddTest(tests, "RemoteTerminalRestore/AnUnclaimedTerminalIsAdoptedByItsBackgroundProject",
           TestAnUnclaimedTerminalIsAdoptedByItsBackgroundProject);
 }

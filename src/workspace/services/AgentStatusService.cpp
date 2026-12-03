@@ -383,7 +383,8 @@ bool AgentStatusService::ToggleGroup(std::string_view row_id) {
   return true;
 }
 
-std::optional<AgentPaneLocation> AgentStatusService::Locate(const AgentProjects& projects, std::uint64_t serial) {
+std::optional<AgentPaneLocation> AgentStatusService::LocatePane(
+    const AgentProjects& projects, const std::function<bool(const TerminalPaneState&)>& matches) {
   for (std::size_t i = 0; i < projects.size(); ++i) {
     const ProjectWorkspaceState* state = projects.At(i);
     if (state == nullptr) {
@@ -392,13 +393,17 @@ std::optional<AgentPaneLocation> AgentStatusService::Locate(const AgentProjects&
     for (std::size_t t = 0; t < state->terminal_tabs.size(); ++t) {
       const TerminalTabState* tab = state->terminal_tabs[t].get();
       for (std::size_t p = 0; tab != nullptr && p < tab->panes.size(); ++p) {
-        if (tab->panes[p] != nullptr && tab->panes[p]->serial == serial) {
+        if (tab->panes[p] != nullptr && matches(*tab->panes[p])) {
           return AgentPaneLocation{.project = i, .tab = t, .pane = p};
         }
       }
     }
   }
   return std::nullopt;
+}
+
+std::optional<AgentPaneLocation> AgentStatusService::Locate(const AgentProjects& projects, std::uint64_t serial) {
+  return LocatePane(projects, [serial](const TerminalPaneState& pane) { return pane.serial == serial; });
 }
 
 std::optional<AgentPaneLocation> AgentStatusService::MostUrgent(const AgentProjects& projects) {

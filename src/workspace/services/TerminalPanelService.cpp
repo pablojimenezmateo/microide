@@ -418,23 +418,6 @@ bool TerminalPanelService::FocusPane(std::size_t tab, std::size_t pane) {
   return ActivateTerminalTab(tab);
 }
 
-bool TerminalPanelService::FindHostTerminal(const terminal::HostIdentity& identity, bool focus) {
-  for (std::size_t t = 0; t < state_.terminal_tabs.size(); ++t) {
-    TerminalTabState& tab = *state_.terminal_tabs[t];
-    for (std::size_t p = 0; p < tab.panes.size(); ++p) {
-      const TerminalPaneState* pane = tab.panes[p].get();
-      if (pane == nullptr || pane->launcher != nullptr || pane->session.host_identity() != identity) {
-        continue;
-      }
-      if (focus) {
-        (void)FocusPane(t, p);
-      }
-      return true;
-    }
-  }
-  return false;
-}
-
 bool TerminalPanelService::CycleTerminalTab(int delta) {
   const std::size_t count = state_.terminal_tabs.size();
   if (count < 2) {

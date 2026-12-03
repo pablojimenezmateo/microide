@@ -2212,13 +2212,7 @@ void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree,
 
 bool RemoteHostService::AttachHostTerminals(const std::filesystem::path& active_root, std::string_view host,
                                             const std::vector<std::uint64_t>& handles, std::string* error) {
-  const auto it = projects_.find(active_root);
-  if (it == projects_.end() || it->second.closed || it->second.host != host) {
-    *error = "Switch to a project on " + std::string(host) + " to attach its terminals";
-    return false;
-  }
-  const std::shared_ptr<remote::RemoteServerClient> client =
-      it->second.project->session().connection()->client();
+  const std::shared_ptr<remote::RemoteServerClient> client = ConnectedClient(host);
   if (client == nullptr || !client->connected() || !operations_.attach_host_terminal) {
     *error = "Not connected to " + std::string(host);
     return false;
@@ -2228,7 +2222,12 @@ bool RemoteHostService::AttachHostTerminals(const std::filesystem::path& active_
     if (operations_.host_terminal_tab && operations_.host_terminal_tab(identity, true)) {
       continue;
     }
-    (void)operations_.attach_host_terminal(active_root, identity, true);
+    const std::filesystem::path owner = HostTerminalProject(host, handle, active_root);
+    if (owner.empty()) {
+      *error = "Switch to a project on " + std::string(host) + " to attach its terminals";
+      return false;
+    }
+    (void)operations_.attach_host_terminal(owner, identity, true);
   }
   DropUnclaimed(host, handles);
   return true;

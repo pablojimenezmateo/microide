@@ -201,6 +201,8 @@ class RemoteHostService {
   std::string PendingTerminalLine(const std::filesystem::path& root) const;
   bool AttachHostTerminals(const std::filesystem::path& active_root, std::string_view host,
                            const std::vector<std::uint64_t>& handles, std::string* error);
+  std::filesystem::path HostTerminalProject(std::string_view host, std::uint64_t handle,
+                                            const std::filesystem::path& active_root) const;
   bool CloseHostTerminals(std::string_view host, const std::vector<std::uint64_t>& handles);
   std::string SoleHost() const;
 
