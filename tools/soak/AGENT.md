@@ -148,6 +148,18 @@ only, a failing-first test for every fix, one commit per fix, and a TD entry in
    distinct stale regions of the last day and lays their reference and retained
    crops side by side (22 events in twelve hours were eight causes on
    2026-12-02, three of them behind eleven signatures).
+   Read each event from three things in its sighting: the two frames, its
+   `damage-requests.txt`, and the last actions of `timeline.txt`.
+   Stale pixels *outside* every clip, beside something that was repainted, are
+   either paint that left its unit's rectangle (a long line past a card's edge)
+   or a unit whose fingerprint lacks what its paint read: when every row an
+   edit changed was repainted and the one row it left alone is stale, a
+   pane-wide input of the paint is missing from the row key (a diagnostic's
+   range published end first, the find scope's range: fec94e5ac, 72154ca6d).
+   Stale pixels *inside* a clip mean the partial and the full paint drew
+   different things from one prepared frame -- a cache (277f44148).
+   Check the sighting's build against the fixes before chasing it: half of a
+   day's events are on builds older than the commit that fixed them.
    Older signatures lack some of these and can hold unrelated defects (250931ec505a
    held a lit button and a stray scrollbar); they stop being seen once the
    runner builds the change.
