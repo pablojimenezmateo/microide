@@ -10,6 +10,8 @@
 
 namespace microide::util {
 
+bool WriteFilePartsDurable(const std::filesystem::path& path, std::span<const std::span<const std::byte>> parts,
+                           std::error_code* error = nullptr);
 bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const std::byte> bytes,
                            std::error_code* error = nullptr);
 

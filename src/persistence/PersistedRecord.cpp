@@ -65,20 +65,33 @@ std::uint32_t ComputeCrc32c(std::span<const std::byte> data) {
   return ~crc;
 }
 
-bool BuildPersistedRecordFile(std::span<const std::byte> body,
-                              std::uint32_t capability_flags,
-                              std::vector<std::byte>* out) {
+bool BuildPersistedRecordHeader(std::span<const std::byte> body,
+                                std::uint32_t capability_flags,
+                                std::vector<std::byte>* out) {
   if (out == nullptr) {
     return false;
   }
   out->clear();
-  out->reserve(kPersistedRecordMagic.size() + sizeof(std::uint32_t) * 3 + body.size());
   for (char ch : kPersistedRecordMagic) {
     out->push_back(std::byte(static_cast<unsigned char>(ch)));
   }
   AppendLe<std::uint32_t>(out, kPersistedRecordFormatVersion);
   AppendLe<std::uint32_t>(out, capability_flags);
   AppendLe<std::uint32_t>(out, ComputeCrc32c(body));
+  return true;
+}
+
+bool BuildPersistedRecordFile(std::span<const std::byte> body,
+                              std::uint32_t capability_flags,
+                              std::vector<std::byte>* out) {
+  if (out == nullptr) {
+    return false;
+  }
+  std::vector<std::byte> header;
+  (void)BuildPersistedRecordHeader(body, capability_flags, &header);
+  out->clear();
+  out->reserve(header.size() + body.size());
+  out->insert(out->end(), header.begin(), header.end());
   out->insert(out->end(), body.begin(), body.end());
   return true;
 }
@@ -310,6 +323,27 @@ bool AppendTaggedRecord(std::uint16_t tag,
     return false;
   }
   out->insert(out->end(), payload.begin(), payload.end());
+  return true;
+}
+
+std::size_t BeginTaggedRecord(std::uint16_t tag, std::vector<std::byte>* out) {
+  const std::size_t record_start = out->size();
+  AppendLe<std::uint16_t>(out, tag);
+  AppendLe<std::uint32_t>(out, 0);
+  return record_start;
+}
+
+bool EndTaggedRecord(std::size_t record_start, std::vector<std::byte>* out) {
+  constexpr std::size_t kHeaderBytes = sizeof(std::uint16_t) + sizeof(std::uint32_t);
+  const std::size_t payload_bytes = out->size() - record_start - kHeaderBytes;
+  if (payload_bytes > std::numeric_limits<std::uint32_t>::max()) {
+    out->resize(record_start);
+    return false;
+  }
+  for (std::size_t i = 0; i < sizeof(std::uint32_t); ++i) {
+    (*out)[record_start + sizeof(std::uint16_t) + i] =
+        std::byte(static_cast<unsigned char>((payload_bytes >> (i * 8)) & 0xFFu));
+  }
   return true;
 }
 

@@ -163,12 +163,35 @@ bool DecodeTerminalTab(std::span<const std::byte> input, TerminalTabRecord* tab)
 
 }
 
+namespace {
+
+std::size_t EncodedSessionBytesEstimate(const PersistedProjectSessionState& state) {
+  constexpr std::size_t kPerLineOverhead = 10;
+  constexpr std::size_t kPerTabOverhead = 512;
+  std::size_t bytes = 4096;
+  const auto add_tab = [&bytes](const PersistedEditorTabState& tab) {
+    bytes += kPerTabOverhead + tab.buffer.ByteSize() + tab.buffer.LineCount() * kPerLineOverhead;
+  };
+  for (const PersistedEditorTabState& closed : state.closed_editors) {
+    add_tab(closed);
+  }
+  for (const auto& group : state.groups) {
+    for (const auto& tab : group.tabs) {
+      add_tab(tab);
+    }
+  }
+  return bytes;
+}
+
+}
+
 bool EncodeProjectSessionRecord(const PersistedProjectSessionState& state,
                                 std::vector<std::byte>* out) {
   if (out == nullptr) {
     return false;
   }
   out->clear();
+  out->reserve(EncodedSessionBytesEstimate(state));
   if (!AppendRecord(ProjectSessionTag::Schema,
                     [&](PrimitiveWriter& w) { return w.WriteU32(kProjectSessionSchemaVersion); }, out) ||
       !AppendRecord(ProjectSessionTag::SidebarVisible,
@@ -237,17 +260,15 @@ bool EncodeProjectSessionRecord(const PersistedProjectSessionState& state,
   }
 
   for (const PersistedEditorTabState& closed : state.closed_editors) {
-    std::vector<std::byte> payload;
-    if (!EncodeEditorTab(closed, &payload) ||
-        !AppendTaggedRecord(static_cast<std::uint16_t>(ProjectSessionTag::ClosedEditor), payload, out)) {
+    if (!AppendTaggedRecordWith(static_cast<std::uint16_t>(ProjectSessionTag::ClosedEditor), out,
+                                [&] { return AppendEditorTab(closed, out); })) {
       return false;
     }
   }
 
   for (const auto& group : state.groups) {
-    std::vector<std::byte> payload;
-    if (!EncodeEditorGroup(group, &payload) ||
-        !AppendTaggedRecord(static_cast<std::uint16_t>(ProjectSessionTag::Group), payload, out)) {
+    if (!AppendTaggedRecordWith(static_cast<std::uint16_t>(ProjectSessionTag::Group), out,
+                                [&] { return AppendEditorGroup(group, out); })) {
       return false;
     }
   }

@@ -303,6 +303,64 @@ void TestPersistedStateConfigRecordDropsOnlyTheInvalidSettingId() {
          "the project's valid setting survives alone");
 }
 
+void TestARecordWrittenInPlaceIsTheRecordAppended() {
+  using microide::persistence::AppendTaggedRecord;
+  using microide::persistence::AppendTaggedRecordWith;
+  const std::vector<std::byte> inner_payload{std::byte{1}, std::byte{2}, std::byte{3}};
+  std::vector<std::byte> inner;
+  Expect(AppendTaggedRecord(7, inner_payload, &inner), "the inner record, appended");
+  std::vector<std::byte> appended{std::byte{0xEE}};
+  Expect(AppendTaggedRecord(9, inner, &appended), "the outer record, appended from a finished payload");
+
+  std::vector<std::byte> in_place{std::byte{0xEE}};
+  Expect(AppendTaggedRecordWith(9, &in_place,
+                                [&] {
+                                  return AppendTaggedRecordWith(7, &in_place, [&] {
+                                    in_place.insert(in_place.end(), inner_payload.begin(), inner_payload.end());
+                                    return true;
+                                  });
+                                }),
+         "the same two records, each written where it ends up");
+  Expect(in_place == appended, "a record written in place is byte for byte the record appended");
+
+  const std::vector<std::byte> before = in_place;
+  Expect(!AppendTaggedRecordWith(11, &in_place,
+                                 [&] {
+                                   in_place.push_back(std::byte{5});
+                                   return false;
+                                 }),
+         "a payload that fails fails its record");
+  Expect(in_place == before, "and leaves nothing of it behind");
+}
+
+void TestASessionWithABigBufferIsEncodedIntoOneAllocation() {
+  std::string text;
+  for (int line = 0; line < 70000; ++line) {
+    text += "a line of sixty-odd bytes, like the soak's fifty megabyte files\n";
+  }
+  PersistedEditorTabState tab;
+  tab.kind = "editor";
+  tab.path = "/tmp/project/big.txt";
+  tab.dirty_snapshot = true;
+  tab.buffer = microide::editor::DocumentSnapshot::FromText(text, 70000);
+  PersistedProjectSessionState session;
+  session.groups.push_back(PersistedEditorGroupState{.tabs = {tab}, .active_tab_index = 0});
+
+  std::vector<std::byte> record;
+  Expect(EncodeProjectSessionRecord(session, &record), "encode");
+  Expect(record.size() > text.size(), "the record carries the buffer");
+  Expect(record.capacity() < record.size() + record.size() / 4,
+         "the record is reserved for what it will hold, not grown by doubling: " + std::to_string(record.capacity()) +
+             " bytes for " + std::to_string(record.size()));
+  PersistedProjectSessionState decoded;
+  const bool decodes = DecodeProjectSessionRecord(record, &decoded) && decoded.groups.size() == 1 &&
+                       decoded.groups[0].tabs.size() == 1;
+  Expect(decodes && decoded.groups[0].tabs[0].buffer.LineCount() == tab.buffer.LineCount(),
+         "and decodes to the same buffer: " +
+             std::to_string(decodes ? decoded.groups[0].tabs[0].buffer.LineCount() : 0) + " of " +
+             std::to_string(tab.buffer.LineCount()) + " lines");
+}
+
 PersistedProjectSessionState BuildProjectSessionFixture() {
   PersistedEditorTabState editor_tab;
   editor_tab.kind = "editor";
@@ -1638,6 +1696,10 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateDebugStateEnforcesDecodeCaps);
   AddTest(tests, "PersistedStateRecord/CompareTabReviewFieldsRoundTrip",
           TestPersistedStateCompareTabReviewFieldsRoundTrip);
+  AddTest(tests, "PersistedStateRecord/ARecordWrittenInPlaceIsTheRecordAppended",
+          TestARecordWrittenInPlaceIsTheRecordAppended);
+  AddTest(tests, "PersistedStateRecord/ASessionWithABigBufferIsEncodedIntoOneAllocation",
+          TestASessionWithABigBufferIsEncodedIntoOneAllocation);
 }
 
 }

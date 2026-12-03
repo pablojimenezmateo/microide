@@ -58,6 +58,12 @@ bool CloseFile(int fd) {
 
 bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const std::byte> bytes,
                            std::error_code* error) {
+  const std::span<const std::byte> parts[] = {bytes};
+  return WriteFilePartsDurable(path, parts, error);
+}
+
+bool WriteFilePartsDurable(const std::filesystem::path& path, std::span<const std::span<const std::byte>> parts,
+                           std::error_code* error) {
   const auto fail = [error] {
     if (error != nullptr) {
       *error = LastError();
@@ -75,7 +81,11 @@ bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const st
     }
     return code != 0;
   };
-  if (injected("durable.writing", path) || !WriteAll(fd, bytes) || injected("durable.fsyncing", path) ||
+  const auto write_parts = [&] {
+    return std::all_of(parts.begin(), parts.end(),
+                       [fd](std::span<const std::byte> part) { return WriteAll(fd, part); });
+  };
+  if (injected("durable.writing", path) || !write_parts() || injected("durable.fsyncing", path) ||
       !FsyncFile(fd)) {
     const std::error_code why = LastError();
     (void)CloseFile(fd);

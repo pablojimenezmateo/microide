@@ -19,6 +19,7 @@ namespace microide::workspace {
 namespace {
 
 using persistence::AppendTaggedRecord;
+using persistence::AppendTaggedRecordWith;
 using persistence::PrimitiveReader;
 using persistence::PrimitiveWriter;
 using persistence::ReadTaggedRecord;
@@ -262,13 +263,12 @@ bool AppendRecord(EnumTag tag, WritePayload write_payload, std::vector<std::byte
   if (out == nullptr) {
     return false;
   }
-  std::vector<std::byte> payload;
-  PrimitiveWriter writer(&payload);
-  if (!write_payload(writer)) {
+  PrimitiveWriter writer(out);
+  if (!AppendTaggedRecordWith(static_cast<std::uint16_t>(tag), out, [&] { return write_payload(writer); })) {
     util::Log("persistence: could not encode record tag " + std::to_string(static_cast<unsigned>(tag)));
     return false;
   }
-  return AppendTaggedRecord(static_cast<std::uint16_t>(tag), payload, out);
+  return true;
 }
 
 bool WriteSize(PrimitiveWriter& writer, std::size_t value) {
@@ -362,11 +362,10 @@ bool ReadStringRecord(EnumTag expected_tag,
   return true;
 }
 
-[[maybe_unused]] bool EncodeEditorTab(const PersistedEditorTabState& tab, std::vector<std::byte>* out) {
+[[maybe_unused]] bool AppendEditorTab(const PersistedEditorTabState& tab, std::vector<std::byte>* out) {
   if (out == nullptr) {
     return false;
   }
-  out->clear();
   if (!AppendRecord(EditorTabTag::Kind, [&](PrimitiveWriter& w) { return w.WriteString(tab.kind); }, out) ||
       !AppendRecord(EditorTabTag::Path, [&](PrimitiveWriter& w) { return w.WritePath(tab.path); }, out) ||
       !AppendRecord(EditorTabTag::CursorLine,
@@ -670,20 +669,18 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
   return parsed;
 }
 
-[[maybe_unused]] bool EncodeEditorGroup(const PersistedEditorGroupState& group,
+[[maybe_unused]] bool AppendEditorGroup(const PersistedEditorGroupState& group,
                                         std::vector<std::byte>* out) {
   if (out == nullptr) {
     return false;
   }
-  out->clear();
   if (!AppendRecord(EditorGroupTag::ActiveTabIndex,
                     [&](PrimitiveWriter& w) { return WriteSize(w, group.active_tab_index); }, out)) {
     return false;
   }
   for (const auto& tab : group.tabs) {
-    std::vector<std::byte> payload;
-    if (!EncodeEditorTab(tab, &payload) ||
-        !AppendTaggedRecord(static_cast<std::uint16_t>(EditorGroupTag::Tab), payload, out)) {
+    if (!AppendTaggedRecordWith(static_cast<std::uint16_t>(EditorGroupTag::Tab), out,
+                                [&] { return AppendEditorTab(tab, out); })) {
       return false;
     }
   }

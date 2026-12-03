@@ -16,7 +16,6 @@ namespace microide::persistence {
 namespace {
 
 using util::RenameReplacing;
-using util::WriteFileBytesDurable;
 
 void SetError(PersistedRecordWriterError* error, PersistedRecordWriterError value) {
   if (error != nullptr) {
@@ -96,11 +95,12 @@ bool PersistedRecordWriter::WriteFile(const std::filesystem::path& path,
     }
   }
 
-  std::vector<std::byte> file_bytes;
-  if (!BuildPersistedRecordFile(body, capability_flags, &file_bytes)) {
+  std::vector<std::byte> header;
+  if (!BuildPersistedRecordHeader(body, capability_flags, &header)) {
     SetError(error, PersistedRecordWriterError::EncodeFailed);
     return false;
   }
+  const std::span<const std::byte> file_parts[] = {header, body};
 
   const std::filesystem::path temp_path = util::UniqueTemporaryPath(target);
   const std::filesystem::path backup_path = BackupPathFor(target);
@@ -111,7 +111,7 @@ bool PersistedRecordWriter::WriteFile(const std::filesystem::path& path,
   {
     util::PerformanceTrace::Scope scope("persistence::WriteFile::DurableWrite");
     std::error_code write_error;
-    if (!WriteFileBytesDurable(temp_path, file_bytes, &write_error)) {
+    if (!util::WriteFilePartsDurable(temp_path, file_parts, &write_error)) {
       SetCause(cause, write_error);
       std::filesystem::remove(temp_path, fs_error);
       SetError(error, PersistedRecordWriterError::WriteFailed);

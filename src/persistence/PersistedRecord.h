@@ -32,6 +32,9 @@ struct TaggedRecordView {
 };
 
 std::uint32_t ComputeCrc32c(std::span<const std::byte> data);
+bool BuildPersistedRecordHeader(std::span<const std::byte> body,
+                                std::uint32_t capability_flags,
+                                std::vector<std::byte>* out);
 bool BuildPersistedRecordFile(std::span<const std::byte> body,
                               std::uint32_t capability_flags,
                               std::vector<std::byte>* out);
@@ -136,6 +139,21 @@ class PrimitiveReader {
 bool AppendTaggedRecord(std::uint16_t tag,
                         std::span<const std::byte> payload,
                         std::vector<std::byte>* out);
+std::size_t BeginTaggedRecord(std::uint16_t tag, std::vector<std::byte>* out);
+bool EndTaggedRecord(std::size_t record_start, std::vector<std::byte>* out);
+
+template <typename WritePayload>
+bool AppendTaggedRecordWith(std::uint16_t tag, std::vector<std::byte>* out, WritePayload&& write_payload) {
+  if (out == nullptr) {
+    return false;
+  }
+  const std::size_t record_start = BeginTaggedRecord(tag, out);
+  if (!write_payload()) {
+    out->resize(record_start);
+    return false;
+  }
+  return EndTaggedRecord(record_start, out);
+}
 bool ReadTaggedRecord(std::span<const std::byte> input,
                       std::size_t* offset,
                       TaggedRecordView* record);
