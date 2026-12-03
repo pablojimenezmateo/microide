@@ -1123,7 +1123,7 @@ class App:
             window = self.ui().get("window") or {}
             scale = (window.get("scale") or [1.0])[0] or 1.0
             return abs(window.get("width", 0) * scale - width) <= 2 and abs(window.get("height", 0) * scale - height) <= 2
-        _wait(applied, 5.0, f"the window to take the run's {width}x{height} size")
+        self._wait_for_startup(applied, 5.0, f"the window to take the run's {width}x{height} size")
         self.origin = self._window_origin()
 
     def _frames_logged(self) -> int:
@@ -1142,11 +1142,19 @@ class App:
         (soak 0c77eec57d5e, a tsan relaunch)."""
         sched_before = self._main_thread_sched()
         started = time.monotonic()
-        try:
-            _wait(lambda: arrived() or not self.alive(), timeout, message)
-        except QaFailure:
-            self.capture_stall(message, sched_before, time.monotonic() - started)
-            raise
+        while not (arrived() or not self.alive()):
+            # Judged like an answer (_late_for_the_builds_speed): what the main
+            # thread computed counts at a release build's speed. A relaunch that
+            # restores a 50 MB diff computes for seconds on the unoptimised build
+            # before it takes a resize or presents (soak 3a409ed0f492: 8 of 12
+            # replays could not start).
+            waited = time.monotonic() - started
+            sched_now = self._main_thread_sched()
+            computing = sched_now[0] - sched_before[0] if sched_before and sched_now else 0.0
+            if at_release_speed(waited, computing) >= timeout * SLOW_FACTOR:
+                self.capture_stall(message, sched_before, waited)
+                raise QaFailure(message)
+            time.sleep(0.1)
 
     def _first_frame_presented(self) -> bool:
         with contextlib.suppress(OSError):

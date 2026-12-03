@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -96,6 +98,15 @@ class StartupWaitTests(unittest.TestCase):
         self.assertEqual(why, "the window never presented its first frame")
         self.assertEqual(before, (1.0, 2.0))
         self.assertGreater(waited, 0.1)
+
+    def test_a_main_thread_that_computes_is_waited_for_at_a_release_builds_speed(self):
+        app, captured = self._app(alive=True)
+        began = time.monotonic()
+        app._main_thread_sched = lambda: (time.monotonic() - began, 0.0)  # type: ignore[method-assign]
+        with mock.patch.object(q, "COMPUTE_FACTOR", 5.0):
+            with self.assertRaises(q.QaFailure):
+                app._wait_for_startup(lambda: False, 0.15 / q.SLOW_FACTOR, "the window to take the run's size")
+        self.assertGreater(captured[0][2], 0.5)
 
     def test_a_step_that_arrives_and_an_app_that_exits_capture_nothing(self):
         app, captured = self._app(alive=True)
