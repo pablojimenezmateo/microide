@@ -150,7 +150,13 @@ BUILDS = {
     # against a 1.5 s budget (soak 11e88fb8a903, ff8c93da8c38).
     "asan": Build("asan", "build/microide-asan", ["--preset", "microide-asan"], 3.0, compute=5.0),
     "ubsan": Build("ubsan", "build/microide-ubsan", ["--preset", "microide-ubsan"], 2.0, compute=5.0),
-    "tsan": Build("tsan", "build/microide-tsan", ["--preset", "microide-tsan"], 5.0, compute=5.0,
+    # TSan's own cost on what the main thread computes is far above its slow
+    # factor: one keystroke at 10,000 carets took 55 ms in the release build,
+    # 245 in the default one, 900 under asan (16x: 3 x 5), 470 under ubsan (8.5x:
+    # 2 x 5) and 3.75 s under tsan (68x, against 5 x 5 = 25). A burst of 40 such
+    # keystrokes, 2.2 s of a release build's time, was filed as two timeouts
+    # (soak d3f7c53a3cd7, 7ff52075dc30, 2026-12-03). 5 x 13 = 65.
+    "tsan": Build("tsan", "build/microide-tsan", ["--preset", "microide-tsan"], 5.0, compute=13.0,
                   prefix=["setarch", "-R"]),
     # What the soak executes of src/ at all (codecov.py): the surface inventory
     # says which commands and keys were reached, this says what they ran. -O1,
