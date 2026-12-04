@@ -1,5 +1,6 @@
 """What the soak keeps on disk: corpus prefixes it can use, and a fixed
 finding's record without the evidence the fix made moot."""
+import hashlib
 import importlib
 import json
 import os
@@ -212,13 +213,24 @@ class CoverageFileTests(unittest.TestCase):
         self.assertEqual(coverage.states["s1"], 2)
         self.assertEqual(coverage.commands["save"], 2)
 
-    def test_transitions_and_pairs_are_stored_as_digests(self):
+    def test_the_json_does_not_grow_with_transitions(self):
+        self.run_steps([(f"s{i % 3}", f"key:{i}", f"s{(i + 1) % 3}") for i in range(2000)])
+        self.assertLess(self.path.stat().st_size, 2048)
+        coverage = mm.Coverage.load(self.path)
+        self.assertEqual(coverage.pair_count("s1", "key:1000"), 1)
+        self.assertEqual(coverage.record("s1", "key:1000", "s2"), (False, False))
+        self.assertEqual(coverage.record("s1", "key:1000", "s0"), (False, True))
+
+    def test_transitions_and_pairs_are_mapped_tables_of_digests(self):
         long_state = "f=editor o=- s=tree p=terminal m=open d=- g=1 r=0 h= t=editor b=editor::caret"
         self.run_steps([(long_state, "key:a", long_state + "x")])
         data = json.loads(self.path.read_text())
         self.assertEqual(data["format"], mm.Coverage.FORMAT)
-        for name in ("transitions", "pairs"):
-            self.assertTrue(all(len(key) == 16 for key in data[name]), name)
+        coverage = mm.Coverage.load(self.path)
+        for name in mm.Coverage.DIGESTED:
+            self.assertNotIn(name, data)
+            self.assertEqual(len(getattr(coverage, name).table), 1, name)
+            self.assertIsInstance(getattr(coverage, name).table.keys, memoryview, name)
 
     def test_a_file_from_before_the_digests_keeps_its_counts(self):
         self.path.write_text(json.dumps({"states": {"s1": 3}, "transitions": {"s0\tkey:a\ts1": 3},
@@ -232,9 +244,12 @@ class CoverageFileTests(unittest.TestCase):
     def test_an_older_driver_merging_into_a_converted_file_adds_up(self):
         self.run_steps([("s0", "key:a", "s1")])
         data = json.loads(self.path.read_text())
-        data.pop("format")
-        data["pairs"]["s0\tkey:a"] = 5  # what the older driver writes back
+        digest = hashlib.blake2b(b"s0\tkey:a", digest_size=8).hexdigest()
+        data["pairs"] = {digest: 5}  # what a FORMAT 2 driver writes back
         self.path.write_text(json.dumps(data))
+        self.assertEqual(mm.Coverage.load(self.path).pair_count("s0", "key:a"), 6)
+        mm.Coverage().merge_into(self.path)
+        self.assertNotIn("pairs", json.loads(self.path.read_text()))
         self.assertEqual(mm.Coverage.load(self.path).pair_count("s0", "key:a"), 6)
 
 

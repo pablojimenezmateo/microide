@@ -18,13 +18,17 @@ the corpus of prefixes that reach rare states (safety-plan W1.2, W1.6, W1.7).
 
 from __future__ import annotations
 
+import bisect
 import contextlib
 import fcntl
 import hashlib
 import json
+import mmap
 import os
 import random
+import struct
 import tempfile
+from array import array
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -175,19 +179,98 @@ def action_key(action: dict[str, Any], element: dict[str, Any] | None = None) ->
     return "other"
 
 
+class DigestTable:
+    """Sorted 64-bit digests and their counts in one file (a header, the keys,
+    the counts), mapped rather than parsed: every soak job shares the page
+    cache's one copy, and a lookup is a binary search."""
+
+    MAGIC = b"MQDIGST1"
+    HEADER = struct.Struct("<8sQ")
+    MAX_COUNT = 2**32 - 1
+
+    def __init__(self, keys: Any = None, counts: Any = None, mapping: mmap.mmap | None = None) -> None:
+        self.keys = keys if keys is not None else memoryview(b"").cast("Q")
+        self.counts = counts if counts is not None else memoryview(b"").cast("I")
+        self._mapping = mapping
+
+    @classmethod
+    def open(cls, path: Path) -> "DigestTable":
+        try:
+            with open(path, "rb") as source:
+                mapping = mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)
+        except (OSError, ValueError):
+            return cls()
+        if len(mapping) < cls.HEADER.size:
+            return cls()
+        magic, size = cls.HEADER.unpack_from(mapping)
+        keys_end = cls.HEADER.size + 8 * size
+        if magic != cls.MAGIC or len(mapping) != keys_end + 4 * size:
+            return cls()
+        view = memoryview(mapping)
+        return cls(view[cls.HEADER.size:keys_end].cast("Q"), view[keys_end:].cast("I"), mapping)
+
+    def __len__(self) -> int:
+        return len(self.keys)
+
+    def get(self, key: int) -> int:
+        at = bisect.bisect_left(self.keys, key)
+        return self.counts[at] if at < len(self.keys) and self.keys[at] == key else 0
+
+    def write_merged(self, added: Counter[int], path: Path) -> None:
+        """Writes this table plus `added` to `path`, atomically: the keys
+        stream from the mapping, only the counts are copied."""
+        counts = array("I")
+        counts.frombytes(self.counts.cast("B"))
+        fresh = []
+        for key, count in added.items():
+            at = bisect.bisect_left(self.keys, key)
+            if at < len(self.keys) and self.keys[at] == key:
+                counts[at] = min(self.MAX_COUNT, counts[at] + count)
+            else:
+                fresh.append((at, key, min(self.MAX_COUNT, count)))
+        fresh.sort()
+        fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".digests-")
+        with os.fdopen(fd, "wb") as out:
+            out.write(self.HEADER.pack(self.MAGIC, len(self.keys) + len(fresh)))
+            for column, item, width in ((self.keys, 1, "Q"), (memoryview(counts), 2, "I")):
+                start = 0
+                for entry in fresh:
+                    out.write(column[start:entry[0]])
+                    out.write(struct.pack("<" + width, entry[item]))
+                    start = entry[0]
+                out.write(column[start:])
+        os.replace(temp, path)
+
+
+class DigestCounts:
+    """A digested table as one run sees it: the file's counts plus this run's."""
+
+    def __init__(self, table: DigestTable, added: Counter[int]) -> None:
+        self.table = table
+        self.added = added
+
+    def get(self, key: int, default: int = 0) -> int:
+        return self.table.get(key) + self.added.get(key, 0) or default
+
+    def __contains__(self, key: int) -> bool:
+        return self.get(key) > 0
+
+
 class Coverage:
     """States, transitions, state x action pairs and commands, with a persistent
     form the soak runner merges across runs.
 
     Transitions and pairs are only ever counted and looked up, never listed, so
-    they are kept under a 64-bit digest of their text (FORMAT 2). As text they
-    were 92% of a file every soak job parsed at start and rewrote at its end:
-    427 MB after three days and growing, 7 s and 2 GB of RAM to load twice, at
-    nine jobs at once. At 1.5 million keys a 64-bit collision has odds of about
-    one in ten million, and its whole cost is one novelty misjudged.
+    they are kept under a 64-bit digest of their text. As text, then as hex
+    digests in the JSON, they were nearly all of a file every soak job parsed
+    at start and rewrote at its end: 414 MB and 19 million keys after a month,
+    1.8 GB of private memory in each of six drivers beside a 40 GB VM. They now
+    live in DigestTable files beside the JSON (FORMAT 3), mapped, not parsed.
+    At 20 million keys a 64-bit collision has odds of about one in fifty
+    thousand, and its whole cost is one novelty misjudged.
     """
 
-    FORMAT = 2
+    FORMAT = 3
     # `keys`: chords pressed, by the focus that took them (the keybinding
     # inventory's coverage); `crashpoints`: durable-write boundaries killed at.
     NAMES = ("states", "transitions", "pairs", "commands", "elements", "settings", "keys", "crashpoints")
@@ -195,8 +278,6 @@ class Coverage:
 
     def __init__(self) -> None:
         self.states: Counter[str] = Counter()
-        self.transitions: Counter[str] = Counter()
-        self.pairs: Counter[str] = Counter()
         self.commands: Counter[str] = Counter()
         self.elements: Counter[str] = Counter()
         self.settings: Counter[str] = Counter()
@@ -205,27 +286,38 @@ class Coverage:
         self.baseline_states: set[str] = set()  # what the loaded file had seen
         # What THIS run added, which is all merge_into writes back: no second
         # copy of the loaded file to subtract.
-        self.added: dict[str, Counter[str]] = {name: Counter() for name in self.NAMES}
+        self.added: dict[str, Counter[Any]] = {name: Counter() for name in self.NAMES}
+        # Digested counts a JSON from before FORMAT 3 still carries; the next
+        # merge moves them into the tables.
+        self.legacy: dict[str, Counter[int]] = {name: Counter() for name in self.DIGESTED}
+        self.transitions = DigestCounts(DigestTable(), self.added["transitions"])
+        self.pairs = DigestCounts(DigestTable(), self.added["pairs"])
 
     @staticmethod
-    def digest(text: str) -> str:
-        return hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
+    def digest(text: str) -> int:
+        return int.from_bytes(hashlib.blake2b(text.encode(), digest_size=8).digest(), "little")
+
+    @staticmethod
+    def table_path(path: Path, name: str) -> Path:
+        return path.with_name(f"{path.stem}.{name}.bin")
 
     # ---- recording ---------------------------------------------------------
 
-    def note(self, name: str, key: str, count: int = 1) -> None:
-        getattr(self, name)[key] += count
+    def note(self, name: str, key: Any, count: int = 1) -> None:
+        if name not in self.DIGESTED:
+            getattr(self, name)[key] += count
         self.added[name][key] += count
 
     def pair_count(self, state: str, key: str) -> int:
-        return self.pairs.get(self.digest(f"{state}\t{key}"), 0)
+        digest = self.digest(f"{state}\t{key}")
+        return self.pairs.get(digest) + self.legacy["pairs"].get(digest, 0)
 
     def record(self, before: str, key: str, after: str) -> tuple[bool, bool]:
         """Records one step; returns (new state, new transition) -- new to this
         run and everything loaded before it."""
         new_state = after not in self.states and after not in self.baseline_states
         transition = self.digest(f"{before}\t{key}\t{after}")
-        new_transition = transition not in self.transitions
+        new_transition = transition not in self.transitions and transition not in self.legacy["transitions"]
         self.note("states", after)
         self.note("transitions", transition)
         self.note("pairs", self.digest(f"{before}\t{key}"))
@@ -234,34 +326,41 @@ class Coverage:
     # ---- persistence -------------------------------------------------------
 
     def to_json(self) -> dict[str, Any]:
-        return {"format": self.FORMAT, **{name: dict(getattr(self, name)) for name in self.NAMES}}
+        return {"format": self.FORMAT,
+                **{name: dict(getattr(self, name)) for name in self.NAMES if name not in self.DIGESTED}}
+
+    @classmethod
+    def legacy_key(cls, key: str) -> int:
+        """A digested key as a JSON before FORMAT 3 held it: text (it has a
+        tab) or a 16-digit hex digest."""
+        if "\t" in key:
+            return cls.digest(key)
+        return int.from_bytes(bytes.fromhex(key), "little")
 
     def absorb(self, data: dict[str, Any]) -> None:
         for name in self.NAMES:
             counts = data.get(name) or {}
             if name in self.DIGESTED:
-                # Text from before the digests (a transition or pair always has a
-                # tab; a digest never does): same counts, keyed as now. Per key,
-                # not per file, so a run of the older driver still finishing
-                # when the file was converted adds up instead of corrupting it.
-                digested: Counter[str] = Counter()
                 for key, count in counts.items():
-                    digested[self.digest(key) if "\t" in key else key] += count
-                counts = digested
-            getattr(self, name).update(counts)
+                    self.legacy[name][self.legacy_key(key)] += count
+            else:
+                getattr(self, name).update(counts)
 
     @classmethod
     def load(cls, path: Path | None) -> "Coverage":
         coverage = cls()
-        if path is not None and path.exists():
-            with contextlib.suppress(OSError, ValueError):
-                coverage.absorb(json.loads(path.read_text()))
+        if path is not None:
+            if path.exists():
+                with contextlib.suppress(OSError, ValueError):
+                    coverage.absorb(json.loads(path.read_text()))
+            coverage.transitions.table = DigestTable.open(cls.table_path(path, "transitions"))
+            coverage.pairs.table = DigestTable.open(cls.table_path(path, "pairs"))
         coverage.baseline_states = set(coverage.states)
         return coverage
 
     def merge_into(self, path: Path) -> None:
-        """Adds what THIS run saw to the file, under an exclusive lock; atomic
-        replace."""
+        """Adds what THIS run saw to the file and its tables, under an
+        exclusive lock; each replaced atomically."""
         path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = path.with_suffix(path.suffix + ".lock")
         with open(lock_path, "a+") as lock:
@@ -270,7 +369,14 @@ class Coverage:
             if path.exists():
                 with contextlib.suppress(OSError, ValueError):
                     current.absorb(json.loads(path.read_text()))
-            current.absorb({"format": self.FORMAT, **self.added})
+            for name in self.DIGESTED:
+                added = current.legacy[name] + self.added[name]
+                if added:
+                    table_path = self.table_path(path, name)
+                    DigestTable.open(table_path).write_merged(added, table_path)
+            for name in self.NAMES:
+                if name not in self.DIGESTED:
+                    getattr(current, name).update(self.added[name])
             fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".coverage-")
             with os.fdopen(fd, "w") as out:
                 json.dump(current.to_json(), out, separators=(",", ":"))
