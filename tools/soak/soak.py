@@ -250,13 +250,13 @@ def build_all(state: dict[str, Any], log) -> None:
     log(f"building {head[:10]}")
     subprocess.run(["git", "checkout", "-q", "--detach", head], cwd=WORKTREE, capture_output=True)
     good = state.setdefault("good", {})
-    cores = max(2, (os.cpu_count() or 4) // 2)
     tried = state.setdefault("tried", {})
     for build in BUILDS.values():
         if not buildable(build):
             continue  # no clang or llvm tools here: `health` says so
         tried[build.name] = head
         env = {**os.environ, "CCACHE_SLOPPINESS": "pch_defines,time_macros"}
+        jobs = compile_jobs(*memory_available(), max(2, (os.cpu_count() or 4) // 2))
         started = time.monotonic()
         configure = subprocess.run(["nice", "-n", "19", "cmake", *build.configure], cwd=WORKTREE,
                                    capture_output=True, text=True, env=env)
@@ -264,7 +264,7 @@ def build_all(state: dict[str, Any], log) -> None:
         # run's loopback host (tools/qa/remote_host.py).
         result = configure if configure.returncode else subprocess.run(
             ["nice", "-n", "19", "ionice", "-c3", "cmake", "--build", build.directory, "--target", "microide",
-             "microide-server", f"-j{cores}"], cwd=WORKTREE, capture_output=True, text=True, env=env)
+             "microide-server", f"-j{jobs}"], cwd=WORKTREE, capture_output=True, text=True, env=env)
         if result.returncode == 0 and build.binary().exists():
             # A copy per commit: jobs keep running the binary they started with.
             target = SOAK / "bin" / build.name / head[:12]
@@ -2509,6 +2509,29 @@ def memory_jobs(available: int, total: int, our_rss: int | None, our_jobs: int) 
     per_job = max(BYTES_PER_JOB, our_rss // our_jobs) if our_rss and our_jobs else BYTES_PER_JOB
     spare = available - reserve
     return our_jobs + max(0, spare // per_job)
+
+
+# What one compiler process may hold: an ASan or optimized TU of the shell.
+BYTES_PER_COMPILE = 2 * 2**30
+
+
+def compile_jobs(available: int, total: int, cores: int) -> int:
+    """How many compilers a rebuild runs at once: half the cores, or fewer when
+    the memory above the reserve does not hold that many.
+
+    A rebuild ran eight compilers whatever else the machine held; beside a VM
+    holding 40 of 61 GB that is most of what is left.
+
+    >>> G = 2**30
+    >>> compile_jobs(40 * G, 61 * G, 8)     # roomy: the cores
+    8
+    >>> compile_jobs(17 * G, 61 * G, 8)     # a VM holds the rest: (17 - 9.15) / 2
+    3
+    >>> compile_jobs(6 * G, 61 * G, 8)      # under the reserve: still one
+    1
+    """
+    spare = available - int(total * MEMORY_RESERVE_FRACTION)
+    return max(1, min(cores, spare // BYTES_PER_COMPILE))
 
 
 def disk_usage(path: Path) -> int:
