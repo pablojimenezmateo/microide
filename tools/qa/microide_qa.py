@@ -1119,11 +1119,24 @@ class App:
             self._xdotool("windowmove", self.window, "0", "0")
         self._resize_window(width, height)
 
+        seen: dict[str, Any] = {}
+
         def applied() -> bool:
             window = self.ui().get("window") or {}
+            seen.update(window)
             scale = (window.get("scale") or [1.0])[0] or 1.0
             return abs(window.get("width", 0) * scale - width) <= 2 and abs(window.get("height", 0) * scale - height) <= 2
-        self._wait_for_startup(applied, 5.0, f"the window to take the run's {width}x{height} size")
+        try:
+            self._wait_for_startup(applied, 5.0, f"the window to take the run's {width}x{height} size")
+        except QaFailure:
+            # Which size it stayed at says whose refusal it was: a window manager
+            # holding it to its work area, or an app too busy to take the resize
+            # (stall-threads.txt beside it).
+            if self.shots is not None:
+                self.shots.mkdir(parents=True, exist_ok=True)
+                (self.shots / "window-size.txt").write_text(
+                    f"asked {width}x{height}; the ui query last answered {json.dumps(seen)}\n")
+            raise
         self.origin = self._window_origin()
 
     def _frames_logged(self) -> int:

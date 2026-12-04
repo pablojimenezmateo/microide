@@ -1205,7 +1205,8 @@ def record_dead_job(job: Job, timed_out: bool, log) -> str:
     with contextlib.suppress(OSError):
         (job.out / "exit.txt").write_text(ended)
     tail = f"--- exit.txt\n{ended}"
-    logs = [job.out / "exit.txt", job.out / "driver.log", *sorted(job.out.glob("seed-*/startup/*.log"))]
+    logs = [job.out / "exit.txt", job.out / "driver.log", *sorted(job.out.glob("seed-*/startup/*.log")),
+            *sorted(job.out.glob("seed-*/stall-threads.txt")), *sorted(job.out.glob("seed-*/window-size.txt"))]
     for path in logs:
         with contextlib.suppress(OSError):
             tail += f"--- {path.name}\n{path.read_text(errors='replace')[-3000:]}\n"
