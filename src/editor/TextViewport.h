@@ -696,6 +696,7 @@ class TextViewport {
   std::optional<WrapSplice> JoinPendingWrapSplice(std::size_t start_line,
                                                   std::size_t removed_count,
                                                   std::size_t inserted_count) const;
+  bool QueuesAbovePendingWrapSplices(std::size_t start_line, std::size_t removed_count) const;
   void PrepareWrapSpliceAt(std::size_t start_line, std::size_t removed_count);
   void FlushPendingWrapSplice();
   void ApplyWrapSplice(const WrapSplice& splice);
@@ -853,7 +854,7 @@ class TextViewport {
   std::optional<AppliedEditLineSpan> last_applied_edit_line_span_;
   std::uint64_t undo_group_base_revision_ = 0;
   detail::NotTransferred<bool> multi_site_edit_;
-  std::optional<WrapSplice> pending_wrap_splice_;
+  std::vector<WrapSplice> pending_wrap_splices_;
   detail::NotTransferred<const FoldingModel*> folding_model_;
 
 #ifndef NDEBUG

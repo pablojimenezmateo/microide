@@ -3955,6 +3955,37 @@ void TestTextViewportMultiCaretEditsKeepWrappedRowsExact() {
   }
 }
 
+void TestTextViewportANewlineAtManyCaretsShiftsTheWrappedRowsOnce() {
+  constexpr std::size_t kLines = 2000;
+  constexpr std::size_t kEvery = 4;
+  std::string content;
+  for (std::size_t line = 0; line < kLines; ++line) {
+    content += "alpha beta gamma delta epsilon zeta eta theta iota kappa\n";
+  }
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent(content, "/tmp/newline-many-carets.txt");
+  viewport.SetViewportSize(20, 30);
+  viewport.SetSoftWrap(true);
+  const std::size_t rows_before = viewport.visual_line_count();
+  viewport.MoveCursorTo(0, 5, false);
+  std::vector<microide::editor::TextPosition> carets;
+  for (std::size_t line = kEvery; line < kLines; line += kEvery) {
+    carets.push_back({line, 5});
+  }
+  viewport.SetSecondaryCarets(carets);
+
+  util::ResetPerformanceCounters();
+  viewport.InsertText("\n");
+  const std::uint64_t shifted =
+      util::ReadPerformanceCounter(util::PerfCounterId::EditorWrappedRowsShifted);
+  Expect(shifted <= 2 * rows_before,
+         "a newline at " + std::to_string(carets.size() + 1) + " carets must move the " +
+             std::to_string(rows_before) + " wrapped rows about once, not once per caret (moved " +
+             std::to_string(shifted) + ")");
+  ExpectWrappedRowsMatchAFullRewrap(viewport, "after a newline at many carets");
+  util::ResetPerformanceCounters();
+}
+
 void TestTextViewportLanguageIdMemoIsAllocationFreeOnASettledBuffer() {
   namespace perf = microide::tests::perf;
   microide::editor::TextViewport viewport;
@@ -6518,6 +6549,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverRandomHistories",
           TestTextViewportManyCaretsOnOneWideLineWalkItOnce);
   AddTest(tests, "TextViewport/MultiCaretEditsKeepWrappedRowsExact",
           TestTextViewportMultiCaretEditsKeepWrappedRowsExact);
+  AddTest(tests, "TextViewport/ANewlineAtManyCaretsShiftsTheWrappedRowsOnce",
+          TestTextViewportANewlineAtManyCaretsShiftsTheWrappedRowsOnce);
   AddTest(tests, "TextViewport/TypingInALongLineCopiesNothing",
           TestTextViewportTypingInALongLineCopiesNothing);
   AddTest(tests, "TextViewport/LanguageIdMemoIsAllocationFreeOnASettledBuffer",

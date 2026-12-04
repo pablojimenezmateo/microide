@@ -393,20 +393,8 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
     std::size_t tab_size, std::size_t visible_columns, bool soft_wrap,
     const FoldingModel* folding_model, std::uint64_t layout_shape_revision,
     std::uint64_t base_revision, std::uint64_t content_revision, std::size_t edit_column) const {
-  const bool has_any_collapsed_fold =
-      folding_model != nullptr && folding_model->has_any_collapsed_fold();
-  if (!soft_wrap || has_any_collapsed_fold || wrapped_row_layouts_trivial_ ||
-      wrapped_row_layouts_fold_no_wrap_ || !wrapped_row_layouts_soft_wrap_ ||
-      wrapped_row_layouts_tab_size_ != tab_size ||
-      wrapped_row_layouts_visible_columns_ != visible_columns ||
-      wrapped_row_layouts_layout_shape_revision_ != layout_shape_revision ||
-      wrapped_row_layouts_folding_model_ != folding_model ||
-      wrapped_row_layouts_fold_revision_ !=
-          (folding_model != nullptr ? folding_model->layout_revision() : 0)) {
-    return false;
-  }
-
-  if (content_revision == 0 || wrapped_row_layouts_content_revision_ != base_revision ||
+  if (!AcceptsSplicesFrom(soft_wrap, folding_model, tab_size, visible_columns,
+                          layout_shape_revision, base_revision, content_revision) ||
       lines.size() + removed_count < inserted_count) {
     return false;
   }
@@ -504,6 +492,8 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
     return true;
   }
 
+  util::AddPerformanceCounter(util::PerfCounterId::EditorWrappedRowsShifted,
+                              total_rows - removed_rows_end);
   if (line_delta != 0) {
     for (std::size_t r = removed_rows_end; r < total_rows; ++r) {
       wrapped_row_layouts_[r].line_index = static_cast<std::size_t>(
@@ -544,6 +534,97 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
 #ifndef NDEBUG
   VerifyWrappedRowsAgainstFullRewrap(lines, start_line, tab_size, wrap_columns);
 #endif
+  return true;
+}
+
+bool TextLayoutCache::AcceptsSplicesFrom(bool soft_wrap,
+                                         const FoldingModel* folding_model,
+                                         std::size_t tab_size,
+                                         std::size_t visible_columns,
+                                         std::uint64_t layout_shape_revision,
+                                         std::uint64_t base_revision,
+                                         std::uint64_t content_revision) const {
+  const bool has_any_collapsed_fold =
+      folding_model != nullptr && folding_model->has_any_collapsed_fold();
+  return soft_wrap && !has_any_collapsed_fold && !wrapped_row_layouts_trivial_ &&
+         !wrapped_row_layouts_fold_no_wrap_ && wrapped_row_layouts_soft_wrap_ &&
+         wrapped_row_layouts_tab_size_ == tab_size &&
+         wrapped_row_layouts_visible_columns_ == visible_columns &&
+         wrapped_row_layouts_layout_shape_revision_ == layout_shape_revision &&
+         wrapped_row_layouts_folding_model_ == folding_model &&
+         wrapped_row_layouts_fold_revision_ ==
+             (folding_model != nullptr ? folding_model->layout_revision() : 0) &&
+         content_revision != 0 && wrapped_row_layouts_content_revision_ == base_revision;
+}
+
+bool TextLayoutCache::UpdateWrappedRowsAfterEdits(std::span<const LineSplice> splices_top_down,
+                                                  LineSpan lines,
+                                                  std::size_t tab_size,
+                                                  std::size_t visible_columns,
+                                                  bool soft_wrap,
+                                                  const FoldingModel* folding_model,
+                                                  std::uint64_t layout_shape_revision,
+                                                  std::uint64_t base_revision,
+                                                  std::uint64_t content_revision) const {
+  if (!AcceptsSplicesFrom(soft_wrap, folding_model, tab_size, visible_columns,
+                          layout_shape_revision, base_revision, content_revision)) {
+    return false;
+  }
+  std::ptrdiff_t total_delta = 0;
+  for (const LineSplice& splice : splices_top_down) {
+    total_delta += static_cast<std::ptrdiff_t>(splice.inserted_count) -
+                   static_cast<std::ptrdiff_t>(splice.removed_count);
+  }
+  const std::ptrdiff_t old_lines = static_cast<std::ptrdiff_t>(lines.size()) - total_delta;
+  if (old_lines <= 0 || wrapped_line_row_offsets_.size() != static_cast<std::size_t>(old_lines)) {
+    return false;
+  }
+  const std::size_t old_line_count = static_cast<std::size_t>(old_lines);
+  const std::size_t wrap_columns = std::max<std::size_t>(1, visible_columns);
+  const auto first_row_of = [&](std::size_t line) {
+    return line < old_line_count ? wrapped_line_row_offsets_[line] : wrapped_row_layouts_.size();
+  };
+  std::vector<WrappedRow>& rows = wrapped_row_edit_scratch_;
+  rows.clear();
+  rows.reserve(wrapped_row_layouts_.size() + splices_top_down.size());
+  std::vector<std::size_t>& offsets = wrapped_line_row_offsets_scratch_;
+  offsets.clear();
+  offsets.reserve(lines.size());
+  std::size_t old_line = 0;
+  std::ptrdiff_t delta = 0;
+  const auto keep_lines_before = [&](std::size_t end_line) {
+    for (; old_line < end_line; ++old_line) {
+      offsets.push_back(rows.size());
+      for (std::size_t r = first_row_of(old_line); r < first_row_of(old_line + 1); ++r) {
+        WrappedRow row = wrapped_row_layouts_[r];
+        row.line_index = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(old_line) + delta);
+        rows.push_back(row);
+      }
+    }
+  };
+  for (const LineSplice& splice : splices_top_down) {
+    if (splice.start_line < old_line || splice.start_line + splice.removed_count > old_line_count) {
+      return false;
+    }
+    keep_lines_before(splice.start_line);
+    const std::size_t new_start =
+        static_cast<std::size_t>(static_cast<std::ptrdiff_t>(splice.start_line) + delta);
+    for (std::size_t i = 0; i < splice.inserted_count; ++i) {
+      offsets.push_back(rows.size());
+      WrapSingleLine(lines[new_start + i], new_start + i, tab_size, wrap_columns, rows);
+    }
+    old_line = splice.start_line + splice.removed_count;
+    delta += static_cast<std::ptrdiff_t>(splice.inserted_count) -
+             static_cast<std::ptrdiff_t>(splice.removed_count);
+  }
+  keep_lines_before(old_line_count);
+  if (offsets.size() != lines.size() || rows.empty()) {
+    return false;
+  }
+  util::AddPerformanceCounter(util::PerfCounterId::EditorWrappedRowsShifted, rows.size());
+  wrapped_row_layouts_.swap(rows);
+  wrapped_line_row_offsets_.swap(offsets);
+  wrapped_row_layouts_content_revision_ = content_revision;
   return true;
 }
 

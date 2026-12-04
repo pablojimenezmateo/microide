@@ -1327,19 +1327,30 @@ void TextViewport::UpdateWrappedRowsAfterEdit(std::size_t start_line,
     ApplyWrapSplice(splice);
     return;
   }
-  if (!pending_wrap_splice_) {
-    pending_wrap_splice_ = splice;
+  if (const std::optional<WrapSplice> joined =
+          JoinPendingWrapSplice(start_line, removed_count, inserted_count)) {
+    pending_wrap_splices_.back() = *joined;
     return;
   }
-  pending_wrap_splice_ = JoinPendingWrapSplice(start_line, removed_count, inserted_count);
+  if (!QueuesAbovePendingWrapSplices(start_line, removed_count)) {
+    pending_wrap_splices_.clear();
+    return;
+  }
+  pending_wrap_splices_.push_back(splice);
+}
+
+bool TextViewport::QueuesAbovePendingWrapSplices(std::size_t start_line,
+                                                 std::size_t removed_count) const {
+  return pending_wrap_splices_.empty() ||
+         start_line + removed_count < pending_wrap_splices_.back().start_line;
 }
 
 std::optional<TextViewport::WrapSplice> TextViewport::JoinPendingWrapSplice(
     std::size_t start_line, std::size_t removed_count, std::size_t inserted_count) const {
-  if (!pending_wrap_splice_ || removed_count == 0) {
+  if (pending_wrap_splices_.empty() || removed_count == 0) {
     return std::nullopt;
   }
-  const WrapSplice& below = *pending_wrap_splice_;
+  const WrapSplice& below = pending_wrap_splices_.back();
   const std::size_t end_line = start_line + removed_count;
   if (end_line == below.start_line + 1) {
     return WrapSplice{.start_line = start_line,
@@ -1357,19 +1368,35 @@ std::optional<TextViewport::WrapSplice> TextViewport::JoinPendingWrapSplice(
 }
 
 void TextViewport::PrepareWrapSpliceAt(std::size_t start_line, std::size_t removed_count) {
-  if (pending_wrap_splice_ &&
-      !JoinPendingWrapSplice(start_line, removed_count, removed_count).has_value()) {
+  if (!JoinPendingWrapSplice(start_line, removed_count, removed_count).has_value() &&
+      !QueuesAbovePendingWrapSplices(start_line, removed_count)) {
     FlushPendingWrapSplice();
   }
 }
 
 void TextViewport::FlushPendingWrapSplice() {
-  if (!pending_wrap_splice_) {
+  if (pending_wrap_splices_.empty()) {
     return;
   }
-  const WrapSplice splice = *pending_wrap_splice_;
-  pending_wrap_splice_.reset();
-  ApplyWrapSplice(splice);
+  if (pending_wrap_splices_.size() == 1) {
+    const WrapSplice splice = pending_wrap_splices_.front();
+    pending_wrap_splices_.clear();
+    ApplyWrapSplice(splice);
+    return;
+  }
+  std::vector<TextLayoutCache::LineSplice> top_down;
+  top_down.reserve(pending_wrap_splices_.size());
+  for (auto it = pending_wrap_splices_.rbegin(); it != pending_wrap_splices_.rend(); ++it) {
+    top_down.push_back({.start_line = it->start_line,
+                        .removed_count = it->removed_count,
+                        .inserted_count = it->inserted_count});
+  }
+  const std::uint64_t base_revision = pending_wrap_splices_.front().base_revision;
+  pending_wrap_splices_.clear();
+  layout_cache_.UpdateWrappedRowsAfterEdits(top_down, document_->lines, tab_size_, wrap_columns(),
+                                            soft_wrap_, folding_model_,
+                                            document_->layout_shape_revision, base_revision,
+                                            document_->content_revision);
 }
 
 void TextViewport::ApplyWrapSplice(const WrapSplice& splice) {

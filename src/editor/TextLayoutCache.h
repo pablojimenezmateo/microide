@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -67,6 +68,20 @@ class TextLayoutCache {
                                   std::uint64_t base_revision,
                                   std::uint64_t content_revision,
                                   std::size_t edit_column = kNoEditColumn) const;
+  struct LineSplice {
+    std::size_t start_line = 0;
+    std::size_t removed_count = 0;
+    std::size_t inserted_count = 0;
+  };
+  bool UpdateWrappedRowsAfterEdits(std::span<const LineSplice> splices_top_down,
+                                   LineSpan lines,
+                                   std::size_t tab_size,
+                                   std::size_t visible_columns,
+                                   bool soft_wrap,
+                                   const FoldingModel* folding_model,
+                                   std::uint64_t layout_shape_revision,
+                                   std::uint64_t base_revision,
+                                   std::uint64_t content_revision) const;
 
   WrappedRow WrappedRowAt(std::size_t visual_row_index,
                           std::size_t horizontal_scroll,
@@ -370,6 +385,13 @@ class TextLayoutCache {
   mutable std::uint64_t wrapped_row_layouts_content_revision_ = 0;
   mutable bool wrapped_row_layouts_trivial_ = false;
   mutable bool wrapped_row_layouts_fold_no_wrap_ = false;
+  bool AcceptsSplicesFrom(bool soft_wrap,
+                          const FoldingModel* folding_model,
+                          std::size_t tab_size,
+                          std::size_t visible_columns,
+                          std::uint64_t layout_shape_revision,
+                          std::uint64_t base_revision,
+                          std::uint64_t content_revision) const;
   mutable std::vector<WrappedRow> wrapped_row_edit_scratch_;
   mutable std::vector<std::size_t> wrapped_row_edit_offsets_scratch_;
   mutable std::vector<std::size_t> wrapped_line_row_offsets_scratch_;

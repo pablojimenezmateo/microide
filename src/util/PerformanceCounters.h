@@ -168,6 +168,7 @@ namespace microide::util {
         \
         \
   X(EditorWrapCaretRowResolves, "editor.wrap_caret_row_resolves")                                \
+  X(EditorWrappedRowsShifted, "editor.wrapped_rows_shifted")                                    \
         \
         \
         \
