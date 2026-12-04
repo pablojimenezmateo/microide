@@ -582,15 +582,20 @@ class TextViewport {
   ViewState CaptureViewState() const;
   ViewState CaptureViewStateForGroupedEntry() const;
 
-  class SuppressEntryCaretCapture {
+  class MultiSiteEdit {
    public:
-    explicit SuppressEntryCaretCapture(TextViewport& viewport) : viewport_(viewport) {
-      previous_ = viewport_.suppress_entry_caret_capture_;
-      viewport_.suppress_entry_caret_capture_ = true;
+    explicit MultiSiteEdit(TextViewport& viewport) : viewport_(viewport) {
+      previous_ = viewport_.multi_site_edit_;
+      viewport_.multi_site_edit_ = true;
     }
-    SuppressEntryCaretCapture(const SuppressEntryCaretCapture&) = delete;
-    SuppressEntryCaretCapture& operator=(const SuppressEntryCaretCapture&) = delete;
-    ~SuppressEntryCaretCapture() { viewport_.suppress_entry_caret_capture_ = previous_; }
+    MultiSiteEdit(const MultiSiteEdit&) = delete;
+    MultiSiteEdit& operator=(const MultiSiteEdit&) = delete;
+    ~MultiSiteEdit() {
+      viewport_.multi_site_edit_ = previous_;
+      if (!previous_) {
+        viewport_.FlushPendingWrapSplice();
+      }
+    }
 
    private:
     TextViewport& viewport_;
@@ -681,6 +686,19 @@ class TextViewport {
                                   std::size_t removed_count,
                                   std::size_t inserted_count,
                                   std::size_t edit_column = TextLayoutCache::kNoEditColumn);
+  struct WrapSplice {
+    std::size_t start_line = 0;
+    std::size_t removed_count = 0;
+    std::size_t inserted_count = 0;
+    std::size_t edit_column = TextLayoutCache::kNoEditColumn;
+    std::uint64_t base_revision = 0;
+  };
+  std::optional<WrapSplice> JoinPendingWrapSplice(std::size_t start_line,
+                                                  std::size_t removed_count,
+                                                  std::size_t inserted_count) const;
+  void PrepareWrapSpliceAt(std::size_t start_line, std::size_t removed_count);
+  void FlushPendingWrapSplice();
+  void ApplyWrapSplice(const WrapSplice& splice);
   std::size_t MaxVisualColumns() const;
   void EnsureHighlightCheckpoint(std::size_t checkpoint_index) const;
   void EnsureDocument();
@@ -710,9 +728,21 @@ class TextViewport {
   void MergeOverlappingCaretRanges();
   std::size_t PreferredColumnForCaret(const TextPosition& caret,
                                       WrapRowAffinity affinity = WrapRowAffinity::kNextRow) const;
+  std::size_t PreferredColumnAtVisual(const TextPosition& caret,
+                                      WrapRowAffinity affinity,
+                                      std::size_t caret_visual) const;
+  void AssignPreferredColumns(std::span<SecondaryCaret> carets) const;
+  struct VisualColumnMark {
+    std::size_t column = 0;
+    std::size_t visual = 0;
+  };
+  std::size_t VisualColumnFrom(std::size_t line, std::size_t column, VisualColumnMark from) const;
   std::size_t CursorVisualRow() const;
   std::size_t CursorVisualRowForCaret(const TextPosition& caret,
                                       WrapRowAffinity affinity = WrapRowAffinity::kNextRow) const;
+  std::size_t CaretVisualRow(const TextPosition& caret,
+                             WrapRowAffinity affinity,
+                             std::optional<std::size_t> caret_visual) const;
   std::size_t ResolveSoftWrapCursorColumnForTargetRow(std::size_t preferred_column,
                                                       std::size_t target_row) const;
   WrapRowAffinity AffinityForRowLanding(std::size_t row_index, std::size_t visual_column) const;
@@ -822,7 +852,8 @@ class TextViewport {
   std::uint64_t last_applied_edit_revision_ = 0;
   std::optional<AppliedEditLineSpan> last_applied_edit_line_span_;
   std::uint64_t undo_group_base_revision_ = 0;
-  detail::NotTransferred<bool> suppress_entry_caret_capture_;
+  detail::NotTransferred<bool> multi_site_edit_;
+  std::optional<WrapSplice> pending_wrap_splice_;
   detail::NotTransferred<const FoldingModel*> folding_model_;
 
 #ifndef NDEBUG

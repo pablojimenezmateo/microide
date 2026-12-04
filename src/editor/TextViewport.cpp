@@ -451,12 +451,9 @@ void TextViewport::SetSecondaryCarets(std::vector<TextPosition> carets) {
     if (!secondary_carets_.empty() && secondary_carets_.back().position == caret) {
       continue;
     }
-    secondary_carets_.push_back(SecondaryCaret{
-        .position = caret,
-        .preferred_column = PreferredColumnForCaret(caret),
-        .selection_anchor = std::nullopt,
-    });
+    secondary_carets_.push_back(SecondaryCaret{.position = caret, .selection_anchor = std::nullopt});
   }
+  AssignPreferredColumns(secondary_carets_);
 }
 
 void TextViewport::SetSecondaryCaretsWithRanges(std::span<const SelectionRange> ranges) {
@@ -481,7 +478,6 @@ void TextViewport::SetSecondaryCaretsWithRanges(std::span<const SelectionRange> 
     const bool empty_range = anchor == cursor_end;
     candidates.push_back(SecondaryCaret{
         .position = cursor_end,
-        .preferred_column = PreferredColumnForCaret(cursor_end),
         .selection_anchor = empty_range ? std::nullopt : std::optional<TextPosition>(anchor),
     });
   }
@@ -498,6 +494,7 @@ void TextViewport::SetSecondaryCaretsWithRanges(std::span<const SelectionRange> 
     }
     secondary_carets_.push_back(candidate);
   }
+  AssignPreferredColumns(secondary_carets_);
   MergeOverlappingCaretRanges();
 }
 
@@ -1321,11 +1318,66 @@ void TextViewport::UpdateWrappedRowsAfterEdit(std::size_t start_line,
                                               std::size_t inserted_count,
                                               std::size_t edit_column) {
   util::PerformanceTrace::Scope perf_scope("TextViewport::UpdateWrappedRowsAfterEdit");
-  layout_cache_.UpdateWrappedRowsAfterEdit(start_line, removed_count, inserted_count,
-                                           document_->lines, tab_size_, wrap_columns(),
-                                           soft_wrap_, folding_model_,
-                                           document_->layout_shape_revision,
-                                           document_->content_revision, edit_column);
+  const WrapSplice splice{.start_line = start_line,
+                          .removed_count = removed_count,
+                          .inserted_count = inserted_count,
+                          .edit_column = edit_column,
+                          .base_revision = document_->content_revision - 1};
+  if (!multi_site_edit_) {
+    ApplyWrapSplice(splice);
+    return;
+  }
+  if (!pending_wrap_splice_) {
+    pending_wrap_splice_ = splice;
+    return;
+  }
+  pending_wrap_splice_ = JoinPendingWrapSplice(start_line, removed_count, inserted_count);
+}
+
+std::optional<TextViewport::WrapSplice> TextViewport::JoinPendingWrapSplice(
+    std::size_t start_line, std::size_t removed_count, std::size_t inserted_count) const {
+  if (!pending_wrap_splice_ || removed_count == 0) {
+    return std::nullopt;
+  }
+  const WrapSplice& below = *pending_wrap_splice_;
+  const std::size_t end_line = start_line + removed_count;
+  if (end_line == below.start_line + 1) {
+    return WrapSplice{.start_line = start_line,
+                      .removed_count = removed_count - 1 + below.removed_count,
+                      .inserted_count = inserted_count + below.inserted_count - 1,
+                      .base_revision = below.base_revision};
+  }
+  if (end_line == below.start_line) {
+    return WrapSplice{.start_line = start_line,
+                      .removed_count = removed_count + below.removed_count,
+                      .inserted_count = inserted_count + below.inserted_count,
+                      .base_revision = below.base_revision};
+  }
+  return std::nullopt;
+}
+
+void TextViewport::PrepareWrapSpliceAt(std::size_t start_line, std::size_t removed_count) {
+  if (pending_wrap_splice_ &&
+      !JoinPendingWrapSplice(start_line, removed_count, removed_count).has_value()) {
+    FlushPendingWrapSplice();
+  }
+}
+
+void TextViewport::FlushPendingWrapSplice() {
+  if (!pending_wrap_splice_) {
+    return;
+  }
+  const WrapSplice splice = *pending_wrap_splice_;
+  pending_wrap_splice_.reset();
+  ApplyWrapSplice(splice);
+}
+
+void TextViewport::ApplyWrapSplice(const WrapSplice& splice) {
+  layout_cache_.UpdateWrappedRowsAfterEdit(splice.start_line, splice.removed_count,
+                                           splice.inserted_count, document_->lines, tab_size_,
+                                           wrap_columns(), soft_wrap_, folding_model_,
+                                           document_->layout_shape_revision, splice.base_revision,
+                                           document_->content_revision, splice.edit_column);
 }
 
 std::size_t TextViewport::MaxVisualColumns() const {

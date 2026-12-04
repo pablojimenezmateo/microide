@@ -323,8 +323,8 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   bool changed = false;
   bool collapsed_no_op = false;
   const std::uint64_t edit_base_revision = document_->content_revision;
-  std::optional<SuppressEntryCaretCapture> suppress_dead_caret_copies;
-  suppress_dead_caret_copies.emplace(*this);
+  std::optional<MultiSiteEdit> multi_site_edit;
+  multi_site_edit.emplace(*this);
   for (std::size_t i = carets.size(); i-- > 0;) {
     capture.EnterSite(i);
     const std::size_t line = std::min(carets[i].position.line, document_->lines.size() - 1);
@@ -358,7 +358,7 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
     }
     capture.LeaveSite(i);
   }
-  suppress_dead_caret_copies.reset();
+  multi_site_edit.reset();
 
   if (!changed && !collapsed_no_op) {
     return false;

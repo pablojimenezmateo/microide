@@ -392,7 +392,7 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
     LineSpan lines,
     std::size_t tab_size, std::size_t visible_columns, bool soft_wrap,
     const FoldingModel* folding_model, std::uint64_t layout_shape_revision,
-    std::uint64_t content_revision, std::size_t edit_column) const {
+    std::uint64_t base_revision, std::uint64_t content_revision, std::size_t edit_column) const {
   const bool has_any_collapsed_fold =
       folding_model != nullptr && folding_model->has_any_collapsed_fold();
   if (!soft_wrap || has_any_collapsed_fold || wrapped_row_layouts_trivial_ ||
@@ -406,7 +406,7 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
     return false;
   }
 
-  if (!DescribesTheTextJustBefore(wrapped_row_layouts_content_revision_, content_revision) ||
+  if (content_revision == 0 || wrapped_row_layouts_content_revision_ != base_revision ||
       lines.size() + removed_count < inserted_count) {
     return false;
   }

@@ -498,8 +498,8 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
 
   const ViewState before_state = CaptureViewState();
   const std::vector<SecondaryCaret> carets_before = secondary_carets_;
-  std::optional<SuppressEntryCaretCapture> suppress_dead_caret_copies;
-  suppress_dead_caret_copies.emplace(*this);
+  std::optional<MultiSiteEdit> multi_site_edit;
+  multi_site_edit.emplace(*this);
 
   std::vector<detail::MultiCaretRemapSite> sites(slots.size());
 
@@ -610,7 +610,7 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
                                     .shape = detail::ComputeReplacementShape(replacement)};
   }
 
-  suppress_dead_caret_copies.reset();
+  multi_site_edit.reset();
   if (!text_changed && !caret_changed) {
     return false;
   }

@@ -518,6 +518,12 @@ std::size_t TextViewport::cursor_visual_column() const {
 }
 
 std::size_t TextViewport::VisualColumnAt(std::size_t line, std::size_t column) const {
+  return VisualColumnFrom(line, column, {});
+}
+
+std::size_t TextViewport::VisualColumnFrom(std::size_t line,
+                                           std::size_t column,
+                                           VisualColumnMark from) const {
   if (document_->lines.empty() || line >= document_->lines.size()) {
     return 0;
   }
@@ -534,11 +540,17 @@ std::size_t TextViewport::VisualColumnAt(std::size_t line, std::size_t column) c
                : facts.leading_tabs * tab_size_ + (clamped - facts.leading_tabs);
   }
   const std::string_view text = document_->lines.LineView(line);
+  const std::size_t clamped = TextLayout::ClampTextColumn(text, column);
+  const bool resumes = from.column > 0 && from.column <= clamped;
   util::AddPerformanceCounter(util::PerfCounterId::EditorVisualColumnWalkBytes,
-                              std::min(column, text.size()));
+                              clamped - (resumes ? from.column : 0));
   util::AddPerformanceCounter(facts.known ? util::PerfCounterId::EditorVisualColumnWalkNotPlainAscii
                                           : util::PerfCounterId::EditorVisualColumnWalkFactsUnknown);
-  return TextLayout::VisualColumnForTextColumn(text, column, tab_size_);
+  if (resumes) {
+    return TextLayout::AdvanceVisualColumnsOver(
+        from.visual, text.substr(from.column, clamped - from.column), tab_size_);
+  }
+  return TextLayout::VisualColumnForTextColumn(text, clamped, tab_size_);
 }
 
 std::size_t TextViewport::TextColumnAtVisualColumn(std::size_t line,
@@ -716,20 +728,48 @@ std::size_t TextViewport::PreferredColumnForCaret(const TextPosition& caret,
   if (caret.line >= document_->lines.size()) {
     return 0;
   }
-  const std::size_t visual = VisualColumnAt(caret.line, caret.column);
+  return PreferredColumnAtVisual(caret, affinity, VisualColumnAt(caret.line, caret.column));
+}
+
+std::size_t TextViewport::PreferredColumnAtVisual(const TextPosition& caret,
+                                                  WrapRowAffinity affinity,
+                                                  std::size_t caret_visual) const {
   if (!soft_wrap_) {
-    return visual;
+    return caret_visual;
   }
   EnsureWrappedRowLayouts();
   if (WrappedRowCount() == 0) {
     return 0;
   }
-  const WrappedRowLayout row = WrappedRowAt(CursorVisualRowForCaret(caret, affinity));
-  return row.indent + (visual >= row.visual_start ? visual - row.visual_start : 0);
+  const WrappedRowLayout row = WrappedRowAt(CaretVisualRow(caret, affinity, caret_visual));
+  return row.indent + (caret_visual >= row.visual_start ? caret_visual - row.visual_start : 0);
+}
+
+void TextViewport::AssignPreferredColumns(std::span<SecondaryCaret> carets) const {
+  std::optional<TextPosition> walked;
+  VisualColumnMark mark;
+  for (SecondaryCaret& caret : carets) {
+    const TextPosition& at = caret.position;
+    if (at.line >= document_->lines.size()) {
+      caret.preferred_column = 0;
+      continue;
+    }
+    const bool along = walked && walked->line == at.line && walked->column <= at.column;
+    const std::size_t visual = VisualColumnFrom(at.line, at.column, along ? mark : VisualColumnMark{});
+    walked = at;
+    mark = {.column = at.column, .visual = visual};
+    caret.preferred_column = PreferredColumnAtVisual(at, caret.wrap_affinity, visual);
+  }
 }
 
 std::size_t TextViewport::CursorVisualRowForCaret(const TextPosition& caret,
                                                   WrapRowAffinity affinity) const {
+  return CaretVisualRow(caret, affinity, std::nullopt);
+}
+
+std::size_t TextViewport::CaretVisualRow(const TextPosition& caret,
+                                         WrapRowAffinity affinity,
+                                         std::optional<std::size_t> caret_visual) const {
   EnsureWrappedRowLayouts();
   if (document_->lines.empty() || caret.line >= document_->lines.size()) {
     return 0;
@@ -751,11 +791,11 @@ std::size_t TextViewport::CursorVisualRowForCaret(const TextPosition& caret,
   if (!soft_wrap_) {
     return base_row;
   }
-  const std::size_t caret_visual = VisualColumnAt(caret.line, caret.column);
+  const std::size_t visual = caret_visual ? *caret_visual : VisualColumnAt(caret.line, caret.column);
   const auto [first_row, last_row] =
       layout_cache_.WrappedRowRangeForLine(caret.line, document_->lines.size());
   util::AddPerformanceCounter(util::PerfCounterId::EditorWrapCaretRowResolves);
-  return layout_cache_.WrappedRowForVisualColumn(first_row, last_row, caret_visual,
+  return layout_cache_.WrappedRowForVisualColumn(first_row, last_row, visual,
                                                  affinity == WrapRowAffinity::kPreviousRow);
 }
 

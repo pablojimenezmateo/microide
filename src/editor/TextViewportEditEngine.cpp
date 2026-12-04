@@ -626,7 +626,7 @@ TextViewport::ViewState TextViewport::CaptureViewState() const {
 
 TextViewport::ViewState TextViewport::CaptureViewStateForGroupedEntry() const {
   const bool entry_state_is_discarded =
-      document_->undo_history.IsGroupActive() || suppress_entry_caret_capture_;
+      document_->undo_history.IsGroupActive() || multi_site_edit_;
   return CaptureViewStateImpl(!entry_state_is_discarded);
 }
 
@@ -684,6 +684,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
           forward, [this](std::size_t start, const LineBlob& removed,
                           const LineBlob& inserted) {
             const std::size_t clamped = std::min(start, document_->lines.size());
+            PrepareWrapSpliceAt(clamped, removed.size());
             document_->lines.ReplaceLineRange(clamped, removed.size(), inserted);
             UpgradeEncodingForInsertedLines(inserted);
             InvalidateDerivedCaches(
@@ -698,7 +699,9 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
       }
     }
     RestoreViewState(forward ? entry.after_state : entry.before_state);
-    EnsureCursorVisible();
+    if (!multi_site_edit_) {
+      EnsureCursorVisible();
+    }
     return;
   }
 
@@ -707,6 +710,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
       forward ? entry.before_line_count() : entry.after_line_count();
   const std::size_t inserted_count =
       forward ? entry.after_line_count() : entry.before_line_count();
+  PrepareWrapSpliceAt(start_line, removed_count);
   {
     util::PerformanceTrace::Scope scope("TextViewport::ApplyHistoryEntry::ApplyEntryToBuffer");
     TextViewportUndoHistory::ApplyEntryToBuffer(document_->lines, entry, forward);
@@ -736,7 +740,9 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
   UpdateWrappedRowsAfterEdit(start_line, removed_count, inserted_count,
                              entry.is_inline ? entry.start_column
                                              : TextLayoutCache::kNoEditColumn);
-  EnsureCursorVisible();
+  if (!multi_site_edit_) {
+    EnsureCursorVisible();
+  }
 }
 
 std::optional<TextViewport::HistoryEntry> TextViewport::BuildRangeHistoryEntry(
@@ -835,8 +841,10 @@ std::optional<TextViewport::HistoryEntry> TextViewport::BuildInlineHistoryEntry(
   ViewState after_state = CaptureViewStateForGroupedEntry();
   after_state.cursor_line = line;
   after_state.cursor_column = start_column + replacement.size();
-  after_state.preferred_column = TextLayout::AdvanceVisualColumnsOver(
-      VisualColumnAt(line, start_column), replacement, tab_size_);
+  after_state.preferred_column =
+      multi_site_edit_ ? 0
+                       : TextLayout::AdvanceVisualColumnsOver(VisualColumnAt(line, start_column),
+                                                              replacement, tab_size_);
   after_state.selection_anchor.reset();
   after_state.placeholder = false;
   after_state.dirty = true;

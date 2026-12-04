@@ -3877,6 +3877,84 @@ void TestTextViewportSoftWrappedLongLineDoesNotWalkItForCaretColumns() {
   util::ResetPerformanceCounters();
 }
 
+void TestTextViewportManyCaretsOnOneWideLineWalkItOnce() {
+  constexpr std::size_t kGlyphs = 4000;
+  constexpr std::size_t kCarets = 400;
+  std::string line;
+  for (std::size_t i = 0; i < kGlyphs; ++i) {
+    line += "\xF0\x9F\x98\x80";
+  }
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent(line + "\n", "/tmp/many-carets-wide-line.txt");
+  viewport.SetViewportSize(40, 120);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 0, false);
+  std::vector<microide::editor::TextPosition> carets;
+  for (std::size_t i = 1; i <= kCarets; ++i) {
+    carets.push_back({0, i * (kGlyphs / kCarets) * 4});
+  }
+  viewport.SetSecondaryCarets(carets);
+
+  util::ResetPerformanceCounters();
+  viewport.InsertText("\xF0\x9F\x98\x80");
+  const std::uint64_t walked =
+      util::ReadPerformanceCounter(util::PerfCounterId::EditorVisualColumnWalkBytes);
+  const std::size_t line_bytes = viewport.lines().LineView(0).size();
+  Expect(walked <= 4 * line_bytes,
+         "typing at " + std::to_string(kCarets) + " carets on one " + std::to_string(line_bytes) +
+             "-byte line must walk it about once for their columns, not once per caret (walked " +
+             std::to_string(walked) + " bytes)");
+  Expect(viewport.secondary_caret_range_view().size() == kCarets,
+         "every caret survives the insert");
+  util::ResetPerformanceCounters();
+}
+
+void ExpectWrappedRowsMatchAFullRewrap(const microide::editor::TextViewport& edited,
+                                       const std::string& where) {
+  std::string text;
+  for (std::size_t line = 0; line < edited.lines().size(); ++line) {
+    text += (line == 0 ? "" : "\n") + std::string(edited.lines().LineView(line));
+  }
+  microide::editor::TextViewport oracle;
+  oracle.LoadContent(text, "/tmp/wrap-oracle.txt");
+  oracle.SetViewportSize(20, 30);
+  oracle.SetSoftWrap(true);
+  Expect(edited.visual_line_count() == oracle.visual_line_count(),
+         where + ": row count " + std::to_string(edited.visual_line_count()) + " vs a full re-wrap's " +
+             std::to_string(oracle.visual_line_count()));
+  for (std::size_t row = 0; row < oracle.visual_line_count(); ++row) {
+    const auto kept = edited.WrappedVisualRowLayout(row);
+    const auto fresh = oracle.WrappedVisualRowLayout(row);
+    Expect(kept.line_index == fresh.line_index && kept.visual_start == fresh.visual_start &&
+               kept.visual_end == fresh.visual_end && kept.indent == fresh.indent,
+           where + ": row " + std::to_string(row) + " differs from a full re-wrap");
+  }
+}
+
+void TestTextViewportMultiCaretEditsKeepWrappedRowsExact() {
+  const std::string wide = "\xC3\xA9t\xC3\xA9 \xF0\x9F\x98\x80 caf\xC3\xA9 na\xC3\xAFve ";
+  std::string content;
+  for (int line = 0; line < 6; ++line) {
+    for (int i = 0; i < 6; ++i) {
+      content += wide;
+    }
+    content += "\n";
+  }
+  for (const char* typed : {"x", "\n", "{", "\xF0\x9F\x98\x80 "}) {
+    microide::editor::TextViewport viewport;
+    viewport.LoadContent(content, "/tmp/multi-caret-wrap.txt");
+    viewport.SetViewportSize(20, 30);
+    viewport.SetSoftWrap(true);
+    (void)viewport.visual_line_count();
+    viewport.MoveCursorTo(1, 0, false);
+    viewport.SetSecondaryCarets({{1, 9}, {1, 40}, {2, 0}, {2, 22}, {4, 15}, {4, 16}});
+    viewport.InsertText(typed);
+    ExpectWrappedRowsMatchAFullRewrap(viewport, std::string("after typing \"") + typed + "\"");
+    viewport.Backspace();
+    ExpectWrappedRowsMatchAFullRewrap(viewport, std::string("after a backspace past \"") + typed + "\"");
+  }
+}
+
 void TestTextViewportLanguageIdMemoIsAllocationFreeOnASettledBuffer() {
   namespace perf = microide::tests::perf;
   microide::editor::TextViewport viewport;
@@ -6436,6 +6514,10 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverRandomHistories",
           TestTextViewportSoftWrapIncrementalRowsMatchAFullRewrap);
   AddTest(tests, "TextViewport/SoftWrappedLongLineDoesNotWalkItForCaretColumns",
           TestTextViewportSoftWrappedLongLineDoesNotWalkItForCaretColumns);
+  AddTest(tests, "TextViewport/ManyCaretsOnOneWideLineWalkItOnce",
+          TestTextViewportManyCaretsOnOneWideLineWalkItOnce);
+  AddTest(tests, "TextViewport/MultiCaretEditsKeepWrappedRowsExact",
+          TestTextViewportMultiCaretEditsKeepWrappedRowsExact);
   AddTest(tests, "TextViewport/TypingInALongLineCopiesNothing",
           TestTextViewportTypingInALongLineCopiesNothing);
   AddTest(tests, "TextViewport/LanguageIdMemoIsAllocationFreeOnASettledBuffer",

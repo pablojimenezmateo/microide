@@ -64,6 +64,7 @@ class TextLayoutCache {
                                   bool soft_wrap,
                                   const FoldingModel* folding_model,
                                   std::uint64_t layout_shape_revision,
+                                  std::uint64_t base_revision,
                                   std::uint64_t content_revision,
                                   std::size_t edit_column = kNoEditColumn) const;
 
