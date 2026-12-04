@@ -57,6 +57,17 @@ bool UsersState(const MirrorStore::Entry& entry) {
   return entry.push_pending || entry.conflict || entry.local_only || !entry.blocked.empty();
 }
 
+std::string PullOutcome(const FileOpResult& result, const util::ContentHash& fetched) {
+  if (!MirrorTraceEnabled()) {
+    return {};
+  }
+  std::string hash;
+  std::string current;
+  return std::format("status={} fetched={} here={} error=\"{}\"",
+                     result.ok() ? "ok" : result.status == FileOpResult::Status::Conflict ? "conflict" : "error",
+                     HashPrefix(fetched, hash), HashPrefix(result.current, current), result.error);
+}
+
 std::string WriteOutcome(const RemoteWorkspace::WriteResult& result) {
   using Status = RemoteWorkspace::WriteResult::Status;
   std::string hash;
@@ -1055,7 +1066,7 @@ void MirrorSyncEngine::ReconcileRowLocked(ManifestRow row, Plan& plan, std::uint
   auto [it, inserted] = store_.entries().try_emplace(std::move(row.path));
   MirrorStore::Entry& entry = it->second;
   const std::string& path = it->first;
-  if (!inserted && UsersState(entry)) {
+  if (!inserted && (UsersState(entry) || !entry.has_remote || entry.remote.hash != row.hash)) {
     std::string hash;
     TraceMirror("host-row", path, &entry,
                 std::format("before: row={} manifest={}", HashPrefix(row.hash, hash), manifest_id));
@@ -1704,6 +1715,7 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
     if (object.missing || !object.hash.has_value()) {
       if (!object.error.empty()) {
         std::lock_guard lock(mutex_);
+        TraceMirror("pull-skipped", object.path, store_.Find(object.path), object.error);
         if (status_.unreadable++ == 0) {
           status_.first_unreadable = object.path + ": " + object.error;
         }
@@ -1721,11 +1733,13 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
       std::lock_guard lock(mutex_);
       MirrorStore::Entry* entry = store_.Find(object.path);
       if (entry == nullptr || entry->push_pending || entry->conflict) {
+        TraceMirror("pull-skipped", object.path, entry, "held here");
         continue;
       }
       const LocalState local = store_.CheckLocal(object.path, *entry);
       if (local == LocalState::Differs) {
         entry->conflict = true;
+        TraceMirror("pull-skipped", object.path, entry, "changed here");
         continue;
       }
       expect = local == LocalState::Missing || !entry->base.has_value() ? Precondition::NotThere()
@@ -1749,6 +1763,7 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
       }
       if (!applied.has_value() || util::HashContent(*applied) != fetched_hash) {
         std::lock_guard lock(mutex_);
+        TraceMirror("pull-skipped", object.path, store_.Find(object.path), "the delta did not apply");
         if (status_.unreadable++ == 0) {
           status_.first_unreadable = object.path + ": the host's delta did not apply";
         }
@@ -1773,6 +1788,7 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
     std::lock_guard lock(mutex_);
     tree_unsynced_ = tree_unsynced_ || result.ok();
     MirrorStore::Entry* entry = store_.Find(object.path);
+    TraceMirror("pull", object.path, entry, PullOutcome(result, fetched_hash));
     if (entry == nullptr) {
       continue;
     }
