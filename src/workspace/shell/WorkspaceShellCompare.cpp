@@ -26,26 +26,16 @@ namespace microide::workspace {
 
 namespace {
 
-std::size_t CommonPrefixLength(std::string_view a, std::string_view b) {
-  const std::size_t limit = std::min(a.size(), b.size());
-  constexpr std::size_t kBlock = 4096;
-  std::size_t at = 0;
-  while (at + kBlock <= limit && std::memcmp(a.data() + at, b.data() + at, kBlock) == 0) {
-    at += kBlock;
-  }
-  while (at < limit && a[at] == b[at]) {
-    ++at;
-  }
-  return at;
-}
-
 std::size_t CompareMaxVisualColumns(const compare::CompareModel& model) {
   std::size_t max_columns = 0;
+  const auto widen_to = [&max_columns](std::string_view text) {
+    if (text.size() > max_columns) {
+      max_columns = std::max(max_columns, util::Utf8CodepointCount(text));
+    }
+  };
   for (const auto& row : model.rows) {
-    max_columns = std::max(
-        max_columns,
-        std::max(util::Utf8CodepointCount(row.left_text),
-                 util::Utf8CodepointCount(row.right_text)));
+    widen_to(row.left_text);
+    widen_to(row.right_text);
   }
   return max_columns;
 }
@@ -539,7 +529,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
             : 0;
     if (windows_describe_model) {
       const std::string& before = *compare_tab.model.right_source;
-      const std::size_t shared = CommonPrefixLength(before, right_content);
+      const std::size_t shared = util::CommonPrefixBytes(before, right_content);
       right_first_changed_line =
           shared == before.size() && shared == right_content.size()
               ? std::numeric_limits<std::size_t>::max()

@@ -4,24 +4,26 @@
 #include <cstddef>
 #include <string>
 
+#include "util/StringUtil.h"
+
 namespace microide::compare {
 
 namespace {
 
-bool LooksBinary(std::string_view text) {
-  if (text.empty()) {
-    return false;
-  }
-  std::size_t non_text = 0;
-  for (unsigned char byte : text) {
-    if (byte == 0) {
-      return true;
-    }
-    if (byte < 0x09 || (byte > 0x0d && byte < 0x20)) {
-      ++non_text;
-    }
-  }
-  return non_text * 20 > text.size();
+bool IsControlByte(unsigned char byte) { return byte < 0x09 || (byte > 0x0d && byte < 0x20); }
+
+TextByteCensus Minus(TextByteCensus whole, const TextByteCensus& part) {
+  whole.bytes -= part.bytes;
+  whole.control -= part.control;
+  whole.nul -= part.nul;
+  return whole;
+}
+
+TextByteCensus Plus(TextByteCensus whole, const TextByteCensus& part) {
+  whole.bytes += part.bytes;
+  whole.control += part.control;
+  whole.nul += part.nul;
+  return whole;
 }
 
 bool SubmodulePointerContent(std::string_view text, std::string* oid) {
@@ -44,8 +46,12 @@ bool LineEndingOnlyChange(std::string_view left, std::string_view right) {
   if (left == right) {
     return false;
   }
-  std::size_t left_index = 0;
-  std::size_t right_index = 0;
+  std::size_t shared = util::CommonPrefixBytes(left, right);
+  if (shared > 0 && left[shared - 1] == '\r') {
+    --shared;
+  }
+  std::size_t left_index = shared;
+  std::size_t right_index = shared;
   while (left_index < left.size() && right_index < right.size()) {
     char left_char = left[left_index];
     if (left_char == '\r') {
@@ -68,6 +74,23 @@ bool LineEndingOnlyChange(std::string_view left, std::string_view right) {
   return left_index == left.size() && right_index == right.size();
 }
 
+}
+
+TextByteCensus CensusOfBytes(std::string_view text) {
+  TextByteCensus census{.bytes = text.size()};
+  for (const unsigned char byte : text) {
+    census.control += IsControlByte(byte) ? 1 : 0;
+    census.nul += byte == 0 ? 1 : 0;
+  }
+  return census;
+}
+
+TextByteCensus CensusAfterEdit(const TextByteCensus& before, std::string_view old_text, std::string_view new_text) {
+  const std::size_t prefix = util::CommonPrefixBytes(old_text, new_text);
+  const std::size_t suffix = util::CommonSuffixBytes(old_text.substr(prefix), new_text.substr(prefix));
+  const std::string_view removed = old_text.substr(prefix, old_text.size() - prefix - suffix);
+  const std::string_view inserted = new_text.substr(prefix, new_text.size() - prefix - suffix);
+  return Plus(Minus(before, CensusOfBytes(removed)), CensusOfBytes(inserted));
 }
 
 CompareSemanticFileMetadata InferCompareSemanticFileMetadata(
@@ -103,7 +126,11 @@ CompareSemanticFileMetadata InferCompareSemanticFileMetadata(
     return metadata;
   }
 
-  if (LooksBinary(input.left_content) || LooksBinary(input.right_content)) {
+  const auto census_of = [](const std::optional<TextByteCensus>& known, std::string_view text) {
+    return known.has_value() ? *known : CensusOfBytes(text);
+  };
+  if (census_of(input.left_census, input.left_content).LooksBinary() ||
+      census_of(input.right_census, input.right_content).LooksBinary()) {
     metadata.file_kind = CompareSemanticFileKind::Binary;
     return metadata;
   }

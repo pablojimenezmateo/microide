@@ -87,6 +87,25 @@ std::size_t GitEntrySignature(const std::optional<project::GitRepositoryEntry>& 
 
 }
 
+namespace {
+
+void RefreshByteCensus(CompareTabState& compare_tab) {
+  if (compare_tab.census_left_source != compare_tab.left_content) {
+    compare_tab.left_census = compare::CensusOfBytes(*compare_tab.left_content);
+    compare_tab.census_left_source = compare_tab.left_content;
+  }
+  const compare::CompareTextBuffer& right = compare_tab.model.right_source;
+  if (compare_tab.census_right_source != right) {
+    compare_tab.right_census =
+        compare_tab.census_right_source != nullptr
+            ? compare::CensusAfterEdit(compare_tab.right_census, *compare_tab.census_right_source, *right)
+            : compare::CensusOfBytes(*right);
+    compare_tab.census_right_source = right;
+  }
+}
+
+}
+
 void ApplyCompareTabReviewMetadata(CompareTabState& compare_tab,
                                    const CompareTabReviewRefreshInput& input) {
   const std::size_t git_entry_signature = GitEntrySignature(input.git_entry);
@@ -103,11 +122,13 @@ void ApplyCompareTabReviewMetadata(CompareTabState& compare_tab,
     if (!semantic_inputs_changed) {
       return;
     }
-    const std::string plain_right_content = compare_tab.right_viewport.SerializeDocumentText();
+    RefreshByteCensus(compare_tab);
     compare::CompareSemanticMetadataInput plain_semantic_input{
         .path = compare_tab.path,
         .left_content = *compare_tab.left_content,
-        .right_content = plain_right_content,
+        .right_content = *compare_tab.model.right_source,
+        .left_census = compare_tab.left_census,
+        .right_census = compare_tab.right_census,
         .git_entry = std::nullopt,
         .old_path = {},
     };
@@ -127,11 +148,13 @@ void ApplyCompareTabReviewMetadata(CompareTabState& compare_tab,
   if (!semantic_inputs_changed) {
     return;
   }
-  const std::string right_content = compare_tab.right_viewport.SerializeDocumentText();
+  RefreshByteCensus(compare_tab);
   compare::CompareSemanticMetadataInput semantic_input{
       .path = compare_tab.path,
       .left_content = *compare_tab.left_content,
-      .right_content = right_content,
+      .right_content = *compare_tab.model.right_source,
+      .left_census = compare_tab.left_census,
+      .right_census = compare_tab.right_census,
       .git_entry = input.git_entry,
       .old_path = {},
   };
@@ -533,8 +556,22 @@ std::size_t CompareTabModelRowForRightLine(const CompareTabState& compare_tab,
   }
 
   const int target_line = static_cast<int>(right_line_index + 1);
-  for (std::size_t i = 0; i < compare_tab.model.rows.size(); ++i) {
-    const auto& row = compare_tab.model.rows[i];
+  const std::vector<compare::CompareRow>& rows = compare_tab.model.rows;
+  const std::vector<std::uint32_t>& line_rows = compare_tab.right_line_rows;
+  const bool index_describes_rows =
+      !line_rows.empty() && line_rows.back() < rows.size() &&
+      rows[line_rows.back()].right_line == static_cast<int>(line_rows.size());
+  if (index_describes_rows) {
+    if (right_line_index >= line_rows.size()) {
+      return rows.size() - 1;
+    }
+    if (const std::size_t row = line_rows[right_line_index];
+        row < rows.size() && rows[row].right_line == target_line) {
+      return row;
+    }
+  }
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    const auto& row = rows[i];
     if (row.right_line == target_line) {
       return i;
     }

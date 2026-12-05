@@ -25,6 +25,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr std::size_t kMaxLineLcsMatrixCells = 250'000;
+constexpr std::size_t kLexCheckpointStride = 1024;
 bool ProductExceeds(std::size_t left, std::size_t right, std::size_t limit) {
   if (left == 0 || right == 0) {
     return false;
@@ -136,8 +137,21 @@ struct DiffScratch {
   std::vector<std::vector<std::pair<std::size_t, std::size_t>>> anchors_by_depth;
 };
 
+struct LexCheckpoint {
+  std::size_t line = 0;
+  DiffLexState state;
+};
+
+struct SideLexCheckpoints {
+  CompareTextBuffer source;
+  std::shared_ptr<const DiffSyntax> syntax;
+  std::vector<LexCheckpoint> at_strides;
+};
+
 struct CompareBuildScratch {
   std::vector<std::string_view> left_lines;
+  CompareTextBuffer left_lines_source;
+  SideLexCheckpoints left_lex;
   std::vector<std::string_view> right_lines;
   std::vector<DiffOp> ops;
   DiffScratch diff;
@@ -687,13 +701,16 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
 
   const Clock::time_point split_start = Clock::now();
   detail::CompareBuildScratch& scratch = EnsureBuildScratch(model);
-  util::SplitLineViewsInto(left, scratch.left_lines);
-  util::SplitLineViewsInto(right, scratch.right_lines);
   const bool left_phantom = !model.left_final_newline_missing;
   const bool right_phantom = !model.right_final_newline_missing;
-  if (left_phantom && !scratch.left_lines.empty() && scratch.left_lines.back().empty()) {
-    scratch.left_lines.pop_back();
+  if (scratch.left_lines_source != model.left_source) {
+    util::SplitLineViewsInto(left, scratch.left_lines);
+    if (left_phantom && !scratch.left_lines.empty() && scratch.left_lines.back().empty()) {
+      scratch.left_lines.pop_back();
+    }
+    scratch.left_lines_source = model.left_source;
   }
+  util::SplitLineViewsInto(right, scratch.right_lines);
   if (right_phantom && !scratch.right_lines.empty() && scratch.right_lines.back().empty()) {
     scratch.right_lines.pop_back();
   }
@@ -735,6 +752,34 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
       scan.line = line;
     }
     return scan.state;
+  };
+  detail::SideLexCheckpoints& left_lex = scratch.left_lex;
+  if (left_lex.source != model.left_source || left_lex.syntax != syntax) {
+    left_lex.source = model.left_source;
+    left_lex.syntax = syntax;
+    left_lex.at_strides.clear();
+  }
+  const auto left_state_at = [&](std::size_t line) {
+    if (line <= left_scan.line) {
+      return left_scan.state;
+    }
+    const auto after = std::upper_bound(left_lex.at_strides.begin(), left_lex.at_strides.end(), line,
+                                        [](std::size_t wanted, const detail::LexCheckpoint& checkpoint) {
+                                          return wanted < checkpoint.line;
+                                        });
+    if (after != left_lex.at_strides.begin() && std::prev(after)->line > left_scan.line) {
+      left_scan.line = std::prev(after)->line;
+      left_scan.state = std::prev(after)->state;
+    }
+    while (left_scan.line < line) {
+      const std::size_t stride_end = (left_scan.line / kLexCheckpointStride + 1) * kLexCheckpointStride;
+      state_at(left_lines, left_scan, std::min(line, stride_end));
+      if (left_scan.line == stride_end &&
+          (left_lex.at_strides.empty() || left_lex.at_strides.back().line < stride_end)) {
+        left_lex.at_strides.push_back(detail::LexCheckpoint{.line = stride_end, .state = left_scan.state});
+      }
+    }
+    return left_scan.state;
   };
   model.rows.reserve(left_lines.size() + right_lines.size());
   RowSink sink(model);
@@ -779,8 +824,7 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
     const Clock::time_point refine_start = Clock::now();
     HunkRefinementView refinement;
     if (options.refine_hunks) {
-      const DiffLexState left_entry =
-          state_at(left_lines, left_scan, static_cast<std::size_t>(left_line - 1));
+      const DiffLexState left_entry = left_state_at(static_cast<std::size_t>(left_line - 1));
       const DiffLexState right_entry =
           state_at(right_lines, right_scan, static_cast<std::size_t>(right_line - 1));
       refinement = scratch.hunk_refinements.Refine(deleted_lines, inserted_lines, &refinement_stats,

@@ -160,6 +160,10 @@ struct CompareTabState {
   bool derived_fingerprint_valid = false;
   bool semantic_inputs_valid = false;
   std::size_t semantic_git_entry_signature = 0;
+  compare::CompareTextBuffer census_left_source;
+  compare::TextByteCensus left_census;
+  compare::CompareTextBuffer census_right_source;
+  compare::TextByteCensus right_census;
   bool presentation_valid = false;
   std::uint64_t presentation_built_model_revision = 0;
   bool presentation_built_show_whitespace = false;

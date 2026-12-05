@@ -3,6 +3,8 @@
 #include "CompareSummary.h"
 
 #include "compare/CompareModel.h"
+#include "compare/CompareSemanticMetadata.h"
+#include "compare/DiffSyntax.h"
 #include "compare/StructuralDiff.h"
 #include "util/StringUtil.h"
 
@@ -1110,6 +1112,93 @@ void TestBuildCompareModelIntoMatchesAFreshBuild() {
   }
 }
 
+void TestARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes() {
+  auto syntax = std::make_shared<compare::DiffSyntax>();
+  syntax->block_comments = {{"/*", "*/"}};
+  syntax->delimiters = {{"(", ")"}};
+  CompareBuildOptions options;
+  options.syntax = syntax;
+  std::vector<std::string> lines;
+  for (int i = 0; i < 3000; ++i) {
+    lines.push_back(i == 1000 ? "/* opened here" : i == 1100 ? "closed */"
+                                                    : "call(" + std::to_string(i) + ") value");
+  }
+  const auto joined = [&lines](std::size_t edited, std::string_view replacement) {
+    std::string text;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      text += i == edited ? std::string(replacement) : lines[i];
+      text += '\n';
+    }
+    return text;
+  };
+  const std::string left = joined(lines.size(), "");
+  const compare::CompareTextBuffer left_buffer = compare::MakeCompareText(left);
+  CompareModel recycled;
+  BuildCompareModelInto(recycled, left_buffer, compare::MakeCompareText(joined(2500, "call(2500) edited value")),
+                        options);
+  for (const std::size_t edited : {std::size_t{1050}, std::size_t{1500}, std::size_t{30}, std::size_t{2047}}) {
+    const std::string right = joined(edited, "call(" + std::to_string(edited) + ") other words");
+    BuildCompareModelInto(recycled, left_buffer, compare::MakeCompareText(right), options);
+    const CompareModel fresh = BuildCompareModel(left, right, options);
+    bool same = recycled.rows.size() == fresh.rows.size();
+    for (std::size_t i = 0; same && i < fresh.rows.size(); ++i) {
+      const CompareRow& a = recycled.rows[i];
+      const CompareRow& b = fresh.rows[i];
+      const auto spans_equal = [](const auto& x, const auto& y) {
+        return std::equal(x.begin(), x.end(), y.begin(), y.end(), [](const auto& l, const auto& r) {
+          return l.start == r.start && l.end == r.end;
+        });
+      };
+      same = a.left_text == b.left_text && a.right_text == b.right_text && a.kind == b.kind &&
+             spans_equal(a.left_changed_spans, b.left_changed_spans) &&
+             spans_equal(a.right_changed_spans, b.right_changed_spans);
+    }
+    Expect(same, "a rebuild over the same left text, lexing from its kept checkpoints, refines the edit at line " +
+                     std::to_string(edited) + " as a fresh build does");
+  }
+}
+
+void TestAByteCensusFollowedThroughEditsMatchesOneTakenAfresh() {
+  using compare::CensusAfterEdit;
+  using compare::CensusOfBytes;
+  using compare::TextByteCensus;
+  const auto same = [](const TextByteCensus& a, const TextByteCensus& b) {
+    return a.bytes == b.bytes && a.control == b.control && a.nul == b.nul;
+  };
+  Expect(!CensusOfBytes("").LooksBinary(), "an empty text is not binary");
+  Expect(!CensusOfBytes("plain text\twith tabs\r\n").LooksBinary(), "tabs and line breaks are text");
+  Expect(CensusOfBytes(std::string("text\0more", 9)).LooksBinary(), "one NUL makes it binary");
+  Expect(CensusOfBytes(std::string(19, 'a') + "\x01").LooksBinary() == false &&
+             CensusOfBytes(std::string(18, 'a') + "\x01\x02").LooksBinary(),
+         "control bytes over a twentieth of the text make it binary");
+
+  std::uint32_t seed = 12345;
+  const auto next = [&seed](std::uint32_t bound) {
+    seed = seed * 1664525u + 1013904223u;
+    return (seed >> 8) % bound;
+  };
+  const std::string alphabet = std::string("ab \n\r\t\x01\x7f") + std::string(1, '\0');
+  std::string text;
+  for (int i = 0; i < 2000; ++i) {
+    text += alphabet[next(static_cast<std::uint32_t>(alphabet.size()))];
+  }
+  TextByteCensus census = CensusOfBytes(text);
+  for (int edit = 0; edit < 300; ++edit) {
+    std::string edited = text;
+    const std::size_t at = next(static_cast<std::uint32_t>(edited.size() + 1));
+    const std::size_t erase = std::min<std::size_t>(next(12), edited.size() - at);
+    std::string insert;
+    for (std::uint32_t n = next(12); n > 0; --n) {
+      insert += alphabet[next(static_cast<std::uint32_t>(alphabet.size()))];
+    }
+    edited.replace(at, erase, insert);
+    census = CensusAfterEdit(census, text, edited);
+    Expect(same(census, CensusOfBytes(edited)),
+           "a census carried through edit " + std::to_string(edit) + " equals one taken of the edited text");
+    text = std::move(edited);
+  }
+}
+
 void TestBuildCompareModelIntoReusesRowStorage() {
   std::string left;
   std::string right;
@@ -1340,6 +1429,10 @@ void RegisterCompareModelTests(std::vector<TestCase>& tests) {
           TestCompareLineDiffOpsMatchWeightedLcsOracle);
   AddTest(tests, "CompareModel/BuildCompareModelIntoMatchesAFreshBuild",
           TestBuildCompareModelIntoMatchesAFreshBuild);
+  AddTest(tests, "CompareModel/ARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes",
+          TestARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes);
+  AddTest(tests, "CompareModel/AByteCensusFollowedThroughEditsMatchesOneTakenAfresh",
+          TestAByteCensusFollowedThroughEditsMatchesOneTakenAfresh);
   AddTest(tests, "CompareModel/BuildCompareModelIntoReusesRowStorage",
           TestBuildCompareModelIntoReusesRowStorage);
   AddTest(tests, "CompareModel/BuildScratchIsRetainedButNotPartOfTheValue",

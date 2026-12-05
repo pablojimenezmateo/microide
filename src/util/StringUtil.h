@@ -140,6 +140,9 @@ bool TruncateUtf8ToByteBudget(std::string& text, std::size_t max_bytes);
 bool RemoveLastUtf8Codepoint(std::string* text);
 std::size_t Utf8ByteOffsetForCodepointCount(std::string_view text, std::size_t codepoint_count);
 std::size_t Utf8CodepointCount(std::string_view text);
+
+std::size_t CommonPrefixBytes(std::string_view a, std::string_view b);
+std::size_t CommonSuffixBytes(std::string_view a, std::string_view b);
 bool IsValidUtf8(std::string_view content);
 bool ReplaceInvalidUtf8Bytes(std::string& text, char replacement = '?');
 bool ReplaceInvalidUtf8WithReplacementCharacter(std::string& text);

@@ -331,6 +331,33 @@ std::size_t Utf8ByteOffsetForCodepointCount(std::string_view text,
   return offset;
 }
 
+std::size_t CommonPrefixBytes(std::string_view a, std::string_view b) {
+  const std::size_t limit = std::min(a.size(), b.size());
+  constexpr std::size_t kBlock = 4096;
+  std::size_t at = 0;
+  while (at + kBlock <= limit && std::memcmp(a.data() + at, b.data() + at, kBlock) == 0) {
+    at += kBlock;
+  }
+  while (at < limit && a[at] == b[at]) {
+    ++at;
+  }
+  return at;
+}
+
+std::size_t CommonSuffixBytes(std::string_view a, std::string_view b) {
+  const std::size_t limit = std::min(a.size(), b.size());
+  constexpr std::size_t kBlock = 4096;
+  std::size_t matched = 0;
+  while (matched + kBlock <= limit &&
+         std::memcmp(a.data() + a.size() - matched - kBlock, b.data() + b.size() - matched - kBlock, kBlock) == 0) {
+    matched += kBlock;
+  }
+  while (matched < limit && a[a.size() - 1 - matched] == b[b.size() - 1 - matched]) {
+    ++matched;
+  }
+  return matched;
+}
+
 std::size_t Utf8CodepointCount(std::string_view text) {
   std::size_t count = 0;
   for (std::size_t offset = 0; offset < text.size();) {
