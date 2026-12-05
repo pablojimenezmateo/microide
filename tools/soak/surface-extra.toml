@@ -97,11 +97,13 @@ excluded = "needs a size-limited filesystem for the fixture (safety-plan W5); TD
 quit = "ends the run; qa scenarios restart-* and session-* quit and relaunch"
 key = "a control-channel primitive the driver steers with (the Wayland backend's input)"
 pointer = "a control-channel primitive the driver steers with (drops, the Wayland backend's input)"
+compose = "a control-channel primitive the driver steers with (an input method's composition: the monkey's IME actions and the ime-end oracle); input primitives are not action-counted, so it can never show as reached"
 
 [exclude.keybindings]
 quit = "ends the run; qa scenarios restart-* quit through the command"
 open-file = "opens a native file dialog nobody answers under Xvfb; qa scenario native-dialogs (a stand-in zenity)"
 open-folder = "opens a native folder dialog; qa scenario native-dialogs"
+save-as = "opens a native save dialog nobody answers under Xvfb, as File/Save As…; qa scenario native-dialogs"
 
 [exclude.settings]
 "control.enabled" = "turning it off ends the channel the monkey drives the app through; qa scenario settings-control"
