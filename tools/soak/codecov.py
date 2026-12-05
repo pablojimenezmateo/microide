@@ -53,6 +53,12 @@ def tool(name: str) -> str | None:
     return versioned[-1] if versioned else None
 
 
+def offline_env() -> dict[str, str]:
+    """The environment for an llvm tool: without DEBUGINFOD_URLS, so llvm-cov never
+    blocks on a network fetch of debug info the soak's binaries already carry."""
+    return {name: value for name, value in os.environ.items() if name != "DEBUGINFOD_URLS"}
+
+
 def unusable_reason() -> str | None:
     """Why the coverage cell cannot run here, or None."""
     for name in ("clang++", "llvm-profdata", "llvm-cov"):
@@ -80,7 +86,7 @@ def merge(profdata: Path, raws: list[Path], timeout: float = 600.0) -> str | Non
     try:
         result = subprocess.run([profdata_tool, "merge", "-sparse", "-failure-mode=warn", "-o", str(staging),
                                  *inputs, *(str(raw) for raw in raws)],
-                                capture_output=True, text=True, timeout=timeout)
+                                capture_output=True, text=True, timeout=timeout, env=offline_env())
     except (OSError, subprocess.TimeoutExpired) as error:
         return str(error)
     if result.returncode != 0 or not staging.is_file():
@@ -198,7 +204,7 @@ def export(binary: Path, objects: list[Path], profdata: Path, sources: list[str]
     for other in objects:
         command += ["-object", str(other)]
     command += sources or []
-    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, env=offline_env())
     if result.returncode != 0:
         raise RuntimeError((result.stderr or "llvm-cov export failed").strip()[-400:])
     return json.loads(result.stdout)
@@ -318,7 +324,8 @@ def demangle(name: str) -> str:
     if filt is None or not symbol.startswith("_Z"):
         return name
     try:
-        text = subprocess.run([filt, symbol], capture_output=True, text=True, timeout=10).stdout.strip()
+        text = subprocess.run([filt, symbol], capture_output=True, text=True, timeout=10,
+                              env=offline_env()).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return name
     return f"{prefix}:{text}" if prefix else text
