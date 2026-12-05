@@ -31,8 +31,9 @@ linear row lookups are gone. `RefreshCompareTabDerivedState` still rebuilds the
 whole model per key, and what remains scales with the file, not the edit
 (frame-pointer profile of eight keys, share of the main thread):
 
-- `TextViewport::SerializeDocumentText` of the right side (~17%) and its re-split
-  into line views (~10%): only an edit-local rebuild avoids them -- re-diff the
+- `TextViewport::SerializeDocumentText` of the right side (one buffer copy since
+  414cbb438, still ~14%: a fresh 50 MB string's page faults) and its re-split into
+  line views (~10-14%): only an edit-local rebuild avoids them -- re-diff the
   window between the equal rows around the edit and splice it into the model, the
   rows after it renumbered by the line delta. The rows' `right_text` views point into
   the model's single right buffer, so the splice needs the model to own the edited
