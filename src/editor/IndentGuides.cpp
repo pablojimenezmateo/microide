@@ -38,20 +38,14 @@ std::size_t LeadingVisualIndent(LineSpan lines, std::size_t line_index, std::siz
   return MeasureLeadingIndent(lines, line_index, tab_size);
 }
 
-void ComputeIndentGuides(LineSpan lines,
-                         const std::vector<std::size_t>& visible_rows,
-                         std::size_t tab_size,
-                         std::size_t indent_width,
-                         std::size_t caret_line,
-                         std::size_t caret_leading_visual_indent,
-                         std::vector<IndentGuideRun>* out,
-                         const FoldingModel* folding_model) {
-  if (out == nullptr) return;
-  out->clear();
-  if (indent_width == 0) return;
-
+std::size_t ActiveIndentGuideColumn(LineSpan lines,
+                                    std::size_t tab_size,
+                                    std::size_t indent_width,
+                                    std::size_t caret_line,
+                                    std::size_t caret_leading_visual_indent,
+                                    const FoldingModel* folding_model) {
   std::size_t active_column = SIZE_MAX;
-  if (caret_line != SIZE_MAX) {
+  if (indent_width != 0 && caret_line != SIZE_MAX) {
     if (folding_model != nullptr &&
         caret_line < lines.size()) {
       if (const auto fold = folding_model->InnermostFoldContaining(caret_line)) {
@@ -68,6 +62,23 @@ void ComputeIndentGuides(LineSpan lines,
       active_column = ActiveGuideColumnFromLeading(caret_leading_visual_indent, indent_width);
     }
   }
+  return active_column;
+}
+
+void ComputeIndentGuides(LineSpan lines,
+                         const std::vector<std::size_t>& visible_rows,
+                         std::size_t tab_size,
+                         std::size_t indent_width,
+                         std::size_t caret_line,
+                         std::size_t caret_leading_visual_indent,
+                         std::vector<IndentGuideRun>* out,
+                         const FoldingModel* folding_model) {
+  if (out == nullptr) return;
+  out->clear();
+  if (indent_width == 0) return;
+
+  const std::size_t active_column = ActiveIndentGuideColumn(lines, tab_size, indent_width, caret_line,
+                                                            caret_leading_visual_indent, folding_model);
 
   constexpr std::size_t kMaxGuideVisualColumn = 512;
   thread_local std::vector<std::size_t> leading_scratch;

@@ -18,6 +18,13 @@ struct IndentGuideRun {
   bool active = false;
 };
 
+std::size_t ActiveIndentGuideColumn(LineSpan lines,
+                                    std::size_t tab_size,
+                                    std::size_t indent_width,
+                                    std::size_t caret_line,
+                                    std::size_t caret_leading_visual_indent,
+                                    const FoldingModel* folding_model);
+
 void ComputeIndentGuides(LineSpan lines,
                          const std::vector<std::size_t>& visible_rows,
                          std::size_t tab_size,

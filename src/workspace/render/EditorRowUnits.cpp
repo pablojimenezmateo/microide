@@ -1,5 +1,7 @@
 #include "workspace/render/EditorRowUnits.h"
 
+#include "editor/IndentGuides.h"
+
 #include <algorithm>
 #include <cstring>
 #include <string_view>
@@ -149,6 +151,14 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
 
   ForRowsOfLine(by_line, viewport.cursor_line(),
                 [&](std::size_t row) { fold_into(row, 0xCA, viewport.cursor_column(), 0); });
+  if (inputs.indent_guides && viewport.cursor_line() < line_count) {
+    const std::size_t tab_size = viewport.tab_size();
+    const std::size_t active_guide = editor::ActiveIndentGuideColumn(
+        viewport.lines(), tab_size, viewport.indent_width() == 0 ? 1 : viewport.indent_width(),
+        viewport.cursor_line(), editor::LeadingVisualIndent(viewport.lines(), viewport.cursor_line(), tab_size),
+        inputs.folds);
+    ForRowsOfLine(by_line, viewport.cursor_line(), [&](std::size_t row) { fold_into(row, 0x16, active_guide, 0); });
+  }
   if (inputs.caret_drawn) {
     if (viewport.soft_wrap()) {
       const std::size_t visual = viewport.cursor_visual_row();

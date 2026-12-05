@@ -37,6 +37,7 @@ struct EditorRowKeyInputs {
   std::span<const std::pair<std::size_t, std::uint64_t>> occurrence_lines;
   std::optional<editor::BracketMatchPair> bracket_pair;
   const editor::FoldingModel* folds = nullptr;
+  bool indent_guides = false;
   std::span<const editor::FoldGutterMark> fold_marks;
   std::optional<editor::SelectionRange> active_search_match;
   std::optional<editor::SelectionRange> find_scope;

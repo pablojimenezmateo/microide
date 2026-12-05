@@ -6381,6 +6381,28 @@ void TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip() {
   }
 }
 
+void TestTheActiveIndentGuideRepaintsTheRowsItLeavesAndReaches() {
+  FlowFixture fixture("blocks.c",
+                      "int f() {\n"
+                      "    if (a) {\n"
+                      "        one();\n"
+                      "        two();\n"
+                      "        three();\n"
+                      "    }\n"
+                      "    four();\n"
+                      "    five();\n"
+                      "}\n");
+  TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(3, 8);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "the file split into a second pane");
+  TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(1, 4);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "two panes on the file, the right one focused");
+  for (int step = 0; step < 6; ++step) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_DOWN, SDL_KMOD_ALT)}),
+                        "Alt+Down " + std::to_string(step + 1) +
+                            ": the line moved in the right pane moves the other pane's caret and its indent guide");
+  }
+}
+
 void TestSearchResultsCaughtUpAtFramePrepRepaintTheirCount() {
   FlowFixture fixture("notes.txt", "alpha\nalpha beta\n");
   TestAccess::ShowSearchSidebar(fixture.shell, "alpha", false);
@@ -10130,6 +10152,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestATabDraggedAcrossStackedPanesPaintsItsGhostInTheTargetStrip);
   AddTest(tests, "QaFlowRegression/ADragAcrossPanelTabsLeavesNoHoveredCloseButton",
           TestADragAcrossPanelTabsLeavesNoHoveredCloseButton);
+  AddTest(tests, "QaFlowRegression/TheActiveIndentGuideRepaintsTheRowsItLeavesAndReaches",
+          TestTheActiveIndentGuideRepaintsTheRowsItLeavesAndReaches);
   AddTest(tests, "QaFlowRegression/ADraggedTabsGhostAndItsShadowPaintInsideTheStrip",
           TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip);
   AddTest(tests, "QaFlowRegression/SearchResultsCaughtUpAtFramePrepRepaintTheirCount",

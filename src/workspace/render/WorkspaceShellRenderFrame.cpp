@@ -1598,6 +1598,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
                               : std::span<const std::pair<std::size_t, std::uint64_t>>{},
       .bracket_pair = focused && frame_state_.bracket_viewport == viewport ? frame_state_.bracket_pair : std::nullopt,
       .folds = folds,
+      .indent_guides = paint.indent_guides,
       .fold_marks = paint.view_model.fold_gutter_marks,
       .active_search_match = focused ? ActiveBufferSearchMatch() : std::nullopt,
       .find_scope = paint.find_scope,
