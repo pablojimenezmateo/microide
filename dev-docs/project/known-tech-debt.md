@@ -60,9 +60,13 @@ setup walk (`watch::NativeSetupWalk`, 2.3 s into the run in the log) listed noth
 or a walk stopped part-way (`stop_native_setup`, which publishes nothing) was
 followed by one that did. The app log has no `FileIndexWatcher` warning (watch
 exhaustion keeps listing files anyway: `CollectTrackedCreations` collects whether or
-not a watch was added). Next: give the index query the watcher's mode (native or
-poll), the change count of each initial batch it received and whether a walk was
-stopped, so the next sighting says which.
+not a watch was added). Since the commit after this entry, the overlay's index dump also carries the
+index's own file count (`indexFiles`; `files` is the finder's cache), how many
+initial batches the index applied since its root was set (`initialBuilds`) and how
+many files the last one listed (`lastInitialFiles`), and the watcher starts so far
+(`watcherStarts`): `initialBuilds: 0` is a walk that never published (stopped, or a
+restarted watcher's generation guard dropped it); `initialBuilds >= 1,
+lastInitialFiles: 0` is a walk that listed nothing. Read those at the next sighting.
 
 ## Guardrails — rejected experiments, do not retry
 

@@ -33,6 +33,11 @@ struct FilePathSnapshot {
   SharedPathList files;
 };
 
+struct InitialBuildRecord {
+  std::uint64_t applied = 0;
+  std::size_t last_file_count = 0;
+};
+
 class FileIndex {
  public:
   enum class RootPopulationMode {
@@ -80,6 +85,8 @@ class FileIndex {
       const std::function<void(const std::filesystem::path&)>& visit) const;
   void SetPendingPaths(SharedPendingPaths pending);
   std::uint64_t version() const;
+  std::size_t file_count() const;
+  InitialBuildRecord initial_builds() const;
 
   const std::filesystem::path& root() const { return root_; }
 
@@ -121,6 +128,7 @@ class FileIndex {
   std::vector<ProjectFile> files_;
   SharedPendingPaths pending_;
   std::uint64_t version_ = 0;
+  InitialBuildRecord initial_builds_;
   mutable CacheBucket exclude_hidden_cache_;
   mutable CacheBucket include_hidden_cache_;
   std::mutex batch_scratch_mutex_;

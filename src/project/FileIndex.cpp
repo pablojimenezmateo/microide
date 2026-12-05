@@ -99,6 +99,7 @@ void FileIndex::TakeStateFrom(FileIndex& other) {
   files_ = std::move(other.files_);
   pending_ = std::move(other.pending_);
   version_ = other.version_;
+  initial_builds_ = other.initial_builds_;
   follow_out_of_root_symlinks_.store(
       other.follow_out_of_root_symlinks_.load(std::memory_order_relaxed),
       std::memory_order_relaxed);
@@ -137,6 +138,7 @@ bool FileIndex::SetRoot(const std::filesystem::path& root,
     files_.clear();
     pending_.reset();
     scan_status_ = {};
+    initial_builds_ = {};
     ++version_;
     exclude_hidden_cache_ = {};
     include_hidden_cache_ = {};
@@ -314,6 +316,8 @@ bool FileIndex::ApplyBatch(const platform::IndexUpdateBatch& batch,
     std::unique_lock lock(files_mutex_);
     files_ = std::move(rebuilt);
     ++version_;
+    initial_builds_.applied += 1;
+    initial_builds_.last_file_count = files_.size();
     scan_status_ = ProjectFileScanStatus{.truncated_by_budget = batch.truncated};
     exclude_hidden_cache_.needs_refresh = true;
     include_hidden_cache_.needs_refresh = true;
@@ -519,6 +523,16 @@ void FileIndex::SetPendingPaths(SharedPendingPaths pending) {
   }
   pending_ = std::move(pending);
   ++version_;
+}
+
+std::size_t FileIndex::file_count() const {
+  std::shared_lock lock(files_mutex_);
+  return files_.size();
+}
+
+InitialBuildRecord FileIndex::initial_builds() const {
+  std::shared_lock lock(files_mutex_);
+  return initial_builds_;
 }
 
 std::uint64_t FileIndex::version() const {

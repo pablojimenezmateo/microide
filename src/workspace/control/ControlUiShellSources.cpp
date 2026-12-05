@@ -1194,6 +1194,12 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
       index["root"] = util::JsonValue(state.file_index.root().string());
       index["scansSuperseded"] = util::JsonValue(
           static_cast<std::int64_t>(util::ReadPerformanceCounter(util::PerfCounterId::FileIndexScanSupersededByBatch)));
+      index["indexFiles"] = util::JsonValue(static_cast<std::int64_t>(state.file_index.file_count()));
+      const project::InitialBuildRecord builds = state.file_index.initial_builds();
+      index["initialBuilds"] = util::JsonValue(static_cast<std::int64_t>(builds.applied));
+      index["lastInitialFiles"] = util::JsonValue(static_cast<std::int64_t>(builds.last_file_count));
+      index["watcherStarts"] = util::JsonValue(
+          static_cast<std::int64_t>(util::ReadPerformanceCounter(util::PerfCounterId::FileIndexWatcherStarts)));
       overlay["index"] = util::JsonValue(std::move(index));
     }
     if (const editor::SingleLineEditor* query = OverlayQueryEditor(state); query != nullptr) {

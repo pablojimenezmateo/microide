@@ -38,6 +38,29 @@ IndexUpdateBatch::Change MakeDeleteChange(std::filesystem::path relative_path) {
   return change;
 }
 
+void TestFileIndexRecordsTheInitialBuildsItApplied() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "workspace";
+  std::filesystem::create_directories(root);
+  FileIndex index;
+  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "deferred root");
+  Expect(index.initial_builds().applied == 0 && index.file_count() == 0, "a deferred root has no build yet");
+  IndexUpdateBatch initial;
+  initial.is_initial = true;
+  initial.changes = {MakeCreateChange("a.txt", 1), MakeCreateChange("src/b.cpp", 2)};
+  Expect(index.ApplyBatch(initial), "the initial batch applies");
+  Expect(index.initial_builds().applied == 1 && index.initial_builds().last_file_count == 2 &&
+             index.file_count() == 2,
+         "the index records the initial build and how many files it listed");
+  IndexUpdateBatch empty;
+  empty.is_initial = true;
+  Expect(index.ApplyBatch(empty), "an empty initial batch applies too");
+  Expect(index.initial_builds().applied == 2 && index.initial_builds().last_file_count == 0,
+         "an initial build that listed nothing is told apart from one never applied");
+  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "the root set again");
+  Expect(index.initial_builds().applied == 0, "a new root starts a new record");
+}
+
 void TestFileIndexConcurrentBatchesFromTwoThreads() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "workspace";
@@ -650,6 +673,7 @@ void RegisterFileIndexTests(std::vector<TestCase>& tests) {
   AddTest(tests, "FileIndex/VisitsPendingPaths", TestFileIndexVisitsPendingPaths);
   AddTest(tests, "FileIndex/ScanSweepsAbandonedSaveTemporaries", TestFileIndexScanSweepsAbandonedSaveTemporaries);
   AddTest(tests, "FileIndex/ConcurrentBatchesFromTwoThreads", TestFileIndexConcurrentBatchesFromTwoThreads);
+  AddTest(tests, "FileIndex/RecordsTheInitialBuildsItApplied", TestFileIndexRecordsTheInitialBuildsItApplied);
   AddTest(tests, "FileIndex/IncrementalBatchesMatchApplyingEachChangeInOrder",
           TestFileIndexIncrementalBatchesMatchApplyingEachChangeInOrder);
   AddTest(tests, "FileIndex/HidesAtomicWriteStagingFiles",
