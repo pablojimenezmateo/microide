@@ -310,6 +310,8 @@ class LspClient {
 
   bool HasOpenDocument(const std::string& uri) const;
 
+  std::size_t PendingRequestCount() const;
+
   std::string LastError() const;
 
   ReadinessSnapshot GetReadinessSnapshot() const;

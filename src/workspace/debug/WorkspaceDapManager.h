@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -71,6 +72,7 @@ class DapManager {
   DebugSession* SessionById(int id);
   std::size_t SessionCount() const { return sessions_.size(); }
   std::size_t PendingRequestCount() const;
+  std::map<std::string, std::size_t> PendingRequestsByAdapter() const;
   void SetSessionAttention(int id, bool attention);
   std::vector<DapSessionInfo> Sessions() const;
   std::string SessionLabel(int id) const;

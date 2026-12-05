@@ -75,6 +75,11 @@ std::string LspClient::ServerPositionEncoding() const {
   return impl_->position_encoding;
 }
 
+std::size_t LspClient::PendingRequestCount() const {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->pending_requests.size() + static_cast<std::size_t>(impl_->main_mailbox.PendingCount());
+}
+
 bool LspClient::HasOpenDocument(const std::string& uri) const {
   std::lock_guard lock(impl_->mutex);
   return impl_->document_versions.contains(uri);

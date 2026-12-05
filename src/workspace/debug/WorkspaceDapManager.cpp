@@ -167,6 +167,14 @@ std::size_t DapManager::PendingRequestCount() const {
   return count;
 }
 
+std::map<std::string, std::size_t> DapManager::PendingRequestsByAdapter() const {
+  std::map<std::string, std::size_t> pending;
+  for (const SessionEntry& entry : sessions_) {
+    pending[entry.session->Config().type] += entry.session->Client().PendingRequestCount();
+  }
+  return pending;
+}
+
 DebugSession* DapManager::SessionById(int id) {
   for (SessionEntry& entry : sessions_) {
     if (entry.id == id) {

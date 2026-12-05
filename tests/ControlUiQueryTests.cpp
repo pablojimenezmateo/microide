@@ -15,6 +15,8 @@
 #include "workspace/control/ControlInvariantsQuery.h"
 #include "workspace/control/ControlProtocol.h"
 #include "workspace/control/ControlUiQuery.h"
+#include "workspace/lsp/WorkspaceLspClient.h"
+#include "workspace/lsp/WorkspaceLspManager.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
@@ -386,6 +388,26 @@ void TestStatusQueryCountsOutstandingLspRequests() {
   lsp.request_in_flight_count = 0;
   Expect(status["dapRequestsInFlight"].IsInt() && status["dapRequestsInFlight"].AsInt() == 0,
          "status should report no outstanding debug-adapter request without a debug session");
+  Expect(status["dapPendingByAdapter"].IsObject() && status["dapPendingByAdapter"].AsObject().empty(),
+         "status should hold no adapter's requests without a debug session");
+}
+
+void TestStatusQueryCountsWhatEachServerStillHolds() {
+  UiFixture fixture;
+  auto stub = std::make_unique<workspace::LspClient>();
+  stub->EnableTestStubMode();
+  stub->SetTestWorkspaceSymbolHandler(
+      [](std::string, workspace::LspClient::WorkspaceSymbolCallback answer) { answer({}); });
+  workspace::LspClient& server = *stub;
+  TestAccess::LspManagerForTesting(fixture.shell).InstallTestClientForTesting("qachaos", std::move(stub));
+  server.RequestWorkspaceSymbolAsync(
+      "x", [](workspace::LspResult<std::vector<workspace::LspClient::WorkspaceSymbol>>) {});
+  util::JsonValue status = TestAccess::ControlQuery(fixture.shell, "status");
+  Expect(status["lspPendingByServer"]["qachaos"].IsInt() && status["lspPendingByServer"]["qachaos"].AsInt() == 1,
+         "status should count the request the server still holds under the server's key");
+  TestAccess::ConsumeLspCallbacks(fixture.shell);
+  status = TestAccess::ControlQuery(fixture.shell, "status");
+  Expect(status["lspPendingByServer"]["qachaos"].AsInt() == 0, "an answered request is held no more");
 }
 
 void TestDocumentsQueryHashesWhatASaveWritesForABufferMadeOpaque() {
@@ -1166,6 +1188,8 @@ void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
           TestOpeningAFileUnderTheCommandPaletteDismissesIt);
   AddTest(tests, "ControlUiQuery/StatusCountsOutstandingLspRequests",
           TestStatusQueryCountsOutstandingLspRequests);
+  AddTest(tests, "ControlUiQuery/StatusCountsWhatEachServerStillHolds",
+          TestStatusQueryCountsWhatEachServerStillHolds);
   AddTest(tests, "ControlUiQuery/NamesOverlayRows", TestUiQueryNamesOverlayRows);
   AddTest(tests, "ControlUiQuery/NamesPromptButtons", TestUiQueryNamesPromptButtons);
   AddTest(tests, "ControlUiQuery/NamesSettingsRows", TestUiQueryNamesSettingsRows);

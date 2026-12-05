@@ -445,6 +445,12 @@ asynchronously and lands as an edit of its own, so a driver that reads a buffer 
 compare it later (tools/qa's undo rule) waits for zero first. `dapRequestsInFlight`
 counts the same for every debug session: requests sent to an adapter whose response
 has not been handled yet (answered, failed or timed out), across all sessions.
+`lspPendingByServer` and `dapPendingByAdapter` split what the transports still hold
+by server -- `{"c": 2, "qachaos": 0}`, keyed by a language server's first language
+id (`retiring` for servers being shut down) and by a debug adapter's type -- counting
+a request until its answer, failure or timeout has been delivered on the main thread.
+tools/qa's settle rule judges only the chaos servers' entries: a real server such as
+clangd can hold a request for a file it is stuck on far past any wait.
 
 **Remote projects.** For a remote active project `status` carries
 `remote: {host, hostRoot, state, files, filesPending, unsentPushes, conflicts,

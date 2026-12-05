@@ -4318,6 +4318,41 @@ class RequestsSettleTests(unittest.TestCase):
             self.assertEqual(self.oracle([{"lspRequestsInFlight": 4, "dapRequestsInFlight": 0}],
                                          make=monkey_oracles.dap_settle).check(), [])
 
+    def test_a_real_servers_slow_answers_are_not_judged(self):
+        clock = _FakeClock()
+        stuck = {"lspRequestsInFlight": 3, "lspPendingByServer": {"c": 5, "qachaos": 0}}
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            self.assertEqual(self.oracle([stuck]).check(), [])
+        self.assertEqual(clock.slept, [])
+
+    def test_the_chaos_servers_own_requests_are_judged(self):
+        clock = _FakeClock()
+        held = {"lspRequestsInFlight": 4, "lspPendingByServer": {"c": 3, "qachaos": 1}}
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            found = self.oracle([held] * 2000).check()
+        self.assertEqual(found, [("lsp-settle", "1 language-server request(s) still in flight 10 s after the "
+                                                "chaos server's last reply was due")])
+
+    def test_a_request_begun_that_no_server_holds_is_a_dropped_answer(self):
+        clock = _FakeClock()
+        dropped = {"lspRequestsInFlight": 3, "lspPendingByServer": {"c": 1, "qachaos": 0, "retiring": 1}}
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            found = self.oracle([dropped] * 2000).check()
+        self.assertEqual(found, [("lsp-settle", "the host counts 1 language-server request(s) in flight that "
+                                                "no server holds, 10 s on")])
+        settles = [dropped, {"lspRequestsInFlight": 2, "lspPendingByServer": {"c": 2}}]
+        with _FakeClock().patch():
+            self.assertEqual(self.oracle(settles).check(), [])
+
+    def test_the_debug_adapter_form_judges_the_chaos_adapter_alone(self):
+        with _FakeClock().patch():
+            gdb_busy = {"dapRequestsInFlight": 2, "dapPendingByAdapter": {"gdb": 2, "qachaos": 0}}
+            self.assertEqual(self.oracle([gdb_busy], make=monkey_oracles.dap_settle).check(), [])
+            chaos = {"dapRequestsInFlight": 1, "dapPendingByAdapter": {"qachaos": 1}, "lspRequestsInFlight": 7}
+            self.assertEqual(self.oracle([chaos] * 2000, make=monkey_oracles.dap_settle).check(),
+                             [("dap-settle", "1 debug-adapter request(s) still in flight 10 s after the "
+                                             "chaos server's last reply was due")])
+
     def test_the_wait_is_the_longest_chaos_reply_and_a_margin(self):
         self.assertEqual(monkey_oracles.CHAOS_LONGEST_S, 2.0)
         self.assertEqual(monkey_oracles.SETTLE_S, 10.0)

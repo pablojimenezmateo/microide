@@ -244,6 +244,19 @@ void LspManager::DrainCallbacks() {
   CollectRetiredClients(RetiredCallbacks::Deliver);
 }
 
+std::map<std::string, std::size_t> LspManager::PendingRequestsByServer() const {
+  std::map<std::string, std::size_t> pending;
+  for (const auto& [key, entry] : servers_) {
+    if (entry.client) {
+      pending[key] += entry.client->PendingRequestCount();
+    }
+  }
+  for (const std::unique_ptr<LspClient>& retiring : retiring_clients_) {
+    pending["retiring"] += retiring->PendingRequestCount();
+  }
+  return pending;
+}
+
 bool LspManager::IsServerRunning(const std::string& language_id) const {
   const ServerEntry* entry = ResolveEntry(language_id);
   return entry != nullptr && entry->client != nullptr && entry->client->IsRunning();

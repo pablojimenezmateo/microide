@@ -3,6 +3,7 @@
 #include "workspace/lsp/WorkspaceLspClient.h"
 
 #include <SDL3/SDL.h>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -43,6 +44,8 @@ class LspManager {
   std::string LastServerError(const std::string& language_id) const;
 
   void DrainCallbacks();
+
+  std::map<std::string, std::size_t> PendingRequestsByServer() const;
 
   struct WatchedFileChange {
     std::string relative_path;

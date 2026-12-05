@@ -793,11 +793,12 @@ UNDO_KINDS = frozenset({"editor", "compare", "merge"})
 # history that was exact (soak 76e3925879dc).
 LSP_ANSWER_WAIT_S = 3.0
 # The chaos servers' latest reply (qa-chaos-lsp, qa-chaos-dap: a late answer, or
-# the right one after a malformed first), and what RequestsSettle allows past
-# it: the tooling profile's clangd and gdb share the counts, and clangd answers
-# its first requests while it builds the file's preamble.
+# the right one after a malformed first), and what RequestsSettle allows past it.
 CHAOS_LONGEST_S = 2.0
 SETTLE_S = CHAOS_LONGEST_S + 8.0
+# The key both chaos servers have in the status query's per-server counts: the
+# language server's first language id, the debug adapter's type.
+CHAOS_SERVER = "qachaos"
 
 
 def in_flight_after(app: Any, field: str, wait_s: float, query: str = "status") -> int | None:
@@ -818,34 +819,73 @@ def in_flight_after(app: Any, field: str, wait_s: float, query: str = "status") 
 
 
 class RequestsSettle:
-    """Every request to a language server or debug adapter ends -- answered,
-    failed or dropped -- soon after the server's last reply. The chaos servers
-    (tools/qa/plugins/qa-chaos-lsp, qa-chaos-dap) answer each within
+    """Every request to a chaos language server or debug adapter ends --
+    answered, failed or dropped -- soon after the server's last reply. The chaos
+    servers (tools/qa/plugins/qa-chaos-lsp, qa-chaos-dap) answer each within
     CHAOS_LONGEST_S, late, twice, under the wrong id or with the wrong shape; a
-    request the host still counts after that has lost its answer, and waits for
-    the request timeout (or forever, had the count gone below zero). An app that
-    does not answer is Liveness's to report."""
+    request the host still holds for one after that has lost its answer in the
+    host, and waits for the request timeout (or forever, had the count gone
+    below zero). The tooling profile's clangd and gdb are real servers with no
+    such bound -- clangd's worker for a file the monkey mangled can stay busy
+    past any wait (soak df8b71236f0c: every request for that file unanswered
+    for 40 s) -- so only the chaos server's own requests are judged, from the
+    status query's per-server counts (`by_server`).
 
-    def __init__(self, app: Any, field: str, server: str, rule: str) -> None:
+    The language server's requests are also counted where they began (`field`:
+    the assist that waits for each answer, the status bar's "Working..."): more
+    of those than every server together still holds is an answer the host
+    dropped without telling its asker, whichever server it was for. An app that
+    does not answer is Liveness's to report. A binary from before the
+    per-server counts is judged on its total, as it used to be."""
+
+    def __init__(self, app: Any, field: str, by_server: str, server: str, rule: str,
+                 begun_field: str | None = None) -> None:
         self.app = app
         self.field = field
+        self.by_server = by_server
         self.server = server
         self.rule = rule
+        self.begun_field = begun_field
+
+    def _unsettled(self, status: dict[str, Any]) -> tuple[int, int]:
+        """(requests to the chaos server still held, requests begun that no
+        server holds) in one status answer."""
+        counts = status.get(self.by_server)
+        if not isinstance(counts, dict):
+            return int(status.get(self.field) or 0), 0
+        held = int(counts.get(CHAOS_SERVER) or 0)
+        if self.begun_field is None:
+            return held, 0
+        begun = int(status.get(self.begun_field) or 0)
+        return held, max(0, begun - sum(int(n or 0) for n in counts.values()))
 
     def check(self) -> list[tuple[str, str]]:
-        in_flight = in_flight_after(self.app, self.field, SETTLE_S)
-        if not in_flight:
-            return []
-        return [(self.rule, f"{in_flight} {self.server} request(s) still in flight "
-                            f"{SETTLE_S:g} s after the chaos server's last reply was due")]
+        deadline = time.monotonic() + SETTLE_S * q.SLOW_FACTOR
+        while True:
+            try:
+                held, dropped = self._unsettled(self.app.query("status"))
+            except q.QaFailure:
+                return []
+            if (held == 0 and dropped == 0) or _past(deadline):
+                break
+            time.sleep(0.02)
+        found = []
+        if held:
+            found.append((self.rule, f"{held} {self.server} request(s) still in flight "
+                                     f"{SETTLE_S:g} s after the chaos server's last reply was due"))
+        if dropped:
+            found.append((self.rule, f"the host counts {dropped} {self.server} request(s) in flight "
+                                     f"that no server holds, {SETTLE_S:g} s on"))
+        return found
 
 
 def lsp_settle(app: Any) -> RequestsSettle:
-    return RequestsSettle(app, "lspRequestsInFlight", "language-server", "lsp-settle")
+    return RequestsSettle(app, "lspRequestsInFlight", "lspPendingByServer", "language-server", "lsp-settle",
+                          begun_field="lspRequestsInFlight")
 
 
 def dap_settle(app: Any) -> RequestsSettle:
-    return RequestsSettle(app, "dapRequestsInFlight", "debug-adapter", "dap-settle")
+    return RequestsSettle(app, "dapRequestsInFlight", "dapPendingByAdapter", "debug-adapter", "dap-settle")
 
 
 class UndoAlgebra:

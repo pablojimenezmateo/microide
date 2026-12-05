@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <system_error>
 
@@ -33,6 +34,7 @@
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/debug/WorkspaceDapManager.h"
+#include "workspace/lsp/WorkspaceLspManager.h"
 #include "workspace/debug/DebugViewModel.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/state/WorkspaceProjectState.h"
@@ -47,6 +49,14 @@ constexpr std::size_t kMaxControlInstanceScan = 65536;
 
 int CurrentProcessId() {
   return static_cast<int>(::getpid());
+}
+
+util::JsonValue PendingCountsObject(const std::map<std::string, std::size_t>& counts) {
+  util::JsonObject object;
+  for (const auto& [server, count] : counts) {
+    object[server] = util::JsonValue(static_cast<std::int64_t>(count));
+  }
+  return util::JsonValue(std::move(object));
 }
 
 std::filesystem::path RuntimeBaseDir() {
@@ -1366,6 +1376,12 @@ util::JsonValue ControlChannelService::BuildStatus() const {
       util::JsonValue(static_cast<std::int64_t>(state.lsp.request_in_flight_count));
   object["dapRequestsInFlight"] = util::JsonValue(
       static_cast<std::int64_t>(state.dap_manager == nullptr ? 0 : state.dap_manager->PendingRequestCount()));
+  object["lspPendingByServer"] = PendingCountsObject(
+      state.lsp_manager == nullptr ? std::map<std::string, std::size_t>{}
+                                   : state.lsp_manager->PendingRequestsByServer());
+  object["dapPendingByAdapter"] = PendingCountsObject(
+      state.dap_manager == nullptr ? std::map<std::string, std::size_t>{}
+                                   : state.dap_manager->PendingRequestsByAdapter());
   object["connections"] = util::JsonValue(static_cast<std::int64_t>(server_.ConnectionCount()));
   object["renderer"] = util::JsonValue(context_->render_driver_name);
   if (const std::optional<util::HeapUsage> heap = util::CurrentHeapUsage()) {
