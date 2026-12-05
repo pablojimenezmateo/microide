@@ -21,25 +21,25 @@ The 2026-11-28 pass resolved TD-435, 452 and 458; they moved to
 
 ### TD-2026-12-05-459 — a keystroke in a diff still costs O(file) on the main thread.
 
-c97037139 took typing into a diff with a 50 MB editable side from ~440 to ~170 ms
-a key (release-equivalent build under Xvfb, whose software rasterizer is about half
-of what is left). `RefreshCompareTabDerivedState` still rebuilds the whole model per
-key, and three passes in it scale with the file, not the edit (frame-pointer
-profile of eight keys, share of the main thread):
+c97037139 and the commit after it took typing into a diff with a 50 MB editable side
+from ~440 to ~170 ms a key (release-equivalent build under Xvfb, whose software
+rasterizer is about half of what is left): the left side's line split and lexer
+state are kept across rebuilds, the right side's lexer checkpoints are carried
+across an edit (those before it re-based, those after it adopted once a rescan
+meets one in the same state), and the byte scans, the second serialization and the
+linear row lookups are gone. `RefreshCompareTabDerivedState` still rebuilds the
+whole model per key, and what remains scales with the file, not the edit
+(frame-pointer profile of eight keys, share of the main thread):
 
-- lexing the right side from the edit to the next hunk (`ScanDiffLexState`, ~25%):
-  the left side resumes from checkpoints every 1024 lines; the right side could keep
-  the ones before the first changed byte (rebasing their delimiter views onto the
-  new buffer) and adopt the old ones after the edit, shifted by the line delta,
-  once a rescanned state equals the old one at the same line -- the lexer's state at
-  a line depends only on the text before it;
-- `TextViewport::SerializeDocumentText` of the right side (~15%) and its re-split
-  into line views (~11%): only an edit-local rebuild avoids them -- re-diff the
+- `TextViewport::SerializeDocumentText` of the right side (~17%) and its re-split
+  into line views (~10%): only an edit-local rebuild avoids them -- re-diff the
   window between the equal rows around the edit and splice it into the model, the
   rows after it renumbered by the line delta. The rows' `right_text` views point into
   the model's single right buffer, so the splice needs the model to own the edited
   window's text separately (or the rows to address the viewport's lines);
-- `MarkCompareModelBuilt`'s line-to-row index (~5%), rebuilt over every row.
+- `MarkCompareModelBuilt`'s line-to-row index (~6%), rebuilt over every row;
+- the common prefix and suffix the checkpoints and the byte census each take of
+  the old and new right text (~3% each, block memcmp).
 
 Reproduce: `compare-files base.txt big.txt` on a 50 MB text file with one line
 changed, then type into the right side (the measurement script used the QA driver;

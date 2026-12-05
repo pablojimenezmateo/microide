@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -142,6 +143,11 @@ struct LexCheckpoint {
   DiffLexState state;
 };
 
+struct OffsetLexCheckpoint {
+  std::size_t offset = 0;
+  DiffLexState state;
+};
+
 struct SideLexCheckpoints {
   CompareTextBuffer source;
   std::shared_ptr<const DiffSyntax> syntax;
@@ -153,6 +159,10 @@ struct CompareBuildScratch {
   CompareTextBuffer left_lines_source;
   SideLexCheckpoints left_lex;
   std::vector<std::string_view> right_lines;
+  CompareTextBuffer right_lines_source;
+  SideLexCheckpoints right_lex;
+  std::vector<OffsetLexCheckpoint> right_tail_offsets;
+  std::vector<LexCheckpoint> right_tail;
   std::vector<DiffOp> ops;
   DiffScratch diff;
   HunkRefinementCache hunk_refinements;
@@ -663,6 +673,75 @@ detail::CompareBuildScratch& EnsureBuildScratch(CompareModel& model) {
 
 }
 
+namespace {
+
+std::size_t LineStartOffset(const std::string& text, std::string_view line) {
+  return static_cast<std::size_t>(line.data() - text.data());
+}
+
+std::optional<DiffLexState> RebasedLexState(const DiffLexState& state, const std::string& before,
+                                            const std::string& after, std::size_t prefix, std::size_t suffix) {
+  if (state.delimiter.empty()) {
+    return state;
+  }
+  const std::size_t offset = static_cast<std::size_t>(state.delimiter.data() - before.data());
+  DiffLexState rebased = state;
+  if (offset + state.delimiter.size() <= prefix) {
+    rebased.delimiter = std::string_view(after.data() + offset, state.delimiter.size());
+    return rebased;
+  }
+  if (offset >= before.size() - suffix) {
+    rebased.delimiter = std::string_view(after.data() + offset + after.size() - before.size(), state.delimiter.size());
+    return rebased;
+  }
+  return std::nullopt;
+}
+
+void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, const std::string& after) {
+  const std::string& before = *scratch.right_lex.source;
+  const std::vector<std::string_view>& before_lines = scratch.right_lines;
+  const std::size_t prefix = util::CommonPrefixBytes(before, after);
+  const std::size_t suffix =
+      util::CommonSuffixBytes(std::string_view(before).substr(prefix), std::string_view(after).substr(prefix));
+  std::vector<detail::LexCheckpoint> kept;
+  scratch.right_tail_offsets.clear();
+  for (const detail::LexCheckpoint& checkpoint : scratch.right_lex.at_strides) {
+    if (checkpoint.line >= before_lines.size()) {
+      continue;
+    }
+    const std::size_t start = LineStartOffset(before, before_lines[checkpoint.line]);
+    const std::optional<DiffLexState> state = RebasedLexState(checkpoint.state, before, after, prefix, suffix);
+    if (!state.has_value()) {
+      continue;
+    }
+    if (start <= prefix) {
+      kept.push_back(detail::LexCheckpoint{.line = checkpoint.line, .state = *state});
+    } else if (start > before.size() - suffix) {
+      scratch.right_tail_offsets.push_back(
+          detail::OffsetLexCheckpoint{.offset = start + after.size() - before.size(), .state = *state});
+    }
+  }
+  scratch.right_lex.at_strides = std::move(kept);
+}
+
+void PlaceRightTailOnLines(detail::CompareBuildScratch& scratch, const std::string& after) {
+  const std::vector<std::string_view>& lines = scratch.right_lines;
+  scratch.right_tail.clear();
+  for (const detail::OffsetLexCheckpoint& carried : scratch.right_tail_offsets) {
+    const auto line = std::lower_bound(lines.begin(), lines.end(), carried.offset,
+                                       [&after](std::string_view candidate, std::size_t offset) {
+                                         return LineStartOffset(after, candidate) < offset;
+                                       });
+    if (line != lines.end() && LineStartOffset(after, *line) == carried.offset) {
+      scratch.right_tail.push_back(
+          detail::LexCheckpoint{.line = static_cast<std::size_t>(line - lines.begin()), .state = carried.state});
+    }
+  }
+  scratch.right_tail_offsets.clear();
+}
+
+}
+
 static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
                                                          CompareTextBuffer left_buffer,
                                                          CompareTextBuffer right_buffer,
@@ -710,10 +789,27 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
     }
     scratch.left_lines_source = model.left_source;
   }
+  const std::shared_ptr<const DiffSyntax>& syntax =
+      options.syntax != nullptr ? options.syntax : GenericDiffSyntax();
+  detail::SideLexCheckpoints& right_lex = scratch.right_lex;
+  scratch.right_tail_offsets.clear();
+  if (right_lex.source != model.right_source) {
+    if (right_lex.syntax == syntax && right_lex.source != nullptr && scratch.right_lines_source == right_lex.source) {
+      CarryRightCheckpointsAcrossAnEdit(scratch, right);
+    } else {
+      right_lex.at_strides.clear();
+    }
+    right_lex.source = model.right_source;
+  } else if (right_lex.syntax != syntax) {
+    right_lex.at_strides.clear();
+  }
+  right_lex.syntax = syntax;
   util::SplitLineViewsInto(right, scratch.right_lines);
   if (right_phantom && !scratch.right_lines.empty() && scratch.right_lines.back().empty()) {
     scratch.right_lines.pop_back();
   }
+  scratch.right_lines_source = model.right_source;
+  PlaceRightTailOnLines(scratch, right);
   const std::vector<std::string_view>& left_lines = scratch.left_lines;
   const std::vector<std::string_view>& right_lines = scratch.right_lines;
   profile.split_lines_ns = DurationNs(split_start, Clock::now());
@@ -734,8 +830,6 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
   profile.anchored_line_alignment_calls += line_diff_stats.anchored_alignment_calls;
   profile.line_alignment_ns = DurationNs(line_alignment_start, Clock::now());
 
-  const std::shared_ptr<const DiffSyntax>& syntax =
-      options.syntax != nullptr ? options.syntax : GenericDiffSyntax();
   HunkRefinementStats refinement_stats;
   scratch.hunk_refinements.BeginBuild(syntax);
   struct SideScan {
@@ -759,28 +853,64 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
     left_lex.syntax = syntax;
     left_lex.at_strides.clear();
   }
-  const auto left_state_at = [&](std::size_t line) {
-    if (line <= left_scan.line) {
-      return left_scan.state;
+  struct CheckpointedSide {
+    const std::vector<std::string_view>& lines;
+    SideScan& scan;
+    std::vector<detail::LexCheckpoint>& checkpoints;
+    const std::vector<detail::LexCheckpoint>& tail;
+    std::size_t tail_next = 0;
+  };
+  const auto checkpointed_state_at = [&state_at](CheckpointedSide& side, std::size_t line) {
+    SideScan& scan = side.scan;
+    std::vector<detail::LexCheckpoint>& checkpoints = side.checkpoints;
+    const auto resume_from_nearest_checkpoint = [&] {
+      const auto after = std::upper_bound(checkpoints.begin(), checkpoints.end(), line,
+                                          [](std::size_t wanted, const detail::LexCheckpoint& checkpoint) {
+                                            return wanted < checkpoint.line;
+                                          });
+      if (after != checkpoints.begin() && std::prev(after)->line > scan.line) {
+        scan.line = std::prev(after)->line;
+        scan.state = std::prev(after)->state;
+      }
+    };
+    if (line <= scan.line) {
+      return scan.state;
     }
-    const auto after = std::upper_bound(left_lex.at_strides.begin(), left_lex.at_strides.end(), line,
-                                        [](std::size_t wanted, const detail::LexCheckpoint& checkpoint) {
-                                          return wanted < checkpoint.line;
-                                        });
-    if (after != left_lex.at_strides.begin() && std::prev(after)->line > left_scan.line) {
-      left_scan.line = std::prev(after)->line;
-      left_scan.state = std::prev(after)->state;
-    }
-    while (left_scan.line < line) {
-      const std::size_t stride_end = (left_scan.line / kLexCheckpointStride + 1) * kLexCheckpointStride;
-      state_at(left_lines, left_scan, std::min(line, stride_end));
-      if (left_scan.line == stride_end &&
-          (left_lex.at_strides.empty() || left_lex.at_strides.back().line < stride_end)) {
-        left_lex.at_strides.push_back(detail::LexCheckpoint{.line = stride_end, .state = left_scan.state});
+    resume_from_nearest_checkpoint();
+    while (scan.line < line) {
+      while (side.tail_next < side.tail.size() && side.tail[side.tail_next].line <= scan.line) {
+        ++side.tail_next;
+      }
+      const std::size_t stride_end = (scan.line / kLexCheckpointStride + 1) * kLexCheckpointStride;
+      std::size_t stop = std::min(line, stride_end);
+      if (side.tail_next < side.tail.size()) {
+        stop = std::min(stop, side.tail[side.tail_next].line);
+      }
+      state_at(side.lines, scan, stop);
+      if (side.tail_next < side.tail.size() && side.tail[side.tail_next].line == scan.line) {
+        const bool converged = side.tail[side.tail_next].state == scan.state;
+        if (converged) {
+          for (; side.tail_next < side.tail.size(); ++side.tail_next) {
+            if (checkpoints.empty() || checkpoints.back().line < side.tail[side.tail_next].line) {
+              checkpoints.push_back(side.tail[side.tail_next]);
+            }
+          }
+          resume_from_nearest_checkpoint();
+          continue;
+        }
+        ++side.tail_next;
+      }
+      if (scan.line == stride_end && (checkpoints.empty() || checkpoints.back().line < stride_end)) {
+        checkpoints.push_back(detail::LexCheckpoint{.line = stride_end, .state = scan.state});
       }
     }
-    return left_scan.state;
+    return scan.state;
   };
+  const std::vector<detail::LexCheckpoint> no_tail;
+  CheckpointedSide left_side{.lines = left_lines, .scan = left_scan, .checkpoints = left_lex.at_strides,
+                             .tail = no_tail};
+  CheckpointedSide right_side{.lines = right_lines, .scan = right_scan, .checkpoints = right_lex.at_strides,
+                              .tail = scratch.right_tail};
   model.rows.reserve(left_lines.size() + right_lines.size());
   RowSink sink(model);
   int left_line = 1;
@@ -824,9 +954,8 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
     const Clock::time_point refine_start = Clock::now();
     HunkRefinementView refinement;
     if (options.refine_hunks) {
-      const DiffLexState left_entry = left_state_at(static_cast<std::size_t>(left_line - 1));
-      const DiffLexState right_entry =
-          state_at(right_lines, right_scan, static_cast<std::size_t>(right_line - 1));
+      const DiffLexState left_entry = checkpointed_state_at(left_side, static_cast<std::size_t>(left_line - 1));
+      const DiffLexState right_entry = checkpointed_state_at(right_side, static_cast<std::size_t>(right_line - 1));
       refinement = scratch.hunk_refinements.Refine(deleted_lines, inserted_lines, &refinement_stats,
                                                    left_entry, right_entry);
     } else {

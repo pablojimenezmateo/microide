@@ -1158,6 +1158,76 @@ void TestARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes() {
   }
 }
 
+void TestRebuildsThroughEditsOnTheRightRefineAsFreshBuildsDo() {
+  auto syntax = std::make_shared<compare::DiffSyntax>();
+  syntax->block_comments = {{"/*", "*/"}};
+  syntax->delimiters = {{"(", ")"}};
+  syntax->raw_strings = compare::kDiffRawCpp;
+  CompareBuildOptions options;
+  options.syntax = syntax;
+  std::vector<std::string> lines;
+  for (int i = 0; i < 3600; ++i) {
+    lines.push_back(i % 1500 == 700   ? "/* opened"
+                    : i % 1500 == 800 ? "closed */"
+                    : i == 3000       ? "auto raw = R\"tag(start"
+                    : i == 3100       ? "end)tag\";"
+                                      : "call(" + std::to_string(i) + ") value");
+  }
+  const auto joined = [](const std::vector<std::string>& from) {
+    std::string text;
+    for (const std::string& line : from) {
+      text += line;
+      text += '\n';
+    }
+    return text;
+  };
+  const std::string left = joined(lines);
+  const compare::CompareTextBuffer left_buffer = compare::MakeCompareText(left);
+  std::uint32_t seed = 2026;
+  const auto next = [&seed](std::uint32_t bound) {
+    seed = seed * 1664525u + 1013904223u;
+    return (seed >> 8) % bound;
+  };
+  const std::vector<std::string> pieces = {"/*", "*/", "R\"tag(", ")tag\"", "call(x) other", ""};
+  CompareModel recycled;
+  std::vector<std::string> right = lines;
+  for (int edit = 0; edit < 40; ++edit) {
+    const std::size_t at = next(static_cast<std::uint32_t>(right.size()));
+    switch (next(3)) {
+      case 0:
+        right[at] += " " + pieces[next(static_cast<std::uint32_t>(pieces.size()))];
+        break;
+      case 1:
+        right.insert(right.begin() + static_cast<std::ptrdiff_t>(at), pieces[next(static_cast<std::uint32_t>(pieces.size()))]);
+        break;
+      default:
+        right.erase(right.begin() + static_cast<std::ptrdiff_t>(at));
+        break;
+    }
+    const std::string right_text = joined(right);
+    BuildCompareModelInto(recycled, left_buffer, compare::MakeCompareText(right_text), options);
+    const CompareModel fresh = BuildCompareModel(left, right_text, options);
+    bool same = recycled.rows.size() == fresh.rows.size();
+    for (std::size_t i = 0; same && i < fresh.rows.size(); ++i) {
+      const CompareRow& a = recycled.rows[i];
+      const CompareRow& b = fresh.rows[i];
+      const auto spans_equal = [](const auto& x, const auto& y) {
+        return std::equal(x.begin(), x.end(), y.begin(), y.end(), [](const auto& l, const auto& r) {
+          return l.start == r.start && l.end == r.end;
+        });
+      };
+      same = a.left_text == b.left_text && a.right_text == b.right_text && a.kind == b.kind &&
+             spans_equal(a.left_changed_spans, b.left_changed_spans) &&
+             spans_equal(a.right_changed_spans, b.right_changed_spans);
+    }
+    Expect(same, "rebuild " + std::to_string(edit) + " after an edit at right line " + std::to_string(at) +
+                     " refines as a fresh build of the same texts does");
+    if (!same) {
+      return;
+    }
+  }
+}
+
 void TestAByteCensusFollowedThroughEditsMatchesOneTakenAfresh() {
   using compare::CensusAfterEdit;
   using compare::CensusOfBytes;
@@ -1431,6 +1501,8 @@ void RegisterCompareModelTests(std::vector<TestCase>& tests) {
           TestBuildCompareModelIntoMatchesAFreshBuild);
   AddTest(tests, "CompareModel/ARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes",
           TestARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes);
+  AddTest(tests, "CompareModel/RebuildsThroughEditsOnTheRightRefineAsFreshBuildsDo",
+          TestRebuildsThroughEditsOnTheRightRefineAsFreshBuildsDo);
   AddTest(tests, "CompareModel/AByteCensusFollowedThroughEditsMatchesOneTakenAfresh",
           TestAByteCensusFollowedThroughEditsMatchesOneTakenAfresh);
   AddTest(tests, "CompareModel/BuildCompareModelIntoReusesRowStorage",
