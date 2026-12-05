@@ -175,6 +175,12 @@ std::map<std::string, std::size_t> DapManager::PendingRequestsByAdapter() const 
   return pending;
 }
 
+void DapManager::WakeForQueuedCallbacks() const {
+  for (const SessionEntry& entry : sessions_) {
+    entry.session->Client().WakeIfCallbacksQueued();
+  }
+}
+
 DebugSession* DapManager::SessionById(int id) {
   for (SessionEntry& entry : sessions_) {
     if (entry.id == id) {

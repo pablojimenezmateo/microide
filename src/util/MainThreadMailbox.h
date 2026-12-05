@@ -31,6 +31,8 @@ class MainThreadMailbox {
 
   bool PushWake() const;
 
+  bool WakeIfQueued() const { return PendingCount() > 0 && PushWake(); }
+
   int Drain();
 
   void Clear();

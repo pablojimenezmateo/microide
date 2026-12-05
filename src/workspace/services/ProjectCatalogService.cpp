@@ -3,6 +3,7 @@
 #include <string>
 #include <utility>
 
+#include "util/InvokeIfSet.h"
 #include "util/PerformanceTrace.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 #include "workspace/services/PromptSurfaceService.h"
@@ -104,6 +105,7 @@ bool ProjectCatalogService::ActivateProjectState(ProjectWorkspaceState& state,
     util::PerformanceTrace::Scope scope("ProjectCatalogService::ActivateProjectState::LoadProjectState");
     LoadProjectState(state);
   }
+  util::InvokeIfSet(operations_.wake_answers_queued_in_background);
   if (activate_restored_tab) {
     util::PerformanceTrace::Scope scope(
         "ProjectCatalogService::ActivateProjectState::ActivateCurrentTabAfterStateLoad");

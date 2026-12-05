@@ -1245,6 +1245,8 @@ void LspService::ConsumeLspCallbacks() {
   DrainRetiringClients();
 }
 
+void LspService::WakeForQueuedCallbacks() { CurrentLspManager().WakeForQueuedCallbacks(); }
+
 LspService::~LspService() {
   for (auto& client : retiring_clients_) {
     if (client != nullptr) {

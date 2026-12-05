@@ -36,6 +36,7 @@ class ProjectCatalogService {
     std::function<void()> ensure_terminal_tab_open;
     std::function<bool()> activate_current_tab_after_state_load;
     std::function<void()> refresh_plugin_surfaces_for_reactivation;
+    std::function<void()> wake_answers_queued_in_background;
     std::function<void()> catch_up_background_changes;
     std::function<void()> reload_clean_open_buffers;
     std::function<void()> save_config_state;

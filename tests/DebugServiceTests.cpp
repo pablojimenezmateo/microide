@@ -4,6 +4,7 @@
 #include "editor/BreakpointStore.h"
 #include "editor/FunctionBreakpointStore.h"
 #include "util/JsonValue.h"
+#include "util/Waker.h"
 #include "workspace/debug/DapProtocol.h"
 #include "workspace/debug/DebugBreakpointsModel.h"
 #include "workspace/debug/DebugFrameFocus.h"
@@ -23,6 +24,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <signal.h>
 #include <string>
 #include <thread>
@@ -541,6 +543,63 @@ void TestDapManagerCountsTheRequestsStillInFlight() {
              std::to_string(manager.PendingRequestCount()));
   manager.ShutdownAll();
   Expect(manager.PendingRequestCount() == 0, "a shut-down session has no request in flight");
+}
+
+void TestDapManagerWakesForAnAnswerLeftInItsMailbox() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+
+  constexpr util::WakeChannel kAdapterWake = 0x7d51;
+  std::vector<util::WakeChannel> wakes;
+  std::mutex wakes_mutex;
+  util::SetWakePusherForTesting([&](util::WakeChannel channel) {
+    std::scoped_lock lock(wakes_mutex);
+    wakes.push_back(channel);
+    return true;
+  });
+  const auto woken = [&]() {
+    std::scoped_lock lock(wakes_mutex);
+    return std::count(wakes.begin(), wakes.end(), kAdapterWake);
+  };
+  DapManager manager;
+  manager.SetWakeChannel(kAdapterWake);
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "pause"));
+  CapturedSession captured;
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(manager.StartSession(config, MakeCallbacks(captured)), "session should start");
+  Expect(PollUntil(manager,
+                   [&]() {
+                     const auto* session = manager.ActiveSession();
+                     return session != nullptr && session->CurrentState() == DebugSession::State::Running &&
+                            manager.PendingRequestCount() == 0;
+                   }),
+         "the session runs with its handshake answered");
+
+  bool answered = false;
+  const auto wakes_before = woken();
+  Expect(manager.ActiveSession()->Client().SendRequestAsync(
+             "threads", util::JsonValue(nullptr), [&answered](const codec::DapResponse&) { answered = true; }),
+         "a threads request is sent");
+  Expect(WaitUntil([&]() { return woken() > wakes_before; }, kAdapterHangCeiling,
+                   std::chrono::milliseconds(5), []() {}),
+         "the answer arrives and pushes its wake");
+  Expect(!answered && manager.PendingRequestCount() == 1,
+         "the answer waits in the mailbox until the main thread drains it");
+
+  const auto wakes_after_answer = woken();
+  manager.WakeForQueuedCallbacks();
+  Expect(woken() == wakes_after_answer + 1,
+         "an answer left in the mailbox -- its wake taken by another project's drain -- asks for its wake again");
+  manager.DrainCallbacks();
+  Expect(answered && manager.PendingRequestCount() == 0, "the drain delivers it");
+  manager.WakeForQueuedCallbacks();
+  Expect(woken() == wakes_after_answer + 1, "an empty mailbox asks for no wake");
+
+  util::SetWakePusherForTesting(nullptr);
+  manager.ShutdownAll();
 }
 
 void TestTeardownEndsALaunchedDebuggeeAndSparesAnAttachedOne() {
@@ -2937,6 +2996,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugSessionPausesAThreadAnnouncedByEvent);
   AddTest(tests, "DebugService/DapManagerCountsTheRequestsStillInFlight",
           TestDapManagerCountsTheRequestsStillInFlight);
+  AddTest(tests, "DebugService/DapManagerWakesForAnAnswerLeftInItsMailbox",
+          TestDapManagerWakesForAnAnswerLeftInItsMailbox);
   AddTest(tests, "DebugService/SessionReverseStepAndContinue",
           TestDebugSessionReverseStepAndContinue);
   AddTest(tests, "DebugService/SessionReverseGatedOnCapability",

@@ -312,6 +312,8 @@ class LspClient {
 
   std::size_t PendingRequestCount() const;
 
+  void WakeIfCallbacksQueued() const;
+
   std::string LastError() const;
 
   ReadinessSnapshot GetReadinessSnapshot() const;

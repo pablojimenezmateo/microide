@@ -57,6 +57,7 @@ class DebugService {
   const DapManager& CurrentDapManager() const;
   DapManager& EnsureProjectDapManager(ProjectWorkspaceState& state);
   void ConsumeDapCallbacks();
+  void WakeForQueuedCallbacks();
 
   bool StartDebugging(const LaunchConfig& config, const std::string& cwd = {});
   void StopDebugging();

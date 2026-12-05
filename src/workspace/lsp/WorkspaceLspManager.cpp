@@ -257,6 +257,17 @@ std::map<std::string, std::size_t> LspManager::PendingRequestsByServer() const {
   return pending;
 }
 
+void LspManager::WakeForQueuedCallbacks() const {
+  for (const auto& [_, entry] : servers_) {
+    if (entry.client) {
+      entry.client->WakeIfCallbacksQueued();
+    }
+  }
+  for (const std::unique_ptr<LspClient>& retiring : retiring_clients_) {
+    retiring->WakeIfCallbacksQueued();
+  }
+}
+
 bool LspManager::IsServerRunning(const std::string& language_id) const {
   const ServerEntry* entry = ResolveEntry(language_id);
   return entry != nullptr && entry->client != nullptr && entry->client->IsRunning();

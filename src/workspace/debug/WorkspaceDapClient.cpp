@@ -65,6 +65,8 @@ std::string DapClient::LastError() const {
 
 void DapClient::DrainCallbacks() { impl_->main_mailbox.Drain(); }
 
+void DapClient::WakeIfCallbacksQueued() const { (void)impl_->main_mailbox.WakeIfQueued(); }
+
 bool DapClient::HasPendingRequests() const { return PendingRequestCount() > 0; }
 
 std::size_t DapClient::PendingRequestCount() const {

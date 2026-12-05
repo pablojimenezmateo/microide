@@ -50,6 +50,7 @@ class DapClient {
 
   bool HasPendingRequests() const;
   std::size_t PendingRequestCount() const;
+  void WakeIfCallbacksQueued() const;
 
   bool SendRequestAsync(const std::string& command, util::JsonValue arguments,
                         ResponseCallback callback);

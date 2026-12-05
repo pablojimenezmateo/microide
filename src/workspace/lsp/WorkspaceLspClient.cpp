@@ -80,6 +80,8 @@ std::size_t LspClient::PendingRequestCount() const {
   return impl_->pending_requests.size() + static_cast<std::size_t>(impl_->main_mailbox.PendingCount());
 }
 
+void LspClient::WakeIfCallbacksQueued() const { (void)impl_->main_mailbox.WakeIfQueued(); }
+
 bool LspClient::HasOpenDocument(const std::string& uri) const {
   std::lock_guard lock(impl_->mutex);
   return impl_->document_versions.contains(uri);

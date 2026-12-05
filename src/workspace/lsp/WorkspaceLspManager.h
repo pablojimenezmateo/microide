@@ -46,6 +46,7 @@ class LspManager {
   void DrainCallbacks();
 
   std::map<std::string, std::size_t> PendingRequestsByServer() const;
+  void WakeForQueuedCallbacks() const;
 
   struct WatchedFileChange {
     std::string relative_path;

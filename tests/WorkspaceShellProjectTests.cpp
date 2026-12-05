@@ -4,6 +4,9 @@
 
 #include "util/PerformanceCounters.h"
 #include "util/TextFileIO.h"
+#include "util/Waker.h"
+#include "workspace/lsp/WorkspaceLspClient.h"
+#include "workspace/lsp/WorkspaceLspManager.h"
 #include "workspace/ProjectRootPresence.h"
 #include "workspace/ListSelection.h"
 #include "workspace/WorkspaceCommandParsing.h"
@@ -1140,6 +1143,48 @@ void TestWorkspaceShellProjectSwitchPreservesProjectScopedCommandState() {
          "switching to the second project should succeed");
   Expect(WorkspaceShellTestAccess::SoftTabsEnabled(shell),
          "switching forward should restore the second project's editor preferences");
+}
+
+void TestWorkspaceShellProjectSwitchWakesForAnswersQueuedInTheBackground() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root_a = temp_dir.path() / "alpha-project";
+  const std::filesystem::path root_b = temp_dir.path() / "beta-project";
+  const std::filesystem::path script = root_a / "main.py";
+  WriteFile(script, "value = 1\n");
+  WriteFile(root_b / "README.md", "beta\n");
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root_a, false, false),
+         "first project should open");
+  WorkspaceShellTestAccess::OpenFile(shell, script);
+  constexpr util::WakeChannel kServerWake = 0x7e51;
+  auto stub = std::make_unique<workspace::LspClient>();
+  stub->EnableTestStubMode();
+  stub->SetWakeChannel(kServerWake);
+  stub->SetTestWorkspaceSymbolHandler(
+      [](std::string, workspace::LspClient::WorkspaceSymbolCallback answer) { answer({}); });
+  const workspace::LspClient& server = *stub;
+  WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientForTesting("python",
+                                                                                     std::move(stub));
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "workspace-symbol value"),
+         "the symbol query should go to the first project's server");
+  Expect(server.PendingRequestCount() == 1, "its answer waits in the server's mailbox");
+
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root_b, false, false),
+         "second project should open in front, the first's answer still undelivered");
+  std::vector<util::WakeChannel> wakes;
+  util::SetWakePusherForTesting([&wakes](util::WakeChannel channel) {
+    wakes.push_back(channel);
+    return true;
+  });
+  const bool switched = WorkspaceShellTestAccess::SwitchProject(shell, 0, false);
+  util::SetWakePusherForTesting(nullptr);
+  Expect(switched, "switching back to the first project should succeed");
+  Expect(std::find(wakes.begin(), wakes.end(), kServerWake) != wakes.end(),
+         "the answer queued while its project was in the background must ask for its wake again, "
+         "or nothing drains it: the wake it pushed was taken by the other project's drain");
+  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  Expect(server.PendingRequestCount() == 0, "the woken drain delivers the answer");
 }
 
 void TestWorkspaceShellProjectSwitchReloadsCleanBuffersChangedInTheBackground() {
@@ -8483,6 +8528,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAProjectLeftUnderAPromptGetsItsFocusBack);
   AddTest(tests, "WorkspaceShell/ProjectSwitchPreservesProjectScopedCommandState",
           TestWorkspaceShellProjectSwitchPreservesProjectScopedCommandState);
+  AddTest(tests, "WorkspaceShellProject/ProjectSwitchWakesForAnswersQueuedInTheBackground",
+          TestWorkspaceShellProjectSwitchWakesForAnswersQueuedInTheBackground);
   AddTest(tests, "WorkspaceShell/ProjectSwitchReloadsCleanBuffersChangedInTheBackground",
           TestWorkspaceShellProjectSwitchReloadsCleanBuffersChangedInTheBackground);
   AddTest(tests, "WorkspaceShell/ProjectSwitchPreservesSearchSidebarSurfaceState",

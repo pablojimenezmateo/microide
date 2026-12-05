@@ -63,6 +63,7 @@ class LspService {
   const LspManager& CurrentLspManager() const;
   LspManager& EnsureProjectLspManager(ProjectWorkspaceState& state);
   void ConsumeLspCallbacks();
+  void WakeForQueuedCallbacks();
 
   void RetireCurrentProjectServers();
 

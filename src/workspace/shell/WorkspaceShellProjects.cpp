@@ -91,6 +91,11 @@ ProjectCatalogService& WorkspaceShell::MakeProjectCatalogService() {
               [this]() { return ActivateCurrentTabAfterStateLoad(); },
           .refresh_plugin_surfaces_for_reactivation =
               [this]() { RefreshPluginSurfacesForReactivation(); },
+          .wake_answers_queued_in_background =
+              [this]() {
+                lsp_service_.WakeForQueuedCallbacks();
+                debug_service_.WakeForQueuedCallbacks();
+              },
           .catch_up_background_changes =
               [this]() {
                 RequestAutomaticGitSidebarRefresh();

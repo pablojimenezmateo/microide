@@ -258,6 +258,8 @@ void DebugService::FocusThread(int thread_id) {
   session->SwitchThread(thread_id);
 }
 
+void DebugService::WakeForQueuedCallbacks() { CurrentDapManager().WakeForQueuedCallbacks(); }
+
 bool DebugService::HasInFlightDapWork() const {
   const ProjectWorkspaceState& state = CurrentProjectState();
   if (state.dap_manager == nullptr) {

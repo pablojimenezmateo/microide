@@ -73,6 +73,7 @@ class DapManager {
   std::size_t SessionCount() const { return sessions_.size(); }
   std::size_t PendingRequestCount() const;
   std::map<std::string, std::size_t> PendingRequestsByAdapter() const;
+  void WakeForQueuedCallbacks() const;
   void SetSessionAttention(int id, bool attention);
   std::vector<DapSessionInfo> Sessions() const;
   std::string SessionLabel(int id) const;
