@@ -691,7 +691,8 @@ std::optional<DiffLexState> RebasedLexState(const DiffLexState& state, const std
     return rebased;
   }
   if (offset >= before.size() - suffix) {
-    rebased.delimiter = std::string_view(after.data() + offset + after.size() - before.size(), state.delimiter.size());
+    const std::size_t moved = offset + after.size() - before.size();
+    rebased.delimiter = std::string_view(after.data() + moved, state.delimiter.size());
     return rebased;
   }
   return std::nullopt;
