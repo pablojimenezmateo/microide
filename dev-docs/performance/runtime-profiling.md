@@ -275,6 +275,30 @@ This is the profiler to use when the app feels slower during live resize, especi
 - compare and merge surfaces
 - terminal panels with large scrollback
 
+## 5. Sampling One Interaction With `perf`
+
+For "this keystroke is slow" (a typed key in a huge diff, a command on a big
+buffer), sample the app while a QA-driver script repeats the interaction, on a
+build that keeps frame pointers:
+
+```bash
+cmake -S . -B build/rel-fp -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer
+cmake --build build/rel-fp --target microide -j8
+```
+
+The script launches `microide_qa.App.launch(project=..., binary=...)`, sets the
+state up through `send_line` (`compare-files base.txt big.txt`, then wait until
+`query("buffer")["kind"]` says the diff is in front), starts
+`perf record -F 999 -g -p <app.proc.pid> -o perf.data`, sends the keys timing
+each `send_line("type x")` + `query("status")` round trip, and stops perf with
+SIGINT. Read it with `perf report --children --comms <main thread's comm>
+-g none`: under Xvfb about half of a frame is the software rasterizer's JIT
+threads (`llvmpipe-*`), which a GPU does not pay, so judge the main thread's own
+share, not the wall time. Run it outside a microide host terminal
+(`systemd-run --user --wait --pipe`), and keep the machine quiet: a lane or the
+soak running beside it moves the wall time by a third. TD-2026-12-05-459 was
+measured this way.
+
 ## Recommended Regression Workflow
 
 1. Run `microide_diff_bench` on one or two representative files before a change.
