@@ -46,6 +46,24 @@ Reproduce: `compare-files base.txt big.txt` on a 50 MB text file with one line
 changed, then type into the right side (the measurement script used the QA driver;
 a perf-harness scenario for it would guard the result).
 
+### TD-2026-12-05-460 — on CI's qa-asan, Go to File's index of a freshly opened big project can stay empty.
+
+The `big-repo` QA scenario (a `--shared` clone of this repository opened with
+`project-open`) failed on qa-deep run 47526024237 (main at b5b430e88), first try and
+retry: the tree listed `src` at once, but Go to File found nothing for 50 s, and the
+overlay's index said `{files: 0, version: 2, truncated: false, scansSuperseded: 0}`.
+The scenario's own comment records two earlier CI failures of the same shape; the
+three runs before it on main passed it in 4-7 s, and the same commit's ASan build
+passes it locally in 14 s. Version 2 is the deferred `SetRoot` plus one applied
+initial batch, so an initial batch with no created files was applied -- the native
+setup walk (`watch::NativeSetupWalk`, 2.3 s into the run in the log) listed nothing,
+or a walk stopped part-way (`stop_native_setup`, which publishes nothing) was
+followed by one that did. The app log has no `FileIndexWatcher` warning (watch
+exhaustion keeps listing files anyway: `CollectTrackedCreations` collects whether or
+not a watch was added). Next: give the index query the watcher's mode (native or
+poll), the change count of each initial batch it received and whether a walk was
+stopped, so the next sighting says which.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and
