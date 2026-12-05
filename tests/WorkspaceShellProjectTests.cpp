@@ -7958,6 +7958,8 @@ void TestWorkspaceShellInjectedFileIndexBatchUpdatesFinderAndSearch() {
          "injected file-index batch fixture should open the project");
   Expect(WaitForFileIndexSize(shell, 1, std::chrono::milliseconds(5000)),
          "injected file-index batch fixture should finish its initial project scan");
+  Expect(WorkspaceShellTestAccess::QuiesceFileIndexWatcherForTesting(shell),
+         "injected file-index batch fixture should quiesce its watcher");
 
   const std::filesystem::path relative_injected = std::filesystem::path("src/injected.cpp");
   const std::filesystem::path absolute_injected = root / relative_injected;
