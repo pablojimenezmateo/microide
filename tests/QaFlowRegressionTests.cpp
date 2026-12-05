@@ -6335,6 +6335,52 @@ void TestADragAcrossPanelTabsLeavesNoHoveredCloseButton() {
       "its release");
 }
 
+void TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "notes\n");
+  for (int shell = 0; shell < 4; ++shell) {
+    TestAccess::OpenTerminalViaService(fixture.shell);
+  }
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "four shells in the panel");
+  std::vector<SDL_FRect> tabs;
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    if (entry["kind"].AsString() == "panel-tab" && entry["name"].AsString().rfind("panel-tab:bash", 0) == 0) {
+      const auto& r = entry["rect"].AsArray();
+      tabs.push_back(SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                               static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
+    }
+  }
+  Expect(tabs.size() >= 3, "the panel should show the shells' tabs");
+  if (tabs.size() < 3) {
+    return;
+  }
+  const SDL_FRect& dragged = tabs[2];
+  const float x = dragged.x + 12.0f;
+  const float y = dragged.y + dragged.h / 2.0f;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(x, y)}), "resting on the third tab");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y)}),
+                      "pressing the third tab");
+  const auto held = [](float to_x, float to_y) {
+    SDL_Event motion = MouseMotionEvent(to_x, to_y);
+    motion.motion.state = SDL_BUTTON_LMASK;
+    return motion;
+  };
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {held(x - 30.0f, y)}),
+                      "dragging it left along the strip, its ghost lifted with a shadow");
+  Expect(TestAccess::TabDragActive(fixture.shell), "the third tab is being dragged");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {held(x - 40.0f, y + 6.0f)}),
+                      "the ghost following the pointer toward the panel body");
+  for (float top = dragged.y + dragged.h - 4.0f; top <= dragged.y + dragged.h + 6.0f; top += 1.0f) {
+    const SDL_FRect row{0.0f, top, 700.0f, 15.0f};
+    fixture.ExpectFresh(workspace::RenderInvalidation{.full = false, .rects = {row}},
+                        "a terminal row repainted at y=" + std::to_string(top) + " under the ghost's shadow");
+  }
+}
+
 void TestSearchResultsCaughtUpAtFramePrepRepaintTheirCount() {
   FlowFixture fixture("notes.txt", "alpha\nalpha beta\n");
   TestAccess::ShowSearchSidebar(fixture.shell, "alpha", false);
@@ -10084,6 +10130,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestATabDraggedAcrossStackedPanesPaintsItsGhostInTheTargetStrip);
   AddTest(tests, "QaFlowRegression/ADragAcrossPanelTabsLeavesNoHoveredCloseButton",
           TestADragAcrossPanelTabsLeavesNoHoveredCloseButton);
+  AddTest(tests, "QaFlowRegression/ADraggedTabsGhostAndItsShadowPaintInsideTheStrip",
+          TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip);
   AddTest(tests, "QaFlowRegression/SearchResultsCaughtUpAtFramePrepRepaintTheirCount",
           TestSearchResultsCaughtUpAtFramePrepRepaintTheirCount);
   AddTest(tests, "QaFlowRegression/AKeyInAMenuUnderARestingPointerRepaintsTheRows",

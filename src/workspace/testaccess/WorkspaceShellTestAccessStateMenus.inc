@@ -1173,6 +1173,9 @@
   static void ConsumeDapCallbacks(WorkspaceShell& shell) { shell.debug_service_.ConsumeDapCallbacks(); }
   static bool DebugSessionStopped(const WorkspaceShell& shell) { return shell.IsDebugSessionStopped(); }
   static bool DebugSessionActive(const WorkspaceShell& shell) { return shell.debug_service_.IsSessionActive(); }
+  static bool TabDragActive(const WorkspaceShell& shell) {
+    return shell.context_.interaction_state.tab_drag.dragging;
+  }
   static bool TabDragBodyDropActive(const WorkspaceShell& shell) {
     const auto& drag = shell.context_.interaction_state.tab_drag;
     return drag.dragging && drag.body_drop();

@@ -1037,11 +1037,16 @@ inline void DrawTabDragFeedback(const render::TextRenderer& text_renderer,
   }
   const float ghost_w = std::min(ghost->rect.w, std::max(0.0f, strip.w));
   const float ghost_x = ClampedGhostX(strip.x, strip.w, ghost_w, pointer_x, grab_offset_x);
-  const SDL_FRect ghost_rect =
-      MakeRect(ghost_x, strip.y + (ghost->rect.y - tabs_strip.y), ghost_w, ghost->rect.h);
-  const render::ScopedRenderClip in_strip(renderer, strip);
-  FillRect(renderer, MakeRect(ghost_rect.x + 1.0f, ghost_rect.y + 2.0f, ghost_rect.w, ghost_rect.h),
-           render::BlendColors(theme.surface_background, SDL_Color{0, 0, 0, 255}, 0.5f));
+  const SDL_FRect lifted = MakeRect(ghost_x, strip.y + (ghost->rect.y - tabs_strip.y), ghost_w, ghost->rect.h);
+  SDL_FRect ghost_rect{};
+  if (!SDL_GetRectIntersectionFloat(&lifted, &strip, &ghost_rect)) {
+    return;
+  }
+  const render::PaintElement in_strip(renderer, strip, "tab-drag-ghost");
+  const SDL_FRect shadow = MakeRect(ghost_rect.x + 1.0f, ghost_rect.y + 2.0f, ghost_rect.w, ghost_rect.h);
+  if (SDL_FRect shadow_in_strip{}; SDL_GetRectIntersectionFloat(&shadow, &strip, &shadow_in_strip)) {
+    FillRect(renderer, shadow_in_strip, render::BlendColors(theme.surface_background, SDL_Color{0, 0, 0, 255}, 0.5f));
+  }
   DrawStripTab(text_renderer, renderer, theme, ghost_rect, ghost->display_title, ghost->badge_text,
                ghost->badge_color, ghost->show_badge, true, style, palette,
                false, RemoteMarkOf(*ghost));
