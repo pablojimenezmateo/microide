@@ -1564,7 +1564,10 @@ class LatencySubjectTests(unittest.TestCase):
 
 class ResourceOracleProcessTests(unittest.TestCase):
     """The leak oracle against a real process: a child that holds two files, a
-    pipe and a sleeping child of its own."""
+    pipe and a sleeping child of its own. The holder says it is ready once its
+    child's /proc entry names `sleep`: Popen returning is not enough under load,
+    where the oracle once read the child between fork and exec (state R, no
+    command line, program '?')."""
 
     def setUp(self):
         import subprocess
@@ -1577,6 +1580,8 @@ class ResourceOracleProcessTests(unittest.TestCase):
             f"b = open({str(self.dir / 'b.txt')!r}, 'w')\n"
             "r, w = os.pipe()\n"
             "child = subprocess.Popen(['sleep', '30'])\n"
+            "while not open(f'/proc/{child.pid}/cmdline', 'rb').read().startswith(b'sleep'):\n"
+            "    time.sleep(0.005)\n"
             "print('ready', flush=True)\n"
             "time.sleep(30)\n")
         self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
