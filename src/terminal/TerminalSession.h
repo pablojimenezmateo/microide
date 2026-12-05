@@ -97,6 +97,7 @@ class TerminalSession {
   bool synchronized_output_active() const;
   std::filesystem::path reported_working_directory() const;
   int child_process_id() const { std::scoped_lock lock(mutex_); return child_pid_; }
+  std::uint64_t ScreenGeneration() const { std::scoped_lock lock(mutex_); return snapshot_generation_.value(); }
   bool ConsumeWakeEvent();
   bool WantsMouseCapture() const;
   bool WantsMouseMotionCapture(bool buttons_down) const;

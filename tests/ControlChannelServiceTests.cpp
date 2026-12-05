@@ -151,7 +151,6 @@ void TestAgentQueriesOverSocket() {
   Expect(tabs[0]["panes"].AsArray()[1]["label"].AsString() == "build" &&
              !tabs[0]["panes"].AsArray()[1]["running"].AsBool(),
          "a pane reports its label and whether its process is still running");
-
   const auto out = util::ParseJson(ExchangeLine(service, fd, R"({"query":"terminal-output"})"));
   Expect(out.has_value() && (*out)["ok"].AsBool(), "terminal-output should succeed");
   Expect((*out)["result"]["pane"].AsInt(-1) == 0 && (*out)["result"]["running"].AsBool(),
@@ -181,6 +180,14 @@ void TestAgentQueriesOverSocket() {
   const auto bad = util::ParseJson(ExchangeLine(
       service, fd, R"({"query":"terminal-output","args":{"tab":0,"pane":7}})"));
   Expect(bad.has_value() && !(*bad)["ok"].AsBool(), "an out-of-range pane is an error, not a crash");
+
+  const std::int64_t screen_before = (*terminals)["result"].AsArray()[0]["panes"].AsArray()[0]["screenGeneration"].AsInt(-1);
+  Expect(screen_before > 0, "a pane reports its screen generation");
+  TerminalSessionTestAccess::AppendOutput(left, "fourth\r\n");
+  const auto written = util::ParseJson(ExchangeLine(service, fd, R"({"query":"terminals"})"));
+  Expect(written.has_value() &&
+             (*written)["result"].AsArray()[0]["panes"].AsArray()[0]["screenGeneration"].AsInt(-1) > screen_before,
+         "the screen generation moves when the program writes");
 
   ::close(fd);
   service.Stop();

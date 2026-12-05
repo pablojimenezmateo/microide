@@ -1855,6 +1855,7 @@ class IdleOracle:
         self.app.settle_quiet(most=1.0)
         log_path = getattr(self.app, "log_path", None)
         log_start = log_path.stat().st_size if log_path is not None and log_path.exists() else None
+        screens = self._terminal_screens()
         before = self._main_thread_wakes()
         window = 1.0 * q.SLOW_FACTOR
         # What the wakes were: the main thread's wait channel and syscall sampled
@@ -1868,6 +1869,11 @@ class IdleOracle:
             time.sleep(window / 40)
         after = self._main_thread_wakes()
         if before is None or after is None:
+            return []
+        # A terminal whose program wrote during the window painted what it wrote:
+        # that is output, not an idle app (soak 25e55e70072f, a loop echoing a line
+        # every 10 ms between the app's idle points). The next window measures again.
+        if screens is not None and self._terminal_screens() != screens:
             return []
         rate = (after - before) / window
         logged: list[str] = []
@@ -1905,6 +1911,22 @@ class IdleOracle:
             return [("idle", f"the app painted {frame_rate:.0f} frames a second while it was idle "
                              f"(budget {self.FRAME_BUDGET_PER_SECOND:.0f})")]
         return []
+
+    def _query_terminals(self) -> Any:
+        return self.app.query("terminals")
+
+    def _terminal_screens(self) -> dict[tuple[Any, Any], Any] | None:
+        """Each terminal pane's screen generation (it moves on every write the
+        program's output makes to the screen), or None when it cannot be read."""
+        try:
+            tabs = self._query_terminals()
+        except q.QaFailure:
+            return None
+        if not isinstance(tabs, list):
+            return None
+        return {(tab.get("tab"), pane.get("pane")): pane.get("screenGeneration")
+                for tab in tabs if isinstance(tab, dict)
+                for pane in tab.get("panes", []) if isinstance(pane, dict)}
 
     def _repainted_regions(self, frames: list[str]) -> list[str]:
         """What the idle frames repainted: each frame's dirty bounds (the app logs

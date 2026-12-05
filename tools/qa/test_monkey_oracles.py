@@ -1132,6 +1132,14 @@ class IdleOracleCheckTests(unittest.TestCase):
             _, found = self.run_window([0, 110], logged=[self.FRAME])
             self.assertEqual(found, [], "2750 is exactly it")
 
+    def test_frames_a_terminal_s_output_paints_are_not_idle(self):
+        screens = iter([[{"tab": 0, "panes": [{"pane": 0, "screenGeneration": 7}]}],
+                        [{"tab": 0, "panes": [{"pane": 0, "screenGeneration": 9}]}]])
+        with mock.patch.object(monkey_oracles.IdleOracle, "_query_terminals", side_effect=lambda: next(screens)):
+            oracle, found = self.run_window([0, 2], logged=[self.FRAME] * 3)
+        self.assertEqual(found, [], "soak 25e55e70072f: a loop echoing a line every 10 ms is output, not idle")
+        self.assertFalse(oracle.reported, "the next settled window is measured again")
+
     def test_an_idle_app_that_keeps_painting_is_a_finding_of_its_own(self):
         oracle, found = self.run_window([0, 2], logged=[self.FRAME])
         self.assertEqual(found, [("idle", "the app painted 25 frames a second while it was idle (budget 20)")])
@@ -3881,7 +3889,7 @@ class IdleEvidenceDetailTests(IdleOracleCheckTests):
         self.assertIn("\ufffd\ufffd broken", oracle.evidence)
 
     def test_an_app_without_a_log_still_reports(self):
-        for app in (mock.Mock(spec=["settle_quiet", "ui"]), mock.Mock(log_path=Path("/nonexistent/app.log"))):
+        for app in (mock.Mock(spec=["settle_quiet", "ui", "query"]), mock.Mock(log_path=Path("/nonexistent/app.log"))):
             app.ui.return_value = {"elements": []}
             oracle = monkey_oracles.IdleOracle(app)
             counts = iter([0, 40])
@@ -3892,7 +3900,7 @@ class IdleEvidenceDetailTests(IdleOracleCheckTests):
             self.assertIn("log lines in the window: 0", oracle.evidence)
 
     def test_the_window_is_sampled_forty_times_and_a_slow_build_is_allowed_more(self):
-        oracle = monkey_oracles.IdleOracle(mock.Mock(spec=["settle_quiet", "ui"]))
+        oracle = monkey_oracles.IdleOracle(mock.Mock(spec=["settle_quiet", "ui", "query"]))
         slept = []
         counts = iter([0, 600])
         with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0), \

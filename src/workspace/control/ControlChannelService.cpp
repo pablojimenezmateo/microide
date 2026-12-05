@@ -1204,6 +1204,8 @@ util::JsonValue ControlChannelService::BuildTerminals() const {
           util::JsonValue(static_cast<std::int64_t>(pane->session.host_identity().handle));
       pane_object["lineCount"] =
           util::JsonValue(static_cast<std::int64_t>(pane->session.LineCount()));
+      pane_object["screenGeneration"] =
+          util::JsonValue(static_cast<std::int64_t>(pane->session.ScreenGeneration()));
       panes.push_back(util::JsonValue(std::move(pane_object)));
     }
     tab_object["panes"] = util::JsonValue(std::move(panes));
