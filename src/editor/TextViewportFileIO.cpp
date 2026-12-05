@@ -583,12 +583,15 @@ bool TextViewport::ApplyFormattedText(std::string_view text) {
 }
 
 std::string TextViewport::SerializeDocumentText(std::optional<LineEnding> line_ending) const {
-  const LineEnding ending = line_ending.value_or(document_->line_ending);
-  if (!document_->utf8_bom) {
-    return util::SerializeLinesStreaming(LineSpan(document_->lines), ending);
+  const std::string_view separator = util::LineEndingSeparator(line_ending.value_or(document_->line_ending));
+  std::string text(document_->utf8_bom ? util::kUtf8Bom : std::string_view{});
+  if (separator == "\n") {
+    document_->lines.AppendWholeText(text);
+    return text;
   }
-  std::string text(util::kUtf8Bom);
-  text += util::SerializeLinesStreaming(LineSpan(document_->lines), ending);
+  std::string newline_joined;
+  document_->lines.AppendWholeText(newline_joined);
+  util::AppendWithNewlinesAs(newline_joined, separator, text);
   return text;
 }
 

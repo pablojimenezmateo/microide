@@ -901,6 +901,28 @@ std::string_view LineEndingSeparator(LineEnding line_ending) {
   }
 }
 
+void AppendWithNewlinesAs(std::string_view newline_joined, std::string_view separator, std::string& out) {
+  if (separator == "\n") {
+    out += newline_joined;
+    return;
+  }
+  const std::size_t newlines =
+      static_cast<std::size_t>(std::count(newline_joined.begin(), newline_joined.end(), '\n'));
+  out.reserve(out.size() + newline_joined.size() + newlines * (separator.size() - 1));
+  std::size_t from = 0;
+  while (from <= newline_joined.size()) {
+    const void* found = std::memchr(newline_joined.data() + from, '\n', newline_joined.size() - from);
+    if (found == nullptr) {
+      out.append(newline_joined.data() + from, newline_joined.size() - from);
+      return;
+    }
+    const std::size_t at = static_cast<std::size_t>(static_cast<const char*>(found) - newline_joined.data());
+    out.append(newline_joined.data() + from, at - from);
+    out += separator;
+    from = at + 1;
+  }
+}
+
 std::string LineEndingLabel(LineEnding line_ending) {
   switch (line_ending) {
     case LineEnding::CRLF:

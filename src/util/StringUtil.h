@@ -182,6 +182,7 @@ std::string CollapseAsciiWhitespaceTrackingMatch(std::string_view text,
 LineEnding DetectLineEnding(std::string_view text);
 DecodedText DecodeLines(std::string_view content);
 std::string_view LineEndingSeparator(LineEnding line_ending);
+void AppendWithNewlinesAs(std::string_view newline_joined, std::string_view separator, std::string& out);
 std::string LineEndingLabel(LineEnding line_ending);
 LineEnding ParseLineEndingLabel(std::string_view text);
 std::vector<std::string> SplitLines(std::string_view content);

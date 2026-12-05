@@ -6203,7 +6203,48 @@ void TestCaretBoundsFaultNamesTheCaretOutsideTheDocument() {
   Expect(behind.CaretBoundsFault().empty(), "and once reconciled it is inside again");
 }
 
+void TestSerializingADocumentJoinsItsLinesWithItsLineEnding() {
+  using editor::TextViewport;
+  using util::LineEnding;
+  const std::vector<std::vector<std::string>> documents = {
+      {""},
+      {"single"},
+      {"one", "", "three\r", "\rfour", ""},
+      {"", "", ""},
+      {"tab\tand \xE2\x82\xAC", "last"},
+  };
+  for (const std::vector<std::string>& lines : documents) {
+    for (const LineEnding ending : {LineEnding::LF, LineEnding::CRLF, LineEnding::CR}) {
+      for (const bool bom : {false, true}) {
+        TextViewport viewport;
+        viewport.LoadLines(lines, "doc.txt", ending);
+        viewport.SetUtf8Bom(bom);
+        std::string expected = bom ? std::string(util::kUtf8Bom) : std::string();
+        const std::string_view separator = util::LineEndingSeparator(ending);
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+          expected += i == 0 ? "" : std::string(separator);
+          expected += lines[i];
+        }
+        Expect(viewport.SerializeDocumentText() == expected,
+               "a document of " + std::to_string(lines.size()) + " line(s) serializes as its lines joined by " +
+                   util::LineEndingLabel(ending) + (bom ? " after its BOM" : ""));
+        for (const LineEnding asked : {LineEnding::LF, LineEnding::CRLF, LineEnding::CR}) {
+          std::string as_asked = bom ? std::string(util::kUtf8Bom) : std::string();
+          for (std::size_t i = 0; i < lines.size(); ++i) {
+            as_asked += i == 0 ? "" : std::string(util::LineEndingSeparator(asked));
+            as_asked += lines[i];
+          }
+          Expect(viewport.SerializeDocumentText(asked) == as_asked,
+                 "an asked line ending replaces the document's own between every line");
+        }
+      }
+    }
+  }
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
+          TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
   AddTest(tests, "TextViewportSave/ASaveWrittenWhileTheBufferMovedOnLeavesItDirtyAndUndoFindsTheSavedText",
           TestASaveWrittenWhileTheBufferMovedOnLeavesItDirtyAndUndoFindsTheSavedText);
   AddTest(tests, "TextViewportSave/ASaveNormalizedWhileTheBufferMovedOnHasNoCleanPoint",
