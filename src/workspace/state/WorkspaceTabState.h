@@ -397,6 +397,10 @@ inline std::uint64_t EnsureTabStableId(TabEntry& tab) {
          compare_tab.build_options.left_exists.has_value();
 }
 
+[[nodiscard]] inline bool CompareRightSideIsALiveBuffer(const CompareTabState& compare_tab) {
+  return compare_tab.right_editable && (!compare_tab.load_pending || compare_tab.right_viewport.dirty());
+}
+
 [[nodiscard]] inline bool CompareRefreshReadsGit(const CompareTabState& compare_tab) {
   return !compare_tab.plain_compare &&
          (!CompareLeftSideIsHeld(compare_tab) || compare_tab.right_ref != "WORKTREE");
@@ -427,8 +431,8 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
       !tab.editor_state->content_pending()) {
     return &tab.editor_state->viewport;
   }
-  if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() && tab.compare->right_editable &&
-      !tab.compare->load_pending) {
+  if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
+      CompareRightSideIsALiveBuffer(*tab.compare)) {
     return &tab.compare->right_viewport;
   }
   return nullptr;

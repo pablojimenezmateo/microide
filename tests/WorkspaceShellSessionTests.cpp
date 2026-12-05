@@ -2148,6 +2148,73 @@ void TestWorkspaceShellRestoreSessionRejoinsTheSplitPanesOfAnUntitledBuffer() {
          "both panes come back on ONE buffer, as they were before the kill");
 }
 
+void TestWorkspaceShellAReopenedEditorJoinsTheBufferItsDiffHolds() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "README.md";
+  WriteFile(source, "# readme\n");
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(temp_dir.path() / "home");
+  std::filesystem::create_directories(xdg_state_home);
+  std::filesystem::create_directories(xdg_config_home);
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  InitializeGitRepo(root);
+  CommitAll(root, "Add the fixture", "fixture");
+  WriteFile(source, "# readme, changed\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "an unsaved edit in the editor tab");
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
+         "the working-tree diff opens beside it");
+  WorkspaceShellTestAccess::CloseTab(shell, 0);
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1 &&
+             WorkspaceShellTestAccess::ActiveTabIsCompare(shell),
+         "the editor tab is closed; the diff keeps the unsaved buffer");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "reopen-closed-editor"), "reopen the editor tab");
+  const auto& group = WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group();
+  Expect(group.has_active_tab() && group.active_tab().path == source.lexically_normal(),
+         "the reopened tab is active");
+  const editor::TextViewport* reopened = WorkspaceShellTestAccess::ActiveNavigableViewport(shell);
+  const auto& compare_tab = group.open_tabs[0];
+  Expect(reopened != nullptr && compare_tab.compare.has_value() &&
+             compare_tab.compare->right_viewport.SharesDocumentWith(*reopened),
+         "the reopened editor is the diff's buffer, not a second one read from disk (soak 8d52e6176b32)");
+  Expect(reopened != nullptr && reopened->lines().LineView(0) == "unsaved # readme, changed",
+         "so it shows the unsaved edit, got " +
+             (reopened ? std::string(reopened->lines().LineView(0)) : std::string("none")));
+  const util::JsonValue held = WorkspaceShellTestAccess::ControlQuery(shell, "invariants");
+  Expect(held["ok"].AsBool(), "and the workspace's own rules hold: " + util::SerializeJson(held));
+  WorkspaceShellTestAccess::CloseTab(shell, 1);
+  WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1280, 720);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "restore succeeds");
+  WorkspaceShellTestAccess::ActivateCurrentTabAfterStateLoad(restored);
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(restored) == 1 &&
+             WorkspaceShellTestAccess::ActiveTabIsCompare(restored),
+         "after a relaunch only the diff is open");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(restored, "reopen-closed-editor"),
+         "the closed editor is still remembered");
+  const auto& restored_group = WorkspaceShellTestAccess::CurrentProjectState(restored).focused_group();
+  const editor::TextViewport* again = WorkspaceShellTestAccess::ActiveNavigableViewport(restored);
+  const auto& restored_compare = restored_group.open_tabs[0];
+  Expect(again != nullptr && restored_compare.compare.has_value() &&
+             restored_compare.compare->right_viewport.SharesDocumentWith(*again),
+         "after a relaunch too, the reopened editor is the diff's buffer");
+  Expect(again != nullptr && again->lines().LineView(0) == "unsaved # readme, changed",
+         "with the unsaved edit, got " + (again ? std::string(again->lines().LineView(0)) : std::string("none")));
+  const util::JsonValue restored_held = WorkspaceShellTestAccess::ControlQuery(restored, "invariants");
+  Expect(restored_held["ok"].AsBool(), "and the rules hold: " + util::SerializeJson(restored_held));
+}
+
 void TestWorkspaceShellRestoreSessionRejoinsADiffWithItsEditorTabsBuffer() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -4374,6 +4441,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionKeepsAnUntitledBuffersNumber);
   AddTest(tests, "WorkspaceShell/RestoreSessionRejoinsTheSplitPanesOfAnUntitledBuffer",
           TestWorkspaceShellRestoreSessionRejoinsTheSplitPanesOfAnUntitledBuffer);
+  AddTest(tests, "WorkspaceShell/AReopenedEditorJoinsTheBufferItsDiffHolds",
+          TestWorkspaceShellAReopenedEditorJoinsTheBufferItsDiffHolds);
   AddTest(tests, "WorkspaceShell/RestoreSessionRejoinsADiffWithItsEditorTabsBuffer",
           TestWorkspaceShellRestoreSessionRejoinsADiffWithItsEditorTabsBuffer);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsUnsavedEditsMadeOnlyInADiff",

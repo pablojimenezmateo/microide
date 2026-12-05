@@ -641,7 +641,7 @@ inline void RenameTabsOnDocument(std::vector<EditorGroup>& groups,
         return &tab.editor_state->viewport;
       }
       if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
-          tab.compare->right_editable && !tab.compare->load_pending &&
+          CompareRightSideIsALiveBuffer(*tab.compare) &&
           &tab.compare->right_viewport != exclude &&
           util::SameAsNormalizedPath(tab.compare->right_viewport.path(), normalized_path)) {
         return &tab.compare->right_viewport;

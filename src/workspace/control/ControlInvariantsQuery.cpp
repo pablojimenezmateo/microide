@@ -103,7 +103,7 @@ WorkspaceInvariantReport CheckWorkspaceInvariants(const ProjectWorkspaceState& p
         case TabEntry::Kind::Compare:
           if (!tab.compare.has_value()) {
             violate("tabs", TabName(g, t, tab) + " is a compare tab with no compare state");
-          } else if (tab.compare->right_editable && !tab.compare->load_pending) {
+          } else if (CompareRightSideIsALiveBuffer(*tab.compare)) {
             one_buffer(tab.compare->right_viewport, TabName(g, t, tab));
           }
           continue;
