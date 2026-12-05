@@ -703,13 +703,20 @@ inline bool AdoptLiveBufferForCompareRightSide(const std::vector<EditorGroup>& g
   if (live == nullptr || live == &right || live->SharesDocumentWith(right)) {
     return false;
   }
+  const bool model_describes_live = compare_tab.derived_fingerprint_valid &&
+                                    compare_tab.derived_right_content_revision == right.content_revision() &&
+                                    !live->dirty() && live->HoldsSameFileContentAs(right);
   editor::TextViewport adopted = *live;
   adopted.SetViewportSize(right.visible_lines(), right.visible_columns());
   adopted.ApplyRestoredViewState(right.cursor_line(), right.cursor_column(), right.scroll_line(),
                                  right.horizontal_scroll());
   right = std::move(adopted);
   right.TraceBufferIo("compare-adopt");
-  compare_tab.derived_fingerprint_valid = false;
+  if (model_describes_live) {
+    compare_tab.derived_right_content_revision = right.content_revision();
+  } else {
+    compare_tab.derived_fingerprint_valid = false;
+  }
   return true;
 }
 

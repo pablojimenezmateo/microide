@@ -793,6 +793,37 @@ void TestWorkspaceShellExternalChangeReadsNoCommittedSideAgain() {
   Expect(left_kept && right_new, "the committed side is kept and the worktree side is the changed file");
 }
 
+void TestWorkspaceShellADiffJoiningACleanEditorBufferKeepsTheModelItLoaded() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "src" / "main.cpp";
+  WriteFile(source, "int alpha() {\n  return 1;\n}\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "Add the fixture", "fixture");
+  WriteFile(source, "int beta() {\n  return 2;\n}\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(), "the editor tab is clean");
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
+         "the working-tree comparison opens");
+  const auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
+  Expect(compare.right_viewport.SharesDocumentWith(WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, 0)),
+         "the diff's editable side joins the editor tab's buffer");
+  Expect(compare.model_revision == 2,
+         "two builds, the placeholder's and the load's: the model the load built off the main thread is kept, "
+         "the clean buffer it joins holds the same "
+         "text (soak 7668ea621386, a 50 MB file rebuilt on the main thread); model revision " +
+             std::to_string(compare.model_revision));
+  bool right_is_beta = false;
+  for (const auto& row : compare.model.rows) {
+    right_is_beta = right_is_beta || row.right_text == "int beta() {";
+  }
+  Expect(right_is_beta, "and it is the working tree's text");
+}
+
 void TestWorkspaceShellWorkingTreeCompareSharesTheEditorTabsBuffer() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -3789,6 +3820,8 @@ void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCompareEditablePaneTakesMultipleCarets);
   AddTest(tests, "WorkspaceShell/WorkingTreeCompareIsEditableAndSaves",
           TestWorkspaceShellWorkingTreeCompareIsEditableAndSaves);
+  AddTest(tests, "WorkspaceShell/ADiffJoiningACleanEditorBufferKeepsTheModelItLoaded",
+          TestWorkspaceShellADiffJoiningACleanEditorBufferKeepsTheModelItLoaded);
   AddTest(tests, "WorkspaceShell/WorkingTreeCompareSharesTheEditorTabsBuffer",
           TestWorkspaceShellWorkingTreeCompareSharesTheEditorTabsBuffer);
   AddTest(tests, "WorkspaceShell/WorkingTreeCompareFollowsAnExternalReload",
