@@ -591,6 +591,12 @@ class DataOracle:
             if now != self.saved_file_before and not any(str(now).startswith(sha) for sha in writing[saved_path]):
                 out.append(("data", f"a save of {Path(saved_path).name} killed part-way{killed_at} left the file "
                                     f"neither as it was nor as the save was writing it"))
+        if not app.alive():
+            # The relaunch died before it could be asked what came back (the
+            # compositor closed its display: soak 44f627613868 on 9c39ef987); every
+            # query answered nothing, and each unsaved buffer read as lost. Its
+            # death is the crash oracle's finding.
+            return out
         saved_before_kill: set[str] = {os.path.realpath(path) for path in logged_saves}
         if waited:
             by_key = {_doc_key(d): d for d in after}

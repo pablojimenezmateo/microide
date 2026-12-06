@@ -47,8 +47,14 @@ class _RelaunchingApp:
         # `editor.autosave`: with on_focus_change, leaving a project saves its
         # dirty buffers -- the save's transforms (a final newline) change them.
         self.autosave = "off"
+        self.dies_on_relaunch = False
+
+    def alive(self) -> bool:
+        return not (self.relaunched and self.dies_on_relaunch)
 
     def query(self, verb, args=None):
+        if not self.alive():
+            raise q.QaFailure("the app is gone")
         if verb == "persistence":
             return {"staged": True}
         if verb == "projects":
@@ -279,6 +285,19 @@ class Kill9OracleTests(unittest.TestCase):
         found = self._deferred_after_a_save(b"older text")
         self.assertEqual(len(found), 1, found)
         self.assertIn("did not come back", found[0][1])
+
+    def test_a_relaunch_that_dies_is_the_crash_oracles_not_lost_buffers(self) -> None:
+        # Soak 44f627613868 / 19ae56e0efeb on 9c39ef987: the compositor closed the
+        # relaunched app's display, it quit, and every query answered nothing --
+        # each unsaved buffer was reported lost though the app had restored them.
+        app = _RelaunchingApp()
+        app.dies_on_relaunch = True
+        oracle = monkey_oracles.DataOracle(app)
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None), \
+                mock.patch.object(monkey_oracles.time, "monotonic", side_effect=range(0, 10**6, 100)):
+            found = oracle.kill9_and_check(random.Random(1), waited=True)
+        self.assertEqual([f for f in found if f[0] == "data"], [], found)
 
     def test_a_save_the_oracles_own_lap_made_is_not_a_changed_buffer(self) -> None:
         # Soak 0afa15c55c0f: with autosave on focus change, the lap that loads the
