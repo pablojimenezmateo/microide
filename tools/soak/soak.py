@@ -2131,7 +2131,16 @@ def recheck_one(entry: ld.Entry, good: dict[str, Any], state: dict[str, Any], lo
         log(f"re-check of {entry.sig}: no replay ran; left open")
         return
     rate = float(report.get("rate", 1.0))
-    if rate == 0:
+    seen_on_this_build = any(commit and (commit == good["sha"] or has_commit(good["sha"], commit))
+                             for _when, _cell, commit in entry.sightings)
+    if rate == 0 and seen_on_this_build:
+        # Its replay no longer shows it, but the soak did, on this build or a
+        # later one: closing it threw away the sighting's evidence each time
+        # (soak 872c8984d39b, ten sightings and ten closes in two days).
+        ledger().append(entry.sig, "rechecked", on=good["sha"], rate=rate,
+                        note="its replay no longer shows it, but it was seen on this build; left open")
+        log(f"re-checked {entry.sig}: its replay is quiet on {good['sha'][:10]}, but it was seen there; left open")
+    elif rate == 0:
         ledger().append(entry.sig, "closed", by="recheck", commit=good["sha"],
                         note=f"no longer reproduces on {good['sha'][:10]}: 0 of {report.get('ran', runs)} replays "
                              f"(it used to, at {entry.rate:.0%})")

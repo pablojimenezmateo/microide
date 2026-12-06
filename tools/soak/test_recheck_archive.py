@@ -99,6 +99,21 @@ class RecheckVerdictTests(unittest.TestCase):
         entry = self._run(0.0, ran=0)
         self.assertEqual(entry.status, "new", "a rate of 0 from replays that never ran closes nothing")
 
+    def test_a_sighting_on_the_build_it_is_rechecked_on_is_not_closed_by_a_quiet_replay(self):
+        # Soak 872c8984d39b on 2026-12-06: seen ten times in two days on the
+        # current builds, and each time closed minutes later because the
+        # original replay no longer showed it -- the new sighting's evidence
+        # pruned with it. A sighting on this very build says it is there.
+        bundle = self.soak.FINDINGS / "abc123abc123"
+        (bundle / "sightings" / "s1").mkdir(parents=True)
+        (bundle / "sightings" / "s1" / "replay.json").write_text("{}")
+        self.soak.ledger().append("abc123abc123", "seen", cell="default/default/800x600@1",
+                                  commit=self.good["sha"])
+        entry = self._run(0.0)
+        self.assertNotEqual(entry.status, "closed", "seen on newsha, so not gone on newsha")
+        self.assertEqual(entry.rechecked_on, self.good["sha"], "the re-check is booked, once per build")
+        self.assertTrue((bundle / "sightings" / "s1" / "replay.json").exists(), "the sighting's evidence is kept")
+
     def test_a_later_sighting_reopens_a_closed_one(self):
         self._run(0.0)
         self.soak.ledger().append("abc123abc123", "seen", cell="default/default/800x600@1", commit="newer")
