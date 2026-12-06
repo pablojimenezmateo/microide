@@ -7256,6 +7256,33 @@ void TestWorkspaceShellEmptyDirectoryCreationRefreshesTree() {
          "creating an empty directory should refresh the sidebar tree");
 }
 
+void TestWorkspaceShellAnOpenGoToFileListsWhatTheInitialIndexBrings() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "README.md", "root\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
+         "the fixture should open the project");
+  Expect(WorkspaceShellTestAccess::ExecuteFilesFromShortcut(shell), "Ctrl+P opens Go to File");
+  WorkspaceShellTestAccess::SetFileFinderQuery(shell, "RemoteHostSession.cpp");
+  Expect(WorkspaceShellTestAccess::FileFinderResultCount(shell) == 0, "nothing indexed matches yet");
+
+  platform::IndexUpdateBatch initial;
+  initial.is_initial = true;
+  platform::IndexUpdateBatch::Change change;
+  change.kind = platform::IndexUpdateBatch::Kind::CreatedOrModified;
+  change.entry.relative_path = std::filesystem::path("src") / "remote" / "RemoteHostSession.cpp";
+  initial.changes.push_back(change);
+  Expect(WorkspaceShellTestAccess::DispatchFileIndexWatcherBatchForTesting(shell, std::move(initial)),
+         "the fixture should have a live file index watcher");
+  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  Expect(WorkspaceShellTestAccess::FileFinderResultCount(shell) == 1,
+         "CI qa-asan big-repo: the initial index landed after the query was typed, and Go to File kept "
+         "\"No matching files\" over 5000 indexed files until the next keystroke");
+}
+
 void TestWorkspaceShellTruncatedIndexBatchNotifiesOnce() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -8485,6 +8512,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellEmptyDirectoryCreationRefreshesTree);
   AddTest(tests, "WorkspaceShell/TruncatedIndexBatchNotifiesOnce",
           TestWorkspaceShellTruncatedIndexBatchNotifiesOnce);
+  AddTest(tests, "WorkspaceShell/AnOpenGoToFileListsWhatTheInitialIndexBrings",
+          TestWorkspaceShellAnOpenGoToFileListsWhatTheInitialIndexBrings);
   AddTest(tests, "WorkspaceShell/AProjectWhoseFolderIsDeletedSaysSo", TestWorkspaceShellAProjectWhoseFolderIsDeletedSaysSo);
   AddTest(tests, "WorkspaceShell/ProjectWatcherIgnoresGitignoredDirectories",
           TestWorkspaceShellProjectWatcherIgnoresGitignoredDirectories);

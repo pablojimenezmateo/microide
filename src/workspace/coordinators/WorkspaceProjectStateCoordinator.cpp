@@ -89,7 +89,7 @@ bool WorkspaceShell::StartFileIndexWatcherForCurrentProject() {
           project::NormalizeIndexUpdateBatch(context_.current_project_state.root, batch);
       project_change_coalescer_.Ingest(std::move(normalized));
     }
-    if (!batch.is_initial && applied_to_index) {
+    if (applied_to_index) {
       file_index_has_pending_changes_.store(true, std::memory_order_release);
     }
     if (batch.is_initial && batch.truncated) {
