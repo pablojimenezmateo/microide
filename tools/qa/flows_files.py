@@ -430,10 +430,11 @@ def flow_save_round_trip(app: q.App) -> None:
 
 def flow_file_alias(app: q.App) -> None:
     """One file open under two paths -- its own and one through a symlinked
-    folder -- is one file: an edit saved through either path reaches the clean
-    tab of the other, which reloads, rather than being left holding the bytes the
-    file had before (soak `88696b6b00ac`, the `data` oracle's clean-buffer
-    mismatches under `qa-weird/loop/`)."""
+    folder -- is one file with one buffer: opening the second path focuses the
+    tab that holds it, so no second copy can save over the first (soak
+    `44f627613868`: save-all wrote a link's edit and then its target's stale
+    buffer over it), and an edit saved there leaves no clean buffer holding
+    the bytes the file had before (soak `88696b6b00ac`)."""
     import monkey_oracles as mo
     assert app.project is not None
     (app.project / "alias").mkdir(exist_ok=True)
@@ -442,10 +443,17 @@ def flow_file_alias(app: q.App) -> None:
     if not link.exists():
         os.symlink(".", link)
     open_file(app, "alias/loop/a.txt")
-    open_file(app, "alias/a.txt")
+    tabs = len(app.query("tabs"))
+    app.send("open", "alias/a.txt")
+    app.settle(0.5)
+    app.expect(len(app.query("tabs")) == tabs
+               and app.buffer().get("path", "").endswith("alias/loop/a.txt"),
+               f"the real path focuses the tab open through the link ({app.buffer().get('path')!r}, "
+               f"{len(app.query('tabs'))} tabs, was {tabs})")
+    app.send("focus", "editor")
     app.key("ctrl+End")
     app.type("three\n")
-    _save(app, "save through the real path")
+    _save(app, "save through the shared buffer")
     app.expect(_bytes(app, "alias/a.txt") == b"one\ntwo\nthree\n",
                f"the save reached the disk ({_bytes(app, 'alias/a.txt')!r})")
     app.settle(1.5)
