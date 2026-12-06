@@ -321,6 +321,21 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
   }
 }
 
+void DropHeadBelow(PreparedFrameState::GitPanelPaint& head, float bottom) {
+  const auto below = [bottom](const SDL_FRect& rect) { return rect.y >= bottom; };
+  std::erase_if(head.buttons, [&](const GitPanelButtonPaint& button) { return below(button.rect); });
+  std::erase_if(head.lines, [&](const GitPanelTextPaint& line) { return below(line.rect); });
+  for (GitPanelFieldPaint* field : {&head.subject, &head.body}) {
+    if (below(field->frame)) {
+      *field = GitPanelFieldPaint{};
+    }
+  }
+  if (below(head.caret)) {
+    head.caret = SDL_FRect{};
+    head.caret_on = false;
+  }
+}
+
 }
 
 void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& inputs) {
@@ -410,6 +425,7 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
       LayOutCommitDraft(head, inputs, y + 4.0f);
       head.caret_on = inputs.caret_on && head.caret.w > 0.0f;
     }
+    DropHeadBelow(head, sidebar.y + sidebar.h);
 
     const render::Theme& theme = *inputs.theme;
     const std::uint64_t style = PaintFingerprint()

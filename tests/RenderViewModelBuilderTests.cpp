@@ -18,6 +18,8 @@
 #include "workspace/debug/DebugViewModel.h"
 #include "workspace/persistence/RecentsService.h"
 #include "workspace/render/RenderViewModelBuilder.h"
+#include "workspace/render/GitSidebarPaint.h"
+#include "workspace/render/PreparedFrameState.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 #include "util/StringUtil.h"
 #include "workspace/WorkspaceUiText.h"
@@ -1903,7 +1905,42 @@ void TestWindowTitleIsValidUtf8ForAnyFileName() {
          "the cut emoji's bytes read U+FFFD, the rest as before: " + title);
 }
 
+void TestAGitPanelLaysOutNothingBelowItsSidebar() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(800, 400);
+  const render::Theme theme{};
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer());
+  auto presentation = std::make_shared<workspace::GitSidebarPresentation>();
+  presentation->view_model.commit_summary_line = "3 files staged";
+  for (int i = 0; i < 8; ++i) {
+    presentation->view_model.summary_lines.push_back("banner line " + std::to_string(i));
+  }
+  const SDL_FRect sidebar{0.0f, 57.0f, 335.0f, 132.0f};
+  workspace::PreparedFrameState frame;
+  workspace::GitPanelInputs inputs;
+  inputs.renderer = canvas.renderer();
+  inputs.visible = true;
+  inputs.sidebar = sidebar;
+  inputs.presentation = presentation;
+  inputs.theme = &theme;
+  inputs.text_renderer = &text;
+  inputs.pointer_over = [](const SDL_FRect&) { return false; };
+  inputs.damage = [](const SDL_FRect&) {};
+  workspace::PrepareGitPanelFrame(frame, inputs);
+  const float bottom = sidebar.y + sidebar.h;
+  for (const workspace::GitPanelTextPaint& line : frame.git_panel.lines) {
+    Expect(line.rect.y < bottom, "soak bedd85542dec: a git panel line at y=" + std::to_string(line.rect.y) +
+                                     " lies below the " + std::to_string(bottom) +
+                                     " px sidebar's bottom, where it can only paint outside the sidebar");
+  }
+  for (const workspace::GitPanelButtonPaint& button : frame.git_panel.buttons) {
+    Expect(button.rect.y < bottom, "a git panel button at y=" + std::to_string(button.rect.y) + " lies below the sidebar");
+  }
+}
+
 void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RenderViewModelBuilder/AGitPanelLaysOutNothingBelowItsSidebar", TestAGitPanelLaysOutNothingBelowItsSidebar);
   AddTest(tests, "RenderViewModelBuilder/WindowTitleIsValidUtf8ForAnyFileName",
           TestWindowTitleIsValidUtf8ForAnyFileName);
   AddTest(tests, "RenderViewModelBuilder/AQuickPicksEmptyStateNamesWhatItLists",
