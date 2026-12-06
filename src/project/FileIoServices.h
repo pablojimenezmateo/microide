@@ -8,6 +8,7 @@ namespace microide::project {
 struct FileIoServices {
   FileReadService reads;
   FileWriteService writes;
+  FileReadService compare_builds;
 };
 
 }

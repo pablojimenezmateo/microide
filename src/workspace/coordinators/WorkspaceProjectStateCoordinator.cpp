@@ -289,6 +289,7 @@ void WorkspaceShell::ResetProjectScopedState(bool show_welcome) {
   last_applied_project_change_generation_ = 0;
   pending_external_change_confirms_.clear();
   file_io_.reads.CancelAllAndFlush();
+  file_io_.compare_builds.CancelAllAndFlush();
   file_io_.writes.Flush();
   MakeMenuCoordinator().CloseTreeContextMenu();
   ClearEditorBlame();

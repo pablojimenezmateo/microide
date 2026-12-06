@@ -227,6 +227,7 @@ void WorkspaceShell::RegisterLifecycleWakeEvents() {
   project_file_event_type_ = register_wake("project-files");
   save_formatter_service_.SetWakeChannel(project_file_event_type_);
   file_io_.reads.SetWakeChannel(project_file_event_type_);
+  file_io_.compare_builds.SetWakeChannel(project_file_event_type_);
   file_io_.writes.SetWakeChannel(project_file_event_type_);
   file_index_refresh_mailbox_.SetWakeChannel(project_file_event_type_);
   project_replace_mailbox_.SetWakeChannel(project_file_event_type_);
@@ -381,6 +382,7 @@ bool WorkspaceShell::Initialize(const std::filesystem::path& project_root) {
 
 void WorkspaceShell::Shutdown() {
   file_io_.reads.CancelAllAndFlush();
+  file_io_.compare_builds.CancelAllAndFlush();
   file_io_.writes.Flush();
   MakeLifecycleCoordinator().Shutdown();
 }

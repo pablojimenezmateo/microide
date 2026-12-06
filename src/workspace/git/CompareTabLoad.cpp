@@ -14,6 +14,12 @@ std::size_t CountCompareTextLines(const std::string_view text) {
                       : static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1;
 }
 
+void RunCompareModelBuild(CompareModelBuild& build) {
+  build.left_line_count = CountCompareTextLines(*build.left);
+  compare::BuildCompareModelInto(build.model, build.left, compare::MakeCompareText(std::move(build.right)),
+                                 build.options);
+}
+
 TabEntry MakeCompareStandIn(CompareTabState state) {
   CompareTabState& compare = state;
   compare.path = compare.path.lexically_normal();

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -59,10 +60,12 @@ class DiffTabCoordinator {
     std::function<void(editor::TextViewport&)> apply_editor_preferences;
     std::function<void(std::string)> report_compare_load_failure;
     std::function<std::uint64_t(CompareTabRefreshRequest)> begin_compare_tab_refresh;
+    std::function<std::uint64_t(std::shared_ptr<CompareModelBuild>)> begin_compare_model_build;
     std::function<void(std::uint64_t)> cancel_file_read;
   };
 
   static constexpr std::uintmax_t kAsyncCompareThresholdBytes = 4ull * 1024 * 1024;
+  static constexpr std::size_t kAsyncCompareRebuildBytes = std::size_t{1} << 20;
 
   DiffTabCoordinator(ProjectWorkspaceState& state, Operations operations);
 
@@ -96,6 +99,9 @@ class DiffTabCoordinator {
   void RefreshCompareTabsForPath(const std::filesystem::path& normalized_path);
   bool StartCompareTabRefresh(CompareTabState& compare_tab);
   bool ApplyCompareTabRefresh(std::uint64_t id, bool cancelled, const CompareRevisionSides& sides);
+  [[nodiscard]] static bool RebuildsOffTheMainThread(const CompareTabState& compare_tab);
+  bool StartCompareModelBuild(CompareTabState& compare_tab);
+  void ApplyCompareModelBuild(std::uint64_t id, CompareModelBuild& build);
   void ApplyCompareTabLoad(std::uint64_t id, bool cancelled, bool read_ok,
                            CompareTabLoadResult& result);
 

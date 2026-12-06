@@ -472,6 +472,55 @@ bool DiffTabCoordinator::ApplyCompareTabRefresh(const std::uint64_t id, const bo
   return false;
 }
 
+bool DiffTabCoordinator::RebuildsOffTheMainThread(const CompareTabState& compare_tab) {
+  const std::size_t left = compare_tab.left_content != nullptr ? compare_tab.left_content->size() : 0;
+  return compare_tab.right_editable && left + compare_tab.right_viewport.content_bytes() > kAsyncCompareRebuildBytes;
+}
+
+bool DiffTabCoordinator::StartCompareModelBuild(CompareTabState& compare_tab) {
+  if (compare_tab.pending_build.armed() || !operations_.begin_compare_model_build) {
+    return false;
+  }
+  const std::uint64_t revision = compare_tab.right_viewport.content_revision();
+  auto build = std::make_shared<CompareModelBuild>();
+  build->left = compare_tab.left_content;
+  build->right_line_ending = compare_tab.right_viewport.line_ending();
+  build->right = compare_tab.right_viewport.SerializeDocumentText(build->right_line_ending);
+  build->right_content_revision = revision;
+  build->options = compare_tab.build_options;
+  const std::uint64_t id = operations_.begin_compare_model_build(std::move(build));
+  if (id == 0) {
+    compare_tab.pending_build.Disarm();
+    return false;
+  }
+  compare_tab.pending_build.Arm(id, revision);
+  return true;
+}
+
+void DiffTabCoordinator::ApplyCompareModelBuild(const std::uint64_t id, CompareModelBuild& build) {
+  for (std::size_t group_index = 0; group_index < state_.editor_groups.size(); ++group_index) {
+    EditorGroup& group = state_.editor_groups[group_index];
+    for (std::size_t index = 0; index < group.open_tabs.size(); ++index) {
+      TabEntry& tab = group.open_tabs[index];
+      if (tab.kind != TabEntry::Kind::Compare || !tab.compare.has_value() || !tab.compare->pending_build.Holds(id)) {
+        continue;
+      }
+      CompareTabState& compare = *tab.compare;
+      compare.pending_build.Disarm();
+      compare.model = std::move(build.model);
+      MarkCompareModelBuilt(compare, build.options, build.left_line_count);
+      compare.derived_right_content_revision = build.right_content_revision;
+      compare.derived_right_line_ending = build.right_line_ending;
+      compare.derived_left_content = build.left;
+      operations_.refresh_compare_tab_derived_state(compare);
+      if (index == group.active_tab_index) {
+        operations_.request_frame();
+      }
+      return;
+    }
+  }
+}
+
 bool DiffTabCoordinator::StartPendingCompareLoad(CompareTabState& compare_tab) {
   if (!compare_tab.load_pending || compare_tab.pending_load.armed() ||
       !operations_.begin_compare_tab_load) {

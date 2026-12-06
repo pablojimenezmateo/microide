@@ -62,6 +62,18 @@ CompareRevisionSides ReadCompareRevisionSides(const CompareTabRefreshRequest& re
 
 std::size_t CountCompareTextLines(std::string_view text);
 
+struct CompareModelBuild {
+  compare::CompareTextBuffer left = compare::EmptyCompareText();
+  std::string right;
+  std::uint64_t right_content_revision = 0;
+  util::LineEnding right_line_ending = util::LineEnding::LF;
+  compare::CompareBuildOptions options;
+  compare::CompareModel model;
+  std::size_t left_line_count = 0;
+};
+
+void RunCompareModelBuild(CompareModelBuild& build);
+
 void MarkCompareModelBuilt(CompareTabState& compare_tab, const compare::CompareBuildOptions& built,
                            std::size_t left_line_count);
 

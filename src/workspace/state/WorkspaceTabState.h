@@ -172,6 +172,7 @@ struct CompareTabState {
   editor::AsyncBufferWork pending_load;
   bool refresh_owed = false;
   editor::AsyncBufferWork pending_refresh;
+  editor::AsyncBufferWork pending_build;
   std::optional<CompareHoverState> hover_state;
   std::size_t selected_row = 0;
   int scroll_row = 0;

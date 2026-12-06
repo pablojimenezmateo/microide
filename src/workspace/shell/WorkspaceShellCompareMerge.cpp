@@ -195,6 +195,19 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                     .read_path = false,
                 });
               },
+          .begin_compare_model_build =
+              [this](std::shared_ptr<CompareModelBuild> build) -> std::uint64_t {
+                return file_io_.compare_builds.Begin({
+                    .on_worker = [build](std::string&) { RunCompareModelBuild(*build); },
+                    .on_complete =
+                        [this, build](project::FileReadService::Completion completion) {
+                          if (completion.status != project::FileReadService::Status::Cancelled) {
+                            MakeDiffTabCoordinator().ApplyCompareModelBuild(completion.id, *build);
+                          }
+                        },
+                    .read_path = false,
+                });
+              },
           .cancel_file_read = [this](std::uint64_t id) { file_io_.reads.Cancel(id); },
       });
 }

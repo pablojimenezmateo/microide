@@ -1,4 +1,5 @@
 #include "util/InlineVector.h"
+#include "workspace/coordinators/WorkspaceDiffTabCoordinator.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include <algorithm>
@@ -45,7 +46,7 @@ std::size_t CompareMaxVisualColumns(const compare::CompareModel& model) {
 std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
     const std::filesystem::path& path,
     const CompareTabState& compare_tab,
-    const CompareRevisionSides* sides) const {
+    const CompareRevisionSides* sides) {
   if (compare_tab.load_pending) {
     return std::nullopt;
   }
@@ -150,7 +151,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabFromBuffe
     std::size_t selected_row,
     bool persistable,
     bool left_exists,
-    bool right_exists) const {
+    bool right_exists) {
   const std::filesystem::path normalized_path = path.lexically_normal();
 
   CompareTabState compare_tab;
@@ -500,7 +501,7 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildCompareTextI
   };
 }
 
-void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab) const {
+void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab) {
   util::PerformanceTrace::Scope trace_scope("WorkspaceShell::RefreshCompareTabDerivedState");
   const std::uint64_t right_content_revision = compare_tab.right_viewport.content_revision();
   const util::LineEnding right_line_ending = compare_tab.right_viewport.line_ending();
@@ -509,13 +510,18 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
       language_contract_.ResolveDiffSyntax(compare_tab.right_viewport.language_id());
   std::size_t left_first_changed_line = 0;
   std::size_t right_first_changed_line = 0;
-  const bool model_stale =
+  bool model_stale =
       !compare_tab.derived_fingerprint_valid ||
       compare_tab.derived_right_content_revision != right_content_revision ||
       compare_tab.derived_right_line_ending != right_line_ending ||
       compare_tab.derived_left_content != compare_tab.left_content ||
       compare_tab.derived_ignore_whitespace != ignore_whitespace ||
       compare_tab.derived_syntax != compare_tab.build_options.syntax;
+  if (model_stale && compare_tab.model.right_source != nullptr &&
+      DiffTabCoordinator::RebuildsOffTheMainThread(compare_tab)) {
+    (void)MakeDiffTabCoordinator().StartCompareModelBuild(compare_tab);
+    model_stale = false;
+  }
   if (model_stale) {
     util::PerformanceTrace::Scope rebuild_scope(
         "WorkspaceShell::RefreshCompareTabDerivedState::RebuildModel");

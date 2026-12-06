@@ -588,8 +588,8 @@
   bool ComparePickerRequestCurrent(std::uint64_t generation) const;
   SidebarMode ActiveSidebarMode() const;
   std::optional<TabEntry> BuildCompareTabEntry(const std::filesystem::path& path, const CompareTabState& compare_tab,
-                                               const CompareRevisionSides* sides = nullptr) const;
-  void RefreshCompareTabDerivedState(CompareTabState& compare_tab) const;
+                                               const CompareRevisionSides* sides = nullptr);
+  void RefreshCompareTabDerivedState(CompareTabState& compare_tab);
   void SyncCompareViewportScroll(CompareTabState& compare_tab) const;
   void SyncCompareSelectionFromViewport(CompareTabState& compare_tab,
                                         bool reveal_selection) const;
@@ -826,7 +826,7 @@
                                                      std::size_t selected_row = 0,
                                                      bool persistable = true,
                                                      bool left_exists = true,
-                                                     bool right_exists = true) const;
+                                                     bool right_exists = true);
   bool OpenWorkingTreeComparison(const std::filesystem::path& path,
                                  const std::string& left_ref,
                                  const std::string& left_label);

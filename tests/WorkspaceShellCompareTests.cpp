@@ -541,6 +541,44 @@ void TestWorkspaceShellWorkingTreeCompareIsEditableAndSaves() {
          "saving the compare tab should persist the edited current-state text");
 }
 
+void TestWorkspaceShellTypingInALargeCompareRebuildsItsModelOffTheMainThread() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "big.txt";
+  std::string text;
+  for (int line = 0; line < 40000; ++line) {
+    text += "line " + std::to_string(line) + " of a compare too large to diff on every keystroke\n";
+  }
+  WriteFile(source, text);
+  InitializeGitRepo(root);
+  CommitAll(root, "Add large compare fixture", "large compare fixture");
+  WriteFile(source, "changed\n" + text);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
+         "the large working-tree comparison should open");
+  auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
+  Expect(compare.right_editable && compare.right_view_active, "its current-state pane takes the typing");
+  const std::uint64_t built = compare.model_revision;
+
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "x"), "text input edits the current-state pane");
+  Expect(compare.model_revision == built,
+         "soak 32325094bfef: typing into a 2 MB compare rebuilt the whole diff on the main thread, "
+         "seconds a keystroke on a large file; the rebuild runs on a worker");
+  Expect(WaitUntil(
+             [&shell, &compare, built]() {
+               WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+               return compare.model_revision != built;
+             },
+             std::chrono::seconds(20), std::chrono::milliseconds(5)),
+         "and its model lands soon after");
+  Expect(!compare.model.rows.empty() && compare.model.rows.front().right_text.starts_with("xchanged"),
+         "the landed model holds the typed text: '" +
+             std::string(compare.model.rows.empty() ? "" : compare.model.rows.front().right_text.substr(0, 20)) + "'");
+}
+
 void TestWorkspaceShellCompareEditablePaneTakesMultipleCarets() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -3843,6 +3881,8 @@ void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCompareEditablePaneTakesMultipleCarets);
   AddTest(tests, "WorkspaceShell/WorkingTreeCompareIsEditableAndSaves",
           TestWorkspaceShellWorkingTreeCompareIsEditableAndSaves);
+  AddTest(tests, "WorkspaceShell/TypingInALargeCompareRebuildsItsModelOffTheMainThread",
+          TestWorkspaceShellTypingInALargeCompareRebuildsItsModelOffTheMainThread);
   AddTest(tests, "WorkspaceShell/ADiffJoiningACleanEditorBufferKeepsTheModelItLoaded",
           TestWorkspaceShellADiffJoiningACleanEditorBufferKeepsTheModelItLoaded);
   AddTest(tests, "WorkspaceShell/WorkingTreeCompareSharesTheEditorTabsBuffer",
