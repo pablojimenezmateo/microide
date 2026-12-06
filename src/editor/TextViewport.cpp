@@ -1169,8 +1169,11 @@ void TextViewport::InvalidateDerivedCaches(InvalidationReason reason, std::size_
   ++document_->presentation_revision;
   util::AddPerformanceCounter(util::PerfCounterId::EditorPresentationRevisionBumps);
   if (reason == InvalidationReason::ContentEdit) {
+    const bool carets_followed_the_document = !CaretsLagDocument();
     ++document_->content_revision;
-    carets_synced_content_revision_ = document_->content_revision;
+    if (carets_followed_the_document) {
+      carets_synced_content_revision_ = document_->content_revision;
+    }
     if (start_line < runtime_syntax::kFiletypeDetectHeadLines) {
       ++document_->head_content_revision;
     }

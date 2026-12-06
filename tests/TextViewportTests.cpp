@@ -6119,6 +6119,24 @@ void TestFormattedTextIsOneUndoStepAndKeepsHistory() {
 }
 
 
+void TestALineEndingChangeInAPaneAnotherPaneShortenedLeavesItsCaretInTheDocument() {
+  TextViewport pane;
+  pane.LoadContent("one\ntwo\nthree\nfour\n", "/tmp/shared-endings.txt");
+  pane.MoveCursorTo(3, 2);
+  TextViewport tab = pane;
+  tab.MoveCursorTo(1, 0);
+  tab.MoveCursorTo(4, 0, true);
+  tab.Backspace();
+  Expect(pane.line_count() == 2 && pane.CaretsLagDocument(), "the other pane left two lines; this one lags");
+
+  Expect(pane.SetLineEnding(util::LineEnding::CRLF), "the conversion lands");
+  Expect(pane.CaretsLagDocument() || pane.cursor_line() < pane.line_count(),
+         "a pane that claims its carets follow the document has its caret inside it, not at line " +
+             std::to_string(pane.cursor_line()) + " of " + std::to_string(pane.line_count()));
+  pane.ReconcileCaretsWithDocument();
+  Expect(pane.cursor_line() < pane.line_count(), "and its next use clamps it");
+}
+
 void TestSelectedTextOfAViewportAnotherViewportEditedStaysInTheDocument() {
   TextViewport pane;
   pane.LoadContent("one\ntwo\nsix\nabcd\nefghi\n", "/tmp/shared-selection.txt");
@@ -6260,6 +6278,8 @@ AddTest(tests, "TextViewport/CaretBoundsFaultNamesTheCaretOutsideTheDocument", T
 AddTest(tests, "TextViewport/EveryCutPathLeavesEveryCaretInside", TestEveryCutPathLeavesEveryCaretInside);
 AddTest(tests, "TextViewport/SelectedTextOfAViewportAnotherViewportEditedStaysInTheDocument",
         TestSelectedTextOfAViewportAnotherViewportEditedStaysInTheDocument);
+AddTest(tests, "TextViewport/ALineEndingChangeInAPaneAnotherPaneShortenedLeavesItsCaretInTheDocument",
+        TestALineEndingChangeInAPaneAnotherPaneShortenedLeavesItsCaretInTheDocument);
 AddTest(tests, "TextViewport/AGroupedJoinOverAnEditedLineUndoesAndRedoesExactly",
         TestTextViewportAGroupedJoinOverAnEditedLineUndoesAndRedoesExactly);
 AddTest(tests, "TextViewport/ClangdFormattingEditsUndoAndRedoExactly",
