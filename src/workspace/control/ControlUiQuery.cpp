@@ -7,6 +7,7 @@
 #include "workspace/WorkspaceContext.h"
 #include "workspace/services/AgentStatusService.h"
 #include "util/InvokeIfSet.h"
+#include "util/StringUtil.h"
 
 namespace microide::workspace {
 
@@ -55,6 +56,15 @@ util::JsonValue OptionalStringJson(const std::string& text) {
 
 }
 
+void CapControlUiText(std::string& text) {
+  constexpr std::string_view kCut = "\xE2\x80\xA6";
+  if (text.size() <= kMaxControlUiTextBytes) {
+    return;
+  }
+  (void)util::TruncateUtf8ToByteBudget(text, kMaxControlUiTextBytes - kCut.size());
+  text.append(kCut);
+}
+
 void AddControlUiElement(ControlUiElements& out,
                          std::string_view kind,
                          std::string_view locator,
@@ -66,6 +76,7 @@ void AddControlUiElement(ControlUiElements& out,
   element.kind = kind;
   element.rect = rect;
   element.label = std::move(label);
+  CapControlUiText(element.label);
   out.push_back(std::move(element));
 }
 

@@ -14,6 +14,7 @@
 #include "util/JsonValue.h"
 #include "workspace/control/ControlInvariantsQuery.h"
 #include "workspace/control/ControlProtocol.h"
+#include "util/StringUtil.h"
 #include "workspace/control/ControlUiQuery.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/lsp/WorkspaceLspManager.h"
@@ -143,6 +144,25 @@ void TestUiQueryClipsCompareContextButtonsToTheSurface() {
     }
   }
   Expect(checked > 0, "the fixture shows collapsed-context buttons");
+}
+
+void TestUiQueryHoldsAnElementsLabelToABoundedSize() {
+  std::string huge;
+  for (int i = 0; i < 300000; ++i) {
+    huge += "\xC3\xA9";
+  }
+  workspace::ControlUiElements elements;
+  workspace::AddControlUiElement(elements, workspace::control_ui_kind::kRow, "search/long-line.txt:1",
+                                 SDL_FRect{0.0f, 0.0f, 100.0f, 20.0f}, huge);
+  const std::string& label = elements.front().label;
+  Expect(label.size() <= workspace::kMaxControlUiTextBytes,
+         "soak 558195272304: a 600 KB label (a long line shown in a row) is held to the cap, not " +
+             std::to_string(label.size()) + " bytes -- a few such rows took the ui reply over the channel's "
+             "8 MB cap, and every later ui query failed");
+  Expect(label.size() > workspace::kMaxControlUiTextBytes / 2 && label.ends_with("\xE2\x80\xA6"),
+         "it keeps the label's start and says it was cut");
+  Expect((util::Utf8CodepointCount(label) - 1) * 2 + 3 == label.size(),
+         "it is cut on a character boundary");
 }
 
 void TestUiQueryIsRegistered() {
@@ -1168,6 +1188,7 @@ void TestPointerCommandClicksWhatTheUiNames() {
 
 void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlUiQuery/NamesToasts", TestUiQueryNamesToasts);
+  AddTest(tests, "ControlUiQuery/HoldsAnElementsLabelToABoundedSize", TestUiQueryHoldsAnElementsLabelToABoundedSize);
   AddTest(tests, "ControlUiQuery/IsRegistered", TestUiQueryIsRegistered);
   AddTest(tests, "ControlUiQuery/ReportsWhetherTheWindowHasTheFocus", TestUiQueryReportsWhetherTheWindowHasTheFocus);
   AddTest(tests, "ControlUiQuery/ClipsCompareContextButtonsToTheSurface",

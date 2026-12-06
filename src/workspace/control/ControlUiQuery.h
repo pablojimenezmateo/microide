@@ -54,6 +54,10 @@ inline constexpr std::string_view kNotification = "notification";
 inline constexpr std::string_view kScrollbar = "scrollbar";
 }
 
+inline constexpr std::size_t kMaxControlUiTextBytes = 4096;
+
+void CapControlUiText(std::string& text);
+
 void AddControlUiElement(ControlUiElements& out,
                          std::string_view kind,
                          std::string_view locator,

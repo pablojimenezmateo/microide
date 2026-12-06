@@ -1099,6 +1099,7 @@ util::JsonValue HoverPopupJson(const EditorHoverPopupLayout& hover, const editor
       break;
   }
   entry["kind"] = util::JsonValue(std::move(kind));
+  CapControlUiText(text);
   entry["text"] = util::JsonValue(std::move(text));
   entry["rect"] = TruncatedRectJson(hover.rect);
   if (hover.primary_action_rect.has_value()) {
