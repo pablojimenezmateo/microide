@@ -7265,6 +7265,7 @@ void TestWorkspaceShellAnOpenGoToFileListsWhatTheInitialIndexBrings() {
   WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "the fixture should open the project");
+  Expect(WorkspaceShellTestAccess::SettleInitialFileIndex(shell), "the project's own initial index lands first");
   Expect(WorkspaceShellTestAccess::ExecuteFilesFromShortcut(shell), "Ctrl+P opens Go to File");
   WorkspaceShellTestAccess::SetFileFinderQuery(shell, "RemoteHostSession.cpp");
   Expect(WorkspaceShellTestAccess::FileFinderResultCount(shell) == 0, "nothing indexed matches yet");
@@ -7274,6 +7275,8 @@ void TestWorkspaceShellAnOpenGoToFileListsWhatTheInitialIndexBrings() {
   platform::IndexUpdateBatch::Change change;
   change.kind = platform::IndexUpdateBatch::Kind::CreatedOrModified;
   change.entry.relative_path = std::filesystem::path("src") / "remote" / "RemoteHostSession.cpp";
+  initial.changes.push_back(change);
+  change.entry.relative_path = "README.md";
   initial.changes.push_back(change);
   Expect(WorkspaceShellTestAccess::DispatchFileIndexWatcherBatchForTesting(shell, std::move(initial)),
          "the fixture should have a live file index watcher");

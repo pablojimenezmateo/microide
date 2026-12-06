@@ -1412,10 +1412,6 @@ return ide.plugin({
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
          "plugin watcher fixture should open the project");
-  Expect(WaitUntil([&shell]() { return WorkspaceShellTestAccess::FileIndexContainsPath(shell, "README.md"); },
-                   std::chrono::milliseconds(5000), std::chrono::milliseconds(10)),
-         "the project's initial index should land");
-  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
   WorkspaceShellTestAccess::SetPluginAssetPollInterval(shell, std::chrono::milliseconds::zero());
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "reloadable.ping"),
          "initial watched plugin command should execute");

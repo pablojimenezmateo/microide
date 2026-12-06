@@ -747,9 +747,7 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
         },
     };
   }
-  if (ReloadProjectIfFilesChanged(false)) {
-    return EventResult{.handled = true, .redraw = {}};
-  }
+  const bool project_files_reloaded = ReloadProjectIfFilesChanged(false);
   if (context_.interaction_state.tab_slide.active() ||
       context_.interaction_state.tab_drag.autoscroll_direction != 0) {
     const TabSlideState& slide = context_.interaction_state.tab_slide;
@@ -879,7 +877,9 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
     }
     return EventResult{.handled = true, .redraw = RenderInvalidation{.frame = true}};
   }
-  return Bootstrapper(*this).BuildWakeController().HandleScheduledWake();
+  EventResult wake = Bootstrapper(*this).BuildWakeController().HandleScheduledWake();
+  wake.handled = wake.handled || project_files_reloaded;
+  return wake;
 }
 
 std::optional<WorkspaceShell::RenderInvalidation>

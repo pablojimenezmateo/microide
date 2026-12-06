@@ -912,6 +912,17 @@
   static void RegisterLifecycleWakeEvents(WorkspaceShell& shell) {
     shell.RegisterLifecycleWakeEvents();
   }
+  static bool SettleInitialFileIndex(WorkspaceShell& shell) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (shell.context_.current_project_state.file_index.initial_builds().applied == 0) {
+      if (std::chrono::steady_clock::now() > deadline) {
+        return false;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    (void)shell.ReloadProjectIfFilesChanged(false);
+    return true;
+  }
   static bool ReloadProjectIfFilesChanged(WorkspaceShell& shell, bool force_check) {
     return shell.ReloadProjectIfFilesChanged(force_check);
   }
