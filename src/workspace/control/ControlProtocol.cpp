@@ -91,6 +91,47 @@ std::string SerializeControlResponse(const ControlResponse& response) {
   return util::SerializeJson(util::JsonValue(std::move(object)));
 }
 
+namespace {
+
+std::string LargestPartOf(const util::JsonValue& result) {
+  constexpr int kMaxDepth = 8;
+  std::string path = "result";
+  const util::JsonValue* node = &result;
+  std::size_t node_bytes = util::SerializeJson(result).size();
+  for (int depth = 0; depth < kMaxDepth; ++depth) {
+    const util::JsonValue* largest = nullptr;
+    std::size_t largest_bytes = 0;
+    std::string step;
+    if (node->IsObject()) {
+      for (const util::JsonObjectEntry& entry : node->AsObject()) {
+        if (const std::size_t bytes = util::SerializeJson(entry.value).size(); bytes > largest_bytes) {
+          largest = &entry.value;
+          largest_bytes = bytes;
+          step = "." + entry.key;
+        }
+      }
+    } else if (node->IsArray()) {
+      const util::JsonArray& items = node->AsArray();
+      for (std::size_t index = 0; index < items.size(); ++index) {
+        if (const std::size_t bytes = util::SerializeJson(items[index]).size(); bytes > largest_bytes) {
+          largest = &items[index];
+          largest_bytes = bytes;
+          step = "[" + std::to_string(index) + "]";
+        }
+      }
+    }
+    if (largest == nullptr) {
+      break;
+    }
+    path += step;
+    node = largest;
+    node_bytes = largest_bytes;
+  }
+  return path + " (" + std::to_string(node_bytes) + " bytes)";
+}
+
+}
+
 std::string SerializeControlResponseWithin(const ControlResponse& response, std::size_t max_line_bytes) {
   std::string line = SerializeControlResponse(response);
   if (line.size() <= max_line_bytes) {
@@ -101,6 +142,9 @@ std::string SerializeControlResponseWithin(const ControlResponse& response, std:
   refused.ok = false;
   refused.error = "reply of " + std::to_string(line.size()) + " bytes is over the control channel's " +
                   std::to_string(max_line_bytes) + "-byte cap";
+  if (response.result) {
+    refused.error += "; most of it is " + LargestPartOf(*response.result);
+  }
   return SerializeControlResponse(refused);
 }
 

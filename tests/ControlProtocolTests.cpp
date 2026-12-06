@@ -193,6 +193,28 @@ void TestOversizedResponseBecomesAnErrorReply() {
          "the error says the reply was too large: " + (*parsed)["error"].AsString());
 }
 
+void TestAnOversizedReplyNamesWhereItsBytesAre() {
+  util::JsonObject editor;
+  editor["path"] = JsonValue(std::string("a.txt"));
+  editor["text"] = JsonValue(std::string(4096, 'x'));
+  util::JsonArray editors;
+  editors.push_back(JsonValue(util::JsonObject{}));
+  editors.push_back(JsonValue(std::move(editor)));
+  util::JsonObject result;
+  result["focus"] = JsonValue(std::string("editor"));
+  result["editors"] = JsonValue(std::move(editors));
+  ControlResponse response;
+  response.id = 9801;
+  response.ok = true;
+  response.result = JsonValue(std::move(result));
+  const std::string capped = SerializeControlResponseWithin(response, 1024);
+  const auto parsed = util::ParseJson(capped);
+  const std::string error = parsed.has_value() ? (*parsed)["error"].AsString() : std::string();
+  Expect(capped.size() < 1024 && error.find("result.editors[1].text") != std::string::npos,
+         "the error names the field that holds most of the reply, so a sighting says what grew (soak "
+         "558195272304): " + error);
+}
+
 void TestHelpTextListsVerbsAndSpecKeys() {
   const std::string help = ControlChannelHelpText();
   Expect(!help.empty(), "help text should be non-empty");
@@ -250,6 +272,7 @@ void RegisterControlProtocolTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlProtocol/ParseRejectsMalformed", TestParseRejectsMalformed);
   AddTest(tests, "ControlProtocol/SerializeResponseRoundTrips", TestSerializeResponseRoundTrips);
   AddTest(tests, "ControlProtocol/OversizedResponseBecomesAnErrorReply", TestOversizedResponseBecomesAnErrorReply);
+  AddTest(tests, "ControlProtocol/AnOversizedReplyNamesWhereItsBytesAre", TestAnOversizedReplyNamesWhereItsBytesAre);
   AddTest(tests, "ControlProtocol/HelpTextListsVerbsAndSpecKeys",
           TestHelpTextListsVerbsAndSpecKeys);
   AddTest(tests, "ControlProtocol/HelpTextLeadsWithControlSend",
