@@ -1862,6 +1862,8 @@ class IdleOracle:
         log_path = getattr(self.app, "log_path", None)
         log_start = log_path.stat().st_size if log_path is not None and log_path.exists() else None
         screens = self._terminal_screens()
+        actions = self.app.actions if isinstance(getattr(self.app, "actions", None), list) else None
+        actions_before = len(actions) if actions is not None else 0
         before = self._main_thread_wakes()
         window = 1.0 * q.SLOW_FACTOR
         # What the wakes were: the main thread's wait channel and syscall sampled
@@ -1880,6 +1882,11 @@ class IdleOracle:
         # that is output, not an idle app (soak 25e55e70072f, a loop echoing a line
         # every 10 ms between the app's idle points). The next window measures again.
         if screens is not None and self._terminal_screens() != screens:
+            return []
+        # Likewise a file the external churn rewrote in the window: the tree and
+        # the git status repaint what changed on disk, four times a second at the
+        # churn's pace (soak 25e55e70072f on 9c39ef987, 23 frames in the window).
+        if actions is not None and any("churn" in row or "external" in row for row in actions[actions_before:]):
             return []
         rate = (after - before) / window
         logged: list[str] = []

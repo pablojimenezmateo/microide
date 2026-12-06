@@ -1089,7 +1089,7 @@ class LivenessTests(unittest.TestCase):
 class IdleOracleCheckTests(unittest.TestCase):
     """IdleOracle.check: the wake rate over a settled window, and what it saw."""
 
-    def run_window(self, wakes, logged=(), samples=("do_poll poll",)):
+    def run_window(self, wakes, logged=(), samples=("do_poll poll",), churn=False):
         directory = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(directory, ignore_errors=True))
         log = directory / "app.log"
@@ -1097,11 +1097,14 @@ class IdleOracleCheckTests(unittest.TestCase):
         app = mock.Mock()
         app.log_path = log
         app.ui.return_value = {"elements": []}
+        app.actions = []
         oracle = monkey_oracles.IdleOracle(app)
         counts = iter(wakes)
         sampled = iter(samples * 1000)
 
         def sample():
+            if churn and not app.actions:
+                app.actions.append({"churn": "CLAUDE.md", "counter": 143})
             if logged and log.read_text() == "before the window\n":
                 with open(log, "a") as out:
                     out.write("".join(line + "\n" for line in logged))
@@ -1157,6 +1160,12 @@ class IdleOracleCheckTests(unittest.TestCase):
         with mock.patch.object(monkey_oracles.IdleOracle, "_query_terminals", side_effect=lambda: next(screens)):
             oracle, found = self.run_window([0, 2], logged=[self.FRAME] * 3)
         self.assertEqual(found, [], "soak 25e55e70072f: a loop echoing a line every 10 ms is output, not idle")
+        self.assertFalse(oracle.reported, "the next settled window is measured again")
+
+    def test_frames_the_external_churn_paints_are_not_idle(self):
+        oracle, found = self.run_window([0, 2], logged=[self.FRAME], churn=True)
+        self.assertEqual(found, [], "soak 25e55e70072f on 9c39ef987: the churn rewrote a file every 250 ms "
+                                    "through the window, and the tree repainted each")
         self.assertFalse(oracle.reported, "the next settled window is measured again")
 
     def test_an_idle_app_that_keeps_painting_is_a_finding_of_its_own(self):
