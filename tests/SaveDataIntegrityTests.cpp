@@ -222,6 +222,46 @@ void TestSaveLineEndingOverrideRewritesEndings() {
          "an explicit CRLF save override must rewrite LF endings to CRLF on disk");
 }
 
+void TestAnUndoNeverCallsABufferCleanInEndingsTheSaveDidNotWrite() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path path = temp_dir.path() / "lf.txt";
+  WriteFile(path, "a\nb\n");
+
+  TextViewport viewport;
+  Expect(viewport.OpenFile(path), "opening the LF file should succeed");
+  Expect(viewport.SetLineEnding(microide::util::LineEnding::CRLF), "convert to CRLF");
+  Expect(viewport.Undo(), "undo the conversion");
+  viewport.SetSaveLineEnding(microide::util::LineEnding::CRLF);
+  Expect(viewport.Save(microide::project::LocalFileWriteGate()), "save with a CRLF override");
+  Expect(ReadFile(path) == "a\r\nb\r\n", "the save wrote CRLF");
+  std::string failures;
+  const auto check = [&](const char* step) {
+    if (!viewport.dirty() && viewport.SerializeDocumentText() != ReadFile(path)) {
+      failures += std::string(" [after ") + step + " the buffer is clean but holds " +
+                  (viewport.line_ending() == microide::util::LineEnding::LF ? "LF" : "CRLF") + "]";
+    }
+  };
+  for (int i = 0; i < 2; ++i) {
+    if (viewport.Redo()) {
+      check("redo");
+    }
+  }
+  for (int i = 0; i < 3; ++i) {
+    if (viewport.Undo()) {
+      check("undo");
+    }
+  }
+  for (int i = 0; i < 3; ++i) {
+    if (viewport.Redo()) {
+      check("redo");
+    }
+  }
+  Expect(failures.empty(),
+         "a save that converts the line endings leaves no undo position marked clean in other endings "
+         "(soak 88696b6b00ac):" +
+             failures);
+}
+
 void TestSavePreservesTrailingNewlinePresence() {
   TemporaryDirectory temp_dir;
 
@@ -528,6 +568,8 @@ void RegisterSaveDataIntegrityTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SaveDataIntegrity/AtomicSaveReplacesInodeAndBreaksHardlink",
           TestAtomicSaveReplacesInodeAndBreaksHardlink);
   AddTest(tests, "SaveDataIntegrity/ReloadResetsUndoHistory", TestReloadResetsUndoHistory);
+  AddTest(tests, "SaveDataIntegrity/AnUndoNeverCallsABufferCleanInEndingsTheSaveDidNotWrite",
+          TestAnUndoNeverCallsABufferCleanInEndingsTheSaveDidNotWrite);
   AddTest(tests, "SaveDataIntegrity/GitDiscardRestoresExactCommittedBytes",
           TestGitDiscardRestoresExactCommittedBytes);
   AddTest(tests, "SaveDataIntegrity/GitDiscardAllRestoresEveryFile",

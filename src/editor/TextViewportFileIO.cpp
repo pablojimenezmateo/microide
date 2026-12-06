@@ -357,8 +357,10 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
     }
     return false;
   }
-  document_->line_ending = prepared.line_ending;
   const bool unchanged = content_revision() == prepared.content_revision;
+  const bool converts_endings = document_->line_ending != prepared.line_ending;
+  const bool history_holds_endings = !converts_endings || (unchanged && SetLineEnding(prepared.line_ending));
+  document_->line_ending = prepared.line_ending;
   if (unchanged && written.normalized.has_value()) {
     const ViewState pre_normalize_view = CaptureViewState();
     ReplaceLines(0, document_->lines.size(), std::move(*written.normalized), true);
@@ -370,8 +372,12 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
   if (unchanged) {
     document_->mixed_line_endings = false;
     document_->dirty = false;
-    document_->undo_history.MarkSaved();
-  } else if (written.normalized.has_value()) {
+    if (history_holds_endings) {
+      document_->undo_history.MarkSaved();
+    } else {
+      document_->undo_history.MarkNoPositionSaved();
+    }
+  } else if (written.normalized.has_value() || !history_holds_endings) {
     document_->undo_history.MarkNoPositionSaved();
   } else {
     document_->undo_history.MarkSavedAt(prepared.save_point);
