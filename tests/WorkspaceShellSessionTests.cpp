@@ -1514,54 +1514,44 @@ void TestWorkspaceShellCrashSafetyFlushPersistsUnsavedContent() {
 
 void TestWorkspaceShellCrashSafetyRestoresABufferOpenedThroughASymlinkedFolder() {
   for (const bool link_first : {true, false}) {
-    for (const bool dirty_via_link : {true, false}) {
-      TemporaryDirectory temp_dir;
-      const std::filesystem::path root = temp_dir.path() / "project";
-      WriteFile(root / "weird" / "rtl.txt", "alpha\nbeta\n");
-      std::filesystem::create_directory_symlink(".", root / "weird" / "loop");
-      const std::filesystem::path through_link = root / "weird" / "loop" / "rtl.txt";
-      const std::filesystem::path direct = root / "weird" / "rtl.txt";
-      const std::filesystem::path first = link_first ? through_link : direct;
-      const std::filesystem::path second = link_first ? direct : through_link;
-      const std::filesystem::path dirty_path = dirty_via_link ? through_link : direct;
-      const std::string what = std::string(link_first ? "link opened first" : "direct opened first") +
-                               (dirty_via_link ? ", edited through the link" : ", edited directly");
-      const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
-      const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
-      std::filesystem::create_directories(temp_dir.path() / "home");
-      std::filesystem::create_directories(xdg_state_home);
-      std::filesystem::create_directories(xdg_config_home);
-      ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-      ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
-      {
-        WorkspaceShell shell;
-        WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-        WorkspaceShellTestAccess::OpenFile(shell, first);
-        WorkspaceShellTestAccess::OpenFileInNewTab(shell, second);
-        WorkspaceShellTestAccess::ActivateTab(shell, dirty_path == first ? 0 : 1);
-        auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
-        editor.MoveCursorTo(1, 0);
-        Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "the fixture takes text input");
-        Expect(editor.dirty(), what + ": the buffer is dirty before the flush");
-        WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
-      }
-      WorkspaceShell restored;
-      WorkspaceShellTestAccess::SetProjectRoot(restored, root);
-      Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), what + ": restore succeeds");
-      bool found_dirty = false;
-      std::string seen;
-      for (std::size_t tab = 0; tab < 2; ++tab) {
-        WorkspaceShellTestAccess::ActivateTab(restored, tab);
-        const auto& view = WorkspaceShellTestAccess::ActiveEditor(restored);
-        seen += view.path().filename().string() + (view.path() == through_link ? "(link)" : "") +
-                (view.dirty() ? " dirty " : " clean ") +
-                (view.lines().size() >= 2 ? std::string(view.lines()[1]) : std::string("-")) + "; ";
-        found_dirty = found_dirty || (view.dirty() && view.path() == dirty_path && view.lines().size() >= 2 &&
-                                      view.lines()[1] == "unsaved beta");
-      }
-      Expect(found_dirty, what + ": the unsaved edit comes back, dirty, under the path it was made in (" +
-                              seen + ")");
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path root = temp_dir.path() / "project";
+    WriteFile(root / "weird" / "rtl.txt", "alpha\nbeta\n");
+    std::filesystem::create_directory_symlink(".", root / "weird" / "loop");
+    const std::filesystem::path through_link = root / "weird" / "loop" / "rtl.txt";
+    const std::filesystem::path direct = root / "weird" / "rtl.txt";
+    const std::filesystem::path first = link_first ? through_link : direct;
+    const std::filesystem::path second = link_first ? direct : through_link;
+    const std::string what = link_first ? "link opened first" : "direct opened first";
+    const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+    const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+    std::filesystem::create_directories(temp_dir.path() / "home");
+    std::filesystem::create_directories(xdg_state_home);
+    std::filesystem::create_directories(xdg_config_home);
+    ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+    ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+    {
+      WorkspaceShell shell;
+      WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+      WorkspaceShellTestAccess::OpenFile(shell, first);
+      WorkspaceShellTestAccess::OpenFileInNewTab(shell, second);
+      Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1,
+             what + ": the other path to the same file joins the open tab");
+      auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+      editor.MoveCursorTo(1, 0);
+      Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "the fixture takes text input");
+      Expect(editor.dirty(), what + ": the buffer is dirty before the flush");
+      WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
     }
+    WorkspaceShell restored;
+    WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+    Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), what + ": restore succeeds");
+    WorkspaceShellTestAccess::ActivateTab(restored, 0);
+    const auto& view = WorkspaceShellTestAccess::ActiveEditor(restored);
+    const std::string seen = view.path().string() + (view.dirty() ? " dirty " : " clean ") +
+                             (view.lines().size() >= 2 ? std::string(view.lines()[1]) : std::string("-"));
+    Expect(view.dirty() && view.path() == first && view.lines().size() >= 2 && view.lines()[1] == "unsaved beta",
+           what + ": the unsaved edit comes back, dirty, under the path it was made in (" + seen + ")");
   }
 }
 
@@ -2146,6 +2136,32 @@ void TestWorkspaceShellRestoreSessionRejoinsTheSplitPanesOfAnUntitledBuffer() {
   Expect(left.path().empty() && left.dirty(), "the left pane shows the unsaved buffer");
   Expect(left.SharesDocumentWith(right),
          "both panes come back on ONE buffer, as they were before the kill");
+}
+
+void TestWorkspaceShellAFileOpenedThroughALinkJoinsTheBufferItsTargetHolds() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path target = root / "crlf.txt";
+  const std::filesystem::path link = root / "link-to-crlf.txt";
+  WriteFile(target, "first\r\n");
+  std::filesystem::create_symlink("crlf.txt", link);
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, target);
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "an unsaved edit in the target's tab");
+  WorkspaceShellTestAccess::OpenFile(shell, link);
+  const auto& group = WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group();
+  Expect(group.open_tabs.size() == 1,
+         "opening the link focuses the tab that holds its target, not a second buffer of the same file whose "
+         "save would overwrite the first (soak 44f627613868), got " +
+             std::to_string(group.open_tabs.size()) + " tabs");
+  const editor::TextViewport& shown = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(shown.lines().LineView(0) == "unsaved first",
+         "so it shows the unsaved edit, got " + std::string(shown.lines().LineView(0)));
 }
 
 void TestWorkspaceShellAReopenedEditorJoinsTheBufferItsDiffHolds() {
@@ -4441,6 +4457,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionKeepsAnUntitledBuffersNumber);
   AddTest(tests, "WorkspaceShell/RestoreSessionRejoinsTheSplitPanesOfAnUntitledBuffer",
           TestWorkspaceShellRestoreSessionRejoinsTheSplitPanesOfAnUntitledBuffer);
+  AddTest(tests, "WorkspaceShell/AFileOpenedThroughALinkJoinsTheBufferItsTargetHolds",
+          TestWorkspaceShellAFileOpenedThroughALinkJoinsTheBufferItsTargetHolds);
   AddTest(tests, "WorkspaceShell/AReopenedEditorJoinsTheBufferItsDiffHolds",
           TestWorkspaceShellAReopenedEditorJoinsTheBufferItsDiffHolds);
   AddTest(tests, "WorkspaceShell/RestoreSessionRejoinsADiffWithItsEditorTabsBuffer",

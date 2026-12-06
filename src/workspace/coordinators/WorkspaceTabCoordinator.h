@@ -123,6 +123,7 @@ class TabCoordinator {
   const editor::TextViewport* FindOpenEditorViewOfPath(
       const std::filesystem::path& normalized_path) const;
   bool OpenEditorViewForPath(const std::filesystem::path& path, editor::TextViewport& view) const;
+  [[nodiscard]] std::filesystem::path PathOfOpenFile(const std::filesystem::path& path) const;
   static constexpr std::uintmax_t kAsyncOpenThresholdBytes = 4ull * 1024 * 1024;
   [[nodiscard]] bool ShouldOpenOffThread(const std::filesystem::path& normalized_path) const;
   [[nodiscard]] std::uint64_t BeginOffThreadOpen(const std::filesystem::path& normalized_path,

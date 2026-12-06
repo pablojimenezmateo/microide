@@ -832,7 +832,7 @@ void WorkspaceShell::OpenFile(const std::filesystem::path& path) {
 void WorkspaceShell::OpenFileAtLocation(const std::filesystem::path& path,
                                         std::size_t line,
                                         std::size_t column) {
-  const std::filesystem::path normalized_path = path.lexically_normal();
+  const std::filesystem::path normalized_path = MakeEditorTabService().PathOfOpenFile(path);
   OpenFile(path);
 
   editor::TextViewport* viewport = ActiveEditorViewport();

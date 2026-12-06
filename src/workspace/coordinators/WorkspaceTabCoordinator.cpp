@@ -475,6 +475,28 @@ const editor::TextViewport* TabCoordinator::FindOpenEditorViewOfPath(
   return LiveBufferViewOfPath(state_.editor_groups, normalized_path);
 }
 
+std::filesystem::path TabCoordinator::PathOfOpenFile(const std::filesystem::path& path) const {
+  const std::filesystem::path normalized_path = path.lexically_normal();
+  if (normalized_path.empty() || FindOpenEditorViewOfPath(normalized_path) != nullptr) {
+    return normalized_path;
+  }
+  const std::filesystem::path real_path = util::ResolveRealPath(normalized_path);
+  for (const EditorGroup& group : state_.editor_groups) {
+    for (const TabEntry& tab : group.open_tabs) {
+      const editor::TextViewport* loaded = LoadedBufferViewOf(tab);
+      if (loaded == nullptr || loaded->path().empty()) {
+        continue;
+      }
+      const std::filesystem::path& loaded_real =
+          loaded->real_path().empty() ? loaded->path() : loaded->real_path();
+      if (util::SameAsNormalizedPath(loaded_real, real_path)) {
+        return loaded->path();
+      }
+    }
+  }
+  return normalized_path;
+}
+
 bool TabCoordinator::OpenEditorViewForPath(const std::filesystem::path& path,
                                            editor::TextViewport& view) const {
   const std::filesystem::path normalized_path = path.lexically_normal();
@@ -522,7 +544,7 @@ bool TabCoordinator::OpenFileInNewTab(const std::filesystem::path& path) {
   if (state_.root.empty()) {
     return false;
   }
-  const std::filesystem::path normalized_path = path.lexically_normal();
+  const std::filesystem::path normalized_path = PathOfOpenFile(path);
 
   auto existing = std::find_if(state_.focused_group().open_tabs.begin(), state_.focused_group().open_tabs.end(),
                                [&](const TabEntry& tab) {
@@ -594,7 +616,7 @@ bool TabCoordinator::ReopenEditor(DeferredTabHandle view) {
   if (state_.root.empty() || view.path.empty()) {
     return false;
   }
-  view.path = view.path.lexically_normal();
+  view.path = PathOfOpenFile(view.path);
   EditorGroup& group = state_.focused_group();
   const auto existing = std::find_if(group.open_tabs.begin(), group.open_tabs.end(),
                                      [&](const TabEntry& tab) {
