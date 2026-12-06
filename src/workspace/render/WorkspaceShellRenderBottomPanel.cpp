@@ -364,19 +364,11 @@ void PaintBottomPanelOutputBody(SDL_Renderer* renderer, const PreparedFrameState
                  theme.surface_background, visible_code);
       continue;
     }
-    float run_x = row.text_x + prefix_width;
-    for (std::size_t start = 0; start < visible_code.size();) {
-      const editor::SyntaxTokenKind kind = row.highlighted->tokens[start];
-      std::size_t end = start + 1;
-      while (end < visible_code.size() && row.highlighted->tokens[end] == kind) {
-        ++end;
-      }
-      const std::string_view segment(visible_code.data() + start, end - start);
-      text_renderer.DrawString(renderer, run_x, y,
-                               editor::SyntaxTokenColor(theme, kind, theme.text_secondary), segment);
-      run_x += text_renderer.MeasureWidth(segment);
-      start = end;
-    }
+    thread_local editor::DecoratedTextRow code_runs;
+    code_runs.runs.clear();
+    editor::AppendVisibleSyntaxTextRuns(code_runs, text_renderer, theme, row.text_x + prefix_width, y, visible_code, 0,
+                                        visible_code.size(), theme.text_secondary, row.highlighted->tokens);
+    text_renderer.DrawRuns(renderer, code_runs.runs.data(), code_runs.runs.size());
   }
   if (!body.hint.empty()) {
     const render::PaintElement element(renderer, body.hint_rect, "output-hint");

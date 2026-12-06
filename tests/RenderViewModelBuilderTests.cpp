@@ -27,6 +27,7 @@
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/render/BottomPanelOutputPaint.h"
 
 #include <filesystem>
 #include <fstream>
@@ -1368,6 +1369,44 @@ void TestSettingsOverlayFontPickerStaysInsideAShortOverlay() {
 }
 
 
+void TestAnOutputSnippetRowDrawsItsHighlightedCodeInsideItself() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(600, 40);
+  TextRenderer text_renderer;
+  const render::Theme theme{};
+  std::string code;
+  editor::HighlightedLine highlighted;
+  for (int i = 0; i < 20; ++i) {
+    code += "\xC3\xA9";
+    highlighted.tokens.push_back(editor::SyntaxTokenKind::Keyword);
+    highlighted.tokens.push_back(editor::SyntaxTokenKind::String);
+  }
+  const std::string prefix = "  1 | ";
+  const float text_width = text_renderer.MeasureWidth(prefix + code);
+  workspace::PreparedFrameState frame;
+  frame.output_body.visible = true;
+  frame.output_body.rows.push_back(workspace::PreparedFrameState::OutputRowPaint{
+      .rect = SDL_FRect{0.0f, 10.0f, 4.0f + text_width, text_renderer.LineHeight()},
+      .text_x = 4.0f,
+      .text_width = text_width,
+      .snippet = true,
+      .prefix = prefix,
+      .code = code,
+      .highlighted = &highlighted,
+  });
+  const bool was = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  workspace::PaintBottomPanelOutputBody(canvas.renderer(), frame, theme, text_renderer);
+  const auto overruns = render::TakePaintOverruns();
+  render::SetPaintOverrunRecording(was);
+  Expect(overruns.empty(),
+         "a token boundary inside a UTF-8 character does not split it into runs wider than the row (soak "
+         "1560e1aa200d), drew to x " +
+             (overruns.empty() ? std::string("-")
+                               : std::to_string(overruns.front().draw_rect.x + overruns.front().draw_rect.w)));
+}
+
 void TestAStripTabNeverDrawsOutsideItself() {
   using namespace microide::workspace::detail;
   EnsureDummySdlVideoInitialized();
@@ -1887,6 +1926,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayFontPickerStaysInsideAShortOverlay",
           TestSettingsOverlayFontPickerStaysInsideAShortOverlay);
+  AddTest(tests, "RenderViewModelBuilder/AnOutputSnippetRowDrawsItsHighlightedCodeInsideItself",
+          TestAnOutputSnippetRowDrawsItsHighlightedCodeInsideItself);
   AddTest(tests, "RenderViewModelBuilder/AStripTabNeverDrawsOutsideItself", TestAStripTabNeverDrawsOutsideItself);
   AddTest(tests, "RenderViewModelBuilder/AShortStripTabDrawsNothingOutsideItself",
           TestAShortStripTabDrawsNothingOutsideItself);
