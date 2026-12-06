@@ -2996,6 +2996,27 @@ void TestWorkspaceShellCompareSyntaxCatchUpSchedulesTheNextFrame() {
   Expect(frames < 16, "the catch-up stops asking for frames once it has caught up");
 }
 
+void TestCompareCollapsedBarButtonsHoldTheirLabelsAtAZoomedFont() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 160);
+  render::TextRenderer text_renderer;
+  text_renderer.EnsureInitialized(canvas.renderer());
+  const float base_line_height = text_renderer.LineHeight();
+  text_renderer.SetFontPointSize(28.0f);
+  Expect(text_renderer.LineHeight() > base_line_height, "the editor font zooms in");
+  const float line_height = text_renderer.LineHeight();
+  const SDL_FRect row{100.0f, 200.0f, 1600.0f, line_height};
+  const workspace::CollapsedContextActionRects rects =
+      workspace::BuildCollapsedContextActionRects(text_renderer, row, true, true);
+  for (const std::optional<SDL_FRect>& button : {rects.previous_rect, std::optional(rects.all_rect), rects.next_rect}) {
+    Expect(button.has_value() && button->h + render::kSnapEdgeNoise >= line_height &&
+               button->y >= row.y && button->y + button->h <= row.y + row.h,
+           "a button drawn in the " + std::to_string(line_height) + " px editor font holds its label inside the row: "
+               "button y=" + std::to_string(button ? button->y : -1.0f) + " h=" +
+               std::to_string(button ? button->h : -1.0f));
+  }
+}
+
 void TestCompareCollapsedBarButtonsStayInsideTheirRow() {
   render::TextRenderer text_renderer;
   for (const float row_height : {10.0f, 15.0f, 16.0f, 24.0f}) {
@@ -3798,6 +3819,8 @@ void TestWorkspaceShellCompareMultiCaretIsPainted() {
 void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsStayInsideTheirRow",
           TestCompareCollapsedBarButtonsStayInsideTheirRow);
+  AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsHoldTheirLabelsAtAZoomedFont",
+          TestCompareCollapsedBarButtonsHoldTheirLabelsAtAZoomedFont);
   AddTest(tests, "WorkspaceShell/IdenticalMergeOutputRewriteKeepsResolution",
           TestWorkspaceShellIdenticalMergeOutputRewriteKeepsResolution);
   AddTest(tests, "WorkspaceShell/RealMergeOutputEditDropsResolution",

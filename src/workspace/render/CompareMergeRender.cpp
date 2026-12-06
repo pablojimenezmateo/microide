@@ -23,8 +23,8 @@ float CompareButtonWidth(const render::TextRenderer& text_renderer, std::string_
   return std::max(48.0f, text_renderer.MeasureWidth(label) + kCompareButtonHorizontalPadding);
 }
 
-SDL_FRect CompareButtonInRow(float x, const SDL_FRect& row_rect, float width) {
-  const float height = std::min(kCompareButtonHeight, std::max(0.0f, row_rect.h));
+SDL_FRect CompareButtonInRow(float x, const SDL_FRect& row_rect, float width, float label_height) {
+  const float height = std::min(std::max(kCompareButtonHeight, label_height), std::max(0.0f, row_rect.h));
   return MakeRect(x, row_rect.y + std::floor((row_rect.h - height) * 0.5f), width, height);
 }
 
@@ -34,7 +34,7 @@ std::optional<SDL_FRect> CompareButtonRowPlacer::Place(std::string_view label) {
     return std::nullopt;
   }
   right -= width;
-  const SDL_FRect rect = CompareButtonInRow(right, row_rect, width);
+  const SDL_FRect rect = CompareButtonInRow(right, row_rect, width, text_renderer.LineHeight());
   right -= kCompareButtonGap;
   return rect;
 }

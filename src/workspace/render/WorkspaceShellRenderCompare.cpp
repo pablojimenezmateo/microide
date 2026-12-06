@@ -157,7 +157,7 @@ struct CompareControlPainter {
   }
 };
 
-void PaintCompareSummaryRow(const CompareControlPainter& control_painter, render::TextRenderer& ui_text,
+void PaintCompareSummaryRow(const CompareControlPainter& control_painter,
                             const SDL_FRect& rect, const CompareSurfaceLayout& surface,
                             const CompareControlGeometry& control_geometry, float content_width,
                             const compare::ComparePresentationRow* presentation_row, std::size_t presentation_index,
@@ -186,7 +186,7 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter, render
       text.DrawStringOn(renderer, caption_x, y, theme.accent, block_fill, caption);
       text.DrawStringOn(
           renderer, caption_x + caption_width, y, theme.text_primary, block_fill,
-          ui_text.TruncateToWidthEphemeralView(presentation_row->summary_text, text_limit - caption_x - caption_width));
+          text.TruncateToWidthEphemeralView(presentation_row->summary_text, text_limit - caption_x - caption_width));
     }
     control_painter.DrawButton(
         note.edit, kCompareNoteEditLabel,
@@ -225,15 +225,15 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter, render
                                  hovered_action(CompareHoverKind::CollapsedContextNextAction), selected);
     }
     text.DrawString(renderer, summary_x, y, selected ? theme.text_primary : theme.text_secondary,
-                    ui_text.TruncateToWidthEphemeralView(summary, summary_width));
+                    text.TruncateToWidthEphemeralView(summary, summary_width));
   } else {
     text.DrawString(renderer, surface.left_x + surface.gutter_width, y,
                     selected ? theme.text_primary : theme.text_muted,
-                    ui_text.TruncateToWidthEphemeralView(summary, summary_width));
+                    text.TruncateToWidthEphemeralView(summary, summary_width));
   }
 }
 
-void PaintCompareHeader(const CompareControlPainter& control_painter, render::TextRenderer& ui_text,
+void PaintCompareHeader(const CompareControlPainter& control_painter,
                         const SDL_FRect& rect, const CompareSurfaceLayout& surface,
                         const CompareControlGeometry& control_geometry) {
   SDL_Renderer* const renderer = control_painter.renderer;
@@ -250,7 +250,7 @@ void PaintCompareHeader(const CompareControlPainter& control_painter, render::Te
   const float summary_width = std::max(0.0f, (show_hint ? hint_x - 14.0f : header.text_right_edge) - summary_x);
   if (!compare_tab->review_header.summary_line.empty()) {
     text.DrawString(renderer, summary_x, surface.review_summary_y, theme.text_primary,
-                    ui_text.TruncateToWidthEphemeralView(compare_tab->review_header.summary_line, summary_width));
+                    text.TruncateToWidthEphemeralView(compare_tab->review_header.summary_line, summary_width));
   }
   if (show_hint) {
     text.DrawString(renderer, hint_x, surface.review_summary_y, theme.text_muted, kShortcutHint);
@@ -446,7 +446,7 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
   const CompareControlGeometry control_geometry = MakeCompareControlGeometry(rect, surface);
   const CompareControlPainter control_painter{
       .renderer = renderer, .theme = theme_, .text = editor_text_renderer_, .compare_tab = *compare_tab};
-  PaintCompareHeader(control_painter, text_renderer_, rect, surface, control_geometry);
+  PaintCompareHeader(control_painter, rect, surface, control_geometry);
   editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, surface.header_y,
                             theme_.text_secondary,
                             TruncateLabelView(compare_tab->left_label, surface.left_width - 8.0f));
@@ -515,7 +515,7 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
     const float y = surface.rows_y + static_cast<float>(row) * surface.line_height;
     const bool selected = presentation_index == compare_tab->selected_row;
     if (presentation_row->kind != compare::ComparePresentationRowKind::Model) {
-      PaintCompareSummaryRow(control_painter, text_renderer_, rect, surface, control_geometry, content_width,
+      PaintCompareSummaryRow(control_painter, rect, surface, control_geometry, content_width,
                              presentation_row, presentation_index, row, y, selected);
       continue;
     }
