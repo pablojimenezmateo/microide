@@ -1864,9 +1864,11 @@ def check_binary(meta: dict[str, Any], state: dict[str, Any]) -> tuple[str | Non
     return None, ""
 
 
-def check_finding(sig: str, state: dict[str, Any], log) -> None:
+def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None, jobs: int = 3) -> None:
     """Replays a new finding three times for its rate; minimizes a deterministic
-    one. Runs as a job of the runner (it holds three displays at once)."""
+    one. Runs as a job of the runner (it holds three displays at once). By hand
+    (`check SIG --runs N --jobs J`) a rare finding gets as many replays, as wide,
+    as the machine has room for."""
     bundle = FINDINGS / sig
     replay = bundle / "replay.json"
     meta_path = bundle / "meta.json"
@@ -1882,8 +1884,8 @@ def check_finding(sig: str, state: dict[str, Any], log) -> None:
     env = {**os.environ, **pace_env(meta.get("slow", 1), meta.get("build", "default"))}
     minimize = [sys.executable, str(driver_root(state) / "tools" / "soak" / "minimize.py"), str(replay),
                 "--signature", sig, "--binary", binary, "--out", str(bundle)]
-    runs = check_runs(meta["finding"])
-    result = subprocess.run(["nice", "-n", "19", *minimize, "--check-only", "--runs", str(runs), "--jobs", "3"],
+    runs = runs or check_runs(meta["finding"])
+    result = subprocess.run(["nice", "-n", "19", *minimize, "--check-only", "--runs", str(runs), "--jobs", str(jobs)],
                             capture_output=True, text=True, env=env, timeout=5400)
     report: dict[str, Any] = {}
     for line in result.stdout.splitlines():
@@ -3379,7 +3381,7 @@ def cmd_ledger(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    check_finding(args.sig, load_state(), print)
+    check_finding(args.sig, load_state(), print, runs=args.runs, jobs=args.jobs)
     return 0
 
 
@@ -3482,6 +3484,8 @@ def main() -> int:
     sub.add_parser("resume", help="lift a phase pause (never a containment one)")
     check = sub.add_parser("check", help="measure a finding's reproduction rate and minimize it")
     check.add_argument("sig")
+    check.add_argument("--runs", type=int, default=None, help="replays (default: the finding's tier decides)")
+    check.add_argument("--jobs", type=int, default=3, help="replays at once")
     verify = sub.add_parser("verify", help="replay a fixed finding on the current build and book the verdict")
     verify.add_argument("sig")
     hunt = sub.add_parser("hunt", help="replay a finding paced under rr until it shows, and keep the trace; "
