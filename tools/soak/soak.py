@@ -2842,15 +2842,19 @@ def drop_newest_recordings(entries: dict[str, Any], target: float) -> int:
     return dropped
 
 
+def runner_sources() -> list[Path]:
+    """The runner's own sources: tools/soak's modules and the tools/qa modules
+    `import soak` loads (test_job_health checks the list against them)."""
+    qa = REPO / "tools" / "qa"
+    return sorted([*(path for path in HERE.glob("*.py") if not path.name.startswith("test_")),
+                   *(qa / name for name in ("findings.py", "monkey_model.py", "recording.py", "app_bundle.py"))])
+
+
 def runner_code() -> str:
-    """A digest of the runner's own sources as they are on disk now (tools/soak's
-    modules, and tools/qa's findings and model it imports)."""
+    """A digest of the runner's sources as they are on disk now."""
     import hashlib
     digest = hashlib.sha1()
-    for path in sorted([*HERE.glob("*.py"), REPO / "tools" / "qa" / "findings.py",
-                        REPO / "tools" / "qa" / "monkey_model.py", REPO / "tools" / "qa" / "recording.py"]):
-        if path.name.startswith("test_"):
-            continue
+    for path in runner_sources():
         with contextlib.suppress(OSError):
             digest.update(path.name.encode() + b"\0" + path.read_bytes())
     return digest.hexdigest()[:16]

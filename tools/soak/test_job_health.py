@@ -3,6 +3,7 @@ reports too, and a cell dead at startup looked exactly like one."""
 import importlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -123,6 +124,19 @@ class RunnerHealthTests(unittest.TestCase):
         self.assertEqual(before, self.soak.runner_code())
         with mock.patch.object(self.soak, "HERE", Path(self.dir.name)):
             self.assertNotEqual(self.soak.runner_code(), before)
+
+    def test_the_digest_covers_every_driver_module_the_runner_loads(self):
+        # The runner imports tools/qa modules too: one left out of the digest
+        # changed the runner's behaviour without `health` saying it was stale.
+        loaded = subprocess.run(
+            [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import soak; "
+             "print('\\n'.join(sorted(m.__file__ for m in list(sys.modules.values()) "
+             "if getattr(m, '__file__', None))))", str(self.soak.HERE)],
+            capture_output=True, text=True, check=True).stdout.split()
+        qa = self.soak.REPO / "tools" / "qa"
+        driver = {Path(path).name for path in loaded if Path(path).parent == qa}
+        self.assertTrue(driver, "the runner loads tools/qa modules")
+        self.assertLessEqual(driver, {path.name for path in self.soak.runner_sources()})
 
     def test_run_directories_nobody_owns_are_counted(self):
         self.soak.save_state({"good": {}, "current": ["a/default/1x1@1"]})
