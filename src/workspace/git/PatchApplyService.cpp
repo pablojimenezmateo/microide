@@ -1,6 +1,8 @@
 #include "workspace/git/PatchApplyService.h"
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "compare/CompareReviewTypes.h"
@@ -20,6 +22,22 @@ using compare::CompareSemanticFileKind;
 using project::PatchApplyResult;
 using project::PatchApplyResultCategory;
 using project::PatchOperationKind;
+
+constexpr std::size_t kDiscardPreviewMaxBytes = 48u * 1024;
+
+std::string DiscardPreviewExcerpt(std::string_view patch) {
+  if (patch.size() <= kDiscardPreviewMaxBytes) {
+    return std::string(patch);
+  }
+  const std::size_t last_newline = patch.rfind('\n', kDiscardPreviewMaxBytes - 1);
+  const std::size_t cut = last_newline == std::string_view::npos ? kDiscardPreviewMaxBytes : last_newline + 1;
+  const std::string_view rest = patch.substr(cut);
+  const std::size_t more_lines =
+      static_cast<std::size_t>(std::count(rest.begin(), rest.end(), '\n')) + (rest.ends_with('\n') ? 0 : 1);
+  std::string excerpt(patch.substr(0, cut));
+  excerpt += "... " + std::to_string(more_lines) + " more lines of the patch\n";
+  return excerpt;
+}
 
 bool IsWorkingTreePatchTarget(const CompareTabState& compare_tab) {
   return compare_tab.review_mode == compare::CompareReviewMode::WorkingTree &&
@@ -342,7 +360,7 @@ bool PatchApplyService::ResolveAndPreviewDiscard(CompareTabState& compare_tab,
   };
   if (callbacks_.open_discard_preview_prompt != nullptr) {
     callbacks_.open_discard_preview_prompt(project::PatchApplyPreview{
-        .patch_text = pending_discard_->patch_text,
+        .patch_text = DiscardPreviewExcerpt(pending_discard_->patch_text),
         .summary = std::move(summary),
     });
   }

@@ -649,6 +649,55 @@ void TestPatchApplyRejectsIgnoreWhitespace() {
   executor.Shutdown();
 }
 
+void TestADiscardPreviewShowsABoundedExcerptOfAHugePatch() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  std::filesystem::create_directories(repo_path);
+  InitializeGitRepo(repo_path);
+  const auto file_path = repo_path / "huge.txt";
+  WriteFile(file_path, "first\n");
+  CommitAll(repo_path, "base", "base");
+  std::string grown = "first\n";
+  for (int i = 0; i < 20000; ++i) {
+    grown += "an added line of lorem ipsum dolor sit amet number " + std::to_string(i) + "\n";
+  }
+  WriteFile(file_path, grown);
+
+  microide::project::ProjectBackgroundExecutor executor;
+  microide::workspace::GitRepositoryService git_service(executor);
+  microide::workspace::PatchApplyService service(executor, git_service);
+  std::optional<microide::project::PatchApplyPreview> preview;
+  microide::workspace::PatchApplyService::Callbacks callbacks;
+  callbacks.current_repository_state = [&repo_path]() {
+    microide::project::GitRepositoryState state;
+    state.repository_root = repo_path;
+    state.repo_available = true;
+    return state;
+  };
+  callbacks.set_command_feedback = [](std::string_view) {};
+  callbacks.open_discard_preview_prompt = [&preview](microide::project::PatchApplyPreview shown) {
+    preview = std::move(shown);
+  };
+  service.SetCallbacks(std::move(callbacks));
+
+  microide::workspace::CompareTabState compare_tab;
+  compare_tab.path = file_path;
+  compare_tab.review_mode = microide::compare::CompareReviewMode::WorkingTree;
+  compare_tab.right_ref = "WORKTREE";
+  compare_tab.model = BuildCompareModel("first\n", grown);
+  compare_tab.selected_row = 1;
+  Expect(service.RequestDiscardHunkPreview(compare_tab), "the discard preview opens");
+  Expect(preview.has_value(), "the preview reaches the prompt");
+  if (preview.has_value()) {
+    Expect(preview->patch_text.size() <= 64u * 1024,
+           "the prompt shows an excerpt of a 20,000-line patch, not all " +
+               std::to_string(preview->patch_text.size()) + " bytes of it");
+    Expect(preview->patch_text.find("more lines") != std::string::npos,
+           "and says how much of the patch it leaves out");
+  }
+  executor.Shutdown();
+}
+
 void TestPatchApplyFinishingInTheBackgroundStaysWithItsProject() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "alpha";
@@ -1466,6 +1515,8 @@ void RegisterPatchApplyTests(std::vector<TestCase>& tests) {
   tests.push_back({"PatchApply/FinishingInTheBackgroundStaysWithItsProject",
                    TestPatchApplyFinishingInTheBackgroundStaysWithItsProject});
   tests.push_back({"PatchApply/RejectsIgnoreWhitespace", TestPatchApplyRejectsIgnoreWhitespace});
+  tests.push_back({"PatchApply/ADiscardPreviewShowsABoundedExcerptOfAHugePatch",
+                   TestADiscardPreviewShowsABoundedExcerptOfAHugePatch});
   tests.push_back({"PatchApply/UnstageMixedIndexWorktree",
                    TestPatchUnstageSelectedLinesWithStagedAndUnstagedChanges});
   tests.push_back({"PatchApply/StagePureInsertionNoContextApplies",
