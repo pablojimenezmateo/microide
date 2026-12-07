@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "support/ProjectSearchWait.h"
+#include "support/ProjectReloadWait.h"
 #include "TestSupportSdl.h"
 
 #include "util/PerformanceCounters.h"
@@ -64,12 +65,6 @@ bool ExecuteCommand(WorkspaceShell& shell, std::string_view command) {
 
 bool RunCommandLine(WorkspaceShell& shell, std::string_view command) {
   return WorkspaceShellTestAccess::ExecuteCommandLine(shell, std::string(command));
-}
-
-bool WaitForProjectReload(WorkspaceShell& shell, std::chrono::milliseconds timeout) {
-  return WaitUntil(
-      [&shell]() { return WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false); },
-      timeout, std::chrono::milliseconds(10));
 }
 
 bool WaitForForcedProjectChange(WorkspaceShell& shell, std::chrono::milliseconds timeout) {

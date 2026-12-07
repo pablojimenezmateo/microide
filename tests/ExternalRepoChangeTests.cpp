@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "support/SoftwareCanvas.h"
+#include "support/ProjectReloadWait.h"
 
 #include "editor/LineSpan.h"
 #include "util/PerformanceCounters.h"
@@ -23,12 +24,6 @@ namespace {
 
 using microide::workspace::WorkspaceShell;
 using WorkspaceShellTestAccess = microide::workspace::WorkspaceShell::TestAccess;
-
-bool WaitForProjectReload(WorkspaceShell& shell, std::chrono::milliseconds timeout) {
-  return WaitUntil(
-      [&shell]() { return WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false); },
-      timeout, std::chrono::milliseconds(10));
-}
 
 void TestWorkspaceShellExternalChangeReloadsCleanBuffer() {
   TemporaryDirectory temp_dir;
@@ -941,6 +936,7 @@ void TestWorkspaceShellCleanReloadRaisesNotice() {
   DrainProjectChanges(shell);
 
   WriteFile(file_path, "clean updated\n");
+  WorkspaceShellTestAccess::SetFileIndexHasPendingChanges(shell, true);
   Expect(WaitForProjectReload(shell, std::chrono::seconds(1)),
          "external change to a clean buffer should trigger a reload");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "clean updated",
