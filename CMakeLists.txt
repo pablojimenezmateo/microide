@@ -1052,7 +1052,10 @@ add_test(NAME microide_kernel_link_probe COMMAND microide_kernel_link_probe)
 # buffer-overrun.patch; dev-docs/platform/sdl-vulkan-constant-buffer-overrun.md).
 # 3000 alternating fills and texture copies, read back, through the SDL microide
 # links, on a private Xvfb. Needs Xvfb and a Vulkan device (lavapipe on the dev
-# PC); without either it reports itself skipped.
+# PC); without either it reports itself skipped. It turns LeakSanitizer off
+# (__lsan_is_turned_off): SDL unloads libX11 and the Vulkan driver at SDL_Quit,
+# and what their globals and threads held then reads as leaks in modules no
+# longer there to name or suppress.
 if(NOT MICROIDE_SERVER_ONLY)
   add_executable(microide_sdl_vulkan_probe tools/sdl/vulkan_constant_buffer_probe.cpp)
   target_link_libraries(microide_sdl_vulkan_probe PRIVATE ${MICROIDE_SDL3_TARGET})

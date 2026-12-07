@@ -6,13 +6,3 @@
 # the parse state for the process's lifetime (256 bytes, Ubuntu 26.04's
 # libfontconfig 2.17). It is a cache, not a leak that grows.
 leak:libfontconfig.so
-
-# libX11's own state behind SDL's X11 video init: the keyboard map and locale
-# (X11_InitKeyboard) and the resource database (X11_GetGlobalContentScale).
-# SDL loads libX11 at run time and unloads it at SDL_Quit, so what libX11's
-# globals held is unreferenced at exit. Only microide_sdl_vulkan_probe runs on
-# X11 under the asan lane; where a Vulkan driver keeps libX11 mapped (lavapipe),
-# nothing is reported. Matched by the SDL frame: the library frames below it are
-# an unloaded module by then.
-leak:X11_InitKeyboard
-leak:X11_GetGlobalContentScale

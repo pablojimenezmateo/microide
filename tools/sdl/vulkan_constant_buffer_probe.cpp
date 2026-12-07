@@ -30,6 +30,8 @@ Pixel ReadPixel(SDL_Surface* surface, const SDL_FRect& quad) {
 
 }
 
+extern "C" int __lsan_is_turned_off() { return 1; }
+
 int main() {
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     std::printf("skipped: no video: %s\n", SDL_GetError());
