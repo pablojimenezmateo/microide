@@ -163,11 +163,14 @@ struct ControlSocketServer::Impl {
   static void QueueLine(Connection& conn, std::string_view line) {
     std::lock_guard<std::mutex> lock(conn.out_mutex);
     const std::size_t pending = conn.write_buf.size() - conn.write_offset;
-    if (pending + line.size() + 1 > ControlSocketServer::kMaxWriteBufferBytes) {
+    const std::string notice = conn.events_dropped == 0 ? std::string() : DroppedEventsNotice(conn.events_dropped);
+    if (pending + notice.size() + line.size() + 1 > ControlSocketServer::kMaxWriteBufferBytes) {
       conn.write_overflow.store(true, std::memory_order_release);
       return;
     }
     CompactWriteBuffer(conn);
+    conn.write_buf.append(notice);
+    conn.events_dropped = 0;
     conn.write_buf.append(line);
     conn.write_buf.push_back('\n');
   }
@@ -175,10 +178,7 @@ struct ControlSocketServer::Impl {
   static void QueueEvent(Connection& conn, std::string_view line) {
     std::lock_guard<std::mutex> lock(conn.out_mutex);
     const std::size_t pending = conn.write_buf.size() - conn.write_offset;
-    const std::string notice = conn.events_dropped == 0
-                                   ? std::string()
-                                   : "{\"event\":\"eventsDropped\",\"count\":" +
-                                         std::to_string(conn.events_dropped) + "}\n";
+    const std::string notice = conn.events_dropped == 0 ? std::string() : DroppedEventsNotice(conn.events_dropped);
     if (pending + notice.size() + line.size() + 1 > ControlSocketServer::kMaxEventBufferBytes) {
       ++conn.events_dropped;
       return;
@@ -206,25 +206,35 @@ struct ControlSocketServer::Impl {
     }
   }
 
+  static std::string DroppedEventsNotice(std::size_t count) {
+    return "{\"event\":\"eventsDropped\",\"count\":" + std::to_string(count) + "}\n";
+  }
+
   bool FlushConnection(Connection& conn) {
     std::lock_guard<std::mutex> lock(conn.out_mutex);
-    while (conn.write_offset < conn.write_buf.size()) {
-      const ssize_t written =
-          ::send(conn.fd, conn.write_buf.data() + conn.write_offset,
-                 conn.write_buf.size() - conn.write_offset, MSG_NOSIGNAL);
-      if (written > 0) {
-        conn.write_offset += static_cast<std::size_t>(written);
-        continue;
+    while (true) {
+      while (conn.write_offset < conn.write_buf.size()) {
+        const ssize_t written =
+            ::send(conn.fd, conn.write_buf.data() + conn.write_offset,
+                   conn.write_buf.size() - conn.write_offset, MSG_NOSIGNAL);
+        if (written > 0) {
+          conn.write_offset += static_cast<std::size_t>(written);
+          continue;
+        }
+        if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+          CompactWriteBuffer(conn);
+          return true;
+        }
+        return false;
       }
-      if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-        CompactWriteBuffer(conn);
+      conn.write_buf.clear();
+      conn.write_offset = 0;
+      if (conn.events_dropped == 0) {
         return true;
       }
-      return false;
+      conn.write_buf = DroppedEventsNotice(conn.events_dropped);
+      conn.events_dropped = 0;
     }
-    conn.write_buf.clear();
-    conn.write_offset = 0;
-    return true;
   }
 
   void IoMain() {
