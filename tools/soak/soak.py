@@ -1629,7 +1629,11 @@ def reproduction_text(entry: ld.Entry) -> str:
         first = entry.divergence or {}
         text += (f" -- and {entry.replays_diverged} of them LEFT THE RUN'S PATH, first after action "
                  f"{first.get('action')} ({first.get('after')}): the run was in `{first.get('run')}`, the replay "
-                 f"in `{first.get('replay')}`. The record does not rebuild the run -- a gap in the harness "
+                 f"in `{first.get('replay')}`"
+                 + (f"; the focused buffer first differed after action {first['detail'].get('action')} "
+                    f"({first['detail'].get('after')}): the run's `{first['detail'].get('run')}`, the replay's "
+                    f"`{first['detail'].get('replay')}`" if isinstance(first.get("detail"), dict) else "")
+                 + ". The record does not rebuild the run -- a gap in the harness "
                  f"(tools/qa), not a property of the defect: look there first")
     elif verdict == "followed":
         text += (f" -- and {entry.replays_followed} of them followed the run's states to the end: the actions "

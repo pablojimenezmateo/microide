@@ -359,7 +359,10 @@ def summarize_runs(results: list[dict]) -> dict:
     return {"rate": hits / max(1, len(ran)) if ran else 0.0, "runs": len(results), "ran": len(ran),
             "followed": sum(1 for r in ran if (r.get("path") or {}).get("verdict") in ("followed", "wobbled")),
             "diverged": len(diverged),
-            "divergence": (diverged[0]["path"].get("first") if diverged else None),
+            "divergence": ({**(diverged[0]["path"].get("first") or {}),
+                            **({"detail": diverged[0]["path"]["first_detail"]}
+                               if diverged[0]["path"].get("first_detail") else {})}
+                           if diverged else None),
             "errors": sorted({r["error"] for r in results if r.get("error")})[:3],
             "others": sorted({other for r in results for other in r.get("others", [])})[:8]}
 

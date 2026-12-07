@@ -428,7 +428,8 @@ def replay_record(record: dict, binary: Path, out: Path, actions: list | None = 
 
         def follow(index: int, action: dict) -> None:
             divergence.see(index, action["s"],
-                           mm.state_signature(app.last_ui, app.last_buffer, app.last_editor), action)
+                           mm.state_signature(app.last_ui, app.last_buffer, app.last_editor), action,
+                           mm.path_detail(app.last_buffer))
         # Told apart from "ran to the end and showed nothing": a replay the
         # driver could not finish says nothing about the finding.
         app.replay_completed = False
@@ -463,9 +464,13 @@ def describe_divergence(summary: dict) -> str:
     if verdict == "followed":
         return f"followed the run through all {compared} recorded states"
     first = summary.get("first") or {}
-    return (f"{verdict}: {differed} of {compared} recorded states differ, first after action "
+    text = (f"{verdict}: {differed} of {compared} recorded states differ, first after action "
             f"{first.get('action')} ({first.get('after')}): the run was in `{first.get('run')}`, "
             f"the replay in `{first.get('replay')}`")
+    if detail := summary.get("first_detail"):
+        text += (f"; the focused buffer first differed after action {detail.get('action')} "
+                 f"({detail.get('after')}): the run's `{detail.get('run')}`, the replay's `{detail.get('replay')}`")
+    return text
 
 
 def cmd_replay(args: argparse.Namespace) -> int:

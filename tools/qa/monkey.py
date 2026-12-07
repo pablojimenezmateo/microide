@@ -2114,7 +2114,7 @@ class Monkey:
         reward = 1.0 if new_state else (0.5 if new_transition else 0.0)
         self.reward[source] = 0.9 * self.reward.get(source, 0.5) + 0.1 * reward
         self.state = after
-        self.trail.stamp(self.app.actions, after)
+        self.trail.stamp(self.app.actions, after, mm.path_detail(self.app.last_buffer))
 
     def _start_from_corpus(self, probability: float) -> None:
         if self.corpus.directory is None or self.rng.random() >= probability:

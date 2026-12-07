@@ -81,6 +81,22 @@ def state_signature(ui: dict[str, Any] | None, buffer: dict[str, Any] | None,
 SAME_STATE = "="
 
 
+def path_detail(buffer: dict[str, Any] | None) -> str:
+    """What the coarse state leaves out and a replay most often parts on: the
+    focused buffer's file, length, caret and scroll -- a double-click that
+    selected a word in the replay and nothing in the run (soak 366b10a6ddab)
+    had an identical state signature and input log up to it, the difference
+    being what text lay under the pointer. Kept beside the state (an action's
+    "d"), not in it: the coverage model's states stay as coarse as they are."""
+    if not buffer or not buffer.get("available"):
+        return "-"
+    cursors = buffer.get("cursors") or [{}]
+    caret = cursors[0]
+    name = str(buffer.get("path") or "").rsplit("/", 1)[-1] or "untitled"
+    return (f"{name}:{buffer.get('lineCount', '?')} caret {caret.get('line', '?')}:{caret.get('column', '?')}"
+            f" top {buffer.get('scrollLine', '?')}")
+
+
 class StateTrail:
     """The run's side of a replay's path check: stamps the state the app was in
     after each step onto the last action the step recorded (its "s"), as the
@@ -88,12 +104,16 @@ class StateTrail:
 
     def __init__(self) -> None:
         self.last: str | None = None
+        self.last_detail: str | None = None
 
-    def stamp(self, actions: list[dict[str, Any]], state: str) -> None:
+    def stamp(self, actions: list[dict[str, Any]], state: str, detail: str | None = None) -> None:
         if not actions or "s" in actions[-1]:
             return  # the step recorded nothing: its state stays on the row it is on
         actions[-1]["s"] = SAME_STATE if state == self.last else state
         self.last = state
+        if detail is not None:
+            actions[-1]["d"] = SAME_STATE if detail == self.last_detail else detail
+            self.last_detail = detail
 
 
 class Divergence:
@@ -113,15 +133,26 @@ class Divergence:
 
     def __init__(self) -> None:
         self.expected: str | None = None
+        self.expected_detail: str | None = None
         self.compared = 0
         self.differed = 0
         self.first: dict[str, Any] | None = None
+        self.first_detail: dict[str, Any] | None = None
 
     @staticmethod
     def _stable(state: str) -> str:
         return " ".join(part for part in state.split(" ") if not part.startswith("h="))
 
-    def see(self, index: int, recorded: str, actual: str, action: dict[str, Any] | None = None) -> None:
+    def see(self, index: int, recorded: str, actual: str, action: dict[str, Any] | None = None,
+            actual_detail: str | None = None) -> None:
+        recorded_detail = (action or {}).get("d")
+        if recorded_detail is not None and recorded_detail != SAME_STATE:
+            self.expected_detail = recorded_detail
+        if (self.first_detail is None and recorded_detail is not None and actual_detail is not None
+                and self.expected_detail is not None and actual_detail != self.expected_detail):
+            brief = {k: v for k, v in (action or {}).items() if k not in ("s", "d", "t")}
+            self.first_detail = {"action": index, "run": self.expected_detail, "replay": actual_detail,
+                                 "after": json.dumps(brief)[:160]}
         if recorded != SAME_STATE:
             self.expected = recorded
         if self.expected is None:
@@ -130,7 +161,7 @@ class Divergence:
         if self._stable(actual) != self._stable(self.expected):
             self.differed += 1
             if self.first is None:
-                brief = {k: v for k, v in (action or {}).items() if k not in ("s", "t")}
+                brief = {k: v for k, v in (action or {}).items() if k not in ("s", "d", "t")}
                 self.first = {"action": index, "run": self.expected, "replay": actual,
                               "after": json.dumps(brief)[:160]}
 
@@ -147,7 +178,8 @@ class Divergence:
 
     def summary(self) -> dict[str, Any]:
         return {"verdict": self.verdict(), "compared": self.compared, "differed": self.differed,
-                **({"first": self.first} if self.first else {})}
+                **({"first": self.first} if self.first else {}),
+                **({"first_detail": self.first_detail} if self.first_detail else {})}
 
 
 def action_key(action: dict[str, Any], element: dict[str, Any] | None = None) -> str:

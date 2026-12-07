@@ -87,6 +87,34 @@ class PathTests(unittest.TestCase):
         self.assertIn("compare-files", summary["first"]["after"])
         self.assertEqual(mm.Divergence().verdict(), "unknown")
 
+    def test_the_focused_buffer_is_stamped_beside_the_state_and_its_first_difference_kept(self):
+        # Soak 366b10a6ddab: the state and the input log agreed up to a double-click
+        # that selected a word in the replay and nothing in the run.
+        buffer = {"available": True, "path": "/p/src/main.cpp", "lineCount": 40, "scrollLine": 3,
+                  "cursors": [{"line": 7, "column": 2}]}
+        self.assertEqual(mm.path_detail(buffer), "main.cpp:40 caret 7:2 top 3")
+        self.assertEqual(mm.path_detail({"available": False}), "-")
+        trail, actions = mm.StateTrail(), [{"key": "a"}]
+        trail.stamp(actions, "f=editor", "main.cpp:40 caret 7:2 top 3")
+        actions.append({"key": "b"})
+        trail.stamp(actions, "f=editor", "main.cpp:40 caret 7:2 top 3")
+        actions.append({"key": "c"})
+        trail.stamp(actions, "f=editor", "main.cpp:40 caret 9:0 top 3")
+        self.assertEqual([a["d"] for a in actions],
+                         ["main.cpp:40 caret 7:2 top 3", mm.SAME_STATE, "main.cpp:40 caret 9:0 top 3"])
+        divergence = mm.Divergence()
+        divergence.see(0, actions[0]["s"], "f=editor", actions[0], "main.cpp:40 caret 7:2 top 3")
+        divergence.see(1, actions[1]["s"], "f=editor", actions[1], "main.cpp:41 caret 7:2 top 3")
+        divergence.see(2, actions[2]["s"], "f=editor", actions[2], "main.cpp:41 caret 9:0 top 3")
+        summary = divergence.summary()
+        self.assertEqual(summary["verdict"], "followed", "a buffer that differs does not make a replay diverge")
+        self.assertEqual((summary["first_detail"]["action"], summary["first_detail"]["run"],
+                          summary["first_detail"]["replay"]), (1, "main.cpp:40 caret 7:2 top 3",
+                                                               "main.cpp:41 caret 7:2 top 3"))
+        old = mm.Divergence()
+        old.see(0, "f=editor", "f=editor", {"key": "a"}, "main.cpp:41 caret 7:2 top 3")
+        self.assertNotIn("first_detail", old.summary(), "a record from before the stamps compares no buffer")
+
     def test_replay_calls_follow_only_for_checked_actions_that_carry_a_state(self):
         app, seen = FakeApp(), []
         actions = [{"key": "a", "s": "f=editor"}, {"key": "b"}, {"key": "c", "s": "="}]
