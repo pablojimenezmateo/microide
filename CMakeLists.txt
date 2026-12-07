@@ -1051,17 +1051,13 @@ add_test(NAME microide_kernel_link_probe COMMAND microide_kernel_link_probe)
 # 32 bytes past its 64 KiB uniform buffer (cmake/patches/sdl3-vulkan-constant-
 # buffer-overrun.patch; dev-docs/platform/sdl-vulkan-constant-buffer-overrun.md).
 # 3000 alternating fills and texture copies, read back, through the SDL microide
-# links. Needs an X display and a Vulkan device (lavapipe on the dev PC); without
-# either it reports itself skipped.
+# links, on a private Xvfb. Needs Xvfb and a Vulkan device (lavapipe on the dev
+# PC); without either it reports itself skipped.
 if(NOT MICROIDE_SERVER_ONLY)
   add_executable(microide_sdl_vulkan_probe tools/sdl/vulkan_constant_buffer_probe.cpp)
   target_link_libraries(microide_sdl_vulkan_probe PRIVATE ${MICROIDE_SDL3_TARGET})
-  find_program(MICROIDE_XVFB_RUN xvfb-run)
-  if(MICROIDE_XVFB_RUN)
-    add_test(NAME microide_sdl_vulkan_probe COMMAND ${MICROIDE_XVFB_RUN} -a $<TARGET_FILE:microide_sdl_vulkan_probe>)
-  else()
-    add_test(NAME microide_sdl_vulkan_probe COMMAND microide_sdl_vulkan_probe)
-  endif()
+  add_test(NAME microide_sdl_vulkan_probe
+           COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/sdl/with-xvfb.sh $<TARGET_FILE:microide_sdl_vulkan_probe>)
   set_tests_properties(microide_sdl_vulkan_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 endif()
 
