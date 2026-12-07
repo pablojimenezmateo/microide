@@ -81,14 +81,13 @@ void TestNarrowsInDevicePixelsAtAFractionalScale() {
 
   fill_red_under(SDL_Rect{0, 0, 200, 23}, SDL_Rect{0, 11, 50, 80});
   Expect(red(10, 34), "the outer clip's last device row is painted under the nested clip");
-  Expect(red(10, 16), "and the nested clip's first");
+  Expect(red(10, 17) && !red(10, 16), "and the nested clip's first, its edge (16.5) rounded to device row 17");
   Expect(!red(10, 35), "nothing past the outer clip (device row 35 on)");
   Expect(!red(10, 12), "nothing far above the nested clip");
   Expect(!red(80, 20), "nothing right of the nested clip (device column 75 on)");
 
   fill_red_under(SDL_Rect{0, 0, 200, 11}, SDL_Rect{0, 11, 50, 80});
-  Expect(red(10, 16), "the device row the two clips share is painted");
-  Expect(!red(10, 17), "and nothing past the outer clip");
+  Expect(!red(10, 16) && !red(10, 17), "clips that only touch share no device row: nothing is painted");
 
   fill_red_under(SDL_Rect{0, 46, 200, 28}, SDL_Rect{0, 27, 50, 30});
   Expect(!red(10, 68), "nothing above the outer clip (device row 69 on)");
@@ -135,6 +134,44 @@ void TestPartialAndFullFramesClipASurfaceAlikeAt125() {
     if (in_damage) {
       Expect((canvas.PixelAt(x, 60).r == 255) == full[static_cast<std::size_t>(x - 40)],
              "device column " + std::to_string(x) + " is painted as the full frame paints it");
+    }
+  }
+}
+
+void TestAPaneClipReachesNoFurtherThanThePane() {
+  EnsureDummySdlVideoInitialized();
+  for (const float scale : {0.75f, 1.25f, 1.8f}) {
+    const int logical_w = 400;
+    const int logical_h = 300;
+    const int device_w = static_cast<int>(std::lround(static_cast<float>(logical_w) * scale));
+    const int device_h = static_cast<int>(std::lround(static_cast<float>(logical_h) * scale));
+    SoftwareCanvas canvas(device_w, device_h);
+    SDL_Renderer* renderer = canvas.renderer();
+    Expect(SDL_SetRenderLogicalPresentation(renderer, logical_w, logical_h, SDL_LOGICAL_PRESENTATION_STRETCH),
+           "the canvas takes a logical presentation");
+    for (const float bottom : {201.0f, 202.5f, 203.0f}) {
+      const SDL_FRect pane{37.0f, 41.0f, 101.0f, bottom - 41.0f};
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+      SDL_RenderClear(renderer);
+      {
+        const render::ScopedRenderClip scope(renderer, pane);
+        SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+        const SDL_FRect beyond{0.0f, 0.0f, static_cast<float>(logical_w), static_cast<float>(logical_h)};
+        SDL_RenderFillRect(renderer, &beyond);
+      }
+      const int pane_right = static_cast<int>(std::ceil((pane.x + pane.w) * scale));
+      const int pane_bottom = static_cast<int>(std::ceil((pane.y + pane.h) * scale));
+      int outside = 0;
+      for (int y = 0; y < device_h; ++y) {
+        for (int x = 0; x < device_w; ++x) {
+          if (canvas.PixelAt(x, y).r == 255 && (x > pane_right || y > pane_bottom)) {
+            ++outside;
+          }
+        }
+      }
+      Expect(outside == 0, "at " + std::to_string(scale) + " a pane ending at " + std::to_string(bottom) +
+                               " paints " + std::to_string(outside) +
+                               " device pixel(s) more than one past its own edge");
     }
   }
 }
@@ -402,6 +439,8 @@ void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
           TestNarrowsInDevicePixelsAtAFractionalScale);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAtWideGrids",
           TestPartialAndFullFramesClipASurfaceAlikeAtWideGrids);
+  AddTest(tests, "ScopedRenderClip/APaneClipReachesNoFurtherThanThePane",
+          TestAPaneClipReachesNoFurtherThanThePane);
   AddTest(tests, "ScopedRenderClip/AFractionalPaneClipsAlikeUnderAnyDamage",
           TestAFractionalPaneClipsAlikeUnderAnyDamage);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAt125",

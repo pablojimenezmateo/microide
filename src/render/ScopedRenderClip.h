@@ -14,8 +14,7 @@ inline SDL_Rect AlignClipToDevicePixels(SDL_Renderer* renderer, const SDL_Rect& 
                                                 static_cast<float>(rect.w), static_cast<float>(rect.h)});
 }
 
-inline SDL_Rect NarrowToCurrentClip(SDL_Renderer* renderer, const SDL_Rect& requested) {
-  const SDL_Rect clip = AlignClipToDevicePixels(renderer, requested);
+inline SDL_Rect NarrowToCurrentClip(SDL_Renderer* renderer, const SDL_Rect& clip) {
   if (!SDL_RenderClipEnabled(renderer)) {
     return clip;
   }
