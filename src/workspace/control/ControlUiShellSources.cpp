@@ -507,9 +507,10 @@ void WorkspaceShell::ControlUiPanel(const WorkspaceLayout& layout, ControlUiElem
   AddOverflowChips(out, "panel-tabs",
                    tab_strip_service_.ComputeBottomPanelTabOverflowControls(
                        context_.current_project_state, header, mode, panel_tabs, output_channels_.Channels()));
-  if (terminal_find_service_.visible() && prepare_cached_bottom_panel_vm_.has_value() &&
-      prepare_cached_bottom_panel_vm_->find_visible) {
-    const FindWidgetLayout& fw = prepare_cached_bottom_panel_vm_->find.fw;
+  const FindWidgetLayout fw = terminal_find_service_.visible()
+                                  ? ComputeTerminalFindWidgetLayout(ActiveTerminalBodyRect(layout), layout)
+                                  : FindWidgetLayout{};
+  if (fw.widget.w > 0.0f && fw.widget.h > 0.0f) {
     AddControlUiElement(out, kField, "terminal-find/query", fw.search_field, terminal_find_service_.query().text());
     out.back().active = terminal_find_service_.focused();
     AddControlUiElement(out, kButton, "terminal-find/match-case", fw.toggle_buttons[0]);

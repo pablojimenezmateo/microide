@@ -3237,6 +3237,40 @@ void TestWorkspaceShellTerminalOutputRefreshesGitWhileAnIndexBatchLands() {
          "for an index batch");
 }
 
+void TestWorkspaceShellTheTerminalFindBarReportsTheLayoutTheWindowHasNow() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "README.md", "root\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 2048, 1152);
+  WorkspaceShellTestAccess::OpenTerminalViaService(shell);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "terminal-find needle"), "the terminal find bar opens");
+  SoftwareCanvas canvas(2048, 1152);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+
+  WorkspaceShellTestAccess::SetWindowSize(shell, 819, 774);
+  WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+  const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(shell);
+  const std::int64_t width = ui["window"]["width"].AsInt();
+  const std::int64_t height = ui["window"]["height"].AsInt();
+  bool found = false;
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    if (entry["name"].AsString() != "field:terminal-find/query") {
+      continue;
+    }
+    found = true;
+    const auto& r = entry["rect"].AsArray();
+    Expect(r[0].AsInt() >= 0 && r[1].AsInt() >= 0 && r[0].AsInt() + r[2].AsInt() <= width &&
+               r[1].AsInt() + r[3].AsInt() <= height,
+           "before the next frame, the find field is laid out in the " + std::to_string(width) + "x" +
+               std::to_string(height) + " window the query reports, not the one before the resize: " +
+               std::to_string(r[0].AsInt()) + "," + std::to_string(r[1].AsInt()) + " " +
+               std::to_string(r[2].AsInt()) + "x" + std::to_string(r[3].AsInt()));
+  }
+  Expect(found, "the find field is listed");
+}
+
 void TestWorkspaceShellTerminalRelaunchRestartsAnExitedPane() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -3315,6 +3349,8 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalBellMarksABackgroundTab);
   AddTest(tests, "WorkspaceShell/TerminalOutputRefreshesGitWhileAnIndexBatchLands",
           TestWorkspaceShellTerminalOutputRefreshesGitWhileAnIndexBatchLands);
+  AddTest(tests, "WorkspaceShell/TheTerminalFindBarReportsTheLayoutTheWindowHasNow",
+          TestWorkspaceShellTheTerminalFindBarReportsTheLayoutTheWindowHasNow);
   AddTest(tests, "WorkspaceShell/TerminalRelaunchRestartsAnExitedPane",
           TestWorkspaceShellTerminalRelaunchRestartsAnExitedPane);
   AddTest(tests, "WorkspaceShell/TerminalClosesFromTheCommandLine",
