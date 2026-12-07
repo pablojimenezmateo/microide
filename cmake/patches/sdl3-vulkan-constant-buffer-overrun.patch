@@ -1,0 +1,11 @@
+--- a/src/render/vulkan/SDL_render_vulkan.c
++++ b/src/render/vulkan/SDL_render_vulkan.c
+@@ -3823,7 +3823,7 @@
+         }
+ 
+         // If we have run out of size in this constant buffer, create another if needed
+-        if (rendererData->currentConstantBufferOffset >= SDL_VULKAN_CONSTANT_BUFFER_DEFAULT_SIZE) {
++        if (rendererData->currentConstantBufferOffset + (int32_t)sizeof(VULKAN_PixelShaderConstants) > SDL_VULKAN_CONSTANT_BUFFER_DEFAULT_SIZE) {
+             uint32_t newConstantBufferIndex = (rendererData->currentConstantBufferIndex + 1);
+             // We need a new constant buffer
+             if (newConstantBufferIndex >= rendererData->numConstantBuffers[rendererData->currentCommandBufferIndex]) {

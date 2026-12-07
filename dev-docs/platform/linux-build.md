@@ -1,7 +1,10 @@
 # Linux Build
 
-The supported Linux bring-up path is a recent Ubuntu/Debian with SDL3 and SDL3_ttf
-either available as distro packages or built from source.
+The supported Linux bring-up path is a recent Ubuntu/Debian. SDL3 and SDL3_ttf
+are not taken from the system: the configure step downloads pinned, hash-checked
+releases, applies `cmake/patches` (SDL bugs microide hits, such as
+[the Vulkan constant-buffer overrun](sdl-vulkan-constant-buffer-overrun.md)) and
+links them statically (`microide_add_sdl` in `CMakeLists.txt`).
 
 ## Nix (flakes)
 
@@ -16,7 +19,9 @@ nix flake check        # build microide_tests and run ctest headless
 ```
 
 `nix develop` gives the same compilers and libraries the package uses, so the
-`cmake … && cmake --build …` inner loop works inside it. On non-NixOS hosts, GPU
+`cmake … && cmake --build …` inner loop works inside it; configure with
+`-DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS` there, so CMake takes the shell's
+patched SDL3 instead of building its own. On non-NixOS hosts, GPU
 GL may need a wrapper such as `nixGL` to launch the GUI (a general SDL/OpenGL
 caveat, not specific to microide).
 
@@ -34,43 +39,26 @@ desktop and HiDPI scaling. Leaving it unset lets X11 honor xrdb/DPI and Wayland
 honor the output scale. Nothing in `src/` is Nix-specific — the apt/`.deb` build
 links the system `libXcursor`, which already searches `/usr/share/icons`.
 
-## Quick path (distro packages, where new enough)
+## Debian/Ubuntu
 
 ```bash
-sudo apt-get install -y cmake ninja-build pkg-config libsdl3-dev libsdl3-ttf-dev \
-  libpcre2-dev libfontconfig-dev
+sudo apt-get install -y cmake ninja-build pkg-config patch \
+  libpcre2-dev liblua5.4-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev \
+  libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev \
+  libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libegl-dev \
+  libdbus-1-dev libibus-1.0-dev libdecor-0-dev libudev-dev
 cmake -S . -B build -G Ninja
 cmake --build build --target microide microide_tests -j8
 ```
 
-Add `-DMICROIDE_ENABLE_LUA_PLUGINS=OFF` to the configure step for a minimal build
+The X11, Wayland, EGL and input-method headers are what SDL builds its backends
+from; it loads each of those libraries at run time. Add
+`-DMICROIDE_ENABLE_LUA_PLUGINS=OFF` to the configure step for a minimal build
 without the Lua plugin runtime.
 
-## Building SDL3 and SDL3_ttf from source
-
-If your distribution does not package recent enough SDL3 or SDL3_ttf, build them
-from upstream first:
-
-```bash
-sudo apt install build-essential cmake git
-
-# SDL3
-git clone https://github.com/libsdl-org/SDL.git && cd SDL
-sudo apt-get install build-essential git make pkg-config cmake ninja-build gnome-desktop-testing \
-  libasound2-dev libpulse-dev libaudio-dev libfribidi-dev libjack-dev libsndio-dev \
-  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
-  libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev \
-  libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libthai-dev \
-  libpipewire-0.3-dev libwayland-dev libdecor-0-dev liburing-dev
-cmake -S . -B build && cmake --build build -j8 && sudo cmake --install build && cd ..
-
-# SDL3_ttf
-git clone https://github.com/libsdl-org/SDL_ttf.git && cd SDL_ttf
-sudo apt install libfreetype-dev
-cmake -S . -B build && cmake --build build -j8 && sudo cmake --install build && cd ..
-```
-
-Then build `microide` with the quick-path commands above.
+A sandboxed build with no network takes SDL3 and SDL3_ttf from `find_package`
+instead: pass `-DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS` and provide them with
+the same patches applied, as the Nix flake does.
 
 ## Debian package
 

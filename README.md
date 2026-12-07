@@ -572,20 +572,21 @@ Requirements:
   - Lua 5.4 — the plugin runtime (without it, Lua plugin support is disabled)
   - fontconfig — accurate `editor.font_family` matching (without it, a directory scan is used)
 
-On Debian/Ubuntu, everything except SDL3 comes from the archive:
+On Debian/Ubuntu:
 
 ```bash
-sudo apt-get install -y cmake ninja-build pkg-config \
-  libpcre2-dev liblua5.4-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev
+sudo apt-get install -y cmake ninja-build pkg-config patch \
+  libpcre2-dev liblua5.4-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev \
+  libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev \
+  libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libegl-dev \
+  libdbus-1-dev libibus-1.0-dev libdecor-0-dev libudev-dev
 ```
 
-**SDL3 is not packaged by Debian or Ubuntu yet** — there is no `libsdl3-dev` to
-install. Build it from source with `scripts/ci/install-sdl3-linux.sh` (the same
-script CI uses), or follow
-[dev-docs/platform/linux-build.md](dev-docs/platform/linux-build.md).
-
-This affects only *building* microide. The published `.deb` bundles SDL3 and
-SDL3_ttf, so installing it needs nothing beyond the archive.
+SDL3 and SDL3_ttf are not installed: the configure step downloads pinned,
+hash-checked releases, applies microide's patches (`cmake/patches`) and links
+them statically. The headers above are what SDL builds its X11, Wayland and
+input-method support from. The published `.deb` therefore needs nothing beyond
+the archive.
 
 On other distributions, install the equivalent `-dev`/`-devel` packages.
 

@@ -1,6 +1,10 @@
 # SDL Vulkan renderer: constant-buffer overrun (upstream bug)
 
-> Status: open upstream in SDL, **not reported, not patched, not worked around**.
+> Status: open upstream in SDL and not reported there. **Patched in microide's own
+> SDL build** since 2026-12-07: `cmake/patches/sdl3-vulkan-constant-buffer-overrun.patch`,
+> applied by `microide_add_sdl` in `CMakeLists.txt`; the Nix flake applies it to
+> nixpkgs' SDL3. Regression test: `microide_sdl_vulkan_probe` (ctest), which
+> segfaults on the unpatched 3.4.2 under Xvfb with lavapipe.
 > Found by the soak on 2026-11-18 (finding `67b2b7cd4e62`). Affects SDL 3.4.2
 > (Ubuntu `libsdl3-0` 3.4.2+ds-1ubuntu1) and SDL `main` as of 2026-11-18.
 

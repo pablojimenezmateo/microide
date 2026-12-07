@@ -136,50 +136,62 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/microide")
 
 find_package(PkgConfig QUIET)
 set(MICROIDE_SDL3_TARGET "")
-if(NOT MICROIDE_SERVER_ONLY)
-find_package(SDL3 CONFIG QUIET)
-
-if(TARGET SDL3::SDL3)
-  set(MICROIDE_SDL3_TARGET SDL3::SDL3)
-elseif(TARGET SDL3::SDL3-shared)
-  set(MICROIDE_SDL3_TARGET SDL3::SDL3-shared)
-elseif(TARGET SDL3::SDL3-static)
-  set(MICROIDE_SDL3_TARGET SDL3::SDL3-static)
-else()
-  if(PkgConfig_FOUND)
-    pkg_check_modules(SDL3 QUIET IMPORTED_TARGET sdl3)
-    if(TARGET PkgConfig::SDL3)
-      set(MICROIDE_SDL3_TARGET PkgConfig::SDL3)
-    endif()
-  endif()
-endif()
-
-if(MICROIDE_SDL3_TARGET STREQUAL "" AND NOT MICROIDE_SERVER_ONLY)
-  message(FATAL_ERROR
-    "SDL3 was not found. Install SDL3 development files and rerun CMake.\n"
-    "Expected either an SDL3 CMake package or pkg-config entry named 'sdl3'.")
-endif()
-
 set(MICROIDE_SDL3_TTF_TARGET "")
-
-if(MICROIDE_ENABLE_SDL3_TTF)
-  find_package(SDL3_ttf CONFIG QUIET)
-
-  if(TARGET SDL3_ttf::SDL3_ttf)
-    set(MICROIDE_SDL3_TTF_TARGET SDL3_ttf::SDL3_ttf)
-  elseif(TARGET SDL3_ttf::SDL3_ttf-shared)
-    set(MICROIDE_SDL3_TTF_TARGET SDL3_ttf::SDL3_ttf-shared)
-  elseif(TARGET SDL3_ttf::SDL3_ttf-static)
-    set(MICROIDE_SDL3_TTF_TARGET SDL3_ttf::SDL3_ttf-static)
-  elseif(PkgConfig_FOUND)
-    pkg_check_modules(SDL3_TTF QUIET IMPORTED_TARGET sdl3-ttf)
-    if(TARGET PkgConfig::SDL3_TTF)
-      set(MICROIDE_SDL3_TTF_TARGET PkgConfig::SDL3_TTF)
+# SDL and SDL_ttf are built here from pinned, hash-checked upstream releases with
+# microide's patches applied (cmake/patches), and linked statically: a system
+# SDL cannot carry the patches, and a static SDL_ttf next to a shared one would
+# load two SDLs into one process. SDL is a dependency, not code under test, so it
+# is compiled the same way in every build: optimized, with line tables for
+# backtraces, and without the build's sanitizer, coverage or LTO flags -- as the
+# system library it replaces was. A sandboxed packager with no network (the Nix
+# flake) passes -DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS and supplies SDL with
+# the same patches applied.
+if(NOT MICROIDE_SERVER_ONLY)
+  set(FETCHCONTENT_TRY_FIND_PACKAGE_MODE NEVER CACHE STRING
+      "ALWAYS takes SDL3 and SDL3_ttf from find_package instead of building them")
+  include(FetchContent)
+  function(microide_add_sdl)
+    foreach(_language C CXX)
+      set(CMAKE_${_language}_FLAGS "-O2 -g1")
+      foreach(_config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+        set(CMAKE_${_language}_FLAGS_${_config} "")
+      endforeach()
+    endforeach()
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(BUILD_SHARED_LIBS OFF)
+    set(SDL_SHARED OFF)
+    set(SDL_STATIC ON)
+    set(SDL_TEST_LIBRARY OFF)
+    set(SDL_TESTS OFF)
+    set(SDL_EXAMPLES OFF)
+    set(SDL_INSTALL OFF)
+    FetchContent_Declare(microide_sdl3
+      URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2.tar.gz
+      URL_HASH SHA256=ef39a2e3f9a8a78296c40da701967dd1b0d0d6e267e483863ce70f8a03b4050c
+      PATCH_COMMAND patch -p1 --forward -i
+                    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sdl3-vulkan-constant-buffer-overrun.patch
+      FIND_PACKAGE_ARGS NAMES SDL3 CONFIG)
+    FetchContent_MakeAvailable(microide_sdl3)
+    if(MICROIDE_ENABLE_SDL3_TTF)
+      set(SDLTTF_VENDORED OFF)
+      set(SDLTTF_HARFBUZZ ON)
+      set(SDLTTF_PLUTOSVG OFF)
+      set(SDLTTF_SAMPLES OFF)
+      set(SDLTTF_INSTALL OFF)
+      FetchContent_Declare(microide_sdl3_ttf
+        URL https://github.com/libsdl-org/SDL_ttf/releases/download/release-3.2.2/SDL3_ttf-3.2.2.tar.gz
+        URL_HASH SHA256=63547d58d0185c833213885b635a2c0548201cc8f301e6587c0be1a67e1e045d
+        FIND_PACKAGE_ARGS NAMES SDL3_ttf CONFIG)
+      FetchContent_MakeAvailable(microide_sdl3_ttf)
     endif()
+  endfunction()
+  microide_add_sdl()
+  set(MICROIDE_SDL3_TARGET SDL3::SDL3)
+  if(MICROIDE_ENABLE_SDL3_TTF)
+    set(MICROIDE_SDL3_TTF_TARGET SDL3_ttf::SDL3_ttf)
   endif()
 endif()
-
-endif()  # NOT MICROIDE_SERVER_ONLY (SDL / SDL_ttf)
 
 set(MICROIDE_PCRE2_TARGET "")
 if(MICROIDE_SERVER_STATIC)
@@ -1035,6 +1047,24 @@ target_link_libraries(microide_kernel_link_probe PRIVATE ${MICROIDE_KERNEL_LIBS}
 # to `return 0` fails here rather than passing.
 add_test(NAME microide_kernel_link_probe COMMAND microide_kernel_link_probe)
 
+# SDL's Vulkan renderer once wrote the 1366th constant change in a command buffer
+# 32 bytes past its 64 KiB uniform buffer (cmake/patches/sdl3-vulkan-constant-
+# buffer-overrun.patch; dev-docs/platform/sdl-vulkan-constant-buffer-overrun.md).
+# 3000 alternating fills and texture copies, read back, through the SDL microide
+# links. Needs an X display and a Vulkan device (lavapipe on the dev PC); without
+# either it reports itself skipped.
+if(NOT MICROIDE_SERVER_ONLY)
+  add_executable(microide_sdl_vulkan_probe tools/sdl/vulkan_constant_buffer_probe.cpp)
+  target_link_libraries(microide_sdl_vulkan_probe PRIVATE ${MICROIDE_SDL3_TARGET})
+  find_program(MICROIDE_XVFB_RUN xvfb-run)
+  if(MICROIDE_XVFB_RUN)
+    add_test(NAME microide_sdl_vulkan_probe COMMAND ${MICROIDE_XVFB_RUN} -a $<TARGET_FILE:microide_sdl_vulkan_probe>)
+  else()
+    add_test(NAME microide_sdl_vulkan_probe COMMAND microide_sdl_vulkan_probe)
+  endif()
+  set_tests_properties(microide_sdl_vulkan_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()
+
 # The remote host's daemon (dev-docs/design/remote-projects.md § 6.6): the kernel
 # and its own sources, nothing else — the same link unit as the probe above plus a
 # protocol and a socket. No SDL, no fonts, no Lua; CheckServerStaysFreeOfTheShell
@@ -1144,121 +1174,15 @@ configure_file(
   @ONLY
 )
 
-# --- Runtime library bundling -------------------------------------------
+# --- Runtime libraries ----------------------------------------------------
 #
-# Every release up to and including v2.8.0 shipped a .deb whose binary had
-# `NEEDED libSDL3.so.0` and `NEEDED libSDL3_ttf.so.0` but no matching
-# `Depends:` entry, no RUNPATH, and no bundled library. It could only start on
-# a machine that had SDL3 hand-installed under /usr/local — i.e. the
-# maintainer's. `apt install ./microide.deb` satisfied every listed dependency
-# and the binary then died in the loader.
-#
-# The cause is CPACK_DEBIAN_PACKAGE_SHLIBDEPS: it delegates to dpkg-shlibdeps,
-# which can only emit a dependency for a library owned by an installed .deb. No
-# Debian-family distro packages SDL3 yet, so it is built from source into
-# /usr/local, dpkg-shlibdeps maps it to nothing, and silently emits nothing.
-#
-# So any linked library that dpkg does not own gets copied into the package
-# under ${libdir}/microide and reached through an $ORIGIN-relative RUNPATH.
-# Libraries that *are* dpkg-owned keep going through shlibdeps, which is both
-# correct and smaller. That makes the package self-sufficient no matter how
-# SDL3 was located at configure time, and it keeps working unchanged on the day
-# a distro does start packaging SDL3.
-set(MICROIDE_BUNDLED_RUNTIME_LIBDIR "${CMAKE_INSTALL_LIBDIR}/microide")
-
-# Resolve an imported target to the real .so file on disk, following symlinks,
-# then decide whether dpkg owns it. Returns the resolved path in <out_var> when
-# it needs bundling and an empty string when it does not.
-function(microide_resolve_unpackaged_library target out_var)
-  set(${out_var} "" PARENT_SCOPE)
-  if(target STREQUAL "" OR NOT TARGET ${target})
-    return()
-  endif()
-
-  # IMPORTED_LOCATION is set per-config for CMake config packages; pkg-config
-  # imported targets carry no location at all, so fall back to searching the
-  # link interface for an absolute path.
-  set(_lib "")
-  get_target_property(_lib ${target} IMPORTED_LOCATION)
-  if(NOT _lib)
-    foreach(_cfg RELEASE RELWITHDEBINFO MINSIZEREL DEBUG NOCONFIG)
-      get_target_property(_lib_cfg ${target} IMPORTED_LOCATION_${_cfg})
-      if(_lib_cfg)
-        set(_lib "${_lib_cfg}")
-        break()
-      endif()
-    endforeach()
-  endif()
-  if(NOT _lib)
-    get_target_property(_link_libs ${target} INTERFACE_LINK_LIBRARIES)
-    if(_link_libs)
-      foreach(_candidate IN LISTS _link_libs)
-        if(_candidate MATCHES "\\.so(\\.[0-9]+)*$" AND IS_ABSOLUTE "${_candidate}")
-          set(_lib "${_candidate}")
-          break()
-        endif()
-      endforeach()
-    endif()
-  endif()
-  if(NOT _lib OR NOT EXISTS "${_lib}")
-    return()
-  endif()
-
-  get_filename_component(_lib "${_lib}" REALPATH)
-
-  # dpkg-owned means shlibdeps will produce a correct Depends: entry and there
-  # is nothing to bundle. Not owned means bundling is the only way the package
-  # can start on a machine that is not this one.
-  find_program(MICROIDE_DPKG_QUERY dpkg-query)
-  if(MICROIDE_DPKG_QUERY)
-    execute_process(
-      COMMAND "${MICROIDE_DPKG_QUERY}" --search "${_lib}"
-      RESULT_VARIABLE _owned
-      OUTPUT_QUIET
-      ERROR_QUIET)
-    if(_owned EQUAL 0)
-      return()
-    endif()
-  endif()
-
-  set(${out_var} "${_lib}" PARENT_SCOPE)
-endfunction()
-
-set(MICROIDE_BUNDLED_LIBRARIES "")
-foreach(_runtime_target ${MICROIDE_SDL3_TARGET} ${MICROIDE_SDL3_TTF_TARGET})
-  microide_resolve_unpackaged_library("${_runtime_target}" _resolved)
-  if(NOT _resolved STREQUAL "")
-    list(APPEND MICROIDE_BUNDLED_LIBRARIES "${_resolved}")
-  endif()
-endforeach()
-list(REMOVE_DUPLICATES MICROIDE_BUNDLED_LIBRARIES)
-
-if(MICROIDE_BUNDLED_LIBRARIES)
-  # Install under the SONAME, not the realpath basename: the loader resolves
-  # `NEEDED libSDL3.so.0`, and the file on disk is libSDL3.so.0.5.0.
-  foreach(_bundled IN LISTS MICROIDE_BUNDLED_LIBRARIES)
-    execute_process(
-      COMMAND sh -c "objdump -p '${_bundled}' | awk '/SONAME/ {print $2; exit}'"
-      OUTPUT_VARIABLE _soname
-      OUTPUT_STRIP_TRAILING_WHITESPACE
-      ERROR_QUIET)
-    if(_soname STREQUAL "")
-      get_filename_component(_soname "${_bundled}" NAME)
-    endif()
-    message(STATUS "Bundling unpackaged runtime library: ${_soname} (${_bundled})")
-    install(FILES "${_bundled}"
-            DESTINATION "${MICROIDE_BUNDLED_RUNTIME_LIBDIR}"
-            RENAME "${_soname}")
-  endforeach()
-
-  # $ORIGIN is /usr/bin at run time, so this resolves to /usr/lib/<triplet>/microide.
-  # BUILD_RPATH is deliberately left alone: the build tree must keep resolving
-  # against the real install prefix so `cmake --build && ./microide` still works.
-  set_target_properties(microide PROPERTIES
-    INSTALL_RPATH "$ORIGIN/../${MICROIDE_BUNDLED_RUNTIME_LIBDIR}"
-    INSTALL_RPATH_USE_LINK_PATH FALSE
-    BUILD_WITH_INSTALL_RPATH FALSE)
-endif()
+# Every release up to and including v2.8.0 shipped a .deb whose binary needed
+# libSDL3.so.0 and libSDL3_ttf.so.0, listed neither in Depends:, and bundled
+# neither: it started only on the maintainer's machine. SDL and SDL_ttf are now
+# linked statically (microide_add_sdl above), and every other library the binary
+# needs is dpkg-owned, so CPACK_DEBIAN_PACKAGE_SHLIBDEPS lists it.
+# scripts/ci/verify-deb-runtime.sh launches the built package on a clean library
+# path to keep it that way.
 
 install(TARGETS microide RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # One static microide-server per architecture, for installing on a host
@@ -1306,14 +1230,6 @@ set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION "devel")
 set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-if(MICROIDE_BUNDLED_LIBRARIES)
-  # Without this, dpkg-shlibdeps walks the packaged binary, cannot resolve the
-  # bundled sonames, and warns; with it, it resolves them against the private
-  # directory and correctly emits Depends: only for the libraries the bundled
-  # ones themselves pull in from the archive.
-  set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS_PRIVATE_DIRS
-      "${CMAKE_INSTALL_PREFIX}/${MICROIDE_BUNDLED_RUNTIME_LIBDIR}")
-endif()
 
 include(CPack)
 

@@ -88,7 +88,7 @@ if [[ ${#missing[@]} -gt 0 ]]; then
   echo "FAIL: the package needs sonames that neither it nor a stock system provides:" >&2
   for soname in "${missing[@]}"; do echo "  - $soname" >&2; done
   echo >&2
-  echo "Either bundle them (see the runtime-library bundling block in CMakeLists.txt)" >&2
+  echo "Link them statically (as microide_add_sdl in CMakeLists.txt does SDL)" >&2
   echo "or add a Depends: entry for the package that ships them." >&2
   exit 1
 fi

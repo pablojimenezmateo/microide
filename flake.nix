@@ -26,6 +26,16 @@
         in
         if m == null then throw "flake.nix: could not parse version from CMakeLists.txt"
         else builtins.head m;
+
+      # The CMake build compiles SDL itself with cmake/patches applied; a Nix
+      # build has no network, so it takes nixpkgs' SDL3 with the same patches
+      # (and an SDL3_ttf linked against that SDL3, so one SDL is loaded) through
+      # find_package: FETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS below.
+      sdl3For = pkgs: pkgs.sdl3.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./cmake/patches/sdl3-vulkan-constant-buffer-overrun.patch ];
+      });
+      sdlFor = pkgs: let sdl3 = sdl3For pkgs; in [ sdl3 (pkgs.sdl3-ttf.override { inherit sdl3; }) ];
+      sdlFromFindPackage = "-DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS";
     in
     {
       packages = forAllSystems (pkgs:
@@ -42,9 +52,7 @@
             # discoverable at runtime — see the postFixup note below.
             pkgs.makeWrapper
           ];
-          buildInputs = [
-            pkgs.sdl3
-            pkgs.sdl3-ttf
+          buildInputs = sdlFor pkgs ++ [
             pkgs.pcre2
             pkgs.lua5_4
             # fontconfig gives the font-family picker real, weight-deduped family
@@ -63,6 +71,7 @@
 
             cmakeFlags = [
               "-DCMAKE_BUILD_TYPE=Release"
+              sdlFromFindPackage
               # LTO for runtime speed (the project's perf preset uses IPO). CMake
               # auto-skips ld.lld under IPO and uses the gcc LTO linker.
               "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON"
@@ -135,15 +144,13 @@
           default = pkgs.mkShell {
             # Canonical dev environment: the same build inputs as the package,
             # plus inner-loop helpers. Replaces the hand-maintained apt list.
-            packages = [
+            packages = sdlFor pkgs ++ [
               pkgs.cmake
               pkgs.ninja
               pkgs.pkg-config
               pkgs.lld
               pkgs.ccache
               pkgs.gdb
-              pkgs.sdl3
-              pkgs.sdl3-ttf
               pkgs.pcre2
               pkgs.lua5_4
               pkgs.fontconfig
@@ -153,9 +160,7 @@
 
       checks = forAllSystems (pkgs:
         let
-          buildInputs = [
-            pkgs.sdl3
-            pkgs.sdl3-ttf
+          buildInputs = sdlFor pkgs ++ [
             pkgs.pcre2
             pkgs.lua5_4
             pkgs.fontconfig
@@ -184,6 +189,7 @@
 
             cmakeFlags = [
               "-DCMAKE_BUILD_TYPE=Release"
+              sdlFromFindPackage
               "-DMICROIDE_USE_CCACHE=OFF"
               "-DMICROIDE_LUA_INCLUDE_DIR=${pkgs.lua5_4}/include"
               "-DMICROIDE_LUA_LIBRARY=${pkgs.lib.getLib pkgs.lua5_4}/lib/liblua.so"

@@ -29,7 +29,7 @@ concurrency:
 env:
   MICROIDE_LOG_DIR: ${{ github.workspace }}/ci-logs
   # ccache needs this to cache PCH-using translation units; run-checks.sh exports
-  # it too, but the SDL3 build below runs outside that script.
+  # it too, but the package build below runs outside that script.
   CCACHE_SLOPPINESS: pch_defines,time_macros
 
 jobs:
@@ -48,18 +48,8 @@ jobs:
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
             libxkbcommon-dev libegl-dev
 
-      # Ubuntu 24.04 ships no SDL3 packages, so it is built from source. The
-      # whole tree is cached on the tag pair: a hit makes the install step a
-      # no-op rebuild plus a copy.
-      - name: Cache SDL3 build
-        id: sdl-cache
-        uses: actions/cache@v4
-        with:
-          path: /tmp/microide-sdl3
-          key: sdl3-${{ runner.os }}-${{ hashFiles('scripts/ci/install-sdl3-linux.sh') }}
-
-      - name: Install SDL3
-        run: scripts/ci/install-sdl3-linux.sh
+      - name: Install SDL3 build dependencies
+        run: scripts/ci/install-sdl3-build-deps.sh
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -155,14 +145,8 @@ jobs:
             xvfb xdotool x11-apps x11-utils x11-xserver-utils python3-pil fonts-dejavu-core \
             clangd gdb
 
-      - name: Cache SDL3 build
-        uses: actions/cache@v4
-        with:
-          path: /tmp/microide-sdl3
-          key: sdl3-${{ runner.os }}-${{ hashFiles('scripts/ci/install-sdl3-linux.sh') }}
-
-      - name: Install SDL3
-        run: scripts/ci/install-sdl3-linux.sh
+      - name: Install SDL3 build dependencies
+        run: scripts/ci/install-sdl3-build-deps.sh
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -203,14 +187,8 @@ jobs:
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
             libxkbcommon-dev libegl-dev
 
-      - name: Cache SDL3 build
-        uses: actions/cache@v4
-        with:
-          path: /tmp/microide-sdl3
-          key: sdl3-${{ runner.os }}-${{ hashFiles('scripts/ci/install-sdl3-linux.sh') }}
-
-      - name: Install SDL3
-        run: scripts/ci/install-sdl3-linux.sh
+      - name: Install SDL3 build dependencies
+        run: scripts/ci/install-sdl3-build-deps.sh
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -250,14 +228,8 @@ jobs:
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
             libxkbcommon-dev libegl-dev
 
-      - name: Cache SDL3 build
-        uses: actions/cache@v4
-        with:
-          path: /tmp/microide-sdl3
-          key: sdl3-${{ runner.os }}-${{ hashFiles('scripts/ci/install-sdl3-linux.sh') }}
-
-      - name: Install SDL3
-        run: scripts/ci/install-sdl3-linux.sh
+      - name: Install SDL3 build dependencies
+        run: scripts/ci/install-sdl3-build-deps.sh
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -295,14 +267,8 @@ jobs:
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
             libxkbcommon-dev libegl-dev
 
-      - name: Cache SDL3 build
-        uses: actions/cache@v4
-        with:
-          path: /tmp/microide-sdl3
-          key: sdl3-${{ runner.os }}-${{ hashFiles('scripts/ci/install-sdl3-linux.sh') }}
-
-      - name: Install SDL3
-        run: scripts/ci/install-sdl3-linux.sh
+      - name: Install SDL3 build dependencies
+        run: scripts/ci/install-sdl3-build-deps.sh
 
       # The fuzz targets list explicit sources rather than linking microide_core,
       # so adding a dependency to a shared .cpp breaks their link -- and no
@@ -339,14 +305,8 @@ jobs:
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
             libxkbcommon-dev libegl-dev
 
-      - name: Cache SDL3 build
-        uses: actions/cache@v4
-        with:
-          path: /tmp/microide-sdl3
-          key: sdl3-${{ runner.os }}-${{ hashFiles('scripts/ci/install-sdl3-linux.sh') }}
-
-      - name: Install SDL3
-        run: scripts/ci/install-sdl3-linux.sh
+      - name: Install SDL3 build dependencies
+        run: scripts/ci/install-sdl3-build-deps.sh
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -387,14 +347,8 @@ jobs:
             libfontconfig-dev libx11-dev libxext-dev libwayland-dev \
             libxkbcommon-dev libegl-dev
 
-      - name: Cache SDL3 build
-        uses: actions/cache@v4
-        with:
-          path: /tmp/microide-sdl3
-          key: sdl3-${{ runner.os }}-${{ hashFiles('scripts/ci/install-sdl3-linux.sh') }}
-
-      - name: Install SDL3
-        run: scripts/ci/install-sdl3-linux.sh
+      - name: Install SDL3 build dependencies
+        run: scripts/ci/install-sdl3-build-deps.sh
 
       - name: Cache ccache
         uses: actions/cache@v4

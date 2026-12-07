@@ -188,7 +188,7 @@ check_tests() {
     locked_build build bash -c "
       set -e
       cmake -S . -B build
-      targets=\"microide_tests microide_kernel_tests microide_kernel_link_probe\"
+      targets=\"microide_tests microide_kernel_tests microide_kernel_link_probe microide_sdl_vulkan_probe\"
       if grep -q \"^MICROIDE_PERF_HARNESS_BUILD:BOOL=ON\" build/CMakeCache.txt; then
         targets=\"\$targets microide_perf\"
       fi
@@ -284,7 +284,7 @@ check_release() {
   local log="${LOG_DIR}/microide-release.log"
   run_logged "$log" bash -c '
     set -e
-    cmake --build '"$build_dir"' --target microide_tests microide_kernel_tests microide_kernel_link_probe -j'"$JOBS"'
+    cmake --build '"$build_dir"' --target microide_tests microide_kernel_tests microide_kernel_link_probe microide_sdl_vulkan_probe -j'"$JOBS"'
     ctest --test-dir '"$build_dir"' --output-on-failure -j'"$CTEST_JOBS"'
   '
   local rc=$?
@@ -644,7 +644,7 @@ check_hardened() {
     cmake -S . -B '"$build_dir"' \
       -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_CXX_FLAGS="-D_GLIBCXX_ASSERTIONS"
-    cmake --build '"$build_dir"' --target microide_tests microide_kernel_tests microide_kernel_link_probe -j'"$JOBS"'
+    cmake --build '"$build_dir"' --target microide_tests microide_kernel_tests microide_kernel_link_probe microide_sdl_vulkan_probe -j'"$JOBS"'
     ctest --test-dir '"$build_dir"' --output-on-failure -j'"$CTEST_JOBS"'
   '
   local rc=$?

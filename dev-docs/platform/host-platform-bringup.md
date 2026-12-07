@@ -8,8 +8,11 @@ supported host; see [linux-build.md](linux-build.md) for the full dependency and
 ## Local Build
 
 ```bash
-sudo apt-get install -y cmake ninja-build pkg-config libsdl3-dev libsdl3-ttf-dev \
-  libpcre2-dev libfontconfig-dev
+sudo apt-get install -y cmake ninja-build pkg-config patch \
+  libpcre2-dev liblua5.4-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev \
+  libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev \
+  libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libegl-dev \
+  libdbus-1-dev libibus-1.0-dev libdecor-0-dev libudev-dev
 cmake -S . -B build -G Ninja -DMICROIDE_ENABLE_LUA_PLUGINS=OFF
 cmake --build build --target microide microide_tests -j8
 ```

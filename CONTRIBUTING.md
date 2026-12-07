@@ -60,9 +60,9 @@ touched anything the default `tests` build does not compile — it is the only l
 that builds `src/app/main.cpp`, `microide_perf` and the benches with clang, and the
 only one where a warning fails the build.
 
-**SDL3 is not packaged by Debian or Ubuntu.** Build it once with
-`scripts/ci/install-sdl3-linux.sh` (the same script CI uses). Everything else comes
-from the archive; see [README § Build](README.md#build).
+SDL3 and SDL3_ttf are built by the configure step itself, from pinned releases with
+`cmake/patches` applied; everything else comes from the archive, see
+[README § Build](README.md#build).
 
 Linux is the only supported host. macOS and Windows are not build targets.
 
