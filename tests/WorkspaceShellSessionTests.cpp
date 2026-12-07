@@ -4270,6 +4270,36 @@ void TestWorkspaceShellRestoreSessionPreservesNestedEditorSplitShape() {
          "the restored panes should land exactly where they were");
 }
 
+void TestWorkspaceShellAnAutosaveOfAFileInTwoPanesWritesItOnceAndLeavesItSaved() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "CMakeLists.txt";
+  WriteFile(file, "one\ntwo\nthree\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "editor.line_endings", "crlf"),
+         "the crlf line ending setting should be settable");
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "editor.autosave", "after_delay"),
+         "after_delay autosave should be settable");
+  auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+  editor.MoveCursorTo(0, 0);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "x"), "the edit should be accepted");
+
+  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical),
+         "the split should show the dirty file in a second group");
+  Expect(WorkspaceShellTestAccess::EditorGroupCount(shell) == 2,
+         "two groups should each hold a view of the one dirty document");
+
+  WorkspaceShellTestAccess::MaybeAutosaveDirtyTabs(shell, false);
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
+
+  Expect(ReadFile(file) == "xone\r\ntwo\r\nthree\r\n", "the autosave should write the buffer with crlf endings");
+  Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(),
+         "the buffer the file now holds should read saved, not dirty");
+}
+
 void TestWorkspaceShellAfterDelayAutosaveSurvivesTabSwitch() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4408,6 +4438,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMoveTabToGroupHydratesSourceGroupNeighbor);
   AddTest(tests, "WorkspaceShell/ClosePromotesDeferredTabWithRestoredViewState",
           TestWorkspaceShellClosePromotesDeferredTabWithRestoredViewState);
+  AddTest(tests, "WorkspaceShell/AnAutosaveOfAFileInTwoPanesWritesItOnceAndLeavesItSaved",
+          TestWorkspaceShellAnAutosaveOfAFileInTwoPanesWritesItOnceAndLeavesItSaved);
   AddTest(tests, "WorkspaceShell/AfterDelayAutosaveSurvivesTabSwitch",
           TestWorkspaceShellAfterDelayAutosaveSurvivesTabSwitch);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesEditorGroupSplit",

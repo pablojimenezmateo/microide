@@ -430,7 +430,16 @@ void WorkspaceShell::MaybeAutosaveDirtyTabs(bool on_focus_change) {
   if (!trigger) {
     return;
   }
+  std::vector<const void*> saved_documents;
   for (const GroupTabRef& ref : MakeEditorTabService().DirtyGroupTabs()) {
+    const TabEntry& tab = context_.current_project_state.editor_groups[ref.group_index].open_tabs[ref.tab_index];
+    if (const editor::TextViewport* view = LoadedBufferViewOf(tab); view != nullptr) {
+      if (std::find(saved_documents.begin(), saved_documents.end(), view->document_identity()) !=
+          saved_documents.end()) {
+        continue;
+      }
+      saved_documents.push_back(view->document_identity());
+    }
     SaveGroupTab(ref.group_index, ref.tab_index, SaveMode::Autosave);
   }
 }
