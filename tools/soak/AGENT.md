@@ -186,7 +186,14 @@ The run stamps its state after every step and a replay compares its own:
   it is closed. Fix that first (a file the record names by a path that is gone,
   an outside-world step it did not record, a fixture that differs); it makes
   every finding of that shape replayable at once. Two such gaps were a sixth of
-  all bundles.
+  all bundles. Two more were most of the rest: the soak's binaries had no
+  bundled assets beside them, so its runs drew the fallback font (16 px lines,
+  where the build tree's binary draws 18) and a replay clicked other text (the
+  record's `assets` says which the run had; `run.binary_as_run` matches it),
+  and a line naming the second project beside the fixture was not rebased
+  (`rebase_action`). A divergence whose `detail` names the same buffer on
+  both sides but a later build is a behaviour change: replay on the run's
+  commit (`git worktree add` + build) to tell the two apart.
 - **NOT TESTED** -- the driver finished none of the replays (the error is
   quoted). The rate says nothing; fix the driver or `ledger note` why.
 - **the replays followed the run's states to the end** -- the actions are not

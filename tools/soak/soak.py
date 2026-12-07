@@ -69,6 +69,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "tools" / "qa"))
+import app_bundle  # noqa: E402
 import codecov  # noqa: E402
 import exposure as ex  # noqa: E402
 import ledger as ld  # noqa: E402
@@ -267,13 +268,8 @@ def build_all(state: dict[str, Any], log) -> None:
              "microide-server", f"-j{jobs}"], cwd=WORKTREE, capture_output=True, text=True, env=env)
         if result.returncode == 0 and build.binary().exists():
             # A copy per commit: jobs keep running the binary they started with.
-            target = SOAK / "bin" / build.name / head[:12]
-            target.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(build.binary(), target / "microide")
-            server = build.binary().parent / "microide-server"
-            if server.exists():
-                shutil.copy2(server, target / "microide-server")
-            good[build.name] = {"sha": head, "binary": str(target / "microide")}
+            stored = install_binary(build.binary(), SOAK / "bin" / build.name / head[:12])
+            good[build.name] = {"sha": head, "binary": str(stored)}
             log(f"  {build.name}: ok ({time.monotonic() - started:.0f}s)")
             close_build_finding(build.name, head, log)
         else:
@@ -286,6 +282,20 @@ def build_all(state: dict[str, Any], log) -> None:
     state["built_sha"] = head
     state["driver"] = str(snapshot_driver(head))
     refresh_surface(state, log, inventory=True)
+
+
+def install_binary(binary: Path, target: Path) -> Path:
+    """A build's app, its server and its bundled assets, copied to `target`: jobs
+    keep running the binary they started with. Without the assets the app drew
+    the fallback system font and no bundled theme (soak 366b10a6ddab)."""
+    target.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(binary, target / "microide")
+    server = binary.parent / "microide-server"
+    if server.exists():
+        shutil.copy2(server, target / "microide-server")
+    if (assets := app_bundle.bundled_assets(binary)) is not None:
+        shutil.copytree(assets, target / "assets", dirs_exist_ok=True)
+    return target / "microide"
 
 
 def prune_superseded(state: dict[str, Any]) -> None:
@@ -1415,6 +1425,8 @@ def make_bundle(job: Job, summary: dict[str, Any], finding: dict[str, Any]) -> P
     if replay_source.exists():
         record = json.loads(replay_source.read_text())
         record["binary_sha"] = job.sha
+        # A driver from before the run stamped it: the job's binary says.
+        record.setdefault("assets", app_bundle.bundled_assets(Path(job.binary)) is not None)
         (bundle / "replay.json").write_text(json.dumps(record, indent=1))
     (bundle / "meta.json").write_text(json.dumps(job_meta(job, finding, summary.get("header", {})), indent=1))
     write_finding_md(bundle)

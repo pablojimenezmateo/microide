@@ -36,6 +36,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import app_bundle  # noqa: E402
 import microide_qa as q  # noqa: E402
 import monkey as m  # noqa: E402
 import scenarios as s  # noqa: E402
@@ -68,8 +69,8 @@ def fixture(kind: str, scratch: Path) -> Path:
     """A fresh copy per run, so a seed means the same thing twice."""
     scratch.mkdir(parents=True, exist_ok=True)
     if kind == "taskflow":
-        return q.make_fixture(Path(tempfile.mkdtemp(prefix="fx-", dir=scratch)) / "taskflow")
-    destination = Path(tempfile.mkdtemp(prefix="fx-", dir=scratch)) / "project"
+        return q.make_fixture(Path(tempfile.mkdtemp(prefix=q.FIXTURE_DIR_PREFIX, dir=scratch)) / "taskflow")
+    destination = Path(tempfile.mkdtemp(prefix=q.FIXTURE_DIR_PREFIX, dir=scratch)) / "project"
     m.copy_project(Path(kind), destination)
     return destination
 
@@ -355,7 +356,8 @@ def cmd_monkey(args: argparse.Namespace) -> int:
             app.replay_header = {"fixture": kind, "profile": args.profile, "seed": seed,
                                  "size": list(size), "args": extra, "weird": not args.no_weird,
                                  "plugins": list(plugins), "remote": remote,
-                                 "window_manager": app.window_manager_name}
+                                 "window_manager": app.window_manager_name,
+                                 "assets": app_bundle.bundled_assets(args.binary) is not None}
             edited = open_remote(app, host) if host is not None else project
             app.replay_root = edited
             # The project the command lines name files of: a replay has its own,
@@ -399,6 +401,37 @@ def cmd_monkey(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+@contextlib.contextmanager
+def binary_as_run(record: dict, binary: Path, out: Path):
+    """`binary`, or a copy of it beside its server with the bundled assets as
+    the recorded run had them, removed afterwards. The assets set the font and
+    so every line's height: a replay drawing another font clicks other text
+    (soak 366b10a6ddab). A record that does not say is replayed as given."""
+    wanted = record.get("assets")
+    if wanted is None or (app_bundle.bundled_assets(binary) is not None) == wanted:
+        yield binary
+        return
+    out.mkdir(parents=True, exist_ok=True)
+    place = Path(tempfile.mkdtemp(prefix="binary-as-run-", dir=out))
+    # Two levels down: every candidate the app looks at above its directory
+    # (../../microide/assets the deepest) then lies inside `place`, not in a
+    # build tree the output directory sits beside.
+    home = place / "app" / "bin"
+    home.mkdir(parents=True)
+    try:
+        for source in (binary, binary.parent / "microide-server"):
+            if source.exists():
+                shutil.copy2(source, home / source.name)
+        if wanted:
+            shutil.copytree(q.REPO / "assets", home / "assets")
+        copy = home / binary.name
+        if (app_bundle.bundled_assets(copy) is not None) != wanted:
+            raise RuntimeError(f"{copy} does not have the bundled assets as the run had them ({wanted})")
+        yield copy
+    finally:
+        shutil.rmtree(place, ignore_errors=True)
+
+
 def replay_record(record: dict, binary: Path, out: Path, actions: list | None = None,
                   check: bool = True, paced: bool | None = None, stop=None):
     """Re-runs a replay record (the monkey's replay.json) on a fresh fixture and
@@ -409,6 +442,7 @@ def replay_record(record: dict, binary: Path, out: Path, actions: list | None = 
     project = fixture(kind, out / "fixtures")
     size = tuple(record.get("size", (1440, 900)))
     with contextlib.ExitStack() as stack:
+        binary = stack.enter_context(binary_as_run(record, binary, out))
         host, remote_args, remote_env = stack.enter_context(
             remote_project(project, binary, out)) if record.get("remote") else (None, [], {})
         app = stack.enter_context(q.App.launch(

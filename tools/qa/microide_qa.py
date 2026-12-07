@@ -3452,7 +3452,7 @@ MAX_PACED_GAP = 5.0
 
 
 # A fixture path as records made before the header named its root spell it:
-# `<out>/fixtures/fx-<random>/taskflow` (run.py fixture()).
+# `<out>/fixtures/fx-<random>/taskflow` (run.py fixture(), FIXTURE_DIR_PREFIX).
 _LEGACY_ROOT = re.compile(r"(/[^\s'\"]*?/fixtures/fx-[^/\s'\"]+/(?:taskflow|project))(?=[/\s'\"]|$)")
 # The rows whose text can name a file of the run's project.
 _PATH_ROW_KEYS = ("line", "send")
@@ -3475,6 +3475,21 @@ def recorded_root(record: dict[str, Any]) -> str | None:
     return None
 
 
+# The directory run.py's fixture() makes for one run's project alone: what is
+# in it (the project, its origin, the second project beside it) is the run's.
+FIXTURE_DIR_PREFIX = "fx-"
+
+
+def _rebased_base(old_root: str, new_root: str) -> tuple[str, str]:
+    """The roots' fixture directories when both roots are the same project in
+    their own (FIXTURE_DIR_PREFIX), else the roots themselves."""
+    old, new = Path(old_root), Path(new_root)
+    if (old.name == new.name and old.parent.name.startswith(FIXTURE_DIR_PREFIX)
+            and new.parent.name.startswith(FIXTURE_DIR_PREFIX)):
+        return str(old.parent), str(new.parent)
+    return old_root, new_root
+
+
 def rebase_action(action: dict[str, Any], old_root: str | None, new_root: str | None) -> dict[str, Any]:
     """`action` with the recorded project root in its command line replaced by
     the replay's own.
@@ -3492,9 +3507,22 @@ def rebase_action(action: dict[str, Any], old_root: str | None, new_root: str | 
     {'line': 'compare-files /new/taskflow/a.py /new/taskflow/b.py'}
     >>> rebase_action({"line": "open /r/fx-1/taskflow-origin.git/x"}, "/r/fx-1/taskflow", "/new")["line"]
     'open /r/fx-1/taskflow-origin.git/x'
+
+    The fixture's siblings too, when both roots are the same fixture in their
+    own directory: the second project (monkey.SECOND_PROJECT) is a clone beside
+    the root, and a replay that opened the run's deleted one left the run's
+    path at its first `project-open` (soak 366b10a6ddab, action 432).
+
+    >>> rebase_action({"line": "project-open /r/fx-1/qa-second-project"}, "/r/fx-1/taskflow", "/n/fx-2/taskflow")
+    {'line': 'project-open /n/fx-2/qa-second-project'}
+    >>> rebase_action({"line": "open /r/taskflow-2/x"}, "/r/taskflow", "/n/taskflow")["line"]
+    'open /r/taskflow-2/x'
+    >>> rebase_action({"line": "open /etc/x /r/taskflow/y"}, "/r/taskflow", "/n/taskflow")["line"]
+    'open /etc/x /n/taskflow/y'
     """
     if not old_root or not new_root or old_root == new_root:
         return action
+    old_root, new_root = _rebased_base(old_root, new_root)
     pattern = re.compile(re.escape(old_root) + r"(?=[/\s'\"]|$)")
     out = action
     for key in _PATH_ROW_KEYS:
