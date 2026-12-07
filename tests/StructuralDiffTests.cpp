@@ -272,6 +272,17 @@ void TestATabTypedIntoARunOfSymbolsMarksNoTokenNovel() {
   }
 }
 
+void TestAHunkBelowAnOpenStringSaysItStartsInsideIt() {
+  const auto open = Build("a\nkeep\nb\n", "`a\nkeep\n    b`\n", compare::GenericDiffSyntax());
+  Expect(open.hunks.size() == 2 && !open.hunks[0].enters_inside_literal && open.hunks[1].enters_inside_literal,
+         "the hunk below a backtick left open starts inside the string on that side (" +
+             std::to_string(open.hunks.size()) + " hunks, flags " +
+             (open.hunks.empty() ? std::string("-") : std::to_string(open.hunks.back().enters_inside_literal)) + ")");
+  const auto closed = Build("a\nkeep\nb\n", "c\nkeep\n    b\n", compare::GenericDiffSyntax());
+  Expect(closed.hunks.size() == 2 && !closed.hunks[1].enters_inside_literal,
+         "with nothing left open, it starts in code");
+}
+
 void TestReindentedCommentIsLayoutOnly() {
   const auto model = Build("/* a long\n   comment */\nx;\n", "  /* a long\n     comment */\nx;\n");
   for (const auto& row : model.rows) {
@@ -864,6 +875,8 @@ void RegisterStructuralDiffTests(std::vector<TestCase>& tests) {
           TestEditedCommentMarksOnlyChangedWords);
   AddTest(tests, "StructuralDiff/ATabTypedIntoARunOfSymbolsMarksNoTokenNovel",
           TestATabTypedIntoARunOfSymbolsMarksNoTokenNovel);
+  AddTest(tests, "StructuralDiff/AHunkBelowAnOpenStringSaysItStartsInsideIt",
+          TestAHunkBelowAnOpenStringSaysItStartsInsideIt);
   AddTest(tests, "StructuralDiff/ReindentedCommentIsLayoutOnly",
           TestReindentedCommentIsLayoutOnly);
   AddTest(tests, "StructuralDiff/ANonAsciiSymbolIsNotPartOfAWord", TestANonAsciiSymbolIsNotPartOfAWord);

@@ -1788,6 +1788,12 @@ class StructuralDiffOracle:
             left = "\n".join(r.get("leftText", "") for r in members if r.get("leftLine", 0) > 0)
             right = "\n".join(r.get("rightText", "") for r in members if r.get("rightLine", 0) > 0)
             marked = any(r.get("leftSpans") or r.get("rightSpans") for r in members)
+            # A hunk that starts inside a string or comment on one side (a quote
+            # left open above it) is lexed as that literal's text there, so
+            # layout can change its tokens (soak 96055d2c8eec, an indented README
+            # line below an open backtick).
+            if any(r.get("hunkEntersLiteral") for r in members):
+                continue
             # Layout only means the same TOKENS, not the same characters once the
             # whitespace is gone: a line break inside an identifier splits it into
             # two, and marking both is right (soak 96055d2c8eec,

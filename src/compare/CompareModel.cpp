@@ -954,9 +954,11 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
     const int hunk_index = static_cast<int>(model.hunks.size());
     const Clock::time_point refine_start = Clock::now();
     HunkRefinementView refinement;
+    bool enters_inside_literal = false;
     if (options.refine_hunks) {
       const DiffLexState left_entry = checkpointed_state_at(left_side, static_cast<std::size_t>(left_line - 1));
       const DiffLexState right_entry = checkpointed_state_at(right_side, static_cast<std::size_t>(right_line - 1));
+      enters_inside_literal = !left_entry.code() || !right_entry.code();
       refinement = scratch.hunk_refinements.Refine(deleted_lines, inserted_lines, &refinement_stats,
                                                    left_entry, right_entry);
     } else {
@@ -997,6 +999,7 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
         .index = hunk_index,
         .start_row = hunk_start,
         .end_row = static_cast<int>(sink.size()) - 1,
+        .enters_inside_literal = enters_inside_literal,
     });
   }
 

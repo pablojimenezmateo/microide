@@ -87,6 +87,10 @@ util::JsonValue BuildControlCompareJson(const CompareTabState* compare,
     }
     object["leftSpans"] = SpansJson(row.left_changed_spans);
     object["rightSpans"] = SpansJson(row.right_changed_spans);
+    if (row.hunk >= 0 && static_cast<std::size_t>(row.hunk) < model.hunks.size() &&
+        model.hunks[static_cast<std::size_t>(row.hunk)].enters_inside_literal) {
+      object["hunkEntersLiteral"] = util::JsonValue(true);
+    }
     rows.push_back(util::JsonValue(std::move(object)));
   }
   result["rows"] = util::JsonValue(std::move(rows));

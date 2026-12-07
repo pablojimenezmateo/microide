@@ -1406,6 +1406,15 @@ class StructuralDiffOracleTests(unittest.TestCase):
                                          left_spans=[[0, 3]])])
         self.assertIn("outside its 2-byte line", found[0])
 
+    def test_a_hunk_that_starts_inside_a_literal_is_not_judged_by_its_tokens(self):
+        line = "short trace, which makes it a clean target for the debugger walkthrough."
+        rows = [_diff_row(left_text=line, right_text="    " + line, left_spans=[[0, 72]], right_spans=[[4, 76]])]
+        _, found = self.check(rows)
+        self.assertEqual(found, ["hunk 1 changes only whitespace and line breaks, and marks tokens novel"])
+        rows[0]["hunkEntersLiteral"] = True
+        _, found = self.check(rows)
+        self.assertEqual(found, [], "inside a string left open above it, re-indenting changes the string's text")
+
     def test_a_cut_row_is_skipped(self):
         _, found = self.check([_diff_row(kind="unchanged", left_spans=[[0, 1]], textTruncated=True, hunk=-1)])
         self.assertEqual(found, [])

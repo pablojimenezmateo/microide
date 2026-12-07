@@ -59,6 +59,7 @@ struct CompareHunk {
   int index = 0;
   int start_row = 0;
   int end_row = 0;
+  bool enters_inside_literal = false;
 };
 
 namespace detail {
