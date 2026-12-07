@@ -30,6 +30,7 @@ class ControlSocketServer {
  public:
   static constexpr std::size_t kMaxWriteBufferBytes = 8u << 20;
   static constexpr std::size_t kMaxLineBytes = kMaxWriteBufferBytes - 1;
+  static constexpr std::size_t kMaxEventBufferBytes = kMaxWriteBufferBytes / 2;
 
   ControlSocketServer();
   ~ControlSocketServer();

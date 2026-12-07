@@ -92,6 +92,7 @@ struct ControlSocketServer::Impl {
     std::atomic<int> in_flight{0};
     bool read_closed = false;
     std::atomic<bool> write_overflow{false};
+    std::size_t events_dropped = 0;
     std::chrono::steady_clock::time_point linger_deadline{};
   };
 
@@ -167,6 +168,24 @@ struct ControlSocketServer::Impl {
       return;
     }
     CompactWriteBuffer(conn);
+    conn.write_buf.append(line);
+    conn.write_buf.push_back('\n');
+  }
+
+  static void QueueEvent(Connection& conn, std::string_view line) {
+    std::lock_guard<std::mutex> lock(conn.out_mutex);
+    const std::size_t pending = conn.write_buf.size() - conn.write_offset;
+    const std::string notice = conn.events_dropped == 0
+                                   ? std::string()
+                                   : "{\"event\":\"eventsDropped\",\"count\":" +
+                                         std::to_string(conn.events_dropped) + "}\n";
+    if (pending + notice.size() + line.size() + 1 > ControlSocketServer::kMaxEventBufferBytes) {
+      ++conn.events_dropped;
+      return;
+    }
+    CompactWriteBuffer(conn);
+    conn.write_buf.append(notice);
+    conn.events_dropped = 0;
     conn.write_buf.append(line);
     conn.write_buf.push_back('\n');
   }
@@ -523,7 +542,7 @@ void ControlSocketServer::Broadcast(const std::string& line) {
     }
   }
   for (const std::shared_ptr<Impl::Connection>& conn : snapshot) {
-    Impl::QueueLine(*conn, line);
+    Impl::QueueEvent(*conn, line);
   }
   if (!snapshot.empty()) {
     impl_->WakeIoThread();

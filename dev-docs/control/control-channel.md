@@ -162,6 +162,7 @@ Newline-delimited JSON, one object per line.
 | event (stop began)| `{"event":"stopped","reason":"breakpoint","threadId":1,"framesPending":true}` |
 | event (stop resolved)| `{"event":"stopped","file":"x.py","line":42,"reason":"breakpoint","threadId":1,"frames":[...],"framesPending":false}` |
 | event (terminated)| `{"event":"terminated","sessionId":1}` (clean) / `{"event":"terminated","sessionId":1,"reason":"debug adapter exited unexpectedly"}` (crash/kill/launch-reject) |
+| event (dropped)   | `{"event":"eventsDropped","count":12}` -- events are best effort: a client whose unread output passes half its 8 MB buffer misses events (counted, then reported before the next one) instead of being disconnected; replies keep the whole buffer, and a client that does not read those is dropped |
 | ready (stdout)    | `{"event":"ready","pid":..,"socket":"..","project_root":".."}` |
 | applied (stdout)  | `{"applied":"breakpoint-set ..","ok":true}` |
 

@@ -412,6 +412,58 @@ void TestLargeMultiLineBroadcastDeliveredInOrder() {
   server.Stop();
 }
 
+void TestAClientNotReadingEventsKeepsItsConnectionAndItsReplies() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
+  ControlSocketServer server;
+  Expect(server.Start(socket_path), "server should start");
+  const int client = ConnectUnix(socket_path);
+  Expect(client >= 0 && WriteAll(client, "ping\n"), "the client sends a request");
+  const std::optional<ControlInboundMessage> request = DrainOne(server, 2s);
+  Expect(request.has_value(), "the request arrives");
+  if (!request.has_value()) {
+    ::close(client);
+    server.Stop();
+    return;
+  }
+
+  const std::string event = "{\"event\":\"output\",\"text\":\"" + std::string(64u << 10, 'x') + "\"}";
+  for (int i = 0; i < 200; ++i) {
+    server.Broadcast(event);
+  }
+  std::this_thread::sleep_for(300ms);
+  Expect(server.ConnectionCount() == 1,
+         "a debuggee flooding output events does not cost a slow client its connection");
+  server.SendLine(request->connection_id, "{\"id\":1,\"ok\":true}");
+
+  bool reply = false;
+  bool dropped_notice = false;
+  std::string buf;
+  const auto deadline = std::chrono::steady_clock::now() + 10s;
+  while (!reply && std::chrono::steady_clock::now() < deadline) {
+    pollfd p{client, POLLIN, 0};
+    if (::poll(&p, 1, 25) <= 0) {
+      continue;
+    }
+    char chunk[65536];
+    const ssize_t count = ::recv(client, chunk, sizeof(chunk), 0);
+    if (count <= 0) {
+      break;
+    }
+    buf.append(chunk, static_cast<std::size_t>(count));
+    for (std::size_t newline = buf.find('\n'); newline != std::string::npos; newline = buf.find('\n')) {
+      const std::string line = buf.substr(0, newline);
+      buf.erase(0, newline + 1);
+      dropped_notice = dropped_notice || line.find("\"eventsDropped\"") != std::string::npos;
+      reply = reply || line == "{\"id\":1,\"ok\":true}";
+    }
+  }
+  Expect(reply, "the reply reaches the client");
+  Expect(dropped_notice, "and the client is told that events were dropped");
+  ::close(client);
+  server.Stop();
+}
+
 void TestControlRequestCeilingIsOneValue() {
   Expect(microide::platform::kMaxControlRequestLineBytes == (1u << 20),
          "the shared control request ceiling is 1 MiB");
@@ -432,14 +484,15 @@ void TestShedClientIsLoggedWithItsReason() {
   ControlSocketServer server;
   Expect(server.Start(temp_dir.path() / "control.sock"), "server should start");
   const int client = ConnectUnix(temp_dir.path() / "control.sock");
-  Expect(client >= 0, "client should connect");
-  Expect(WaitForConnectionCount(server, 1, 2s), "server should accept the connection");
+  Expect(client >= 0 && WriteAll(client, "ping\n"), "client should connect and send a request");
+  const std::optional<ControlInboundMessage> request = DrainOne(server, 2s);
+  Expect(request.has_value(), "the request arrives");
 
-  const std::string event(64u * 1024, 'e');
-  for (int i = 0; i < 400 && server.ConnectionCount() == 1; ++i) {
-    server.Broadcast(event);
+  const std::string reply(64u * 1024, 'r');
+  for (int i = 0; i < 400 && request.has_value() && server.ConnectionCount() == 1; ++i) {
+    server.SendLine(request->connection_id, reply);
   }
-  Expect(WaitForConnectionCount(server, 0, 3s), "a client that never reads should be shed");
+  Expect(WaitForConnectionCount(server, 0, 3s), "a client that never reads its replies should be shed");
   server.Stop();
   ::close(client);
 
@@ -479,6 +532,8 @@ void RegisterControlSocketServerTests(std::vector<TestCase>& tests) {
           TestIdleConnectionFloodIsCapped);
   AddTest(tests, "ControlSocketServer/ShedClientIsLoggedWithItsReason",
           TestShedClientIsLoggedWithItsReason);
+  AddTest(tests, "ControlSocketServer/AClientNotReadingEventsKeepsItsConnectionAndItsReplies",
+          TestAClientNotReadingEventsKeepsItsConnectionAndItsReplies);
   AddTest(tests, "ControlSocketServer/LargeMultiLineBroadcastDeliveredInOrder",
           TestLargeMultiLineBroadcastDeliveredInOrder);
 }
