@@ -337,6 +337,23 @@ void TestInitializeEnablesFocusClickThrough() {
   ApplicationTestAccess::Shutdown(application);
 }
 
+void TestInitializeKeepsTheSelfDrawnWindowOffLibdecor() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  HeadlessHomeGuard homes(temp_dir.path());
+
+  app::Application application(HeadlessStartupOptions());
+  Expect(ApplicationTestAccess::Initialize(application),
+         "headless Initialize() should succeed under the dummy video driver");
+
+  const char* hint = SDL_GetHint(SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR);
+  Expect(hint != nullptr && std::string_view(hint) == "0",
+         "the borderless window draws its own title bar, so on Wayland it is a plain xdg-shell "
+         "toplevel: Initialize() should set SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR to 0");
+
+  ApplicationTestAccess::Shutdown(application);
+}
+
 void TestHeadlessRendersRetainedSceneFrame() {
   EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
@@ -685,6 +702,8 @@ AddTest(tests, "Application/ALateWakeIsDescribed", TestALateWakeIsDescribed);
           TestRedrawTraceAccumulatorIgnoresFramesWhenDisabled);
   AddTest(tests, "Application/InitializeEnablesFocusClickThrough",
           TestInitializeEnablesFocusClickThrough);
+  AddTest(tests, "Application/InitializeKeepsTheSelfDrawnWindowOffLibdecor",
+          TestInitializeKeepsTheSelfDrawnWindowOffLibdecor);
   AddTest(tests, "Application/HeadlessInitializeAndShutdownTearsDownCleanly",
           TestHeadlessInitializeAndShutdownTearsDownCleanly);
   AddTest(tests, "Application/HeadlessRendersRetainedSceneFrame",
