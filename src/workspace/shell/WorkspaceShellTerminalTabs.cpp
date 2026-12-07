@@ -582,10 +582,8 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   }
   SyncTerminalFocusState();
   if (had_terminal_tabs) {
-    const bool reloaded = ReloadProjectIfFilesChanged(false);
-    if (!reloaded) {
-      RequestAutomaticGitSidebarRefresh();
-    }
+    (void)ReloadProjectIfFilesChanged(false);
+    RequestAutomaticGitSidebarRefresh();
   }
   if (BottomPanelVisible() != panel_visible_before) {
     NoteLayoutInputsChanged();

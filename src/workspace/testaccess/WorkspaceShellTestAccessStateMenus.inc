@@ -580,6 +580,9 @@
   static bool GitSidebarRefreshing(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.sidebar.git.refreshing;
   }
+  static bool AutomaticGitRefreshPending(const WorkspaceShell& shell) {
+    return shell.automatic_git_refresh_pacer_.pending();
+  }
   static bool GitSidebarSnapshotStale(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.sidebar.git.snapshot_stale;
   }

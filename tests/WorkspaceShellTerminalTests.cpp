@@ -3216,6 +3216,27 @@ void TestWorkspaceShellReferenceNamesTheCaretOrSelectionLines() {
   Expect(clipboard_text == outside.string() + ":1", "the file is named absolutely: " + clipboard_text);
 }
 
+void TestWorkspaceShellTerminalOutputRefreshesGitWhileAnIndexBatchLands() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "README.md", "root\n");
+  InitializeGitRepo(root);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenTerminalViaService(shell);
+  Expect(!WorkspaceShellTestAccess::GitSidebarRefreshing(shell),
+         "no git refresh runs before the terminal prints");
+
+  TerminalSessionTestAccess::AppendOutput(WorkspaceShellTestAccess::ActiveTerminalSession(shell),
+                                          "Switched to a new branch 'topic'\r\n");
+  WorkspaceShellTestAccess::SetFileIndexHasPendingChanges(shell, true);
+  WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
+  Expect(WorkspaceShellTestAccess::GitSidebarRefreshing(shell),
+         "terminal output asks for a git refresh even when the same pass refreshes the file views "
+         "for an index batch");
+}
+
 void TestWorkspaceShellTerminalRelaunchRestartsAnExitedPane() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -3292,6 +3313,8 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalNotificationToastsFromABackgroundTab);
   AddTest(tests, "WorkspaceShell/TerminalBellMarksABackgroundTab",
           TestWorkspaceShellTerminalBellMarksABackgroundTab);
+  AddTest(tests, "WorkspaceShell/TerminalOutputRefreshesGitWhileAnIndexBatchLands",
+          TestWorkspaceShellTerminalOutputRefreshesGitWhileAnIndexBatchLands);
   AddTest(tests, "WorkspaceShell/TerminalRelaunchRestartsAnExitedPane",
           TestWorkspaceShellTerminalRelaunchRestartsAnExitedPane);
   AddTest(tests, "WorkspaceShell/TerminalClosesFromTheCommandLine",

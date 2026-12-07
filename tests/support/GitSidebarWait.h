@@ -30,6 +30,17 @@ inline bool SettleGitSidebarRefresh(workspace::WorkspaceShell& shell,
   return settled;
 }
 
+inline bool SettleAutomaticGitRefresh(workspace::WorkspaceShell& shell,
+                                      std::chrono::milliseconds timeout = kGitSidebarWaitTimeout) {
+  using Access = workspace::WorkspaceShell::TestAccess;
+  return WaitUntil(
+      [&shell] {
+        return !Access::GitSidebarRefreshing(shell) && !Access::AutomaticGitRefreshPending(shell);
+      },
+      timeout, std::chrono::milliseconds(10),
+      [&shell] { Access::ConsumeGitSidebarRefresh(shell); });
+}
+
 inline bool WaitForGitSidebarEntryCount(workspace::WorkspaceShell& shell,
                                         std::size_t expected_count,
                                         std::chrono::milliseconds timeout = kGitSidebarWaitTimeout) {

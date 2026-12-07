@@ -358,6 +358,8 @@ Scenario TerminalStartsInTheHostTree() {
             (void)WaitUntil([&] { return screen().find("PARITY-") != std::string::npos; },
                             std::chrono::seconds(10), std::chrono::milliseconds(10),
                             [&shell] { WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell); });
+            Expect(SettleAutomaticGitRefresh(shell),
+                   "parity: the git refreshes the terminal asked for settle");
             const std::string text = screen();
             const bool repo = text.find("PARITY-REPO") != std::string::npos;
             const bool no_repo = text.find("PARITY-NOREPO") != std::string::npos;
