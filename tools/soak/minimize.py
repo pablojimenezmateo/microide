@@ -71,12 +71,34 @@ class Budget:
         return self.reason
 
 
-# Rows that are not actions of their own: replay skips them anyway.
+# Rows that are not actions of their own: ddmin keeps or drops each with the
+# action before it (with_passive_rows).
 _PASSIVE = ("check", "note", "type-via-control", "corpus")
 
 
+def _passive(row: dict) -> bool:
+    return any(key in row for key in _PASSIVE)
+
+
 def actions_of(record: dict) -> list[dict]:
-    return [a for a in record.get("actions", []) if not any(key in a for key in _PASSIVE)]
+    return [a for a in record.get("actions", []) if not _passive(a)]
+
+
+def with_passive_rows(record: dict, actions: list[dict]) -> list[dict]:
+    """The record's rows for `actions` (some of actions_of(record)): each with
+    the passive rows that followed it in the run, and the rows before the first
+    action. Replay compares the state stamps those rows carry: a "same as
+    before" stamp against a dropped row's state read as a replay that left the
+    run's path (soak 366b10a6ddab)."""
+    kept = {id(action) for action in actions}
+    rows: list[dict] = []
+    keeping = True
+    for row in record.get("actions", []):
+        if not _passive(row):
+            keeping = id(row) in kept
+        if keeping:
+            rows.append(row)
+    return rows
 
 
 class Tester:
@@ -131,7 +153,8 @@ class Tester:
         showed (`others`)."""
         out = Path(tempfile.mkdtemp(prefix="t-", dir=self.scratch))
         try:
-            app, signatures = qa_run.replay_record(self.record, self.binary, out, actions=actions,
+            app, signatures = qa_run.replay_record(self.record, self.binary, out,
+                                                   actions=with_passive_rows(self.record, actions),
                                                    check=self.check_each, stop=self._stopping)
             if not self.kind:
                 self.learn_kind(signatures)
@@ -474,7 +497,7 @@ def main() -> int:
             # Every list passed here reproduced, so a stop or a kill after it
             # leaves a replay that does.
             minimal = {k: v for k, v in record.items() if k != "actions"}
-            minimal["actions"] = [actions[i] for i in kept]
+            minimal["actions"] = with_passive_rows(record, [actions[i] for i in kept])
             minimal["minimized_from"] = len(actions)
             if stopped:
                 minimal["minimize_stopped"] = stopped
