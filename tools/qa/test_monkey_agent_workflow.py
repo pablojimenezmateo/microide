@@ -6,6 +6,7 @@ the clipboard, and another machine's open files left on a remote host."""
 from __future__ import annotations
 
 import json
+import random
 import os
 import subprocess
 import sys
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import findings as fnd  # noqa: E402
 import microide_qa as q  # noqa: E402
+import monkey_model as mm  # noqa: E402
 import monkey as mk  # noqa: E402
 import remote_host as rh  # noqa: E402
 import x_clipboard as xc  # noqa: E402
@@ -292,3 +294,23 @@ class ReplayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewCommentFollowUpTests(unittest.TestCase):
+    """Opening a branch review is followed, on the next command step, by a comment
+    on it: drawn independently the comment's command almost never found a review
+    open, so no comment existed and the rows that copy or send review comments
+    were never enabled (soak health: Git/Copy Review Comments not reached)."""
+
+    def test_a_branch_review_is_followed_by_a_comment_on_it(self) -> None:
+        app = RecordingApp()
+        monkey = _monkey(app)
+        monkey.rng = random.Random(3)
+        monkey.profile, monkey.state, monkey.coverage = "default", "s", mm.Coverage()
+        monkey._commands, monkey._command_follow_up = ["review-branch"], None
+        monkey.command_action()
+        monkey.command_action()
+        sent = [args[0] for name, *args in app.did if name == "send_line"]
+        self.assertEqual(len(sent), 2)
+        self.assertTrue(sent[0].startswith("review-branch"), sent)
+        self.assertTrue(sent[1].startswith("branch-review-comment "), sent)

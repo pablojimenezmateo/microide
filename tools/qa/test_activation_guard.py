@@ -140,3 +140,16 @@ class PressGuardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ForbiddenLabelTests(unittest.TestCase):
+    """The rows a native dialog answers are forbidden by their own labels, not by
+    every label that begins like them: "Open File" on a Source Control entry
+    opens that entry's file, and a prefix meant for File/Open File… kept it from
+    ever being chosen (soak health: git-entry/Open File not reached)."""
+
+    def test_the_native_open_dialog_row_is_forbidden(self) -> None:
+        self.assertTrue(mk.Monkey._forbidden({"name": "menu/File/Open File…", "label": "Open File…"}))
+
+    def test_a_git_entrys_open_file_row_is_not(self) -> None:
+        self.assertFalse(mk.Monkey._forbidden({"name": "context-menu/git-entry/Open File", "label": "Open File"}))

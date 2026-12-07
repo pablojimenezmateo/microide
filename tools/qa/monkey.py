@@ -126,6 +126,13 @@ TEXT_CLASSES: dict[str, list[str]] = {
 }
 # Pasted through the control channel's `type` (the paste path): too long to type
 # a key at a time, or carrying characters no key does (a CR).
+# A review comment left on the branch review a `review-branch` just opened, as
+# the next command step. Drawn independently, the comment's command found a
+# branch review open too seldom to leave one, so the rows that copy or send
+# the comments (Git menu, a Source Control entry's and the review scope's
+# context menus) were never enabled, and never reached.
+REVIEW_NOTES = ["looks right", "why the extra copy here?", "nit: rename", "ünïcødé 注释 note", "x" * 300]
+
 PASTE_TEXTS = [
     "x" * 3000,
     "word " * 800,
@@ -159,7 +166,7 @@ FOREIGN_CLIPBOARD_TEXTS = [
 # Layout units kept clear around a forbidden element (Monkey._inside).
 FORBIDDEN_MARGIN = 2
 FORBIDDEN_ELEMENTS = ("button:window/close", "button:window/minimize", "button:window/maximize")
-FORBIDDEN_LABELS = ("Quit", "Exit", "Open File", "Open Folder", "Save As", "Close Window",
+FORBIDDEN_LABELS = ("Quit", "Exit", "Open File…", "Open Folder", "Save As", "Close Window",
                     "Open Font", "Choose Font", "qa-worktree")
 # The directories of the working trees the external source adds beside the
 # project (apply_external "git-worktree"). Git: Switch Worktree… lists them, and
@@ -895,6 +902,7 @@ class Monkey:
         self.weird = seed_weird_files(self.world) if (weird and self.world is not None
                                                       and profile not in COMMAND_PROFILES) else []
         self.editor_generator = make_editor_generator()
+        self._command_follow_up: str | None = None
         self.coverage = coverage or mm.Coverage()
         self.corpus = corpus or mm.Corpus(None)
         self.max_findings = max_findings
@@ -1205,9 +1213,14 @@ class Monkey:
             command = self.editor_generator(self.rng, self.files)
         elif self.profile == "commands":
             command = mixed_command(self.rng, self.files)
+        elif follow_up := self._command_follow_up:
+            self._command_follow_up = None
+            command = follow_up
         else:
             _, verb = self._pick([(f"cmd:{v}", v) for v in self._command_list()])
             command = mixed_command(self.rng, self.files + self.weird, [verb])
+            if verb == "review-branch":
+                self._command_follow_up = "branch-review-comment " + q.quote_arg(self.rng.choice(REVIEW_NOTES))
         self.app.send_line(command)
         return f"cmd:{command.split(' ', 1)[0]}"
 
