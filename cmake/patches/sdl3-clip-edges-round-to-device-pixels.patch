@@ -1,0 +1,19 @@
+--- a/src/render/SDL_render.c
++++ b/src/render/SDL_render.c
+@@ -482,10 +482,12 @@
+ {
+     const float scale_x = view->current_scale.x;
+     const float scale_y = view->current_scale.y;
+-    view->pixel_clip_rect.x = (int)SDL_floorf(view->clip_rect.x * scale_x);
+-    view->pixel_clip_rect.y = (int)SDL_floorf(view->clip_rect.y * scale_y);
+-    view->pixel_clip_rect.w = (int)SDL_ceilf(view->clip_rect.w * scale_x);
+-    view->pixel_clip_rect.h = (int)SDL_ceilf(view->clip_rect.h * scale_y);
++    const int left = (int)SDL_roundf(view->clip_rect.x * scale_x);
++    const int top = (int)SDL_roundf(view->clip_rect.y * scale_y);
++    view->pixel_clip_rect.x = left;
++    view->pixel_clip_rect.y = top;
++    view->pixel_clip_rect.w = (int)SDL_roundf((view->clip_rect.x + view->clip_rect.w) * scale_x) - left;
++    view->pixel_clip_rect.h = (int)SDL_roundf((view->clip_rect.y + view->clip_rect.h) * scale_y) - top;
+ }
+ 
+ static bool QueueCmdSetClipRect(SDL_Renderer *renderer)

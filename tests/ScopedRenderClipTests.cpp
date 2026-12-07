@@ -139,6 +139,71 @@ void TestPartialAndFullFramesClipASurfaceAlikeAt125() {
   }
 }
 
+void TestAFractionalPaneClipsAlikeUnderAnyDamage() {
+  EnsureDummySdlVideoInitialized();
+  for (const float scale : {1.8f, 1.75f, 1.5f, 1.25f}) {
+    const int logical_w = 711;
+    const int logical_h = 400;
+    const int device_w = static_cast<int>(std::lround(static_cast<float>(logical_w) * scale));
+    const int device_h = static_cast<int>(std::lround(static_cast<float>(logical_h) * scale));
+    SoftwareCanvas canvas(device_w, device_h);
+    SDL_Renderer* renderer = canvas.renderer();
+    Expect(SDL_SetRenderLogicalPresentation(renderer, logical_w, logical_h, SDL_LOGICAL_PRESENTATION_STRETCH),
+           "the canvas takes a logical presentation");
+    for (const float bottom : {189.0f, 188.556f, 189.444f, 190.2f}) {
+      const SDL_FRect pane{384.889f, 50.556f, 326.111f, bottom - 50.556f};
+      for (const SDL_Rect damage : {SDL_Rect{5, 135, 385, 61}, SDL_Rect{380, 150, 60, 45}, SDL_Rect{0, 180, 711, 20}}) {
+        const auto paint = [&](const SDL_Rect* clip) {
+          SDL_SetRenderClipRect(renderer, nullptr);
+          SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+          SDL_RenderClear(renderer);
+          if (clip != nullptr) {
+            const SDL_Rect aligned = render::AlignClipToDevicePixels(renderer, *clip);
+            SDL_SetRenderClipRect(renderer, &aligned);
+          }
+          {
+            const render::ScopedRenderClip scope(renderer, pane);
+            SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+            const SDL_FRect all{0.0f, 0.0f, static_cast<float>(logical_w), static_cast<float>(logical_h)};
+            SDL_RenderFillRect(renderer, &all);
+          }
+          SDL_SetRenderClipRect(renderer, nullptr);
+        };
+        paint(nullptr);
+        std::vector<bool> full(static_cast<std::size_t>(device_w * device_h));
+        for (int y = 0; y < device_h; ++y) {
+          for (int x = 0; x < device_w; ++x) {
+            full[static_cast<std::size_t>(y * device_w + x)] = canvas.PixelAt(x, y).r == 255;
+          }
+        }
+        paint(&damage);
+        SDL_SetRenderClipRect(renderer, nullptr);
+        const SDL_Rect aligned = render::AlignClipToDevicePixels(renderer, damage);
+        const int x0 = static_cast<int>(std::floor(static_cast<float>(aligned.x) * scale));
+        const int y0 = static_cast<int>(std::floor(static_cast<float>(aligned.y) * scale));
+        const int x1 = x0 + static_cast<int>(std::ceil(static_cast<float>(aligned.w) * scale));
+        const int y1 = y0 + static_cast<int>(std::ceil(static_cast<float>(aligned.h) * scale));
+        int wrong = 0;
+        std::string first;
+        for (int y = std::max(0, y0); y < std::min(device_h, y1); ++y) {
+          for (int x = std::max(0, x0); x < std::min(device_w, x1); ++x) {
+            if ((canvas.PixelAt(x, y).r == 255) != full[static_cast<std::size_t>(y * device_w + x)]) {
+              if (wrong++ == 0) {
+                first = std::to_string(x) + "," + std::to_string(y);
+              }
+            }
+          }
+        }
+        Expect(wrong == 0, "at " + std::to_string(scale) + " a pane ending at " + std::to_string(bottom) +
+                               " under damage " + std::to_string(damage.x) + "," + std::to_string(damage.y) + " " +
+                               std::to_string(damage.w) + "x" + std::to_string(damage.h) + " paints " +
+                               std::to_string(wrong) + " device pixel(s) the full frame does not (first " + first +
+                               ")");
+      }
+    }
+  }
+}
+
 void TestPartialAndFullFramesClipASurfaceAlikeAtWideGrids() {
   EnsureDummySdlVideoInitialized();
   for (const float scale : {1.1f, 1.65f, 1.3f}) {
@@ -337,6 +402,8 @@ void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
           TestNarrowsInDevicePixelsAtAFractionalScale);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAtWideGrids",
           TestPartialAndFullFramesClipASurfaceAlikeAtWideGrids);
+  AddTest(tests, "ScopedRenderClip/AFractionalPaneClipsAlikeUnderAnyDamage",
+          TestAFractionalPaneClipsAlikeUnderAnyDamage);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAt125",
           TestPartialAndFullFramesClipASurfaceAlikeAt125);
   AddTest(tests, "ScopedRenderClip/SnapToDevicePixelsIsWholeIdempotentAndKeepsEmptyEmpty",

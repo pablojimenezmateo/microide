@@ -32,7 +32,10 @@
       # (and an SDL3_ttf linked against that SDL3, so one SDL is loaded) through
       # find_package: FETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS below.
       sdl3For = pkgs: pkgs.sdl3.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./cmake/patches/sdl3-vulkan-constant-buffer-overrun.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./cmake/patches/sdl3-vulkan-constant-buffer-overrun.patch
+          ./cmake/patches/sdl3-clip-edges-round-to-device-pixels.patch
+        ];
       });
       sdlFor = pkgs: let sdl3 = sdl3For pkgs; in [ sdl3 (pkgs.sdl3-ttf.override { inherit sdl3; }) ];
       sdlFromFindPackage = "-DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS";
