@@ -38,7 +38,7 @@ from typing import Any
 # app's is decided by the source root (summarize), not here: a pattern for
 # "build directories" also matched the soak's own worktree, which lives under
 # build/, and the first report was 0 lines of 0.
-IGNORE = r"(/third_party/|^/usr/)"
+IGNORE = r"(/third_party/|/_deps/|^/usr/)"
 KINDS = ("lines", "functions", "branches")
 
 

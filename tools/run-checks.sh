@@ -609,7 +609,7 @@ check_coverage() {
     "$cov" report ./microide/microide_tests \
       -object ./microide/microide_kernel_tests \
       -instr-profile=coverage.profdata \
-      -ignore-filename-regex="(tests/|third_party/|/usr/)" > coverage-report.txt
+      -ignore-filename-regex="(tests/|third_party/|_deps/|/usr/)" > coverage-report.txt
     cd - >/dev/null
 
     tools/check-coverage.py '"$build_dir"'/coverage-report.txt '"$update"'

@@ -9,7 +9,7 @@ rotting visible; a global number hides it by construction.
 
 Usage:
   llvm-cov report <binary> -instr-profile=<profdata> \
-      -ignore-filename-regex='(tests/|third_party/|/usr/)' > report.txt
+      -ignore-filename-regex='(tests/|third_party/|_deps/|/usr/)' > report.txt
   tools/check-coverage.py report.txt [--floors tools/coverage-floors.json]
                                      [--update-floors]
 

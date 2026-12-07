@@ -1710,6 +1710,7 @@ if(MICROIDE_FUZZ)
     # link silently, days later. Duplicates here are deduplicated by CMake.
     target_sources(${target_name} PRIVATE ${MICROIDE_INSTRUMENTATION_SOURCES})
     target_include_directories(${target_name} PRIVATE src tests)
+    target_link_libraries(${target_name} PRIVATE SDL3::Headers)
     target_compile_options(${target_name} PRIVATE
       -fsanitize=fuzzer,address
       -fno-omit-frame-pointer
