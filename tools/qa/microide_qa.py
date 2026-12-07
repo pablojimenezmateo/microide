@@ -2024,9 +2024,21 @@ class App:
         except ValueError:
             return (0, 0)
 
+    def _live_origin(self) -> tuple[int, int]:
+        """The window's corner on the screen as X has it now. A window manager
+        moves the window after launch (a maximize undone, fullscreen left, the
+        resize the app makes after a scale change), and a press aimed through the
+        corner read at launch landed 70 px off: a double-click meant for the
+        empty title bar hit Close (soak 7ab9a5476905). Without XTEST, the corner
+        read at launch."""
+        if self.window and (xt := self._xt_or_none()) and (at := xt.origin(int(self.window))) is not None:
+            self.origin = at
+        return self.origin
+
     def _root(self, x: float, y: float) -> tuple[str, str]:
         sx, sy = getattr(self, "window_scale", (1.0, 1.0))
-        return str(round(x * sx) + self.origin[0]), str(round(y * sy) + self.origin[1])
+        ox, oy = self._live_origin()
+        return str(round(x * sx) + ox), str(round(y * sy) + oy)
 
     def _focus(self) -> None:
         """Gives the window the X input focus and waits until it has it. Keys then
@@ -2386,8 +2398,8 @@ class App:
             values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
         try:
             sx, sy = getattr(self, "window_scale", (1.0, 1.0))
-            return (round((int(values["X"]) - self.origin[0]) / sx),
-                    round((int(values["Y"]) - self.origin[1]) / sy))
+            ox, oy = self._live_origin()
+            return (round((int(values["X"]) - ox) / sx), round((int(values["Y"]) - oy) / sy))
         except (KeyError, ValueError):
             return None
 

@@ -524,3 +524,25 @@ class RecordingTests(unittest.TestCase):
             self.assertEqual(gzip.open(Path(scratch) / "logs" / "microide-1.log.gz", "rt").read(), "second launch\n")
             self.assertTrue((Path(scratch) / "logs" / "microide.log.gz").is_file())
 
+
+
+class WindowOriginTests(unittest.TestCase):
+    """A window manager moves the window after launch -- a maximize undone, a
+    fullscreen left, the app's own resize after a scale change -- and a press
+    aimed at a window point lands where the window is now, not where it was:
+    a double-click aimed at the empty title bar 70 px right of where the window
+    had gone hit its Close button and quit the app (soak 7ab9a5476905)."""
+
+    class _MovedWindow:
+        def available(self):
+            return True
+
+        def origin(self, window):
+            return (-70, 0)
+
+    def test_a_window_point_maps_to_where_the_window_is_now(self):
+        app = q.App.__new__(q.App)
+        app.window = "4242"
+        app.origin = (0, 0)
+        app._xt = self._MovedWindow()
+        self.assertEqual(app._root(725, 12), ("655", "12"))

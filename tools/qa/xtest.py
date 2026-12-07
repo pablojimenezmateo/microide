@@ -132,6 +132,9 @@ def _load() -> bool:
         x11.XQueryPointer.argtypes = [ctypes.c_void_p, ctypes.c_ulong] + \
             [ctypes.POINTER(ctypes.c_ulong)] * 2 + [ctypes.POINTER(ctypes.c_int)] * 4 + \
             [ctypes.POINTER(ctypes.c_uint)]
+        x11.XTranslateCoordinates.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int,
+                                              ctypes.c_int, ctypes.POINTER(ctypes.c_int),
+                                              ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong)]
         x11.XRefreshKeyboardMapping.argtypes = [ctypes.c_void_p]
         x11.XResizeWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_uint, ctypes.c_uint]
         x11.XMoveWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int]
@@ -233,6 +236,16 @@ class XTest:
                                   ctypes.byref(ry), ctypes.byref(wx), ctypes.byref(wy), ctypes.byref(mask)):
             return None
         return rx.value, ry.value
+
+    def origin(self, window: int) -> tuple[int, int] | None:
+        """Where the window's top-left corner is on the screen now: one round trip,
+        so a press can be aimed after every move a window manager made."""
+        root = _x11.XDefaultRootWindow(self._dpy)
+        x, y, child = ctypes.c_int(), ctypes.c_int(), ctypes.c_ulong()
+        if not _x11.XTranslateCoordinates(self._dpy, window, root, 0, 0, ctypes.byref(x), ctypes.byref(y),
+                                          ctypes.byref(child)):
+            return None
+        return x.value, y.value
 
     # ---- keyboard ----------------------------------------------------------
 
