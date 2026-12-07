@@ -226,6 +226,44 @@ class Kill9OracleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("the unsaved merge result for scheduler.cpp did not come back", found[0])
 
+    def test_a_merge_result_its_autosave_wrote_last_is_on_its_file(self) -> None:
+        # Soak 3caa19fc36c2: the autosave wrote the file's own buffer, then the
+        # merge result, before the kill. The file holds the result: it was saved,
+        # not lost, and the relaunch reopened the path clean.
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scheduler.cpp"
+            path.write_bytes(b"base\n")
+            buffer, result = b"buffer text\n", b"result text\n"
+
+            def sha(text: bytes) -> str:
+                return hashlib.sha256(text).hexdigest()
+            app = _RelaunchingApp()
+            app.docs[1] = [{"path": str(path), "dirty": True, "sha256": sha(buffer), "bytes": len(buffer),
+                            "project": "/p/b", "title": "scheduler.cpp", "surface": "editor"},
+                           {"path": str(path), "dirty": True, "sha256": sha(result), "bytes": len(result),
+                            "project": "/p/b", "title": "merge: scheduler.cpp", "surface": "merge"}]
+            log = [b""]
+            app._log_size = lambda: len(log[0])
+            app.log_since = lambda offset, max_bytes=0: log[0][offset:].decode()
+            relaunch = app.crash_and_relaunch
+
+            def autosave_then_relaunch(*args, **kwargs):
+                for text in (buffer, result):
+                    path.write_bytes(text)
+                    log[0] += (f"microide buffer-io: write path={path} doc=0x1 rev=2 dirty=0 bytes={len(text)} "
+                               f"sha={sha(text)[:12]} disk_exists=1 disk_size={len(text)} disk_mtime=1 "
+                               f"disk_racy=0\n").encode()
+                relaunch(*args, **kwargs)
+                app.docs[1] = []
+            app.crash_and_relaunch = autosave_then_relaunch
+            oracle = monkey_oracles.DataOracle(app)
+            with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                    mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None), \
+                    mock.patch.object(monkey_oracles.time, "monotonic", side_effect=range(0, 10**6, 100)):
+                found = oracle.kill9_and_check(random.Random(1), waited=True)
+        self.assertEqual(found, [])
+
     def test_a_restored_project_that_has_not_loaded_is_loaded_before_the_compare(self) -> None:
         app = _RelaunchingApp()
         app.active = 0  # the buffer's project is a background one at the kill

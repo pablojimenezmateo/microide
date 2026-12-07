@@ -605,6 +605,13 @@ class DataOracle:
                 if _result_beside_its_files_buffer(doc, dirty):
                     # Not the file's text until it is kept: it comes back in an
                     # Untitled tab, and the file's own buffer on the file.
+                    # Unless a save before the kill kept it: the killed process
+                    # logged writing the result and its file holds it (an
+                    # autosave writes both buffers, the last one stays; soak
+                    # 3caa19fc36c2).
+                    if doc.get("path") and (sha := logged_saves.get(str(doc["path"]))) and \
+                            str(doc.get("sha256")).startswith(sha):
+                        continue
                     shas = {doc.get("sha256"), *newer.get(_doc_key(doc), ())}
                     if not any(not d.get("path") and d.get("dirty") and d.get("sha256") in shas and
                                d.get("project") == doc.get("project") for d in after):
