@@ -139,7 +139,13 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
                return tab_with_prefix("ssh \xc2\xb7 ").has_value();
              },
              std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         "the authentication tab opens, prefixed ssh");
+         [&] {
+           std::string shown;
+           for (const std::string& label : labels()) {
+             shown += (shown.empty() ? "" : ", ") + label;
+           }
+           return "the authentication tab opens, prefixed ssh; the panel shows [" + shown + "]";
+         });
   Expect(WorkspaceShellTestAccess::TerminalTabLauncher(shell, *tab_with_prefix("ssh \xc2\xb7 ")).is_local(),
          "and runs here: ssh prompts on this machine");
   const auto segment = [&] {
