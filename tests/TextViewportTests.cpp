@@ -3955,6 +3955,36 @@ void TestTextViewportMultiCaretEditsKeepWrappedRowsExact() {
   }
 }
 
+void TestTextViewportTypingAtACaretOnEveryLineRewrapsOnce() {
+  constexpr std::size_t kLines = 2000;
+  std::string content;
+  for (std::size_t line = 0; line < kLines; ++line) {
+    content += "000005 the quick brown fox\n";
+  }
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent(content, "/tmp/type-at-every-line.txt");
+  viewport.SetViewportSize(12, 30);
+  viewport.SetSoftWrap(true);
+  const std::size_t rows_before = viewport.visual_line_count();
+  viewport.MoveCursorTo(0, 3, false);
+  std::vector<microide::editor::TextPosition> carets;
+  for (std::size_t line = 1; line < kLines; ++line) {
+    carets.push_back({line, 3});
+  }
+  viewport.SetSecondaryCarets(carets);
+
+  util::ResetPerformanceCounters();
+  viewport.InsertText("col\tcol\tcol word word word");
+  const std::uint64_t shifted =
+      util::ReadPerformanceCounter(util::PerfCounterId::EditorWrappedRowsShifted);
+  Expect(shifted <= 2 * rows_before,
+         "typing at a caret on each of " + std::to_string(kLines) + " lines must move the " +
+             std::to_string(rows_before) + " wrapped rows about once, not once per caret (moved " +
+             std::to_string(shifted) + ")");
+  ExpectWrappedRowsMatchAFullRewrap(viewport, "after typing at a caret on every line");
+  util::ResetPerformanceCounters();
+}
+
 void TestTextViewportANewlineAtManyCaretsShiftsTheWrappedRowsOnce() {
   constexpr std::size_t kLines = 2000;
   constexpr std::size_t kEvery = 4;
@@ -6610,6 +6640,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverRandomHistories",
           TestTextViewportManyCaretsOnOneWideLineWalkItOnce);
   AddTest(tests, "TextViewport/MultiCaretEditsKeepWrappedRowsExact",
           TestTextViewportMultiCaretEditsKeepWrappedRowsExact);
+  AddTest(tests, "TextViewport/TypingAtACaretOnEveryLineRewrapsOnce",
+          TestTextViewportTypingAtACaretOnEveryLineRewrapsOnce);
   AddTest(tests, "TextViewport/ANewlineAtManyCaretsShiftsTheWrappedRowsOnce",
           TestTextViewportANewlineAtManyCaretsShiftsTheWrappedRowsOnce);
   AddTest(tests, "TextViewport/TypingInALongLineCopiesNothing",
