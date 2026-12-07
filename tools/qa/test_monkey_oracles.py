@@ -938,6 +938,32 @@ class FrameLatencyTest(unittest.TestCase):
         app.log += self.frame(3, 900.0)
         self.assertEqual(oracle.check(), [], "a second slow frame of the same reason is not filed again")
 
+    class StarvedApp(FakeApp):
+        def __init__(self, main_queued: float, helpers_queued: float) -> None:
+            super().__init__()
+            self.calls = 0
+            self.main_queued, self.helpers_queued = main_queued, helpers_queued
+
+        def _main_thread_sched(self) -> tuple[float, float]:
+            self.calls += 1
+            return (0.02 * self.calls, self.main_queued * (self.calls - 1))
+
+        def _helper_threads_queued(self) -> float:
+            return self.helpers_queued * (self.calls - 1)
+
+    def test_a_frame_that_waited_on_a_starved_machine_is_counted_not_filed(self) -> None:
+        # Soak 11e88fb8a903: 820 ms, 17 of them computing, under the soak's full load.
+        waited = self.frame(1, 820.0).rstrip("\n") + " mono=1.000 prepare=10.00 verify=0.00 present=0.00 cpu=17.00\n"
+        for main_queued, helpers_queued, filed in ((0.0, 0.0, True), (0.6, 0.0, False), (0.0, 5.0, False)):
+            app = self.StarvedApp(main_queued, helpers_queued)
+            oracle = monkey_oracles.FrameLatency(app, budget=0.5)
+            oracle.budget_ms = 500.0
+            oracle.check()
+            app.log += waited
+            found = oracle.check()
+            self.assertEqual(bool(found), filed, (main_queued, helpers_queued, found))
+            self.assertEqual(oracle.starved, 0 if filed else 1)
+
     def test_the_redraw_verifiers_time_is_not_the_frames(self) -> None:
         # Soak 7668ea621386: `elapsed` of a partial frame includes the QA verifier's
         # second full render and pixel compare.

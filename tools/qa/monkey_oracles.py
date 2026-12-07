@@ -1540,6 +1540,28 @@ class FrameLatency:
         self.offset: int | None = None
         self.reported: set[str] = set()
         self.evidence: dict[str, bytes] = {}
+        self.starved = 0
+        self._sched: tuple[tuple[float, float] | None, float | None, float] | None = None
+
+    def _sched_since_last_check(self) -> tuple[float | None, tuple[float, float] | None]:
+        """Over the window since the previous check: the seconds the main thread
+        was runnable and waiting for a CPU, and the app's other threads' (their
+        queued seconds together, the window's length) -- what LivenessOracle
+        reads around a request, read here around the steps whose frames it
+        judges. None where /proc could not say."""
+        main = getattr(self.app, "_main_thread_sched", None)
+        helpers = getattr(self.app, "_helper_threads_queued", None)
+        main_now = main() if callable(main) else None
+        helpers_now = helpers() if callable(helpers) else None
+        now = (main_now if isinstance(main_now, tuple) else None,
+               helpers_now if isinstance(helpers_now, (int, float)) else None, time.monotonic())
+        before, self._sched = self._sched, now
+        if before is None:
+            return None, None
+        main_queued = now[0][1] - before[0][1] if now[0] is not None and before[0] is not None else None
+        helper_window = ((max(0.0, now[1] - before[1]), now[2] - before[2])
+                         if now[1] is not None and before[1] is not None else None)
+        return main_queued, helper_window
 
     @staticmethod
     def _earlier_scopes(lines: list[str], index: int) -> list[str]:
@@ -1556,6 +1578,7 @@ class FrameLatency:
 
     def check(self) -> list[tuple[str, str]]:
         self.evidence = {}
+        main_queued, helpers = self._sched_since_last_check()
         size = self.app._log_size()
         if self.offset is None or size < self.offset:  # pragma: no mutate
             self.offset = size
@@ -1578,6 +1601,16 @@ class FrameLatency:
             computing = min(took, phases.get("cpu", 0.0))
             judged = q.at_release_speed(took, computing)
             if judged <= self.budget_ms:
+                continue
+            waiting_s = (took - computing) / 1000.0
+            if waiting_s > computing / 1000.0 and (
+                    (main_queued is not None and q.is_starved(waiting_s, main_queued))
+                    or q.helpers_starved(helpers)):
+                # A frame that mostly waited while the machine kept the main
+                # thread, or the renderer's rasterizer threads, from a CPU: 820 ms
+                # of which 17 computing, under the soak's full load (soak
+                # 11e88fb8a903). Counted, as LivenessOracle counts such answers.
+                self.starved += 1
                 continue
             reason = match.group(2)
             if reason in self.reported:
