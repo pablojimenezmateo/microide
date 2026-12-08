@@ -76,6 +76,14 @@ was paint no one saw.
   `DrawGeometry`, `DrawTexture`, `DrawPolyline`) and `TextRenderer`, which reports
   strings and runs (`CheckSdlDrawCallsStayInTheAllowlist`: raw `SDL_Render*`
   draws only in the primitives, the text backends and the scene present).
+- **A unit paints inside a `render::PaintElement` on its rect** -- the rect its damage
+  unit reports, snapped by `SnapToDevicePixels`, the one rule clips, fills and damage
+  share. The scope clips to it; text is fitted before it is drawn (`TruncateLabelView`),
+  never cut by the scope. While overrun recording is on, a draw outside the innermost
+  element is a recorded overrun naming it: `PaintAndDiffWithFullRepaint` fails the test
+  and the QA verifier logs `QA-OVERRUN`. A `src/workspace` TU that draws names an element
+  (`CheckWorkspaceDrawingTusPaintInElements`); the listed exceptions are scrolling rows
+  under a pane clip (editor, compare, merge), held by their row keys instead.
 - **The editor pass dispatches from prep** (`PreparedFrameState::editor_pass_panes`):
   which pane shows an editor, a diff or a merge, in what area and order. Like
   every pass `RenderClip` runs, it is under the snapshot lint.

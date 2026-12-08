@@ -290,3 +290,15 @@ typing_small_file                        2.72     2.69   -1.1     98.5     98.5
 ```
 
 Verdict: within budget -- no p50 above +1.2%, allocations equal (split +2 over 240 drag frames: one-time snapshot growth). The split drag repaints 66% fewer pixels (redraw_rect_pixels 2.20e9 -> 0.75e9) and is 3.1% faster; at 8 inline rects its precise damage spilled once per drag frame, so `kInlineRedrawRects` is 16 and a sliding unit's old and new rect merge into their exact union (`DerivedDamage::Commit`).
+
+## Closing: sightings per day (2026-12-08)
+
+From the soak ledger on the soak host, stale-paint sightings a day by `stale_clip_relation`:
+`outside` (this change's class) ran at 430 - 950 a day over 2026-11-13 .. 11-21 and at four or
+fewer a day over 2026-12-04 .. 12-08; `clip-edge` + `in-clip` went from 150 - 700 to four or
+fewer. Open `outside` signatures on 12-08: 8e1695b40ab7 and aa044268a08c, individual findings
+in the soak's queue.
+
+5.3 and 5.4 landed today (6616bd37a, ecf667d3b, 10b63ae6d); the week of soak the follow-up asks
+for has run on the stages through 2026-11-25, not on those three commits. They add tests, a
+verifier report (`QA-OVERDAMAGE`) and turn one hand-written settle repaint into a frame.

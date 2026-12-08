@@ -151,3 +151,51 @@ Per phase now: shown 650, hidden 642, against base 726 / 722 measured with the b
 fresh-per-frame analysis. Its own two clip-list allocations a frame (80 a phase) would go too,
 putting the base at ~646 / 642: the head is at base (+4 in the shown phase, the kept list's
 first growth). terminal_mouse_owner_hover's +1.5% is under the 5% limit; noted, not chased.
+
+## Closing (2026-12-08)
+
+### Sightings per day, against 0.1's baseline
+
+From the soak ledger on the soak host (`build/soak/ledger.jsonl`), stale-paint sightings a day
+by `stale_clip_relation`:
+
+| days | `outside` | `clip-edge` + `in-clip` |
+| --- | --- | --- |
+| 2026-11-13 .. 11-21 | 430 - 950 | 150 - 700 |
+| 2026-12-04 .. 12-08 | <= 4 | <= 4 |
+
+Open stale signatures on 12-08: one to three at a time (5f7773ffce87 in-clip, 85a0389530e6
+clip-edge, 8e1695b40ab7 and aa044268a08c outside), each an individual finding in the soak's
+queue, not a family.
+
+### What the last scopes found (5.1)
+
+Scoping every remaining Chrome unit made two existing tests fail on a recorded overrun:
+
+- `dirty-prompt at 16,20 284x176 drew outside it: 32,110 368x18` -- the dirty prompt's key hint
+  drawn at full width in a narrow window (336a761ac; the prompts' titles fitted with it).
+- `editor-banner at 289,337 492x30 drew outside it: 301,343 496x18` -- the banner's message
+  clipped by a box instead of fitted (134406886).
+
+Both are D3: fitted at layout now. Negative control: `prompt-hint-unfitted.patch`.
+
+### What is not an element, and why
+
+- Editor rows, gutter, caret and scrollbars; compare and merge rows. A trial `PaintElement` on
+  the whole compare or merge surface is wrong by construction: rows scroll, so the first and
+  last rows draw past the surface's rect and only the pane's clip cuts them
+  (`merge-surface at 289,86 991x456 drew outside it: 325,-140 122x22`). Per-row elements would
+  fix that; they were not added because the row keys and the `pass:editor` extent already hold
+  these rows, and the soak shows no family left there.
+- One thing the trial showed that is not a scrolled row: the merge base band is drawn
+  `content_width` wide from `left_x` (`297,148 991x98` in a surface ending at x = 1280), eight
+  pixels past the surface's right edge. Nothing shows it stale today (what is to its right
+  paints after it); recorded here as the first thing a merge row scope would have to fix.
+- `WorkspaceShellRenderTextInput.cpp` draws only `DrawSingleLineTextTail`, a helper its callers
+  scope.
+
+### Follow-up left open
+
+The proposal's week of soak on the final stage has not run on today's head. The sightings
+above are for the stages landed through 2026-11-25; today's scopes are guarded by the recorder
+in the test suite and the QA lane.
