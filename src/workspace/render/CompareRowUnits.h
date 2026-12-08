@@ -23,7 +23,6 @@ struct CompareRowGeometry {
   SDL_FRect surface{};
   float rows_y = 0.0f;
   float line_height = 14.0f;
-  float content_width = 0.0f;
   int visible_rows = 0;
 };
 

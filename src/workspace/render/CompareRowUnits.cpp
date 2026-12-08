@@ -233,7 +233,7 @@ void AppendCompareRowUnits(const CompareTabState& compare, const CompareRowGeome
   }
   const float bottom = geometry.surface.y + geometry.surface.h;
   const float tail_top = geometry.rows_y + static_cast<float>(keys.size()) * geometry.line_height - 1.0f;
-  units.push_back({SDL_FRect{geometry.surface.x, tail_top, geometry.content_width, std::max(0.0f, bottom - tail_top)},
+  units.push_back({SDL_FRect{geometry.surface.x, tail_top, geometry.surface.w, std::max(0.0f, bottom - tail_top)},
                    Mix(inputs.surface_key, 0x7A11)});
 }
 
@@ -293,7 +293,7 @@ void AppendMergeSideRowUnits(const MergeTabState& merge, const CompareRowGeometr
   }
   const float bottom = geometry.surface.y + geometry.surface.h;
   const float tail_top = geometry.rows_y + static_cast<float>(painted_rows) * geometry.line_height - 1.0f;
-  units.push_back({SDL_FRect{geometry.surface.x, tail_top, geometry.content_width, std::max(0.0f, bottom - tail_top)},
+  units.push_back({SDL_FRect{geometry.surface.x, tail_top, geometry.surface.w, std::max(0.0f, bottom - tail_top)},
                    Mix(surface_key, 0x7A12)});
 }
 

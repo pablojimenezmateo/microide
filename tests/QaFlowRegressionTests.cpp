@@ -2215,6 +2215,74 @@ void TestDividersDraggedInANarrowEditorColumnKeepEveryFrameFresh() {
   DragEveryDividerToItsExtremes(fixture);
 }
 
+std::string NumberedLines(std::string_view word, int count) {
+  std::string text;
+  for (int line = 0; line < count; ++line) {
+    text += std::string(word) + " line " + std::to_string(line) +
+            " with a tail long enough to scroll sideways in a narrow pane\n";
+  }
+  return text;
+}
+
+void ExpectPaneUnitsTileItsSurface(FlowFixture& fixture, std::size_t group, const std::string& what) {
+  const SDL_FRect area = TestAccess::GroupEditorSurfaceRect(fixture.shell, group);
+  const std::vector<SDL_FRect> units = TestAccess::DerivedUnitRects(
+      fixture.shell,
+      static_cast<workspace::DerivedSurface>(static_cast<std::size_t>(workspace::DerivedSurface::EditorPane0) + group));
+  Expect(area.w > 0.0f && area.h > 0.0f && !units.empty(), what + ": the pane is laid out with units");
+  for (float y = std::floor(area.y) + 0.5f; y < area.y + area.h; y += 1.0f) {
+    for (float x = std::floor(area.x) + 0.5f; x < area.x + area.w; x += 1.0f) {
+      const bool covered = std::any_of(units.begin(), units.end(), [&](const SDL_FRect& unit) {
+        return x >= unit.x && x < unit.x + unit.w && y >= unit.y && y < unit.y + unit.h;
+      });
+      if (!covered) {
+        Expect(false, what + ": no unit of the pane covers " + std::to_string(static_cast<int>(x)) + "," +
+                          std::to_string(static_cast<int>(y)) + ", which its background paints");
+        return;
+      }
+    }
+  }
+}
+
+void DragDividersOverAStackedPaneWhoseUnitsTileIt(FlowFixture& fixture, const std::string& what) {
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  workspace::RenderInvalidation full;
+  full.full = true;
+  fixture.ExpectFresh(full, "two stacked panes, " + what + " in the second");
+  ExpectPaneUnitsTileItsSurface(fixture, 1, what);
+  DragEveryDividerToItsExtremes(fixture);
+  ExpectPaneUnitsTileItsSurface(fixture, 1, what + " after the drags");
+}
+
+void TestDividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.txt", "alpha beta gamma delta\n");
+  WriteFile(fixture.root / "left.txt", NumberedLines("left", 60));
+  WriteFile(fixture.root / "right.txt", NumberedLines("right", 60));
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-down"), "the editor should split down");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files left.txt right.txt"),
+         "the second pane shows a diff");
+  DragDividersOverAStackedPaneWhoseUnitsTileIt(fixture, "a diff");
+}
+
+void TestDividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.txt", "alpha beta gamma delta\n");
+  const std::filesystem::path base = fixture.root / "base.txt";
+  const std::filesystem::path incoming = fixture.root / "incoming.txt";
+  const std::filesystem::path current = fixture.root / "current.txt";
+  WriteFile(base, NumberedLines("base", 60));
+  WriteFile(incoming, NumberedLines("incoming", 60));
+  WriteFile(current, NumberedLines("current", 60));
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-down"), "the editor should split down");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, base, incoming, current, current), "the second pane shows a merge");
+  DragDividersOverAStackedPaneWhoseUnitsTileIt(fixture, "a merge");
+}
+
 void CollectControlOverlaps(const util::JsonValue& ui, const std::string& what,
                             std::vector<std::string>& out) {
   std::vector<std::pair<std::string, SDL_FRect>> controls;
@@ -8009,7 +8077,6 @@ void TestAnUnchangedCompareRowReadsTheLeftTokensUntilTheRightWalkHasIt() {
   const workspace::CompareRowGeometry geometry{.surface = TestAccess::GroupEditorSurfaceRect(fixture.shell, 0),
                                                .rows_y = surface.rows_y,
                                                .line_height = surface.line_height,
-                                               .content_width = 600.0f,
                                                .visible_rows = surface.visible_rows};
   const auto keys = [&]() {
     std::vector<workspace::DerivedDamage::Unit> units;
@@ -10829,6 +10896,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestDividersDraggedInANarrowEditorColumnKeepEveryFrameFresh);
   AddTest(tests, "QaFlowRegression/EveryDividerDraggedToItsExtremesKeepsEveryFrameFresh",
           TestEveryDividerDraggedToItsExtremesKeepsEveryFrameFresh);
+  AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints",
+          TestDividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints);
+  AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints",
+          TestDividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints);
   AddTest(tests, "QaFlowRegression/TogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh",
           TestTogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh);
   AddTest(tests, "QaFlowRegression/AConflictOutOfSightHasNoButtons", TestAConflictOutOfSightHasNoButtons);

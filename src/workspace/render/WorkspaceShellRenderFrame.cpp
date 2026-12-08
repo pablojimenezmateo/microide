@@ -1230,7 +1230,6 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
       .Add(compare_surface.visible_rows)
       .Add(compare_surface.show_vertical)
       .Add(compare_surface.show_horizontal);
-  const float right_reserved = compare_surface.show_vertical ? kWorkspaceDiffScrollbarReserve : 0.0f;
   {
     PaintFingerprint header;
     header.Add(surface_key.value())
@@ -1265,7 +1264,6 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
       CompareRowGeometry{.surface = area,
                          .rows_y = compare_surface.rows_y,
                          .line_height = compare_surface.line_height,
-                         .content_width = std::max(0.0f, area.w - right_reserved),
                          .visible_rows = compare_surface.visible_rows},
       CompareRowKeyInputs{
           .surface_key = surface_key.value(),
@@ -1367,7 +1365,6 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
                                                 merge);
                      return merge.scrollbar_marker_cache;
                    });
-  const float right_reserved = merge_surface.show_vertical ? kWorkspaceDiffScrollbarReserve : 0.0f;
   {
     PaintFingerprint header;
     header.Add(surface_key.value())
@@ -1397,7 +1394,6 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
                           CompareRowGeometry{.surface = area,
                                              .rows_y = merge_surface.rows_y,
                                              .line_height = merge_surface.line_height,
-                                             .content_width = std::max(0.0f, area.w - right_reserved),
                                              .visible_rows = merge_surface.visible_rows},
                           surface_key.value(), units);
   const std::span<const editor::PublishedDiagnostic> result_diagnostics = diff_paint.diagnostics;
