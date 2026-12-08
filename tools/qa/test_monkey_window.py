@@ -74,5 +74,29 @@ class KeepWindowUsableTests(unittest.TestCase):
         self.assertEqual(app.actions, [])
 
 
+class RunSizeTests(unittest.TestCase):
+    def test_a_resize_the_window_manager_dropped_is_asked_again(self):
+        # Soak 07c5ac49ca8e: after a kill -9 relaunch in the window-manager cell
+        # the window stayed at the app's own size; the one resize, sent before the
+        # window manager had taken the new window, was lost, and the job failed.
+        import microide_qa as q
+        app = object.__new__(type("X11App", (q.App,), {"wayland": False}))
+        app.window, app.size, app.shots = "7", (1920, 1080), None
+        requests: list[tuple] = []
+        app._xt_or_none = lambda: None
+        app._xdotool = lambda *args: requests.append(args)
+        app._main_thread_sched = lambda: None
+        app.alive = lambda: True
+        app._window_origin = lambda: (0, 0)
+        app.capture_stall = lambda *args: None
+
+        def ui():
+            sized = sum(1 for r in requests if r[0] == "windowsize") >= 2
+            return {"window": {"width": 1920 if sized else 1440, "height": 1080 if sized else 900, "scale": [1.0]}}
+        app.ui = ui
+        app._apply_run_size()
+        self.assertGreaterEqual(sum(1 for r in requests if r[0] == "windowsize"), 2, requests)
+
+
 if __name__ == "__main__":
     unittest.main()

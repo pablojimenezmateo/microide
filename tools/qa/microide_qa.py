@@ -204,6 +204,9 @@ def machine_pressure() -> str:
 # or a slow frame's stack is in the log by the time it is one (soak 7668ea621386:
 # a 637 ms frame blocked in its focus-change autosave left no stack at 1 s).
 STALL_TRACE_SECONDS = 0.4
+# How long the startup sizing waits for the window to take the run's size before
+# it asks the window manager again (App._apply_run_size).
+RUN_SIZE_REQUEST_AGAIN_S = 1.0
 # A late reply's wait: after MAIN_THREAD_SAMPLE_AFTER_S the request loop samples
 # the main thread every MAIN_THREAD_SAMPLE_S (App.slowest_waits).
 MAIN_THREAD_SAMPLE_AFTER_S = 1.0
@@ -1112,22 +1115,32 @@ class App:
         if self.wayland or self.window is None:
             return
         width, height = self.size
-        # At the screen's corner first: the app centres its window on the screen,
-        # and grown in place there it ran off the screen's edge, where a click
-        # lands on nothing.
-        if (xt := self._xt_or_none()) is not None:
-            xt.place(int(self.window), 0, 0)
-        else:
-            self._xdotool("windowmove", self.window, "0", "0")
-        self._resize_window(width, height)
 
+        def request() -> float:
+            # At the screen's corner first: the app centres its window on the
+            # screen, and grown in place there it ran off the screen's edge, where
+            # a click lands on nothing.
+            if (xt := self._xt_or_none()) is not None:
+                xt.place(int(self.window), 0, 0)
+            else:
+                self._xdotool("windowmove", self.window, "0", "0")
+            self._resize_window(width, height)
+            return time.monotonic()
+
+        requested = [request()]
         seen: dict[str, Any] = {}
 
         def applied() -> bool:
             window = self.ui().get("window") or {}
             seen.update(window)
             scale = (window.get("scale") or [1.0])[0] or 1.0
-            return abs(window.get("width", 0) * scale - width) <= 2 and abs(window.get("height", 0) * scale - height) <= 2
+            if abs(window.get("width", 0) * scale - width) <= 2 and abs(window.get("height", 0) * scale - height) <= 2:
+                return True
+            # A window manager that had not yet taken a relaunched window drops
+            # what was asked of it before (soak 07c5ac49ca8e): asked again.
+            if time.monotonic() - requested[0] >= RUN_SIZE_REQUEST_AGAIN_S:
+                requested[0] = request()
+            return False
         try:
             self._wait_for_startup(applied, 5.0, f"the window to take the run's {width}x{height} size")
         except QaFailure:
