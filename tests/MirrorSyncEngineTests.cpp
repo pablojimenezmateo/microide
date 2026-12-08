@@ -896,6 +896,56 @@ void TestMirrorReplaceOnHostOfAnUnreadableFileLeavesItReadable() {
          "the host deleting it deletes it here too");
 }
 
+void TestMirrorAReplacedFileTheHostRenamesAtOnceLeavesTheMirror() {
+  for (const bool watched : {true, false}) {
+    MirrorSession session;
+    WriteFile(session.host / "qa-weird/keep.txt", "k\n");
+    WriteFile(session.host / "qa-weird/unreadable.txt", "host\n");
+    std::filesystem::permissions(session.host / "qa-weird/unreadable.txt", std::filesystem::perms::none);
+    if (::access((session.host / "qa-weird/unreadable.txt").c_str(), R_OK) == 0) {
+      return;
+    }
+    session.Connect();
+    bool native = false;
+    std::string error;
+    if (watched) {
+      Expect(session.workspace->SubscribeWatch(session.engine->WatchSink(), &native, &error),
+             "subscribes: " + error);
+    }
+    session.Sync();
+    remote::MirrorWriteGate gate(*session.store, *session.engine);
+    Expect(gate.WriteText(session.Tree("qa-weird/unreadable.txt"), "mine\n").ok, "a new file is saved here");
+    session.engine->Flush();
+    Expect(session.engine->status().blocked == 1, "the host refuses it: it cannot read its own copy");
+    session.engine->ResolveConflict("qa-weird/unreadable.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+    session.engine->Flush();
+    Expect(ReadFile(session.host / "qa-weird/unreadable.txt") == "mine\n", "Replace on Host lands");
+    std::filesystem::rename(session.host / "qa-weird/unreadable.txt",
+                            session.host / "qa-weird/unreadable.txt.renamed");
+    const auto renamed_here = [&] {
+      session.engine->Flush();
+      return std::filesystem::exists(session.Tree("qa-weird/unreadable.txt.renamed")) &&
+             !std::filesystem::exists(session.Tree("qa-weird/unreadable.txt"));
+    };
+    if (watched) {
+      (void)WaitFor(renamed_here, std::chrono::seconds(10));
+    } else {
+      session.Sync();
+      session.engine->Flush();
+    }
+    const auto entry = session.store->entries().find("qa-weird/unreadable.txt");
+    Expect(renamed_here(),
+           std::string(watched ? "watched" : "relisted") +
+               ": the host renamed the file it was given right after Replace on Host; the mirror follows "
+               "the rename instead of keeping the old name as a file only it has" +
+               (entry == session.store->entries().end()
+                    ? std::string()
+                    : " (local_only=" + std::to_string(entry->second.local_only) +
+                          " has_remote=" + std::to_string(entry->second.has_remote) +
+                          " pushed_manifest=" + std::to_string(entry->second.pushed_manifest) + ")"));
+  }
+}
+
 void TestMirrorResolvesConflictsTheUsersWay() {
   MirrorSession session;
   WriteFile(session.host / "mine.txt", "base\n");
@@ -1753,6 +1803,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorTreeOpsThroughAFolderLinkReachTheHost);
   AddTest(tests, "MirrorSyncEngine/ACopiedFolderDoesNotSendAWritersLeftoverToTheHost",
           TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost);
+  AddTest(tests, "MirrorSyncEngine/AReplacedFileTheHostRenamesAtOnceLeavesTheMirror",
+          TestMirrorAReplacedFileTheHostRenamesAtOnceLeavesTheMirror);
   AddTest(tests, "MirrorSyncEngine/AFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror",
           TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror);
   AddTest(tests, "MirrorSyncEngine/ASaveThroughALinkPushesTheFileItNames",

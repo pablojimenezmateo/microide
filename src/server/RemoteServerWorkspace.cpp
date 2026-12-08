@@ -393,6 +393,9 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
     changes = std::exchange(tree.watch_changes, {});
   }
   changes.repository_changed = !repository.empty();
+  std::vector<std::string> restated = changes.touched;
+  std::sort(restated.begin(), restated.end());
+  const bool restated_all = changes.full;
   std::string error;
   std::optional<WorkspaceTree::Manifest> manifest =
       tree.tree.UpdateManifest(changes, &error, [&tree]() { return tree.closing.load(); });
@@ -404,7 +407,36 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
     tree.watch->SetPolledPaths(tree.tree.UnwatchedMembers());
   }
   std::shared_ptr<const std::vector<remote::ManifestRow>> current = std::move(manifest->rows);
+  const auto encode = [&current](const std::vector<remote::ManifestRow>& baseline,
+                                 const std::vector<std::string>& also_deleted) {
+    std::vector<const remote::ManifestRow*> changed;
+    std::vector<const std::string*> deleted;
+    remote::DiffManifests(baseline, *current, changed, deleted);
+    for (const std::string& path : also_deleted) {
+      deleted.push_back(&path);
+    }
+    std::vector<std::string> frames;
+    ForEachChunk(
+        changed.size(), [&](std::size_t i) { return changed[i]->path.size(); },
+        [&](std::size_t from, std::size_t to) {
+          frames.emplace_back();
+          const bool first = from == 0;
+          remote::EncodeWatchDelta(deleted.data(), first ? deleted.size() : 0, changed.data() + from, to - from,
+                                   frames.back());
+        });
+    if (changed.empty() && !deleted.empty()) {
+      frames.emplace_back();
+      remote::EncodeWatchDelta(deleted.data(), deleted.size(), nullptr, 0, frames.back());
+    }
+    return frames;
+  };
+  const auto listed = [](const std::vector<remote::ManifestRow>& rows, const std::string& path) {
+    const auto row = std::lower_bound(rows.begin(), rows.end(), path,
+                                      [](const remote::ManifestRow& r, const std::string& p) { return r.path < p; });
+    return row != rows.end() && row->path == path;
+  };
   std::map<const std::vector<remote::ManifestRow>*, std::vector<std::string>> frames_for;
+  std::map<std::uint64_t, std::vector<std::string>> own_frames;
   std::vector<std::pair<std::uint64_t, const std::vector<remote::ManifestRow>*>> sends;
   std::vector<std::shared_ptr<const std::vector<remote::ManifestRow>>> previous;
   {
@@ -414,29 +446,27 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
         continue;
       }
       const std::vector<remote::ManifestRow>* baseline = subscriber.last_sent.get();
-      if (!frames_for.contains(baseline)) {
-        std::vector<const remote::ManifestRow*> changed;
-        std::vector<const std::string*> deleted;
-        remote::DiffManifests(*baseline, *current, changed, deleted);
-        std::vector<std::string>& frames = frames_for[baseline];
-        ForEachChunk(
-            changed.size(), [&](std::size_t i) { return changed[i]->path.size(); },
-            [&](std::size_t from, std::size_t to) {
-              frames.emplace_back();
-              const bool first = from == 0;
-              remote::EncodeWatchDelta(deleted.data(), first ? deleted.size() : 0,
-                                       changed.data() + from, to - from, frames.back());
-            });
-        if (changed.empty() && !deleted.empty()) {
-          frames.emplace_back();
-          remote::EncodeWatchDelta(deleted.data(), deleted.size(), nullptr, 0, frames.back());
+      std::vector<std::string> written_then_gone;
+      std::erase_if(subscriber.written, [&](const std::string& path) {
+        if (!restated_all && !std::binary_search(restated.begin(), restated.end(), path)) {
+          return false;
         }
+        if (!listed(*baseline, path) && !listed(*current, path)) {
+          written_then_gone.push_back(path);
+        }
+        return true;
+      });
+      if (!written_then_gone.empty()) {
+        own_frames[connection_id] = encode(*baseline, written_then_gone);
+      } else if (!frames_for.contains(baseline)) {
+        frames_for[baseline] = encode(*baseline, {});
       }
       sends.emplace_back(connection_id, baseline);
       previous.push_back(std::exchange(subscriber.last_sent, current));
     }
     for (const auto& [connection_id, baseline] : sends) {
-      const std::vector<std::string>& frames = frames_for[baseline];
+      const auto own = own_frames.find(connection_id);
+      const std::vector<std::string>& frames = own != own_frames.end() ? own->second : frames_for[baseline];
       if (frames.empty() && !head_moved) {
         continue;
       }
@@ -452,6 +482,22 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
       });
     }
   }
+}
+
+void RemoteServer::NoteWrittenPath(ServedTree& tree, std::uint64_t connection_id, std::string path) {
+  {
+    std::lock_guard publish(tree.publish_mutex);
+    const auto subscriber = tree.subscribers.find(connection_id);
+    if (subscriber == tree.subscribers.end() || !subscriber->second.last_sent) {
+      return;
+    }
+    subscriber->second.written.push_back(path);
+  }
+  {
+    std::lock_guard pending(tree.watch_mutex);
+    tree.watch_changes.touched.push_back(std::move(path));
+  }
+  tree.queue.PostLatest("watch", [this, tree = &tree]() { PublishWatchBatch(*tree); });
 }
 
 namespace {
@@ -585,6 +631,9 @@ void RemoteServer::InstallFileHandlers(Connection& connection) {
                          content = std::move(content), expect = *expect, bits]() {
       const remote::FileOpResult result = remote::WriteTreeFile(tree->tree.root(), path, content, expect, bits);
       const std::uint64_t manifest = tree->tree.NewestManifestId();
+      if (result.status == remote::FileOpResult::Status::Ok) {
+        NoteWrittenPath(*tree, connection_id, path);
+      }
       WithPeer(connection_id, [&](remote::RemotePeer& peer) {
         if (result.status == remote::FileOpResult::Status::Error) {
           peer.ReplyError(id, result.blocked ? remote::kErrorPathRefused : remote::kErrorInvalidParams,
@@ -676,6 +725,9 @@ void RemoteServer::InstallFileHandlers(Connection& connection) {
       const remote::FileOpResult result = op == "mkdir"    ? remote::MakeTreeDirectory(root, path)
                                   : op == "rename" ? remote::RenameTreeEntry(root, path, to, expect)
                                                    : remote::DeleteTreeEntry(root, path, expect);
+      if (op == "rename" && result.status == remote::FileOpResult::Status::Ok) {
+        NoteWrittenPath(*tree, connection_id, to);
+      }
       WithPeer(connection_id, [&](remote::RemotePeer& peer) {
         if (result.status == remote::FileOpResult::Status::Error) {
           peer.ReplyError(id, remote::kErrorInvalidParams, result.error);

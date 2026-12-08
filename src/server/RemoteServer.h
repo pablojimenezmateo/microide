@@ -71,6 +71,7 @@ class RemoteServer {
   struct ServedTree {
     struct Subscriber {
       std::shared_ptr<const std::vector<project::remote::ManifestRow>> last_sent;
+      std::vector<std::string> written;
     };
 
     ServedTree(std::filesystem::path root, WorkspaceTree::Options options)
@@ -125,6 +126,7 @@ class RemoteServer {
   void PublishGitStatus(ServedTree& tree);
   static void AddGitMetadata(const std::string& root, util::JsonObject& into);
   void PublishWatchBatch(ServedTree& tree);
+  void NoteWrittenPath(ServedTree& tree, std::uint64_t connection_id, std::string path);
   std::shared_ptr<ServedTree> TreeOf(const Connection& connection);
   bool RequestLive(std::uint64_t connection_id, std::uint64_t request_id);
   void WithPeer(std::uint64_t connection_id, const std::function<void(remote::RemotePeer&)>& use);
