@@ -1,0 +1,12 @@
+diff --git a/src/workspace/render/OverviewRuler.cpp b/src/workspace/render/OverviewRuler.cpp
+index 393313d7e..73205e249 100644
+--- a/src/workspace/render/OverviewRuler.cpp
++++ b/src/workspace/render/OverviewRuler.cpp
+@@ -179,7 +179,6 @@ void DrawLane(SDL_Renderer* renderer, const render::Theme& theme, const SDL_FRec
+     return;
+   }
+ 
+-  const render::PaintElement element(renderer, lane, "overview-ruler");
+   render::FillRect(renderer, lane, theme.surface_raised);
+   render::OutlineRect(renderer, lane, theme.border);
+ 

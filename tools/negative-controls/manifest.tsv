@@ -15,3 +15,5 @@ paint-handed-a-store.patch	microide_tests	build/microide/microide_tests Architec
 sidebar-row-selection-unkeyed.patch	microide_tests	build/microide/microide_tests QaFlowRegression/SidebarDamageFollowsEveryStateTransition
 menu-row-hover-unkeyed.patch	microide_tests	build/microide/microide_tests QaFlowRegression/MenuDamageFollowsEveryStateTransition
 tab-strip-tabs-unkeyed.patch	microide_tests	build/microide/microide_tests QaFlowRegression/ChromeDamageFollowsEveryStateTransition
+drawing-tu-unscoped.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckWorkspaceDrawingTusPaintInElements
+prompt-hint-unfitted.patch	microide_tests	build/microide/microide_tests QaFlowRegression/TabInANarrowDirtyPromptRepaintsEveryButton
