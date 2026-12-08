@@ -168,7 +168,9 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
                                   kFileOpenInProgressNotificationKey)) {
                             RequestFullRedraw();
                           }
-                          ApplyAsyncFileRead(std::move(completion), std::move(*loaded));
+                          const bool worker_done = completion.status != project::FileReadService::Status::Cancelled;
+                          ApplyAsyncFileRead(std::move(completion),
+                                             worker_done ? std::move(*loaded) : editor::TextViewport{});
                         },
                 });
               },
@@ -351,6 +353,7 @@ void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion com
         return;
       }
       if (completion.status == project::FileReadService::Status::Cancelled) {
+        editor_state.content = TabEntry::EditorTabState::Content::Deferred;
         return;
       }
       const std::filesystem::path path = completion.path;

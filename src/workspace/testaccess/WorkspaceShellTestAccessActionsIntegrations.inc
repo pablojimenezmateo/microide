@@ -430,6 +430,9 @@
   static void FlushPendingFileReads(WorkspaceShell& shell) {
     shell.file_io_.reads.FlushPendingReads();
   }
+  static std::uint64_t BeginFileRead(WorkspaceShell& shell, project::FileReadService::Request request) {
+    return shell.file_io_.reads.Begin(std::move(request));
+  }
   static void SettleCompareLoads(WorkspaceShell& shell) {
     for (int round = 0; round < 4; ++round) {
       bool posted = false;

@@ -15,10 +15,11 @@ constexpr std::size_t kReadChunkBytes = 1u << 20;
 
 }
 
-std::shared_ptr<std::atomic<bool>> FileReadService::TrackRequest(std::uint64_t id) {
+std::shared_ptr<std::atomic<bool>> FileReadService::TrackRequest(std::uint64_t id, const std::filesystem::path& path,
+                                                                 std::function<void(Completion)> on_complete) {
   auto cancelled = std::make_shared<std::atomic<bool>>(false);
   const std::lock_guard<std::mutex> lock(requests_mutex_);
-  requests_.push_back(InFlightRead{id, cancelled});
+  requests_.push_back(InFlightRead{id, path, cancelled, std::move(on_complete)});
   return cancelled;
 }
 
@@ -29,25 +30,32 @@ FileReadService::~FileReadService() {
   }
 }
 
-void FileReadService::ForgetRequest(std::uint64_t id) {
+void FileReadService::PostUnlessReported(Completion completion) {
   const std::lock_guard<std::mutex> lock(requests_mutex_);
   const auto it = std::find_if(requests_.begin(), requests_.end(),
-                               [id](const InFlightRead& read) { return read.id == id; });
-  if (it != requests_.end()) {
-    *it = std::move(requests_.back());
-    requests_.pop_back();
+                               [&completion](const InFlightRead& read) { return read.id == completion.id; });
+  if (it == requests_.end()) {
+    return;
   }
+  std::function<void(Completion)> on_complete = std::move(it->on_complete);
+  *it = std::move(requests_.back());
+  requests_.pop_back();
+  mailbox_.Post([this, completion = std::move(completion), on_complete = std::move(on_complete)]() mutable {
+    if (on_complete) {
+      on_complete(std::move(completion));
+    }
+    pending_.fetch_sub(1, std::memory_order_acq_rel);
+  });
 }
 
 std::uint64_t FileReadService::Begin(Request request) {
   const std::uint64_t id = next_id_.fetch_add(1, std::memory_order_acq_rel) + 1;
-  std::shared_ptr<std::atomic<bool>> cancelled = TrackRequest(id);
+  std::shared_ptr<std::atomic<bool>> cancelled = TrackRequest(id, request.path, std::move(request.on_complete));
   pending_.fetch_add(1, std::memory_order_acq_rel);
 
   executor_.Submit([this, id, path = std::move(request.path), max_bytes = request.max_bytes,
-                    read_path = request.read_path, cancelled = std::move(cancelled), on_worker = std::move(request.on_worker),
-                    on_complete = std::move(request.on_complete)](
-                       const util::CancellationToken&) mutable {
+                    read_path = request.read_path, cancelled = std::move(cancelled),
+                    on_worker = std::move(request.on_worker)](const util::CancellationToken&) mutable {
     util::PerformanceTrace::Scope perf_scope("FileReadService::Read");
     util::CrashPoint("read.opening", path.native());
     Completion completion;
@@ -101,6 +109,9 @@ std::uint64_t FileReadService::Begin(Request request) {
         }
       }
     }
+    if (completion.status == Status::Ok && is_cancelled()) {
+      completion.status = Status::Cancelled;
+    }
     if (completion.status != Status::Ok) {
       completion.bytes.clear();
       completion.bytes.shrink_to_fit();
@@ -108,15 +119,7 @@ std::uint64_t FileReadService::Begin(Request request) {
       util::PerformanceTrace::Scope worker_scope("FileReadService::OnWorker");
       on_worker(completion.bytes);
     }
-
-    ForgetRequest(id);
-    mailbox_.Post([this, completion = std::move(completion),
-                   on_complete = std::move(on_complete)]() mutable {
-      if (on_complete) {
-        on_complete(std::move(completion));
-      }
-      pending_.fetch_sub(1, std::memory_order_acq_rel);
-    });
+    PostUnlessReported(std::move(completion));
   });
   return id;
 }
@@ -139,13 +142,26 @@ void FileReadService::FlushPendingReads() {
   mailbox_.Drain();
 }
 
-void FileReadService::CancelAllAndFlush() {
+void FileReadService::CancelAll() {
+  std::vector<InFlightRead> unfinished;
   {
     const std::lock_guard<std::mutex> lock(requests_mutex_);
     for (InFlightRead& read : requests_) {
       read.cancelled->store(true, std::memory_order_release);
     }
+    unfinished.swap(requests_);
   }
+  mailbox_.Drain();
+  for (InFlightRead& read : unfinished) {
+    if (read.on_complete) {
+      read.on_complete(Completion{.id = read.id, .path = std::move(read.path), .status = Status::Cancelled, .bytes = {}});
+    }
+    pending_.fetch_sub(1, std::memory_order_acq_rel);
+  }
+}
+
+void FileReadService::CancelAllAndFlush() {
+  CancelAll();
   util::PerformanceTrace::Scope perf_scope("FileReadService::CancelAllAndFlush");
   executor_.WaitForIdle();
   mailbox_.Drain();

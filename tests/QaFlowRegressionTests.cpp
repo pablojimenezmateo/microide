@@ -10,6 +10,8 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <atomic>
+#include <future>
 #include <thread>
 #include <optional>
 #include <random>
@@ -3678,6 +3680,58 @@ void TestADiagnosticInAnotherFileRepaintsNoEditorPane() {
                           .message = "here"}});
   TestAccess::RequestPreparedFrame(fixture.shell);
   fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "a diagnostic below the viewport");
+}
+
+void TestSwitchingProjectsDoesNotWaitForAFileStillLoading() {
+  FlowFixture fixture("small.txt", "small\n");
+  const std::filesystem::path big = fixture.root / "big.txt";
+  std::string big_text;
+  while (big_text.size() < 5u * 1024 * 1024) {
+    big_text += "a line of a file big enough to be read off the main thread\n";
+  }
+  WriteFile(big, big_text);
+  const std::filesystem::path other = fixture.temp_dir.path() / "other";
+  WriteFile(other / "b.txt", "b\n");
+
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  std::promise<void> entered;
+  std::atomic<bool> given_up{false};
+  (void)TestAccess::BeginFileRead(fixture.shell, {.path = fixture.file,
+                                                  .on_worker =
+                                                      [&entered, released](std::string&) {
+                                                        entered.set_value();
+                                                        released.wait();
+                                                      },
+                                                  .read_path = false});
+  entered.get_future().wait();
+  Expect(TestAccess::OpenFileInNewTab(fixture.shell, big), "the big file opens in a tab");
+  const auto big_tab_loaded = [&]() {
+    const auto& group = TestAccess::CurrentProjectState(fixture.shell).editor_groups[0];
+    return group.open_tabs.size() == 2 && group.open_tabs[1].editor_state.has_value() &&
+           !group.open_tabs[1].editor_state->content_pending();
+  };
+  Expect(!big_tab_loaded(), "its read waits behind the busy reader");
+
+  std::thread watchdog([&]() {
+    if (released.wait_for(std::chrono::seconds(5)) == std::future_status::timeout && !given_up.exchange(true)) {
+      release.set_value();
+    }
+  });
+  const bool opened = TestAccess::OpenProjectTab(fixture.shell, other, false, false);
+  const bool waited = given_up.exchange(true);
+  if (!waited) {
+    release.set_value();
+  }
+  watchdog.join();
+  Expect(opened, "a second project opens in front");
+  Expect(!waited, "leaving a project does not wait for the reads it had in flight");
+
+  Expect(TestAccess::SwitchProject(fixture.shell, 0), "the first project comes back");
+  TestAccess::ActivateTab(fixture.shell, 1);
+  TestAccess::FlushPendingFileReads(fixture.shell);
+  Expect(big_tab_loaded(), "the file that was still loading when its project was left loads when it is back");
+  Expect(TestAccess::ActiveEditor(fixture.shell).SerializeDocumentText() == big_text, "with its text");
 }
 
 void TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers() {
@@ -10923,6 +10977,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestDraggingTheSidebarShutKeepsEveryFrameFresh);
   AddTest(tests, "QaFlowRegression/DividersDraggedInANarrowEditorColumnKeepEveryFrameFresh",
           TestDividersDraggedInANarrowEditorColumnKeepEveryFrameFresh);
+  AddTest(tests, "QaFlowRegression/SwitchingProjectsDoesNotWaitForAFileStillLoading",
+          TestSwitchingProjectsDoesNotWaitForAFileStillLoading);
   AddTest(tests, "QaFlowRegression/SwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers",
           TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers);
   AddTest(tests, "QaFlowRegression/EveryDividerDraggedToItsExtremesKeepsEveryFrameFresh",

@@ -1,9 +1,11 @@
 #include "TestSupport.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <string>
 #include <thread>
 #include <vector>
@@ -123,6 +125,67 @@ void TestEveryPostedReadIsReportedExactlyOnce() {
          "no read is reported twice");
 }
 
+void TestCancellingEveryReadReportsThemAtOnceWithoutWaitingForTheWorker() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path file = temp_dir.path() / "queued.txt";
+  WriteFile(file, "bytes\n");
+
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  std::promise<void> entered;
+  std::atomic<int> queued_hook_runs{0};
+  {
+    FileReadService service;
+    Collector collector;
+    const std::uint64_t busy = service.Begin({.path = file,
+                                              .on_worker =
+                                                  [&entered, released](std::string&) {
+                                                    entered.set_value();
+                                                    released.wait();
+                                                  },
+                                              .on_complete = collector.Sink(),
+                                              .read_path = false});
+    const std::uint64_t queued = service.Begin(
+        {.path = file, .on_worker = [&](std::string&) { ++queued_hook_runs; }, .on_complete = collector.Sink()});
+    entered.get_future().wait();
+
+    service.CancelAll();
+    Expect(collector.completions.size() == 2,
+           "every read in flight is reported while its worker is still busy: the caller does not wait");
+    for (const FileReadService::Completion& completion : collector.completions) {
+      Expect(completion.status == Status::Cancelled && completion.bytes.empty(),
+             "and is reported cancelled, with no bytes");
+      Expect(completion.id == busy || completion.id == queued, "under the id it was posted with");
+      Expect(completion.path == file, "and its path");
+    }
+    Expect(service.PendingCount() == 0, "nothing is owed once they are reported");
+
+    release.set_value();
+    service.FlushPendingReads();
+    Expect(collector.completions.size() == 2, "what the worker finishes afterwards is not reported again");
+    Expect(queued_hook_runs.load() == 0, "and a read cancelled before its turn does no work");
+  }
+}
+
+void TestAReadThatFinishedBeforeTheCancelKeepsItsResult() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path file = temp_dir.path() / "done.txt";
+  WriteFile(file, "bytes\n");
+
+  FileReadService service;
+  Collector collector;
+  service.Begin({.path = file, .on_complete = collector.Sink()});
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!service.HasCompletions() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  service.CancelAll();
+  Expect(collector.completions.size() == 1 && collector.completions.front().status == Status::Ok &&
+             collector.completions.front().bytes == "bytes\n",
+         "a read whose result was already waiting is delivered as it ended, once");
+  Expect(service.PendingCount() == 0, "and nothing is owed");
+}
+
 void TestCancellingAnUnknownIdIsHarmless() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path file = temp_dir.path() / "main.txt";
@@ -222,6 +285,10 @@ void RegisterFileReadServiceTests(std::vector<TestCase>& tests) {
           TestEveryPostedReadIsReportedExactlyOnce);
   AddTest(tests, "FileReadService/ANoReadRequestRunsItsHookWithoutTouchingThePath",
           TestANoReadRequestRunsItsHookWithoutTouchingThePath);
+  AddTest(tests, "FileReadService/CancellingEveryReadReportsThemAtOnceWithoutWaitingForTheWorker",
+          TestCancellingEveryReadReportsThemAtOnceWithoutWaitingForTheWorker);
+  AddTest(tests, "FileReadService/AReadThatFinishedBeforeTheCancelKeepsItsResult",
+          TestAReadThatFinishedBeforeTheCancelKeepsItsResult);
   AddTest(tests, "FileReadService/CancellingAnUnknownIdIsHarmless",
           TestCancellingAnUnknownIdIsHarmless);
 }

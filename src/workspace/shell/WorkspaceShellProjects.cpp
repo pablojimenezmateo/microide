@@ -174,6 +174,7 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
     }
   }
 
+  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_);
   const project::ProjectId id = project::ResolveProjectId(normalized_root);
   const bool opened =
       MakeProjectCatalogService().Open(id, normalized_root, restore_persistence, log_feedback,
@@ -187,7 +188,7 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
 
 bool WorkspaceShell::SwitchProject(std::size_t index, bool log_feedback) {
   (void) log_feedback;
-  SettleTabIoBeforeTeardown(save_formatter_service_, file_io_);
+  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_);
   if (index >= context_.project_catalog.entries.size()) {
     return false;
   }

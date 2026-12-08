@@ -60,6 +60,8 @@ class FileReadService {
 
   void FlushPendingReads();
 
+  void CancelAll();
+
   void CancelAllAndFlush();
 
   [[nodiscard]] int PendingCount() const { return pending_.load(std::memory_order_acquire); }
@@ -71,11 +73,14 @@ class FileReadService {
  private:
   struct InFlightRead {
     std::uint64_t id = 0;
+    std::filesystem::path path;
     std::shared_ptr<std::atomic<bool>> cancelled;
+    std::function<void(Completion)> on_complete;
   };
 
-  std::shared_ptr<std::atomic<bool>> TrackRequest(std::uint64_t id);
-  void ForgetRequest(std::uint64_t id);
+  std::shared_ptr<std::atomic<bool>> TrackRequest(std::uint64_t id, const std::filesystem::path& path,
+                                                  std::function<void(Completion)> on_complete);
+  void PostUnlessReported(Completion completion);
 
   util::MainThreadMailbox mailbox_;
   std::atomic<int> pending_{0};
