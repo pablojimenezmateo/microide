@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(microide VERSION 2.12.0 LANGUAGES C CXX)
+project(microide VERSION 3.0.0 LANGUAGES C CXX)
 
 # Linux is the only supported host: the platform layer (inotify, pidfd, /proc,
 # pipe2, PTYs, Landlock/seccomp) is written against it alone.

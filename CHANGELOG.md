@@ -6,7 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow semantic versioning. microide is a stable, actively developed
 project (see [README](README.md)); versions track meaningful shipped work.
 
-## [Unreleased]
+## [3.0.0] - 2026-12-08
+
+This is the release where microide leaves the machine it runs on. A project can
+live on a remote host -- its folders, terminals, git, language servers, ports
+and browser all reached through a static `microide-server` the editor installs
+and updates itself -- and follow you between machines. The terminal becomes a
+workbench surface of its own (split panes, an immersive panel, revived
+sessions, xterm-faithful drawing) that says when a program or an agent in it
+needs you, and a review of a branch, a commit or a checkpoint is now read,
+marked and commented where the diff is and handed to the agent from there.
 
 ### Added
 
@@ -708,6 +717,7 @@ project (see [README](README.md)); versions track meaningful shipped work.
   panes and their weights (`TerminalPaneLayout` holds the pure weight and rect
   arithmetic). Placeholder terminal sessions in tests now report `running()` like a
   live shell until a test ends them.
+
 
 ## [2.12.0] - 2026-09-20
 
