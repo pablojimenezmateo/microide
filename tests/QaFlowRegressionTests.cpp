@@ -3680,6 +3680,35 @@ void TestADiagnosticInAnotherFileRepaintsNoEditorPane() {
   fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "a diagnostic below the viewport");
 }
 
+void TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers() {
+  FlowFixture fixture("one.txt", "first\n");
+  WriteFile(fixture.root / "two.txt", "second\n");
+  WriteFile(fixture.root / "twin.txt", "first\n");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "two.txt");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "twin.txt");
+  workspace::RenderInvalidation full;
+  full.full = true;
+  fixture.ExpectFresh(full, "three one-line files, the last in front");
+  const SDL_FRect pane = TestAccess::GroupEditorSurfaceRect(fixture.shell, 0);
+  const SDL_FRect below_the_rows{pane.x, pane.y + pane.h * 0.5f, pane.w * 0.5f, pane.h * 0.25f};
+  const auto bring_to_front = [&](std::size_t tab) {
+    TestAccess::ActivateTab(fixture.shell, tab);
+    const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, fixture.width,
+                                                             fixture.height,
+                                                             fixture.shell.ConsumePendingRenderInvalidation());
+    const std::string what = "tab " + std::to_string(tab) + " brought to the front";
+    Expect(!damage.full && !damage.rects.empty(), what + " repaints part of the window");
+    Expect(!AnyRectIntersects(damage.rects, below_the_rows),
+           what + " repaints nothing below the rows: every file leaves the same empty pane there");
+    fixture.ExpectFresh(damage, what);
+    return damage;
+  };
+  Expect(AnyRectIntersects(bring_to_front(1).rects, pane), "another text repaints its row");
+  Expect(AnyRectIntersects(bring_to_front(0).rects, pane), "and the first text again");
+  Expect(!AnyRectIntersects(bring_to_front(2).rects, pane),
+         "a file with the same text, caret and scroll repaints nothing in the pane");
+}
+
 void TestAnImePreeditRepaintsAsItChanges() {
   FlowFixture fixture("ime.cpp", "int alpha = 1;\n");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search alpha"), "the find widget opens");
@@ -10894,6 +10923,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestDraggingTheSidebarShutKeepsEveryFrameFresh);
   AddTest(tests, "QaFlowRegression/DividersDraggedInANarrowEditorColumnKeepEveryFrameFresh",
           TestDividersDraggedInANarrowEditorColumnKeepEveryFrameFresh);
+  AddTest(tests, "QaFlowRegression/SwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers",
+          TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers);
   AddTest(tests, "QaFlowRegression/EveryDividerDraggedToItsExtremesKeepsEveryFrameFresh",
           TestEveryDividerDraggedToItsExtremesKeepsEveryFrameFresh);
   AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints",

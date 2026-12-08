@@ -1560,9 +1560,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
           ? project_state.plugin_presentation_if_present()->decorations.FindByPathKey(viewport->path_key())
           : nullptr;
   PaintFingerprint pane_key;
-  pane_key.Add(reinterpret_cast<std::uintptr_t>(viewport))
-      .Add(reinterpret_cast<std::uintptr_t>(viewport->document_identity()))
-      .Add(settings.value())
+  pane_key.Add(settings.value())
       .Add(pane.rect)
       .Add(focused)
       .Add(viewport->scroll_line())
