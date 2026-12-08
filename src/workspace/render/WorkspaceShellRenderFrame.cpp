@@ -2541,6 +2541,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
                               tooltip->rect.h + 2.0f);
     }
     chrome_unit(hover_rect, 0, ChromePainter::Always);
+    frame_state_.tooltip_card_extent = tooltip_rect.value_or(SDL_FRect{});
     chrome_unit(tooltip_rect, FingerprintOf(tooltip_card), ChromePainter::Always);
     {
       PreparedFrameState::EditorAreaChromePaint& area = frame_state_.editor_area_chrome;
@@ -2660,6 +2661,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
       const SDL_FRect& popup = hover->rect;
       card = MakeRect(popup.x - 2.0f, popup.y - 2.0f, popup.w + 4.0f, popup.h + 4.0f);
     }
+    frame_state_.editor_hover_card_extent = card.value_or(SDL_FRect{});
     chrome_unit(card, FingerprintOf(hover_card), ChromePainter::Editor);
     std::optional<SDL_FRect> signature_rect;
     CardPaint& signature_card = frame_state_.signature_card;
@@ -2673,6 +2675,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
         LayOutSignatureHelpCard(*active_signature_help_, *signature_rect, signature_card);
       }
     }
+    frame_state_.signature_card_extent = signature_rect.value_or(SDL_FRect{});
     chrome_unit(signature_rect, FingerprintOf(signature_card), ChromePainter::Editor);
   }
 }
@@ -2955,11 +2958,13 @@ void WorkspaceShell::RenderActiveWorkspaceSurface(SDL_Renderer* renderer,
 void WorkspaceShell::PaintEditorAreaChrome(SDL_Renderer* renderer, const WorkspaceLayout& layout) const {
   const PreparedFrameState::EditorAreaChromePaint& area = frame_state_.editor_area_chrome;
   for (const PreparedFrameState::EditorAreaChromePaint::Divider& divider : area.dividers) {
+    const render::PaintElement element(renderer, divider.rect, "split-divider");
     DrawFilledRect(renderer, divider.rect, divider.lit ? theme_.accent : theme_.border);
   }
 
   if (const PreparedFrameState::EditorAreaChromePaint::Banner& banner = area.banner; banner.shown) {
     const SDL_FRect& strip = banner.strip;
+    const render::PaintElement element(renderer, strip, "editor-banner");
     DrawFilledRect(renderer, strip, theme_.chrome_background);
     DrawFilledRect(renderer,
                    MakeRect(strip.x, strip.y + strip.h - kWorkspaceDividerThickness, strip.w,

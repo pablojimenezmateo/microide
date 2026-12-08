@@ -1,5 +1,6 @@
 #include "workspace/render/HoverCardPaint.h"
 
+#include "render/PaintElement.h"
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
@@ -29,11 +30,12 @@ std::uint64_t FingerprintOf(const CardPaint& card) {
   return key.value();
 }
 
-void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const render::Theme& theme,
+void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const SDL_FRect& extent, const render::Theme& theme,
                const render::TextRenderer& text_renderer) {
   if (!card.shown) {
     return;
   }
+  const render::PaintElement element(renderer, extent, "card");
   if (card.framed) {
     render::DrawCardFrame(renderer, theme, card.rect, card.style);
   }

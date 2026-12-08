@@ -117,7 +117,7 @@ struct CardPaint {
 
 std::uint64_t FingerprintOf(const CardPaint& card);
 
-void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const render::Theme& theme,
+void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const SDL_FRect& extent, const render::Theme& theme,
                const render::TextRenderer& text_renderer);
 
 }

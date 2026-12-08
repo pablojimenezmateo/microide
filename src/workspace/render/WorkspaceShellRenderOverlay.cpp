@@ -26,6 +26,7 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
     DrawFilledRect(renderer, layout.overlay_anchor, theme_.overlay_backdrop);
   }
   const SDL_FRect overlay = overlay_vm.overlay_rect;
+  const render::PaintElement card(renderer, overlay, "overlay-card");
   if (overlay_vm.caret_anchored) {
     render::DrawCardFrame(renderer, theme_, overlay, render::CardStyle::Overlay);
   } else {
@@ -90,6 +91,7 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
     const bool selected =
         overlay_vm.scroll_row + static_cast<int>(row) == overlay_vm.selected_row;
     SDL_FRect row_rect = ScrollableListRowRect(list_layout, static_cast<int>(row));
+    const render::PaintElement element(renderer, row_rect, "overlay-row");
     const bool emphasized =
         selected || (row < frame_state_.overlay_pointer.row_hovered.size() && frame_state_.overlay_pointer.row_hovered[row]);
     DrawSelectableRowBackground(renderer, theme_, row_rect, theme_.surface_raised, emphasized,
@@ -129,6 +131,7 @@ void WorkspaceShell::RenderFindWidget(SDL_Renderer* renderer, const OverlayFindW
     return;
   }
 
+  const render::PaintElement widget(renderer, fw.widget, "find-widget");
   render::DrawCardFrame(renderer, theme_, fw.widget, render::CardStyle::Overlay);
 
   const auto draw_field = [&](const SDL_FRect& field, bool focused, std::string_view text) {

@@ -89,6 +89,7 @@ void WorkspaceShell::RenderDebugToolbar(SDL_Renderer* renderer) const {
     return;
   }
 
+  const render::PaintElement element(renderer, tb.widget, "debug-toolbar");
   render::DrawCardFrame(renderer, theme_, tb.widget, render::CardStyle::Overlay);
 
   const auto button_enabled = [&](DebugToolbarButton button) {

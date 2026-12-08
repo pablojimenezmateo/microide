@@ -152,6 +152,7 @@ void PaintSettingsCategories(const SettingsPainter& p, const PreparedFrameState:
     if (!SettingsRowShownIn(vm.left_pane_rect, cat.rect)) {
       continue;
     }
+    const render::PaintElement element(p.renderer, cat.rect, "settings-category");
     const bool hovered = static_cast<int>(index) == card.hovered_category;
     const SDL_Color background = cat.selected ? theme.selection_strong
                                  : hovered    ? theme.row_highlight
@@ -320,9 +321,20 @@ void PaintSettingsRows(const SettingsPainter& p, const PreparedFrameState::Setti
   const bool values_focused = vm.focused_pane == SettingsPane::Values;
   for (std::size_t row_index = 0; row_index < vm.rows.size(); ++row_index) {
     const SettingsRowViewModel& row = vm.rows[row_index];
-    if (SettingsRowShownIn(vm.right_pane_rect, row.row_rect)) {
-      PaintSettingsRow(p, vm, row, static_cast<int>(row_index) == card.hovered_row, values_focused);
+    if (!SettingsRowShownIn(vm.right_pane_rect, row.row_rect)) {
+      continue;
     }
+    SDL_FRect unit = row.row_rect;
+    if (!row.group_subheader.empty()) {
+      unit.y -= p.text.LineHeight();
+      unit.h += p.text.LineHeight();
+    }
+    SDL_FRect shown{};
+    if (!SDL_GetRectIntersectionFloat(&unit, &vm.right_pane_rect, &shown)) {
+      continue;
+    }
+    const render::PaintElement element(p.renderer, shown, "settings-row");
+    PaintSettingsRow(p, vm, row, static_cast<int>(row_index) == card.hovered_row, values_focused);
   }
 }
 
@@ -333,6 +345,7 @@ void PaintSettingsPicker(const SettingsPainter& p, const PreparedFrameState::Set
   }
   const render::Theme& theme = p.theme;
   const float line_height = p.text.LineHeight();
+  const render::PaintElement element(p.renderer, picker.rect, "settings-picker");
   p.Fill(picker.rect, theme.chrome_background);
   p.Outline(picker.rect, theme.accent);
   for (const SettingsPickerItemViewModel& item : picker.items) {
@@ -378,6 +391,9 @@ void WorkspaceShell::RenderSettingsOverlay(SDL_Renderer* renderer) const {
     DrawScrollbar(renderer, theme_, vm.scrollbar->track, vm.scrollbar->thumb, card.scrollbar_active);
   }
   if (card.tooltip_visible) {
+    const SDL_FRect& tip = card.tooltip_rect;
+    const render::PaintElement element(renderer, MakeRect(tip.x - 1.0f, tip.y - 1.0f, tip.w + 2.0f, tip.h + 2.0f),
+                                       "settings-tooltip");
     DrawWrappedTooltip(text_renderer_, renderer, theme_, card.tooltip_rect, card.tooltip_lines);
   }
   PaintSettingsPicker(painter, card);

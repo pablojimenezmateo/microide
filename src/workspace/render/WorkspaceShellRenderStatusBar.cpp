@@ -82,6 +82,7 @@ void WorkspaceShell::RenderStatusBar(SDL_Renderer* renderer,
   DrawFilledRect(renderer, bar, theme_.chrome_background);
   DrawFilledRect(renderer, MakeRect(bar.x, bar.y, bar.w, 1.0f), theme_.border);
   for (const PreparedFrameState::StatusBarSegmentPaint& segment : frame.status_bar_segments) {
+    const render::PaintElement element(renderer, StatusBarHoverRect(segment.row), "status-segment");
     SDL_Color text_bg = theme_.chrome_background;
     if (segment.hovered) {
       DrawSelectableRowBackground(renderer, theme_, StatusBarHoverRect(segment.row), theme_.chrome_background,

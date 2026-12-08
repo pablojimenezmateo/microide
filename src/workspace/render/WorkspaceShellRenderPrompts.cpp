@@ -13,6 +13,7 @@ void WorkspaceShell::RenderPromptSurface(SDL_Renderer* renderer, const Workspace
   DrawFilledRect(renderer, layout.full, theme_.overlay_backdrop);
 
   const SDL_FRect dialog = ComputePromptSurfaceRect(layout.full);
+  const render::PaintElement element(renderer, dialog, "prompt");
   const SDL_FRect header = DrawTitledCardFrame(renderer, theme_, dialog, 32.0f, CardStyle::Overlay);
   const SDL_FRect message_rect =
       MakeRect(dialog.x + 16.0f, dialog.y + 50.0f, dialog.w - 32.0f, 36.0f);
@@ -64,6 +65,7 @@ void WorkspaceShell::RenderDirtyPromptSurface(SDL_Renderer* renderer,
   DrawFilledRect(renderer, layout.full, theme_.overlay_backdrop);
 
   const SDL_FRect dialog = ComputeDirtyPromptRect(layout.full);
+  const render::PaintElement element(renderer, dialog, "dirty-prompt");
   const SDL_FRect header = DrawTitledCardFrame(renderer, theme_, dialog, 32.0f, CardStyle::Overlay);
   const SDL_FRect message_rect =
       MakeRect(dialog.x + 16.0f, dialog.y + 50.0f, dialog.w - 32.0f, 54.0f);

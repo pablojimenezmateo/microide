@@ -53,6 +53,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
   };
 
   for (const PreparedFrameState::WindowChromePaint::MenuItem& item : chrome.menu_items) {
+    const render::PaintElement element(renderer, item.rect, "menu-bar-item");
     const bool hovered = item.hovered;
     const SDL_Color background = item.active ? theme_.chrome_active
                                 : hovered    ? theme_.row_highlight
@@ -69,6 +70,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
   }
 
   if (const std::optional<SDL_FRect>& chevron = chrome.chevron; chevron.has_value()) {
+    const render::PaintElement element(renderer, *chevron, "menu-bar-more");
     const bool hovered = chrome.chevron_hovered;
     const SDL_Color background = hovered ? theme_.row_highlight : theme_.chrome_background;
     const SDL_Color glyph = hovered ? theme_.text_primary : theme_.chrome_text_secondary;
@@ -88,6 +90,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
   }
 
   for (const PreparedFrameState::WindowChromePaint::WindowButton& button : chrome.window_buttons) {
+    const render::PaintElement element(renderer, button.rect, "window-button");
     const bool hovered = button.hovered;
     const auto id = static_cast<WindowControlButtonId>(button.id);
     SDL_Color background = hovered ? theme_.row_highlight : theme_.chrome_background;
@@ -119,6 +122,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
 
   if (chrome.tab_body_drop.has_value()) {
     const SDL_FRect& region = *chrome.tab_body_drop;
+    const render::PaintElement element(renderer, region, "tab-body-drop");
     DrawFilledRect(renderer, region,
                    SDL_Color{theme_.accent.r, theme_.accent.g, theme_.accent.b, 64});
     render::OutlineRect(renderer, region, theme_.accent);
@@ -188,6 +192,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
 
   const auto& status_items = chrome.status_items;
   for (const PreparedFrameState::WindowChromePaint::StatusItem& item : status_items) {
+    const render::PaintElement element(renderer, item.rect, "status-item");
     const SDL_Color tone_fill =
         StatusToneColor(theme_, item.tone, theme_.chrome_background);
     const bool has_tone = item.tone != StatusTone::Default;
@@ -238,6 +243,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
     if (band.w <= 0.0f || band.h <= 0.0f) {
       continue;
     }
+    const render::PaintElement element(renderer, band, "breadcrumb");
     const auto [breadcrumb_text_x, breadcrumb_text_right] = BreadcrumbTextSpan(
         band, status_items,
         [](const PreparedFrameState::WindowChromePaint::StatusItem& item) { return item.left_aligned; });
@@ -249,11 +255,13 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
   }
 
   if (chrome.path_drop.has_value()) {
+    const render::PaintElement element(renderer, *chrome.path_drop, "path-drop");
     DrawFilledRect(renderer, *chrome.path_drop, SDL_Color{theme_.accent.r, theme_.accent.g, theme_.accent.b, 64});
     render::OutlineRect(renderer, *chrome.path_drop, theme_.accent);
   }
   if (chrome.path_ghost.has_value()) {
     const SDL_FRect& ghost = *chrome.path_ghost;
+    const render::PaintElement element(renderer, ghost, "path-ghost");
     DrawFilledRect(renderer, ghost, theme_.surface_raised);
     render::OutlineRect(renderer, ghost, theme_.border);
     DrawVCenteredTextOn(text_renderer_, renderer, ghost, kPathDragGhostPaddingPx, theme_.text_primary,

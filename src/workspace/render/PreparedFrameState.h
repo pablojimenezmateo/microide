@@ -347,6 +347,9 @@ struct PreparedFrameState {
   CardPaint editor_hover_card;
   CardPaint signature_card;
   CardPaint tooltip_card;
+  SDL_FRect editor_hover_card_extent{};
+  SDL_FRect signature_card_extent{};
+  SDL_FRect tooltip_card_extent{};
   struct WindowChromePaint {
     struct MenuItem {
       SDL_FRect rect{};
