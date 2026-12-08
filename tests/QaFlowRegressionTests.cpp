@@ -3465,6 +3465,37 @@ void TestAnEditUnderAPlainFindDamagesOnlyItsRow() {
          "a one-space edit on the first line under a plain find damages its row, not the rows below it:" + rects);
 }
 
+void TestAMatchCaseFindHighlightsOnlyWhatItMatches() {
+  FlowFixture fixture("case.txt", "cat here\nCat here\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.occurrences.enabled false"),
+         "occurrence highlights are off, so only the find paints highlights");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search cqt"), "the find widget opens");
+  TestAccess::ToggleBufferSearchOption(fixture.shell, workspace::BufferFindToggle::MatchCase);
+  const auto second_line_pixels = [&](const std::string& query) {
+    TestAccess::SetBufferSearchQueryAndRefresh(fixture.shell, query);
+    TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(1, 8);
+    for (int frame = 0; frame < 2; ++frame) {
+      fixture.PinCaret();
+      fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+    }
+    const editor::EditorViewMetrics metrics = TestAccess::ActiveEditorMetrics(fixture.shell);
+    std::vector<std::uint32_t> pixels;
+    const int top = static_cast<int>(metrics.first_line_y + metrics.line_height);
+    const int bottom = static_cast<int>(metrics.first_line_y + 2.0f * metrics.line_height);
+    for (int y = top; y < bottom; ++y) {
+      for (int x = static_cast<int>(metrics.text_x); x < fixture.width / 2; ++x) {
+        const SDL_Color c = fixture.canvas.PixelAt(x, y);
+        pixels.push_back((std::uint32_t{c.r} << 16) | (std::uint32_t{c.g} << 8) | c.b);
+      }
+    }
+    return pixels;
+  };
+  const std::vector<std::uint32_t> unmatched = second_line_pixels("cqt");
+  const std::vector<std::uint32_t> matched_elsewhere = second_line_pixels("cat");
+  Expect(TestAccess::BufferSearchMatchCount(fixture.shell) == 1, "with Match Case, 'cat' matches the first line only");
+  Expect(matched_elsewhere == unmatched, "with Match Case, the find does not highlight 'Cat' on the second line");
+}
+
 void TestASettledFrameDerivesNoDamage() {
   FlowFixture fixture("alpha.cpp", "int alpha = 1;\nint beta = alpha + 1;\n",
                       [](const std::filesystem::path& root) { WriteFile(root / "other.cpp", "int alpha = 2;\n"); });
@@ -10835,6 +10866,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/EditorEditsPaintWhatAFullFramePaintsAtEveryScale",
           TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale);
   AddTest(tests, "QaFlowRegression/AnEditUnderAPlainFindDamagesOnlyItsRow", TestAnEditUnderAPlainFindDamagesOnlyItsRow);
+  AddTest(tests, "QaFlowRegression/AMatchCaseFindHighlightsOnlyWhatItMatches",
+          TestAMatchCaseFindHighlightsOnlyWhatItMatches);
   AddTest(tests, "QaFlowRegression/AnImePreeditRepaintsAsItChanges", TestAnImePreeditRepaintsAsItChanges);
   AddTest(tests, "QaFlowRegression/ADiagnosticInAnotherFileRepaintsNoEditorPane",
           TestADiagnosticInAnotherFileRepaintsNoEditorPane);

@@ -1521,7 +1521,7 @@ void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& p
   paint.diagnostics_revision =
       viewport.path().empty() ? 0 : project_state.diagnostics_store.PathRevisionByKey(viewport.path_key());
   const bool find_here = pane.active && find_shown;
-  const bool explicit_matches = find_here && (buffer_search.regex || buffer_search.scope.has_value());
+  const bool explicit_matches = find_here && buffer_search.HighlightsItsMatchList();
   paint.explicit_search_matches =
       explicit_matches ? BufferSearchHighlightFragments(viewport, buffer_search.matches, buffer_search.matches_revision)
                        : std::span<const editor::SelectionRange>{};
@@ -1642,10 +1642,8 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
     }
   }
   if (focused && find_shown) {
-    pane_key.Add(std::string_view(buffer_search.query.text()))
-        .Add(buffer_search.regex)
-        .Add(buffer_search.scope.has_value());
-    if (buffer_search.regex || buffer_search.scope.has_value()) {
+    pane_key.Add(std::string_view(buffer_search.query.text())).Add(buffer_search.HighlightsItsMatchList());
+    if (buffer_search.HighlightsItsMatchList()) {
       pane_key.Add(buffer_search.matches_revision);
     }
   }

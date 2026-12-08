@@ -172,6 +172,7 @@ struct BufferSearchState {
   const void* matches_document = nullptr;
   std::uint64_t matches_content_revision = 0;
   std::size_t selected_index = 0;
+  bool HighlightsItsMatchList() const { return regex || match_case || whole_word || scope.has_value(); }
   std::vector<editor::FoldRange> temporarily_expanded_folds;
   std::filesystem::path temporarily_expanded_fold_tab_path;
   bool preserve_temporarily_expanded_folds = false;
