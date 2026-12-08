@@ -71,6 +71,14 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
     if (!compare_tab.right_editable || !compare_tab.right_viewport.dirty()) {
       return true;
     }
+    if (mode != SaveMode::Blocking) {
+      const PaneSave checked = CheckPaneSave(compare_tab.right_viewport, compare_tab.pending_format_save, mode);
+      if (checked != PaneSave::Ready) {
+        return checked == PaneSave::Deferred;
+      }
+      compare_tab.pending_format_save.Disarm();
+      return BeginAsyncSave(group.open_tabs[index], compare_tab.right_viewport, mode);
+    }
     const PaneSave saved =
         WritePaneViewport(compare_tab.right_viewport, compare_tab.pending_format_save, mode);
     if (saved != PaneSave::Written) {
@@ -144,7 +152,7 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
   }
   editor_state->pending_format_save.Disarm();
   if (mode != SaveMode::Blocking) {
-    return BeginAsyncSave(group.open_tabs[index], mode);
+    return BeginAsyncSave(group.open_tabs[index], editor_state->viewport, mode);
   }
   file_writes_.Flush();
   if (std::error_code why; !candidate->Save(state_.write_gate(), &why, SaveTransformsFor(mode))) {
@@ -167,14 +175,14 @@ std::string TabCoordinator::SaveFailureMessage(const std::filesystem::path& path
   return message;
 }
 
-bool TabCoordinator::BeginAsyncSave(TabEntry& tab, SaveMode mode) {
-  editor::TextViewport& viewport = tab.editor_state->viewport;
-  const EditorTabState::StartedSave started{
+bool TabCoordinator::BeginAsyncSave(TabEntry& tab, editor::TextViewport& viewport, SaveMode mode) {
+  std::optional<StartedSave>& writing = *SaveWritingOf(tab);
+  const StartedSave started{
       .content_revision = viewport.content_revision(),
       .transforms = SaveTransformsFor(mode),
       .path = viewport.path(),
   };
-  if (viewport.save_in_flight() && tab.editor_state->save_writing == started) {
+  if (viewport.save_in_flight() && writing == started) {
     return true;
   }
   std::optional<editor::TextViewport::PreparedSave> prepared = viewport.PrepareSave(started.transforms);
@@ -185,7 +193,7 @@ bool TabCoordinator::BeginAsyncSave(TabEntry& tab, SaveMode mode) {
     return false;
   }
   viewport.NoteSaveInFlight();
-  tab.editor_state->save_writing = started;
+  writing = started;
   const std::uint64_t tab_id = EnsureTabStableId(tab);
   file_writes_.Begin([this, tab_id, prepared = std::move(*prepared),
                       &gate = state_.write_gate()]() -> project::FileWriteService::Continuation {
@@ -207,9 +215,9 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
   editor::TextViewport* viewport = nullptr;
   for (EditorGroup& group : state_.editor_groups) {
     for (TabEntry& tab : group.open_tabs) {
-      if (tab.stable_id == tab_id && tab.editor_state.has_value() && tab.editor_state->save_writing.has_value() &&
-          tab.editor_state->save_writing->content_revision == prepared.content_revision) {
-        tab.editor_state->save_writing.reset();
+      if (std::optional<StartedSave>* writing = tab.stable_id == tab_id ? SaveWritingOf(tab) : nullptr;
+          writing != nullptr && writing->has_value() && (*writing)->content_revision == prepared.content_revision) {
+        writing->reset();
       }
       if (editor::TextViewport* view = LoadedBufferViewOf(tab);
           view != nullptr && view->HoldsDocument(prepared.document) && (viewport == nullptr || tab.stable_id == tab_id)) {
@@ -234,7 +242,7 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
   util::InvokeIfSet(operations_.settle_save, tab_id, wrote && applied);
 }
 
-TabCoordinator::PaneSave TabCoordinator::WritePaneViewport(
+TabCoordinator::PaneSave TabCoordinator::CheckPaneSave(
     editor::TextViewport& viewport, editor::AsyncBufferWork& pending_format_save, SaveMode mode) {
   const std::filesystem::path normalized_path = viewport.path().lexically_normal();
   if (viewport.SaveWouldOverwriteUnseenDisk()) {
@@ -255,6 +263,14 @@ TabCoordinator::PaneSave TabCoordinator::WritePaneViewport(
   if (!RefuseIfChangedOnDisk(viewport, normalized_path) ||
       !RefuseIfReadOnly(normalized_path, false)) {
     return PaneSave::Refused;
+  }
+  return PaneSave::Ready;
+}
+
+TabCoordinator::PaneSave TabCoordinator::WritePaneViewport(
+    editor::TextViewport& viewport, editor::AsyncBufferWork& pending_format_save, SaveMode mode) {
+  if (const PaneSave checked = CheckPaneSave(viewport, pending_format_save, mode); checked != PaneSave::Ready) {
+    return checked;
   }
   file_writes_.Flush();
   if (std::error_code why; !viewport.Save(state_.write_gate(), &why, SaveTransformsFor(mode))) {
@@ -845,8 +861,7 @@ TabCoordinator::SaveForCloseResult TabCoordinator::SaveForClose(std::size_t inde
     return {};
   }
   EditorGroup& group = state_.editor_groups[group_index];
-  if (index < group.open_tabs.size() && group.open_tabs[index].editor_state.has_value() &&
-      group.open_tabs[index].editor_state->save_pending()) {
+  if (index < group.open_tabs.size() && TabSavePending(group.open_tabs[index])) {
     return {.saved = true, .deferred_tab_id = EnsureTabStableId(group.open_tabs[index])};
   }
   Close(index);

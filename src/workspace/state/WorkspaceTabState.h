@@ -100,8 +100,16 @@ struct CompareRevisionSides {
   std::optional<project::GitFileContentAtCommit> right;
 };
 
+struct StartedSave {
+  std::uint64_t content_revision = 0;
+  editor::TextViewport::SaveTransforms transforms = editor::TextViewport::SaveTransforms::Apply;
+  std::filesystem::path path;
+  bool operator==(const StartedSave&) const = default;
+};
+
 struct CompareTabState {
   editor::AsyncBufferWork pending_format_save;
+  std::optional<StartedSave> save_writing;
   std::filesystem::path path;
   std::filesystem::path left_path;
   std::filesystem::path right_path;
@@ -315,12 +323,6 @@ struct EditorTabState {
 
   editor::AsyncBufferWork pending_format_save;
   [[nodiscard]] bool save_pending() const { return pending_format_save.armed() || viewport.save_in_flight(); }
-  struct StartedSave {
-    std::uint64_t content_revision = 0;
-    editor::TextViewport::SaveTransforms transforms = editor::TextViewport::SaveTransforms::Apply;
-    std::filesystem::path path;
-    bool operator==(const StartedSave&) const = default;
-  };
   std::optional<StartedSave> save_writing;
   editor::AsyncBufferWork pending_load;
   std::unique_ptr<editor::FoldingModel> folding_model =
@@ -448,6 +450,26 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
 
 [[nodiscard]] inline editor::TextViewport* LoadedBufferViewOf(TabEntry& tab) {
   return const_cast<editor::TextViewport*>(LoadedBufferViewOf(std::as_const(tab)));
+}
+
+[[nodiscard]] inline std::optional<StartedSave>* SaveWritingOf(TabEntry& tab) {
+  if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
+    return &tab.editor_state->save_writing;
+  }
+  if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
+    return &tab.compare->save_writing;
+  }
+  return nullptr;
+}
+
+[[nodiscard]] inline bool TabSavePending(const TabEntry& tab) {
+  if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
+    return tab.editor_state->save_pending();
+  }
+  if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
+    return tab.compare->pending_format_save.armed() || tab.compare->right_viewport.save_in_flight();
+  }
+  return false;
 }
 
 struct TerminalLinkSpan {

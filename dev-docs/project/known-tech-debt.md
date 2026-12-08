@@ -19,6 +19,20 @@ moved, verbatim, to `guidelines/tech-debt/archive/2026-11-08-resolved-debt-ledge
 The 2026-11-28 pass resolved TD-435, 452 and 458; they moved to
 `guidelines/tech-debt/archive/2026-11-28-resolved-debt-ledger.md`.
 
+### TD-2026-12-08-461 — a merge result's save still writes on the main thread, after every queued write.
+
+Editor tabs (TD-458) and, since the commit that adds this entry, a diff's editable
+side save through `TabCoordinator::BeginAsyncSave`: the write runs on the file-write
+thread and lands through `FinishAsyncSave`. A merge result's save still goes through
+`WritePaneViewport`, which calls `FileWriteService::Flush` -- waiting for every write
+already queued, a 50 MB one included -- and then writes on the main thread, also for an
+autosave that runs inside frame preparation (soak 7668ea621386 showed the diff's side
+blocking 868 ms that way). Moving it needs `FinishAsyncSave` to finish a merge tab's
+save: `persisted_output_baseline` from the prepared snapshot in `result_line_ending`
+(not the viewport's text when the write lands, which may hold later edits),
+`disk_result_tick` and `external_result_stale`, and `TabSavePending` to cover the
+result viewport.
+
 ### TD-2026-12-05-459 — a keystroke in a diff still costs O(file) on the main thread.
 
 c97037139 and the commit after it took typing into a diff with a 50 MB editable side

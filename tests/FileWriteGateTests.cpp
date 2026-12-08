@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <future>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace microide::tests {
@@ -355,6 +356,49 @@ void TestAskingToSaveARevisionAlreadyBeingWrittenWaitsForThatWrite() {
   Expect(ReadFile(file) == "xyone\n", "the file holds both edits, got: " + ReadFile(file));
 }
 
+void TestSavingADiffsSideDoesNotWaitForAnotherFilesWrite() {
+  using microide::workspace::WorkspaceShell;
+  using TA = WorkspaceShell::TestAccess;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path big = root / "big.txt";
+  const std::filesystem::path notes = root / "notes.txt";
+  WriteFile(big, "big\n");
+  WriteFile(notes, "base\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  WriteFile(notes, "changed\n");
+
+  WorkspaceShell shell;
+  Expect(TA::OpenProjectTab(shell, root, false, false), "the project opens");
+  CountingHeldGate gate;
+  TA::SetProjectWriteGate(shell, gate);
+  Expect(TA::OpenFileInNewTab(shell, big), "open the big file");
+  Expect(TA::HandleTextInput(shell, "x"), "edit it");
+  Expect(TA::BeginSaveTab(shell, TA::GroupActiveTabIndex(shell, 0)), "its write starts and is held");
+  Expect(TA::OpenWorkingTreeComparison(shell, notes, "HEAD", "HEAD"), "the diff opens");
+  Expect(TA::ActiveCompare(shell).right_editable, "the diff's working-tree side is editable");
+  TA::ActiveCompare(shell).right_viewport.InsertText("mine ");
+
+  constexpr auto kHeld = std::chrono::milliseconds(600);
+  std::thread releaser([&gate, kHeld] {
+    std::this_thread::sleep_for(kHeld);
+    gate.release.set_value();
+  });
+  const auto started = std::chrono::steady_clock::now();
+  const bool saved = TA::BeginSaveTab(shell, TA::ActiveTabIndex(shell));
+  const auto waited = std::chrono::steady_clock::now() - started;
+  releaser.join();
+  Expect(saved, "the diff's side starts saving");
+  Expect(waited < kHeld / 2, "saving the diff's side waits for no other file's write; it waited " +
+                                 std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(waited).count()) +
+                                 " ms");
+  TA::SettleFileWrites(shell);
+  Expect(ReadFile(notes) == "mine changed\n", "the diff's side is on disk, got: " + ReadFile(notes));
+  Expect(!TA::ActiveCompare(shell).right_viewport.dirty(), "and the diff's side is clean");
+  Expect(ReadFile(big) == "xbig\n", "the big file's held write landed too, got: " + ReadFile(big));
+}
+
 void TestReloadingIdenticalContentKeepsTheEditHistory() {
   using microide::workspace::WorkspaceShell;
   using TA = WorkspaceShell::TestAccess;
@@ -431,6 +475,8 @@ void RegisterFileWriteGateTests(std::vector<TestCase>& tests) {
           TestAnEditorSaveGoesThroughTheProjectsGateEvenAfterAReload);
   AddTest(tests, "FileWriteGate/ThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands",
           TestThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands);
+  AddTest(tests, "FileWriteGate/SavingADiffsSideDoesNotWaitForAnotherFilesWrite",
+          TestSavingADiffsSideDoesNotWaitForAnotherFilesWrite);
   AddTest(tests, "FileWriteGate/AskingToSaveARevisionAlreadyBeingWrittenWaitsForThatWrite",
           TestAskingToSaveARevisionAlreadyBeingWrittenWaitsForThatWrite);
   AddTest(tests, "FileWriteGate/GateSkipsTheSignatureStatByDefault",

@@ -144,8 +144,10 @@ class TabCoordinator {
   bool RefuseIfChangedOnDisk(const editor::TextViewport& viewport,
                              const std::filesystem::path& normalized_path);
   bool RefuseIfReadOnly(const std::filesystem::path& normalized_path, bool banner_shows);
-  enum class PaneSave { Written, Deferred, Refused };
-  bool BeginAsyncSave(TabEntry& tab, SaveMode mode);
+  enum class PaneSave { Ready, Written, Deferred, Refused };
+  bool BeginAsyncSave(TabEntry& tab, editor::TextViewport& viewport, SaveMode mode);
+  PaneSave CheckPaneSave(editor::TextViewport& viewport, editor::AsyncBufferWork& pending_format_save,
+                         SaveMode mode);
   PaneSave WritePaneViewport(editor::TextViewport& viewport,
                              editor::AsyncBufferWork& pending_format_save, SaveMode mode);
   void AfterFileSaved(const std::filesystem::path& normalized_path);
