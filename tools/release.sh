@@ -183,8 +183,9 @@ done
 DEB_PATH="$(find "$BUILD_DIR" -maxdepth 1 -name "$DEB" -print -quit)"
 [[ -n "$DEB_PATH" ]] || DEB_PATH="$(find "$BUILD_DIR" -maxdepth 1 -name 'microide_*_amd64.deb' -print -quit)"
 [[ -n "$DEB_PATH" ]] || die "cpack did not produce a .deb"
+DEB_LISTING="$(dpkg -c "$DEB_PATH")"
 for arch in x86_64 aarch64; do
-  dpkg -c "$DEB_PATH" | grep -q "usr/lib/microide/server/microide-server-$arch\$" \
+  grep -q "usr/lib/microide/server/microide-server-$arch\$" <<<"$DEB_LISTING" \
     || die "the .deb has no microide-server for $arch: remote install would fail on such hosts"
 done
 
