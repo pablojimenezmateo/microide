@@ -76,6 +76,7 @@ _XWD = _load_xwd2png()
 # Log lines that are a finding whatever the scenario was doing.
 FINDING_MARKERS = (
     "QA-STALE",                  # the redraw verifier: a partial frame left stale pixels
+                                 # (and QA-STALE-KEY: a row's record changed under an unchanged key)
     "QA-OVERRUN",                # a draw outside its element (render::PaintElement)
     "QA-OVERDAMAGE",             # a rect repainted frame after frame with no pixel changing in it
     "ERROR: AddressSanitizer",

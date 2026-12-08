@@ -2,7 +2,10 @@
 
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/PreparedFrameState.h"
+#include "workspace/render/RowKeyVerification.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_set>
@@ -180,6 +183,50 @@ void TestAStatusBarSegmentsFingerprintCoversWhatItPaints() {
   Expect(workspace::FingerprintOf(base, SDL_Color{11, 10, 10, 255}) != reference, "the background");
 }
 
+void TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported() {
+  using Fingerprint = editor::EditorRowRecordFingerprint;
+  (void)workspace::TakeStaleRowKeys();
+  const auto record = [](std::uint64_t text, std::uint64_t carets) {
+    Fingerprint fingerprint;
+    fingerprint.parts.fill(7);
+    fingerprint.parts[Fingerprint::kText] = text;
+    fingerprint.parts[Fingerprint::kCarets] = carets;
+    return fingerprint;
+  };
+  const std::array<std::size_t, 3> lines{40, 41, 42};
+  const workspace::RowKeyVerificationCounts before = workspace::RowKeyVerificationTotals();
+  workspace::RowKeyHistory history;
+  const std::array<std::uint64_t, 3> first_keys{1, 2, 3};
+  const std::array<Fingerprint, 3> first_records{record(10, 20), record(11, 21), record(12, 22)};
+  workspace::CheckRowKeysAgainstRecords("pane", first_keys, first_records, lines, history);
+  Expect(workspace::TakeStaleRowKeys().empty(), "a first frame has nothing to compare with");
+  Expect(workspace::RowKeyVerificationTotals().rows_checked == before.rows_checked, "and checks no row");
+
+  const std::array<std::uint64_t, 3> second_keys{1, 9, 3};
+  const std::array<Fingerprint, 3> second_records{record(10, 20), record(99, 21), record(12, 77)};
+  workspace::CheckRowKeysAgainstRecords("pane", second_keys, second_records, lines, history);
+  const std::vector<workspace::StaleRowKey> stale = workspace::TakeStaleRowKeys();
+  Expect(workspace::RowKeyVerificationTotals().rows_checked == before.rows_checked + 3, "every row is compared");
+  Expect(stale.size() == 1, "the row whose key followed its record is not reported; the one whose key did not is");
+  if (stale.size() == 1) {
+    Expect(stale[0].row == 2 && stale[0].line == 42 && stale[0].surface == "pane", "the report names the row");
+    Expect(stale[0].part == editor::EditorRowRecordPartName(Fingerprint::kCarets), "and the part that changed");
+    Expect(workspace::DescribeStaleRowKey(stale[0]).find("line=42") != std::string::npos, "in its description");
+  }
+
+  const std::array<std::uint64_t, 3> third_keys{5, 9, 3};
+  workspace::CheckRowKeysAgainstRecords("pane", third_keys, second_records, lines, history);
+  Expect(workspace::TakeStaleRowKeys().empty(), "a key that changed for an unchanged record is not a stale key");
+  Expect(workspace::RowKeyVerificationTotals().keys_changed_for_nothing == before.keys_changed_for_nothing + 1,
+         "it is counted as damage that painted nothing new");
+
+  const std::array<std::uint64_t, 1> shorter_keys{5};
+  const std::array<Fingerprint, 1> shorter_records{record(1, 1)};
+  workspace::CheckRowKeysAgainstRecords("pane", shorter_keys, shorter_records, lines, history);
+  Expect(workspace::TakeStaleRowKeys().size() == 1, "a pane that lost rows still compares the rows it kept");
+  Expect(history.keys.size() == 1 && history.records.size() == 1, "and remembers only the rows it has");
+}
+
 }
 
 void RegisterDerivedDamageTests(std::vector<TestCase>& tests) {
@@ -190,6 +237,8 @@ void RegisterDerivedDamageTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DerivedDamage/PaintFingerprintKeepsNearbyInputsApart", TestPaintFingerprintKeepsNearbyInputsApart);
   AddTest(tests, "DerivedDamage/AStatusBarSegmentsFingerprintCoversWhatItPaints",
           TestAStatusBarSegmentsFingerprintCoversWhatItPaints);
+  AddTest(tests, "DerivedDamage/ARowWhoseRecordChangedUnderAnUnchangedKeyIsReported",
+          TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported);
 }
 
 }

@@ -1,11 +1,13 @@
 #include "TestRunner.h"
 #include "workspace/NativeDialogTestMode.h"
+#include "workspace/render/RowKeyVerification.h"
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "app/SdlWaker.h"
 
 #include <SDL3/SDL.h>
 
+#include <cstdlib>
 #include <exception>
 #include <optional>
 #include <string>
@@ -376,6 +378,18 @@ int main(int argc, char** argv) {
   config.install_process_hooks = []() {
     microide::app::InstallSdlWaker();
     microide::workspace::SetNativeDialogsDisabledForTesting(true);
+    microide::workspace::SetRowKeyVerification(std::getenv("MICROIDE_TEST_NO_ROW_KEY_CHECK") == nullptr);
+  };
+  config.after_each_test = []() -> std::optional<std::string> {
+    const std::vector<microide::workspace::StaleRowKey> stale = microide::workspace::TakeStaleRowKeys();
+    if (stale.empty()) {
+      return std::nullopt;
+    }
+    std::string report = "a row's record changed while its key did not (" + std::to_string(stale.size()) + "):";
+    for (const microide::workspace::StaleRowKey& row : stale) {
+      report += "\n  " + microide::workspace::DescribeStaleRowKey(row);
+    }
+    return report;
   };
   config.set_up = []() -> std::optional<std::string> {
     try {

@@ -49,6 +49,7 @@ class Application {
   void VerifyFrameWithoutDamage(const workspace::WorkspaceShell::FrameToken& frame_token, int width, int height,
                                 const char* reason);
   void LogPaintOverrunsWhenVerifying();
+  void LogStaleRowKeysWhenVerifying();
   void LogOverrunStackOnce(const render::PaintOverrun& overrun);
   bool UpdateRendererPresentation(int* logical_width = nullptr, int* logical_height = nullptr);
   void ApplyMinimumWindowSize(SDL_FPoint window_per_unit);

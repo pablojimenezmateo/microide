@@ -212,6 +212,34 @@ void LayOutEditorOverviewMarkers(const render::Theme& theme, const editor::TextV
       bars.caret_marker);
 }
 
+editor::EditorViewRenderer::RowsArgs EditorRowsArgsOf(const render::TextRenderer& text_renderer,
+                                                      const render::Theme& theme,
+                                                      const PreparedFrameState::EditorPanePaint& paint,
+                                                      bool draw_caret) {
+  static const std::optional<editor::EditorBlameOverlay> kNoBlame;
+  return editor::EditorViewRenderer::RowsArgs{
+      .text_renderer = text_renderer,
+      .theme = theme,
+      .viewport = *paint.viewport,
+      .rect = paint.rect,
+      .draw_caret = draw_caret,
+      .search_query = paint.search_query,
+      .active_search_match = paint.active_search_match,
+      .blame_overlay = paint.blame_source != nullptr ? *paint.blame_source : kNoBlame,
+      .diagnostics = paint.diagnostics,
+      .view_model = &paint.view_model,
+      .bracket_match_highlight_enabled = paint.bracket_match,
+      .indent_guides_enabled = paint.indent_guides,
+      .render_whitespace_enabled = paint.render_whitespace,
+      .folding_model = paint.folding,
+      .welcome_view = nullptr,
+      .plugin_decorations = paint.decorations,
+      .show_line_numbers = paint.line_numbers,
+      .explicit_search_matches = paint.explicit_search_matches,
+      .find_scope = paint.find_scope,
+  };
+}
+
 std::span<const editor::SelectionRange> BufferSearchHighlightFragments(
     const editor::TextViewport& viewport,
     const std::vector<editor::SelectionRange>& matches,
@@ -1602,6 +1630,20 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .blame = paint.blame,
   };
   AppendEditorRowUnits(inputs, frame_state_.editor_row_keys, units);
+  if (RowKeyVerificationEnabled()) {
+    std::vector<editor::EditorRowRecordFingerprint>& records = frame_state_.editor_row_record_scratch;
+    editor_view_renderer_.FingerprintRows(EditorRowsArgsOf(editor_text_renderer_, theme_, paint, inputs.caret_drawn),
+                                          records);
+    std::vector<std::size_t>& lines = frame_state_.editor_row_line_scratch;
+    lines.clear();
+    for (std::size_t row = 0; row < frame_state_.editor_row_keys.size(); ++row) {
+      lines.push_back(viewport->WrappedVisualRowLayout(viewport->scroll_line() + row).line_index);
+    }
+    char surface[] = "editor-pane-0";
+    surface[sizeof(surface) - 2] = static_cast<char>('0' + gi);
+    CheckRowKeysAgainstRecords(surface, frame_state_.editor_row_keys, records, lines,
+                               frame_state_.editor_row_key_history[gi]);
+  }
   {
     const ScrollSurfaceLayout scroll = ComputeEditorScrollLayout(pane.rect, *viewport, metrics);
     PreparedFrameState::EditorPanePaint& pane_paint = frame_state_.editor_pane_paint[gi];
@@ -2872,13 +2914,7 @@ void WorkspaceShell::PaintEditorPane(SDL_Renderer* renderer, std::size_t group_i
     return;
   }
   util::PerformanceTrace::Scope pane_scope("WorkspaceShell::Render::EditorPane");
-  static const std::optional<editor::EditorBlameOverlay> kNoBlame;
-  editor_view_renderer_.Render(renderer, editor_text_renderer_, theme_, viewport, paint.rect, draw_caret,
-                               paint.search_query, paint.active_search_match,
-                               paint.blame_source != nullptr ? *paint.blame_source : kNoBlame, paint.diagnostics,
-                               &paint.view_model, paint.bracket_match, paint.indent_guides, paint.render_whitespace,
-                               paint.folding, nullptr, paint.decorations, paint.line_numbers,
-                               paint.explicit_search_matches, paint.find_scope);
+  editor_view_renderer_.Render(renderer, EditorRowsArgsOf(editor_text_renderer_, theme_, paint, draw_caret));
   {
     util::PerformanceTrace::Scope insets_scope("WorkspaceShell::Render::EditorPane::Insets");
     DrawEditorInsets(renderer, paint.rect, metrics, viewport.scroll_line(), paint.view_model);

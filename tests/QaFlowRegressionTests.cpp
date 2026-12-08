@@ -39,6 +39,7 @@
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/render/CompareRowUnits.h"
 #include "workspace/render/EditorRowUnits.h"
+#include "workspace/render/RowKeyVerification.h"
 #include "workspace/render/SidebarModeRowPaint.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
@@ -3227,7 +3228,11 @@ void TestAKeystrokeDamagesItsRowNotTheScrollbarOrThePane() {
   workspace::RenderInvalidation full;
   full.full = true;
   fixture.ExpectFresh(full, "the long file, painted in full");
+  const workspace::RowKeyVerificationCounts rows_before = workspace::RowKeyVerificationTotals();
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("y")}), "a first keystroke");
+  Expect(!workspace::RowKeyVerificationEnabled() ||
+             workspace::RowKeyVerificationTotals().rows_checked > rows_before.rows_checked,
+         "a prepared frame compares its rows' keys with their records");
   const float line_height = TestAccess::TextLineHeight(fixture.shell);
   for (int keystroke = 0; keystroke < 3; ++keystroke) {
     fixture.PinCaret();

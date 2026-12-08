@@ -39,6 +39,7 @@
 #include "render/RendererInfo.h"
 #include "render/SdlSurface.h"
 #include "workspace/control/ControlSpec.h"
+#include "workspace/render/RowKeyVerification.h"
 #include "util/CoverageProfile.h"
 #include "util/StartupTrace.h"
 #include "util/PerformanceCounters.h"
@@ -576,6 +577,9 @@ bool Application::Initialize() {
   redraw_trace_.Configure(util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_REDRAW"),
                           util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_REDRAW_VERBOSE"));
   redraw_verifier_.Configure(RedrawVerifier::EnabledFromEnvironment());
+  if (redraw_verifier_.enabled()) {
+    workspace::SetRowKeyVerification(true);
+  }
   if (const char* dump = SDL_getenv("MICROIDE_QA_STALE_DUMP_DIR"); dump != nullptr) {
     redraw_verifier_.SetDumpDirectory(dump);
   }
@@ -728,6 +732,16 @@ void Application::PresentRetainedScene() {
   SDL_RenderPresent(renderer_);
 }
 
+void Application::LogStaleRowKeysWhenVerifying() {
+  if (!redraw_verifier_.enabled()) {
+    return;
+  }
+  for (const workspace::StaleRowKey& stale : workspace::TakeStaleRowKeys()) {
+    SDL_Log("QA-STALE-KEY frame=%llu %s", static_cast<unsigned long long>(frame_index_),
+            workspace::DescribeStaleRowKey(stale).c_str());
+  }
+}
+
 void Application::LogPaintOverrunsWhenVerifying() {
   if (!redraw_verifier_.enabled()) {
     return;
@@ -820,6 +834,7 @@ void Application::Render(std::span<const SDL_FRect> requested_rects, const char*
     util::PerformanceTrace::Scope prepare_scope("Application::WorkspacePrepareFrame");
     frame_token = workspace_shell_.PrepareFrameOnce(renderer_, width, height);
   }
+  LogStaleRowKeysWhenVerifying();
   const Uint64 prepare_ns = SDL_GetTicksNS() - render_start;
   if (const workspace::RenderInvalidation prepared =
           workspace_shell_.ConsumePendingRenderInvalidation();

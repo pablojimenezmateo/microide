@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -360,6 +361,11 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
     const auto start = Clock::now();
     try {
       test.run();
+      if (config.after_each_test) {
+        if (const std::optional<std::string> failure = config.after_each_test(); failure.has_value()) {
+          throw std::runtime_error(*failure);
+        }
+      }
     } catch (const std::exception& error) {
       std::cerr << name << " failed in " << test.name << ": " << error.what() << '\n';
       exit_code = 1;

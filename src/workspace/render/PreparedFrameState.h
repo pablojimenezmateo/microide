@@ -20,6 +20,7 @@
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/HoverCardPaint.h"
 #include "workspace/render/OverviewRuler.h"
+#include "workspace/render/RowKeyVerification.h"
 #include "workspace/StatusTone.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/render/TerminalRowPaint.h"
@@ -549,6 +550,9 @@ struct PreparedFrameState {
     std::optional<editor::TextPosition> drop_indicator;
   };
   std::array<EditorPanePaint, kMaxEditorGroups> editor_pane_paint{};
+  std::array<RowKeyHistory, kMaxEditorGroups> editor_row_key_history{};
+  std::vector<editor::EditorRowRecordFingerprint> editor_row_record_scratch;
+  std::vector<std::size_t> editor_row_line_scratch;
   std::array<DiffSurfacePaint, kMaxEditorGroups> diff_surface_paint{};
   struct StatusBarSegmentPaint {
     SDL_FRect row{};

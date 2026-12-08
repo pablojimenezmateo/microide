@@ -127,6 +127,11 @@ class EditorViewRenderer {
     const std::optional<SelectionRange>& find_scope;
   };
   void FingerprintRows(const RowsArgs& args, std::vector<EditorRowRecordFingerprint>& fingerprints) const;
+  void Render(SDL_Renderer* renderer, const RowsArgs& args) const {
+    if (renderer != nullptr) {
+      RunRows(renderer, args, nullptr);
+    }
+  }
 
   std::optional<BracketMatchPair> BracketMatch(const TextViewport& viewport) const;
   const std::optional<BracketMatchPair>& last_bracket_match_pair() const {
