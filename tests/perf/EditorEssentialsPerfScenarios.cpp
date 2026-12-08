@@ -8,6 +8,7 @@
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -461,11 +462,34 @@ void RunEditorTypingPaint(ScenarioContext& context) {
   context.PumpFrames(2);
   context.PumpPartialFrames(1);
 
+  constexpr int kKeystrokes = 160;
+  constexpr std::uint64_t kWindowPixels = 1920ull * 1080ull;
+  constexpr std::uint64_t kMostPixelsAKeystrokeRepaints = kWindowPixels / 25;
+  constexpr std::uint64_t kFramesTheFirstEditMayPromote = 1;
+  const auto read = [](microide::util::PerfCounterId id) { return microide::util::ReadPerformanceCounter(id); };
+  const std::uint64_t pixels_before = read(microide::util::PerfCounterId::RenderPartialClipPixels);
+  const std::uint64_t clips_before = read(microide::util::PerfCounterId::RenderPartialClips);
+  const std::uint64_t promoted_before = read(microide::util::PerfCounterId::RenderPromotedFullFrames);
   context.Measure("typing_paint.160_keystrokes", [&] {
-    for (int i = 0; i < 160; ++i) {
+    for (int i = 0; i < kKeystrokes; ++i) {
       context.PumpPartialFrame(context.Type("x"));
     }
   });
+  const std::uint64_t pixels = read(microide::util::PerfCounterId::RenderPartialClipPixels) - pixels_before;
+  const std::uint64_t clips = read(microide::util::PerfCounterId::RenderPartialClips) - clips_before;
+  const std::uint64_t promoted = read(microide::util::PerfCounterId::RenderPromotedFullFrames) - promoted_before;
+  if (promoted > kFramesTheFirstEditMayPromote || clips < static_cast<std::uint64_t>(kKeystrokes) ||
+      pixels > kMostPixelsAKeystrokeRepaints * static_cast<std::uint64_t>(kKeystrokes)) {
+    throw std::runtime_error("editor_typing_paint: a keystroke repaints its row, a status segment and the horizontal bar, not " +
+                             std::to_string(pixels / kKeystrokes) + " pixels a keystroke in " +
+                             std::to_string(clips) + " clips with " + std::to_string(promoted) +
+                             " frames promoted to full (bound " + std::to_string(kMostPixelsAKeystrokeRepaints) +
+                             " pixels)");
+  }
+  if (std::getenv("MICROIDE_PERF_PRINT_REPAINT") != nullptr) {
+    std::fprintf(stderr, "editor_typing_paint: %llu pixels a keystroke, %llu clips\n",
+                 static_cast<unsigned long long>(pixels / kKeystrokes), static_cast<unsigned long long>(clips));
+  }
   context.PumpFrames(1);
 }
 
