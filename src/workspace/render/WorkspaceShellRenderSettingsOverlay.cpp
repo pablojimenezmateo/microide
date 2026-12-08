@@ -329,11 +329,7 @@ void PaintSettingsRows(const SettingsPainter& p, const PreparedFrameState::Setti
       unit.y -= p.text.LineHeight();
       unit.h += p.text.LineHeight();
     }
-    SDL_FRect shown{};
-    if (!SDL_GetRectIntersectionFloat(&unit, &vm.right_pane_rect, &shown)) {
-      continue;
-    }
-    const render::PaintElement element(p.renderer, shown, "settings-row");
+    const render::PaintElement element(p.renderer, unit, "settings-row");
     PaintSettingsRow(p, vm, row, static_cast<int>(row_index) == card.hovered_row, values_focused);
   }
 }
