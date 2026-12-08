@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <charconv>
 #include <system_error>
 
@@ -55,12 +54,12 @@ CollapsedContextActionRects BuildCollapsedContextActionRects(
   CompareButtonRowPlacer placer{.text_renderer = text_renderer,
                                 .row_rect = row_rect,
                                 .right = row_rect.x + row_rect.w,
-                                .left_limit = -std::numeric_limits<float>::infinity()};
+                                .left_limit = row_rect.x};
   CollapsedContextActionRects rects;
   if (show_next) {
     rects.next_rect = placer.Place("Show next 20");
   }
-  rects.all_rect = *placer.Place("Show all");
+  rects.all_rect = placer.Place("Show all");
   if (show_previous) {
     rects.previous_rect = placer.Place("Show previous 20");
   }

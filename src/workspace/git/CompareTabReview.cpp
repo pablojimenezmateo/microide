@@ -739,7 +739,7 @@ std::optional<CompareHoverKind> CompareCollapsedContextActionAt(
   if (rects.previous_rect.has_value() && contains(*rects.previous_rect)) {
     return CompareHoverKind::CollapsedContextPreviousAction;
   }
-  if (contains(rects.all_rect)) {
+  if (rects.all_rect.has_value() && contains(*rects.all_rect)) {
     return CompareHoverKind::CollapsedContextAllAction;
   }
   if (rects.next_rect.has_value() && contains(*rects.next_rect)) {

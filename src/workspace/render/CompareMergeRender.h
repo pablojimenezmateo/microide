@@ -35,7 +35,7 @@ struct CompareButtonRowPlacer {
 
 struct CollapsedContextActionRects {
   std::optional<SDL_FRect> previous_rect;
-  SDL_FRect all_rect{};
+  std::optional<SDL_FRect> all_rect;
   std::optional<SDL_FRect> next_rect;
   float text_right_edge = 0.0f;
 };

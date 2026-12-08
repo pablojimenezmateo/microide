@@ -218,8 +218,10 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter,
       control_painter.DrawButton(*action_rects.previous_rect, "Show previous 20",
                                  hovered_action(CompareHoverKind::CollapsedContextPreviousAction), selected);
     }
-    control_painter.DrawButton(action_rects.all_rect, "Show all",
-                               hovered_action(CompareHoverKind::CollapsedContextAllAction), selected);
+    if (action_rects.all_rect.has_value()) {
+      control_painter.DrawButton(*action_rects.all_rect, "Show all",
+                                 hovered_action(CompareHoverKind::CollapsedContextAllAction), selected);
+    }
     if (action_rects.next_rect.has_value()) {
       control_painter.DrawButton(*action_rects.next_rect, "Show next 20",
                                  hovered_action(CompareHoverKind::CollapsedContextNextAction), selected);

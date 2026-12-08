@@ -1375,8 +1375,9 @@ void TestWorkspaceShellCompareCollapsedContextButtonsHoverAsInteractive() {
   const auto surface = WorkspaceShellTestAccess::ActiveCompareSurfaceLayout(shell);
   const auto action_rects =
       WorkspaceShellTestAccess::ActiveCompareCollapsedContextActionRects(shell, *collapsed_row);
-  const float hover_x = action_rects.all_rect.x + action_rects.all_rect.w * 0.5f;
-  const float hover_y = action_rects.all_rect.y + action_rects.all_rect.h * 0.5f;
+  Expect(action_rects.all_rect.has_value(), "the fixture row has room for Show all");
+  const float hover_x = action_rects.all_rect->x + action_rects.all_rect->w * 0.5f;
+  const float hover_y = action_rects.all_rect->y + action_rects.all_rect->h * 0.5f;
   Expect(WorkspaceShellTestAccess::CursorKindAtIsPointer(shell, hover_x, hover_y),
          "collapsed-context action buttons should advertise a pointer cursor");
   SendMouseMotion(shell, hover_x, hover_y, 0);
@@ -1396,7 +1397,7 @@ void TestWorkspaceShellCompareCollapsedContextButtonsHoverAsInteractive() {
             ? rects.previous_rect
         : expected_kind == microide::workspace::CompareHoverKind::CollapsedContextNextAction
             ? rects.next_rect
-            : std::optional<SDL_FRect>(rects.all_rect);
+            : rects.all_rect;
     Expect(rect.has_value() && rect->w > 0.0f,
            "the fixture row should expose all three action buttons");
     const float by = rect->y + rect->h * 0.5f;
@@ -1412,9 +1413,9 @@ void TestWorkspaceShellCompareCollapsedContextButtonsHoverAsInteractive() {
   {
     const auto rects =
         WorkspaceShellTestAccess::ActiveCompareCollapsedContextActionRects(shell, *collapsed_row);
-    const float gap_x = rects.all_rect.x - 6.0f;
-    const float gap_y = rects.all_rect.y + rects.all_rect.h * 0.5f;
-    if (gap_x > surface.left_x && (!rects.previous_rect.has_value() ||
+    const float gap_x = rects.all_rect ? rects.all_rect->x - 6.0f : 0.0f;
+    const float gap_y = rects.all_rect ? rects.all_rect->y + rects.all_rect->h * 0.5f : 0.0f;
+    if (rects.all_rect.has_value() && gap_x > surface.left_x && (!rects.previous_rect.has_value() ||
                                    gap_x > rects.previous_rect->x + rects.previous_rect->w)) {
       SendMouseMotion(shell, gap_x, gap_y, 0);
       Expect(!WorkspaceShellTestAccess::ActiveCompareHoverKind(shell).has_value(),
@@ -3046,12 +3047,31 @@ void TestCompareCollapsedBarButtonsHoldTheirLabelsAtAZoomedFont() {
   const SDL_FRect row{100.0f, 200.0f, 1600.0f, line_height};
   const workspace::CollapsedContextActionRects rects =
       workspace::BuildCollapsedContextActionRects(text_renderer, row, true, true);
-  for (const std::optional<SDL_FRect>& button : {rects.previous_rect, std::optional(rects.all_rect), rects.next_rect}) {
+  for (const std::optional<SDL_FRect>& button : {rects.previous_rect, rects.all_rect, rects.next_rect}) {
     Expect(button.has_value() && button->h + render::kSnapEdgeNoise >= line_height &&
                button->y >= row.y && button->y + button->h <= row.y + row.h,
            "a button drawn in the " + std::to_string(line_height) + " px editor font holds its label inside the row: "
                "button y=" + std::to_string(button ? button->y : -1.0f) + " h=" +
                std::to_string(button ? button->h : -1.0f));
+  }
+}
+
+void TestCompareCollapsedBarButtonsStayInsideANarrowRow() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 160);
+  render::TextRenderer text_renderer;
+  text_renderer.EnsureInitialized(canvas.renderer());
+  text_renderer.SetFontPointSize(28.0f);
+  for (const float width : {20.0f, 120.0f, 260.0f}) {
+    const SDL_FRect row{520.0f, 200.0f, width, text_renderer.LineHeight()};
+    const workspace::CollapsedContextActionRects rects =
+        workspace::BuildCollapsedContextActionRects(text_renderer, row, true, true);
+    for (const std::optional<SDL_FRect>& button : {rects.previous_rect, rects.all_rect, rects.next_rect}) {
+      Expect(!button.has_value() || (button->x >= row.x && button->x + button->w <= row.x + row.w),
+             "a fold row " + std::to_string(width) + " px wide places only the buttons that fit inside it "
+             "(soak 163b0f526863: Show all drew over the sidebar divider): button x=" +
+                 std::to_string(button ? button->x : -1.0f) + " w=" + std::to_string(button ? button->w : -1.0f));
+    }
   }
 }
 
@@ -3061,7 +3081,7 @@ void TestCompareCollapsedBarButtonsStayInsideTheirRow() {
     const SDL_FRect row{100.0f, 200.0f, 800.0f, row_height};
     const workspace::CollapsedContextActionRects rects =
         workspace::BuildCollapsedContextActionRects(text_renderer, row, true, true);
-    for (const std::optional<SDL_FRect>& button : {rects.previous_rect, std::optional(rects.all_rect), rects.next_rect}) {
+    for (const std::optional<SDL_FRect>& button : {rects.previous_rect, rects.all_rect, rects.next_rect}) {
       Expect(button.has_value() && button->y >= row.y && button->y + button->h <= row.y + row.h,
              "a " + std::to_string(row_height) + " px row holds its buttons: button y=" +
                  std::to_string(button ? button->y : -1.0f) + " h=" + std::to_string(button ? button->h : -1.0f));
@@ -3855,6 +3875,8 @@ void TestWorkspaceShellCompareMultiCaretIsPainted() {
 }
 
 void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsStayInsideANarrowRow",
+          TestCompareCollapsedBarButtonsStayInsideANarrowRow);
   AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsStayInsideTheirRow",
           TestCompareCollapsedBarButtonsStayInsideTheirRow);
   AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsHoldTheirLabelsAtAZoomedFont",

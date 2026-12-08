@@ -9942,8 +9942,10 @@ void TestACollapsedRunsRowsAreNotTokenized() {
   Expect(drawn >= 8, "the rows drawn above and below the run are: " + std::to_string(drawn));
   f.ExpectTokensOfAFreshWalk("a diff with a collapsed run on screen", false, 8);
 
-  const SDL_FRect show_all = TestAccess::ActiveCompareCollapsedContextActionRects(f.fixture.shell, *run_row).all_rect;
-  (void)f.fixture.Click(show_all);
+  const std::optional<SDL_FRect> show_all =
+      TestAccess::ActiveCompareCollapsedContextActionRects(f.fixture.shell, *run_row).all_rect;
+  Expect(show_all.has_value(), "the collapsed run has room for Show all");
+  (void)f.fixture.Click(show_all.value_or(SDL_FRect{}));
   f.Settle();
   const std::vector<bool> expanded = shown_rows();
   const auto still_hidden = static_cast<std::size_t>(std::count(expanded.begin(), expanded.end(), false));
