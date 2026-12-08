@@ -200,8 +200,10 @@ def machine_pressure() -> str:
 
 # How long a main-loop turn runs before the app prints where its main thread is
 # (MICROIDE_TRACE_STALL_MS, stretched by the slow factor): under the latency
-# oracle's budget, so a slow answer's stack is in the log by the time it is one.
-STALL_TRACE_SECONDS = 1.0
+# oracle's budget and the frame budget (FrameLatency, 0.5 s), so a slow answer's
+# or a slow frame's stack is in the log by the time it is one (soak 7668ea621386:
+# a 637 ms frame blocked in its focus-change autosave left no stack at 1 s).
+STALL_TRACE_SECONDS = 0.4
 # A late reply's wait: after MAIN_THREAD_SAMPLE_AFTER_S the request loop samples
 # the main thread every MAIN_THREAD_SAMPLE_S (App.slowest_waits).
 MAIN_THREAD_SAMPLE_AFTER_S = 1.0
