@@ -279,12 +279,8 @@ void PaintSettingsRow(const SettingsPainter& p, const SettingsOverlayViewModel& 
     }
   }
   const float control_left = SettingsControlLeft(row);
-  float text_left = row.resettable ? row.reset_rect.x : control_left;
-  if (row.scope_rect.w > 0.0f) {
-    text_left = std::min(text_left, row.scope_rect.x);
-  }
   const float text_x = row.row_rect.x + 12.0f;
-  const float text_width = std::max(40.0f, text_left - 8.0f - text_x);
+  const float text_width = std::max(40.0f, row.label_right - 8.0f - text_x);
   p.text.DrawStringOn(p.renderer, text_x, row.row_rect.y + 6.0f, theme.text_primary, background,
                       p.Truncate(row.label, text_width));
   const float desc_top = row.row_rect.y + 6.0f + line_height;

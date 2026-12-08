@@ -62,6 +62,7 @@ std::uint64_t RowKey(const SettingsRowViewModel& row, std::uint64_t style, bool 
       .Add(row.selected && pane_focused)
       .Add(row.label)
       .Add(row.scope_label_x)
+      .Add(row.label_right)
       .Add(row.scope_label)
       .Add(row.group_subheader)
       .Add(row.resettable)

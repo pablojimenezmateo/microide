@@ -349,6 +349,7 @@ struct SettingsRowViewModel {
   std::string_view description;
   std::vector<std::string_view> description_lines;
   float scope_label_x = -1.0f;
+  float label_right = 0.0f;
   std::string_view scope_label;
   std::string_view group_subheader;
   SettingsControlViewModel control;

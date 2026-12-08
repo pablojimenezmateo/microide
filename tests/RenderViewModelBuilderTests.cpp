@@ -1600,6 +1600,61 @@ void TestAWrappedHintDrawsNothingOutsideItsBox() {
   Expect(failures.empty(), "a wrapped hint drew outside its box:" + failures);
 }
 
+void TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth() {
+  using microide::workspace::SettingsControlKind;
+  const auto inside = [](const SDL_FRect& outer, const SDL_FRect& inner) {
+    return inner.w <= 0.0f || (inner.x >= outer.x - 0.01f && inner.y >= outer.y - 0.01f &&
+                               inner.x + inner.w <= outer.x + outer.w + 0.01f &&
+                               inner.y + inner.h <= outer.y + outer.h + 0.01f);
+  };
+  const auto apart = [](const SDL_FRect& a, const SDL_FRect& b) {
+    return a.w <= 0.0f || b.w <= 0.0f || a.x + a.w <= b.x + 0.01f || b.x + b.w <= a.x + 0.01f ||
+           a.y + a.h <= b.y + 0.01f || b.y + b.h <= a.y + 0.01f;
+  };
+  const std::vector<SettingsControlKind> kinds = {SettingsControlKind::Checkbox, SettingsControlKind::Segmented,
+                                                  SettingsControlKind::TextEdit, SettingsControlKind::Stepper};
+  for (const float window_w : {1280.0f, 800.0f, 640.0f, 360.0f}) {
+    WorkspaceContext context;
+    RenderViewModelBuilder builder(context);
+    TextRenderer text_renderer;
+    const auto layout = ComputeLayout(window_w, 720.0f, true, true, 280.0f, 160.0f, LayoutModeInputs{}, true);
+    SettingsOverlayService service;
+    service.OpenSettings();
+    std::vector<SettingsOverlayRow> rows;
+    for (std::size_t index = 0; index < kinds.size(); ++index) {
+      SettingsOverlayRow row;
+      row.id = "test.kind" + std::to_string(index);
+      row.label = "Setting " + std::to_string(index);
+      row.description = "What it does.";
+      row.value = "4";
+      row.value_display = "4";
+      row.control_kind = kinds[index];
+      row.resettable = true;
+      row.scope_selectable = true;
+      rows.push_back(std::move(row));
+    }
+    service.RebuildSettingsRows({}, {}, {}, rows);
+    service.SetSelectedCategory(0);
+    const auto vm = builder.BuildSettingsOverlay(layout, service, text_renderer);
+    Expect(vm.rows.size() == kinds.size(), "every injected row is built");
+    for (const SettingsRowViewModel& row : vm.rows) {
+      const std::string where = std::string(row.id) + " in a " + std::to_string(static_cast<int>(window_w)) +
+                                "-wide window (row " + std::to_string(row.row_rect.w) + " wide)";
+      const auto& control = row.control;
+      const std::vector<SDL_FRect> parts = {control.checkbox_rect, control.dec_rect, control.value_rect,
+                                            control.inc_rect, row.reset_rect, row.scope_rect};
+      for (const SDL_FRect& part : parts) {
+        Expect(inside(row.row_rect, part), "every control of " + where + " lies inside its row");
+      }
+      Expect(apart(row.reset_rect, row.scope_rect) && apart(row.reset_rect, control.value_rect) &&
+                 apart(row.scope_rect, control.value_rect) && apart(row.scope_rect, control.dec_rect) &&
+                 apart(row.reset_rect, control.dec_rect) && apart(row.reset_rect, control.checkbox_rect),
+             "the controls of " + where + " do not overlap");
+      Expect(row.label_right > row.row_rect.x + 12.0f, "the label of " + where + " keeps some width");
+    }
+  }
+}
+
 void TestSettingsOverlayControlValueIsPrecomputed() {
   WorkspaceContext context;
   RenderViewModelBuilder builder(context);
@@ -1988,6 +2043,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestSettingsOverlayControlValueIsPrecomputed);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayCheckboxAgreesWithTheToggle",
           TestSettingsOverlayCheckboxAgreesWithTheToggle);
+  AddTest(tests, "RenderViewModelBuilder/SettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth",
+          TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayWrapsLongDescriptions",
           TestSettingsOverlayWrapsLongDescriptions);
   AddTest(tests, "RenderViewModelBuilder/PrefersSemanticOccurrencesOverWordScan",

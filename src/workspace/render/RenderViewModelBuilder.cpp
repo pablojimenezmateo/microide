@@ -1891,6 +1891,7 @@ std::string_view SettingsSubsectionLabel(std::string_view group) {
   return group.substr(arrow + std::string_view(" → ").size());
 }
 constexpr float kSettingsControlGap = 6.0f;
+constexpr float kSettingsMinLabelW = 48.0f;
 
 void LayoutHelpAboutOverlay(SettingsOverlayViewModel& vm, const SettingsOverlayService& service,
                             const render::TextRenderer& text_renderer) {
@@ -1939,43 +1940,78 @@ void LayoutHelpAboutOverlay(SettingsOverlayViewModel& vm, const SettingsOverlayS
   }
 }
 
-float LayoutSettingsRowControls(SettingsRowViewModel& rvm, const SettingsOverlayRow& row, float head_top,
-                                float head_band, float content_right, const SettingsOverlayService& service,
-                                const render::TextRenderer& text_renderer) {
-  const float cy = head_top + (head_band - kSettingsBtnH) * 0.5f;
-  float leftmost = content_right;
+class SettingsControlPlacer {
+ public:
+  SettingsControlPlacer(float band_top, float band_h, float content_left, float content_right)
+      : line_top_(band_top),
+        band_h_(band_h),
+        content_left_(content_left),
+        content_right_(content_right),
+        cursor_(content_right),
+        leftmost_(content_right) {}
 
+  SDL_FRect Place(float width, float height) {
+    const float w = std::min(width, std::max(0.0f, content_right_ - content_left_));
+    wrapped_ = wrapped_ || w < width;
+    if (cursor_ - w < content_left_ && cursor_ < content_right_) {
+      line_top_ += band_h_ + kSettingsControlGap;
+      cursor_ = content_right_;
+      wrapped_ = true;
+    }
+    const float x = cursor_ - w;
+    cursor_ = x - kSettingsControlGap;
+    leftmost_ = std::min(leftmost_, x);
+    return MakeRect(x, line_top_ + (band_h_ - height) * 0.5f, w, height);
+  }
+
+  bool fits_one_band() const { return !wrapped_; }
+  float leftmost() const { return leftmost_; }
+  float bottom() const { return line_top_ + band_h_; }
+
+ private:
+  float line_top_;
+  float band_h_;
+  float content_left_;
+  float content_right_;
+  float cursor_;
+  float leftmost_;
+  bool wrapped_ = false;
+};
+
+SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const SettingsOverlayRow& row,
+                                                SettingsControlPlacer placer, const SettingsOverlayService& service,
+                                                const render::TextRenderer& text_renderer) {
+  rvm.reset_rect = {};
+  rvm.scope_rect = {};
   SettingsControlViewModel& control = rvm.control;
+  control = {};
   control.kind = row.control_kind;
   control.display_value = row.value_display;
   switch (row.control_kind) {
     case SettingsControlKind::Checkbox: {
-      const float box_y = head_top + (head_band - kSettingsCheckBox) * 0.5f;
-      control.checkbox_rect = MakeRect(content_right - kSettingsCheckBox, box_y, kSettingsCheckBox, kSettingsCheckBox);
+      control.checkbox_rect = placer.Place(kSettingsCheckBox, kSettingsCheckBox);
       control.checkbox_on = !util::IsFalseyToken(row.value);
-      leftmost = control.checkbox_rect.x;
       break;
     }
     case SettingsControlKind::Segmented: {
-      control.value_rect = MakeRect(content_right - kSettingsSegW, cy, kSettingsSegW, kSettingsBtnH);
-      leftmost = control.value_rect.x;
+      control.value_rect = placer.Place(kSettingsSegW, kSettingsBtnH);
       break;
     }
     case SettingsControlKind::TextEdit: {
-      control.value_rect = MakeRect(content_right - kSettingsTextEditW, cy, kSettingsTextEditW, kSettingsBtnH);
+      control.value_rect = placer.Place(kSettingsTextEditW, kSettingsBtnH);
       if (service.EditingValue() && service.EditingRowId() == row.id) {
         control.editing = true;
         control.display_value = service.ValueEditor().text();
         control.edit_caret = service.ValueEditor().caret();
       }
-      leftmost = control.value_rect.x;
       break;
     }
     case SettingsControlKind::Stepper: {
-      control.inc_rect = MakeRect(content_right - kSettingsBtnW, cy, kSettingsBtnW, kSettingsBtnH);
-      control.value_rect = MakeRect(control.inc_rect.x - kSettingsValueSlotW, cy, kSettingsValueSlotW, kSettingsBtnH);
-      control.dec_rect = MakeRect(control.value_rect.x - kSettingsBtnW, cy, kSettingsBtnW, kSettingsBtnH);
-      leftmost = control.dec_rect.x;
+      const SDL_FRect strip = placer.Place(2.0f * kSettingsBtnW + kSettingsValueSlotW, kSettingsBtnH);
+      const float button_w = std::min(kSettingsBtnW, strip.w * 0.5f);
+      control.dec_rect = MakeRect(strip.x, strip.y, button_w, strip.h);
+      control.inc_rect = MakeRect(strip.x + strip.w - button_w, strip.y, button_w, strip.h);
+      control.value_rect = MakeRect(strip.x + button_w, strip.y, strip.w - 2.0f * button_w, strip.h);
       break;
     }
     case SettingsControlKind::None:
@@ -1997,8 +2033,7 @@ float LayoutSettingsRowControls(SettingsRowViewModel& rvm, const SettingsOverlay
   }
 
   if (row.resettable) {
-    rvm.reset_rect = MakeRect(leftmost - kSettingsControlGap - kSettingsResetW, cy, kSettingsResetW, kSettingsBtnH);
-    leftmost = rvm.reset_rect.x;
+    rvm.reset_rect = placer.Place(kSettingsResetW, kSettingsBtnH);
   }
   if (row.scope_selectable) {
     const bool target_project = row.project_override || !row.has_user_default;
@@ -2008,9 +2043,9 @@ float LayoutSettingsRowControls(SettingsRowViewModel& rvm, const SettingsOverlay
                                       "Click to make it your user-wide default instead."
                                     : "Following your user-wide default. "
                                       "Click to override it for this project only.";
-    rvm.scope_rect = MakeRect(leftmost - kSettingsControlGap - kSettingsScopeW, cy, kSettingsScopeW, kSettingsBtnH);
+    rvm.scope_rect = placer.Place(kSettingsScopeW, kSettingsBtnH);
   }
-  return leftmost;
+  return placer;
 }
 
 }
@@ -2166,14 +2201,13 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const float head_top = natural_y + subheader_h;
 
     rvm.row_rect = MakeRect(vm.right_pane_rect.x, head_top, row_w, head_band);
-    const float leftmost =
-        LayoutSettingsRowControls(rvm, row, head_top, head_band, content_right, service, text_renderer);
-
     const float text_x = rvm.row_rect.x + kSettingsPad;
-    float text_left = leftmost;
-    if (rvm.scope_rect.w > 0.0f) {
-      text_left = std::min(text_left, rvm.scope_rect.x);
-    }
+    const SettingsControlPlacer beside_label = LayoutSettingsRowControls(
+        rvm, row, SettingsControlPlacer(head_top, head_band, text_x + kSettingsMinLabelW, content_right), service,
+        text_renderer);
+    const bool controls_below = !beside_label.fits_one_band();
+    const float text_left = controls_below ? content_right : beside_label.leftmost();
+    rvm.label_right = text_left;
     const float full_description_width = std::max(40.0f, text_left - 8.0f - text_x);
     float first_line_width = full_description_width;
     if (!rvm.scope_label.empty()) {
@@ -2215,7 +2249,13 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
       }
     }
 
-    const float row_h = row_height_for(rvm.description_lines.size());
+    float row_h = row_height_for(rvm.description_lines.size());
+    if (controls_below) {
+      const float band_top = head_top + row_h - kSettingsRowPadBottom + kSettingsControlGap;
+      const SettingsControlPlacer below_text = LayoutSettingsRowControls(
+          rvm, row, SettingsControlPlacer(band_top, kSettingsBtnH, text_x, content_right), service, text_renderer);
+      row_h = below_text.bottom() + kSettingsRowPadBottom - head_top;
+    }
     rvm.row_rect.h = row_h;
     rvm.advance_height = row_h + subheader_h;
     heights.push_back(row_h + subheader_h);
