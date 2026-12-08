@@ -2888,6 +2888,331 @@ void TestEditorRowDamageFollowsEveryStateTransition() {
   }
 }
 
+class DamageWalk {
+ public:
+  DamageWalk(FlowFixture& fixture, std::uint32_t seed) : fixture_(fixture), seed_(seed), rng_(seed) {}
+
+  std::size_t Pick(std::size_t count) { return static_cast<std::size_t>(rng_() % std::max<std::size_t>(count, 1)); }
+
+  SDL_FPoint PointIn(const SDL_FRect& rect) {
+    return SDL_FPoint{rect.x + static_cast<float>(Pick(static_cast<std::size_t>(std::max(1.0f, rect.w)))),
+                      rect.y + static_cast<float>(Pick(static_cast<std::size_t>(std::max(1.0f, rect.h))))};
+  }
+
+  SDL_FRect Window() const {
+    return SDL_FRect{0.0f, 0.0f, static_cast<float>(fixture_.width), static_cast<float>(fixture_.height)};
+  }
+
+  std::vector<SDL_FRect> ElementsNamed(std::string_view prefix, const SDL_FRect* within = nullptr) {
+    std::vector<SDL_FRect> rects;
+    const util::JsonValue ui = TestAccess::ControlUi(fixture_.shell);
+    for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+      if (!entry["name"].AsString().starts_with(prefix)) {
+        continue;
+      }
+      const auto& r = entry["rect"].AsArray();
+      const SDL_FRect rect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                           static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())};
+      const SDL_FPoint centre{rect.x + rect.w / 2.0f, rect.y + rect.h / 2.0f};
+      if (rect.w > 0.0f && rect.h > 0.0f && (within == nullptr || SDL_PointInRectFloat(&centre, within))) {
+        rects.push_back(rect);
+      }
+    }
+    return rects;
+  }
+
+  void Run(const std::string& command) { (void)TestAccess::ExecuteCommandLine(fixture_.shell, command); }
+
+  void Dispatch(std::initializer_list<SDL_Event> events) { (void)DispatchEvents(fixture_.shell, events); }
+
+  void PublishRandomDiagnostics(const std::vector<std::filesystem::path>& files) {
+    std::vector<editor::Diagnostic> diagnostics;
+    for (std::size_t n = Pick(3); n > 0; --n) {
+      const std::size_t line = Pick(6);
+      diagnostics.push_back(editor::Diagnostic{
+          .range = editor::SelectionRange{.start = {.line = line, .column = 0}, .end = {.line = line, .column = 3}},
+          .severity = Pick(2) == 0 ? editor::DiagnosticSeverity::Error : editor::DiagnosticSeverity::Warning,
+          .message = "walk " + std::to_string(Pick(4))});
+    }
+    (void)TestAccess::PublishDiagnostics(fixture_.shell, "walk", files[Pick(files.size())], std::move(diagnostics));
+  }
+
+  void ExpectDerivedDamageAlone(int step, const std::string& op) {
+    TestAccess::SettleFileWrites(fixture_.shell);
+    (void)fixture_.shell.ConsumePendingRenderInvalidation();
+    workspace::RenderInvalidation nothing;
+    nothing.rects.push_back(SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f});
+    fixture_.ExpectFresh(nothing, "seed " + std::to_string(seed_) + " step " + std::to_string(step) + " (" + op + ")");
+  }
+
+ private:
+  FlowFixture& fixture_;
+  std::uint32_t seed_;
+  std::mt19937 rng_;
+};
+
+std::vector<std::filesystem::path> WriteWalkProject(const std::filesystem::path& root) {
+  std::vector<std::filesystem::path> files;
+  for (const char* name : {"src/alpha.cpp", "src/beta.cpp", "src/deep/gamma.cpp", "include/alpha.h", "notes.md",
+                           "a-file-with-a-long-name-that-a-narrow-tab-has-to-shorten.txt"}) {
+    files.push_back(root / name);
+    WriteFile(files.back(), std::string("int ") + "value_of_" + std::to_string(files.size()) +
+                                " = 1;\nstruct Box {\n  int width = 4;\n};\nvoid run() {\n  int local = 0;\n}\n");
+  }
+  return files;
+}
+
+SDL_Event MouseButtonEventOf(Uint32 type, Uint8 button, float x, float y) {
+  SDL_Event event = MouseButtonEvent(type, x, y);
+  event.button.button = button;
+  return event;
+}
+
+void TestSidebarDamageFollowsEveryStateTransition() {
+  const char* const kViews[] = {"tree", "tree", "search", "problems", "outline"};
+  for (const std::uint32_t seed : {3u, 11u, 29u}) {
+    std::vector<std::filesystem::path> files;
+    FlowFixture fixture("main.cpp", "int main() {\n  return 0;\n}\n",
+                        [&](const std::filesystem::path& root) { files = WriteWalkProject(root); });
+    files.push_back(fixture.file);
+    DamageWalk walk(fixture, seed);
+    for (int step = 0; step < 70; ++step) {
+      const SDL_FRect sidebar = TestAccess::CurrentLayout(fixture.shell).sidebar;
+      std::string op;
+      switch (walk.Pick(10)) {
+        case 0: {
+          const char* view = kViews[walk.Pick(std::size(kViews))];
+          walk.Run(std::string("sidebar-show ") + view);
+          op = std::string("show ") + view;
+          break;
+        }
+        case 1: {
+          const std::vector<SDL_FRect> rows = walk.ElementsNamed("row:", &sidebar);
+          const SDL_FPoint at = walk.PointIn(rows.empty() ? sidebar : rows[walk.Pick(rows.size())]);
+          walk.Dispatch({MouseMotionEvent(at.x, at.y)});
+          op = rows.empty() ? "pointer in a sidebar with no rows" : "pointer over a sidebar row";
+          break;
+        }
+        case 2: {
+          const SDL_FPoint at = walk.PointIn(sidebar);
+          walk.Dispatch({MouseMotionEvent(at.x, at.y)});
+          op = "pointer in the sidebar";
+          break;
+        }
+        case 3: {
+          const SDL_FPoint at = walk.PointIn(sidebar);
+          walk.Dispatch({MouseWheelEvent(at.x, at.y, walk.Pick(2) == 0 ? 1.0f : -1.0f)});
+          op = "wheel in the sidebar";
+          break;
+        }
+        case 4: {
+          const std::vector<SDL_FRect> rows = walk.ElementsNamed("row:", &sidebar);
+          if (rows.empty()) {
+            op = "no sidebar row to click";
+            break;
+          }
+          (void)fixture.Click(rows[walk.Pick(rows.size())]);
+          op = "click a sidebar row";
+          break;
+        }
+        case 5:
+          walk.PublishRandomDiagnostics(files);
+          op = "diagnostics";
+          break;
+        case 6: {
+          editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+          viewport.MoveCursorTo(walk.Pick(viewport.line_count()), 0);
+          viewport.InsertText(walk.Pick(2) == 0 ? "void added() {}\n" : "x");
+          op = "edit the open file";
+          break;
+        }
+        case 7: {
+          const bool hide = walk.Pick(2) == 0;
+          walk.Run(hide ? "sidebar-hide" : "sidebar-show");
+          op = hide ? "hide the sidebar" : "show the sidebar";
+          break;
+        }
+        case 8: {
+          const SDL_Keycode keys[] = {SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_HOME, SDLK_END};
+          walk.Run("focus sidebar");
+          walk.Dispatch({KeyDownEvent(keys[walk.Pick(std::size(keys))])});
+          op = "a key in the sidebar";
+          break;
+        }
+        default: {
+          const SDL_FPoint at = walk.PointIn(walk.Window());
+          walk.Dispatch({MouseMotionEvent(at.x, at.y)});
+          op = "pointer anywhere";
+          break;
+        }
+      }
+      walk.ExpectDerivedDamageAlone(step, op);
+    }
+  }
+}
+
+void TestMenuDamageFollowsEveryStateTransition() {
+  for (const std::uint32_t seed : {5u, 13u, 31u}) {
+    std::vector<std::filesystem::path> files;
+    FlowFixture fixture("main.cpp", "int main() {\n  return 0;\n}\n",
+                        [&](const std::filesystem::path& root) { files = WriteWalkProject(root); });
+    DamageWalk walk(fixture, seed);
+    for (int step = 0; step < 70; ++step) {
+      std::string op;
+      switch (walk.Pick(9)) {
+        case 0:
+        case 1: {
+          const std::vector<SDL_FRect> titles = walk.ElementsNamed("menu:");
+          if (titles.empty()) {
+            op = "no menu title";
+            break;
+          }
+          (void)fixture.Click(titles[walk.Pick(titles.size())]);
+          op = "click a menu title";
+          break;
+        }
+        case 2:
+        case 3: {
+          const std::vector<SDL_FRect> items = walk.ElementsNamed("menu-item:");
+          if (items.empty()) {
+            op = "no menu item to hover";
+            break;
+          }
+          const SDL_FPoint at = walk.PointIn(items[walk.Pick(items.size())]);
+          walk.Dispatch({MouseMotionEvent(at.x, at.y)});
+          op = "pointer over a menu item";
+          break;
+        }
+        case 4: {
+          const SDL_Keycode keys[] = {SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_HOME, SDLK_END};
+          if (!TestAccess::MenuBarOpen(fixture.shell)) {
+            op = "no open menu for a key";
+            break;
+          }
+          walk.Dispatch({KeyDownEvent(keys[walk.Pick(std::size(keys))])});
+          op = "an arrow key in the menu";
+          break;
+        }
+        case 5:
+          walk.Dispatch({KeyDownEvent(SDLK_ESCAPE)});
+          op = "escape";
+          break;
+        case 6: {
+          const workspace::WorkspaceLayout layout = TestAccess::CurrentLayout(fixture.shell);
+          const SDL_FPoint at = walk.PointIn(walk.Pick(2) == 0 ? layout.editor_surface : layout.sidebar);
+          walk.Dispatch({MouseMotionEvent(at.x, at.y),
+                         MouseButtonEventOf(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_RIGHT, at.x, at.y),
+                         MouseButtonEventOf(SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_RIGHT, at.x, at.y)});
+          op = "a right click";
+          break;
+        }
+        default: {
+          const SDL_FPoint at = walk.PointIn(walk.Window());
+          walk.Dispatch({MouseMotionEvent(at.x, at.y)});
+          op = "pointer anywhere";
+          break;
+        }
+      }
+      walk.ExpectDerivedDamageAlone(step, op);
+    }
+  }
+}
+
+void TestChromeDamageFollowsEveryStateTransition() {
+  const char* const kSettings[] = {"wrap on", "wrap off", "tab-size 2", "tab-size 8", "soft-tabs on", "soft-tabs off",
+                                   "status-bar-toggle", "sidebar-hide", "sidebar-show", "show-output"};
+  for (const std::uint32_t seed : {2u, 17u, 23u}) {
+    std::vector<std::filesystem::path> files;
+    FlowFixture fixture("main.cpp", "int main() {\n  return 0;\n}\n",
+                        [&](const std::filesystem::path& root) { files = WriteWalkProject(root); });
+    files.push_back(fixture.file);
+    DamageWalk walk(fixture, seed);
+    for (int step = 0; step < 80; ++step) {
+      const workspace::WorkspaceLayout layout = TestAccess::CurrentLayout(fixture.shell);
+      std::string op;
+      switch (walk.Pick(13)) {
+        case 0:
+        case 1: {
+          const std::filesystem::path& file = files[walk.Pick(files.size())];
+          walk.Run("open " + std::filesystem::relative(file, fixture.root).generic_string());
+          op = "open " + file.filename().string();
+          break;
+        }
+        case 2: {
+          const std::vector<SDL_FRect> tabs = walk.ElementsNamed("tab:");
+          if (tabs.empty()) {
+            op = "no tab to click";
+            break;
+          }
+          (void)fixture.Click(tabs[walk.Pick(tabs.size())]);
+          op = "click a tab";
+          break;
+        }
+        case 3: {
+          const std::vector<SDL_FRect> closes = walk.ElementsNamed("button:close-tab");
+          if (closes.size() < 2) {
+            op = "too few tabs to close one";
+            break;
+          }
+          (void)fixture.Click(closes[walk.Pick(closes.size())]);
+          op = "close a tab";
+          break;
+        }
+        case 4:
+        case 5: {
+          const SDL_FRect bands[] = {SDL_FRect{0.0f, 0.0f, static_cast<float>(fixture.width), 96.0f},
+                                     layout.status_bar, walk.Window()};
+          const SDL_FPoint at = walk.PointIn(bands[walk.Pick(std::size(bands))]);
+          walk.Dispatch({MouseMotionEvent(at.x, at.y)});
+          op = "pointer over the chrome";
+          break;
+        }
+        case 6: {
+          const SDL_FPoint at = walk.PointIn(SDL_FRect{0.0f, 0.0f, static_cast<float>(fixture.width), 96.0f});
+          walk.Dispatch({MouseWheelEvent(at.x, at.y, walk.Pick(2) == 0 ? 1.0f : -1.0f)});
+          op = "wheel over the strips";
+          break;
+        }
+        case 7: {
+          editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+          const std::size_t line = walk.Pick(viewport.line_count());
+          viewport.MoveCursorTo(line, walk.Pick(viewport.lines().LineLength(line) + 1));
+          op = "move the caret";
+          break;
+        }
+        case 8: {
+          editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+          viewport.InsertText("y");
+          op = "edit";
+          break;
+        }
+        case 9:
+          walk.Run("save");
+          op = "save";
+          break;
+        case 10:
+          walk.PublishRandomDiagnostics(files);
+          op = "diagnostics";
+          break;
+        case 11: {
+          const char* const kGroups[] = {"split-right", "focus-other-group", "close-group", "split-down"};
+          const char* command = kGroups[walk.Pick(std::size(kGroups))];
+          walk.Run(command);
+          op = command;
+          break;
+        }
+        default: {
+          const char* command = kSettings[walk.Pick(std::size(kSettings))];
+          walk.Run(command);
+          op = command;
+          break;
+        }
+      }
+      walk.ExpectDerivedDamageAlone(step, op);
+    }
+  }
+}
+
 void TestASettledFrameDerivesNoDamage() {
   FlowFixture fixture("alpha.cpp", "int alpha = 1;\nint beta = alpha + 1;\n",
                       [](const std::filesystem::path& root) { WriteFile(root / "other.cpp", "int alpha = 2;\n"); });
@@ -10243,6 +10568,12 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestMergeRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/EditorRowDamageFollowsEveryStateTransition",
           TestEditorRowDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/SidebarDamageFollowsEveryStateTransition",
+          TestSidebarDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/MenuDamageFollowsEveryStateTransition",
+          TestMenuDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/ChromeDamageFollowsEveryStateTransition",
+          TestChromeDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
   AddTest(tests, "QaFlowRegression/AnImePreeditRepaintsAsItChanges", TestAnImePreeditRepaintsAsItChanges);
   AddTest(tests, "QaFlowRegression/ADiagnosticInAnotherFileRepaintsNoEditorPane",

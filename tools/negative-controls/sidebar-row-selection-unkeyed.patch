@@ -1,0 +1,13 @@
+diff --git a/src/workspace/render/TreeSidebarPaint.cpp b/src/workspace/render/TreeSidebarPaint.cpp
+index b4fef91bc..776b03a24 100644
+--- a/src/workspace/render/TreeSidebarPaint.cpp
++++ b/src/workspace/render/TreeSidebarPaint.cpp
+@@ -25,7 +25,7 @@ std::uint64_t ButtonKey(const TreeSidebarButtonPaint& button, std::uint64_t styl
+ std::uint64_t RowKey(const TreeSidebarRowPaint& row, std::uint64_t style) {
+   std::uint64_t key = MixRowKeyText(MixRowKeyRect(style, row.rect), row.label);
+   key = MixRowKey(key, RowKeyFloatBits(row.indent));
+-  key = MixRowKey(key, (row.is_directory ? 1u : 0u) | (row.expanded ? 2u : 0u) | (row.selected ? 4u : 0u) |
++  key = MixRowKey(key, (row.is_directory ? 1u : 0u) |
+                            (row.hovered ? 8u : 0u) | (row.muted ? 16u : 0u) | (row.has_icon ? 32u : 0u) |
+                            static_cast<std::uint64_t>(row.git_status) << 8);
+   key = MixRowKey(key, RowKeyColorBits(row.git_color));

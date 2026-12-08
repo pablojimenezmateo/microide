@@ -1,0 +1,13 @@
+diff --git a/src/workspace/render/PreparedFrameState.h b/src/workspace/render/PreparedFrameState.h
+index 5edd90019..59132b871 100644
+--- a/src/workspace/render/PreparedFrameState.h
++++ b/src/workspace/render/PreparedFrameState.h
+@@ -881,7 +881,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::TabStripPaint& stri
+   PaintFingerprint key;
+   key.Add(shown).Add(placeholder).Add(tabs.size());
+   for (const PreparedFrameState::PanelTabPaint& tab : tabs) {
+-    key.Add(FingerprintOf(tab, palette));
++    key.Add(tab.rect);
+   }
+   key.Add(FingerprintOf(overflow_left, palette)).Add(FingerprintOf(overflow_right, palette)).Add(dragging);
+   if (dragging) {

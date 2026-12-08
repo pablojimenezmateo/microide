@@ -12,3 +12,6 @@ range-for-json-temporary.patch	microide_tests	build/microide/microide_tests Arch
 save-drops-a-byte.patch	microide	python3 tools/qa/run.py --binary build/microide/microide --out build/bite-qa suite save-round-trip
 save-not-atomic.patch	microide_kernel_tests	build/microide/microide_kernel_tests LocalWriteFaultMatrix/EveryCrashPointOfASaveLeavesTheOldOrTheNewFile
 paint-handed-a-store.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckDerivedSurfacePaintReadsOnlyItsSnapshot
+sidebar-row-selection-unkeyed.patch	microide_tests	build/microide/microide_tests QaFlowRegression/SidebarDamageFollowsEveryStateTransition
+menu-row-hover-unkeyed.patch	microide_tests	build/microide/microide_tests QaFlowRegression/MenuDamageFollowsEveryStateTransition
+tab-strip-tabs-unkeyed.patch	microide_tests	build/microide/microide_tests QaFlowRegression/ChromeDamageFollowsEveryStateTransition
