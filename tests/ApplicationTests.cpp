@@ -576,7 +576,7 @@ void TestRedrawVerifierReportsDamageThatKeepsChangingNothing() {
   Expect(verifier.overdamage_count() == 1,
          "a rect damaged for the limit of frames in a row with no pixel changing in it is reported, and the rect "
          "whose pixels change every frame is not");
-  Expect(verifier.last_overdamage_report() == "QA-OVERDAMAGE frame=9 reason=test frames=8 rect=4,4,20,10 scale=1",
+  Expect(verifier.last_overdamage_report() == "QA-OVERDAMAGE frame=61 reason=test frames=60 rect=4,4,20,10 scale=1",
          "the report names the frame, its reason and the rect: " + verifier.last_overdamage_report());
   verifier.ObserveScene(scene_with(0xff00ff00u), frame(damage));
   Expect(verifier.overdamage_count() == 1, "a run of unchanged damage is reported once");

@@ -41,7 +41,7 @@ class RedrawVerifier {
   void Configure(bool enabled);
   void SetDumpDirectory(std::string directory) { dump_directory_ = std::move(directory); }
   static constexpr std::size_t kMaxDumpedFrames = 8;
-  static constexpr std::size_t kOverdamageFrames = 8;
+  static constexpr std::size_t kOverdamageFrames = 60;
   bool enabled() const { return enabled_; }
 
   template <typename RenderFull>

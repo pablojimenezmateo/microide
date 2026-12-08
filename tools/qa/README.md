@@ -269,10 +269,13 @@ Checked after every action:
   device pixels per unit). That is stale paint — a missed damage rect,
   a wrong surface skip, a frame whose renders read different state — with no
   reference image.
-  It also keeps the scene of the last partial frame: a rect damaged for eight
+  It also keeps the scene of the last partial frame: a rect damaged for sixty
   verified frames in a row with no pixel changing in it logs `QA-OVERDAMAGE
-  frame=N reason=R frames=8 rect=x,y,w,h scale=S` (rect in logical units), once
-  per run of such frames. That is a paint key that changes when what it paints
+  frame=N reason=R frames=60 rect=x,y,w,h scale=S` (rect in logical units), once
+  per run of such frames. Sixty, not a handful: a scenario that does one thing
+  twenty times over files that look alike (opening twenty identical files)
+  repaints the pane for nothing each time and is not a defect; a key that
+  changes by itself repaints without end. That is a paint key that changes when what it paints
   does not — a revision counter, a frame id or a clock folded into a unit's
   fingerprint — which no stale-paint check sees, because the frame is fresh. The
   finding is keyed on the surface and element under the rect and on the reason.

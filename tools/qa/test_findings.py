@@ -52,7 +52,7 @@ class OverdamageSignatureTests(unittest.TestCase):
 
     @staticmethod
     def line(rect: str, frame: int = 9, reason: str = "scheduled-partial") -> str:
-        return f"QA-OVERDAMAGE frame={frame} reason={reason} frames=8 rect={rect} scale=1.25"
+        return f"QA-OVERDAMAGE frame={frame} reason={reason} frames=60 rect={rect} scale=1.25"
 
     def sig(self, detail: str) -> str:
         return fnd.signature("log", detail, "", fnd.paint_context(detail, self.SURFACES, self.ELEMENTS))

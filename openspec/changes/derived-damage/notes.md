@@ -302,3 +302,12 @@ in the soak's queue.
 5.3 and 5.4 landed today (6616bd37a, ecf667d3b, 10b63ae6d); the week of soak the follow-up asks
 for has run on the stages through 2026-11-25, not on those three commits. They add tests, a
 verifier report (`QA-OVERDAMAGE`) and turn one hand-written settle repaint into a frame.
+
+### The over-damage limit is sixty frames, not eight (2026-12-08)
+
+At eight, the first QA lane with the report on filed nine findings in six scenarios, none a
+defect: `tab-overflow` opens twenty files with the same text, so each frame re-keys the pane
+(another document) and repaints the same pixels; `settings-sweep`, `merge-panes`,
+`dbg-commands`, `drag-drop-text` and `wb-editor-groups` the same shape -- a command a frame,
+each changing what a pane is keyed on and not what it shows. A key that changes by itself has
+no such bound, so the limit is a second of frames (60).
