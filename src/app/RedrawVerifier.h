@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "app/SceneTexturePresenter.h"
 #include "render/PixelDiff.h"
@@ -17,6 +18,7 @@ namespace microide::app {
 
 struct VerifiedFrameInfo {
   std::span<const SDL_Rect> clips;
+  std::span<const SDL_FRect> damage;
   const char* reason = nullptr;
   std::uint64_t frame_index = 0;
   float scale = 1.0f;
@@ -24,6 +26,7 @@ struct VerifiedFrameInfo {
 
 std::string FormatStaleFrameReport(const render::PixelDiffResult& diff,
                                    const VerifiedFrameInfo& frame);
+std::string FormatOverdamageReport(const SDL_FRect& rect, std::size_t frames, const VerifiedFrameInfo& frame);
 
 class RedrawVerifier {
  public:
@@ -38,6 +41,7 @@ class RedrawVerifier {
   void Configure(bool enabled);
   void SetDumpDirectory(std::string directory) { dump_directory_ = std::move(directory); }
   static constexpr std::size_t kMaxDumpedFrames = 8;
+  static constexpr std::size_t kOverdamageFrames = 8;
   bool enabled() const { return enabled_; }
 
   template <typename RenderFull>
@@ -52,17 +56,29 @@ class RedrawVerifier {
     render::SurfacePtr retained(SDL_RenderReadPixels(renderer, nullptr));
     if (retained == nullptr || !BindReference(renderer, presentation)) {
       SDL_SetRenderTarget(renderer, scene);
+      ForgetScene();
       return std::nullopt;
     }
     std::forward<RenderFull>(render_full)();
-    return CompareWithReference(renderer, scene, retained.get(), frame);
+    const std::optional<render::PixelDiffResult> result =
+        CompareWithReference(renderer, scene, retained.get(), frame);
+    ObserveScene(std::move(retained), frame);
+    return result;
   }
 
-  void Destroy() { reference_.Destroy(); }
+  void ObserveScene(render::SurfacePtr scene, const VerifiedFrameInfo& frame);
+  void ForgetScene();
+
+  void Destroy() {
+    reference_.Destroy();
+    ForgetScene();
+  }
 
   std::size_t stale_frame_count() const { return stale_frame_count_; }
   std::size_t verified_frame_count() const { return verified_frame_count_; }
+  std::size_t overdamage_count() const { return overdamage_count_; }
   const std::string& last_report() const { return last_report_; }
+  const std::string& last_overdamage_report() const { return last_overdamage_report_; }
 
  private:
   bool BindReference(SDL_Renderer* renderer, const RenderPresentation& presentation);
@@ -77,6 +93,14 @@ class RedrawVerifier {
   std::size_t verified_frame_count_ = 0;
   std::string last_report_;
   std::string dump_directory_;
+  struct UnchangedDamage {
+    SDL_FRect rect{};
+    std::size_t frames = 0;
+  };
+  render::SurfacePtr previous_scene_;
+  std::vector<UnchangedDamage> unchanged_damage_;
+  std::size_t overdamage_count_ = 0;
+  std::string last_overdamage_report_;
 };
 
 }

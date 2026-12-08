@@ -2066,7 +2066,7 @@ class Monkey:
         given_up: set[Path] = set()
         ui = self.app.last_ui or {}
         for finding in self.app.findings[since:]:
-            context = fnd.stale_context(finding.detail, ui.get("surfaces"), ui.get("elements"))
+            context = fnd.paint_context(finding.detail, ui.get("surfaces"), ui.get("elements"))
             # A crash is keyed on the stack the app printed on its way down
             # (App.crash_stack, resolved): "microide exited (-6)" was one
             # signature for every assertion and segfault of an unsanitized build.

@@ -549,6 +549,56 @@ void TestRedrawVerifierReportsOnlyStaleFrames() {
   ApplicationTestAccess::Shutdown(application);
 }
 
+void TestRedrawVerifierReportsDamageThatKeepsChangingNothing() {
+  EnsureDummySdlVideoInitialized();
+  const auto scene_with = [](Uint32 tile_color) {
+    render::SurfacePtr scene(SDL_CreateSurface(64, 48, SDL_PIXELFORMAT_ARGB8888));
+    Expect(scene != nullptr, "the test should create its scene surface");
+    SDL_FillSurfaceRect(scene.get(), nullptr, 0xff101010u);
+    const SDL_Rect tile{40, 8, 16, 16};
+    SDL_FillSurfaceRect(scene.get(), &tile, tile_color);
+    return scene;
+  };
+  const SDL_FRect unchanged{4.0f, 4.0f, 20.0f, 10.0f};
+  const SDL_FRect changing{40.0f, 8.0f, 16.0f, 16.0f};
+  const std::vector<SDL_FRect> damage{unchanged, changing};
+  std::uint64_t frame_index = 0;
+  const auto frame = [&](std::span<const SDL_FRect> rects) {
+    return app::VerifiedFrameInfo{.clips = {}, .damage = rects, .reason = "test", .frame_index = ++frame_index, .scale = 1.0f};
+  };
+  app::RedrawVerifier verifier;
+  verifier.ObserveScene(scene_with(0xff000000u), frame(damage));
+  for (std::size_t n = 1; n < app::RedrawVerifier::kOverdamageFrames; ++n) {
+    verifier.ObserveScene(scene_with(0xff000000u + static_cast<Uint32>(n)), frame(damage));
+  }
+  Expect(verifier.overdamage_count() == 0, "damage that changed nothing for fewer frames than the limit is quiet");
+  verifier.ObserveScene(scene_with(0xff0000ffu), frame(damage));
+  Expect(verifier.overdamage_count() == 1,
+         "a rect damaged for the limit of frames in a row with no pixel changing in it is reported, and the rect "
+         "whose pixels change every frame is not");
+  Expect(verifier.last_overdamage_report() == "QA-OVERDAMAGE frame=9 reason=test frames=8 rect=4,4,20,10 scale=1",
+         "the report names the frame, its reason and the rect: " + verifier.last_overdamage_report());
+  verifier.ObserveScene(scene_with(0xff00ff00u), frame(damage));
+  Expect(verifier.overdamage_count() == 1, "a run of unchanged damage is reported once");
+
+  verifier.ForgetScene();
+  for (std::size_t n = 0; n < app::RedrawVerifier::kOverdamageFrames; ++n) {
+    verifier.ObserveScene(scene_with(0xff000000u + static_cast<Uint32>(n)), frame(damage));
+  }
+  Expect(verifier.overdamage_count() == 1, "the frame after an unverified paint has no scene to compare with");
+  verifier.ObserveScene(scene_with(0xff0000ffu), frame(damage));
+  Expect(verifier.overdamage_count() == 2, "and the run counts from there");
+
+  verifier.ForgetScene();
+  const std::vector<SDL_FRect> only_unchanged{unchanged};
+  const std::vector<SDL_FRect> only_changing{changing};
+  for (std::size_t n = 0; n < 3 * app::RedrawVerifier::kOverdamageFrames; ++n) {
+    const bool skip = n % 4 == 3;
+    verifier.ObserveScene(scene_with(0xff000000u + static_cast<Uint32>(n)), frame(skip ? only_changing : only_unchanged));
+  }
+  Expect(verifier.overdamage_count() == 2, "a frame that leaves the rect alone ends its run");
+}
+
 void TestPrepareTimeDamageIsPaintedInItsFrame() {
   EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
@@ -679,6 +729,8 @@ void RegisterApplicationTests(std::vector<TestCase>& tests) {
           TestLostWakeRelayStaysQuietWhenTheWakeArrives);
   AddTest(tests, "Application/RedrawVerifierReportsOnlyStaleFrames",
           TestRedrawVerifierReportsOnlyStaleFrames);
+  AddTest(tests, "Application/RedrawVerifierReportsDamageThatKeepsChangingNothing",
+          TestRedrawVerifierReportsDamageThatKeepsChangingNothing);
   AddTest(tests, "Application/StaleFrameReportFormat", TestStaleFrameReportFormat);
   AddTest(tests, "Application/PrepareTimeDamageIsPaintedInItsFrame",
           TestPrepareTimeDamageIsPaintedInItsFrame);

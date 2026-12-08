@@ -77,6 +77,7 @@ _XWD = _load_xwd2png()
 FINDING_MARKERS = (
     "QA-STALE",                  # the redraw verifier: a partial frame left stale pixels
     "QA-OVERRUN",                # a draw outside its element (render::PaintElement)
+    "QA-OVERDAMAGE",             # a rect repainted frame after frame with no pixel changing in it
     "ERROR: AddressSanitizer",
     "ERROR: LeakSanitizer",
     "runtime error:",            # UBSan

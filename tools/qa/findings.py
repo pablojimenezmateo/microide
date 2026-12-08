@@ -54,11 +54,15 @@ _LAYOUT_KINDS = frozenset({"overlap", "bounds"})
 # A paint overrun (render::PaintElement, clip-discipline D5) is one defect per
 # element: its frame, rects and their signs say where it was this time.
 _OVERRUN = re.compile(r"(QA-OVERRUN) frame=\S+ (element=\S+).*")
+# An over-damaged rect is one defect per place (its context) and reason: its
+# frame, the run's length and the rect's numbers are this sighting's.
+_OVERDAMAGE = re.compile(r"(QA-OVERDAMAGE) frame=\S+ (reason=\S+).*")
 
 
 def normalize(message: str, kind: str = "") -> str:
     text = _STEP_PREFIX.sub("", message.strip())
     text = _OVERRUN.sub(r"\1 \2", text)
+    text = _OVERDAMAGE.sub(r"\1 \2", text)
     if kind in _LAYOUT_KINDS:
         # The elements by their stable part (element_key): a tab's close button
         # overlapping the panel tabs is one defect whichever file the tab holds,
@@ -212,6 +216,45 @@ def stale_context(detail: str, surfaces: dict | None, elements: list | None = No
     context = f"{stale_surface(detail, surfaces)}|{stale_clip_relation(detail)}|{shape}"
     element = stale_element(detail, elements)
     return f"{context}|{element}" if element else context
+
+
+_OVERDAMAGE_RECT = re.compile(r"QA-OVERDAMAGE .*?\brect=(-?\d+),(-?\d+),(\d+),(\d+)")
+
+
+def overdamage_context(detail: str, surfaces: dict | None, elements: list | None = None) -> str:
+    """The signature context of an over-damage finding (derived-damage 5.4: a
+    rect repainted for frames on end with no pixel changing in it -- a paint key
+    that changes when what it paints does not): the surface its rect sits on and
+    the smallest `ui` element under the rect's centre. The rect is in logical
+    units, as the surfaces and elements are. Empty for any other finding."""
+    match = _OVERDAMAGE_RECT.search(detail)
+    if not match:
+        return ""
+    x, y, w, h = (int(v) for v in match.groups())
+    cx, cy = x + w / 2, y + h / 2
+    surface = "elsewhere" if surfaces else ""
+    for name, rect in (surfaces or {}).items():
+        if isinstance(rect, list) and len(rect) == 4 and rect[0] <= cx < rect[0] + rect[2] \
+                and rect[1] <= cy < rect[1] + rect[3]:
+            surface = name
+            break
+    best: tuple[float, str] | None = None
+    for element in elements or []:
+        rect = element.get("rect") if isinstance(element, dict) else None
+        name = element.get("name", "") if isinstance(element, dict) else ""
+        if not name or not isinstance(rect, list) or len(rect) != 4 or rect[2] <= 0 or rect[3] <= 0:
+            continue
+        if rect[0] <= cx < rect[0] + rect[2] and rect[1] <= cy < rect[1] + rect[3] \
+                and (best is None or rect[2] * rect[3] < best[0]):
+            best = (rect[2] * rect[3], name)
+    element = (element_key(best[1]) if best else "-") if elements is not None else ""
+    return f"{surface}|{element}" if element else surface
+
+
+def paint_context(detail: str, surfaces: dict | None, elements: list | None = None) -> str:
+    """The context of a finding the redraw verifier reports: a stale frame's
+    (stale_context) or an over-damaged rect's (overdamage_context)."""
+    return stale_context(detail, surfaces, elements) or overdamage_context(detail, surfaces, elements)
 
 
 def signature(kind: str, detail: str, log_text: str = "", context: str = "") -> str:

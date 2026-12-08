@@ -1,6 +1,9 @@
 #include "app/RedrawVerifier.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include "util/PerformanceTrace.h"
 
@@ -17,6 +20,47 @@ render::PixelImageView View(const SDL_Surface* surface) {
                                 surface->h, surface->pitch};
 }
 
+bool SameImageLayout(const SDL_Surface* a, const SDL_Surface* b) {
+  return Diffable(a) && Diffable(b) && a->format == b->format && a->w == b->w && a->h == b->h;
+}
+
+SDL_Rect DevicePixelsOf(const SDL_FRect& rect, float scale, const SDL_Surface* within) {
+  const float factor = scale > 0.0f ? scale : 1.0f;
+  const int left = std::clamp(static_cast<int>(std::floor(rect.x * factor)), 0, within->w);
+  const int top = std::clamp(static_cast<int>(std::floor(rect.y * factor)), 0, within->h);
+  const int right = std::clamp(static_cast<int>(std::ceil((rect.x + rect.w) * factor)), left, within->w);
+  const int bottom = std::clamp(static_cast<int>(std::ceil((rect.y + rect.h) * factor)), top, within->h);
+  return SDL_Rect{left, top, right - left, bottom - top};
+}
+
+bool PixelsDifferIn(const SDL_Surface* a, const SDL_Surface* b, const SDL_Rect& area) {
+  const std::size_t row_bytes = static_cast<std::size_t>(area.w) * 4;
+  for (int y = area.y; y < area.y + area.h; ++y) {
+    const auto* row_a = static_cast<const std::uint8_t*>(a->pixels) + static_cast<std::size_t>(y) * a->pitch +
+                        static_cast<std::size_t>(area.x) * 4;
+    const auto* row_b = static_cast<const std::uint8_t*>(b->pixels) + static_cast<std::size_t>(y) * b->pitch +
+                        static_cast<std::size_t>(area.x) * 4;
+    if (std::memcmp(row_a, row_b, row_bytes) != 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool SameRect(const SDL_FRect& a, const SDL_FRect& b) {
+  return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+
+}
+
+std::string FormatOverdamageReport(const SDL_FRect& rect, std::size_t frames, const VerifiedFrameInfo& frame) {
+  char report[256];
+  std::snprintf(report, sizeof(report), "QA-OVERDAMAGE frame=%llu reason=%s frames=%zu rect=%d,%d,%d,%d scale=%g",
+                static_cast<unsigned long long>(frame.frame_index), frame.reason != nullptr ? frame.reason : "?",
+                frames, static_cast<int>(std::floor(rect.x)), static_cast<int>(std::floor(rect.y)),
+                static_cast<int>(std::ceil(rect.w)), static_cast<int>(std::ceil(rect.h)),
+                static_cast<double>(frame.scale));
+  return report;
 }
 
 std::string FormatStaleFrameReport(const render::PixelDiffResult& diff,
@@ -54,6 +98,37 @@ void RedrawVerifier::Configure(bool enabled) {
   if (!enabled_) {
     Destroy();
   }
+}
+
+void RedrawVerifier::ForgetScene() {
+  previous_scene_.reset();
+  unchanged_damage_.clear();
+}
+
+void RedrawVerifier::ObserveScene(render::SurfacePtr scene, const VerifiedFrameInfo& frame) {
+  std::vector<UnchangedDamage> unchanged;
+  if (SameImageLayout(previous_scene_.get(), scene.get())) {
+    for (const SDL_FRect& rect : frame.damage) {
+      const SDL_Rect area = DevicePixelsOf(rect, frame.scale, scene.get());
+      if (area.w <= 0 || area.h <= 0 || PixelsDifferIn(previous_scene_.get(), scene.get(), area)) {
+        continue;
+      }
+      const auto before = std::find_if(unchanged_damage_.begin(), unchanged_damage_.end(),
+                                       [&rect](const UnchangedDamage& seen) { return SameRect(seen.rect, rect); });
+      const std::size_t frames = (before != unchanged_damage_.end() ? before->frames : 0) + 1;
+      if (std::none_of(unchanged.begin(), unchanged.end(),
+                       [&rect](const UnchangedDamage& seen) { return SameRect(seen.rect, rect); })) {
+        unchanged.push_back(UnchangedDamage{rect, frames});
+        if (frames == kOverdamageFrames) {
+          ++overdamage_count_;
+          last_overdamage_report_ = FormatOverdamageReport(rect, frames, frame);
+          SDL_Log("%s", last_overdamage_report_.c_str());
+        }
+      }
+    }
+  }
+  unchanged_damage_ = std::move(unchanged);
+  previous_scene_ = std::move(scene);
 }
 
 bool RedrawVerifier::BindReference(SDL_Renderer* renderer, const RenderPresentation& presentation) {

@@ -45,6 +45,39 @@ class OverrunSignatureTests(unittest.TestCase):
         self.assertEqual(a, d)
 
 
+class OverdamageSignatureTests(unittest.TestCase):
+    SURFACES = {"sidebar": [0, 24, 288, 850], "editorSurface": [288, 24, 1152, 850]}
+    ELEMENTS = [{"name": "row:tree/3/main.cpp", "rect": [0, 100, 288, 20]},
+                {"name": "button:search/replace-all", "rect": [200, 60, 24, 24]}]
+
+    @staticmethod
+    def line(rect: str, frame: int = 9, reason: str = "scheduled-partial") -> str:
+        return f"QA-OVERDAMAGE frame={frame} reason={reason} frames=8 rect={rect} scale=1.25"
+
+    def sig(self, detail: str) -> str:
+        return fnd.signature("log", detail, "", fnd.paint_context(detail, self.SURFACES, self.ELEMENTS))
+
+    def test_one_defect_per_place_whatever_the_frame_and_the_rect(self):
+        # derived-damage 5.4: the same row repainted for nothing is one finding
+        # whichever frame noticed and however the rect was rounded.
+        self.assertEqual(self.sig(self.line("0,100,288,20")), self.sig(self.line("2,101,280,18", frame=4711)))
+        self.assertEqual(fnd.paint_context(self.line("0,100,288,20"), self.SURFACES, self.ELEMENTS),
+                         "sidebar|row:tree")
+
+    def test_another_element_surface_or_reason_is_another_defect(self):
+        row = self.sig(self.line("0,100,288,20"))
+        self.assertNotEqual(row, self.sig(self.line("200,60,24,24")))
+        self.assertNotEqual(row, self.sig(self.line("600,300,40,20")))
+        self.assertNotEqual(row, self.sig(self.line("0,100,288,20", reason="prepared")))
+        self.assertEqual(fnd.paint_context(self.line("600,300,40,20"), self.SURFACES, self.ELEMENTS),
+                         "editorSurface|-")
+
+    def test_a_stale_frame_keeps_its_own_context(self):
+        detail = stale("10,30,5,5", "10,30", "0,24,100,100")
+        self.assertEqual(fnd.paint_context(detail, SURFACES), fnd.stale_context(detail, SURFACES))
+        self.assertEqual(fnd.paint_context("undo: 3 undo(s) changed the text", SURFACES), "")
+
+
 class StaleSignatureTests(unittest.TestCase):
     def test_clip_relation(self):
         # The soak's 49a23ffecdf7 held all three of these under one signature.

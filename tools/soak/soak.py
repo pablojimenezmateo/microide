@@ -676,7 +676,7 @@ def impact_tier(entry: ld.Entry) -> int:
 
 def tier_of(kind: str, label: str) -> int:
     if kind == "log":
-        return 3 if "QA-STALE" in label else 0
+        return 3 if "QA-STALE" in label or "QA-OVERDAMAGE" in label else 0
     if kind in _SEVERE_KINDS:
         return 0
     if kind in _BEHAVIOUR_KINDS:

@@ -66,6 +66,11 @@ class NextCheckTests(unittest.TestCase):
         pending = ["paint", "sev"]
         self.assertEqual([soak.next_check(pending, self.known, n) for n in (0, 1)], ["sev", "sev"])
 
+    def test_a_rect_repainted_for_nothing_is_a_paint_finding(self):
+        over = "log: [sidebar|row:tree] QA-OVERDAMAGE reason=scheduled-partial"
+        self.assertEqual(soak.TIER_NAMES[soak.tier_of("log", over)], "paint")
+        self.assertEqual(soak.TIER_NAMES[soak.tier_of("log", "log: QA-OVERRUN element=tab")], "severe")
+
     def test_every_third_check_is_a_lower_tier_one_so_paint_never_starves(self):
         pending = ["paint", "paint-twin", "sev"]
         self.assertEqual(soak.next_check(pending, self.known, soak.CHECK_LOW_TIER_EVERY - 1), "paint")
