@@ -210,9 +210,11 @@ void TraceSaveWriting(const TextViewport::PreparedSave& prepared, const TextView
   const util::FileSignature& disk = prepared.disk_signature;
   util::Log(std::format(
       "microide buffer-io: writing path={} doc={} rev={} dirty={} bytes={} sha={} "
-      "disk_exists={} disk_size={} disk_mtime={} disk_racy={}",
+      "disk_exists={} disk_size={} disk_mtime={} disk_racy={} eol={} trim={} final_newline={}",
       prepared.path.string(), prepared.document, prepared.content_revision, prepared.dirty ? 1 : 0,
-      written.bytes, written.digest, disk.exists ? 1 : 0, disk.size, disk.mtime_ticks, disk.racy ? 1 : 0));
+      written.bytes, written.digest, disk.exists ? 1 : 0, disk.size, disk.mtime_ticks, disk.racy ? 1 : 0,
+      util::LineEndingLabel(prepared.line_ending), prepared.trim_trailing_whitespace ? 1 : 0,
+      prepared.ensure_final_newline ? 1 : 0));
 }
 
 std::string SerializeSnapshot(const DocumentSnapshot& snapshot, util::LineEnding line_ending) {
@@ -280,10 +282,11 @@ std::string TextViewport::BufferIoTraceLine(std::string_view event, std::size_t 
   const util::FileSignature& disk = document_->disk_signature;
   return std::format(
       "microide buffer-io: {} path={} doc={} rev={} dirty={} bytes={} sha={} "
-      "disk_exists={} disk_size={} disk_mtime={} disk_racy={}",
+      "disk_exists={} disk_size={} disk_mtime={} disk_racy={} eol={}",
       event, document_->path.string(), static_cast<const void*>(document_.get()),
       content_revision(), document_->dirty ? 1 : 0, size, sha,
-      disk.exists ? 1 : 0, disk.size, disk.mtime_ticks, disk.racy ? 1 : 0);
+      disk.exists ? 1 : 0, disk.size, disk.mtime_ticks, disk.racy ? 1 : 0,
+      util::LineEndingLabel(document_->line_ending));
 }
 
 bool TextViewport::Save(project::FileWriteGate& gate, std::error_code* error, SaveTransforms transforms) {

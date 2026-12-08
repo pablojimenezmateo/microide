@@ -718,6 +718,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
   if (entry.line_ending_after.has_value() && entry.line_ending_before.has_value()) {
     document_->line_ending = forward ? *entry.line_ending_after : *entry.line_ending_before;
     document_->mixed_line_endings = false;
+    TraceBufferIo(forward ? "redo-eol" : "undo-eol");
   }
 
   RestoreViewState(forward ? entry.after_state : entry.before_state);
@@ -994,6 +995,7 @@ bool TextViewport::SetLineEnding(LineEnding ending) {
   entry.after_state = CaptureViewState();
   document_->undo_history.ClearRedo();
   PushHistoryEntry(std::move(entry));
+  TraceBufferIo("convert-eol");
   return true;
 }
 
