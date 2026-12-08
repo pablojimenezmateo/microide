@@ -28,10 +28,9 @@ old and new rect of any unit that moved, appeared or disappeared.
 
 ### Requirement: A unit repainted for nothing is reported
 
-Under the QA redraw verifier, a rect that is damaged for eight verified partial
-frames in a row while no pixel inside it changes SHALL be logged as a
-`QA-OVERDAMAGE` finding naming the frame, its reason and the rect, once per such
-run of frames. A full frame or an unverified paint SHALL end every run.
+The QA redraw verifier SHALL log a `QA-OVERDAMAGE` finding for a rect that is
+damaged for eight verified partial frames in a row while no pixel inside it
+changes, naming the frame, its reason and the rect, once per such run of frames. A full frame or an unverified paint SHALL end every run.
 
 #### Scenario: A key that changes every frame is a finding
 - **WHEN** a unit's fingerprint folds in a value that changes on every prepared

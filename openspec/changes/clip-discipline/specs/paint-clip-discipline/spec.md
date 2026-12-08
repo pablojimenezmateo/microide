@@ -27,9 +27,9 @@ before anything else is drawn in it.
 
 ### Requirement: One device-pixel rule for clips, fills and damage
 
-The device-pixel rect of a clip, of a fill inside a paint scope and of a damage
-request for the same logical rect SHALL be computed by one function, so that they
-cover the same device pixels at every UI scale.
+One function SHALL compute the device-pixel rect of a clip, of a fill inside a
+paint scope and of a damage request for the same logical rect, so that they cover
+the same device pixels at every UI scale.
 
 #### Scenario: A divider at a fractional scale
 - **WHEN** a divider at scale 1.5 is damaged and repainted
@@ -57,3 +57,19 @@ so its damage, to the glyph's advance.
 #### Scenario: The cursor on an emoji
 - **WHEN** the terminal cursor blinks on a two-column emoji
 - **THEN** the blink's damage covers the whole glyph
+
+### Requirement: Scrolling rows under a pane clip are the listed exception
+
+A workspace translation unit that draws SHALL scope at least one unit in a paint
+element, unless it is listed as painting scrolling rows under its pane's clip
+(the editor path, compare, merge) or as a helper its callers scope. A listed unit
+that stops drawing, gains an element or is missing SHALL fail the check, so the
+list cannot go stale.
+
+#### Scenario: A new render unit that draws with no scope
+- **WHEN** a new `src/workspace` source draws through the primitives and names no paint element
+- **THEN** the architecture check fails naming the file
+
+#### Scenario: The first row of a scrolled diff
+- **WHEN** a compare or merge row is scrolled half out of its surface
+- **THEN** the pane's clip cuts it, and its repaint is held by its row key rather than by a per-row scope

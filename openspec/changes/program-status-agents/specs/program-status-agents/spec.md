@@ -21,8 +21,8 @@ protocol's character set SHALL be skipped.
 
 ### Requirement: Reports outside the protocol's limits are ignored
 
-A report that breaks a length limit, carries invalid base64, decodes to a control
-character or names an unknown state SHALL be ignored whole. At most 256 records SHALL
+A report SHALL be ignored whole when it breaks a length limit, carries invalid
+base64, decodes to a control character or names an unknown state. At most 256 records SHALL
 be kept per terminal, the least recently updated evicted. `OSC 7501 ; ?` SHALL be
 answered with `OSC 7501 ; ? ST`.
 
@@ -64,9 +64,9 @@ row SHALL bring its project forward, show its terminal tab and focus its pane.
 
 ### Requirement: A record needs the user until it is seen
 
-A record needs the user when it is `blocked`, or `done`/`error` and not yet seen. It
-is seen once its terminal tab was shown while the window had the focus; a seen row
-SHALL be dimmed and stay listed. The project and terminal tabs holding a record that
+A record SHALL need the user when it is `blocked`, or `done`/`error` and not yet
+seen. It is seen once its terminal tab was shown while the window had the focus; a
+seen row SHALL be dimmed and stay listed. The project and terminal tabs holding a record that
 needs the user SHALL carry the needs-you mark.
 
 #### Scenario: A finished agent once looked at
