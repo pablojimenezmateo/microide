@@ -463,7 +463,7 @@ def replay_record(record: dict, binary: Path, out: Path, actions: list | None = 
         def follow(index: int, action: dict) -> None:
             divergence.see(index, action["s"],
                            mm.state_signature(app.last_ui, app.last_buffer, app.last_editor), action,
-                           mm.path_detail(app.last_buffer))
+                           mm.path_detail(app.last_buffer, app.last_ui))
         # Told apart from "ran to the end and showed nothing": a replay the
         # driver could not finish says nothing about the finding.
         app.replay_completed = False

@@ -87,6 +87,29 @@ class PathTests(unittest.TestCase):
         self.assertIn("compare-files", summary["first"]["after"])
         self.assertEqual(mm.Divergence().verdict(), "unknown")
 
+    def test_the_sidebar_rows_are_stamped_beside_the_buffer(self):
+        # Soak 85a0389530e6 (20261208-123252): a click on a file-tree row opened
+        # binary.bin in the run and bom.txt in the replay; nothing stamped said the
+        # tree's rows had parted (type-ahead in the tree just before).
+        buffer = {"available": True, "path": "/p/a.txt", "lineCount": 2, "scrollLine": 1,
+                  "cursors": [{"line": 1, "column": 1}]}
+        ui = {"sidebar": {"visible": True, "view": "tree"}, "elements": [
+            {"kind": "row", "name": "row:tree/src", "label": "src", "rect": [0, 120, 200, 20]},
+            {"kind": "row", "name": "row:tree/README.md", "label": "README.md", "rect": [0, 100, 200, 20]},
+            {"kind": "row", "name": "row:tree/bom.txt", "label": "bom.txt", "rect": [0, 140, 200, 20],
+             "selected": True},
+            {"kind": "button", "name": "button:x", "rect": [0, 0, 5, 5]}]}
+        self.assertEqual(mm.path_detail(buffer, ui), "a.txt:2 caret 1:1 top 1 | tree top README.md sel bom.txt")
+        self.assertEqual(mm.path_detail(buffer, {"sidebar": {"visible": False}}), "a.txt:2 caret 1:1 top 1")
+        moved = mm.Divergence()
+        moved.see(0, "f=sidebar", "f=sidebar", {"key": "a", "s": "f=sidebar", "d": "a.txt:2 caret 1:1 top 1 | tree top src sel -"},
+                  "a.txt:2 caret 1:1 top 1 | tree top README.md sel -")
+        self.assertEqual(moved.first_detail["action"], 0)
+        old_record = mm.Divergence()
+        old_record.see(0, "f=sidebar", "f=sidebar", {"key": "a", "s": "f=sidebar", "d": "a.txt:2 caret 1:1 top 1"},
+                       "a.txt:2 caret 1:1 top 1 | tree top README.md sel -")
+        self.assertIsNone(old_record.first_detail, "a record from before the sidebar was stamped compares its buffer")
+
     def test_the_focused_buffer_is_stamped_beside_the_state_and_its_first_difference_kept(self):
         # Soak 366b10a6ddab: the state and the input log agreed up to a double-click
         # that selected a word in the replay and nothing in the run.

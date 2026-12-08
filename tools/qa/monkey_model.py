@@ -81,7 +81,26 @@ def state_signature(ui: dict[str, Any] | None, buffer: dict[str, Any] | None,
 SAME_STATE = "="
 
 
-def path_detail(buffer: dict[str, Any] | None) -> str:
+DETAIL_PARTS = " | "
+
+
+def _sidebar_detail(ui: dict[str, Any] | None) -> str:
+    """The shown sidebar view's first visible row and its selected one: a click on
+    a row lands on whatever the list scrolled or filtered to (soak 85a0389530e6,
+    type-ahead in the file tree just before a click that opened another file)."""
+    sidebar = (ui or {}).get("sidebar") or {}
+    if not sidebar.get("visible"):
+        return ""
+    rows = [e for e in (ui or {}).get("elements") or [] if e.get("kind") == "row"]
+    if not rows:
+        return ""
+    top = min(rows, key=lambda e: (list(e.get("rect") or [0, 0])[1], list(e.get("rect") or [0])[0]))
+    selected = next((e for e in rows if e.get("selected")), None)
+    return (f"{sidebar.get('view')} top {top.get('label', '?')} "
+            f"sel {selected.get('label', '?') if selected else '-'}")
+
+
+def path_detail(buffer: dict[str, Any] | None, ui: dict[str, Any] | None = None) -> str:
     """What the coarse state leaves out and a replay most often parts on: the
     focused buffer's file, length, caret and scroll -- a double-click that
     selected a word in the replay and nothing in the run (soak 366b10a6ddab)
@@ -89,12 +108,14 @@ def path_detail(buffer: dict[str, Any] | None) -> str:
     being what text lay under the pointer. Kept beside the state (an action's
     "d"), not in it: the coverage model's states stay as coarse as they are."""
     if not buffer or not buffer.get("available"):
-        return "-"
-    cursors = buffer.get("cursors") or [{}]
-    caret = cursors[0]
-    name = str(buffer.get("path") or "").rsplit("/", 1)[-1] or "untitled"
-    return (f"{name}:{buffer.get('lineCount', '?')} caret {caret.get('line', '?')}:{caret.get('column', '?')}"
-            f" top {buffer.get('scrollLine', '?')}")
+        focused = "-"
+    else:
+        caret = (buffer.get("cursors") or [{}])[0]
+        name = str(buffer.get("path") or "").rsplit("/", 1)[-1] or "untitled"
+        focused = (f"{name}:{buffer.get('lineCount', '?')} caret {caret.get('line', '?')}:"
+                   f"{caret.get('column', '?')} top {buffer.get('scrollLine', '?')}")
+    sidebar = _sidebar_detail(ui)
+    return focused + DETAIL_PARTS + sidebar if sidebar else focused
 
 
 class StateTrail:
@@ -148,6 +169,8 @@ class Divergence:
         recorded_detail = (action or {}).get("d")
         if recorded_detail is not None and recorded_detail != SAME_STATE:
             self.expected_detail = recorded_detail
+        if actual_detail is not None and self.expected_detail is not None and DETAIL_PARTS not in self.expected_detail:
+            actual_detail = actual_detail.split(DETAIL_PARTS)[0]
         if (self.first_detail is None and recorded_detail is not None and actual_detail is not None
                 and self.expected_detail is not None and actual_detail != self.expected_detail):
             brief = {k: v for k, v in (action or {}).items() if k not in ("s", "d", "t")}
