@@ -269,6 +269,13 @@ Checked after every action:
   device pixels per unit). That is stale paint — a missed damage rect,
   a wrong surface skip, a frame whose renders read different state — with no
   reference image.
+  It also keeps the scene of the last partial frame: a rect damaged for eight
+  verified frames in a row with no pixel changing in it logs `QA-OVERDAMAGE
+  frame=N reason=R frames=8 rect=x,y,w,h scale=S` (rect in logical units), once
+  per run of such frames. That is a paint key that changes when what it paints
+  does not — a revision counter, a frame id or a clock folded into a unit's
+  fingerprint — which no stale-paint check sees, because the frame is fresh. The
+  finding is keyed on the surface and element under the rect and on the reason.
 - **Stranded focus.** Keyboard focus on a surface that is not shown -- the overlay
   with no overlay, modal or menu up, a hidden sidebar or panel -- is a finding:
   every key would go nowhere (what Escape from the palette did to the file tree).
