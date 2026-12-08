@@ -169,7 +169,15 @@ std::string TabCoordinator::SaveFailureMessage(const std::filesystem::path& path
 
 bool TabCoordinator::BeginAsyncSave(TabEntry& tab, SaveMode mode) {
   editor::TextViewport& viewport = tab.editor_state->viewport;
-  std::optional<editor::TextViewport::PreparedSave> prepared = viewport.PrepareSave(SaveTransformsFor(mode));
+  const EditorTabState::StartedSave started{
+      .content_revision = viewport.content_revision(),
+      .transforms = SaveTransformsFor(mode),
+      .path = viewport.path(),
+  };
+  if (viewport.save_in_flight() && tab.editor_state->save_writing == started) {
+    return true;
+  }
+  std::optional<editor::TextViewport::PreparedSave> prepared = viewport.PrepareSave(started.transforms);
   if (!prepared.has_value()) {
     if (operations_.notify_save_failed) {
       operations_.notify_save_failed(viewport.path(), util::DescribeWriteError(std::error_code{}));
@@ -177,6 +185,7 @@ bool TabCoordinator::BeginAsyncSave(TabEntry& tab, SaveMode mode) {
     return false;
   }
   viewport.NoteSaveInFlight();
+  tab.editor_state->save_writing = started;
   const std::uint64_t tab_id = EnsureTabStableId(tab);
   file_writes_.Begin([this, tab_id, prepared = std::move(*prepared),
                       &gate = state_.write_gate()]() -> project::FileWriteService::Continuation {
@@ -198,6 +207,10 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
   editor::TextViewport* viewport = nullptr;
   for (EditorGroup& group : state_.editor_groups) {
     for (TabEntry& tab : group.open_tabs) {
+      if (tab.stable_id == tab_id && tab.editor_state.has_value() && tab.editor_state->save_writing.has_value() &&
+          tab.editor_state->save_writing->content_revision == prepared.content_revision) {
+        tab.editor_state->save_writing.reset();
+      }
       if (editor::TextViewport* view = LoadedBufferViewOf(tab);
           view != nullptr && view->HoldsDocument(prepared.document) && (viewport == nullptr || tab.stable_id == tab_id)) {
         viewport = view;

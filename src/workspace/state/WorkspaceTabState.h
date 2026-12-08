@@ -315,6 +315,13 @@ struct EditorTabState {
 
   editor::AsyncBufferWork pending_format_save;
   [[nodiscard]] bool save_pending() const { return pending_format_save.armed() || viewport.save_in_flight(); }
+  struct StartedSave {
+    std::uint64_t content_revision = 0;
+    editor::TextViewport::SaveTransforms transforms = editor::TextViewport::SaveTransforms::Apply;
+    std::filesystem::path path;
+    bool operator==(const StartedSave&) const = default;
+  };
+  std::optional<StartedSave> save_writing;
   editor::AsyncBufferWork pending_load;
   std::unique_ptr<editor::FoldingModel> folding_model =
       std::make_unique<editor::FoldingModel>();
