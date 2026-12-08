@@ -65,6 +65,15 @@ using namespace detail;
 
 namespace {
 
+PaintFingerprint& AddViewportLayout(PaintFingerprint& key, const editor::TextViewport& viewport) {
+  return key.Add(viewport.soft_wrap())
+      .Add(viewport.tab_size())
+      .Add(viewport.indent_width())
+      .Add(viewport.layout_shape_revision())
+      .Add(viewport.syntax_revision())
+      .Add(std::string_view(viewport.language_id()));
+}
+
 template <typename PointerOver>
 PreparedFrameState::FindWidgetPointerPaint FindWidgetPointer(const FindWidgetLayout& fw, const PointerOver& over) {
   PreparedFrameState::FindWidgetPointerPaint pointer;
@@ -1275,7 +1284,6 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
       .Add(merge.horizontal_scroll)
       .Add(merge.base_pane_visible)
       .Add(merge.wrap_layout.active())
-      .Add(merge.result_viewport.tab_size())
       .Add(merge.conflicts.size())
       .Add(merge_surface.line_height)
       .Add(merge_surface.left_x)
@@ -1285,6 +1293,7 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
       .Add(merge_surface.visible_rows)
       .Add(merge_surface.show_vertical)
       .Add(merge_surface.show_horizontal);
+  AddViewportLayout(surface_key, merge.result_viewport);
   for (const MergeTrackedConflict& conflict : merge.conflicts) {
     surface_key.Add(conflict.incoming_start_line)
         .Add(conflict.incoming_end_line)
@@ -1503,13 +1512,8 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .Add(pane.rect)
       .Add(focused)
       .Add(viewport->scroll_line())
-      .Add(viewport->horizontal_scroll())
-      .Add(viewport->soft_wrap())
-      .Add(viewport->tab_size())
-      .Add(viewport->indent_width())
-      .Add(viewport->layout_shape_revision())
-      .Add(viewport->syntax_revision())
-      .Add(std::string_view(viewport->language_id()))
+      .Add(viewport->horizontal_scroll());
+  AddViewportLayout(pane_key, *viewport)
       .Add(metrics.gutter_width)
       .Add(metrics.text_x)
       .Add(metrics.first_line_y)

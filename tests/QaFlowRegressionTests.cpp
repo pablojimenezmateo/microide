@@ -7471,6 +7471,30 @@ void TestAnUnchangedCompareRowReadsTheLeftTokensUntilTheRightWalkHasIt() {
                                " of " + std::to_string(flipped));
 }
 
+void TestAMergeResultRepaintsItsIndentGuidesWhenTheIndentWidthChanges() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "notes\n");
+  std::string side = "void run() {\n";
+  for (int i = 1; i <= 6; ++i) {
+    side += "        int deep" + std::to_string(i) + " = " + std::to_string(i) + ";\n";
+  }
+  side += "}\n";
+  WriteFile(fixture.root / "base.txt", side);
+  WriteFile(fixture.root / "incoming.txt", "int head = 1;\n" + side);
+  WriteFile(fixture.root / "current.txt", "int head = 2;\n" + side);
+  WriteFile(fixture.root / "result.txt", "<<<<<<< HEAD\nint head = 2;\n=======\nint head = 1;\n>>>>>>> in\n" + side);
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  editor::TextViewport& result = TestAccess::ActiveMerge(fixture.shell).result_viewport;
+  result.SetIndentWidth(4);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the result's guides every 4 columns");
+  result.SetIndentWidth(8);
+  fixture.ExpectFresh(NothingAnnounced(), "the result's indent width changed: its guides move");
+}
+
 void TestAMergeResultRepaintsTheFarBracketOfItsPair() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -10089,6 +10113,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AMergeTabsActionsRepaintWhatTheyChange", TestAMergeTabsActionsRepaintWhatTheyChange);
   AddTest(tests, "QaFlowRegression/ACompareWorkingSideRepaintsItsDiagnosticsAndDecorations",
           TestACompareWorkingSideRepaintsItsDiagnosticsAndDecorations);
+  AddTest(tests, "QaFlowRegression/AMergeResultRepaintsItsIndentGuidesWhenTheIndentWidthChanges",
+          TestAMergeResultRepaintsItsIndentGuidesWhenTheIndentWidthChanges);
   AddTest(tests, "QaFlowRegression/AMergeResultRepaintsTheFarBracketOfItsPair",
           TestAMergeResultRepaintsTheFarBracketOfItsPair);
   AddTest(tests, "QaFlowRegression/TheStickyBandFollowsTheCaretOffItsLine", TestTheStickyBandFollowsTheCaretOffItsLine);
