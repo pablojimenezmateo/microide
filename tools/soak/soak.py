@@ -288,14 +288,7 @@ def install_binary(binary: Path, target: Path) -> Path:
     """A build's app, its server and its bundled assets, copied to `target`: jobs
     keep running the binary they started with. Without the assets the app drew
     the fallback system font and no bundled theme (soak 366b10a6ddab)."""
-    target.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(binary, target / "microide")
-    server = binary.parent / "microide-server"
-    if server.exists():
-        shutil.copy2(server, target / "microide-server")
-    if (assets := app_bundle.bundled_assets(binary)) is not None:
-        shutil.copytree(assets, target / "assets", dirs_exist_ok=True)
-    return target / "microide"
+    return app_bundle.copy_bundle(binary, target)
 
 
 def prune_superseded(state: dict[str, Any]) -> None:

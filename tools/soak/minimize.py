@@ -33,6 +33,7 @@ from pathlib import Path
 
 QA = Path(__file__).resolve().parents[1] / "qa"
 sys.path.insert(0, str(QA))
+import app_bundle  # noqa: E402
 import microide_qa as q  # noqa: E402
 import run as qa_run  # noqa: E402
 
@@ -420,8 +421,8 @@ def report_and_pace(record: dict, signature: str, binary: Path, scratch: Path, r
 
 
 def pin_binaries(binary: Path, scratch: Path) -> Path:
-    """A private copy of the binary under `scratch`, and of the microide-server
-    beside it; returns the copy's path.
+    """A private copy of the build under `scratch` -- the binary, the
+    microide-server beside it and its bundled assets; returns the app's copy.
 
     A copy, because a rebuild of the tree the binary came from replaces it
     mid-run, and every candidate after that "did not reproduce" for want of a
@@ -430,14 +431,12 @@ def pin_binaries(binary: Path, scratch: Path) -> Path:
     the app alone copied, every replay of every finding of the `remote` job
     stopped at "no microide-server at <scratch>/microide-server" before its
     first action -- booked as a rate of zero, then as "not tested", for the one
-    job that reaches the remote code at all."""
-    import shutil
-    pinned = scratch / "microide"
-    shutil.copy2(binary, pinned)
-    server = binary.parent / "microide-server"
-    if server.is_file():
-        shutil.copy2(server, scratch / "microide-server")
-    return pinned
+    job that reaches the remote code at all. And the assets, because a replay
+    runs the app with the assets its run had (run.binary_as_run): pinned
+    without them, the copy of a build that has them was sent to fetch them
+    from the driver's snapshot, which carries none, and no check ran a replay
+    for a day (2026-12-08, "FileNotFoundError: .../driver/<sha>/assets")."""
+    return app_bundle.copy_bundle(binary, scratch)
 
 
 def main() -> int:

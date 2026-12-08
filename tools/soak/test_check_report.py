@@ -91,6 +91,24 @@ class PinnedBinaryTests(unittest.TestCase):
             self.assertEqual(minimize.pin_binaries(Path(scratch) / "microide", pinned_dir).read_text(), "app")
             self.assertEqual([p.name for p in pinned_dir.iterdir()], ["microide"])
 
+    def test_a_build_with_assets_is_pinned_with_them(self):
+        # A replay runs the app with the assets its run had; a pinned copy
+        # without them was sent to the driver snapshot for a directory it does
+        # not carry, and every check of a day ended "could not run".
+        import tempfile
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "qa"))
+        import app_bundle
+        import run as qa_run
+        with tempfile.TemporaryDirectory() as scratch:
+            build, pinned_dir = Path(scratch) / "bin" / "default" / "abc", Path(scratch) / "minimize-x"
+            (build / "assets" / "fonts").mkdir(parents=True)
+            (build / "assets" / "fonts" / "JetBrainsMono-Regular.ttf").write_text("font")
+            (build / "microide").write_text("app")
+            pinned = minimize.pin_binaries(build / "microide", pinned_dir)
+            self.assertIsNotNone(app_bundle.bundled_assets(pinned))
+            with qa_run.binary_as_run({"assets": True}, pinned, pinned_dir / "replay") as replayed:
+                self.assertEqual(replayed, pinned)
+
 
 class CheckBinaryTests(unittest.TestCase):
     """The binary a check replays a finding with."""
