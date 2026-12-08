@@ -21,10 +21,10 @@ reader; see § 7 and `known-tech-debt.md` § TD-2026-09-29-312 through 316).
 Previously reviewed 2026-09-22 (groundwork G1, G2, G3 and part of G9; see
 `known-tech-debt.md` § TD-2026-09-22-301, 303). Previously reviewed
 2026-09-05 (see `known-tech-debt.md` § TD-2026-09-05-288 for that
-pass). Shipped baseline: **v2.12.0** — the multi-caret / soft-wrap / word-selection
-correctness pass shipped in it, with Add Cursor Above/Below, Add Cursors to Line
-Ends, Join Lines, and the non-ASCII glyph cluster atlas (see `CHANGELOG.md`
-§ 2.12.0).
+pass). Shipped baseline: **v3.0.0** — remote projects (folders, terminals, git,
+language servers and forwarded ports on a host through `microide-server`, x86_64
+and ARM), terminal split panes and the immersive panel, the Agents view, and
+in-diff review marks and comments shipped in it (see `CHANGELOG.md` § 3.0.0).
 
 This file answers one question: **what should be worked on next, and what is
 deliberately not being built.**
