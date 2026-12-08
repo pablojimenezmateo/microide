@@ -969,7 +969,8 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
       .Add(setting("editor.fold.enabled", true))
       .Add(setting("editor.fold.sticky_scroll.enabled", true))
       .Add(setting("editor.occurrences.enabled", true))
-      .Add(std::string_view(GetSettingValue("diagnostics.min_severity").value_or("hint")));
+      .Add(std::string_view(GetSettingValue("diagnostics.min_severity").value_or("hint")))
+      .Add(render::ThemeToken(theme_));
   const bool debug_enabled = DebugEnabled();
   const bool insets_possible = project_state.plugin_presentation_if_present() != nullptr;
   const BufferSearchState& buffer_search = project_state.overlay.workflow.buffer_search;
