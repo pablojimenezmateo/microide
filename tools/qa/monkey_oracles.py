@@ -581,6 +581,7 @@ class DataOracle:
         saving = self._load_restored_projects(dirty)
         after = self._wait_restored(dirty) if saving is not None else restored  # pragma: no mutate
         by_first = {_doc_key(d): d for d in restored}
+        after_lap = {_doc_key(d): d for d in after}
         after = [by_first.get(_doc_key(d), d) for d in after] + \
                 [d for d in restored if _doc_key(d) not in {_doc_key(a) for a in after}]
         self.last_kill = {"before": before, "after": after, "staging": self.last_staging}
@@ -683,14 +684,16 @@ class DataOracle:
         # path -- a project rooted at qa-weird/loop, a link to qa-weird -- and the
         # save through the buffer's path changed the clean tab's file with it
         # (soak ce9c3a0386c3).
-        # The same rule as the buffer check above: back clean, in a project the
-        # lap left with autosave on, and not already back before the lap.
-        back_by_key = {_doc_key(d): d for d in after}
+        # A buffer the lap saved is clean after it, in a project the lap left
+        # with autosave on, and was not clean before it: loaded by the lap, or
+        # back unsaved in the active project, which the lap leaves first (soak
+        # e0bb186aee2b: rtl.txt back unsaved, saved as the lap left its project,
+        # and a second project's clean tab on the same file "changed on disk").
         saved_files = {os.path.realpath(doc["path"]) for doc in dirty
                        if doc.get("path") and saving and doc.get("project") in saving
-                       and _doc_key(doc) not in by_first
-                       and (back := back_by_key.get(_doc_key(doc))) is not None
-                       and not back.get("dirty")} | saved_before_kill
+                       and ((first := by_first.get(_doc_key(doc))) is None or first.get("dirty"))
+                       and (last := after_lap.get(_doc_key(doc))) is not None
+                       and not last.get("dirty")} | saved_before_kill
         for path, sha in disk_before.items():
             if os.path.realpath(path) in saved_files:
                 continue

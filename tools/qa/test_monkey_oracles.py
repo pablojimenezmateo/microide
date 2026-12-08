@@ -3193,6 +3193,19 @@ class Kill9SavedFilesTests(Kill9LapTests):
     def test_a_buffer_the_lap_left_dirty_is_not_excused(self):
         self.assertIn(self.LINK, self.link_case(autosave="on_focus_change", keep_x=True))
 
+    def test_the_active_projects_buffer_the_lap_saved_is_excused(self):
+        # Soak e0bb186aee2b: the lap leaves the active project first, and with
+        # autosave on focus change that saves the buffer the relaunch had just
+        # brought back unsaved; a clean tab on the same file is not "changed".
+        self.assertEqual(self.link_case(autosave="on_focus_change", x_in_active=True), [])
+
+    def test_the_active_projects_buffer_the_lap_left_dirty_is_not_excused(self):
+        self.assertIn(self.LINK, self.link_case(autosave="on_focus_change", x_in_active=True, keep_x=True))
+
+    def test_the_active_projects_buffer_back_clean_before_the_lap_is_not_excused(self):
+        found = self.link_case(autosave="on_focus_change", x_in_active=True, back_x_clean=True)
+        self.assertIn(self.LINK, found)
+
 
 class LeakEvidenceFormatTests(unittest.TestCase):
     @staticmethod
