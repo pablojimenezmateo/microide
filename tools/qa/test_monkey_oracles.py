@@ -1837,6 +1837,44 @@ class ResourceBudgetTests(unittest.TestCase):
         app.query.side_effect = RuntimeError("busy")
         self.assertEqual(monkey_oracles.ResourceOracle(app).open_views_kb(), 0, "an app that does not answer")
 
+    def test_memory_the_allocator_holds_freed_is_not_a_leak(self):
+        # Soak 141660795954: 1.1 GB of a 1.94 GB growth was the allocator's free list.
+        views_kb, freed_kb = 300_000, 1_000_000
+        with mock.patch.object(monkey_oracles.ResourceOracle, "open_views_kb", return_value=views_kb), \
+                mock.patch.object(monkey_oracles.ResourceOracle, "freed_heap_kb", return_value=freed_kb):
+            self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_000 + views_kb + freed_kb}), [])
+            self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_000 + views_kb + freed_kb + 1}),
+                             [f"the app's rss_kb grew by {1_500_000 + views_kb + freed_kb + 1} over the run "
+                              f"(100000 -> {100_000 + 1_500_000 + views_kb + freed_kb + 1}; budget 1500000, "
+                              f"plus {views_kb} its open views account for, plus {freed_kb} its allocator holds freed)"])
+            self.assertEqual(self.check({"fds": 50 + 257}),
+                             ["the app's fds grew by 257 over the run (50 -> 307; budget 256)"],
+                             "what the allocator holds is memory, not descriptors")
+        with mock.patch.object(monkey_oracles.ResourceOracle, "open_views_kb", return_value=0), \
+                mock.patch.object(monkey_oracles.ResourceOracle, "freed_heap_kb", return_value=0):
+            self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_001}),
+                             ["the app's rss_kb grew by 1500001 over the run (100000 -> 1600001; budget 1500000)"],
+                             "a leak with nothing freed says nothing of the allocator")
+        app = mock.Mock()
+        app.query.return_value = {"heap": {"inUse": 900 << 20, "free": (1 << 30) + 1023}}
+        self.assertEqual(monkey_oracles.ResourceOracle(app).freed_heap_kb(), 1 << 20, "heap.free, in kB")
+        app.query.assert_called_once_with("status")
+        for answer in ({}, {"heap": None}, {"heap": {"inUse": 5}}):
+            app.query.return_value = answer
+            self.assertEqual(monkey_oracles.ResourceOracle(app).freed_heap_kb(), 0, answer)
+        app.query.side_effect = RuntimeError("busy")
+        self.assertEqual(monkey_oracles.ResourceOracle(app).freed_heap_kb(), 0, "an app that does not answer")
+
+    def test_the_freed_heap_is_asked_only_once_the_budget_is_passed(self):
+        with mock.patch.object(monkey_oracles.ResourceOracle, "open_views_kb", return_value=0), \
+                mock.patch.object(monkey_oracles.ResourceOracle, "freed_heap_kb", return_value=0) as asked:
+            self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_000}), [])
+            self.assertEqual(self.check({"fds": 50 + 257, "rss_kb": 100_000}),
+                             ["the app's fds grew by 257 over the run (50 -> 307; budget 256)"])
+            asked.assert_not_called()
+            self.assertEqual(len(self.check({"rss_kb": 100_000 + 1_500_001})), 1)
+            asked.assert_called_once()
+
     def test_the_views_are_asked_only_once_the_budget_is_passed(self):
         with mock.patch.object(monkey_oracles.ResourceOracle, "open_views_kb", return_value=0) as asked:
             self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_000}), [])

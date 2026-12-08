@@ -68,6 +68,32 @@ many files the last one listed (`lastInitialFiles`), and the watcher starts so f
 restarted watcher's generation guard dropped it); `initialBuilds >= 1,
 lastInitialFiles: 0` is a walk that listed nothing. Read those at the next sighting.
 
+### TD-2026-12-09-461 — after work on huge files the allocator keeps a gigabyte the editor has freed.
+
+Soak 141660795954 (editing, 2a79282e5): a run over 50 MB files and diffs of them
+ended at 2.19 GB resident, 1.94 GB above its baseline. The `status` query's heap
+figures at that moment: 981 MB in use, 1097 MB free -- memory the editor had given
+back and glibc's malloc kept (freed chunks below the top of the main heap are not
+returned, and the dynamic mmap threshold, raised to 32 MB by the first big buffers
+freed, sends every later buffer under that size to the heap instead of to its own
+mapping). The open views accounted for 341 MB of what was in use.
+
+It is not a leak, and the soak's oracle no longer files it as one (a leak is judged
+on what is still held). It is resident memory the user pays for until the process
+ends. Not decided, because each remedy costs speed, which ranks first:
+
+- `util::ReleaseFreedHeap()` (malloc_trim) after a tab that held a big buffer or a
+  diff's tables closes: it holds each arena's lock while it walks its free chunks, so
+  a trim of a gigabyte on any thread can stall a main-thread allocation for as long
+  (unmeasured; the server and the mirror already trim, off the main thread);
+- a fixed `M_MMAP_THRESHOLD` (1 MB, say): buffers above it always get their own
+  mapping and go back on free, at a fresh mapping's page faults on every such
+  allocation -- the diff's per-key 50 MB serialization (TD-2026-12-05-459) would pay
+  them each key.
+
+Measure both on the huge-diff scenario before choosing; the `status` query's
+`heap.free` is the figure to bring down.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

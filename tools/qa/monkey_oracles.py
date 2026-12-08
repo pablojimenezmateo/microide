@@ -1400,7 +1400,8 @@ class ResourceOracle:
                 continue
             # Asked only once the budget is passed: the answer walks every view.
             views = self.open_views_kb() if name == "rss_kb" else 0
-            if grown - held - views <= budget:
+            freed = self.freed_heap_kb() if name == "rss_kb" else 0
+            if grown - held - views - freed <= budget:
                 continue
             self.reported.add(name)
             if not self.evidence and self.pid is not None:
@@ -1409,8 +1410,21 @@ class ResourceOracle:
                                 f"({self.baseline[name]} -> {sample[name]}; budget {budget}"
                                 + (f", plus {held} for {opened} more open terminal pane(s)" if held else "")
                                 + (f", plus {views} its open views account for" if views else "")
+                                + (f", plus {freed} its allocator holds freed" if freed else "")
                                 + ")"))
         return out
+
+    def freed_heap_kb(self) -> int:
+        """What the app's allocator holds that the app has freed (the `status`
+        query's heap.free), in kB. Resident, and not a leak: nothing owns it.
+        A run over 50 MB diffs ended 1.94 GB above its baseline with 341 MB in
+        its open views, and 1.1 GB of the rest was memory the app had given
+        back to an allocator that keeps it (soak 141660795954). A binary
+        without the figure, or one that does not answer, has freed nothing."""
+        try:
+            return int((self.app.query("status").get("heap") or {}).get("free", 0)) // 1024
+        except Exception:  # noqa: BLE001 - no answer, or not this query's: nothing freed
+            return 0
 
     def open_views_kb(self) -> int:
         """What the app accounts to its open views (the `memory` query's totals:
