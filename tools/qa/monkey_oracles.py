@@ -772,8 +772,13 @@ class DataOracle:
         False when it never did within `limit_s`, None from a binary that predates
         the query (a replay against an older build), which keeps the plain sleep.
         Its last answer stays in `last_staging`: which of armed, settled and
-        writeFailing kept it from staged is the evidence a timeout needs."""
-        deadline = time.monotonic() + limit_s
+        writeFailing kept it from staged is the evidence a timeout needs.
+
+        The flush runs on the main thread: a wait it spent computing is judged at
+        a release build's speed (q.at_release_speed), or an unoptimised build busy
+        with a 50 MB edit reads as a flush that never staged (soak 5fae008f5eb2)."""
+        started = time.monotonic()
+        sched_before = self._main_thread_cpu()
         while True:
             try:
                 self.last_staging = self.app.query("persistence")
@@ -783,9 +788,18 @@ class DataOracle:
                 if "unknown query" in str(failure):
                     return None
                 raise
-            if _past(deadline):
+            waited = time.monotonic() - started
+            sched_now = self._main_thread_cpu()
+            computing = sched_now - sched_before if sched_before is not None and sched_now is not None else 0.0
+            if q.at_release_speed(waited, computing) >= limit_s:
                 return False
             time.sleep(0.1)
+
+    def _main_thread_cpu(self) -> float | None:
+        """Seconds the app's main thread has spent on a CPU (App._main_thread_sched)."""
+        sched = getattr(self.app, "_main_thread_sched", None)
+        answer = sched() if callable(sched) else None
+        return answer[0] if isinstance(answer, tuple) else None
 
     def _churned(self, path: str) -> bool:
         """The file churn (or an external git step) rewrote it during the kill."""

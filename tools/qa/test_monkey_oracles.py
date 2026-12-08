@@ -4732,6 +4732,18 @@ class DataOracleSmallTests(unittest.TestCase):
             self.assertFalse(oracle.wait_staged(1.0))
         self.assertAlmostEqual(sum(clock.slept), 1.0, delta=0.15)
 
+    def test_the_staged_wait_counts_the_main_threads_computing_at_release_speed(self):
+        # Soak 5fae008f5eb2 (sighting 20261129-005505, default build): the main
+        # thread computed 13.9 s of the wait, the flush could not run, and a
+        # slow unoptimised build was filed as a flush that never staged.
+        clock = _FakeClock()
+        start = clock.now
+        app = self.app({"persistence": {"staged": False}})
+        app._main_thread_sched = lambda: (clock.now - start, 0.0)
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            self.assertFalse(monkey_oracles.DataOracle(app).wait_staged(1.0))
+        self.assertAlmostEqual(sum(clock.slept), 5.0, delta=0.3)
+
     def test_a_churn_or_an_external_step_among_the_last_twenty_rows(self):
         app = mock.Mock(project="/w")
         oracle = monkey_oracles.DataOracle(app)
