@@ -527,7 +527,7 @@ JobType("wayland", 3, "default", env=(("MQA_BACKEND", "wayland"), ("MQA_WAYLAND_
 # An openbox on the job's Xvfb (MQA_WM): the app's own maximize and fullscreen
 # reach a window manager, which no other cell has. Offered only where openbox is.
 JobType("window-manager", 2, "default", "layout", env=(("MQA_WM", "openbox"),)),
-    JobType("editing", 12, "default", "editing"),
+    JobType("editing", 24, "default", "editing"),
     JobType("layout", 10, "default", "layout"),
     JobType("world", 8, "default", "world"),
     JobType("diff", 6, "default", "diff"),
