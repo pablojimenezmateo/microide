@@ -16,6 +16,7 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckCoordinatorShellConstructors", CheckCoordinatorShellConstructors},
       {"CheckThrowingStoParsers", CheckThrowingStoParsers},
       {"CheckSdlDrawCallsStayInTheAllowlist", CheckSdlDrawCallsStayInTheAllowlist},
+      {"CheckWorkspaceDrawingTusPaintInElements", CheckWorkspaceDrawingTusPaintInElements},
       {"CheckEveryActionIdIsReachable", CheckEveryActionIdIsReachable},
       {"CheckDapTransportUsesCheckedResponseSeqNarrowing",
        CheckDapTransportUsesCheckedResponseSeqNarrowing},

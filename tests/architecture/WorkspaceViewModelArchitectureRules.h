@@ -3,6 +3,8 @@
 #include "architecture/ArchitectureRuleHelpers.h"
 
 #include <filesystem>
+#include <span>
+#include <string_view>
 
 namespace microide::tests::architecture {
 
@@ -16,5 +18,8 @@ RuleResult CheckEditorViewModelStickyAndOccurrenceAreSpans(const std::filesystem
 RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& repo_root);
 RuleResult CheckSideNamesAreLocalAndRemote(const std::filesystem::path& repo_root);
 RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::path& repo_root);
+RuleResult CheckWorkspaceDrawingTusPaintInElements(const std::filesystem::path& repo_root);
+std::span<const std::string_view> ElementFreeDrawingTus();
+void RunDrawingTusPaintInElementsRuleFixtures();
 
 }

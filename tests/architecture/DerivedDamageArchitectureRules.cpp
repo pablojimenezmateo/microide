@@ -1,5 +1,6 @@
 #include "architecture/WorkspaceViewModelArchitectureRules.h"
 
+#include "TestSupport.h"
 #include "architecture/ArchitectureFileScanner.h"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <map>
 #include <regex>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -249,6 +251,92 @@ void CheckPaintCalleesReadNoLiveSource(RuleResult& result, const MemberIndex& in
   }
 }
 
+}
+
+namespace {
+constexpr std::array<std::string_view, 3> kElementFreeDrawingTus = {
+    "src/workspace/render/WorkspaceShellRenderTextInput.cpp",
+    "src/workspace/render/WorkspaceShellRenderCompare.cpp",
+    "src/workspace/render/WorkspaceShellRenderMerge.cpp",
+};
+}
+
+std::span<const std::string_view> ElementFreeDrawingTus() { return kElementFreeDrawingTus; }
+
+RuleResult CheckWorkspaceDrawingTusPaintInElements(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "a workspace TU that draws scopes its units in render::PaintElement";
+  result.hard_fail = true;
+  const std::regex draw_call(
+      R"(\b(FillRect|FillRects|FillRectInDrawColor|OutlineRect|DrawFilledRect|DrawTextOn|DrawVCenteredTextOn|DrawString|DrawStringOn|RenderClipStableLine)\s*\()");
+  const std::regex element(R"(\bPaintElement\b)");
+  std::set<std::string> exempt;
+  for (const std::string_view entry : kElementFreeDrawingTus) {
+    exempt.insert(std::string(entry));
+    const std::filesystem::path target = repo_root / entry;
+    if (!RequireRuleTarget(result, target)) {
+      continue;
+    }
+    const std::string text = ReadText(target);
+    if (!CodeMaskedPatternAppears(text, draw_call) || CodeMaskedPatternAppears(text, element)) {
+      result.violations.push_back(Violation{
+          .path = target,
+          .line = 1,
+          .message = "listed as drawing without a paint element but draws nothing or names one: remove it"});
+    }
+  }
+  constexpr std::array<std::string_view, 1> kExtensions = {".cpp"};
+  for (const std::filesystem::path& path : SourceFilesUnder(repo_root / "src/workspace", kExtensions)) {
+    if (exempt.contains(path.lexically_relative(repo_root).generic_string())) {
+      continue;
+    }
+    const std::string text = ReadText(path);
+    if (CodeMaskedPatternAppears(text, draw_call) && !CodeMaskedPatternAppears(text, element)) {
+      result.violations.push_back(Violation{
+          .path = path,
+          .line = 1,
+          .message = "draws but scopes nothing: paint each damage unit inside a render::PaintElement on its rect, "
+                     "so a draw outside it is a recorded overrun"});
+    }
+  }
+  return result;
+}
+
+void RunDrawingTusPaintInElementsRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  std::filesystem::create_directories(root / "src/workspace/render");
+  const std::string helper = "void Tail(SDL_Renderer* r) { text.DrawString(r, 0, 0, {}, \"x\"); }\n";
+  for (const std::string_view entry : ElementFreeDrawingTus()) {
+    WriteFile(root / entry, helper);
+  }
+  const std::filesystem::path unit = root / "src/workspace/render/WorkspaceShellRenderNew.cpp";
+  WriteFile(unit, "void A(SDL_Renderer* r, const SDL_FRect& f) { render::FillRect(r, f, {}); }\n");
+  Expect(CheckWorkspaceDrawingTusPaintInElements(root).violations.size() == 1,
+         "a workspace TU that draws with no paint element must be flagged");
+
+  WriteFile(unit,
+            "void A(SDL_Renderer* r, const SDL_FRect& f) {\n"
+            "  const render::PaintElement element(r, f, \"unit\");\n"
+            "  render::FillRect(r, f, {});\n"
+            "}\n");
+  Expect(CheckWorkspaceDrawingTusPaintInElements(root).violations.empty(),
+         "a TU that scopes its draws, and the listed helper TUs, are not violations");
+
+  WriteFile(unit, "// PaintElement\nvoid A(SDL_Renderer* r, const SDL_FRect& f) { render::FillRect(r, f, {}); }\n");
+  Expect(CheckWorkspaceDrawingTusPaintInElements(root).violations.size() == 1,
+         "naming the scope in a comment does not count");
+
+  WriteFile(unit, "int Layout() { return 1; }\n");
+  Expect(CheckWorkspaceDrawingTusPaintInElements(root).violations.empty(), "a TU that draws nothing needs no scope");
+
+  WriteFile(root / ElementFreeDrawingTus().front(), "int Layout() { return 1; }\n");
+  Expect(!CheckWorkspaceDrawingTusPaintInElements(root).violations.empty(),
+         "a listed TU that no longer draws must fail: the list cannot go stale");
+
+  std::filesystem::remove(root / ElementFreeDrawingTus().front());
+  Expect(!CheckWorkspaceDrawingTusPaintInElements(root).missing_targets.empty(),
+         "a listed TU that is missing must fail loudly");
 }
 
 RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::path& repo_root) {

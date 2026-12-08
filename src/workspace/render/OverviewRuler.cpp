@@ -1,4 +1,5 @@
 #include "workspace/render/OverviewRuler.h"
+#include "render/PaintElement.h"
 #include "render/SurfacePrimitives.h"
 
 #include <algorithm>
@@ -178,6 +179,7 @@ void DrawLane(SDL_Renderer* renderer, const render::Theme& theme, const SDL_FRec
     return;
   }
 
+  const render::PaintElement element(renderer, lane, "overview-ruler");
   render::FillRect(renderer, lane, theme.surface_raised);
   render::OutlineRect(renderer, lane, theme.border);
 
