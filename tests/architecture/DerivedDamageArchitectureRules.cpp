@@ -433,4 +433,40 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
   return result;
 }
 
+RuleResult CheckEditorRowDrawReadsOnlyItsRecord(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the editor's row draw reads only its record";
+  result.hard_fail = true;
+  static constexpr std::array<std::string_view, 2> kRowDrawFiles = {"src/editor/EditorRowRecord.h",
+                                                                    "src/editor/EditorRowRecord.cpp"};
+  static const std::regex live_type(
+      R"(\b(TextViewport|DocumentState|EditorViewRenderer|FoldingModel|SyntaxHighlighter|WorkspaceContext|)"
+      R"(WorkspaceShell|[A-Za-z]+Store|[A-Za-z]+Service|[A-Za-z]+Coordinator)\b|\bSDL_GetTicks\w*|)"
+      R"(\bSDL_GetMouseState\b)");
+  static const std::regex live_include(
+      R"(#include\s+"(editor/TextViewport|editor/EditorViewRenderer|editor/DocumentState|editor/FoldingModel|)"
+      R"(workspace/)[^"]*")");
+  bool draw_found = false;
+  for (const std::string_view relative : kRowDrawFiles) {
+    const std::filesystem::path path = repo_root / relative;
+    const std::string text = ReadRuleTarget(result, path);
+    if (text.empty()) {
+      continue;
+    }
+    draw_found = draw_found || text.find("void DrawEditorRowRecord(") != std::string::npos;
+    AppendCodeMaskRegexViolations(result, path, text, live_type,
+                                  "a row is drawn from its EditorRowRecord: build what it needs into the record in "
+                                  "EditorViewRenderer::RunRows, where the fingerprint sees it");
+    AppendViolations(result, path, text, live_include,
+                     "the row draw includes no live editor or workspace state: it reads its EditorRowRecord");
+  }
+  if (!draw_found && result.missing_targets.empty()) {
+    result.violations.push_back(Violation{
+        .path = repo_root / kRowDrawFiles[1],
+        .line = 1,
+        .message = "DrawEditorRowRecord not found -- update CheckEditorRowDrawReadsOnlyItsRecord"});
+  }
+  return result;
+}
+
 }

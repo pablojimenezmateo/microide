@@ -16,14 +16,18 @@
 
 - [x] 2.1 Overview markers laid out in prep into `EditorPanePaint::bars` (`EditorBarsPaint`, `LayOutEditorOverviewMarkers`); the unit's fingerprint is folded from the track, thumb, drag state and the markers; `PaintEditorPane` draws the snapshot and no longer computes the scroll layout or reads diagnostics. The bar's key and its paint had disagreed on two inputs (`focused` against `pane.active` for the find matches and the drag); there is one source now. Verify: `QaFlowRegression/TheOverviewRulerFollowsWhatItMarks` and `...FollowsRowsThatShiftWithoutChangingTheirCount`, damage from the units alone; `ASettledFrameDerivesNoDamage`; the keystroke test of 0.1; typing paint unchanged (43 ms, 1327 allocations).
   - Negative control that did NOT bite: zeroing `row_mapping` in the marker cache's signature leaves both tests green, because an edit also bumps the diagnostics (or matches) revision whenever there is a marker to move. The key stays for a fold swap with no edit; it has no failing-first test. The cache's signature is still an enumerated list: stage 3.4's verify mode should lay the markers out uncached and compare.
-- [ ] 2.2 `PaintEditorPane`'s bar drawing under `CheckDerivedSurfacePaintReadsOnlyItsSnapshot`. Verify: fixtures both ways.
+- [x] 2.2 `PaintEditorPane`'s bar drawing under `CheckDerivedSurfacePaintReadsOnlyItsSnapshot`: the bars are drawn in `PaintEditorPane`'s own body, which the rule already lists, so it applies with no new entry. Verify: the rule's existing fixtures (`RunDerivedSurfacePaintRuleFixtures`).
 
 ## 3. Editor rows
 
-- [ ] 3.1 `RowRecord` + `FingerprintOf` + field-completeness test.
-- [ ] 3.2 Row loop split: build record / draw record, one draw kind per commit. Verify per commit: `tests`, `qa`, `perf-tests`, A/B of `editor_typing_paint`, `scroll_large_file`, `editor_indent_guides_paint`, `editor_render_whitespace_paint`.
-- [ ] 3.3 Row-draw lint (no `TextViewport` in `DrawRow`'s parameters or the members it calls). Verify: fixtures both ways, loud missing target.
-- [ ] 3.4 Record-vs-key check in verify mode; `QA-STALE-KEY` and per-unit over-damage. Verify: a key input removed by a negative control is reported on the frame it matters, with no pixel comparison; suite cost measured.
+- [x] 3.1 `editor::EditorRowRecord` + `FingerprintOf` (five parts: text, gutter, carets, trailing, blame). Verify: `DerivedDamage/ARowRecordsFingerprintCoversEveryFieldItDraws` changes each field and expects its part to move; negative control: dropping `execution_marker` from the gutter part fails it.
+- [x] 3.2 Row loop split (landed as one commit, `736b1c287`, not one per draw kind: the record is one struct and the loop one function; A/B against its parent at 15 interleaved iterations: typing 43.4 -> 42.5 ms, scroll 34.4 -> 34.8, guides 78.5 -> 78.3, whitespace 91.1 -> 90.0, allocations equal).
+- [x] 3.3 Row-draw lint: `CheckEditorRowDrawReadsOnlyItsRecord` keeps `src/editor/EditorRowRecord.{h,cpp}` free of the viewport, document, stores, services, the clock and the pointer, as identifiers and as includes. Verify: `RunEditorRowDrawRuleFixtures` both ways, a draw it cannot find and a missing file reported.
+  - Not covered: `EditorViewRenderer::RunRows` still draws the sticky rows, the guides and the pane-level passes itself; the lint covers what a row unit paints.
+- [x] 3.4 Record-vs-key check in verify mode (`render/RowKeyVerification`): on in `microide_tests` (a finding fails the test that produced it; `MICROIDE_TEST_NO_ROW_KEY_CHECK` turns it off) and with the redraw verifier in the app (`QA-STALE-KEY`). Verify: dropping the diagnostics fold from the row key fails nine tests, three through this check alone; `DerivedDamage/ARowWhoseRecordChangedUnderAnUnchangedKeyIsReported`; the keystroke test asserts rows were compared. Suite cost within noise (20-23 s on, 24 s off, 24 shards).
+  - It found one gap on its first run: no row key folded the theme (`ae3ee98d1`).
+  - Negative control that did NOT bite: dropping the selection columns. A row entering or leaving the selection still changes its key, and the caret column covers the moving end; a selection whose anchor moves under a still caret is the uncovered case.
+  - Open: keys that changed for an unchanged record are counted (`keys_changed_for_nothing`) but not reported as over-damage.
 
 ## 4. Compare and merge rows
 

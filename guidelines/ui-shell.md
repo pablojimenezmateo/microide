@@ -60,6 +60,14 @@ was paint no one saw.
   checks the function bodies, the types they are handed, and every shell member
   they call, transitively). Key a snapshot struct with a `FingerprintOf` over a
   structured binding, so a field added to it does not compile until it is folded.
+- **An editor row is a record.** `EditorViewRenderer::RunRows` builds each row into an
+  `editor::EditorRowRecord` and `DrawEditorRowRecord` draws it; the draw reaches no
+  viewport, document, store or service (`CheckEditorRowDrawReadsOnlyItsRecord`). The
+  row's damage key is still an enumerated fold (`EditorRowUnits`), so in verify mode
+  (`microide_tests`, the QA redraw verifier) prep also fingerprints every record
+  through the same builder and reports a record that changed under an unchanged key
+  (`RowKeyVerification`, `QA-STALE-KEY`). A new thing a row draws goes into the
+  record and its `FingerprintOf`; the check then says which key input is missing.
 - **Floating chrome is a display list.** The hover, signature and tooltip cards and
   a single-line field's selection, IME preedit and caret are `CardPaint`s
   (`render/HoverCardPaint.h`) laid out whole at prep -- frame, fills, placed and

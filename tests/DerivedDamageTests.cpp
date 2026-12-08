@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include "editor/EditorRowRecord.h"
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/render/RowKeyVerification.h"
@@ -7,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -183,6 +185,115 @@ void TestAStatusBarSegmentsFingerprintCoversWhatItPaints() {
   Expect(workspace::FingerprintOf(base, SDL_Color{11, 10, 10, 255}) != reference, "the background");
 }
 
+void TestARowRecordsFingerprintCoversEveryFieldItDraws() {
+  using Record = editor::EditorRowRecord;
+  using Fingerprint = editor::EditorRowRecordFingerprint;
+  const auto base = []() {
+    Record record;
+    record.y = 40.0f;
+    record.line_height = 18.0f;
+    record.gutter_x = 4.0f;
+    record.gutter_width = 48.0f;
+    record.text.fills.push_back({SDL_FRect{60, 40, 30, 18}, SDL_Color{1, 2, 3, 255}});
+    record.text.runs.push_back({.x = 60.0f, .y = 41.0f, .color = SDL_Color{200, 200, 200, 255}, .text = "int x;"});
+    record.text.underlines.push_back({SDL_FRect{60, 56, 30, 2}, SDL_Color{255, 0, 0, 255}});
+    record.diagnostic_marker = editor::DiagnosticSeverity::Warning;
+    record.plugin_mark = Record::PluginMark{editor::GutterIconShape::Dot, SDL_Color{9, 9, 9, 255}};
+    record.breakpoint = Record::Breakpoint{};
+    record.fold = Record::Fold{SDL_FRect{40, 44, 10, 10}, false};
+    record.number = Record::Number{.x = 20.0f, .digits = {'1', '2'}, .length = 2};
+    record.caret_x = 72.0f;
+    record.ghost_text = std::string_view("ghost");
+    record.secondary_caret_xs = {80.0f};
+    record.trailing_texts.push_back({.x = 300.0f,
+                                     .y = 41.0f,
+                                     .foreground = SDL_Color{5, 5, 5, 255},
+                                     .background = SDL_Color{6, 6, 6, 255},
+                                     .on_background = true,
+                                     .text = "hint"});
+    record.blame = Record::Blame{.x = 400.0f, .y = 41.0f, .background = SDL_Color{7, 7, 7, 255}, .text = "me, now"};
+    return record;
+  };
+  const Fingerprint reference = editor::FingerprintOf(base());
+  Expect(editor::FingerprintOf(base()) == reference, "a record's fingerprint is a function of the record");
+  struct Change {
+    const char* what;
+    Fingerprint::Part part;
+    std::function<void(Record&)> apply;
+  };
+  const std::vector<Change> changes = {
+      {"the row's y", Fingerprint::kText, [](Record& r) { r.y += 1.0f; }},
+      {"the row's y, for the gutter", Fingerprint::kGutter, [](Record& r) { r.y += 1.0f; }},
+      {"the line height", Fingerprint::kText, [](Record& r) { r.line_height += 1.0f; }},
+      {"the line height, for the gutter", Fingerprint::kGutter, [](Record& r) { r.line_height += 1.0f; }},
+      {"a fill's rect", Fingerprint::kText, [](Record& r) { r.text.fills[0].rect.w += 1.0f; }},
+      {"a fill's color", Fingerprint::kText, [](Record& r) { r.text.fills[0].color.g = 9; }},
+      {"a fill removed", Fingerprint::kText, [](Record& r) { r.text.fills.clear(); }},
+      {"a run's x", Fingerprint::kText, [](Record& r) { r.text.runs[0].x += 1.0f; }},
+      {"a run's y", Fingerprint::kText, [](Record& r) { r.text.runs[0].y += 1.0f; }},
+      {"a run's color", Fingerprint::kText, [](Record& r) { r.text.runs[0].color.b = 1; }},
+      {"a run's text", Fingerprint::kText, [](Record& r) { r.text.runs[0].text = "int y;"; }},
+      {"an underline's rect", Fingerprint::kText, [](Record& r) { r.text.underlines[0].rect.x += 1.0f; }},
+      {"an underline's color", Fingerprint::kText, [](Record& r) { r.text.underlines[0].color.r = 1; }},
+      {"the gutter's x", Fingerprint::kGutter, [](Record& r) { r.gutter_x += 1.0f; }},
+      {"the gutter's width", Fingerprint::kGutter, [](Record& r) { r.gutter_width += 1.0f; }},
+      {"the current line", Fingerprint::kGutter, [](Record& r) { r.on_current_line = true; }},
+      {"the diagnostic marker", Fingerprint::kGutter, [](Record& r) { r.diagnostic_marker = editor::DiagnosticSeverity::Error; }},
+      {"the diagnostic marker going", Fingerprint::kGutter, [](Record& r) { r.diagnostic_marker.reset(); }},
+      {"the plugin mark's shape", Fingerprint::kGutter, [](Record& r) { r.plugin_mark->shape = editor::GutterIconShape::Diamond; }},
+      {"the plugin mark's color", Fingerprint::kGutter, [](Record& r) { r.plugin_mark->color.r = 1; }},
+      {"the plugin mark going", Fingerprint::kGutter, [](Record& r) { r.plugin_mark.reset(); }},
+      {"the breakpoint verified", Fingerprint::kGutter, [](Record& r) { r.breakpoint->verified = true; }},
+      {"the breakpoint's kind", Fingerprint::kGutter, [](Record& r) { r.breakpoint->kind = editor::BreakpointGutterKind::Logpoint; }},
+      {"the breakpoint disabled", Fingerprint::kGutter, [](Record& r) { r.breakpoint->enabled = false; }},
+      {"the breakpoint going", Fingerprint::kGutter, [](Record& r) { r.breakpoint.reset(); }},
+      {"the execution marker", Fingerprint::kGutter, [](Record& r) { r.execution_marker = true; }},
+      {"the fold's rect", Fingerprint::kGutter, [](Record& r) { r.fold->rect.y += 1.0f; }},
+      {"the fold collapsed", Fingerprint::kGutter, [](Record& r) { r.fold->collapsed = true; }},
+      {"the fold going", Fingerprint::kGutter, [](Record& r) { r.fold.reset(); }},
+      {"the number's x", Fingerprint::kGutter, [](Record& r) { r.number->x += 1.0f; }},
+      {"the number's digits", Fingerprint::kGutter, [](Record& r) { r.number->digits[1] = '3'; }},
+      {"the number's length", Fingerprint::kGutter, [](Record& r) { r.number->length = 1; }},
+      {"the number going", Fingerprint::kGutter, [](Record& r) { r.number.reset(); }},
+      {"the caret's x", Fingerprint::kCarets, [](Record& r) { *r.caret_x += 1.0f; }},
+      {"the caret going", Fingerprint::kCarets, [](Record& r) { r.caret_x.reset(); }},
+      {"the ghost text", Fingerprint::kCarets, [](Record& r) { r.ghost_text = std::string_view("guess"); }},
+      {"the ghost text going", Fingerprint::kCarets, [](Record& r) { r.ghost_text.reset(); }},
+      {"a secondary caret's x", Fingerprint::kCarets, [](Record& r) { r.secondary_caret_xs[0] += 1.0f; }},
+      {"a secondary caret added", Fingerprint::kCarets, [](Record& r) { r.secondary_caret_xs.push_back(90.0f); }},
+      {"a trailing text's x", Fingerprint::kTrailing, [](Record& r) { r.trailing_texts[0].x += 1.0f; }},
+      {"a trailing text's y", Fingerprint::kTrailing, [](Record& r) { r.trailing_texts[0].y += 1.0f; }},
+      {"a trailing text's foreground", Fingerprint::kTrailing, [](Record& r) { r.trailing_texts[0].foreground.r = 1; }},
+      {"a trailing text's background", Fingerprint::kTrailing, [](Record& r) { r.trailing_texts[0].background.r = 1; }},
+      {"a trailing text losing its background", Fingerprint::kTrailing, [](Record& r) { r.trailing_texts[0].on_background = false; }},
+      {"a trailing text's text", Fingerprint::kTrailing, [](Record& r) { r.trailing_texts[0].text = "hunt"; }},
+      {"a trailing text removed", Fingerprint::kTrailing, [](Record& r) { r.trailing_texts.clear(); }},
+      {"the blame's x", Fingerprint::kBlame, [](Record& r) { r.blame->x += 1.0f; }},
+      {"the blame's y", Fingerprint::kBlame, [](Record& r) { r.blame->y += 1.0f; }},
+      {"the blame's background", Fingerprint::kBlame, [](Record& r) { r.blame->background.r = 1; }},
+      {"the blame's text", Fingerprint::kBlame, [](Record& r) { r.blame->text = "you, then"; }},
+      {"the blame going", Fingerprint::kBlame, [](Record& r) { r.blame.reset(); }},
+  };
+  for (const Change& change : changes) {
+    Record record = base();
+    change.apply(record);
+    const Fingerprint changed = editor::FingerprintOf(record);
+    Expect(changed.parts[change.part] != reference.parts[change.part],
+           std::string("a row record's fingerprint follows ") + change.what + " in its " +
+               std::string(editor::EditorRowRecordPartName(change.part)) + " part");
+  }
+  Record cleared = base();
+  cleared.Clear();
+  Record empty;
+  empty.y = cleared.y;
+  empty.line_height = cleared.line_height;
+  empty.gutter_x = cleared.gutter_x;
+  empty.gutter_width = cleared.gutter_width;
+  empty.on_current_line = cleared.on_current_line;
+  Expect(editor::FingerprintOf(cleared) == editor::FingerprintOf(empty),
+         "a cleared record carries nothing over from the row before it");
+}
+
 void TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported() {
   using Fingerprint = editor::EditorRowRecordFingerprint;
   (void)workspace::TakeStaleRowKeys();
@@ -237,6 +348,8 @@ void RegisterDerivedDamageTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DerivedDamage/PaintFingerprintKeepsNearbyInputsApart", TestPaintFingerprintKeepsNearbyInputsApart);
   AddTest(tests, "DerivedDamage/AStatusBarSegmentsFingerprintCoversWhatItPaints",
           TestAStatusBarSegmentsFingerprintCoversWhatItPaints);
+  AddTest(tests, "DerivedDamage/ARowRecordsFingerprintCoversEveryFieldItDraws",
+          TestARowRecordsFingerprintCoversEveryFieldItDraws);
   AddTest(tests, "DerivedDamage/ARowWhoseRecordChangedUnderAnUnchangedKeyIsReported",
           TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported);
 }
