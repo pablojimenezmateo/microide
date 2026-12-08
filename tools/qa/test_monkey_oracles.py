@@ -4318,7 +4318,7 @@ class ResourceSampleEdgeTests(unittest.TestCase):
         import signal
         if self.proc.poll() is None:
             for task in Path(f"/proc/{self.proc.pid}/task").iterdir():
-                for child in (task / "children").read_text().split():
+                for child in monkey_oracles._task_children(task):
                     with contextlib.suppress(OSError):
                         os.kill(int(child), signal.SIGKILL)
         self.proc.kill()
@@ -4331,6 +4331,10 @@ class ResourceSampleEdgeTests(unittest.TestCase):
         status = Path(f"/proc/{self.proc.pid}/status").read_text()
         self.assertEqual(sample["threads"], int(status.split("Threads:")[1].split()[0]))
         self.assertGreater(sample["rss_kb"], 1000)
+
+    def test_a_thread_that_exited_since_the_listing_has_no_children(self):
+        gone = Path(tempfile.mkdtemp()) / "task" / "424242"
+        self.assertEqual(monkey_oracles._task_children(gone), [])
 
     def test_a_status_without_the_fields_samples_nothing(self):
         oracle = monkey_oracles.ResourceOracle(self.app())

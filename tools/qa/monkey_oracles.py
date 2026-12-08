@@ -827,6 +827,15 @@ SETTLE_S = CHAOS_LONGEST_S + 8.0
 CHAOS_SERVER = "qachaos"
 
 
+def _task_children(task: Path) -> list[str]:
+    """The child pids one thread of a process started (/proc/PID/task/TID/children);
+    none for a thread that exited since its task directory was listed."""
+    try:
+        return task.joinpath("children").read_text().split()
+    except FileNotFoundError:
+        return []
+
+
 def in_flight_after(app: Any, field: str, wait_s: float, query: str = "status") -> int | None:
     """What the app still counts in flight under `field` of the `query` query
     (`status`: `lspRequestsInFlight`, `dapRequestsInFlight`; `persistence`:
@@ -1254,8 +1263,7 @@ class ResourceOracle:
     @staticmethod
     def _child_pids(pid: int) -> list[int]:
         try:
-            return [int(c) for task in Path(f"/proc/{pid}/task").iterdir()
-                    for c in (task / "children").read_text().split()]
+            return [int(c) for task in Path(f"/proc/{pid}/task").iterdir() for c in _task_children(task)]
         except (OSError, ValueError):
             return []
 
@@ -1330,9 +1338,7 @@ class ResourceOracle:
             fields = {key: value for key, _, value in (line.partition(":") for line in status.splitlines())}  # pragma: no mutate
             threads = int(fields["Threads"])
             rss = int(fields["VmRSS"].split()[0])
-            children = 0
-            for task in (base / "task").iterdir():
-                children += len((task / "children").read_text().split())
+            children = sum(len(_task_children(task)) for task in (base / "task").iterdir())
         except (OSError, ValueError, KeyError):
             return None
         sample = {"fds": fds, "threads": threads, "rss_kb": rss, "children": children,
