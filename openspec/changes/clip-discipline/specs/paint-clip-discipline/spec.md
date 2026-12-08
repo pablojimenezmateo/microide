@@ -62,7 +62,8 @@ so its damage, to the glyph's advance.
 
 A workspace translation unit that draws SHALL scope at least one unit in a paint
 element, unless it is listed as painting scrolling rows under its pane's clip
-(the editor path, compare, merge) or as a helper its callers scope. A listed unit
+(compare, merge; editor rows, in `src/editor`, are painted the same way) or as a
+helper its callers scope. A listed unit
 that stops drawing, gains an element or is missing SHALL fail the check, so the
 list cannot go stale.
 
