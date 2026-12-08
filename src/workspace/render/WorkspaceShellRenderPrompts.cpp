@@ -18,7 +18,7 @@ void WorkspaceShell::RenderPromptSurface(SDL_Renderer* renderer, const Workspace
       MakeRect(dialog.x + 16.0f, dialog.y + 50.0f, dialog.w - 32.0f, 36.0f);
   const auto buttons = ComputePromptSurfaceButtonRects(dialog, prompt.laid_out_buttons);
   DrawVCenteredTextOn(text_renderer_, renderer, header, 16.0f, theme_.chrome_text,
-                      theme_.chrome_background, prompt.title);
+                      theme_.chrome_background, TruncateLabelView(prompt.title, header.w - 32.0f));
   const std::string_view detail = prompt.detail;
   const float line_height = text_renderer_.LineHeight();
   const float content_bottom =
@@ -69,7 +69,7 @@ void WorkspaceShell::RenderDirtyPromptSurface(SDL_Renderer* renderer,
       MakeRect(dialog.x + 16.0f, dialog.y + 50.0f, dialog.w - 32.0f, 54.0f);
 
   DrawVCenteredTextOn(text_renderer_, renderer, header, 12.0f, theme_.chrome_text,
-                      theme_.chrome_background, dirty.title);
+                      theme_.chrome_background, TruncateLabelView(dirty.title, header.w - 24.0f));
   const auto buttons = ComputeDirtyPromptButtonRects(dialog);
   const float line_height = text_renderer_.LineHeight();
   const float room =
@@ -81,7 +81,7 @@ void WorkspaceShell::RenderDirtyPromptSurface(SDL_Renderer* renderer,
       message_rect.y + static_cast<float>(std::max<std::size_t>(1, message_lines)) * line_height + 4.0f;
   DrawTextOn(text_renderer_, renderer, message_rect.x, hint_y, theme_.text_muted,
              theme_.overlay_background,
-             std::string_view("Enter confirm · Left/Right choose · Esc cancel"));
+             TruncateLabelView("Enter confirm · Left/Right choose · Esc cancel", message_rect.w));
 
   for (std::size_t i = 0; i < std::min(buttons.size(), dirty.button_count); ++i) {
     DrawButtonCentered(text_renderer_, renderer, theme_, buttons[i], dirty.labels[i],
