@@ -312,6 +312,8 @@ return ide.plugin({
   {
     EnsureDummySdlVideoInitialized();
     SoftwareCanvas canvas{1280, 720};
+    const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+    pin_caret();
     shell.Render(canvas.renderer(), 1280, 720);
     (void)shell.ConsumePendingRenderInvalidation();
     const auto before = WorkspaceShellTestAccess::VisibleStatusItems(shell);
@@ -322,28 +324,29 @@ return ide.plugin({
       const float x = item->rect.x + item->rect.w * 0.5f;
       const float y = item->rect.y + item->rect.h * 0.5f;
       auto diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720,
-                                              DispatchEvents(shell, {MouseMotionEvent(x, y)}));
+                                              DispatchEvents(shell, {MouseMotionEvent(x, y)}), pin_caret);
       Expect(diff.identical(), "the pointer onto the status item should light it; " + DescribePixelDiff(diff));
       Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "status.wide"), "status.wide should run");
-      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation());
+      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation(), pin_caret);
       Expect(diff.identical(), "the item changing width under the pointer; " + DescribePixelDiff(diff));
       Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "status.tick"), "status.tick should run");
-      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation());
+      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation(), pin_caret);
       Expect(diff.identical(), "the item narrowing again under the pointer; " + DescribePixelDiff(diff));
       diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720,
-                                         DispatchEvents(shell, {MouseMotionEvent(640.0f, 400.0f)}));
+                                         DispatchEvents(shell, {MouseMotionEvent(640.0f, 400.0f)}), pin_caret);
       Expect(diff.identical(), "the pointer leaving the status item; " + DescribePixelDiff(diff));
       for (int split = 0; split < 5; ++split) {
         Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "split-right"), "split-right should run");
       }
       (void)shell.ConsumePendingRenderInvalidation();
-      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, workspace::RenderInvalidation{.full = true});
+      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, workspace::RenderInvalidation{.full = true},
+                                         pin_caret);
       Expect(diff.identical(), "six panes side by side; " + DescribePixelDiff(diff));
       Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "status.wide"), "status.wide should run");
-      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation());
+      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation(), pin_caret);
       Expect(diff.identical(), "the item widening across the divider between two panes; " + DescribePixelDiff(diff));
       Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "status.tick"), "status.tick should run");
-      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation());
+      diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation(), pin_caret);
       Expect(diff.identical(),
              "the item narrowing again: what it covered of the divider between two panes is repainted; " +
                  DescribePixelDiff(diff));
