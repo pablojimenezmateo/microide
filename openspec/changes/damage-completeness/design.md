@@ -111,3 +111,20 @@ states it.
    docs (`architecture-invariants.md`, `ui-shell.md`, CLAUDE.md).
 
 Each stage is its own commit(s); reverting one restores the previous behaviour.
+
+## The draw recorder (added while implementing stage 4)
+
+Stage 3 gave editor rows a record struct because the row loop was one function that could be split in place. Compare and merge paint through 1,500 lines of shell members that interleave building and drawing; a record type per surface would have been a rewrite of each, repeated for every surface after them.
+
+Every SDL draw already goes through five files (`CheckSdlDrawCallsStayInTheAllowlist`). `render::DrawRecorder` hooks those primitives: while one is active, a fill, outline, line, shape or text draw is kept as a `RecordedDraw` (a hash of everything that reaches the pixels, and its extent clipped as SDL would clip it) and no SDL call is made. Paint code is unchanged.
+
+The invariant checked is the one the whole system exists for, stated without units or keys: **a draw that came or went since the previous frame lies inside the frame's damage.** In verify mode prep runs the pane's real paint function under a recorder, and after all surfaces commit the draws are compared, as a multiset, with the previous frame's; each one in the difference must be covered by the union of the pending damage rects (padded by `PartialRedrawClipPadding`, as `Application` pads its clips).
+
+What this buys over a per-surface record:
+- It checks rects as well as keys (a unit laid out four pixels off is reported), and it is indifferent to which surface's unit covers a draw.
+- A new surface is checked by one call around its paint function.
+- The builder paint uses and the builder the check uses are the same code by construction, with no `painting` flag to keep honest.
+
+What it costs: one global load and branch per draw primitive when off (measured, see tasks 4.1), and the paint function must be safe to run twice in a frame (the one counter that was not is skipped while recording).
+
+The editor's record-versus-key check of stage 3 stays: it runs under the null renderer too, and names the part of the row that moved.

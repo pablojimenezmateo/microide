@@ -46,6 +46,7 @@ void RunHintSeparatorRuleFixtures();
 void RunSideNameRuleFixtures();
 void RunDerivedSurfacePaintRuleFixtures();
 void RunEditorRowDrawRuleFixtures();
+void RunDrawRecorderRuleFixtures();
 
 void RunAllRuleFixtures();
 

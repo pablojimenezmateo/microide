@@ -1,6 +1,10 @@
 #include "TestSupport.h"
+#include "support/SoftwareCanvas.h"
 
 #include "editor/EditorRowRecord.h"
+#include "render/DrawRecorder.h"
+#include "render/ScopedRenderClip.h"
+#include "render/SurfacePrimitives.h"
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/render/RowKeyVerification.h"
@@ -9,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -294,6 +299,89 @@ void TestARowRecordsFingerprintCoversEveryFieldItDraws() {
          "a cleared record carries nothing over from the row before it");
 }
 
+void TestADrawRecorderKeepsWhatWouldBeDrawnAndDrawsNothing() {
+  SoftwareCanvas canvas{64, 32};
+  render::FillRect(canvas.renderer(), SDL_FRect{0, 0, 64, 32}, SDL_Color{0, 0, 0, 255});
+  std::vector<render::RecordedDraw> draws;
+  {
+    const render::DrawRecorder recorder(draws, true);
+    Expect(render::ActiveDrawRecorder() == &recorder, "a recorder is active for its scope");
+    render::FillRect(canvas.renderer(), SDL_FRect{2, 3, 10, 5}, SDL_Color{255, 0, 0, 255});
+    render::SetDrawColor(canvas.renderer(), SDL_Color{0, 255, 0, 255});
+    render::FillRectInDrawColor(canvas.renderer(), SDL_FRect{20, 3, 10, 5});
+    {
+      const render::ScopedRenderClip clip(canvas.renderer(), SDL_FRect{0, 0, 8, 32});
+      render::FillRect(canvas.renderer(), SDL_FRect{4, 10, 20, 4}, SDL_Color{0, 0, 255, 255});
+      render::FillRect(canvas.renderer(), SDL_FRect{40, 10, 20, 4}, SDL_Color{0, 0, 255, 255});
+    }
+  }
+  Expect(render::ActiveDrawRecorder() == nullptr, "and gone after it");
+  Expect(draws.size() == 3, "a draw wholly outside the clip is not kept; the others are");
+  if (draws.size() == 3) {
+    Expect(draws[0].extent.x == 2 && draws[0].extent.w == 10, "a fill keeps its rect");
+    Expect(draws[0].hash != draws[1].hash, "two fills that differ have different hashes");
+    Expect(draws[2].extent.x == 4 && draws[2].extent.w == 4, "a draw's extent is what its clip leaves of it");
+    Expect(draws[0].what.find("fill") != std::string::npos, "a described draw says what it is");
+  }
+  std::vector<render::RecordedDraw> again;
+  {
+    const render::DrawRecorder recorder(again);
+    render::FillRect(canvas.renderer(), SDL_FRect{2, 3, 10, 5}, SDL_Color{255, 0, 0, 255});
+    render::FillRect(canvas.renderer(), SDL_FRect{2, 3, 10, 5}, SDL_Color{255, 0, 1, 255});
+    render::FillRect(canvas.renderer(), SDL_FRect{2, 3, 11, 5}, SDL_Color{255, 0, 0, 255});
+  }
+  Expect(again.size() == 3 && !draws.empty() && again[0].hash == draws[0].hash, "the same draw hashes the same");
+  Expect(again.size() == 3 && again[1].hash != again[0].hash && again[2].hash != again[0].hash,
+         "a draw's hash follows its color and its rect");
+  SDL_Surface* pixels = SDL_RenderReadPixels(canvas.renderer(), nullptr);
+  Uint8 r = 0;
+  Uint8 g = 0;
+  Uint8 b = 0;
+  Uint8 a = 0;
+  Expect(pixels != nullptr && SDL_ReadSurfacePixel(pixels, 5, 5, &r, &g, &b, &a) && r == 0 && g == 0 && b == 0,
+         "a recorded draw reaches no pixel");
+  SDL_DestroySurface(pixels);
+}
+
+void TestAChangedDrawOutsideTheFramesDamageIsReported() {
+  (void)workspace::TakeStaleRowKeys();
+  const auto draw = [](std::uint64_t hash, SDL_FRect extent) {
+    return render::RecordedDraw{.hash = hash, .extent = extent, .what = "probe"};
+  };
+  const SDL_FRect row_one{10, 20, 100, 18};
+  const SDL_FRect row_two{10, 38, 100, 18};
+  workspace::RecordedPaneDraws pane;
+  const auto frame = [&](std::uint64_t id, std::vector<render::RecordedDraw> draws, bool full,
+                         std::vector<SDL_FRect> damage) {
+    pane.frame = id;
+    pane.draws = std::move(draws);
+    workspace::CheckChangedDrawsAreDamaged("pane", full, damage, pane);
+    return workspace::TakeStaleRowKeys();
+  };
+  Expect(frame(1, {draw(1, row_one), draw(2, row_two)}, false, {}).empty(), "a first frame has nothing to compare");
+  Expect(frame(2, {draw(2, row_two), draw(1, row_one)}, false, {}).empty(),
+         "the same draws in another order are the same picture to the check");
+  Expect(frame(3, {draw(1, row_one), draw(3, row_two)}, false, {row_two}).empty(),
+         "a draw that changed inside the damage is repainted");
+  const std::vector<workspace::StaleRowKey> stale = frame(4, {draw(1, row_one), draw(4, row_two)}, false, {row_one});
+  Expect(stale.size() == 2, "a draw that came and the one it replaced are both outside the damage");
+  if (!stale.empty()) {
+    const std::string described = workspace::DescribeStaleRowKey(stale[0]);
+    Expect(described.find("surface=pane") != std::string::npos && described.find("probe") != std::string::npos &&
+               described.find("10,38") != std::string::npos,
+           "the report names the surface, the draw and the pixels left out: " + described);
+  }
+  Expect(frame(5, {draw(1, row_one), draw(5, row_two)}, false,
+               {SDL_FRect{10, 38, 60, 18}, SDL_FRect{70, 38, 40, 18}})
+             .empty(),
+         "two damage rects that cover a draw between them cover it");
+  Expect(frame(6, {draw(1, row_one), draw(6, row_two)}, false, {SDL_FRect{10, 38, 60, 18}}).size() == 2,
+         "a damage rect that covers part of a changed draw leaves the rest stale");
+  Expect(frame(7, {draw(7, row_one), draw(8, row_two)}, true, {}).empty(), "a full frame repaints everything");
+  Expect(frame(9, {draw(9, row_one)}, false, {}).empty(), "a pane that skipped a frame starts over");
+  Expect(frame(10, {draw(9, row_one)}, false, {}).empty(), "and a settled pane derives nothing and reports nothing");
+}
+
 void TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported() {
   using Fingerprint = editor::EditorRowRecordFingerprint;
   (void)workspace::TakeStaleRowKeys();
@@ -309,13 +397,13 @@ void TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported() {
   workspace::RowKeyHistory history;
   const std::array<std::uint64_t, 3> first_keys{1, 2, 3};
   const std::array<Fingerprint, 3> first_records{record(10, 20), record(11, 21), record(12, 22)};
-  workspace::CheckRowKeysAgainstRecords("pane", first_keys, first_records, lines, history);
+  workspace::CheckRowKeysAgainstRecords("pane", 1, first_keys, first_records, lines, history);
   Expect(workspace::TakeStaleRowKeys().empty(), "a first frame has nothing to compare with");
   Expect(workspace::RowKeyVerificationTotals().rows_checked == before.rows_checked, "and checks no row");
 
   const std::array<std::uint64_t, 3> second_keys{1, 9, 3};
   const std::array<Fingerprint, 3> second_records{record(10, 20), record(99, 21), record(12, 77)};
-  workspace::CheckRowKeysAgainstRecords("pane", second_keys, second_records, lines, history);
+  workspace::CheckRowKeysAgainstRecords("pane", 2, second_keys, second_records, lines, history);
   const std::vector<workspace::StaleRowKey> stale = workspace::TakeStaleRowKeys();
   Expect(workspace::RowKeyVerificationTotals().rows_checked == before.rows_checked + 3, "every row is compared");
   Expect(stale.size() == 1, "the row whose key followed its record is not reported; the one whose key did not is");
@@ -326,14 +414,14 @@ void TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported() {
   }
 
   const std::array<std::uint64_t, 3> third_keys{5, 9, 3};
-  workspace::CheckRowKeysAgainstRecords("pane", third_keys, second_records, lines, history);
+  workspace::CheckRowKeysAgainstRecords("pane", 3, third_keys, second_records, lines, history);
   Expect(workspace::TakeStaleRowKeys().empty(), "a key that changed for an unchanged record is not a stale key");
   Expect(workspace::RowKeyVerificationTotals().keys_changed_for_nothing == before.keys_changed_for_nothing + 1,
          "it is counted as damage that painted nothing new");
 
   const std::array<std::uint64_t, 1> shorter_keys{5};
   const std::array<Fingerprint, 1> shorter_records{record(1, 1)};
-  workspace::CheckRowKeysAgainstRecords("pane", shorter_keys, shorter_records, lines, history);
+  workspace::CheckRowKeysAgainstRecords("pane", 4, shorter_keys, shorter_records, lines, history);
   Expect(workspace::TakeStaleRowKeys().size() == 1, "a pane that lost rows still compares the rows it kept");
   Expect(history.keys.size() == 1 && history.records.size() == 1, "and remembers only the rows it has");
 }
@@ -350,6 +438,10 @@ void RegisterDerivedDamageTests(std::vector<TestCase>& tests) {
           TestAStatusBarSegmentsFingerprintCoversWhatItPaints);
   AddTest(tests, "DerivedDamage/ARowRecordsFingerprintCoversEveryFieldItDraws",
           TestARowRecordsFingerprintCoversEveryFieldItDraws);
+  AddTest(tests, "DerivedDamage/ADrawRecorderKeepsWhatWouldBeDrawnAndDrawsNothing",
+          TestADrawRecorderKeepsWhatWouldBeDrawnAndDrawsNothing);
+  AddTest(tests, "DerivedDamage/AChangedDrawOutsideTheFramesDamageIsReported",
+          TestAChangedDrawOutsideTheFramesDamageIsReported);
   AddTest(tests, "DerivedDamage/ARowWhoseRecordChangedUnderAnUnchangedKeyIsReported",
           TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported);
 }

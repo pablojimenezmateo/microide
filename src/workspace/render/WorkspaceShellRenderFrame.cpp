@@ -52,6 +52,7 @@
 #include "workspace/WorkspaceTextSearch.h"
 #include "workspace/git/MergeResultValidation.h"
 #include "workspace/MergeWrapRows.h"
+#include "render/DrawRecorder.h"
 #include "render/ScopedRenderClip.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/WorkspaceUiText.h"
@@ -327,6 +328,22 @@ std::string_view WorkspaceShell::TruncateLabelView(std::string_view text, float 
   return text_renderer_.TruncateToWidthEphemeralView(text, max_width);
 }
 
+namespace {
+
+template <typename Paint>
+void RecordWhatPaintDraws(SDL_Renderer* renderer, std::uint64_t frame, const SDL_FRect& area, RecordedPaneDraws& pane,
+                          Paint&& paint) {
+  if (!RowKeyVerificationEnabled() || renderer == nullptr) {
+    return;
+  }
+  pane.frame = frame;
+  const render::DrawRecorder recorder(pane.draws, RowKeyVerificationDescribesDraws());
+  const render::ScopedRenderClip surface_clip(renderer, area);
+  paint();
+}
+
+}
+
 struct WorkspaceShell::FramePrepPass {
   SDL_Renderer* renderer = nullptr;
   int width = 0;
@@ -406,6 +423,22 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
   frame_state_.derived_damage.Commit(
       DerivedSurface::Chrome, [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
       DerivedDamage::Coalesce::Apart);
+  if (RowKeyVerificationEnabled()) {
+    const render::TextClipPadding padding = PartialRedrawClipPadding();
+    std::vector<SDL_FRect> clips;
+    for (const SDL_FRect& rect : pending_render_invalidation_.rects) {
+      clips.push_back(SDL_FRect{rect.x - padding.left, rect.y - padding.top, rect.w + padding.left + padding.right,
+                                rect.h + padding.top + padding.bottom});
+    }
+    for (std::size_t group = 0; group < frame_state_.recorded_pane_draws.size(); ++group) {
+      RecordedPaneDraws& pane = frame_state_.recorded_pane_draws[group];
+      if (pane.frame == prepared_frame_id_) {
+        char surface[] = "pane-0";
+        surface[sizeof(surface) - 2] = static_cast<char>('0' + group);
+        CheckChangedDrawsAreDamaged(surface, pending_render_invalidation_.full, clips, pane);
+      }
+    }
+  }
   FrameToken::VisibleLineRange visible_line_range{};
   if (auto* viewport = ActiveEditorViewport(); viewport != nullptr && !viewport->is_placeholder()) {
     visible_line_range.viewport = viewport;
@@ -1226,6 +1259,7 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
                      EnsureCompareOverviewMarkers(theme_, inner_lane, marker_theme_token, compare);
                      return compare.scrollbar_marker_cache;
                    });
+  const bool compare_caret_drawn = focused && compare.right_view_active && prepared_frame_draw_editor_caret_;
   AppendCompareRowUnits(
       compare,
       CompareRowGeometry{.surface = area,
@@ -1237,11 +1271,15 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
           .surface_key = surface_key.value(),
           .bracket_pair = CompareBracketMatch(compare, setting("editor.brackets.match_highlight.enabled", true)),
           .blame = diff_paint.blame.has_value() ? &*diff_paint.blame : nullptr,
-          .caret_drawn = focused && compare.right_view_active && prepared_frame_draw_editor_caret_,
+          .caret_drawn = compare_caret_drawn,
           .diagnostics = diff_paint.diagnostics,
           .decorations = diff_paint.decorations,
       },
       units);
+  RecordWhatPaintDraws(pass.renderer, prepared_frame_id_, area, frame_state_.recorded_pane_draws[gi], [&]() {
+    RenderCompareSurface(pass.renderer, area, compare, compare_caret_drawn,
+                         CompareRenderProjectInputs{.paint = &diff_paint});
+  });
 }
 
 void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi,
@@ -1387,6 +1425,8 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
                                           .blame = diff_paint.blame.has_value() ? &*diff_paint.blame : nullptr,
                                           .extra_line_keys = conflict_lines},
                        frame_state_.editor_row_keys, units);
+  RecordWhatPaintDraws(pass.renderer, prepared_frame_id_, area, frame_state_.recorded_pane_draws[gi],
+                       [&]() { RenderMergeSurface(pass.renderer, area, merge, focused, diff_paint); });
 }
 
 void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi,
@@ -1641,9 +1681,11 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
     }
     char surface[] = "editor-pane-0";
     surface[sizeof(surface) - 2] = static_cast<char>('0' + gi);
-    CheckRowKeysAgainstRecords(surface, frame_state_.editor_row_keys, records, lines,
+    CheckRowKeysAgainstRecords(surface, prepared_frame_id_, frame_state_.editor_row_keys, records, lines,
                                frame_state_.editor_row_key_history[gi]);
   }
+  RecordWhatPaintDraws(pass.renderer, prepared_frame_id_, paint.rect, frame_state_.recorded_pane_draws[gi],
+                       [&]() { PaintEditorPane(pass.renderer, gi, inputs.caret_drawn); });
   {
     const ScrollSurfaceLayout scroll = ComputeEditorScrollLayout(pane.rect, *viewport, metrics);
     PreparedFrameState::EditorPanePaint& pane_paint = frame_state_.editor_pane_paint[gi];

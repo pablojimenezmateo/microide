@@ -551,6 +551,7 @@ struct PreparedFrameState {
   };
   std::array<EditorPanePaint, kMaxEditorGroups> editor_pane_paint{};
   std::array<RowKeyHistory, kMaxEditorGroups> editor_row_key_history{};
+  std::array<RecordedPaneDraws, kMaxEditorGroups> recorded_pane_draws{};
   std::vector<editor::EditorRowRecordFingerprint> editor_row_record_scratch;
   std::vector<std::size_t> editor_row_line_scratch;
   std::array<DiffSurfacePaint, kMaxEditorGroups> diff_surface_paint{};

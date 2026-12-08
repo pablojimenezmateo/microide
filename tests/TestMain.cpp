@@ -385,7 +385,7 @@ int main(int argc, char** argv) {
     if (stale.empty()) {
       return std::nullopt;
     }
-    std::string report = "a row's record changed while its key did not (" + std::to_string(stale.size()) + "):";
+    std::string report = "what a pane draws changed without its keys or its damage following (" + std::to_string(stale.size()) + "):";
     for (const microide::workspace::StaleRowKey& row : stale) {
       report += "\n  " + microide::workspace::DescribeStaleRowKey(row);
     }

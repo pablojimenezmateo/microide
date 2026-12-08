@@ -6,12 +6,18 @@
 #include <array>
 #include <cstdlib>
 
+#include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
 #include "render/RendererInfo.h"
 
 namespace microide::render {
 
 inline void RenderClipStableLine(SDL_Renderer* renderer, float x1, float y1, float x2, float y2) {
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->RectInDrawColor(renderer, DrawRecorder::Op::Line, SDL_FRect{std::min(x1, x2), std::min(y1, y2),
+                                                                 std::abs(x2 - x1) + 1.0f, std::abs(y2 - y1) + 1.0f});
+    return;
+  }
   NotePaint(renderer, SDL_FRect{std::min(x1, x2), std::min(y1, y2), std::abs(x2 - x1) + 1.0f,
                                 std::abs(y2 - y1) + 1.0f});
   float scale_x = 1.0f;

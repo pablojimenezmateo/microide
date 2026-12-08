@@ -31,7 +31,11 @@
 
 ## 4. Compare and merge rows
 
-- [ ] 4.1 The same record, draw, lint and check for `CompareRowUnits` and the merge rows.
+- [x] 4.1 Compare and merge rows are checked by what they draw, not by a second record type (see design.md, "The draw recorder"). `render::DrawRecorder` turns every draw primitive into a kept `RecordedDraw` (hash, clipped extent) instead of an SDL call; in verify mode prep runs each pane's own paint under it (`RenderCompareSurface`, `RenderMergeSurface`, and `PaintEditorPane` as well) and, after every surface has committed, `CheckChangedDrawsAreDamaged` requires each draw that came or went since the previous frame to lie inside the frame's derived damage, padded as the app pads its clips. No unit attribution: a caret damaged by the Chrome caret unit and a row damaged by its row unit are both simply covered. Verify: `DerivedDamage/ADrawRecorderKeepsWhatWouldBeDrawnAndDrawsNothing`, `DerivedDamage/AChangedDrawOutsideTheFramesDamageIsReported`; `CheckDrawPrimitivesConsultTheDrawRecorder` with fixtures both ways; suite time unchanged (21 s on and off).
+  - Negative controls that bite: the right side's text dropped from the compare row key is reported by this check in a test whose pixel assertions stay green (`ExternalRepoChange/AChangeKeepsAFileCompareAFileCompare`); the selected flag dropped from a merge conflict's key fails `AMergeTabsActionsRepaintWhatTheyChange`; editor row unit rects shifted by four pixels fail all 24 shards, six through this check before any pixel assertion.
+  - It sees only derived damage: rects an event handler returns in its `EventResult` are not in the pending invalidation at prep, so a change that still relies on a hand-written rect is reported. None is, in the suite.
+  - Cost of the hook in the primitives (a global load and a branch each): `editor_typing_paint`, `scroll_large_file`, `editor_indent_guides_paint`, `editor_render_whitespace_paint`, `terminal_scroll_long_output` at 25 iterations against the parent, on a loaded box (load 9): -0.7% .. +3.0% wall with mixed signs, allocations identical. To be re-measured on a quiet box with 5.3.
+  - Not covered: the terminal grid's curly underline sets its draw colour through SDL directly (`BottomPanelTerminalGridPaint.cpp`), outside the recorder; no checked pane draws it.
 
 ## 5. Coverage and docs
 

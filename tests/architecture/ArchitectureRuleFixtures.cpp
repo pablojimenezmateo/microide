@@ -1144,6 +1144,7 @@ void RunAllRuleFixtures() {
   RunSideNameRuleFixtures();
   RunDerivedSurfacePaintRuleFixtures();
   RunEditorRowDrawRuleFixtures();
+  RunDrawRecorderRuleFixtures();
   RunKernelWindowingLibraryRuleFixtures();
   RunProcessLauncherRuleFixtures();
   RunWorkerDeclarationOrderRuleFixtures();

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "editor/EditorRowRecord.h"
+#include "render/DrawRecorder.h"
 
 namespace microide::workspace {
 
@@ -31,12 +32,24 @@ struct RowKeyVerificationCounts {
 RowKeyVerificationCounts RowKeyVerificationTotals();
 
 struct RowKeyHistory {
+  std::uint64_t frame = 0;
   std::vector<std::uint64_t> keys;
   std::vector<editor::EditorRowRecordFingerprint> records;
 };
 
-void CheckRowKeysAgainstRecords(std::string_view surface, std::span<const std::uint64_t> keys,
+void CheckRowKeysAgainstRecords(std::string_view surface, std::uint64_t frame, std::span<const std::uint64_t> keys,
                                 std::span<const editor::EditorRowRecordFingerprint> records,
                                 std::span<const std::size_t> lines, RowKeyHistory& history);
+
+struct RecordedPaneDraws {
+  std::uint64_t frame = 0;
+  std::uint64_t compared_frame = 0;
+  std::vector<render::RecordedDraw> draws;
+  std::vector<render::RecordedDraw> previous;
+};
+
+void CheckChangedDrawsAreDamaged(std::string_view surface, bool full, std::span<const SDL_FRect> damage,
+                                 RecordedPaneDraws& pane);
+bool RowKeyVerificationDescribesDraws();
 
 }
