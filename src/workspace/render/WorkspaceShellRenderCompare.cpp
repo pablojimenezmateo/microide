@@ -17,6 +17,7 @@
 #include "editor/RowDecorationBuilder.h"
 #include "editor/SyntaxHighlighter.h"
 #include "editor/TextLayout.h"
+#include "render/DrawRecorder.h"
 #include "render/Theme.h"
 #include "util/PerformanceTrace.h"
 #include "workspace/SettingFlags.h"
@@ -397,7 +398,9 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
   }
 
   util::PerformanceTrace::Scope trace_scope("WorkspaceShell::RenderCompareSurface");
-  ++render_compare_surface_invocation_count_;
+  if (render::ActiveDrawRecorder() == nullptr) {
+    ++render_compare_surface_invocation_count_;
+  }
   static const std::vector<editor::SyntaxTokenKind> kEmptyTokens;
   static const editor::DecoratedTextGridRenderer kDecoratedRowRenderer;
 

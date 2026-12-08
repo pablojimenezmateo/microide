@@ -118,6 +118,81 @@ void RunDerivedSurfacePaintRuleFixtures() {
   Expect(!gone.missing_targets.empty(), "the derived-paint rule must report a missing file");
 }
 
+void RunEditorRowDrawRuleFixtures() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path();
+  const std::filesystem::path header = root / "src/editor/EditorRowRecord.h";
+  const std::filesystem::path source = root / "src/editor/EditorRowRecord.cpp";
+  std::filesystem::create_directories(header.parent_path());
+  const std::string clean_header =
+      "#include \"editor/DiagnosticsStore.h\"\nstruct EditorRowRecord {\n  float y = 0.0f;\n};\n";
+  const auto flags = [&](const std::string& header_text, const std::string& body) {
+    WriteFile(header, header_text);
+    WriteFile(source, "#include \"editor/EditorRowRecord.h\"\n"
+                      "void DrawEditorRowRecord(SDL_Renderer* renderer, const EditorRowRecord& record) {\n" +
+                          body + "\n}\n");
+    return !CheckEditorRowDrawReadsOnlyItsRecord(root).violations.empty();
+  };
+  Expect(!flags(clean_header, "  DrawFilledRect(renderer, record.y);  // never a TextViewport\n"
+                              "  Log(\"no DiagnosticsStore here\");"),
+         "the row-draw rule must pass a draw that reads only its record");
+  Expect(flags(clean_header, "  const TextViewport& viewport = Live();"),
+         "the row-draw rule must flag the live viewport");
+  Expect(flags(clean_header, "  if (const DiagnosticsStore* store = Diagnostics()) {}"),
+         "the row-draw rule must flag a store");
+  Expect(flags(clean_header, "  const auto now = SDL_GetTicksNS();"), "the row-draw rule must flag the clock");
+  Expect(flags(clean_header + "struct RowExtras {\n  const EditorTabService* tabs = nullptr;\n};\n", "  Draw();"),
+         "the row-draw rule must flag a service the record's header reaches");
+  Expect(flags("#include \"editor/TextViewport.h\"\n" + clean_header, "  Draw();"),
+         "the row-draw rule must flag a live include");
+  WriteFile(header, clean_header);
+  WriteFile(source, "void DrawSomethingElse() {}\n");
+  Expect(!CheckEditorRowDrawReadsOnlyItsRecord(root).violations.empty(),
+         "the row-draw rule must report a draw it cannot find");
+  std::filesystem::remove(source);
+  Expect(!CheckEditorRowDrawReadsOnlyItsRecord(root).missing_targets.empty(),
+         "the row-draw rule must report a missing file");
+}
+
+void RunDrawRecorderRuleFixtures() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path();
+  const std::filesystem::path primitives = root / "src/render/SurfacePrimitives.h";
+  const std::filesystem::path line = root / "src/render/ClipStableLine.h";
+  const std::filesystem::path text = root / "src/render/TextRenderer.cpp";
+  std::filesystem::create_directories(primitives.parent_path());
+  const std::string recorded =
+      "  if (DrawRecorder* recorder = ActiveDrawRecorder()) {\n    recorder->Keep();\n    return;\n  }\n";
+  const std::string clean_line = "inline void RenderClipStableLine(SDL_Renderer* r) {\n" + recorded +
+                                 "  SDL_RenderLine(r, 0, 0, 1, 1);\n}\n";
+  const std::string clean_text = "void TextRenderer::DrawString(SDL_Renderer* r) const {\n" + recorded +
+                                 "  backend_->DrawString(r);\n}\n";
+  const auto flags = [&](const std::string& primitive_text, const std::string& text_source) {
+    WriteFile(primitives, primitive_text);
+    WriteFile(line, clean_line);
+    WriteFile(text, text_source);
+    return !CheckDrawPrimitivesConsultTheDrawRecorder(root).violations.empty();
+  };
+  const std::string clean_fill = "inline void FillRect(SDL_Renderer* r, const SDL_FRect& rect) {\n" + recorded +
+                                 "  SDL_RenderFillRect(r, &rect);\n}\n";
+  Expect(!flags("inline void SetDrawColor(SDL_Renderer* r) {\n  SDL_SetRenderDrawColor(r, 0, 0, 0, 0);\n}\n\n" +
+                    clean_fill + "\ninline int Helper() {\n  return 1;  // SDL_RenderFillRect(r, nullptr);\n}\n",
+                clean_text),
+         "the draw-recorder rule must pass primitives that record, and helpers that draw nothing");
+  Expect(flags(clean_fill + "\ninline void Outline(SDL_Renderer* r, const SDL_FRect& rect) {\n"
+                            "  SDL_RenderRect(r, &rect);\n}\n",
+               clean_text),
+         "the draw-recorder rule must flag a primitive that draws without recording");
+  Expect(flags(clean_fill, clean_text + "\nvoid TextRenderer::DrawRuns(SDL_Renderer* r) const {\n"
+                                        "  backend_->DrawRuns(r);\n}\n"),
+         "the draw-recorder rule must flag a text draw that does not record");
+  Expect(flags("inline int Helper() {\n  return 1;\n}\n", clean_text),
+         "the draw-recorder rule must report a primitives file with no draw in it");
+  std::filesystem::remove(line);
+  Expect(!CheckDrawPrimitivesConsultTheDrawRecorder(root).missing_targets.empty(),
+         "the draw-recorder rule must report a missing file");
+}
+
 void RunHintSeparatorRuleFixtures() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path();

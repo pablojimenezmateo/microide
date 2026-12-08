@@ -76,6 +76,7 @@ _XWD = _load_xwd2png()
 # Log lines that are a finding whatever the scenario was doing.
 FINDING_MARKERS = (
     "QA-STALE",                  # the redraw verifier: a partial frame left stale pixels
+                                 # (and QA-STALE-KEY: a row's record changed under an unchanged key)
     "QA-OVERRUN",                # a draw outside its element (render::PaintElement)
     "QA-OVERDAMAGE",             # a rect repainted frame after frame with no pixel changing in it
     "ERROR: AddressSanitizer",
@@ -2658,8 +2659,11 @@ class App:
                 self._socket = self._connect(listing["socket"], deadline - time.monotonic())
             request_id = self._next_id
             self._next_id += 1
-            self._socket.sendall(json.dumps({"id": request_id, "query": "idle", "args": {"wait": True}}).encode()
-                                 + b"\n")
+            # `verify` has the app prepare a frame before it answers: with the redraw
+            # verifier on, a scene nothing asked to repaint is still compared with a
+            # full render, so a step that changed state and requested no frame is found.
+            self._socket.sendall(json.dumps({"id": request_id, "query": "idle",
+                                             "args": {"wait": True, "verify": True}}).encode() + b"\n")
             while True:
                 newline = self._socket_buffer.find(b"\n")
                 if newline < 0:

@@ -12,6 +12,8 @@ namespace microide::app {
 namespace {
 
 constexpr int kDirtyRegionMergeGapPixels = 1;
+constexpr std::int64_t kMergeUndamagedPixelBudget = 128 * 128;
+constexpr std::int64_t kMergeUndamagedDamagedDivisor = 4;
 constexpr std::size_t kPromoteWideCoverageMergedClipThreshold = 3;
 constexpr std::size_t kPromoteFragmentedMergedClipThreshold = 6;
 constexpr float kPromoteWideCoverageThreshold = 0.45f;
@@ -74,6 +76,24 @@ SDL_Rect UnionRects(const SDL_Rect& a, const SDL_Rect& b) {
                   .h = clamp_int(bottom - top)};
 }
 
+std::int64_t RectArea(const SDL_Rect& rect) {
+  return static_cast<std::int64_t>(rect.w) * static_cast<std::int64_t>(rect.h);
+}
+
+std::int64_t OverlapArea(const SDL_Rect& a, const SDL_Rect& b) {
+  const std::int64_t w = std::min<std::int64_t>(static_cast<std::int64_t>(a.x) + a.w, static_cast<std::int64_t>(b.x) + b.w) -
+                         std::max(a.x, b.x);
+  const std::int64_t h = std::min<std::int64_t>(static_cast<std::int64_t>(a.y) + a.h, static_cast<std::int64_t>(b.y) + b.h) -
+                         std::max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+bool UnionIsWorthOneClip(const SDL_Rect& a, const SDL_Rect& b) {
+  const std::int64_t damaged = RectArea(a) + RectArea(b) - OverlapArea(a, b);
+  const std::int64_t undamaged = RectArea(UnionRects(a, b)) - damaged;
+  return undamaged <= std::max(kMergeUndamagedPixelBudget, damaged / kMergeUndamagedDamagedDivisor);
+}
+
 }
 
 DirtyRegionAnalysis AnalyzeDirtyRegions(const std::vector<SDL_FRect>& dirty_rects,
@@ -111,26 +131,21 @@ void AnalyzeDirtyRegions(const std::vector<SDL_FRect>& dirty_rects,
     return;
   }
 
+  std::vector<SDL_Rect>& clips = analysis.merged_clip_rects;
   bool merged_any = true;
   while (merged_any) {
     merged_any = false;
-    for (std::size_t i = 0; i < analysis.merged_clip_rects.size(); ++i) {
-      for (std::size_t j = i + 1; j < analysis.merged_clip_rects.size(); ++j) {
-        if (!RectsOverlapOrNearlyTouch(analysis.merged_clip_rects[i],
-                                       analysis.merged_clip_rects[j])) {
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+      for (std::size_t j = i + 1; j < clips.size();) {
+        if (!RectsOverlapOrNearlyTouch(clips[i], clips[j]) || !UnionIsWorthOneClip(clips[i], clips[j])) {
+          ++j;
           continue;
         }
-        analysis.merged_clip_rects[i] =
-            UnionRects(analysis.merged_clip_rects[i], analysis.merged_clip_rects[j]);
-        if (j + 1 < analysis.merged_clip_rects.size()) {
-          analysis.merged_clip_rects[j] = analysis.merged_clip_rects.back();
-        }
-        analysis.merged_clip_rects.pop_back();
+        clips[i] = UnionRects(clips[i], clips[j]);
+        clips[j] = clips.back();
+        clips.pop_back();
         merged_any = true;
-        break;
-      }
-      if (merged_any) {
-        break;
+        j = i + 1;
       }
     }
   }

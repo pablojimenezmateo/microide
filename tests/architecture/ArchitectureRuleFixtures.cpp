@@ -1143,6 +1143,8 @@ void RunAllRuleFixtures() {
   RunHintSeparatorRuleFixtures();
   RunSideNameRuleFixtures();
   RunDerivedSurfacePaintRuleFixtures();
+  RunEditorRowDrawRuleFixtures();
+  RunDrawRecorderRuleFixtures();
   RunKernelWindowingLibraryRuleFixtures();
   RunProcessLauncherRuleFixtures();
   RunWorkerDeclarationOrderRuleFixtures();

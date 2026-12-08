@@ -231,6 +231,13 @@ waits on it instead of guessing from a quiet log; the QA driver's `settle_quiet`
 does (a blinking caret still counts as idle). Without `wait` it answers at once,
 `{idle: false}`: an app serving a query is busy serving it. Work still running
 off the main thread (a file read, a language server) is not waited for.
+With `"verify": true` beside `wait`, the app first asks itself for a prepared
+frame: nothing is repainted unless the frame derives damage, but with the redraw
+verifier on (`MICROIDE_QA_VERIFY_REDRAW=1`) a frame that derives none still has
+its retained scene compared with a full render. The QA driver sends it on every
+settle, so a step that changed what is on screen without asking for a frame is
+reported as `QA-STALE ... clips=none` rather than waiting for the next repaint
+to cover it.
 
 **Where a press lands (`hit-test`).** Args `{x, y}` in layout units; answers
 `{region}`: `normal` (the app gets the press), `draggable` or `resize` (the title

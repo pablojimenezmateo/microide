@@ -433,4 +433,95 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
   return result;
 }
 
+RuleResult CheckEditorRowDrawReadsOnlyItsRecord(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the editor's row draw reads only its record";
+  result.hard_fail = true;
+  static constexpr std::array<std::string_view, 2> kRowDrawFiles = {"src/editor/EditorRowRecord.h",
+                                                                    "src/editor/EditorRowRecord.cpp"};
+  static const std::regex live_type(
+      R"(\b(TextViewport|DocumentState|EditorViewRenderer|FoldingModel|SyntaxHighlighter|WorkspaceContext|)"
+      R"(WorkspaceShell|[A-Za-z]+Store|[A-Za-z]+Service|[A-Za-z]+Coordinator)\b|\bSDL_GetTicks\w*|)"
+      R"(\bSDL_GetMouseState\b)");
+  static const std::regex live_include(
+      R"(#include\s+"(editor/TextViewport|editor/EditorViewRenderer|editor/DocumentState|editor/FoldingModel|)"
+      R"(workspace/)[^"]*")");
+  bool draw_found = false;
+  for (const std::string_view relative : kRowDrawFiles) {
+    const std::filesystem::path path = repo_root / relative;
+    const std::string text = ReadRuleTarget(result, path);
+    if (text.empty()) {
+      continue;
+    }
+    draw_found = draw_found || text.find("void DrawEditorRowRecord(") != std::string::npos;
+    AppendCodeMaskRegexViolations(result, path, text, live_type,
+                                  "a row is drawn from its EditorRowRecord: build what it needs into the record in "
+                                  "EditorViewRenderer::RunRows, where the fingerprint sees it");
+    AppendViolations(result, path, text, live_include,
+                     "the row draw includes no live editor or workspace state: it reads its EditorRowRecord");
+  }
+  if (!draw_found && result.missing_targets.empty()) {
+    result.violations.push_back(Violation{
+        .path = repo_root / kRowDrawFiles[1],
+        .line = 1,
+        .message = "DrawEditorRowRecord not found -- update CheckEditorRowDrawReadsOnlyItsRecord"});
+  }
+  return result;
+}
+
+RuleResult CheckDrawPrimitivesConsultTheDrawRecorder(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "every draw primitive consults the draw recorder";
+  result.hard_fail = true;
+  struct Target {
+    std::string_view file;
+    const char* draw;
+  };
+  static constexpr Target kTargets[] = {
+      {"src/render/SurfacePrimitives.h",
+       R"(\bSDL_Render(FillRects?|Rect|Lines?|Points?|Geometry|Texture)\s*\()"},
+      {"src/render/ClipStableLine.h", R"(\bSDL_Render(FillRects?|Rect|Lines?|Points?|Geometry|Texture)\s*\()"},
+      {"src/render/TextRenderer.cpp", R"(\bbackend_->Draw[A-Za-z]*\s*\()"},
+  };
+  static const std::regex function_start(R"((^|\n)(inline |template |[A-Za-z_:<>*& ]+ TextRenderer::))");
+  for (const Target& target : kTargets) {
+    const std::filesystem::path path = repo_root / target.file;
+    const std::string text = ReadRuleTarget(result, path);
+    if (text.empty()) {
+      continue;
+    }
+    const std::regex draw(target.draw);
+    std::vector<std::size_t> starts;
+    for (std::sregex_iterator it(text.begin(), text.end(), function_start), none; it != none; ++it) {
+      starts.push_back(static_cast<std::size_t>(it->position()));
+    }
+    starts.push_back(text.size());
+    bool any_draw = false;
+    for (std::size_t i = 0; i + 1 < starts.size(); ++i) {
+      const std::string body = text.substr(starts[i], starts[i + 1] - starts[i]);
+      if (body.starts_with("\ntemplate ") || body.starts_with("template ")) {
+        continue;
+      }
+      if (!CodeMaskedPatternAppears(body, draw)) {
+        continue;
+      }
+      any_draw = true;
+      if (body.find("ActiveDrawRecorder()") == std::string::npos) {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = LineNumberAt(text, starts[i] + 1),
+            .message = "a draw primitive records its draw when a DrawRecorder is active (render/DrawRecorder.h) "
+                       "and returns before reaching SDL: the verify-mode damage check sees only what is recorded"});
+      }
+    }
+    if (!any_draw) {
+      result.violations.push_back(Violation{
+          .path = path,
+          .line = 1,
+          .message = "no draw call found -- update CheckDrawPrimitivesConsultTheDrawRecorder"});
+    }
+  }
+  return result;
+}
+
 }

@@ -29,13 +29,6 @@ namespace {
 
 const DecoratedTextGridRenderer kDecoratedRowRenderer;
 
-void DrawCaret(SDL_Renderer* renderer, float caret_x, float y, float line_height,
-               SDL_Color cursor) {
-  const SDL_FRect caret = SDL_FRect{std::round(caret_x), y - 1.0f, 1.0f, line_height};
-  render::SetDrawColor(renderer, cursor);
-  render::FillRectInDrawColor(renderer, caret);
-}
-
 SDL_FRect MakeRowBackgroundRect(const SDL_FRect& rect, float y, float line_height) {
   return SDL_FRect{rect.x + 1.0f, y - 1.0f, rect.w - 2.0f, line_height};
 }
@@ -55,34 +48,6 @@ float ComputeGutterWidth(const render::TextRenderer& text_renderer, std::size_t 
   return std::max(56.0f,
                   kGutterLineNumberInset + digits_width + kGutterFoldGap +
                       kGutterFoldColumnWidth);
-}
-
-void DrawFoldGutterMarker(SDL_Renderer* renderer,
-                          SDL_Color glyph,
-                          SDL_Color background,
-                          SDL_Color border,
-                          const SDL_FRect& rect,
-                          bool collapsed) {
-  if (renderer == nullptr || rect.w <= 0.0f || rect.h <= 0.0f) {
-    return;
-  }
-  render::FillRect(renderer, rect, background);
-  render::OutlineRect(renderer, rect, border);
-
-  render::SetDrawColor(renderer, glyph);
-  const float thickness = std::max(2.0f, std::floor(rect.h * 0.18f));
-  const float mid_y = std::floor(rect.y + (rect.h - thickness) * 0.5f);
-  const SDL_FRect horizontal =
-      SDL_FRect{rect.x + 2.0f, mid_y, std::max(1.0f, rect.w - 4.0f), thickness};
-  render::FillRectInDrawColor(renderer, horizontal);
-  if (!collapsed) {
-    return;
-  }
-
-  const float mid_x = std::floor(rect.x + (rect.w - thickness) * 0.5f);
-  const SDL_FRect vertical =
-      SDL_FRect{mid_x, rect.y + 2.0f, thickness, std::max(1.0f, rect.h - 4.0f)};
-  render::FillRectInDrawColor(renderer, vertical);
 }
 
 }
@@ -542,19 +507,77 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
                                 bool show_line_numbers,
                                 std::span<const SelectionRange> explicit_search_matches,
                                 const std::optional<SelectionRange>& find_scope) const {
-  if (renderer == nullptr || rect.w <= 0.0f || rect.h <= 0.0f) {
+  if (renderer == nullptr) {
+    return;
+  }
+  RunRows(renderer,
+          RowsArgs{.text_renderer = text_renderer,
+                   .theme = theme,
+                   .viewport = viewport,
+                   .rect = rect,
+                   .draw_caret = draw_caret,
+                   .search_query = search_query,
+                   .active_search_match = active_search_match,
+                   .blame_overlay = blame_overlay,
+                   .diagnostics = diagnostics,
+                   .view_model = view_model,
+                   .bracket_match_highlight_enabled = bracket_match_highlight_enabled,
+                   .indent_guides_enabled = indent_guides_enabled,
+                   .render_whitespace_enabled = render_whitespace_enabled,
+                   .folding_model = folding_model,
+                   .welcome_view = welcome_view,
+                   .plugin_decorations = plugin_decorations,
+                   .show_line_numbers = show_line_numbers,
+                   .explicit_search_matches = explicit_search_matches,
+                   .find_scope = find_scope},
+          nullptr);
+}
+
+void EditorViewRenderer::FingerprintRows(const RowsArgs& args,
+                                         std::vector<EditorRowRecordFingerprint>& fingerprints) const {
+  fingerprints.clear();
+  RunRows(nullptr, args, &fingerprints);
+}
+
+void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
+                                 std::vector<EditorRowRecordFingerprint>* fingerprints) const {
+  const render::TextRenderer& text_renderer = args.text_renderer;
+  const render::Theme& theme = args.theme;
+  TextViewport& viewport = args.viewport;
+  const SDL_FRect& rect = args.rect;
+  const bool draw_caret = args.draw_caret;
+  const std::string_view search_query = args.search_query;
+  const std::optional<SelectionRange>& active_search_match = args.active_search_match;
+  const std::optional<EditorBlameOverlay>& blame_overlay = args.blame_overlay;
+  const std::span<const PublishedDiagnostic> diagnostics = args.diagnostics;
+  const EditorViewModel* view_model = args.view_model;
+  const bool bracket_match_highlight_enabled = args.bracket_match_highlight_enabled;
+  const bool indent_guides_enabled = args.indent_guides_enabled;
+  const bool render_whitespace_enabled = args.render_whitespace_enabled;
+  const FoldingModel* folding_model = args.folding_model;
+  const WelcomeViewModel* welcome_view = args.welcome_view;
+  const FileDecorations* plugin_decorations = args.plugin_decorations;
+  const bool show_line_numbers = args.show_line_numbers;
+  const std::span<const SelectionRange> explicit_search_matches = args.explicit_search_matches;
+  const std::optional<SelectionRange>& find_scope = args.find_scope;
+  const bool painting = renderer != nullptr;
+  if ((!painting && fingerprints == nullptr) || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
 
   util::PerformanceTrace::Scope trace_scope("EditorViewRenderer::Render");
-  render::SetDrawColor(renderer, theme.editor_background);
-  render::FillRectInDrawColor(renderer, rect);
+  if (painting) {
+    render::SetDrawColor(renderer, theme.editor_background);
+    render::FillRectInDrawColor(renderer, rect);
+  }
 
   if (viewport.is_placeholder()) {
-    if (welcome_view != nullptr) {
-      DrawWelcomeView(renderer, text_renderer, theme, rect, *welcome_view);
+    if (painting) {
+      if (welcome_view != nullptr) {
+        DrawWelcomeView(renderer, text_renderer, theme, rect, *welcome_view);
+      }
+      viewport.SetViewportSize(1, 1);
     }
-    viewport.SetViewportSize(1, 1);
     return;
   }
 
@@ -562,21 +585,23 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
   if (bracket_match_highlight_enabled) {
     bracket_match_pair = BracketMatch(viewport);
   }
-  last_bracket_match_pair_ = bracket_match_pair;
+  if (painting) {
+    last_bracket_match_pair_ = bracket_match_pair;
+  }
 
   const std::size_t sticky_row_count =
       view_model != nullptr ? view_model->sticky_lines.size() : 0;
   const EditorViewMetrics metrics =
       ComputeMetrics(text_renderer, viewport, rect, sticky_row_count, show_line_numbers);
   const SDL_FRect gutter = SDL_FRect{rect.x, rect.y, metrics.gutter_width, rect.h};
-  render::SetDrawColor(renderer, theme.gutter_background);
-  render::FillRectInDrawColor(renderer, gutter);
-  const SDL_FRect gutter_divider =
-      SDL_FRect{gutter.x + gutter.w - 1.0f, gutter.y, 1.0f, gutter.h};
-  render::SetDrawColor(renderer, theme.border);
-  render::FillRectInDrawColor(renderer, gutter_divider);
-
-  viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
+  if (painting) {
+    render::SetDrawColor(renderer, theme.gutter_background);
+    render::FillRectInDrawColor(renderer, gutter);
+    const SDL_FRect gutter_divider = SDL_FRect{gutter.x + gutter.w - 1.0f, gutter.y, 1.0f, gutter.h};
+    render::SetDrawColor(renderer, theme.border);
+    render::FillRectInDrawColor(renderer, gutter_divider);
+    viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
+  }
 
   const auto& lines = viewport.lines();
   const std::size_t scroll_line = viewport.scroll_line();
@@ -595,8 +620,10 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
   std::size_t blame_index = 0;
   std::size_t secondary_caret_index = 0;
   std::string& lowered_line_scratch = lowered_line_scratch_;
-  last_fold_gutter_marks_.clear();
-  if (view_model != nullptr) {
+  if (painting) {
+    last_fold_gutter_marks_.clear();
+  }
+  if (painting && view_model != nullptr) {
     last_fold_gutter_marks_.insert(last_fold_gutter_marks_.end(),
                                    view_model->fold_gutter_marks.begin(),
                                    view_model->fold_gutter_marks.end());
@@ -640,7 +667,7 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
       .folding_model = folding_model,
       .show_line_numbers = show_line_numbers,
   };
-  if (metrics.sticky_scroll_rows > 0 && view_model != nullptr &&
+  if (painting && metrics.sticky_scroll_rows > 0 && view_model != nullptr &&
       !view_model->sticky_lines.empty()) {
     RenderStickyRows(frame, view_model->sticky_lines);
   }
@@ -654,7 +681,7 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
   const float char_width_px = text_renderer.CharWidth();
   WhitespaceWalkCursor whitespace_cursor;
   std::optional<SDL_Rect> row_clip;
-  if (SDL_RenderClipEnabled(renderer)) {
+  if (painting && SDL_RenderClipEnabled(renderer)) {
     SDL_Rect clip{};
     if (SDL_GetRenderClipRect(renderer, &clip)) {
       row_clip = clip;
@@ -976,7 +1003,14 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
       util::PerformanceTrace::Scope token_scope("EditorViewRenderer::Render::HighlightedLineTokens");
       token_kinds = &viewport.HighlightedLineTokens(line_index);
     }
-    DecoratedTextRow& row_desc = scratch_row_;
+    EditorRowRecord& record = scratch_record_;
+    record.Clear();
+    record.y = y;
+    record.line_height = metrics.line_height;
+    record.gutter_x = gutter.x;
+    record.gutter_width = gutter.w;
+    record.on_current_line = selected;
+    DecoratedTextRow& row_desc = record.text;
     RowDecorationInput row_input;
     row_input.text_x = row_text_x;
     row_input.y = y;
@@ -1023,23 +1057,17 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
       util::PerformanceTrace::Scope build_scope("EditorViewRenderer::Render::BuildDecoratedRow");
       BuildDecoratedRow(row_desc, row_input);
     }
-    {
-      util::PerformanceTrace::Scope row_render_scope("EditorViewRenderer::Render::DecoratedRow");
-      kDecoratedRowRenderer.RenderRow(renderer, text_renderer, row_desc);
-    }
     if (IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
       if (const auto severity = HighestDiagnosticSeverityForLine(diagnostics, line_index);
           severity.has_value()) {
-        DrawDiagnosticGutterMarker(renderer, theme, gutter.x, y, gutter.w, metrics.line_height,
-                                   *severity);
+        record.diagnostic_marker = *severity;
       }
     }
     if (plugin_decorations != nullptr && IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
       const std::span<const GutterMarkDecoration> marks =
           plugin_decorations->GutterMarksForLine(static_cast<std::uint32_t>(line_index));
       if (!marks.empty()) {
-        GutterIconRegistry::Draw(renderer, marks.front().shape, marks.front().color, gutter.x, y,
-                                 gutter.w, metrics.line_height);
+        record.plugin_mark = EditorRowRecord::PluginMark{.shape = marks.front().shape, .color = marks.front().color};
       }
     }
     if (breakpoint_gutter_marks != nullptr &&
@@ -1052,40 +1080,36 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
                                            : bp_mark.has_condition
                                                ? BreakpointGutterKind::Conditional
                                                : BreakpointGutterKind::Plain;
-      DrawBreakpointGutterMarker(renderer, theme, gutter.x, y, gutter.w, metrics.line_height,
-                                 bp_mark.verified, bp_kind, bp_mark.enabled);
+      record.breakpoint =
+          EditorRowRecord::Breakpoint{.verified = bp_mark.verified, .kind = bp_kind, .enabled = bp_mark.enabled};
       ++breakpoint_gutter_mark_index;
     }
     if (is_execution_line && IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
-      DrawExecutionLineGutterMarker(renderer, theme, gutter.x, y, gutter.w, metrics.line_height);
+      record.execution_marker = true;
     }
     if (fold_gutter_marks != nullptr && fold_gutter_mark_index < fold_gutter_marks->size() &&
         (*fold_gutter_marks)[fold_gutter_mark_index].visual_row_index == visual_row_index) {
-      DrawFoldGutterMarker(renderer,
-                           selected ? theme.current_line_number : theme.line_number,
-                           theme.row_highlight, theme.border,
-                           FoldGutterMarkerRect(gutter.x, gutter.w, y, metrics.line_height),
-                           (*fold_gutter_marks)[fold_gutter_mark_index].collapsed);
+      record.fold = EditorRowRecord::Fold{.rect = FoldGutterMarkerRect(gutter.x, gutter.w, y, metrics.line_height),
+                                          .collapsed = (*fold_gutter_marks)[fold_gutter_mark_index].collapsed};
       ++fold_gutter_mark_index;
     }
     if (IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
       const auto [end, _] = std::to_chars(line_number_buf, line_number_buf + sizeof(line_number_buf),
                                           line_index + 1);
-      GutterNumber& number = gutter_number_scratch_.emplace_back();
+      record.number = EditorRowRecord::Number{};
+      EditorRowRecord::Number& number = *record.number;
       number.x = gutter.x + kGutterLineNumberInset;
-      number.y = y;
-      number.color = selected ? theme.current_line_number : theme.line_number;
-      number.text.assign(line_number_buf, end);
+      number.length = static_cast<std::uint8_t>(end - line_number_buf);
+      std::copy(line_number_buf, end, number.digits.begin());
     }
 
     if (draw_caret && selected && row_caret.visible) {
       const float caret_x = row_text_x + static_cast<float>(row_caret.column) * char_width_px +
                             inlay_shift_px(row_visual_origin + row_caret.column);
-      DrawCaret(renderer, caret_x, y, metrics.line_height, theme.cursor);
+      record.caret_x = caret_x;
       if (view_model != nullptr && view_model->ghost_text_tail.has_value() &&
           view_model->ghost_text_tail->visual_row == visual_row_index) {
-        text_renderer.DrawString(renderer, caret_x, y, theme.text_muted,
-                                 view_model->ghost_text_tail->text);
+        record.ghost_text = view_model->ghost_text_tail->text;
       }
     }
 
@@ -1129,7 +1153,7 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
         const float caret_x =
             row_text_x + static_cast<float>(visual_column - row_start_visual_sc) * char_width_px +
             inlay_shift_px(visual_column);
-        DrawCaret(renderer, caret_x, y, metrics.line_height, theme.cursor);
+        record.secondary_caret_xs.push_back(caret_x);
       }
     }
 
@@ -1152,17 +1176,17 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
                                    metrics.line_height, right_limit, eol_decoration_scratch_);
         for (const EolDecorationSegment& seg : eol_decoration_scratch_) {
           if (seg.kind == EolDecorationSegment::Kind::CodeLens) {
-            text_renderer.DrawString(renderer, seg.rect.x, seg.rect.y, theme.accent,
-                                     code_lenses[seg.index].text);
+            record.trailing_texts.push_back(EditorRowRecord::TrailingText{
+                .x = seg.rect.x, .y = seg.rect.y, .foreground = theme.accent, .text = code_lenses[seg.index].text});
           } else {
             const InlineTextDecoration& inl = inline_texts[seg.index];
-            const SDL_Color fg = inl.color.a != 0 ? inl.color : theme.text_disabled;
-            if (inl.background.a != 0) {
-              text_renderer.DrawStringOn(renderer, seg.rect.x, seg.rect.y, fg, inl.background,
-                                         inl.text);
-            } else {
-              text_renderer.DrawString(renderer, seg.rect.x, seg.rect.y, fg, inl.text);
-            }
+            record.trailing_texts.push_back(EditorRowRecord::TrailingText{
+                .x = seg.rect.x,
+                .y = seg.rect.y,
+                .foreground = inl.color.a != 0 ? inl.color : theme.text_disabled,
+                .background = inl.background,
+                .on_background = inl.background.a != 0,
+                .text = inl.text});
           }
         }
       }
@@ -1175,19 +1199,25 @@ void EditorViewRenderer::Render(SDL_Renderer* renderer,
       }
       if (blame_index < blame_overlay->lines.size() &&
           blame_overlay->lines[blame_index].line_index == line_index) {
-        text_renderer.DrawStringOn(renderer, blame_overlay->lines[blame_index].rect.x,
-                                   blame_overlay->lines[blame_index].rect.y, theme.text_disabled,
-                                   row_background,
-                                   blame_overlay->lines[blame_index].text);
+        record.blame = EditorRowRecord::Blame{.x = blame_overlay->lines[blame_index].rect.x,
+                                              .y = blame_overlay->lines[blame_index].rect.y,
+                                              .background = row_background,
+                                              .text = blame_overlay->lines[blame_index].text};
       }
+    }
+    if (fingerprints != nullptr) {
+      fingerprints->push_back(FingerprintOf(record));
+    }
+    if (painting) {
+      DrawEditorRowRecord(renderer, text_renderer, theme, record, gutter_number_scratch_);
     }
   }
 
-  if (!gutter_number_scratch_.empty()) {
+  if (painting && !gutter_number_scratch_.empty()) {
     util::PerformanceTrace::Scope gutter_scope("EditorViewRenderer::Render::GutterNumbers");
     gutter_number_run_scratch_.clear();
     gutter_number_run_scratch_.reserve(gutter_number_scratch_.size());
-    for (const GutterNumber& number : gutter_number_scratch_) {
+    for (const EditorGutterNumber& number : gutter_number_scratch_) {
       gutter_number_run_scratch_.push_back(render::TextRun{
           .x = number.x,
           .y = number.y,

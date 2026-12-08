@@ -86,6 +86,8 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckHintSegmentsUseTheSharedSeparator", CheckHintSegmentsUseTheSharedSeparator},
       {"CheckSideNamesAreLocalAndRemote", CheckSideNamesAreLocalAndRemote},
       {"CheckDerivedSurfacePaintReadsOnlyItsSnapshot", CheckDerivedSurfacePaintReadsOnlyItsSnapshot},
+      {"CheckEditorRowDrawReadsOnlyItsRecord", CheckEditorRowDrawReadsOnlyItsRecord},
+      {"CheckDrawPrimitivesConsultTheDrawRecorder", CheckDrawPrimitivesConsultTheDrawRecorder},
       {"CheckMenuItemTextResolutionIsAllocationFree",
        CheckMenuItemTextResolutionIsAllocationFree},
       {"CheckRenderViewModelsOwnProjectState", CheckRenderViewModelsOwnProjectState},

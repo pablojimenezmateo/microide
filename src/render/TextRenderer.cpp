@@ -1,5 +1,6 @@
 #include "render/TextRenderer.h"
 
+#include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
 
 #include <algorithm>
@@ -226,6 +227,11 @@ void TextRenderer::DrawString(SDL_Renderer* renderer,
   if (renderer == nullptr || text.empty()) {
     return;
   }
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->Text(renderer, DrawRecorder::Op::Text,
+                   {.x = x, .y = y, .width = MeasureWidth(text), .color = color, .text = text});
+    return;
+  }
   ValidateCaches();
   if (PaintOverrunRecordingEnabled()) {
     NotePaint(renderer, SDL_FRect{x, y, MeasureWidth(text), LineHeight()});
@@ -249,6 +255,17 @@ void TextRenderer::DrawRuns(SDL_Renderer* renderer, const TextRun* runs,
   if (renderer == nullptr || runs == nullptr || count == 0) {
     return;
   }
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    for (std::size_t i = 0; i < count; ++i) {
+      recorder->Text(renderer, DrawRecorder::Op::Text,
+                     {.x = runs[i].x,
+                      .y = runs[i].y,
+                      .width = MeasureWidth(runs[i].text),
+                      .color = runs[i].color,
+                      .text = runs[i].text});
+    }
+    return;
+  }
   ValidateCaches();
   NoteRuns(renderer, runs, count);
   backend_->DrawRuns(renderer, texture_cache_, runs, count);
@@ -257,6 +274,17 @@ void TextRenderer::DrawRuns(SDL_Renderer* renderer, const TextRun* runs,
 void TextRenderer::DrawEphemeralRuns(SDL_Renderer* renderer, const TextRun* runs,
                                      std::size_t count) const {
   if (renderer == nullptr || runs == nullptr || count == 0) {
+    return;
+  }
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    for (std::size_t i = 0; i < count; ++i) {
+      recorder->Text(renderer, DrawRecorder::Op::Text,
+                     {.x = runs[i].x,
+                      .y = runs[i].y,
+                      .width = MeasureWidth(runs[i].text),
+                      .color = runs[i].color,
+                      .text = runs[i].text});
+    }
     return;
   }
   ValidateCaches();
@@ -271,6 +299,16 @@ void TextRenderer::DrawStringOn(SDL_Renderer* renderer,
                                 SDL_Color background,
                                 std::string_view text) const {
   if (renderer == nullptr || text.empty()) {
+    return;
+  }
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->Text(renderer, DrawRecorder::Op::TextOn,
+                   {.x = x,
+                    .y = y,
+                    .width = MeasureWidth(text),
+                    .color = color,
+                    .background = background,
+                    .text = text});
     return;
   }
   ValidateCaches();

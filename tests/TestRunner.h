@@ -16,6 +16,7 @@ struct TestSuiteConfig {
   std::function<void()> install_process_hooks;
   std::function<std::optional<std::string>()> set_up;
   std::function<void()> tear_down;
+  std::function<std::optional<std::string>()> after_each_test;
 };
 
 int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config);

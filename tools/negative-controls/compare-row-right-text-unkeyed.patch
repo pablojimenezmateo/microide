@@ -1,0 +1,13 @@
+diff --git a/src/workspace/render/CompareRowUnits.cpp b/src/workspace/render/CompareRowUnits.cpp
+index 13235e2cf..5e4331b76 100644
+--- a/src/workspace/render/CompareRowUnits.cpp
++++ b/src/workspace/render/CompareRowUnits.cpp
+@@ -155,7 +155,7 @@ void AppendCompareRowUnits(const CompareTabState& compare, const CompareRowGeome
+         content = Mix(content, (in_change ? 1u : 0u) | (first_of_change ? 2u : 0u));
+         content = Mix(Mix(content, model.left_moved ? 1u : 2u), model.right_moved ? 1u : 2u);
+         content = MixText(content, model.left_text, long_line_stand_in);
+-        content = MixText(content, model.right_text, long_line_stand_in);
++        (void)long_line_stand_in;
+         content = MixSpans(content, model.left_changed_spans);
+         content = MixSpans(content, model.right_changed_spans);
+         content = MixTokens(content, CompareRowLeftTokens(compare, model));

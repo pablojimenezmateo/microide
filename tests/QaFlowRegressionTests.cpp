@@ -39,6 +39,7 @@
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/render/CompareRowUnits.h"
 #include "workspace/render/EditorRowUnits.h"
+#include "workspace/render/RowKeyVerification.h"
 #include "workspace/render/SidebarModeRowPaint.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
@@ -3209,6 +3210,223 @@ void TestChromeDamageFollowsEveryStateTransition() {
         }
       }
       walk.ExpectDerivedDamageAlone(step, op);
+    }
+  }
+}
+
+void TestAKeystrokeDamagesItsRowNotTheScrollbarOrThePane() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::string content;
+  for (int i = 0; i < 400; ++i) {
+    content += "void function_" + std::to_string(i) + "() {\n  int value = " + std::to_string(i) + ";\n}\n";
+  }
+  FlowFixture fixture("long.cpp", content);
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  viewport.MoveCursorTo(7, 2, false);
+  workspace::RenderInvalidation full;
+  full.full = true;
+  fixture.ExpectFresh(full, "the long file, painted in full");
+  const workspace::RowKeyVerificationCounts rows_before = workspace::RowKeyVerificationTotals();
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("y")}), "a first keystroke");
+  Expect(!workspace::RowKeyVerificationEnabled() ||
+             workspace::RowKeyVerificationTotals().rows_checked > rows_before.rows_checked,
+         "a prepared frame compares its rows' keys with their records");
+  const float line_height = TestAccess::TextLineHeight(fixture.shell);
+  for (int keystroke = 0; keystroke < 3; ++keystroke) {
+    fixture.PinCaret();
+    const workspace::RenderInvalidation typed = DispatchEvents(fixture.shell, {TextInputEvent("x")});
+    const workspace::RenderInvalidation damage =
+        FrameDamage(fixture.shell, fixture.canvas, fixture.width, fixture.height, typed);
+    Expect(!damage.full && !damage.rects.empty(), "a keystroke repaints part of the window");
+    std::vector<SDL_FRect> rects(damage.rects.begin(), damage.rects.end());
+    for (const SDL_FRect& rect : rects) {
+      Expect(rect.h <= 2.0f * line_height,
+             "a keystroke on one line damages nothing taller than a row, not " + std::to_string(rect.x) + "," +
+                 std::to_string(rect.y) + " " + std::to_string(rect.w) + "x" + std::to_string(rect.h));
+    }
+    const app::DirtyRegionAnalysis analysis = app::AnalyzeDirtyRegions(
+        rects, fixture.shell.PartialRedrawClipPadding(), fixture.width, fixture.height);
+    Expect(analysis.coverage < 0.05f,
+           "a keystroke's clips cover a row and a status segment, not " + std::to_string(analysis.coverage * 100.0f) +
+               "% of the window");
+    fixture.ExpectFresh(damage, "the keystroke's row");
+  }
+}
+
+void TestTheOverviewRulerFollowsWhatItMarks() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::string content;
+  for (int i = 0; i < 300; ++i) {
+    content += "void function_" + std::to_string(i) + "() {\n  int value = " + std::to_string(i) +
+               ";  // a line long enough to wrap when the pane wraps its lines at the window's width, twice over\n}\n";
+  }
+  FlowFixture fixture("ruler.cpp", content);
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  workspace::RenderInvalidation full;
+  full.full = true;
+  fixture.ExpectFresh(full, "the long file, painted in full");
+  const auto frame_only = [&](const std::string& what) {
+    workspace::RenderInvalidation frame = fixture.shell.ConsumePendingRenderInvalidation();
+    frame.frame = true;
+    frame.full = false;
+    frame.rects.clear();
+    fixture.ExpectFresh(frame, what);
+  };
+  const auto publish = [&](std::size_t line) {
+    (void)TestAccess::PublishDiagnostics(
+        fixture.shell, "qa", fixture.file,
+        {editor::Diagnostic{.range = editor::SelectionRange{.start = {.line = line, .column = 2},
+                                                            .end = {.line = line, .column = 5}},
+                            .severity = editor::DiagnosticSeverity::Error,
+                            .message = "marked"}});
+  };
+  publish(700);
+  frame_only("a diagnostic far below the window marks the ruler");
+  publish(400);
+  frame_only("the diagnostic moved to another line");
+
+  viewport.MoveCursorTo(3, 0, false);
+  frame_only("the caret moved");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "toggle-fold"), "a fold collapses");
+  frame_only("a collapsed fold shifts every marker below it");
+  (void)DispatchEvents(fixture.shell, {TextInputEvent("x")});
+  frame_only("a keystroke with a fold collapsed");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.view.overview_ruler.enabled false"),
+         "the ruler turns off");
+  frame_only("the ruler turned off");
+}
+
+void TestTheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  const std::string long_tail(260, 'w');
+  std::string content;
+  for (int i = 0; i < 70; ++i) {
+    content += "int line_" + std::to_string(i) + " = 0;" + (i == 60 ? " // " + long_tail : std::string()) + "\n";
+  }
+  FlowFixture fixture("shift.cpp", content);
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "wrap"), "soft wrap turns on");
+  (void)TestAccess::PublishDiagnostics(
+      fixture.shell, "qa", fixture.file,
+      {editor::Diagnostic{.range = editor::SelectionRange{.start = {.line = 30, .column = 2},
+                                                          .end = {.line = 30, .column = 5}},
+                          .severity = editor::DiagnosticSeverity::Error,
+                          .message = "marked"}});
+  workspace::RenderInvalidation full;
+  full.full = true;
+  fixture.ExpectFresh(full, "the wrapped file with one marked line");
+  const std::size_t rows_before = viewport.visual_line_count();
+  const std::size_t marked_row_before = viewport.VisualRowForLine(30);
+
+  viewport.MoveCursorTo(2, 0, false);
+  (void)DispatchEvents(fixture.shell, {TextInputEvent(("// " + long_tail + " ").c_str())});
+  viewport.MoveCursorTo(60, 0, false);
+  viewport.MoveCursorTo(60, viewport.lines().LineLength(60), true);
+  (void)DispatchEvents(fixture.shell, {TextInputEvent("s")});
+  viewport.MoveCursorTo(0, 0, false);
+  Expect(viewport.visual_line_count() == rows_before && viewport.VisualRowForLine(30) != marked_row_before,
+         "the marked line moved down while the file kept its row count: rows " +
+             std::to_string(viewport.visual_line_count()) + " of " + std::to_string(rows_before) + ", marked row " +
+             std::to_string(viewport.VisualRowForLine(30)) + " from " + std::to_string(marked_row_before));
+  workspace::RenderInvalidation frame = fixture.shell.ConsumePendingRenderInvalidation();
+  frame.full = false;
+  frame.rects.clear();
+  frame.frame = true;
+  fixture.ExpectFresh(frame, "a marker whose row shifted while the row count stayed");
+}
+
+void TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  constexpr int kWidth = 900;
+  constexpr int kHeight = 420;
+  std::string body;
+  for (int i = 0; i < 60; ++i) {
+    body += "int value_" + std::to_string(i) + " = compute(" + std::to_string(i) + ");  // wide: \xe6\x97\xa5\xe6\x9c\xac\n";
+  }
+  for (const float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path root = temp_dir.path() / "project";
+    WriteFile(root / "scaled.cpp", body);
+    WorkspaceShell shell;
+    Expect(TestAccess::OpenProjectTab(shell, root, false, false), "the project should open");
+    TestAccess::SetWindowSize(shell, kWidth, kHeight);
+    TestAccess::OpenSingleEditorTab(shell, root / "scaled.cpp");
+    TestAccess::SetFocusEditor(shell);
+    SoftwareCanvas canvas{static_cast<int>(std::lround(kWidth * scale)),
+                          static_cast<int>(std::lround(kHeight * scale))};
+    Expect(SDL_SetRenderLogicalPresentation(canvas.renderer(), kWidth, kHeight, SDL_LOGICAL_PRESENTATION_STRETCH),
+           "the canvas should take the presentation");
+    shell.SetWindowPresentationState(WorkspaceShell::WindowPresentationState{
+        .logical_width = kWidth, .logical_height = kHeight, .scale_x = scale, .scale_y = scale});
+    const auto pin = [&] { TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+    pin();
+    shell.Render(canvas.renderer(), kWidth, kHeight);
+    (void)shell.ConsumePendingRenderInvalidation();
+    const render::TextClipPadding padding =
+        app::PadClipForPresentationScale(shell.PartialRedrawClipPadding(), scale, scale);
+    Expect(padding.top >= 1.0f && padding.bottom >= 1.0f,
+           "a row paints from one pixel above its unit: the clip padding is what repaints it");
+    app::DirtyRegionAnalysis analysis;
+    struct Step {
+      const char* what;
+      std::vector<SDL_Event> events;
+    };
+    const std::vector<Step> steps = {
+        {"a typed character", {TextInputEvent("x")}},
+        {"a second typed character", {TextInputEvent("y")}},
+        {"the caret moving right", {KeyDownEvent(SDLK_RIGHT, SDL_KMOD_NONE)}},
+        {"the caret moving down", {KeyDownEvent(SDLK_DOWN, SDL_KMOD_NONE)}},
+        {"a selection growing", {KeyDownEvent(SDLK_RIGHT, SDL_KMOD_SHIFT), KeyDownEvent(SDLK_RIGHT, SDL_KMOD_SHIFT)}},
+        {"a selection growing a line", {KeyDownEvent(SDLK_DOWN, SDL_KMOD_SHIFT)}},
+        {"the selection replaced", {TextInputEvent("z")}},
+        {"a new line", {KeyDownEvent(SDLK_RETURN, SDL_KMOD_NONE)}},
+        {"a deleted character", {KeyDownEvent(SDLK_BACKSPACE, SDL_KMOD_NONE)}},
+        {"the caret at the line's end", {KeyDownEvent(SDLK_END, SDL_KMOD_NONE)}},
+        {"a character after wide ones", {TextInputEvent("w")}},
+        {"a page down", {KeyDownEvent(SDLK_PAGEDOWN, SDL_KMOD_NONE)}},
+        {"a character after the scroll", {TextInputEvent("q")}},
+        {"an undo", {KeyDownEvent(SDLK_Z, SDL_KMOD_CTRL)}},
+    };
+    for (const Step& step : steps) {
+      workspace::RenderInvalidation redraw;
+      for (const SDL_Event& event : step.events) {
+        redraw.Merge(shell.HandleEvent(event).redraw);
+        redraw.Merge(shell.ConsumePendingRenderInvalidation());
+      }
+      pin();
+      const workspace::WorkspaceShell::FrameToken token = shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
+      redraw.Merge(shell.ConsumePendingRenderInvalidation());
+      const std::string at = std::string(step.what) + " at scale " + std::to_string(scale);
+      if (redraw.full) {
+        shell.RenderClip(token, canvas.renderer(), kWidth, kHeight);
+      } else {
+        Expect(!redraw.rects.empty(), at + " should damage something");
+        std::vector<SDL_FRect> rects(redraw.rects.begin(), redraw.rects.end());
+        app::AnalyzeDirtyRegions(rects, padding, kWidth, kHeight, SDL_FPoint{scale, scale}, analysis);
+        for (const SDL_Rect& merged : analysis.merged_clip_rects) {
+          const SDL_Rect clip = render::AlignClipToDevicePixels(canvas.renderer(), merged);
+          SDL_SetRenderClipRect(canvas.renderer(), &clip);
+          shell.RenderClip(token, canvas.renderer(), kWidth, kHeight, app::DeviceClipHint(clip, scale, scale));
+        }
+        SDL_SetRenderClipRect(canvas.renderer(), nullptr);
+      }
+      SDL_FlushRenderer(canvas.renderer());
+      SDL_Surface* retained = SDL_DuplicateSurface(canvas.surface());
+      pin();
+      shell.Render(canvas.renderer(), kWidth, kHeight);
+      (void)shell.ConsumePendingRenderInvalidation();
+      SDL_FlushRenderer(canvas.renderer());
+      const render::PixelDiffResult diff = DiffSurfaces(retained, canvas.surface());
+      SDL_DestroySurface(retained);
+      Expect(diff.identical(), at + " should paint what a full frame paints; " + DescribePixelDiff(diff));
     }
   }
 }
@@ -10574,7 +10792,14 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestMenuDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/ChromeDamageFollowsEveryStateTransition",
           TestChromeDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/AKeystrokeDamagesItsRowNotTheScrollbarOrThePane",
+          TestAKeystrokeDamagesItsRowNotTheScrollbarOrThePane);
+  AddTest(tests, "QaFlowRegression/TheOverviewRulerFollowsWhatItMarks", TestTheOverviewRulerFollowsWhatItMarks);
+  AddTest(tests, "QaFlowRegression/TheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount",
+          TestTheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount);
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
+  AddTest(tests, "QaFlowRegression/EditorEditsPaintWhatAFullFramePaintsAtEveryScale",
+          TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale);
   AddTest(tests, "QaFlowRegression/AnImePreeditRepaintsAsItChanges", TestAnImePreeditRepaintsAsItChanges);
   AddTest(tests, "QaFlowRegression/ADiagnosticInAnotherFileRepaintsNoEditorPane",
           TestADiagnosticInAnotherFileRepaintsNoEditorPane);

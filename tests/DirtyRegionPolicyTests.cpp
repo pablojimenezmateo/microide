@@ -128,6 +128,47 @@ void TestDirtyRegionsMergeTouchingRects() {
                    "merged clip rect should cover the touching rect pair");
 }
 
+void TestACrossingRowAndStripStayTwoClips() {
+  const SDL_FRect row{.x = 289.0f, .y = 202.0f, .w = 1631.0f, .h = 18.0f};
+  const SDL_FRect strip{.x = 1899.0f, .y = 88.0f, .w = 19.0f, .h = 800.0f};
+  const DirtyRegionAnalysis analysis = AnalyzeDirtyRegions({row, strip}, {}, 1920, 1080);
+  Expect(analysis.merged_clip_rects.size() == 2,
+         "a row and a strip that cross keep their own clips: their box is forty times what they damage");
+  std::uint64_t clipped = 0;
+  for (const SDL_Rect& clip : analysis.merged_clip_rects) {
+    clipped += static_cast<std::uint64_t>(clip.w) * static_cast<std::uint64_t>(clip.h);
+  }
+  Expect(clipped == 1631u * 18u + 19u * 800u, "the clips are the two rects: " + std::to_string(clipped));
+  Expect(analysis.coverage < 0.03f, "coverage is what is repainted: " + std::to_string(analysis.coverage));
+
+  const SDL_FRect below{.x = 289.0f, .y = 220.0f, .w = 1631.0f, .h = 18.0f};
+  const DirtyRegionAnalysis rows = AnalyzeDirtyRegions({row, below}, {}, 1920, 1080);
+  Expect(rows.merged_clip_rects.size() == 1, "rows that touch are still one clip");
+
+  const SDL_FRect near_corner{.x = 240.0f, .y = 150.0f, .w = 50.0f, .h = 52.0f};
+  const DirtyRegionAnalysis corner = AnalyzeDirtyRegions({row, near_corner}, {}, 1920, 1080);
+  Expect(corner.merged_clip_rects.size() == 2,
+         "a rect that only touches a wide row's corner does not drag the row's width down with it");
+
+  const SDL_FRect small_a{.x = 10.0f, .y = 10.0f, .w = 40.0f, .h = 40.0f};
+  const SDL_FRect small_b{.x = 50.0f, .y = 50.0f, .w = 40.0f, .h = 40.0f};
+  const DirtyRegionAnalysis small = AnalyzeDirtyRegions({small_a, small_b}, {}, 1920, 1080);
+  Expect(small.merged_clip_rects.size() == 1, "two small rects at a corner cost less as one clip than as two passes");
+}
+
+void TestAChainOfMergesSettlesWhateverTheOrder() {
+  std::vector<SDL_FRect> rows;
+  for (const int i : {7, 0, 3, 9, 1, 8, 2, 6, 4, 5}) {
+    rows.push_back(SDL_FRect{.x = 0.0f, .y = 20.0f * static_cast<float>(i), .w = 300.0f, .h = 20.0f});
+  }
+  const DirtyRegionAnalysis analysis = AnalyzeDirtyRegions(rows, {}, 400, 400);
+  Expect(analysis.merged_clip_rects.size() == 1, "ten stacked rows in any order are one clip");
+  if (!analysis.merged_clip_rects.empty()) {
+    ExpectRectEquals(analysis.merged_clip_rects.front(), SDL_Rect{.x = 0, .y = 0, .w = 300, .h = 200},
+                     "the clip is the stack");
+  }
+}
+
 void TestDirtyCoverageStaysBounded() {
   const DirtyRegionAnalysis analysis =
       AnalyzeDirtyRegions({SDL_FRect{.x = 0.0f, .y = 0.0f, .w = 100.0f, .h = 100.0f},
@@ -290,6 +331,8 @@ void RegisterDirtyRegionPolicyTests(std::vector<TestCase>& tests) {
           TestDirtyRegionsMergeOverlappingRects);
   AddTest(tests, "DirtyRegionPolicy/MergesTouchingRects",
           TestDirtyRegionsMergeTouchingRects);
+  AddTest(tests, "DirtyRegionPolicy/ACrossingRowAndStripStayTwoClips", TestACrossingRowAndStripStayTwoClips);
+  AddTest(tests, "DirtyRegionPolicy/AChainOfMergesSettlesWhateverTheOrder", TestAChainOfMergesSettlesWhateverTheOrder);
   AddTest(tests, "DirtyRegionPolicy/CoverageStaysBounded",
           TestDirtyCoverageStaysBounded);
   AddTest(tests, "DirtyRegionPolicy/PromotionUsesCoalescedClipCount",

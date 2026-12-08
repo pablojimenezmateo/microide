@@ -351,7 +351,10 @@ void TestAnIdleWaitIsAnsweredAtTheNextIdlePoint() {
   microide::workspace::WorkspaceContext context;
   context.current_project_state.root = "/tmp/proj";
   microide::workspace::ControlChannelService service;
-  service.Configure(context, microide::workspace::ControlChannelService::Operations{});
+  int frames_requested = 0;
+  microide::workspace::ControlChannelService::Operations operations;
+  operations.request_frame = [&frames_requested]() { ++frames_requested; };
+  service.Configure(context, std::move(operations));
   service.SetWakeChannel(0);
   Expect(service.Start("/tmp/proj"), "control service should start");
   const std::string socket_path =
@@ -398,6 +401,16 @@ void TestAnIdleWaitIsAnsweredAtTheNextIdlePoint() {
   service.ReleaseIdleWaiters();
   read_some(std::chrono::milliseconds(100));
   Expect(received.empty(), "and only once");
+
+  Expect(frames_requested == 0, "a plain idle wait asks for no frame");
+  const std::string verify = R"({"id":3,"query":"idle","args":{"wait":true,"verify":true}})" "\n";
+  ::send(fd, verify.data(), verify.size(), 0);
+  read_some(std::chrono::milliseconds(300));
+  Expect(frames_requested == 1 && received.empty(),
+         "an idle wait that verifies asks for a prepared frame, and still waits for the idle point: " + received);
+  service.ReleaseIdleWaiters();
+  read_some(std::chrono::seconds(3));
+  Expect(received.find("\"id\":3") != std::string::npos, "which answers it: " + received);
 
   ::close(fd);
   service.Stop();

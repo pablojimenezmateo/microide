@@ -2,9 +2,13 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "render/ColorMath.h"
@@ -63,6 +67,19 @@ struct Theme {
   SDL_Color debug_execution_line;
   SDL_Color debug_execution_arrow;
 };
+
+inline std::uint64_t ThemeToken(const Theme& theme) {
+  static_assert(std::is_trivially_copyable_v<Theme> && sizeof(Theme) % sizeof(SDL_Color) == 0);
+  std::uint64_t token = 0x243F6A8885A308D3ull;
+  const auto* bytes = reinterpret_cast<const unsigned char*>(&theme);
+  for (std::size_t at = 0; at < sizeof(Theme); at += sizeof(SDL_Color)) {
+    std::uint32_t color = 0;
+    std::memcpy(&color, bytes + at, sizeof(color));
+    token = (token ^ color) * 0x9E3779B97F4A7C15ull;
+    token ^= token >> 32;
+  }
+  return token;
+}
 
 Theme MakeDefaultTheme();
 Theme MakeLightTheme();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
 #include "render/Theme.h"
 
@@ -14,6 +15,10 @@ enum class CardStyle {
 };
 
 inline void SetDrawColor(SDL_Renderer* renderer, SDL_Color color) {
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->SetColor(color);
+    return;
+  }
   SDL_SetRenderDrawBlendMode(
       renderer, color.a == SDL_ALPHA_OPAQUE ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
   SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
@@ -21,6 +26,10 @@ inline void SetDrawColor(SDL_Renderer* renderer, SDL_Color color) {
 
 inline void FillRect(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr || rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->Rect(renderer, DrawRecorder::Op::Fill, rect, color);
     return;
   }
   NotePaint(renderer, rect);
@@ -32,17 +41,31 @@ inline void OutlineRect(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color
   if (renderer == nullptr || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->Rect(renderer, DrawRecorder::Op::Outline, rect, color);
+    return;
+  }
   NotePaint(renderer, rect);
   SetDrawColor(renderer, color);
   SDL_RenderRect(renderer, &rect);
 }
 
 inline void FillRectInDrawColor(SDL_Renderer* renderer, const SDL_FRect& rect) {
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->RectInDrawColor(renderer, DrawRecorder::Op::Fill, rect);
+    return;
+  }
   NotePaint(renderer, rect);
   SDL_RenderFillRect(renderer, &rect);
 }
 
 inline void FillRectsInDrawColor(SDL_Renderer* renderer, const SDL_FRect* rects, int count) {
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    for (int i = 0; i < count; ++i) {
+      recorder->RectInDrawColor(renderer, DrawRecorder::Op::Fill, rects[i]);
+    }
+    return;
+  }
   if (PaintOverrunRecordingEnabled()) {
     for (int i = 0; i < count; ++i) {
       NotePaint(renderer, rects[i]);
@@ -52,6 +75,10 @@ inline void FillRectsInDrawColor(SDL_Renderer* renderer, const SDL_FRect* rects,
 }
 
 inline void OutlineRectInDrawColor(SDL_Renderer* renderer, const SDL_FRect& rect) {
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->RectInDrawColor(renderer, DrawRecorder::Op::Outline, rect);
+    return;
+  }
   NotePaint(renderer, rect);
   SDL_RenderRect(renderer, &rect);
 }
@@ -72,6 +99,11 @@ inline SDL_FRect BoundsOf(int count, PointOf&& point_of) {
 }
 
 inline void DrawPolyline(SDL_Renderer* renderer, const SDL_FPoint* points, int count) {
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->Shape(renderer, DrawRecorder::Op::Polyline, BoundsOf(count, [points](int i) { return points[i]; }),
+                    DrawContentHash(points, sizeof(SDL_FPoint) * static_cast<std::size_t>(std::max(count, 0))));
+    return;
+  }
   if (PaintOverrunRecordingEnabled()) {
     NotePaint(renderer, BoundsOf(count, [points](int i) { return points[i]; }));
   }
@@ -80,6 +112,16 @@ inline void DrawPolyline(SDL_Renderer* renderer, const SDL_FPoint* points, int c
 
 inline void DrawGeometry(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Vertex* vertices, int vertex_count,
                          const int* indices, int index_count) {
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    std::uint64_t content = static_cast<std::uint64_t>(vertex_count);
+    for (int i = 0; i < vertex_count; ++i) {
+      content = content * 0x9E3779B97F4A7C15ull + DrawContentHash(&vertices[i].position, sizeof(SDL_FPoint));
+      content = content * 0x9E3779B97F4A7C15ull + DrawContentHash(&vertices[i].color, sizeof(SDL_FColor));
+    }
+    recorder->Shape(renderer, DrawRecorder::Op::Geometry, BoundsOf(vertex_count, [vertices](int i) { return vertices[i].position; }),
+                    content);
+    return;
+  }
   if (PaintOverrunRecordingEnabled()) {
     NotePaint(renderer, BoundsOf(vertex_count, [vertices](int i) { return vertices[i].position; }));
   }
@@ -88,6 +130,10 @@ inline void DrawGeometry(SDL_Renderer* renderer, SDL_Texture* texture, const SDL
 
 inline void DrawTexture(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_FRect* source,
                         const SDL_FRect& destination) {
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->Shape(renderer, DrawRecorder::Op::Texture, destination, 0);
+    return;
+  }
   NotePaint(renderer, destination);
   SDL_RenderTexture(renderer, texture, source, &destination);
 }

@@ -60,6 +60,22 @@ was paint no one saw.
   checks the function bodies, the types they are handed, and every shell member
   they call, transitively). Key a snapshot struct with a `FingerprintOf` over a
   structured binding, so a field added to it does not compile until it is folded.
+- **An editor row is a record.** `EditorViewRenderer::RunRows` builds each row into an
+  `editor::EditorRowRecord` and `DrawEditorRowRecord` draws it; the draw reaches no
+  viewport, document, store or service (`CheckEditorRowDrawReadsOnlyItsRecord`). The
+  row's damage key is still an enumerated fold (`EditorRowUnits`), so in verify mode
+  (`microide_tests`, the QA redraw verifier) prep also fingerprints every record
+  through the same builder and reports a record that changed under an unchanged key
+  (`RowKeyVerification`, `QA-STALE-KEY`). A new thing a row draws goes into the
+  record and its `FingerprintOf`; the check then says which key input is missing.
+- **Changed draws lie inside the frame's damage.** In verify mode prep runs each
+  editor, compare and merge pane's paint under a `render::DrawRecorder`, which keeps
+  every primitive draw (hash and clipped extent) instead of calling SDL, and
+  `CheckChangedDrawsAreDamaged` requires each draw that came or went since the last
+  frame to be covered by the derived damage. A draw primitive consults the recorder
+  first (`CheckDrawPrimitivesConsultTheDrawRecorder`); a paint function a pane runs
+  under it must be safe to run twice. `MICROIDE_DESCRIBE_STALE_KEYS=1` adds what each
+  reported draw was.
 - **Floating chrome is a display list.** The hover, signature and tooltip cards and
   a single-line field's selection, IME preedit and caret are `CardPaint`s
   (`render/HoverCardPaint.h`) laid out whole at prep -- frame, fills, placed and
@@ -109,6 +125,17 @@ was paint no one saw.
   a steady frame allocates nothing (`tools/run-checks.sh perf-tests`).
 - **Coalescing:** a surface damages at most `kSeparateRectsPerSurface` rects; past
   that the nearest pair merges. The window chrome commits `Coalesce::Apart`.
+- **Clips merge only when the merge is cheap.** `AnalyzeDirtyRegions` joins two
+  clips that overlap or touch when their bounding box adds little that neither
+  damaged (`kMergeUndamagedPixelBudget`, or a quarter of what they damage). A row
+  and a scrollbar strip that cross stay two clips: their box is the whole pane.
+  Clips may overlap; a clip pass repaints its base, so painting a pixel twice is
+  the same pixel.
+- **Key a unit on what it paints, not on a revision that moves with every edit.**
+  `FoldingModel::revision()` bumps on each re-resolve; the scrollbar and overview
+  ruler keyed on it repainted on every keystroke
+  (`QaFlowRegression/AKeystrokeDamagesItsRowNotTheScrollbarOrThePane`). Key on the
+  mapping the unit reads (`OverviewRowMappingKey`).
 - **Settled frames derive nothing.** `QaFlowRegression/ASettledFrameDerivesNoDamage`
   prepares each state twice: damage on the second prepare is a key that moves every
   frame (CPU) or a phase that changed state after a surface had committed (a stale

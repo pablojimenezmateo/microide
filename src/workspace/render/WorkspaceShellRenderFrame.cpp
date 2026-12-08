@@ -52,6 +52,7 @@
 #include "workspace/WorkspaceTextSearch.h"
 #include "workspace/git/MergeResultValidation.h"
 #include "workspace/MergeWrapRows.h"
+#include "render/DrawRecorder.h"
 #include "render/ScopedRenderClip.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/WorkspaceUiText.h"
@@ -123,37 +124,23 @@ int OverviewSeverityPriority(editor::DiagnosticSeverity severity) {
   }
 }
 
-struct EditorOverviewSignature {
-  const void* viewport = nullptr;
-  std::size_t line_count = 0;
-  bool dirty = false;
-  std::uint64_t diag_revision = 0;
-  int diag_min_severity = 0;
-  bool search_active = false;
-  std::uint64_t search_revision = 0;
-  std::size_t search_selected = 0;
-  std::size_t search_count = 0;
-  std::uint64_t theme_token = 0;
-  std::size_t fold_revision = 0;
-  bool operator==(const EditorOverviewSignature&) const = default;
-};
+std::uint64_t OverviewRowMappingKey(const editor::TextViewport& viewport) {
+  const editor::FoldingModel* folds = viewport.folding_model();
+  const bool rows_are_lines = !viewport.soft_wrap() && !(folds != nullptr && folds->has_any_collapsed_fold());
+  if (rows_are_lines) {
+    return 0;
+  }
+  return MixRowKey(MixRowKey(1, viewport.content_revision()), viewport.folding_revision());
+}
 
-struct EditorOverviewPaneCache {
-  EditorOverviewSignature sig;
-  SDL_FRect track{};
-  std::vector<overview::Marker> markers;
-};
-
-void DrawEditorOverviewRuler(SDL_Renderer* renderer, const render::Theme& theme,
-                             const editor::TextViewport& viewport,
-                             std::span<const editor::PublishedDiagnostic> diagnostics,
-                             std::uint64_t diagnostics_revision, editor::DiagnosticSeverity diag_min_severity,
-                             const BufferSearchState* search, const SDL_FRect& track,
-                             float pane_left, EditorOverviewPaneCache& cache,
-                             std::vector<overview::MarkerInput>& inputs,
-                             std::vector<std::uint32_t>& buckets, std::vector<SDL_Color>& palette) {
-  const SDL_FRect lane = overview::LaneRect(track, pane_left);
-  const SDL_FRect inner_lane = overview::LaneInnerRect(lane);
+void LayOutEditorOverviewMarkers(const render::Theme& theme, const editor::TextViewport& viewport,
+                                 std::span<const editor::PublishedDiagnostic> diagnostics,
+                                 std::uint64_t diagnostics_revision, editor::DiagnosticSeverity diag_min_severity,
+                                 const BufferSearchState* search, EditorBarsPaint& bars) {
+  thread_local std::vector<overview::MarkerInput> inputs;
+  thread_local std::vector<std::uint32_t> buckets;
+  thread_local std::vector<SDL_Color> palette;
+  const SDL_FRect inner_lane = overview::LaneInnerRect(bars.lane);
   const std::size_t total_rows = viewport.visual_line_count();
   const auto marker_row = [&viewport](std::size_t line) { return viewport.VisualRowForLine(line); };
 
@@ -164,7 +151,6 @@ void DrawEditorOverviewRuler(SDL_Renderer* renderer, const render::Theme& theme,
   EditorOverviewSignature sig;
   sig.viewport = &viewport;
   sig.line_count = total_rows;
-  sig.dirty = viewport.dirty();
   sig.diag_revision = diagnostics_revision;
   sig.diag_min_severity = static_cast<int>(diag_min_severity);
   sig.search_active = search_active;
@@ -172,9 +158,9 @@ void DrawEditorOverviewRuler(SDL_Renderer* renderer, const render::Theme& theme,
   sig.search_selected = buffer_search.selected_index;
   sig.search_count = buffer_search.matches.size();
   sig.theme_token = overview::ThemeMarkerToken(theme);
-  sig.fold_revision = viewport.folding_revision();
+  sig.row_mapping = OverviewRowMappingKey(viewport);
 
-  if (cache.sig != sig || !RectsEqual(cache.track, inner_lane)) {
+  if (!bars.markers_laid_out || bars.markers_signature != sig || !RectsEqual(bars.markers_lane, inner_lane)) {
     inputs.clear();
     {
       {
@@ -208,23 +194,51 @@ void DrawEditorOverviewRuler(SDL_Renderer* renderer, const render::Theme& theme,
             .priority = selected ? kOverviewPrioSearchActive : kOverviewPrioSearchMatch});
       }
     }
-    overview::ReduceMarkersInto(inner_lane, total_rows, inputs, buckets, palette, cache.markers);
-    cache.sig = sig;
-    cache.track = inner_lane;
+    overview::ReduceMarkersInto(inner_lane, total_rows, inputs, buckets, palette, bars.markers);
+    PaintFingerprint laid_out;
+    laid_out.Add(bars.markers.size());
+    for (const overview::Marker& marker : bars.markers) {
+      laid_out.Add(marker.rect).Add(marker.color);
+    }
+    bars.markers_fingerprint = laid_out.value();
+    bars.markers_signature = sig;
+    bars.markers_lane = inner_lane;
+    bars.markers_laid_out = true;
   }
-
-  overview::DrawLane(renderer, theme, lane, cache.markers);
 
   const int caret_row = static_cast<int>(viewport.cursor_visual_row());
-  const overview::MarkerInput caret_input{.start_row = caret_row,
-                                          .end_row = caret_row + 1,
-                                          .color = theme.cursor,
-                                          .priority = 0};
-  overview::Marker caret_marker;
-  if (overview::BuildMarker(inner_lane, total_rows, caret_input, caret_marker)) {
-    render::SetDrawColor(renderer, caret_marker.color);
-    render::FillRectInDrawColor(renderer, caret_marker.rect);
-  }
+  bars.caret_marker_shown = overview::BuildMarker(
+      inner_lane, total_rows,
+      overview::MarkerInput{.start_row = caret_row, .end_row = caret_row + 1, .color = theme.cursor, .priority = 0},
+      bars.caret_marker);
+}
+
+editor::EditorViewRenderer::RowsArgs EditorRowsArgsOf(const render::TextRenderer& text_renderer,
+                                                      const render::Theme& theme,
+                                                      const PreparedFrameState::EditorPanePaint& paint,
+                                                      bool draw_caret) {
+  static const std::optional<editor::EditorBlameOverlay> kNoBlame;
+  return editor::EditorViewRenderer::RowsArgs{
+      .text_renderer = text_renderer,
+      .theme = theme,
+      .viewport = *paint.viewport,
+      .rect = paint.rect,
+      .draw_caret = draw_caret,
+      .search_query = paint.search_query,
+      .active_search_match = paint.active_search_match,
+      .blame_overlay = paint.blame_source != nullptr ? *paint.blame_source : kNoBlame,
+      .diagnostics = paint.diagnostics,
+      .view_model = &paint.view_model,
+      .bracket_match_highlight_enabled = paint.bracket_match,
+      .indent_guides_enabled = paint.indent_guides,
+      .render_whitespace_enabled = paint.render_whitespace,
+      .folding_model = paint.folding,
+      .welcome_view = nullptr,
+      .plugin_decorations = paint.decorations,
+      .show_line_numbers = paint.line_numbers,
+      .explicit_search_matches = paint.explicit_search_matches,
+      .find_scope = paint.find_scope,
+  };
 }
 
 std::span<const editor::SelectionRange> BufferSearchHighlightFragments(
@@ -314,6 +328,22 @@ std::string_view WorkspaceShell::TruncateLabelView(std::string_view text, float 
   return text_renderer_.TruncateToWidthEphemeralView(text, max_width);
 }
 
+namespace {
+
+template <typename Paint>
+void RecordWhatPaintDraws(SDL_Renderer* renderer, std::uint64_t frame, const SDL_FRect& area, RecordedPaneDraws& pane,
+                          Paint&& paint) {
+  if (!RowKeyVerificationEnabled() || renderer == nullptr) {
+    return;
+  }
+  pane.frame = frame;
+  const render::DrawRecorder recorder(pane.draws, RowKeyVerificationDescribesDraws());
+  const render::ScopedRenderClip surface_clip(renderer, area);
+  paint();
+}
+
+}
+
 struct WorkspaceShell::FramePrepPass {
   SDL_Renderer* renderer = nullptr;
   int width = 0;
@@ -393,6 +423,22 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
   frame_state_.derived_damage.Commit(
       DerivedSurface::Chrome, [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
       DerivedDamage::Coalesce::Apart);
+  if (RowKeyVerificationEnabled()) {
+    const render::TextClipPadding padding = PartialRedrawClipPadding();
+    std::vector<SDL_FRect> clips;
+    for (const SDL_FRect& rect : pending_render_invalidation_.rects) {
+      clips.push_back(SDL_FRect{rect.x - padding.left, rect.y - padding.top, rect.w + padding.left + padding.right,
+                                rect.h + padding.top + padding.bottom});
+    }
+    for (std::size_t group = 0; group < frame_state_.recorded_pane_draws.size(); ++group) {
+      RecordedPaneDraws& pane = frame_state_.recorded_pane_draws[group];
+      if (pane.frame == prepared_frame_id_) {
+        char surface[] = "pane-0";
+        surface[sizeof(surface) - 2] = static_cast<char>('0' + group);
+        CheckChangedDrawsAreDamaged(surface, pending_render_invalidation_.full, clips, pane);
+      }
+    }
+  }
   FrameToken::VisibleLineRange visible_line_range{};
   if (auto* viewport = ActiveEditorViewport(); viewport != nullptr && !viewport->is_placeholder()) {
     visible_line_range.viewport = viewport;
@@ -984,7 +1030,8 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
       .Add(setting("editor.fold.enabled", true))
       .Add(setting("editor.fold.sticky_scroll.enabled", true))
       .Add(setting("editor.occurrences.enabled", true))
-      .Add(std::string_view(GetSettingValue("diagnostics.min_severity").value_or("hint")));
+      .Add(std::string_view(GetSettingValue("diagnostics.min_severity").value_or("hint")))
+      .Add(render::ThemeToken(theme_));
   const bool debug_enabled = DebugEnabled();
   const bool insets_possible = project_state.plugin_presentation_if_present() != nullptr;
   const BufferSearchState& buffer_search = project_state.overlay.workflow.buffer_search;
@@ -1212,6 +1259,7 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
                      EnsureCompareOverviewMarkers(theme_, inner_lane, marker_theme_token, compare);
                      return compare.scrollbar_marker_cache;
                    });
+  const bool compare_caret_drawn = focused && compare.right_view_active && prepared_frame_draw_editor_caret_;
   AppendCompareRowUnits(
       compare,
       CompareRowGeometry{.surface = area,
@@ -1223,11 +1271,15 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
           .surface_key = surface_key.value(),
           .bracket_pair = CompareBracketMatch(compare, setting("editor.brackets.match_highlight.enabled", true)),
           .blame = diff_paint.blame.has_value() ? &*diff_paint.blame : nullptr,
-          .caret_drawn = focused && compare.right_view_active && prepared_frame_draw_editor_caret_,
+          .caret_drawn = compare_caret_drawn,
           .diagnostics = diff_paint.diagnostics,
           .decorations = diff_paint.decorations,
       },
       units);
+  RecordWhatPaintDraws(pass.renderer, prepared_frame_id_, area, frame_state_.recorded_pane_draws[gi], [&]() {
+    RenderCompareSurface(pass.renderer, area, compare, compare_caret_drawn,
+                         CompareRenderProjectInputs{.paint = &diff_paint});
+  });
 }
 
 void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi,
@@ -1373,6 +1425,8 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
                                           .blame = diff_paint.blame.has_value() ? &*diff_paint.blame : nullptr,
                                           .extra_line_keys = conflict_lines},
                        frame_state_.editor_row_keys, units);
+  RecordWhatPaintDraws(pass.renderer, prepared_frame_id_, area, frame_state_.recorded_pane_draws[gi],
+                       [&]() { RenderMergeSurface(pass.renderer, area, merge, focused, diff_paint); });
 }
 
 void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi,
@@ -1404,9 +1458,13 @@ void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& p
   paint.line_numbers = setting("editor.line_numbers", true);
   paint.overview_ruler = setting("editor.view.overview_ruler.enabled", true);
   paint.diagnostics_min_severity = min_severity;
-  paint.vertical_bar_dragged =
+  paint.bars.vertical = false;
+  paint.bars.horizontal = false;
+  paint.bars.ruler = false;
+  paint.bars.caret_marker_shown = false;
+  paint.bars.vertical_dragged =
       pane.active && context_.interaction_state.drag_target == DragTarget::EditorVerticalScrollbar;
-  paint.horizontal_bar_dragged =
+  paint.bars.horizontal_dragged =
       pane.active && context_.interaction_state.drag_target == DragTarget::EditorHorizontalScrollbar;
   paint.drop_indicator.reset();
   if (pane.active && context_.interaction_state.text_dragging() && context_.interaction_state.text_drag_has_drop) {
@@ -1612,48 +1670,61 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .blame = paint.blame,
   };
   AppendEditorRowUnits(inputs, frame_state_.editor_row_keys, units);
+  if (RowKeyVerificationEnabled()) {
+    std::vector<editor::EditorRowRecordFingerprint>& records = frame_state_.editor_row_record_scratch;
+    editor_view_renderer_.FingerprintRows(EditorRowsArgsOf(editor_text_renderer_, theme_, paint, inputs.caret_drawn),
+                                          records);
+    std::vector<std::size_t>& lines = frame_state_.editor_row_line_scratch;
+    lines.clear();
+    for (std::size_t row = 0; row < frame_state_.editor_row_keys.size(); ++row) {
+      lines.push_back(viewport->WrappedVisualRowLayout(viewport->scroll_line() + row).line_index);
+    }
+    char surface[] = "editor-pane-0";
+    surface[sizeof(surface) - 2] = static_cast<char>('0' + gi);
+    CheckRowKeysAgainstRecords(surface, prepared_frame_id_, frame_state_.editor_row_keys, records, lines,
+                               frame_state_.editor_row_key_history[gi]);
+  }
+  RecordWhatPaintDraws(pass.renderer, prepared_frame_id_, paint.rect, frame_state_.recorded_pane_draws[gi],
+                       [&]() { PaintEditorPane(pass.renderer, gi, inputs.caret_drawn); });
   {
     const ScrollSurfaceLayout scroll = ComputeEditorScrollLayout(pane.rect, *viewport, metrics);
-    if (scroll.vertical_scrollbar.has_value()) {
-      const SDL_FRect& track = scroll.vertical_scrollbar->track;
-      const SDL_FRect lane = overview::LaneRect(track, pane.rect.x);
-      const float left = std::min(track.x, lane.x);
-      const float right = std::max(track.x + track.w, lane.x + lane.w);
-      const bool ruler = setting("editor.view.overview_ruler.enabled", true);
+    PreparedFrameState::EditorPanePaint& pane_paint = frame_state_.editor_pane_paint[gi];
+    EditorBarsPaint& bars = pane_paint.bars;
+    bars.vertical = scroll.vertical_scrollbar.has_value();
+    if (bars.vertical) {
+      bars.vertical_track = scroll.vertical_scrollbar->track;
+      bars.vertical_thumb = scroll.vertical_scrollbar->thumb;
+      bars.lane = overview::LaneRect(bars.vertical_track, pane.rect.x);
+      bars.ruler = pane_paint.overview_ruler;
+      if (bars.ruler) {
+        LayOutEditorOverviewMarkers(theme_, *viewport, pane_paint.diagnostics, pane_paint.diagnostics_revision,
+                                    pane_paint.diagnostics_min_severity, pane_paint.ruler_search, bars);
+      }
+      const float left = std::min(bars.vertical_track.x, bars.lane.x);
+      const float right = std::max(bars.vertical_track.x + bars.vertical_track.w, bars.lane.x + bars.lane.w);
       PaintFingerprint bar;
       bar.Add(pane_key.value())
-          .Add(track)
-          .Add(scroll.vertical_scrollbar->thumb)
-          .Add(pane.active && context_.interaction_state.drag_target == DragTarget::EditorVerticalScrollbar)
-          .Add(ruler)
-          .Add(frame_state_.editor_pane_paint[gi].diagnostics_revision)
-          .Add(frame_state_.editor_pane_paint[gi].diagnostics_min_severity)
-          .Add(viewport->visual_line_count())
-          .Add(viewport->folding_revision())
-          .Add(overview::ThemeMarkerToken(theme_));
-      if (focused && find_shown) {
-        bar.Add(buffer_search.matches_revision).Add(buffer_search.selected_index).Add(buffer_search.matches.size());
+          .Add(bars.vertical_track)
+          .Add(bars.vertical_thumb)
+          .Add(bars.vertical_dragged)
+          .Add(bars.ruler)
+          .Add(bars.lane)
+          .Add(bars.ruler ? bars.markers_fingerprint : 0);
+      units.push_back({SDL_FRect{left, bars.vertical_track.y, right - left, bars.vertical_track.h}, bar.value()});
+      PaintFingerprint caret_mark;
+      caret_mark.Add(bar.value()).Add(bars.caret_marker_shown);
+      if (bars.caret_marker_shown) {
+        caret_mark.Add(bars.caret_marker.color);
       }
-      units.push_back({SDL_FRect{left, track.y, right - left, track.h}, bar.value()});
-      overview::Marker caret_mark;
-      const int caret_row = static_cast<int>(viewport->cursor_visual_row());
-      if (ruler && overview::BuildMarker(
-                       overview::LaneInnerRect(lane), viewport->visual_line_count(),
-                       overview::MarkerInput{
-                           .start_row = caret_row, .end_row = caret_row + 1, .color = theme_.cursor, .priority = 0},
-                       caret_mark)) {
-        units.push_back({caret_mark.rect, bar.value()});
-      } else {
-        units.push_back({SDL_FRect{}, bar.value()});
-      }
+      units.push_back({bars.caret_marker_shown ? bars.caret_marker.rect : SDL_FRect{}, caret_mark.value()});
     }
-    if (scroll.horizontal_scrollbar.has_value()) {
+    bars.horizontal = scroll.horizontal_scrollbar.has_value();
+    if (bars.horizontal) {
+      bars.horizontal_track = scroll.horizontal_scrollbar->track;
+      bars.horizontal_thumb = scroll.horizontal_scrollbar->thumb;
       PaintFingerprint bar;
-      bar.Add(pane_key.value())
-          .Add(scroll.horizontal_scrollbar->track)
-          .Add(scroll.horizontal_scrollbar->thumb)
-          .Add(pane.active && context_.interaction_state.drag_target == DragTarget::EditorHorizontalScrollbar);
-      units.push_back({scroll.horizontal_scrollbar->track, bar.value()});
+      bar.Add(pane_key.value()).Add(bars.horizontal_track).Add(bars.horizontal_thumb).Add(bars.horizontal_dragged);
+      units.push_back({bars.horizontal_track, bar.value()});
     }
   }
 }
@@ -2885,13 +2956,7 @@ void WorkspaceShell::PaintEditorPane(SDL_Renderer* renderer, std::size_t group_i
     return;
   }
   util::PerformanceTrace::Scope pane_scope("WorkspaceShell::Render::EditorPane");
-  static const std::optional<editor::EditorBlameOverlay> kNoBlame;
-  editor_view_renderer_.Render(renderer, editor_text_renderer_, theme_, viewport, paint.rect, draw_caret,
-                               paint.search_query, paint.active_search_match,
-                               paint.blame_source != nullptr ? *paint.blame_source : kNoBlame, paint.diagnostics,
-                               &paint.view_model, paint.bracket_match, paint.indent_guides, paint.render_whitespace,
-                               paint.folding, nullptr, paint.decorations, paint.line_numbers,
-                               paint.explicit_search_matches, paint.find_scope);
+  editor_view_renderer_.Render(renderer, EditorRowsArgsOf(editor_text_renderer_, theme_, paint, draw_caret));
   {
     util::PerformanceTrace::Scope insets_scope("WorkspaceShell::Render::EditorPane::Insets");
     DrawEditorInsets(renderer, paint.rect, metrics, viewport.scroll_line(), paint.view_model);
@@ -2910,24 +2975,19 @@ void WorkspaceShell::PaintEditorPane(SDL_Renderer* renderer, std::size_t group_i
       }
     }
   }
-  thread_local std::array<EditorOverviewPaneCache, kMaxEditorGroups> tls_overview_caches;
-  thread_local std::vector<overview::MarkerInput> tls_overview_inputs;
-  thread_local std::vector<std::uint32_t> tls_overview_buckets;
-  thread_local std::vector<SDL_Color> tls_overview_palette;
-  const auto scroll_layout = ComputeEditorScrollLayout(paint.rect, viewport, metrics);
-  if (scroll_layout.vertical_scrollbar.has_value()) {
-    DrawScrollbar(renderer, theme_, scroll_layout.vertical_scrollbar->track, scroll_layout.vertical_scrollbar->thumb,
-                  paint.vertical_bar_dragged);
-    if (paint.overview_ruler) {
-      DrawEditorOverviewRuler(renderer, theme_, viewport, paint.diagnostics, paint.diagnostics_revision,
-                              paint.diagnostics_min_severity, paint.ruler_search,
-                              scroll_layout.vertical_scrollbar->track, paint.rect.x, tls_overview_caches[group_index],
-                              tls_overview_inputs, tls_overview_buckets, tls_overview_palette);
+  const EditorBarsPaint& bars = paint.bars;
+  if (bars.vertical) {
+    DrawScrollbar(renderer, theme_, bars.vertical_track, bars.vertical_thumb, bars.vertical_dragged);
+    if (bars.ruler) {
+      overview::DrawLane(renderer, theme_, bars.lane, bars.markers);
+      if (bars.caret_marker_shown) {
+        render::SetDrawColor(renderer, bars.caret_marker.color);
+        render::FillRectInDrawColor(renderer, bars.caret_marker.rect);
+      }
     }
   }
-  if (scroll_layout.horizontal_scrollbar.has_value()) {
-    DrawScrollbar(renderer, theme_, scroll_layout.horizontal_scrollbar->track,
-                  scroll_layout.horizontal_scrollbar->thumb, paint.horizontal_bar_dragged);
+  if (bars.horizontal) {
+    DrawScrollbar(renderer, theme_, bars.horizontal_track, bars.horizontal_thumb, bars.horizontal_dragged);
   }
 }
 

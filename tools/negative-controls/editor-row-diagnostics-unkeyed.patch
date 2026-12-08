@@ -1,0 +1,13 @@
+diff --git a/src/workspace/render/EditorRowUnits.cpp b/src/workspace/render/EditorRowUnits.cpp
+index 31ff3e21c..9e989e594 100644
+--- a/src/workspace/render/EditorRowUnits.cpp
++++ b/src/workspace/render/EditorRowUnits.cpp
+@@ -185,7 +185,7 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
+   for (const editor::PublishedDiagnostic& diagnostic : inputs.diagnostics) {
+     ForRangeLines(by_line, diagnostic.range, [&](std::size_t row, std::uint64_t, std::uint64_t) {
+       if (const auto span = editor::DiagnosticSpanOnLine(diagnostic, by_line[row].line); span.has_value()) {
+-        fold_into(row, 0xD0 + static_cast<std::uint64_t>(diagnostic.severity), span->start_column, span->end_column);
++        (void)span;
+       }
+     });
+   }

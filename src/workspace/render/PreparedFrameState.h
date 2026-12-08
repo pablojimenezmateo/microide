@@ -19,6 +19,8 @@
 #include "terminal/TerminalCell.h"
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/HoverCardPaint.h"
+#include "workspace/render/OverviewRuler.h"
+#include "workspace/render/RowKeyVerification.h"
 #include "workspace/StatusTone.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/render/TerminalRowPaint.h"
@@ -224,6 +226,40 @@ struct GitPanelFieldPaint {
   std::string_view placeholder;
   float placeholder_y = 0.0f;
   std::vector<GitPanelFieldLine> lines;
+};
+
+struct EditorOverviewSignature {
+  const void* viewport = nullptr;
+  std::size_t line_count = 0;
+  std::uint64_t diag_revision = 0;
+  int diag_min_severity = 0;
+  bool search_active = false;
+  std::uint64_t search_revision = 0;
+  std::size_t search_selected = 0;
+  std::size_t search_count = 0;
+  std::uint64_t theme_token = 0;
+  std::uint64_t row_mapping = 0;
+  bool operator==(const EditorOverviewSignature&) const = default;
+};
+
+struct EditorBarsPaint {
+  bool vertical = false;
+  SDL_FRect vertical_track{};
+  SDL_FRect vertical_thumb{};
+  bool vertical_dragged = false;
+  bool horizontal = false;
+  SDL_FRect horizontal_track{};
+  SDL_FRect horizontal_thumb{};
+  bool horizontal_dragged = false;
+  bool ruler = false;
+  SDL_FRect lane{};
+  std::vector<overview::Marker> markers;
+  std::uint64_t markers_fingerprint = 0;
+  bool caret_marker_shown = false;
+  overview::Marker caret_marker{};
+  EditorOverviewSignature markers_signature;
+  SDL_FRect markers_lane{};
+  bool markers_laid_out = false;
 };
 
 struct DiffSurfacePaint {
@@ -510,11 +546,14 @@ struct PreparedFrameState {
     bool overview_ruler = false;
     editor::DiagnosticSeverity diagnostics_min_severity = editor::DiagnosticSeverity::Hint;
     const BufferSearchState* ruler_search = nullptr;
-    bool vertical_bar_dragged = false;
-    bool horizontal_bar_dragged = false;
+    EditorBarsPaint bars;
     std::optional<editor::TextPosition> drop_indicator;
   };
   std::array<EditorPanePaint, kMaxEditorGroups> editor_pane_paint{};
+  std::array<RowKeyHistory, kMaxEditorGroups> editor_row_key_history{};
+  std::array<RecordedPaneDraws, kMaxEditorGroups> recorded_pane_draws{};
+  std::vector<editor::EditorRowRecordFingerprint> editor_row_record_scratch;
+  std::vector<std::size_t> editor_row_line_scratch;
   std::array<DiffSurfacePaint, kMaxEditorGroups> diff_surface_paint{};
   struct StatusBarSegmentPaint {
     SDL_FRect row{};

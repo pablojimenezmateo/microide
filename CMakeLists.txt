@@ -539,6 +539,7 @@ set(MICROIDE_CORE_SOURCES
   src/editor/PluginSurfaceStore.cpp
   src/editor/EditorRowYLayout.cpp
   src/editor/EditorInsetLayout.cpp
+  src/editor/EditorRowRecord.cpp
   src/editor/EditorViewRenderer.cpp
   src/editor/WelcomeView.cpp
   src/editor/FoldingModel.cpp
@@ -608,6 +609,7 @@ set(MICROIDE_CORE_SOURCES
   src/render/StringTextureCache.cpp
   src/render/TextBackendPool.cpp
   src/render/TextRenderer.cpp
+  src/render/DrawRecorder.cpp
   src/render/PaintElement.cpp
   src/render/TextRendererBackend.cpp
   src/render/Theme.cpp
@@ -718,6 +720,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/shell/WorkspaceShellRedraw.cpp
   src/workspace/render/WorkspaceShellRenderFrame.cpp
   src/workspace/render/EditorRowUnits.cpp
+  src/workspace/render/RowKeyVerification.cpp
   src/workspace/render/CompareRowUnits.cpp
   src/workspace/render/WorkspaceShellRenderSidebar.cpp
   src/workspace/render/WorkspaceShellRenderOverlay.cpp
@@ -2171,6 +2174,7 @@ add_executable(microide_diff_bench
   src/editor/EolDecorationLayout.cpp
   src/editor/InlayHintColumns.cpp
   src/editor/EditorRowYLayout.cpp
+  src/editor/EditorRowRecord.cpp
   src/editor/EditorViewRenderer.cpp
   src/editor/ExecutionLineRender.cpp
   src/editor/FoldingModel.cpp
@@ -2231,6 +2235,7 @@ add_executable(microide_diff_bench
   src/render/StringTextureCache.cpp
   src/render/TextBackendPool.cpp
   src/render/TextRenderer.cpp
+  src/render/DrawRecorder.cpp
   src/render/PaintElement.cpp
   src/render/TextRendererBackend.cpp
   src/render/Theme.cpp
