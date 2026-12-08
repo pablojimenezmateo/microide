@@ -289,7 +289,7 @@ int Application::Run() {
     platform::NoteMainLoopTurn();
     if (pending.DamageOwed()) {
       const bool was_first_frame = !first_render_complete_;
-      Render(pending.full ? std::vector<SDL_FRect>{} : pending.rects, pending.reason);
+      Render(pending.full ? std::span<const SDL_FRect>{} : std::span<const SDL_FRect>(pending.rects), pending.reason);
       pending.present = false;
       pending.frame = false;
 
@@ -728,10 +728,56 @@ void Application::PresentRetainedScene() {
   SDL_RenderPresent(renderer_);
 }
 
-void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason, bool prepared_only) {
+void Application::LogPaintOverrunsWhenVerifying() {
+  if (!redraw_verifier_.enabled()) {
+    return;
+  }
+  for (const render::PaintOverrun& overrun : render::TakePaintOverruns()) {
+    SDL_Log("QA-OVERRUN frame=%llu element=%s rect=%d,%d,%d,%d draw=%d,%d,%d,%d logical=%.3f,%.3f,%.3f,%.3f "
+            "draw-logical=%.3f,%.3f,%.3f,%.3f scale=%.3f,%.3f extent=%s",
+            static_cast<unsigned long long>(frame_index_), overrun.element.c_str(), overrun.element_rect.x,
+            overrun.element_rect.y, overrun.element_rect.w, overrun.element_rect.h, overrun.draw_rect.x,
+            overrun.draw_rect.y, overrun.draw_rect.w, overrun.draw_rect.h, overrun.element_logical.x,
+            overrun.element_logical.y, overrun.element_logical.w, overrun.element_logical.h,
+            overrun.draw_logical.x, overrun.draw_logical.y, overrun.draw_logical.w, overrun.draw_logical.h,
+            overrun.scale.x, overrun.scale.y, overrun.extent.empty() ? "-" : overrun.extent.c_str());
+    LogOverrunStackOnce(overrun);
+  }
+}
+
+void Application::VerifyFrameWithoutDamage(const workspace::WorkspaceShell::FrameToken& frame_token, int width,
+                                           int height, const char* reason) {
+  const auto presentation = workspace_shell_.CurrentWindowPresentationState();
+  if (!redraw_verifier_.enabled() || !presentation.has_value()) {
+    return;
+  }
+  if (!SDL_SetRenderTarget(renderer_, scene_texture_.texture())) {
+    return;
+  }
+  scene_texture_.ApplyRenderTargetPresentation(renderer_);
+  SDL_SetRenderClipRect(renderer_, nullptr);
+  const std::optional<render::PixelDiffResult> diff = redraw_verifier_.Verify(
+      renderer_, scene_texture_.texture(), RenderPresentationOf(*presentation),
+      VerifiedFrameInfo{.clips = {},
+                        .damage = {},
+                        .reason = reason,
+                        .frame_index = frame_index_,
+                        .scale = RenderPresentationOf(*presentation).scale_x,
+                        .keeps_overdamage_runs = true},
+      [&] { workspace_shell_.RenderClip(frame_token, renderer_, width, height); });
+  LogPaintOverrunsWhenVerifying();
+  SDL_SetRenderTarget(renderer_, nullptr);
+  if (diff.has_value() && !diff->identical()) {
+    scene_texture_.Invalidate();
+  }
+}
+
+void Application::Render(std::span<const SDL_FRect> requested_rects, const char* reason, bool prepared_only) {
   if (renderer_ == nullptr) {
     return;
   }
+  std::vector<SDL_FRect>& dirty_rects = render_dirty_rects_;
+  dirty_rects.assign(requested_rects.begin(), requested_rects.end());
   ++frame_index_;
 
   bool full_redraw_requested = (dirty_rects.empty() && !prepared_only) || !scene_texture_.valid();
@@ -754,6 +800,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
   {
     util::PerformanceTrace::Scope presentation_scope("Application::UpdateRendererPresentation");
     if (!UpdateRendererPresentation(&width, &height)) {
+      scene_texture_.Invalidate();
       return;
     }
   }
@@ -778,6 +825,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
           workspace_shell_.ConsumePendingRenderInvalidation();
       prepared_only && scene_texture_ready && scene_texture_.valid()) {
     if (!prepared.full && prepared.rects.empty()) {
+      VerifyFrameWithoutDamage(frame_token, width, height, reason);
       return;
     }
     full_redraw_requested = prepared.full;
@@ -898,19 +946,7 @@ void Application::Render(std::vector<SDL_FRect> dirty_rects, const char* reason,
     } else {
       redraw_verifier_.ForgetScene();
     }
-    if (redraw_verifier_.enabled()) {
-      for (const render::PaintOverrun& overrun : render::TakePaintOverruns()) {
-        SDL_Log("QA-OVERRUN frame=%llu element=%s rect=%d,%d,%d,%d draw=%d,%d,%d,%d logical=%.3f,%.3f,%.3f,%.3f "
-                "draw-logical=%.3f,%.3f,%.3f,%.3f scale=%.3f,%.3f extent=%s",
-                static_cast<unsigned long long>(frame_index_), overrun.element.c_str(), overrun.element_rect.x,
-                overrun.element_rect.y, overrun.element_rect.w, overrun.element_rect.h, overrun.draw_rect.x,
-                overrun.draw_rect.y, overrun.draw_rect.w, overrun.draw_rect.h, overrun.element_logical.x,
-                overrun.element_logical.y, overrun.element_logical.w, overrun.element_logical.h,
-                overrun.draw_logical.x, overrun.draw_logical.y, overrun.draw_logical.w, overrun.draw_logical.h,
-                overrun.scale.x, overrun.scale.y, overrun.extent.empty() ? "-" : overrun.extent.c_str());
-        LogOverrunStackOnce(overrun);
-      }
-    }
+    LogPaintOverrunsWhenVerifying();
     SDL_SetRenderTarget(renderer_, nullptr);
     const Uint64 present_start = SDL_GetTicksNS();
     const Uint64 verify_ns = present_start - verify_start;

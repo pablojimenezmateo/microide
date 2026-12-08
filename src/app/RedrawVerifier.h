@@ -22,6 +22,7 @@ struct VerifiedFrameInfo {
   const char* reason = nullptr;
   std::uint64_t frame_index = 0;
   float scale = 1.0f;
+  bool keeps_overdamage_runs = false;
 };
 
 std::string FormatStaleFrameReport(const render::PixelDiffResult& diff,
@@ -62,7 +63,9 @@ class RedrawVerifier {
     std::forward<RenderFull>(render_full)();
     const std::optional<render::PixelDiffResult> result =
         CompareWithReference(renderer, scene, retained.get(), frame);
-    ObserveScene(std::move(retained), frame);
+    if (!frame.keeps_overdamage_runs) {
+      ObserveScene(std::move(retained), frame);
+    }
     return result;
   }
 

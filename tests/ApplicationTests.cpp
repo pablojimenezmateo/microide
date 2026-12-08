@@ -549,6 +549,60 @@ void TestRedrawVerifierReportsOnlyStaleFrames() {
   ApplicationTestAccess::Shutdown(application);
 }
 
+void TestRedrawVerifierChecksAFrameThatDerivedNoDamage() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  HeadlessHomeGuard homes(temp_dir.path());
+
+  const std::filesystem::path project = temp_dir.path() / "project";
+  std::filesystem::create_directories(project);
+  app::AppStartupOptions options = HeadlessStartupOptions();
+  options.project_path = project;
+
+  app::Application application(options);
+  Expect(ApplicationTestAccess::Initialize(application), "headless Initialize() should succeed");
+  app::RedrawVerifier& verifier = ApplicationTestAccess::Verifier(application);
+  verifier.Configure(true);
+  workspace::RenderInvalidation frame;
+  frame.frame = true;
+  const auto settle = [&] {
+    ApplicationTestAccess::Render(application);
+    ApplicationTestAccess::RenderInvalidation(application, frame, "test-settle");
+    ApplicationTestAccess::RenderInvalidation(application, frame, "test-settle");
+  };
+  settle();
+
+  const std::size_t verified = verifier.verified_frame_count();
+  ApplicationTestAccess::RenderInvalidation(application, frame, "test-settled");
+  Expect(verifier.verified_frame_count() == verified + 1,
+         "a prepared frame that derives no damage is still compared with a full render");
+  Expect(verifier.stale_frame_count() == 0, "a settled scene is not reported: " + verifier.last_report());
+  Expect(ApplicationTestAccess::SceneValid(application), "and its scene stays");
+
+  const SDL_FRect stale{200.0f, 120.0f, 10.0f, 6.0f};
+  ApplicationTestAccess::CorruptScene(application, stale);
+  ApplicationTestAccess::RenderInvalidation(application, frame, "test-missed");
+  Expect(verifier.stale_frame_count() == 1,
+         "pixels no unit damaged are reported on the frame that left them stale, not on a later one");
+  const std::string& report = verifier.last_report();
+  Expect(report.find("reason=test-missed") != std::string::npos && report.find("clips=none") != std::string::npos &&
+             report.find("bbox=200,120,10,6") != std::string::npos,
+         "the report names the frame, that it had no clips, and the region: " + report);
+  Expect(!ApplicationTestAccess::SceneValid(application), "a scene found stale is repainted in full next");
+
+  ApplicationTestAccess::Render(application);
+  ApplicationTestAccess::RenderInvalidation(application, frame, "test-healed");
+  Expect(verifier.stale_frame_count() == 1, "the full frame healed it");
+
+  verifier.Configure(false);
+  ApplicationTestAccess::CorruptScene(application, stale);
+  ApplicationTestAccess::RenderInvalidation(application, frame, "test-off");
+  Expect(verifier.stale_frame_count() == 1 && ApplicationTestAccess::SceneValid(application),
+         "with the verifier off a frame without damage costs nothing and checks nothing");
+
+  ApplicationTestAccess::Shutdown(application);
+}
+
 void TestRedrawVerifierReportsDamageThatKeepsChangingNothing() {
   EnsureDummySdlVideoInitialized();
   const auto scene_with = [](Uint32 tile_color) {
@@ -729,6 +783,8 @@ void RegisterApplicationTests(std::vector<TestCase>& tests) {
           TestLostWakeRelayStaysQuietWhenTheWakeArrives);
   AddTest(tests, "Application/RedrawVerifierReportsOnlyStaleFrames",
           TestRedrawVerifierReportsOnlyStaleFrames);
+  AddTest(tests, "Application/RedrawVerifierChecksAFrameThatDerivedNoDamage",
+          TestRedrawVerifierChecksAFrameThatDerivedNoDamage);
   AddTest(tests, "Application/RedrawVerifierReportsDamageThatKeepsChangingNothing",
           TestRedrawVerifierReportsDamageThatKeepsChangingNothing);
   AddTest(tests, "Application/StaleFrameReportFormat", TestStaleFrameReportFormat);

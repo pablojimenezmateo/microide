@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <set>
 #include <optional>
@@ -41,10 +42,13 @@ class Application {
   bool Initialize();
   void Shutdown();
   workspace::WorkspaceShell::EventResult HandleEvent(const SDL_Event& event);
-  void Render(std::vector<SDL_FRect> dirty_rects = {},
+  void Render(std::span<const SDL_FRect> requested_rects = {},
               const char* reason = "full",
               bool prepared_only = false);
   void PresentRetainedScene();
+  void VerifyFrameWithoutDamage(const workspace::WorkspaceShell::FrameToken& frame_token, int width, int height,
+                                const char* reason);
+  void LogPaintOverrunsWhenVerifying();
   void LogOverrunStackOnce(const render::PaintOverrun& overrun);
   bool UpdateRendererPresentation(int* logical_width = nullptr, int* logical_height = nullptr);
   void ApplyMinimumWindowSize(SDL_FPoint window_per_unit);
@@ -74,6 +78,7 @@ class Application {
   std::set<std::string> overrun_stacks_logged_;
   std::uint64_t frame_index_ = 0;
   DirtyRegionAnalysis dirty_region_analysis_;
+  std::vector<SDL_FRect> render_dirty_rects_;
 
   AppStartupOptions startup_options_;
   workspace::WorkspaceShell workspace_shell_;
