@@ -319,6 +319,9 @@ void ControlChannelService::ConsumeControlCallbacks() {
       response.error = outcome.error;
     } else if (request.query == "idle" && request.args.IsObject() && request.args.HasKey("wait") &&
                request.args["wait"].IsBool() && request.args["wait"].AsBool()) {
+      if (request.args.HasKey("verify") && request.args["verify"].AsBool(false) && operations_.request_frame) {
+        operations_.request_frame();
+      }
       idle_waiters_.emplace_back(message.connection_id, request.id);
       continue;
     } else {

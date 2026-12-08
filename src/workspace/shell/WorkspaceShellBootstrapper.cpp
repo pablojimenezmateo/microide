@@ -805,6 +805,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                     .file_reads_in_flight = shell->file_io_.reads.PendingCount(),
                 };
               },
+          .request_frame = [shell]() { shell->RequestPreparedFrame(); },
       });
 }
 

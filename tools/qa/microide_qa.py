@@ -2659,8 +2659,11 @@ class App:
                 self._socket = self._connect(listing["socket"], deadline - time.monotonic())
             request_id = self._next_id
             self._next_id += 1
-            self._socket.sendall(json.dumps({"id": request_id, "query": "idle", "args": {"wait": True}}).encode()
-                                 + b"\n")
+            # `verify` has the app prepare a frame before it answers: with the redraw
+            # verifier on, a scene nothing asked to repaint is still compared with a
+            # full render, so a step that changed state and requested no frame is found.
+            self._socket.sendall(json.dumps({"id": request_id, "query": "idle",
+                                             "args": {"wait": True, "verify": True}}).encode() + b"\n")
             while True:
                 newline = self._socket_buffer.find(b"\n")
                 if newline < 0:

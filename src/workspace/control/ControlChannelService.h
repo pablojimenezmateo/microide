@@ -89,6 +89,7 @@ class ControlChannelService {
     std::function<std::vector<SettingInfo>()> settings;
     std::function<std::optional<std::string>(std::string_view id)> setting_value;
     std::function<ControlPersistenceState()> persistence;
+    std::function<void()> request_frame;
   };
 
   static constexpr std::size_t kMaxControlQueryEntries = 10000;
