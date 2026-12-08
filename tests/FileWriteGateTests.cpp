@@ -399,6 +399,52 @@ void TestSavingADiffsSideDoesNotWaitForAnotherFilesWrite() {
   Expect(ReadFile(big) == "xbig\n", "the big file's held write landed too, got: " + ReadFile(big));
 }
 
+void TestSavingAMergeResultDoesNotWaitForAnotherFilesWrite() {
+  using microide::workspace::WorkspaceShell;
+  using TA = WorkspaceShell::TestAccess;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path big = root / "big.txt";
+  const std::filesystem::path output = root / "merged.txt";
+  const std::filesystem::path base = temp_dir.path() / "base.txt";
+  const std::filesystem::path incoming = temp_dir.path() / "incoming.txt";
+  WriteFile(big, "big\n");
+  WriteFile(output, "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n");
+  WriteFile(base, "base\n");
+  WriteFile(incoming, "theirs\n");
+
+  WorkspaceShell shell;
+  Expect(TA::OpenProjectTab(shell, root, false, false), "the project opens");
+  CountingHeldGate gate;
+  TA::SetProjectWriteGate(shell, gate);
+  Expect(TA::OpenFileInNewTab(shell, big), "open the big file");
+  Expect(TA::HandleTextInput(shell, "x"), "edit it");
+  Expect(TA::BeginSaveTab(shell, TA::GroupActiveTabIndex(shell, 0)), "its write starts and is held");
+  Expect(TA::OpenMergeEditor(shell, base, incoming, output, output), "the merge opens");
+  TA::ActiveMerge(shell).result_viewport.InsertText("resolving ");
+  const std::string resolved = TA::ActiveMerge(shell).result_viewport.SerializeDocumentText();
+
+  constexpr auto kHeld = std::chrono::milliseconds(600);
+  std::thread releaser([&gate, kHeld] {
+    std::this_thread::sleep_for(kHeld);
+    gate.release.set_value();
+  });
+  const auto started = std::chrono::steady_clock::now();
+  const bool saved = TA::BeginSaveTab(shell, TA::ActiveTabIndex(shell));
+  const auto waited = std::chrono::steady_clock::now() - started;
+  releaser.join();
+  Expect(saved, "the merge result starts saving");
+  Expect(waited < kHeld / 2, "saving the merge result waits for no other file's write; it waited " +
+                                 std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(waited).count()) +
+                                 " ms");
+  TA::SettleFileWrites(shell);
+  const auto& merge = TA::ActiveMerge(shell);
+  Expect(ReadFile(output) == resolved, "the merge result is on disk, got: " + ReadFile(output));
+  Expect(!merge.result_viewport.dirty(), "and the merge result is clean");
+  Expect(merge.persisted_output_baseline == resolved, "its baseline is what was written");
+  Expect(!merge.external_result_stale, "its own write is not an outside change");
+}
+
 void TestReloadingIdenticalContentKeepsTheEditHistory() {
   using microide::workspace::WorkspaceShell;
   using TA = WorkspaceShell::TestAccess;
@@ -475,6 +521,8 @@ void RegisterFileWriteGateTests(std::vector<TestCase>& tests) {
           TestAnEditorSaveGoesThroughTheProjectsGateEvenAfterAReload);
   AddTest(tests, "FileWriteGate/ThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands",
           TestThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands);
+  AddTest(tests, "FileWriteGate/SavingAMergeResultDoesNotWaitForAnotherFilesWrite",
+          TestSavingAMergeResultDoesNotWaitForAnotherFilesWrite);
   AddTest(tests, "FileWriteGate/SavingADiffsSideDoesNotWaitForAnotherFilesWrite",
           TestSavingADiffsSideDoesNotWaitForAnotherFilesWrite);
   AddTest(tests, "FileWriteGate/AskingToSaveARevisionAlreadyBeingWrittenWaitsForThatWrite",

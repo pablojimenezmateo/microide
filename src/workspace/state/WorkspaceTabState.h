@@ -232,6 +232,7 @@ inline const std::vector<editor::SyntaxTokenKind>& CompareRowRightOwnTokens(cons
 
 struct MergeTabState {
   editor::AsyncBufferWork pending_format_save;
+  std::optional<StartedSave> save_writing;
   std::filesystem::path base_path;
   std::filesystem::path incoming_path;
   std::filesystem::path current_path;
@@ -459,7 +460,17 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
   if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
     return &tab.compare->save_writing;
   }
+  if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
+    return &tab.merge->save_writing;
+  }
   return nullptr;
+}
+
+[[nodiscard]] inline editor::TextViewport* SavedViewOf(TabEntry& tab) {
+  if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
+    return &tab.merge->result_viewport;
+  }
+  return LoadedBufferViewOf(tab);
 }
 
 [[nodiscard]] inline bool TabSavePending(const TabEntry& tab) {
@@ -468,6 +479,9 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
   }
   if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
     return tab.compare->pending_format_save.armed() || tab.compare->right_viewport.save_in_flight();
+  }
+  if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
+    return tab.merge->pending_format_save.armed() || tab.merge->result_viewport.save_in_flight();
   }
   return false;
 }

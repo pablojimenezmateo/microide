@@ -151,6 +151,7 @@ class TabCoordinator {
   PaneSave WritePaneViewport(editor::TextViewport& viewport,
                              editor::AsyncBufferWork& pending_format_save, SaveMode mode);
   void AfterFileSaved(const std::filesystem::path& normalized_path);
+  static void NoteMergeResultWritten(MergeTabState& merge_tab, std::string written);
   void CloseGroupTab(std::size_t group_index, std::size_t index);
   bool SplitEditorGroup(EditorSplitOrientation orientation);
   bool FocusOtherGroup();

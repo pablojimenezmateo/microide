@@ -126,6 +126,7 @@ class TextViewport {
   };
   [[nodiscard]] std::optional<PreparedSave> PrepareSave(SaveTransforms transforms = SaveTransforms::Apply);
   [[nodiscard]] static WrittenSave WritePreparedSave(const PreparedSave& prepared, project::FileWriteGate& gate);
+  [[nodiscard]] static std::string SavedText(const PreparedSave& prepared, const WrittenSave& written);
   [[nodiscard]] bool ApplyWrittenSave(const PreparedSave& prepared, WrittenSave written,
                                       std::error_code* error = nullptr);
   bool HoldsDocument(const void* document) const { return document_.get() == document; }

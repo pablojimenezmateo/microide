@@ -322,10 +322,14 @@ std::optional<TextViewport::PreparedSave> TextViewport::PrepareSave(SaveTransfor
   };
 }
 
+std::string TextViewport::SavedText(const PreparedSave& prepared, const WrittenSave& written) {
+  return written.normalized.has_value() ? util::SerializeLines(*written.normalized, prepared.line_ending)
+                                        : SerializeSnapshot(prepared.snapshot, prepared.line_ending);
+}
+
 TextViewport::WrittenSave TextViewport::WritePreparedSave(const PreparedSave& prepared,
                                                          project::FileWriteGate& gate) {
   WrittenSave written;
-  std::string text;
   if (prepared.trim_trailing_whitespace || prepared.ensure_final_newline) {
     std::vector<std::string> normalized = prepared.snapshot.ToLines();
     bool changed = prepared.trim_trailing_whitespace && TrimTrailingWhitespace(normalized);
@@ -333,13 +337,10 @@ TextViewport::WrittenSave TextViewport::WritePreparedSave(const PreparedSave& pr
       changed = true;
     }
     if (changed) {
-      text = util::SerializeLines(normalized, prepared.line_ending);
       written.normalized = std::move(normalized);
     }
   }
-  if (!written.normalized.has_value()) {
-    text = SerializeSnapshot(prepared.snapshot, prepared.line_ending);
-  }
+  std::string text = SavedText(prepared, written);
   if (prepared.utf8_bom) {
     text.insert(0, util::kUtf8Bom);
   }
