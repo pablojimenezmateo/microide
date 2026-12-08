@@ -3,7 +3,9 @@
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/PreparedFrameState.h"
 
+#include <cstdint>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace microide::tests {
@@ -113,6 +115,50 @@ void TestPaintFingerprintFoldsEveryValue() {
          "string boundaries are part of the fingerprint");
 }
 
+void TestPaintFingerprintKeepsNearbyInputsApart() {
+  std::unordered_set<std::uint64_t> seen;
+  for (int a = 0; a < 256; ++a) {
+    for (int b = 0; b < 256; ++b) {
+      seen.insert(PaintFingerprint().Add(a).Add(b).value());
+    }
+  }
+  Expect(seen.size() == 256u * 256u, "every pair of small integers has its own fingerprint: " +
+                                         std::to_string(seen.size()));
+
+  seen.clear();
+  std::size_t texts = 0;
+  for (std::size_t length = 0; length <= 40; ++length) {
+    const std::string base(length, 'a');
+    seen.insert(PaintFingerprint().Add(std::string_view(base)).value());
+    ++texts;
+    for (std::size_t at = 0; at < length; ++at) {
+      for (const char changed : {'b', 'A', '\0', '\x80'}) {
+        std::string text = base;
+        text[at] = changed;
+        seen.insert(PaintFingerprint().Add(std::string_view(text)).value());
+        ++texts;
+      }
+    }
+  }
+  Expect(seen.size() == texts, "a text that differs in one byte, or in length, has its own fingerprint: " +
+                                   std::to_string(seen.size()) + " of " + std::to_string(texts));
+
+  seen.clear();
+  std::size_t rects = 0;
+  for (int field = 0; field < 4; ++field) {
+    for (int step = 1; step <= 64; ++step) {
+      SDL_FRect rect{10.0f, 20.0f, 30.0f, 40.0f};
+      (field == 0 ? rect.x : field == 1 ? rect.y : field == 2 ? rect.w : rect.h) += 0.25f * static_cast<float>(step);
+      seen.insert(PaintFingerprint().Add(rect).value());
+      ++rects;
+    }
+  }
+  Expect(seen.size() == rects, "a rect that moved or resized by a quarter pixel has its own fingerprint");
+  Expect(PaintFingerprint().Add(SDL_FRect{1, 2, 3, 4}).value() != PaintFingerprint().Add(SDL_FRect{2, 1, 3, 4}).value() &&
+             PaintFingerprint().Add(SDL_FRect{1, 2, 3, 4}).value() != PaintFingerprint().Add(SDL_FRect{1, 2, 4, 3}).value(),
+         "a rect's fields are not interchangeable");
+}
+
 void TestAStatusBarSegmentsFingerprintCoversWhatItPaints() {
   using Segment = workspace::PreparedFrameState::StatusBarSegmentPaint;
   const SDL_Color background{10, 10, 10, 255};
@@ -141,6 +187,7 @@ void RegisterDerivedDamageTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DerivedDamage/CoalescesScatteredChangesInASurface",
           TestDerivedDamageCoalescesScatteredChangesInASurface);
   AddTest(tests, "DerivedDamage/PaintFingerprintFoldsEveryValue", TestPaintFingerprintFoldsEveryValue);
+  AddTest(tests, "DerivedDamage/PaintFingerprintKeepsNearbyInputsApart", TestPaintFingerprintKeepsNearbyInputsApart);
   AddTest(tests, "DerivedDamage/AStatusBarSegmentsFingerprintCoversWhatItPaints",
           TestAStatusBarSegmentsFingerprintCoversWhatItPaints);
 }

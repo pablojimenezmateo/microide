@@ -47,20 +47,28 @@ class PaintFingerprint {
  public:
   PaintFingerprint& Add(std::string_view text) {
     Mix(text.size());
-    hash_ = util::Fnv1aBytes(hash_, text);
+    const char* data = text.data();
+    std::size_t size = text.size();
+    for (; size >= sizeof(std::uint64_t); data += sizeof(std::uint64_t), size -= sizeof(std::uint64_t)) {
+      std::uint64_t word = 0;
+      std::memcpy(&word, data, sizeof(word));
+      Mix(word);
+    }
+    if (size > 0) {
+      std::uint64_t word = 0;
+      std::memcpy(&word, data, size);
+      Mix(word);
+    }
     return *this;
   }
-  PaintFingerprint& Add(const SDL_FRect& rect) { return Add(rect.x).Add(rect.y).Add(rect.w).Add(rect.h); }
+  PaintFingerprint& Add(const SDL_FRect& rect) {
+    return Mix(FloatBits(rect.x) << 32 | FloatBits(rect.y)).Mix(FloatBits(rect.w) << 32 | FloatBits(rect.h));
+  }
   PaintFingerprint& Add(const SDL_Color& color) {
     return Mix((static_cast<std::uint64_t>(color.r) << 24) | (static_cast<std::uint64_t>(color.g) << 16) |
                (static_cast<std::uint64_t>(color.b) << 8) | color.a);
   }
-  PaintFingerprint& Add(float value) {
-    std::uint32_t bits = 0;
-    static_assert(sizeof(bits) == sizeof(value));
-    std::memcpy(&bits, &value, sizeof(bits));
-    return Mix(bits);
-  }
+  PaintFingerprint& Add(float value) { return Mix(FloatBits(value)); }
   PaintFingerprint& Add(bool value) { return Mix(value ? 1u : 2u); }
   PaintFingerprint& Add(const char*) = delete;
   template <typename T>
@@ -71,8 +79,16 @@ class PaintFingerprint {
   std::uint64_t value() const { return hash_; }
 
  private:
+  static std::uint64_t FloatBits(float value) {
+    std::uint32_t bits = 0;
+    static_assert(sizeof(bits) == sizeof(value));
+    std::memcpy(&bits, &value, sizeof(bits));
+    return bits;
+  }
   PaintFingerprint& Mix(std::uint64_t word) {
-    hash_ = util::Fnv1aValue(hash_, word);
+    constexpr std::uint64_t kMultiplier = 0x9E3779B97F4A7C15ull;
+    hash_ = (hash_ ^ word) * kMultiplier;
+    hash_ ^= hash_ >> 32;
     return *this;
   }
   std::uint64_t hash_ = util::kFnv1aOffsetBasis;
