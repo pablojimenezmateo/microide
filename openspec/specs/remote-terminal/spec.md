@@ -2,9 +2,7 @@
 ## Purpose
 
 Define host terminals: a pty and terminal model on the host, screen-state frames to the client, semantic input, predicted echo, scrollback and multi-client sharing.
-
 ## Requirements
-
 ### Requirement: The pty and the terminal model live on the host
 `term/open {cwd, shell, rows, cols}` SHALL create a pty on the host owned by the server and run the shell in it, with the terminal model parsing its output on the host. `term/resize` SHALL resize it; `term/close` SHALL shut it down — unless another client is attached, when it SHALL detach only the closing client (closing a tab on one machine does not end a shell someone is using on another). A dropped link SHALL NOT signal the shell or anything it runs.
 
@@ -27,11 +25,15 @@ The host SHALL send `term/screen` deltas of the visible screen, coalesced to at 
 - **THEN** the byte sequence written to the pty is the one for the mode the host is in when it encodes the key, not the client's one-round-trip-old view
 
 ### Requirement: The terminal's outward signals reach the client
-`term/event` SHALL carry the window title, the bell, OSC 7 working-directory reports (as host paths, mapped by the client), and OSC 52 clipboard writes. A clipboard write SHALL be applied by the client under the same policy a local terminal uses.
+`term/event` SHALL carry the window title, the bell, OSC 7 working-directory reports (as host paths, mapped by the client), OSC 52 clipboard writes, and the terminal's OSC 7501 program status table. A clipboard write SHALL be applied by the client under the same policy a local terminal uses. The program status table SHALL be sent whole, to each client only when it changed since what that client was last sent, and to a client on attach; the client SHALL validate every record and refuse a frame that carries an invalid one.
 
 #### Scenario: A program sets the tab title
 - **WHEN** a program in a host terminal sets the title with OSC 0
 - **THEN** the client's terminal tab shows that title
+
+#### Scenario: A host agent blocks
+- **WHEN** a program in a host terminal reports `state=blocked` with OSC 7501
+- **THEN** the client's Agents view lists it as a remote agent that needs the user, and an unchanged table is not sent again
 
 ### Requirement: A host program's editor is the client's
 The server SHALL give its shells an `EDITOR` that hands the file a program runs it on to the client attached to that terminal: `term/edit {handle, path, line, text}` from the helper, delivered as one frame's `edit` to the client that typed last among those whose wire version carries it, and left unanswered until that client's `term/edit-done {token, text?}`. The client SHALL open the text in an editor tab on a private copy named as the file is, and SHALL send what is saved there when the last view of the copy closes; the helper SHALL then write the host file in place only when the text differs, and exit 0. A save alone SHALL NOT release the program. The request SHALL survive a dropped link, the client answering on its next connect; it SHALL end with a failing helper when that client leaves the terminal deliberately (`term/detach`, `term/close`), and SHALL be withdrawn when the helper exits. Whatever the forwarder cannot serve -- no capable client attached, more than one file, an option it does not know, a file that is not UTF-8 text of at most 1 MiB -- SHALL run the terminal's own editor with the same arguments. The server SHALL set `EDITOR` only, so a shell profile's `EDITOR` or `VISUAL` wins.
@@ -164,3 +166,4 @@ The `server/status` reply SHALL list the server's live terminals — handle, the
 #### Scenario: An older server
 - **WHEN** the host runs a server whose `server/status` reply carries no terminal listing
 - **THEN** the row reports the reattaches alone and nothing is listed as unclaimed
+

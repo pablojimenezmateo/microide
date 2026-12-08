@@ -2,7 +2,6 @@
 
 ## Purpose
 With MICROIDE_QA_VERIFY_REDRAW=1 the app renders every partial frame a second time in full and diffs the two, logging a `QA-STALE` line (and optionally the two images) for stale paint: a missed damage rect, a wrong surface skip, or state that changed without damage. Off by default, at the cost of one flag check per frame.
-
 ## Requirements
 ### Requirement: Partial frames are verified against a full render on demand
 
@@ -47,4 +46,16 @@ The change SHALL include an in-process test that runs the application's render p
 #### Scenario: A correct frame under the same test is quiet
 - **WHEN** the same test paints a partial frame with correct damage, or one that repaints the stale region
 - **THEN** no `QA-STALE` line is reported
+
+### Requirement: Paint overruns are reported where they happen
+
+With the verifier on, a paint scope SHALL record each draw call that falls outside
+its element's rect, once per element per frame, naming the element and the
+overrun. A redraw test SHALL fail on a recorded overrun, and the QA driver SHALL
+file one as a `paint-overrun` finding keyed on the element's kind. With the
+verifier off, recording SHALL cost nothing beyond the scope's clip.
+
+#### Scenario: An element draws one pixel past its rect
+- **WHEN** a test paints an element whose fill extends one pixel past its layout rect
+- **THEN** the redraw test fails naming the element and the one-pixel overrun, without a stale frame being needed to find it
 

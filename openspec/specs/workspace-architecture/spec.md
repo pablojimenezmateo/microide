@@ -5,7 +5,6 @@ Define the workspace architecture boundaries that keep the shell small, service-
 render-safe. The spec captures the durable invariants for coordinator dependencies, service
 ownership, view-model-driven rendering, plugin/runtime seams, persistence boundaries, and
 architectural lint checks that prevent previously removed coupling from returning.
-
 ## Requirements
 ### Requirement: Workspace Shell Is A Thin Orchestrator
 
@@ -57,7 +56,7 @@ The workspace SHALL expose a closed set of service interfaces that own their sta
 
 ### Requirement: Render Functions Take View Models
 
-Workspace render functions SHALL consume explicit POD-like view-model structs produced by a `RenderViewModelBuilder`. Render code SHALL NOT call shell helpers, query coordinators, or read mutable state during a draw pass.
+Workspace render functions SHALL consume explicit POD-like view-model structs produced by a `RenderViewModelBuilder`. Render code SHALL NOT call shell helpers, query coordinators, or read mutable state during a draw pass. A surface migrated to derived damage (`frame-damage-derivation`) SHALL take its view model as the frame's paint snapshot, so that the snapshot is the complete set of its paint inputs.
 
 #### Scenario: Render-time shell access is forbidden
 - **WHEN** any function in `src/workspace/WorkspaceShellRender*.cpp` is compiled
@@ -66,6 +65,10 @@ Workspace render functions SHALL consume explicit POD-like view-model structs pr
 #### Scenario: View models are allocation-free in the hot path
 - **WHEN** a view model is consumed by a render function
 - **THEN** consumption SHALL not allocate; any required allocations SHALL happen in the builder, with caching governed by performance tests
+
+#### Scenario: A migrated surface's view model is its paint snapshot
+- **WHEN** a surface is migrated to derived damage
+- **THEN** its render function reads nothing but its snapshot and immutable resources, and the lint enforces it for that surface
 
 ### Requirement: Active Editor Viewport Has A Single Owner
 
@@ -251,3 +254,4 @@ Remote client components SHALL live in `src/project/remote/` (codec, `RemoteServ
 #### Scenario: A server source that includes a shell header fails the build lint
 - **WHEN** a file under `src/server/` includes, directly or transitively, an SDL header or a header outside the kernel source list
 - **THEN** the architecture lint fails naming the include chain
+

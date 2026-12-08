@@ -27,4 +27,4 @@
 ## 5. Docs and lanes
 
 - [x] 5.1 Specs (`remote-terminal` outward signals), implementation guide, active work, control-channel doc.
-- [ ] 5.2 tests, clang-build, qa, perf-tests, asan lanes green.
+- [x] 5.2 tests, clang-build, qa, perf-tests, asan lanes green. -- 2026-12-08: asan at 2a79282e5; tests, clang-build, qa (241/241, monkey seed 1 clean) and perf-tests at fddecd4e5. On this box the qa lane ran with `MQA_ALLOW_MISSING_TOOLS=1`: `lsp-typescript` and `lsp-csharp` skip, their language servers are not installed here.
