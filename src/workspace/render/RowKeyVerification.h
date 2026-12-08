@@ -24,6 +24,8 @@ std::string DescribeStaleRowKey(const StaleRowKey& stale);
 bool RowKeyVerificationEnabled();
 void SetRowKeyVerification(bool enabled);
 std::vector<StaleRowKey> TakeStaleRowKeys();
+enum class FrameRendered { InPart, Whole };
+std::vector<StaleRowKey> TakeStaleRowKeysOfAFrame(FrameRendered rendered);
 
 struct RowKeyVerificationCounts {
   std::uint64_t rows_checked = 0;

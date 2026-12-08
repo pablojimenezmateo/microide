@@ -28,8 +28,14 @@ RowKeyVerificationCounts& Totals() {
 
 }
 
+namespace {
+
+bool IsAboutDamage(const StaleRowKey& stale) { return stale.part.starts_with("draws"); }
+
+}
+
 std::string DescribeStaleRowKey(const StaleRowKey& stale) {
-  if (stale.part.starts_with("draws")) {
+  if (IsAboutDamage(stale)) {
     return "surface=" + stale.surface + " " + stale.part;
   }
   return "surface=" + stale.surface + " row=" + std::to_string(stale.row) + " line=" + std::to_string(stale.line) +
@@ -48,6 +54,14 @@ void SetRowKeyVerification(bool enabled) {
 std::vector<StaleRowKey> TakeStaleRowKeys() {
   std::vector<StaleRowKey> taken;
   taken.swap(Findings());
+  return taken;
+}
+
+std::vector<StaleRowKey> TakeStaleRowKeysOfAFrame(FrameRendered rendered) {
+  std::vector<StaleRowKey> taken = TakeStaleRowKeys();
+  if (rendered == FrameRendered::Whole) {
+    std::erase_if(taken, IsAboutDamage);
+  }
   return taken;
 }
 

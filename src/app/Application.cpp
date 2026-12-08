@@ -746,7 +746,7 @@ void Application::LogVerifySummary() {
           static_cast<unsigned long long>(keys.keys_changed_for_nothing));
 }
 
-void Application::LogStaleRowKeysWhenVerifying() {
+void Application::LogStaleRowKeysWhenVerifying(workspace::FrameRendered rendered) {
   if (!redraw_verifier_.enabled()) {
     return;
   }
@@ -754,7 +754,7 @@ void Application::LogStaleRowKeysWhenVerifying() {
   if (redraw_verifier_.verified_frame_count() >= verify_summary_logged_at_ + kFramesBetweenSummaries) {
     LogVerifySummary();
   }
-  for (const workspace::StaleRowKey& stale : workspace::TakeStaleRowKeys()) {
+  for (const workspace::StaleRowKey& stale : workspace::TakeStaleRowKeysOfAFrame(rendered)) {
     SDL_Log("QA-STALE-KEY frame=%llu %s", static_cast<unsigned long long>(frame_index_),
             workspace::DescribeStaleRowKey(stale).c_str());
   }
@@ -852,12 +852,12 @@ void Application::Render(std::span<const SDL_FRect> requested_rects, const char*
     util::PerformanceTrace::Scope prepare_scope("Application::WorkspacePrepareFrame");
     frame_token = workspace_shell_.PrepareFrameOnce(renderer_, width, height);
   }
-  LogStaleRowKeysWhenVerifying();
   const Uint64 prepare_ns = SDL_GetTicksNS() - render_start;
   if (const workspace::RenderInvalidation prepared =
           workspace_shell_.ConsumePendingRenderInvalidation();
       prepared_only && scene_texture_ready && scene_texture_.valid()) {
     if (!prepared.full && prepared.rects.empty()) {
+      LogStaleRowKeysWhenVerifying(workspace::FrameRendered::InPart);
       VerifyFrameWithoutDamage(frame_token, width, height, reason);
       return;
     }
@@ -888,6 +888,7 @@ void Application::Render(std::span<const SDL_FRect> requested_rects, const char*
   const bool promote_partial_to_full =
       scene_texture_.valid() && ShouldPromotePartialFrameToFull(dirty_region_analysis);
   const bool full_redraw = dirty_rects.empty() || !scene_texture_.valid() || promote_partial_to_full;
+  LogStaleRowKeysWhenVerifying(full_redraw ? workspace::FrameRendered::Whole : workspace::FrameRendered::InPart);
   std::size_t rendered_clip_count = 0;
 #if !defined(NDEBUG)
   SDL_assert(frame_token.valid() &&

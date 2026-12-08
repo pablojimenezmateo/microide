@@ -380,6 +380,30 @@ void TestAChangedDrawOutsideTheFramesDamageIsReported() {
   Expect(frame(7, {draw(7, row_one), draw(8, row_two)}, true, {}).empty(), "a full frame repaints everything");
   Expect(frame(9, {draw(9, row_one)}, false, {}).empty(), "a pane that skipped a frame starts over");
   Expect(frame(10, {draw(9, row_one)}, false, {}).empty(), "and a settled pane derives nothing and reports nothing");
+
+  using Fingerprint = editor::EditorRowRecordFingerprint;
+  const auto stale_of_a_frame = [&](std::uint64_t id, workspace::FrameRendered rendered) {
+    pane.frame = id;
+    pane.draws = {draw(id, row_one)};
+    workspace::CheckChangedDrawsAreDamaged("pane", false, {}, pane);
+    workspace::RowKeyHistory history;
+    const std::array<std::size_t, 1> lines{40};
+    const std::array<std::uint64_t, 1> key{1};
+    Fingerprint before;
+    before.parts.fill(7);
+    Fingerprint after = before;
+    after.parts[Fingerprint::kText] = 8;
+    workspace::CheckRowKeysAgainstRecords("rows", 1, key, std::array<Fingerprint, 1>{before}, lines, history);
+    workspace::CheckRowKeysAgainstRecords("rows", 2, key, std::array<Fingerprint, 1>{after}, lines, history);
+    return workspace::TakeStaleRowKeysOfAFrame(rendered);
+  };
+  const std::vector<workspace::StaleRowKey> in_part = stale_of_a_frame(11, workspace::FrameRendered::InPart);
+  Expect(in_part.size() == 3, "a frame rendered in part reports its undamaged draws and its stale key");
+  const std::vector<workspace::StaleRowKey> whole = stale_of_a_frame(12, workspace::FrameRendered::Whole);
+  Expect(whole.size() == 1 && whole.front().surface == "rows",
+         "a frame the app rendered whole -- its scene rebuilt after a resize -- left no pixel stale, so only "
+         "the stale key is reported");
+  Expect(workspace::TakeStaleRowKeys().empty(), "and nothing is kept for the next frame");
 }
 
 void TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported() {
