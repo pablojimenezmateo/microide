@@ -1096,7 +1096,8 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
     if (IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
       const auto [end, _] = std::to_chars(line_number_buf, line_number_buf + sizeof(line_number_buf),
                                           line_index + 1);
-      EditorRowRecord::Number& number = record.number.emplace();
+      record.number = EditorRowRecord::Number{};
+      EditorRowRecord::Number& number = *record.number;
       number.x = gutter.x + kGutterLineNumberInset;
       number.length = static_cast<std::uint8_t>(end - line_number_buf);
       std::copy(line_number_buf, end, number.digits.begin());
