@@ -1643,9 +1643,11 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
   }
   if (focused && find_shown) {
     pane_key.Add(std::string_view(buffer_search.query.text()))
-        .Add(buffer_search.matches_revision)
         .Add(buffer_search.regex)
         .Add(buffer_search.scope.has_value());
+    if (buffer_search.regex || buffer_search.scope.has_value()) {
+      pane_key.Add(buffer_search.matches_revision);
+    }
   }
   const std::span<const editor::PublishedDiagnostic> diagnostics = paint.diagnostics;
   const EditorRowKeyInputs inputs{

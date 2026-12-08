@@ -3431,6 +3431,40 @@ void TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale() {
   }
 }
 
+void TestAnEditUnderAPlainFindDamagesOnlyItsRow() {
+  std::string text = "\n";
+  for (int line = 0; line < 40; ++line) {
+    text += "alpha " + std::to_string(line) + " beta\n";
+  }
+  FlowFixture fixture("find-edit.txt", text);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search alpha"), "the find widget opens with a query");
+  const auto settle = [&]() {
+    for (int frame = 0; frame < 3; ++frame) {
+      fixture.PinCaret();
+      fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+      (void)fixture.shell.ConsumePendingRenderInvalidation();
+    }
+  };
+  settle();
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  viewport.MoveCursorTo(0, 0);
+  settle();
+  viewport.InsertText(" ");
+  fixture.PinCaret();
+  (void)fixture.shell.PrepareFrameOnce(fixture.canvas.renderer(), fixture.width, fixture.height);
+  const workspace::RenderInvalidation damage = fixture.shell.ConsumePendingRenderInvalidation();
+  const SDL_FPoint mid_pane{static_cast<float>(fixture.width) * 0.5f, static_cast<float>(fixture.height) * 0.5f};
+  std::string rects;
+  bool mid_pane_damaged = damage.full;
+  for (const SDL_FRect& rect : damage.rects) {
+    mid_pane_damaged = mid_pane_damaged || SDL_PointInRectFloat(&mid_pane, &rect);
+    rects += " " + std::to_string(static_cast<int>(rect.x)) + "," + std::to_string(static_cast<int>(rect.y)) + " " +
+             std::to_string(static_cast<int>(rect.w)) + "x" + std::to_string(static_cast<int>(rect.h));
+  }
+  Expect(!mid_pane_damaged,
+         "a one-space edit on the first line under a plain find damages its row, not the rows below it:" + rects);
+}
+
 void TestASettledFrameDerivesNoDamage() {
   FlowFixture fixture("alpha.cpp", "int alpha = 1;\nint beta = alpha + 1;\n",
                       [](const std::filesystem::path& root) { WriteFile(root / "other.cpp", "int alpha = 2;\n"); });
@@ -10800,6 +10834,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
   AddTest(tests, "QaFlowRegression/EditorEditsPaintWhatAFullFramePaintsAtEveryScale",
           TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale);
+  AddTest(tests, "QaFlowRegression/AnEditUnderAPlainFindDamagesOnlyItsRow", TestAnEditUnderAPlainFindDamagesOnlyItsRow);
   AddTest(tests, "QaFlowRegression/AnImePreeditRepaintsAsItChanges", TestAnImePreeditRepaintsAsItChanges);
   AddTest(tests, "QaFlowRegression/ADiagnosticInAnotherFileRepaintsNoEditorPane",
           TestADiagnosticInAnotherFileRepaintsNoEditorPane);
