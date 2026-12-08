@@ -749,6 +749,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                     .host = snapshot->host,
                     .host_root = snapshot->host_root,
                     .state = std::move(state),
+                    .error = snapshot->error,
                     .files = count(sync.files),
                     .files_pending = count(std::min(sync.absent + sync.stale, sync.files)),
                     .unsent_pushes = count(sync.dirty),

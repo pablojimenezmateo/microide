@@ -33,6 +33,7 @@ struct ControlRemoteProjectInfo {
   std::string host;
   std::string host_root;
   std::string state;
+  std::string error;
   std::int64_t files = 0;
   std::int64_t files_pending = 0;
   std::int64_t unsent_pushes = 0;

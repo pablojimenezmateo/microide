@@ -1400,6 +1400,9 @@ util::JsonValue ControlChannelService::BuildStatus() const {
       remote_object["host"] = util::JsonValue(remote->host);
       remote_object["hostRoot"] = util::JsonValue(remote->host_root);
       remote_object["state"] = util::JsonValue(remote->state);
+      if (!remote->error.empty()) {
+        remote_object["error"] = util::JsonValue(remote->error);
+      }
       remote_object["files"] = util::JsonValue(remote->files);
       remote_object["filesPending"] = util::JsonValue(remote->files_pending);
       remote_object["unsentPushes"] = util::JsonValue(remote->unsent_pushes);

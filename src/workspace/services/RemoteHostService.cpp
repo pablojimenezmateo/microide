@@ -560,6 +560,7 @@ std::optional<RemoteHostService::ProjectSnapshot> RemoteHostService::SnapshotOf(
       .host = record.host,
       .host_root = record.host_root,
       .state = it->second.status.state,
+      .error = it->second.status.error,
       .sync = it->second.project->engine().status(),
       .review_read = it->second.review_read,
   };

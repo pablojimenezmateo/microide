@@ -462,8 +462,9 @@ until it is in front again, when they ask for their wake once more (the one they
 pushed was taken by the front project's drain).
 
 **Remote projects.** For a remote active project `status` carries
-`remote: {host, hostRoot, state, files, filesPending, unsentPushes, conflicts,
-blocked, heldDeletes, reviewRead}` (`blocked`: saves the host refused for the path itself --
+`remote: {host, hostRoot, state, error?, files, filesPending, unsentPushes, conflicts,
+blocked, heldDeletes, reviewRead}` (`error`: why the last connection attempt failed,
+present only while it is set, e.g. a Reconnect whose ssh or server start failed; `blocked`: saves the host refused for the path itself --
 not a regular file there, permission -- which no reconnect sends; each has a row
 with Retry and Replace on Host, `remote-blocked <path|root> <retry|replace>`;
 `reviewRead`: the branch review the host keeps has been read and merged since the
