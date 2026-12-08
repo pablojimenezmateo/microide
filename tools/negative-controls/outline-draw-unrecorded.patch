@@ -1,0 +1,15 @@
+diff --git a/src/render/SurfacePrimitives.h b/src/render/SurfacePrimitives.h
+index 1879edb39..ab23aa951 100644
+--- a/src/render/SurfacePrimitives.h
++++ b/src/render/SurfacePrimitives.h
+@@ -41,10 +41,6 @@ inline void OutlineRect(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color
+   if (renderer == nullptr || rect.w <= 0.0f || rect.h <= 0.0f) {
+     return;
+   }
+-  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+-    recorder->Rect(renderer, DrawRecorder::Op::Outline, rect, color);
+-    return;
+-  }
+   NotePaint(renderer, rect);
+   SetDrawColor(renderer, color);
+   SDL_RenderRect(renderer, &rect);

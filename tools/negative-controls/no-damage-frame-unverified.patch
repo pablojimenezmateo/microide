@@ -1,0 +1,12 @@
+diff --git a/src/app/Application.cpp b/src/app/Application.cpp
+index 46054a383..58fcbb371 100644
+--- a/src/app/Application.cpp
++++ b/src/app/Application.cpp
+@@ -840,7 +840,6 @@ void Application::Render(std::span<const SDL_FRect> requested_rects, const char*
+           workspace_shell_.ConsumePendingRenderInvalidation();
+       prepared_only && scene_texture_ready && scene_texture_.valid()) {
+     if (!prepared.full && prepared.rects.empty()) {
+-      VerifyFrameWithoutDamage(frame_token, width, height, reason);
+       return;
+     }
+     full_redraw_requested = prepared.full;
