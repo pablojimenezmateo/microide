@@ -153,6 +153,9 @@ std::optional<render::PixelDiffResult> RedrawVerifier::CompareWithReference(
   if (Diffable(retained) && Diffable(reference.get()) && retained->format == reference->format) {
     result = render::DiffPixels(View(retained), View(reference.get()));
     ++verified_frame_count_;
+    if (frame.clips.empty()) {
+      ++undamaged_frame_count_;
+    }
     if (!result->identical()) {
       ++stale_frame_count_;
       last_report_ = FormatStaleFrameReport(*result, frame);

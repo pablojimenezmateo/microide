@@ -8,9 +8,9 @@
 
 ## 1. The verifier checks every prepared frame
 
-- [x] 1.1 `Application::Render` verifies a prepared frame that derived no damage (`VerifyFrameWithoutDamage`; a scene found stale is invalidated so it is reported once and repainted in full). Verify: `Application/RedrawVerifierChecksAFrameThatDerivedNoDamage` corrupts the scene behind the units' back and the frame is reported with `clips=none`; a settled scene is quiet; off, it costs nothing. `tools/run-checks.sh qa` 241/241 with it on (2026-12-08): no flow was hiding a no-damage stale frame. Not yet shown: how many no-damage frames the lane verified (add a counter to the trace line with 1.2).
-- [ ] 1.2 `verify-redraw` control command; the QA driver calls it after each step. Verify: `tools/qa` driver test; `tools/run-checks.sh qa` green; control-channel doc updated.
-- [ ] 1.3 Negative control recorded for `tools/check-invariants-bite.sh`.
+- [x] 1.1 `Application::Render` verifies a prepared frame that derived no damage (`VerifyFrameWithoutDamage`; a scene found stale is invalidated so it is reported once and repainted in full). Verify: `Application/RedrawVerifierChecksAFrameThatDerivedNoDamage` corrupts the scene behind the units' back and the frame is reported with `clips=none`; a settled scene is quiet; off, it costs nothing. `tools/run-checks.sh qa` 241/241 with it on (2026-12-08): no flow was hiding a no-damage stale frame. How much is verified: the app logs `QA-VERIFY-SUMMARY` every 32 verified frames (the QA driver kills the app, so nothing printed at shutdown survives; `MQA_KEEP_WORK=1` keeps the log). One 300-step monkey seed: 992 frames verified, 523 of them with no derived damage, 0 stale, 40,603 draws and rows compared, 192 keys that changed for an unchanged record.
+- [x] 1.2 Done as an argument of the query the driver already waits on, not a `verify-redraw` verb: `{"query":"idle","args":{"wait":true,"verify":true}}` requests a prepared frame before answering at the idle point, so with the verifier on every settle of the QA driver compares the retained scene with a full render even when nothing asked for a frame (1.1 does the comparing). One round trip a step instead of two. Verify: `ControlChannelService` idle test (a plain wait requests no frame, a verifying one requests one and still waits); `dev-docs/control/control-channel.md`; `tools/run-checks.sh qa`.
+- [x] 1.3 Four controls in `tools/negative-controls/manifest.tsv`, each run through `tools/check-invariants-bite.sh --only` in its scratch worktree and biting: `no-damage-frame-unverified`, `compare-row-right-text-unkeyed`, `editor-row-diagnostics-unkeyed`, `outline-draw-unrecorded`.
 
 ## 2. Bars snapshot
 
@@ -39,6 +39,7 @@
 
 ## 5. Coverage and docs
 
-- [ ] 5.1 `RetainedRedraw` fixtures at scale 1, 1.5 and 2.
-- [ ] 5.2 Perf scenario bound: pixels repainted per keystroke in `editor_typing_paint`.
+- [x] 5.1 `QaFlowRegression/EditorEditsPaintWhatAFullFramePaintsAtEveryScale`: fourteen edits at scale 1, 1.25, 1.5 and 2 through the app's clip pipeline (`AnalyzeDirtyRegions`, device-aligned clips, `DeviceClipHint`), each compared with a full frame.
+  - What it showed: a row paints from one pixel above its unit's rect (`y - 1`), and the one-pixel top padding of every clip is what repaints that pixel. With the padding read as zero (before the text backend exists) two caret pixels stay stale. The unit rects are left as they are -- the padding is part of the pipeline in the app, the tests and the draw check -- but a clip path that drops the padding would be a stale-pixel bug, and the test asserts the padding is there.
+- [x] 5.2 `editor_typing_paint` throws when a keystroke repaints more than 4% of the window on average, when more than the first edit's frame is promoted to full, or when no partial clips are painted. Measured 1.7% (35.6k pixels, two clips) in a fresh process and 2.7% once the typed line outgrows the viewport and the horizontal bar's track follows it; the whole-pane repaint was 64%.
 - [ ] 5.3 `architecture-invariants.md`, `guidelines/ui-shell.md`, CLAUDE.md; rebaseline `editor_typing_paint` on a quiet box.

@@ -590,6 +590,7 @@ void Application::DestroySdlResources() {
   if (window_ != nullptr) {
     SDL_StopTextInput(window_);
   }
+  LogVerifySummary();
   redraw_verifier_.Destroy();
   scene_texture_.Destroy();
   if (renderer_ != nullptr) {
@@ -732,9 +733,26 @@ void Application::PresentRetainedScene() {
   SDL_RenderPresent(renderer_);
 }
 
+void Application::LogVerifySummary() {
+  if (!redraw_verifier_.enabled()) {
+    return;
+  }
+  const workspace::RowKeyVerificationCounts keys = workspace::RowKeyVerificationTotals();
+  verify_summary_logged_at_ = redraw_verifier_.verified_frame_count();
+  SDL_Log("QA-VERIFY-SUMMARY frames=%zu without_damage=%zu stale=%zu draws_and_rows_compared=%llu "
+          "keys_changed_for_nothing=%llu",
+          redraw_verifier_.verified_frame_count(), redraw_verifier_.undamaged_frame_count(),
+          redraw_verifier_.stale_frame_count(), static_cast<unsigned long long>(keys.rows_checked),
+          static_cast<unsigned long long>(keys.keys_changed_for_nothing));
+}
+
 void Application::LogStaleRowKeysWhenVerifying() {
   if (!redraw_verifier_.enabled()) {
     return;
+  }
+  constexpr std::size_t kFramesBetweenSummaries = 32;
+  if (redraw_verifier_.verified_frame_count() >= verify_summary_logged_at_ + kFramesBetweenSummaries) {
+    LogVerifySummary();
   }
   for (const workspace::StaleRowKey& stale : workspace::TakeStaleRowKeys()) {
     SDL_Log("QA-STALE-KEY frame=%llu %s", static_cast<unsigned long long>(frame_index_),

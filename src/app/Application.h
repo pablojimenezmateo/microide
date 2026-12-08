@@ -50,6 +50,7 @@ class Application {
                                 const char* reason);
   void LogPaintOverrunsWhenVerifying();
   void LogStaleRowKeysWhenVerifying();
+  void LogVerifySummary();
   void LogOverrunStackOnce(const render::PaintOverrun& overrun);
   bool UpdateRendererPresentation(int* logical_width = nullptr, int* logical_height = nullptr);
   void ApplyMinimumWindowSize(SDL_FPoint window_per_unit);
@@ -76,6 +77,7 @@ class Application {
   SceneTexturePresenter scene_texture_;
   RedrawTraceAccumulator redraw_trace_;
   RedrawVerifier redraw_verifier_;
+  std::size_t verify_summary_logged_at_ = 0;
   std::set<std::string> overrun_stacks_logged_;
   std::uint64_t frame_index_ = 0;
   DirtyRegionAnalysis dirty_region_analysis_;

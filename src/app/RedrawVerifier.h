@@ -79,6 +79,7 @@ class RedrawVerifier {
 
   std::size_t stale_frame_count() const { return stale_frame_count_; }
   std::size_t verified_frame_count() const { return verified_frame_count_; }
+  std::size_t undamaged_frame_count() const { return undamaged_frame_count_; }
   std::size_t overdamage_count() const { return overdamage_count_; }
   const std::string& last_report() const { return last_report_; }
   const std::string& last_overdamage_report() const { return last_overdamage_report_; }
@@ -94,6 +95,7 @@ class RedrawVerifier {
   SceneTexturePresenter reference_;
   std::size_t stale_frame_count_ = 0;
   std::size_t verified_frame_count_ = 0;
+  std::size_t undamaged_frame_count_ = 0;
   std::string last_report_;
   std::string dump_directory_;
   struct UnchangedDamage {
