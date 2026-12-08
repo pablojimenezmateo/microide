@@ -15,6 +15,7 @@
 #include "editor/DecoratedTextGridRenderer.h"
 #include "editor/DiagnosticsStore.h"
 #include "editor/EolDecorationLayout.h"
+#include "editor/EditorRowRecord.h"
 #include "editor/GutterIconRegistry.h"
 #include "editor/PluginDecorationStore.h"
 #include "editor/RowDecorationBuilder.h"
@@ -103,6 +104,29 @@ class EditorViewRenderer {
               bool show_line_numbers = true,
               std::span<const SelectionRange> explicit_search_matches = {},
               const std::optional<SelectionRange>& find_scope = std::nullopt) const;
+
+  struct RowsArgs {
+    const render::TextRenderer& text_renderer;
+    const render::Theme& theme;
+    TextViewport& viewport;
+    const SDL_FRect& rect;
+    bool draw_caret = false;
+    std::string_view search_query;
+    const std::optional<SelectionRange>& active_search_match;
+    const std::optional<EditorBlameOverlay>& blame_overlay;
+    std::span<const PublishedDiagnostic> diagnostics;
+    const EditorViewModel* view_model = nullptr;
+    bool bracket_match_highlight_enabled = true;
+    bool indent_guides_enabled = false;
+    bool render_whitespace_enabled = false;
+    const FoldingModel* folding_model = nullptr;
+    const WelcomeViewModel* welcome_view = nullptr;
+    const FileDecorations* plugin_decorations = nullptr;
+    bool show_line_numbers = true;
+    std::span<const SelectionRange> explicit_search_matches;
+    const std::optional<SelectionRange>& find_scope;
+  };
+  void FingerprintRows(const RowsArgs& args, std::vector<EditorRowRecordFingerprint>& fingerprints) const;
 
   std::optional<BracketMatchPair> BracketMatch(const TextViewport& viewport) const;
   const std::optional<BracketMatchPair>& last_bracket_match_pair() const {
@@ -239,7 +263,6 @@ class EditorViewRenderer {
 
   mutable std::vector<FoldGutterMark> last_fold_gutter_marks_;
 
-  mutable DecoratedTextRow scratch_row_;
   mutable DecoratedTextRow sticky_scratch_row_;
   mutable std::vector<RowFillSpan> column_fill_scratch_;
   mutable std::vector<DecoratedTextFill> prepositioned_fill_scratch_;
@@ -249,13 +272,10 @@ class EditorViewRenderer {
   mutable std::string lowered_search_query_scratch_;
   mutable std::string lowered_line_scratch_;
 
-  struct GutterNumber {
-    float x = 0.0f;
-    float y = 0.0f;
-    SDL_Color color{};
-    std::string text;
-  };
-  mutable std::vector<GutterNumber> gutter_number_scratch_;
+  void RunRows(SDL_Renderer* renderer, const RowsArgs& args,
+               std::vector<EditorRowRecordFingerprint>* fingerprints) const;
+  mutable EditorRowRecord scratch_record_;
+  mutable std::vector<EditorGutterNumber> gutter_number_scratch_;
   mutable std::vector<render::TextRun> gutter_number_run_scratch_;
 };
 

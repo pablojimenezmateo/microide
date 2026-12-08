@@ -539,6 +539,7 @@ set(MICROIDE_CORE_SOURCES
   src/editor/PluginSurfaceStore.cpp
   src/editor/EditorRowYLayout.cpp
   src/editor/EditorInsetLayout.cpp
+  src/editor/EditorRowRecord.cpp
   src/editor/EditorViewRenderer.cpp
   src/editor/WelcomeView.cpp
   src/editor/FoldingModel.cpp
@@ -2170,6 +2171,7 @@ add_executable(microide_diff_bench
   src/editor/EolDecorationLayout.cpp
   src/editor/InlayHintColumns.cpp
   src/editor/EditorRowYLayout.cpp
+  src/editor/EditorRowRecord.cpp
   src/editor/EditorViewRenderer.cpp
   src/editor/ExecutionLineRender.cpp
   src/editor/FoldingModel.cpp
