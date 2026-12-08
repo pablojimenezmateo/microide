@@ -33,6 +33,7 @@ import microide_qa as q
 
 STAGING_MARKER = ".microide-staging."  # util::kTemporaryStagingMarker
 FILE_WRITE_WAIT_S = 5.0
+FILE_READ_WAIT_S = 10.0
 # How long the crash-safety flush may take to stage unsaved buffers once edits
 # are quiet: CrashSafetyFlushSchedule::kQuietMs (2.5 s) plus a margin for the write.
 CRASH_SAFETY_QUIET_S = 3.5
@@ -274,10 +275,16 @@ class DataOracle:
                 self.evidence = self.untitled_evidence
                 return names
             time.sleep(gap * q.SLOW_FACTOR)
-            again = self.clean_mismatches(self.documents())
-            # Only what still differs from the SAME disk bytes.
-            mismatched = {path: pair for path, pair in again.items()
-                          if path in mismatched and mismatched[path][1] == pair[1]}
+            mismatched = self._still_mismatched(mismatched)
+        # A reload of an external rewrite is a file read: one queued behind a
+        # big file's read lands after the gaps above (soak 88696b6b00ac, 2 s
+        # behind a 50 MB read). Judged once the app reads nothing; nothing is
+        # judged while a read still runs when the wait ends.
+        if mismatched:
+            if in_flight_after(self.app, "fileReadsInFlight", FILE_READ_WAIT_S, query="persistence"):
+                mismatched = {}
+            else:
+                mismatched = self._still_mismatched(mismatched)
         self.evidence = self.untitled_evidence
         self.untitled_evidence = {}
         for path, pair in mismatched.items():
@@ -285,6 +292,12 @@ class DataOracle:
         return names + [("data", f"the clean buffer of {Path(path).name} differs from its file on disk "
                                  f"(buffer {pair[0][:12]}, disk {pair[1][:12]}) and the file is not changing")
                         for path, pair in mismatched.items()]
+
+    def _still_mismatched(self, mismatched: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+        """What still differs from the SAME disk bytes as before."""
+        again = self.clean_mismatches(self.documents())
+        return {path: pair for path, pair in again.items()
+                if path in mismatched and mismatched[path][1] == pair[1]}
 
     def _mismatch_evidence(self, path: str, pair: tuple[str, str]) -> dict[str, bytes]:
         """Both sides' bytes and where they first part, for one mismatched path."""

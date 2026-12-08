@@ -801,6 +801,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                     .writes_settled = shell->persistence_service_.WritesSettled(),
                     .write_failing = shell->persistence_service_.WriteFailing(),
                     .file_writes_in_flight = shell->file_io_.writes.PendingCount(),
+                    .file_reads_in_flight = shell->file_io_.reads.PendingCount(),
                 };
               },
       });

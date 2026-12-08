@@ -382,7 +382,7 @@ clean document's file has that digest, and a dirty one comes back with it after
 a kill -9 and a relaunch (`dev-docs/project/safety-plan.md` W4).
 
 **Whether unsaved work is staged (`persistence`).** `{crashFlushArmed,
-writesSettled, writeFailing, staged, fileWritesInFlight}`: the crash-safety flush is armed while an
+writesSettled, writeFailing, staged, fileWritesInFlight, fileReadsInFlight}`: the crash-safety flush is armed while an
 unsaved change waits out its debounce (`CrashSafetyFlushSchedule`), writes are
 settled once every record write handed to the persistence worker has finished,
 and a write is failing while a record the worker could not write waits for its
@@ -395,6 +395,11 @@ finding of its own rather than a lost buffer that might have been slow.
 finished (`FileWriteService::PendingCount`); it is not part of `staged`. A save's
 staging temporary exists for as long as its write is in flight, so the monkey's
 leftover-temporary rule waits for zero before it calls one a leak.
+`fileReadsInFlight` counts file reads (`FileReadService::PendingCount`) whose
+completion the main thread has not run yet -- opens and the reloads of external
+rewrites. The monkey's clean-buffer rule waits for zero before it calls a clean
+buffer that differs from its file stale: a reload queued behind a big file's
+read lands seconds after the rewrite.
 
 **Everything reachable (`surface`).** The inventory the QA monkey's coverage is
 measured against (`dev-docs/project/safety-plan.md` W1.7), read from the app's own

@@ -2042,6 +2042,32 @@ class CleanBufferTests(unittest.TestCase):
         oracle, _ = self.oracle([{"path": path, "sha256": sha, "dirty": False}])
         self.assertEqual(self.check(oracle), [])
 
+    def test_a_disagreement_while_the_app_still_reads_files_waits_for_the_reads(self):
+        # Soak 88696b6b00ac: an external rewrite of bom.txt was reloaded 2 s
+        # later, its read queued behind a 50 MB file's; the oracle had judged
+        # the clean buffer stale after 0.9 s while that read was still running.
+        path, disk_sha = self.file("bom.txt", b"new bytes\n")
+        reads = [1, 1, 1, 1, 1, 0]
+        app = mock.Mock()
+        app.work = self.dir
+        app.project = self.dir
+
+        def query(verb, args=None):
+            if verb == "persistence":
+                return {"fileReadsInFlight": reads.pop(0) if len(reads) > 1 else reads[0]}
+            if verb == "documents" and args and "content" in args:
+                return []
+            landed = reads == [0]
+            return [{"path": path, "sha256": disk_sha if landed else "f" * 64, "dirty": False}]
+        app.query.side_effect = query
+        oracle = monkey_oracles.DataOracle(app)
+        self.assertEqual(self.check(oracle), [])
+
+    def test_a_disagreement_outlasting_the_reads_is_still_a_finding(self):
+        path, _ = self.file("a.txt", b"disk text\n")
+        oracle, _ = self.oracle([{"path": path, "sha256": "f" * 64, "dirty": False}])
+        self.assertEqual(len(self.check(oracle)), 1)
+
     def test_a_stable_disagreement_is_a_finding_with_both_sides(self):
         path, disk_sha = self.file("a.txt", b"disk text\n")
         (self.dir / "microide-1.log").write_text(
@@ -4351,7 +4377,7 @@ class CheckCleanFlowTests(CleanBufferTests):
         with mock.patch.object(oracle, "clean_mismatches", side_effect=counted), \
                 mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
             oracle.check_clean(attempts=2)
-        self.assertEqual(len(reads), 2, "one read and one more for two attempts")
+        self.assertEqual(len(reads), 3, "one read, one more for two attempts, and one once the app reads no file")
 
 
 class LspAnswersTests(unittest.TestCase):

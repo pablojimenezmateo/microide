@@ -110,12 +110,12 @@ std::uint64_t FileReadService::Begin(Request request) {
     }
 
     ForgetRequest(id);
-    pending_.fetch_sub(1, std::memory_order_acq_rel);
-    mailbox_.Post([completion = std::move(completion),
+    mailbox_.Post([this, completion = std::move(completion),
                    on_complete = std::move(on_complete)]() mutable {
       if (on_complete) {
         on_complete(std::move(completion));
       }
+      pending_.fetch_sub(1, std::memory_order_acq_rel);
     });
   });
   return id;

@@ -1,9 +1,11 @@
 #include "TestSupport.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "project/FileReadService.h"
@@ -163,6 +165,28 @@ void TestANoReadRequestRunsItsHookWithoutTouchingThePath() {
   Expect(hook_ran && hook_saw_empty, "the hook ran, with no bytes");
 }
 
+void TestAReadIsPendingUntilItsCompletionRuns() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path file = temp_dir.path() / "bom.txt";
+  WriteFile(file, "bytes\n");
+
+  FileReadService service;
+  Collector collector;
+  service.Begin({.path = file, .on_complete = collector.Sink()});
+  Expect(service.PendingCount() == 1, "a posted read is pending");
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!service.HasCompletions() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  Expect(service.HasCompletions(), "the worker finishes the read");
+  Expect(service.PendingCount() == 1,
+         "a read whose completion the main thread has not run is still pending (the soak's data oracle "
+         "waits on this count for a reload to land)");
+  Expect(service.DrainCompletions() == 1, "its completion runs");
+  Expect(collector.completions.size() == 1, "and is reported");
+  Expect(service.PendingCount() == 0, "a read whose completion ran is no longer pending");
+}
+
 void TestAFlushNeverReturnsBeforeTheCompletionLands() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path missing = temp_dir.path() / "not-there.txt";
@@ -171,14 +195,13 @@ void TestAFlushNeverReturnsBeforeTheCompletionLands() {
   for (int attempt = 0; attempt < 2000; ++attempt) {
     Collector collector;
     service.Begin({.path = missing, .on_complete = collector.Sink(), .read_path = false});
-    while (service.PendingCount() != 0) {
-    }
     service.FlushPendingReads();
     if (collector.completions.size() != 1) {
       ++misses;
       service.FlushPendingReads();
       (void)service.DrainCompletions();
     }
+    Expect(service.PendingCount() == 0, "a flushed read is no longer pending");
   }
   Expect(misses == 0, "every flush should deliver its read's completion; " + std::to_string(misses) +
                           " of 2000 returned first");
@@ -188,6 +211,7 @@ void TestAFlushNeverReturnsBeforeTheCompletionLands() {
 
 void RegisterFileReadServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "FileReadService/AReadReturnsTheBytes", TestAReadReturnsTheBytes);
+  AddTest(tests, "FileReadService/AReadIsPendingUntilItsCompletionRuns", TestAReadIsPendingUntilItsCompletionRuns);
   AddTest(tests, "FileReadService/AFlushNeverReturnsBeforeTheCompletionLands",
           TestAFlushNeverReturnsBeforeTheCompletionLands);
   AddTest(tests, "FileReadService/AnEmptyFileReadsAsEmptyAndSucceeds",
