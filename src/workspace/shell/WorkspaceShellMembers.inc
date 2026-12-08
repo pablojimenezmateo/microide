@@ -119,7 +119,7 @@
   void RenderPrepared(SDL_Renderer* renderer, int width, int height);
   IdleWaitState CurrentIdleWaitState();
   std::optional<Uint32> NextAnimationDelayMs() const;
-  std::optional<RenderInvalidation> ConsumePostRenderRedrawRequest();
+  bool ConsumePostRenderSettleFrame();
   void RequestActiveHighlightPrefetch();
   void OnFramePresented();
   std::optional<SDL_FRect> CurrentCaretDirtyRect() const;
@@ -1435,7 +1435,7 @@
   std::optional<TextInputVisual> prepared_text_input_visual_;
   RenderInvalidation pending_render_invalidation_;
   DamageMark damage_generation_ = 0;
-  int post_render_redraws_remaining_ = 0;
+  int post_render_settle_frames_remaining_ = 0;
   CursorKind cursor_kind_ = CursorKind::Default;
   bool force_cursor_reassert_ = false;
   struct CursorKindFingerprint {

@@ -285,7 +285,7 @@ void WorkspaceShell::ResizeTerminalToPanel(const WorkspaceLayout& layout) {
     regridded = true;
   }
   if (regridded) {
-    post_render_redraws_remaining_ = std::max(post_render_redraws_remaining_, 2);
+    post_render_settle_frames_remaining_ = std::max(post_render_settle_frames_remaining_, 2);
   }
 }
 

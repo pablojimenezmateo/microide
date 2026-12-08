@@ -882,19 +882,12 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
   return wake;
 }
 
-std::optional<WorkspaceShell::RenderInvalidation>
-WorkspaceShell::ConsumePostRenderRedrawRequest() {
-  if (post_render_redraws_remaining_ <= 0) {
-    return std::nullopt;
+bool WorkspaceShell::ConsumePostRenderSettleFrame() {
+  if (post_render_settle_frames_remaining_ <= 0) {
+    return false;
   }
-  --post_render_redraws_remaining_;
-  RenderInvalidation invalidation;
-  if (const auto layout = CurrentWorkspaceLayout(); layout.has_value() && BottomPanelVisible()) {
-    invalidation.Add(layout->bottom_panel);
-  } else {
-    invalidation.full = true;
-  }
-  return invalidation;
+  --post_render_settle_frames_remaining_;
+  return true;
 }
 
 ScrollSurfaceLayout WorkspaceShell::ComputeEditorScrollLayout(

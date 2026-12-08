@@ -301,24 +301,27 @@ int Application::Run() {
         window_shown = true;
       }
 
-      if (was_first_frame) {
-        while (workspace_shell_.ConsumePostRenderRedrawRequest().has_value()) {
-        }
-      } else if (auto settle = workspace_shell_.ConsumePostRenderRedrawRequest();
-                 settle.has_value()) {
-        pending.full = settle->full;
-        pending.rects.assign(settle->rects.begin(), settle->rects.end());
-        pending.reason = "render-settle";
-        continue;
-      }
       pending.full = false;
       pending.rects.clear();
       pending.reason = "event";
+      if (was_first_frame) {
+        while (workspace_shell_.ConsumePostRenderSettleFrame()) {
+        }
+      } else if (workspace_shell_.ConsumePostRenderSettleFrame()) {
+        pending.frame = true;
+      }
 
       workspace_shell_.RequestActiveHighlightPrefetch();
+      if (pending.frame) {
+        continue;
+      }
     } else if (pending.frame) {
       pending.frame = false;
       Render({}, "prepared", true);
+      if (workspace_shell_.ConsumePostRenderSettleFrame()) {
+        pending.frame = true;
+        continue;
+      }
     } else if (pending.present) {
       pending.present = false;
       if (scene_texture_.valid()) {

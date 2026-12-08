@@ -4711,8 +4711,8 @@ void TestWorkspaceShellSidebarResizeRequestsFullRedrawAndMatchesFullRender() {
 
   PaintInvalidation(
       retained_shell, retained_canvas, kCanvasWidth, kCanvasHeight, retained_drag.redraw);
-  Expect(!retained_shell.ConsumePostRenderRedrawRequest().has_value(),
-         "sidebar resize should not require terminal settle redraws");
+  Expect(!retained_shell.ConsumePostRenderSettleFrame(),
+         "sidebar resize should not require terminal settle frames");
 
   WorkspaceShell reference_shell;
   configure_shell(reference_shell);
@@ -4819,22 +4819,17 @@ void TestWorkspaceShellBottomPanelResizeRequestsFullRedrawAndSettleFrames() {
          "bottom-panel resize should promote to a full redraw for correctness");
 
   PaintInvalidation(retained_shell, retained_canvas, kCanvasWidth, kCanvasHeight, redraw);
-  const auto first_settle = retained_shell.ConsumePostRenderRedrawRequest();
-  Expect(first_settle.has_value(),
-         "bottom-panel resize should schedule a follow-up redraw after the first full render");
-  Expect(!first_settle->full && first_settle->rects.size() == 1,
-         "the settle redraw should be a single rect, not a whole-window repaint");
-  const SDL_FRect settle_rect = first_settle->rects.front();
-  Expect(settle_rect.x == resized_layout.bottom_panel.x &&
-             settle_rect.y == resized_layout.bottom_panel.y &&
-             settle_rect.w == resized_layout.bottom_panel.w &&
-             settle_rect.h == resized_layout.bottom_panel.h,
-         "the settle redraw rect should be the bottom panel");
+  (void)retained_shell.ConsumePendingRenderInvalidation();
+  Expect(retained_shell.ConsumePostRenderSettleFrame(),
+         "bottom-panel resize should owe a settle frame after the first full render");
+  const auto settle = FrameDamage(retained_shell, retained_canvas, kCanvasWidth, kCanvasHeight, {});
+  Expect(!settle.full && !AnyRectIntersects(settle.rects, resized_layout.editor_surface) &&
+             !AnyRectIntersects(settle.rects, resized_layout.sidebar),
+         "the settle frame names no rect of its own: it repaints only what its prepared surfaces say changed");
+  Expect(retained_shell.ConsumePostRenderSettleFrame(),
+         "bottom-panel resize should owe a second settle frame");
   retained_shell.Render(retained_canvas.renderer(), kCanvasWidth, kCanvasHeight);
-  Expect(retained_shell.ConsumePostRenderRedrawRequest().has_value(),
-         "bottom-panel resize should schedule a second settle redraw");
-  retained_shell.Render(retained_canvas.renderer(), kCanvasWidth, kCanvasHeight);
-  Expect(!retained_shell.ConsumePostRenderRedrawRequest().has_value(),
+  Expect(!retained_shell.ConsumePostRenderSettleFrame(),
          "bottom-panel resize should settle after the bounded follow-up redraws");
 }
 

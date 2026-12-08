@@ -351,7 +351,7 @@ void WorkspaceShell::ApplyTerminalFontPreferences() {
     terminal_grid_metrics_generation_ = generation;
     last_terminal_panel_rect_.reset();
     NoteLayoutInputsChanged();
-    post_render_redraws_remaining_ = std::max(post_render_redraws_remaining_, 2);
+    post_render_settle_frames_remaining_ = std::max(post_render_settle_frames_remaining_, 2);
   }
 }
 
