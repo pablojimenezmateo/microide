@@ -23,6 +23,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from typing import Callable
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "local-sshd.sh"
@@ -168,6 +169,75 @@ def content_set(host_root: Path, mirror: Path) -> tuple[dict[str, str], dict[str
                   and not os.access(host_root / p, os.R_OK)}
     mirror_side = {p: f for p in mirror_paths - ignored - unreadable if (f := _fingerprint(mirror / p)) is not None}
     return host, mirror_side
+
+
+def host_listing(host_root: Path) -> dict[str, tuple[int, int]]:
+    """{path: (size, mtime_ns)} of the host's content set, without reading a
+    file: cheap enough to take around every outside-world step."""
+    out: dict[str, tuple[int, int]] = {}
+    for path in _repository_paths(host_root):
+        try:
+            info = os.lstat(host_root / path)
+        except OSError:
+            continue
+        out[path] = (info.st_size, info.st_mtime_ns)
+    return out
+
+
+def describe_host_change(before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]],
+                         limit: int = 40) -> str:
+    """What changed between two listings: `+` a path that came, `-` one that
+    went, `~` one whose size or mtime moved; the first `limit`, then a count.
+
+    >>> describe_host_change({"a": (1, 1), "b": (1, 1), "c": (1, 1)}, {"a": (1, 1), "b": (2, 5), "d": (1, 1)})
+    '+d -c ~b'
+    >>> describe_host_change({}, {"a": (1, 1), "b": (1, 1), "c": (1, 1)}, limit=2)
+    '+a +b and 1 more'
+    >>> describe_host_change({"a": (1, 1)}, {"a": (1, 1)})
+    ''
+    """
+    changes = [f"+{path}" for path in sorted(set(after) - set(before))] + \
+              [f"-{path}" for path in sorted(set(before) - set(after))] + \
+              [f"~{path}" for path in sorted(set(before) & set(after)) if before[path] != after[path]]
+    shown = " ".join(changes[:limit])
+    return shown + (f" and {len(changes) - limit} more" if len(changes) > limit else "")
+
+
+class HostJournal:
+    """Which outside-world step added, removed or rewrote each file of a remote
+    project's host, for a convergence finding's evidence. The two trees say
+    THAT a file is on one side only, and the editor's sync trace what the
+    mirror was told; neither says what took the file from the host, or when
+    (soak 2eedc6b00cf8: v1.right.py pushed, pulled, and then gone from the
+    host with no delete ever reaching the mirror).
+
+    A change no step made -- the host's server applying a push, the churn -- is
+    journalled as `between steps` the next time the journal looks."""
+
+    BETWEEN = "between steps"
+
+    def __init__(self, host_root: Path):
+        self.host_root = host_root
+        self.lines: list[str] = []
+        self._last = host_listing(host_root)
+
+    def _look(self, label: str) -> None:
+        now = host_listing(self.host_root)
+        change = describe_host_change(self._last, now)
+        self._last = now
+        if change or label != self.BETWEEN:
+            self.lines.append(f"{label}: {change or 'no file came, went or changed'}")
+
+    def step(self, label: str, apply: Callable[[], None]) -> None:
+        self._look(self.BETWEEN)
+        try:
+            apply()
+        finally:
+            self._look(label)
+
+    def text(self) -> str:
+        self._look(self.BETWEEN)
+        return "\n".join(self.lines) + "\n"
 
 
 def roaming_session_text(files: list[str], counter: int, own_name: str = "") -> str:

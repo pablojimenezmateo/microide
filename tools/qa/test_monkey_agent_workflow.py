@@ -136,6 +136,36 @@ class ExternalSourceTests(unittest.TestCase):
             applied.assert_called_once()
             self.assertEqual(app.did[-1], ("send_line", "git-worktrees"))
 
+    def test_a_step_on_a_remote_projects_host_is_journalled(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            host = Path(scratch)
+            subprocess.run(["git", "init", "-q", str(host)], check=True, capture_output=True, env=mk.git_env(host))
+            (host / "gone.txt").write_text("gone\n")
+            monkey = _monkey(RecordingApp())
+            monkey.world = host
+            monkey.host_journal = mk.rh.HostJournal(host)
+            with mock.patch.object(mk, "apply_external",
+                                   side_effect=lambda world, op, target, counter: (world / target).unlink()):
+                monkey._apply_to_world("delete-file", "gone.txt", 7)
+            self.assertEqual(monkey.host_journal.lines, ["#7 delete-file gone.txt: -gone.txt"])
+
+    def test_a_convergence_finding_carries_the_hosts_journal(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            host = Path(scratch)
+            subprocess.run(["git", "init", "-q", str(host)], check=True, capture_output=True, env=mk.git_env(host))
+            monkey = _monkey(RecordingApp())
+            monkey.host_journal = mk.rh.HostJournal(host)
+            monkey.host_journal.step("#3 append a.txt", lambda: (host / "a.txt").write_text("a\n"))
+            reported: list = []
+            monkey._report_with_evidence = lambda label, found, evidence: reported.append((label, found, evidence))
+            for found, expected in (([("remote", "differ")], {"trees.txt": b"t", "host-steps.txt": b"#3 append a.txt: +a.txt\n"}),
+                                    ([], {"trees.txt": b"t"})):
+                monkey.converge = mock.Mock(evidence={"trees.txt": b"t"})
+                monkey.converge.check.return_value = found
+                monkey._report_converged("after step 9")
+                self.assertEqual(reported.pop(), ("after step 9", found, expected))
+                self.assertEqual(monkey.converge.evidence, {})
+
     def test_a_change_between_a_checkpoint_and_its_review(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             app = RecordingApp()

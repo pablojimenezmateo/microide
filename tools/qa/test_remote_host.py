@@ -166,6 +166,56 @@ class ConvergenceTests(unittest.TestCase):
                                                  "(state ready, 5 pending, 0 unsent)"))
 
 
+class HostJournalTests(unittest.TestCase):
+    """What each outside-world step did to the host's files (rh.HostJournal)."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.host = Path(scratch.name) / "host"
+        _write(self.host / ".gitignore", "/build/\n")
+        _write(self.host / "kept.txt", "kept\n")
+        _write(self.host / "gone.txt", "gone\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", str(self.host)], check=True, env=env)
+
+    def test_a_listing_is_the_content_set_with_sizes_and_no_ignored_file(self) -> None:
+        _write(self.host / "build" / "out.o", "binary\n")
+        listing = rh.host_listing(self.host)
+        self.assertEqual(sorted(listing), [".gitignore", "gone.txt", "kept.txt"])
+        self.assertEqual(listing["kept.txt"][0], 5)
+
+    def test_each_step_says_what_came_went_and_changed(self) -> None:
+        journal = rh.HostJournal(self.host)
+
+        def step() -> None:
+            (self.host / "gone.txt").unlink()
+            _write(self.host / "new.txt", "new\n")
+            _write(self.host / "kept.txt", "kept, and longer\n")
+        journal.step("#7 git-switch gone.txt", step)
+        journal.step("#8 chmod-ro kept.txt", lambda: None)
+        self.assertEqual(journal.lines, ["#7 git-switch gone.txt: +new.txt -gone.txt ~kept.txt",
+                                         "#8 chmod-ro kept.txt: no file came, went or changed"])
+
+    def test_a_change_no_step_made_is_journalled_between_steps(self) -> None:
+        journal = rh.HostJournal(self.host)
+        _write(self.host / "pushed.txt", "from the mirror\n")  # the host's server applying a push
+        journal.step("#1 append kept.txt", lambda: _write(self.host / "kept.txt", "kept\nmore\n"))
+        (self.host / "pushed.txt").unlink()
+        self.assertEqual(journal.text(), "between steps: +pushed.txt\n#1 append kept.txt: ~kept.txt\n"
+                                         "between steps: -pushed.txt\n")
+
+    def test_a_step_that_raises_is_still_journalled(self) -> None:
+        journal = rh.HostJournal(self.host)
+
+        def step() -> None:
+            (self.host / "gone.txt").unlink()
+            raise RuntimeError("git failed")
+        with self.assertRaises(RuntimeError):
+            journal.step("#2 git-merge-conflict", step)
+        self.assertEqual(journal.lines, ["#2 git-merge-conflict: -gone.txt"])
+
+
 class HostTerminalCallerTests(unittest.TestCase):
     """local-sshd.sh started from a shell inside a microide host terminal."""
 

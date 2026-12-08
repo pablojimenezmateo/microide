@@ -880,6 +880,10 @@ ALL_PROFILES = tuple(PROFILES) + COMMAND_PROFILES
 
 
 class Monkey:
+    # What each outside-world step did to a remote project's host; None for a
+    # local project.
+    host_journal: rh.HostJournal | None = None
+
     def __init__(self, app: q.App, seed: int, profile: str = "default", project: Path | None = None,
                  coverage: mm.Coverage | None = None, corpus: mm.Corpus | None = None,
                  weird: bool = True, max_findings: int = 25, keep_going: bool = True,
@@ -890,6 +894,8 @@ class Monkey:
         # weird files go there and reach the editor through the connection.
         self.host = host
         self.world = host.root if host is not None else project
+        if host is not None:
+            self.host_journal = rh.HostJournal(host.root)
         # The smallest window, in layout units (pixels / ui.scale), the run may
         # leave the app at; None: any. A resize, a ui.scale or a `ui-scale 999999`
         # that went under it is undone after the step (_keep_window_usable).
@@ -1546,7 +1552,7 @@ class Monkey:
                       if name and not name.endswith(("loop", "dangling")) and "." in Path(name).name]
         target = self.rng.choice(candidates) if candidates else "README.md"
         self.app.record_external({"external": op, "target": target, "counter": self.counter})
-        apply_external(self.world, op, target, self.counter)
+        self._apply_to_world(op, target, self.counter)
         if op.startswith("git-") or op in ("submodule", "long-history"):
             self.app.outside_change_pending = True
         if op == "git-worktree":
@@ -1832,12 +1838,31 @@ class Monkey:
         self.app.send_line(command)
         return f"remote:{command.split()[0]}"
 
+    def _apply_to_world(self, op: str, target: str, counter: int) -> None:
+        """One outside-world step, journalled when the world is a remote
+        project's host (rh.HostJournal)."""
+        def apply() -> None:
+            apply_external(self.world, op, target, counter)
+        if self.host_journal is None:
+            apply()
+        else:
+            self.host_journal.step(f"#{counter} {op} {target}".rstrip(), apply)
+
+    def _report_converged(self, label: str) -> None:
+        """The convergence oracle's verdict, with what each outside-world step
+        did to the host beside a finding's two trees."""
+        found = self.converge.check()
+        evidence = self.converge.evidence
+        self.converge.evidence = {}
+        if found and self.host_journal is not None:
+            evidence = {**evidence, "host-steps.txt": self.host_journal.text().encode()}
+        self._report_with_evidence(label, found, evidence)
+
     def _check_converged(self, label: str) -> None:
         if self.converge is None:
             return
         self.app.record_external({"oracle": "converge"})
-        self._report_with_evidence(label, self.converge.check(), self.converge.evidence)
-        self.converge.evidence = {}
+        self._report_converged(label)
 
     def _check_structural(self, label: str) -> None:
         self.app.record_external({"oracle": "structural-diff"})
@@ -2031,7 +2056,7 @@ class Monkey:
             if self.host is not None:
                 self.host.leave_session(self.files, int(row.get("counter", 0)))
         elif self.world is not None:
-            apply_external(self.world, row["external"], row.get("target", ""), int(row.get("counter", 0)))
+            self._apply_to_world(row["external"], row.get("target", ""), int(row.get("counter", 0)))
 
     # ---- findings ----------------------------------------------------------------
 
@@ -2170,8 +2195,7 @@ class Monkey:
         elif name == "dap-settle":
             self.app.report(label, self.dap_settle.check())
         elif name == "converge" and self.converge is not None:
-            self._report_with_evidence(label, self.converge.check(), self.converge.evidence)
-            self.converge.evidence = {}
+            self._report_converged(label)
         elif name == "ime-begin":
             self._ime_begin()
         elif name == "ime-end":
@@ -2233,8 +2257,7 @@ class Monkey:
         self._report_with_evidence(label, self.invariants.check(deep=True), self.invariants.evidence)
         self._report_data(label, self.data.check_clean())
         if self.converge is not None:
-            self._report_with_evidence(label, self.converge.check(), self.converge.evidence)
-            self.converge.evidence = {}
+            self._report_converged(label)
         self._report_with_evidence(label, self.resources.check(), self.resources.evidence)
         self.resources.evidence = {}
         pid = self.app.pid
