@@ -707,6 +707,9 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
     }
 
     const float y = row_y_layout.RowTop(row);
+    if (y >= rect.y + rect.h) {
+      break;
+    }
     if (row_clip.has_value() &&
         (y + 2.0f * metrics.line_height <= static_cast<float>(row_clip->y) ||
          y - metrics.line_height >= static_cast<float>(row_clip->y + row_clip->h))) {

@@ -2285,6 +2285,44 @@ void TestDividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints() {
   DragDividersOverAStackedPaneWhoseUnitsTileIt(fixture, "a merge");
 }
 
+void TestAPaneSqueezedBelowItsFirstRowRepaintsWhatItStillShows() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::size_t squeezed = 0;
+  for (int height = 330; height >= 296; --height) {
+    FlowFixture fixture("long.txt", "alpha beta gamma delta epsilon\nsecond line\nthird line\n", 1280, height);
+    fixture.WhileTheWindowIsRoomy([&]() {
+      Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-down"), "the editor should split down");
+      Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-down"), "and again, into three rows");
+    });
+    workspace::RenderInvalidation full;
+    full.full = true;
+    const std::string what = " in a window " + std::to_string(height) + " high";
+    fixture.ExpectFresh(full, "one file in three stacked panes" + what);
+    const float line_height = TestAccess::ActiveEditorLineRangeRect(fixture.shell, 0, 0).value_or(SDL_FRect{}).h;
+    if (TestAccess::GroupEditorSurfaceRect(fixture.shell, 2).h >= std::max(line_height, 1.0f)) {
+      continue;
+    }
+    ++squeezed;
+    workspace::RenderInvalidation frame;
+    frame.frame = true;
+    TestAccess::FocusEditorGroup(fixture.shell, 0);
+    TestAccess::SetFocusEditor(fixture.shell);
+    fixture.ExpectFresh(frame, "the first pane focused" + what);
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_A, SDL_KMOD_CTRL)}),
+                        "the whole text selected in the first pane" + what);
+    TestAccess::FocusEditorGroup(fixture.shell, 2);
+    fixture.ExpectFresh(frame, "the last pane focused" + what);
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("x")}), "a character typed" + what);
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_BACKSPACE)}), "and deleted" + what);
+    TestAccess::FocusEditorGroup(fixture.shell, 0);
+    fixture.ExpectFresh(frame, "the first pane focused again" + what);
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("y")}), "the selection replaced" + what);
+  }
+  Expect(squeezed >= 8, "the window heights squeeze the last pane below a row (" + std::to_string(squeezed) + ")");
+}
+
 void CollectControlOverlaps(const util::JsonValue& ui, const std::string& what,
                             std::vector<std::string>& out) {
   std::vector<std::pair<std::string, SDL_FRect>> controls;
@@ -10981,6 +11019,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestSwitchingProjectsDoesNotWaitForAFileStillLoading);
   AddTest(tests, "QaFlowRegression/SwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers",
           TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers);
+  AddTest(tests, "QaFlowRegression/APaneSqueezedBelowItsFirstRowRepaintsWhatItStillShows",
+          TestAPaneSqueezedBelowItsFirstRowRepaintsWhatItStillShows);
   AddTest(tests, "QaFlowRegression/EveryDividerDraggedToItsExtremesKeepsEveryFrameFresh",
           TestEveryDividerDraggedToItsExtremesKeepsEveryFrameFresh);
   AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints",
