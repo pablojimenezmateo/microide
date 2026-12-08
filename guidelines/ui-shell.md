@@ -109,6 +109,17 @@ was paint no one saw.
   a steady frame allocates nothing (`tools/run-checks.sh perf-tests`).
 - **Coalescing:** a surface damages at most `kSeparateRectsPerSurface` rects; past
   that the nearest pair merges. The window chrome commits `Coalesce::Apart`.
+- **Clips merge only when the merge is cheap.** `AnalyzeDirtyRegions` joins two
+  clips that overlap or touch when their bounding box adds little that neither
+  damaged (`kMergeUndamagedPixelBudget`, or a quarter of what they damage). A row
+  and a scrollbar strip that cross stay two clips: their box is the whole pane.
+  Clips may overlap; a clip pass repaints its base, so painting a pixel twice is
+  the same pixel.
+- **Key a unit on what it paints, not on a revision that moves with every edit.**
+  `FoldingModel::revision()` bumps on each re-resolve; the scrollbar and overview
+  ruler keyed on it repainted on every keystroke
+  (`QaFlowRegression/AKeystrokeDamagesItsRowNotTheScrollbarOrThePane`). Key on the
+  mapping the unit reads (`OverviewRowMappingKey`).
 - **Settled frames derive nothing.** `QaFlowRegression/ASettledFrameDerivesNoDamage`
   prepares each state twice: damage on the second prepare is a key that moves every
   frame (CPU) or a phase that changed state after a surface had committed (a stale
