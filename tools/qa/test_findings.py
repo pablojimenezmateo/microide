@@ -29,6 +29,24 @@ class ReplayPrefixTests(unittest.TestCase):
         self.assertEqual(fnd.signature("data", run), fnd.signature("data", replay))
 
 
+class UnansweredRequestTests(unittest.TestCase):
+    def test_a_request_that_got_no_reply_is_one_finding_whatever_its_text(self):
+        # Soak 9daeba65b695, d3bf2011a5d5: a typed text past the quote mask's 200
+        # characters kept its own signature.
+        short = "step 12: 'query \'ui\'' got no reply: timed out"
+        typed = "step 636: 'type \"" + "word " * 80 + "\"' got no reply: timed out"
+        wide = "step 1144: 'type " + "你好" * 150 + "' got no reply: timed out"
+        self.assertEqual(fnd.describe("expect", typed), "expect: <q> got no reply: timed out")
+        self.assertEqual({fnd.signature("expect", message) for message in (short, typed, wide)},
+                         {fnd.signature("expect", "'x' got no reply: timed out")})
+
+    def test_other_long_quotes_keep_their_text(self):
+        long_quote = "the title is '" + "t" * 300 + "' and no tab has it"
+        self.assertIn("t" * 100, fnd.normalize(long_quote))
+        self.assertNotEqual(fnd.signature("state", long_quote),
+                            fnd.signature("state", long_quote.replace("t" * 300, "u" * 300)))
+
+
 class OverrunSignatureTests(unittest.TestCase):
     def test_an_overrun_keys_on_its_element_not_its_coordinates(self):
         # clip-discipline D5: one element drawing past itself is one defect

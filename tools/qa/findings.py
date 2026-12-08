@@ -46,6 +46,14 @@ _FRAME_NO_FILE = re.compile(r"#\d+ 0x[0-9a-f]+ in (microide::\S+?)(\(|\s).*?\?\?
 _STEP_PREFIX = re.compile(r"^(after )?(monkey )?step \d+:?\s*|^after \{[^{}]*\}: |^after [^:]{0,120}: ")
 
 
+# A request the app never answered, named by the request: `'type "word word ..."'
+# got no reply: timed out`. The quoted-text mask stops at 200 characters (past
+# that a "quote" is two unrelated apostrophes), so a long typed text stayed in
+# the message and each text was a signature of its own (soak 9daeba65b695,
+# d3bf2011a5d5) beside the one every shorter request shares.
+_UNANSWERED_REQUEST = re.compile(r"^(?:'.*'|\".*\") (got no reply\b)", re.DOTALL)
+
+
 # A `ui` element named in a layout finding ("button:close-tab/3/notes.md").
 _ELEMENT_NAME = re.compile(r"\b([a-z][a-z-]*):([^\s\[\]]+)")
 _LAYOUT_KINDS = frozenset({"overlap", "bounds"})
@@ -61,6 +69,7 @@ _OVERDAMAGE = re.compile(r"(QA-OVERDAMAGE) frame=\S+ (reason=\S+).*")
 
 def normalize(message: str, kind: str = "") -> str:
     text = _STEP_PREFIX.sub("", message.strip())
+    text = _UNANSWERED_REQUEST.sub(r"<q> \1", text)
     text = _OVERRUN.sub(r"\1 \2", text)
     text = _OVERDAMAGE.sub(r"\1 \2", text)
     if kind in _LAYOUT_KINDS:
