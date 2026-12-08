@@ -3341,6 +3341,96 @@ void TestTheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount() {
   fixture.ExpectFresh(frame, "a marker whose row shifted while the row count stayed");
 }
 
+void TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  constexpr int kWidth = 900;
+  constexpr int kHeight = 420;
+  std::string body;
+  for (int i = 0; i < 60; ++i) {
+    body += "int value_" + std::to_string(i) + " = compute(" + std::to_string(i) + ");  // wide: \xe6\x97\xa5\xe6\x9c\xac\n";
+  }
+  for (const float scale : {1.0f, 1.25f, 1.5f, 2.0f}) {
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path root = temp_dir.path() / "project";
+    WriteFile(root / "scaled.cpp", body);
+    WorkspaceShell shell;
+    Expect(TestAccess::OpenProjectTab(shell, root, false, false), "the project should open");
+    TestAccess::SetWindowSize(shell, kWidth, kHeight);
+    TestAccess::OpenSingleEditorTab(shell, root / "scaled.cpp");
+    TestAccess::SetFocusEditor(shell);
+    SoftwareCanvas canvas{static_cast<int>(std::lround(kWidth * scale)),
+                          static_cast<int>(std::lround(kHeight * scale))};
+    Expect(SDL_SetRenderLogicalPresentation(canvas.renderer(), kWidth, kHeight, SDL_LOGICAL_PRESENTATION_STRETCH),
+           "the canvas should take the presentation");
+    shell.SetWindowPresentationState(WorkspaceShell::WindowPresentationState{
+        .logical_width = kWidth, .logical_height = kHeight, .scale_x = scale, .scale_y = scale});
+    const auto pin = [&] { TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+    pin();
+    shell.Render(canvas.renderer(), kWidth, kHeight);
+    (void)shell.ConsumePendingRenderInvalidation();
+    const render::TextClipPadding padding =
+        app::PadClipForPresentationScale(shell.PartialRedrawClipPadding(), scale, scale);
+    Expect(padding.top >= 1.0f && padding.bottom >= 1.0f,
+           "a row paints from one pixel above its unit: the clip padding is what repaints it");
+    app::DirtyRegionAnalysis analysis;
+    struct Step {
+      const char* what;
+      std::vector<SDL_Event> events;
+    };
+    const std::vector<Step> steps = {
+        {"a typed character", {TextInputEvent("x")}},
+        {"a second typed character", {TextInputEvent("y")}},
+        {"the caret moving right", {KeyDownEvent(SDLK_RIGHT, SDL_KMOD_NONE)}},
+        {"the caret moving down", {KeyDownEvent(SDLK_DOWN, SDL_KMOD_NONE)}},
+        {"a selection growing", {KeyDownEvent(SDLK_RIGHT, SDL_KMOD_SHIFT), KeyDownEvent(SDLK_RIGHT, SDL_KMOD_SHIFT)}},
+        {"a selection growing a line", {KeyDownEvent(SDLK_DOWN, SDL_KMOD_SHIFT)}},
+        {"the selection replaced", {TextInputEvent("z")}},
+        {"a new line", {KeyDownEvent(SDLK_RETURN, SDL_KMOD_NONE)}},
+        {"a deleted character", {KeyDownEvent(SDLK_BACKSPACE, SDL_KMOD_NONE)}},
+        {"the caret at the line's end", {KeyDownEvent(SDLK_END, SDL_KMOD_NONE)}},
+        {"a character after wide ones", {TextInputEvent("w")}},
+        {"a page down", {KeyDownEvent(SDLK_PAGEDOWN, SDL_KMOD_NONE)}},
+        {"a character after the scroll", {TextInputEvent("q")}},
+        {"an undo", {KeyDownEvent(SDLK_Z, SDL_KMOD_CTRL)}},
+    };
+    for (const Step& step : steps) {
+      workspace::RenderInvalidation redraw;
+      for (const SDL_Event& event : step.events) {
+        redraw.Merge(shell.HandleEvent(event).redraw);
+        redraw.Merge(shell.ConsumePendingRenderInvalidation());
+      }
+      pin();
+      const workspace::WorkspaceShell::FrameToken token = shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
+      redraw.Merge(shell.ConsumePendingRenderInvalidation());
+      const std::string at = std::string(step.what) + " at scale " + std::to_string(scale);
+      if (redraw.full) {
+        shell.RenderClip(token, canvas.renderer(), kWidth, kHeight);
+      } else {
+        Expect(!redraw.rects.empty(), at + " should damage something");
+        std::vector<SDL_FRect> rects(redraw.rects.begin(), redraw.rects.end());
+        app::AnalyzeDirtyRegions(rects, padding, kWidth, kHeight, SDL_FPoint{scale, scale}, analysis);
+        for (const SDL_Rect& merged : analysis.merged_clip_rects) {
+          const SDL_Rect clip = render::AlignClipToDevicePixels(canvas.renderer(), merged);
+          SDL_SetRenderClipRect(canvas.renderer(), &clip);
+          shell.RenderClip(token, canvas.renderer(), kWidth, kHeight, app::DeviceClipHint(clip, scale, scale));
+        }
+        SDL_SetRenderClipRect(canvas.renderer(), nullptr);
+      }
+      SDL_FlushRenderer(canvas.renderer());
+      SDL_Surface* retained = SDL_DuplicateSurface(canvas.surface());
+      pin();
+      shell.Render(canvas.renderer(), kWidth, kHeight);
+      (void)shell.ConsumePendingRenderInvalidation();
+      SDL_FlushRenderer(canvas.renderer());
+      const render::PixelDiffResult diff = DiffSurfaces(retained, canvas.surface());
+      SDL_DestroySurface(retained);
+      Expect(diff.identical(), at + " should paint what a full frame paints; " + DescribePixelDiff(diff));
+    }
+  }
+}
+
 void TestASettledFrameDerivesNoDamage() {
   FlowFixture fixture("alpha.cpp", "int alpha = 1;\nint beta = alpha + 1;\n",
                       [](const std::filesystem::path& root) { WriteFile(root / "other.cpp", "int alpha = 2;\n"); });
@@ -10708,6 +10798,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount",
           TestTheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount);
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
+  AddTest(tests, "QaFlowRegression/EditorEditsPaintWhatAFullFramePaintsAtEveryScale",
+          TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale);
   AddTest(tests, "QaFlowRegression/AnImePreeditRepaintsAsItChanges", TestAnImePreeditRepaintsAsItChanges);
   AddTest(tests, "QaFlowRegression/ADiagnosticInAnotherFileRepaintsNoEditorPane",
           TestADiagnosticInAnotherFileRepaintsNoEditorPane);
