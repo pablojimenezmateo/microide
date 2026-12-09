@@ -63,6 +63,7 @@ void RegisterProjectFileScannerTests(std::vector<TestCase>& tests);
 void RegisterTextFileIOTests(std::vector<TestCase>& tests);
 void RegisterControlSocketServerTests(std::vector<TestCase>& tests);
 void RegisterPersistedRecordIoTests(std::vector<TestCase>& tests);
+void RegisterPersistedRecordLogTests(std::vector<TestCase>& tests);
 void RegisterCommandLineTests(std::vector<TestCase>& tests);
 void RegisterFileIndexWatcherTests(std::vector<TestCase>& tests);
 void RegisterOpenFileWatcherTests(std::vector<TestCase>& tests);
@@ -151,6 +152,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterTextFileIOTests(tests);
   RegisterControlSocketServerTests(tests);
   RegisterPersistedRecordIoTests(tests);
+  RegisterPersistedRecordLogTests(tests);
   RegisterProjectSearchServiceTests(tests);
   RegisterGitBlameServiceTests(tests);
   RegisterTerminalBackendTests(tests);

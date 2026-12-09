@@ -83,12 +83,12 @@ so the index and the watches of a project that was only switched away from are
 thrown away and rebuilt. Keep them per project while its tab is open (a background
 project's tree has to stay current anyway), bounded by the kernel's watch budget.
 
-### TD-2026-12-09-463 — a mirror's state is rewritten whole, and a mirror is removed on the shell thread.
+### TD-2026-12-09-463 — a remote open walks its mirror three times, and a mirror is removed on the shell thread.
 
-- `MirrorStore::Save` encodes and writes every entry (18 MB for 120,000 files, 30 -
-  36 ms of CPU plus the write) after every sync, including a reconnect's sync that
-  changed nothing. The store knows when an entry changed (`Put` / `Erase` are its
-  only doors); a sync that put back only equal entries should save nothing.
+Its first item, the whole state rewritten on every save, was resolved the same day:
+a save appends only the entries that changed to `meta/state.log` (see
+`dev-docs/design/remote-projects.md`, "The table is saved by what changed").
+
 - A remote project's open walks the mirror three times: the store's sweep for
   abandoned write temporaries, the engine's search for untracked files (330 ms of
   CPU), the file watcher's setup. One walk can feed the first two.

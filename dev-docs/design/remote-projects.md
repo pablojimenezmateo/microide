@@ -144,8 +144,20 @@ tracks it; what landed and where it differs from the text above:
   O_NOFOLLOW walks and a three-valued precondition (hash | absent | any) for
   `file/write` and `fs/op`; `object/fetch` and `file/read` stream verified bytes.
 - **No object store.** The mirror keeps each path's base HASH, not its bytes
-  (`MirrorStore`, `meta/state` + a small `meta/journal`); deltas are not
+  (`MirrorStore`, `meta/state` + `meta/state.log` + a small `meta/journal`); deltas are not
   implemented. A pull writes the host's mtime so its recorded stat vouches at once.
+- **The table is saved by what changed.** `meta/state` is the whole table and
+  `meta/state.log` the entries changed since it, one checksummed record per save
+  (`persistence::PersistedRecordLog`: appended, then `fdatasync`). An entry is
+  changed when its encoded bytes are (`Put` and `Erase` are the only doors), so a
+  sync that puts back equal entries writes nothing; a new manifest id alone does
+  not either, since every connect's first sync sets it before anything reads it.
+  The log is folded into a new `meta/state` once it outgrows half of it (64 KiB at
+  least), when half the entries changed, or after a torn tail or a failed append;
+  the state's generation, which every record carries, keeps a log the fold did not
+  get to remove from being replayed over the newer state. On 120,000 files one
+  pulled file was an 18 MB rewrite and 30 - 36 ms of CPU; it is now a record of
+  the changed entries, about a hundred bytes each.
 - **Engine.** `MirrorSyncEngine` decides every path against its base (current,
   stale, absent, dirty, conflict); a pull is a compare-and-swap on the LOCAL file
   under the path's lock; mass deletes are held; four pull batches are on the wire

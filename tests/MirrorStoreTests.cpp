@@ -301,7 +301,151 @@ void TestMirrorStoreOpenSweepsAbandonedStaging() {
          "a live writer's and the project's files stay");
 }
 
+MirrorStore::Entry FileAt(std::string_view content) {
+  MirrorStore::Entry file;
+  file.has_remote = true;
+  file.remote.size = content.size();
+  file.remote.hash = util::HashContent(content);
+  file.base = util::HashContent(content);
+  return file;
+}
+
+void SaveFilesIn(MirrorStore& store, std::size_t files) {
+  std::string error;
+  Expect(store.Open(&error), "opens: " + error);
+  for (std::size_t i = 0; i < files; ++i) {
+    store.Put("src/f" + std::to_string(i) + ".c", FileAt("v1 " + std::to_string(i)));
+  }
+  Expect(store.Save(&error), "the first save: " + error);
+}
+
+void TestMirrorStoreAChangeIsAppendedNotRewritten() {
+  TemporaryDirectory temp;
+  std::string error;
+  {
+    MirrorStore store(temp.path() / "m");
+    SaveFilesIn(store, 200);
+    const std::string base = ReadFile(store.state_path());
+    Expect(!std::filesystem::exists(store.state_log_path()), "the first save writes the whole state");
+    store.Put("src/f7.c", FileAt("v2"));
+    store.Erase("src/f8.c");
+    store.Put("src/new.c", FileAt("new"));
+    store.set_manifest_id(9);
+    Expect(store.Save(&error), "a save of three changes: " + error);
+    Expect(ReadFile(store.state_path()) == base, "the state is not rewritten for three files of 200");
+    const std::uintmax_t log_size = std::filesystem::file_size(store.state_log_path());
+    Expect(log_size < base.size() / 10, "the log holds the three: " + std::to_string(log_size) + " bytes");
+  }
+  MirrorStore reopened(temp.path() / "m");
+  Expect(reopened.Open(&error), "reopens: " + error);
+  Expect(reopened.entries().size() == 200 && reopened.manifest_id() == 9, "the base and the log, replayed");
+  Expect(reopened.Find("src/f7.c")->base == util::HashContent("v2") && reopened.Find("src/f8.c") == nullptr &&
+             reopened.Find("src/new.c") != nullptr && reopened.Find("src/f9.c")->base == util::HashContent("v1 9"),
+         "the changed, erased and added entries are as last saved, the rest as the base");
+  Expect(reopened.tally().files == 200, "and counted");
+}
+
+void TestMirrorStoreASaveWithNothingChangedWritesNothing() {
+  TemporaryDirectory temp;
+  std::string error;
+  MirrorStore store(temp.path() / "m");
+  SaveFilesIn(store, 50);
+  const auto stamp = std::filesystem::last_write_time(store.state_path());
+  MirrorStore::Entry same = *store.Find("src/f3.c");
+  store.Put("src/f3.c", same);
+  same.blocked = "the host refused it";
+  same.pushed_manifest = 77;
+  store.Put("src/f3.c", same);
+  Expect(store.Save(&error), "saves: " + error);
+  Expect(std::filesystem::last_write_time(store.state_path()) == stamp &&
+             !std::filesystem::exists(store.state_log_path()),
+         "an entry put back as it was, or changed only where nothing is persisted, is no change");
+}
+
+void TestMirrorStoreTheLogIsFoldedIntoTheStateOnceItGrows() {
+  TemporaryDirectory temp;
+  std::string error;
+  std::size_t saves = 0;
+  {
+    MirrorStore store(temp.path() / "m");
+    SaveFilesIn(store, 20);
+    const std::string base = ReadFile(store.state_path());
+    while (ReadFile(store.state_path()) == base) {
+      store.Put("src/f" + std::to_string(saves % 20) + ".c", FileAt("round " + std::to_string(saves)));
+      Expect(store.Save(&error), "saves: " + error);
+      Expect(++saves < 2000, "the log is folded in at some size");
+    }
+    Expect(!std::filesystem::exists(store.state_log_path()), "the folded log is removed");
+    Expect(saves > 100, "and not too often: after " + std::to_string(saves) + " saves");
+  }
+  MirrorStore reopened(temp.path() / "m");
+  Expect(reopened.Open(&error), "reopens: " + error);
+  const std::size_t last = saves - 1;
+  Expect(reopened.Find("src/f" + std::to_string(last % 20) + ".c")->base ==
+             util::HashContent("round " + std::to_string(last)),
+         "the newest change survives the fold");
+}
+
+void TestMirrorStoreALogOlderThanItsStateIsIgnored() {
+  TemporaryDirectory temp;
+  std::string error;
+  const std::filesystem::path stale = temp.path() / "stale.log";
+  {
+    MirrorStore store(temp.path() / "m");
+    SaveFilesIn(store, 20);
+    store.Put("src/f1.c", FileAt("in the old log"));
+    Expect(store.Save(&error), "a delta: " + error);
+    std::filesystem::copy_file(store.state_log_path(), stale);
+    for (std::size_t i = 0; i < 20; ++i) {
+      store.Put("src/f" + std::to_string(i) + ".c", FileAt("folded"));
+    }
+    Expect(store.Save(&error), "every entry changed: the state is rewritten");
+    Expect(!std::filesystem::exists(store.state_log_path()), "and its log removed");
+    std::filesystem::copy_file(stale, store.state_log_path());
+  }
+  MirrorStore reopened(temp.path() / "m");
+  Expect(reopened.Open(&error), "reopens: " + error);
+  Expect(reopened.Find("src/f1.c")->base == util::HashContent("folded"),
+         "a log the crash left beside the newer state it was folded into is not replayed over it");
+  Expect(reopened.Save(&error) && !std::filesystem::exists(reopened.state_log_path()),
+         "and the next save starts the log over");
+}
+
+void TestMirrorStoreATornLogTailLosesOnlyTheLastSave() {
+  TemporaryDirectory temp;
+  std::string error;
+  {
+    MirrorStore store(temp.path() / "m");
+    SaveFilesIn(store, 20);
+    store.Put("src/f1.c", FileAt("first delta"));
+    Expect(store.Save(&error), "saves: " + error);
+    store.Put("src/f2.c", FileAt("second delta"));
+    Expect(store.Save(&error), "saves: " + error);
+  }
+  MirrorStore store(temp.path() / "m");
+  std::filesystem::resize_file(store.state_log_path(), std::filesystem::file_size(store.state_log_path()) - 3);
+  const std::string base = ReadFile(store.state_path());
+  Expect(store.Open(&error), "reopens: " + error);
+  Expect(store.Find("src/f1.c")->base == util::HashContent("first delta") &&
+             store.Find("src/f2.c")->base == util::HashContent("v1 2"),
+         "the save the cut tore is lost, the one before it is not");
+  store.Put("src/f3.c", FileAt("after the cut"));
+  Expect(store.Save(&error), "saves: " + error);
+  Expect(ReadFile(store.state_path()) != base && !std::filesystem::exists(store.state_log_path()),
+         "a log with a torn tail is not appended to: the state is rewritten");
+  MirrorStore again(temp.path() / "m");
+  Expect(again.Open(&error) && again.Find("src/f3.c")->base == util::HashContent("after the cut") &&
+             again.Find("src/f1.c")->base == util::HashContent("first delta"),
+         "and holds everything since");
+}
+
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "MirrorStore/AChangeIsAppendedNotRewritten", TestMirrorStoreAChangeIsAppendedNotRewritten);
+  AddTest(tests, "MirrorStore/ASaveWithNothingChangedWritesNothing", TestMirrorStoreASaveWithNothingChangedWritesNothing);
+  AddTest(tests, "MirrorStore/TheLogIsFoldedIntoTheStateOnceItGrows",
+          TestMirrorStoreTheLogIsFoldedIntoTheStateOnceItGrows);
+  AddTest(tests, "MirrorStore/ALogOlderThanItsStateIsIgnored", TestMirrorStoreALogOlderThanItsStateIsIgnored);
+  AddTest(tests, "MirrorStore/ATornLogTailLosesOnlyTheLastSave", TestMirrorStoreATornLogTailLosesOnlyTheLastSave);
   AddTest(tests, "MirrorStore/RoundTrips", TestMirrorStoreRoundTrips);
   AddTest(tests, "MirrorStore/OpenSweepsAbandonedStaging", TestMirrorStoreOpenSweepsAbandonedStaging);
   AddTest(tests, "MirrorStore/CorruptStateIsAnError", TestMirrorStoreCorruptStateIsAnError);

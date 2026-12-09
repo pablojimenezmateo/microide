@@ -72,6 +72,7 @@ class MirrorStore {
   const std::filesystem::path& tree() const { return tree_; }
   const std::filesystem::path& meta() const { return meta_; }
   std::filesystem::path state_path() const { return meta_ / "state"; }
+  std::filesystem::path state_log_path() const { return meta_ / "state.log"; }
   std::filesystem::path staging() const { return meta_ / "staging"; }
 
   struct PendingTreeOp {
@@ -108,13 +109,19 @@ class MirrorStore {
     std::map<std::string, util::ContentHash, std::less<>> pulled_unsaved;
     std::vector<std::pair<std::string, util::ContentHash>> pulled_unwritten;
     std::uint64_t manifest_id = 0;
+    PathSet unsaved;
+    std::string saved_tree_ops;
+    std::uint64_t generation = 0;
+    std::size_t base_bytes = 0;
+    std::size_t log_bytes = 0;
+    bool log_restart = false;
   };
 
   bool Open(std::string* error);
   bool EnsureDirectories(std::string* error) const;
   std::optional<Contents> Load(std::string* error) const;
   void Adopt(Contents contents);
-  bool Save(std::string* error) const;
+  bool Save(std::string* error);
   bool SaveJournal(std::string* error) const;
   void NotePulled(std::string_view path, const util::ContentHash& hash);
   bool WritePulledHint() const;
@@ -150,6 +157,9 @@ class MirrorStore {
 
  private:
   void RemoveAbandonedWriteTemporaries() const;
+  void ReplayStateLog(Contents& contents) const;
+  bool SaveBase(std::string* error);
+  bool AppendDelta(const std::string& tree_ops);
   std::filesystem::path directory_;
   std::filesystem::path tree_;
   std::filesystem::path meta_;
@@ -159,6 +169,14 @@ class MirrorStore {
   mutable std::map<std::string, util::ContentHash, std::less<>> pulled_unsaved_;
   mutable std::vector<std::pair<std::string, util::ContentHash>> pulled_unwritten_;
   std::uint64_t manifest_id_ = 0;
+  PathSet unsaved_;
+  std::string saved_tree_ops_;
+  std::uint64_t generation_ = 0;
+  std::size_t base_bytes_ = 0;
+  std::size_t log_bytes_ = 0;
+  bool log_restart_ = false;
+  std::string encoded_held_;
+  std::string encoded_put_;
   std::array<std::mutex, 64> path_locks_;
 };
 

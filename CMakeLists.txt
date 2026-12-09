@@ -380,6 +380,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/compare/MergeConflictKind.cpp
   src/compare/MergeModel.cpp
   src/persistence/PersistedRecord.cpp
+  src/persistence/PersistedRecordLog.cpp
   src/persistence/PersistedRecordReader.cpp
   src/persistence/PersistedRecordWriteQueue.cpp
   src/persistence/PersistedRecordWriter.cpp
@@ -1639,6 +1640,7 @@ add_executable(microide_kernel_tests
   tests/ParseTests.cpp
   tests/RevisionTests.cpp
   tests/PersistedRecordIoTests.cpp
+  tests/PersistedRecordLogTests.cpp
   tests/Phase3Tests.cpp
   tests/PluginThreadTests.cpp
   tests/ProjectBackgroundExecutorTests.cpp
@@ -1743,6 +1745,14 @@ if(MICROIDE_FUZZ)
     tests/fuzz/PersistedRecordReaderFuzz.cpp
   )
   microide_configure_fuzz_target(PersistedRecordReaderFuzz)
+
+  add_executable(PersistedRecordLogFuzz
+    src/persistence/PersistedRecord.cpp
+    src/persistence/PersistedRecordLog.cpp
+    src/util/DurableFile.cpp
+    tests/fuzz/PersistedRecordLogFuzz.cpp
+  )
+  microide_configure_fuzz_target(PersistedRecordLogFuzz)
 
   add_executable(DebugStateRecordFuzz
     src/persistence/PersistedRecord.cpp

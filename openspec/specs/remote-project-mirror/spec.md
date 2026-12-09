@@ -114,6 +114,18 @@ be left on disk unchanged: the editor SHALL NOT sync, pull, push or save over it
 - **THEN** the project opens and reports that the mirror's state is unreadable
 - **AND** nothing is pulled into the mirror, pushed to the host or written over the state file
 
+### Requirement: The mirror's table is saved by what changed
+A save of the mirror's table SHALL write in proportion to the entries that changed since the last save, not to the size of the mirror, and a sync that changed no entry SHALL write nothing. A save cut short by a crash or a power cut SHALL lose at most that save: the table SHALL reopen as it was after the save before it.
+
+#### Scenario: One file changes on the host of a big mirror
+- **GIVEN** a synced mirror of 120,000 files
+- **WHEN** one file changes on the host and is pulled
+- **THEN** the table's save records that one entry and leaves the rest of the state file untouched
+
+#### Scenario: A reconnect that finds nothing new
+- **WHEN** the mirror reconnects and its sync finds every entry as it was
+- **THEN** the table is not written
+
 ### Requirement: Host processes run on the host
 Terminals, language servers, debug adapters, formatters, plugin tools and git of a remote project SHALL run on the host through the project's launcher, with host paths translated at the transport, and SHALL take no more host round trips than the same scenario takes processes locally.
 

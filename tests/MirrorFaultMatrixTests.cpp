@@ -134,8 +134,10 @@ void ApplyPowerCut(const std::filesystem::path& log_dir) {
     } else if (site == "tree.filesystem-synced") {
       undurable.clear();
       torn.clear();
-    } else if (site == "mirror.hint-appended" || site == "objects.renamed") {
+    } else if (site == "mirror.hint-appended" || site == "objects.renamed" || site == "persisted-log.appended") {
       torn.push_back(what);
+    } else if (site == "persisted-log.synced") {
+      std::erase(torn, what);
     }
   }
   for (const auto& [target, entry] : undurable) {

@@ -1754,6 +1754,38 @@ void TestMirrorRoutingSendsAMirrorPathToItsMirrorsGate() {
          "an unregistered mirror is a local path again");
 }
 
+void TestMirrorAHostChangeDoesNotRewriteTheWholeState() {
+  MirrorSession session;
+  for (int i = 0; i < 300; ++i) {
+    WriteFile(session.host / ("src/f" + std::to_string(i) + ".c"), "int f" + std::to_string(i) + ";\n");
+  }
+  session.Connect();
+  session.Sync();
+  Expect(session.engine->status().absent == 0, "the first sync fetches all 300");
+  const std::string state = ReadFile(session.store->state_path());
+
+  WriteFile(session.host / "src/f7.c", "int changed;\n");
+  session.Sync();
+  Expect(ReadFile(session.Tree("src/f7.c")) == "int changed;\n", "the change is pulled");
+  Expect(ReadFile(session.store->state_path()) == state,
+         "and recorded without rewriting the state of 300 files for one");
+  const auto log_stamp = std::filesystem::last_write_time(session.store->state_log_path());
+  const auto state_stamp = std::filesystem::last_write_time(session.store->state_path());
+
+  session.Sync();
+  Expect(std::filesystem::last_write_time(session.store->state_log_path()) == log_stamp &&
+             std::filesystem::last_write_time(session.store->state_path()) == state_stamp,
+         "a sync that changed nothing writes nothing");
+
+  session.engine.reset();
+  remote::MirrorStore reopened(session.mirror_dir);
+  std::string error;
+  Expect(reopened.Open(&error), "reopens: " + error);
+  Expect(reopened.Find("src/f7.c")->base == util::HashContent("int changed;\n") &&
+             reopened.entries().size() == 300,
+         "the reopened table has the pull");
+}
+
 void TestMirrorFileCreatedHereIsNotAHostChange() {
   MirrorSession session;
   WriteFile(session.host / "a.txt", "one\n");
@@ -1863,6 +1895,8 @@ void TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt() {
 void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/InitialSyncAndHostChanges", TestMirrorInitialSyncAndHostChanges);
   AddTest(tests, "MirrorSyncEngine/AFileCreatedHereIsNotAHostChange", TestMirrorFileCreatedHereIsNotAHostChange);
+  AddTest(tests, "MirrorSyncEngine/AHostChangeDoesNotRewriteTheWholeState",
+          TestMirrorAHostChangeDoesNotRewriteTheWholeState);
   AddTest(tests, "MirrorSyncEngine/TheTableLoadsOnTheEnginesQueue", TestMirrorTableLoadsOnTheEnginesQueue);
   AddTest(tests, "MirrorSyncEngine/AnUnreadableStateSyncsNothingAndIsKept",
           TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt);
