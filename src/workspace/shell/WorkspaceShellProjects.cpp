@@ -174,6 +174,9 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
     }
   }
 
+  if (ModalOverlayOpen(context_.current_project_state)) {
+    DismissOverlay();
+  }
   SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_);
   const project::ProjectId id = project::ResolveProjectId(normalized_root);
   const bool opened =
@@ -196,6 +199,9 @@ bool WorkspaceShell::SwitchProject(std::size_t index, bool log_feedback) {
   if (HasActiveProjectCatalogEntry() && index == context_.project_catalog.active_index) {
     tab_strip_chrome_.EnsureActiveProjectVisible();
     return true;
+  }
+  if (ModalOverlayOpen(context_.current_project_state)) {
+    DismissOverlay();
   }
   const bool switched = MakeProjectCatalogService().Switch(index);
   if (switched) {

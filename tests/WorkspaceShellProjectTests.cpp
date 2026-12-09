@@ -588,6 +588,36 @@ void TestWorkspaceShellTreeWheelRepaintsSidebarWhenCursorChanges() {
          "scrolling the tree asks for its frame, cursor change or not");
 }
 
+void TestWorkspaceShellLeavingAProjectClosesItsModalPick() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path first = temp_dir.path() / "first";
+  const std::filesystem::path second = temp_dir.path() / "second";
+  WriteFile(first / "a.txt", "a\n");
+  WriteFile(second / "b.txt", "b\n");
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, first, false, false), "the first project opens");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, second, false, false), "the second project opens");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+
+  WorkspaceShellTestAccess::OpenLaunchConfigPicker(shell);
+  Expect(WorkspaceShellTestAccess::OverlayVisible(shell), "a pick is open in the second project");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "its row switches to the first project");
+  Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), "the first project shows no pick");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1, false), "back in the second project");
+  Expect(!WorkspaceShellTestAccess::OverlayVisible(shell),
+         "the pick that left the project did not stay open in it");
+  Expect(WorkspaceShellTestAccess::FocusIsEditor(shell), "and the keyboard is the editor's, not a hidden pick's");
+
+  const std::filesystem::path third = temp_dir.path() / "third";
+  WriteFile(third / "c.txt", "c\n");
+  WorkspaceShellTestAccess::OpenLaunchConfigPicker(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, third, false, false), "a row that opens a new project");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1, false), "back again");
+  Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), "leaves no pick behind either");
+}
+
 void TestWorkspaceShellTreeRepaintsWhenUnrelatedDamageIsQueued() {
   EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
@@ -8880,6 +8910,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/DirtyPromptSurvivesTabShiftWhileOpen",
           TestWorkspaceShellDirtyPromptSurvivesTabShiftWhileOpen);
   AddTest(tests, "WorkspaceShell/DirtyPromptClosesWithItsTab", TestWorkspaceShellDirtyPromptClosesWithItsTab);
+  AddTest(tests, "WorkspaceShell/LeavingAProjectClosesItsModalPick",
+          TestWorkspaceShellLeavingAProjectClosesItsModalPick);
 }
 
 }

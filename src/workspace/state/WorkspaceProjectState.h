@@ -989,6 +989,11 @@ inline bool ModalOverlayLostFocus(const ProjectWorkspaceState& state) {
   }
 }
 
+inline bool ModalOverlayOpen(const ProjectWorkspaceState& state) {
+  return state.overlay.visible && state.overlay.mode != OverlayMode::BufferSearch &&
+         state.overlay.mode != OverlayMode::BufferReplace;
+}
+
 template <typename Dismiss>
 void EndModalOverlayThatLostFocus(ProjectWorkspaceState& state, Dismiss&& dismiss) {
   if (!ModalOverlayLostFocus(state)) {
