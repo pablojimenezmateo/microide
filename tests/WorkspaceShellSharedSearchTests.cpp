@@ -6,6 +6,7 @@
 #include "workspace/WorkspaceProjectSearchPresentation.h"
 #include "workspace/WorkspaceTextSearch.h"
 
+#include <chrono>
 #include <filesystem>
 #include <random>
 #include <string>
@@ -207,6 +208,26 @@ void TestWorkspaceSharedLiteralSearchHelpers() {
          "literal replace helper should replace all case-insensitive matches when shrinking text");
   Expect(shrunk == "x x x",
          "literal replace helper should keep replacement offsets correct when replacement is shorter");
+}
+
+void TestWorkspaceSharedLiteralReplaceIsLinearInTheText() {
+  std::string repeated;
+  for (int i = 0; i < 400000; ++i) {
+    repeated += "ab";
+  }
+  for (const bool case_sensitive : {true, false}) {
+    std::string content = repeated;
+    const TimingWindow timing;
+    const std::size_t replaced = ReplaceLiteralMatchesInText(content, "a", "xy", case_sensitive);
+    const auto elapsed = timing.Elapsed();
+    Expect(replaced == 400000 && content.size() == 1200000 && content.starts_with("xybxyb") &&
+               content.ends_with("xyb"),
+           "every match is replaced");
+    Expect(timing.Within(elapsed, std::chrono::milliseconds(500)),
+           std::string(case_sensitive ? "case-sensitive" : "case-insensitive") +
+               ": 400,000 replacements in an 800 KB text take one pass, not one shift of the rest per match: " +
+               timing.Describe());
+  }
 }
 
 void TestWorkspaceSharedLiteralSearchUtf8Fold() {
@@ -735,6 +756,8 @@ void TestWorkspaceSharedReplaceAllPathsAgree() {
 }
 
 void RegisterWorkspaceShellSharedSearchTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceSharedSearch/LiteralReplaceIsLinearInTheText",
+          TestWorkspaceSharedLiteralReplaceIsLinearInTheText);
   AddTest(tests, "WorkspaceGitSidebarPresentation/LineHelpers",
           TestWorkspaceSharedGitSidebarLineHelpers);
   AddTest(tests, "WorkspaceGitSidebarPresentation/EmptyStates",

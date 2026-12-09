@@ -40,35 +40,21 @@ std::size_t ReplaceLiteralMatchesInText(std::string& content,
     return 0;
   }
 
+  const std::string folded_query = case_sensitive ? std::string() : ToLower(query);
+  const std::string folded_content = case_sensitive ? std::string() : ToLower(content);
+  const std::string_view haystack = case_sensitive ? std::string_view(content) : std::string_view(folded_content);
+  const std::string_view needle = case_sensitive ? query : std::string_view(folded_query);
   std::size_t replacements = 0;
-  if (case_sensitive) {
-    std::size_t search_from = 0;
-    while (true) {
-      const std::size_t position = content.find(query, search_from);
-      if (position == std::string::npos) {
-        break;
-      }
-      content.replace(position, query.size(), replacement);
-      search_from = position + replacement.size();
-      ++replacements;
-    }
-    return replacements;
-  }
-
-  const std::string lowered_query = ToLower(query);
-  std::string lowered_content = ToLower(content);
   std::string rebuilt_content;
-  rebuilt_content.reserve(content.size());
   std::size_t copy_from = 0;
-  while (true) {
-    const std::size_t position = lowered_content.find(lowered_query, copy_from);
-    if (position == std::string::npos) {
-      break;
+  for (std::size_t position = haystack.find(needle); position != std::string_view::npos;
+       position = haystack.find(needle, copy_from)) {
+    if (replacements++ == 0) {
+      rebuilt_content.reserve(content.size());
     }
     rebuilt_content.append(content, copy_from, position - copy_from);
     rebuilt_content.append(replacement);
-    copy_from = position + query.size();
-    ++replacements;
+    copy_from = position + needle.size();
   }
   if (replacements == 0) {
     return 0;
