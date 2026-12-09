@@ -8,6 +8,39 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-09
+
+A day of fixes from the continuous soak on v3.0.0: stale and needless paint in
+the editor, diff and merge panes, and a project switch that waited on the disk.
+
+### Fixed
+
+- **Leaving a project no longer waits for a file still loading.** Switching
+  project tabs, or opening another project, with a large file mid-read held the
+  window until the read finished. The reads are dropped at once, and a file
+  that was loading when its project was left loads when you come back to it
+  (it used to stay empty).
+- **A diff or merge pane repaints its corner beside the scrollbars.** Dragging
+  a divider over a stacked diff or merge could leave the strip under the
+  vertical scrollbar showing what was there before.
+- **The current-line highlight follows the caret under sticky scroll.** A
+  wrapped file whose sticky band could not settle on a height left the
+  highlight on a row the caret had left; the band takes its smaller size and
+  the pane shows that many pinned rows.
+- **A pane squeezed below its first row paints nothing past its edge.** The
+  tips of the first row's glyphs showed under a pane too short to hold it.
+- **An edit under an open find repaints its own row**, not every row below it,
+  and the editor's rows follow a theme change.
+- **Text that does not fit is fitted, not cut**: the editor banner's message,
+  and a prompt's title and key hint.
+
+### Performance
+
+- **Switching between files that look alike repaints only what differs.** An
+  editor pane is keyed on what it paints, not on which document it shows, so
+  two tabs with the same text, caret and scroll repaint nothing in the pane.
+- **Paint fingerprints mix a word at a time.**
+
 ## [3.0.0] - 2026-12-08
 
 This is the release where microide leaves the machine it runs on. A project can
