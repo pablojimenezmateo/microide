@@ -30,6 +30,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Changed
 
+- **A project is indexed up to 500,000 files and folders**, up from 50,000,
+  before "Project too large to index fully" — the same order as the 500,000
+  files a host project's mirror already accepts.
 - **Remote: the first connection after this upgrade restarts the host server**
   (protocol 7, and the oldest it accepts is 7), which ends the terminals and
   processes it was running. A host terminal's updates carry the Agents view's

@@ -9,7 +9,7 @@
 
 namespace microide::platform {
 
-inline constexpr std::size_t kTreeTraversalEntryBudget = 50000;
+inline constexpr std::size_t kTreeTraversalEntryBudget = 500'000;
 
 inline constexpr int kMaxTreeWalkDepth = 512;
 
