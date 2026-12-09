@@ -114,6 +114,19 @@ void TestSymlinkedComponentIsRefusedByName() {
          "a socket path over the AF_UNIX limit is refused up front");
 }
 
+void TestAttachEndsWithWhyTheServerDidNotStart() {
+  ShortTempDir temp;
+  const std::filesystem::path dir = temp.path() / std::string(120, 'x');
+  const auto attached = RunServer({"attach", "--socket-dir", dir.string()});
+  std::string_view said = attached.stderr_text;
+  while (!said.empty() && said.back() == '\n') {
+    said.remove_suffix(1);
+  }
+  const std::string_view last = said.substr(said.rfind('\n') == std::string_view::npos ? 0 : said.rfind('\n') + 1);
+  Expect(!attached.success() && last.find("AF_UNIX limit") != std::string_view::npos,
+         "the last line, the one a client shows, says why: '" + std::string(said) + "'");
+}
+
 void TestSessionSurvivalReadsLogindAndLinger() {
   TemporaryDirectory root;
   WriteFile(root.path() / "etc/systemd/logind.conf", "[Login]\n#KillUserProcesses=yes\nKillUserProcesses=no\n");
@@ -1000,6 +1013,7 @@ void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
           TestSocketDirIsCreatedPrivateAndBadModesAreRefused);
   AddTest(tests, "RemoteServer/SymlinkedComponentIsRefusedByName",
           TestSymlinkedComponentIsRefusedByName);
+  AddTest(tests, "RemoteServer/AttachEndsWithWhyTheServerDidNotStart", TestAttachEndsWithWhyTheServerDidNotStart);
   AddTest(tests, "RemoteServer/SessionSurvivalReadsLogindAndLinger",
           TestSessionSurvivalReadsLogindAndLinger);
   AddTest(tests, "RemoteServer/StartedServerServesWorkspacesAndDoesNotHoldStdio",

@@ -380,10 +380,16 @@ int Attach(const Options& options, const char* self) {
               idle.c_str(), "--keep-grace-ms", keep.c_str(), static_cast<char*>(nullptr));
       ::_exit(127);
     }
+    if (child < 0) {
+      std::cerr << "microide-server: could not start the server: fork failed: " << std::strerror(errno) << '\n';
+      return 1;
+    }
     int status = 0;
-    if (child < 0 || ::waitpid(child, &status, 0) < 0 || !WIFEXITED(status) ||
-        WEXITSTATUS(status) != 0) {
-      std::cerr << "microide-server: could not start the server\n";
+    if (::waitpid(child, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) == 127) {
+      std::cerr << "microide-server: could not start the server: its start command did not finish\n";
+      return 1;
+    }
+    if (WEXITSTATUS(status) != 0) {
       return 1;
     }
     fd = microide::platform::ConnectUnixSocket(socket);
