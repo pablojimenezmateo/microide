@@ -41,14 +41,29 @@ inline std::size_t LspPositionToByteColumn(const editor::TextViewport& viewport,
       text, static_cast<std::size_t>(std::max(0, character)), encoding);
 }
 
-inline std::size_t LspInboundColumn(const editor::TextViewport* viewport, std::size_t line,
-                                    int character, lsp_encoding::PositionEncoding encoding) {
-  const std::size_t raw = static_cast<std::size_t>(std::max(0, character));
-  if (viewport == nullptr || encoding == lsp_encoding::PositionEncoding::Utf8) {
-    return raw;
+class LspInboundColumns {
+ public:
+  LspInboundColumns(const editor::TextViewport* viewport, lsp_encoding::PositionEncoding encoding)
+      : viewport_(viewport), encoding_(encoding) {}
+
+  std::size_t At(std::size_t line, int character) {
+    const std::size_t raw = static_cast<std::size_t>(std::max(0, character));
+    if (viewport_ == nullptr || encoding_ == lsp_encoding::PositionEncoding::Utf8) {
+      return raw;
+    }
+    if (line != line_) {
+      line_ = line;
+      resume_ = {};
+    }
+    return lsp_encoding::LspCharacterToByteColumn(LspLineView(*viewport_, line), raw, encoding_, &resume_);
   }
-  return LspPositionToByteColumn(*viewport, line, character, encoding);
-}
+
+ private:
+  const editor::TextViewport* viewport_;
+  lsp_encoding::PositionEncoding encoding_;
+  std::size_t line_ = std::numeric_limits<std::size_t>::max();
+  lsp_encoding::LspColumn resume_;
+};
 
 inline editor::SelectionRange LspRangeToEditorRange(const editor::TextViewport& viewport,
                                                     const LspClient::Range& range,
@@ -63,9 +78,10 @@ inline editor::SelectionRange LspRangeToEditorRange(const editor::TextViewport& 
 inline editor::SelectionRange LspRangeToEditorRange(const editor::TextViewport* viewport,
                                                     const LspClient::Range& range,
                                                     lsp_encoding::PositionEncoding encoding) {
+  LspInboundColumns columns(viewport, encoding);
   const auto to_position = [&](const LspClient::Position& p) {
     const std::size_t line = static_cast<std::size_t>(std::max(0, p.line));
-    return editor::TextPosition{line, LspInboundColumn(viewport, line, p.character, encoding)};
+    return editor::TextPosition{line, columns.At(line, p.character)};
   };
   return editor::SelectionRange{.start = to_position(range.start), .end = to_position(range.end)};
 }

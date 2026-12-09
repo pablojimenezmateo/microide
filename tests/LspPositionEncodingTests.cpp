@@ -15,12 +15,13 @@ namespace {
 
 using microide::editor::TextViewport;
 using microide::workspace::ByteColumnToLspPosition;
-using microide::workspace::LspInboundColumn;
+using microide::workspace::LspInboundColumns;
 using microide::workspace::LspLineView;
 using microide::workspace::LspPositionToByteColumn;
 using microide::workspace::LspRangeToEditorRange;
 using microide::workspace::lsp_encoding::ByteColumnToLspCharacter;
 using microide::workspace::lsp_encoding::LspCharacterToByteColumn;
+using microide::workspace::lsp_encoding::LspColumn;
 using microide::workspace::lsp_encoding::ParsePositionEncoding;
 using microide::workspace::lsp_encoding::PositionEncoding;
 using LspClient = microide::workspace::LspClient;
@@ -232,10 +233,69 @@ void TestViewportOutboundInboundRoundTrip() {
 
 void TestViewportInboundColumnFastPaths() {
   const TextViewport viewport = MakeViewport(kCafe);
-  Expect(LspInboundColumn(nullptr, 0, 4, PositionEncoding::Utf16) == 4,
-         "null viewport passes the offset through");
-  Expect(LspInboundColumn(&viewport, 0, 4, PositionEncoding::Utf8) == 4, "utf-8 passes through");
-  Expect(LspInboundColumn(&viewport, 0, 4, PositionEncoding::Utf16) == 5, "utf-16 converts to byte 5");
+  Expect(LspInboundColumns(nullptr, PositionEncoding::Utf16).At(0, 4) == 4, "null viewport passes the offset through");
+  Expect(LspInboundColumns(&viewport, PositionEncoding::Utf8).At(0, 4) == 4, "utf-8 passes through");
+  Expect(LspInboundColumns(&viewport, PositionEncoding::Utf16).At(0, 4) == 5, "utf-16 converts to byte 5");
+}
+
+void TestResumedConversionMatchesAFreshOne() {
+  for (const PositionEncoding encoding : {PositionEncoding::Utf8, PositionEncoding::Utf16, PositionEncoding::Utf32}) {
+    for (const std::string& line : EncodingCorpus()) {
+      const std::size_t units = ByteColumnToLspCharacter(line, line.size(), encoding);
+      std::vector<std::size_t> characters;
+      for (std::size_t c = 0; c <= units + 2; ++c) {
+        characters.push_back(c);
+      }
+      for (std::size_t c = units + 2; c > 0; c -= std::min<std::size_t>(c, 3)) {
+        characters.push_back(c);
+      }
+      for (std::size_t c = 0; c <= units + 2; c += 2) {
+        characters.push_back(c);
+        characters.push_back(c / 2);
+      }
+      LspColumn resume;
+      for (const std::size_t character : characters) {
+        const std::size_t fresh = LspCharacterToByteColumn(line, character, encoding);
+        const std::size_t resumed = LspCharacterToByteColumn(line, character, encoding, &resume);
+        Expect(resumed == fresh, [&] {
+          return "character " + std::to_string(character) + " resumes to byte " + std::to_string(resumed) +
+                 ", a fresh scan gives " + std::to_string(fresh) + Where(line, character, encoding);
+        });
+      }
+    }
+  }
+  const TextViewport viewport = MakeViewport(std::string(kEmoji) + "\n" + std::string(kCafe));
+  LspInboundColumns columns(&viewport, PositionEncoding::Utf16);
+  Expect(columns.At(0, 3) == 5 && columns.At(1, 4) == 5 && columns.At(0, 4) == 6 && columns.At(0, 1) == 1,
+         "the cursor restarts on another line and on a column before its last");
+}
+
+void TestTokenColumnsAlongALongLineConvertInOnePass() {
+  std::string line;
+  while (line.size() < 200000) {
+    line += "v\xC3\xA9r=f(\xF0\x9F\x98\x80); ";
+  }
+  const TextViewport viewport = MakeViewport(line);
+  const std::size_t units = ByteColumnToLspCharacter(line, line.size(), PositionEncoding::Utf16);
+  const TimingWindow timing;
+  LspInboundColumns columns(&viewport, PositionEncoding::Utf16);
+  std::size_t last = 0;
+  std::size_t last_end_character = 0;
+  bool ascending = true;
+  for (std::size_t character = 0; character + 3 < units; character += 4) {
+    const std::size_t start = columns.At(0, static_cast<int>(character));
+    const std::size_t end = columns.At(0, static_cast<int>(character + 3));
+    ascending = ascending && start >= last && end > start;
+    last = end;
+    last_end_character = character + 3;
+  }
+  const auto elapsed = timing.Elapsed();
+  Expect(ascending && last == LspCharacterToByteColumn(line, last_end_character, PositionEncoding::Utf16),
+         "the token columns ascend to the last token's end");
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(200)), [&] {
+    return "35000 tokens on one 200 KB line convert by resuming, not by rescanning the line per token: " +
+           timing.Describe();
+  });
 }
 
 void TestViewportOutboundPositionSaturates() {
@@ -279,6 +339,9 @@ void RegisterLspPositionEncodingTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspViewportPositions/OutboundInboundRoundTrip",
           TestViewportOutboundInboundRoundTrip);
   AddTest(tests, "LspViewportPositions/InboundColumnFastPaths", TestViewportInboundColumnFastPaths);
+  AddTest(tests, "LspPositionEncoding/ResumedConversionMatchesAFreshOne", TestResumedConversionMatchesAFreshOne);
+  AddTest(tests, "LspViewportPositions/TokenColumnsAlongALongLineConvertInOnePass",
+          TestTokenColumnsAlongALongLineConvertInOnePass);
   AddTest(tests, "LspViewportPositions/RangeToEditorRange", TestViewportRangeToEditorRange);
   AddTest(tests, "LspViewportPositions/OutboundPositionSaturates",
           TestViewportOutboundPositionSaturates);

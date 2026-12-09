@@ -63,6 +63,12 @@ Language servers themselves are contributed by Lua plugins (`plugins/*-lsp/`) vi
   through the start line, whose text before the edit is unchanged, and the end
   column through `AppliedEdit::removed_on_end_line`, the old end line's removed
   text, so no keystroke resends the whole document to a utf-16 server.
+  A batch of inbound positions (semantic tokens, inlay hints, document
+  highlights, a range's two ends) converts through one `LspInboundColumns`
+  cursor, which resumes along a line from the previous column instead of
+  rescanning the line from its start: 35000 tokens on a 200 KB minified line
+  took 115 s rescanning and take milliseconds resumed. Any order stays correct;
+  a column before the last, or another line, restarts the scan.
 - **Watched-file notifications are registration-driven and capped.** Servers
   subscribe through `client/registerCapability` for
   `workspace/didChangeWatchedFiles` (and drop it through

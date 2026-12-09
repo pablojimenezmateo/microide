@@ -32,31 +32,40 @@ PositionEncoding ParsePositionEncoding(std::string_view negotiated) {
 }
 
 std::size_t LspCharacterToByteColumn(std::string_view line, std::size_t character,
-                                     PositionEncoding encoding) {
+                                     PositionEncoding encoding, LspColumn* resume) {
+  LspColumn reached;
   if (encoding == PositionEncoding::Utf8) {
-    std::size_t byte = std::min(character, line.size());
-    while (byte > 0 && byte < line.size() &&
-           util::IsUtf8ContinuationByte(static_cast<unsigned char>(line[byte]))) {
-      --byte;
+    reached.byte = std::min(character, line.size());
+    while (reached.byte > 0 && reached.byte < line.size() &&
+           util::IsUtf8ContinuationByte(static_cast<unsigned char>(line[reached.byte]))) {
+      --reached.byte;
     }
-    return byte;
-  }
-  if (encoding == PositionEncoding::Utf32) {
-    return util::Utf8ByteOffsetForCodepointCount(line, character);
-  }
-  std::size_t byte = 0;
-  std::size_t units = 0;
-  while (byte < line.size() && units < character) {
-    char32_t cp = 0;
-    const std::size_t len = StepCodepoint(line, byte, cp);
-    const std::size_t cp_units = Utf16Units(cp);
-    if (units + cp_units > character) {
-      break;
+    reached.character = reached.byte;
+  } else {
+    if (resume != nullptr && resume->character <= character && resume->byte <= line.size()) {
+      reached = *resume;
     }
-    units += cp_units;
-    byte += len;
+    if (encoding == PositionEncoding::Utf32) {
+      reached.byte +=
+          util::Utf8ByteOffsetForCodepointCount(line.substr(reached.byte), character - reached.character);
+      reached.character = character;
+    } else {
+      while (reached.byte < line.size() && reached.character < character) {
+        char32_t cp = 0;
+        const std::size_t len = StepCodepoint(line, reached.byte, cp);
+        const std::size_t cp_units = Utf16Units(cp);
+        if (reached.character + cp_units > character) {
+          break;
+        }
+        reached.character += cp_units;
+        reached.byte += len;
+      }
+    }
   }
-  return byte;
+  if (resume != nullptr) {
+    *resume = reached;
+  }
+  return reached.byte;
 }
 
 std::size_t ByteColumnToLspCharacter(std::string_view line, std::size_t byte_column,

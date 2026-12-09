@@ -636,6 +636,7 @@ void LspService::PublishLspSemanticTokens(ProjectWorkspaceState& state, std::str
         const SDL_Color plain = theme_->text_primary;
         editor::PluginDecorationData data;
         data.text_styles.reserve(tokens.size());
+        LspInboundColumns columns(file_viewport, encoding);
         for (const LspClient::SemanticToken& token : tokens) {
           if (token.token_type < 0 ||
               static_cast<std::size_t>(token.token_type) >= legend.size() || token.length <= 0) {
@@ -648,13 +649,11 @@ void LspService::PublishLspSemanticTokens(ProjectWorkspaceState& state, std::str
           editor::TextStyleDecoration style;
           style.line = static_cast<std::uint32_t>(token.line);
           const std::size_t line = static_cast<std::size_t>(token.line);
-          const std::size_t start_byte =
-              LspInboundColumn(file_viewport, line, token.start_char, encoding);
+          const std::size_t start_byte = columns.At(line, token.start_char);
           const std::int64_t end_units =
               std::min<std::int64_t>(static_cast<std::int64_t>(token.start_char) + token.length,
                                      std::numeric_limits<int>::max());
-          const std::size_t end_byte =
-              LspInboundColumn(file_viewport, line, static_cast<int>(end_units), encoding);
+          const std::size_t end_byte = columns.At(line, static_cast<int>(end_units));
           style.start_column = static_cast<std::uint32_t>(start_byte);
           style.end_column = static_cast<std::uint32_t>(std::max(start_byte, end_byte));
           style.foreground = editor::SyntaxTokenColor(*theme_, kind, plain);
@@ -720,13 +719,13 @@ void LspService::PublishLspInlayHints(ProjectWorkspaceState& state, std::string 
              std::vector<LspClient::InlayHint>& hints) {
         editor::PluginDecorationData data;
         data.inline_texts.reserve(hints.size());
+        LspInboundColumns columns(file_viewport, encoding);
         for (const LspClient::InlayHint& hint : hints) {
           if (hint.position.line < 0 || hint.position.character < 0) {
             continue;
           }
           const std::size_t line = static_cast<std::size_t>(hint.position.line);
-          const std::size_t byte_column =
-              LspInboundColumn(file_viewport, line, hint.position.character, encoding);
+          const std::size_t byte_column = columns.At(line, hint.position.character);
           editor::InlineTextDecoration inl;
           inl.line = static_cast<std::uint32_t>(line);
           inl.anchor_column = static_cast<std::uint32_t>(byte_column);
@@ -954,15 +953,14 @@ void LspService::PublishLspDocumentHighlights(
   store.content_revision = content_revision;
   store.ranges.clear();
   store.ranges.reserve(highlights.size());
+  LspInboundColumns columns(file_viewport, encoding);
   for (const LspClient::DocumentHighlight& highlight : highlights) {
     if (highlight.range.start.line != highlight.range.end.line || highlight.range.start.line < 0) {
       continue;
     }
     const std::size_t line = static_cast<std::size_t>(highlight.range.start.line);
-    const std::size_t start =
-        LspInboundColumn(file_viewport, line, highlight.range.start.character, encoding);
-    const std::size_t end =
-        LspInboundColumn(file_viewport, line, highlight.range.end.character, encoding);
+    const std::size_t start = columns.At(line, highlight.range.start.character);
+    const std::size_t end = columns.At(line, highlight.range.end.character);
     if (start >= end) {
       continue;
     }
