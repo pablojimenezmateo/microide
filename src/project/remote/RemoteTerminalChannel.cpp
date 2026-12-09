@@ -338,11 +338,13 @@ void RemoteTerminalChannel::OpenFailed(const std::string& error) {
 
 void RemoteTerminalChannel::ApplyFrame(std::string_view bytes) {
   std::optional<terminal::TerminalHostFrame> frame = terminal::DecodeTerminalHostFrame(bytes);
-  std::lock_guard lock(mutex_);
   if (!frame.has_value()) {
-    client_->peer().Fail("malformed terminal frame");
+    if (const std::shared_ptr<RemoteServerClient> client = Client()) {
+      client->peer().Fail("malformed terminal frame");
+    }
     return;
   }
+  std::lock_guard lock(mutex_);
   if (frame->working_directory.has_value() && !frame->working_directory->empty() &&
       host_to_local_) {
     *frame->working_directory = host_to_local_(*frame->working_directory).string();

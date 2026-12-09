@@ -5,6 +5,7 @@
 
 #include "platform/UnixSocket.h"
 #include "project/remote/RemoteConnection.h"
+#include "project/remote/RemotePeer.h"
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
@@ -23,6 +24,7 @@
 #include <string>
 #include <thread>
 
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -1056,6 +1058,41 @@ void TestAPendingHostTerminalStartsOnceConnected() {
   session.Stop();
 }
 
+
+void TestAMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession() {
+  int fds[2];
+  Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0, "socketpair");
+  remote::RemotePeer server;
+  server.OnRequest(remote::method::kServerHello, [&server](std::uint64_t id, const util::JsonValue&) {
+    server.Reply(id, remote::ToJson(remote::HelloReply{.release = "test"}));
+  });
+  server.OnRequest(remote::method::kTermOpen, [&server](std::uint64_t id, const util::JsonValue&) {
+    util::JsonObject result;
+    result["handle"] = util::JsonValue(std::int64_t{1});
+    server.Reply(id, util::JsonValue(std::move(result)));
+    (void)server.SendContent(remote::FrameType::TermFrame, 1, std::string("\x18\x50\x00\x00"),
+                             remote::Lane::Interactive);
+  });
+  Expect(server.Start(fds[1], fds[1], {}), "the fake server starts");
+  auto client = remote::RemoteServerClient::Create();
+  std::string error;
+  Expect(client->ConnectFds(fds[0], fds[0], remote::HelloRequest{.release = "test"}, &error),
+         "connects to the fake server: " + error);
+  ShortServerDir dir;
+  const std::filesystem::path mirror = dir.scratch() / "mirror";
+  std::filesystem::create_directories(mirror);
+  const remote::RemoteProcessLauncher launcher(client, remote::RemotePathMap(mirror, "/host"),
+                                               {.host_paths_readable_locally = true});
+  TerminalSession session;
+  Expect(session.Start(launcher, mirror, {}, "sh"), "the host terminal starts");
+  Expect(WaitUntil([&] { return !client->connected(); }, std::chrono::seconds(10)),
+         "a frame that does not decode ends the connection");
+  auto identity = std::async(std::launch::async, [&session] { return session.host_identity(); });
+  Expect(identity.wait_for(std::chrono::seconds(5)) == std::future_status::ready,
+         "and leaves the session answering the main thread");
+  session.Stop();
+  server.Stop();
+}
 }
 
 void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
@@ -1094,6 +1131,8 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
           TestScrollingUpFetchesOlderHostHistory);
   AddTest(tests, "RemoteTerminal/TwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping",
           TestTwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping);
+  AddTest(tests, "RemoteTerminal/AMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession",
+          TestAMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession);
 }
 
 }

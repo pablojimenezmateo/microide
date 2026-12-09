@@ -8,6 +8,21 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A host terminal from an older server no longer freezes the window.** 3.0.0
+  changed what a host terminal sends without changing the protocol version, so
+  it kept using a host server from before that change, read every terminal
+  update from it as malformed, and hung the whole window while dropping the
+  connection.
+
+### Changed
+
+- **Remote: the first connection after this upgrade restarts the host server**
+  (protocol 7, and the oldest it accepts is 7), which ends the terminals and
+  processes it was running. A host terminal's updates carry the Agents view's
+  program status, which a protocol 6 server does not send.
+
 ## [3.0.1] - 2026-12-09
 
 A day of fixes from the continuous soak on v3.0.0: stale and needless paint in
