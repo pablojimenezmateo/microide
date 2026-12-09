@@ -448,7 +448,6 @@ bool PanelMouseCoordinator::HandleMotion(const SDL_Event& event) {
         terminal_tab->session.SendMouseMotion(button, viewport_position->row,
                                               viewport_position->column,
                                               render::ToKeyModifiers(interaction_state_.key_modifiers));
-        state_.surface.focus = FocusTarget::Panel;
         return true;
       }
     }

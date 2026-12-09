@@ -1730,6 +1730,34 @@ void TestWorkspaceShellTerminalMouseOwnerShowsAHandOnLitControls() {
   Expect(WorkspaceShellTestAccess::CursorKindAtIsText(shell, plain.x, plain.y), "Shift still selects");
 }
 
+void TestWorkspaceShellTerminalMouseOwnerHoverKeepsAModalPickOpen() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, temp_dir.path());
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  TerminalSessionTestAccess::SetRunning(session, true);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1003h\x1b[?1006hplain text here");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::SetFocusEditor(shell);
+  const SDL_FPoint first = WorkspaceShellTestAccess::TerminalCellPoint(shell, 0, 2);
+  const SDL_FPoint second = WorkspaceShellTestAccess::TerminalCellPoint(shell, 0, 9);
+
+  Expect(SendMouseMotion(shell, first.x, first.y, 0), "a hover over the program is reported to it");
+  Expect(TerminalSessionTestAccess::SentBytes(session).find("\x1b[<35;") != std::string::npos,
+         "as a buttonless move: [" + TerminalSessionTestAccess::SentBytes(session) + "]");
+  Expect(WorkspaceShellTestAccess::FocusIsEditor(shell), "a hover is not a click: the editor keeps the keyboard");
+
+  WorkspaceShellTestAccess::OpenLaunchConfigPicker(shell);
+  Expect(WorkspaceShellTestAccess::OverlayVisible(shell) && WorkspaceShellTestAccess::FocusIsOverlay(shell),
+         "the pick is open and has the keyboard");
+  (void)SendMouseMotion(shell, second.x, second.y, 0);
+  Expect(WorkspaceShellTestAccess::OverlayVisible(shell),
+         "the pointer crossing a terminal whose program tracks it leaves the pick open");
+  Expect(WorkspaceShellTestAccess::FocusIsOverlay(shell), "and the pick keeps the keyboard");
+}
+
 void TestWorkspaceShellTerminalShiftDragSelectsPastAMouseOwner() {
   TemporaryDirectory temp_dir;
   WorkspaceShell shell;
@@ -3496,6 +3524,8 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalAlertReachesPastAnUnfocusedWindow);
   AddTest(tests, "WorkspaceShell/TerminalMouseOwnerShowsAHandOnLitControls",
           TestWorkspaceShellTerminalMouseOwnerShowsAHandOnLitControls);
+  AddTest(tests, "WorkspaceShell/TerminalMouseOwnerHoverKeepsAModalPickOpen",
+          TestWorkspaceShellTerminalMouseOwnerHoverKeepsAModalPickOpen);
   AddTest(tests, "WorkspaceShell/TerminalShiftDragSelectsPastAMouseOwner",
           TestWorkspaceShellTerminalShiftDragSelectsPastAMouseOwner);
   AddTest(tests, "WorkspaceShell/TerminalWrappedLinkIsOneLink", TestWorkspaceShellTerminalWrappedLinkIsOneLink);
