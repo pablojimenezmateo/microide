@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The project shapes the external source makes for the soak (TD-2026-11-08-435
 item 5): a file of BIG_FILE_BYTES, empty folders, a git submodule through its
-lifecycle, and a history LONG_HISTORY_COMMITS deep. Each is deterministic in
+lifecycle, a history LONG_HISTORY_COMMITS deep, and a tree of 20,000 files.
+Each is deterministic in
 its counter, so a replay makes the same."""
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -86,6 +88,30 @@ class ProjectShapeTests(unittest.TestCase):
         mk.apply_external(self.project, "long-history", "", 10)
         self.assertEqual(int(self.git("rev-list", "--count", "HEAD")), after, "only once a project")
         self.assertEqual(mk.LONG_HISTORY_COMMITS, 3000)
+
+    def test_the_wide_tree_is_a_hundred_fixtures_wide(self) -> None:
+        outer, inner = mk.WIDE_TREE_FANOUT
+        self.assertEqual(outer * inner * mk.WIDE_TREE_FILES_PER_FOLDER, 20_000)
+
+    def test_a_wide_tree_lands_whole_committed_and_once(self) -> None:
+        with mock.patch.object(mk, "WIDE_TREE_FANOUT", (2, 3)), \
+                mock.patch.object(mk, "WIDE_TREE_FILES_PER_FOLDER", 4):
+            mk.apply_external(self.project, "wide-tree", "", 1)
+            tree = self.project / mk.WIDE_TREE_DIR
+            files = sorted(p.relative_to(tree).as_posix() for p in tree.rglob("*") if p.is_file())
+            self.assertEqual(len(files), 2 * 3 * 4)
+            self.assertEqual(files[0], "d00/e00/f000.txt")
+            self.assertEqual(files[-1], "d01/e02/f003.txt")
+            self.assertEqual((tree / files[-1]).read_text(), "d01/e02/f003\n", "each file its own content")
+            self.assertEqual(self.git("status", "--porcelain"), "", "committed")
+            self.assertEqual(len(self.git("ls-files", mk.WIDE_TREE_DIR).split()), 24)
+            self.assertEqual([p.name for p in self.project.parent.iterdir()], [self.project.name],
+                             "nothing staged is left beside the project")
+            head = self.git("rev-parse", "HEAD")
+            (tree / "d00" / "e00" / "f000.txt").write_text("changed\n")
+            mk.apply_external(self.project, "wide-tree", "", 2)
+            self.assertEqual(self.git("rev-parse", "HEAD"), head, "only once a project")
+            self.assertEqual((tree / "d00" / "e00" / "f000.txt").read_text(), "changed\n")
 
     def test_the_second_project_is_a_clone_beside_the_first(self) -> None:
         mk.apply_external(self.project, "second-project", "", 1)

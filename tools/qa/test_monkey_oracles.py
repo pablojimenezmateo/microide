@@ -1581,8 +1581,29 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("did not settle within", found[0])
         self.assertTrue(found[0].endswith("(state syncing, 3 pending, 1 unsent)"), found)
+        self.assertEqual(self.slept, [0.5], "what it owed at the start is no progress: one window, not two")
         self.assertIn(b"push refused", oracle.evidence["remote-status.json"])
         self.assertEqual(oracle.outcomes["unsettled"], 1)
+
+    def test_a_project_still_fetching_a_wide_tree_is_waited_for(self):
+        fetching = [{"state": "syncing", "filesPending": owed, "unsentPushes": 0} for owed in (900, 600, 300, 1)]
+        oracle, _, found = self.check([*fetching, self.SETTLED])
+        self.assertEqual(found, [])
+        self.assertEqual(oracle.outcomes["agreed:0"], 1)
+
+    def test_a_project_that_stops_partway_is_still_unsettled(self):
+        oracle, _, found = self.check([{"state": "syncing", "filesPending": 900, "unsentPushes": 0},
+                                       {"state": "syncing", "filesPending": 600, "unsentPushes": 0}])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].endswith("(state syncing, 600 pending, 0 unsent)"), found)
+        self.assertEqual(oracle.outcomes["unsettled"], 1)
+
+    def test_owed_counts_what_is_left_to_fetch_and_push(self):
+        owed = monkey_oracles.RemoteConvergence.owed
+        self.assertEqual(owed({"filesPending": 3, "unsentPushes": 4}), 7)
+        self.assertEqual(owed({"unsentPushes": 2}), 2)
+        self.assertEqual(owed({"filesPending": 0}), 0)
+        self.assertIsNone(owed({"state": "connecting"}))
 
     def test_settled_needs_ready_and_nothing_owed(self):
         settled = monkey_oracles.RemoteConvergence.settled

@@ -505,11 +505,32 @@ EXTERNAL_OPS = ("rewrite", "append", "truncate", "crlf", "create-tree", "delete-
                 "rename-back", "chmod-ro", "chmod-none", "chmod-restore", "symlink", "symlink-loop",
                 "binary", "git-commit", "git-switch", "git-switch-back", "git-stash", "git-stash-pop",
                 "git-merge-conflict", "git-merge-abort", "git-checkout-file", "delete-file", "restore-file",
-                "git-worktree", "huge-file", "empty-folder", "submodule", "long-history")
+                "git-worktree", "huge-file", "empty-folder", "submodule", "long-history", "wide-tree")
 # The project shapes the taskflow fixture lacks, made by the ops of the same
 # names: a file this big (two slots, qa-big/), a submodule whose repository sits
-# beside the project, and a history this many commits deeper (once a project).
+# beside the project, a history this many commits deeper (once a project), and
+# a tree a hundred times the fixture's (once a project, committed, each file
+# its own content). Work that grows faster than the tree hides on the fixture's
+# few hundred files and shows at this size. Wider is not affordable: /tmp is a
+# tmpfs of 1,048,576 inodes shared by every cell, and a remote run holds the
+# tree four times (the host, its clone, the mirror, a kill's copy of the state).
 BIG_FILE_BYTES = 50 * 1024 * 1024
+WIDE_TREE_DIR = "qa-wide"
+WIDE_TREE_FANOUT = (10, 8)
+WIDE_TREE_FILES_PER_FOLDER = 250
+# `git add` and the commit of the whole tree, on a loaded machine.
+WIDE_TREE_GIT_TIMEOUT_S = 300
+
+
+def wide_tree_folders() -> list[str]:
+    """The wide tree's leaf folders, relative to it: WIDE_TREE_FANOUT deep.
+
+    >>> folders = wide_tree_folders()
+    >>> len(folders), folders[0], folders[-1]
+    (80, 'd00/e00', 'd09/e07')
+    """
+    outer, inner = WIDE_TREE_FANOUT
+    return [f"d{a:02d}/e{b:02d}" for a in range(outer) for b in range(inner)]
 # How long the read of such a file is held when the monkey plays a slow disk
 # under its open (the app's `delay=` crash-point rule at `read.opening`).
 SLOW_READ_MS = (400, 1200, 2500)
@@ -538,8 +559,8 @@ def apply_external(project: Path, op: str, target: str, counter: int) -> None:
     env = git_env(project)
     stash = project / ".git" / "qa-deleted"
 
-    def git(*args: str, cwd: Path = project) -> str:
-        return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, env=env, timeout=30,
+    def git(*args: str, cwd: Path = project, timeout: float = 30) -> str:
+        return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, env=env, timeout=timeout,
                               text=True).stdout
 
     try:
@@ -678,6 +699,18 @@ def apply_external(project: Path, op: str, target: str, counter: int) -> None:
                 subprocess.run(["git", "-C", str(project), "fast-import", "--quiet"], input="".join(stream),
                                capture_output=True, env=env, timeout=120, text=True)
                 git("checkout", "-q", "HEAD", "--", "qa-history.txt")
+        elif op == "wide-tree" and not (project / WIDE_TREE_DIR).exists():
+            # Built beside the project and moved in whole, as a checkout lands: the
+            # tree is either all there or not at all, and a replay makes the same.
+            staging = project.parent / f".{project.name}-{WIDE_TREE_DIR}"
+            shutil.rmtree(staging, ignore_errors=True)
+            for folder in wide_tree_folders():
+                (staging / folder).mkdir(parents=True)
+                for name in range(WIDE_TREE_FILES_PER_FOLDER):
+                    (staging / folder / f"f{name:03d}.txt").write_text(f"{folder}/f{name:03d}\n")
+            staging.rename(project / WIDE_TREE_DIR)
+            git("add", "--", WIDE_TREE_DIR, timeout=WIDE_TREE_GIT_TIMEOUT_S)
+            git("commit", "-q", "-m", "qa wide tree", "--no-verify", timeout=WIDE_TREE_GIT_TIMEOUT_S)
         elif op == "git-worktree":
             # Another working tree of the repository, beside the project: three
             # slots, each added (on a branch of its own or detached), then locked,
@@ -806,9 +839,10 @@ PROFILES: dict[str, dict[str, float]] = {
                 "command": 6, "point": 4, "file": 3},
     # A remote project over a loopback ssh host of the run's own (remote_host.py):
     # editing the mirror while the host's files change, the link is cut and the
-    # host's server killed; the convergence oracle compares the two trees.
+    # host's server killed; the convergence oracle compares the two trees. A
+    # local project beside it is switched to and from, as people work.
     "remote": {"remote": 8, "external": 8, "type": 14, "text": 8, "chord": 12, "element": 14, "burst": 4,
-               "wheel": 4, "command": 6, "file": 6, "terminal": 3},
+               "wheel": 4, "command": 6, "file": 6, "terminal": 3, "project": 1.5},
     # Crash safety: unsaved work, then a kill -- a dozen a run, half of them at
     # a named durable-write boundary (DataOracle.choose_point). The other
     # profiles kill three times in 1500 steps; the restore that loses a buffer
@@ -1694,14 +1728,16 @@ class Monkey:
         """A second project (SECOND_PROJECT, a clone beside the run's own):
         opened, switched to and from, and closed again while another stays open
         -- never the run's own project, whose close or replacement re-roots the
-        session away from its scratch copy (FORBIDDEN_COMMANDS)."""
-        if self.project is None:
+        session away from its scratch copy (FORBIDDEN_COMMANDS). A remote run's
+        is a local clone of the host's repository: switching between a remote
+        project and a local one, as replay_external makes it too."""
+        if self.world is None:
             return self.command_action()
-        second = self.project.parent / SECOND_PROJECT
+        second = self.world.parent / SECOND_PROJECT
         if not second.exists():
             self.counter += 1
             self.app.record_external({"external": "second-project", "target": "", "counter": self.counter})
-            apply_external(self.project, "second-project", "", self.counter)
+            apply_external(self.world, "second-project", "", self.counter)
         roll = self.rng.random()
         if roll < 0.3:
             self.app.send_line(f"project-open {q.quote_arg(str(second))}")

@@ -2113,6 +2113,18 @@ class RemoteConvergence:
         return (remote.get("state") == "ready" and not remote.get("filesPending")
                 and not remote.get("unsentPushes"))
 
+    @staticmethod
+    def owed(remote: dict[str, Any]) -> int | None:
+        """The files still to fetch and push; None when the status does not say.
+
+        >>> RemoteConvergence.owed({"filesPending": 7, "unsentPushes": 2}), RemoteConvergence.owed({})
+        (9, None)
+        """
+        counts = [remote.get("filesPending"), remote.get("unsentPushes")]
+        if all(count is None for count in counts):
+            return None
+        return sum(count or 0 for count in counts)
+
     def _side_evidence(self, path: str) -> dict[str, bytes]:
         """{file name: bytes} of `path` on each side, and a line of sizes and
         mtimes, for the finding's evidence directory."""
@@ -2177,9 +2189,16 @@ class RemoteConvergence:
                 self.app.send_line("remote-reconnect", record=False)
             except q.QaFailure:
                 pass
+        least_owed = self.owed(remote)
         while not self.settled(remote) and not _past(deadline):
             time.sleep(0.5)
             remote = self._remote()
+            owed = self.owed(remote)
+            if owed is not None and (least_owed is None or owed < least_owed):
+                # Still moving: a wide tree takes minutes to fetch on a slow build,
+                # and what the deadline catches is a project that stopped.
+                least_owed = owed
+                deadline = time.monotonic() + settle_seconds
         if remote.get("elsewhere"):
             self.outcomes["elsewhere"] += 1
             return [("remote", f"the remote project is not in front {settle_seconds:.0f} s after "

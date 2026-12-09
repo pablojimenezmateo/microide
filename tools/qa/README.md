@@ -415,9 +415,12 @@ Latin-1, a BOM, binary, a 300 KB line, Unicode names, symlink loops), `external`
 (rewrites, renames, deletes, chmods, symlinks, git commit/switch/stash/a
 conflicting merge, working trees added, locked and deleted beside the project,
 a 50 MB file, empty folders, a submodule added, moved, dirtied, deinitialized and
-brought back, a 3000-commit history -- recorded, so a replay redoes them; one change in twelve is made between
+brought back, a 3000-commit history, a committed tree of 20,000 files under `qa-wide/`
+(a hundred fixtures wide; wider would run the shared `/tmp` tmpfs out of inodes) --
+recorded, so a replay redoes them; one change in twelve is made between
 `review-checkpoint-mark` and `review-checkpoint`), `project` (a second project,
-a clone beside the run's own: opened, switched to and from with
+a clone beside the run's own -- in a `remote` run a local clone of the host's
+repository: opened, switched to and from with
 `project-next`/`project-prev`, and closed while another stays open -- never the
 run's own) and `kill9`. A **profile**
 sets the weights: `default`, `editing`, `layout`, `world`, `terminal`, `settings`,
@@ -449,7 +452,8 @@ files) or plays a second machine: `LoopbackHost.leave_session` puts another
 client's open files -- valid, missing, unportable, too many, garbage,
 oversized -- in the server's store and the editor connects again to be
 offered them. The convergence oracle (`RemoteConvergence`) waits for the
-project to settle and compares the mirror with the host's content set as the
+project to settle (the wait restarts while the files owed keep falling: a wide
+tree's first fetch is minutes on a slow build) and compares the mirror with the host's content set as the
 sync defines it (tracked plus untracked-not-ignored, read through symlinks),
 every 60 steps and at the end; a replay header's `"remote": true` sets the host
 up again. The app installs the `microide-server` beside its binary

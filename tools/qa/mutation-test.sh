@@ -39,7 +39,11 @@ place_tests() {
 
 if [[ -n "$only" ]]; then
   [[ -d "$qa/mutants" ]] || { echo "mutation-test: no scratch run at $scratch; run without --only first" >&2; exit 2; }
-  cp "$repo/tools/qa/monkey_oracles.py" "$qa/monkey_oracles.py"
+  # The oracles' siblings as the checkout has them: a copy left by an older full
+  # run failed the unmutated tests, mutmut checked nothing, and every function
+  # read "0 surviving".
+  cp -r "$repo/tools/." "$scratch/tools/"
+  rm "$qa/test_monkey_oracles.py"
   place_tests
   mkdir -p "$qa/mutants/tests"
   cp "$qa/tests/test_monkey_oracles.py" "$qa/mutants/tests/test_monkey_oracles.py"
@@ -50,6 +54,12 @@ if [[ -n "$only" ]]; then
   [[ "$key" == *ǁ* ]] && pattern="monkey_oracles.xǁ${key}__mutmut_*" || pattern="monkey_oracles.x_${key}__mutmut_*"
   cd "$qa"
   mutmut run --max-children "$children" "$pattern" >only.log 2>&1 || true
+  if grep -q "failed to collect stats" only.log; then
+    echo "mutation-test: the unmutated tests fail, so no mutant was checked; see $qa/only.log" >&2
+    exit 1
+  fi
+  checked=$(mutmut results --all true 2>/dev/null | grep -F "${pattern%\*}" | grep -vc ": not checked$" || true)
+  [[ "$checked" -gt 0 ]] || { echo "mutation-test: no mutant of $only was checked; see $qa/only.log" >&2; exit 1; }
   survivors=$(mutmut results 2>/dev/null | grep -F "${pattern%\*}" | grep -E ": (survived|no tests)$" | sed 's/^ *//; s/:.*//' || true)
   echo "$only: $(echo -n "$survivors" | grep -c . || true) surviving or untested"
   for mutant in $survivors; do
