@@ -10,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -92,9 +93,13 @@ class ProcessTable {
     int fd = -1;
     bool eof = false;
     std::string pending;
+    std::size_t released = 0;
     std::uint64_t base = 0;
     std::uint64_t sent = 0;
-    std::uint64_t total() const { return base + pending.size(); }
+    std::size_t held() const { return pending.size() - released; }
+    std::uint64_t total() const { return base + held(); }
+    std::string_view Held() const { return std::string_view(pending).substr(released); }
+    void ReleaseUpTo(std::uint64_t offset);
   };
   struct Process {
     std::uint64_t handle = 0;

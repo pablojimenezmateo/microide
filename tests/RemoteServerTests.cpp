@@ -749,6 +749,57 @@ void TestAProcessTableWithNothingRunningSleeps() {
   Expect(woke <= 1, "an idle table does not poll: woke " + std::to_string(woke) + " times in 1.5 s");
 }
 
+void TestAProcessTableReleasesAckedOutputInLinearTime() {
+  constexpr std::uint64_t kOutputBytes = 64u * 1024 * 1024;
+  std::mutex mutex;
+  std::condition_variable arrived;
+  std::uint64_t received = 0;
+  server::ProcessTable table(
+      server::ProcessTable::Sink{
+          .content =
+              [&](std::uint64_t, remote::FrameType type, std::uint64_t, std::string_view bytes) {
+                if (type == remote::FrameType::ProcStdout) {
+                  std::lock_guard lock(mutex);
+                  received += bytes.size();
+                  arrived.notify_all();
+                }
+              },
+          .notify = [](std::uint64_t, std::string_view, std::uint64_t, const util::JsonValue&) {},
+          .git_exited = [](const std::string&) { return std::uint64_t{0}; },
+      },
+      server::ProcessTable::Limits{.credit_bytes = 64 * 1024, .retention_bytes = 128u * 1024 * 1024});
+  const server::ProcessTable::SpawnResult spawned = table.Spawn(
+      1, server::ProcessTable::SpawnRequest{
+             .argv = {"head", "-c", std::to_string(kOutputBytes), "/dev/zero"}, .cwd = "/"});
+  Expect(spawned.handle != 0, "spawned: " + spawned.error);
+  const auto buffered = [&table]() {
+    const std::vector<server::ProcessTable::Listing> listed = table.List();
+    return listed.empty() ? std::uint64_t{0} : static_cast<std::uint64_t>(listed.front().buffered_bytes);
+  };
+  Expect(WaitUntil([&]() { return buffered() == kOutputBytes; }, std::chrono::seconds(30),
+                   std::chrono::milliseconds(5)),
+         "the whole output waits on the host for acks: " + std::to_string(buffered()));
+  const TimingWindow timing;
+  std::uint64_t acked = 0;
+  std::unique_lock lock(mutex);
+  while (acked < kOutputBytes) {
+    if (!arrived.wait_for(lock, std::chrono::seconds(30), [&] { return received > acked; })) {
+      break;
+    }
+    acked = received;
+    lock.unlock();
+    table.Ack(spawned.handle, acked, 0);
+    lock.lock();
+  }
+  lock.unlock();
+  const auto elapsed = timing.Elapsed();
+  Expect(acked == kOutputBytes, "every byte arrives: " + std::to_string(acked));
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(1000)),
+         "64 MB acked 64 KB at a time is released in one pass, not one shift of the rest per ack: " +
+             timing.Describe());
+  table.Release(spawned.handle);
+}
+
 void TestTheGitSamplerSleepsUntilTheRepositoryMoves() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "repo";
@@ -1033,6 +1084,8 @@ void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteServer/ConcurrentCallersCreateTheSocketDirTogether",
           TestConcurrentCallersCreateTheSocketDirTogether);
   AddTest(tests, "RemoteServer/AProcessTableWithNothingRunningSleeps", TestAProcessTableWithNothingRunningSleeps);
+  AddTest(tests, "RemoteServer/AProcessTableReleasesAckedOutputInLinearTime",
+          TestAProcessTableReleasesAckedOutputInLinearTime);
   AddTest(tests, "RemoteServer/TheGitSamplerSleepsUntilTheRepositoryMoves",
           TestTheGitSamplerSleepsUntilTheRepositoryMoves);
   AddTest(tests, "RemoteServer/ListeningPortsSourcesAgreeOnTheLiveHost",

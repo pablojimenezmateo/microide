@@ -375,8 +375,7 @@ void ProcessTable::Ack(std::uint64_t handle, std::uint64_t stdout_offset,
                                   std::pair{&it->second->err, stderr_offset}}) {
       const std::uint64_t acked = std::min(offset, stream->sent);
       if (acked > stream->base) {
-        stream->pending.erase(0, static_cast<std::size_t>(acked - stream->base));
-        stream->base = acked;
+        stream->ReleaseUpTo(acked);
       }
     }
   }
@@ -403,8 +402,7 @@ bool ProcessTable::Attach(std::uint64_t connection, std::uint64_t handle,
     }
     for (auto [stream, offset] : {std::pair{&process.out, stdout_offset},
                                   std::pair{&process.err, stderr_offset}}) {
-      stream->pending.erase(0, static_cast<std::size_t>(offset - stream->base));
-      stream->base = offset;
+      stream->ReleaseUpTo(offset);
       stream->sent = offset;
     }
     process.connection = connection;
@@ -474,13 +472,25 @@ std::vector<ProcessTable::Listing> ProcessTable::List() const {
                            .kept = process->keep_on_detach,
                            .detached_for = detached_for,
                            .exited = process->exited,
-                           .buffered_bytes = process->out.pending.size() + process->err.pending.size()});
+                           .buffered_bytes = process->out.held() + process->err.held()});
   }
   return list;
 }
 
+void ProcessTable::Stream::ReleaseUpTo(std::uint64_t offset) {
+  released += static_cast<std::size_t>(offset - base);
+  base = offset;
+  if (released == pending.size()) {
+    pending.clear();
+    released = 0;
+  } else if (released > pending.size() / 2) {
+    pending.erase(0, released);
+    released = 0;
+  }
+}
+
 bool ProcessTable::Readable(const Stream& stream) const {
-  return stream.fd >= 0 && !stream.eof && stream.pending.size() < limits_.retention_bytes;
+  return stream.fd >= 0 && !stream.eof && stream.held() < limits_.retention_bytes;
 }
 
 void ProcessTable::Pump(Process& process, std::vector<Outgoing>& outgoing) {
@@ -498,7 +508,7 @@ void ProcessTable::Pump(Process& process, std::vector<Outgoing>& outgoing) {
       frame.connection = process.connection;
       frame.type = type;
       frame.handle = process.handle;
-      frame.bytes = stream->pending.substr(static_cast<std::size_t>(stream->sent - stream->base), length);
+      frame.bytes = std::string(stream->Held().substr(static_cast<std::size_t>(stream->sent - stream->base), length));
       outgoing.push_back(std::move(frame));
       stream->sent += length;
     }
