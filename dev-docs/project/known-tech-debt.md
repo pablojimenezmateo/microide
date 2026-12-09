@@ -68,21 +68,20 @@ many files the last one listed (`lastInitialFiles`), and the watcher starts so f
 restarted watcher's generation guard dropped it); `initialBuilds >= 1,
 lastInitialFiles: 0` is a walk that listed nothing. Read those at the next sighting.
 
-### TD-2026-12-09-462 — switching to a big project still indexes its tree on the shell thread, and walks it again.
+### TD-2026-12-09-462 — every switch to a big project walks and indexes its tree again.
 
 Measured 2026-12-09 on a 120,000-file tree (optimized build, warm cache), local or
-mirrored alike, on EVERY switch to the project, not only the first:
+mirrored alike, on EVERY switch to the project, not only the first. Both run on the
+`index-watcher` thread, so the window does not wait for them, but Go to File is
+empty until they finish and the CPU is spent each time:
 
-- `FileIndex::ApplyBatch::InitialBulkLoad` runs under
-  `WorkspaceShell::FileIndexWatcherCallback::ApplyBatch` on the shell thread:
-  77 - 90 ms, one frame budget five times over;
-- `watch::NativeSetupWalk` walks the whole tree again on the watcher thread:
-  510 - 870 ms of CPU each time, 1.4 s cold.
+- `watch::NativeSetupWalk` walks the whole tree: 510 - 870 ms of CPU, 1.4 s cold;
+- `FileIndex::ApplyBatch::InitialBulkLoad` then rebuilds the index: 77 - 90 ms.
 
-The index and the watches of a project that was only switched away from are thrown
-away and rebuilt. Keep them per project while its tab is open (a background
-project's watcher already has to run for its tree to stay current), or build the
-bulk load off the shell thread and hand the index over whole.
+`StartFileIndexWatcherForCurrentProject` stops the one watcher and starts a new one,
+so the index and the watches of a project that was only switched away from are
+thrown away and rebuilt. Keep them per project while its tab is open (a background
+project's tree has to stay current anyway), bounded by the kernel's watch budget.
 
 ### TD-2026-12-09-463 — a mirror's state is rewritten whole, and a mirror is removed on the shell thread.
 

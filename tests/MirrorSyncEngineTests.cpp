@@ -1754,6 +1754,49 @@ void TestMirrorRoutingSendsAMirrorPathToItsMirrorsGate() {
          "an unregistered mirror is a local path again");
 }
 
+void TestMirrorFileCreatedHereIsNotAHostChange() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "one\n");
+  session.Connect();
+  session.Sync();
+
+  WriteFile(session.Tree("made-here.txt"), "mine\n");
+  session.engine->NotifyLocalWrite("made-here.txt");
+  session.engine->Flush();
+  Expect(ReadFile(session.host / "made-here.txt") == "mine\n", "the new file reaches the host");
+  const std::uint64_t acknowledged = session.store->Find("made-here.txt")->pushed_manifest;
+  session.materialized.clear();
+  session.engine->WatchSink()(remote::RemoteWorkspace::WatchDelta{
+      .manifest_id = acknowledged + 1,
+      .deleted = {},
+      .rows = {remote::ManifestRow{.path = "made-here.txt",
+                                   .kind = remote::ManifestEntryKind::File,
+                                   .size = 5,
+                                   .mode = 0644,
+                                   .mtime_ns = 0,
+                                   .hash = util::HashContent("mine\n"),
+                                   .link_target = {}}},
+      .repository_moved = false});
+  session.engine->Flush();
+  Expect(session.engine->HostChanges().empty() && session.engine->status().host_changes == 0,
+         "the host's watch reporting our own new file is not a host change");
+  Expect(session.engine->StateOf("made-here.txt") == ContentState::Current && session.materialized.empty(),
+         "the file is the host's now, and nothing was pulled for it");
+
+  WriteFile(session.Tree("second.txt"), "also mine\n");
+  session.engine->NotifyLocalWrite("second.txt");
+  session.engine->Flush();
+  session.Sync();
+  Expect(session.engine->HostChanges().empty(), "nor is it one when a full manifest lists it");
+
+  WriteFile(session.host / "made-there.txt", "theirs\n");
+  session.Sync();
+  const auto changes = session.engine->HostChanges();
+  Expect(changes.size() == 1 && changes[0].path == "made-there.txt" &&
+             changes[0].kind == remote::MirrorSyncEngine::HostChange::Kind::Added,
+         "a file the host made is still one");
+}
+
 void TestMirrorTableLoadsOnTheEnginesQueue() {
   MirrorSession session;
   WriteFile(session.host / "a.txt", "v1\n");
@@ -1819,6 +1862,7 @@ void TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt() {
 
 void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/InitialSyncAndHostChanges", TestMirrorInitialSyncAndHostChanges);
+  AddTest(tests, "MirrorSyncEngine/AFileCreatedHereIsNotAHostChange", TestMirrorFileCreatedHereIsNotAHostChange);
   AddTest(tests, "MirrorSyncEngine/TheTableLoadsOnTheEnginesQueue", TestMirrorTableLoadsOnTheEnginesQueue);
   AddTest(tests, "MirrorSyncEngine/AnUnreadableStateSyncsNothingAndIsKept",
           TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt);

@@ -1049,11 +1049,14 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
   }
   const MirrorStore::RemoteContent listed_as = entry.remote;
   if (synced_once_ && row.kind == ManifestEntryKind::File) {
-    const bool had_file = listed_before && entry.remote.kind == ManifestEntryKind::File;
-    if (!had_file) {
+    const std::optional<util::ContentHash> host_held =
+        listed_before && entry.remote.kind == ManifestEntryKind::File ? std::optional(entry.remote.hash)
+        : entry.local_only                                             ? entry.base
+                                                                       : std::nullopt;
+    if (!host_held.has_value()) {
       RecordHostChange(path, HostChange::Kind::Added, std::nullopt);
-    } else if (entry.remote.hash != row.hash) {
-      RecordHostChange(path, HostChange::Kind::Modified, entry.remote.hash);
+    } else if (*host_held != row.hash) {
+      RecordHostChange(path, HostChange::Kind::Modified, host_held);
     }
   }
   entry.has_remote = true;
