@@ -42,7 +42,7 @@ void KeyInputCoordinator::MoveOverlayListSelection(std::size_t& selected_index,
   }
   selected_index = ClampListIndexMove(selected_index, item_count, delta);
   if (const auto layout = operations_.current_workspace_layout(); layout.has_value()) {
-    operations_.reveal_overlay_selection(operations_.compute_overlay_rect(layout->editor_area));
+    operations_.reveal_overlay_selection(operations_.compute_overlay_rect(layout->overlay_anchor));
   }
 }
 

@@ -1295,6 +1295,36 @@ void TestWorkspaceShellRenamePromptMouseClickPositionsCaret() {
          "mouse-up after triple-click should be handled");
 }
 
+void TestWorkspaceShellPickRowIsClickableOverAMaximizedPanel() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  std::filesystem::create_directories(root);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  WorkspaceShellTestAccess::SetFocusPanel(shell);
+  WorkspaceShellTestAccess::TogglePanelMaximizedForTest(shell);
+  WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+  Expect(WorkspaceShellTestAccess::PanelMaximized(shell), "the panel fills the window");
+
+  std::vector<microide::workspace::LaunchConfig> configs;
+  configs.push_back({.name = "Run pytest", .type = "debugpy", .request = "launch"});
+  configs.push_back({.name = "Attach to server", .type = "debugpy", .request = "attach"});
+  configs.push_back({.name = "Debug binary", .type = "lldb", .request = "launch"});
+  WorkspaceShellTestAccess::SeedLaunchConfigs(shell, configs);
+  WorkspaceShellTestAccess::OpenLaunchConfigPicker(shell);
+  Expect(WorkspaceShellTestAccess::SelectedLaunchConfigIndex(shell) == 0, "the first config is the selected one");
+
+  const SDL_FPoint third = WorkspaceShellTestAccess::ActiveOverlayRowCenter(shell, 2);
+  Expect(SendMouseDown(shell, third.x, third.y, SDL_BUTTON_LEFT), "a click on the pick's third row");
+  Expect(WorkspaceShellTestAccess::SelectedLaunchConfigIndex(shell) == 2,
+         "chooses that row, where the pick is painted over the maximized panel: " +
+             std::to_string(WorkspaceShellTestAccess::SelectedLaunchConfigIndex(shell)));
+  Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), "and the pick closes on the choice");
+}
+
 void TestWorkspaceShellLaunchConfigPicker() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1736,6 +1766,8 @@ void RegisterWorkspaceShellPromptTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellDiscardAllGitPromptBlocksDirtyEditors);
   AddTest(tests, "WorkspaceShell/DiscardAllGitPromptReconcilesOpenTabs",
           TestWorkspaceShellDiscardAllGitPromptReconcilesOpenTabs);
+  AddTest(tests, "WorkspaceShell/PickRowIsClickableOverAMaximizedPanel",
+          TestWorkspaceShellPickRowIsClickableOverAMaximizedPanel);
   AddTest(tests, "WorkspaceShell/LaunchConfigPicker", TestWorkspaceShellLaunchConfigPicker);
   AddTest(tests, "WorkspaceShell/BannerActionCommandPressesTheActiveTabsBanner",
           TestWorkspaceShellBannerActionCommandPressesTheActiveTabsBanner);

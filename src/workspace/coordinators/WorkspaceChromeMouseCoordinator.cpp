@@ -128,7 +128,7 @@ bool ChromeMouseCoordinator::HandleWheel(const SDL_Event& event,
     operations_.request_frame();
     return true;
   }
-  const SDL_FRect overlay = operations_.compute_overlay_rect(layout.editor_area);
+  const SDL_FRect overlay = operations_.compute_overlay_rect(layout.overlay_anchor);
   const auto list_layout = operations_.compute_overlay_list_layout(overlay);
   state_.overlay.scroll_row = std::clamp(
       state_.overlay.scroll_row - overlay_ticks * kWheelScrollRows, 0, list_layout.max_scroll);
@@ -438,7 +438,7 @@ bool ChromeMouseCoordinator::HandleOverlayButtonDown(const SDL_Event& event,
     return true;
   }
 
-  const SDL_FRect overlay = operations_.compute_overlay_rect(layout.editor_area);
+  const SDL_FRect overlay = operations_.compute_overlay_rect(layout.overlay_anchor);
   if (!Contains(overlay, event.button.x, event.button.y)) {
     if (state_.overlay.mode == OverlayMode::Completion) {
       operations_.dismiss_overlay(true);

@@ -856,6 +856,12 @@
     const WorkspaceLayout layout = CurrentLayout(shell);
     return shell.ComputeOverlayRect(layout.overlay_anchor);
   }
+  static SDL_FPoint ActiveOverlayRowCenter(WorkspaceShell& shell, std::size_t row) {
+    const WorkspaceLayout layout = CurrentLayout(shell);
+    const auto list = shell.ComputeOverlayListLayout(shell.ComputeOverlayRect(layout.overlay_anchor));
+    return SDL_FPoint{list.row_x + list.row_width * 0.5f,
+                      list.row_y + list.row_step * static_cast<float>(row) + list.row_height * 0.5f};
+  }
   static std::optional<SDL_FRect> CaretDirtyRect(const WorkspaceShell& shell) {
     return shell.CurrentCaretDirtyRect();
   }

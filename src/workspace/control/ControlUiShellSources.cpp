@@ -788,7 +788,7 @@ void WorkspaceShell::ControlUiOverlay(const WorkspaceLayout& layout, ControlUiEl
     return;
   }
   OverlaySurfaceViewModel vm;
-  RenderViewModelBuilder(context_).BuildOverlaySurfaceInto(vm, layout, ComputeOverlayRect(layout.editor_area),
+  RenderViewModelBuilder(context_).BuildOverlaySurfaceInto(vm, layout, ComputeOverlayRect(layout.overlay_anchor),
                                                            text_renderer_);
   if (vm.mode == OverlayMode::BufferSearch || vm.mode == OverlayMode::BufferReplace) {
     const FindWidgetLayout& fw = vm.find_widget.fw;
