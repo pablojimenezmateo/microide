@@ -778,7 +778,7 @@ void TestAProcessTableReleasesAckedOutputInLinearTime() {
   };
   Expect(WaitUntil([&]() { return buffered() == kOutputBytes; }, std::chrono::seconds(30),
                    std::chrono::milliseconds(5)),
-         "the whole output waits on the host for acks: " + std::to_string(buffered()));
+         [&] { return "the whole output waits on the host for acks: " + std::to_string(buffered()); });
   const TimingWindow timing;
   std::uint64_t acked = 0;
   std::unique_lock lock(mutex);
