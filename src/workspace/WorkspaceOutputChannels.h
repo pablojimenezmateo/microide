@@ -21,7 +21,8 @@ class WorkspaceOutputChannels {
 
   void EnsureChannel(std::string_view id, std::string_view label);
   void AppendLine(std::string_view id, std::string_view label, std::string line);
-  void AppendText(std::string_view id, std::string_view label, std::string_view text);
+  void AppendStream(std::string_view id, std::string_view label, std::string_view stream, std::string_view text);
+  void AppendMessage(std::string_view id, std::string_view label, std::string_view text);
   const std::vector<ChannelInfo>& Channels() const;
   const std::vector<std::string>* Entries(std::string_view id) const;
   struct ParsedEntry {
@@ -65,9 +66,11 @@ class WorkspaceOutputChannels {
     std::uint64_t first_serial = 0;
     std::uint64_t last_touch = 0;
     bool tail_open = false;
+    std::string tail_stream;
   };
 
   Channel& TouchedChannel(std::string_view id, std::string_view label);
+  void AppendPieces(Channel& channel, std::string_view text);
   void PushEntry(Channel& channel, std::string line);
   static void ExtendTail(Channel& channel, std::string_view text);
   static void CloseTail(Channel& channel);

@@ -348,17 +348,26 @@ void TestWorkspaceOutputChannelsAppendKeepsMetadataCacheStable() {
 
 void TestDebugConsoleJoinsOutputThatArrivesInPieces() {
   WorkspaceShell shell;
-  for (const char* piece : {"Name: ", "Ada\r\nsrc/ma", "in.c:3:", "1\nfirst\nsec", "ond\n\n", "tail"}) {
-    WorkspaceShellTestAccess::AppendDebugConsoleOutput(shell, 7, piece);
+  const std::vector<std::pair<std::string, std::string>> events = {
+      {"stdout", "Name: "},      {"stdout", "Ada\r\nsrc/ma"}, {"stdout", "in.c:3:"},
+      {"stdout", "1\nfirst\nsec"}, {"stdout", "ond\n\n"},    {"stdout", "half"},
+      {"stderr", "oops\n"},      {"stdout", " more\n"},     {"console", "qa-log \"flush\""},
+      {"console", "qa-log \"index\""}, {"important", "two\nlines"}, {"stdout", "tail"},
+  };
+  for (const auto& [category, text] : events) {
+    WorkspaceShellTestAccess::AppendDebugConsoleOutput(shell, 7, category, text);
   }
   const std::vector<std::string>* entries = WorkspaceShellTestAccess::OutputChannelEntries(shell, "debug.console.7");
-  const std::vector<std::string> expected = {"Name: Ada", "src/main.c:3:1", "first", "second", "", "tail"};
+  const std::vector<std::string> expected = {"Name: Ada", "src/main.c:3:1", "first", "second", "", "half", "oops",
+                                             " more", "qa-log \"flush\"", "qa-log \"index\"", "two", "lines",
+                                             "tail"};
   Expect(entries != nullptr && *entries == expected, [&] {
     std::string got;
     for (const std::string& entry : entries != nullptr ? *entries : std::vector<std::string>{}) {
       got += "[" + entry + "]";
     }
-    return "output events join into the lines the debuggee printed, got " + got;
+    return "the program's output joins into the lines it printed, a stream joins only its own stream, and "
+           "each debugger message is its own line; got " + got;
   });
 }
 
@@ -366,9 +375,9 @@ void TestWorkspaceOutputChannelsOpenTailStaysWithinTheLineCap() {
   WorkspaceOutputChannels channels;
   const std::string chunk(64u * 1024u, 'y');
   for (int i = 0; i < 40; ++i) {
-    channels.AppendText("debug.console.1", "Debug", chunk);
+    channels.AppendStream("debug.console.1", "Debug", "stdout", chunk);
   }
-  channels.AppendText("debug.console.1", "Debug", "\r\nsrc/a.c:1:2\r\n");
+  channels.AppendStream("debug.console.1", "Debug", "stdout", "\r\nsrc/a.c:1:2\r\n");
   const std::vector<std::string>* entries = channels.Entries("debug.console.1");
   Expect(entries != nullptr && entries->size() == 2, "the long open line and the reference line are two entries");
   Expect(entries->front().size() <= 1024u * 1024u && entries->front().ends_with("[truncated]"),

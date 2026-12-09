@@ -475,7 +475,13 @@ bool WorkspaceShell::DebugEnabled() const {
 
 void WorkspaceShell::AppendDebugConsoleOutput(int session_id, const std::string& label,
                                               const dap_protocol::DapOutputEvent& output) {
-  output_channels_.AppendText(DebugConsoleChannelId(session_id), DebugConsoleChannelLabel(label), output.output);
+  const std::string channel_id = DebugConsoleChannelId(session_id);
+  const std::string channel_label = DebugConsoleChannelLabel(label);
+  if (output.category == "stdout" || output.category == "stderr") {
+    output_channels_.AppendStream(channel_id, channel_label, output.category, output.output);
+  } else {
+    output_channels_.AppendMessage(channel_id, channel_label, output.output);
+  }
 }
 
 void WorkspaceShell::ShowDebugConsole(int session_id, const std::string& label) {

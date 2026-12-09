@@ -1033,8 +1033,11 @@
                                std::string line) {
     shell.output_channels_.AppendLine(id, label, std::move(line));
   }
-  static void AppendDebugConsoleOutput(WorkspaceShell& shell, int session_id, std::string output) {
-    shell.AppendDebugConsoleOutput(session_id, "Session", dap_protocol::DapOutputEvent{.output = std::move(output)});
+  static void AppendDebugConsoleOutput(WorkspaceShell& shell, int session_id, std::string category,
+                                       std::string output) {
+    shell.AppendDebugConsoleOutput(
+        session_id, "Session",
+        dap_protocol::DapOutputEvent{.category = std::move(category), .output = std::move(output)});
   }
   static void SetOutputChannelTabs(WorkspaceShell& shell,
                                    std::vector<std::string> open_channel_ids,

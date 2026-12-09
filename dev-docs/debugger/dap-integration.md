@@ -161,11 +161,15 @@ the `debug.enabled` toggle and Start/Stop Debugging commands gate the surface, a
   channel-backed, so this reuses proven rendering/tab-strip/scroll code and adds
   no render-TU surface. A dedicated `PanelContentKind::Debug` will arrive when
   Phase 3+ introduces *structured* debug panels (Call Stack / Variables / Watch),
-  which are not text output. An `output` event's text is a stream, not a line:
-  `WorkspaceOutputChannels::AppendText` keeps an unterminated piece open as the
-  channel's last entry, extends it with the next event, and parses it for a
-  file reference once its newline arrives, so a prompt or a line the adapter
-  split across reads shows as the one line the debuggee printed.
+  which are not text output. The program's own output (`stdout`, `stderr`) is
+  a stream, not a line: `WorkspaceOutputChannels::AppendStream` keeps an
+  unterminated piece open as the channel's last entry, extends it with the
+  next event of the same stream, and parses it for a file reference once its
+  newline arrives, so a prompt or a line the adapter split across reads shows
+  as the one line the debuggee printed. Every other category (`console`,
+  `important`, …) is the adapter's message and goes through `AppendMessage`,
+  which ends its line: gdb sends each logpoint hit as a `console` event with
+  no trailing newline, and each must stay its own line.
 - **Launch config is minimal.** `StartDebuggingWithDefaultConfig` launches the
   first registered adapter with an empty-argument `launch` request. Per-project
   launch-config selection + persistence (native `PersistedRecord` format, no

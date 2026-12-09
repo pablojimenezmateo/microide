@@ -170,11 +170,30 @@ void WorkspaceOutputChannels::AppendLine(std::string_view id, std::string_view l
   TrimToBudget(channel);
 }
 
-void WorkspaceOutputChannels::AppendText(std::string_view id, std::string_view label, std::string_view text) {
+void WorkspaceOutputChannels::AppendStream(std::string_view id, std::string_view label, std::string_view stream,
+                                           std::string_view text) {
   if (id.empty() || text.empty()) {
     return;
   }
   Channel& channel = TouchedChannel(id, label);
+  if (channel.tail_stream != stream) {
+    CloseTail(channel);
+    channel.tail_stream = std::string(stream);
+  }
+  AppendPieces(channel, text);
+}
+
+void WorkspaceOutputChannels::AppendMessage(std::string_view id, std::string_view label, std::string_view text) {
+  if (id.empty() || text.empty()) {
+    return;
+  }
+  Channel& channel = TouchedChannel(id, label);
+  CloseTail(channel);
+  AppendPieces(channel, text);
+  CloseTail(channel);
+}
+
+void WorkspaceOutputChannels::AppendPieces(Channel& channel, std::string_view text) {
   while (!text.empty()) {
     const std::size_t newline = text.find('\n');
     const std::string_view piece = text.substr(0, newline);
