@@ -29,6 +29,7 @@
 #include <iterator>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <thread>
 
 #include <arpa/inet.h>
@@ -102,6 +103,15 @@ std::string WhatTheShellSaid(WorkspaceShell& shell) {
     said += " | " + row.message;
   }
   return said;
+}
+
+void ExpectSavedLocally(WorkspaceShell& shell, std::size_t index, std::string_view what) {
+  Expect(WorkspaceShellTestAccess::SaveTab(shell, index), [&] {
+    const auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+    return std::string(what) + ": " + WhatTheShellSaid(shell) + "; banners " +
+           WorkspaceShellTestAccess::DescribeEditorBanners(shell) + "; the file holds '" + ReadFile(editor.path()) +
+           "', the buffer has " + std::to_string(editor.lines().size()) + " lines";
+  });
 }
 
 const workspace::NotificationService::Notification* FindRow(WorkspaceShell& shell, std::string_view key) {
@@ -675,11 +685,7 @@ void TestConflictMergesThreeWaysToTheHost() {
   DisconnectAndWait(shell, target);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(2, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("X");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), [&] {
-    return "the save succeeds locally: " + WhatTheShellSaid(shell) + "; the mirror file holds '" + ReadFile(file) +
-           "', the buffer has " + std::to_string(WorkspaceShellTestAccess::ActiveEditor(shell).lines().size()) +
-           " lines";
-  });
+  ExpectSavedLocally(shell, 0, "the save succeeds locally");
   WriteFile(host_root / "notes.txt", "A\nb\nc\n");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnects");
   const std::string row_key = "remote.conflict." + file.string();
@@ -750,7 +756,7 @@ void TestAOneSidedConflictOffersNoMerge() {
   WorkspaceShellTestAccess::OpenFile(shell, file);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("local ");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), "the offline save succeeds locally");
+  ExpectSavedLocally(shell, 0, "the offline save succeeds locally");
   std::filesystem::create_directories(host_root / "changes/archive");
   std::filesystem::rename(host_root / "changes/x", host_root / "changes/archive/2026-10-29-x");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnects");
@@ -852,7 +858,7 @@ void TestASaveTheHostRefusesHasARowWithRetry() {
   WorkspaceShellTestAccess::OpenFile(shell, file);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("mine ");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), "the save succeeds locally");
+  ExpectSavedLocally(shell, 0, "the save succeeds locally");
 
   const std::string row_key = "remote.blocked-save." + file.string();
   const auto find = [&]() -> const workspace::NotificationService::Notification* {
@@ -938,7 +944,7 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
     WorkspaceShellTestAccess::OpenFile(shell, mirror / name);
     WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
     WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("mine ");
-    Expect(WorkspaceShellTestAccess::SaveTab(shell, i++), std::string("the offline save of ") + name + " succeeds locally");
+    ExpectSavedLocally(shell, i++, std::string("the offline save of ") + name + " succeeds locally");
     WriteFile(host_root / name, std::string("agent ") + name + "\n");
   }
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnects");
@@ -1372,7 +1378,7 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// offline\n");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), "the offline save succeeds locally");
+  ExpectSavedLocally(shell, 0, "the offline save succeeds locally");
   WorkspaceShellTestAccess::CloseProject(shell, 0);
   Expect(WaitUntil(
              [&] {
@@ -1545,7 +1551,7 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// edited\n");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), "the save succeeds locally");
+  ExpectSavedLocally(shell, 0, "the save succeeds locally");
   Expect(WaitUntil(
              [&] {
                Pump(shell);
@@ -1557,7 +1563,7 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   WriteFile(host_root / "main.c", "// the agent's version\n");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// mine\n");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), "the second save succeeds locally");
+  ExpectSavedLocally(shell, 0, "the second save succeeds locally");
   const std::string row_key = "remote.conflict." + (mirror / "main.c").string();
   const auto find_row = [&]() -> const workspace::NotificationService::Notification* {
     for (const auto& row : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
@@ -1906,7 +1912,7 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// offline\n");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), "an offline save succeeds locally");
+  ExpectSavedLocally(shell, 0, "an offline save succeeds locally");
   Expect(WaitUntil(
              [&] {
                Pump(shell);
@@ -2119,8 +2125,7 @@ void TestASaveIntoAMirrorFromALocalProjectReachesTheHost() {
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// from the local window\n");
-  Expect(WorkspaceShellTestAccess::SaveTab(shell, WorkspaceShellTestAccess::ActiveTabIndex(shell)),
-         "the save succeeds locally");
+  ExpectSavedLocally(shell, WorkspaceShellTestAccess::ActiveTabIndex(shell), "the save succeeds locally");
   Expect(WaitUntil(
              [&] {
                Pump(shell);
