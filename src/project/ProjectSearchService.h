@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <memory>
 #include <cstdint>
 #include <functional>
 #include <filesystem>
@@ -194,6 +195,7 @@ class ProjectSearchService {
                   SharedPathList indexed_files,
                   const ProjectSearchHost* host,
                   std::uint64_t run_id,
+                  const std::atomic_bool& cancel,
                   const util::CancellationToken& token);
   void PublishResults(std::uint64_t run_id, std::vector<ProjectSearchResult> batch);
   void PublishFinished(std::uint64_t run_id, ProjectSearchCompletion completion);
@@ -207,7 +209,7 @@ class ProjectSearchService {
   std::uint64_t active_search_id_ = 0;
   std::uint64_t next_search_id_ = 0;
   util::WakeChannel wake_channel_ = 0;
-  std::atomic_bool cancel_requested_{false};
+  std::shared_ptr<std::atomic_bool> active_cancel_;
   std::atomic_bool worker_finished_{true};
   mutable bool wake_pending_ = false;
   ProjectSearchUpdate pending_update_;

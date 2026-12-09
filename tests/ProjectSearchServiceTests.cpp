@@ -10,6 +10,8 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <future>
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -652,6 +654,45 @@ void TestProjectSearchServiceCountAllExactTotalFarPastCap() {
          "count-all must report every match exactly once across the cap boundary and all workers");
 }
 
+class HostSearchThatWaitsForARestart final : public project::ProjectSearchHost {
+ public:
+  std::optional<project::ProjectSearchCompletion> SearchOnHost(const std::filesystem::path&, const std::string&,
+                                                               const project::ProjectSearchOptions&,
+                                                               const project::ProjectSearchSink&,
+                                                      const std::atomic_bool& cancel,
+                                                      const util::CancellationToken&) const override {
+    entered.set_value();
+    restarted_future.wait();
+    still_cancelled.set_value(cancel.load());
+    return project::ProjectSearchCompletion{};
+  }
+
+  mutable std::promise<void> entered;
+  mutable std::promise<void> restarted;
+  std::shared_future<void> restarted_future = restarted.get_future().share();
+  mutable std::promise<bool> still_cancelled;
+};
+
+void TestProjectSearchServiceARestartLeavesTheOldRunCancelled() {
+  TemporaryDirectory temp_dir;
+  const auto root = temp_dir.path() / "workspace";
+  WriteFile(root / "omega.txt", "omega\n");
+  const auto indexed_files = MakeIndexedFileList({"omega.txt"});
+  HostSearchThatWaitsForARestart host;
+  std::future<void> entered = host.entered.get_future();
+  std::future<bool> still_cancelled = host.still_cancelled.get_future();
+
+  ProjectSearchService service;
+  (void)service.Start(root, "alpha", {}, indexed_files, &host);
+  Expect(entered.wait_for(std::chrono::seconds(5)) == std::future_status::ready, "the first run is searching");
+  (void)service.Start(root, "omega", {}, indexed_files);
+  host.restarted.set_value();
+  Expect(still_cancelled.wait_for(std::chrono::seconds(5)) == std::future_status::ready && still_cancelled.get(),
+         "the run a new query replaced stays cancelled; the new run does not clear its flag");
+  service.Stop();
+  service.WaitForWorkersIdle();
+}
+
 void TestProjectSearchServiceRestartPublishesOnlyLatestRun() {
   TemporaryDirectory temp_dir;
   const auto root = temp_dir.path() / "workspace";
@@ -980,6 +1021,8 @@ void RegisterProjectSearchServiceTests(std::vector<TestCase>& tests) {
           TestProjectSearchServiceCountAllExactTotalFarPastCap);
   AddTest(tests, "ProjectSearchService/RestartPublishesOnlyLatestRun",
           TestProjectSearchServiceRestartPublishesOnlyLatestRun);
+  AddTest(tests, "ProjectSearchService/ARestartLeavesTheOldRunCancelled",
+          TestProjectSearchServiceARestartLeavesTheOldRunCancelled);
   AddTest(tests, "ProjectSearchService/StopDiscardsLateUpdates",
           TestProjectSearchServiceStopDiscardsLateUpdates);
   AddTest(tests, "ProjectSearchService/UsesIndexedFileSnapshotWhenProvided",

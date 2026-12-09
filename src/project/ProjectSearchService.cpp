@@ -223,16 +223,17 @@ std::uint64_t ProjectSearchService::Start(const std::filesystem::path& root,
   Stop();
 
   std::uint64_t run_id = 0;
+  auto cancel = std::make_shared<std::atomic_bool>(false);
   {
     std::lock_guard lock(mutex_);
     run_id = ++next_run_id_;
     active_run_id_ = run_id;
     active_search_id_ = ++next_search_id_;
+    active_cancel_ = cancel;
     last_progress_searched_files_ = 0;
     last_progress_total_files_ = 0;
     pending_update_ = {};
   }
-  cancel_requested_.store(false, std::memory_order_relaxed);
   worker_finished_.store(false, std::memory_order_release);
 
   util::IncrementBackgroundTaskCount();
@@ -240,16 +241,20 @@ std::uint64_t ProjectSearchService::Start(const std::filesystem::path& root,
       nullptr, [](void*) { util::DecrementBackgroundTaskCountAndWake(); });
   task_executor_.Submit(
       [this, root, query = std::move(query), options, indexed_files = std::move(indexed_files),
-       host, run_id, task_guard = std::move(task_guard)](const util::CancellationToken& token) mutable {
-        WorkerMain(root, query, options, std::move(indexed_files), host, run_id, token);
+       host, run_id, cancel = std::move(cancel),
+       task_guard = std::move(task_guard)](const util::CancellationToken& token) mutable {
+        WorkerMain(root, query, options, std::move(indexed_files), host, run_id, *cancel, token);
       });
   return run_id;
 }
 
 void ProjectSearchService::Stop() {
-  cancel_requested_.store(true, std::memory_order_relaxed);
   {
     std::lock_guard lock(mutex_);
+    if (active_cancel_ != nullptr) {
+      active_cancel_->store(true, std::memory_order_relaxed);
+      active_cancel_.reset();
+    }
     active_run_id_ = 0;
     active_search_id_ = ++next_search_id_;
     pending_update_ = {};
@@ -278,8 +283,9 @@ void ProjectSearchService::WorkerMain(std::filesystem::path root,
                                       SharedPathList indexed_files,
                                       const ProjectSearchHost* host,
                                       std::uint64_t run_id,
+                                      const std::atomic_bool& cancel,
                                       const util::CancellationToken& token) {
-  if (token.IsCancellationRequested() || cancel_requested_.load(std::memory_order_relaxed)) {
+  if (token.IsCancellationRequested() || cancel.load(std::memory_order_relaxed)) {
     return;
   }
   if (query.empty()) {
@@ -296,12 +302,12 @@ void ProjectSearchService::WorkerMain(std::filesystem::path root,
       }};
   std::optional<ProjectSearchCompletion> on_host;
   if (host != nullptr) {
-    on_host = host->SearchOnHost(root, query, options, sink, cancel_requested_, token);
+    on_host = host->SearchOnHost(root, query, options, sink, cancel, token);
   }
   ProjectSearchCompletion completion =
       on_host.has_value()
           ? std::move(*on_host)
-          : RunProjectSearch(root, query, options, indexed_files, sink, cancel_requested_, token);
+          : RunProjectSearch(root, query, options, indexed_files, sink, cancel, token);
   completion.searched_local_copy = host != nullptr && !on_host.has_value();
   if (!token.IsCancellationRequested()) {
     PublishFinished(run_id, completion);
