@@ -50,6 +50,7 @@ class StdioJsonRpcClientTransport {
   std::mutex write_mutex;
   static constexpr std::chrono::seconds kWriteStallTimeout{30};
   std::string pending_write_;
+  std::size_t pending_write_sent_ = 0;
   std::chrono::steady_clock::time_point write_stalled_since_{};
 
   StdioTransportConfig transport_config_;
@@ -166,32 +167,45 @@ class StdioJsonRpcClientTransport {
   bool WriteAfterPendingLocked(const std::string& serialized) {
     if (!pending_write_.empty()) {
       const std::string earlier = std::exchange(pending_write_, std::string());
-      if (!proc.Write(earlier)) {
+      const std::size_t sent = std::exchange(pending_write_sent_, 0);
+      if (!proc.Write(std::string_view(earlier).substr(sent))) {
         return false;
       }
     }
     return proc.Write(serialized);
   }
 
+  void DropPendingWriteLocked() {
+    pending_write_.clear();
+    pending_write_sent_ = 0;
+  }
+
   void FlushPendingWriteLocked() {
     if (pending_write_.empty()) {
       return;
     }
-    const std::optional<std::size_t> written = proc.WriteSome(pending_write_);
+    const std::optional<std::size_t> written =
+        proc.WriteSome(std::string_view(pending_write_).substr(pending_write_sent_));
     const auto now = std::chrono::steady_clock::now();
     if (!written.has_value()) {
-      pending_write_.clear();
+      DropPendingWriteLocked();
       derived().SetLastError(transport_config_.send_error);
       stop_io.store(true, std::memory_order_release);
       return;
     }
     if (*written > 0) {
-      pending_write_.erase(0, *written);
+      pending_write_sent_ += *written;
+      if (pending_write_sent_ == pending_write_.size()) {
+        DropPendingWriteLocked();
+      } else if (pending_write_sent_ > pending_write_.size() / 2) {
+        pending_write_.erase(0, pending_write_sent_);
+        pending_write_sent_ = 0;
+      }
       write_stalled_since_ = now;
       return;
     }
     if (now - write_stalled_since_ > kWriteStallTimeout) {
-      pending_write_.clear();
+      DropPendingWriteLocked();
       derived().SetLastError(transport_config_.send_error);
       stop_io.store(true, std::memory_order_release);
     }

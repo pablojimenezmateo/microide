@@ -647,6 +647,75 @@ while True:
   client.Shutdown();
 }
 
+void TestWorkspaceLspClientWritesALargeMessageInLinearTime() {
+  TemporaryDirectory temp_dir;
+  const auto marker_path = temp_dir.path() / "received.txt";
+  const auto server_path = temp_dir.path() / "server.py";
+  WriteFile(server_path, std::string(R"py(import json
+import os
+import pathlib
+import sys
+
+marker_path = pathlib.Path(sys.argv[1])
+data = bytearray()
+
+def fill():
+    chunk = os.read(0, 1 << 20)
+    if not chunk:
+        sys.exit(0)
+    data.extend(chunk)
+
+def message():
+    while data.find(b"\r\n\r\n", 0, 4096) < 0:
+        fill()
+    end = data.find(b"\r\n\r\n", 0, 4096)
+    length = int(bytes(data[:end]).split(b":", 1)[1])
+    del data[:end + 4]
+    while len(data) < length:
+        fill()
+    body = bytes(data[:length])
+    del data[:length]
+    return body
+
+def reply(request, result):
+    body = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}).encode()
+    os.write(1, b"Content-Length: %d\r\n\r\n" % len(body) + body)
+
+while True:
+    body = message()
+    if len(body) > (1 << 20):
+        tmp_path = marker_path.with_name(marker_path.name + ".tmp")
+        tmp_path.write_text(str(len(body)))
+        tmp_path.replace(marker_path)
+        continue
+    msg = json.loads(body)
+    if msg.get("method") == "initialize":
+        reply(msg, {"capabilities": {"textDocumentSync": 1}})
+    elif msg.get("method") == "shutdown":
+        reply(msg, None)
+    elif msg.get("method") == "exit":
+        break
+)py"));
+
+  LspClient client;
+  Expect(client.Start(platform::LocalProcessLauncher(),
+                      {"python3", server_path.string(), marker_path.string()}, "file:///tmp", "python"),
+         "the server starts");
+  Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Ready, 5000),
+         "the server initializes");
+  const std::string text(48u * 1024 * 1024, 'x');
+  const TimingWindow timing;
+  Expect(client.DidOpen("file:///tmp/big.py", "python", text), "the didOpen queues");
+  const bool received = WaitUntil([&]() { return std::filesystem::exists(marker_path); },
+                                  std::chrono::seconds(60), std::chrono::milliseconds(2));
+  const auto elapsed = timing.Elapsed();
+  Expect(received, "the server receives the whole didOpen");
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(5000)),
+         "a 48 MB message reaches the server in one pass over it, not one shift of the rest per pipe write: " +
+             timing.Describe());
+  client.Shutdown();
+}
+
 void TestWorkspaceLspClientAnswersServerRequestsAndAdvertisesEnablers() {
 
   TemporaryDirectory temp_dir;
@@ -2581,6 +2650,8 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestWorkspaceLspClientReadinessSnapshotTracksProgress);
   AddTest(tests, "WorkspaceLspClient/DidOpenQueuedBeforeInitializeStillDeliversFullText",
           TestWorkspaceLspClientDidOpenQueuedBeforeInitializeStillDeliversFullText);
+  AddTest(tests, "WorkspaceLspClient/WritesALargeMessageInLinearTime",
+          TestWorkspaceLspClientWritesALargeMessageInLinearTime);
   AddTest(tests, "WorkspaceLspClient/CapturesNegotiatedPositionEncoding",
           TestWorkspaceLspClientCapturesNegotiatedPositionEncoding);
   AddTest(tests, "WorkspaceLspClient/AnswersEveryRequestOnceWhateverOrderTheServerReplies",
