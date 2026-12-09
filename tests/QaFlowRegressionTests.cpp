@@ -10095,6 +10095,59 @@ void TestTheHomePageRepaintsWhenWhatItListsChanges() {
          "the stages show on the home page (the case under test)");
 }
 
+void TestARemoteProjectTabsTooltipSaysTheConnectionsState() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("a.txt", "a\n");
+  const std::filesystem::path other = fixture.temp_dir.path() / "app";
+  WriteFile(other / "b.txt", "b\n");
+  Expect(TestAccess::OpenProjectTab(fixture.shell, other, false, false), "a second project opens");
+  auto& remote = TestAccess::CurrentProjectState(fixture.shell);
+  remote.id = project::ProjectId::ForRemote("worky", "/srv/app");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  const workspace::RenderInvalidation full{.full = true};
+  fixture.ExpectFresh(full, "a remote project that has not connected");
+  const std::size_t index = TestAccess::ActiveProjectIndex(fixture.shell);
+  const SDL_FRect tab = TestAccess::ProjectTabRect(fixture.shell, index);
+  Expect(tab.w > 0.0f, "its tab is in the strip");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(tab.x + tab.w * 0.5f, tab.y + tab.h * 0.5f)}),
+                      "the pointer on the remote project's tab");
+  Expect(TestAccess::HoveredTooltipLabel(fixture.shell) == "worky:/srv/app\nnot connected yet",
+         "before any connection the tooltip says so: " + TestAccess::HoveredTooltipLabel(fixture.shell));
+  const std::optional<SDL_FRect> one_stage = TestAccess::HoveredTooltipRect(fixture.shell);
+
+  using Stage = editor::WelcomeStageState;
+  workspace::RenderInvalidation frame;
+  frame.frame = true;
+  remote.remote_status.stages = {{.text = "connected", .state = Stage::Done},
+                                 {.text = "server 3.0.1", .state = Stage::Done},
+                                 {.text = "synced 12 files", .state = Stage::Done}};
+  ++remote.remote_status_revision;
+  fixture.ExpectFresh(frame, "the tooltip following the connection");
+  Expect(TestAccess::HoveredTooltipLabel(fixture.shell) ==
+             "worky:/srv/app\nconnected \xc2\xb7 server 3.0.1 \xc2\xb7 synced 12 files",
+         "connected, the tooltip carries the stages: " + TestAccess::HoveredTooltipLabel(fixture.shell));
+
+  remote.remote_status.stages.back().text = "synced 12 files \xc2\xb7 1 unsent";
+  ++remote.remote_status_revision;
+  fixture.ExpectFresh(frame, "a stage's wording changing under the same colour");
+  Expect(TestAccess::HoveredTooltipLabel(fixture.shell).ends_with("1 unsent"),
+         "the tab's tooltip follows the wording, not only the worst stage: " +
+             TestAccess::HoveredTooltipLabel(fixture.shell));
+
+  remote.remote_status.stages = {{.text = "not connected", .state = Stage::Failed}};
+  remote.remote_status.detail = "ssh: connect to host worky port 22: Connection refused";
+  ++remote.remote_status_revision;
+  fixture.ExpectFresh(frame, "the tooltip growing a line for the failure");
+  Expect(TestAccess::HoveredTooltipLabel(fixture.shell) ==
+             "worky:/srv/app\nnot connected\nssh: connect to host worky port 22: Connection refused",
+         "a failure says why: " + TestAccess::HoveredTooltipLabel(fixture.shell));
+  const std::optional<SDL_FRect> two_lines_more = TestAccess::HoveredTooltipRect(fixture.shell);
+  Expect(one_stage.has_value() && two_lines_more.has_value() && two_lines_more->h > one_stage->h,
+         "each line of a tooltip has its own row in the card");
+}
+
 void TestATerminalRowCutByAShortPanelStaysInsideItsElement() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -10891,6 +10944,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/ATerminalCaretRepaintsWhereItWasAndIs", TestATerminalCaretRepaintsWhereItWasAndIs);
   AddTest(tests, "QaFlowRegression/TheHomePageRepaintsWhenWhatItListsChanges",
           TestTheHomePageRepaintsWhenWhatItListsChanges);
+  AddTest(tests, "QaFlowRegression/ARemoteProjectTabsTooltipSaysTheConnectionsState",
+          TestARemoteProjectTabsTooltipSaysTheConnectionsState);
   AddTest(tests, "QaFlowRegression/ATerminalRowCutByAShortPanelStaysInsideItsElement",
           TestATerminalRowCutByAShortPanelStaysInsideItsElement);
   AddTest(tests, "QaFlowRegression/AHoveredTerminalLinkRepaintsItsRow", TestAHoveredTerminalLinkRepaintsItsRow);

@@ -3,8 +3,10 @@
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
 #include "render/ClipStableLine.h"
+#include "render/ColorMath.h"
 #include "render/ScopedRenderClip.h"
 #include "render/SurfacePrimitives.h"
+#include "util/StringUtil.h"
 #include "workspace/StatusTone.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/render/TabStripAnimation.h"
@@ -190,11 +192,21 @@ inline TooltipLayout BuildTooltipLayout(const render::TextRenderer& text_rendere
                                         float max_width,
                                         float min_width = 160.0f) {
   const float clamped_max = std::max(min_width, max_width);
-  const std::string text = text_renderer.TruncateToWidth(label, clamped_max - 16.0f);
-  const float width = std::clamp(text_renderer.MeasureWidth(text) + 16.0f, min_width, clamped_max);
+  std::string text;
+  float widest = 0.0f;
+  std::size_t lines = 0;
+  util::ForEachLine(label, [&](std::string_view line) {
+    const std::string_view fitted = text_renderer.TruncateToWidthEphemeralView(line, clamped_max - 16.0f);
+    widest = std::max(widest, text_renderer.MeasureWidth(fitted));
+    if (lines++ > 0) {
+      text.push_back('\n');
+    }
+    text.append(fitted);
+  });
   return TooltipLayout{
-      .rect = SDL_FRect{0.0f, 0.0f, width, text_renderer.LineHeight() + 10.0f},
-      .text = text,
+      .rect = SDL_FRect{0.0f, 0.0f, std::clamp(widest + 16.0f, min_width, clamped_max),
+                        text_renderer.LineHeight() * static_cast<float>(std::max<std::size_t>(lines, 1)) + 10.0f},
+      .text = std::move(text),
   };
 }
 
@@ -878,6 +890,52 @@ inline void DrawPrimarySecondaryRowText(const render::TextRenderer& text_rendere
   }
   DrawTextOn(text_renderer, renderer, secondary_x, text_y, secondary_color, background,
              text_renderer.TruncateToWidthEphemeralView(secondary, secondary_width));
+}
+
+struct RowTextGap {
+  float left = 0.0f;
+  float right = 0.0f;
+};
+
+inline RowTextGap DrawTrailingRowText(const render::TextRenderer& text_renderer,
+                                      SDL_Renderer* renderer,
+                                      const SDL_FRect& rect,
+                                      float text_x,
+                                      float right_edge,
+                                      SDL_Color primary_color,
+                                      SDL_Color secondary_color,
+                                      SDL_Color background,
+                                      std::string_view primary,
+                                      std::string_view secondary,
+                                      float gap = 8.0f) {
+  const float text_y =
+      rect.y + std::floor(std::max(0.0f, rect.h - text_renderer.LineHeight()) * 0.5f);
+  RowTextGap free{.left = text_x, .right = right_edge};
+  const std::string_view trailing =
+      text_renderer.TruncateToWidthEphemeralView(secondary, std::max(0.0f, right_edge - text_x));
+  if (!trailing.empty()) {
+    free.right = std::floor(right_edge - text_renderer.MeasureWidth(trailing));
+    DrawTextOn(text_renderer, renderer, free.right, text_y, secondary_color, background, trailing);
+  }
+  const std::string_view leading = text_renderer.TruncateToWidthEphemeralView(
+      primary, trailing.empty() ? right_edge - text_x : free.right - gap - text_x);
+  if (!leading.empty()) {
+    free.left = text_x + text_renderer.MeasureWidth(leading);
+    DrawTextOn(text_renderer, renderer, text_x, text_y, primary_color, background, leading);
+  }
+  return free;
+}
+
+inline SDL_Color MeterTrackColor(const render::Theme& theme, SDL_Color background) {
+  const SDL_Color track = render::BlendColors(background, theme.border, 0.6f);
+  return SDL_Color{track.r, track.g, track.b, 0xff};
+}
+
+inline void DrawMeterBar(SDL_Renderer* renderer, const SDL_FRect& track, float fraction, SDL_Color track_color,
+                         SDL_Color fill_color) {
+  FillRect(renderer, track, track_color);
+  FillRect(renderer, MakeRect(track.x, track.y, track.w * std::clamp(fraction, 0.0f, 1.0f), track.h),
+           SDL_Color{fill_color.r, fill_color.g, fill_color.b, 0xff});
 }
 
 inline void DrawRemoteCorner(SDL_Renderer* renderer, float left, float top, int size, SDL_Color color) {

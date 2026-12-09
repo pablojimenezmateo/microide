@@ -14,11 +14,13 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -157,15 +159,37 @@ void TestHostViewShowsAndEndsWhatTheHostRuns() {
                      const Item* terminal = RowWithId(shell, terminal_id);
                      const Item* tool = RowWithId(shell, tool_id);
                      return terminal != nullptr && tool != nullptr && CpuOf(*terminal).value_or(0) > 100 &&
-                            tool->detail.rfind("kept", 0) == 0;
+                            tool->label.find(" kept ") != std::string::npos;
                    }),
          [&] { return "the terminal running yes uses CPU, the tool is kept:" + Rows(shell); });
-  Expect(RowWithId(shell, "group:server") != nullptr && RowWithId(shell, "server") != nullptr &&
-             RowWithId(shell, "workspace:" + host_root.string()) != nullptr,
-         "with the server and the workspace:" + Rows(shell));
-  Expect(RowWithId(shell, tool_id)->label == "sleep 300", "the tool named by its argv");
-  Expect(RowWithId(shell, "workspace:" + host_root.string())->detail.find("this window") != std::string::npos,
-         "the workspace is this window's");
+  const Item* host_row = RowWithId(shell, workspace::kSoleHostGroupRowId);
+  Expect(host_row != nullptr && host_row->label == target && host_row->detail == "connected" &&
+             RowWithId(shell, "server") != nullptr && RowWithId(shell, "workspace:" + host_root.string()) != nullptr,
+         "under the host and its connection, with the server and the workspace:" + Rows(shell));
+  Expect(PumpUntil(shell,
+                   [&] {
+                     const Item* cpu = RowWithId(shell, "cpu");
+                     return cpu != nullptr && cpu->meter.has_value() && cpu->detail.find('%') != std::string::npos;
+                   }),
+         [&] { return "the host's CPU share, once two samples are in:" + Rows(shell); });
+  const Item* memory = RowWithId(shell, "memory");
+  Expect(memory != nullptr && memory->meter.has_value() && memory->meter->permille > 0 &&
+             memory->detail.find(" / ") != std::string::npos,
+         "the host's memory, used of total:" + Rows(shell));
+  const auto& shown_rows = WorkspaceShellTestAccess::PluginSidebarItems(shell);
+  const auto disk = std::find_if(shown_rows.begin(), shown_rows.end(),
+                                 [](const Item& item) { return item.id.rfind("disk:", 0) == 0; });
+  Expect(disk != shown_rows.end() && disk->meter.has_value() && disk->detail.find(" / ") != std::string::npos &&
+             disk->label.rfind("Disk", 0) == 0,
+         "the disk the workspace is on, used of total:" + Rows(shell));
+  Expect(RowWithId(shell, "cpu")->label.size() == memory->label.size() && memory->label.size() == disk->label.size() &&
+             RowWithId(shell, "cpu")->detail.size() - 1 == memory->detail.size() &&
+             memory->detail.size() == disk->detail.size(),
+         "the meters' labels and figures are padded to one width, so their bars line up:" + Rows(shell));
+  Expect(RowWithId(shell, tool_id)->label.rfind("sleep 300 ", 0) == 0, "the tool named by its argv");
+  Expect(!RowWithId(shell, "workspace:" + host_root.string())->dimmed &&
+             RowWithId(shell, "workspace:" + host_root.string())->label.rfind("activity ", 0) == 0,
+         "the workspace is this window's, named by its folder:" + Rows(shell));
   Expect(WorkspaceShellTestAccess::RemoteHosts(shell).StatusText().find(target + " server") != std::string::npos,
          "Show Status's text carries the host's totals: " + WorkspaceShellTestAccess::RemoteHosts(shell).StatusText());
 
@@ -242,21 +266,127 @@ void TestHostRowsFromAnOlderServer() {
     }
     return nullptr;
   };
-  Expect(find("server") != nullptr && find("server")->label == "microide-server 2.10.0" &&
-             find("server")->detail.find("\xe2\x80\xa6") != std::string::npos,
-         "the server row, its figures not reported");
-  Expect(find("terminal:4") != nullptr && find("terminal:4")->label == "#4 \xc2\xb7 src" &&
-             find("terminal:4")->detail.rfind("\xe2\x80\xa6 \xc2\xb7 \xe2\x80\xa6 \xc2\xb7 no tab", 0) == 0,
-         "the terminal row, figures not reported: " + (find("terminal:4") ? find("terminal:4")->detail : ""));
-  Expect(find("group:processes") != nullptr && find("group:processes")->detail == "not reported",
+  Expect(find("group:host") != nullptr && find("group:host")->label == "box" &&
+             find("group:host")->detail == "connected" && find("group:host")->depth == 0,
+         "the host's own row says how it is connected");
+  Expect(find("server") != nullptr && find("server")->label == "Server 2.10.0" && find("server")->detail.empty() &&
+             find("cpu") == nullptr && find("memory") == nullptr,
+         "the server row, and no figure it did not report");
+  Expect(find("terminal:4") != nullptr && find("terminal:4")->label == "#4 src \xc2\xb7 no tab" &&
+             find("terminal:4")->detail.empty(),
+         "the terminal row, with no figures: " + (find("terminal:4") ? find("terminal:4")->label : ""));
+  Expect(find("group:processes") != nullptr && find("group:processes")->detail == "not reported" &&
+             find("group:processes")->label == "Processes",
          "processes not reported, rather than none");
+  Expect(find("workspace:/srv/p") != nullptr && find("workspace:/srv/p")->label == "p \xc2\xb7 /srv" &&
+             !find("workspace:/srv/p")->dimmed,
+         "a workspace is named by its folder, then where that is");
   Expect(workspace::ParseHostRowId("terminal:4")->kind == workspace::HostRowId::Kind::Terminal &&
              !workspace::ParseHostRowId("terminal:-1").has_value() && !workspace::ParseHostRowId("bogus").has_value(),
          "row ids parse, and a hostile one does not");
   const std::vector<Item> before_any = workspace::BuildHostActivityRows(
       workspace::HostActivityInput{.host = "box", .connection_state = "reconnecting"});
-  Expect(before_any.size() == 2 && before_any[1].detail == "reconnecting",
-         "before any status: the connection's own row");
+  Expect(before_any.size() == 2 && before_any[0].detail == "reconnecting" && before_any[1].id == "server",
+         "before any status: the host's row and its server's");
+}
+
+void TestHostRowsCarryFiguresInColumns() {
+  const std::optional<util::JsonValue> json = util::ParseJson(R"({
+    "release": "3.0.1", "pid": 77,
+    "server": {"uptime_ms": 7200000, "rss_bytes": 12582912, "cpu_permille": 1},
+    "host": {"cpus": 16, "cpu_permille": 634, "memory_total": 68719476736, "memory_available": 4294967296},
+    "workspaces": [
+      {"root": "/srv/p", "clients": 1, "files": 5125, "watch": "native",
+       "disk_free": 322122547200, "disk_total": 1003948441600, "disk_mount": "/"},
+      {"root": "/data/big", "clients": 0, "files": 1, "watch": "polling",
+       "disk_free": 1073741824, "disk_total": 21474836480, "disk_mount": "/data"}
+    ],
+    "terminals": [
+      {"handle": 2, "root": "/srv/p", "cwd": "/srv/p", "command": "yes", "clients": 1, "pid": 10,
+       "rss_bytes": 12582912, "cpu_permille": 755},
+      {"handle": 3, "root": "/srv/p", "cwd": "/srv/p", "clients": 0, "pid": 11, "rss_bytes": 4194304, "cpu_permille": 0},
+      {"handle": 5, "root": "/srv/p", "cwd": "/srv/p", "clients": 2, "exited": true}
+    ],
+    "processes": [
+      {"handle": 9, "root": "/srv/p", "argv": ["/usr/bin/clangd"], "pid": 20, "kept": true, "detached_ms": 720000,
+       "rss_bytes": 188743680, "cpu_permille": 0},
+      {"handle": 10, "root": "/srv/p", "argv": ["make", "-j16"], "pid": 21, "rss_bytes": 1073741824,
+       "cpu_permille": 15990}
+    ]
+  })");
+  Expect(json.has_value(), "fixture parses");
+  const remote::ServerStatus status = remote::ServerStatusFromJson(*json);
+  std::set<std::string, std::less<>> collapsed;
+  workspace::HostActivityInput input{.host = "box",
+                                     .connection_state = "connected",
+                                     .status = &status,
+                                     .own_roots = {"/srv/p"},
+                                     .collapsed = &collapsed};
+  std::vector<Item> rows = workspace::BuildHostActivityRows(input);
+  const auto find = [&](std::string_view id) -> const Item* {
+    for (const Item& row : rows) {
+      if (row.id == id) {
+        return &row;
+      }
+    }
+    return nullptr;
+  };
+  const auto text = [&] {
+    std::string all;
+    for (const Item& row : rows) {
+      all += "\n  " + std::string(static_cast<std::size_t>(row.depth) * 2, ' ') + row.id + " | " + row.label + " | " +
+             row.detail + (row.meter.has_value() ? " | " + std::to_string(row.meter->permille) : std::string());
+    }
+    return all;
+  };
+  const auto is = [&](std::string_view id, std::string_view label, std::string_view detail) {
+    const Item* row = find(id);
+    return row != nullptr && row->label == label && row->detail == detail && row->detail_trailing;
+  };
+  using Level = Item::Meter::Level;
+  Expect(is("cpu", "CPU       ", "63% \xc2\xb7 16 cores") &&
+             find("cpu")->meter == Item::Meter{.permille = 634, .level = Level::High},
+         "the host's CPU share over all its cores, high past three fifths:" + text());
+  Expect(is("memory", "Memory    ", "60.0 / 64.0 GB") &&
+             find("memory")->meter == Item::Meter{.permille = 937, .level = Level::Critical},
+         "its memory used of its total, critical under a tenth available:" + text());
+  Expect(is("disk:/", "Disk /    ", "  635 / 935 GB") && find("disk:/")->meter == Item::Meter{.permille = 679},
+         "the first workspace's filesystem, named by its mount point beside another:" + text());
+  Expect(is("disk:/data", "Disk /data", "19.0 / 20.0 GB") &&
+             find("disk:/data")->meter == Item::Meter{.permille = 950, .level = Level::Critical},
+         "the second, low on space:" + text());
+  Expect(is("server", "Server 3.0.1 \xc2\xb7 up 2 h", " 0.1%   12 MB") && find("server")->depth == 1,
+         "the server under its host:" + text());
+  Expect(is("group:workspaces", "Workspaces 2", "") && is("workspace:/srv/p", "p \xc2\xb7 /srv", "5125 files") &&
+             is("workspace:/data/big", "big \xc2\xb7 no client \xc2\xb7 polling \xc2\xb7 /data", "1 file") &&
+             find("workspace:/data/big")->dimmed,
+         "workspaces by folder; one no window of this app holds is dimmed and says what is unusual:" + text());
+  Expect(is("group:terminals", "Terminals 3", "75.5%   16 MB") && is("terminal:2", "#2 yes", "75.5%   12 MB") &&
+             is("terminal:3", "#3 p \xc2\xb7 no tab", " 0.0%    4 MB") &&
+             is("terminal:5", "#5 p \xc2\xb7 exited", "") && find("terminal:5")->dimmed && !find("terminal:2")->dimmed,
+         "terminals with their figures in columns under the group's totals:" + text());
+  Expect(is("group:processes", "Processes 2", "1599%  1.2 GB") &&
+             is("process:9", "clangd \xc2\xb7 kept 12 min", " 0.0%  180 MB") &&
+             is("process:10", "make -j16", "1599%  1.0 GB"),
+         "processes likewise, a running one with no state to say:" + text());
+
+  collapsed.insert("group:host");
+  rows = workspace::BuildHostActivityRows(input);
+  Expect(find("group:host") != nullptr && find("group:host")->collapsed && find("cpu") == nullptr &&
+             find("server") == nullptr && find("terminal:2") != nullptr,
+         "collapsing the host hides its own rows; the groups beside it stay:" + text());
+  collapsed.clear();
+  collapsed.insert("@box");
+  input.beside_other_hosts = true;
+  rows = workspace::BuildHostActivityRows(input);
+  Expect(rows.size() == 1 && rows.front().id == "@box" && rows.front().collapsed,
+         "beside other hosts a collapsed host is one row:" + text());
+  collapsed.clear();
+  rows = workspace::BuildHostActivityRows(input);
+  Expect(find("@box") != nullptr && find("@box cpu") != nullptr && find("@box cpu")->depth == 1 &&
+             find("@box group:terminals") != nullptr && find("@box group:terminals")->depth == 1 &&
+             find("@box terminal:2") != nullptr && find("@box terminal:2")->depth == 2 && find("cpu") == nullptr,
+         "and an open one holds everything, one level down:" + text());
 }
 
 void TestHostViewListsEveryOpenHost() {
@@ -287,12 +417,13 @@ void TestHostViewListsEveryOpenHost() {
                        const Item* a = RowWithId(shell, first_group + " server");
                        const Item* b = RowWithId(shell, second_group + " server");
                        return RowWithId(shell, first_group) != nullptr && RowWithId(shell, second_group) != nullptr &&
-                              a != nullptr && b != nullptr && a->detail.find("pid ") != std::string::npos &&
-                              b->detail.find("pid ") != std::string::npos;
+                              a != nullptr && b != nullptr && a->detail.find(" MB") != std::string::npos &&
+                              b->detail.find(" MB") != std::string::npos;
                      }),
            [&] { return "both hosts, each a group with its own server row:" + Rows(shell); });
-    Expect(RowWithId(shell, first_group)->depth == 0 && RowWithId(shell, first_group + " group:server")->depth == 1 &&
-               RowWithId(shell, first_group + " server")->depth == 2,
+    Expect(RowWithId(shell, first_group)->depth == 0 && RowWithId(shell, first_group + " server")->depth == 1 &&
+               RowWithId(shell, first_group + " group:workspaces")->depth == 1 &&
+               RowWithId(shell, first_group + " workspace:" + (host.home / "src" / "one").string())->depth == 2,
            "one level down under the host" + Rows(shell));
     Expect(RowWithId(shell, "server") == nullptr, "no unprefixed rows beside other hosts");
     auto& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
@@ -334,6 +465,7 @@ void TestTheHostServiceWakesTheLoopWhenEverItWasMade() {
 void RegisterRemoteHostViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostView/ShowsAndEndsWhatTheHostRuns", TestHostViewShowsAndEndsWhatTheHostRuns);
   AddTest(tests, "RemoteHostView/RowsFromAnOlderServer", TestHostRowsFromAnOlderServer);
+  AddTest(tests, "RemoteHostView/RowsCarryFiguresInColumns", TestHostRowsCarryFiguresInColumns);
   AddTest(tests, "RemoteHostView/ListsEveryOpenHost", TestHostViewListsEveryOpenHost);
   AddTest(tests, "RemoteHostView/TheHostServiceWakesTheLoopWhenEverItWasMade",
           TestTheHostServiceWakesTheLoopWhenEverItWasMade);

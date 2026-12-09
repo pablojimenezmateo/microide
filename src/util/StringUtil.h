@@ -186,6 +186,17 @@ void AppendWithNewlinesAs(std::string_view newline_joined, std::string_view sepa
 std::string LineEndingLabel(LineEnding line_ending);
 LineEnding ParseLineEndingLabel(std::string_view text);
 std::vector<std::string> SplitLines(std::string_view content);
+template <typename Visit>
+void ForEachLine(std::string_view text, Visit&& visit) {
+  for (;;) {
+    const std::size_t end = text.find('\n');
+    visit(text.substr(0, end));
+    if (end == std::string_view::npos) {
+      return;
+    }
+    text.remove_prefix(end + 1);
+  }
+}
 struct LineShape {
   std::size_t count = 1;
   std::size_t last_line_size = 0;

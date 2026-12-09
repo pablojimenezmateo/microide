@@ -1286,6 +1286,9 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
     output["channel"] = util::JsonValue(context_.current_project_state.panel.output.channel_id);
     root["output"] = LogSurfaceRowsJson(output, panel_layout);
   }
+  if (const std::optional<HoverTooltip> tooltip = HoveredTooltip(layout); tooltip.has_value()) {
+    root["tooltip"] = util::JsonValue(tooltip->text);
+  }
 }
 
 }

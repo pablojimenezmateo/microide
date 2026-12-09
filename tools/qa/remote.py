@@ -96,18 +96,20 @@ What it checks, each as the user would see it, with the measured latencies:
                                 first sync, of four host agents churning for 15 s, and of a
                                 host terminal printing a million lines (INFO: the numbers a
                                 change to the sync, watch or terminal path moves)
-  S  what follows the user      the Host view's workspace row says how much disk the
-                                host has free; File History lists the version a host
+  S  what follows the user      the Host view's Disk row says how much disk the
+                                host has used; File History lists the version a host
                                 edit replaced, and Enter opens it against the file;
                                 the open files are left on the host when the window is
                                 left, and the same record under another machine's
                                 name is offered on the next connect -- Open It opens
                                 the file at that machine's line
   V  the Host view              (remote-host-activity) Remote > Show Status opens it;
+                                the host's CPU, Memory and Disk rows carry figures;
                                 the project's terminal is listed (with its pid on
                                 the host); `yes` in it raises its CPU figure; Delete
                                 + confirm ends it (pgrep empty, row gone); hidden,
-                                the host keeps no activity subscriber
+                                the host keeps no activity subscriber; the project
+                                tab's tooltip says the connection's state
 
 Without MQA_REMOTE_HOST the suite prints why it did not run and exits 0: it is
 on-demand against a real host. `tools/qa/local-sshd.sh` stands up a loopback-only
@@ -764,6 +766,14 @@ class Suite:
         app.key("Down"); app.settle(0.1); app.key("Return"); app.settle(0.5)
         view = app.ui()["sidebar"]
         self.record("V.menu-opens-view", view.get("view") == "host" and view.get("visible"), f"sidebar={view}")
+
+        def meters():
+            labels = {r["name"].removeprefix("row:host/").strip(): r.get("label", "") for r in self.host_rows()}
+            return labels if ("%" in labels.get("CPU", "") and " GB" in labels.get("Memory", "")
+                              and " / " in labels.get("Disk", "")) else None
+        labels, dt = wait_for(meters, 10, 0.5)
+        self.record("V.host-meters", labels is not None,
+                    f"{dt:.1f}s rows={[r.get('label') for r in self.host_rows()]}")
         self.close_all_terminals()
         self.new_terminal(f"echo {marker}-ready")
         panes, dt = wait_for(lambda: (lambda ps: ps if ps and ps[0]["hostHandle"] else None)(self.panes()), 30, 0.3)
@@ -809,6 +819,18 @@ class Suite:
         time.sleep(5)
         still = self.host_status().get("server", {}).get("activity_subscribers")
         self.record("V.hidden-unsubscribes", bool(quiet) and still == 0, f"{dt:.1f}s then {still}")
+        # The strip hides with one project open: an earlier group may have closed the other.
+        app.send("set-setting", "chrome.project_tabs.hide_when_single", "false")
+        name = self.host.root.rsplit("/", 1)[-1]
+        tab, _ = wait_for(lambda: next((e for e in app.elements("project-tab") if e.get("label") == name), None), 5, 0.2)
+        if tab is not None:
+            app.move(*app.center(tab))
+        tooltip, _ = wait_for(lambda: app.ui().get("tooltip"), 5, 0.2)
+        self.record("V.tab-tooltip-says-connected",
+                    (tooltip or "").startswith(f"{self.host.name}:{self.host.root}\nconnected"),
+                    f"tab={tab} tooltip={tooltip!r}")
+        app.screenshot("V-tab-tooltip")
+        app.send("set-setting", "chrome.project_tabs.hide_when_single", "true")
         self.close_all_terminals()
         app.check("V")
 
@@ -824,8 +846,10 @@ class Suite:
     def run_handoff(self) -> None:
         app, host, tok = self.app, self.host, self.token
         app.send("remote-status")
-        row, dt = wait_for(lambda: next((r for r in self.host_rows() if " free" in r.get("label", "")), None), 10, 0.3)
-        self.record("S.disk-on-the-workspace-row", row is not None,
+        row, dt = wait_for(lambda: next((r for r in self.host_rows()
+                                         if r["name"].startswith("row:host/Disk") and " / " in r.get("label", "")),
+                                        None), 10, 0.3)
+        self.record("S.disk-on-the-host", row is not None,
                     f"{dt:.1f}s rows={[r.get('label') for r in self.host_rows()]}")
         app.send("sidebar-show", "tree"); app.settle(0.3)
 

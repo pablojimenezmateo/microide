@@ -13,24 +13,107 @@ namespace remote = project::remote;
 using Item = plugin::PluginHost::SidebarItem;
 
 struct Totals {
-  std::optional<std::int64_t> rss;
-  std::optional<std::int64_t> cpu;
+  remote::ActivityFigures sum;
   void Add(const remote::ActivityFigures& figures) {
     if (figures.rss_bytes.has_value()) {
-      rss = rss.value_or(0) + *figures.rss_bytes;
+      sum.rss_bytes = sum.rss_bytes.value_or(0) + *figures.rss_bytes;
     }
     if (figures.cpu_permille.has_value()) {
-      cpu = cpu.value_or(0) + *figures.cpu_permille;
+      sum.cpu_permille = static_cast<std::int32_t>(
+          std::min<std::int64_t>(std::int64_t{sum.cpu_permille.value_or(0)} + *figures.cpu_permille, 1'000'000'000));
     }
   }
-  std::string Text() const {
-    return remote::FormatFigures(remote::ActivityFigures{
-        .rss_bytes = rss,
-        .cpu_permille = cpu.has_value() ? std::optional<std::int32_t>(static_cast<std::int32_t>(
-                                              std::min<std::int64_t>(*cpu, 1'000'000'000)))
-                                        : std::nullopt});
-  }
 };
+
+struct MeterRow {
+  std::string id;
+  std::string label;
+  std::string value;
+  std::optional<Item::Meter> meter;
+};
+
+Item::Meter MeterOf(std::int64_t used, std::int64_t total, remote::Pressure pressure) {
+  using Level = Item::Meter::Level;
+  return Item::Meter{
+      .permille = static_cast<std::uint16_t>(std::clamp<std::int64_t>(used * 1000 / std::max<std::int64_t>(total, 1), 0, 1000)),
+      .level = pressure == remote::Pressure::Critical ? Level::Critical
+               : pressure == remote::Pressure::High   ? Level::High
+                                                      : Level::Normal};
+}
+
+std::vector<MeterRow> HostMeters(const remote::ServerStatus& status) {
+  std::vector<MeterRow> meters;
+  const remote::ServerHost& host = status.host;
+  if (std::string cpu = remote::FormatHostCpu(host); !cpu.empty()) {
+    meters.push_back(MeterRow{.id = "cpu", .label = "CPU", .value = std::move(cpu)});
+    if (host.cpu_permille.has_value()) {
+      meters.back().meter = MeterOf(*host.cpu_permille, 1000, remote::CpuPressure(host));
+    }
+  }
+  if (host.memory_total.has_value() && host.memory_available.has_value()) {
+    const std::int64_t used = *host.memory_total - *host.memory_available;
+    meters.push_back(MeterRow{.id = "memory",
+                              .label = "Memory",
+                              .value = remote::FormatBytesOf(used, *host.memory_total),
+                              .meter = MeterOf(used, *host.memory_total, remote::MemoryPressure(host))});
+  }
+  const std::vector<const remote::ServerWorkspace*> disks = remote::DistinctDisks(status);
+  for (const remote::ServerWorkspace* disk : disks) {
+    meters.push_back(MeterRow{.id = "disk:" + disk->disk_mount,
+                              .label = disks.size() > 1 && !disk->disk_mount.empty() ? "Disk " + disk->disk_mount
+                                                                                      : std::string("Disk"),
+                              .value = remote::FormatBytesOf(*disk->disk_total - *disk->disk_free, *disk->disk_total),
+                              .meter = MeterOf(*disk->disk_total - *disk->disk_free, *disk->disk_total,
+                                               remote::DiskPressure(*disk))});
+  }
+  return meters;
+}
+
+std::string WithState(std::string label, std::string_view state) {
+  if (!state.empty()) {
+    label.append(remote::kFieldSeparator).append(state);
+  }
+  return label;
+}
+
+std::string WorkspaceLabel(const remote::ServerWorkspace& workspace) {
+  const std::filesystem::path root(workspace.root);
+  const std::string name = root.filename().string();
+  if (name.empty()) {
+    return workspace.root;
+  }
+  std::string label = name;
+  if (workspace.clients != 1) {
+    label = WithState(std::move(label),
+                      workspace.clients == 0 ? std::string("no client")
+                                             : remote::FormatCount(workspace.clients, "client", "clients"));
+  }
+  if (workspace.watch == "polling") {
+    label = WithState(std::move(label), "polling");
+  }
+  return WithState(std::move(label), root.parent_path().string());
+}
+
+std::string TerminalLabel(const remote::ServerTerminal& terminal) {
+  std::string place =
+      terminal.command.empty() ? remote::TerminalPlace(terminal.cwd, terminal.root) : terminal.command;
+  if (place.empty() || place == ".") {
+    place = terminal.root.empty() ? std::string("~") : std::filesystem::path(terminal.root).filename().string();
+  }
+  return WithState("#" + std::to_string(terminal.handle) + " " + place,
+                   terminal.exited         ? std::string("exited")
+                   : terminal.clients == 0 ? std::string("no tab")
+                   : terminal.clients > 1  ? remote::FormatCount(terminal.clients, "client", "clients")
+                                           : std::string());
+}
+
+std::string ProcessLabel(const remote::ServerProcess& process) {
+  return WithState(remote::ProcessDisplayName(process.argv),
+                   process.exited ? std::string("exited")
+                   : process.detached_for.has_value()
+                       ? std::string(process.kept ? "kept " : "detached ") + remote::FormatAge(*process.detached_for)
+                       : std::string());
+}
 
 std::optional<HostRowId> ParseLocalHostRowId(std::string_view id);
 
@@ -39,110 +122,99 @@ std::optional<HostRowId> ParseLocalHostRowId(std::string_view id);
 std::vector<Item> BuildHostActivityRows(const HostActivityInput& input) {
   std::vector<Item> rows;
   const remote::ServerStatus* status = input.status;
-  const auto collapsed = [&](std::string_view id) {
-    return input.collapsed != nullptr && input.collapsed->count(id) > 0;
-  };
-  const auto group = [&](std::string id, std::string label, std::string detail) {
-    id.insert(0, input.id_prefix);
-    const bool closed = collapsed(id);
+  const std::string prefix = input.beside_other_hosts ? HostRowPrefix(input.host) : std::string();
+  const int group_depth = input.beside_other_hosts ? 1 : 0;
+  const auto group = [&](std::string id, int depth, std::string label, std::string detail) {
+    const bool closed = input.collapsed != nullptr && input.collapsed->count(id) > 0;
     rows.push_back(Item{.label = std::move(label),
                         .detail = std::move(detail),
                         .id = std::move(id),
-                        .depth = input.depth,
+                        .depth = depth,
                         .collapsible = true,
-                        .collapsed = closed});
+                        .collapsed = closed,
+                        .detail_trailing = true});
     return !closed;
   };
-  const auto row = [&](std::string id, std::string label, std::string detail) {
-    id.insert(0, input.id_prefix);
-    rows.push_back(Item{.label = std::move(label), .detail = std::move(detail), .id = std::move(id),
-                        .depth = input.depth + 1});
+  const auto row = [&](std::string id, int depth, std::string label, std::string detail) -> Item& {
+    return rows.emplace_back(Item{.label = std::move(label),
+                                  .detail = std::move(detail),
+                                  .id = prefix + std::move(id),
+                                  .depth = depth,
+                                  .detail_trailing = true});
   };
-  const auto own = [&](const std::string& root) {
-    return std::find(input.own_roots.begin(), input.own_roots.end(), root) != input.own_roots.end();
-  };
+  const auto listed = [](std::string label, std::size_t count) { return label + " " + std::to_string(count); };
 
-  if (group("group:server", "Server", input.connection_state)) {
-    const std::string release = status != nullptr && !status->release.empty() ? status->release : input.server_release;
-    std::string detail;
-    if (status != nullptr && status->pid.has_value()) {
-      detail = "pid " + std::to_string(*status->pid);
-    }
-    if (status != nullptr && status->uptime.has_value()) {
-      detail += (detail.empty() ? "" : std::string(remote::kFieldSeparator)) + "up " + remote::FormatAge(*status->uptime);
-    }
+  const bool host_open =
+      group(input.beside_other_hosts ? HostGroupRowId(input.host) : std::string(kSoleHostGroupRowId), 0, input.host,
+            input.connection_state);
+  if (!host_open && input.beside_other_hosts) {
+    return rows;
+  }
+  if (host_open) {
     if (status != nullptr) {
-      detail += (detail.empty() ? "" : std::string(remote::kFieldSeparator)) + remote::FormatFigures(status->server);
-    } else {
-      detail = input.connection_state;
+      const std::vector<MeterRow> meters = HostMeters(*status);
+      std::size_t label_columns = 0;
+      std::size_t value_columns = 0;
+      for (const MeterRow& meter : meters) {
+        label_columns = std::max(label_columns, remote::DisplayColumns(meter.label));
+        value_columns = std::max(value_columns, remote::DisplayColumns(meter.value));
+      }
+      for (const MeterRow& meter : meters) {
+        row(meter.id, 1, remote::PadRight(meter.label, label_columns), remote::PadLeft(meter.value, value_columns))
+            .meter = meter.meter;
+      }
     }
-    row("server", "microide-server" + (release.empty() ? std::string() : " " + release), std::move(detail));
+    const std::string release = status != nullptr && !status->release.empty() ? status->release : input.server_release;
+    std::string label = "Server" + (release.empty() ? std::string() : " " + release);
+    if (status != nullptr && status->uptime.has_value()) {
+      label = WithState(std::move(label), "up " + remote::FormatAge(*status->uptime));
+    }
+    row("server", 1, std::move(label),
+        status != nullptr ? remote::FormatFigureColumns(status->server) : std::string());
   }
   if (status == nullptr) {
     return rows;
   }
 
-  if (group("group:workspaces", "Workspaces", std::to_string(status->workspaces.size()))) {
+  if (group(prefix + "group:workspaces", group_depth, listed("Workspaces", status->workspaces.size()), {})) {
     for (const remote::ServerWorkspace& workspace : status->workspaces) {
-      std::string detail = remote::FormatWorkspaceFigures(workspace);
-      if (own(workspace.root)) {
-        detail += std::string(remote::kFieldSeparator) + "this window";
-      }
-      row("workspace:" + workspace.root, workspace.root, std::move(detail));
+      Item& item = row("workspace:" + workspace.root, group_depth + 1, WorkspaceLabel(workspace),
+                       workspace.files.has_value() ? remote::FormatCount(*workspace.files, "file", "files")
+                                                   : std::string());
+      item.dimmed = std::find(input.own_roots.begin(), input.own_roots.end(), workspace.root) == input.own_roots.end();
     }
   }
 
   if (!status->terminals.has_value()) {
-    (void)group("group:terminals", "Terminals", "not reported");
+    (void)group(prefix + "group:terminals", group_depth, "Terminals", "not reported");
   } else {
     Totals totals;
     for (const remote::ServerTerminal& terminal : *status->terminals) {
       totals.Add(terminal.figures);
     }
-    if (group("group:terminals", "Terminals",
-              std::to_string(status->terminals->size()) + std::string(remote::kFieldSeparator) + totals.Text())) {
+    if (group(prefix + "group:terminals", group_depth, listed("Terminals", status->terminals->size()),
+              remote::FormatFigureColumns(totals.sum))) {
       for (const remote::ServerTerminal& terminal : *status->terminals) {
-        std::string place = terminal.command.empty() ? remote::TerminalPlace(terminal.cwd, terminal.root)
-                                                     : terminal.command;
-        if (place.empty() || place == ".") {
-          place = terminal.root.empty() ? std::string("~")
-                                        : std::filesystem::path(terminal.root).filename().string();
-        }
-        std::string detail;
-        if (terminal.exited) {
-          detail = "exited";
-        } else {
-          detail = remote::FormatFigures(terminal.figures) + std::string(remote::kFieldSeparator) +
-                   (terminal.clients == 0 ? std::string("no tab") : remote::FormatCount(terminal.clients, "client", "clients"));
-        }
-        row("terminal:" + std::to_string(terminal.handle), "#" + std::to_string(terminal.handle) + std::string(remote::kFieldSeparator) + place,
-            std::move(detail));
+        Item& item = row("terminal:" + std::to_string(terminal.handle), group_depth + 1, TerminalLabel(terminal),
+                         terminal.exited ? std::string() : remote::FormatFigureColumns(terminal.figures));
+        item.dimmed = terminal.exited;
       }
     }
   }
 
   if (!status->processes.has_value()) {
-    (void)group("group:processes", "Processes", "not reported");
+    (void)group(prefix + "group:processes", group_depth, "Processes", "not reported");
   } else {
     Totals totals;
     for (const remote::ServerProcess& process : *status->processes) {
       totals.Add(process.figures);
     }
-    if (group("group:processes", "Processes",
-              std::to_string(status->processes->size()) + std::string(remote::kFieldSeparator) + totals.Text())) {
+    if (group(prefix + "group:processes", group_depth, listed("Processes", status->processes->size()),
+              remote::FormatFigureColumns(totals.sum))) {
       for (const remote::ServerProcess& process : *status->processes) {
-        std::string state;
-        if (process.exited) {
-          state = "exited";
-        } else if (process.detached_for.has_value()) {
-          state = std::string(process.kept ? "kept" : "detached") + std::string(remote::kFieldSeparator) +
-                  remote::FormatAge(*process.detached_for);
-        } else {
-          state = "running";
-        }
-        std::string detail = process.exited ? std::move(state)
-                                            : state + std::string(remote::kFieldSeparator) + remote::FormatFigures(process.figures);
-        row("process:" + std::to_string(process.handle), remote::ProcessDisplayName(process.argv), std::move(detail));
+        Item& item = row("process:" + std::to_string(process.handle), group_depth + 1, ProcessLabel(process),
+                         process.exited ? std::string() : remote::FormatFigureColumns(process.figures));
+        item.dimmed = process.exited;
       }
     }
   }

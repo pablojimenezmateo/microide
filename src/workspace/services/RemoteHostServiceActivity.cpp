@@ -47,7 +47,7 @@ bool RemoteHostService::ShowHost(std::string_view host) {
   if (SessionFor(host) == nullptr) {
     return false;
   }
-  if (host_view_.collapsed.erase(HostGroupRowId(host)) > 0) {
+  if (host_view_.collapsed.erase(HostGroupRowId(host)) + host_view_.collapsed.erase(std::string(kSoleHostGroupRowId)) > 0) {
     BuildHostRows();
   }
   UpdateActivitySubscription();
@@ -138,9 +138,8 @@ void RemoteHostService::OnHostActivity(const std::string& host, std::uint64_t ge
 void RemoteHostService::BuildHostRows() {
   host_view_.rows.clear();
   const std::vector<std::string> hosts = OpenHosts();
-  const bool several = hosts.size() > 1;
   for (const std::string& host : hosts) {
-    HostActivityInput input{.host = host, .collapsed = &host_view_.collapsed};
+    HostActivityInput input{.host = host, .collapsed = &host_view_.collapsed, .beside_other_hosts = hosts.size() > 1};
     for (const auto& [tree, entry] : projects_) {
       (void)tree;
       if (entry.closed || entry.host != host) {
@@ -156,25 +155,6 @@ void RemoteHostService::BuildHostRows() {
     }
     if (const auto it = last_status_.find(host); it != last_status_.end()) {
       input.status = &it->second;
-    }
-    if (several) {
-      std::string id = HostGroupRowId(host);
-      const bool collapsed = host_view_.collapsed.count(id) > 0;
-      std::string detail = input.connection_state;
-      if (input.status != nullptr) {
-        detail += " \xc2\xb7 " + remote::FormatFigures(input.status->server);
-      }
-      host_view_.rows.push_back(plugin::PluginHost::SidebarItem{.label = host,
-                                                                .detail = std::move(detail),
-                                                                .id = std::move(id),
-                                                                .depth = 0,
-                                                                .collapsible = true,
-                                                                .collapsed = collapsed});
-      if (collapsed) {
-        continue;
-      }
-      input.id_prefix = HostRowPrefix(host);
-      input.depth = 1;
     }
     std::vector<plugin::PluginHost::SidebarItem> rows = BuildHostActivityRows(input);
     host_view_.rows.insert(host_view_.rows.end(), std::make_move_iterator(rows.begin()),

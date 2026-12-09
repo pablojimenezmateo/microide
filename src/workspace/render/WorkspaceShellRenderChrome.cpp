@@ -224,12 +224,8 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
       const float bar_x = item.rect.x + item.rect.w - kBarW - 6.0f;
       const float bar_h = 4.0f;
       const float bar_y = item.rect.y + (item.rect.h - bar_h) * 0.5f;
-      const SDL_FRect track{bar_x, bar_y, kBarW, bar_h};
-      const SDL_Color track_color = render::BlendColors(row_bg, theme_.border, 0.6f);
-      DrawFilledRect(renderer, track, SDL_Color{track_color.r, track_color.g, track_color.b, 0xff});
-      const SDL_FRect fill{bar_x, bar_y, kBarW * std::clamp(item.progress, 0.0f, 1.0f), bar_h};
-      const SDL_Color fill_color = has_tone ? tone_fill : theme_.accent;
-      DrawFilledRect(renderer, fill, SDL_Color{fill_color.r, fill_color.g, fill_color.b, 0xff});
+      DrawMeterBar(renderer, SDL_FRect{bar_x, bar_y, kBarW, bar_h}, item.progress,
+                   MeterTrackColor(theme_, row_bg), has_tone ? tone_fill : theme_.accent);
       text_right = bar_x - 6.0f;
     }
     const SDL_FRect text_rect =

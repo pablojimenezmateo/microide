@@ -1474,8 +1474,9 @@ void TestOpenFolderOnHostEditsTheHostTree() {
            "the project's id is the host folder: " + WorkspaceShellTestAccess::ProjectCatalogId(shell, 0).Location());
     Expect(WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0) == "app",
            "the project tab reads the host folder's name: " + WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0));
-    Expect(WorkspaceShellTestAccess::ProjectTabTooltipLabel(shell, 0) == location,
-           "its tooltip is host:/path, not the mirror path: " + WorkspaceShellTestAccess::ProjectTabTooltipLabel(shell, 0));
+    Expect(WorkspaceShellTestAccess::ProjectTabTooltipLabel(shell, 0).rfind(location + "\n", 0) == 0,
+           "its tooltip starts with host:/path, not the mirror path: " +
+               WorkspaceShellTestAccess::ProjectTabTooltipLabel(shell, 0));
     Expect(WorkspaceShellTestAccess::ProjectLabel(shell) == "app",
            "prompts name the host folder: " + WorkspaceShellTestAccess::ProjectLabel(shell));
     SoftwareCanvas canvas(1280, 800);
@@ -2142,8 +2143,9 @@ void TestARestoredRemoteProjectIsNamedBeforeItIsActivated() {
     Expect(WorkspaceShellTestAccess::ProjectCatalogId(shell, 1) == remote_id,
            "its entry is already remote" + form + ": " + WorkspaceShellTestAccess::ProjectCatalogId(shell, 1).Location());
     Expect(WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 1) == "repo" &&
-               WorkspaceShellTestAccess::ProjectTabTooltipLabel(shell, 1) == host + ":" + host_root,
-           "its tab is named by the host folder" + form + ": " +
+               WorkspaceShellTestAccess::ProjectTabTooltipLabel(shell, 1) ==
+                   host + ":" + host_root + "\nnot connected yet",
+           "its tab is named by the host folder and says it has not connected" + form + ": " +
                WorkspaceShellTestAccess::ProjectTabTooltipLabel(shell, 1));
     const util::JsonValue projects = WorkspaceShellTestAccess::ExecuteControlQuery(shell, "projects");
     Expect(projects.AsArray().size() == 2 && projects.AsArray()[1]["host"].AsString() == host &&

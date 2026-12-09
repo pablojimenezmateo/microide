@@ -1954,7 +1954,14 @@ a process spawned as a child of ssh does not: it dies with the connection.
   terminates a process whoever spawned it (SIGTERM to its group, SIGKILL after the
   grace) and forgets it once it has exited with no client holding it: a kept,
   detached process would otherwise wait for a release nobody sends. Every field
-  is additive and decoded as untrusted. (Version 4, 2026-11-06: a terminal
+  is additive and decoded as untrusted. The same activity reply carries the
+  **host's own** figures (`host: {cpus, cpu_permille, memory_total,
+  memory_available}`, `HostActivity`: the first line of `/proc/stat` differenced
+  against the previous sample as a share of all CPUs, `MemTotal` and
+  `MemAvailable` from `/proc/meminfo` -- two small reads a sample, none unasked)
+  and per workspace the `disk_mount` its root is on (a `stat` walk up to the
+  device boundary), so the client shows one disk per filesystem and not one per
+  workspace. (Version 4, 2026-11-06: a terminal
   frame may end with the SGR 58 underline colours of its cell extras -- sent
   only to a client whose hello said 4, so the floor stays at 3.)
 - **Two clients may attach at once**, which is what "open it from the other
@@ -2044,7 +2051,11 @@ Three rules make it safe rather than merely possible:
   the same name. The host badge on the project tab, the `host:/path` breadcrumb and
   tooltip, the status segment and the `build-box · zsh` / `local · bash` terminal
   labels (§ 7.5) exist for exactly this case, and they are what keeps "work on both
-  at once" from becoming "run the wrong build".
+  at once" from becoming "run the wrong build". The project tab's tooltip carries
+  the connection under the location -- the project home's stages on one line
+  (`connected · server 3.0.1 · synced 5125 files`), a failure's reason on the next
+  -- so a background project's state is one hover away (`RemoteStatusSummary`; a
+  tooltip is as many lines as its text has).
 
 One thing falls out for free: **a remote project that loses its link degrades to
 an offline local project** (§ 6.7) while your genuinely local project tab carries
@@ -2438,12 +2449,48 @@ The answer to "did I leave anything running there?" from the client, in
 microide's terms rather than `htop`'s (remote-host-activity). `Remote: Show
 Status` (the Remote menu's second item; `remote-status [host]`, asking which host
 when there are several) opens **Host**, a contextual sidebar view on the same
-item surface as Changed on Host: four collapsible groups -- **Server**,
-**Workspaces**, **Terminals**, **Processes** -- with their totals, and a row per
-item with what it costs (`3.2% · 41 MB · 2 clients`, `kept · 12 min · 0.0% ·
-180 MB`; `…` for a figure not reported yet or by an older server). The rows are
-built once per push in `RemoteHostService` (`BuildHostActivityRows`), never at
-paint time.
+item surface as Changed on Host. It reads top down as "how is the box, then what
+of mine is on it":
+
+```
+v build-box                       connected
+    CPU     ▬▬▬▬------  23% · 16 cores
+    Memory  ▬▬▬▬▬▬----  36.2 / 61.4 GB
+    Disk    ▬▬▬▬▬▬▬▬▬-    858 / 935 GB
+    Server 3.0.1 · up 2 h    0.1%   14 MB
+v Workspaces 2
+    repo · /home/me              5125 files
+    big · no client · /data          1 file
+v Terminals 2                   75.5%   16 MB
+    #2 yes                      75.5%   12 MB
+    #3 repo · no tab             0.0%    4 MB
+v Processes 1                    0.0%  180 MB
+    clangd · kept 12 min         0.0%  180 MB
+```
+
+The host's row carries the connection's state. Under it are the host's own
+figures as **meters** -- CPU as a share of all its cores, memory used of total,
+and one Disk row per filesystem a workspace is on (named by its mount point when
+there are several) -- then the server, each with the host's total beside what is
+in use. A meter is one flat bar, coloured as `htop` colours a load: green, yellow
+when it is getting high (CPU from three fifths busy, memory under a quarter
+available, a disk under a fifth free), red when it is critical (CPU from nine
+tenths, memory under a tenth available, a disk under the low-disk rule of
+§ 6.12) -- `CpuPressure`, `MemoryPressure`, `DiskPressure`. The three groups
+follow with their totals; every figure is
+right-aligned in two fixed columns (CPU, memory) so a column reads down, and a
+row says only what is unusual about it (`no tab`, `exited`, `kept 12 min`,
+`no client`, `polling`). A workspace no window of this app holds is dimmed. A
+CPU share not sampled twice yet reads `…` in its column; a row an older server
+reports no figures for shows none, and that server's Processes group says `not
+reported`. The rows are built once per push in `RemoteHostService`
+(`BuildHostActivityRows`), never at paint time.
+
+A row's figures are the sidebar item's `detail`, drawn at the row's right edge
+(`SidebarItem::detail_trailing`: the detail is kept whole and the label gives
+way), and a meter is `SidebarItem::meter` (a permille and a level), drawn
+between the two when there is room for one. Both are part of the row's damage
+fingerprint, so a push repaints the rows whose figures moved and no others.
 
 While the view is on screen the client is subscribed to the host's activity
 (`activity/subscribe`), and only then: the shell tells the service after every
@@ -2454,7 +2501,8 @@ and reach the UI through the mailbox, latest only. An older server's
 
 **Enter** on a terminal row focuses the tab holding it, else attaches it in a new
 one (`remote-attach-terminals`, which now focuses a held terminal for every
-caller); on the Server row it stops the server after a confirm. **Delete** ends a
+caller); on the Server row it stops the server after a confirm; on the host's
+row or a group it folds it. **Delete** ends a
 terminal (`remote-close-terminals`) or a process (`remote-end-process <host>
 <handle>`, `proc/end`), confirmed while it runs; a terminal open in another
 window is refused, saying so, since `term/close` would only detach this one.
@@ -2462,8 +2510,8 @@ The control channel has no sidebar: `remote-status` answers with
 `StatusText()`, which carries each host's totals from the last status seen.
 
 **As built (2026-10-27): every open host.** With one host open the view is as
-above; with several, each host is a collapsible group of its own (`@<host>`, its
-connection state and the server's figures) with its four groups one level down,
+above; with several, each host's row (`@<host>`) holds its meters, server and
+groups one level down, folding to that one row,
 their ids prefixed `@<host> ` so Enter and Delete act on the right host, and
 every shown host is subscribed while the view is on screen. `remote-status
 <host>` opens that host's group. The collapsed groups are kept with the

@@ -2436,7 +2436,9 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
                               .collapsed = item.collapsed,
                               .status = item.status,
                               .dimmed = item.dimmed,
-                              .remote_state = item.remote_state};
+                              .remote_state = item.remote_state,
+                              .trailing = item.detail_trailing,
+                              .meter = item.meter};
       };
       inputs.placeholder = plugin.placeholder;
       inputs.placeholder_is_error = plugin.placeholder_is_error;

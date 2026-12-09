@@ -647,6 +647,21 @@ util::JsonValue RemoteServer::StatusJson(bool activity) {
     server["activity_subscribers"] = util::JsonValue(static_cast<std::int64_t>(activity_subscribers_.size()));
   }
   status["server"] = util::JsonValue(std::move(server));
+  if (activity) {
+    const HostActivity::Figures sampled = host_activity_.Sample();
+    util::JsonObject host;
+    if (sampled.cpus > 0) {
+      host["cpus"] = util::JsonValue(static_cast<std::int64_t>(sampled.cpus));
+    }
+    if (sampled.cpu_permille >= 0) {
+      host["cpu_permille"] = util::JsonValue(static_cast<std::int64_t>(sampled.cpu_permille));
+    }
+    if (sampled.memory.total_bytes > 0) {
+      host["memory_total"] = util::JsonValue(sampled.memory.total_bytes);
+      host["memory_available"] = util::JsonValue(sampled.memory.available_bytes);
+    }
+    status["host"] = util::JsonValue(std::move(host));
+  }
 
   util::JsonArray terminal_rows;
   terminal_rows.reserve(terminals.size());
@@ -718,6 +733,9 @@ util::JsonValue RemoteServer::StatusJson(bool activity) {
       };
       entry["disk_free"] = bytes(disk.f_bavail);
       entry["disk_total"] = bytes(disk.f_blocks);
+      if (activity) {
+        entry["disk_mount"] = util::JsonValue(HostActivity::MountPoint(workspace.root));
+      }
     }
     if (workspace.tree) {
       entry["files"] = util::JsonValue(static_cast<std::int64_t>(workspace.tree->tree.manifest_files()));

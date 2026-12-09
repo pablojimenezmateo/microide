@@ -182,7 +182,7 @@ for what is actually measured, and what is not.
   header, a generated file in an ignored build directory) opens read-only from the host
 - **Working with agents on the host**: `Remote: File History…` lists every version of the
   active file the host replaced (the mirror keeps them, at no extra disk) and opens one against
-  the file as it is now; each workspace row of the Host view shows the host's free disk space;
+  the file as it is now; the Host view shows the host's CPU, memory and free disk space as meters;
   and the files open in a project follow you between machines — a machine that connects is
   offered, once, the files another one left open (`remote.roam_session`), and opens them beside
   its own tabs. A review moves with you too: the files and hunks you marked reviewed and the

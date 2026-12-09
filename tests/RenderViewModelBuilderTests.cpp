@@ -20,6 +20,7 @@
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/PreparedFrameState.h"
+#include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 #include "util/StringUtil.h"
 #include "workspace/WorkspaceUiText.h"
@@ -1994,7 +1995,145 @@ void TestAGitPanelLaysOutNothingBelowItsSidebar() {
   }
 }
 
+void TestASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 120);
+  render::Theme theme{};
+  theme.surface_background = SDL_Color{10, 10, 10, 255};
+  theme.row_highlight = SDL_Color{30, 30, 30, 255};
+  theme.border = SDL_Color{90, 90, 90, 255};
+  theme.diff_added = SDL_Color{0, 200, 0, 255};
+  theme.diagnostic_warning = SDL_Color{220, 160, 0, 255};
+  theme.diagnostic_error = SDL_Color{230, 0, 0, 255};
+  theme.text_secondary = SDL_Color{200, 200, 200, 255};
+  theme.text_muted = SDL_Color{150, 150, 150, 255};
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer());
+
+  using Meter = workspace::SidebarRowMeter;
+  struct Row {
+    std::string label;
+    std::string detail;
+    std::optional<Meter> meter;
+  };
+  std::vector<Row> rows = {{"Memory", "36.2 / 61.4 GB", Meter{.permille = 590}},
+                           {std::string(80, 'w'), "75.5%   12 MB", std::nullopt}};
+  const SDL_FRect sidebar{0.0f, 0.0f, 300.0f, 120.0f};
+  workspace::ScrollableListLayout list;
+  list.list_rect = SDL_FRect{10.0f, 20.0f, 280.0f, 80.0f};
+  list.row_x = 10.0f;
+  list.row_y = 20.0f;
+  list.row_width = 280.0f;
+  list.row_step = 20.0f;
+  list.row_height = 18.0f;
+  list.visible_units = 4.0f;
+  list.visible_rows = 4;
+
+  workspace::PreparedFrameState frame;
+  std::vector<SDL_FRect> damaged;
+  const auto prepare = [&] {
+    damaged.clear();
+    workspace::SidebarListInputs inputs;
+    inputs.renderer = canvas.renderer();
+    inputs.visible = true;
+    inputs.sidebar = sidebar;
+    inputs.list = list;
+    inputs.row_count = rows.size();
+    inputs.selected_index = rows.size();
+    inputs.row_at = [&](std::size_t i) {
+      return workspace::SidebarListRow{
+          .primary = rows[i].label, .secondary = rows[i].detail, .depth = 1, .trailing = true, .meter = rows[i].meter};
+    };
+    inputs.theme = &theme;
+    inputs.text_renderer = &text;
+    inputs.pointer_over = [](const SDL_FRect&) { return false; };
+    inputs.damage = [&](const SDL_FRect& rect) { damaged.push_back(rect); };
+    workspace::PrepareSidebarListFrame(frame, inputs);
+  };
+  const auto count = [&](SDL_Color color, const SDL_FRect& within) {
+    SDL_FlushRenderer(canvas.renderer());
+    SDL_Surface* surface = canvas.surface();
+    const SDL_PixelFormatDetails* format = SDL_GetPixelFormatDetails(surface->format);
+    std::size_t found = 0;
+    for (int y = static_cast<int>(within.y); y < static_cast<int>(within.y + within.h); ++y) {
+      for (int x = static_cast<int>(within.x); x < static_cast<int>(within.x + within.w); ++x) {
+        Uint8 r = 0;
+        Uint8 g = 0;
+        Uint8 b = 0;
+        const Uint32 pixel = *reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(surface->pixels) +
+                                                               y * surface->pitch + x * 4);
+        SDL_GetRGB(pixel, format, nullptr, &r, &g, &b);
+        found += r == color.r && g == color.g && b == color.b ? 1 : 0;
+      }
+    }
+    return found;
+  };
+  const bool was = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  const auto paint = [&] {
+    workspace::detail::FillRect(canvas.renderer(), sidebar, theme.surface_background);
+    workspace::PaintSidebarList(canvas.renderer(), frame, theme, text);
+  };
+
+  prepare();
+  prepare();
+  Expect(damaged.empty(), "a settled list derives no damage");
+  const SDL_FRect meter_row = frame.sidebar_list.rows[0].rect;
+  const SDL_FRect long_row = frame.sidebar_list.rows[1].rect;
+  paint();
+  const std::size_t filled = count(theme.diff_added, meter_row);
+  Expect(filled > 0 && count(theme.diff_added, long_row) == 0,
+         "the meter's fill is drawn green in its row, and only there");
+#if MICROIDE_HAS_SDL3_TTF
+  const SDL_FRect right_end{long_row.x + long_row.w - 40.0f, long_row.y, 34.0f, long_row.h};
+  Expect(count(theme.surface_background, right_end) < static_cast<std::size_t>(right_end.w * right_end.h),
+         "a label too long for the row gives way to the detail at the right edge");
+#endif
+
+  rows[0].meter = Meter{.permille = 900};
+  prepare();
+  Expect(damaged.size() == 1 && damaged.front().y == meter_row.y && damaged.front().h == meter_row.h,
+         "a meter that moved damages its own row: " + std::to_string(damaged.size()));
+  paint();
+  Expect(count(theme.diff_added, meter_row) > filled, "and its fill grew");
+
+  rows[0].meter = Meter{.permille = 900, .level = Meter::Level::High};
+  prepare();
+  Expect(damaged.size() == 1, "a level that rose damages the row");
+  paint();
+  Expect(count(theme.diff_added, meter_row) == 0 && count(theme.diagnostic_warning, meter_row) > filled,
+         "and is drawn yellow");
+
+  rows[0].meter = Meter{.permille = 900, .level = Meter::Level::Critical};
+  prepare();
+  Expect(damaged.size() == 1, "and again when it is critical");
+  paint();
+  Expect(count(theme.diagnostic_warning, meter_row) == 0 && count(theme.diagnostic_error, meter_row) > filled,
+         "drawn red");
+
+  rows[0].meter.reset();
+  prepare();
+  Expect(damaged.size() == 1, "a figure that stopped being reported damages the row");
+  paint();
+  Expect(count(theme.diagnostic_error, meter_row) == 0, "and leaves no bar");
+
+  rows[0].meter = Meter{.permille = 500};
+  list.row_width = 150.0f;
+  prepare();
+  paint();
+  Expect(count(theme.diff_added, frame.sidebar_list.rows[0].rect) == 0,
+         "a row with no room between its label and its figure draws no stub of a bar");
+
+  const std::vector<render::PaintOverrun> overruns = render::TakePaintOverruns();
+  render::SetPaintOverrunRecording(was);
+  Expect(overruns.empty(), "no row drew outside itself" +
+                               (overruns.empty() ? std::string() : ": " + overruns.front().element));
+}
+
 void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RenderViewModelBuilder/ASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole",
+          TestASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole);
   AddTest(tests, "RenderViewModelBuilder/AGitPanelLaysOutNothingBelowItsSidebar", TestAGitPanelLaysOutNothingBelowItsSidebar);
   AddTest(tests, "RenderViewModelBuilder/WindowTitleIsValidUtf8ForAnyFileName",
           TestWindowTitleIsValidUtf8ForAnyFileName);

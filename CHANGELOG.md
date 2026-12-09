@@ -37,6 +37,19 @@ project (see [README](README.md)); versions track meaningful shipped work.
   (protocol 7, and the oldest it accepts is 7), which ends the terminals and
   processes it was running. A host terminal's updates carry the Agents view's
   program status, which a protocol 6 server does not send.
+- **Remote: the Host view shows how the host is doing.** `Remote: Show Status`
+  now opens with the host's CPU, memory and disk as meters under its connection
+  state, each with the host's total (`31.3 / 61.0 GB`, `858 / 935 GB`) and a
+  plain bar that is green, yellow when getting full and red when critical, as
+  in `htop`; and every row's CPU and memory sit in two right-aligned columns
+  that are never cut off; rows say
+  only what is unusual (`no tab`, `kept 12 min`, `no client`). It used to list
+  only what microide runs there, in rows too long for the sidebar.
+  `microide-server status` prints the host's figures on a second line. An older
+  host server shows the view without the meters until it is replaced.
+- **Remote: a project tab's tooltip says how its connection is**, under the
+  `host:/path`: `connected · server 3.0.1 · synced 5125 files`, or `not
+  connected` with the reason. Tooltips with several lines show them as lines.
 - **A maximized panel takes the editor's room, not the window.** `Maximize
   Panel` (Ctrl+Shift+J) used to cover the sidebar and the status bar and
   restored itself when the sidebar took the keyboard. The sidebar, the debug

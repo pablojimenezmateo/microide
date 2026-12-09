@@ -19,6 +19,7 @@
 #include "server/GitStatusSampler.h"
 #include "server/ListenerOwners.h"
 #include "server/PeriodicSampler.h"
+#include "server/HostActivity.h"
 #include "server/ProcessActivity.h"
 #include "server/RecentObjects.h"
 #include "server/ProcessTable.h"
@@ -174,6 +175,7 @@ class RemoteServer {
   std::unique_ptr<PeriodicSampler> port_sampler_;
   const std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
   ProcessActivity activity_;
+  HostActivity host_activity_;
   std::mutex activity_mutex_;
   std::set<std::uint64_t> activity_subscribers_;
   std::unique_ptr<PeriodicSampler> activity_sampler_;

@@ -197,6 +197,7 @@ constexpr std::int64_t kMaxCount = std::int64_t{1} << 40;
 constexpr std::int64_t kMaxPid = 1 << 30;
 constexpr std::size_t kMaxListedArgs = 64;
 constexpr std::size_t kMaxListedArgBytes = 4096;
+constexpr std::int64_t kMaxBytes = std::int64_t{1} << 60;
 
 std::optional<std::int64_t> ReadCount(const util::JsonValue& value, std::int64_t max = kMaxCount) {
   if (!value.IsInt() || value.AsInt() < 0 || value.AsInt() > max) {
@@ -280,6 +281,21 @@ ServerStatus ServerStatusFromJson(const util::JsonValue& json) {
     status.activity_subscribers =
         static_cast<std::size_t>(ReadCount(server["activity_subscribers"], kMaxClients).value_or(0));
   }
+  if (const util::JsonValue& host = json["host"]; host.IsObject()) {
+    constexpr std::int64_t kMaxCpus = 65536;
+    if (const std::optional<std::int64_t> cpus = ReadCount(host["cpus"], kMaxCpus); cpus.value_or(0) > 0) {
+      status.host.cpus = static_cast<int>(*cpus);
+    }
+    if (const std::optional<std::int64_t> cpu = ReadCount(host["cpu_permille"], 1000)) {
+      status.host.cpu_permille = static_cast<std::int32_t>(*cpu);
+    }
+    const std::optional<std::int64_t> total = ReadCount(host["memory_total"], kMaxBytes);
+    const std::optional<std::int64_t> available = ReadCount(host["memory_available"], kMaxBytes);
+    if (total.value_or(0) > 0 && available.has_value() && *available <= *total) {
+      status.host.memory_total = total;
+      status.host.memory_available = available;
+    }
+  }
   if (const util::JsonValue& workspaces = json["workspaces"]; workspaces.IsArray()) {
     for (const util::JsonValue& row : workspaces.AsArray()) {
       if (status.workspaces.size() >= kMaxListedWorkspaces) {
@@ -304,8 +320,9 @@ ServerStatus ServerStatusFromJson(const util::JsonValue& json) {
                                watch.AsString() == "none")) {
         workspace.watch = watch.AsString();
       }
-      workspace.disk_free = ReadCount(row["disk_free"], std::int64_t{1} << 60);
-      workspace.disk_total = ReadCount(row["disk_total"], std::int64_t{1} << 60);
+      workspace.disk_free = ReadCount(row["disk_free"], kMaxBytes);
+      workspace.disk_total = ReadCount(row["disk_total"], kMaxBytes);
+      workspace.disk_mount = ReadPath(row["disk_mount"]);
       status.workspaces.push_back(std::move(workspace));
     }
   }

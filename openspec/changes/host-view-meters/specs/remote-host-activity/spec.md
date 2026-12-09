@@ -1,0 +1,98 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: The server reports the host's own figures
+When asked with `activity`, or in a subscription push, `server/status` SHALL also carry the host's online CPU count, its CPU share over all CPUs since the previous sample, its total and available memory, and per workspace the mount point of its filesystem. A reply not asked for activity SHALL carry none of these and SHALL read neither `/proc/stat` nor `/proc/meminfo`. `microide-server status` SHALL print the host's figures on a line of their own.
+
+#### Scenario: A busy host
+- **WHEN** a client is subscribed to activity on a 16-CPU host where a build keeps four CPUs busy
+- **THEN** the second push reports 16 CPUs and a CPU share near a quarter, with the memory in use
+
+#### Scenario: A status nobody asked activity of
+- **WHEN** a client asks for `server/status` without `activity`
+- **THEN** the reply has no host figures and no mount points
+
+### Requirement: The host's figures are decoded as untrusted
+The host's figures and mount points SHALL be additive to the protocol, and the client SHALL treat a CPU count, CPU share or memory figure that is missing, malformed or out of range, and an available memory above the total, as not reported.
+
+#### Scenario: A hostile host block
+- **WHEN** a reply's host block claims more available memory than total, or a CPU share above all of its CPUs
+- **THEN** the client shows no memory figure, or no CPU share, and keeps the rest
+
+### Requirement: The Host view shows the host's figures as meters
+The Host view SHALL show, under a row naming the host and its connection state, a CPU meter (share of all CPUs, with the CPU count), a Memory meter (used of total) and one Disk meter per distinct filesystem its workspaces are on (used of total; named by mount point when there are several), then the server's row. A figure the server does not report SHALL have no meter row.
+
+#### Scenario: The host at a glance
+- **WHEN** the Host view is shown for a connected host with one workspace
+- **THEN** it lists the host with `connected`, then CPU, Memory and Disk rows each with a bar and its figure, then the server, Workspaces, Terminals and Processes
+
+#### Scenario: Two filesystems
+- **WHEN** the host's workspaces are on `/` and on `/data`
+- **THEN** the view shows `Disk /` and `Disk /data`, each with its own used and total space
+
+### Requirement: A meter's colour says how close to full it is
+A Host view meter SHALL be filled in one flat colour: green in the normal case, yellow when it is getting high, red when it is critical. CPU SHALL be high from three fifths busy and critical from nine tenths; memory high with under a quarter available and critical with under a tenth; a disk high with under a fifth free and critical under the low-disk rule.
+
+#### Scenario: An idle host
+- **WHEN** the host is 8 % busy with half its memory in use
+- **THEN** the CPU and Memory meters are green
+
+#### Scenario: Memory running out
+- **WHEN** the host reports less than a tenth of its memory available
+- **THEN** the Memory meter is red
+
+#### Scenario: A disk filling up
+- **WHEN** a workspace's filesystem has 77 GB free of 935 GB
+- **THEN** its Disk meter is yellow, and red once it is under the low-disk rule
+
+### Requirement: A Host view row's figures are never cut off
+Every Host view row's CPU share and memory SHALL be drawn right-aligned at the row's right edge in fixed columns and SHALL NOT be truncated in favour of the row's label; the label SHALL be truncated instead. A push SHALL repaint only the rows whose text or meter changed.
+
+#### Scenario: A narrow sidebar
+- **WHEN** the sidebar is too narrow for a terminal row's label and its figures
+- **THEN** the label ends in an ellipsis and the CPU share and memory are shown whole
+
+#### Scenario: One figure moves
+- **WHEN** a push changes only one terminal's CPU share
+- **THEN** that terminal's row, its group's totals and no other row are repainted
+
+## MODIFIED Requirements
+
+### Requirement: The server accounts for everything it runs
+`server/status` SHALL report, in addition to what it reports today and to the terminal listing, per workspace its attached clients, open terminals, live processes, manifest file count, hashed file count, watch mode and the free and total bytes of the filesystem its root is on (one `statvfs` per workspace per reply, not `/proc`); per terminal its shell pid and scrollback line count; per process its handle, workspace root, argv (bounded at spawn), pid, current directory, whether it is kept past a detach and since when, exited flag and buffered output bytes. When asked with `activity`, or in a subscription push, the reply SHALL also carry the server's uptime, resident memory and CPU share, and per terminal and per process the resident memory and CPU share of the pid and every process under it, from one `/proc` sample; CPU share SHALL be the difference between this sample and the previous one for that pid, reported as not available on the first sample. The server SHALL sample only for a request that asks for activity or while at least one connection is subscribed to `activity/subscribe`, pushing `activity/changed` to subscribers on a fixed cadence and stopping with the last unsubscribe or connection close; an unsubscribed, unasked server SHALL read `/proc` not at all. Every added field SHALL be additive to the protocol, and the client SHALL decode each as untrusted, treating a missing or malformed field as not reported.
+
+#### Scenario: A build under a host terminal is attributed to it
+- **WHEN** a host terminal's shell runs `make -j8` and a client is subscribed to activity
+- **THEN** the second push lists that terminal with a CPU share near the cores the build is using and a resident size that includes the compilers, and the terminal's row names the terminal, not the compilers
+
+#### Scenario: A filling disk is visible
+- **WHEN** the filesystem a workspace is on has less free space than a tenth of its size or 10 GB, whichever is less
+- **THEN** that filesystem's Disk meter in the Host view is red, the workspace's row in `microide-server status` reads `low disk:` before the free figure, and a server that reports no figure shows none
+
+#### Scenario: An idle server does no accounting
+- **WHEN** no client is subscribed and none asks for activity for an hour
+- **THEN** the server reads `/proc` zero times in that hour
+
+#### Scenario: The last subscriber stops the sampling
+- **WHEN** the only subscribed client unsubscribes, or its connection closes
+- **THEN** no further push is sent and the sampler stops
+
+### Requirement: A Host view shows a connected host's activity and acts on it
+The sidebar SHALL offer a contextual view `Host`, present while a host is connected and reached from `Remote: Show Status`, listing that host's meters and server under the host's own row, and its Workspaces, Terminals and Processes as groups with one row per item, each row carrying its figures (CPU share and memory) and what is unusual about it (no tab, exited, kept and for how long, no client) precomposed once per push. Showing the view SHALL subscribe to the host's activity and hiding it SHALL unsubscribe, so a hidden view causes no requests and no pushes. Enter on a terminal row SHALL focus the terminal tab holding that handle, or attach the terminal in a new tab when none does; Delete on a terminal or process row SHALL end it after confirmation when it is running, and SHALL instead report a terminal that another client holds; the Server row SHALL offer Stop Host Server. These actions SHALL be `ActionId`s reachable from the palette and the control channel, the terminal ones being the attach and close actions the reattach row already uses. `Remote: Show Status` SHALL open this view; the status bar's remote segment keeps opening the Remote menu; the headless control channel SHALL keep a text answer that includes the host's totals. An older server that reports none of the figures SHALL leave the view showing the host's row with its connection state, the server, workspaces and terminals it has with no figures and no meters, and Processes marked as not reported.
+
+#### Scenario: A forgotten watch is found and ended
+- **WHEN** a user opens the Host view on a host where a terminal closed weeks ago still runs `watch date`
+- **THEN** the Terminals group lists it as `watch` with no tab and a non-zero CPU share, Enter attaches it in a new tab, and Delete with confirmation ends it so the host's `pgrep watch` finds nothing
+
+#### Scenario: A kept language server is visible with its age
+- **WHEN** a remote project's `clangd` is kept after a disconnect and the user reconnects and opens the view
+- **THEN** the Processes group lists `clangd` as kept with the time since the detach and its memory
+
+#### Scenario: No cost while hidden
+- **WHEN** the view is hidden for five seconds
+- **THEN** no activity request or push crosses the wire in that time
+
+#### Scenario: An older server
+- **WHEN** the host runs a server that reports no activity fields and does not know `activity/subscribe`
+- **THEN** the view shows the connection, the server, workspaces and terminals it has with no figures, Processes as not reported, and no error

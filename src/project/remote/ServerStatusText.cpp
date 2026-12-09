@@ -17,6 +17,27 @@ void Pad(std::string& line, std::size_t column) {
 
 }
 
+std::size_t DisplayColumns(std::string_view text) {
+  return static_cast<std::size_t>(
+      std::count_if(text.begin(), text.end(), [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+}
+
+std::string PadLeft(std::string text, std::size_t columns) {
+  const std::size_t width = DisplayColumns(text);
+  if (width < columns) {
+    text.insert(0, columns - width, ' ');
+  }
+  return text;
+}
+
+std::string PadRight(std::string text, std::size_t columns) {
+  const std::size_t width = DisplayColumns(text);
+  if (width < columns) {
+    text.append(columns - width, ' ');
+  }
+  return text;
+}
+
 std::string FormatCount(std::size_t n, std::string_view one, std::string_view many) {
   return std::to_string(n) + " " + std::string(n == 1 ? one : many);
 }
@@ -26,7 +47,7 @@ std::string FormatCpuShare(std::optional<std::int32_t> permille) {
     return std::string(kNotReported);
   }
   char text[32];
-  std::snprintf(text, sizeof(text), "%.1f%%", static_cast<double>(*permille) / 10.0);
+  std::snprintf(text, sizeof(text), *permille < 1000 ? "%.1f%%" : "%.0f%%", static_cast<double>(*permille) / 10.0);
   return text;
 }
 
@@ -44,6 +65,27 @@ std::string FormatBytes(std::optional<std::int64_t> bytes) {
   } else {
     std::snprintf(text, sizeof(text), "%.0f KB", value / kKilo);
   }
+  return text;
+}
+
+std::string FormatBytesOf(std::int64_t used, std::int64_t total) {
+  constexpr double kKilo = 1024.0;
+  struct Unit {
+    double bytes;
+    const char* name;
+  };
+  constexpr Unit kUnits[] = {{kKilo * kKilo * kKilo * kKilo, "TB"}, {kKilo * kKilo * kKilo, "GB"}, {kKilo * kKilo, "MB"}};
+  const Unit* unit = &kUnits[2];
+  for (const Unit& candidate : kUnits) {
+    if (static_cast<double>(total) >= candidate.bytes) {
+      unit = &candidate;
+      break;
+    }
+  }
+  const double whole = static_cast<double>(total) / unit->bytes;
+  char text[64];
+  std::snprintf(text, sizeof(text), whole < 100.0 ? "%.1f / %.1f %s" : "%.0f / %.0f %s",
+                static_cast<double>(used) / unit->bytes, whole, unit->name);
   return text;
 }
 
@@ -143,6 +185,80 @@ std::string FormatFigures(const ActivityFigures& figures) {
   return FormatCpuShare(figures.cpu_permille) + std::string(kFieldSeparator) + FormatBytes(figures.rss_bytes);
 }
 
+std::string FormatFigureColumns(const ActivityFigures& figures) {
+  if (!figures.cpu_permille.has_value() && !figures.rss_bytes.has_value()) {
+    return {};
+  }
+  constexpr std::size_t kCpuColumns = 5;
+  constexpr std::size_t kMemoryColumns = 7;
+  return PadLeft(FormatCpuShare(figures.cpu_permille), kCpuColumns) + " " +
+         PadLeft(FormatBytes(figures.rss_bytes), kMemoryColumns);
+}
+
+std::string FormatHostCpu(const ServerHost& host) {
+  std::string out;
+  if (host.cpu_permille.has_value()) {
+    out = std::to_string((*host.cpu_permille + 5) / 10) + "%";
+  }
+  if (host.cpus.has_value()) {
+    out += (out.empty() ? std::string() : std::string(kFieldSeparator)) +
+           FormatCount(static_cast<std::size_t>(*host.cpus), "core", "cores");
+  }
+  return out;
+}
+
+std::string FormatHostFigures(const ServerHost& host) {
+  std::string out = FormatHostCpu(host);
+  if (!out.empty()) {
+    out.insert(0, "CPU ");
+  }
+  if (host.memory_total.has_value() && host.memory_available.has_value()) {
+    out += (out.empty() ? std::string() : std::string(kFieldSeparator)) + "memory " +
+           FormatBytesOf(*host.memory_total - *host.memory_available, *host.memory_total);
+  }
+  return out;
+}
+
+Pressure CpuPressure(const ServerHost& host) {
+  constexpr std::int32_t kHighPermille = 600;
+  constexpr std::int32_t kCriticalPermille = 900;
+  const std::int32_t share = host.cpu_permille.value_or(0);
+  return share >= kCriticalPermille ? Pressure::Critical : share >= kHighPermille ? Pressure::High : Pressure::Normal;
+}
+
+Pressure MemoryPressure(const ServerHost& host) {
+  if (!host.memory_total.has_value() || !host.memory_available.has_value()) {
+    return Pressure::Normal;
+  }
+  return *host.memory_available < *host.memory_total / 10  ? Pressure::Critical
+         : *host.memory_available < *host.memory_total / 4 ? Pressure::High
+                                                           : Pressure::Normal;
+}
+
+Pressure DiskPressure(const ServerWorkspace& workspace) {
+  if (DiskIsLow(workspace)) {
+    return Pressure::Critical;
+  }
+  return workspace.disk_free.has_value() && *workspace.disk_free < workspace.disk_total.value_or(0) / 5
+             ? Pressure::High
+             : Pressure::Normal;
+}
+
+std::vector<const ServerWorkspace*> DistinctDisks(const ServerStatus& status) {
+  std::vector<const ServerWorkspace*> disks;
+  for (const ServerWorkspace& workspace : status.workspaces) {
+    if (!workspace.disk_free.has_value() || workspace.disk_total.value_or(0) <= 0 ||
+        *workspace.disk_free > *workspace.disk_total) {
+      continue;
+    }
+    if (std::none_of(disks.begin(), disks.end(),
+                     [&](const ServerWorkspace* seen) { return seen->disk_mount == workspace.disk_mount; })) {
+      disks.push_back(&workspace);
+    }
+  }
+  return disks;
+}
+
 std::vector<std::string> StatusRoots(const ServerStatus& status) {
   std::vector<std::string> roots;
   const auto add = [&](const std::string& root) {
@@ -179,6 +295,9 @@ std::string FormatServerStatusTable(const ServerStatus& status) {
   }
   out += std::string(kFieldSeparator) + FormatFigures(status.server);
   out += "\n";
+  if (const std::string host = FormatHostFigures(status.host); !host.empty()) {
+    out += "host" + std::string(kFieldSeparator) + host + "\n";
+  }
   const std::vector<std::string> roots = StatusRoots(status);
   if (roots.empty()) {
     out += "  nothing open\n";

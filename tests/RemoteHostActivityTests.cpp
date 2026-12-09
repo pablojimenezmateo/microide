@@ -9,6 +9,7 @@
 #include "project/remote/RemoteServerPaths.h"
 #include "project/remote/RemoteTerminalChannel.h"
 #include "project/remote/ServerStatusText.h"
+#include "server/HostActivity.h"
 #include "server/ProcessActivity.h"
 #include "terminal/TerminalSession.h"
 #include "util/JsonValue.h"
@@ -26,6 +27,7 @@
 #include <vector>
 
 #include <csignal>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -33,6 +35,7 @@ namespace microide::tests {
 namespace {
 
 namespace remote = project::remote;
+using server::HostActivity;
 using server::ProcessActivity;
 using terminal::TerminalSession;
 
@@ -103,6 +106,63 @@ void TestMeasureSumsSubtreesAndTakesDeltas() {
   std::vector<Stat> loop = {{.pid = 30, .ppid = 31, .rss_pages = 1}, {.pid = 31, .ppid = 30, .rss_pages = 1}};
   Expect(activity.Measure(loop, std::vector<ProcessActivity::Root>{{.pid = 30}}, t0, 100, 4096)[0].rss_bytes == 2 * 4096,
          "each process counted once");
+}
+
+void TestHostFiguresComeFromProcStatAndMeminfo() {
+  const std::optional<HostActivity::CpuTimes> times =
+      HostActivity::ParseCpuTimes("cpu  100 20 30 800 40 5 5 0 7 9\ncpu0 1 2 3 4 5 6 7 8 9 10\n");
+  Expect(times.has_value() && times->total == 1000 && times->busy == 160,
+         "idle and iowait are not busy; guest time is already in user");
+  Expect(HostActivity::ParseCpuTimes("cpu  1 2 3 4\n").has_value(), "an old kernel's four columns");
+  Expect(!HostActivity::ParseCpuTimes("").has_value() && !HostActivity::ParseCpuTimes("cpu0 1 2 3 4\n").has_value() &&
+             !HostActivity::ParseCpuTimes("cpu  1 2 3\n").has_value() &&
+             !HostActivity::ParseCpuTimes("cpu  1 x 3 4\n").has_value() &&
+             !HostActivity::ParseCpuTimes("cpu  1 -2 3 4\n").has_value(),
+         "nothing read, a per-CPU line, no idle column or a column that is not a count");
+
+  HostActivity activity;
+  Expect(activity.Measure(HostActivity::CpuTimes{.busy = 100, .total = 1000}) == -1, "no share on the first sample");
+  Expect(activity.Measure(HostActivity::CpuTimes{.busy = 150, .total = 1200}) == 250, "a quarter of every CPU");
+  Expect(activity.Measure(HostActivity::CpuTimes{.busy = 350, .total = 1400}) == 1000, "all of them");
+  Expect(activity.Measure(HostActivity::CpuTimes{.busy = 350, .total = 1400}) == -1, "no time passed: not reported");
+  Expect(activity.Measure(std::nullopt) == -1 &&
+             activity.Measure(HostActivity::CpuTimes{.busy = 400, .total = 1500}) == -1,
+         "a sample that could not be read leaves nothing to compare the next with");
+  Expect(activity.Measure(HostActivity::CpuTimes{.busy = 300, .total = 1600}) == -1,
+         "counters that stepped back are not a share");
+
+  const HostActivity::Memory memory = HostActivity::ParseMemory(
+      "MemTotal:       16000000 kB\nMemFree:          100000 kB\nMemAvailable:    4000000 kB\nBuffers: 1 kB\n");
+  Expect(memory.total_bytes == std::int64_t{16000000} * 1024 && memory.available_bytes == std::int64_t{4000000} * 1024,
+         "total and available, in bytes");
+  Expect(HostActivity::ParseMemory("MemTotal: 16000000 kB\n").total_bytes == -1 &&
+             HostActivity::ParseMemory("MemTotal: 1000 kB\nMemAvailable: 2000 kB\n").total_bytes == -1 &&
+             HostActivity::ParseMemory("MemTotal: lots kB\nMemAvailable: 1 kB\n").total_bytes == -1 &&
+             HostActivity::ParseMemory("MemTotal: 1000 pages\nMemAvailable: 1 kB\n").total_bytes == -1,
+         "one figure without the other, more available than there is, or another unit: not reported");
+
+  const HostActivity::Figures live = activity.Sample();
+  Expect(live.cpus > 0 && live.memory.total_bytes > 0 && live.memory.available_bytes > 0,
+         "this machine's CPUs and memory");
+
+  TemporaryDirectory scratch;
+  const std::filesystem::path deep = scratch.path() / "a" / "b";
+  std::filesystem::create_directories(deep);
+  const std::string mount = HostActivity::MountPoint(deep.string());
+  struct stat at_mount {};
+  struct stat at_deep {};
+  Expect(!mount.empty() && deep.string().starts_with(mount) && ::stat(mount.c_str(), &at_mount) == 0 &&
+             ::stat(deep.c_str(), &at_deep) == 0 && at_mount.st_dev == at_deep.st_dev,
+         "a mount point above the directory, on its filesystem: " + mount);
+  if (mount != "/") {
+    struct stat above {};
+    Expect(::stat(std::filesystem::path(mount).parent_path().c_str(), &above) == 0 && above.st_dev != at_mount.st_dev,
+           "and the topmost such directory: " + mount);
+  }
+  Expect(HostActivity::MountPoint("/") == "/" && HostActivity::MountPoint("").empty() &&
+             HostActivity::MountPoint("relative").empty() &&
+             HostActivity::MountPoint((scratch.path() / "gone").string()).empty(),
+         "the root is its own; nothing for a path that is not there");
 }
 
 char ProcessState(pid_t pid) {
@@ -306,12 +366,24 @@ void TestStatusListsTerminalsAndProcessesAcrossRoots() {
   Expect(counted, "the workspace's counts come from the rows");
   Expect(status->uptime.has_value() && status->pid.has_value() && !status->server.rss_bytes.has_value(),
          "the server's uptime, and no figures");
+  Expect(status->host == remote::ServerHost{} && !status->workspaces.empty() &&
+             status->workspaces.front().disk_total.value_or(0) > 0 && status->workspaces.front().disk_mount.empty(),
+         "no host figures and no mount point without `activity`; the disk's size is always there");
 
   (void)observer->Status(&error, true);
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   status = observer->Status(&error, true);
   Expect(status.has_value() && status->server.rss_bytes.value_or(0) > 0 && status->server.cpu_permille.has_value(),
          "the server's own memory and share");
+  Expect(status->host.cpus.value_or(0) > 0 && status->host.cpu_permille.has_value() &&
+             status->host.memory_total.value_or(0) > 0 && status->host.memory_available.has_value(),
+         "the host's CPUs, their share since the previous sample, and its memory");
+  for (const remote::ServerWorkspace& workspace : status->workspaces) {
+    Expect(!workspace.disk_mount.empty() && workspace.root.starts_with(workspace.disk_mount),
+           "each workspace's filesystem is named by its mount point: " + workspace.root + " on '" +
+               workspace.disk_mount + "'");
+  }
+  Expect(remote::DistinctDisks(*status).size() == 1, "two workspaces on one filesystem are one disk");
   for (const remote::ServerProcess& process : status->processes.value_or(std::vector<remote::ServerProcess>{})) {
     if (process.handle == kept_handle) {
       Expect(process.figures.rss_bytes.value_or(0) > 0 && process.figures.cpu_permille.has_value(),
@@ -446,11 +518,72 @@ void TestDecoderTrustsNoActivityField() {
   Expect(!odd.pid.has_value() && !odd.figures.rss_bytes.has_value() && !odd.figures.cpu_permille.has_value(),
          "an absurd pid, a negative size and a non-integer share read as not reported");
   Expect(!Parse(R"({"processes": 3})").processes.has_value(), "an older server's count is not a listing");
+
+  const remote::ServerHost host = Parse(R"({"host": {"cpus": 16, "cpu_permille": 230,
+      "memory_total": 64000000000, "memory_available": 16000000000}})").host;
+  Expect(host.cpus == 16 && host.cpu_permille == 230 && host.memory_total == 64000000000 &&
+             host.memory_available == 16000000000,
+         "the host's figures");
+  const remote::ServerHost hostile = Parse(R"({"host": {"cpus": 0, "cpu_permille": 1001,
+      "memory_total": 1000, "memory_available": 2000}})").host;
+  Expect(hostile == remote::ServerHost{},
+         "no CPUs, a share over the whole machine and more memory available than there is read as not reported");
+  Expect(Parse(R"({"host": {"memory_total": 1000}})").host == remote::ServerHost{} &&
+             Parse(R"({"host": [16]})").host == remote::ServerHost{} && Parse("{}").host == remote::ServerHost{},
+         "half a memory figure, a mistyped block or an older server's none");
+  const remote::ServerStatus mounted = Parse(R"({"workspaces": [
+      {"root": "/srv/p", "clients": 1, "disk_free": 10, "disk_total": 100, "disk_mount": "/srv"},
+      {"root": "/srv/q", "clients": 1, "disk_free": 12, "disk_total": 100, "disk_mount": "/srv"},
+      {"root": "/data/r", "clients": 1, "disk_free": 50, "disk_total": 200, "disk_mount": "/data"},
+      {"root": "/odd", "clients": 1, "disk_free": 300, "disk_total": 200, "disk_mount": "/odd"},
+      {"root": "/none", "clients": 1, "disk_mount": 7}]})");
+  const std::vector<const remote::ServerWorkspace*> disks = remote::DistinctDisks(mounted);
+  Expect(disks.size() == 2 && disks[0]->root == "/srv/p" && disks[1]->disk_mount == "/data",
+         "one disk per mount point, in workspace order; a row with no sane size is none");
+  Expect(mounted.workspaces.back().disk_mount.empty(), "a mount point that is not text is not reported");
 }
 
 void TestStatusTableAndFigureWords() {
   Expect(remote::FormatCpuShare(std::nullopt) == remote::kNotReported, "not reported");
-  Expect(remote::FormatCpuShare(32) == "3.2%" && remote::FormatCpuShare(1500) == "150.0%", "per mille of a core");
+  Expect(remote::FormatCpuShare(32) == "3.2%" && remote::FormatCpuShare(999) == "99.9%" &&
+             remote::FormatCpuShare(1500) == "150%" && remote::FormatCpuShare(16000) == "1600%",
+         "per mille of a core, whole percents once it is more than one");
+  constexpr std::int64_t kGb = std::int64_t{1} << 30;
+  Expect(remote::FormatBytesOf(36 * kGb + kGb / 5, 61 * kGb + 2 * kGb / 5) == "36.2 / 61.4 GB" &&
+             remote::FormatBytesOf(858 * kGb, 935 * kGb) == "858 / 935 GB" &&
+             remote::FormatBytesOf(1536 * kGb, 2048 * kGb) == "1.5 / 2.0 TB" &&
+             remote::FormatBytesOf(std::int64_t{300} << 20, std::int64_t{900} << 20) == "300 / 900 MB",
+         "a used share in the whole's unit, with a decimal while it is short");
+  Expect(remote::FormatFigureColumns(remote::ActivityFigures{.rss_bytes = 12 << 20, .cpu_permille = 755}) ==
+                 "75.5%   12 MB" &&
+             remote::FormatFigureColumns(remote::ActivityFigures{.rss_bytes = std::int64_t{180} << 20}) ==
+                 "    \xe2\x80\xa6  180 MB" &&
+             remote::FormatFigureColumns(remote::ActivityFigures{}).empty(),
+         "figures in two right-aligned columns; a first sample's share is a placeholder, no figures are nothing");
+  Expect(remote::PadLeft("\xe2\x80\xa6", 3) == "  \xe2\x80\xa6" && remote::PadRight("a\xc2\xb7", 4) == "a\xc2\xb7  " &&
+             remote::PadLeft("wide", 2) == "wide",
+         "padding counts characters, not bytes");
+  const remote::ServerHost host{.cpus = 16, .cpu_permille = 234, .memory_total = 64 * kGb, .memory_available = 16 * kGb};
+  Expect(remote::FormatHostCpu(host) == "23% \xc2\xb7 16 cores" &&
+             remote::FormatHostCpu(remote::ServerHost{.cpus = 1}) == "1 core" &&
+             remote::FormatHostCpu(remote::ServerHost{}).empty(),
+         "the host's share of all its CPUs: " + remote::FormatHostCpu(host));
+  Expect(remote::FormatHostFigures(host) == "CPU 23% \xc2\xb7 16 cores \xc2\xb7 memory 48.0 / 64.0 GB" &&
+             remote::FormatHostFigures(remote::ServerHost{}).empty(),
+         "the host's line: " + remote::FormatHostFigures(host));
+  using remote::Pressure;
+  Expect(remote::CpuPressure(remote::ServerHost{.cpu_permille = 599}) == Pressure::Normal &&
+             remote::CpuPressure(remote::ServerHost{.cpu_permille = 600}) == Pressure::High &&
+             remote::CpuPressure(remote::ServerHost{.cpu_permille = 900}) == Pressure::Critical &&
+             remote::CpuPressure(remote::ServerHost{}) == Pressure::Normal,
+         "a host's CPU is high from three fifths busy and critical from nine tenths");
+  Expect(remote::MemoryPressure(host) == Pressure::Normal &&
+             remote::MemoryPressure(remote::ServerHost{.memory_total = 64 * kGb, .memory_available = 15 * kGb}) ==
+                 Pressure::High &&
+             remote::MemoryPressure(remote::ServerHost{.memory_total = 64 * kGb, .memory_available = 6 * kGb}) ==
+                 Pressure::Critical &&
+             remote::MemoryPressure(remote::ServerHost{}) == Pressure::Normal,
+         "under a tenth of the memory available is low");
   Expect(remote::FormatBytes(41 * 1024 * 1024) == "41 MB" && remote::FormatBytes(820 * 1024) == "820 KB" &&
              remote::FormatBytes(std::int64_t{3} << 30) == "3.0 GB",
          "bytes");
@@ -466,6 +599,7 @@ void TestStatusTableAndFigureWords() {
          "a terminal's place against its root");
   const remote::ServerStatus status = Parse(R"({
     "release": "2.1", "pid": 77, "server": {"uptime_ms": 7200000, "rss_bytes": 8388608, "cpu_permille": 4},
+    "host": {"cpus": 8, "cpu_permille": 120, "memory_total": 17179869184, "memory_available": 8589934592},
     "workspaces": [{"root": "/srv/p", "clients": 1, "terminals": 1, "processes": 1, "files": 1520, "watch": "native",
                     "disk_free": 227633266688, "disk_total": 1000000000000}],
     "terminals": [{"handle": 3, "root": "/srv/p", "cwd": "/srv/p/sub", "clients": 2, "pid": 4242,
@@ -477,6 +611,7 @@ void TestStatusTableAndFigureWords() {
   const std::string table = remote::FormatServerStatusTable(status);
   const std::string expected =
       "microide-server 2.1 \xc2\xb7 pid 77 \xc2\xb7 up 2 h \xc2\xb7 0.4% \xc2\xb7 8 MB\n"
+      "host \xc2\xb7 CPU 12% \xc2\xb7 8 cores \xc2\xb7 memory 8.0 / 16.0 GB\n"
       "\n"
       "/srv/p \xc2\xb7 1 client \xc2\xb7 1520 files \xc2\xb7 watch native \xc2\xb7 212.0 GB free\n"
       "    terminal #3 sub                         pid 4242    2 clients           3.2% \xc2\xb7 41 MB\n"
@@ -497,6 +632,14 @@ void TestStatusTableAndFigureWords() {
          "3 GB of a 20 GB disk is over a tenth of it");
   Expect(remote::DiskIsLow(disk(R"(, "disk_free": 1073741824, "disk_total": 21474836480)")),
          "1 GB of a 20 GB disk is not");
+  Expect(remote::DiskPressure(disk(R"(, "disk_free": 322122547200, "disk_total": 1003948441600)")) ==
+                 remote::Pressure::Normal &&
+             remote::DiskPressure(disk(R"(, "disk_free": 82463372083, "disk_total": 1003948441600)")) ==
+                 remote::Pressure::High &&
+             remote::DiskPressure(disk(R"(, "disk_free": 1073741824, "disk_total": 21474836480)")) ==
+                 remote::Pressure::Critical &&
+             remote::DiskPressure(disk("")) == remote::Pressure::Normal,
+         "a disk is high under a fifth free and critical when low");
   Expect(remote::FormatWorkspaceFigures(disk("")) == "1 client" &&
              remote::FormatWorkspaceFigures(disk(R"(, "disk_free": -5, "disk_total": "big")")) == "1 client",
          "an older server's row, or a hostile one, shows no disk figure");
@@ -508,6 +651,7 @@ void RegisterRemoteHostActivityTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostActivity/StatLineParsesAroundAHostileComm", TestStatLineParsesAroundAHostileComm);
   AddTest(tests, "RemoteHostActivity/MeasureSumsSubtreesAndTakesDeltas", TestMeasureSumsSubtreesAndTakesDeltas);
   AddTest(tests, "RemoteHostActivity/SampleSeesARealChildTree", TestSampleSeesARealChildTree);
+  AddTest(tests, "RemoteHostActivity/HostFiguresComeFromProcStatAndMeminfo", TestHostFiguresComeFromProcStatAndMeminfo);
   AddTest(tests, "RemoteHostActivity/StatusListsTerminalsAndProcessesAcrossRoots",
           TestStatusListsTerminalsAndProcessesAcrossRoots);
   AddTest(tests, "RemoteHostActivity/SubscriptionPushesOnlyWhileSubscribed",

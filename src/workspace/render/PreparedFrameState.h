@@ -87,6 +87,7 @@ struct DebugModeTabPaint {
 };
 
 using SidebarRowStatus = plugin::PluginHost::SidebarItem::Status;
+using SidebarRowMeter = plugin::PluginHost::SidebarItem::Meter;
 
 enum class GitPanelInk : std::uint8_t { Muted, Secondary, Primary, Error };
 enum class GitPanelTone : std::uint8_t { Neutral, Accent, Destructive };
@@ -734,6 +735,8 @@ struct PreparedFrameState {
     SidebarRowStatus status = SidebarRowStatus::None;
     bool dimmed = false;
     std::optional<editor::WelcomeStageState> remote_state;
+    bool trailing = false;
+    std::optional<SidebarRowMeter> meter;
     std::size_t primary_at = 0;
     std::size_t primary_length = 0;
     std::size_t secondary_at = 0;

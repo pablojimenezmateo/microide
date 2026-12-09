@@ -89,6 +89,7 @@ std::uint64_t WorkspaceTabStripChrome::ComputeProjectStripFingerprint() const {
                              : static_cast<std::uint64_t>(editor::WelcomeStageState::Active));
     }
     fingerprint = util::Fnv1aValue(fingerprint, remote_key);
+    fingerprint = util::Fnv1aValue(fingerprint, project != nullptr ? project->remote_status_revision : 0u);
   }
   return fingerprint;
 }

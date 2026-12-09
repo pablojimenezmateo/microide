@@ -25,6 +25,8 @@ struct SidebarListRow {
   SidebarRowStatus status = SidebarRowStatus::None;
   bool dimmed = false;
   std::optional<editor::WelcomeStageState> remote_state;
+  bool trailing = false;
+  std::optional<SidebarRowMeter> meter;
 };
 
 SDL_FRect SidebarPlaceholderBox(const SDL_FRect& sidebar, const ScrollableListLayout& list);

@@ -13,6 +13,7 @@
 #include "render/SurfacePrimitives.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "util/StringUtil.h"
 
 namespace microide::workspace {
 
@@ -73,8 +74,13 @@ struct CardPaint {
   void Tooltip(const render::TextRenderer& text_renderer, const render::Theme& theme, const SDL_FRect& card,
                std::string_view text) {
     Open(card, render::CardStyle::Tooltip);
-    Text(card.x + 8.0f, card.y + std::floor(std::max(0.0f, card.h - text_renderer.LineHeight()) * 0.5f),
-         theme.text_primary, text);
+    const float line_height = text_renderer.LineHeight();
+    const float lines = static_cast<float>(1 + std::count(text.begin(), text.end(), '\n'));
+    float y = card.y + std::floor(std::max(0.0f, card.h - line_height * lines) * 0.5f);
+    util::ForEachLine(text, [&](std::string_view line) {
+      Text(card.x + 8.0f, y, theme.text_primary, line);
+      y += line_height;
+    });
   }
   void FitOverlayToContents(const render::TextRenderer& text_renderer) {
     bool any = false;

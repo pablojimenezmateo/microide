@@ -16,6 +16,7 @@
 #include "util/StringUtil.h"
 #include "workspace/persistence/PersistenceService.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/WorkspaceUiText.h"
 
 namespace microide::workspace {
 
@@ -111,6 +112,20 @@ void HydrateProjectBaseColorFromConfig(ProjectWorkspaceState& state,
   if (!state.project_base_color.has_value()) {
     state.project_base_color = DefaultProjectBaseColor(state.root);
   }
+}
+
+std::string RemoteStatusSummary(const editor::WelcomeRemoteStatus& status) {
+  if (status.stages.empty()) {
+    return "not connected yet";
+  }
+  std::string summary;
+  for (const editor::WelcomeRemoteStage& stage : status.stages) {
+    AppendHintSegment(summary, stage.text);
+  }
+  if (!status.detail.empty()) {
+    summary.append("\n").append(status.detail);
+  }
+  return summary;
 }
 
 std::string BuildWorkspaceTabDisplayTitle(const std::filesystem::path& path,

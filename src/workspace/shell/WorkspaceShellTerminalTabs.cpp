@@ -377,7 +377,7 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
               if (state == &context_.current_project_state) {
                 RequestPreparedFrame();
               }
-              if (editor::WorstRemoteStage(status) != shown) {
+              if (editor::WorstRemoteStage(status) != shown || frame_state_.tooltip_card.shown) {
                 RequestPreparedFrame();
               }
             }

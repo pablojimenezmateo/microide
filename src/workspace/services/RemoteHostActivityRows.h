@@ -19,9 +19,9 @@ struct HostActivityInput {
   const project::remote::ServerStatus* status = nullptr;
   std::vector<std::string> own_roots;
   const std::set<std::string, std::less<>>* collapsed = nullptr;
-  std::string id_prefix;
-  int depth = 0;
+  bool beside_other_hosts = false;
 };
+inline constexpr std::string_view kSoleHostGroupRowId = "group:host";
 std::string HostRowPrefix(std::string_view host);
 std::string HostGroupRowId(std::string_view host);
 std::vector<plugin::PluginHost::SidebarItem> BuildHostActivityRows(const HostActivityInput& input);

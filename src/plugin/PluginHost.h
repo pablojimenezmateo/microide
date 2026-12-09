@@ -63,6 +63,14 @@ class PluginHost {
     Status status = Status::None;
     bool dimmed = false;
     std::optional<editor::WelcomeStageState> remote_state;
+    struct Meter {
+      std::uint16_t permille = 0;
+      enum class Level : std::uint8_t { Normal, High, Critical };
+      Level level = Level::Normal;
+      bool operator==(const Meter&) const = default;
+    };
+    bool detail_trailing = false;
+    std::optional<Meter> meter;
   };
 
   struct HoverResult {

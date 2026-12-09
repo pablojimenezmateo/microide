@@ -34,6 +34,18 @@ std::optional<SDL_Color> StatusColor(const render::Theme& theme, SidebarRowStatu
   return std::nullopt;
 }
 
+SDL_Color MeterFillColor(const render::Theme& theme, SidebarRowMeter::Level level) {
+  switch (level) {
+    case SidebarRowMeter::Level::Normal:
+      return theme.diff_added;
+    case SidebarRowMeter::Level::High:
+      return theme.diagnostic_warning;
+    case SidebarRowMeter::Level::Critical:
+      return theme.diagnostic_error;
+  }
+  return theme.diff_added;
+}
+
 void DrawStatusMark(SDL_Renderer* renderer, const SDL_FRect& row, float slot_x, SDL_Color color, bool hollow) {
   constexpr float kMark = 7.0f;
   const SDL_FRect mark{std::floor(slot_x + (kWorkspaceSidebarTreeChevronSlotWidth - kMark) * 0.5f),
@@ -68,7 +80,7 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
     for (const SDL_Color color : {theme.row_highlight, theme.surface_background, theme.text_primary,
                                   theme.text_secondary, theme.text_muted, theme.diff_deleted, theme.accent,
                                   theme.diff_added, theme.diagnostic_warning, theme.diagnostic_error,
-                                  theme.text_disabled}) {
+                                  theme.text_disabled, theme.border}) {
       style = MixRowKey(style, RowKeyColorBits(color));
     }
     const ScrollableListLayout& layout = inputs.list;
@@ -135,11 +147,18 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
       painted.status = item.status;
       painted.dimmed = item.dimmed;
       painted.remote_state = item.remote_state;
+      painted.trailing = item.trailing;
+      painted.meter = item.meter;
       key = MixRowKey(key, (painted.selected ? 1u : 0u) | (painted.emphasized ? 2u : 0u) |
                                (painted.chevron ? 4u : 0u) | (painted.collapsed ? 8u : 0u) |
-                               (painted.dimmed ? 16u : 0u) | (static_cast<std::uint64_t>(painted.status) << 8) |
+                               (painted.dimmed ? 16u : 0u) | (painted.trailing ? 32u : 0u) |
+                               (static_cast<std::uint64_t>(painted.status) << 8) |
                                (painted.remote_state.has_value()
                                     ? (1u + static_cast<std::uint64_t>(*painted.remote_state)) << 16
+                                    : 0u) |
+                               (painted.meter.has_value()
+                                    ? (1u + static_cast<std::uint64_t>(painted.meter->level)) << 24 |
+                                          static_cast<std::uint64_t>(painted.meter->permille) << 32
                                     : 0u));
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, painted.rect), .fingerprint = key});
@@ -168,13 +187,31 @@ void PaintSidebarList(SDL_Renderer* renderer, const PreparedFrameState& frame, c
     if (constexpr int kCorner = 6; row.remote_state.has_value() && row.rect.h >= kCorner && row.rect.w >= kCorner) {
       DrawRemoteCorner(renderer, row.rect.x, row.rect.y, kCorner, editor::WelcomeStageColor(theme, *row.remote_state));
     }
-    DrawPrimarySecondaryRowText(text_renderer, renderer, row.rect, row.label_x, row.rect.x + row.rect.w - 6.0f,
-                                row.dimmed       ? theme.text_muted
-                                : row.emphasized ? theme.text_primary
-                                                 : theme.text_secondary,
-                                row.dimmed || !row.emphasized ? theme.text_muted : theme.text_secondary, background,
-                                text.substr(row.primary_at, row.primary_length),
-                                text.substr(row.secondary_at, row.secondary_length), 0.62f);
+    const float right_edge = row.rect.x + row.rect.w - 6.0f;
+    const SDL_Color primary_color = row.dimmed       ? theme.text_muted
+                                    : row.emphasized ? theme.text_primary
+                                                     : theme.text_secondary;
+    const SDL_Color secondary_color = row.dimmed || !row.emphasized ? theme.text_muted : theme.text_secondary;
+    const std::string_view primary = text.substr(row.primary_at, row.primary_length);
+    const std::string_view secondary = text.substr(row.secondary_at, row.secondary_length);
+    if (!row.trailing) {
+      DrawPrimarySecondaryRowText(text_renderer, renderer, row.rect, row.label_x, right_edge, primary_color,
+                                  secondary_color, background, primary, secondary, 0.62f);
+      continue;
+    }
+    const RowTextGap gap = DrawTrailingRowText(text_renderer, renderer, row.rect, row.label_x, right_edge,
+                                               primary_color, secondary_color, background, primary, secondary);
+    constexpr float kMeterMargin = 8.0f;
+    constexpr float kMeterMinWidth = 24.0f;
+    constexpr float kMeterHeight = 6.0f;
+    if (const float width = gap.right - gap.left - kMeterMargin * 2.0f;
+        row.meter.has_value() && width >= kMeterMinWidth && row.rect.h >= kMeterHeight) {
+      DrawMeterBar(renderer,
+                   MakeRect(std::floor(gap.left + kMeterMargin), std::floor(row.rect.y + (row.rect.h - kMeterHeight) * 0.5f),
+                            std::floor(width), kMeterHeight),
+                   static_cast<float>(row.meter->permille) / 1000.0f, MeterTrackColor(theme, background),
+                   MeterFillColor(theme, row.meter->level));
+    }
   }
   if (list.placeholder_length > 0) {
     const render::PaintElement element(renderer, list.placeholder_box, "sidebar-list-placeholder");

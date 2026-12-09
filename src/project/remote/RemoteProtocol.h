@@ -165,7 +165,15 @@ struct ServerWorkspace {
   std::string watch;
   std::optional<std::int64_t> disk_free;
   std::optional<std::int64_t> disk_total;
+  std::string disk_mount;
   bool operator==(const ServerWorkspace&) const = default;
+};
+struct ServerHost {
+  std::optional<int> cpus;
+  std::optional<std::int32_t> cpu_permille;
+  std::optional<std::int64_t> memory_total;
+  std::optional<std::int64_t> memory_available;
+  bool operator==(const ServerHost&) const = default;
 };
 struct ServerStatus {
   std::string daemon_epoch;
@@ -175,6 +183,7 @@ struct ServerStatus {
   std::optional<std::chrono::milliseconds> uptime;
   std::size_t activity_subscribers = 0;
   ActivityFigures server;
+  ServerHost host;
   std::vector<ServerWorkspace> workspaces;
   std::optional<std::vector<ServerTerminal>> terminals;
   std::optional<std::vector<ServerProcess>> processes;

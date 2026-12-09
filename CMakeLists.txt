@@ -1078,6 +1078,7 @@ endif()
 # covers it.
 add_executable(microide-server
   src/server/GitStatusSampler.cpp
+  src/server/HostActivity.cpp
   src/server/ListenerOwners.cpp
   src/server/ListeningPorts.cpp
   src/server/ProcessActivity.cpp
@@ -1580,6 +1581,7 @@ add_executable(microide_kernel_tests
   tests/RemoteProjectTests.cpp
   tests/ProjectIdTests.cpp
   src/server/GitStatusSampler.cpp
+  src/server/HostActivity.cpp
   src/server/ListenerOwners.cpp
   src/server/ListeningPorts.cpp
   src/server/ProcessActivity.cpp

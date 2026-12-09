@@ -26,6 +26,7 @@ SDL_Color ResolveProjectTabBadgeColor(const ProjectWorkspaceState& state,
                                       const std::filesystem::path& project_root);
 void HydrateProjectBaseColorFromConfig(ProjectWorkspaceState& state,
                                        const PersistenceService& persistence_service);
+std::string RemoteStatusSummary(const editor::WelcomeRemoteStatus& status);
 std::string BuildWorkspaceTabDisplayTitle(const std::filesystem::path& path,
                                           std::string_view fallback_title, bool dirty);
 std::string BuildWorkspaceTabTooltipLabel(const std::filesystem::path& project_root,
