@@ -56,6 +56,7 @@ inline bool RangeContains(const SelectionRange& outer, const SelectionRange& inn
 struct AppliedEdit {
   SelectionRange range_before;
   std::string replacement_text;
+  std::string removed_on_end_line;
 };
 
 inline TextPosition AppliedEditInsertedEnd(const AppliedEdit& edit) {

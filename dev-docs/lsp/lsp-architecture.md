@@ -58,9 +58,11 @@ Language servers themselves are contributed by Lua plugins (`plugins/*-lsp/`) vi
   encoding. Every position crossing a non-ASCII codepoint must convert through
   `LspViewportPositions.h` / `lsp_encoding::*`. Do **not** re-implement this
   conversion inline — a skew between copies corrupts non-ASCII lines. The
-  per-keystroke incremental sync only sends ranged edits when the server
-  negotiated utf-8; otherwise it falls back to a full-document replace (no
-  per-column re-encoding needed).
+  per-keystroke incremental sync sends a ranged edit in whatever encoding the
+  server negotiated (utf-8, utf-16 or utf-32): the start column converts
+  through the start line, whose text before the edit is unchanged, and the end
+  column through `AppliedEdit::removed_on_end_line`, the old end line's removed
+  text, so no keystroke resends the whole document to a utf-16 server.
 - **Watched-file notifications are registration-driven and capped.** Servers
   subscribe through `client/registerCapability` for
   `workspace/didChangeWatchedFiles` (and drop it through
@@ -250,8 +252,8 @@ backstops: bounded message/read-buffer sizes with oversized-frame skip-and-resyn
   teardown drains it, and its bounded `write_mutex` timeout is load-bearing. Measured
   win (`microide_lsp_serialize_bench` on the reference workstation): a whole-document
   full-sync `didChange` serialization is ≈245µs at 5k lines / ≈1.04ms at 20k lines —
-  that per-keystroke cost is now off the UI thread for utf-16 servers (utf-8 servers
-  use ranged incremental sync, so the payload is tiny either way).
+  that cost is off the UI thread, and a keystroke no longer pays it at all: every
+  incremental-sync server, utf-16 included, takes a ranged edit.
 
 ### Versioned diagnostics are checked again at UI delivery
 

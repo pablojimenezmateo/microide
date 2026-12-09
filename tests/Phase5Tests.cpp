@@ -737,10 +737,11 @@ return ide.plugin({
 }
 
 void WriteMirrorLspServer(const std::filesystem::path& plugins_root, const std::filesystem::path& server_path,
-                          const std::filesystem::path& mirror_path) {
+                          const std::filesystem::path& mirror_path, std::string_view encoding = "utf-8") {
   WriteFile(server_path, std::string(R"py(#!/usr/bin/env python3
 import json, os, sys
 mirror_path = sys.argv[1]
+encoding = sys.argv[2]
 
 def write_message(payload):
     body = json.dumps(payload).encode("utf-8")
@@ -761,9 +762,18 @@ def read_message():
             length = int(line.split(b":", 1)[1])
     return json.loads(sys.stdin.buffer.read(length)) if length else None
 
+def column_bytes(line, character):
+    if encoding == "utf-8":
+        return character
+    text = line.decode("utf-8")
+    if encoding == "utf-32":
+        return len(text[:character].encode("utf-8"))
+    return len(text.encode("utf-16-le")[:2 * character].decode("utf-16-le").encode("utf-8"))
+
 def offset(text, pos):
     lines = text.split(b"\n")
-    return sum(len(l) + 1 for l in lines[:pos["line"]]) + pos["character"]
+    line = lines[pos["line"]] if pos["line"] < len(lines) else b""
+    return sum(len(l) + 1 for l in lines[:pos["line"]]) + column_bytes(line, pos["character"])
 
 doc = b""
 def publish():
@@ -779,7 +789,7 @@ while True:
     method = msg.get("method")
     if method == "initialize":
         write_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {
-            "textDocumentSync": 2, "positionEncoding": "utf-8"}}})
+            "textDocumentSync": 2, "positionEncoding": encoding}}})
     elif method == "textDocument/didOpen":
         doc = msg["params"]["textDocument"]["text"].encode("utf-8")
         publish()
@@ -792,6 +802,8 @@ while True:
                 doc = doc[:a] + text + doc[b:]
             else:
                 doc = text
+                with open(mirror_path + ".full", "a") as full:
+                    full.write("full\n")
         publish()
     elif method == "shutdown":
         write_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
@@ -806,8 +818,8 @@ return ide.plugin({
   setup = function(ctx)
     ctx.lsp.add({ id = "markdown", language_id = "markdown",
                   command = { "python3", ")lua") +
-                      server_path.generic_string() + "\", \"" + mirror_path.generic_string() +
-                      std::string(R"lua(" } })
+                      server_path.generic_string() + "\", \"" + mirror_path.generic_string() + "\", \"" +
+                      std::string(encoding) + std::string(R"lua(" } })
   end
 })
 )lua"));
@@ -867,6 +879,54 @@ void TestPhase5IncrementalSyncCarriesEverySnippetMirrorEdit() {
   Expect(viewport.SerializeText() == "head\nx Q=Q+Q", "every mirror took it: " + viewport.SerializeText());
   const std::string typed = server_has(viewport.SerializeText());
   Expect(typed.empty(), "the server's copy has every mirror's edit (it has '" + typed + "')");
+}
+
+void TestPhase5AUtf16ServerTakesEachKeystrokeAsAnIncrementalChange() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path server_path = temp_dir.path() / "mirror_lsp.py";
+  const std::filesystem::path mirror_path = temp_dir.path() / "mirror.txt";
+  const std::filesystem::path full_syncs = temp_dir.path() / "mirror.txt.full";
+  const std::filesystem::path notes = project_root / "notes.md";
+  WriteFile(notes, "a\xF0\x9F\x98\x80\xC3\xA9 b\nnext\n");
+  WriteMirrorLspServer(plugins_root, server_path, mirror_path, "utf-16");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenFile(shell, notes);
+  editor::TextViewport& viewport = WorkspaceShellTestAccess::ActiveEditor(shell);
+  viewport.MoveCursorTo(1, 0, false);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "x"), "a first keystroke");
+  const std::string opened = WaitForMirrorLspText(shell, mirror_path, viewport.SerializeText());
+  Expect(opened.empty(), "the server has the buffer (it has '" + opened + "')");
+  std::error_code error;
+  std::filesystem::remove(full_syncs, error);
+
+  viewport.MoveCursorTo(0, 7, false);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "\xE2\x82\xAC"), "a keystroke after a surrogate pair");
+  WorkspaceShellTestAccess::SyncLspForActiveEditableLastChange(shell);
+  const std::string typed = WaitForMirrorLspText(shell, mirror_path, viewport.SerializeText());
+  Expect(typed.empty(), "the server's copy has the keystroke (it has '" + typed + "')");
+  for (int i = 0; i < 2; ++i) {
+    Expect(WorkspaceShellTestAccess::HandleKeyDown(shell, SDLK_BACKSPACE, SDL_KMOD_NONE), "a backspace");
+    WorkspaceShellTestAccess::SyncLspForActiveEditableLastChange(shell);
+    const std::string erased = WaitForMirrorLspText(shell, mirror_path, viewport.SerializeText());
+    Expect(erased.empty(), "the server's copy has the backspace (it has '" + erased + "')");
+  }
+  viewport.MoveCursorTo(1, 0, false);
+  Expect(WorkspaceShellTestAccess::HandleKeyDown(shell, SDLK_BACKSPACE, SDL_KMOD_NONE), "a backspace joining lines");
+  WorkspaceShellTestAccess::SyncLspForActiveEditableLastChange(shell);
+  const std::string joined = WaitForMirrorLspText(shell, mirror_path, viewport.SerializeText());
+  Expect(joined.empty(), "the server's copy has the joined line (it has '" + joined + "')");
+  Expect(viewport.SerializeText() == "a\xF0\x9F\x98\x80 bxnext\n", "the buffer: " + viewport.SerializeText());
+  Expect(!std::filesystem::exists(full_syncs),
+         "no keystroke sent the whole document to a server that counts in UTF-16");
 }
 
 void TestPhase5ReplaceAllInADirtyBufferReachesTheServer() {
@@ -1168,6 +1228,8 @@ void RegisterPhase5Tests(std::vector<TestCase>& tests) {
           TestPhase5LspCommandsDriveDiagnosticsNavigationAndActions);
   AddTest(tests, "Phase5.IncrementalSyncCarriesEverySnippetMirrorEdit",
           TestPhase5IncrementalSyncCarriesEverySnippetMirrorEdit);
+  AddTest(tests, "Phase5.AUtf16ServerTakesEachKeystrokeAsAnIncrementalChange",
+          TestPhase5AUtf16ServerTakesEachKeystrokeAsAnIncrementalChange);
   AddTest(tests, "Phase5.ReplaceAllInADirtyBufferReachesTheServer",
           TestPhase5ReplaceAllInADirtyBufferReachesTheServer);
   AddTest(tests, "Phase5.LspMergeBuffersPublishDiagnosticsAndBufferHooks",

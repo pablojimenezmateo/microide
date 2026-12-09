@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -1195,9 +1196,7 @@ void LspService::SyncLspForActiveEditableLastChange() {
       server_revision.has_value() ? viewport->AppliedEditFromRevision(*server_revision) : nullptr;
 
   if (was_open) {
-    const bool utf8_positions =
-        LspEncodingForClient(*client) == lsp_encoding::PositionEncoding::Utf8;
-    if (applied_edit == nullptr || !client->SupportsIncrementalSync() || !utf8_positions) {
+    if (applied_edit == nullptr || !client->SupportsIncrementalSync()) {
       util::PerformanceTrace::Scope scope(
           "LspService::SyncLspForActiveEditableLastChange::FullSync");
       client->DidChange(uri, viewport->SerializeText());
@@ -1217,16 +1216,25 @@ void LspService::SyncLspForActiveEditableLastChange() {
         }
         replacement = std::move(crlf);
       }
+      const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
+      const editor::SelectionRange& range = applied_edit->range_before;
+      const std::size_t start_character = lsp_encoding::ByteColumnToLspCharacter(
+          viewport->lines().LineView(range.start.line), range.start.column, encoding);
+      const std::string_view removed = applied_edit->removed_on_end_line;
+      const std::size_t removed_characters =
+          lsp_encoding::ByteColumnToLspCharacter(removed, removed.size(), encoding);
       client->DidChangeIncremental(
           uri,
           LspClient::Range{
               .start = LspClient::Position{
-                  SaturateToLspInt(applied_edit->range_before.start.line),
-                  SaturateToLspInt(applied_edit->range_before.start.column),
+                  SaturateToLspInt(range.start.line),
+                  SaturateToLspInt(start_character),
               },
               .end = LspClient::Position{
-                  SaturateToLspInt(applied_edit->range_before.end.line),
-                  SaturateToLspInt(applied_edit->range_before.end.column),
+                  SaturateToLspInt(range.end.line),
+                  SaturateToLspInt(range.end.line == range.start.line
+                                       ? start_character + removed_characters
+                                       : removed_characters),
               },
           },
           replacement);

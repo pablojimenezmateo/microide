@@ -524,6 +524,7 @@ std::optional<AppliedEdit> TextViewportUndoHistory::BuildAppliedEdit(const Entry
                                     entry.start_column + removed.size() - suffix},
             },
         .replacement_text = inserted.substr(prefix, inserted.size() - prefix - suffix),
+        .removed_on_end_line = removed.substr(prefix, removed.size() - prefix - suffix),
     };
   }
 
@@ -575,6 +576,8 @@ std::optional<AppliedEdit> TextViewportUndoHistory::BuildAppliedEdit(const Entry
     }
   }
 
+  const std::size_t end_column = before_last.size() - common_suffix;
+  const std::size_t removed_from = before_lines.size() == 1 ? common_prefix : 0;
   return AppliedEdit{
       .range_before =
           SelectionRange{
@@ -586,10 +589,11 @@ std::optional<AppliedEdit> TextViewportUndoHistory::BuildAppliedEdit(const Entry
               .end =
                   TextPosition{
                       .line = entry.start_line + before_lines.size() - 1,
-                      .column = before_last.size() - common_suffix,
+                      .column = end_column,
                   },
           },
       .replacement_text = std::move(replacement_text),
+      .removed_on_end_line = std::string(before_last.substr(removed_from, end_column - removed_from)),
   };
 }
 
