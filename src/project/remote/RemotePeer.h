@@ -51,6 +51,7 @@ class RemotePeer {
   void Stop();
   void Fail(std::string_view reason) { transport_.Fail(reason); }
   bool closed() const { return transport_.closed(); }
+  std::size_t unwritten() const { return transport_.unwritten(); }
   bool OnIoThread() const { return transport_.OnIoThread(); }
   bool Flush(std::chrono::milliseconds stall, std::chrono::milliseconds limit) {
     return transport_.Flush(stall, limit);

@@ -59,6 +59,7 @@ class RemoteFrameTransport {
   void Fail(std::string_view reason);
 
   bool closed() const { return closed_.load(std::memory_order_acquire); }
+  std::size_t unwritten() const { return unwritten_.load(std::memory_order_acquire); }
   bool OnIoThread() const { return io_thread_.get_id() == std::this_thread::get_id(); }
   std::size_t bulk_window() const { return bulk_window_.load(std::memory_order_relaxed); }
   std::chrono::microseconds base_rtt() const {

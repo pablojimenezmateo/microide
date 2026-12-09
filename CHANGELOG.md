@@ -21,6 +21,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
   of installing a matching server. It installs one now, and names its own
   release to the host.
 
+- **Remote: a project with a file larger than 256 MB no longer drops its
+  connection in a loop.** The host server read such a file into its send queue
+  as fast as the disk gave it, with nothing holding it to the link's pace, so
+  the queue hit its 256 MB bound, the server closed the connection as "the
+  peer stopped reading", and the reconnect started the same file again. The
+  server now waits for the link to drain before it reads on.
+
 ### Changed
 
 - **Remote: the first connection after this upgrade restarts the host server**

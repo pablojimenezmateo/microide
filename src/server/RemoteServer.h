@@ -129,6 +129,8 @@ class RemoteServer {
   void NoteWrittenPath(ServedTree& tree, std::uint64_t connection_id, std::string path);
   std::shared_ptr<ServedTree> TreeOf(const Connection& connection);
   bool RequestLive(std::uint64_t connection_id, std::uint64_t request_id);
+  bool AwaitSendRoom(std::uint64_t connection_id, std::uint64_t request_id,
+                     const std::atomic<bool>& closing);
   void WithPeer(std::uint64_t connection_id, const std::function<void(remote::RemotePeer&)>& use);
   void InstallHandlers(Connection& connection);
   void InstallActivityHandlers(Connection& connection);

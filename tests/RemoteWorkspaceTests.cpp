@@ -1,4 +1,9 @@
 #include "TestSupport.h"
+#include "RemoteServerTestSupport.h"
+#include "support/DelayRelay.h"
+
+#include "platform/UnixSocket.h"
+#include "project/remote/RemoteServerPaths.h"
 
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemotePeer.h"
@@ -10,6 +15,8 @@
 #include "util/Zstd.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <future>
 #include <optional>
@@ -293,6 +300,32 @@ void TestAnObjectStreamedPastItsLimitFailsTheConnection() {
   Expect(WaitUntil([&] { return !client->connected(); }), "and the connection to that server ends");
 }
 
+void TestAFileLargerThanTheSendQueueStreamsAtTheLinksPace() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path root = dir.scratch() / "host";
+  WriteFile(root / "huge.bin", "");
+  std::filesystem::resize_file(root / "huge.bin", 320ull * 1024 * 1024);
+  DelayRelay relay(platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path())),
+                   std::chrono::milliseconds(2), 16ull * 1024 * 1024);
+  Expect(relay.ok(), "the relay is up");
+  auto client = remote::RemoteServerClient::Create();
+  const int fd = relay.TakeClientFd();
+  std::string error;
+  Expect(client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test", .root = root.string()}, &error),
+         "the client connects through the slow link: " + error);
+  remote::RemoteWorkspace workspace(std::make_shared<remote::RemoteConnection>(client));
+  std::atomic_bool answered{false};
+  (void)workspace.FetchObjectToFile(
+      "huge.bin", dir.scratch() / "pull.part", remote::Lane::Bulk,
+      [&answered](remote::RemoteWorkspace::FetchedObject, std::string) { answered = true; });
+  Expect(!WaitUntil([&] { return answered.load() || !client->connected(); }, std::chrono::milliseconds(1500)),
+         "a file larger than the send queue is still streaming, on a live connection, long after the host "
+         "could have read all of it");
+  std::error_code ignored;
+  Expect(std::filesystem::file_size(dir.scratch() / "pull.part", ignored) > 0, "and its bytes are arriving");
+}
+
 }
 
 void RegisterRemoteWorkspaceTests(std::vector<TestCase>& tests) {
@@ -303,6 +336,8 @@ void RegisterRemoteWorkspaceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteWorkspace/ObjectFetchServesVerifiedBytes", TestObjectFetchServesVerifiedBytes);
   AddTest(tests, "RemoteWorkspace/AnObjectStreamedPastItsLimitFailsTheConnection",
           TestAnObjectStreamedPastItsLimitFailsTheConnection);
+  AddTest(tests, "RemoteWorkspace/AFileLargerThanTheSendQueueStreamsAtTheLinksPace",
+          TestAFileLargerThanTheSendQueueStreamsAtTheLinksPace);
   AddTest(tests, "RemoteWorkspace/AChangedFileIsADeltaWithoutKeepingTheFirstSync",
           TestAChangedFileIsADeltaWithoutKeepingTheFirstSync);
   AddTest(tests, "RemoteWorkspace/WriteAndTreeOpsAreCompareAndSwap",

@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstring>
 #include <span>
+#include <thread>
 #include <map>
 #include <utility>
 
@@ -32,6 +33,7 @@ namespace microide::server {
 namespace {
 
 constexpr std::uint64_t kMaxObjectBytes = remote::RemoteWorkspace::kMaxBufferedObjectBytes;
+constexpr std::size_t kStreamHighWaterBytes = 8u * 1024 * 1024;
 void ReplyInvalidParams(remote::RemotePeer& peer, std::uint64_t id, bool has_workspace,
                         std::string_view problem) {
   peer.ReplyError(id, remote::kErrorInvalidParams,
@@ -108,6 +110,25 @@ bool RemoteServer::RequestLive(std::uint64_t connection_id, std::uint64_t reques
     live = !peer.closed() && !peer.IsCancelled(request_id);
   });
   return live;
+}
+
+bool RemoteServer::AwaitSendRoom(std::uint64_t connection_id, std::uint64_t request_id,
+                                 const std::atomic<bool>& closing) {
+  for (;;) {
+    bool live = false;
+    bool room = false;
+    WithPeer(connection_id, [&](remote::RemotePeer& peer) {
+      live = !peer.closed() && !peer.IsCancelled(request_id);
+      room = peer.unwritten() <= kStreamHighWaterBytes;
+    });
+    if (!live || closing.load()) {
+      return false;
+    }
+    if (room) {
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 }
 
 void RemoteServer::InstallTreeHandlers(Connection& connection) {
@@ -777,6 +798,9 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
       }
       const auto send = [&](std::string_view frame) {
         sent_bytes += frame.size();
+        if (!AwaitSendRoom(connection_id, id, tree->closing)) {
+          return;
+        }
         WithPeer(connection_id, [&](remote::RemotePeer& peer) {
           peer.SendContent(remote::FrameType::ObjectData, id, frame, lane);
         });
