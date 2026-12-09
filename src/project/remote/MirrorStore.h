@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "project/remote/RemoteManifest.h"
@@ -115,6 +116,7 @@ class MirrorStore {
     std::size_t base_bytes = 0;
     std::size_t log_bytes = 0;
     bool log_restart = false;
+    std::vector<std::string> unrecorded;
   };
 
   bool Open(std::string* error);
@@ -151,12 +153,14 @@ class MirrorStore {
     bool empty() const { return unsent == 0 && only_here == 0; }
   };
   LocalWork LocalWorkNotOnHost() const;
+  std::vector<std::string> TakeUnrecordedFiles() { return std::exchange(unrecorded_, {}); }
   void RecordLocal(std::string_view path, Entry& entry) const;
 
   std::mutex& PathLock(std::string_view path);
 
  private:
-  void RemoveAbandonedWriteTemporaries() const;
+  std::optional<Contents> LoadRecorded(std::string* error) const;
+  void SweepTree(Contents* contents) const;
   void ReplayStateLog(Contents& contents) const;
   bool SaveBase(std::string* error);
   bool AppendDelta(const std::string& tree_ops);
@@ -175,6 +179,7 @@ class MirrorStore {
   std::size_t base_bytes_ = 0;
   std::size_t log_bytes_ = 0;
   bool log_restart_ = false;
+  std::vector<std::string> unrecorded_;
   std::string encoded_held_;
   std::string encoded_put_;
   std::array<std::mutex, 64> path_locks_;

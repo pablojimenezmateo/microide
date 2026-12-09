@@ -1333,24 +1333,16 @@ void MirrorSyncEngine::AdoptUntrackedLocalFiles() {
     return false;
   };
   std::vector<std::pair<std::string, std::filesystem::path>> untracked;
-  std::error_code error;
-  for (auto it = std::filesystem::recursive_directory_iterator(
-           store_.tree(), std::filesystem::directory_options::skip_permission_denied, error);
-       !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
-    const std::filesystem::file_status status = it->symlink_status(error);
-    if (error || !std::filesystem::is_regular_file(status)) {
-      error.clear();
-      continue;
-    }
-    const std::string name = it->path().filename().string();
-    if (IsWriteTemporary(name)) {
-      continue;
-    }
-    std::string relative = it->path().lexically_relative(store_.tree()).generic_string();
+  for (std::string& relative : store_.TakeUnrecordedFiles()) {
     if (!IsSafeRelativePath(relative) || entries.contains(relative) || covered(relative, false)) {
       continue;
     }
-    untracked.emplace_back(std::move(relative), it->path());
+    std::filesystem::path absolute = store_.tree() / relative;
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(absolute, error))) {
+      continue;
+    }
+    untracked.emplace_back(std::move(relative), std::move(absolute));
   }
   if (untracked.empty()) {
     return;

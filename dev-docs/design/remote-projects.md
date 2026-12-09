@@ -158,6 +158,17 @@ tracks it; what landed and where it differs from the text above:
   get to remove from being replayed over the newer state. On 120,000 files one
   pulled file was an 18 MB rewrite and 30 - 36 ms of CPU; it is now a record of
   the changed entries, about a hundred bytes each.
+- **The tree is walked once per load.** `MirrorStore::Load` reads the table, then
+  walks `meta/staging` and the tree once (`SweepTree`, `platform::WalkDirectoryTree`,
+  no stat per file): it removes the write temporaries whose writer is gone and lists
+  the files no entry records. That list is all the engine's first sync adopts (a
+  file that landed before its journal: the rename whose base it holds, or a new file
+  to push), and all `LocalWorkNotOnHost` counts for `remote-remove-mirror`. The
+  engine used to walk the tree again for the adoption at every sync until one
+  succeeded, so a host that could not be reached cost a walk of the mirror at every
+  retry; `remote.mirror_tree_walks` counts them. A file written into the tree past
+  the write gate after the load is not adopted, as one written after the first sync
+  never was.
 - **Engine.** `MirrorSyncEngine` decides every path against its base (current,
   stale, absent, dirty, conflict); a pull is a compare-and-swap on the LOCAL file
   under the path's lock; mass deletes are held; four pull batches are on the wire

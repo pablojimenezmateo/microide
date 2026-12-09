@@ -450,6 +450,7 @@ namespace microide::util {
   X(RemoteBytesReceived, "remote.bytes_received")                                               \
   X(RemoteTreeFileFsyncs, "remote.tree_file_fsyncs")                                             \
   X(RemoteTreeFlushes, "remote.tree_flushes")                                                   \
+  X(RemoteMirrorTreeWalks, "remote.mirror_tree_walks")                                         \
                    \
   X(FileWatcherWakes, "watch.wakes")                                                            \
   X(FileWatcherPollScans, "watch.poll_scans")                                                    \

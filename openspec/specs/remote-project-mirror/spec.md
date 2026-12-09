@@ -126,6 +126,15 @@ A save of the mirror's table SHALL write in proportion to the entries that chang
 - **WHEN** the mirror reconnects and its sync finds every entry as it was
 - **THEN** the table is not written
 
+### Requirement: A mirror's tree is walked once per load
+Loading a mirror's table SHALL walk its tree once, both to remove the write temporaries whose writer is gone and to find the files no entry records; the syncs that follow SHALL NOT walk the tree again, whether they succeed or fail. A file found that way SHALL reach the host at the first sync that succeeds.
+
+#### Scenario: A host that cannot be reached
+- **GIVEN** a mirror holding a file that landed on disk before its journal recorded it
+- **WHEN** the project is opened and its syncs fail because the host cannot be reached
+- **THEN** no sync walks the mirror's tree
+- **AND** the file reaches the host at the first sync that succeeds
+
 ### Requirement: Host processes run on the host
 Terminals, language servers, debug adapters, formatters, plugin tools and git of a remote project SHALL run on the host through the project's launcher, with host paths translated at the transport, and SHALL take no more host round trips than the same scenario takes processes locally.
 

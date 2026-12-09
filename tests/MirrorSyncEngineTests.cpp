@@ -1354,6 +1354,33 @@ void TestMirrorLocalWorkCountsWhatTheJournalMissed() {
          "the unjournaled edit and the unknown file: " + std::to_string(work.unsent) + " " + work.first);
 }
 
+void TestMirrorASyncThatFailsDoesNotWalkTheTreeAgain() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a1\n");
+  session.Connect();
+  session.Sync();
+  session.engine.reset();
+  WriteFile(session.Tree("landed-before-its-journal.txt"), "made here\n");
+
+  session.Connect();
+  session.client->peer().Fail("the host is unreachable");
+  const std::uint64_t walks = util::ReadPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks);
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    session.Sync();
+  }
+  Expect(!session.engine->status().error.empty(), "the syncs fail");
+  const std::uint64_t retried = util::ReadPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks) - walks;
+  Expect(retried == 0, "a failed sync walks the mirror no more: " + std::to_string(retried) + " walks");
+
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  Expect(ReadFile(session.host / "landed-before-its-journal.txt") == "made here\n",
+         "the file found on disk at the open still reaches the host");
+  Expect(util::ReadPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks) == walks,
+         "and the sync that succeeds does not walk it either");
+}
+
 void TestMirrorFollowsTheHostWatch() {
   MirrorSession session;
   WriteFile(session.host / "a.txt", "one\n");
@@ -1964,6 +1991,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/JournalSurvivesARestart", TestMirrorJournalSurvivesARestart);
   AddTest(tests, "MirrorSyncEngine/ACrashBeforeTheJournalLosesNothing", TestMirrorACrashBeforeTheJournalLosesNothing);
   AddTest(tests, "MirrorSyncEngine/LocalWorkCountsWhatTheJournalMissed", TestMirrorLocalWorkCountsWhatTheJournalMissed);
+  AddTest(tests, "MirrorSyncEngine/ASyncThatFailsDoesNotWalkTheTreeAgain",
+          TestMirrorASyncThatFailsDoesNotWalkTheTreeAgain);
   AddTest(tests, "MirrorSyncEngine/WriteGateReachesTheHost", TestMirrorWriteGateReachesTheHost);
   AddTest(tests, "MirrorSyncEngine/TreeOpsMadeOfflineReplay", TestMirrorTreeOpsMadeOfflineReplay);
   AddTest(tests, "MirrorSyncEngine/FollowsTheHostWatch", TestMirrorFollowsTheHostWatch);

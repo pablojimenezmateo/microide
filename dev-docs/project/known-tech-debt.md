@@ -18,6 +18,8 @@ moved, verbatim, to `guidelines/tech-debt/archive/2026-11-08-resolved-debt-ledge
 
 The 2026-11-28 pass resolved TD-435, 452 and 458; they moved to
 `guidelines/tech-debt/archive/2026-11-28-resolved-debt-ledger.md`.
+TD-462 was decided won't-do on 2026-12-09 and moved to
+`guidelines/tech-debt/archive/2026-12-09-resolved-debt-ledger.md`.
 
 ### TD-2026-12-05-459 — a keystroke in a diff still costs O(file) on the main thread.
 
@@ -68,30 +70,16 @@ many files the last one listed (`lastInitialFiles`), and the watcher starts so f
 restarted watcher's generation guard dropped it); `initialBuilds >= 1,
 lastInitialFiles: 0` is a walk that listed nothing. Read those at the next sighting.
 
-### TD-2026-12-09-462 — every switch to a big project walks and indexes its tree again.
+### TD-2026-12-09-463 — a mirror is removed on the shell thread.
 
-Measured 2026-12-09 on a 120,000-file tree (optimized build, warm cache), local or
-mirrored alike, on EVERY switch to the project, not only the first. Both run on the
-`index-watcher` thread, so the window does not wait for them, but Go to File is
-empty until they finish and the CPU is spent each time:
+Its first two items were resolved the same day: a save appends only the entries
+that changed to `meta/state.log`, and a load walks the tree once, for both the
+sweep of abandoned write temporaries and the files no entry records, which the
+engine used to walk again for at every sync until one succeeded (see
+`dev-docs/design/remote-projects.md`, "The table is saved by what changed" and
+"The tree is walked once per load"). The file watcher's setup walk is the other
+walk of an open; it registers the watches and stays separate.
 
-- `watch::NativeSetupWalk` walks the whole tree: 510 - 870 ms of CPU, 1.4 s cold;
-- `FileIndex::ApplyBatch::InitialBulkLoad` then rebuilds the index: 77 - 90 ms.
-
-`StartFileIndexWatcherForCurrentProject` stops the one watcher and starts a new one,
-so the index and the watches of a project that was only switched away from are
-thrown away and rebuilt. Keep them per project while its tab is open (a background
-project's tree has to stay current anyway), bounded by the kernel's watch budget.
-
-### TD-2026-12-09-463 — a remote open walks its mirror three times, and a mirror is removed on the shell thread.
-
-Its first item, the whole state rewritten on every save, was resolved the same day:
-a save appends only the entries that changed to `meta/state.log` (see
-`dev-docs/design/remote-projects.md`, "The table is saved by what changed").
-
-- A remote project's open walks the mirror three times: the store's sweep for
-  abandoned write temporaries, the engine's search for untracked files (330 ms of
-  CPU), the file watcher's setup. One walk can feed the first two.
 - `RemoteHostService::RemoveMirror` (the `remote-remove` command) flushes the
   engine, loads the state, stats every entry (`LocalWorkNotOnHost`) and deletes the
   tree, all on the shell thread. It is a rare, explicit command, and it blocks the
@@ -250,7 +238,8 @@ cross-subsystem bug-hunt passes 5–24 closeout) — now lives in:
   `2026-11-08-resolved-debt-ledger.md` (TD-406, 408, 429-434) and
   `2026-11-13-resolved-debt-ledger.md` (TD-437 to 439, 441 to 443, 445 onward) and
   `2026-11-25-resolved-debt-ledger.md` (TD-436, 440, 444, 449, 451, 453, 454, 455) and
-  `2026-11-28-resolved-debt-ledger.md` (TD-435, 452, 458)
+  `2026-11-28-resolved-debt-ledger.md` (TD-435, 452, 458) and
+  `2026-12-09-resolved-debt-ledger.md` (TD-462)
 - `CHANGELOG.md` — shipped, user-facing release history
 - `openspec/changes/archive/` — the full proposal/spec/tasks record per shipped change
 

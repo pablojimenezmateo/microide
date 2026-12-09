@@ -13,11 +13,13 @@
 #include "persistence/PersistedRecordReader.h"
 #include "persistence/PersistedRecordWriter.h"
 #include "platform/AppDirectories.h"
+#include "platform/DirectoryWalk.h"
 #include "platform/RuntimePaths.h"
 #include "project/remote/TreeFiles.h"
 #include "util/CrashPoint.h"
 #include "util/ByteCodec.h"
 #include "util/DurableFile.h"
+#include "util/PerformanceCounters.h"
 #include "util/PosixFd.h"
 #include "util/TextFileIO.h"
 
@@ -239,21 +241,34 @@ std::filesystem::path MirrorStore::DefaultDirectory(std::string_view host,
          Component(host) / slug;
 }
 
-void MirrorStore::RemoveAbandonedWriteTemporaries() const {
+void MirrorStore::SweepTree(Contents* contents) const {
+  util::AddPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks);
   std::vector<std::filesystem::path> abandoned;
-  for (const std::filesystem::path& root : {staging(), tree_}) {
-    std::error_code ec;
-    for (std::filesystem::recursive_directory_iterator
-             it(root, std::filesystem::directory_options::skip_permission_denied, ec),
-         end;
-         !ec && it != end; it.increment(ec)) {
-      std::error_code status_error;
-      if (it->is_regular_file(status_error) && !it->is_symlink(status_error) &&
-          WriteTemporaryIsAbandoned(it->path().filename().string())) {
-        abandoned.push_back(it->path());
+  const auto sweep = [&](const std::filesystem::path& root, Contents* recording) {
+    const std::string& root_text = root.native();
+    const std::size_t prefix = root_text.size() + (root_text.ends_with('/') ? 0 : 1);
+    (void)platform::WalkDirectoryTree(root, platform::WalkOptions{}, [&](const platform::WalkEntry& entry) {
+      if (entry.type == platform::PathType::Directory && !entry.is_symlink) {
+        return platform::WalkAction::Continue;
       }
-    }
-  }
+      if (IsWriteTemporary(entry.name)) {
+        if (entry.type == platform::PathType::RegularFile && !entry.is_symlink &&
+            WriteTemporaryIsAbandoned(entry.name)) {
+          abandoned.emplace_back(entry.path);
+        }
+        return platform::WalkAction::Continue;
+      }
+      if (recording != nullptr && entry.path.size() > prefix) {
+        const std::string_view relative = entry.path.substr(prefix);
+        if (!recording->entries.contains(relative)) {
+          recording->unrecorded.emplace_back(relative);
+        }
+      }
+      return platform::WalkAction::Continue;
+    });
+  };
+  sweep(staging(), nullptr);
+  sweep(tree_, contents);
   for (const std::filesystem::path& path : abandoned) {
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
@@ -359,6 +374,7 @@ void MirrorStore::Adopt(Contents contents) {
   base_bytes_ = contents.base_bytes;
   log_bytes_ = contents.log_bytes;
   log_restart_ = contents.log_restart;
+  unrecorded_ = std::move(contents.unrecorded);
 }
 
 void MirrorStore::ReplayStateLog(Contents& contents) const {
@@ -408,7 +424,12 @@ void MirrorStore::ReplayStateLog(Contents& contents) const {
 }
 
 std::optional<MirrorStore::Contents> MirrorStore::Load(std::string* error) const {
-  RemoveAbandonedWriteTemporaries();
+  std::optional<Contents> contents = LoadRecorded(error);
+  SweepTree(contents.has_value() ? &*contents : nullptr);
+  return contents;
+}
+
+std::optional<MirrorStore::Contents> MirrorStore::LoadRecorded(std::string* error) const {
   Contents contents;
   persistence::PersistedRecordReaderError read_error = persistence::PersistedRecordReaderError::None;
   const auto record = persistence::PersistedRecordReader::ReadFile(state_path(), &read_error);
@@ -714,19 +735,9 @@ MirrorStore::LocalWork MirrorStore::LocalWorkNotOnHost() const {
     }
   }
   work.unsent += pending_tree_ops_.size();
-  std::error_code error;
-  for (auto it = std::filesystem::recursive_directory_iterator(
-           tree_, std::filesystem::directory_options::skip_permission_denied, error);
-       !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
-    const std::filesystem::file_status status = it->symlink_status(error);
-    if (error || std::filesystem::is_directory(status) ||
-        util::IsTemporaryStagingFilename(it->path().filename().string())) {
-      error.clear();
-      continue;
-    }
-    const std::string relative = it->path().lexically_relative(tree_).generic_string();
-    if (!entries_.contains(relative)) {
-      note(work.unsent, relative);
+  for (const std::string& path : unrecorded_) {
+    if (!entries_.contains(path)) {
+      note(work.unsent, path);
     }
   }
   return work;
