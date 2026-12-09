@@ -1617,10 +1617,12 @@ class Monkey:
             return self.command_action()
         self.counter += 1
         self.app.record_external({"external": "diff-variant", "target": "", "counter": self.counter})
-        apply_external(self.project, "diff-variant", "", self.counter)
-        language = dv.LANGUAGES[self.counter % len(dv.LANGUAGES)]
+        self._apply_to_world("diff-variant", "", self.counter)
+        language, left_text, right_text = dv.variant_pair(self.counter)
         folder = self.project / "qa-diff"
         left, right = (folder / f"v{self.counter % 6}.{side}.{language}" for side in ("left", "right"))
+        if self.host is not None:
+            self._await_in_mirror({left: left_text, right: right_text})
         self.app.send_line(f"compare-files {q.quote_arg(str(left))} {q.quote_arg(str(right))}")
         # The tab builds its model after the command answers: checked before, the
         # oracle reads the previous tab or a one-row placeholder and checks nothing.
@@ -1883,6 +1885,19 @@ class Monkey:
             apply()
         else:
             self.host_journal.step(f"#{counter} {op} {target}".rstrip(), apply)
+
+    def _await_in_mirror(self, expected: dict[Path, str], seconds: float = 3.0) -> bool:
+        """Until each file of a host-side step reads `expected` in the mirror:
+        the editor learns of the host's writes through the connection, and a
+        step that acts on them before they land acts on what was there."""
+        deadline = time.monotonic() + seconds * q.SLOW_FACTOR
+        while True:
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                if all(path.read_text() == text for path, text in expected.items()):
+                    return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
 
     def _report_converged(self, label: str) -> None:
         """The convergence oracle's verdict, with what each outside-world step

@@ -162,6 +162,24 @@ class ExternalRowTests(unittest.TestCase):
                                                   {"churn": "README.md", "counter": 4}])
             self.assertTrue((Path(scratch) / "qa-diff").is_dir())
 
+    def test_a_remote_runs_diff_step_writes_on_the_host_as_its_replay_does(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as host, tempfile.TemporaryDirectory() as mirror:
+            monkey = m.Monkey.__new__(m.Monkey)
+            monkey.app, monkey.world, monkey.project = FakeApp(), Path(host), Path(mirror)
+            monkey.host, monkey.host_journal = object(), None
+            monkey.counter, monkey.step_index = 0, 0
+            awaited = []
+            with mock.patch.object(m.Monkey, "_await_in_mirror", lambda self, expected: awaited.append(expected)), \
+                    mock.patch.object(m.Monkey, "_check_structural", lambda self, label: None), \
+                    mock.patch.object(m.time, "monotonic", side_effect=[0.0, 1e9]):
+                monkey.diff_action()
+            self.assertTrue(any((Path(host) / "qa-diff").iterdir()))
+            self.assertFalse((Path(mirror) / "qa-diff").exists())
+            self.assertEqual(len(awaited), 1)
+            self.assertTrue(all(path.parent == Path(mirror) / "qa-diff" for path in awaited[0]))
+            self.assertTrue(monkey.app.sent[0].startswith("compare-files "))
+
 
 CRASH = """microide redraw frame: frame=7
 microide crash: signal 6 (SIGABRT) on thread 41 (microide); backtrace:
