@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -28,6 +29,7 @@ class ControlSocketClient {
  private:
   int fd_ = -1;
   std::string read_buf_;
+  std::size_t read_scanned_ = 0;
 };
 
 }

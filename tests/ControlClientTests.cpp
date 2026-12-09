@@ -280,13 +280,14 @@ void TestRunControlSendConnectFailureExitsTwo() {
   Expect(code == 2, "a failed connection should exit 2");
 }
 
-struct SilentPeer {
+struct ScriptedPeer {
   int listen_fd = -1;
   int conn_fd = -1;
+  std::string payload;
   std::thread accept_thread;
 
   bool Start(const std::filesystem::path& path) {
-    listen_fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    listen_fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (listen_fd < 0) {
       return false;
     }
@@ -303,11 +304,20 @@ struct SilentPeer {
     if (::listen(listen_fd, 1) != 0) {
       return false;
     }
-    accept_thread = std::thread([this]() { conn_fd = ::accept(listen_fd, nullptr, nullptr); });
+    accept_thread = std::thread([this]() {
+      conn_fd = ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
+      for (std::size_t written = 0; conn_fd >= 0 && written < payload.size();) {
+        const ssize_t count = ::send(conn_fd, payload.data() + written, payload.size() - written, MSG_NOSIGNAL);
+        if (count <= 0) {
+          break;
+        }
+        written += static_cast<std::size_t>(count);
+      }
+    });
     return true;
   }
 
-  ~SilentPeer() {
+  ~ScriptedPeer() {
     if (accept_thread.joinable()) {
       accept_thread.join();
     }
@@ -323,7 +333,7 @@ struct SilentPeer {
 void TestSendLineTimesOutWhenPeerNeverReads() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path socket_path = temp_dir.path() / "silent.sock";
-  SilentPeer peer;
+  ScriptedPeer peer;
   Expect(peer.Start(socket_path), "the silent peer should bind and listen");
 
   platform::ControlSocketClient client;
@@ -337,6 +347,26 @@ void TestSendLineTimesOutWhenPeerNeverReads() {
   Expect(!sent, "SendLine to a non-draining peer must fail at the deadline, not hang");
   Expect(elapsed < std::chrono::seconds(5),
          "SendLine must return promptly around its deadline rather than blocking forever");
+}
+
+void TestReadLineReadsALongLineInOnePass() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "chatty.sock";
+  const std::string long_line((16u << 20) - 16, 'x');
+  ScriptedPeer peer;
+  peer.payload = long_line + "\r\nnext\n";
+  Expect(peer.Start(socket_path), "the peer should bind and listen");
+
+  platform::ControlSocketClient client;
+  Expect(client.Connect(socket_path), "connecting to the peer should succeed");
+  const TimingWindow timing;
+  const std::optional<std::string> first = client.ReadLine(std::chrono::seconds(60));
+  const auto elapsed = timing.Elapsed();
+  Expect(first.has_value() && *first == long_line, "the long line arrives whole, without its CR");
+  Expect(client.ReadLine(std::chrono::seconds(5)) == std::optional<std::string>("next"), "and the next line follows it");
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(250)), [&] {
+    return "a 16 MB line is scanned for its end once, not once per received chunk: " + timing.Describe();
+  });
 }
 
 void TestSendLineSucceedsForShortRequest() {
@@ -391,6 +421,7 @@ void RegisterControlClientTests(std::vector<TestCase>& tests) {
           TestSendLineSucceedsForShortRequest);
   AddTest(tests, "ControlClient/SendLineRejectsOversizeLine",
           TestSendLineRejectsOversizeLine);
+  AddTest(tests, "ControlClient/ReadLineReadsALongLineInOnePass", TestReadLineReadsALongLineInOnePass);
 }
 
 }

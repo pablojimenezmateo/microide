@@ -92,14 +92,19 @@ std::optional<std::string> ControlSocketClient::ReadLine(std::chrono::millisecon
   }
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   while (true) {
-    const std::size_t newline = read_buf_.find('\n');
+    const std::size_t newline = read_buf_.find('\n', read_scanned_);
     if (newline != std::string::npos) {
       std::string line = read_buf_.substr(0, newline);
       read_buf_.erase(0, newline + 1);
+      read_scanned_ = 0;
       if (!line.empty() && line.back() == '\r') {
         line.pop_back();
       }
       return line;
+    }
+    read_scanned_ = read_buf_.size();
+    if (read_buf_.size() > kMaxResponseLineBytes) {
+      return std::nullopt;
     }
     const auto now = std::chrono::steady_clock::now();
     if (now >= deadline) {
@@ -119,16 +124,13 @@ std::optional<std::string> ControlSocketClient::ReadLine(std::chrono::millisecon
     const ssize_t count = ::recv(fd_, chunk, sizeof(chunk), 0);
     if (count > 0) {
       read_buf_.append(chunk, static_cast<std::size_t>(count));
-      if (read_buf_.size() > kMaxResponseLineBytes &&
-          read_buf_.find('\n') == std::string::npos) {
-        return std::nullopt;
-      }
       continue;
     }
     if (count == 0) {
       if (!read_buf_.empty()) {
         std::string line = std::move(read_buf_);
         read_buf_.clear();
+        read_scanned_ = 0;
         if (!line.empty() && line.back() == '\r') {
           line.pop_back();
         }
@@ -149,6 +151,7 @@ void ControlSocketClient::Close() {
     fd_ = -1;
   }
   read_buf_.clear();
+  read_scanned_ = 0;
 }
 
 }
