@@ -55,6 +55,8 @@ std::vector<SDL_FRect> DamageAsAFrameClipsIt(std::span<const SDL_FRect> damage, 
                                              SDL_FPoint device_scale);
 void CheckChangedDrawsAreDamaged(std::string_view surface, bool full, std::span<const SDL_FRect> damage,
                                  RecordedPaneDraws& pane);
+std::span<const SDL_FRect> ChangedDrawsOfTheFrame();
+void ForgetChangedDrawsOfTheFrame();
 bool RowKeyVerificationDescribesDraws();
 
 }

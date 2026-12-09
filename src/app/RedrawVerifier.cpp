@@ -47,6 +47,11 @@ bool PixelsDifferIn(const SDL_Surface* a, const SDL_Surface* b, const SDL_Rect& 
   return false;
 }
 
+bool AnyIntersects(std::span<const SDL_FRect> rects, const SDL_FRect& rect) {
+  return std::any_of(rects.begin(), rects.end(),
+                     [&rect](const SDL_FRect& other) { return SDL_HasRectIntersectionFloat(&other, &rect); });
+}
+
 bool SameRect(const SDL_FRect& a, const SDL_FRect& b) {
   return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
 }
@@ -110,7 +115,8 @@ void RedrawVerifier::ObserveScene(render::SurfacePtr scene, const VerifiedFrameI
   if (SameImageLayout(previous_scene_.get(), scene.get())) {
     for (const SDL_FRect& rect : frame.damage) {
       const SDL_Rect area = DevicePixelsOf(rect, frame.scale, scene.get());
-      if (area.w <= 0 || area.h <= 0 || PixelsDifferIn(previous_scene_.get(), scene.get(), area)) {
+      if (area.w <= 0 || area.h <= 0 || PixelsDifferIn(previous_scene_.get(), scene.get(), area) ||
+          AnyIntersects(frame.changed_draws, rect)) {
         continue;
       }
       const auto before = std::find_if(unchanged_damage_.begin(), unchanged_damage_.end(),

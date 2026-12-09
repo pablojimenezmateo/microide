@@ -23,6 +23,11 @@ std::vector<StaleRowKey>& Findings() {
   return findings;
 }
 
+std::vector<SDL_FRect>& ChangedDraws() {
+  static std::vector<SDL_FRect> extents;
+  return extents;
+}
+
 RowKeyVerificationCounts& Totals() {
   static RowKeyVerificationCounts totals;
   return totals;
@@ -50,6 +55,7 @@ void SetRowKeyVerification(bool enabled) {
   EnabledFlag() = enabled;
   if (!enabled) {
     Findings().clear();
+    ChangedDraws().clear();
   }
 }
 
@@ -179,7 +185,8 @@ void CheckChangedDrawsAreDamaged(std::string_view surface, bool full, std::span<
   pane.compared_frame = pane.frame;
   if (consecutive && !full) {
     std::size_t findings = 0;
-    const auto require_damaged = [&](const render::RecordedDraw& draw, const char* how) {
+    const auto a_changed_draw = [&](const render::RecordedDraw& draw, const char* how) {
+      ChangedDraws().push_back(draw.extent);
       const std::optional<SDL_FRect> undamaged = UndamagedPart(draw.extent, damage);
       if (undamaged.has_value() && findings < kMaxFindingsPerPane) {
         ++findings;
@@ -197,9 +204,9 @@ void CheckChangedDrawsAreDamaged(std::string_view surface, bool full, std::span<
       const bool came = before == pane.previous.size() ||
                         (after < pane.draws.size() && pane.draws[after].hash < pane.previous[before].hash);
       if (gone) {
-        require_damaged(pane.previous[before++], "no longer drawn");
+        a_changed_draw(pane.previous[before++], "no longer drawn");
       } else if (came) {
-        require_damaged(pane.draws[after++], "newly drawn");
+        a_changed_draw(pane.draws[after++], "newly drawn");
       } else {
         ++before;
         ++after;
@@ -208,6 +215,10 @@ void CheckChangedDrawsAreDamaged(std::string_view surface, bool full, std::span<
   }
   pane.previous.swap(pane.draws);
 }
+
+std::span<const SDL_FRect> ChangedDrawsOfTheFrame() { return ChangedDraws(); }
+
+void ForgetChangedDrawsOfTheFrame() { ChangedDraws().clear(); }
 
 bool RowKeyVerificationDescribesDraws() {
   static const bool describes = std::getenv("MICROIDE_DESCRIBE_STALE_KEYS") != nullptr;

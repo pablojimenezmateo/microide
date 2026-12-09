@@ -78,7 +78,7 @@ FINDING_MARKERS = (
     "QA-STALE",                  # the redraw verifier: a partial frame left stale pixels
                                  # (and QA-STALE-KEY: a row's record changed under an unchanged key)
     "QA-OVERRUN",                # a draw outside its element (render::PaintElement)
-    "QA-OVERDAMAGE",             # a rect repainted frame after frame with no pixel changing in it
+    "QA-OVERDAMAGE",             # a rect repainted frame after frame with no pixel and no draw changing in it
     "ERROR: AddressSanitizer",
     "ERROR: LeakSanitizer",
     "runtime error:",            # UBSan

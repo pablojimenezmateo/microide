@@ -973,6 +973,7 @@ void Application::Render(std::span<const SDL_FRect> requested_rects, const char*
           renderer_, scene_texture_.texture(), RenderPresentationOf(*presentation),
           VerifiedFrameInfo{.clips = dirty_region_analysis.merged_clip_rects,
                             .damage = dirty_rects,
+                            .changed_draws = workspace::ChangedDrawsOfTheFrame(),
                             .reason = reason,
                             .frame_index = frame_index_,
                             .scale = RenderPresentationOf(*presentation).scale_x},

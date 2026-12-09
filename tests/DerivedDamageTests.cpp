@@ -422,6 +422,31 @@ void TestAChangedDrawOutsideTheFramesDamageIsReported() {
   Expect(workspace::TakeStaleRowKeys().empty(), "and nothing is kept for the next frame");
 }
 
+void TestAFrameNamesWhereItsDrawsChanged() {
+  (void)workspace::TakeStaleRowKeys();
+  workspace::ForgetChangedDrawsOfTheFrame();
+  const SDL_FRect row_one{10, 20, 100, 18};
+  const SDL_FRect row_two{10, 38, 100, 18};
+  workspace::RecordedPaneDraws pane;
+  const auto frame = [&](std::uint64_t id, std::uint64_t second_row_hash) {
+    pane.frame = id;
+    pane.draws = {render::RecordedDraw{.hash = 1, .extent = row_one, .what = "probe"},
+                  render::RecordedDraw{.hash = second_row_hash, .extent = row_two, .what = "probe"}};
+    const std::array<SDL_FRect, 1> damage{row_two};
+    workspace::CheckChangedDrawsAreDamaged("pane", false, damage, pane);
+    return workspace::ChangedDrawsOfTheFrame();
+  };
+  Expect(frame(1, 2).empty(), "a first frame has nothing to compare");
+  const std::span<const SDL_FRect> changed = frame(2, 3);
+  Expect(changed.size() == 2 && std::all_of(changed.begin(), changed.end(), [&](const SDL_FRect& extent) {
+           return extent.x == row_two.x && extent.y == row_two.y && extent.w == row_two.w && extent.h == row_two.h;
+         }),
+         "a frame names the extent of the draw that went and of the one that came, and not the row left alone");
+  workspace::ForgetChangedDrawsOfTheFrame();
+  Expect(frame(3, 3).empty(), "a frame that draws what the last one drew names nothing");
+  Expect(workspace::TakeStaleRowKeys().empty(), "and every changed draw here was inside its damage");
+}
+
 void TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported() {
   using Fingerprint = editor::EditorRowRecordFingerprint;
   (void)workspace::TakeStaleRowKeys();
@@ -482,6 +507,7 @@ void RegisterDerivedDamageTests(std::vector<TestCase>& tests) {
           TestADrawRecorderKeepsWhatWouldBeDrawnAndDrawsNothing);
   AddTest(tests, "DerivedDamage/AChangedDrawOutsideTheFramesDamageIsReported",
           TestAChangedDrawOutsideTheFramesDamageIsReported);
+  AddTest(tests, "DerivedDamage/AFrameNamesWhereItsDrawsChanged", TestAFrameNamesWhereItsDrawsChanged);
   AddTest(tests, "DerivedDamage/ARowWhoseRecordChangedUnderAnUnchangedKeyIsReported",
           TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported);
 }

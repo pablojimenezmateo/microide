@@ -427,6 +427,7 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
     const std::vector<SDL_FRect> clips =
         DamageAsAFrameClipsIt(pending_render_invalidation_.rects, PartialRedrawClipPadding(),
                               renderer != nullptr ? render::RendererDeviceScale(renderer) : SDL_FPoint{1.0f, 1.0f});
+    ForgetChangedDrawsOfTheFrame();
     for (std::size_t group = 0; group < frame_state_.recorded_pane_draws.size(); ++group) {
       RecordedPaneDraws& pane = frame_state_.recorded_pane_draws[group];
       if (pane.frame == prepared_frame_id_) {

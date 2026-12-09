@@ -3801,6 +3801,26 @@ void TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers() {
          "a file with the same text, caret and scroll repaints nothing in the pane");
 }
 
+void TestARowChangingUnderTheFindWidgetIsAChangedDrawOfItsFrame() {
+  FlowFixture fixture("one.txt", std::string(240, 'a') + "\n");
+  WriteFile(fixture.root / "two.txt", std::string(240, 'b') + "\n");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "two.txt");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search zzz"), "the find widget opens");
+  workspace::RenderInvalidation full;
+  full.full = true;
+  fixture.ExpectFresh(full, "two one-line files, the find widget over their first row");
+  const SDL_FRect widget = TestAccess::FindWidgetControls(fixture.shell, false).widget;
+  TestAccess::ActivateTab(fixture.shell, 0);
+  const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, fixture.width,
+                                                           fixture.height,
+                                                           fixture.shell.ConsumePendingRenderInvalidation());
+  Expect(TestAccess::OverlayVisible(fixture.shell) && widget.w > 0.0f, "the widget stays open over the other file");
+  Expect(AnyRectIntersects(workspace::ChangedDrawsOfTheFrame(), widget),
+         "the row that reads differently under the widget is a draw this frame changed, so the over-damage "
+         "check knows its damage is owed (soak 77330a6fbc99 at 4ae5f2158)");
+  fixture.ExpectFresh(damage, "the other file brought to the front under the find widget");
+}
+
 void TestAnImePreeditRepaintsAsItChanges() {
   FlowFixture fixture("ime.cpp", "int alpha = 1;\n");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search alpha"), "the find widget opens");
@@ -11017,6 +11037,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestDividersDraggedInANarrowEditorColumnKeepEveryFrameFresh);
   AddTest(tests, "QaFlowRegression/SwitchingProjectsDoesNotWaitForAFileStillLoading",
           TestSwitchingProjectsDoesNotWaitForAFileStillLoading);
+  AddTest(tests, "QaFlowRegression/ARowChangingUnderTheFindWidgetIsAChangedDrawOfItsFrame",
+          TestARowChangingUnderTheFindWidgetIsAChangedDrawOfItsFrame);
   AddTest(tests, "QaFlowRegression/SwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers",
           TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers);
   AddTest(tests, "QaFlowRegression/APaneSqueezedBelowItsFirstRowRepaintsWhatItStillShows",

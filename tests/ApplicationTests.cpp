@@ -651,6 +651,24 @@ void TestRedrawVerifierReportsDamageThatKeepsChangingNothing() {
     verifier.ObserveScene(scene_with(0xff000000u + static_cast<Uint32>(n)), frame(skip ? only_changing : only_unchanged));
   }
   Expect(verifier.overdamage_count() == 2, "a frame that leaves the rect alone ends its run");
+
+  verifier.ForgetScene();
+  const auto drawing_differently_at = [&](std::span<const SDL_FRect> changed_draws) {
+    app::VerifiedFrameInfo info = frame(only_unchanged);
+    info.changed_draws = changed_draws;
+    return info;
+  };
+  const std::vector<SDL_FRect> under_the_damage{SDL_FRect{10.0f, 6.0f, 4.0f, 4.0f}};
+  for (std::size_t n = 0; n < 2 * app::RedrawVerifier::kOverdamageFrames; ++n) {
+    verifier.ObserveScene(scene_with(0xff000000u), drawing_differently_at(under_the_damage));
+  }
+  Expect(verifier.overdamage_count() == 2,
+         "damage over a draw that changed is owed even when what covers the draw leaves every pixel as it was "
+         "(soak 77330a6fbc99 at 4ae5f2158: 120 files opened one a frame, their first row under the find widget)");
+  for (std::size_t n = 0; n < app::RedrawVerifier::kOverdamageFrames; ++n) {
+    verifier.ObserveScene(scene_with(0xff000000u), drawing_differently_at(only_changing));
+  }
+  Expect(verifier.overdamage_count() == 3, "and a draw that changed somewhere else excuses nothing");
 }
 
 void TestPrepareTimeDamageIsPaintedInItsFrame() {

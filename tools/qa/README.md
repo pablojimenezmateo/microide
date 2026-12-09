@@ -275,7 +275,11 @@ Checked after every action:
   per run of such frames. Sixty, not a handful: a scenario that does one thing
   twenty times over files that look alike (opening twenty identical files)
   repaints the pane for nothing each time and is not a defect; a key that
-  changes by itself repaints without end. That is a paint key that changes when what it paints
+  changes by itself repaints without end. A rect over a draw the frame changed
+  (a pane's recorded draws, `ChangedDrawsOfTheFrame`) is not counted: a row
+  that reads differently under the find widget is owed its repaint though the
+  widget leaves every pixel as it was (120 files opened one a frame, the
+  scaling probe). That is a paint key that changes when what it paints
   does not — a revision counter, a frame id or a clock folded into a unit's
   fingerprint — which no stale-paint check sees, because the frame is fresh. The
   finding is keyed on the surface and element under the rect and on the reason.
