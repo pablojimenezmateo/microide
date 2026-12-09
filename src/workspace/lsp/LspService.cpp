@@ -557,11 +557,11 @@ void LspService::PublishLspDiagnostics(ProjectWorkspaceState& state, std::string
 
   std::vector<editor::Diagnostic> converted;
   converted.reserve(diagnostics.size());
-  for (const auto& diagnostic : diagnostics) {
+  for (auto& diagnostic : diagnostics) {
     converted.push_back(editor::Diagnostic{
         .range = LspRangeToEditorRange(file_viewport, diagnostic.range, encoding),
         .severity = DiagnosticSeverityFromLsp(diagnostic.severity),
-        .message = diagnostic.message,
+        .message = std::move(diagnostic.message),
     });
   }
 
@@ -1218,24 +1218,21 @@ void LspService::SyncLspForActiveEditableLastChange() {
       }
       const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
       const editor::SelectionRange& range = applied_edit->range_before;
-      const std::size_t start_character = lsp_encoding::ByteColumnToLspCharacter(
-          viewport->lines().LineView(range.start.line), range.start.column, encoding);
+      const LspClient::Position start =
+          ByteColumnToLspPosition(*viewport, range.start.line, range.start.column, encoding);
       const std::string_view removed = applied_edit->removed_on_end_line;
       const std::size_t removed_characters =
           lsp_encoding::ByteColumnToLspCharacter(removed, removed.size(), encoding);
+      const std::size_t end_character =
+          range.end.line == range.start.line
+              ? static_cast<std::size_t>(start.character) + removed_characters
+              : removed_characters;
       client->DidChangeIncremental(
           uri,
           LspClient::Range{
-              .start = LspClient::Position{
-                  SaturateToLspInt(range.start.line),
-                  SaturateToLspInt(start_character),
-              },
-              .end = LspClient::Position{
-                  SaturateToLspInt(range.end.line),
-                  SaturateToLspInt(range.end.line == range.start.line
-                                       ? start_character + removed_characters
-                                       : removed_characters),
-              },
+              .start = start,
+              .end = LspClient::Position{SaturateToLspInt(range.end.line),
+                                         SaturateToLspInt(end_character)},
           },
           replacement);
     }
