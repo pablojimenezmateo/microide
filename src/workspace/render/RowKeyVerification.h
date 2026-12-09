@@ -9,6 +9,7 @@
 
 #include "editor/EditorRowRecord.h"
 #include "render/DrawRecorder.h"
+#include "render/TextRendererBackend.h"
 
 namespace microide::workspace {
 
@@ -50,6 +51,8 @@ struct RecordedPaneDraws {
   std::vector<render::RecordedDraw> previous;
 };
 
+std::vector<SDL_FRect> DamageAsAFrameClipsIt(std::span<const SDL_FRect> damage, const render::TextClipPadding& padding,
+                                             SDL_FPoint device_scale);
 void CheckChangedDrawsAreDamaged(std::string_view surface, bool full, std::span<const SDL_FRect> damage,
                                  RecordedPaneDraws& pane);
 bool RowKeyVerificationDescribesDraws();

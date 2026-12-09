@@ -84,6 +84,10 @@ inline float SnapToDevicePixel(float value, float scale) {
   return std::round(value * scale) / scale;
 }
 
+inline SDL_FPoint RendererDeviceScale(SDL_Renderer* renderer) {
+  return device_pixel_snap_detail::DeviceScale(renderer);
+}
+
 inline SDL_Rect SnapToDevicePixels(SDL_Renderer* renderer, const SDL_FRect& rect) {
   return SnapToDevicePixels(rect, device_pixel_snap_detail::DeviceScale(renderer));
 }

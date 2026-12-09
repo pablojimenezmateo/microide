@@ -1,5 +1,7 @@
 #include "workspace/render/RowKeyVerification.h"
 
+#include "render/DevicePixelSnap.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <optional>
@@ -152,6 +154,21 @@ std::string DescribeRect(const SDL_FRect& rect) {
          std::to_string(static_cast<int>(rect.w)) + "x" + std::to_string(static_cast<int>(rect.h));
 }
 
+}
+
+std::vector<SDL_FRect> DamageAsAFrameClipsIt(std::span<const SDL_FRect> damage, const render::TextClipPadding& padding,
+                                             SDL_FPoint device_scale) {
+  std::vector<SDL_FRect> clips;
+  clips.reserve(damage.size());
+  for (const SDL_FRect& rect : damage) {
+    const SDL_Rect snapped = render::SnapToDevicePixels(
+        SDL_FRect{rect.x - padding.left, rect.y - padding.top, rect.w + padding.left + padding.right,
+                  rect.h + padding.top + padding.bottom},
+        device_scale);
+    clips.push_back(SDL_FRect{static_cast<float>(snapped.x), static_cast<float>(snapped.y),
+                              static_cast<float>(snapped.w), static_cast<float>(snapped.h)});
+  }
+  return clips;
 }
 
 void CheckChangedDrawsAreDamaged(std::string_view surface, bool full, std::span<const SDL_FRect> damage,

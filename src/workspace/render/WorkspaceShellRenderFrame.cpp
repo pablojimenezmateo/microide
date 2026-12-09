@@ -424,12 +424,9 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
       DerivedSurface::Chrome, [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
       DerivedDamage::Coalesce::Apart);
   if (RowKeyVerificationEnabled()) {
-    const render::TextClipPadding padding = PartialRedrawClipPadding();
-    std::vector<SDL_FRect> clips;
-    for (const SDL_FRect& rect : pending_render_invalidation_.rects) {
-      clips.push_back(SDL_FRect{rect.x - padding.left, rect.y - padding.top, rect.w + padding.left + padding.right,
-                                rect.h + padding.top + padding.bottom});
-    }
+    const std::vector<SDL_FRect> clips =
+        DamageAsAFrameClipsIt(pending_render_invalidation_.rects, PartialRedrawClipPadding(),
+                              renderer != nullptr ? render::RendererDeviceScale(renderer) : SDL_FPoint{1.0f, 1.0f});
     for (std::size_t group = 0; group < frame_state_.recorded_pane_draws.size(); ++group) {
       RecordedPaneDraws& pane = frame_state_.recorded_pane_draws[group];
       if (pane.frame == prepared_frame_id_) {

@@ -381,6 +381,22 @@ void TestAChangedDrawOutsideTheFramesDamageIsReported() {
   Expect(frame(9, {draw(9, row_one)}, false, {}).empty(), "a pane that skipped a frame starts over");
   Expect(frame(10, {draw(9, row_one)}, false, {}).empty(), "and a settled pane derives nothing and reports nothing");
 
+  const SDL_FRect pane_line{973, 94, 68, 1};
+  const std::vector<SDL_FRect> half_pixel_short{SDL_FRect{973, 90, 67.5f, 300}};
+  Expect(frame(20, {draw(20, pane_line)}, false, {}).empty(), "a pane that skipped frames starts over");
+  Expect(frame(21, {draw(21, pane_line)}, false, half_pixel_short).size() == 2,
+         "the control: damage that ends inside a pixel leaves the rest of a draw that fills the pixel");
+  Expect(frame(22, {draw(22, pane_line)}, false,
+               workspace::DamageAsAFrameClipsIt(half_pixel_short, render::TextClipPadding{}, SDL_FPoint{1.0f, 1.0f}))
+             .empty(),
+         "damage is judged as the frame clips it: out to whole pixels, so the pixel a fractional pane edge "
+         "shares is repainted (soak 0d6dc651e731 at c44b2917a: 68x1 at 973,94 against damage ending at 1040.5)");
+  const std::vector<SDL_FRect> zoomed = workspace::DamageAsAFrameClipsIt(
+      std::vector<SDL_FRect>{SDL_FRect{121, 461, 742, 35}}, render::TextClipPadding{}, SDL_FPoint{1.25f, 1.25f});
+  Expect(zoomed.size() == 1 && zoomed[0].x == 120.0f && zoomed[0].y == 460.0f && zoomed[0].w == 744.0f &&
+             zoomed[0].h == 36.0f,
+         "at a 1.25 scale a clip grows to the four-unit grid whose lines are device pixels");
+
   using Fingerprint = editor::EditorRowRecordFingerprint;
   const auto stale_of_a_frame = [&](std::uint64_t id, workspace::FrameRendered rendered) {
     pane.frame = id;
@@ -397,9 +413,9 @@ void TestAChangedDrawOutsideTheFramesDamageIsReported() {
     workspace::CheckRowKeysAgainstRecords("rows", 2, key, std::array<Fingerprint, 1>{after}, lines, history);
     return workspace::TakeStaleRowKeysOfAFrame(rendered);
   };
-  const std::vector<workspace::StaleRowKey> in_part = stale_of_a_frame(11, workspace::FrameRendered::InPart);
+  const std::vector<workspace::StaleRowKey> in_part = stale_of_a_frame(23, workspace::FrameRendered::InPart);
   Expect(in_part.size() == 3, "a frame rendered in part reports its undamaged draws and its stale key");
-  const std::vector<workspace::StaleRowKey> whole = stale_of_a_frame(12, workspace::FrameRendered::Whole);
+  const std::vector<workspace::StaleRowKey> whole = stale_of_a_frame(24, workspace::FrameRendered::Whole);
   Expect(whole.size() == 1 && whole.front().surface == "rows",
          "a frame the app rendered whole -- its scene rebuilt after a resize -- left no pixel stale, so only "
          "the stale key is reported");
