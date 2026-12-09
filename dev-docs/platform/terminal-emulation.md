@@ -44,13 +44,20 @@ the slice's — and the fit is keyed on (panel rect, active tab, pane layout
 revision), so a tab switch, a split or a divider move re-fits without reading
 every pane's grid under its mutex each frame.
 
-The maximized ("immersive") panel is a layout input (`bottom_panel_maximized`):
-`ComputeLayout` gives the panel everything below the menu bar and project strip,
-collapses the editor column, sidebar, debug pane and status bar to zero height,
-drops the panel's resize handle and re-anchors the centred overlays to the panel
-(`WorkspaceLayout::overlay_anchor`). Frame prep restores it the moment the
-editor, sidebar or debug pane takes focus (`SyncPanelMaximizedWithFocus`), and
-clears the active tab's activity dot (`NoteActiveTabShown`).
+The maximized panel is a layout input (`bottom_panel_maximized`): `ComputeLayout`
+gives the panel the editor column -- the editor tab strip, breadcrumb and editor
+collapse to zero height and the panel takes their x and width from the project
+strip down to the status bar -- drops the panel's resize handle and re-anchors the
+centred overlays to the panel (`WorkspaceLayout::overlay_anchor`). The sidebar, the
+debug pane and the status bar keep their place; the two side panes grow to the
+status bar. Hiding the sidebar next to a maximized panel is the immersive
+arrangement, and both are per-project session state. Frame prep restores the panel
+the moment the editor takes focus or an editor overlay opens
+(`SyncPanelMaximizedWithFocus`); the sidebar and the debug pane taking focus do
+not, and closing either hands the keyboard to the panel rather than to the editor
+it covers (`FocusAfterSidePaneCloses`). Frame prep also clears the active tab's
+activity dot (`NoteActiveTabShown`). Contract:
+`openspec/specs/bottom-panel-maximize/spec.md`.
 
 **Across sessions** the panel is revived, as VS Code revives terminals: the
 project session records each tab's panes (their shell's current directory and

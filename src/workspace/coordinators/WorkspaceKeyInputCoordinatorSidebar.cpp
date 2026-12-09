@@ -324,15 +324,9 @@ bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
       services_.sidebar.RevealSelectedTreeLine();
       return true;
     case SDLK_RETURN:
-    case SDLK_KP_ENTER: {
-      const auto opened = state_.directory_tree.ActivateSelection();
-      services_.sidebar.RevealSelectedTreeLine();
-      if (opened.has_value()) {
-        operations_.open_file(*opened);
-        state_.surface.focus = FocusTarget::Sidebar;
-      }
+    case SDLK_KP_ENTER:
+      services_.sidebar.ActivateTreeSelection();
       return true;
-    }
     default:
       break;
   }

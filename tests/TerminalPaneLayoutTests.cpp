@@ -179,7 +179,7 @@ void TestTerminalPaneRectsTileTheBodyForEveryWeightMix() {
          "a point outside the body belongs to no pane");
 }
 
-void TestMaximizedPanelLayoutLeavesOnlyMenuAndProjectStrip() {
+void TestMaximizedPanelLayoutTakesTheEditorColumn() {
   WorkspaceLayoutInputs inputs;
   inputs.window_width = 1440.0f;
   inputs.window_height = 900.0f;
@@ -203,17 +203,25 @@ void TestMaximizedPanelLayoutLeavesOnlyMenuAndProjectStrip() {
   const float chrome_bottom = maximized.project_tab_strip.y + maximized.project_tab_strip.h;
   Expect(std::abs(maximized.bottom_panel.y - chrome_bottom) < 1e-3f,
          "the panel starts right under the project strip");
-  Expect(std::abs(maximized.bottom_panel.y + maximized.bottom_panel.h - inputs.window_height) <
-             1e-3f,
-         "the panel reaches the bottom of the window");
-  Expect(maximized.bottom_panel.w == inputs.window_width, "the panel spans the window width");
+  Expect(maximized.status_bar.h == regular.status_bar.h && maximized.status_bar.h > 0.0f &&
+             maximized.status_bar.y == regular.status_bar.y,
+         "the status bar keeps its band");
+  Expect(std::abs(maximized.bottom_panel.y + maximized.bottom_panel.h - maximized.status_bar.y) < 1e-3f,
+         "the panel reaches the status bar");
+  Expect(maximized.bottom_panel.x == regular.editor_area.x && maximized.bottom_panel.w == regular.editor_area.w,
+         "the panel takes the editor column, between the sidebar and the right pane");
+  Expect(regular.bottom_panel.x == 0.0f && regular.bottom_panel.w == inputs.window_width,
+         "the regular panel still spans the window width");
   Expect(maximized.tab_strip.h == 0.0f && maximized.editor_area.h == 0.0f &&
              maximized.editor_surface.h == 0.0f && maximized.breadcrumb.h == 0.0f,
          "the editor column collapses to zero height");
-  Expect(maximized.sidebar.h == 0.0f && maximized.right_pane.h == 0.0f,
-         "the side panes collapse to zero height");
-  Expect(maximized.status_bar.h == 0.0f && regular.status_bar.h > 0.0f,
-         "the status bar is dropped too — only the menu and project strip remain");
+  Expect(maximized.sidebar.w == regular.sidebar.w && maximized.right_pane.w == regular.right_pane.w &&
+             maximized.right_pane.x == regular.right_pane.x,
+         "the side panes keep their width and place");
+  Expect(maximized.sidebar.y == chrome_bottom &&
+             std::abs(maximized.sidebar.y + maximized.sidebar.h - maximized.status_bar.y) < 1e-3f &&
+             maximized.right_pane.y == maximized.sidebar.y && maximized.right_pane.h == maximized.sidebar.h,
+         "the side panes reach from the project strip to the status bar");
   Expect(maximized.overlay_anchor.y == maximized.bottom_panel.y &&
              maximized.overlay_anchor.h == maximized.bottom_panel.h,
          "centred overlays anchor to the panel while it is maximized");
@@ -235,6 +243,12 @@ void TestMaximizedPanelLayoutLeavesOnlyMenuAndProjectStrip() {
   const WorkspaceLayout no_strip = ComputeLayout(inputs);
   Expect(std::abs(no_strip.bottom_panel.y - no_strip.menu_bar.h) < 1e-3f,
          "without a project strip the panel starts under the menu bar");
+
+  inputs.sidebar_visible = false;
+  inputs.right_pane_visible = false;
+  const WorkspaceLayout alone = ComputeLayout(inputs);
+  Expect(alone.bottom_panel.x == 0.0f && alone.bottom_panel.w == inputs.window_width,
+         "with no side pane shown the maximized panel spans the window width");
 }
 
 }
@@ -248,8 +262,8 @@ void RegisterTerminalPaneLayoutTests(std::vector<TestCase>& tests) {
           TestTerminalPaneDividerResizeMovesOnlyThePair);
   AddTest(tests, "TerminalPaneLayout/RectsTileTheBodyForEveryWeightMix",
           TestTerminalPaneRectsTileTheBodyForEveryWeightMix);
-  AddTest(tests, "WorkspaceLayout/MaximizedPanelLeavesOnlyMenuAndProjectStrip",
-          TestMaximizedPanelLayoutLeavesOnlyMenuAndProjectStrip);
+  AddTest(tests, "WorkspaceLayout/MaximizedPanelTakesTheEditorColumn",
+          TestMaximizedPanelLayoutTakesTheEditorColumn);
 }
 
 }

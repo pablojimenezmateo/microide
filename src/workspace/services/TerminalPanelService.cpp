@@ -658,8 +658,7 @@ void TerminalPanelService::SyncPanelMaximizedWithFocus() {
     return;
   }
   const FocusTarget focus = state_.surface.focus;
-  const bool hidden_surface =
-      focus == FocusTarget::Editor || focus == FocusTarget::Sidebar || focus == FocusTarget::DebugPane;
+  const bool hidden_surface = focus == FocusTarget::Editor;
   const bool editor_overlay = focus == FocusTarget::Overlay && state_.overlay.visible &&
                               !OverlayIsQuickOpen(state_.overlay.mode);
   if (!state_.panel.maximized_seen_focus.has_value()) {
@@ -675,29 +674,13 @@ void TerminalPanelService::SyncPanelMaximizedWithFocus() {
                      editor_overlay != state_.panel.maximized_seen_editor_overlay;
   state_.panel.maximized_seen_focus = focus;
   state_.panel.maximized_seen_editor_overlay = editor_overlay;
-  if (!moved) {
+  if (!moved || (!hidden_surface && !editor_overlay)) {
     return;
   }
-  const auto restore = [this]() {
-    state_.panel.maximized = false;
-    state_.panel.maximized_seen_focus.reset();
-    operations_.note_layout_inputs_changed();
-    operations_.request_frame();
-  };
-  switch (focus) {
-    case FocusTarget::Editor:
-    case FocusTarget::Sidebar:
-    case FocusTarget::DebugPane:
-      restore();
-      break;
-    case FocusTarget::Overlay:
-      if (editor_overlay) {
-        restore();
-      }
-      break;
-    case FocusTarget::Panel:
-      break;
-  }
+  state_.panel.maximized = false;
+  state_.panel.maximized_seen_focus.reset();
+  operations_.note_layout_inputs_changed();
+  operations_.request_frame();
 }
 
 void TerminalPanelService::NoteActiveTabShown() {

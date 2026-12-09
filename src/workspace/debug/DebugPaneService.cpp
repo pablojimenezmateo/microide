@@ -29,7 +29,7 @@ void DebugPaneService::Close() {
   }
   pane.visible = false;
   if (state_.surface.focus == FocusTarget::DebugPane) {
-    state_.surface.focus = FocusTarget::Editor;
+    state_.surface.focus = FocusAfterSidePaneCloses(state_);
   }
   util::InvokeIfSet(operations_.note_layout_inputs_changed);
   util::InvokeIfSet(operations_.request_frame);

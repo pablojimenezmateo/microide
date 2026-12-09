@@ -495,7 +495,7 @@ bool WorkspaceShell::IsMenuItemChecked(const MenuItemSpec& item) const {
     return BottomPanelVisible();
   }
   if (item.action == ActionId::PanelToggleMaximized) {
-    return BottomPanelVisible() && context_.current_project_state.panel.maximized;
+    return PanelCoversEditorColumn(context_.current_project_state);
   }
   if (item.action == ActionId::ToggleLayoutMode) {
     return layout_mode_service_.CurrentMode() == LayoutMode::Compact;

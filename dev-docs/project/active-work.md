@@ -23,7 +23,7 @@ Previously reviewed 2026-09-22 (groundwork G1, G2, G3 and part of G9; see
 2026-09-05 (see `known-tech-debt.md` § TD-2026-09-05-288 for that
 pass). Shipped baseline: **v3.0.0** — remote projects (folders, terminals, git,
 language servers and forwarded ports on a host through `microide-server`, x86_64
-and ARM), terminal split panes and the immersive panel, the Agents view, and
+and ARM), terminal split panes and the maximized panel, the Agents view, and
 in-diff review marks and comments shipped in it (see `CHANGELOG.md` § 3.0.0).
 
 This file answers one question: **what should be worked on next, and what is
@@ -110,9 +110,10 @@ standing rules, not a task list:
 
 The emulator covers the full-screen and shell workflows exercised so far. As of
 2026-10-06 the panel around it is agent-shaped: a tab is a group of up to six
-side-by-side panes, the panel maximizes into an immersive mode that leaves only
-the menu bar and project strip (and restores itself the moment another surface
-takes focus), background tabs carry an activity dot, and an exited pane relaunches
+side-by-side panes, the panel maximizes over the editor column (the sidebar, debug
+pane and status bar stay beside it, so the Agents view and a full-size terminal
+share the window; it restores itself the moment the editor takes focus),
+background tabs carry an activity dot, and an exited pane relaunches
 in place with Enter (the dropped-ssh case). All of it lives on
 `TerminalPanelService`; the shell's declaration surface is at its lint cap, so
 new terminal behaviour lands there.

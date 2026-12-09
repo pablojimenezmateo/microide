@@ -162,7 +162,7 @@ void SidebarCoordinator::Close() {
   state_.sidebar.temporary = false;
   state_.sidebar.prev_view_id.clear();
   if (state_.surface.focus == FocusTarget::Sidebar) {
-    state_.surface.focus = FocusTarget::Editor;
+    state_.surface.focus = FocusAfterSidePaneCloses(state_);
   }
   if (was_visible) {
     operations_.request_frame();

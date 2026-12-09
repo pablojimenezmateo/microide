@@ -5731,7 +5731,7 @@ void TestWorkspaceShellSaveAsRefusesAPathAnotherTabHolds() {
   }
 }
 
-void TestWorkspaceShellSidebarShowUnderAMaximizedPanelShowsIt() {
+void TestWorkspaceShellSidebarShowBesideAMaximizedPanelKeepsItMaximized() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "project";
   WriteFile(root / "src" / "scheduler.cpp", "int x;\n");
@@ -5751,10 +5751,32 @@ void TestWorkspaceShellSidebarShowUnderAMaximizedPanelShowsIt() {
   Expect(redraw.full || redraw.frame || !redraw.rects.empty(), "showing the sidebar asks for a frame");
   shell.Render(canvas.renderer(), 1280, 720);
   const auto& state = WorkspaceShellTestAccess::CurrentProjectState(shell);
-  Expect(!state.panel.maximized, "the panel gives the sidebar its room back");
-  Expect(state.surface.focus != microide::workspace::FocusTarget::Sidebar ||
-             WorkspaceShellTestAccess::SidebarVisible(shell),
-         "and the keyboard is on a sidebar that is shown");
+  Expect(state.panel.maximized, "the panel stays maximized beside the sidebar");
+  const microide::workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(shell);
+  Expect(WorkspaceShellTestAccess::SidebarVisible(shell) && layout.sidebar.h > 0.0f &&
+             layout.bottom_panel.x >= layout.sidebar.x + layout.sidebar.w,
+         "and the sidebar is laid out next to it");
+  Expect(state.surface.focus == microide::workspace::FocusTarget::Sidebar, "holding the keyboard");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-hide"), "the sidebar hides");
+  shell.Render(canvas.renderer(), 1280, 720);
+  const microide::workspace::WorkspaceLayout alone = WorkspaceShellTestAccess::CurrentLayout(shell);
+  Expect(alone.panel_maximized && alone.bottom_panel.x == 0.0f && alone.bottom_panel.w == 1280.0f,
+         "hiding the sidebar gives its width to the maximized panel");
+  Expect(state.surface.focus == microide::workspace::FocusTarget::Panel,
+         "and the keyboard to the panel, not to the editor it covers");
+
+  WorkspaceShellTestAccess::ShowTreeSidebar(shell);
+  WorkspaceShellTestAccess::SetFocusSidebar(shell);
+  Expect(WorkspaceShellTestAccess::SelectTreePath(shell, root / "src" / "scheduler.cpp"), "the tree selects the file");
+  shell.Render(canvas.renderer(), 1280, 720);
+  Expect(state.panel.maximized && state.surface.focus == microide::workspace::FocusTarget::Sidebar,
+         "the sidebar is back beside the maximized panel with the file selected");
+  (void)SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE);
+  shell.Render(canvas.renderer(), 1280, 720);
+  Expect(state.surface.focus == microide::workspace::FocusTarget::Editor, "Enter opens the file in the editor");
+  Expect(!state.panel.maximized && WorkspaceShellTestAccess::CurrentLayout(shell).editor_surface.h > 0.0f,
+         "and the panel restores so the file is on screen");
 }
 
 void TestWorkspaceShellPaletteRowOverATabStripRepaintsOnHover() {
@@ -6344,8 +6366,8 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellBracketPairBrokenByAnEditRepaintsTheOpener);
   AddTest(tests, "WorkspaceShell/PaletteRowOverATabStripRepaintsOnHover",
           TestWorkspaceShellPaletteRowOverATabStripRepaintsOnHover);
-  AddTest(tests, "WorkspaceShell/SidebarShowUnderAMaximizedPanelShowsIt",
-          TestWorkspaceShellSidebarShowUnderAMaximizedPanelShowsIt);
+  AddTest(tests, "WorkspaceShell/SidebarShowBesideAMaximizedPanelKeepsItMaximized",
+          TestWorkspaceShellSidebarShowBesideAMaximizedPanelKeepsItMaximized);
   AddTest(tests, "WorkspaceShell/SplitKeepsTheUntitledNumber", TestWorkspaceShellSplitKeepsTheUntitledNumber);
   AddTest(tests, "WorkspaceShell/TabTitleChangeRepaintsTheStrip", TestWorkspaceShellTabTitleChangeRepaintsTheStrip);
   AddTest(tests, "WorkspaceShell/ToggleDebuggerAgreesWithTheMenus",

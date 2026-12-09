@@ -1218,7 +1218,7 @@ void TestAPanelShownMaximizedTakesTheKeyboardAtOnce() {
     Expect(TestAccess::ExecuteCommandLine(fixture.shell, "panel-maximize"), "panel-maximize should run");
     Expect(TestAccess::ExecuteCommandLine(fixture.shell, "panel-toggle"), "panel-toggle should hide the panel");
     fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the panel hidden, still maximized");
-    TestAccess::SetFocusSidebar(fixture.shell);
+    TestAccess::SetFocusEditor(fixture.shell);
     TestAccess::ShowOutputChannelWithLines(fixture.shell, "git", 3);
     Expect(TestAccess::BottomPanelVisible(fixture.shell), "the output shows the panel again");
     if (by_wake) {
@@ -1226,9 +1226,9 @@ void TestAPanelShownMaximizedTakesTheKeyboardAtOnce() {
     } else {
       (void)DispatchEvents(fixture.shell, {MouseMotionEvent(10.0f, 10.0f)});
     }
-    Expect(!TestAccess::FocusIsSidebar(fixture.shell),
+    Expect(TestAccess::FocusIsPanel(fixture.shell),
            std::string("after ") + (by_wake ? "a wake" : "an event") +
-               ", the keyboard should leave the sidebar the maximized panel covers");
+               ", the keyboard should leave the editor the maximized panel covers");
   }
 }
 

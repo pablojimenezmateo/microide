@@ -104,7 +104,7 @@ def flow_terminal_programs(app: q.App) -> None:
         app.expect(False, "the ui query has no terminal geometry")
     step(app, "mouse reporting off", 0.3)
 
-    # The maximized ("immersive") terminal: Ctrl+Shift+J gives it the window, and
+    # The maximized terminal: Ctrl+Shift+J gives it the editor column, and
     # the program inside sees the new size; a full-screen program fills it; the
     # same chord gives the rows back.
     def stty_rows() -> int | None:

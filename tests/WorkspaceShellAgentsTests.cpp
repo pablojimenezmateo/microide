@@ -150,6 +150,53 @@ void TestClickingAnAgentBringsItsProjectAndPaneForward() {
          "with no argument the command goes to the agent that needs you");
 }
 
+void TestTheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel() {
+  AgentsFixture f;
+  terminal::TerminalSession& agent = f.Session(1);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "panel-maximize"), "alpha's panel maximizes");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-hide"), "alpha's sidebar hides");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(f.shell, f.temp_dir.path() / "beta"), "beta opens in front");
+  f.Report(agent, "state=blocked:kind=question:app=agent");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-hide"), "beta's sidebar hides");
+  f.Paint();
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "agents-focus"), "the command reaches alpha's agent");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 && !WorkspaceShellTestAccess::SidebarVisible(f.shell),
+         "without the roster showing, alpha comes forward with its sidebar still hidden");
+  Expect(WorkspaceShellTestAccess::PanelMaximized(f.shell), "and its panel still maximized");
+
+  Expect(WorkspaceShellTestAccess::SwitchProject(f.shell, 1), "back to beta");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-width 412"), "the roster is given a width");
+  f.Paint();
+  const float roster_width = WorkspaceShellTestAccess::CurrentLayout(f.shell).sidebar.w;
+  Expect(roster_width == 412.0f, "the roster is as wide as asked: " + std::to_string(roster_width));
+  Expect(!WorkspaceShellTestAccess::PanelMaximized(f.shell), "beta's panel is not maximized");
+
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 1);
+  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(f.shell), "the row opens");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 &&
+             WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 1 &&
+             WorkspaceShellTestAccess::FocusIsPanel(f.shell),
+         "alpha comes forward with the agent's terminal holding the keyboard");
+  Expect(WorkspaceShellTestAccess::SidebarVisible(f.shell) && WorkspaceShellTestAccess::SidebarViewId(f.shell) == "agents",
+         "the roster follows into a project whose sidebar was hidden");
+  const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  Expect(layout.panel_maximized, "alpha's panel is still maximized");
+  Expect(layout.sidebar.w == roster_width && layout.sidebar.h > 0.0f,
+         "the roster keeps the width it had in beta: " + std::to_string(layout.sidebar.w));
+  Expect(layout.bottom_panel.x >= layout.sidebar.x + layout.sidebar.w, "and sits beside the maximized panel");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::PanelMaximized(f.shell) && WorkspaceShellTestAccess::SidebarVisible(f.shell),
+         "a settled frame keeps both");
+
+  Expect(WorkspaceShellTestAccess::SwitchProject(f.shell, 1), "back to beta");
+  Expect(!WorkspaceShellTestAccess::PanelMaximized(f.shell), "the maximized state did not follow into beta");
+}
+
 void TestAgentAlertsAnnounceWithoutStickingABell() {
   const workspace::TerminalAlertOutcome outcome = workspace::DecideTerminalAlert(workspace::TerminalAlert{
       .program_status = true,
@@ -209,6 +256,8 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Agents/AFinishedAgentDimsOnceSeenAndStays", TestAFinishedAgentDimsOnceSeenAndStays);
   AddTest(tests, "WorkspaceShell/Agents/ClickingAnAgentBringsItsProjectAndPaneForward",
           TestClickingAnAgentBringsItsProjectAndPaneForward);
+  AddTest(tests, "WorkspaceShell/Agents/TheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel",
+          TestTheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel);
   AddTest(tests, "WorkspaceShell/Agents/AlertsAnnounceWithoutStickingABell", TestAgentAlertsAnnounceWithoutStickingABell);
   AddTest(tests, "WorkspaceShell/Agents/ASettledRosterRebuildsNothingAndRepaintsItsRows",
           TestASettledRosterRebuildsNothingAndRepaintsItsRows);

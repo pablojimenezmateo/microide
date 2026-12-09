@@ -52,6 +52,16 @@ void PruneEmptyDirectoriesBelow(project::FileWriteGate& gate,
 
 }
 
+void SidebarCoordinator::ActivateTreeSelection() {
+  const std::optional<std::filesystem::path> opened = state_.directory_tree.ActivateSelection();
+  RevealSelectedTreeLine();
+  if (!opened.has_value()) {
+    return;
+  }
+  operations_.open_file(*opened);
+  state_.surface.focus = PanelCoversEditorColumn(state_) ? FocusTarget::Editor : FocusTarget::Sidebar;
+}
+
 bool SidebarCoordinator::OpenEditorFileFromSidebar(
     const std::filesystem::path& path, std::optional<std::pair<std::size_t, std::size_t>> caret) {
   if (path.empty() || !operations_.open_file) {

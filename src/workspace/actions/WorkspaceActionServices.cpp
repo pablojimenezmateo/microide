@@ -237,6 +237,10 @@ float WorkspaceActionContext::CurrentWindowWidth() const {
   return 1.0f;
 }
 
+float WorkspaceActionContext::SidebarWidth() const {
+  return state_.sidebar.width;
+}
+
 void WorkspaceActionContext::SetSidebarWidth(float width) {
   state_.sidebar.width = ClampSidebarWidth(width, std::max(1.0f, CurrentWindowWidth()),
                                            EditorAreaMinimumSize(state_.editor_split).width);

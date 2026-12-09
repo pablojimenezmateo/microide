@@ -37,6 +37,16 @@ project (see [README](README.md)); versions track meaningful shipped work.
   (protocol 7, and the oldest it accepts is 7), which ends the terminals and
   processes it was running. A host terminal's updates carry the Agents view's
   program status, which a protocol 6 server does not send.
+- **A maximized panel takes the editor's room, not the window.** `Maximize
+  Panel` (Ctrl+Shift+J) used to cover the sidebar and the status bar and
+  restored itself when the sidebar took the keyboard. The sidebar, the debug
+  pane and the status bar now stay beside it, so the Agents view and a
+  full-size terminal share the window; hide the sidebar (Ctrl+B) for the old
+  window-filling terminal. Only the editor taking the keyboard restores the
+  panel, and opening a file from the sidebar does that.
+- **The Agents view follows you into the agent's project.** Clicking an agent
+  of another project shows the Agents view there at the same width, even when
+  that project's sidebar was hidden.
 
 ## [3.0.1] - 2026-12-09
 

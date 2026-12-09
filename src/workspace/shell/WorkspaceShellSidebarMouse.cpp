@@ -44,7 +44,6 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
               [this](const SDL_FRect& rect, std::size_t count) {
                 return ComputeProjectSearchSidebarListLayout(rect, count);
               },
-          .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
           .open_file_at_location =
               [this](const std::filesystem::path& path, std::size_t line, std::size_t column) {
                 OpenFileAtLocation(path, line, column);

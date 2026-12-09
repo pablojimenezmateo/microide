@@ -287,6 +287,7 @@ class WorkspaceActionContext {
                          const std::filesystem::path& root,
                          const std::string& query);
   float CurrentWindowWidth() const;
+  float SidebarWidth() const;
   void SetSidebarWidth(float width);
   void RefreshProjectFiles();
   void ReloadCleanOpenBuffersFromDisk();

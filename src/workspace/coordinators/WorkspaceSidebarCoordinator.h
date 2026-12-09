@@ -114,6 +114,7 @@ class SidebarCoordinator {
                                 std::vector<plugin::PluginHost::SidebarItem> items,
                                 std::string error_message);
   void RevealSelectedTreeLine();
+  void ActivateTreeSelection();
   void RevealSelectedGitLine();
   void RevealSelectedProblemsLine();
   void RevealSelectedTestsLine();

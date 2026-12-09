@@ -107,7 +107,7 @@ bool SidebarMouseCoordinator::FinishPathDrag(bool copy) {
     return false;
   }
   if (!drag.dragging) {
-    ActivateTreeSelection();
+    services_.sidebar.ActivateTreeSelection();
     return true;
   }
   switch (drag.target) {
@@ -142,15 +142,6 @@ bool SidebarMouseCoordinator::CancelPathDrag() {
   const bool was_dragging = interaction_state_.path_drag.dragging;
   interaction_state_.path_drag = PathDragState{};
   return was_dragging;
-}
-
-void SidebarMouseCoordinator::ActivateTreeSelection() {
-  const auto opened = state_.directory_tree.ActivateSelection();
-  services_.sidebar.RevealSelectedTreeLine();
-  if (opened.has_value()) {
-    operations_.open_file(*opened);
-    state_.surface.focus = FocusTarget::Sidebar;
-  }
 }
 
 }

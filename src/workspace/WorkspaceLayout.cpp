@@ -60,8 +60,9 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   const bool panel_maximized = bottom_panel_visible && inputs.bottom_panel_maximized;
   const LayoutMode layout_mode = ResolveLayoutMode(window_width, layout_mode_inputs);
   const float chrome_top = kMenuBarHeight + (project_tab_strip_visible ? kProjectTabStripHeight : 0.0f);
+  const float status_bar_height = reserve_status_bar ? kWorkspaceStatusBarHeight : 0.0f;
   const float resolved_bottom_panel_height =
-      panel_maximized         ? std::max(0.0f, window_height - chrome_top)
+      panel_maximized         ? std::max(0.0f, window_height - chrome_top - status_bar_height)
       : bottom_panel_visible
           ? ClampBottomPanelHeight(bottom_panel_height, window_height, inputs.editor_area_min_height)
           : 0.0f;
@@ -75,9 +76,6 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
           ? ClampRightPaneWidth(right_pane_width, window_width, resolved_sidebar_width,
                                 inputs.editor_area_min_width)
           : 0.0f;
-  const float status_bar_height =
-      reserve_status_bar && !panel_maximized ? kWorkspaceStatusBarHeight : 0.0f;
-
   WorkspaceLayout layout;
   layout.layout_mode = layout_mode;
   layout.panel_maximized = panel_maximized;
@@ -98,8 +96,10 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   const float content_top = kMenuBarHeight + project_tab_strip_height + tab_strip_height;
   const float content_bottom_reserved = resolved_bottom_panel_height + status_bar_height;
   layout.bottom_panel =
-      MakeRect(0.0f, window_height - content_bottom_reserved, window_width,
-               resolved_bottom_panel_height);
+      panel_maximized ? MakeRect(editor_area_x, window_height - content_bottom_reserved, editor_area_width,
+                                 resolved_bottom_panel_height)
+                      : MakeRect(0.0f, window_height - content_bottom_reserved, window_width,
+                                 resolved_bottom_panel_height);
   layout.status_bar =
       reserve_status_bar
           ? MakeRect(0.0f, window_height - status_bar_height, window_width, status_bar_height)
@@ -108,9 +108,10 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
       MakeRect(0.0f, content_top, window_width,
                std::max(0.0f, window_height - content_top - content_bottom_reserved));
   const float sidebar_top = kMenuBarHeight + project_tab_strip_height;
+  const float side_pane_bottom =
+      panel_maximized ? window_height - status_bar_height : layout.content.y + layout.content.h;
   layout.sidebar =
-      MakeRect(0.0f, sidebar_top, resolved_sidebar_width,
-               std::max(0.0f, layout.content.y + layout.content.h - sidebar_top));
+      MakeRect(0.0f, sidebar_top, resolved_sidebar_width, std::max(0.0f, side_pane_bottom - sidebar_top));
   layout.editor_area = MakeRect(editor_area_x, layout.content.y, editor_area_width,
                                 layout.content.h);
   layout.right_pane =

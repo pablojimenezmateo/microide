@@ -81,7 +81,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSearch(
         return reject(serial.has_value() ? "That terminal is gone" : "No agent needs you");
       }
       const bool follow = context_.SidebarShowsView("agents");
-      if (target->project != context_.ActiveProjectIndex() &&
+      const float roster_width = context_.SidebarWidth();
+      const bool other_project = target->project != context_.ActiveProjectIndex();
+      if (other_project &&
           (!context_.SwitchProject(target->project, false) || context_.ActiveProjectIndex() != target->project)) {
         return reject("The project with that terminal could not be brought forward");
       }
@@ -90,6 +92,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSearch(
           (void)context_.ShowSidebarView(SidebarViewInfo{.id = view->id, .label = view->label, .mode = view->mode},
                                          {}, {});
         }
+      }
+      if (follow && other_project) {
+        context_.SetSidebarWidth(roster_width);
       }
       return context_.terminal_panel().FocusPane(target->tab, target->pane) ? DispatchResult::Handled
                                                                             : reject("That terminal is gone");

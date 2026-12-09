@@ -915,6 +915,14 @@ struct ProjectWorkspaceState {
   std::vector<EditorBannerState> editor_banners;
 };
 
+inline bool PanelCoversEditorColumn(const ProjectWorkspaceState& state) {
+  return state.panel.maximized && state.panel.content != PanelContentKind::None;
+}
+
+inline FocusTarget FocusAfterSidePaneCloses(const ProjectWorkspaceState& state) {
+  return PanelCoversEditorColumn(state) ? FocusTarget::Panel : FocusTarget::Editor;
+}
+
 inline void ClearBottomPanelContent(ProjectWorkspaceState& state) {
   state.panel.content = PanelContentKind::None;
   if (state.surface.focus == FocusTarget::Panel) {

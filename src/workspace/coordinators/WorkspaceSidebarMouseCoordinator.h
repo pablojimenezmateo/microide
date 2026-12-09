@@ -36,7 +36,6 @@ class SidebarMouseCoordinator {
     std::function<std::vector<int>()> build_project_search_line_map;
     std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)>
         compute_project_search_sidebar_list_layout;
-    std::function<void(const std::filesystem::path&)> open_file;
     std::function<void(const std::filesystem::path&, std::size_t, std::size_t)> open_file_at_location;
     std::function<void()> seed_buffer_search_from_project_search;
     std::function<bool()> can_stage_all_git_sidebar_entries;
@@ -121,7 +120,6 @@ class SidebarMouseCoordinator {
                             float local_y);
   bool BeginScrollbarDrag(const SDL_Event& event, const WorkspaceLayout& layout);
   void ResolvePathDropTarget(const WorkspaceLayout& layout);
-  void ActivateTreeSelection();
   ScrollableListLayout CurrentListLayout(const WorkspaceLayout& layout) const;
 
   ProjectWorkspaceState& state_;
