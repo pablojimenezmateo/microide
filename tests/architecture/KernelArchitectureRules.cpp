@@ -664,6 +664,8 @@ const std::vector<NamedRule>& KernelArchitectureRuleList() {
       {"CheckGitMetadataIsAskedOfTheHost", CheckGitMetadataIsAskedOfTheHost},
       {"CheckEveryUserSaveRunsTheSamePreparation", CheckEveryUserSaveRunsTheSamePreparation},
       {"CheckProjectWritesGoThroughTheWriteGate", CheckProjectWritesGoThroughTheWriteGate},
+      {"CheckMirrorEngineHoldsItsMutexOverNoBlockingWork", CheckMirrorEngineHoldsItsMutexOverNoBlockingWork},
+      {"CheckRemoteProjectLoadsItsMirrorOnTheEngine", CheckRemoteProjectLoadsItsMirrorOnTheEngine},
       {"CheckRangeForDoesNotSubscriptATemporary", CheckRangeForDoesNotSubscriptATemporary},
       {"CheckRelativeClimbOutTestsTheFirstComponent", CheckRelativeClimbOutTestsTheFirstComponent},
       {"CheckWaitFailureMessagesAreLazy", CheckWaitFailureMessagesAreLazy},

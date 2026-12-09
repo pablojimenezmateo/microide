@@ -1351,6 +1351,7 @@ add_executable(microide_tests
   tests/architecture/ArchitectureRuleFixtures.cpp
   tests/architecture/InputHandlerRuleFixtures.cpp
   tests/architecture/UiTextRuleFixtures.cpp
+  tests/architecture/RemoteRuleFixtures.cpp
   tests/architecture/ArchitectureRuleHelpers.cpp
   tests/architecture/WorkspaceArchitectureRules.cpp
   tests/architecture/WorkspaceShellArchitectureRules.cpp
@@ -1361,6 +1362,7 @@ add_executable(microide_tests
   tests/architecture/WorkspaceFileSizeArchitectureRules.cpp
   tests/architecture/PluginArchitectureRules.cpp
   tests/architecture/KernelArchitectureRules.cpp
+  tests/architecture/RemoteArchitectureRules.cpp
   tests/architecture/TerminalArchitectureRules.cpp
   tests/architecture/LanguageHazardArchitectureRules.cpp
   tests/architecture/InputGeometryArchitectureRules.cpp
@@ -1493,6 +1495,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     tests/architecture/ArchitectureRuleFixtures.cpp
     tests/architecture/InputHandlerRuleFixtures.cpp
     tests/architecture/UiTextRuleFixtures.cpp
+    tests/architecture/RemoteRuleFixtures.cpp
     tests/architecture/ArchitectureRuleHelpers.cpp
     tests/architecture/WorkspaceArchitectureRules.cpp
     tests/architecture/WorkspaceShellArchitectureRules.cpp
@@ -1503,6 +1506,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     tests/architecture/WorkspaceFileSizeArchitectureRules.cpp
     tests/architecture/PluginArchitectureRules.cpp
     tests/architecture/KernelArchitectureRules.cpp
+    tests/architecture/RemoteArchitectureRules.cpp
     tests/architecture/TerminalArchitectureRules.cpp
     tests/architecture/LanguageHazardArchitectureRules.cpp
     tests/architecture/InputGeometryArchitectureRules.cpp

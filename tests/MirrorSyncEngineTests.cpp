@@ -20,6 +20,7 @@
 #include <csignal>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <thread>
 #include <memory>
 #include <optional>
@@ -414,7 +415,7 @@ void TestMirrorIgnoresAWatchRowOlderThanItsPush() {
   session.engine->NotifyLocalWrite("a.txt");
   session.engine->Flush();
   Expect(ReadFile(session.host / "a.txt") == "two\n", "the save reaches the host");
-  const std::uint64_t acknowledged = session.store->entries()["a.txt"].pushed_manifest;
+  const std::uint64_t acknowledged = session.store->Find("a.txt")->pushed_manifest;
   Expect(acknowledged > 0, "the host's answer says which manifest it had built by then");
 
   const auto row = [](std::string_view content) {
@@ -442,7 +443,7 @@ void TestMirrorIgnoresAWatchRowOlderThanItsPush() {
 
   WriteFile(session.host / "a.txt", "host four\n");
   session.engine->WatchSink()(remote::RemoteWorkspace::WatchDelta{
-      .manifest_id = session.store->entries()["a.txt"].pushed_manifest + 1,
+      .manifest_id = session.store->Find("a.txt")->pushed_manifest + 1,
       .deleted = {},
       .rows = {row("host four\n")},
       .repository_moved = false});
@@ -465,7 +466,7 @@ void TestMirrorIgnoresAWatchRowOlderThanItsKeepLocal() {
   session.engine->ResolveConflict("a.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(ReadFile(session.host / "a.txt") == "mine\n", "Keep Local writes the host");
-  const std::uint64_t acknowledged = session.store->entries()["a.txt"].pushed_manifest;
+  const std::uint64_t acknowledged = session.store->Find("a.txt")->pushed_manifest;
   const std::uint64_t before_answer = session.store->manifest_id();
 
   const std::string_view stale = "base\n";
@@ -505,7 +506,7 @@ void TestMirrorReconnectToANewServerFlushesTheJournal() {
   session.engine->NotifyLocalWrite("a.txt");
   session.engine->Flush();
   Expect(ReadFile(session.host / "a.txt") == "two\n", "the save reaches the host");
-  Expect(session.store->entries()["a.txt"].pushed_manifest > 3, "acknowledged well into the sequence");
+  Expect(session.store->Find("a.txt")->pushed_manifest > 3, "acknowledged well into the sequence");
 
   session.connection->Replace(nullptr);
   WriteFile(session.Tree("a.txt"), "three\n");
@@ -1287,7 +1288,9 @@ void TestMirrorJournalSurvivesARestart() {
   session.Connect();
   session.Sync();
   WriteFile(session.Tree("a.txt"), "offline edit\n");
-  session.store->entries()["a.txt"].push_pending = true;
+  remote::MirrorStore::Entry offline = *session.store->Find("a.txt");
+  offline.push_pending = true;
+  session.store->Put("a.txt", std::move(offline));
   std::string error;
   Expect(session.store->Save(&error), "journal saved");
   session.Connect();
@@ -1751,10 +1754,74 @@ void TestMirrorRoutingSendsAMirrorPathToItsMirrorsGate() {
          "an unregistered mirror is a local path again");
 }
 
+void TestMirrorTableLoadsOnTheEnginesQueue() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "v1\n");
+  WriteFile(session.host / "b.txt", "v1\n");
+  session.Connect();
+  session.Sync();
+  session.engine.reset();
+
+  remote::MirrorStore store(session.mirror_dir);
+  std::string error;
+  Expect(store.EnsureDirectories(&error), "the mirror's directories are there: " + error);
+  remote::MirrorSyncEngine engine(*session.workspace, store, {}, {});
+  std::promise<void> entered;
+  std::promise<void> release;
+  const std::shared_future<void> released = release.get_future().share();
+  engine.Prioritize({}, [&entered, released]() {
+    entered.set_value();
+    released.wait();
+  });
+  entered.get_future().wait();
+  engine.LoadStore();
+  Expect(engine.loading(), "the load waits its turn on the engine's queue, not on the caller");
+  Expect(engine.StateOf("a.txt") == ContentState::Unknown && engine.status().files == 0,
+         "the table answers empty until it has loaded");
+  release.set_value();
+  engine.Flush();
+  const remote::MirrorSyncEngine::Status status = engine.status();
+  Expect(!engine.loading() && status.files == 2 && status.absent == 0 && status.error.empty(),
+         "then it is the saved table, counted: " + std::to_string(status.files) + " " + status.error);
+  Expect(engine.StateOf("a.txt") == ContentState::Current && engine.StateOf("b.txt") == ContentState::Current,
+         "and answers for each file");
+}
+
+void TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "v1\n");
+  session.client = session.StartServer();
+  session.connection = std::make_shared<remote::RemoteConnection>(session.client);
+  session.workspace = std::make_unique<remote::RemoteWorkspace>(session.connection);
+  remote::MirrorStore store(session.mirror_dir);
+  std::string error;
+  Expect(store.EnsureDirectories(&error), "the mirror's directories are there: " + error);
+  const std::string damaged = "not a mirror state";
+  WriteFile(store.state_path(), damaged);
+  WriteFile(session.Tree("mine.txt"), "written here\n");
+
+  remote::MirrorSyncEngine engine(*session.workspace, store, {}, {});
+  engine.LoadStore();
+  engine.RequestSync();
+  engine.NotifyLocalWrite("mine.txt");
+  engine.Flush();
+  const remote::MirrorSyncEngine::Status status = engine.status();
+  Expect(status.error.find("unreadable") != std::string::npos, "the damage is reported: " + status.error);
+  Expect(!status.syncing && !status.synced_once && status.files == 0, "nothing is synced over it");
+  Expect(!std::filesystem::exists(session.Tree("a.txt")), "nothing is pulled");
+  Expect(!std::filesystem::exists(session.host / "mine.txt"), "nothing is pushed");
+  engine.PersistNow();
+  Expect(ReadFile(store.state_path()) == damaged && !std::filesystem::exists(store.meta() / "journal"),
+         "and the state stays as it was found, for the user to move aside");
+}
+
 }
 
 void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/InitialSyncAndHostChanges", TestMirrorInitialSyncAndHostChanges);
+  AddTest(tests, "MirrorSyncEngine/TheTableLoadsOnTheEnginesQueue", TestMirrorTableLoadsOnTheEnginesQueue);
+  AddTest(tests, "MirrorSyncEngine/AnUnreadableStateSyncsNothingAndIsKept",
+          TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt);
   AddTest(tests, "MirrorSyncEngine/PushesLocalWritesUnderCompareAndSwap",
           TestMirrorPushesLocalWritesUnderCompareAndSwap);
   AddTest(tests, "MirrorSyncEngine/IgnoresAWatchRowOlderThanItsPush",

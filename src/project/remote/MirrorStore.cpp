@@ -178,38 +178,112 @@ void MirrorStore::RemoveAbandonedWriteTemporaries() const {
   }
 }
 
-bool MirrorStore::Open(std::string* error) {
+bool MirrorStore::EnsureDirectories(std::string* error) const {
   for (const std::filesystem::path& dir : {directory_, tree_, meta_, staging()}) {
     if (!platform::EnsureSecurePrivateDirectory(dir)) {
       *error = "cannot create the mirror directory " + dir.string();
       return false;
     }
   }
+  return true;
+}
+
+bool MirrorStore::Open(std::string* error) {
+  if (!EnsureDirectories(error)) {
+    return false;
+  }
+  std::optional<Contents> contents = Load(error);
+  if (!contents.has_value()) {
+    Adopt(Contents{});
+    return false;
+  }
+  Adopt(std::move(*contents));
+  return true;
+}
+
+void MirrorStore::Index::Count(const std::string& path, const Entry& entry, bool present) {
+  const auto count = [present](std::size_t& counter, bool counted) {
+    if (counted) {
+      counter += present ? 1 : static_cast<std::size_t>(-1);
+    }
+  };
+  const auto list = [&](PathSet& set, bool listed) {
+    if (!listed) {
+      return;
+    }
+    if (present) {
+      set.insert(path);
+    } else {
+      set.erase(path);
+    }
+  };
+  const bool file = entry.has_remote && entry.remote.kind == ManifestEntryKind::File;
+  const bool pullable = file && !entry.conflict && !entry.push_pending;
+  const bool refused = entry.push_pending && !entry.blocked.empty();
+  count(tally.remote, entry.has_remote);
+  count(tally.files, file);
+  count(tally.absent, pullable && !entry.base.has_value());
+  count(tally.stale, pullable && entry.base.has_value() && *entry.base != entry.remote.hash);
+  count(tally.dirty, entry.push_pending && !entry.conflict && entry.blocked.empty());
+  count(tally.conflicts, entry.conflict);
+  count(tally.blocked, refused);
+  list(conflicts, entry.conflict);
+  list(blocked, refused);
+  list(unsent, entry.push_pending);
+}
+
+void MirrorStore::Put(std::string_view path, Entry entry) {
+  auto it = entries_.lower_bound(path);
+  if (it != entries_.end() && it->first == path) {
+    index_.Count(it->first, it->second, false);
+    it->second = std::move(entry);
+  } else {
+    it = entries_.emplace_hint(it, std::string(path), std::move(entry));
+  }
+  index_.Count(it->first, it->second, true);
+}
+
+bool MirrorStore::Erase(std::string_view path) {
+  const auto it = entries_.find(path);
+  if (it == entries_.end()) {
+    return false;
+  }
+  index_.Count(it->first, it->second, false);
+  entries_.erase(it);
+  return true;
+}
+
+void MirrorStore::Adopt(Contents contents) {
+  entries_ = std::move(contents.entries);
+  index_ = std::move(contents.index);
+  pending_tree_ops_ = std::move(contents.pending_tree_ops);
+  pulled_unsaved_ = std::move(contents.pulled_unsaved);
+  pulled_unwritten_ = std::move(contents.pulled_unwritten);
+  manifest_id_ = contents.manifest_id;
+}
+
+std::optional<MirrorStore::Contents> MirrorStore::Load(std::string* error) const {
   RemoveAbandonedWriteTemporaries();
-  entries_.clear();
-  pending_tree_ops_.clear();
-  pulled_unsaved_.clear();
-  pulled_unwritten_.clear();
-  manifest_id_ = 0;
+  Contents contents;
   persistence::PersistedRecordReaderError read_error = persistence::PersistedRecordReaderError::None;
   const auto record = persistence::PersistedRecordReader::ReadFile(state_path(), &read_error);
   if (!record.has_value()) {
     if (read_error == persistence::PersistedRecordReaderError::NotFound) {
-      return true;
+      return contents;
     }
     *error = "the mirror's state file " + state_path().string() +
              " is unreadable; move it aside to start this mirror over";
-    return false;
+    return std::nullopt;
   }
   const std::string_view body(reinterpret_cast<const char*>(record->body.data()),
                               record->body.size());
   util::ByteReader in(body);
   const std::uint64_t version = in.Varint();
-  manifest_id_ = in.Varint();
+  contents.manifest_id = in.Varint();
   const std::uint64_t count = in.Varint();
   if (in.failed() || version < 1 || version > kStateVersion || count > body.size()) {
     *error = "the mirror's state file " + state_path().string() + " has an unknown format";
-    return false;
+    return std::nullopt;
   }
   for (std::uint64_t i = 0; i < count && !in.failed(); ++i) {
     std::string path(in.Bytes(kMaxManifestPathBytes));
@@ -258,17 +332,14 @@ bool MirrorStore::Open(std::string* error) {
       in.Fail();
       break;
     }
-    entries_.emplace(std::move(path), std::move(entry));
+    contents.entries.emplace(std::move(path), std::move(entry));
   }
-  pending_tree_ops_.clear();
-  if (version >= 2 && !in.failed() && !DecodeTreeOps(in, body.size(), pending_tree_ops_)) {
+  if (version >= 2 && !in.failed() && !DecodeTreeOps(in, body.size(), contents.pending_tree_ops)) {
     in.Fail();
   }
   if (in.failed() || !in.at_end()) {
-    entries_.clear();
-    pending_tree_ops_.clear();
     *error = "the mirror's state file " + state_path().string() + " is truncated or corrupt";
-    return false;
+    return std::nullopt;
   }
   const auto journal = persistence::PersistedRecordReader::ReadFile(journal_path());
   if (journal.has_value()) {
@@ -288,17 +359,17 @@ bool MirrorStore::Open(std::string* error) {
     }
     std::deque<PendingTreeOp> ops;
     if (version_ok && !jin.failed() && DecodeTreeOps(jin, jbody.size(), ops) && jin.at_end()) {
-      for (auto& [path, entry] : entries_) {
+      for (auto& [path, entry] : contents.entries) {
         (void)path;
         entry.push_pending = false;
       }
       for (std::string& path : pending) {
-        entries_[path].push_pending = true;
+        contents.entries[path].push_pending = true;
       }
-      pending_tree_ops_ = std::move(ops);
+      contents.pending_tree_ops = std::move(ops);
     } else {
       *error = "the mirror's journal " + journal_path().string() + " is corrupt";
-      return false;
+      return std::nullopt;
     }
   }
   if (const std::optional<std::string> hint = util::ReadTextFile(pulled_hint_path()); hint.has_value()) {
@@ -321,22 +392,25 @@ bool MirrorStore::Open(std::string* error) {
       whole = hin.at_end() && !hin.failed();
     }
     for (auto& [path, hash] : pulled) {
-      Entry& entry = entries_[path];
+      Entry& entry = contents.entries[path];
       if (entry.push_pending || util::HashFileContent(tree_ / path) == std::optional(hash)) {
         entry.base = hash;
         entry.local_known = false;
       }
-      pulled_unsaved_.insert_or_assign(path, hash);
+      contents.pulled_unsaved.insert_or_assign(path, hash);
     }
     if (counted || !whole) {
       std::error_code ignored;
       std::filesystem::remove(pulled_hint_path(), ignored);
-      for (const auto& [path, hash] : pulled_unsaved_) {
-        pulled_unwritten_.emplace_back(path, hash);
+      for (const auto& [path, hash] : contents.pulled_unsaved) {
+        contents.pulled_unwritten.emplace_back(path, hash);
       }
     }
   }
-  return true;
+  for (const auto& [path, entry] : contents.entries) {
+    contents.index.Count(path, entry, true);
+  }
+  return contents;
 }
 
 void MirrorStore::NotePulled(std::string_view path, const util::ContentHash& hash) {
@@ -379,16 +453,9 @@ bool MirrorStore::WritePulledHint() const {
 bool MirrorStore::SaveJournal(std::string* error) const {
   std::string body;
   util::PutVarint(body, kJournalVersion);
-  std::size_t pending = 0;
-  for (const auto& [path, entry] : entries_) {
-    (void)path;
-    pending += entry.push_pending ? 1 : 0;
-  }
-  util::PutVarint(body, pending);
-  for (const auto& [path, entry] : entries_) {
-    if (entry.push_pending) {
-      util::PutBytes(body, path);
-    }
+  util::PutVarint(body, index_.unsent.size());
+  for (const std::string& path : index_.unsent) {
+    util::PutBytes(body, path);
   }
   EncodeTreeOps(pending_tree_ops_, body);
   if (!WriteRecord(journal_path(), body)) {
@@ -453,7 +520,7 @@ bool MirrorStore::Save(std::string* error) const {
   return SaveJournal(error);
 }
 
-MirrorStore::Entry* MirrorStore::Find(std::string_view path) {
+const MirrorStore::Entry* MirrorStore::Find(std::string_view path) const {
   const auto it = entries_.find(path);
   return it == entries_.end() ? nullptr : &it->second;
 }
@@ -483,7 +550,7 @@ MirrorStore::LocalState MirrorStore::CheckLocal(std::string_view path, Entry& en
   return LocalState::Differs;
 }
 
-MirrorStore::LocalWork MirrorStore::LocalWorkNotOnHost() {
+MirrorStore::LocalWork MirrorStore::LocalWorkNotOnHost() const {
   LocalWork work;
   const auto note = [&](std::size_t& count, std::string_view path) {
     ++count;
@@ -491,16 +558,18 @@ MirrorStore::LocalWork MirrorStore::LocalWorkNotOnHost() {
       work.first = std::string(path);
     }
   };
-  for (auto& [path, entry] : entries_) {
+  for (const auto& [path, entry] : entries_) {
     if (entry.push_pending || entry.conflict) {
       note(work.unsent, path);
     } else if (entry.local_only) {
       if (StatNoFollow(tree_ / path).exists) {
         note(work.only_here, path);
       }
-    } else if (entry.remote.kind == ManifestEntryKind::File && entry.base.has_value() &&
-               CheckLocal(path, entry) == LocalState::Differs) {
-      note(work.unsent, path);
+    } else if (entry.remote.kind == ManifestEntryKind::File && entry.base.has_value()) {
+      Entry probe = entry;
+      if (CheckLocal(path, probe) == LocalState::Differs) {
+        note(work.unsent, path);
+      }
     }
   }
   work.unsent += pending_tree_ops_.size();

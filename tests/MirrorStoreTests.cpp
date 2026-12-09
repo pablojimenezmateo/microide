@@ -17,6 +17,14 @@ namespace {
 using project::remote::ManifestEntryKind;
 using project::remote::MirrorStore;
 
+template <typename Change>
+void Edit(MirrorStore& store, std::string_view path, Change&& change) {
+  const MirrorStore::Entry* held = store.Find(path);
+  MirrorStore::Entry entry = held != nullptr ? *held : MirrorStore::Entry{};
+  change(entry);
+  store.Put(path, std::move(entry));
+}
+
 void TestMirrorStoreRoundTrips() {
   TemporaryDirectory temp;
   std::string error;
@@ -25,24 +33,31 @@ void TestMirrorStoreRoundTrips() {
     Expect(store.Open(&error), "a new mirror opens empty: " + error);
     Expect(std::filesystem::is_directory(store.tree()), "tree/ exists");
     store.set_manifest_id(42);
-    MirrorStore::Entry& file = store.entries()["src/a.c"];
-    file.has_remote = true;
-    file.remote.size = 3;
-    file.remote.mode = 0755;
-    file.remote.mtime_ns = -7;
-    file.remote.hash = util::HashContent("abc");
-    file.base = util::HashContent("abc");
-    file.local_known = true;
-    file.local_size = 3;
-    file.local_mtime_ns = 1234567890123;
-    file.push_pending = true;
-    MirrorStore::Entry& link = store.entries()["lnk"];
-    link.has_remote = true;
-    link.remote.kind = ManifestEntryKind::Symlink;
-    link.remote.link_target = "src/a.c";
-    MirrorStore::Entry& local_only = store.entries()[".env"];
-    local_only.local_only = true;
-    local_only.conflict = true;
+    Edit(store, "src/a.c", [](MirrorStore::Entry& file) {
+      file.has_remote = true;
+      file.remote.size = 3;
+      file.remote.mode = 0755;
+      file.remote.mtime_ns = -7;
+      file.remote.hash = util::HashContent("abc");
+      file.base = util::HashContent("abc");
+      file.local_known = true;
+      file.local_size = 3;
+      file.local_mtime_ns = 1234567890123;
+      file.push_pending = true;
+    });
+    Edit(store, "lnk", [](MirrorStore::Entry& link) {
+      link.has_remote = true;
+      link.remote.kind = ManifestEntryKind::Symlink;
+      link.remote.link_target = "src/a.c";
+    });
+    Edit(store, ".env", [](MirrorStore::Entry& local_only) {
+      local_only.local_only = true;
+      local_only.conflict = true;
+    });
+    Expect(store.tally().files == 1 && store.tally().remote == 2 && store.tally().conflicts == 1 &&
+               store.tally().dirty == 1 && store.unsent().contains("src/a.c") &&
+               store.conflicts().contains(".env"),
+           "the tallies follow every entry put");
     Expect(store.Save(&error), "it saves: " + error);
   }
   MirrorStore reopened(temp.path() / "m");
@@ -68,11 +83,11 @@ void TestMirrorStoreJournalOverridesALaggingState() {
   {
     MirrorStore store(temp.path() / "m");
     Expect(store.Open(&error), "opens");
-    store.entries()["a.txt"].push_pending = true;
-    store.entries()["b.txt"];
+    Edit(store, "a.txt", [](MirrorStore::Entry& entry) { entry.push_pending = true; });
+    Edit(store, "b.txt", [](MirrorStore::Entry&) {});
     Expect(store.Save(&error), "the full state (a.txt pending)");
-    store.entries()["a.txt"].push_pending = false;
-    store.entries()["b.txt"].push_pending = true;
+    Edit(store, "a.txt", [](MirrorStore::Entry& entry) { entry.push_pending = false; });
+    Edit(store, "b.txt", [](MirrorStore::Entry& entry) { entry.push_pending = true; });
     store.pending_tree_ops().push_back(
         MirrorStore::PendingTreeOp{MirrorStore::PendingTreeOp::Kind::Delete, "gone.txt", {}});
     Expect(store.SaveJournal(&error), "only the journal after that");
@@ -94,20 +109,21 @@ void TestMirrorStoreJournalCarriesPullsTheStateLacks() {
     MirrorStore store(temp.path() / "m");
     Expect(store.Open(&error), "opens");
     for (const char* name : {"a.txt", "saved.txt", "edited.txt"}) {
-      MirrorStore::Entry& entry = store.entries()[name];
-      entry.has_remote = true;
-      entry.remote.hash = old;
-      entry.base = old;
+      Edit(store, name, [&](MirrorStore::Entry& entry) {
+        entry.has_remote = true;
+        entry.remote.hash = old;
+        entry.base = old;
+      });
       WriteFile(store.tree() / name, "one\n");
     }
     Expect(store.Save(&error), "the state, every base at the old version");
     for (const char* name : {"a.txt", "saved.txt", "edited.txt"}) {
       WriteFile(store.tree() / name, "two\n");
-      store.Find(name)->base = pulled;
+      Edit(store, name, [&](MirrorStore::Entry& entry) { entry.base = pulled; });
       store.NotePulled(name, pulled);
     }
     WriteFile(store.tree() / "saved.txt", "user\n");
-    store.Find("saved.txt")->push_pending = true;
+    Edit(store, "saved.txt", [](MirrorStore::Entry& entry) { entry.push_pending = true; });
     WriteFile(store.tree() / "edited.txt", "tool\n");
     Expect(store.WritePulledHint(), "only the hint (what a pull batch writes)");
     Expect(store.SaveJournal(&error), "and the journal (what the save made through the gate writes): " + error);
@@ -147,10 +163,11 @@ void TestMirrorStorePulledHintIsAppendedAndSurvivesATornTail() {
     MirrorStore store(dir);
     Expect(store.Open(&error), "opens");
     for (const char* name : {"a.txt", "b.txt"}) {
-      MirrorStore::Entry& entry = store.entries()[name];
-      entry.has_remote = true;
-      entry.remote.hash = base;
-      entry.base = base;
+      Edit(store, name, [&](MirrorStore::Entry& entry) {
+        entry.has_remote = true;
+        entry.remote.hash = base;
+        entry.base = base;
+      });
       WriteFile(store.tree() / name, "base\n");
     }
     Expect(store.Save(&error), "the state");

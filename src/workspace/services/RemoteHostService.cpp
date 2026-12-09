@@ -1365,16 +1365,17 @@ bool RemoteHostService::OpenWhenFetched(const std::filesystem::path& path,
         path_text[tree_text.size()] == '/') {
       std::string relative = path.lexically_normal().generic_string().substr(tree_text.size() + 1);
       using ContentState = remote::MirrorSyncEngine::ContentState;
+      const bool loading = entry.project->engine().loading();
       const ContentState state = entry.project->engine().StateOf(relative);
       if (state == ContentState::Stale) {
         entry.project->engine().Prioritize({std::move(relative)});
         return false;
       }
-      if (state != ContentState::Absent) {
+      if (state != ContentState::Absent && !(loading && state == ContentState::Unknown)) {
         return false;
       }
       const std::string key = "remote.fetching." + path.lexically_normal().string();
-      if (operations_.notify) {
+      if (state == ContentState::Absent && operations_.notify) {
         operations_.notify(NotificationService::Request{
             .tone = NotificationService::Tone::Info,
             .key = key,

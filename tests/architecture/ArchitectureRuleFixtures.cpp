@@ -1151,6 +1151,8 @@ void RunAllRuleFixtures() {
   RunGitMetadataRuleFixtures();
   RunGitLayerLocalityRuleFixtures();
   RunWriteGateRuleFixtures();
+  RunMirrorEngineMutexRuleFixtures();
+  RunRemoteProjectLoadRuleFixtures();
   RunTextViewportDefaultedSpecialMembersRuleFixtures();
   RunRangeForTemporaryRuleFixtures();
   RunEditorMetricsStickyBandRuleFixtures();

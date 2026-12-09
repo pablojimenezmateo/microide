@@ -19,6 +19,9 @@ RuleResult CheckEveryUserSaveRunsTheSamePreparation(const std::filesystem::path&
 
 RuleResult CheckProjectWritesGoThroughTheWriteGate(const std::filesystem::path& repo_root);
 
+RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesystem::path& repo_root);
+RuleResult CheckRemoteProjectLoadsItsMirrorOnTheEngine(const std::filesystem::path& repo_root);
+
 const std::vector<NamedRule>& KernelArchitectureRuleList();
 
 }

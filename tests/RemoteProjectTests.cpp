@@ -76,6 +76,55 @@ void TestRemoteProjectOpensAMirrorOverSsh() {
              std::string(remote::RemoteHostSession::StateName(project.session().status().state)); });
 }
 
+remote::RemoteProject::Config ProjectOn(const FakeSshHost& host, const std::filesystem::path& host_root) {
+  remote::RemoteProject::Config config;
+  config.session.target = *remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
+  config.session.ssh = host.SshArgv();
+  config.session.control_dir = host.dir.scratch() / "c";
+  config.session.server_binary = [](std::string_view) { return std::filesystem::path(MICROIDE_SERVER_BINARY); };
+  config.session.release = "test";
+  config.session.min_backoff = std::chrono::milliseconds(50);
+  config.session.workspace_root = host_root.string();
+  config.mirror_directory = host.dir.scratch() / "m";
+  return config;
+}
+
+void TestRemoteProjectReopensWithTheTableItSaved() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  WriteFile(host_root / "main.c", "int main(void) { return 0; }\n");
+  WriteFile(host_root / "lib/util.h", "#pragma once\n");
+  remote::RemoteProject::Config config = ProjectOn(host, host_root);
+  {
+    remote::RemoteProject project(config, {});
+    std::string error;
+    Expect(project.Open(&error), "the project opens: " + error);
+    Expect(WaitUntil(
+               [&] {
+                 project.engine().Flush();
+                 return project.engine().status().synced_once;
+               },
+               std::chrono::seconds(20), std::chrono::milliseconds(20)),
+           [&] { return "it syncs: " + project.engine().status().error; });
+    WriteFile(project.tree() / "main.c", "int edited;\n");
+  }
+  config.session.ssh = {"/bin/false"};
+  remote::RemoteProject offline(config, {});
+  std::string error;
+  Expect(offline.Open(&error), "it reopens with the host out of reach: " + error);
+  Expect(WaitUntil([&] { return !offline.engine().loading(); }, std::chrono::seconds(10),
+                   std::chrono::milliseconds(5)),
+         "the table loads without the host");
+  using ContentState = remote::MirrorSyncEngine::ContentState;
+  const remote::MirrorSyncEngine::Status status = offline.engine().status();
+  Expect(status.files == 2 && status.absent == 0 && status.error.empty(),
+         "the saved table is back, counted: " + std::to_string(status.files) + " files, " + status.error);
+  Expect(offline.engine().StateOf("lib/util.h") == ContentState::Current &&
+             offline.engine().StateOf("main.c") == ContentState::Current &&
+             offline.engine().StateOf("nope.c") == ContentState::Unknown,
+         "and answers for each file");
+}
+
 void TestRemoteProjectBenchFirstSync() {
   if (std::getenv("MICROIDE_BENCH_REMOTE") == nullptr) {
     return;
@@ -130,6 +179,7 @@ void TestRemoteProjectBenchFirstSync() {
 
 void RegisterRemoteProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteProject/OpensAMirrorOverSsh", TestRemoteProjectOpensAMirrorOverSsh);
+  AddTest(tests, "RemoteProject/ReopensWithTheTableItSaved", TestRemoteProjectReopensWithTheTableItSaved);
   AddTest(tests, "RemoteProject/BenchFirstSync", TestRemoteProjectBenchFirstSync);
 }
 

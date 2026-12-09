@@ -97,6 +97,8 @@ class MirrorSyncEngine {
   MirrorSyncEngine(const MirrorSyncEngine&) = delete;
   MirrorSyncEngine& operator=(const MirrorSyncEngine&) = delete;
 
+  void LoadStore();
+  bool loading() const { return loading_.load(std::memory_order_acquire); }
   void RequestSync();
   void ApplyWatchDelta(RemoteWorkspace::WatchDelta delta);
   std::function<void(RemoteWorkspace::WatchDelta)> WatchSink();
@@ -179,17 +181,26 @@ class MirrorSyncEngine {
   };
 
   void SyncNow();
-  void ReconcileRowLocked(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
+  MirrorStore::Entry EntryAt(std::string_view path) const;
+  void PutEntry(std::string_view path, MirrorStore::Entry entry);
+  void EraseEntry(std::string_view path);
+  void PublishTallyLocked();
+  void PublishHeldDeletes();
+  void SetError(std::string error);
+  void SetSyncing(bool syncing);
+  void NoteUnreadable(const std::string& path, std::string_view reason);
+  void SaveIfUnsaved();
+  void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
+  void ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry, bool listed_before,
+                           const MirrorStore::RemoteContent& listed_as, Plan& plan);
   enum class HostHeld { AsListed, ThePushToo };
-  bool ReconcileDeleteLocked(std::map<std::string, MirrorStore::Entry, std::less<>>::iterator it,
-                             Plan& plan, HostHeld host_held);
-  void HoldMassDeleteLocked(Plan& plan, std::size_t previously_remote);
-  void OnRepositoryMovedLocked(Plan& plan);
-  bool InBranchEventLocked() const;
-  std::size_t RemoteCountLocked() const;
+  void ReconcileDelete(const std::string& path, Plan& plan, HostHeld host_held);
+  void HoldMassDelete(Plan& plan, std::size_t previously_remote);
+  void OnRepositoryMoved(Plan& plan);
+  bool InBranchEvent() const;
   void Execute(Plan plan, std::function<void()> on_done);
   bool DeleteTreeNow(const std::string& path);
-  void SavePulledLocked();
+  void SavePulled();
   struct PullPipeline {
     std::deque<std::vector<PullItem>> batches;
     std::size_t in_flight = 0;
@@ -207,24 +218,23 @@ class MirrorSyncEngine {
   void PushNow(const std::string& path);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
   void RestoreNow(std::vector<SetAside> restores);
-  void ExpireSetAsideLocked(bool all);
+  void ExpireSetAside(bool all);
   std::filesystem::path SetAsideDirectory() const { return store_.meta() / "recently-deleted"; }
   void ReconcileMissingPulls(const std::vector<std::string>& paths);
   bool TreeOpNow(const LocalTreeOp& op);
   void DrainTreeOps();
-  void AdoptUntrackedLocalFilesLocked();
+  void AdoptUntrackedLocalFiles();
   void ResolveNow(const std::string& path, Resolution resolution,
                   const std::optional<util::ContentHash>& expect_host);
   std::optional<RemoteWorkspace::FetchedObject> FetchCurrent(const std::string& path, std::string* error);
   std::optional<std::filesystem::path> WriteCopy(std::string_view subdir, const std::string& path,
                                                  std::string_view bytes, std::string* error);
-  void RecountLocked();
-  void ListPendingLocked();
-  void RecordHostChangeLocked(const std::string& path, HostChange::Kind kind,
-                              std::optional<util::ContentHash> previous);
-  void SaveLocked();
-  void SaveNowLocked();
-  void JournalLocked();
+  void ListPending();
+  void RecordHostChange(const std::string& path, HostChange::Kind kind,
+                        std::optional<util::ContentHash> previous);
+  void Save();
+  void SaveNow();
+  void Journal();
   void Changed();
 
   RemoteWorkspace& workspace_;
@@ -249,14 +259,17 @@ class MirrorSyncEngine {
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
   std::size_t pull_pipelines_ = 0;
-  std::size_t watch_deltas_queued_ = 0;
+  std::atomic<std::size_t> watch_deltas_queued_{0};
+  std::atomic<bool> sync_requested_{false};
+  std::atomic<bool> loading_{false};
+  bool store_failed_ = false;
+  bool synced_once_ = false;
   bool state_save_deferred_ = false;
   std::chrono::steady_clock::time_point state_save_deferred_since_{};
-  void SaveDeferredIfIdleLocked();
+  void SaveDeferredIfIdle();
   bool tree_unsynced_ = false;
   std::uint64_t full_sync_epoch_ = 0;
   project::SharedPendingPaths pending_;
-  std::optional<std::vector<std::string>> pending_next_;
   std::chrono::steady_clock::time_point pending_listed_{};
 
   struct Alive {

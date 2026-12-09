@@ -5,6 +5,7 @@
 #include <deque>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -73,14 +74,6 @@ class MirrorStore {
   std::filesystem::path state_path() const { return meta_ / "state"; }
   std::filesystem::path staging() const { return meta_ / "staging"; }
 
-  bool Open(std::string* error);
-  bool Save(std::string* error) const;
-  bool SaveJournal(std::string* error) const;
-  void NotePulled(std::string_view path, const util::ContentHash& hash);
-  bool WritePulledHint() const;
-  std::filesystem::path pulled_hint_path() const { return meta_ / "pulled"; }
-  std::filesystem::path journal_path() const { return meta_ / "journal"; }
-
   struct PendingTreeOp {
     enum class Kind : std::uint8_t { CreateDirectory = 1, Rename = 2, Delete = 3 };
     Kind kind = Kind::Delete;
@@ -88,11 +81,58 @@ class MirrorStore {
     std::string new_path;
     friend bool operator==(const PendingTreeOp&, const PendingTreeOp&) = default;
   };
-  std::deque<PendingTreeOp>& pending_tree_ops() { return pending_tree_ops_; }
 
-  std::map<std::string, Entry, std::less<>>& entries() { return entries_; }
+  struct Tally {
+    std::size_t files = 0;
+    std::size_t absent = 0;
+    std::size_t stale = 0;
+    std::size_t dirty = 0;
+    std::size_t conflicts = 0;
+    std::size_t blocked = 0;
+    std::size_t remote = 0;
+  };
+  using PathSet = std::set<std::string, std::less<>>;
+  struct Index {
+    Tally tally;
+    PathSet conflicts;
+    PathSet blocked;
+    PathSet unsent;
+
+    void Count(const std::string& path, const Entry& entry, bool present);
+  };
+
+  struct Contents {
+    std::map<std::string, Entry, std::less<>> entries;
+    Index index;
+    std::deque<PendingTreeOp> pending_tree_ops;
+    std::map<std::string, util::ContentHash, std::less<>> pulled_unsaved;
+    std::vector<std::pair<std::string, util::ContentHash>> pulled_unwritten;
+    std::uint64_t manifest_id = 0;
+  };
+
+  bool Open(std::string* error);
+  bool EnsureDirectories(std::string* error) const;
+  std::optional<Contents> Load(std::string* error) const;
+  void Adopt(Contents contents);
+  bool Save(std::string* error) const;
+  bool SaveJournal(std::string* error) const;
+  void NotePulled(std::string_view path, const util::ContentHash& hash);
+  bool WritePulledHint() const;
+  std::filesystem::path pulled_hint_path() const { return meta_ / "pulled"; }
+  std::filesystem::path journal_path() const { return meta_ / "journal"; }
+
+  std::deque<PendingTreeOp>& pending_tree_ops() { return pending_tree_ops_; }
+  const std::deque<PendingTreeOp>& pending_tree_ops() const { return pending_tree_ops_; }
+
+
   const std::map<std::string, Entry, std::less<>>& entries() const { return entries_; }
-  Entry* Find(std::string_view path);
+  const Entry* Find(std::string_view path) const;
+  void Put(std::string_view path, Entry entry);
+  bool Erase(std::string_view path);
+  const Tally& tally() const { return index_.tally; }
+  const PathSet& conflicts() const { return index_.conflicts; }
+  const PathSet& blocked() const { return index_.blocked; }
+  const PathSet& unsent() const { return index_.unsent; }
   std::uint64_t manifest_id() const { return manifest_id_; }
   void set_manifest_id(std::uint64_t id) { manifest_id_ = id; }
 
@@ -103,7 +143,7 @@ class MirrorStore {
     std::string first;
     bool empty() const { return unsent == 0 && only_here == 0; }
   };
-  LocalWork LocalWorkNotOnHost();
+  LocalWork LocalWorkNotOnHost() const;
   void RecordLocal(std::string_view path, Entry& entry) const;
 
   std::mutex& PathLock(std::string_view path);
@@ -114,6 +154,7 @@ class MirrorStore {
   std::filesystem::path tree_;
   std::filesystem::path meta_;
   std::map<std::string, Entry, std::less<>> entries_;
+  Index index_;
   std::deque<PendingTreeOp> pending_tree_ops_;
   mutable std::map<std::string, util::ContentHash, std::less<>> pulled_unsaved_;
   mutable std::vector<std::pair<std::string, util::ContentHash>> pulled_unwritten_;

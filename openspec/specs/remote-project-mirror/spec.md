@@ -92,6 +92,28 @@ The mirror tree SHALL carry a record of its host and host root beside it, and op
 - **WHEN** the editor is relaunched on the mirror path with the same data directory
 - **THEN** it connects, "Connected to <host>:<path>" is posted, and a save pushes within two round trips
 
+### Requirement: The window does not wait for a mirror
+
+The editor SHALL NOT read, decode, walk or save a mirror on the thread that draws
+the window. Opening or switching to a remote project SHALL return before the
+mirror's saved table is loaded; the table SHALL be loaded in the background, and
+until then the project SHALL NOT sync and a file opened in it SHALL wait for the
+table instead of being judged against an empty one. A state
+file that cannot be read SHALL be reported as the project's sync error and SHALL
+be left on disk unchanged: the editor SHALL NOT sync, pull, push or save over it.
+
+#### Scenario: Switching to a restored remote project with a big mirror
+- **GIVEN** the editor restarted with a local project active and a remote project of 120,000 files in another tab
+- **WHEN** the user switches to the remote project's tab
+- **THEN** the tab is shown without waiting for the mirror's table
+- **AND** the status shows the mirror's files once the table has loaded in the background
+
+#### Scenario: The mirror's state file is damaged
+- **GIVEN** a mirror whose state file cannot be decoded
+- **WHEN** its project is opened
+- **THEN** the project opens and reports that the mirror's state is unreadable
+- **AND** nothing is pulled into the mirror, pushed to the host or written over the state file
+
 ### Requirement: Host processes run on the host
 Terminals, language servers, debug adapters, formatters, plugin tools and git of a remote project SHALL run on the host through the project's launcher, with host paths translated at the transport, and SHALL take no more host round trips than the same scenario takes processes locally.
 

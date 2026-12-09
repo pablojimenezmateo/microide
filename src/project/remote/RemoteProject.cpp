@@ -91,11 +91,11 @@ bool RemoteProject::Open(std::string* error) {
     *error = "a remote project's root must be an absolute path on the host";
     return false;
   }
-  if (!store_->Open(error)) {
+  if (!store_->EnsureDirectories(error)) {
     return false;
   }
   const RemoteProjectRecord mine = record();
-  if (!WriteRecord(store_->tree(), mine)) {
+  if (ReadRecord(store_->tree()) != std::optional(mine) && !WriteRecord(store_->tree(), mine)) {
     *error = "cannot write " + RecordPath(store_->tree()).string();
     return false;
   }
@@ -112,6 +112,7 @@ bool RemoteProject::Open(std::string* error) {
                                                        },
                                                    .materialized = {},
                                                });
+  engine_->LoadStore();
   gate_ = std::make_unique<MirrorWriteGate>(*store_, *engine_);
   launcher_ = std::make_shared<RemoteProcessLauncher>(
       session_->connection(), RemotePathMap(store_->tree(), config_.session.workspace_root),

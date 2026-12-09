@@ -68,6 +68,37 @@ many files the last one listed (`lastInitialFiles`), and the watcher starts so f
 restarted watcher's generation guard dropped it); `initialBuilds >= 1,
 lastInitialFiles: 0` is a walk that listed nothing. Read those at the next sighting.
 
+### TD-2026-12-09-462 — switching to a big project still indexes its tree on the shell thread, and walks it again.
+
+Measured 2026-12-09 on a 120,000-file tree (optimized build, warm cache), local or
+mirrored alike, on EVERY switch to the project, not only the first:
+
+- `FileIndex::ApplyBatch::InitialBulkLoad` runs under
+  `WorkspaceShell::FileIndexWatcherCallback::ApplyBatch` on the shell thread:
+  77 - 90 ms, one frame budget five times over;
+- `watch::NativeSetupWalk` walks the whole tree again on the watcher thread:
+  510 - 870 ms of CPU each time, 1.4 s cold.
+
+The index and the watches of a project that was only switched away from are thrown
+away and rebuilt. Keep them per project while its tab is open (a background
+project's watcher already has to run for its tree to stay current), or build the
+bulk load off the shell thread and hand the index over whole.
+
+### TD-2026-12-09-463 — a mirror's state is rewritten whole, and a mirror is removed on the shell thread.
+
+- `MirrorStore::Save` encodes and writes every entry (18 MB for 120,000 files, 30 -
+  36 ms of CPU plus the write) after every sync, including a reconnect's sync that
+  changed nothing. The store knows when an entry changed (`Put` / `Erase` are its
+  only doors); a sync that put back only equal entries should save nothing.
+- A remote project's open walks the mirror three times: the store's sweep for
+  abandoned write temporaries, the engine's search for untracked files (330 ms of
+  CPU), the file watcher's setup. One walk can feed the first two.
+- `RemoteHostService::RemoveMirror` (the `remote-remove` command) flushes the
+  engine, loads the state, stats every entry (`LocalWorkNotOnHost`) and deletes the
+  tree, all on the shell thread. It is a rare, explicit command, and it blocks the
+  window for seconds on a big mirror. `~RemoteProject` (closing the tab) likewise
+  waits for the engine's queue to drain.
+
 ### TD-2026-12-09-461 — after work on huge files the allocator keeps a gigabyte the editor has freed.
 
 Soak 141660795954 (editing, 2a79282e5): a run over 50 MB files and diffs of them

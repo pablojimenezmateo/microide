@@ -1699,6 +1699,50 @@ two git calls two round trips in sequence, which is why `git/status` is pushed
 (§ 6.5) and why read-only git requests are the first thing to move to a small
 pool if § 9's sidebar-refresh gate is missed.
 
+**The shell thread never waits on the mirror either** (2026-12-09). A mirror of a
+big tree is itself big: 120,000 files are an 18 MB state file, a table of 120,000
+entries and a directory tree a walk takes half a second over warm. Two things used
+to put that on the shell thread, and switching to a restored remote tab stalled the
+window for 1.1 s warm and 1.3 s cold on such a tree (and 0.4 - 0.8 s again whenever
+the engine was busy):
+
+- *Opening read the table.* `RemoteProject::Open` called `MirrorStore::Open`, which
+  swept the tree for abandoned write temporaries, read and decoded the whole state
+  and re-hashed every file in the pulled hint, on the thread that activated the
+  project. Now `Open` only makes the mirror's directories
+  (`MirrorStore::EnsureDirectories`) and writes the project record when it differs;
+  the engine loads the table as the first job of its own queue
+  (`MirrorSyncEngine::LoadStore`: `MirrorStore::Load` builds a `Contents` off to the
+  side, `Adopt` swaps it in under the mutex). Until then the table answers empty and
+  `loading()` is true; everything that goes through the queue (a sync, a pull, a
+  save's push) is ordered after the load by construction, and the one shell-side
+  read that decides something, a file open (`OpenWhenFetched`), waits its turn on
+  the queue instead of answering from an empty table. A state that cannot be read
+  is reported as the sync error; the engine then syncs, pulls, pushes and saves
+  nothing, so the unreadable state stays for the user to move aside.
+- *The engine held its mutex across file work.* The shell reads the engine
+  (`status()`, `StateOf`, the conflict and blocked lists) under `mutex_`, and the
+  worker held that mutex while it walked the tree for untracked files, stat-ed and
+  hashed every row of a manifest, wrote the state and called `syncfs`. Now the
+  table has ONE writer, the engine's queue thread, which reads it without the
+  mutex; every other thread reads under it; and a write is one of two doors,
+  `PutEntry` / `EraseEntry`, that take the mutex for the map update alone. The
+  worker works on a copy of an entry (stat, hash, write the file, ask the host)
+  and puts it back. `CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` fails a
+  file, host, queue or callback call inside a `mutex_` scope and a table write
+  outside one; `CheckRemoteProjectLoadsItsMirrorOnTheEngine` fails a store opened
+  on the caller.
+
+The counts the status shows are no longer recounted. `MirrorStore::Put` / `Erase`
+keep a `Tally` (files, absent, stale, dirty, conflicts, blocked, listed on the host)
+and three small path sets (conflicts, blocked, unsent) as each entry changes, so
+`status()` is a copy, the conflict and blocked lists cost their own length, the
+journal writes the unsent set without scanning the table, and a pull batch no longer
+pays two passes over every entry. On the 120,000-file tree, same machine, warm host:
+first backfill 56.8 s -> 9.3 s wall and 116 s -> 31 s of client CPU; the longest
+shell-thread stall during it 800 ms -> 103 ms (a frame, not the mirror); switching to
+the restored tab 1065 ms -> 10 ms warm, 1316 ms -> 15 ms cold.
+
 ### 6.11 Search runs on the host
 
 Search is the one subsystem where the many-agents constraint forces the answer to
