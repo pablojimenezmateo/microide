@@ -140,6 +140,10 @@ RemoteHostService::Project* RemoteHostService::OpenProject(const remote::RemoteH
   if (const auto existing = projects_.find(tree); existing != projects_.end()) {
     return &existing->second;
   }
+  if (removing_.contains(tree)) {
+    *error = "its mirror is being removed";
+    return nullptr;
+  }
   remote::RemoteProject::Config config;
   config.session = SessionConfig(target);
   config.session.workspace_root = host_root;
@@ -238,6 +242,32 @@ std::string InProject(const std::string& host, const std::string& host_root) {
 std::string ServerRelease(remote::RemoteProject& project) {
   const std::shared_ptr<remote::RemoteServerClient> client = project.session().connection()->client();
   return client != nullptr ? client->hello().release : std::string();
+}
+
+std::string RemoveMirrorKey(const std::filesystem::path& root) { return "remote.remove-mirror." + root.string(); }
+
+std::string RemoveMirrorFromDisk(const std::filesystem::path& root, bool discard_unsent, const std::string& host) {
+  remote::MirrorStore store(root.parent_path(), root.filename().string());
+  std::string open_error;
+  if (!store.Open(&open_error) && !discard_unsent) {
+    return "cannot read its state (" + open_error + "), so what it holds that " + host +
+           " does not is unknown; add `discard` to remove it anyway";
+  }
+  const remote::MirrorStore::LocalWork work = store.LocalWorkNotOnHost();
+  if (!work.empty() && !discard_unsent) {
+    std::string what;
+    if (work.unsent > 0) {
+      what = std::to_string(work.unsent) + (work.unsent == 1 ? " change" : " changes") + " that never reached " + host;
+    }
+    if (work.only_here > 0) {
+      what += (what.empty() ? "" : " and ") + std::to_string(work.only_here) +
+              (work.only_here == 1 ? " file" : " files") + " that exist only here (ignored by the host)";
+    }
+    return "it holds " + what + ", " + work.first + " among them; reopen the project to push them, or add " +
+           "`discard` to remove them with the mirror";
+  }
+  std::string error;
+  return remote::MirrorStore::Remove(root.parent_path(), &error) ? std::string() : error;
 }
 
 }
@@ -446,35 +476,13 @@ bool RemoteHostService::RemoveMirror(const std::filesystem::path& root, bool dis
     *error = root.string() + " is not the mirror of a remote project";
     return false;
   }
+  if (removing_.contains(root)) {
+    *error = "the mirror of " + record->host + ":" + record->host_root + " is already being removed";
+    return false;
+  }
   const auto it = projects_.find(root);
   if (it != projects_.end() && !it->second.closed) {
     *error = "close the project first; its mirror is removed once it is closed";
-    return false;
-  }
-  if (it != projects_.end()) {
-    it->second.project->engine().Flush();
-    it->second.project->engine().PersistNow();
-  }
-  remote::MirrorStore store(root.parent_path(), root.filename().string());
-  std::string open_error;
-  if (!store.Open(&open_error) && !discard_unsent) {
-    *error = "cannot read the mirror's state (" + open_error + "), so what it holds that " + record->host +
-             " does not is unknown; add `discard` to remove it anyway";
-    return false;
-  }
-  const remote::MirrorStore::LocalWork work = store.LocalWorkNotOnHost();
-  if (!work.empty() && !discard_unsent) {
-    std::string what;
-    if (work.unsent > 0) {
-      what = std::to_string(work.unsent) + (work.unsent == 1 ? " change" : " changes") + " that never reached " +
-             record->host;
-    }
-    if (work.only_here > 0) {
-      what += (what.empty() ? "" : " and ") + std::to_string(work.only_here) +
-              (work.only_here == 1 ? " file" : " files") + " that exist only here (ignored by the host)";
-    }
-    *error = root.string() + " holds " + what + ", " + work.first + " among them; reopen the project to push " +
-             "them, or add `discard` to remove them with the mirror";
     return false;
   }
   if (it != projects_.end()) {
@@ -483,21 +491,37 @@ bool RemoteHostService::RemoveMirror(const std::filesystem::path& root, bool dis
     }
     local_project_write_gate_.Unregister(it->second.project->tree());
     projects_.erase(it);
-    ++open_generation_;
   }
-  if (!remote::MirrorStore::Remove(root.parent_path(), error)) {
-    return false;
-  }
-  if (operations_.forget_recent_project) {
-    operations_.forget_recent_project(project::ProjectId::ForRemote(record->host, record->host_root));
-  }
+  removing_.insert(root);
+  ++open_generation_;
+  const std::string where = record->host + ":" + record->host_root;
   if (operations_.notify) {
     operations_.notify(NotificationService::Request{
         .tone = NotificationService::Tone::Info,
-        .message = "Removed the mirror of " + record->host + ":" + record->host_root,
+        .key = RemoveMirrorKey(root),
+        .message = "Removing the mirror of " + where + "\xe2\x80\xa6",
     });
   }
-  PublishStatusSegment();
+  work_.Post([this, root, discard_unsent, record = *record, where]() {
+    std::string refusal = RemoveMirrorFromDisk(root, discard_unsent, record.host);
+    mailbox_.Post([this, root, record, where, refusal = std::move(refusal)]() {
+      removing_.erase(root);
+      ++open_generation_;
+      if (refusal.empty() && operations_.forget_recent_project) {
+        operations_.forget_recent_project(project::ProjectId::ForRemote(record.host, record.host_root));
+      }
+      if (operations_.notify) {
+        operations_.notify(NotificationService::Request{
+            .tone = refusal.empty() ? NotificationService::Tone::Info : NotificationService::Tone::Warning,
+            .key = RemoveMirrorKey(root),
+            .message = refusal.empty() ? "Removed the mirror of " + where
+                                       : "Kept the mirror of " + where + ": " + refusal,
+            .sticky = !refusal.empty(),
+        });
+      }
+      PublishStatusSegment();
+    });
+  });
   return true;
 }
 
@@ -1653,7 +1677,7 @@ std::vector<project::ProjectId> RemoteHostService::RemovableMirrors() const {
     if (!id.IsRemote()) {
       continue;
     }
-    if (!IsRemoteProject(id.IoRoot()) && HasMirrorOnDisk(id)) {
+    if (!IsRemoteProject(id.IoRoot()) && !removing_.contains(id.IoRoot()) && HasMirrorOnDisk(id)) {
       mirrors.push_back(id);
     }
   }

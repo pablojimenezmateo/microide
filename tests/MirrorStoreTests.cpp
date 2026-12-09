@@ -301,6 +301,35 @@ void TestMirrorStoreOpenSweepsAbandonedStaging() {
          "a live writer's and the project's files stay");
 }
 
+void TestMirrorStoreRemoveSetsTheMirrorAsideBeforeDeletingIt() {
+  TemporaryDirectory temp;
+  const std::filesystem::path host_dir = temp.path() / "build-box";
+  const std::filesystem::path mirror = host_dir / "app-1";
+  const std::filesystem::path other = host_dir / "lib-2";
+  const std::filesystem::path abandoned = host_dir / ".app-0.microide-staging.2147483646.0";
+  const std::filesystem::path live = host_dir / (".app-9.microide-staging." + std::to_string(::getpid()) + ".7");
+  for (const std::filesystem::path& dir : {mirror, other}) {
+    WriteFile(dir / "meta" / "remote", "record");
+    WriteFile(dir / "tree" / "src" / "main.c", "int main(void) { return 0; }\n");
+  }
+  WriteFile(abandoned / "tree" / "left.c", "a removal a crash cut short\n");
+  WriteFile(live / "tree" / "busy.c", "a removal still running\n");
+  std::string error;
+  Expect(!MirrorStore::Remove(host_dir / "src", &error) && error.find("not a mirror") != std::string::npos,
+         "a folder with no record is not removed: " + error);
+  Expect(MirrorStore::Remove(mirror, &error), "removes: " + error);
+  Expect(!std::filesystem::exists(mirror), "the mirror is gone");
+  Expect(!std::filesystem::exists(abandoned), "and so is what a removal a crash cut short set aside");
+  Expect(std::filesystem::exists(live / "tree" / "busy.c"), "a removal still in progress is left to finish");
+  Expect(std::filesystem::exists(other / "tree" / "src" / "main.c"), "another mirror of the host stays");
+  std::size_t entries = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(host_dir)) {
+    (void)entry;
+    ++entries;
+  }
+  Expect(entries == 2, "nothing else is left beside them: " + std::to_string(entries));
+}
+
 MirrorStore::Entry FileAt(std::string_view content) {
   MirrorStore::Entry file;
   file.has_remote = true;
@@ -448,6 +477,8 @@ void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorStore/ATornLogTailLosesOnlyTheLastSave", TestMirrorStoreATornLogTailLosesOnlyTheLastSave);
   AddTest(tests, "MirrorStore/RoundTrips", TestMirrorStoreRoundTrips);
   AddTest(tests, "MirrorStore/OpenSweepsAbandonedStaging", TestMirrorStoreOpenSweepsAbandonedStaging);
+  AddTest(tests, "MirrorStore/RemoveSetsTheMirrorAsideBeforeDeletingIt",
+          TestMirrorStoreRemoveSetsTheMirrorAsideBeforeDeletingIt);
   AddTest(tests, "MirrorStore/CorruptStateIsAnError", TestMirrorStoreCorruptStateIsAnError);
   AddTest(tests, "MirrorStore/JournalOverridesALaggingState", TestMirrorStoreJournalOverridesALaggingState);
   AddTest(tests, "MirrorStore/PulledHintIsAppendedAndSurvivesATornTail",

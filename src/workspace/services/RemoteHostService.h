@@ -321,6 +321,7 @@ class RemoteHostService {
   std::map<std::string, PortWatch, std::less<>> port_watches_;
   project::remote::MirrorRoutingWriteGate local_project_write_gate_;
   std::map<std::filesystem::path, Project> projects_;
+  std::set<std::filesystem::path> removing_;
   std::uint64_t open_generation_ = 0;
   struct RemovableMirrorAnswer {
     std::uint64_t recents_revision = 0;

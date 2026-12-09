@@ -6,6 +6,7 @@
 #include "terminal/TerminalSession.h"
 #include "util/JsonValue.h"
 #include "util/Parse.h"
+#include "util/DurableFile.h"
 #include "util/Sha256.h"
 #include "util/TextFileIO.h"
 #include "workspace/services/RemoteHostService.h"
@@ -1422,17 +1423,39 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
     escape.key.key = SDLK_ESCAPE;
     (void)shell.HandleEvent(escape);
   }
+  const std::string removal_key = "remote.remove-mirror." + mirror.string();
+  const auto removal_said = [&](workspace::NotificationService::Tone tone, std::string_view text) {
+    return WaitUntil(
+        [&] {
+          Pump(shell);
+          const auto* row = FindRow(shell, removal_key);
+          return row != nullptr && row->tone == tone && row->message.find(text) != std::string::npos;
+        },
+        std::chrono::seconds(30), std::chrono::milliseconds(10));
+  };
   outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "remote-remove-mirror " + mirror.string());
-  Expect(!outcome.ok && outcome.error.find("1 change that never reached") != std::string::npos &&
-             outcome.error.find("discard") != std::string::npos,
-         "a mirror with an unsent save is kept, and the refusal names the count: " + outcome.error);
+  Expect(outcome.ok, "the removal is taken without the window waiting on the disk: " + outcome.error);
+  Expect(removal_said(workspace::NotificationService::Tone::Warning, "1 change that never reached"),
+         "a mirror with an unsent save is kept, and the refusal names the count: " + WhatTheShellSaid(shell));
+  Expect(FindRow(shell, removal_key)->message.find("discard") != std::string::npos,
+         "and says how to remove it anyway: " + WhatTheShellSaid(shell));
   Expect(std::filesystem::exists(mirror / "main.c"), "the mirror is still there");
 
   outcome = WorkspaceShellTestAccess::ExecuteControlCommand(
       shell, "remote-remove-mirror " + mirror.string() + " discard");
-  Expect(outcome.ok, "with discard the mirror is removed: " + outcome.error);
+  Expect(outcome.ok, "with discard the removal is taken: " + outcome.error);
+  Expect(removal_said(workspace::NotificationService::Tone::Info, "Removed the mirror of"),
+         "and the mirror is removed: " + WhatTheShellSaid(shell));
   Expect(!std::filesystem::exists(mirror.parent_path()),
          "the tree and its metadata are gone: " + mirror.parent_path().string());
+  {
+    std::error_code ignored;
+    std::size_t left = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(mirror.parent_path().parent_path(), ignored)) {
+      left += entry.path().filename().string().find(util::kTemporaryStagingMarker) != std::string::npos ? 1 : 0;
+    }
+    Expect(left == 0, "nothing of it is left set aside: " + std::to_string(left));
+  }
   const auto& recents = WorkspaceShellTestAccess::RecentProjects(shell);
   Expect(std::none_of(recents.begin(), recents.end(),
                       [&](const project::ProjectId& id) { return id.IoRoot() == mirror; }),

@@ -220,10 +220,21 @@ bool MirrorStore::Remove(const std::filesystem::path& directory, std::string* er
     *error = directory.string() + " is not a mirror (no meta/remote record)";
     return false;
   }
-  std::filesystem::remove_all(directory, ec);
+  const std::filesystem::path aside = util::UniqueTemporaryPath(directory);
+  std::filesystem::rename(directory, aside, ec);
   if (ec) {
     *error = "cannot remove " + directory.string() + ": " + ec.message();
     return false;
+  }
+  (void)util::FsyncDirectory(directory.parent_path());
+  std::error_code ignored;
+  std::filesystem::remove_all(aside, ignored);
+  std::error_code listing;
+  for (std::filesystem::directory_iterator it(directory.parent_path(), listing), end; !listing && it != end;
+       it.increment(listing)) {
+    if (util::TemporaryStagingIsAbandoned(it->path().filename().string()) && it->is_directory(ignored)) {
+      std::filesystem::remove_all(it->path(), ignored);
+    }
   }
   return true;
 }

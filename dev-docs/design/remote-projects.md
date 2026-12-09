@@ -1648,7 +1648,15 @@ who its parent was:
   construction rather than by remembering to.
 - **Remote: Remove Mirror** deletes `tree/` and `meta/` after the dirty prompt and
   a confirm that names the pending-push count; it is the only way a mirror is
-  removed. Nothing prunes mirrors automatically.
+  removed. Nothing prunes mirrors automatically. The window does not wait on the
+  disk: `RemoteHostService::RemoveMirror` refuses at once what it can tell at once
+  (not a mirror, an open project, a removal already running), drops the closed
+  project's engine, and posts the rest to the service's queue: the store's load
+  (one walk), `LocalWorkNotOnHost`, and `MirrorStore::Remove`, which renames the
+  mirror aside (`util::UniqueTemporaryPath`) before deleting it, so a crash leaves
+  the whole mirror or none of it, and deletes what a dead process set aside. The
+  outcome is a notification keyed `remote.remove-mirror.<root>`; until it, the
+  mirror is not offered for removal and does not open.
 
 ### 6.9 Security posture
 
