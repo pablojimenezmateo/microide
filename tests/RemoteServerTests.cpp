@@ -974,7 +974,26 @@ void TestAClientReleasedOnItsOwnThreadIsDestroyedElsewhere() {
          "the client went with the handler, without terminating the process");
 }
 
+void TestAServerThatRefusesTheHelloMarksTheClientIncompatible() {
+  ShortServerDir dir;
+  StartServer(dir);
+  auto client = remote::RemoteServerClient::Create();
+  const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
+  Expect(fd >= 0, "connects to the server");
+  std::string error;
+  Expect(!client->ConnectFds(fd, fd,
+                             remote::HelloRequest{.protocol = 99, .min_protocol = 99, .release = "9.9.9"},
+                             &error),
+         "a server outside the client's protocol range refuses the hello");
+  Expect(client->incompatible(),
+         "its refusal marks the client incompatible, so the session installs a matching server: " + error);
+  Expect(error.find("refused this microide 9.9.9 (protocol 99)") != std::string::npos,
+         "and the message speaks from the client's side: " + error);
+}
+
 void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteServer/AServerThatRefusesTheHelloMarksTheClientIncompatible",
+          TestAServerThatRefusesTheHelloMarksTheClientIncompatible);
   AddTest(tests, "RemoteServer/AConnectionThatDiesEarlyReportsWhatTheHostSaid",
           TestAConnectionThatDiesEarlyReportsWhatTheHostSaid);
   AddTest(tests, "RemoteServer/SocketDirIsCreatedPrivateAndBadModesAreRefused",

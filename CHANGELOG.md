@@ -15,6 +15,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   it kept using a host server from before that change, read every terminal
   update from it as malformed, and hung the whole window while dropping the
   connection.
+- **A host server too old to talk to installs a new one.** When the host's
+  server refused the connection as incompatible, microide showed its refusal,
+  worded from the server's side ("this microide 2.12.0 is too old"), instead
+  of installing a matching server. It installs one now, and names its own
+  release to the host.
 
 ### Changed
 

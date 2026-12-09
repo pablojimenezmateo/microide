@@ -117,7 +117,8 @@ class RemoteServerClient {
 
   std::optional<util::JsonValue> Call(std::string_view method, const util::JsonValue& params,
                                       std::string* error,
-                                      std::chrono::milliseconds timeout = std::chrono::seconds(30));
+                                      std::chrono::milliseconds timeout = std::chrono::seconds(30),
+                                      std::int64_t* error_code = nullptr);
 
  private:
   RemoteServerClient() = default;

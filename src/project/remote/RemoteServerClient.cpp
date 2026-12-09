@@ -288,9 +288,17 @@ void RemoteServerClient::InstallRouting() {
 
 bool RemoteServerClient::Handshake(const HelloRequest& hello, std::string* error) {
   std::string why;
+  std::int64_t code = 0;
   const std::optional<util::JsonValue> reply =
-      Call(method::kServerHello, ToJson(hello), &why, std::chrono::seconds(30));
+      Call(method::kServerHello, ToJson(hello), &why, std::chrono::seconds(30), &code);
   if (!reply.has_value()) {
+    if (code == kErrorIncompatible) {
+      *error = "the host's microide-server refused this microide " +
+               (hello.release.empty() ? std::string("(unknown release)") : hello.release) +
+               " (protocol " + std::to_string(hello.protocol) + ")";
+      incompatible_ = true;
+      return false;
+    }
     *error = why.empty() ? "the server did not answer the hello" : why;
     return false;
   }
@@ -344,13 +352,15 @@ std::uint64_t RemoteServerClient::RequestStream(std::string_view method,
 std::optional<util::JsonValue> RemoteServerClient::Call(std::string_view method,
                                                         const util::JsonValue& params,
                                                         std::string* error,
-                                                        std::chrono::milliseconds timeout) {
+                                                        std::chrono::milliseconds timeout,
+                                                        std::int64_t* error_code) {
   struct State {
     std::mutex mutex;
     std::condition_variable done;
     bool finished = false;
     std::optional<util::JsonValue> result;
     std::string error;
+    std::int64_t code = 0;
   };
   auto state = std::make_shared<State>();
   const std::uint64_t id = peer_.Request(
@@ -360,6 +370,7 @@ std::optional<util::JsonValue> RemoteServerClient::Call(std::string_view method,
         state->result = std::move(result);
         if (rpc.has_value()) {
           state->error = rpc->message;
+          state->code = rpc->code;
         }
         state->finished = true;
         state->done.notify_all();
@@ -374,6 +385,9 @@ std::optional<util::JsonValue> RemoteServerClient::Call(std::string_view method,
     return std::nullopt;
   }
   *error = state->error;
+  if (error_code != nullptr) {
+    *error_code = state->code;
+  }
   return std::move(state->result);
 }
 

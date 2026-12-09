@@ -23,6 +23,10 @@
 #include <unistd.h>
 #include "util/InvokeIfSet.h"
 
+#ifndef MICROIDE_VERSION
+#define MICROIDE_VERSION "dev"
+#endif
+
 namespace microide::workspace {
 namespace {
 
@@ -94,6 +98,7 @@ remote::RemoteHostSession::Config RemoteHostService::SessionConfig(
       util::ParseInt64(setting("remote.max_manifest_files").value_or(std::string())).value_or(0);
   config.install = SettingFlagEnabled(setting("remote.server_install"), true);
   config.server_binary = [](std::string_view arch) { return platform::ResolveBundledServerBinary(arch); };
+  config.release = MICROIDE_VERSION;
   return config;
 }
 
