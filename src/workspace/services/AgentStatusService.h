@@ -59,6 +59,9 @@ class AgentStatusService {
 
   static std::optional<AgentStatusAlert> CacheProgramStatus(TerminalPaneState& pane);
   static std::optional<std::uint64_t> RowSerial(std::string_view row_id);
+  static std::string_view RowTarget(std::string_view row_id);
+  static std::string RowOfTarget(std::string_view target);
+  static std::string RowOfPane(const TerminalPaneState& pane);
   static std::string_view StatePhrase(const terminal::ProgramStatusRecord& record, std::string& scratch);
 
   static std::optional<AgentPaneLocation> LocatePane(const AgentProjects& projects,

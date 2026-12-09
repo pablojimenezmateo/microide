@@ -107,7 +107,7 @@ class SidebarCoordinator {
   bool RefreshTests();
   bool RefreshPlugin();
   bool RefreshOutline();
-  void RefreshHostView();
+  void RefreshHostView(std::string_view select_row = {});
   void ApplyOutlineResult(const std::filesystem::path& request_path, const std::string& error,
                           const std::vector<plugin::PluginHost::DocumentSymbolNode>& symbols);
   void ApplyPluginSidebarResult(const std::string& request_view_id, bool ok,

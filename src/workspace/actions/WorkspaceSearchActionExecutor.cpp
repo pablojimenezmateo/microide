@@ -70,8 +70,10 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSearch(
     }
     case ActionId::AgentsFocus: {
       std::optional<std::uint64_t> serial;
+      std::string roster_row;
       if (!args.empty()) {
-        serial = AgentStatusService::RowSerial("pane:" + args[0]);
+        roster_row = AgentStatusService::RowOfTarget(args[0]);
+        serial = AgentStatusService::RowSerial(roster_row);
         if (!serial.has_value()) {
           return reject("usage: agents-focus [terminal-serial]");
         }
@@ -96,8 +98,13 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSearch(
       if (follow && other_project) {
         context_.SetSidebarWidth(roster_width);
       }
-      return context_.terminal_panel().FocusPane(target->tab, target->pane) ? DispatchResult::Handled
-                                                                            : reject("That terminal is gone");
+      if (!context_.terminal_panel().FocusPane(target->tab, target->pane)) {
+        return reject("That terminal is gone");
+      }
+      if (follow) {
+        context_.SelectAgentRosterRow(*target, roster_row);
+      }
+      return DispatchResult::Handled;
     }
     case ActionId::TerminalSelectAll:
       if (!context_.terminal_panel().SelectAll()) {

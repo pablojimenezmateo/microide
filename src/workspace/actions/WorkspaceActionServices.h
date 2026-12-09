@@ -266,6 +266,7 @@ class WorkspaceActionContext {
   std::size_t ActiveProjectIndex() const;
   std::optional<TerminalAlertTarget> NextTerminalAlert() const;
   std::optional<AgentPaneLocation> LocateAgentPane(std::optional<std::uint64_t> serial) const;
+  void SelectAgentRosterRow(const AgentPaneLocation& pane, std::string_view row);
   bool SidebarShowsView(std::string_view view_id) const;
   std::filesystem::path ProjectRoot() const;
   bool OpenProject(const std::filesystem::path& project_root,

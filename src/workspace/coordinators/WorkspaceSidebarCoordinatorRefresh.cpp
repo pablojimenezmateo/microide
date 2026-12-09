@@ -373,25 +373,33 @@ bool SidebarCoordinator::RefreshOutline() {
   return true;
 }
 
-void SidebarCoordinator::RefreshHostView() {
+void SidebarCoordinator::RefreshHostView(std::string_view select_row) {
   const SidebarMode mode = ActiveSidebarMode();
   if (!IsHostOwnedItemView(mode)) {
     return;
   }
   PluginSidebarState& plugin = state_.sidebar.plugin;
-  std::string selected_path;
+  std::string kept_row;
   if (plugin.selected_index < plugin.items.size()) {
-    selected_path = plugin.items[plugin.selected_index].id;
+    kept_row = std::move(plugin.items[plugin.selected_index].id);
   }
   plugin.items = operations_.host_view_rows ? operations_.host_view_rows(mode)
                                             : std::vector<plugin::PluginHost::SidebarItem>{};
   plugin.error.clear();
-  plugin.selected_index = 0;
-  for (std::size_t i = 0; i < plugin.items.size() && !selected_path.empty(); ++i) {
-    if (plugin.items[i].id == selected_path) {
-      plugin.selected_index = i;
-      break;
-    }
+  const auto row_with = [&](std::string_view id) {
+    return id.empty() ? plugin.items.end()
+                      : std::find_if(plugin.items.begin(), plugin.items.end(),
+                                     [&](const plugin::PluginHost::SidebarItem& item) { return item.id == id; });
+  };
+  auto selected = row_with(select_row);
+  const bool moved = selected != plugin.items.end();
+  if (!moved) {
+    selected = row_with(kept_row);
+  }
+  plugin.selected_index =
+      selected != plugin.items.end() ? static_cast<std::size_t>(selected - plugin.items.begin()) : 0;
+  if (moved) {
+    RevealSelectedPluginLine();
   }
   RecomputePluginSidebarPlaceholder();
   if (state_.sidebar.visible) {

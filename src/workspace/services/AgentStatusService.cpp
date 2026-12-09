@@ -238,6 +238,18 @@ std::optional<std::uint64_t> AgentStatusService::RowSerial(std::string_view row_
                                           : std::nullopt;
 }
 
+std::string_view AgentStatusService::RowTarget(std::string_view row_id) {
+  return RowSerial(row_id).has_value() ? row_id.substr(kPanePrefix.size()) : std::string_view();
+}
+
+std::string AgentStatusService::RowOfTarget(std::string_view target) {
+  return std::string(kPanePrefix).append(target);
+}
+
+std::string AgentStatusService::RowOfPane(const TerminalPaneState& pane) {
+  return RowOfTarget(std::to_string(pane.serial));
+}
+
 std::size_t AgentProjects::size() const { return catalog.entries.size(); }
 
 const ProjectWorkspaceState* AgentProjects::At(std::size_t index) const {
@@ -342,7 +354,7 @@ std::vector<SidebarItem> AgentStatusService::Rows() const {
       const TerminalPaneState& pane = *ref.pane;
       const std::vector<ProgramStatusRecord>& records = pane.program_status;
       const ProgramStatusRecord& headline = records[HeadlineIndex(records, pane.program_status_seen_serial)];
-      const std::string pane_id = std::string(kPanePrefix).append(std::to_string(pane.serial));
+      const std::string pane_id = RowOfPane(pane);
       SidebarItem& row = rows.emplace_back();
       row.id = pane_id;
       row.label = PaneLabel(pane, ref.location.tab);

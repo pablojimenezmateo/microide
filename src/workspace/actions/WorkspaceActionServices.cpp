@@ -109,6 +109,17 @@ std::optional<AgentPaneLocation> WorkspaceActionContext::LocateAgentPane(std::op
   return serial.has_value() ? AgentStatusService::Locate(projects, *serial) : AgentStatusService::MostUrgent(projects);
 }
 
+void WorkspaceActionContext::SelectAgentRosterRow(const AgentPaneLocation& pane, std::string_view row) {
+  if (!row.empty()) {
+    services_.sidebar.RefreshHostView(row);
+    return;
+  }
+  const TerminalTabState* tab = pane.tab < state_.terminal_tabs.size() ? state_.terminal_tabs[pane.tab].get() : nullptr;
+  if (tab != nullptr && pane.pane < tab->panes.size() && tab->panes[pane.pane] != nullptr) {
+    services_.sidebar.RefreshHostView(AgentStatusService::RowOfPane(*tab->panes[pane.pane]));
+  }
+}
+
 bool WorkspaceActionContext::SidebarShowsView(std::string_view view_id) const {
   return state_.sidebar.visible && state_.sidebar.view_id == view_id;
 }

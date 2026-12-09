@@ -197,6 +197,73 @@ void TestTheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel() {
   Expect(!WorkspaceShellTestAccess::PanelMaximized(f.shell), "the maximized state did not follow into beta");
 }
 
+void TestTheRosterHighlightsTheAgentItBroughtForward() {
+  AgentsFixture f;
+  terminal::TerminalSession& builder = f.Session(0);
+  terminal::TerminalSession& agent = f.Session(1);
+  f.Report(builder, "state=working:app=builder");
+  f.Report(agent, "state=blocked:kind=question:app=agent");
+  f.Report(agent, "state=working:id=sub:title=" + std::string("U3RlcA"));
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "alpha shows the Agents view");
+  f.Paint();
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 1);
+  const auto selected_label = [&]() {
+    const std::size_t index = WorkspaceShellTestAccess::CurrentProjectState(f.shell).sidebar.plugin.selected_index;
+    return index < f.Rows().size() ? f.Rows()[index].label : std::string("<none>");
+  };
+  Expect(selected_label() == "agent", "alpha's roster is left on the agent: " + selected_label());
+
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(f.shell, f.temp_dir.path() / "beta"), "beta opens in front");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
+  f.Paint();
+  Expect(f.Outline() == "alpha [1 needs you]\n  agent [has a question]\n    Step [working]\n  builder [working]\n",
+         "beta's view lists alpha's agents:\n" + f.Outline());
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 3);
+  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(f.shell), "the builder's row opens");
+  Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 &&
+             WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 0,
+         "alpha comes forward with the builder's terminal shown");
+  Expect(selected_label() == "builder",
+         "the roster that followed highlights the row that was opened, not the one alpha was left on: " +
+             selected_label());
+  f.Paint();
+  Expect(selected_label() == "builder", "and a painted frame keeps it: " + selected_label());
+
+  Expect(WorkspaceShellTestAccess::SwitchProject(f.shell, 1), "back to beta");
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 2);
+  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(f.shell), "the agent's child row opens");
+  Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 &&
+             WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 1 && selected_label() == "Step",
+         "a child row brings its pane forward and stays the highlighted row: " + selected_label());
+
+  Expect(WorkspaceShellTestAccess::SwitchProject(f.shell, 1), "back to beta");
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 3);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "agents-focus"), "the command goes to the agent that needs you");
+  Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 && selected_label() == "agent",
+         "and the roster highlights the agent the command chose: " + selected_label());
+}
+
+void TestARosterLeftBehindIsCurrentWhenItsProjectComesBack() {
+  AgentsFixture f;
+  terminal::TerminalSession& builder = f.Session(0);
+  f.Report(builder, "state=working:app=builder");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "alpha shows the Agents view");
+  f.Paint();
+  Expect(f.Outline() == "alpha\n  builder [working]\n", "alpha's roster lists the builder:\n" + f.Outline());
+
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(f.shell, f.temp_dir.path() / "beta"), "beta opens in front");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
+  f.Report(builder, "state=blocked:kind=question:app=builder");
+  f.Paint();
+  Expect(f.Outline() == "alpha [1 needs you]\n  builder [has a question]\n",
+         "beta's roster follows the report:\n" + f.Outline());
+
+  Expect(WorkspaceShellTestAccess::SwitchProject(f.shell, 0), "back to alpha");
+  f.Paint();
+  Expect(f.Outline() == "alpha [1 needs you]\n  builder [has a question]\n",
+         "alpha's roster shows what happened while beta was in front:\n" + f.Outline());
+}
+
 void TestAgentAlertsAnnounceWithoutStickingABell() {
   const workspace::TerminalAlertOutcome outcome = workspace::DecideTerminalAlert(workspace::TerminalAlert{
       .program_status = true,
@@ -258,6 +325,10 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
           TestClickingAnAgentBringsItsProjectAndPaneForward);
   AddTest(tests, "WorkspaceShell/Agents/TheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel",
           TestTheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel);
+  AddTest(tests, "WorkspaceShell/Agents/TheRosterHighlightsTheAgentItBroughtForward",
+          TestTheRosterHighlightsTheAgentItBroughtForward);
+  AddTest(tests, "WorkspaceShell/Agents/ARosterLeftBehindIsCurrentWhenItsProjectComesBack",
+          TestARosterLeftBehindIsCurrentWhenItsProjectComesBack);
   AddTest(tests, "WorkspaceShell/Agents/AlertsAnnounceWithoutStickingABell", TestAgentAlertsAnnounceWithoutStickingABell);
   AddTest(tests, "WorkspaceShell/Agents/ASettledRosterRebuildsNothingAndRepaintsItsRows",
           TestASettledRosterRebuildsNothingAndRepaintsItsRows);

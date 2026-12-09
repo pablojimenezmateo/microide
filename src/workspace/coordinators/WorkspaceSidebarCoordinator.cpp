@@ -401,10 +401,10 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
           .open_host_view_row =
               [this, run_row_command](SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
                 if (mode == SidebarMode::Agents) {
-                  const std::optional<std::uint64_t> serial = AgentStatusService::RowSerial(item.id);
-                  return serial.has_value() &&
+                  const std::string_view target = AgentStatusService::RowTarget(item.id);
+                  return !target.empty() &&
                          ActionCoordinator(MakeActionContext())
-                             .Execute(ActionId::AgentsFocus, {std::to_string(*serial)}, ActionSource::Shortcut);
+                             .Execute(ActionId::AgentsFocus, {std::string(target)}, ActionSource::Shortcut);
                 }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
                 if (hosts == nullptr) {
