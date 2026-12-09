@@ -153,49 +153,111 @@ void WorkspaceOutputChannels::EnsureChannel(std::string_view id, std::string_vie
   }
 }
 
+WorkspaceOutputChannels::Channel& WorkspaceOutputChannels::TouchedChannel(std::string_view id,
+                                                                          std::string_view label) {
+  EnsureChannel(id, label);
+  return channels_.find(id)->second;
+}
+
 void WorkspaceOutputChannels::AppendLine(std::string_view id, std::string_view label, std::string line) {
   if (id.empty()) {
     return;
   }
+  Channel& channel = TouchedChannel(id, label);
+  CloseTail(channel);
+  PushEntry(channel, std::move(line));
+  CloseTail(channel);
+  TrimToBudget(channel);
+}
 
-  EnsureChannel(id, label);
-  auto& channel = channels_.find(id)->second;
+void WorkspaceOutputChannels::AppendText(std::string_view id, std::string_view label, std::string_view text) {
+  if (id.empty() || text.empty()) {
+    return;
+  }
+  Channel& channel = TouchedChannel(id, label);
+  while (!text.empty()) {
+    const std::size_t newline = text.find('\n');
+    const std::string_view piece = text.substr(0, newline);
+    if (channel.tail_open && !channel.entries.empty()) {
+      ExtendTail(channel, piece);
+    } else {
+      PushEntry(channel, std::string(piece));
+    }
+    TrimToBudget(channel);
+    if (newline == std::string_view::npos) {
+      break;
+    }
+    CloseTail(channel);
+    text.remove_prefix(newline + 1);
+  }
+}
+
+void WorkspaceOutputChannels::PushEntry(Channel& channel, std::string line) {
   TruncateOutputLine(line);
-  ParsedEntry parsed = BuildParsedEntry(line, &channel.current_reference_path);
-  channel.retained_bytes += line.size() + ParsedEntryOwnedBytes(parsed);
+  channel.retained_bytes += line.size();
   if (channel.entries.empty()) {
     channel.first_serial = next_entry_serial_;
   }
-  channel.parsed_entries.push_back(std::move(parsed));
+  channel.parsed_entries.emplace_back();
   channel.entries.push_back(std::move(line));
+  channel.tail_open = true;
   next_entry_serial_ = std::max(next_entry_serial_, channel.first_serial + channel.entries.size());
+}
 
+void WorkspaceOutputChannels::ExtendTail(Channel& channel, std::string_view text) {
+  std::string& tail = channel.entries.back();
+  const std::size_t before = tail.size();
+  tail.append(text.substr(0, kMaxChannelLineBytes + 1 - std::min(before, kMaxChannelLineBytes)));
+  TruncateOutputLine(tail);
+  channel.retained_bytes = channel.retained_bytes - before + tail.size();
+}
+
+void WorkspaceOutputChannels::CloseTail(Channel& channel) {
+  if (!channel.tail_open) {
+    return;
+  }
+  channel.tail_open = false;
+  if (channel.entries.empty()) {
+    return;
+  }
+  std::string& tail = channel.entries.back();
+  if (tail.ends_with('\r')) {
+    tail.pop_back();
+    --channel.retained_bytes;
+  }
+  ParsedEntry& parsed = channel.parsed_entries.back();
+  parsed = BuildParsedEntry(tail, &channel.current_reference_path);
+  channel.retained_bytes += ParsedEntryOwnedBytes(parsed);
+}
+
+void WorkspaceOutputChannels::TrimToBudget(Channel& channel) {
   const std::size_t entry_high_watermark = kMaxChannelEntries + kMaxChannelEntries / 4;
   const std::size_t byte_high_watermark =
       kMaxChannelRetainedBytes + kMaxChannelRetainedBytes / 4;
-  if (channel.entries.size() > entry_high_watermark ||
-      channel.retained_bytes > byte_high_watermark) {
-    std::size_t drop = channel.entries.size() > kMaxChannelEntries
-                           ? channel.entries.size() - kMaxChannelEntries
-                           : 0;
-    std::size_t projected_bytes = channel.retained_bytes;
-    for (std::size_t i = 0; i < drop; ++i) {
-      projected_bytes -= channel.entries[i].size() + ParsedEntryOwnedBytes(channel.parsed_entries[i]);
-    }
-    while (drop < channel.entries.size() &&
-           projected_bytes > kMaxChannelRetainedBytes) {
-      projected_bytes -=
-          channel.entries[drop].size() + ParsedEntryOwnedBytes(channel.parsed_entries[drop]);
-      ++drop;
-    }
-    for (std::size_t i = 0; i < drop; ++i) {
-      channel.retained_bytes -= channel.entries[i].size() + ParsedEntryOwnedBytes(channel.parsed_entries[i]);
-    }
-    channel.entries.erase(channel.entries.begin(),
-                          channel.entries.begin() + static_cast<std::ptrdiff_t>(drop));
-    channel.parsed_entries.erase(channel.parsed_entries.begin(),
-                                 channel.parsed_entries.begin() + static_cast<std::ptrdiff_t>(drop));
-    channel.first_serial += drop;
+  if (channel.entries.size() <= entry_high_watermark && channel.retained_bytes <= byte_high_watermark) {
+    return;
+  }
+  std::size_t drop = channel.entries.size() > kMaxChannelEntries
+                         ? channel.entries.size() - kMaxChannelEntries
+                         : 0;
+  std::size_t projected_bytes = channel.retained_bytes;
+  for (std::size_t i = 0; i < drop; ++i) {
+    projected_bytes -= channel.entries[i].size() + ParsedEntryOwnedBytes(channel.parsed_entries[i]);
+  }
+  while (drop < channel.entries.size() &&
+         projected_bytes > kMaxChannelRetainedBytes) {
+    projected_bytes -=
+        channel.entries[drop].size() + ParsedEntryOwnedBytes(channel.parsed_entries[drop]);
+    ++drop;
+  }
+  channel.retained_bytes = projected_bytes;
+  channel.entries.erase(channel.entries.begin(),
+                        channel.entries.begin() + static_cast<std::ptrdiff_t>(drop));
+  channel.parsed_entries.erase(channel.parsed_entries.begin(),
+                               channel.parsed_entries.begin() + static_cast<std::ptrdiff_t>(drop));
+  channel.first_serial += drop;
+  if (channel.entries.empty()) {
+    channel.tail_open = false;
   }
 }
 
@@ -291,6 +353,7 @@ void WorkspaceOutputChannels::Clear(std::string_view id) {
   it->second.entries.clear();
   it->second.parsed_entries.clear();
   it->second.retained_bytes = 0;
+  it->second.tail_open = false;
   it->second.current_reference_path.reset();
 }
 

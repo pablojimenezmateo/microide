@@ -475,22 +475,7 @@ bool WorkspaceShell::DebugEnabled() const {
 
 void WorkspaceShell::AppendDebugConsoleOutput(int session_id, const std::string& label,
                                               const dap_protocol::DapOutputEvent& output) {
-  const std::string channel_id = DebugConsoleChannelId(session_id);
-  const std::string channel_label = DebugConsoleChannelLabel(label);
-  const std::string& text = output.output;
-  constexpr std::size_t kMaxLinesPerOutputEvent = 100000;
-  std::size_t start = 0;
-  std::size_t emitted = 0;
-  while (start < text.size() && emitted < kMaxLinesPerOutputEvent) {
-    const std::size_t newline = text.find('\n', start);
-    if (newline == std::string::npos) {
-      output_channels_.AppendLine(channel_id, channel_label, text.substr(start));
-      break;
-    }
-    output_channels_.AppendLine(channel_id, channel_label, text.substr(start, newline - start));
-    start = newline + 1;
-    ++emitted;
-  }
+  output_channels_.AppendText(DebugConsoleChannelId(session_id), DebugConsoleChannelLabel(label), output.output);
 }
 
 void WorkspaceShell::ShowDebugConsole(int session_id, const std::string& label) {

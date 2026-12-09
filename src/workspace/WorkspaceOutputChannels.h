@@ -21,6 +21,7 @@ class WorkspaceOutputChannels {
 
   void EnsureChannel(std::string_view id, std::string_view label);
   void AppendLine(std::string_view id, std::string_view label, std::string line);
+  void AppendText(std::string_view id, std::string_view label, std::string_view text);
   const std::vector<ChannelInfo>& Channels() const;
   const std::vector<std::string>* Entries(std::string_view id) const;
   struct ParsedEntry {
@@ -63,8 +64,14 @@ class WorkspaceOutputChannels {
     std::optional<std::filesystem::path> current_reference_path;
     std::uint64_t first_serial = 0;
     std::uint64_t last_touch = 0;
+    bool tail_open = false;
   };
 
+  Channel& TouchedChannel(std::string_view id, std::string_view label);
+  void PushEntry(Channel& channel, std::string line);
+  static void ExtendTail(Channel& channel, std::string_view text);
+  static void CloseTail(Channel& channel);
+  static void TrimToBudget(Channel& channel);
   void MarkDirty();
   void TouchChannel(Channel& channel);
   void EvictLeastRecentlyUsedChannelIfNeeded(std::string_view keep_id);

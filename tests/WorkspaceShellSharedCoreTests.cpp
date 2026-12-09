@@ -12,6 +12,7 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/WorkspaceOutputChannels.h"
 #include "workspace/WorkspaceOutputReference.h"
 #include "workspace/WorkspaceTextSearch.h"
@@ -30,6 +31,7 @@ namespace microide::tests {
 namespace {
 
 using microide::workspace::ActionId;
+using WorkspaceShellTestAccess = microide::workspace::WorkspaceShell::TestAccess;
 using microide::workspace::ActionSpec;
 using microide::workspace::BuildCompareBreadcrumbLabel;
 using microide::workspace::BuildEditorBreadcrumbLabel;
@@ -342,6 +344,40 @@ void TestWorkspaceOutputChannelsAppendKeepsMetadataCacheStable() {
   channels.AppendLine("build", "Build (2 errors)", "line");
   Expect(channels.Channels().front().label == "Build (2 errors)",
          "a changed label still refreshes the channel-metadata cache");
+}
+
+void TestDebugConsoleJoinsOutputThatArrivesInPieces() {
+  WorkspaceShell shell;
+  for (const char* piece : {"Name: ", "Ada\r\nsrc/ma", "in.c:3:", "1\nfirst\nsec", "ond\n\n", "tail"}) {
+    WorkspaceShellTestAccess::AppendDebugConsoleOutput(shell, 7, piece);
+  }
+  const std::vector<std::string>* entries = WorkspaceShellTestAccess::OutputChannelEntries(shell, "debug.console.7");
+  const std::vector<std::string> expected = {"Name: Ada", "src/main.c:3:1", "first", "second", "", "tail"};
+  Expect(entries != nullptr && *entries == expected, [&] {
+    std::string got;
+    for (const std::string& entry : entries != nullptr ? *entries : std::vector<std::string>{}) {
+      got += "[" + entry + "]";
+    }
+    return "output events join into the lines the debuggee printed, got " + got;
+  });
+}
+
+void TestWorkspaceOutputChannelsOpenTailStaysWithinTheLineCap() {
+  WorkspaceOutputChannels channels;
+  const std::string chunk(64u * 1024u, 'y');
+  for (int i = 0; i < 40; ++i) {
+    channels.AppendText("debug.console.1", "Debug", chunk);
+  }
+  channels.AppendText("debug.console.1", "Debug", "\r\nsrc/a.c:1:2\r\n");
+  const std::vector<std::string>* entries = channels.Entries("debug.console.1");
+  Expect(entries != nullptr && entries->size() == 2, "the long open line and the reference line are two entries");
+  Expect(entries->front().size() <= 1024u * 1024u && entries->front().ends_with("[truncated]"),
+         "a line grown past the cap one piece at a time is truncated like one appended whole");
+  Expect(channels.RetainedBytes("debug.console.1") == entries->front().size() + entries->back().size(),
+         "the retained bytes are the lines' bytes, the dropped carriage returns not counted");
+  const auto* reference = channels.ParsedEntryAt("debug.console.1", 1);
+  Expect(reference != nullptr && reference->kind == WorkspaceOutputChannels::ParsedEntry::Kind::ReferencePath,
+         "a closed line is parsed for its reference");
 }
 
 void TestWorkspaceOutputChannelsRemoveChannel() {
@@ -959,6 +995,10 @@ void RegisterWorkspaceShellSharedCoreTests(std::vector<TestCase>& tests) {
           TestWorkspaceOutputChannelsResolvedReferencePathCaches);
   AddTest(tests, "WorkspaceShared/OutputChannelsRemoveChannel",
           TestWorkspaceOutputChannelsRemoveChannel);
+  AddTest(tests, "WorkspaceShared/OutputChannelsOpenTailStaysWithinTheLineCap",
+          TestWorkspaceOutputChannelsOpenTailStaysWithinTheLineCap);
+  AddTest(tests, "WorkspaceShared/DebugConsoleJoinsOutputThatArrivesInPieces",
+          TestDebugConsoleJoinsOutputThatArrivesInPieces);
   AddTest(tests, "WorkspaceShared/OutputChannelsAppendKeepsMetadataCacheStable",
           TestWorkspaceOutputChannelsAppendKeepsMetadataCacheStable);
   AddTest(tests, "WorkspaceShared/OutputChannelsCapsEntries",

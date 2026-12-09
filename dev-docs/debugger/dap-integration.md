@@ -161,7 +161,11 @@ the `debug.enabled` toggle and Start/Stop Debugging commands gate the surface, a
   channel-backed, so this reuses proven rendering/tab-strip/scroll code and adds
   no render-TU surface. A dedicated `PanelContentKind::Debug` will arrive when
   Phase 3+ introduces *structured* debug panels (Call Stack / Variables / Watch),
-  which are not text output.
+  which are not text output. An `output` event's text is a stream, not a line:
+  `WorkspaceOutputChannels::AppendText` keeps an unterminated piece open as the
+  channel's last entry, extends it with the next event, and parses it for a
+  file reference once its newline arrives, so a prompt or a line the adapter
+  split across reads shows as the one line the debuggee printed.
 - **Launch config is minimal.** `StartDebuggingWithDefaultConfig` launches the
   first registered adapter with an empty-argument `launch` request. Per-project
   launch-config selection + persistence (native `PersistedRecord` format, no
