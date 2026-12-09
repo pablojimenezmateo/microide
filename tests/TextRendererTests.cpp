@@ -3435,6 +3435,47 @@ void TestClipStableLineKeepsItsPixelsUnderAClip() {
   Expect(inside(paint(true, clip), paint(true, std::nullopt)),
          "under a clip, the stable line keeps the pixels it has unclipped");
 }
+void TestAStickyBandThatCannotSettleTakesItsSmallerSize() {
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  std::string text;
+  for (int line = 0; line < 60; ++line) {
+    text += "line " + std::to_string(line) + "\n";
+  }
+  const SDL_FRect rect{0.0f, 0.0f, 400.0f, 12.0f + 6.0f * text_renderer.LineHeight()};
+  for (const bool band_first : {true, false}) {
+    microide::editor::TextViewport viewport;
+    viewport.LoadContent(text, "/tmp/sticky-band-cycle.cpp");
+    const std::size_t pane_rows =
+        microide::editor::EditorViewRenderer::ComputeMetrics(text_renderer, viewport, rect, 0, true).visible_rows;
+    Expect(pane_rows == 6, "the pane holds six rows");
+    int asked = 0;
+    const auto metrics = microide::editor::EditorViewRenderer::SizeViewportWithStickyBand(
+        text_renderer, viewport, rect, true,
+        [&](const microide::editor::TextViewport& view, std::size_t rows) -> std::size_t {
+          Expect(rows == pane_rows, "the band is asked for with the pane's rows");
+          if (asked++ == 0 && !band_first) {
+            return 0;
+          }
+          return view.visible_lines() == pane_rows ? 2 : 0;
+        });
+    const std::string what = band_first ? " (asked first at the full height)" : " (asked first with no band)";
+    Expect(asked < 12, "a band that never settles is not asked for without end" + what);
+    Expect(metrics.sticky_scroll_rows == 0 && metrics.visible_rows == pane_rows,
+           "a band that shows only while it is absent settles on its smaller size" + what);
+    Expect(viewport.visible_lines() == metrics.visible_rows && viewport.sticky_band_rows() == metrics.sticky_scroll_rows,
+           "and the viewport is sized as the metrics say" + what);
+  }
+
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent(text, "/tmp/sticky-band-settles.cpp");
+  const auto settled = microide::editor::EditorViewRenderer::SizeViewportWithStickyBand(
+      text_renderer, viewport, rect, true,
+      [](const microide::editor::TextViewport&, std::size_t) -> std::size_t { return 2; });
+  Expect(settled.sticky_scroll_rows == 2 && settled.visible_rows == 4 && viewport.visible_lines() == 4,
+         "a band that holds is kept");
+}
+
 }
 
 void RegisterTextRendererTests(std::vector<TestCase>& tests) {
@@ -3495,6 +3536,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer diagnostic ranges are half-open at the end line",
           TestDiagnosticRangesAreHalfOpenAtLineEnd);
+  AddTest(tests, "TextRenderer editor view a sticky band that cannot settle takes its smaller size",
+          TestAStickyBandThatCannotSettleTakesItsSmallerSize);
   AddTest(tests,
           "TextRenderer editor view paints diagnostic gutter markers",
           TestEditorViewRendererPaintsDiagnosticGutterMarkers);

@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+#include <array>
 #include <deque>
 #include <optional>
 #include <span>
@@ -297,13 +299,30 @@ EditorViewMetrics EditorViewRenderer::SizeViewportWithStickyBand(const render::T
   const std::size_t wanted_scroll =
       viewport.soft_wrap() && viewport.visible_columns() != columns_before ? viewport.scroll_line() : scroll_before;
   const std::size_t pane_rows = metrics.visible_rows;
-  std::size_t band = band_rows_at_scroll(static_cast<const TextViewport&>(viewport), pane_rows);
-  for (int pass = 0; pass < 8; ++pass) {
+  const auto size_for = [&](std::size_t band) {
     metrics = ComputeMetrics(text_renderer, viewport, rect, band, show_line_numbers);
     viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
     viewport.SetScrollLine(wanted_scroll);
-    const std::size_t settled = band_rows_at_scroll(static_cast<const TextViewport&>(viewport), pane_rows);
+    return band_rows_at_scroll(static_cast<const TextViewport&>(viewport), pane_rows);
+  };
+  std::array<std::size_t, 8> tried{};
+  std::size_t tried_count = 0;
+  std::size_t band = band_rows_at_scroll(static_cast<const TextViewport&>(viewport), pane_rows);
+  for (;;) {
+    const std::size_t settled = size_for(band);
     if (settled == band) {
+      break;
+    }
+    tried[tried_count++] = band;
+    const auto tried_end = tried.begin() + static_cast<std::ptrdiff_t>(tried_count);
+    const auto cycle_start = std::find(tried.begin(), tried_end, settled);
+    if (cycle_start != tried_end || tried_count == tried.size()) {
+      const std::size_t smallest =
+          cycle_start != tried_end ? *std::min_element(cycle_start, tried_end)
+                                   : std::min(settled, *std::min_element(tried.begin(), tried_end));
+      if (smallest != band) {
+        (void)size_for(smallest);
+      }
       break;
     }
     band = settled;

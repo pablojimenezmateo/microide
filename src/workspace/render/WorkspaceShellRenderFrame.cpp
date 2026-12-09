@@ -1493,7 +1493,9 @@ void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& p
       fold_enabled && sticky_enabled && paint.folding != nullptr, sticky_depth, paint.render_whitespace, debug_on,
       debug_on ? &project_state.breakpoint_store : nullptr, debug_on ? &project_state.debug_execution : nullptr,
       inset_flags, paint.metrics.line_height);
-  paint.sticky_lines_storage.assign(paint.view_model.sticky_lines.begin(), paint.view_model.sticky_lines.end());
+  const std::span<const std::size_t> band_lines = paint.view_model.sticky_lines.first(
+      std::min(paint.view_model.sticky_lines.size(), paint.metrics.sticky_scroll_rows));
+  paint.sticky_lines_storage.assign(band_lines.begin(), band_lines.end());
   paint.view_model.sticky_lines = paint.sticky_lines_storage;
   paint.row_gaps_storage.assign(paint.view_model.row_gaps.begin(), paint.view_model.row_gaps.end());
   paint.view_model.row_gaps = paint.row_gaps_storage;
