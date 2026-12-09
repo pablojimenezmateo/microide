@@ -430,7 +430,8 @@ class PosixTerminalBackend final : public TerminalBackend {
     if (pending_write_offset_ >= pending_write_.size()) {
       pending_write_.clear();
       pending_write_offset_ = 0;
-    } else if (pending_write_offset_ >= (std::size_t{1} << 16)) {
+    } else if (pending_write_offset_ >= (std::size_t{1} << 16) &&
+               pending_write_offset_ >= pending_write_.size() - pending_write_offset_) {
       pending_write_.erase(0, pending_write_offset_);
       pending_write_offset_ = 0;
     }

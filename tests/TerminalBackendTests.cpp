@@ -76,6 +76,44 @@ void TestTerminalBackendBufferedWriteReachesDrainingChild() {
          "buffered PTY writes must reach a draining child (round-trip through the write queue)");
 }
 
+void TestTerminalBackendDrainsALargePasteInOnePass() {
+  auto backend = CreateTerminalBackend();
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::string output;
+  TerminalBackendCallbacks callbacks;
+  callbacks.on_output = [&](std::string_view bytes) {
+    std::lock_guard<std::mutex> lock(mutex);
+    output.append(bytes);
+    cv.notify_all();
+  };
+  constexpr std::size_t kPasteBytes = 64u << 20;
+  const auto result = backend->Start(
+      TerminalStartRequest{.command = "stty raw -echo; echo paste-ready; head -c " + std::to_string(kPasteBytes) +
+                                      " >/dev/null; echo paste-done",
+                           .rows = 24,
+                           .columns = 80},
+      std::move(callbacks));
+  if (!result.started) {
+    return;
+  }
+  const auto saw = [&](std::string_view marker, std::chrono::seconds limit) {
+    std::unique_lock<std::mutex> lock(mutex);
+    return cv.wait_for(lock, limit, [&] { return output.find(marker) != std::string::npos; });
+  };
+  Expect(saw("paste-ready", std::chrono::seconds(10)), "the child switches its terminal to raw input");
+  const TimingWindow timing;
+  backend->Write(std::string(kPasteBytes, 'x'));
+  const bool drained = saw("paste-done", std::chrono::seconds(120));
+  const auto elapsed = timing.Elapsed();
+  backend->Stop();
+  Expect(drained, "the child reads the whole paste");
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(1000)), [&] {
+    return "a 64 MB paste reaches the child without the unwritten rest moving at every 64 KB written: " +
+           timing.Describe();
+  });
+}
+
 void TestTerminalBackendShellGetsDefaultSigpipe() {
   microide::platform::IgnoreBrokenPipeSignal();
   auto backend = CreateTerminalBackend();
@@ -254,6 +292,7 @@ void TestTerminalBackendReportsOutputItHasNotDelivered() {
 void RegisterTerminalBackendTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalBackend/WriteDoesNotBlockOnStuckChild",
           TestTerminalBackendWriteDoesNotBlockOnStuckChild);
+  AddTest(tests, "TerminalBackend/DrainsALargePasteInOnePass", TestTerminalBackendDrainsALargePasteInOnePass);
   AddTest(tests, "TerminalBackend/BufferedWriteReachesDrainingChild",
           TestTerminalBackendBufferedWriteReachesDrainingChild);
   AddTest(tests, "TerminalBackend/ShellGetsDefaultSigpipe",
