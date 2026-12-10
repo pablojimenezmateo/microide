@@ -3581,6 +3581,52 @@ return ide.plugin({
   host.Shutdown();
 }
 
+void TestPluginHostQueriesWithoutAProviderAnswerAtOnce() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path source = project_root / "main.rs";
+  WriteFile(source, "x\n");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  plugin::PluginThread thread;
+  thread.SetWakeChannel(0);
+  host.SetWorker(&thread);
+  Expect(host.Reload(project_root), "an empty plugin set should load");
+
+  int answered = 0;
+  host.QueryCompletionsAsync("rust", source, 1, 1, "",
+                             [&](std::vector<PluginHost::CompletionCandidate>, std::string) {
+                               ++answered;
+                             });
+  host.QueryCodeActionsAsync("rust", source, 1, 1, 1, 1,
+                             [&](std::vector<PluginHost::CodeActionCandidate>, std::string) {
+                               ++answered;
+                             });
+  host.QueryDefinitionAsync("rust", source, 1, 1,
+                            [&](std::vector<PluginHost::LocationResult>, std::string) { ++answered; });
+  host.QueryReferencesAsync("rust", source, 1, 1, true,
+                            [&](std::vector<PluginHost::LocationResult>, std::string) { ++answered; });
+  host.QuerySignatureHelpAsync("rust", source, 1, 1,
+                               [&](bool, PluginHost::SignatureHelpResult, std::string) { ++answered; });
+  host.QueryDocumentSymbolsAsync("rust", source, "outline",
+                                 [&](std::vector<PluginHost::DocumentSymbolNode>, std::string) {
+                                   ++answered;
+                                 });
+  Expect(answered == 6,
+         "with no provider for the language, no query makes a round trip through the worker");
+  Expect(thread.PendingMainThreadActionCount() == 0, "and nothing was posted back");
+
+  thread.Shutdown();
+  host.SetWorker(nullptr);
+  host.Shutdown();
+}
+
 void TestPluginHostProvidersReadTheLiveBufferText() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4460,6 +4506,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostDeferredWorkspaceEditCarriesStalenessGuard);
   AddTest(tests, "PluginHost/DocumentSymbolConsumersDoNotSupersedeEachOther",
           TestPluginHostDocumentSymbolConsumersDoNotSupersedeEachOther);
+  AddTest(tests, "PluginHost/QueriesWithoutAProviderAnswerAtOnce",
+          TestPluginHostQueriesWithoutAProviderAnswerAtOnce);
   AddTest(tests, "PluginHost/QueryCompletionsAsyncDeliversThroughWorker",
           TestPluginHostQueryCompletionsAsyncDeliversThroughWorker);
   AddTest(tests, "PluginHost/QueryHoverAsyncDeliversThroughWorker",

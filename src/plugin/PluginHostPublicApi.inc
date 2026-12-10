@@ -587,8 +587,11 @@ void PluginHost::QueryCompletionsAsync(
     std::vector<CompletionCandidate> items;
     std::string error;
   };
-  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(
-      impl_->HasCompletionProvider(language_id), path);
+  if (!impl_->HasCompletionProvider(language_id)) {
+    on_result({}, {});
+    return;
+  }
+  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
   impl_->RunQueryAsync<QueryResult>(
       "query:completions",
       [this, language_id = std::move(language_id), path = std::move(path), line, column,
@@ -632,8 +635,11 @@ void PluginHost::QueryCodeActionsAsync(
     std::vector<CodeActionCandidate> items;
     std::string error;
   };
-  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(
-      impl_->HasCodeActionProvider(language_id), path);
+  if (!impl_->HasCodeActionProvider(language_id)) {
+    on_result({}, {});
+    return;
+  }
+  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
   impl_->RunQueryAsync<QueryResult>(
       "query:code_actions",
       [this, language_id = std::move(language_id), path = std::move(path), start_line, start_column,
@@ -677,8 +683,11 @@ void PluginHost::QueryDefinitionAsync(
     std::vector<LocationResult> items;
     std::string error;
   };
-  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(
-      HasLanguageProvider(ContributedLanguageProvider::Kind::Definition, language_id), path);
+  if (!HasLanguageProvider(ContributedLanguageProvider::Kind::Definition, language_id)) {
+    on_result({}, {});
+    return;
+  }
+  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
   impl_->RunQueryAsync<QueryResult>(
       "query:definition",
       [this, language_id = std::move(language_id), path = std::move(path), line, column]() {
@@ -717,8 +726,11 @@ void PluginHost::QueryReferencesAsync(
     std::vector<LocationResult> items;
     std::string error;
   };
-  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(
-      HasLanguageProvider(ContributedLanguageProvider::Kind::References, language_id), path);
+  if (!HasLanguageProvider(ContributedLanguageProvider::Kind::References, language_id)) {
+    on_result({}, {});
+    return;
+  }
+  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
   impl_->RunQueryAsync<QueryResult>(
       "query:references",
       [this, language_id = std::move(language_id), path = std::move(path), line, column,
@@ -759,8 +771,11 @@ void PluginHost::QuerySignatureHelpAsync(
     SignatureHelpResult result;
     std::string error;
   };
-  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(
-      HasLanguageProvider(ContributedLanguageProvider::Kind::SignatureHelp, language_id), path);
+  if (!HasLanguageProvider(ContributedLanguageProvider::Kind::SignatureHelp, language_id)) {
+    on_result(false, SignatureHelpResult{}, {});
+    return;
+  }
+  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
   impl_->RunQueryAsync<QueryResult>(
       "query:signature_help",
       [this, language_id = std::move(language_id), path = std::move(path), line, column]() {
@@ -796,8 +811,11 @@ void PluginHost::QueryDocumentSymbolsAsync(
     std::vector<DocumentSymbolNode> items;
     std::string error;
   };
-  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(
-      HasLanguageProvider(ContributedLanguageProvider::Kind::DocumentSymbol, language_id), path);
+  if (!HasLanguageProvider(ContributedLanguageProvider::Kind::DocumentSymbol, language_id)) {
+    on_result({}, {});
+    return;
+  }
+  Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
   impl_->RunQueryAsync<QueryResult>(
       "query:document_symbols:" + std::string(consumer),
       [this, language_id = std::move(language_id), path = std::move(path)]() {
