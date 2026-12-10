@@ -79,19 +79,34 @@ int MainThreadMailbox::Drain() {
     queued_.store(0, std::memory_order_release);
   }
   wake_delivery_failed_.store(false, std::memory_order_release);
-  for (Posted& posted : actions) {
-    if (!posted.action) {
-      continue;
+  if (!PerformanceTrace::Enabled()) {
+    for (Posted& posted : actions) {
+      if (posted.action) {
+        posted.action();
+      }
     }
-    if (!PerformanceTrace::Enabled()) {
-      posted.action();
-      continue;
+    return static_cast<int>(actions.size());
+  }
+  const auto same_site = [](const Posted& a, const Posted& b) {
+    return a.posted_at.line() == b.posted_at.line() &&
+           std::string_view(a.posted_at.file_name()) == b.posted_at.file_name();
+  };
+  for (std::size_t first = 0; first < actions.size();) {
+    std::size_t end = first + 1;
+    while (end < actions.size() && same_site(actions[first], actions[end])) {
+      ++end;
     }
-    const std::string_view file = posted.posted_at.file_name();
+    const std::string_view file = actions[first].posted_at.file_name();
     PerformanceTrace::ScopeLabel label("util::MainThreadMailbox::Run");
-    label.Field("posted_at", file.substr(file.rfind('/') + 1)).Field("line", posted.posted_at.line());
+    label.Field("posted_at", file.substr(file.rfind('/') + 1))
+        .Field("line", actions[first].posted_at.line())
+        .Field("actions", static_cast<long long>(end - first));
     PerformanceTrace::Scope run_scope(label.View());
-    posted.action();
+    for (; first < end; ++first) {
+      if (actions[first].action) {
+        actions[first].action();
+      }
+    }
   }
   return static_cast<int>(actions.size());
 }
