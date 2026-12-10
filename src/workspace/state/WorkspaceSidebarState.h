@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -46,6 +47,14 @@ enum class SidebarMode {
   Agents,
 };
 
+inline constexpr std::string_view kDefaultSidebarViewId = "agents";
+
+constexpr bool HasSidebarModeRowTab(SidebarMode mode) {
+  return mode == SidebarMode::Agents || mode == SidebarMode::Tree || mode == SidebarMode::Search ||
+         mode == SidebarMode::Git;
+}
+inline constexpr std::size_t kSidebarModeRowTabs = 4;
+
 constexpr bool UsesPluginItemSurface(SidebarMode mode) {
   return mode == SidebarMode::Plugin || mode == SidebarMode::Outline ||
          mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
@@ -64,7 +73,7 @@ struct SidebarModeTab {
 };
 
 struct SidebarModeRowLayout {
-  std::array<SidebarModeTab, 3> tabs{};
+  std::array<SidebarModeTab, kSidebarModeRowTabs> tabs{};
   int tab_count = 0;
   bool has_overflow = false;
   SDL_FRect overflow_rect{};
@@ -206,6 +215,7 @@ struct PluginSidebarState {
   std::size_t selected_index = 0;
   std::string placeholder;
   bool placeholder_is_error = false;
+  mutable std::array<std::shared_ptr<const ScrollableListWrap>, 2> wrap_cache;
 };
 
 struct SidebarState;
@@ -213,7 +223,7 @@ bool HostViewShown(const SidebarState& sidebar);
 
 struct SidebarState {
   bool visible = true;
-  std::string view_id = "tree";
+  std::string view_id{kDefaultSidebarViewId};
   std::string prev_view_id;
   bool temporary = false;
   float width = kWorkspaceDefaultSidebarWidth;

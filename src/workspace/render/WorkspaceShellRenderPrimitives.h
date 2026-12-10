@@ -647,6 +647,18 @@ inline void DrawBranchGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_C
   DrawGlyphDot(renderer, cx + 3.0f, cy - 4.0f, color);
 }
 
+inline void DrawPromptGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const float cx = std::floor(rect.x + rect.w * 0.5f);
+  const float cy = std::floor(rect.y + rect.h * 0.5f);
+  render::RenderClipStableLine(renderer, cx - 5.0f, cy - 4.0f, cx - 1.0f, cy);
+  render::RenderClipStableLine(renderer, cx - 1.0f, cy, cx - 5.0f, cy + 4.0f);
+  render::RenderClipStableLine(renderer, cx + 1.0f, cy + 4.0f, cx + 5.0f, cy + 4.0f);
+}
+
 inline void DrawEllipsisGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr) {
     return;

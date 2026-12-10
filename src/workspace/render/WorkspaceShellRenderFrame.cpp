@@ -2432,19 +2432,7 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
       inputs.row_count = plugin.items.size();
       inputs.selected_index = plugin.selected_index;
       inputs.list = ComputePluginSidebarListLayout(layout.sidebar, inputs.row_count);
-      inputs.row_at = [&plugin](std::size_t i) {
-        const auto& item = plugin.items[i];
-        return SidebarListRow{.primary = item.label,
-                              .secondary = item.detail,
-                              .depth = item.depth,
-                              .collapsible = item.collapsible,
-                              .collapsed = item.collapsed,
-                              .status = item.status,
-                              .dimmed = item.dimmed,
-                              .remote_state = item.remote_state,
-                              .trailing = item.detail_trailing,
-                              .meter = item.meter};
-      };
+      inputs.row_at = [&plugin](std::size_t i) { return PluginSidebarListRow(plugin.items[i]); };
       inputs.placeholder = plugin.placeholder;
       inputs.placeholder_is_error = plugin.placeholder_is_error;
     }

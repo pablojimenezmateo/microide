@@ -10,6 +10,8 @@
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 
+#include <memory>
+#include <utility>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -629,6 +631,29 @@ void TestWorkspaceSharedScrollableListLayout() {
       Expect(!ScrollableListIndexAtY(none, list_y + 1.0f).has_value(), "and nothing there is a row");
     }
   }
+}
+
+void TestWorkspaceSharedScrollableListWrapMapsLinesToItems() {
+  auto layout = ComputeScrollableListLayout(MakeRect(0.0f, 0.0f, 200.0f, 80.0f), 20.0f, 7, 2, 10.0f, 20.0f, 18.0f);
+  auto wrap = std::make_shared<microide::workspace::ScrollableListWrap>();
+  wrap->item_first_line = {0, 1, 4, 5, 7};
+  wrap->lines.resize(7);
+  layout.wrap = wrap;
+  Expect(layout.visible_rows == 3 && layout.scroll_row == 2, "the fixture shows lines 2 to 4");
+  Expect(microide::workspace::ScrollableListUnitCount(layout, 4) == 7, "a wrapped list scrolls by lines");
+  Expect(ScrollableListItemAtY(layout, 21.0f, 4) == std::optional<std::size_t>(1) &&
+             ScrollableListItemAtY(layout, 61.0f, 4) == std::optional<std::size_t>(2),
+         "a line hit resolves to the item it belongs to");
+  const SDL_FRect partial = ScrollableListItemRect(layout, 1);
+  Expect(partial.y == 20.0f && partial.h == 38.0f,
+         "an item's rect spans its visible lines: " + std::to_string(partial.y) + " " + std::to_string(partial.h));
+  Expect(microide::workspace::ScrollableListVisibleItems(layout, 4) == std::pair<std::size_t, std::size_t>(1, 3),
+         "the visible items are those with a visible line");
+  Expect(RevealScrollableListIndex(layout, 3) == 4, "revealing an item scrolls to its last line");
+  Expect(RevealScrollableListIndex(layout, 0) == 0, "and up to its first");
+  layout.scroll_row = 0;
+  Expect(RevealScrollableListIndex(layout, 1) == 1,
+         "revealing an item below scrolls just far enough to show all of its lines");
 }
 
 void TestWorkspaceSharedStripLayoutHelpers() {
@@ -1913,6 +1938,8 @@ void RegisterWorkspaceShellSharedLayoutTests(std::vector<TestCase>& tests) {
           TestWorkspaceSharedTextGridInteractionLayout);
   AddTest(tests, "WorkspaceShared/ScrollableListLayout",
           TestWorkspaceSharedScrollableListLayout);
+  AddTest(tests, "WorkspaceShared/ScrollableListWrapMapsLinesToItems",
+          TestWorkspaceSharedScrollableListWrapMapsLinesToItems);
   AddTest(tests, "WorkspaceShared/StripLayoutHelpers", TestWorkspaceSharedStripLayoutHelpers);
   AddTest(tests, "WorkspaceShared/ChromeTabRenderItems",
           TestWorkspaceSharedChromeTabRenderItems);

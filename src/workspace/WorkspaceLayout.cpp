@@ -921,8 +921,30 @@ int RevealedScrollRow(int scroll_row, int visible_rows, int selected_index) {
 }
 
 int RevealScrollableListIndex(const ScrollableListLayout& layout, int selected_index) {
+  if (layout.wrap != nullptr && selected_index >= 0 &&
+      static_cast<std::size_t>(selected_index) + 1 < layout.wrap->item_first_line.size()) {
+    const auto& starts = layout.wrap->item_first_line;
+    const int first = static_cast<int>(starts[static_cast<std::size_t>(selected_index)]);
+    const int last = static_cast<int>(starts[static_cast<std::size_t>(selected_index) + 1]) - 1;
+    int scroll_row = layout.scroll_row;
+    if (last >= scroll_row + layout.visible_rows) {
+      scroll_row = last - layout.visible_rows + 1;
+    }
+    scroll_row = std::min(scroll_row, first);
+    return std::clamp(scroll_row, 0, layout.max_scroll);
+  }
   return std::clamp(RevealedScrollRow(layout.scroll_row, layout.visible_rows, selected_index), 0,
                     layout.max_scroll);
+}
+
+namespace {
+
+std::size_t WrappedItemOfLine(const ScrollableListWrap& wrap, std::size_t line) {
+  const auto& starts = wrap.item_first_line;
+  const auto after = std::upper_bound(starts.begin(), starts.end(), static_cast<std::uint32_t>(line));
+  return static_cast<std::size_t>(after - starts.begin()) - 1;
+}
+
 }
 
 std::optional<int> ScrollableListIndexAtY(const ScrollableListLayout& layout, float y) {
@@ -943,10 +965,13 @@ SDL_FRect ScrollableListRowRect(const ScrollableListLayout& layout, int visible_
 std::optional<std::size_t> ScrollableListItemAtY(const ScrollableListLayout& layout, float y,
                                                  std::size_t item_count) {
   const std::optional<int> index = ScrollableListIndexAtY(layout, y);
-  if (!index.has_value() || *index < 0 || static_cast<std::size_t>(*index) >= item_count) {
+  if (!index.has_value() || *index < 0 || static_cast<std::size_t>(*index) >= ScrollableListUnitCount(layout, item_count)) {
     return std::nullopt;
   }
-  return static_cast<std::size_t>(*index);
+  const std::size_t item =
+      layout.wrap != nullptr ? WrappedItemOfLine(*layout.wrap, static_cast<std::size_t>(*index))
+                             : static_cast<std::size_t>(*index);
+  return item < item_count ? std::optional<std::size_t>(item) : std::nullopt;
 }
 
 std::optional<std::size_t> ScrollableListItemAt(const ScrollableListLayout& layout, float x,
@@ -959,7 +984,38 @@ std::optional<std::size_t> ScrollableListItemAt(const ScrollableListLayout& layo
 }
 
 SDL_FRect ScrollableListItemRect(const ScrollableListLayout& layout, std::size_t item_index) {
-  return ScrollableListRowRect(layout, static_cast<int>(item_index) - layout.scroll_row);
+  if (layout.wrap == nullptr || item_index + 1 >= layout.wrap->item_first_line.size()) {
+    return ScrollableListRowRect(layout, static_cast<int>(item_index) - layout.scroll_row);
+  }
+  const auto& starts = layout.wrap->item_first_line;
+  const int first = std::max(static_cast<int>(starts[item_index]), layout.scroll_row);
+  const int end = std::min(static_cast<int>(starts[item_index + 1]), layout.scroll_row + layout.visible_rows);
+  if (end <= first) {
+    return MakeRect(layout.row_x, layout.row_y, layout.row_width, 0.0f);
+  }
+  const SDL_FRect top = ScrollableListRowRect(layout, first - layout.scroll_row);
+  return MakeRect(top.x, top.y, top.w,
+                  static_cast<float>(end - first - 1) * layout.row_step + layout.row_height);
+}
+
+std::size_t ScrollableListUnitCount(const ScrollableListLayout& layout, std::size_t item_count) {
+  return layout.wrap != nullptr ? layout.wrap->lines.size() : item_count;
+}
+
+std::pair<std::size_t, std::size_t> ScrollableListVisibleItems(const ScrollableListLayout& layout,
+                                                               std::size_t item_count) {
+  const std::size_t first_line = static_cast<std::size_t>(std::max(0, layout.scroll_row));
+  const std::size_t end_line =
+      std::min(ScrollableListUnitCount(layout, item_count),
+               first_line + static_cast<std::size_t>(std::max(0, layout.visible_rows)));
+  if (end_line <= first_line) {
+    return {0, 0};
+  }
+  if (layout.wrap == nullptr) {
+    return {first_line, end_line};
+  }
+  return {WrappedItemOfLine(*layout.wrap, first_line),
+          std::min(item_count, WrappedItemOfLine(*layout.wrap, end_line - 1) + 1)};
 }
 
 std::optional<SDL_FRect> ComputeScrollbarThumb(const SDL_FRect& track,

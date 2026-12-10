@@ -466,20 +466,17 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     label = [&entries](std::size_t index) { return entries[index].label; };
   }
   const std::string view = state.sidebar.view_id + "/";
-  for (int visible = 0; visible < list.visible_rows; ++visible) {
-    const std::size_t index = static_cast<std::size_t>(list.scroll_row + visible);
-    if (index >= count) {
-      break;
-    }
+  const auto [first_item, end_item] = ScrollableListVisibleItems(list, count);
+  for (std::size_t index = first_item; index < end_item; ++index) {
     std::string text = label(index);
     AddControlUiElement(out, kRow, view + (text.empty() ? "#" + std::to_string(index) : text),
-                        ScrollableListRowRect(list, visible), shown ? shown(index) : text);
+                        ScrollableListItemRect(list, index), shown ? shown(index) : text);
     out.back().selected = index == selected;
     if (clickable) {
       out.back().enabled = clickable(index);
     }
   }
-  if (const auto bar = MakeVerticalScrollbarGeometry(list.list_rect, static_cast<float>(count), list.visible_units,
+  if (const auto bar = MakeVerticalScrollbarGeometry(list.list_rect, static_cast<float>(ScrollableListUnitCount(list, count)), list.visible_units,
                                                      static_cast<float>(list.scroll_row));
       bar.has_value()) {
     AddControlUiScrollbar(out, "sidebar", *bar);

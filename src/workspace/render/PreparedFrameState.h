@@ -701,7 +701,7 @@ struct PreparedFrameState {
 
   struct SidebarModeRowPaint {
     bool visible = false;
-    std::array<SidebarModeTabPaint, 3> tabs{};
+    std::array<SidebarModeTabPaint, kSidebarModeRowTabs> tabs{};
     int tab_count = 0;
     bool has_overflow = false;
     SDL_FRect overflow_rect{};
@@ -733,10 +733,20 @@ struct PreparedFrameState {
     std::size_t primary_length = 0;
     std::size_t secondary_at = 0;
     std::size_t secondary_length = 0;
+    std::size_t first_line = 0;
+    std::size_t line_count = 0;
+  };
+  struct SidebarListLinePaint {
+    SDL_FRect slot{};
+    std::size_t at = 0;
+    std::size_t length = 0;
+    bool secondary = false;
+    bool leads = false;
   };
   struct SidebarListPaint {
     bool visible = false;
     std::vector<SidebarListRowPaint> rows;
+    std::vector<SidebarListLinePaint> lines;
     std::string text;
     SDL_FRect placeholder_box{};
     std::size_t placeholder_at = 0;

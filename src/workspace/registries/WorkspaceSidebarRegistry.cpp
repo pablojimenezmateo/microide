@@ -11,13 +11,13 @@ namespace microide::workspace {
 
 std::span<const SidebarViewSpec> BuiltinSidebarViewSpecs() {
   static const auto kSpecs = std::to_array<SidebarViewSpec>({
+      SidebarViewSpec{"agents", "Agents", SidebarMode::Agents},
       SidebarViewSpec{"tree", "Project", SidebarMode::Tree},
       SidebarViewSpec{"search", "Search", SidebarMode::Search},
       SidebarViewSpec{"git", "Source Control", SidebarMode::Git},
       SidebarViewSpec{"problems", "Problems", SidebarMode::Problems},
       SidebarViewSpec{"tests", "Tests", SidebarMode::Tests},
       SidebarViewSpec{"outline", "Outline", SidebarMode::Outline},
-      SidebarViewSpec{"agents", "Agents", SidebarMode::Agents},
       SidebarViewSpec{"host-changes", "Changed on Host", SidebarMode::HostChanges,
                       true},
       SidebarViewSpec{"host", "Host", SidebarMode::Host, true},

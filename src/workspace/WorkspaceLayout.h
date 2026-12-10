@@ -4,10 +4,12 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "compare/CompareModel.h"
@@ -196,6 +198,19 @@ struct MergeHoverInteractionLayout {
   float button_gap = 0.0f;
 };
 
+struct ScrollableListLine {
+  std::uint32_t item = 0;
+  std::uint32_t at = 0;
+  std::uint32_t length = 0;
+  bool secondary = false;
+};
+
+struct ScrollableListWrap {
+  std::uint64_t key = 0;
+  std::vector<std::uint32_t> item_first_line;
+  std::vector<ScrollableListLine> lines;
+};
+
 struct ScrollableListLayout {
   SDL_FRect list_rect{};
   std::optional<ScrollbarGeometry> scrollbar;
@@ -208,6 +223,7 @@ struct ScrollableListLayout {
   int visible_rows = 0;
   int max_scroll = 0;
   int scroll_row = 0;
+  std::shared_ptr<const ScrollableListWrap> wrap;
 };
 
 struct ScrollSurfaceLayout {
@@ -287,6 +303,12 @@ inline constexpr float kWorkspaceEditorSplitDividerThickness = 6.0f;
 inline constexpr float kWorkspaceSidebarRowHeight = 20.0f;
 inline constexpr float kWorkspaceSidebarTreeIndentWidth = 14.0f;
 inline constexpr float kWorkspaceSidebarTreeChevronSlotWidth = 12.0f;
+
+inline constexpr float SidebarRowLabelOffset(int depth, bool marked) {
+  return marked ? 6.0f + static_cast<float>(depth) * kWorkspaceSidebarTreeIndentWidth +
+                      kWorkspaceSidebarTreeChevronSlotWidth + 4.0f
+                : 6.0f;
+}
 inline constexpr float kWorkspaceSidebarHorizontalInset = 10.0f;
 inline constexpr float kWorkspaceWindowControlButtonGap = 4.0f;
 inline constexpr float kWorkspaceWindowControlButtonRightInset = 8.0f;
@@ -469,6 +491,9 @@ std::optional<std::size_t> ScrollableListItemAtY(const ScrollableListLayout& lay
 std::optional<std::size_t> ScrollableListItemAt(const ScrollableListLayout& layout, float x,
                                                 float y, std::size_t item_count);
 SDL_FRect ScrollableListItemRect(const ScrollableListLayout& layout, std::size_t item_index);
+std::size_t ScrollableListUnitCount(const ScrollableListLayout& layout, std::size_t item_count);
+std::pair<std::size_t, std::size_t> ScrollableListVisibleItems(const ScrollableListLayout& layout,
+                                                               std::size_t item_count);
 std::optional<SDL_FRect> ComputeScrollbarThumb(const SDL_FRect& track,
                                                float total_units,
                                                float visible_units,

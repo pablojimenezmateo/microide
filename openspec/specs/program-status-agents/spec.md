@@ -50,9 +50,16 @@ attach.
 
 The sidebar SHALL offer an `Agents` view listing every terminal pane with a record in
 every open project, grouped by project and marked local or remote as the project tab
-is. Groups holding a pane that needs the user SHALL sort first; rows SHALL sort
-blocked, unseen error, unseen done, working, idle, seen error, seen done. Activating a
-row SHALL bring its project forward, show its terminal tab and focus its pane.
+is. It SHALL be the sidebar's default view and the first tab of its mode row. Groups
+holding a pane that needs the user SHALL sort first; rows SHALL sort blocked, unseen
+error, unseen done, working, idle, seen error, seen done. A row's title SHALL wrap at
+word boundaries to the sidebar's width, with its description wrapped below it, so no
+part of either is cut off. Activating a row SHALL bring its project forward, show its
+terminal tab and focus its pane.
+
+#### Scenario: A long report stays readable in a narrow sidebar
+- **WHEN** an agent reports a message longer than the sidebar is wide
+- **THEN** its row shows the title, then every word of the message on the lines below it, and clicking any of those lines activates the row
 
 #### Scenario: A blocked agent in a background project
 - **WHEN** a terminal in a project that is not in front reports `blocked`

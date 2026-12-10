@@ -298,7 +298,7 @@ bool SidebarCoordinator::RefreshPlugin() {
     return false;
   }
   if (plugin_runtime_.Host().FindSidebarProvider(state_.sidebar.view_id) == nullptr) {
-    state_.sidebar.view_id = "tree";
+    state_.sidebar.view_id = kDefaultSidebarViewId;
     if (state_.sidebar.visible) {
       operations_.request_frame();
     }

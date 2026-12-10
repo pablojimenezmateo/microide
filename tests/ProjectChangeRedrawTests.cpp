@@ -53,6 +53,7 @@ struct Fixture {
     WorkspaceShellTestAccess::OpenSingleEditorTab(shell, open_file);
     Expect(WorkspaceShellTestAccess::ActiveEditor(shell).path() == open_file.lexically_normal(),
            "the fixture's open file should be the tab on screen");
+    WorkspaceShellTestAccess::ShowTreeSidebar(shell);
     WorkspaceShellTestAccess::SetSidebarVisible(shell, sidebar_visible);
     WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
     Expect(WaitUntil([&]() { return WorkspaceShellTestAccess::ProjectFileIndexVersion(shell) > 0; },

@@ -16,6 +16,8 @@ using namespace detail;
 
 namespace {
 
+constexpr float kRowTextRightPadding = 6.0f;
+
 std::optional<SDL_Color> StatusColor(const render::Theme& theme, SidebarRowStatus status) {
   switch (status) {
     case SidebarRowStatus::None:
@@ -59,6 +61,72 @@ void DrawStatusMark(SDL_Renderer* renderer, const SDL_FRect& row, float slot_x, 
 
 }
 
+SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item) {
+  return SidebarListRow{.primary = item.label,
+                        .secondary = item.detail,
+                        .depth = item.depth,
+                        .collapsible = item.collapsible,
+                        .collapsed = item.collapsed,
+                        .status = item.status,
+                        .dimmed = item.dimmed,
+                        .remote_state = item.remote_state,
+                        .trailing = item.detail_trailing,
+                        .meter = item.meter};
+}
+
+float SidebarListRowLabelOffset(const SidebarListRow& row) {
+  return SidebarRowLabelOffset(row.depth, row.depth > 0 || row.collapsible || row.status != SidebarRowStatus::None);
+}
+
+namespace {
+
+float WrapWidth(const SidebarListRow& row, float row_width) {
+  return std::max(1.0f, row_width - SidebarListRowLabelOffset(row) - kRowTextRightPadding);
+}
+
+}
+
+std::uint64_t SidebarListWrapKey(std::size_t count, const std::function<SidebarListRow(std::size_t)>& row_at,
+                                 float row_width, const render::TextRenderer& text_renderer) {
+  std::uint64_t key = MixRowKey(0x57a9u, text_renderer.MetricsGeneration());
+  for (std::size_t i = 0; i < count; ++i) {
+    const SidebarListRow row = row_at(i);
+    key = MixRowKeyText(MixRowKeyText(key, row.primary), row.secondary);
+    key = MixRowKey(key, RowKeyFloatBits(WrapWidth(row, row_width)));
+  }
+  return MixRowKey(key, count);
+}
+
+std::shared_ptr<const ScrollableListWrap> WrapSidebarListRows(std::uint64_t key, std::size_t count,
+                                                              const std::function<SidebarListRow(std::size_t)>& row_at,
+                                                              float row_width,
+                                                              const render::TextRenderer& text_renderer) {
+  auto wrap = std::make_shared<ScrollableListWrap>();
+  wrap->key = key;
+  wrap->item_first_line.reserve(count + 1);
+  for (std::size_t i = 0; i < count; ++i) {
+    const SidebarListRow row = row_at(i);
+    const std::size_t first = wrap->lines.size();
+    wrap->item_first_line.push_back(static_cast<std::uint32_t>(first));
+    const float width = WrapWidth(row, row_width);
+    const auto add = [&](std::string_view text, bool secondary) {
+      text_renderer.ForEachWrappedLine(text, width, [&](std::string_view line) {
+        wrap->lines.push_back(ScrollableListLine{.item = static_cast<std::uint32_t>(i),
+                                                 .at = static_cast<std::uint32_t>(line.data() - text.data()),
+                                                 .length = static_cast<std::uint32_t>(line.size()),
+                                                 .secondary = secondary});
+      });
+    };
+    add(row.primary, false);
+    if (wrap->lines.size() == first) {
+      wrap->lines.push_back(ScrollableListLine{.item = static_cast<std::uint32_t>(i)});
+    }
+    add(row.secondary, true);
+  }
+  wrap->item_first_line.push_back(static_cast<std::uint32_t>(wrap->lines.size()));
+  return wrap;
+}
+
 SDL_FRect SidebarPlaceholderBox(const SDL_FRect& sidebar, const ScrollableListLayout& list) {
   const float top = list.row_y + 4.0f;
   return MakeRect(sidebar.x + kSidebarInset, top, sidebar.w - kSidebarInset * 2.0f,
@@ -69,6 +137,7 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
   PreparedFrameState::SidebarListPaint& list = frame.sidebar_list;
   list.visible = false;
   list.rows.clear();
+  list.lines.clear();
   list.text.clear();
   list.placeholder_length = 0;
   list.scrollbar.reset();
@@ -85,12 +154,9 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
     }
     const ScrollableListLayout& layout = inputs.list;
     const int scroll_row = layout.scroll_row;
+    const auto [first_item, end_item] = ScrollableListVisibleItems(layout, inputs.row_count);
     std::size_t bytes = inputs.placeholder.size();
-    for (int row = 0; row < layout.visible_rows; ++row) {
-      const std::size_t index = static_cast<std::size_t>(scroll_row + row);
-      if (index >= inputs.row_count) {
-        break;
-      }
+    for (std::size_t index = first_item; index < end_item; ++index) {
       const SidebarListRow item = inputs.row_at(index);
       bytes += item.primary.size() + item.secondary.size();
     }
@@ -105,7 +171,7 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
         .fingerprint = MixRowKey(MixRowKeyText(MixRowKeyRect(style, list.placeholder_box), inputs.placeholder),
                                  inputs.placeholder_is_error ? 3u : 2u)});
     if (const auto geometry = MakeVerticalScrollbarGeometry(
-            layout.list_rect, static_cast<float>(inputs.row_count), layout.visible_units,
+            layout.list_rect, static_cast<float>(ScrollableListUnitCount(layout, inputs.row_count)), layout.visible_units,
             static_cast<float>(scroll_row));
         geometry.has_value()) {
       list.scrollbar = PanelScrollbarPaint{
@@ -118,31 +184,51 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
                                                                             list.scrollbar->thumb),
                                                               list.scrollbar->active ? 3u : 2u)
                                                   : 1u});
-    for (int row = 0; row < layout.visible_rows; ++row) {
-      const std::size_t index = static_cast<std::size_t>(scroll_row + row);
-      if (index >= inputs.row_count) {
-        break;
-      }
+    for (std::size_t index = first_item; index < end_item; ++index) {
       const SidebarListRow item = inputs.row_at(index);
       PreparedFrameState::SidebarListRowPaint& painted = list.rows.emplace_back();
-      painted.rect = ScrollableListRowRect(layout, row);
+      painted.rect = ScrollableListItemRect(layout, index);
       painted.selected = index == inputs.selected_index;
       painted.emphasized = painted.selected || inputs.pointer_over(painted.rect);
-      painted.label_x = painted.rect.x + 6.0f;
+      painted.label_x = painted.rect.x + SidebarListRowLabelOffset(item);
       if (item.depth > 0 || item.collapsible || item.status != SidebarRowStatus::None) {
         painted.tree_x = painted.rect.x + 6.0f + static_cast<float>(item.depth) * kWorkspaceSidebarTreeIndentWidth;
-        painted.label_x = painted.tree_x + kWorkspaceSidebarTreeChevronSlotWidth + 4.0f;
         painted.chevron = item.collapsible;
         painted.collapsed = item.collapsed;
       }
-      painted.primary_at = list.text.size();
-      list.text.append(item.primary);
-      painted.primary_length = item.primary.size();
-      painted.secondary_at = list.text.size();
-      list.text.append(item.secondary);
-      painted.secondary_length = item.secondary.size();
+      if (layout.wrap == nullptr) {
+        painted.primary_at = list.text.size();
+        list.text.append(item.primary);
+        painted.primary_length = item.primary.size();
+        painted.secondary_at = list.text.size();
+        list.text.append(item.secondary);
+        painted.secondary_length = item.secondary.size();
+      }
       std::uint64_t key = MixRowKeyRect(style, painted.rect);
       key = MixRowKeyText(MixRowKeyText(key, item.primary), item.secondary);
+      if (layout.wrap != nullptr) {
+        const auto& starts = layout.wrap->item_first_line;
+        const std::size_t first_line = std::max<std::size_t>(starts[index], static_cast<std::size_t>(scroll_row));
+        const std::size_t end_line =
+            std::min<std::size_t>(starts[index + 1], static_cast<std::size_t>(scroll_row + layout.visible_rows));
+        painted.first_line = list.lines.size();
+        for (std::size_t line = first_line; line < end_line; ++line) {
+          const ScrollableListLine& wrapped = layout.wrap->lines[line];
+          const std::string_view source = wrapped.secondary ? item.secondary : item.primary;
+          const std::string_view text = source.substr(std::min<std::size_t>(wrapped.at, source.size()), wrapped.length);
+          const PreparedFrameState::SidebarListLinePaint& painted_line =
+              list.lines.emplace_back(PreparedFrameState::SidebarListLinePaint{
+                  .slot = ScrollableListRowRect(layout, static_cast<int>(line) - scroll_row),
+                  .at = list.text.size(),
+                  .length = text.size(),
+                  .secondary = wrapped.secondary,
+                  .leads = line == starts[index]});
+          list.text.append(text);
+          key = MixRowKey(MixRowKeyText(MixRowKeyRect(key, painted_line.slot), text),
+                          (painted_line.secondary ? 1u : 0u) | (painted_line.leads ? 2u : 0u));
+        }
+        painted.line_count = list.lines.size() - painted.first_line;
+      }
       key = MixRowKey(key, RowKeyFloatBits(painted.label_x) << 32 | RowKeyFloatBits(painted.tree_x));
       painted.status = item.status;
       painted.dimmed = item.dimmed;
@@ -178,20 +264,38 @@ void PaintSidebarList(SDL_Renderer* renderer, const PreparedFrameState& frame, c
     const render::PaintElement element(renderer, row.rect, "sidebar-list-row");
     const SDL_Color background = row.emphasized ? theme.row_highlight : theme.surface_background;
     DrawSelectableRowBackground(renderer, theme, row.rect, theme.surface_background, row.emphasized, row.selected);
-    if (row.chevron) {
-      DrawChevron(renderer, row.tree_x, row.rect.y + row.rect.h * 0.5f, !row.collapsed, theme.text_muted);
-    } else if (const std::optional<SDL_Color> color = StatusColor(theme, row.status); color.has_value()) {
-      DrawStatusMark(renderer, row.rect, row.tree_x, row.dimmed ? theme.text_disabled : *color,
-                     row.status == SidebarRowStatus::Idle || row.dimmed);
-    }
-    if (constexpr int kCorner = 6; row.remote_state.has_value() && row.rect.h >= kCorner && row.rect.w >= kCorner) {
-      DrawRemoteCorner(renderer, row.rect.x, row.rect.y, kCorner, editor::WelcomeStageColor(theme, *row.remote_state));
-    }
-    const float right_edge = row.rect.x + row.rect.w - 6.0f;
+    const auto draw_marks = [&](const SDL_FRect& lead) {
+      if (row.chevron) {
+        DrawChevron(renderer, row.tree_x, lead.y + lead.h * 0.5f, !row.collapsed, theme.text_muted);
+      } else if (const std::optional<SDL_Color> color = StatusColor(theme, row.status); color.has_value()) {
+        DrawStatusMark(renderer, lead, row.tree_x, row.dimmed ? theme.text_disabled : *color,
+                       row.status == SidebarRowStatus::Idle || row.dimmed);
+      }
+      if (constexpr int kCorner = 6; row.remote_state.has_value() && lead.h >= kCorner && lead.w >= kCorner) {
+        DrawRemoteCorner(renderer, lead.x, lead.y, kCorner, editor::WelcomeStageColor(theme, *row.remote_state));
+      }
+    };
+    const float right_edge = row.rect.x + row.rect.w - kRowTextRightPadding;
     const SDL_Color primary_color = row.dimmed       ? theme.text_muted
                                     : row.emphasized ? theme.text_primary
                                                      : theme.text_secondary;
     const SDL_Color secondary_color = row.dimmed || !row.emphasized ? theme.text_muted : theme.text_secondary;
+    if (row.line_count > 0) {
+      const float text_width = std::max(0.0f, right_edge - row.label_x);
+      for (std::size_t i = row.first_line; i < row.first_line + row.line_count; ++i) {
+        const PreparedFrameState::SidebarListLinePaint& line = list.lines[i];
+        if (line.leads) {
+          draw_marks(line.slot);
+        }
+        const float y = line.slot.y + std::floor(std::max(0.0f, line.slot.h - text_renderer.LineHeight()) * 0.5f);
+        text_renderer.DrawStringOn(renderer, row.label_x, y, line.secondary ? secondary_color : primary_color,
+                                   background,
+                                   text_renderer.TruncateToWidthEphemeralView(text.substr(line.at, line.length),
+                                                                              text_width));
+      }
+      continue;
+    }
+    draw_marks(row.rect);
     const std::string_view primary = text.substr(row.primary_at, row.primary_length);
     const std::string_view secondary = text.substr(row.secondary_at, row.secondary_length);
     if (!row.trailing) {

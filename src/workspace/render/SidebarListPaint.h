@@ -3,11 +3,14 @@
 #include <SDL3/SDL.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string_view>
 
 #include "editor/WelcomeView.h"
+#include "plugin/PluginHost.h"
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
@@ -28,6 +31,18 @@ struct SidebarListRow {
   bool trailing = false;
   std::optional<SidebarRowMeter> meter;
 };
+
+SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item);
+
+float SidebarListRowLabelOffset(const SidebarListRow& row);
+
+std::uint64_t SidebarListWrapKey(std::size_t count, const std::function<SidebarListRow(std::size_t)>& row_at,
+                                 float row_width, const render::TextRenderer& text_renderer);
+
+std::shared_ptr<const ScrollableListWrap> WrapSidebarListRows(std::uint64_t key, std::size_t count,
+                                                              const std::function<SidebarListRow(std::size_t)>& row_at,
+                                                              float row_width,
+                                                              const render::TextRenderer& text_renderer);
 
 SDL_FRect SidebarPlaceholderBox(const SDL_FRect& sidebar, const ScrollableListLayout& list);
 

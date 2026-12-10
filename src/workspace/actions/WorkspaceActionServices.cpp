@@ -1015,6 +1015,9 @@ std::filesystem::path WorkspaceActionContext::ResolveComparePath(
       viewport != nullptr && !viewport->path().empty()) {
     return viewport->path().lexically_normal();
   }
+  if (const CompareTabState* compare = operations_.active_compare_tab(); compare != nullptr && !compare->path.empty()) {
+    return compare->path.lexically_normal();
+  }
   if (state_.sidebar.visible && ActiveSidebarMode() == SidebarMode::Tree) {
     const auto& entries = state_.directory_tree.entries();
     if (state_.directory_tree.selected_index() < entries.size() &&

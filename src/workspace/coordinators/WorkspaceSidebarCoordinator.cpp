@@ -177,7 +177,7 @@ void SidebarCoordinator::Toggle() {
   }
 
   if (ActiveSidebarMode() == SidebarMode::None) {
-    state_.sidebar.view_id = "tree";
+    state_.sidebar.view_id = kDefaultSidebarViewId;
   }
   state_.sidebar.visible = true;
   util::InvokeIfSet(operations_.note_layout_inputs_changed);
@@ -202,7 +202,7 @@ void SidebarCoordinator::RestorePrevious() {
 
   state_.sidebar.view_id = state_.sidebar.prev_view_id;
   if (SidebarModeForViewId(state_.sidebar.view_id, plugin_runtime_.Host()) == SidebarMode::None) {
-    state_.sidebar.view_id = "tree";
+    state_.sidebar.view_id = kDefaultSidebarViewId;
   }
   state_.sidebar.prev_view_id.clear();
   state_.sidebar.temporary = false;

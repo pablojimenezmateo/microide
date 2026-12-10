@@ -7,9 +7,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
+#include <memory>
+#include <utility>
 #include <vector>
 
+#include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
@@ -164,10 +168,39 @@ ScrollableListLayout WorkspaceShell::ComputeTestsSidebarListLayout(const SDL_FRe
 }
 
 ScrollableListLayout WorkspaceShell::ComputePluginSidebarListLayout(const SDL_FRect& sidebar_rect,
-                                                                    std::size_t line_count) const {
-  return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect),
-                                     line_count, context_.current_project_state.sidebar.scroll_row,
-                                     kSidebarInset, kSidebarRowHeight, kSidebarRowHeight - 2.0f);
+                                                                    std::size_t item_count) const {
+  const auto compute = [&](std::size_t units) {
+    return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect), units,
+                                       context_.current_project_state.sidebar.scroll_row, kSidebarInset,
+                                       kSidebarRowHeight, kSidebarRowHeight - 2.0f);
+  };
+  const PluginSidebarState& plugin = context_.current_project_state.sidebar.plugin;
+  if (ActiveSidebarMode() != SidebarMode::Agents || item_count != plugin.items.size()) {
+    return compute(item_count);
+  }
+  const std::function<SidebarListRow(std::size_t)> row_at = [&plugin](std::size_t i) {
+    return PluginSidebarListRow(plugin.items[i]);
+  };
+  const auto wrap_at = [&](float row_width) {
+    const std::uint64_t key = SidebarListWrapKey(item_count, row_at, row_width, text_renderer_);
+    auto& cache = plugin.wrap_cache;
+    if (cache[1] != nullptr && cache[1]->key == key) {
+      std::swap(cache[0], cache[1]);
+    }
+    if (cache[0] == nullptr || cache[0]->key != key) {
+      cache[1] = std::move(cache[0]);
+      cache[0] = WrapSidebarListRows(key, item_count, row_at, row_width, text_renderer_);
+    }
+    return cache[0];
+  };
+  std::shared_ptr<const ScrollableListWrap> wrap = wrap_at(compute(0).row_width);
+  ScrollableListLayout layout = compute(wrap->lines.size());
+  if (layout.max_scroll > 0) {
+    wrap = wrap_at(layout.row_width);
+    layout = compute(wrap->lines.size());
+  }
+  layout.wrap = std::move(wrap);
+  return layout;
 }
 
 SDL_FRect WorkspaceShell::TreeSidebarCollapseButtonRect(const SDL_FRect& sidebar_rect) const {
@@ -227,7 +260,7 @@ SidebarModeRowLayout WorkspaceShell::SidebarModeRow(const SDL_FRect& sidebar_rec
 
   const auto& policies = context_.current_project_state.sidebar_policies;
   for (const SidebarViewInfo& view : OrderedSidebarViews(plugin_runtime_.Host(), policies)) {
-    if (view.id == "tree" || view.id == "search" || view.id == "git") {
+    if (HasSidebarModeRowTab(view.mode)) {
       if (layout.tab_count < static_cast<int>(layout.tabs.size())) {
         layout.tabs[static_cast<std::size_t>(layout.tab_count++)] =
             SidebarModeTab{.id = view.id, .mode = view.mode, .rect = {}};

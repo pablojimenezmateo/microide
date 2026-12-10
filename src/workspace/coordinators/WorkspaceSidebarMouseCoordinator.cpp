@@ -398,12 +398,8 @@ bool SidebarMouseCoordinator::HandlePluginButtonDown(const SDL_Event& event,
   if (event.button.button == SDL_BUTTON_LEFT) {
     const auto& item = state_.sidebar.plugin.items[static_cast<std::size_t>(*item_index)];
     if (item.collapsible && operations_.toggle_plugin_sidebar_item) {
-      const SDL_FRect row_rect =
-          ScrollableListRowRect(list_layout, *item_index - list_layout.scroll_row);
-      const float depth_offset =
-          static_cast<float>(item.depth) * kWorkspaceSidebarTreeIndentWidth;
-      const float label_x = row_rect.x + 6.0f + depth_offset +
-                            kWorkspaceSidebarTreeChevronSlotWidth + 4.0f;
+      const float label_x =
+          ScrollableListItemRect(list_layout, *item_index).x + SidebarRowLabelOffset(item.depth, true);
       if (static_cast<float>(event.button.x) < label_x) {
         operations_.toggle_plugin_sidebar_item();
         return true;

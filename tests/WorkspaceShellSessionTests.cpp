@@ -4084,6 +4084,7 @@ void TestWorkspaceShellRestoreSessionTabSwitchSelectsTreePath() {
   WorkspaceShell restored;
   Expect(WorkspaceShellTestAccess::RestoreWorkspaceSession(restored),
          "tree selection restore fixture should restore the workspace session");
+  WorkspaceShellTestAccess::ShowTreeSidebar(restored);
   Expect(WorkspaceShellTestAccess::SelectedTreePath(restored) == alpha.lexically_normal(),
          "restored active tab should select its file path in the project tree");
 

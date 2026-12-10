@@ -141,8 +141,9 @@ for what is actually measured, and what is not.
   `notify-send`)
 - **Agents view: who needs you, across every project**: programs that report their state with
   OSC 7501 (an agent waiting for permission or an answer, a build that finished or failed) are
-  listed in the sidebar's **Agents** view, grouped by project tab (local or remote, marked as the
-  project tabs are), the ones waiting on you first, with nested sub-tasks under them. Clicking a
+  listed in the sidebar's **Agents** view (the default view), grouped by project tab (local or
+  remote, marked as the project tabs are), the ones waiting on you first, with nested sub-tasks
+  under them; long titles and messages wrap instead of being cut off. Clicking a
   row brings its project and terminal forward (`agents-focus`); a result you have looked at dims.
   Project and terminal tabs carry the needs-you mark, and entering blocked, done or error while
   the window is unfocused posts a desktop notification

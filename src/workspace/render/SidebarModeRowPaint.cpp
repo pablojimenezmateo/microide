@@ -26,6 +26,9 @@ void DrawModeGlyph(SDL_Renderer* renderer, SidebarMode mode, const SDL_FRect& ic
     case SidebarMode::Git:
       DrawBranchGlyph(renderer, icon_rect, color);
       break;
+    case SidebarMode::Agents:
+      DrawPromptGlyph(renderer, icon_rect, color);
+      break;
     default:
       break;
   }

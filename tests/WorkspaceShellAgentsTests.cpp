@@ -5,6 +5,7 @@
 #include "support/SoftwareCanvas.h"
 
 #include "TerminalSessionTestAccess.h"
+#include "WorkspaceShellEventHelpers.h"
 #include "util/JsonValue.h"
 #include "workspace/TerminalAttention.h"
 #include "workspace/services/AgentStatusService.h"
@@ -93,6 +94,64 @@ void TestAgentsViewListsReportsGroupedByUrgency() {
   f.Report(f.Session(1), "state=clear");
   f.Paint();
   Expect(f.Outline() == "alpha\n  builder [working 40%]\n", "a clear removes the pane's rows:\n" + f.Outline());
+}
+
+std::string JoinedLines(const workspace::PreparedFrameState::SidebarListPaint& list,
+                        const workspace::PreparedFrameState::SidebarListRowPaint& row, bool secondary) {
+  std::string out;
+  for (std::size_t i = row.first_line; i < row.first_line + row.line_count; ++i) {
+    if (list.lines[i].secondary == secondary) {
+      out.append(out.empty() ? "" : " ").append(list.text, list.lines[i].at, list.lines[i].length);
+    }
+  }
+  return out;
+}
+
+void TestALongAgentRowWrapsItsTitleAndDetail() {
+  AgentsFixture f;
+  const std::string message = "Run the full test suite and then push the branch once every check passes";
+  const std::string title = "Rebuild the incremental highlighter cache for every open tab";
+  f.Report(f.Session(1), "state=blocked:kind=question:app=agent:msg="
+                         "UnVuIHRoZSBmdWxsIHRlc3Qgc3VpdGUgYW5kIHRoZW4gcHVzaCB0aGUgYnJhbmNoIG9uY2UgZXZlcnkgY2hlY2sgcGFzc2Vz");
+  f.Report(f.Session(1), "state=working:id=sub:title=UmVidWlsZCB0aGUgaW5jcmVtZW50YWwgaGlnaGxpZ2h0ZXIgY2FjaGUgZm9yIGV2ZXJ5IG9wZW4gdGFi");
+  WorkspaceShellTestAccess::SetSidebarWidth(f.shell, 220.0f);
+  WorkspaceShellTestAccess::NoteLayoutInputsChanged(f.shell);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
+  f.shell.Render(f.canvas.renderer(), kWidth, kHeight);
+  (void)f.shell.ConsumePendingRenderInvalidation();
+  Expect(f.Rows().size() == 3 && f.Rows()[1].detail.ends_with(message) && f.Rows()[2].label == title,
+         "the roster holds the long report:\n" + f.Outline());
+
+  const auto& list = WorkspaceShellTestAccess::PreparedSidebarList(f.shell);
+  Expect(list.rows.size() == 3, "every row is on screen: " + std::to_string(list.rows.size()));
+  if (list.rows.size() != 3) {
+    return;
+  }
+  const auto& agent = list.rows[1];
+  const auto& child = list.rows[2];
+  Expect(agent.line_count >= 3 && JoinedLines(list, agent, false) == "agent" &&
+             JoinedLines(list, agent, true) == f.Rows()[1].detail,
+         "the agent's description wraps below its title and keeps every word: " + JoinedLines(list, agent, true));
+  Expect(JoinedLines(list, child, false) == title && JoinedLines(list, child, true) == "working" &&
+             child.line_count >= 3,
+         "a long title wraps too, its description below it: " + JoinedLines(list, child, false) + " (" +
+             std::to_string(child.line_count) + " lines)");
+  Expect(list.lines[agent.first_line].leads && !list.lines[agent.first_line + 1].leads,
+         "only an item's first line carries its status mark");
+  Expect(child.rect.y >= agent.rect.y + agent.rect.h, "a wrapped row pushes the next one down");
+
+  const SDL_FRect tail = list.lines[agent.first_line + agent.line_count - 1].slot;
+  const float x = tail.x + 30.0f;
+  const float y = tail.y + tail.h * 0.5f;
+  const auto diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight,
+                                                DispatchEvents(f.shell, {MouseMotionEvent(x, y)}));
+  Expect(diff.identical(), "hovering a wrapped row paints what a full repaint paints; " + DescribePixelDiff(diff));
+  Expect(WorkspaceShellTestAccess::PreparedSidebarList(f.shell).rows[1].emphasized,
+         "hovering a continuation line lights the whole row");
+  (void)DispatchEvents(f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
+                                 MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
+  Expect(WorkspaceShellTestAccess::CurrentProjectState(f.shell).sidebar.plugin.selected_index == 1,
+         "a click on a continuation line picks its row");
 }
 
 void TestAFinishedAgentDimsOnceSeenAndStays() {
@@ -321,6 +380,7 @@ void TestTheControlChannelReportsAgentsAndTheirInvariant() {
 void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Agents/ViewListsReportsGroupedByUrgency", TestAgentsViewListsReportsGroupedByUrgency);
   AddTest(tests, "WorkspaceShell/Agents/AFinishedAgentDimsOnceSeenAndStays", TestAFinishedAgentDimsOnceSeenAndStays);
+  AddTest(tests, "WorkspaceShell/Agents/ALongAgentRowWrapsItsTitleAndDetail", TestALongAgentRowWrapsItsTitleAndDetail);
   AddTest(tests, "WorkspaceShell/Agents/ClickingAnAgentBringsItsProjectAndPaneForward",
           TestClickingAnAgentBringsItsProjectAndPaneForward);
   AddTest(tests, "WorkspaceShell/Agents/TheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel",
