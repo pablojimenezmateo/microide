@@ -37,7 +37,7 @@ void TestWorkspaceShellExternalChangeReloadsCleanBuffer() {
          "clean reload fixture should open the project");
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -68,7 +68,7 @@ void TestWorkspaceShellExternalChangeReloadsAnOpenFileTheProjectDoesNotTrack() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -86,7 +86,7 @@ void TestWorkspaceShellExternalChangeReloadsAnOpenFileTheProjectDoesNotTrack() {
         return line_of(head) == "ref: refs/heads/topic" && line_of(outside) == "after";
       },
       std::chrono::seconds(10), std::chrono::milliseconds(10), [&]() {
-        (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+        (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
         WorkspaceShellTestAccess::FlushPendingFileReads(shell);
       });
   Expect(line_of(head) == "ref: refs/heads/topic",
@@ -119,7 +119,7 @@ void TestWorkspaceShellExternalChangeReachesAFileOpenOnlyInADiff() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -135,7 +135,7 @@ void TestWorkspaceShellExternalChangeReachesAFileOpenOnlyInADiff() {
   };
   (void)WaitUntil([&]() { return diff_line() == "after"; }, std::chrono::seconds(10),
                   std::chrono::milliseconds(10), [&]() {
-                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
                     WorkspaceShellTestAccess::FlushPendingFileReads(shell);
                   });
   Expect(diff_line() == "after", "the diff's side shows the file as it now is (" + diff_line() + ")");
@@ -165,7 +165,7 @@ void TestWorkspaceShellAChangeKeepsAFileCompareAFileCompare() {
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
-  for (int attempt = 0; attempt < 20 && WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false); ++attempt) {
+  for (int attempt = 0; attempt < 20 && WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); ++attempt) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
@@ -179,7 +179,7 @@ void TestWorkspaceShellAChangeKeepsAFileCompareAFileCompare() {
   };
   (void)WaitUntil([&]() { return right_line() == "C"; }, std::chrono::seconds(10), std::chrono::milliseconds(10),
                   [&]() {
-                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
                     WorkspaceShellTestAccess::FlushPendingFileReads(shell);
                   });
   WorkspaceShellTestAccess::FlushPendingFileReads(shell);
@@ -199,7 +199,7 @@ void TestWorkspaceShellAChangeKeepsAFileCompareAFileCompare() {
 
 void DrainProjectChangesBeforeTheWrite(WorkspaceShell& shell) {
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -237,7 +237,7 @@ void TestWorkspaceShellAChangeReachesADiffOpenWithNoProject() {
   };
   (void)WaitUntil([&]() { return line() == "three"; }, std::chrono::seconds(10), std::chrono::milliseconds(10),
                   [&]() {
-                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
                     WorkspaceShellTestAccess::FlushPendingFileReads(shell);
                   });
   Expect(line() == "three", "the diff's side shows the file as it now is (" + line() + ")");
@@ -274,7 +274,7 @@ void TestWorkspaceShellAProjectWhoseRootIsGoneStillWatchesItsOpenFiles() {
   };
   (void)WaitUntil([&]() { return line() == "after"; }, std::chrono::seconds(10), std::chrono::milliseconds(10),
                   [&]() {
-                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
                     WorkspaceShellTestAccess::FlushPendingFileReads(shell);
                   });
   Expect(line() == "after", "the open file reloads after a write (" + line() + ")");
@@ -282,7 +282,7 @@ void TestWorkspaceShellAProjectWhoseRootIsGoneStillWatchesItsOpenFiles() {
 
 void DrainProjectChanges(WorkspaceShell& shell) {
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -300,7 +300,7 @@ void DispatchAndApply(WorkspaceShell& shell,
   (void)WaitUntil(
       [&]() { return WorkspaceShellTestAccess::LastAppliedProjectChangeGeneration(shell) > before; },
       std::chrono::seconds(10), std::chrono::milliseconds(10),
-      [&]() { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false); });
+      [&]() { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); });
   DrainProjectChanges(shell);
   Expect(WorkspaceShellTestAccess::LastAppliedProjectChangeGeneration(shell) > before,
          std::string("the dispatched batch must actually be APPLIED, or every assertion "
@@ -317,7 +317,7 @@ bool WaitForExternalChangeBanner(WorkspaceShell& shell,
     if (WorkspaceShellTestAccess::HasExternalChangeBanner(shell, path)) {
       return true;
     }
-    WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true);
+    WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   return WorkspaceShellTestAccess::HasExternalChangeBanner(shell, path);
@@ -474,10 +474,7 @@ void TestWorkspaceShellSelfWriteDoesNotRaiseBanner() {
 
   Expect(WorkspaceShellTestAccess::SaveTab(shell, WorkspaceShellTestAccess::ActiveTabIndex(shell)),
          "saving a buffer with no external change should succeed");
-  for (int attempt = 0; attempt < 20; ++attempt) {
-    WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
+  (void)WaitForProjectReload(shell, std::chrono::seconds(1));
   Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 0,
          "the editor's own save must not raise any banner");
   Expect(ReadFile(file_path) == "mine original\n",
@@ -896,7 +893,7 @@ void TestWorkspaceShellCleanReloadDoesNotSnapshotBuffers() {
          "snapshot-free reload fixture should open the project");
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -960,7 +957,7 @@ void TestWorkspaceShellAnEditedMergeResultDoesNotKeepTheFilesCleanTabStale() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "open the project");
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -1188,7 +1185,7 @@ void TestWorkspaceShellFloodPastTheCapReloadsAnOpenFileItDidNotName() {
   flood.changes.push_back(modified(open_file));
   Expect(WorkspaceShellTestAccess::DispatchFileIndexWatcherBatchForTesting(shell, std::move(flood)),
          "flood fixture should deliver its batch");
-  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false),
+  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell),
          "the flood should be applied");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "after",
          "an open file the flood changed past the cap must reload, not keep its old text");
@@ -1207,14 +1204,14 @@ void TestWorkspaceShellExternalHeadChangeMarksGitSnapshotStale() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "git metadata fixture should open the project");
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
   WriteFile(root / ".git/HEAD", "ref: refs/heads/other\n");
-  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true),
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(2)),
          "external HEAD changes should trigger project-change processing");
   Expect(WorkspaceShellTestAccess::GitSidebarSnapshotStale(shell),
          "external HEAD changes should mark the git snapshot stale");
@@ -1346,7 +1343,7 @@ void TestWorkspaceShellUndoInADiffAfterADiskChangeDoesNotReadClean() {
 
   WriteFile(right, "changed on disk\noriginal\n");
   (void)WaitUntil([&]() { return false; }, std::chrono::milliseconds(600), std::chrono::milliseconds(10),
-                  [&]() { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true); });
+                  [&]() { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); });
   Expect(side.dirty(), "the typing is kept under the change on disk");
   Expect(side.Undo(), "the typed edit undoes");
   Expect(!side.lines().empty() && side.lines()[0] == "original", "the undo restores the content as read");
@@ -1388,7 +1385,7 @@ void TestWorkspaceShellAChangeReachesADiffOpenThroughALink() {
   };
   (void)WaitUntil([&]() { return side_line() == "after"; }, std::chrono::seconds(10),
                   std::chrono::milliseconds(10), [&]() {
-                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
                     WorkspaceShellTestAccess::FlushPendingFileReads(shell);
                   });
   Expect(side_line() == "after", "the diff's side reached through the link shows the file as it now is (" +

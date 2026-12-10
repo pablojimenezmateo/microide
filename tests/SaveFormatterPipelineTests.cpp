@@ -266,7 +266,7 @@ void TestABlockingSaveDoesNotCloseAnotherTabUnderItself() {
 
   Expect(ReadFile(second) == "ysecond\n", "the second tab's own text is written, got: " + ReadFile(second));
   Expect(ReadFile(first) == "xhello world\n", "the first tab's write landed first, got: " + ReadFile(first));
-  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1 &&
              WorkspaceShellTestAccess::FocusedGroupTabPath(shell, 0) == second,
          "the main loop closes the first tab once its save has settled, and the second stays");

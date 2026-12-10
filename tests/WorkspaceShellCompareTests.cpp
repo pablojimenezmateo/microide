@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
+#include "support/ProjectReloadWait.h"
 
 #include "platform/ProcessLauncher.h"
 #include "project/GitRepository.h"
@@ -569,7 +570,7 @@ void TestWorkspaceShellTypingInALargeCompareRebuildsItsModelOffTheMainThread() {
          "seconds a keystroke on a large file; the rebuild runs on a worker");
   Expect(WaitUntil(
              [&shell, &compare, built]() {
-               WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+               WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
                return compare.model_revision != built;
              },
              std::chrono::seconds(20), std::chrono::milliseconds(5)),
@@ -945,7 +946,7 @@ void TestWorkspaceShellWorkingTreeCompareFollowsAnExternalReload() {
   WriteFile(source, "first\nsecond\nthird\n");
 
   WorkspaceShell shell;
-  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root), "the project opens");
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::OpenFile(shell, source);
   Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
@@ -958,8 +959,8 @@ void TestWorkspaceShellWorkingTreeCompareFollowsAnExternalReload() {
 
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   WriteFile(source, "changed on disk\nsecond\nthird\n");
-  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true),
-         "the forced project check should notice the modified file");
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(2)),
+         "the project watcher should notice the modified file");
   editor = WorkspaceShellTestAccess::GroupTabViewport(shell, 0, 0);
   compare = WorkspaceShellTestAccess::GroupTabViewport(shell, 0, 1);
   Expect(editor != nullptr && editor->lines().LineView(0) == "changed on disk",

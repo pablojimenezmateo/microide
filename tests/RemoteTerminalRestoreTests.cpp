@@ -43,7 +43,7 @@ std::string ScreenText(const TerminalSession& session) {
 }
 
 void Pump(WorkspaceShell& shell) {
-  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
 }
 

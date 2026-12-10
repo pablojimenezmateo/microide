@@ -920,11 +920,11 @@
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    (void)shell.ReloadProjectIfFilesChanged(false);
+    (void)shell.ReloadProjectIfFilesChanged();
     return true;
   }
-  static bool ReloadProjectIfFilesChanged(WorkspaceShell& shell, bool force_check) {
-    return shell.ReloadProjectIfFilesChanged(force_check);
+  static bool ReloadProjectIfFilesChanged(WorkspaceShell& shell) {
+    return shell.ReloadProjectIfFilesChanged();
   }
   static void SetFileIndexHasPendingChanges(WorkspaceShell& shell, bool pending) {
     shell.file_index_has_pending_changes_.store(pending, std::memory_order_release);

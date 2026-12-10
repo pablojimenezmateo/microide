@@ -666,11 +666,9 @@ void ScenarioContext::SimulateExternalFileChange(const std::filesystem::path& pa
   std::error_code size_error;
   change.entry.size = std::filesystem::file_size(resolved, size_error);
   batch.changes.push_back(std::move(change));
-  if (!workspace::WorkspaceShell::TestAccess::DispatchFileIndexWatcherBatchForTesting(
-          shell_, std::move(batch))) {
-    (void)workspace::WorkspaceShell::TestAccess::ReloadProjectIfFilesChanged(shell_, true);
-  }
-  (void)workspace::WorkspaceShell::TestAccess::ReloadProjectIfFilesChanged(shell_, false);
+  (void)workspace::WorkspaceShell::TestAccess::DispatchFileIndexWatcherBatchForTesting(shell_,
+                                                                                std::move(batch));
+  (void)workspace::WorkspaceShell::TestAccess::ReloadProjectIfFilesChanged(shell_);
   PumpFrames(2);
 }
 

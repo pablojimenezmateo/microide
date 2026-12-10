@@ -15,6 +15,12 @@
 namespace microide::tests {
 namespace {
 
+std::optional<project::ProjectChangeBatch> ConsumeAnIntervalLater(project::ProjectChangeCoalescer& coalescer,
+                                                                 std::uint64_t& now) {
+  now += project::ProjectChangeCoalescer::kApplyIntervalMs;
+  return coalescer.ConsumeReadyAt(now);
+}
+
 void TestProjectChangeNormalizerMapsIndexUpdates() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -71,6 +77,7 @@ void TestProjectChangeCoalescerIndexMatchesTheLinearMerge() {
     return seed % bound;
   };
   project::ProjectChangeCoalescer coalescer;
+  std::uint64_t consumed_at = 0;
   std::vector<ProjectFileChange> reference;
   for (int round = 0; round < 300; ++round) {
     project::ProjectChangeBatch batch;
@@ -89,7 +96,7 @@ void TestProjectChangeCoalescerIndexMatchesTheLinearMerge() {
     }
     coalescer.Ingest(std::move(batch));
     if (next(3) == 0 || round == 299) {
-      const std::optional<project::ProjectChangeBatch> ready = coalescer.ConsumeReady();
+      const std::optional<project::ProjectChangeBatch> ready = ConsumeAnIntervalLater(coalescer, consumed_at);
       Expect(ready.has_value(), "a ready batch");
       bool same = ready->file_changes.size() == reference.size();
       for (std::size_t i = 0; same && i < reference.size(); ++i) {
@@ -109,6 +116,7 @@ void TestProjectChangeCoalescerIndexMatchesTheLinearMerge() {
 
 void TestProjectChangeCoalescerMergesBursts() {
   project::ProjectChangeCoalescer coalescer;
+  std::uint64_t consumed_at = 0;
   project::ProjectChangeBatch first;
   first.file_changes.push_back(project::ProjectFileChange{
       .kind = project::ProjectFileChangeKind::Modified,
@@ -130,7 +138,7 @@ void TestProjectChangeCoalescerMergesBursts() {
   });
   coalescer.Ingest(std::move(second));
 
-  const std::optional<project::ProjectChangeBatch> ready = coalescer.ConsumeReady();
+  const std::optional<project::ProjectChangeBatch> ready = ConsumeAnIntervalLater(coalescer, consumed_at);
   Expect(ready.has_value(), "coalescer should produce one ready batch");
   Expect(ready->file_changes.size() == 2,
          "coalescer should collapse duplicate paths and retain distinct paths");
@@ -139,6 +147,7 @@ void TestProjectChangeCoalescerMergesBursts() {
 
 void TestProjectChangeCoalescerCollapsesFloodToRescan() {
   project::ProjectChangeCoalescer coalescer;
+  std::uint64_t consumed_at = 0;
   project::ProjectChangeBatch flood;
   for (int i = 0; i < 20000; ++i) {
     const std::string name = "gen/file_" + std::to_string(i) + ".o";
@@ -150,7 +159,7 @@ void TestProjectChangeCoalescerCollapsesFloodToRescan() {
   }
   coalescer.Ingest(std::move(flood));
 
-  const std::optional<project::ProjectChangeBatch> ready = coalescer.ConsumeReady();
+  const std::optional<project::ProjectChangeBatch> ready = ConsumeAnIntervalLater(coalescer, consumed_at);
   Expect(ready.has_value(), "the flood should still produce a ready batch");
   Expect(ready->tree_rescan_requested,
          "an over-cap flood must collapse to a full-tree rescan");
@@ -177,7 +186,7 @@ void TestProjectChangeCoalescerCollapsesFloodToRescan() {
   again.file_changes.push_back(project::ProjectFileChange{
       .kind = project::ProjectFileChangeKind::Deleted, .relative_path = "f3", .absolute_path = "/r/f3"});
   coalescer.Ingest(std::move(again));
-  const auto merged = coalescer.ConsumeReady();
+  const auto merged = ConsumeAnIntervalLater(coalescer, consumed_at);
   Expect(merged.has_value() && merged->file_changes.size() == 1024 && merged->unitemized_file_changes.size() == 76,
          "no path is listed twice");
   Expect(merged.has_value() && merged->file_changes[3].kind == project::ProjectFileChangeKind::Deleted &&
@@ -192,7 +201,7 @@ void TestProjectChangeCoalescerCollapsesFloodToRescan() {
   });
   small.tree_rescan_requested = true;
   coalescer.Ingest(std::move(small));
-  const std::optional<project::ProjectChangeBatch> next = coalescer.ConsumeReady();
+  const std::optional<project::ProjectChangeBatch> next = ConsumeAnIntervalLater(coalescer, consumed_at);
   Expect(next.has_value() && !next->file_changes_truncated,
          "the flag clears with the batch that carried it; a rescan under the cap is complete");
 }
@@ -234,7 +243,8 @@ void TestProjectChangeCoalescerRateLimitsAppliesWhileChangesKeepArriving() {
   Expect(!coalescer.ConsumeReadyAt(now).has_value(), "the steady rate holds the next one");
   Expect(coalescer.NextReadyDelayMs(now) == std::optional<std::uint64_t>(ProjectChangeCoalescer::kApplyIntervalMs),
          "for a whole interval");
-  Expect(coalescer.ConsumeReady().has_value(), "an unforced hold never blocks a forced consume");
+  now += ProjectChangeCoalescer::kApplyIntervalMs;
+  Expect(coalescer.ConsumeReadyAt(now).has_value(), "and releases it once the interval is up");
   now += ProjectChangeCoalescer::kApplyBurst * ProjectChangeCoalescer::kApplyIntervalMs;
   for (std::size_t i = 0; i < ProjectChangeCoalescer::kApplyBurst; ++i) {
     write();
@@ -257,6 +267,7 @@ void TestProjectChangeCoalescerRateLimitsAppliesWhileChangesKeepArriving() {
 
 void TestProjectChangeCoalescerSuppressesStaleGeneration() {
   project::ProjectChangeCoalescer coalescer;
+  std::uint64_t consumed_at = 0;
   project::ProjectChangeBatch batch;
   batch.file_changes.push_back(project::ProjectFileChange{
       .kind = project::ProjectFileChangeKind::Modified,
@@ -264,12 +275,12 @@ void TestProjectChangeCoalescerSuppressesStaleGeneration() {
       .absolute_path = std::filesystem::path("/tmp/README.md"),
   });
   coalescer.Ingest(std::move(batch));
-  const std::optional<project::ProjectChangeBatch> first = coalescer.ConsumeReady();
+  const std::optional<project::ProjectChangeBatch> first = ConsumeAnIntervalLater(coalescer, consumed_at);
   Expect(first.has_value() && first->generation == 1, "first consume should publish generation 1");
 
   project::ProjectChangeBatch replay = *first;
   coalescer.Ingest(std::move(replay));
-  const std::optional<project::ProjectChangeBatch> second = coalescer.ConsumeReady();
+  const std::optional<project::ProjectChangeBatch> second = ConsumeAnIntervalLater(coalescer, consumed_at);
   Expect(second.has_value() && second->generation == 2,
          "re-ingested work should receive a newer generation");
 }

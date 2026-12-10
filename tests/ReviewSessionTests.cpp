@@ -500,7 +500,7 @@ void TestAReviewThatLandsUnderAnOverlayEndsIt() {
 
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
   while (CountTabsOfKind(shell, TabEntry::Kind::Compare) == 0 && std::chrono::steady_clock::now() < deadline) {
-    (void)TestAccess::ReloadProjectIfFilesChanged(shell, false);
+    (void)TestAccess::ReloadProjectIfFilesChanged(shell);
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
   Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == 1,

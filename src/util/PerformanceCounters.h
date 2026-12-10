@@ -483,7 +483,6 @@ namespace microide::util {
            \
            \
            \
-  X(FileIndexForcedRescans, "watch.file_index_forced_rescans")                                  \
             \
            \
            \

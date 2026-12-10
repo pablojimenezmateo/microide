@@ -311,7 +311,7 @@ WorkspaceEventDispatcher WorkspaceShell::Bootstrapper::BuildEventDispatcher() co
           .plugin_runtime_consume_wake_event =
               [shell](Uint32 type) { return shell->plugin_runtime_.ConsumeWakeEvent(type); },
           .reload_project_if_files_changed =
-              [shell](bool force_check) { return shell->ReloadProjectIfFilesChanged(force_check); },
+              [shell]() { return shell->ReloadProjectIfFilesChanged(); },
           .project_search_handles_event =
               [shell](Uint32 type) { return shell->project_search_runtime_.HandlesEvent(type); },
           .consume_project_search_updates =

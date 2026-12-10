@@ -100,10 +100,11 @@ caught by its guard before a baseline existed:
   search using the same query as the measured one left the measured window doing
   nothing at all.
 - **A test helper may not take the production path.** `SimulateExternalFileChange`
-  also runs a forced project check, and the forced path rebuilds the derived cache
+  also ran a forced project check, and the forced path rebuilt the derived cache
   EAGERLY inside the rescan, where a save takes the incremental watcher path that
   leaves the rebuild for the next reader. The helper invalidated and re-warmed in
-  one call, so the measured window found a warm cache.
+  one call, so the measured window found a warm cache. Production never took the
+  forced path at all, so it is gone: every test now waits on the watcher.
 
 ## Gating Policy: Loose Wall, Exact Allocations
 

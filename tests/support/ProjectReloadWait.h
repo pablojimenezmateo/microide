@@ -14,7 +14,7 @@ inline bool WaitForProjectReload(workspace::WorkspaceShell& shell, std::chrono::
   const std::uint64_t applied_before = Access::LastAppliedProjectChangeGeneration(shell);
   return WaitUntil(
       [&shell, applied_before]() {
-        (void)Access::ReloadProjectIfFilesChanged(shell, false);
+        (void)Access::ReloadProjectIfFilesChanged(shell);
         return Access::LastAppliedProjectChangeGeneration(shell) > applied_before;
       },
       timeout, std::chrono::milliseconds(10));

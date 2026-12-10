@@ -160,7 +160,7 @@ std::optional<EventResult> WorkspaceEventDispatcher::HandleWakeEvent(const SDL_E
   if (runtime_.project_file_event_type != 0 && event.type == runtime_.project_file_event_type) {
     util::PerformanceTrace::Scope scope("WorkspaceEventDispatcher::Handle::ProjectFileEvent");
     util::AddPerformanceCounter(util::PerfCounterId::FileWatcherWakes);
-    (void)operations_.reload_project_if_files_changed(false);
+    (void)operations_.reload_project_if_files_changed();
     return Finish(true);
   }
   if (operations_.project_search_handles_event(event.type)) {

@@ -60,7 +60,7 @@ struct Fixture {
            "the redraw fixture's initial index should land");
     Expect(WorkspaceShellTestAccess::QuiesceFileIndexWatcherForTesting(shell),
            "the redraw fixture should have a live watcher to quiesce");
-    while (WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    while (WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
     }
     Paint(RenderInvalidation{.full = true, .rects = {}});
     Settle();

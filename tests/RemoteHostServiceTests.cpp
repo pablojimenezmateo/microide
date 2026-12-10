@@ -65,7 +65,7 @@ std::string ScreenText(const terminal::TerminalSession& session) {
 }
 
 void Pump(WorkspaceShell& shell) {
-  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
 }
 
@@ -1929,7 +1929,7 @@ void TestOpenFolderOnHostEditsTheHostTree() {
              std::chrono::seconds(60), std::chrono::milliseconds(10)),
          [&] { return "and comes back: '" + segment() + "'"; });
 
-  const auto pump_quietly = [&] { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false); };
+  const auto pump_quietly = [&] { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); };
   const auto settle_git = [&] {
     pump_quietly();
     WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(shell);

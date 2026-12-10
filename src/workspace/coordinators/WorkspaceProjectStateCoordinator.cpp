@@ -155,30 +155,6 @@ void WorkspaceShell::StopFileIndexWatcher() {
   }
 }
 
-void WorkspaceShell::AppendForcedProjectRescanChanges(project::ProjectChangeBatch& batch) {
-  const std::filesystem::path& root = context_.current_project_state.root;
-  if (root.empty()) {
-    return;
-  }
-  util::PerformanceTrace::Scope perf_scope("WorkspaceShell::AppendForcedProjectRescanChanges");
-  util::AddPerformanceCounter(util::PerfCounterId::FileIndexForcedRescans);
-  project::ProjectFileScanStatus status;
-  std::vector<project::ProjectFile> files = project::FileIndex::ScanFiles(
-      root, context_.current_project_state.file_index.FollowOutOfRootSymlinks(),
-      ParseExcludeGlobs(GetSettingValue("project.files_exclude").value_or(std::string())),
-      &status);
-  platform::IndexUpdateBatch rescanned;
-  if (!context_.current_project_state.file_index.ReplaceScannedFilesReportingChanges(
-          std::move(files), status, &rescanned.changes)) {
-    return;
-  }
-  project::ProjectChangeBatch normalized = project::NormalizeIndexUpdateBatch(root, rescanned);
-  batch.file_changes.insert(batch.file_changes.end(),
-                            std::make_move_iterator(normalized.file_changes.begin()),
-                            std::make_move_iterator(normalized.file_changes.end()));
-  batch.tree_rescan_requested = true;
-}
-
 void WorkspaceShell::RequestFileIndexRefresh() {
   const std::filesystem::path root = context_.current_project_state.root;
   if (root.empty()) {

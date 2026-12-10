@@ -36,7 +36,7 @@ using WorkspaceShellTestAccess = workspace::WorkspaceShell::TestAccess;
 using Item = plugin::PluginHost::SidebarItem;
 
 void Pump(WorkspaceShell& shell) {
-  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
 }
 

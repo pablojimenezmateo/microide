@@ -67,12 +67,6 @@ bool RunCommandLine(WorkspaceShell& shell, std::string_view command) {
   return WorkspaceShellTestAccess::ExecuteCommandLine(shell, std::string(command));
 }
 
-bool WaitForForcedProjectChange(WorkspaceShell& shell, std::chrono::milliseconds timeout) {
-  return WaitUntil(
-      [&shell]() { return WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true); },
-      timeout, std::chrono::milliseconds(10));
-}
-
 bool WaitForFileIndexPath(WorkspaceShell& shell,
                           const std::filesystem::path& relative_path,
                           bool expected_present,
@@ -907,7 +901,7 @@ void TestWorkspaceShellProjectOpenDirectoryTreeRefreshDoesNotBlockOnGitStatuses(
   WorkspaceShellTestAccess::SetFileIndexHasPendingChanges(shell, true);
   const auto reload_start = std::chrono::steady_clock::now();
   const TimingWindow reload_start_timing;
-  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false),
+  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell),
          "file-index reload should refresh the directory tree");
   const auto reload_elapsed =
       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
@@ -1420,7 +1414,7 @@ void TestWorkspaceShellProjectOpenSchedulesNoIdleWatcherTick() {
          "idle watcher tick fixture should be able to disable the caret blink");
 
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -1875,7 +1869,7 @@ void TestWorkspaceShellRandomTabAndGroupOperationsKeepInvariants() {
         break;
       case 17: {
         WriteFile(active_root() / file, "external " + std::to_string(step) + "\n" + file + "\n");
-        WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true);
+        WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
         answer_prompt();
         context += " external change " + file;
         break;
@@ -7232,7 +7226,7 @@ void TestWorkspaceShellProjectWatcherReloadDoesNotContinuouslyRearm() {
          "project watcher reload should detect filesystem changes");
   bool settled = false;
   for (int attempt = 0; attempt < 10; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       settled = true;
       break;
     }
@@ -7255,7 +7249,7 @@ void TestWorkspaceShellEmptyDirectoryCreationRefreshesTree() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "empty-directory fixture should open the project");
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -7277,7 +7271,7 @@ void TestWorkspaceShellEmptyDirectoryCreationRefreshesTree() {
 
   Expect(WaitUntil([&] { return tree_has("fresh-dir"); }, std::chrono::seconds(5),
                    std::chrono::milliseconds(10),
-                   [&] { WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false); }),
+                   [&] { WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); }),
          "creating an empty directory should refresh the sidebar tree");
 }
 
@@ -7305,7 +7299,7 @@ void TestWorkspaceShellAnOpenGoToFileListsWhatTheInitialIndexBrings() {
   initial.changes.push_back(change);
   Expect(WorkspaceShellTestAccess::DispatchFileIndexWatcherBatchForTesting(shell, std::move(initial)),
          "the fixture should have a live file index watcher");
-  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   Expect(WorkspaceShellTestAccess::FileFinderResultCount(shell) == 1,
          "CI qa-asan big-repo: the initial index landed after the query was typed, and Go to File kept "
          "\"No matching files\" over 5000 indexed files until the next keystroke");
@@ -7338,11 +7332,11 @@ void TestWorkspaceShellTruncatedIndexBatchNotifiesOnce() {
   Expect(WorkspaceShellTestAccess::DispatchFileIndexWatcherBatchForTesting(shell,
                                                                           std::move(truncated)),
          "truncated-index fixture should have a live file index watcher");
-  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   Expect(truncation_notices() == 1,
          "a truncated initial index batch should surface exactly one notice");
 
-  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   Expect(truncation_notices() == 1, "the truncation notice should not repeat per drain");
 
   const auto& rows = WorkspaceShellTestAccess::ActiveNotifications(shell);
@@ -7382,7 +7376,7 @@ void TestWorkspaceShellAProjectWhoseFolderIsDeletedSaysSo() {
   std::filesystem::remove_all(root);
   Expect(WaitUntil(
              [&] {
-               (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+               (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
                return row() != nullptr;
              },
              std::chrono::seconds(10)),
@@ -7398,7 +7392,7 @@ void TestWorkspaceShellAProjectWhoseFolderIsDeletedSaysSo() {
   std::filesystem::remove_all(root);
   Expect(WaitUntil(
              [&] {
-               (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+               (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
                return row() != nullptr;
              },
              std::chrono::seconds(10)),
@@ -7423,18 +7417,18 @@ void TestWorkspaceShellProjectWatcherIgnoresGitignoredDirectories() {
                               std::chrono::seconds(5)),
          "the initial file-index batch should land before the gitignore assertion");
   for (int attempt = 0; attempt < 50; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
   WriteFile(root / "node_modules" / "pkg" / "index.js", "module.exports = 2;\n");
-  Expect(!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, true),
+  Expect(!WaitForProjectReload(shell, std::chrono::milliseconds(400)),
          "project watcher should ignore gitignored directory changes");
 
   WriteFile(root / "watched.txt", "changed\n");
-  Expect(WaitForForcedProjectChange(shell, std::chrono::seconds(2)),
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(2)),
          "project watcher should still detect visible project changes");
 }
 
@@ -7449,7 +7443,7 @@ void TestWorkspaceShellProjectWatcherIgnoresGitMetadataLockfiles() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "git-metadata watcher fixture should open the project");
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -7478,7 +7472,7 @@ void TestWorkspaceShellWatcherIgnoresGitignoredIncrementalCreate() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "gitignore watcher fixture should open the project");
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -7504,7 +7498,7 @@ void TestWorkspaceShellFileIndexUpdatesDoNotReloadCleanBuffers() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "index-only reload fixture should open the project");
   for (int attempt = 0; attempt < 20; ++attempt) {
-    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -7513,7 +7507,7 @@ void TestWorkspaceShellFileIndexUpdatesDoNotReloadCleanBuffers() {
   WorkspaceShellTestAccess::ResetReloadCleanOpenBuffersFromDiskInvocationCount(shell);
   WorkspaceShellTestAccess::SetFileIndexHasPendingChanges(shell, true);
 
-  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false),
+  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell),
          "index-only watcher updates should still refresh project state");
   Expect(WorkspaceShellTestAccess::ReloadCleanOpenBuffersFromDiskInvocationCount(shell) == 0,
          "file index updates alone should not reopen clean editor buffers from disk");
@@ -7965,7 +7959,7 @@ void TestWorkspaceShellSearchRerunOnAFileChangeKeepsTheListAndSelection() {
          "search re-run fixture should finish its initial scan");
   Expect(WorkspaceShellTestAccess::QuiesceFileIndexWatcherForTesting(shell),
          "search re-run fixture should quiesce its watcher");
-  while (WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false)) {
+  while (WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
   }
 
   const std::uint64_t first_revision = WorkspaceShellTestAccess::ProjectSearchResultsRevision(shell);
@@ -7984,7 +7978,7 @@ void TestWorkspaceShellSearchRerunOnAFileChangeKeepsTheListAndSelection() {
   Expect(WorkspaceShellTestAccess::DispatchFileIndexWatcherBatchForTesting(shell, std::move(batch)),
          "the change should be delivered");
   const std::uint64_t before_rerun = WorkspaceShellTestAccess::ProjectSearchResultsRevision(shell);
-  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false),
+  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell),
          "the change should be applied");
 
   Expect(WorkspaceShellTestAccess::ProjectSearchResults(shell).size() == 5 &&
@@ -8026,10 +8020,10 @@ void TestWorkspaceShellInjectedFileIndexBatchUpdatesFinderAndSearch() {
   Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, relative_injected),
          "injected create batch should leave the new entry in the file index");
   if (create_changed) {
-    Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false),
+    Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell),
            "injected create batch should flow through project reload plumbing");
   } else {
-    WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false);
+    WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   }
 
   Expect(WorkspaceShellTestAccess::ExecuteFilesFromShortcut(shell),
@@ -8055,7 +8049,7 @@ void TestWorkspaceShellInjectedFileIndexBatchUpdatesFinderAndSearch() {
   }
   Expect(delete_changed || WorkspaceShellTestAccess::FileFinderResultCount(shell) == 0,
          "injected delete batch should mutate the file index");
-  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell, false),
+  Expect(WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell),
          "injected delete batch should flow through project reload plumbing");
 
   Expect(WorkspaceShellTestAccess::ExecuteFilesFromShortcut(shell),

@@ -405,7 +405,7 @@
   void ConsumeReloadResult(PluginReloadRequest request, bool clean_reload);
   void RefreshPluginSurfacesForReactivation();
   bool ReloadPluginsIfPluginAssetsChanged(bool force_check);
-  bool ReloadProjectIfFilesChanged(bool force_check);
+  bool ReloadProjectIfFilesChanged();
   void ApplyProjectChangeBatch(const project::ProjectChangeBatch& batch);
   void RefreshProjectFileViews();
   void ApplyExternalFileChange(const std::filesystem::path& normalized_path,
@@ -448,7 +448,6 @@
   void ResetProjectScopedState(bool show_welcome);
   bool StartFileIndexWatcherForCurrentProject();
   void StopFileIndexWatcher();
-  void AppendForcedProjectRescanChanges(project::ProjectChangeBatch& batch);
   void RequestFileIndexRefresh();
   void ApplyForcedFileIndexRefresh(const std::filesystem::path& root,
                                    std::vector<project::ProjectFile> files,

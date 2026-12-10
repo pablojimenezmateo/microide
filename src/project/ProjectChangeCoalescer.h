@@ -17,14 +17,13 @@ class ProjectChangeCoalescer {
 
   void Reset();
   void Ingest(ProjectChangeBatch batch);
-  std::optional<ProjectChangeBatch> ConsumeReady(std::uint64_t* out_generation = nullptr);
   std::optional<ProjectChangeBatch> ConsumeReadyAt(std::uint64_t now_ms);
   std::optional<std::uint64_t> NextReadyDelayMs(std::uint64_t now_ms) const;
 
  private:
   bool HasPendingLocked() const;
   bool MustReleaseLocked() const;
-  std::optional<ProjectChangeBatch> TakePendingLocked(std::uint64_t* out_generation);
+  std::optional<ProjectChangeBatch> TakePendingLocked();
   std::size_t BudgetAtLocked(std::uint64_t now_ms, std::uint64_t* epoch_ms) const;
   void MergeFileChange(ProjectFileChange change);
   void MergeRepositoryChange(RepositoryChange change);

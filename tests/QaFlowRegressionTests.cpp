@@ -773,7 +773,7 @@ void TestBannerReloadRepaintsTheCleanTab() {
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (!TestAccess::HasExternalChangeBanner(fixture.shell, fixture.file) &&
          std::chrono::steady_clock::now() < deadline) {
-    TestAccess::ReloadProjectIfFilesChanged(fixture.shell, true);
+    TestAccess::ReloadProjectIfFilesChanged(fixture.shell);
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   Expect(TestAccess::HasExternalChangeBanner(fixture.shell, fixture.file),
@@ -857,7 +857,7 @@ void TestThePointerOnABannerButtonRepaintsItsHover() {
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (!TestAccess::HasExternalChangeBanner(fixture.shell, fixture.file) &&
          std::chrono::steady_clock::now() < deadline) {
-    TestAccess::ReloadProjectIfFilesChanged(fixture.shell, true);
+    TestAccess::ReloadProjectIfFilesChanged(fixture.shell);
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   Expect(TestAccess::HasExternalChangeBanner(fixture.shell, fixture.file),
@@ -900,7 +900,7 @@ void TestTheBannerSitsInTheFocusedGroupAndLeavesWithIt() {
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (!TestAccess::HasExternalChangeBanner(fixture.shell, fixture.root / "disk.txt") &&
          std::chrono::steady_clock::now() < deadline) {
-    TestAccess::ReloadProjectIfFilesChanged(fixture.shell, true);
+    TestAccess::ReloadProjectIfFilesChanged(fixture.shell);
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   Expect(TestAccess::HasExternalChangeBanner(fixture.shell, fixture.root / "disk.txt"),

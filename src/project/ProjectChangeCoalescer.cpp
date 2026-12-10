@@ -56,12 +56,6 @@ void ProjectChangeCoalescer::Ingest(ProjectChangeBatch batch) {
   }
 }
 
-std::optional<ProjectChangeBatch> ProjectChangeCoalescer::ConsumeReady(
-    std::uint64_t* out_generation) {
-  std::scoped_lock lock(mutex_);
-  return TakePendingLocked(out_generation);
-}
-
 std::optional<ProjectChangeBatch> ProjectChangeCoalescer::ConsumeReadyAt(std::uint64_t now_ms) {
   std::scoped_lock lock(mutex_);
   if (!HasPendingLocked()) {
@@ -73,11 +67,11 @@ std::optional<ProjectChangeBatch> ProjectChangeCoalescer::ConsumeReadyAt(std::ui
     if (!MustReleaseLocked()) {
       return std::nullopt;
     }
-    return TakePendingLocked(nullptr);
+    return TakePendingLocked();
   }
   apply_budget_ = budget - 1;
   budget_epoch_ms_ = epoch_ms;
-  return TakePendingLocked(nullptr);
+  return TakePendingLocked();
 }
 
 std::optional<std::uint64_t> ProjectChangeCoalescer::NextReadyDelayMs(std::uint64_t now_ms) const {
@@ -113,8 +107,7 @@ bool ProjectChangeCoalescer::HasPendingLocked() const {
          pending_.tree_rescan_requested;
 }
 
-std::optional<ProjectChangeBatch> ProjectChangeCoalescer::TakePendingLocked(
-    std::uint64_t* out_generation) {
+std::optional<ProjectChangeBatch> ProjectChangeCoalescer::TakePendingLocked() {
   if (!HasPendingLocked()) {
     return std::nullopt;
   }
@@ -124,9 +117,6 @@ std::optional<ProjectChangeBatch> ProjectChangeCoalescer::TakePendingLocked(
   ready.generation = generation_;
   pending_ = ProjectChangeBatch{};
   pending_index_.clear();
-  if (out_generation != nullptr) {
-    *out_generation = generation_;
-  }
   return ready;
 }
 

@@ -603,7 +603,7 @@ WorkspaceShell::IdleWaitState WorkspaceShell::CurrentIdleWaitState() {
   };
 }
 
-bool WorkspaceShell::ReloadProjectIfFilesChanged(bool force_check) {
+bool WorkspaceShell::ReloadProjectIfFilesChanged() {
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::ReloadProjectIfFilesChanged");
   save_formatter_service_.DrainCompletions();
   file_io_.reads.DrainCompletions();
@@ -630,10 +630,6 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged(bool force_check) {
     }
   }
 
-  if (force_check) {
-    AppendForcedProjectRescanChanges(supplemental);
-  }
-
   if (project_index_truncated_notice_pending_.exchange(false, std::memory_order_acq_rel)) {
     Notify(NotificationService::Request{
         .tone = NotificationService::Tone::Warning,
@@ -650,8 +646,7 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged(bool force_check) {
 
   const std::optional<project::ProjectChangeBatch> ready = [&] {
     util::PerformanceTrace::Scope consume_scope("WorkspaceShell::ReloadProjectIfFilesChanged::ConsumeReady");
-    return force_check ? project_change_coalescer_.ConsumeReady()
-                       : project_change_coalescer_.ConsumeReadyAt(SDL_GetTicks());
+    return project_change_coalescer_.ConsumeReadyAt(SDL_GetTicks());
   }();
   if (!ready.has_value()) {
     if (!index_metadata_pending) {
@@ -747,7 +742,7 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
         },
     };
   }
-  const bool project_files_reloaded = ReloadProjectIfFilesChanged(false);
+  const bool project_files_reloaded = ReloadProjectIfFilesChanged();
   if (context_.interaction_state.tab_slide.active() ||
       context_.interaction_state.tab_drag.autoscroll_direction != 0) {
     const TabSlideState& slide = context_.interaction_state.tab_slide;
