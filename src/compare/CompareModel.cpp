@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <span>
@@ -136,6 +137,8 @@ struct DiffScratch {
   std::vector<std::size_t> pile_candidate_indices;
   std::vector<std::size_t> predecessor;
   std::vector<std::vector<std::pair<std::size_t, std::size_t>>> anchors_by_depth;
+  std::vector<std::int32_t> furthest;
+  std::vector<std::int32_t> furthest_trace;
 };
 
 struct LexCheckpoint {
@@ -365,6 +368,87 @@ void BuildUniqueLineAnchors(std::span<const std::string_view> left_lines,
 
 constexpr std::size_t kMaxAnchoredFallbackDepth = 256;
 
+constexpr std::size_t kMaxShortestScriptEdits = 2048;
+
+constexpr std::size_t kMaxShortestScriptComparisons = 16'000'000;
+
+bool AppendShortestEditScriptOps(std::span<const std::string_view> left_lines,
+                                 std::size_t left_begin,
+                                 std::size_t left_end,
+                                 std::span<const std::string_view> right_lines,
+                                 std::size_t right_begin,
+                                 std::size_t right_end,
+                                 const CompareBuildOptions& options,
+                                 DiffScratch& scratch,
+                                 std::vector<DiffOp>& ops) {
+  const auto n = static_cast<std::int64_t>(left_end - left_begin);
+  const auto m = static_cast<std::int64_t>(right_end - right_begin);
+  const auto max_edits =
+      static_cast<std::int64_t>(std::min(kMaxShortestScriptEdits, static_cast<std::size_t>(n + m)));
+  const std::int64_t offset = max_edits + 1;
+  std::vector<std::int32_t>& furthest = scratch.furthest;
+  std::vector<std::int32_t>& trace = scratch.furthest_trace;
+  furthest.assign(static_cast<std::size_t>(2 * offset + 1), 0);
+  trace.clear();
+  const auto x_at = [&](std::int64_t k) -> std::int32_t& { return furthest[static_cast<std::size_t>(k + offset)]; };
+  std::size_t comparisons = 0;
+  const auto equal = [&](std::int64_t x, std::int64_t y) {
+    ++comparisons;
+    return LinesEqualForDiff(left_lines[left_begin + static_cast<std::size_t>(x)],
+                             right_lines[right_begin + static_cast<std::size_t>(y)], options);
+  };
+  std::int64_t edits = -1;
+  for (std::int64_t d = 0; d <= max_edits && edits < 0 && comparisons <= kMaxShortestScriptComparisons; ++d) {
+    trace.insert(trace.end(), furthest.begin() + (offset - d - 1), furthest.begin() + (offset + d + 2));
+    for (std::int64_t k = -d; k <= d; k += 2) {
+      std::int64_t x = k == -d || (k != d && x_at(k - 1) < x_at(k + 1)) ? x_at(k + 1) : x_at(k - 1) + 1;
+      std::int64_t y = x - k;
+      while (x < n && y < m && equal(x, y)) {
+        ++x;
+        ++y;
+      }
+      x_at(k) = static_cast<std::int32_t>(x);
+      if (x >= n && y >= m) {
+        edits = d;
+        break;
+      }
+    }
+  }
+  if (edits < 0) {
+    return false;
+  }
+
+  const std::size_t first_op = ops.size();
+  std::int64_t x = n;
+  std::int64_t y = m;
+  for (std::int64_t d = edits; d >= 0; --d) {
+    const std::size_t base = static_cast<std::size_t>(d * (d + 2));
+    const auto before = [&](std::int64_t k) { return trace[base + static_cast<std::size_t>(k + d + 1)]; };
+    const std::int64_t k = x - y;
+    const std::int64_t previous_k =
+        d == 0 ? 0 : (k == -d || (k != d && before(k - 1) < before(k + 1)) ? k + 1 : k - 1);
+    const std::int64_t previous_x = d == 0 ? 0 : before(previous_k);
+    const std::int64_t previous_y = previous_x - previous_k;
+    while (x > previous_x && y > previous_y) {
+      --x;
+      --y;
+      ops.push_back(DiffOp{DiffOpKind::Equal, left_lines[left_begin + static_cast<std::size_t>(x)],
+                           right_lines[right_begin + static_cast<std::size_t>(y)]});
+    }
+    if (d > 0) {
+      if (x == previous_x) {
+        ops.push_back(DiffOp{DiffOpKind::Insert, right_lines[right_begin + static_cast<std::size_t>(y - 1)]});
+      } else {
+        ops.push_back(DiffOp{DiffOpKind::Delete, left_lines[left_begin + static_cast<std::size_t>(x - 1)]});
+      }
+      x = previous_x;
+      y = previous_y;
+    }
+  }
+  std::reverse(ops.begin() + static_cast<std::ptrdiff_t>(first_op), ops.end());
+  return true;
+}
+
 std::vector<std::pair<std::size_t, std::size_t>>& AnchorsAtDepth(DiffScratch& scratch,
                                                                  std::size_t depth) {
   if (scratch.anchors_by_depth.size() <= kMaxAnchoredFallbackDepth) {
@@ -425,10 +509,16 @@ void AppendAnchoredFallbackOps(std::span<const std::string_view> left_lines,
     return;
   }
 
-  if (depth >= kMaxAnchoredFallbackDepth) {
-    AppendDeleteOps(left_lines, left_begin, left_suffix, ops);
-    AppendInsertOps(right_lines, right_begin, right_suffix, ops);
+  const auto append_without_anchors = [&]() {
+    if (!AppendShortestEditScriptOps(left_lines, left_begin, left_suffix, right_lines, right_begin, right_suffix,
+                                     options, scratch, ops)) {
+      AppendDeleteOps(left_lines, left_begin, left_suffix, ops);
+      AppendInsertOps(right_lines, right_begin, right_suffix, ops);
+    }
     AppendEqualPairs(left_lines, left_suffix, left_end, right_lines, right_suffix, ops);
+  };
+  if (depth >= kMaxAnchoredFallbackDepth) {
+    append_without_anchors();
     return;
   }
 
@@ -436,9 +526,7 @@ void AppendAnchoredFallbackOps(std::span<const std::string_view> left_lines,
   BuildUniqueLineAnchors(left_lines, left_begin, left_suffix, right_lines, right_begin,
                          right_suffix, scratch, anchors);
   if (anchors.empty()) {
-    AppendDeleteOps(left_lines, left_begin, left_suffix, ops);
-    AppendInsertOps(right_lines, right_begin, right_suffix, ops);
-    AppendEqualPairs(left_lines, left_suffix, left_end, right_lines, right_suffix, ops);
+    append_without_anchors();
     return;
   }
 

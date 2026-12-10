@@ -96,6 +96,26 @@ bool RangeIsUnchanged(std::string_view text,
   return true;
 }
 
+void TestCompareTwoEditsFarApartInARepetitiveFileStayTwoSmallHunks() {
+  constexpr int kRecords = 700;
+  std::string left;
+  std::string right;
+  for (int record = 0; record < kRecords; ++record) {
+    for (const std::string_view line : {"  {", "    \"value\": 1", "  },"}) {
+      left.append(line).append("\n");
+      const bool edited = (record == 3 || record == kRecords - 4) && line.starts_with("    ");
+      right.append(edited ? std::string_view("    \"value\": 2") : line).append("\n");
+    }
+  }
+  const CompareModel model = BuildCompareModel(left, right);
+  const auto summary = Summarize(model);
+  Expect(model.hunks.size() == 2 && summary.modified == 2 && summary.deleted == 0 && summary.added == 0,
+         "two one-line edits in a file with no unique line are two one-line hunks, not the region between "
+         "them replaced: hunks=" + std::to_string(model.hunks.size()) + " modified=" +
+             std::to_string(summary.modified) + " deleted=" + std::to_string(summary.deleted) +
+             " added=" + std::to_string(summary.added));
+}
+
 void TestCompareSimpleFixture() {
   const auto left = ReadFile(FixturePath("diff/simple/left.txt"));
   const auto right = ReadFile(FixturePath("diff/simple/right.txt"));
@@ -1495,6 +1515,8 @@ void RegisterCompareModelTests(std::vector<TestCase>& tests) {
           TestFinalNewlineOnlyChangeRowPointsAtItsHunk);
   AddTest(tests, "Compare/FinalNewlineChangeAdjacentToAHunkJoinsIt",
           TestFinalNewlineChangeAdjacentToAHunkJoinsIt);
+  AddTest(tests, "Compare/TwoEditsFarApartInARepetitiveFileStayTwoSmallHunks",
+          TestCompareTwoEditsFarApartInARepetitiveFileStayTwoSmallHunks);
   AddTest(tests, "CompareModel/LineDiffOpsMatchWeightedLcsOracle",
           TestCompareLineDiffOpsMatchWeightedLcsOracle);
   AddTest(tests, "CompareModel/BuildCompareModelIntoMatchesAFreshBuild",

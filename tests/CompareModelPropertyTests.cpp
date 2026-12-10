@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -314,6 +315,60 @@ void TestLineDiffOpsReplayBothSides() {
   }
 }
 
+void TestLineDiffOpsStayShortInDocumentsWithNoUniqueLine() {
+  constexpr std::string_view kAlphabet[] = {"  {", "    \"value\": 1", "    \"value\": 2", "  },", ""};
+  for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+    Rng rng(seed ^ 0x5EEDull);
+    std::vector<std::string_view> left_lines;
+    for (std::size_t i = 0; i < 1800; ++i) {
+      left_lines.push_back(kAlphabet[rng.Below(std::size(kAlphabet))]);
+    }
+    std::vector<std::string_view> right_lines = left_lines;
+    const std::size_t edits = 1 + rng.Below(24);
+    for (std::size_t e = 0; e < edits; ++e) {
+      const std::size_t at = rng.Below(right_lines.size());
+      const std::string_view line = kAlphabet[rng.Below(std::size(kAlphabet))];
+      switch (rng.Below(3)) {
+        case 0:
+          right_lines[at] = line;
+          break;
+        case 1:
+          right_lines.insert(right_lines.begin() + static_cast<std::ptrdiff_t>(at), line);
+          break;
+        default:
+          right_lines.erase(right_lines.begin() + static_cast<std::ptrdiff_t>(at));
+          break;
+      }
+    }
+    const std::vector<compare::DiffOp> ops = compare::BuildLineDiffOps(left_lines, right_lines);
+    std::size_t left_index = 0;
+    std::size_t right_index = 0;
+    std::size_t changed = 0;
+    bool replays = true;
+    for (const compare::DiffOp& op : ops) {
+      if (op.kind == DiffOpKind::Equal) {
+        replays = replays && left_index < left_lines.size() && right_index < right_lines.size() &&
+                  op.text == left_lines[left_index] && op.right_text == right_lines[right_index];
+        ++left_index;
+        ++right_index;
+      } else if (op.kind == DiffOpKind::Delete) {
+        replays = replays && left_index < left_lines.size() && op.text == left_lines[left_index];
+        ++left_index;
+        ++changed;
+      } else {
+        replays = replays && right_index < right_lines.size() && op.text == right_lines[right_index];
+        ++right_index;
+        ++changed;
+      }
+    }
+    Expect(replays && left_index == left_lines.size() && right_index == right_lines.size(),
+           "the ops replay both sides (seed " + std::to_string(seed) + ")");
+    Expect(changed <= 2 * edits, "the script is no longer than the edits made: " + std::to_string(changed) +
+                                     " changed lines for " + std::to_string(edits) + " edits (seed " +
+                                     std::to_string(seed) + ")");
+  }
+}
+
 void TestIdenticalDocumentsProduceNoHunks() {
   for (std::uint64_t seed = 1; seed <= 200; ++seed) {
     Rng rng(seed ^ 0x515151ull);
@@ -338,6 +393,8 @@ void RegisterCompareModelPropertyTests(std::vector<TestCase>& tests) {
           TestCompareModelHoldsUnderIgnoreWhitespace);
   AddTest(tests, "CompareModelProperty/LineDiffOpsReplayBothSides",
           TestLineDiffOpsReplayBothSides);
+  AddTest(tests, "CompareModelProperty/LineDiffOpsStayShortInDocumentsWithNoUniqueLine",
+          TestLineDiffOpsStayShortInDocumentsWithNoUniqueLine);
   AddTest(tests, "CompareModelProperty/IdenticalDocumentsProduceNoHunks",
           TestIdenticalDocumentsProduceNoHunks);
 }
