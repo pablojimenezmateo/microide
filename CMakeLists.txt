@@ -784,6 +784,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/EditorSplitTree.cpp
   src/workspace/TerminalPaneLayout.cpp
   src/workspace/ToolbarLayout.cpp
+  src/workspace/ToolbarTooltip.cpp
   src/workspace/WorkspaceLayout.cpp
   src/workspace/render/OverviewRuler.cpp
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp

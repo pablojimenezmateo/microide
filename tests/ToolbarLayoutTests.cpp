@@ -1,6 +1,8 @@
 #include "TestSupport.h"
 
 #include "workspace/ToolbarLayout.h"
+#include "workspace/ToolbarTooltip.h"
+#include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/UiMetrics.h"
 
 #if MICROIDE_PERF_HARNESS_BUILD
@@ -177,6 +179,31 @@ void TestHitTestingAtTheEdges() {
          "the ⋯ button is its own target, not an item's");
 }
 
+void TestTooltipIsTheCommandLabelAndItsChord() {
+  const std::vector<workspace::ResolvedKeybinding> bindings = workspace::ResolveKeybindings(
+      std::vector<plugin::PluginHost::ContributedKeybinding>{});
+  const workspace::ActionSpec* next = workspace::FindWorkspaceActionSpec(ActionId::CompareNextChange);
+  Expect(next != nullptr, "Next Change is a registered command");
+  const std::string tooltip = workspace::ToolbarTooltipText(ActionId::CompareNextChange, bindings);
+  Expect(tooltip == std::string(next->label) + " · Alt+]",
+         "the Next tooltip reads the registry's label and its bound chord: " + tooltip);
+
+  std::vector<workspace::ResolvedKeybinding> rebound = bindings;
+  for (workspace::ResolvedKeybinding& binding : rebound) {
+    if (binding.action == ActionId::CompareNextChange) {
+      binding.key = SDLK_N;
+      binding.modifiers = SDL_KMOD_CTRL;
+    }
+  }
+  Expect(workspace::ToolbarTooltipText(ActionId::CompareNextChange, rebound) == std::string(next->label) + " · Ctrl+N",
+         "a rebound key shows in the tooltip");
+
+  const workspace::ActionSpec* copy_path = workspace::FindWorkspaceActionSpec(ActionId::CompareCopyPath);
+  Expect(copy_path != nullptr && workspace::ToolbarTooltipText(ActionId::CompareCopyPath, bindings) ==
+                                     std::string(copy_path->label),
+         "an unbound command's tooltip is its label alone, with no dangling separator");
+}
+
 }
 
 void RegisterToolbarLayoutTests(std::vector<TestCase>& tests) {
@@ -187,6 +214,7 @@ void RegisterToolbarLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ToolbarLayout/SameInputsGiveTheSameLayout", TestSameInputsGiveTheSameLayout);
   AddTest(tests, "ToolbarLayout/LayoutAllocatesNothing", TestLayoutAllocatesNothing);
   AddTest(tests, "ToolbarLayout/HitTestingAtTheEdges", TestHitTestingAtTheEdges);
+  AddTest(tests, "ToolbarLayout/TooltipIsTheCommandLabelAndItsChord", TestTooltipIsTheCommandLabelAndItsChord);
 }
 
 }
