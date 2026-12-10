@@ -6,7 +6,6 @@
 
 #include "util/PathMatch.h"
 #include "util/StringUtil.h"
-#include "util/TextFileIO.h"
 #include "workspace/FileUri.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/lsp/LspViewportPositions.h"
@@ -15,10 +14,6 @@
 namespace microide::workspace {
 
 namespace {
-
-constexpr std::uintmax_t kReferenceSnippetWholeReadBytes = 256ull * 1024;
-
-constexpr std::uintmax_t kReferenceSnippetScanBytes = 2ull * 1024 * 1024;
 
 constexpr const char* kDefinitionChannel = "lsp.definition";
 constexpr const char* kDefinitionTitle = "LSP Definition";
@@ -239,18 +234,18 @@ void NavigationAssist::PublishReferences(const std::shared_ptr<Merge>& merge,
   struct RefTarget {
     std::filesystem::path path;
     std::size_t line = 0;
-    ReferenceColumn column;
+    reference_listing::Column column;
   };
   std::vector<RefTarget> lsp_targets;
   lsp_targets.reserve(merge->lsp_locations.size());
   for (const auto& location : merge->lsp_locations) {
-    const std::optional<std::filesystem::path> path = PathFromFileUri(location.uri);
+    std::optional<std::filesystem::path> path = PathFromFileUri(location.uri);
     if (!path.has_value()) {
       continue;
     }
-    lsp_targets.push_back(
-        RefTarget{*path, static_cast<std::size_t>(std::max(location.range.start.line, 0)) + 1,
-                  ReferenceColumn::LspCharacter(location.range.start.character,
+    lsp_targets.push_back(RefTarget{
+        std::move(*path), static_cast<std::size_t>(std::max(location.range.start.line, 0)) + 1,
+        reference_listing::Column::LspCharacter(location.range.start.character,
                                                 merge->lsp_encoding)});
   }
   std::vector<RefTarget> plugin_targets;
@@ -259,35 +254,36 @@ void NavigationAssist::PublishReferences(const std::shared_ptr<Merge>& merge,
     if (location.path.empty()) {
       continue;
     }
-    plugin_targets.push_back(
-        RefTarget{location.path, location.line, ReferenceColumn::PluginByte(location.column)});
+    plugin_targets.push_back(RefTarget{location.path, location.line,
+                                       reference_listing::Column::PluginByte(location.column)});
   }
 
   const auto& primary = merge->sources.lsp_authoritative ? lsp_targets : plugin_targets;
   const auto& secondary = merge->sources.lsp_authoritative ? plugin_targets : lsp_targets;
   const std::vector<RefTarget> merged =
       assist_merge::RankedUnion(primary, secondary, [](const RefTarget& target) {
-        const std::size_t units =
-            target.column.units == ReferenceColumn::Units::LspCodeUnit0Based
-                ? target.column.value + 1
-                : target.column.value;
         return target.path.generic_string() + ":" + std::to_string(target.line) + ":" +
-               std::to_string(units);
+               std::to_string(target.column.DisplayFallback());
       });
 
-  host_.output().Clear("lsp.references");
   if (merged.empty()) {
+    host_.output().Clear("lsp.references");
     host_.output().AppendLine(
         "lsp.references", "LSP References",
         merge->sources.lsp_failed ? "Language server did not respond (no references resolved)"
                                   : "No references found");
     return;
   }
-  std::map<std::filesystem::path, std::vector<std::string>> file_line_cache;
+  reference_listing::Request request;
+  request.root = host_.context().current_project_state.root;
+  request.entries.reserve(merged.size());
   for (std::size_t index = 0; index < merged.size(); ++index) {
-    EmitReferenceEntry("lsp.references", "LSP References", merged[index].path, merged[index].line,
-                       merged[index].column, index + 1 < merged.size(), file_line_cache);
+    request.entries.push_back(ReferenceEntry(merged[index].path, merged[index].line,
+                                             merged[index].column, index + 1 < merged.size()));
   }
+  const std::uint64_t generation = merge->generation;
+  PublishListing("lsp.references", "LSP References", std::move(request),
+                 [this, generation] { return generation == references_generation_; });
 }
 
 bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_message) {
@@ -362,11 +358,9 @@ bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_messa
             finish_empty(incoming ? "No callers found" : "No calls found");
             return;
           }
-          host_.output().Clear(kChannelId);
-          host_.output().AppendLine(
-              kChannelId, title,
-              (incoming ? "Callers of " : "Called by ") + root_label);
-          std::map<std::filesystem::path, std::vector<std::string>> file_line_cache;
+          reference_listing::Request request;
+          request.root = host_.context().current_project_state.root;
+          request.lead.push_back((incoming ? "Callers of " : "Called by ") + root_label);
           for (std::size_t i = 0; i < calls->size(); ++i) {
             const LspClient::CallHierarchyCall& call = (*calls)[i];
             const std::optional<std::filesystem::path> path = PathFromFileUri(call.item.uri);
@@ -377,26 +371,28 @@ bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_messa
             if (!call.item.detail.empty()) {
               header += "  ·  " + call.item.detail;
             }
-            host_.output().AppendLine(kChannelId, title, header);
             const bool last = i + 1 >= calls->size();
+            const std::size_t first_entry = request.entries.size();
             if (incoming && !call.call_ranges.empty()) {
               for (std::size_t r = 0; r < call.call_ranges.size(); ++r) {
                 const LspClient::Range& range = call.call_ranges[r];
-                EmitReferenceEntry(
-                    kChannelId, title, *path,
-                    static_cast<std::size_t>(std::max(range.start.line, 0)) + 1,
-                    ReferenceColumn::LspCharacter(range.start.character, encoding),
-                    !(last && r + 1 >= call.call_ranges.size()), file_line_cache);
+                request.entries.push_back(ReferenceEntry(
+                    *path, static_cast<std::size_t>(std::max(range.start.line, 0)) + 1,
+                    reference_listing::Column::LspCharacter(range.start.character, encoding),
+                    !(last && r + 1 >= call.call_ranges.size())));
               }
-              continue;
+            } else {
+              request.entries.push_back(ReferenceEntry(
+                  *path,
+                  static_cast<std::size_t>(std::max(call.item.selection_range.start.line, 0)) + 1,
+                  reference_listing::Column::LspCharacter(
+                      call.item.selection_range.start.character, encoding),
+                  !last));
             }
-            EmitReferenceEntry(
-                kChannelId, title, *path,
-                static_cast<std::size_t>(std::max(call.item.selection_range.start.line, 0)) + 1,
-                ReferenceColumn::LspCharacter(call.item.selection_range.start.character,
-                                              encoding),
-                !last, file_line_cache);
+            request.entries[first_entry].heading = std::move(header);
           }
+          PublishListing(kChannelId, title, std::move(request),
+                         [this, generation] { return generation == call_hierarchy_generation_; });
         };
         if (incoming) {
           client->RequestIncomingCallsAsync(root.raw, render);
@@ -472,97 +468,45 @@ void NavigationAssist::NavigateToPluginLocation(const plugin::PluginHost::Locati
   });
 }
 
-void NavigationAssist::EmitReferenceEntry(
-    const char* channel_id, const char* channel_title, const std::filesystem::path& path,
-    std::size_t line, ReferenceColumn column, bool append_separator,
-    std::map<std::filesystem::path, std::vector<std::string>>& file_line_cache) const {
-  const std::size_t target_line = line > 0 ? line : 1;
-  const std::size_t first_line = target_line > 1 ? target_line - 1 : 1;
-  const std::size_t last_line = target_line + 1;
-
-  struct SnippetRow {
-    std::size_t number = 0;
-    std::string_view text;
-  };
-  SnippetRow rows[3];
-  std::size_t row_count = 0;
-  const auto push_row = [&](std::size_t number, std::string_view text) {
-    if (row_count < std::size(rows)) {
-      rows[row_count++] = SnippetRow{number, text};
-    }
-  };
-
-  std::vector<std::string> window;
-  const std::filesystem::path normalized_path = path.lexically_normal();
-  if (const editor::TextViewport* viewport = host_.ops().active_editable_viewport();
-      viewport != nullptr && util::SameAsNormalizedPath(viewport->path(), normalized_path)) {
-    const editor::LineSpan lines = viewport->lines();
-    for (std::size_t line_number = first_line;
-         line_number <= last_line && line_number <= lines.size(); ++line_number) {
-      push_row(line_number, lines[line_number - 1]);
-    }
-  } else {
-    const std::vector<std::string>* file_lines = nullptr;
-    const auto cache_it = file_line_cache.find(path);
-    if (cache_it != file_line_cache.end()) {
-      file_lines = &cache_it->second;
-    } else {
-      const util::FileSignature signature = util::StatFileSignature(path);
-      if (signature.exists && !signature.error &&
-          signature.size <= kReferenceSnippetWholeReadBytes) {
-        if (const auto text = util::ReadTextFile(path); text.has_value()) {
-          file_lines = &file_line_cache.emplace(path, util::SplitLines(*text)).first->second;
-        }
-      } else {
-        window = util::ReadFileLineWindow(path, first_line, last_line,
-                                          kReferenceSnippetScanBytes);
-      }
-    }
-    if (file_lines != nullptr) {
-      for (std::size_t line_number = first_line;
-           line_number <= last_line && line_number <= file_lines->size(); ++line_number) {
-        push_row(line_number, (*file_lines)[line_number - 1]);
-      }
-    } else {
-      for (std::size_t i = 0; i < window.size(); ++i) {
-        push_row(first_line + i, window[i]);
-      }
-    }
+reference_listing::Entry NavigationAssist::ReferenceEntry(const std::filesystem::path& path,
+                                                         std::size_t line,
+                                                         reference_listing::Column column,
+                                                         bool separator_after) const {
+  reference_listing::Entry entry{
+      .path = path, .line = line, .column = column, .separator_after = separator_after};
+  const editor::TextViewport* viewport = host_.ops().active_editable_viewport();
+  if (viewport == nullptr || !util::SameAsNormalizedPath(viewport->path(), path.lexically_normal())) {
+    return entry;
   }
-
-  const bool lsp_units = column.units == ReferenceColumn::Units::LspCodeUnit0Based;
-  std::size_t display_column = lsp_units ? column.value + 1 : column.value;
-  for (std::size_t i = 0; i < row_count; ++i) {
-    if (rows[i].number != target_line) {
-      continue;
-    }
-    const std::size_t byte_column =
-        lsp_units ? lsp_encoding::LspCharacterToByteColumn(rows[i].text, column.value,
-                                                           column.encoding)
-                  : std::min(column.value > 0 ? column.value - 1 : 0, rows[i].text.size());
-    display_column = util::Utf8CodepointCount(rows[i].text.substr(0, byte_column)) + 1;
-    break;
+  const editor::LineSpan lines = viewport->lines();
+  entry.snippet_captured = true;
+  entry.captured_first_line = reference_listing::SnippetFirstLine(line);
+  for (std::size_t number = entry.captured_first_line;
+       number <= reference_listing::SnippetLastLine(line) && number <= lines.size(); ++number) {
+    entry.captured_lines.emplace_back(lines[number - 1]);
   }
+  return entry;
+}
 
-  const std::string label =
-      host_.context().current_project_state.root.empty()
-          ? path.generic_string()
-          : RelativePathLabel(host_.context().current_project_state.root, path);
-  host_.output().AppendLine(
-      channel_id, channel_title,
-      label + ":" + std::to_string(line) + ":" + std::to_string(display_column));
-  if (row_count == 0) {
+void NavigationAssist::PublishListing(const char* channel_id, const char* channel_title,
+                                      reference_listing::Request request,
+                                      std::function<bool()> still_current) {
+  auto deliver = [this, channel_id, channel_title,
+                  still_current = std::move(still_current)](std::vector<std::string> lines) {
+    if (!still_current()) {
+      return;
+    }
+    host_.output().Clear(channel_id);
+    for (std::string& line : lines) {
+      host_.output().AppendLine(channel_id, channel_title, std::move(line));
+    }
+    host_.ops().request_frame();
+  };
+  if (port_.render_listing) {
+    port_.render_listing(std::move(request), std::move(deliver));
     return;
   }
-  for (std::size_t i = 0; i < row_count; ++i) {
-    host_.output().AppendLine(
-        channel_id, channel_title,
-        std::string(rows[i].number == target_line ? " > " : "   ") +
-            std::to_string(rows[i].number) + " | " + std::string(rows[i].text));
-  }
-  if (append_separator) {
-    host_.output().AppendLine(channel_id, channel_title, "");
-  }
+  deliver(reference_listing::Render(request));
 }
 
 }

@@ -2,6 +2,7 @@
 
 #include <string_view>
 
+#include "util/MainThreadMailbox.h"
 #include "workspace/assist/AssistHost.h"
 #include "workspace/assist/CodeActionAssist.h"
 #include "workspace/assist/CompletionAssist.h"
@@ -48,12 +49,16 @@ class AssistService {
   RefactorAssist& refactor() { return refactor_; }
   SignatureHelpAssist& signature_help() { return signature_help_; }
 
+  util::MainThreadMailbox& background_results() { return background_results_; }
+  void DrainBackgroundResults() { (void)background_results_.Drain(); }
+
   void AfterTyping(std::string_view typed) {
     completion_.AfterTyping(typed);
     signature_help_.AfterTyping(typed);
   }
 
  private:
+  util::MainThreadMailbox background_results_;
   AssistHost host_;
   CompletionAssist completion_{host_};
   SnippetAssist snippets_{host_};

@@ -975,6 +975,16 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
                         then();
                         return true;
                       },
+                  .render_listing =
+                      [shell](reference_listing::Request request,
+                              std::function<void(std::vector<std::string>)> deliver) {
+                        shell->interactive_background_executor_.Post(
+                            [shell, request = std::move(request), deliver = std::move(deliver)]() mutable {
+                              shell->assist_service_.background_results().Post(
+                                  [lines = reference_listing::Render(request),
+                                   deliver = std::move(deliver)]() mutable { deliver(std::move(lines)); });
+                            });
+                      },
               },
           .signature_help =
               {

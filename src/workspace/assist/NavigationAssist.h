@@ -5,13 +5,13 @@
 #include <filesystem>
 #include <functional>
 #include <utility>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "workspace/assist/AssistHost.h"
 #include "workspace/assist/AssistProviderMerge.h"
+#include "workspace/assist/ReferenceListing.h"
 
 namespace microide::workspace {
 
@@ -22,6 +22,9 @@ class NavigationAssist {
   struct Port {
     std::function<bool(const std::filesystem::path&)> open_file_in_new_tab;
     std::function<bool(const std::filesystem::path&, std::function<void()> then)> open_file_then;
+    std::function<void(reference_listing::Request request,
+                       std::function<void(std::vector<std::string>)> deliver)>
+        render_listing;
   };
 
   explicit NavigationAssist(AssistHost& host) : host_(host) {}
@@ -74,26 +77,12 @@ class NavigationAssist {
   void NavigateToLspLocation(const LspClient::Location& location,
                              lsp_encoding::PositionEncoding encoding);
 
-  struct ReferenceColumn {
-    enum class Units { PluginByte1Based, LspCodeUnit0Based };
-    std::size_t value = 0;
-    Units units = Units::PluginByte1Based;
-    lsp_encoding::PositionEncoding encoding = lsp_encoding::PositionEncoding::Utf8;
-
-    static ReferenceColumn PluginByte(std::size_t column) {
-      return ReferenceColumn{.value = column, .units = Units::PluginByte1Based};
-    }
-    static ReferenceColumn LspCharacter(int character, lsp_encoding::PositionEncoding encoding) {
-      return ReferenceColumn{.value = static_cast<std::size_t>(std::max(0, character)),
-                             .units = Units::LspCodeUnit0Based,
-                             .encoding = encoding};
-    }
-  };
-  void EmitReferenceEntry(const char* channel_id, const char* channel_title,
-                          const std::filesystem::path& path, std::size_t line,
-                          ReferenceColumn column, bool append_separator,
-                          std::map<std::filesystem::path, std::vector<std::string>>&
-                              file_line_cache) const;
+  reference_listing::Entry ReferenceEntry(const std::filesystem::path& path, std::size_t line,
+                                          reference_listing::Column column,
+                                          bool separator_after) const;
+  void PublishListing(const char* channel_id, const char* channel_title,
+                      reference_listing::Request request,
+                      std::function<bool()> still_current);
 
   AssistHost& host_;
   Port port_;

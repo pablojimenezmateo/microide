@@ -759,6 +759,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/assist/CompletionAssist.cpp
   src/workspace/assist/NavigationAssist.cpp
   src/workspace/assist/RefactorAssist.cpp
+  src/workspace/assist/ReferenceListing.cpp
   src/workspace/assist/SignatureHelpAssist.cpp
   src/workspace/assist/SnippetAssist.cpp
   src/workspace/git/CompareTabLoad.cpp

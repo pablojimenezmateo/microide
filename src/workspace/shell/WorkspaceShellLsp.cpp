@@ -40,7 +40,10 @@ std::string DebugConsoleChannelLabel(const std::string& session_label) {
 LspManager& WorkspaceShell::CurrentLspManager() { return lsp_service_.CurrentLspManager(); }
 
 
-void WorkspaceShell::ConsumeLspCallbacks() { lsp_service_.ConsumeLspCallbacks(); }
+void WorkspaceShell::ConsumeLspCallbacks() {
+  lsp_service_.ConsumeLspCallbacks();
+  assist_service_.DrainBackgroundResults();
+}
 
 const LspClient::ReadinessSnapshot& WorkspaceShell::MenuLspReadiness() const {
   const std::uint64_t frame_id = prepared_frame_id_;

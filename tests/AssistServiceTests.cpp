@@ -7,6 +7,7 @@
 #include "editor/CompletionFilter.h"
 #include "editor/TextViewport.h"
 #include "workspace/assist/AssistProviderMerge.h"
+#include "workspace/assist/ReferenceListing.h"
 #include "workspace/services/AssistService.h"
 
 namespace microide::tests {
@@ -15,6 +16,7 @@ using microide::editor::TextViewport;
 using microide::workspace::CodeActionAssist;
 namespace assist = microide::workspace::assist;
 namespace assist_merge = microide::workspace::assist_merge;
+namespace reference_listing = microide::workspace::reference_listing;
 
 namespace {
 
@@ -224,6 +226,54 @@ void RegisterAssistServiceTests(std::vector<TestCase>& tests) {
                      }
                    }});
 
+  tests.push_back({"AssistService/ReferenceListingReadsEachFileOnceWithEverySnippet", [] {
+                     TemporaryDirectory temp;
+                     const std::filesystem::path big = temp.path() / "big.txt";
+                     std::string text;
+                     for (int i = 1; i <= 40000; ++i) {
+                       text += "line " + std::to_string(i) + "\n";
+                     }
+                     WriteFile(big, text);
+                     reference_listing::Request request;
+                     request.root = temp.path();
+                     request.lead.push_back("lead");
+                     request.entries.push_back(reference_listing::Entry{
+                         .heading = "head",
+                         .path = big,
+                         .line = 30000,
+                         .column = reference_listing::Column::PluginByte(3),
+                         .separator_after = true});
+                     request.entries.push_back(reference_listing::Entry{
+                         .path = big,
+                         .line = 1,
+                         .column = reference_listing::Column::LspCharacter(
+                             0, microide::workspace::lsp_encoding::PositionEncoding::Utf16)});
+                     const std::vector<std::string> lines = reference_listing::Render(request);
+                     const std::vector<std::string> expected = {
+                         "lead", "head", "big.txt:30000:3", "   29999 | line 29999",
+                         " > 30000 | line 30000", "   30001 | line 30001", "",
+                         "big.txt:1:1", " > 1 | line 1", "   2 | line 2"};
+                     Expect(lines == expected,
+                            "two references far apart in one big file both get their snippet");
+                   }});
+
+  tests.push_back({"AssistService/ReferenceListingPrefersCapturedBufferLines", [] {
+                     TemporaryDirectory temp;
+                     const std::filesystem::path file = temp.path() / "a.txt";
+                     WriteFile(file, "disk one\ndisk two\n");
+                     reference_listing::Request request;
+                     request.entries.push_back(reference_listing::Entry{
+                         .path = file,
+                         .line = 1,
+                         .column = reference_listing::Column::PluginByte(1),
+                         .snippet_captured = true,
+                         .captured_first_line = 1,
+                         .captured_lines = {"buffer one", "buffer two"}});
+                     const std::vector<std::string> lines = reference_listing::Render(request);
+                     Expect(lines.size() == 3 && lines[1] == " > 1 | buffer one" &&
+                                lines[2] == "   2 | buffer two",
+                            "an open buffer's unsaved text is listed, not the file on disk");
+                   }});
 }
 
 }

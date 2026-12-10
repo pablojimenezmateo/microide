@@ -4362,10 +4362,19 @@ return ide.plugin({
 
   WorkspaceShellTestAccess::OpenFile(shell, md_file);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 4);
+  const auto channel_has = [&shell](std::string_view text) {
+    const auto* entries = WorkspaceShellTestAccess::OutputChannelEntries(shell, "lsp.callHierarchy");
+    return entries != nullptr && std::find(entries->begin(), entries->end(), text) != entries->end();
+  };
+  const auto wait_for_line = [&](std::string_view text) {
+    return WaitUntil([&] { return channel_has(text); }, std::chrono::seconds(3),
+                     std::chrono::milliseconds(1),
+                     [&shell] { WorkspaceShellTestAccess::ConsumeLspCallbacks(shell); });
+  };
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "call-hierarchy"),
          "call-hierarchy should execute");
-  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
-  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  Expect(wait_for_line("Callers of target  ·  fn target()"),
+         "the incoming listing lands after its snippets are read off the main thread");
 
   Expect(calls_saw_incoming, "the bare command defaults to incoming calls");
   Expect(calls_saw_item["data"].AsInt(0) == 11,
@@ -4387,8 +4396,8 @@ return ide.plugin({
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 4);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "call-hierarchy outgoing"),
          "call-hierarchy outgoing should execute");
-  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
-  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  Expect(wait_for_line("Called by target  ·  fn target()"),
+         "the outgoing listing lands after its snippets are read off the main thread");
   Expect(!calls_saw_incoming, "the `outgoing` argument selects the other direction");
   const auto* outgoing = WorkspaceShellTestAccess::OutputChannelEntries(shell, "lsp.callHierarchy");
   Expect(outgoing != nullptr &&
