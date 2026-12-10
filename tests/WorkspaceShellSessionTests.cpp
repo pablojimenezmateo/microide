@@ -1779,7 +1779,7 @@ void TestWorkspaceShellSessionSaveOmitsOverBudgetDirtySnapshot() {
          "an over-budget dirty tab restores clean (path-only, no persisted snapshot)");
 }
 
-void TestWorkspaceShellRestoreSessionCapsTabCount() {
+void TestWorkspaceShellRestoreSessionKeepsEveryTabItCouldOpen() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::size_t tab_count = 205;
@@ -1803,20 +1803,25 @@ void TestWorkspaceShellRestoreSessionCapsTabCount() {
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::OpenFile(shell, files.front());
   for (std::size_t i = 1; i < files.size(); ++i) {
-    Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, files[i]),
-           "tab-cap fixture should open each tab");
+    Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, files[i]), "the fixture opens each tab");
   }
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "the last tab takes unsaved text");
+  WorkspaceShellTestAccess::ActivateTab(shell, 0);
   WorkspaceShellTestAccess::SaveSessionState(shell);
 
   WorkspaceShell restored;
   WorkspaceShellTestAccess::SetProjectRoot(restored, root);
-  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored),
-         "restore should succeed for an oversized session");
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
   const std::size_t restored_tabs = WorkspaceShellTestAccess::OpenTabs(restored).size();
-  Expect(restored_tabs <= 201,
-         "restore rebuilds at most the per-group cap (+ the active tab)");
-  Expect(restored_tabs < tab_count,
-         "an oversized session restores fewer tabs than were saved (cap engaged)");
+  Expect(restored_tabs == tab_count, [&] {
+    return "a group of " + std::to_string(tab_count) + " tabs, within what a group may open, comes back whole, not " +
+           std::to_string(restored_tabs) + " (soak e22c2d3c0807)";
+  });
+  WorkspaceShellTestAccess::ActivateTab(restored, restored_tabs - 1);
+  const auto& last = WorkspaceShellTestAccess::ActiveEditor(restored);
+  Expect(last.dirty() && last.lines()[0] == "unsaved x", [&] {
+    return "the last tab's unsaved text comes back, not '" + last.lines()[0] + "'";
+  });
 }
 
 void TestWorkspaceShellRestoreSessionPreservesIndependentScrollPosition() {
@@ -4587,8 +4592,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMoveMergeSelectionInvalidatesConflictBand);
   AddTest(tests, "WorkspaceShell/SessionSaveOmitsOverBudgetDirtySnapshot",
           TestWorkspaceShellSessionSaveOmitsOverBudgetDirtySnapshot);
-  AddTest(tests, "WorkspaceShell/RestoreSessionCapsTabCount",
-          TestWorkspaceShellRestoreSessionCapsTabCount);
+  AddTest(tests, "WorkspaceShell/RestoreSessionKeepsEveryTabItCouldOpen",
+          TestWorkspaceShellRestoreSessionKeepsEveryTabItCouldOpen);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesMergeNavigationState",
           TestWorkspaceShellRestoreSessionPreservesMergeNavigationState);
   AddTest(tests, "WorkspaceShell/RestoreSessionRoundTripsMultiHunkMergeChoices",

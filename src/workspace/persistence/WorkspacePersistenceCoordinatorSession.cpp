@@ -490,11 +490,10 @@ void PersistenceCoordinator::RestoreEditorGroups(
     }
     EditorGroup group;
     std::size_t restored_active = 0;
-    constexpr std::size_t kMaxRestoredTabsPerGroup = 200;
     for (std::size_t i = 0; i < persisted_group.tabs.size(); ++i) {
       const PersistedEditorTabState& persisted_tab = persisted_group.tabs[i];
       const bool is_active = i == persisted_group.active_tab_index;
-      if (group.open_tabs.size() >= kMaxRestoredTabsPerGroup && !is_active) {
+      if (group.open_tabs.size() >= kMaxOpenTabsPerGroup && !is_active && !persisted_tab.dirty_snapshot) {
         continue;
       }
       const bool should_eager_hydrate = is_active || persisted_tab.dirty_snapshot;
