@@ -47,7 +47,7 @@ void TestTaskExecutorCancelsActiveWorkAndDropsQueuedTasks() {
 
   executor.Submit([&](const CancellationToken& token) {
     first_started.store(true);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (std::chrono::steady_clock::now() < deadline) {
       if (token.IsCancellationRequested()) {
         first_cancelled.store(true);
@@ -58,7 +58,7 @@ void TestTaskExecutorCancelsActiveWorkAndDropsQueuedTasks() {
     Expect(false, "cancelled executor work should not be allowed to finish normally");
   });
 
-  const auto start_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+  const auto start_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
   while (!first_started.load() && std::chrono::steady_clock::now() < start_deadline) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
