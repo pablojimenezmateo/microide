@@ -136,6 +136,7 @@ def flow_big_repo(app: q.App) -> None:
     clone = app.work / "big-repo"
     subprocess.run(["git", "clone", "-q", "--shared", str(REPO), str(clone)], check=True)
     app.send("project-open", str(clone))
+    app.send("sidebar-show", "tree")
     _timed(app, lambda: any(e["name"] == "row:tree/src" for e in app.elements("row")), 3.0,
            "the tree to list the big project")
     app.send("focus", "editor")
