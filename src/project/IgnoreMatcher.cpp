@@ -45,7 +45,7 @@ std::shared_ptr<IgnoreMatcher> IgnoreMatcher::MakeChild(
 std::shared_ptr<const IgnoreMatcher> IgnoreMatcher::ForDirectory(
     const std::shared_ptr<const IgnoreMatcher>& parent, const std::filesystem::path& directory) {
   std::shared_ptr<IgnoreMatcher> child = MakeChild(parent);
-  child->LoadIgnoreFile(directory / ".gitignore");
+  child->LoadIgnoreFile(directory / kIgnoreFileName);
   if (child->rules_.empty()) {
     return parent;
   }
@@ -61,7 +61,7 @@ bool IgnoreMatcher::SetRoot(const std::filesystem::path& root) {
 
   root_ = absolute_root.lexically_normal();
   rules_.clear();
-  LoadIgnoreFile(root_ / ".gitignore");
+  LoadIgnoreFile(root_ / kIgnoreFileName);
   return true;
 }
 

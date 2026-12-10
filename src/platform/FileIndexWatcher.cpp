@@ -559,13 +559,13 @@ struct FileIndexWatcher::Impl {
         warned_fallback = true;
         util::Log("FileIndexWatcher: inotify watch limit exhausted; tracking partial tree only");
       }
+      if (callback) {
+        callback(std::move(initial));
+      }
       worker = std::thread([this]() {
         util::NameCurrentThread("index-watch");
         WorkerMain();
       });
-      if (callback) {
-        callback(std::move(initial));
-      }
       setup_done.store(true, std::memory_order_release);
     });
     return true;
@@ -577,6 +577,7 @@ struct FileIndexWatcher::Impl {
 
     std::vector<IndexUpdateBatch::Change> changes;
     bool overflow_detected = false;
+    bool ignore_rules_changed = false;
     bool structure_changed = false;
     project::ProjectTraversalFilter filter;
     std::vector<std::filesystem::path> pending_files;
@@ -607,8 +608,8 @@ struct FileIndexWatcher::Impl {
 
       DrainCycle cycle(root, exclude_globs);
       DrainInotifyEvents(cycle);
-      if (cycle.overflow_detected) {
-        ResyncAfterOverflow();
+      if (cycle.overflow_detected || cycle.ignore_rules_changed) {
+        ResyncTree();
         continue;
       }
       if ((!cycle.changes.empty() || cycle.structure_changed) && callback) {
@@ -673,6 +674,9 @@ struct FileIndexWatcher::Impl {
                         DrainCycle& cycle) {
     const bool is_dir = (ev.mask & IN_ISDIR) != 0;
     if (!is_dir) {
+      if (abs_path.filename() == project::kIgnoreFileName) {
+        cycle.ignore_rules_changed = true;
+      }
       const bool removed = (ev.mask & (IN_DELETE | IN_MOVED_FROM | IN_DELETE_SELF | IN_MOVE_SELF)) != 0;
       const auto [slot, inserted] = cycle.pending_removed.try_emplace(abs_path.native(), removed);
       if (inserted) {
@@ -773,14 +777,27 @@ struct FileIndexWatcher::Impl {
     cycle.pending_removed.clear();
   }
 
-  void ResyncAfterOverflow() {
+  void ResyncTree() {
     project::ProjectTraversalFilter recovery_filter(root, exclude_globs);
     IndexUpdateBatch resync;
     resync.is_initial = true;
     resync.tree_structure_changed = true;
     WalkSubtree(root, &recovery_filter, &resync.changes, &resync.truncated);
+    DropWatchesTheFilterSkips(recovery_filter);
     if (callback) {
       callback(std::move(resync));
+    }
+  }
+
+  void DropWatchesTheFilterSkips(project::ProjectTraversalFilter& filter) {
+    for (auto watch = wd_to_path.begin(); watch != wd_to_path.end();) {
+      if (watch->second != root && ShouldSkipWatchedDirectory(watch->second, &filter)) {
+        inotify_rm_watch(inotify_fd, watch->first);
+        rebound_watches.erase(watch->first);
+        watch = wd_to_path.erase(watch);
+      } else {
+        ++watch;
+      }
     }
   }
 
@@ -801,51 +818,8 @@ FileIndexWatcher::~FileIndexWatcher() {
   Unwatch();
 }
 
-struct FileIndexWatcher::DispatchState {
-  std::mutex mutex;
-  bool initial_applied = false;
-  std::vector<IndexUpdateBatch> pending;
-  std::size_t pending_change_count = 0;
-  bool pending_overflow = false;
-  static constexpr std::size_t kMaxPendingChanges = 200000;
-  static constexpr std::size_t kMaxPendingBatches = 4096;
-};
-
 void FileIndexWatcher::SetCallback(Callback callback) {
-  auto state = std::make_shared<DispatchState>();
-  dispatch_state_ = state;
-  impl_->callback = [client = std::move(callback), state](IndexUpdateBatch batch) {
-    const bool is_initial = batch.is_initial;
-    std::lock_guard<std::mutex> lock(state->mutex);
-    if (!is_initial && !state->initial_applied) {
-      if (state->pending_overflow ||
-          state->pending.size() >= DispatchState::kMaxPendingBatches ||
-          state->pending_change_count + batch.changes.size() >
-              DispatchState::kMaxPendingChanges) {
-        state->pending_overflow = true;
-        return;
-      }
-      state->pending_change_count += batch.changes.size();
-      state->pending.push_back(std::move(batch));
-      return;
-    }
-    if (is_initial) {
-      state->initial_applied = true;
-    }
-    if (client) {
-      client(std::move(batch));
-    }
-    if (is_initial && !state->pending.empty()) {
-      if (client) {
-        for (IndexUpdateBatch& pending : state->pending) {
-          client(std::move(pending));
-        }
-      }
-      state->pending.clear();
-      state->pending_change_count = 0;
-      state->pending_overflow = false;
-    }
-  };
+  impl_->callback = std::move(callback);
 }
 
 void FileIndexWatcher::SetExcludeGlobs(std::vector<std::string> globs) {
@@ -879,13 +853,6 @@ bool FileIndexWatcher::Watch(const std::filesystem::path& root_path) {
     return false;
   }
   impl_->root = util::NormalizedPath(absolute_root);
-  if (dispatch_state_) {
-    std::lock_guard<std::mutex> lock(dispatch_state_->mutex);
-    dispatch_state_->initial_applied = false;
-    dispatch_state_->pending.clear();
-    dispatch_state_->pending_change_count = 0;
-    dispatch_state_->pending_overflow = false;
-  }
 
   if (!impl_->force_poll) {
     if (impl_->StartNative()) {
@@ -920,13 +887,6 @@ void FileIndexWatcher::Unwatch() {
   }
   impl_->is_native.store(false, std::memory_order_release);
   impl_->root.clear();
-  if (dispatch_state_) {
-    std::lock_guard<std::mutex> lock(dispatch_state_->mutex);
-    dispatch_state_->initial_applied = true;
-    dispatch_state_->pending.clear();
-    dispatch_state_->pending_change_count = 0;
-    dispatch_state_->pending_overflow = false;
-  }
 }
 
 bool FileIndexWatcher::IsNative() const {

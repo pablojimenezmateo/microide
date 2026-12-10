@@ -8,6 +8,8 @@
 
 namespace microide::project {
 
+inline constexpr std::string_view kIgnoreFileName = ".gitignore";
+
 class IgnoreMatcher {
  public:
   static std::shared_ptr<IgnoreMatcher> MakeChild(

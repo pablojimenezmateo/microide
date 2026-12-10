@@ -65,8 +65,6 @@ class FileIndexWatcher {
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
-  struct DispatchState;
-  std::shared_ptr<DispatchState> dispatch_state_;
   std::unique_ptr<OpenFileWatcher> open_files_;
 };
 

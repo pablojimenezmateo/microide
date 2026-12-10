@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <thread>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -467,6 +468,35 @@ void TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes() {
          "the change to the polled file is reported");
 }
 
+
+void TestWorkspaceWatchAGitignoreEditAsksForARelist() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  WriteFile(root / ".gitignore", "*.log\n");
+  WriteFile(root / "src/a.c", "a");
+
+  std::mutex mutex;
+  bool relist = false;
+  server::WorkspaceWatch watch(root,
+                               server::WorkspaceWatch::Options{.quiet = std::chrono::milliseconds(10),
+                                                               .max_delay = std::chrono::milliseconds(50)},
+                               [&](WorkspaceTree::Changes changes) {
+                                 std::lock_guard lock(mutex);
+                                 relist = relist || changes.full ||
+                                          std::find(changes.touched.begin(), changes.touched.end(),
+                                                    ".gitignore") != changes.touched.end();
+                               });
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  WriteFile(root / ".gitignore", "*.tmp\n");
+  Expect(WaitUntil(
+             [&] {
+               std::lock_guard lock(mutex);
+               return relist;
+             },
+             std::chrono::seconds(10), std::chrono::milliseconds(10)),
+         "a .gitignore edit reaches the tree as a change that relists it");
+}
+
 }
 
 void TestWorkspaceTreeRelistsWhenOnlyTheIndexMoved() {
@@ -535,6 +565,8 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceTree/AdmitsASubmoduleCheckedOutAfterItWasListed",
           TestWorkspaceTreeAdmitsASubmoduleCheckedOutAfterItWasListed);
   AddTest(tests, "WorkspaceTree/RelistsWhenOnlyTheIndexMoved", TestWorkspaceTreeRelistsWhenOnlyTheIndexMoved);
+  AddTest(tests, "WorkspaceWatch/AGitignoreEditAsksForARelist",
+          TestWorkspaceWatchAGitignoreEditAsksForARelist);
   AddTest(tests, "WorkspaceWatch/PollsTrackedFilesItsFilterPrunes",
           TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes);
 }

@@ -696,6 +696,44 @@ void TestFileIndexWatcherIgnoresChangesInsideGitignoredDirectory() {
   watcher.Unwatch();
 }
 
+void TestFileIndexWatcherAGitignoreEditRefiltersTheIndex() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "watch_gitignore_edit";
+  WriteFile(root / ".gitignore", "ignored/\n");
+  WriteFile(root / "ignored" / "old.txt", "old\n");
+  WriteFile(root / "visible.txt", "visible\n");
+
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::vector<IndexUpdateBatch> batches;
+  FileIndexWatcher watcher;
+  watcher.SetCallback([&](IndexUpdateBatch batch) {
+    std::lock_guard lock(mutex);
+    batches.push_back(std::move(batch));
+    cv.notify_all();
+  });
+  Expect(watcher.Watch(root), "Watch should succeed");
+  const auto seen = [&](const auto& pred) {
+    return WaitFor(mutex, cv, [&] { return std::any_of(batches.begin(), batches.end(), pred); },
+                   std::chrono::milliseconds(3000));
+  };
+  Expect(seen([](const IndexUpdateBatch& b) { return b.is_initial; }), "the initial batch arrives");
+
+  WriteFile(root / ".gitignore", "visible.txt\n");
+  Expect(seen([](const IndexUpdateBatch& b) {
+           return b.is_initial && b.tree_structure_changed && BatchContainsPath(b, "ignored/old.txt") &&
+                  !BatchContainsPath(b, "visible.txt");
+         }),
+         "a .gitignore edit re-lists the project under its new rules: ignored/old.txt is in, "
+         "visible.txt is out");
+
+  WriteFile(root / "ignored" / "new.txt", "new\n");
+  Expect(seen([](const IndexUpdateBatch& b) { return !b.is_initial && BatchContainsPath(b, "ignored/new.txt"); }),
+         "a directory the edit stopped ignoring is watched: a file made in it is reported");
+
+  watcher.Unwatch();
+}
+
 void TestFileIndexWatcherWatchReturnsPromptly() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "wide_tree";
@@ -927,88 +965,53 @@ void TestFileIndexWatcherInitialBatchRespectsEntryBudget() {
 
 }
 
-void TestFileIndexWatcherBuffersIncrementalsUntilInitialBatch() {
-  FileIndexWatcher watcher;
-  std::vector<IndexUpdateBatch> received;
-  watcher.SetCallback([&](IndexUpdateBatch batch) { received.push_back(std::move(batch)); });
-
-  const auto make_incremental = [](const std::filesystem::path& rel,
-                                   IndexUpdateBatch::Kind kind) {
-    IndexUpdateBatch batch;
-    batch.is_initial = false;
-    IndexUpdateBatch::Change change;
-    change.kind = kind;
-    change.entry.relative_path = rel;
-    batch.changes.push_back(std::move(change));
-    return batch;
-  };
-  IndexUpdateBatch initial;
-  initial.is_initial = true;
-  IndexUpdateBatch::Change baseline;
-  baseline.kind = IndexUpdateBatch::Kind::CreatedOrModified;
-  baseline.entry.relative_path = "existing.cpp";
-  initial.changes.push_back(std::move(baseline));
-
-  watcher.DispatchBatchForTesting(
-      make_incremental("created_during_scan.cpp", IndexUpdateBatch::Kind::CreatedOrModified));
-  Expect(received.empty(), "an incremental before the initial batch is buffered, not delivered");
-
-  watcher.DispatchBatchForTesting(std::move(initial));
-  Expect(received.size() == 2, "the initial batch and the buffered incremental are both delivered");
-  Expect(received[0].is_initial, "the initial (wholesale-replace) batch is delivered first");
-  Expect(!received[1].is_initial &&
-             BatchContainsPath(received[1], "created_during_scan.cpp"),
-         "the buffered incremental replays AFTER the initial batch, preserving the created file");
-
-  watcher.DispatchBatchForTesting(
-      make_incremental("later.cpp", IndexUpdateBatch::Kind::CreatedOrModified));
-  Expect(received.size() == 3 && BatchContainsPath(received[2], "later.cpp"),
-         "incrementals after the initial batch are delivered immediately");
-}
-
-void TestFileIndexWatcherBoundsPreInitialBatchFlood() {
-  FileIndexWatcher watcher;
-  std::vector<IndexUpdateBatch> received;
-  watcher.SetCallback([&](IndexUpdateBatch batch) { received.push_back(std::move(batch)); });
-
-  const auto make_incremental = [](const std::filesystem::path& rel) {
-    IndexUpdateBatch batch;
-    batch.is_initial = false;
-    IndexUpdateBatch::Change change;
-    change.kind = IndexUpdateBatch::Kind::CreatedOrModified;
-    change.entry.relative_path = rel;
-    batch.changes.push_back(std::move(change));
-    return batch;
-  };
-
-  const std::size_t flood = 5000;
-  for (std::size_t i = 0; i < flood; ++i) {
-    watcher.DispatchBatchForTesting(make_incremental("f" + std::to_string(i) + ".cpp"));
-  }
-  Expect(received.empty(), "pre-initial incrementals are buffered, not delivered");
-
-  IndexUpdateBatch initial;
-  initial.is_initial = true;
-  watcher.DispatchBatchForTesting(std::move(initial));
-
-  Expect(!received.empty() && received.front().is_initial,
-         "the initial batch is delivered first");
-  Expect(received.size() < flood + 1,
-         "the pre-initial buffer must drop batches past its budget rather than replay all");
-  bool has_first = false;
-  for (const IndexUpdateBatch& batch : received) {
-    if (BatchContainsPath(batch, "f0.cpp")) {
-      has_first = true;
+void TestFileIndexWatcherTheStartupListingComesBeforeEveryLaterBatch() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "watch_listing_order";
+  for (int dir = 0; dir < 40; ++dir) {
+    for (int file = 0; file < 100; ++file) {
+      WriteFile(root / ("d" + std::to_string(dir)) / ("f" + std::to_string(file) + ".txt"), "x\n");
     }
   }
-  Expect(has_first, "the earliest buffered delta survives (newest are dropped on overflow)");
+  WriteFile(root / "skipped.log", "log\n");
+
+  std::mutex mutex;
+  std::condition_variable cv;
+  std::vector<IndexUpdateBatch> batches;
+  std::atomic<bool> listed{false};
+  bool startup_recorded = false;
+  FileIndexWatcher watcher;
+  watcher.SetCallback([&](IndexUpdateBatch batch) {
+    const bool startup = batch.is_initial && !listed.exchange(true);
+    if (startup) {
+      WriteFile(root / ".gitignore", "*.log\n");
+      std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    }
+    std::lock_guard lock(mutex);
+    batches.push_back(std::move(batch));
+    startup_recorded = startup_recorded || startup;
+    cv.notify_all();
+  });
+  Expect(watcher.Watch(root), "Watch should succeed");
+
+  const auto settled_listing_skips_the_log = [&] {
+    const auto last_listing = std::find_if(batches.rbegin(), batches.rend(),
+                                           [](const IndexUpdateBatch& b) { return b.is_initial; });
+    return last_listing != batches.rend() && BatchContainsPath(*last_listing, "d0/f0.txt") &&
+           !BatchContainsPath(*last_listing, "skipped.log");
+  };
+  Expect(WaitFor(mutex, cv, [&] { return startup_recorded && settled_listing_skips_the_log(); },
+                 std::chrono::milliseconds(5000)),
+         "the listing delivered last follows the .gitignore written while the startup listing was "
+         "being delivered: no older listing arrives after it");
+  std::lock_guard lock(mutex);
+  Expect(batches.front().is_initial && BatchContainsPath(batches.front(), "skipped.log"),
+         "the startup listing is delivered before anything else");
 }
 
 void RegisterFileIndexWatcherTests(std::vector<TestCase>& tests) {
-  AddTest(tests, "FileIndexWatcher/BuffersIncrementalsUntilInitialBatch",
-          TestFileIndexWatcherBuffersIncrementalsUntilInitialBatch);
-  AddTest(tests, "FileIndexWatcher/BoundsPreInitialBatchFlood",
-          TestFileIndexWatcherBoundsPreInitialBatchFlood);
+  AddTest(tests, "FileIndexWatcher/TheStartupListingComesBeforeEveryLaterBatch",
+          TestFileIndexWatcherTheStartupListingComesBeforeEveryLaterBatch);
   AddTest(tests, "FileIndexWatcher/BatchesReplayToTheTree", TestFileIndexWatcherBatchesReplayToTheTree);
   AddTest(tests, "FileIndexWatcher/LateDeleteSelfSparesTheDirectoryNowAtThePath",
           TestFileIndexWatcherLateDeleteSelfSparesTheDirectoryNowAtThePath);
@@ -1030,6 +1033,8 @@ void RegisterFileIndexWatcherTests(std::vector<TestCase>& tests) {
           TestFileIndexWatcherSkipsGitignoredDirectoriesInInitialBatch);
   AddTest(tests, "FileIndexWatcher/IgnoresChangesInsideGitignoredDirectory",
           TestFileIndexWatcherIgnoresChangesInsideGitignoredDirectory);
+  AddTest(tests, "FileIndexWatcher/AGitignoreEditRefiltersTheIndex",
+          TestFileIndexWatcherAGitignoreEditRefiltersTheIndex);
   AddTest(tests, "FileIndexWatcher/WatchReturnsPromptly",
           TestFileIndexWatcherWatchReturnsPromptly);
   AddTest(tests, "FileIndexWatcher/UnwatchDuringBootstrapIsSafe",

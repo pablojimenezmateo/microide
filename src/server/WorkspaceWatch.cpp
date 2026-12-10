@@ -31,19 +31,23 @@ WorkspaceWatch::~WorkspaceWatch() {
 }
 
 void WorkspaceWatch::OnBatch(platform::IndexUpdateBatch batch) {
-  if (batch.is_initial) {
-    return;
-  }
   {
     std::lock_guard lock(mutex_);
-    for (const platform::IndexUpdateBatch::Change& change : batch.changes) {
-      std::string path = change.entry.relative_path.generic_string();
-      if (change.kind == platform::IndexUpdateBatch::Kind::Deleted && change.recursive) {
-        pending_.deleted_directories.push_back(path);
+    if (batch.is_initial) {
+      if (!std::exchange(listed_, true)) {
+        return;
       }
-      pending_.touched.push_back(std::move(path));
+      pending_.full = true;
+    } else {
+      for (const platform::IndexUpdateBatch::Change& change : batch.changes) {
+        std::string path = change.entry.relative_path.generic_string();
+        if (change.kind == platform::IndexUpdateBatch::Kind::Deleted && change.recursive) {
+          pending_.deleted_directories.push_back(path);
+        }
+        pending_.touched.push_back(std::move(path));
+      }
+      pending_.full = pending_.full || batch.tree_structure_changed || batch.truncated;
     }
-    pending_.full = pending_.full || batch.tree_structure_changed || batch.truncated;
     has_pending_ = true;
   }
   cv_.notify_all();

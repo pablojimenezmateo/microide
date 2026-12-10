@@ -585,7 +585,7 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
   std::lock_guard lock(mutex_);
   const auto changes_membership_rules = [](const std::string& path) {
     const std::string_view name = std::string_view(path).substr(path.rfind('/') + 1);
-    return name == ".gitignore" || path == ".git/info/exclude" || path.rfind(".git/", 0) == 0;
+    return name == project::kIgnoreFileName || path == ".git/info/exclude" || path.rfind(".git/", 0) == 0;
   };
   if (!built_ || changes.full ||
       std::any_of(changes.touched.begin(), changes.touched.end(), changes_membership_rules)) {
