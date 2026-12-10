@@ -82,7 +82,7 @@ class RecheckVerdictTests(unittest.TestCase):
 
     def _run(self, rate: float, ran: int = 3):
         out = mock.Mock(stdout=json.dumps({"rate": rate, "ran": ran}) + "\n")
-        with mock.patch.object(self.soak.subprocess, "run", return_value=out):
+        with mock.patch.object(self.soak, "run_replays", return_value=out):
             self.soak.verify_one("abc123abc123", self.state, lambda _m: None)
         return self.soak.ledger().entries()["abc123abc123"]
 

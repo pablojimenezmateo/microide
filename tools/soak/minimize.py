@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import signal
 import sys
 import tempfile
 import time
@@ -439,7 +440,15 @@ def pin_binaries(binary: Path, scratch: Path) -> Path:
     return app_bundle.copy_bundle(binary, scratch)
 
 
+def exit_on_sigterm() -> None:
+    """A SIGTERM ends the process through its finally blocks, which remove the
+    scratch: a timeout's kill skipped them and left the app bundle and every
+    test's directory behind, 1.5 GB a verify (soak.run_replays)."""
+    signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
+
+
 def main() -> int:
+    exit_on_sigterm()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("replay", type=Path)
     parser.add_argument("--signature", required=True,

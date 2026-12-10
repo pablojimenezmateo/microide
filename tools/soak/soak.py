@@ -1915,10 +1915,11 @@ def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None,
     minimize = [sys.executable, str(driver_root(state) / "tools" / "soak" / "minimize.py"), str(replay),
                 "--signature", sig, "--binary", binary, "--out", str(bundle)]
     runs = runs or check_runs(meta["finding"])
-    result = subprocess.run(["nice", "-n", "19", *minimize, "--check-only", "--runs", str(runs), "--jobs", str(jobs)],
-                            capture_output=True, text=True, env=env, timeout=5400)
+    result = run_replays(["nice", "-n", "19", *minimize, "--check-only", "--runs", str(runs), "--jobs", str(jobs)],
+                         timeout=5400, env=env)
+    stdout, stderr = (result.stdout, result.stderr) if result else ("", "it timed out")
     report: dict[str, Any] = {}
-    for line in result.stdout.splitlines():
+    for line in stdout.splitlines():
         if line.startswith("{"):
             with contextlib.suppress(ValueError):
                 report = json.loads(line)
@@ -1927,7 +1928,7 @@ def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None,
     deterministic = rate >= 2 / 3
     if not report:
         # The check itself died (a timeout, a broken driver): no replay ran.
-        report = {"ran": 0, "errors": [f"the check printed no result: {(result.stderr or result.stdout)[-200:]}"]}
+        report = {"ran": 0, "errors": [f"the check printed no result: {(stderr or stdout)[-200:]}"]}
     ledger().append(sig, "checked", rate=rate, runs=runs, deterministic=deterministic, actions=actions,
                     paced=paced, on=checked_on, **{key: report[key] for key in CHECK_REPORT_FIELDS if key in report})
     log(f"  checked {sig}: {round(rate * report.get('ran', runs))} of {report.get('ran', runs)} replays"
@@ -1945,10 +1946,10 @@ def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None,
         # Bounded, and preempted by a pause: a minimize ran for hours (its budget
         # started after its first replays) and `pause` waited for it, so lanes and
         # timing slots waited too. Stopped, it keeps the smallest replay it found.
-        result = subprocess.run(["nice", "-n", "19", *minimize, "--jobs", "4",
-                                 "--time-budget", str(MINIMIZE_BUDGET_S), "--stop-file", str(PAUSE)],
-                                capture_output=True, text=True, env=env, timeout=MINIMIZE_BUDGET_S + 900)
-        for line in result.stdout.splitlines():
+        result = run_replays(["nice", "-n", "19", *minimize, "--jobs", "4",
+                              "--time-budget", str(MINIMIZE_BUDGET_S), "--stop-file", str(PAUSE)],
+                             timeout=MINIMIZE_BUDGET_S + 900, env=env)
+        for line in (result.stdout if result else "").splitlines():
             if not line.startswith("{"):
                 continue
             with contextlib.suppress(ValueError):
@@ -2023,6 +2024,8 @@ def fixes_to_verify(state: dict[str, Any]):
         return
     for entry in ledger().entries().values():
         if entry.status != "fixed" or not entry.fix_commit or not entry.replay_reproduces:
+            continue
+        if entry.rechecked_on == good["sha"]:
             continue
         if has_commit(entry.fix_commit, good["sha"]):
             yield entry, good
@@ -2146,17 +2149,47 @@ def recheck_open(state: dict[str, Any], log) -> None:
         log(f"  queued {entry.sig} to re-check on the new build")
 
 
+REPLAY_TIMEOUT_SECONDS = 3600
+REPLAY_STOP_GRACE_SECONDS = 120
+
+
+def run_replays(command: list[str], timeout: float = REPLAY_TIMEOUT_SECONDS,
+                grace: float = REPLAY_STOP_GRACE_SECONDS,
+                env: dict[str, str] | None = None) -> subprocess.CompletedProcess | None:
+    """Runs a minimize.py replay check; None when it ran past `timeout`.
+
+    Past it the check gets SIGTERM, so its finally removes its scratch, and
+    SIGKILL only if it is still there after `grace`. subprocess.run's timeout
+    killed it outright: each timed-out verify left its 1.5 GB scratch behind
+    for the six hours drop_stale_scratch waits (2026-12-10: nine of them)."""
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        try:
+            proc.communicate(timeout=grace)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+        return None
+    return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+
 def recheck_one(entry: ld.Entry, good: dict[str, Any], state: dict[str, Any], log) -> None:
     """Replays an open finding on `good`: gone -> closed (a later sighting
     reopens it, and the bundle keeps its replays), still there -> rechecked."""
     bundle = FINDINGS / entry.sig
     replay = bundle / "minimal.json" if (bundle / "minimal.json").exists() else bundle / "replay.json"
     runs = verify_runs(entry.rate or 1.0)
-    result = subprocess.run(["nice", "-n", "19", sys.executable, str(driver_root(state) / "tools/soak/minimize.py"),
-                             str(replay), "--signature", entry.sig, "--binary", good["binary"],
-                             "--check-only", "--runs", str(runs), "--jobs", "3",
-                             "--out", str(bundle / "verify")],
-                            capture_output=True, text=True, timeout=3600)
+    result = run_replays(["nice", "-n", "19", sys.executable, str(driver_root(state) / "tools/soak/minimize.py"),
+                          str(replay), "--signature", entry.sig, "--binary", good["binary"],
+                          "--check-only", "--runs", str(runs), "--jobs", "3",
+                          "--out", str(bundle / "verify")])
+    if result is None:
+        ledger().append(entry.sig, "rechecked", on=good["sha"], rate=None, note="its replays timed out")
+        log(f"re-check of {entry.sig}: its replays timed out; left open")
+        return
     report = next((json.loads(l) for l in result.stdout.splitlines() if l.startswith("{")), None)
     if report is None or not report.get("ran", runs):
         ledger().append(entry.sig, "rechecked", on=good["sha"], rate=None, note="no replay ran")
@@ -2203,11 +2236,14 @@ def verify_one(sig: str, state: dict[str, Any], log) -> None:
         return
     # As often as its rate needs (verify_runs); --check-only tries the default
     # pace and then the recorded one, so a paced finding is replayed paced.
-    result = subprocess.run(["nice", "-n", "19", sys.executable, str(driver_root(state) / "tools/soak/minimize.py"),
-                             str(replay), "--signature", entry.sig, "--binary", good["binary"],
-                             "--check-only", "--runs", str(verify_runs(entry.rate or 1.0)), "--jobs", "3",
-                             "--out", str(bundle / "verify")],
-                            capture_output=True, text=True, timeout=3600)
+    result = run_replays(["nice", "-n", "19", sys.executable, str(driver_root(state) / "tools/soak/minimize.py"),
+                          str(replay), "--signature", entry.sig, "--binary", good["binary"],
+                          "--check-only", "--runs", str(verify_runs(entry.rate or 1.0)), "--jobs", "3",
+                          "--out", str(bundle / "verify")])
+    if result is None:
+        ledger().append(entry.sig, "rechecked", on=good["sha"], rate=None, note="its verify replays timed out")
+        log(f"verify of {entry.sig}: its replays timed out on {good['sha'][:10]}; not retried on this build")
+        return
     rate = next((json.loads(l)["rate"] for l in result.stdout.splitlines() if l.startswith("{")), 1.0)
     if rate == 0:
         ledger().append(entry.sig, "verified", by="replay", commit=good["sha"])

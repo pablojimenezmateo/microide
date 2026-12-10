@@ -25,7 +25,7 @@ class VerifyQueueTests(unittest.TestCase):
     def test_the_build_step_queues_fixes_and_replays_nothing(self) -> None:
         state: dict = {}
         with mock.patch.object(soak, "fixes_to_verify", return_value=_fixed("a1", "b2")), \
-             mock.patch.object(soak.subprocess, "run") as run:
+             mock.patch.object(soak, "run_replays") as run:
             soak.verify_fixed(state, lambda _msg: None)
         run.assert_not_called()
         self.assertEqual(state["pending_verifies"], ["a1", "b2"])
