@@ -673,7 +673,9 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
     const bool unchanged = cached.has_value() && cached->x == panel.x && cached->y == panel.y &&
                            cached->w == panel.w && cached->h == panel.h &&
                            last_terminal_grid_key_ == grid_key;
-    if (!unchanged) {
+    const bool held_for_side_pane_drag = cached.has_value() && last_terminal_grid_key_ == grid_key &&
+                                         IsSidePaneDividerDrag(context_.interaction_state.drag_target);
+    if (!unchanged && !held_for_side_pane_drag) {
       ResizeTerminalToPanel(layout);
       last_terminal_panel_rect_ = panel;
       last_terminal_grid_key_ = grid_key;

@@ -192,6 +192,7 @@ namespace microide::util {
   X(TerminalOutputBytesParsed, "terminal.output_bytes_parsed")                                  \
   X(TerminalTrimScrollbackCalls, "terminal.trim_scrollback_calls")                              \
   X(TerminalTrimScrollbackLines, "terminal.trim_scrollback_lines")                              \
+  X(TerminalSessionResizes, "terminal.session_resizes")                                        \
               \
               \
               \

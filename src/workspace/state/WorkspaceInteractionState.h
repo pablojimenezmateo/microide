@@ -55,6 +55,10 @@ inline bool IsDividerDrag(DragTarget target) {
   }
 }
 
+inline bool IsSidePaneDividerDrag(DragTarget target) {
+  return target == DragTarget::SidebarDivider || target == DragTarget::RightPaneDivider;
+}
+
 enum class TabDragKind {
   None,
   Project,

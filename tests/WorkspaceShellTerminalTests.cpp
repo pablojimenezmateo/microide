@@ -8,6 +8,7 @@
 #include "TerminalSessionTestAccess.h"
 #include "util/AnsiPalette.h"
 #include "util/JsonValue.h"
+#include "util/PerformanceCounters.h"
 #include "workspace/ListSelection.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/WorkspaceTerminalSelection.h"
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -889,6 +891,120 @@ void TestWorkspaceShellTerminalTabRightClickOpensContextMenu() {
          "right-clicking a terminal tab should open a popup menu");
   Expect(WorkspaceShellTestAccess::TerminalTabContextMenuOpen(shell),
          "right-clicking a terminal tab should open the terminal tab context menu");
+}
+
+struct SidePaneDragCase {
+  const char* name;
+  bool debug_pane;
+};
+
+void ExpectSidePaneDragResizesTheTerminalOnce(const SidePaneDragCase& drag_case) {
+  EnsureDummySdlVideoInitialized();
+  constexpr int kWidth = 1440;
+  constexpr int kHeight = 900;
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  auto& state = WorkspaceShellTestAccess::CurrentProjectState(shell);
+  Expect(state.active_terminal_tab()->InsertPane(1, std::make_unique<microide::workspace::TerminalPaneState>()),
+         std::string(drag_case.name) + ": the tab splits into two panes");
+  WorkspaceShellTestAccess::ShowTreeSidebar(shell);
+  if (drag_case.debug_pane) {
+    Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "debug.enabled", "true"),
+           "the debug pane needs the debugger on");
+    WorkspaceShellTestAccess::SetDebugPaneVisible(shell, true);
+  }
+  SoftwareCanvas canvas(kWidth, kHeight);
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+
+  const microide::workspace::WorkspaceLayout before = WorkspaceShellTestAccess::CurrentLayout(shell);
+  const SDL_FRect handle = drag_case.debug_pane ? microide::workspace::RightPaneResizeHitRect(before)
+                                                : microide::workspace::SidebarResizeHitRect(before);
+  Expect(handle.w > 0.0f && handle.h > 0.0f, std::string(drag_case.name) + ": the divider has a handle");
+  const float start_x = handle.x + handle.w * 0.5f;
+  const float y = before.bottom_panel.y + before.bottom_panel.h * 0.5f;
+  Expect(y >= handle.y && y < handle.y + handle.h,
+         std::string(drag_case.name) + ": the divider runs beside the panel");
+  std::vector<std::size_t> columns_before;
+  for (const auto& pane : state.active_terminal_tab()->panes) {
+    columns_before.push_back(pane->session.columns());
+  }
+
+  microide::util::ResetPerformanceCounters();
+  SDL_Event press{};
+  press.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+  press.button.button = SDL_BUTTON_LEFT;
+  press.button.clicks = 1;
+  press.button.x = start_x;
+  press.button.y = y;
+  Expect(shell.HandleEvent(press).handled, std::string(drag_case.name) + ": the press starts a divider drag");
+  const float direction = drag_case.debug_pane ? -1.0f : 1.0f;
+  for (int step = 1; step <= 200; ++step) {
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.x = start_x + direction * static_cast<float>(step);
+    motion.motion.y = y;
+    motion.motion.state = SDL_BUTTON_LMASK;
+    (void)shell.HandleEvent(motion);
+    shell.Render(canvas.renderer(), kWidth, kHeight);
+    (void)shell.ConsumePendingRenderInvalidation();
+  }
+  Expect(microide::util::ReadPerformanceCounter(microide::util::PerfCounterId::TerminalSessionResizes) == 0,
+         std::string(drag_case.name) + ": no session resizes while the divider moves");
+  const microide::workspace::WorkspaceLayout dragged = WorkspaceShellTestAccess::CurrentLayout(shell);
+  Expect(dragged.bottom_panel.w < before.bottom_panel.w,
+         std::string(drag_case.name) + ": the drag narrowed the panel");
+
+  SDL_Event release{};
+  release.type = SDL_EVENT_MOUSE_BUTTON_UP;
+  release.button.button = SDL_BUTTON_LEFT;
+  release.button.x = start_x + direction * 200.0f;
+  release.button.y = y;
+  (void)shell.HandleEvent(release);
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  const std::size_t panes = state.active_terminal_tab()->pane_count();
+  Expect(microide::util::ReadPerformanceCounter(microide::util::PerfCounterId::TerminalSessionResizes) == panes,
+         std::string(drag_case.name) + ": the release resizes each visible session exactly once");
+  for (std::size_t i = 0; i < panes; ++i) {
+    Expect(state.active_terminal_tab()->panes[i]->session.columns() < columns_before[i],
+           std::string(drag_case.name) + ": each pane has fewer columns after the release");
+  }
+}
+
+void TestWorkspaceShellSidePaneDragResizesTheTerminalOnceOnRelease() {
+  ExpectSidePaneDragResizesTheTerminalOnce({"sidebar divider", false});
+  ExpectSidePaneDragResizesTheTerminalOnce({"debug pane divider", true});
+}
+
+void TestWorkspaceShellSidebarToggleResizesTheTerminalOnce() {
+  EnsureDummySdlVideoInitialized();
+  constexpr int kWidth = 1440;
+  constexpr int kHeight = 900;
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  SoftwareCanvas canvas(kWidth, kHeight);
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+  WorkspaceShellTestAccess::ShowTreeSidebar(shell);
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+  for (const char* command : {"sidebar-hide", "sidebar-show tree"}) {
+    const bool was_visible = WorkspaceShellTestAccess::SidebarVisible(shell);
+    microide::util::ResetPerformanceCounters();
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, command), std::string(command) + " is accepted");
+    Expect(WorkspaceShellTestAccess::SidebarVisible(shell) != was_visible, std::string(command) + " toggles the sidebar");
+    for (int frame = 0; frame < 3; ++frame) {
+      shell.Render(canvas.renderer(), kWidth, kHeight);
+      (void)shell.ConsumePendingRenderInvalidation();
+    }
+    const std::uint64_t resizes =
+        microide::util::ReadPerformanceCounter(microide::util::PerfCounterId::TerminalSessionResizes);
+    Expect(resizes == 1, std::string(command) + " resizes the terminal once, not " + std::to_string(resizes));
+  }
 }
 
 void TestWorkspaceShellTerminalTabsStartAtPanelEdge() {
@@ -3465,6 +3581,10 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalTabRightClickOpensContextMenu);
   AddTest(tests, "WorkspaceShell/TerminalTabsStartAtPanelEdge",
           TestWorkspaceShellTerminalTabsStartAtPanelEdge);
+  AddTest(tests, "WorkspaceShell/SidePaneDragResizesTheTerminalOnceOnRelease",
+          TestWorkspaceShellSidePaneDragResizesTheTerminalOnceOnRelease);
+  AddTest(tests, "WorkspaceShell/SidebarToggleResizesTheTerminalOnce",
+          TestWorkspaceShellSidebarToggleResizesTheTerminalOnce);
   AddTest(tests, "WorkspaceShell/TerminalPanelRightClickOpensContextMenu",
           TestWorkspaceShellTerminalPanelRightClickOpensContextMenu);
   AddTest(tests, "WorkspaceShell/TerminalPasteActionTargetsPanelFocus",
