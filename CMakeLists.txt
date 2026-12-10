@@ -1342,6 +1342,7 @@ add_executable(microide_tests
   tests/RemoteTerminalRestoreTests.cpp
   tests/RemoteHostViewTests.cpp
   tests/PluginHostTests.cpp
+  tests/LuaBudgetedPatternsTests.cpp
   tests/PluginPureHelperTests.cpp
   tests/PluginSurfaceCoverageTests.cpp
   tests/SurfaceTextureCacheTests.cpp

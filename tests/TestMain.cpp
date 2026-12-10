@@ -75,6 +75,7 @@ void RegisterWorktreePickTests(std::vector<TestCase>& tests);
 void RegisterReviewSessionTests(std::vector<TestCase>& tests);
 void RegisterReviewControlsTests(std::vector<TestCase>& tests);
 void RegisterPluginHostTests(std::vector<TestCase>& tests);
+void RegisterLuaBudgetedPatternsTests(std::vector<TestCase>& tests);
 void RegisterPluginPureHelperTests(std::vector<TestCase>& tests);
 void RegisterPluginSurfaceCoverageTests(std::vector<TestCase>& tests);
 void RegisterSurfaceTextureCacheTests(std::vector<TestCase>& tests);
@@ -254,6 +255,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterWorkspaceShellSharedSearchTests(tests);
   RegisterWorkspaceShellSharedTerminalTests(tests);
   RegisterPluginHostTests(tests);
+  RegisterLuaBudgetedPatternsTests(tests);
   RegisterPluginPureHelperTests(tests);
   RegisterPluginSurfaceCoverageTests(tests);
   RegisterSurfaceTextureCacheTests(tests);
