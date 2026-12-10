@@ -291,7 +291,7 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
           .query_outline_symbols =
               [this](const editor::TextViewport& viewport) {
                 QueryDocumentSymbols(
-                    viewport, [this](const std::filesystem::path& path, const std::string& error,
+                    viewport, "outline", [this](const std::filesystem::path& path, const std::string& error,
                                      std::vector<plugin::PluginHost::DocumentSymbolNode> symbols) {
                       MakeSidebarService().ApplyOutlineResult(path, error, symbols);
                     });

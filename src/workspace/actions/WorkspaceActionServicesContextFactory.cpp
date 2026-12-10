@@ -767,7 +767,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 });
                 picker.query.SetText(std::move(query));
                 quick_pick_service_.Open(std::move(picker));
-                QueryDocumentSymbols(*viewport, [this](const std::filesystem::path& path, const std::string&,
+                QueryDocumentSymbols(*viewport, "picker", [this](const std::filesystem::path& path, const std::string&,
                                                        std::vector<plugin::PluginHost::DocumentSymbolNode> symbols) {
                   const QuickPickState& pick = context_.current_project_state.overlay.workflow.quick_pick;
                   if (!pick.revert_view.has_value() || pick.revert_view->path != path) {

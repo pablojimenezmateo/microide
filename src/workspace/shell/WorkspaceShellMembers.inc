@@ -952,7 +952,8 @@
                              std::string_view language_id);
   using DocumentSymbolsReady = std::function<void(
       const std::filesystem::path&, const std::string& error, std::vector<plugin::PluginHost::DocumentSymbolNode>)>;
-  void QueryDocumentSymbols(const editor::TextViewport& viewport, DocumentSymbolsReady deliver);
+  void QueryDocumentSymbols(const editor::TextViewport& viewport, std::string_view consumer,
+                            DocumentSymbolsReady deliver);
   void QueryLspDocumentSymbolsInto(const editor::TextViewport& viewport, std::filesystem::path request_path,
                                    std::string plugin_error, DocumentSymbolsReady apply);
   void PublishLspDiagnostics(ProjectWorkspaceState& state, std::string uri,

@@ -156,10 +156,10 @@ plugin::PluginHost::DocumentSymbolNode AdaptLspDocumentSymbol(
 }
 
 void WorkspaceShell::QueryDocumentSymbols(const editor::TextViewport& viewport,
-                                          DocumentSymbolsReady deliver) {
+                                          std::string_view consumer, DocumentSymbolsReady deliver) {
   std::filesystem::path path = viewport.path();
   plugin_runtime_.Host().QueryDocumentSymbolsAsync(
-      viewport.language_id(), path,
+      viewport.language_id(), path, consumer,
       [this, path, deliver = std::move(deliver)](
           std::vector<plugin::PluginHost::DocumentSymbolNode> symbols, std::string plugin_error) mutable {
         const editor::TextViewport* current = ActiveEditorViewport();

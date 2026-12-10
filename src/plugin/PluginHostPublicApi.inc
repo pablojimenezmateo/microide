@@ -785,6 +785,7 @@ void PluginHost::QuerySignatureHelpAsync(
 void PluginHost::QueryDocumentSymbolsAsync(
     std::string language_id,
     std::filesystem::path path,
+    std::string_view consumer,
     std::function<void(std::vector<DocumentSymbolNode>, std::string)> on_result) {
   if (!impl_->enabled()) {
     on_result({}, {});
@@ -798,7 +799,7 @@ void PluginHost::QueryDocumentSymbolsAsync(
   Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(
       HasLanguageProvider(ContributedLanguageProvider::Kind::DocumentSymbol, language_id), path);
   impl_->RunQueryAsync<QueryResult>(
-      "query:document_symbols",
+      "query:document_symbols:" + std::string(consumer),
       [this, language_id = std::move(language_id), path = std::move(path)]() {
         QueryResult result;
         result.items = impl_->QueryLanguageDocumentSymbols(language_id, path, &result.error);
@@ -811,6 +812,7 @@ void PluginHost::QueryDocumentSymbolsAsync(
 #else
   (void)language_id;
   (void)path;
+  (void)consumer;
   on_result({}, {});
 #endif
 }

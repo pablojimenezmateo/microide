@@ -3521,6 +3521,66 @@ return ide.plugin({
   host.Shutdown();
 }
 
+void TestPluginHostDocumentSymbolConsumersDoNotSupersedeEachOther() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path global_plugins = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path source = project_root / "main.lua";
+  WriteFile(source, "x\n");
+  WritePluginInit(
+      global_plugins, "two-consumers",
+      R"(local ide = require("microide")
+return ide.plugin({
+  id = "two.consumers",
+  setup = function(ctx)
+    ctx.document_symbols.add({
+      id = "sym", language_id = "lua",
+      provide = function(_)
+        return { { name = "main", kind = "function", line = 1, column = 1 } }
+      end,
+    })
+  end,
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  plugin::PluginThread thread;
+  thread.SetWakeChannel(0);
+  host.SetWorker(&thread);
+  Expect(host.Reload(project_root), "the two-consumer fixture should load");
+
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  thread.Post([released] { released.wait(); });
+
+  int outline_answers = 0;
+  int picker_answers = 0;
+  host.QueryDocumentSymbolsAsync("lua", source, "outline",
+                                 [&](std::vector<PluginHost::DocumentSymbolNode> symbols,
+                                     std::string) { outline_answers += symbols.size() == 1; });
+  host.QueryDocumentSymbolsAsync("lua", source, "picker",
+                                 [&](std::vector<PluginHost::DocumentSymbolNode> symbols,
+                                     std::string) { picker_answers += symbols.size() == 1; });
+  release.set_value();
+  Expect(WaitUntil(
+             [&] {
+               (void)thread.DrainMainThreadActions();
+               return outline_answers == 1 && picker_answers == 1;
+             },
+             std::chrono::seconds(3), std::chrono::milliseconds(1)),
+         "a picker's request queued behind a busy worker must not swallow the outline's");
+
+  thread.Shutdown();
+  host.SetWorker(nullptr);
+  host.Shutdown();
+}
+
 void TestPluginHostProvidersReadTheLiveBufferText() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4398,6 +4458,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestWorkspacePluginRuntimeLoadsSyntaxOffTheMainThread);
   AddTest(tests, "PluginHost/DeferredWorkspaceEditCarriesStalenessGuard",
           TestPluginHostDeferredWorkspaceEditCarriesStalenessGuard);
+  AddTest(tests, "PluginHost/DocumentSymbolConsumersDoNotSupersedeEachOther",
+          TestPluginHostDocumentSymbolConsumersDoNotSupersedeEachOther);
   AddTest(tests, "PluginHost/QueryCompletionsAsyncDeliversThroughWorker",
           TestPluginHostQueryCompletionsAsyncDeliversThroughWorker);
   AddTest(tests, "PluginHost/QueryHoverAsyncDeliversThroughWorker",

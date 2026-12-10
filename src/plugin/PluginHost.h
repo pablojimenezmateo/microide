@@ -600,6 +600,7 @@ class PluginHost {
   void QueryDocumentSymbolsAsync(
       std::string language_id,
       std::filesystem::path path,
+      std::string_view consumer,
       std::function<void(std::vector<DocumentSymbolNode>, std::string)> on_result);
   void QueryHoverAsync(const std::filesystem::path& path,
                        std::size_t line,
