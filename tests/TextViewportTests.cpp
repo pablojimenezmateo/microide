@@ -6273,6 +6273,13 @@ void TestSerializingADocumentJoinsItsLinesWithItsLineEnding() {
           expected += i == 0 ? "" : std::string(separator);
           expected += lines[i];
         }
+        Expect(viewport.SnapshotText().Serialize() == viewport.SerializeText(),
+               "a snapshot serializes to the text SerializeText gives, for " +
+                   util::LineEndingLabel(ending));
+        viewport.InsertText("x");
+        Expect(viewport.SnapshotText().Serialize() == viewport.SerializeText(),
+               "a snapshot taken after an edit serializes to the edited text");
+        (void)viewport.Undo();
         Expect(viewport.SerializeDocumentText() == expected,
                "a document of " + std::to_string(lines.size()) + " line(s) serializes as its lines joined by " +
                    util::LineEndingLabel(ending) + (bom ? " after its BOM" : ""));

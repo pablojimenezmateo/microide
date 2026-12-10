@@ -62,9 +62,10 @@ class WorkspacePluginRuntime {
   void ShutdownHost();
   void Shutdown();
 
-  std::shared_ptr<const std::string> LiveBufferText(const editor::TextViewport& viewport) {
+  std::shared_ptr<const plugin::LiveBufferText> LiveBufferText(const editor::TextViewport& viewport) {
     if (live_text_ == nullptr || live_text_revision_ != viewport.content_revision()) {
-      live_text_ = std::make_shared<const std::string>(viewport.SerializeText());
+      live_text_ = std::make_shared<const plugin::LiveBufferText>(
+          [snapshot = viewport.SnapshotText()] { return snapshot.Serialize(); });
       live_text_revision_ = viewport.content_revision();
     }
     return live_text_;
@@ -100,7 +101,7 @@ class WorkspacePluginRuntime {
   editor::runtime_syntax::SyntaxSourceFingerprint syntax_fingerprint_cache_;
   std::uint64_t syntax_reload_generation_ = 0;
   std::atomic<std::uint64_t> off_thread_syntax_load_count_{0};
-  std::shared_ptr<const std::string> live_text_;
+  std::shared_ptr<const plugin::LiveBufferText> live_text_;
   std::uint64_t live_text_revision_ = 0;
 };
 

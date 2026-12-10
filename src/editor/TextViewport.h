@@ -330,6 +330,15 @@ class TextViewport {
   std::string SerializeText() const {
     return util::SerializeLinesStreaming(LineSpan(document_->lines), document_->line_ending);
   }
+  struct TextSnapshot {
+    DocumentSnapshot lines;
+    util::LineEnding line_ending = util::LineEnding::LF;
+    std::string Serialize() const;
+  };
+  TextSnapshot SnapshotText() const {
+    return TextSnapshot{.lines = document_->lines.SnapshotDocument(),
+                        .line_ending = document_->line_ending};
+  }
   std::string LineEndingLabel() const;
   std::string EncodingLabel() const;
   LayoutLine VisibleLineLayout(std::size_t line_index) const;

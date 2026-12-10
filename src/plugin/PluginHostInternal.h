@@ -199,7 +199,7 @@ struct PluginHost::Impl {
 
   struct QueryBuffer {
     std::filesystem::path path;
-    std::shared_ptr<const std::string> text;
+    std::shared_ptr<const LiveBufferText> text;
   };
   QueryBuffer query_buffer_;
   class ScopedQueryBuffer {
@@ -226,7 +226,7 @@ struct PluginHost::Impl {
     if (!has_provider || !raw_callbacks.live_buffer_text) {
       return {};
     }
-    std::shared_ptr<const std::string> text = raw_callbacks.live_buffer_text(path);
+    std::shared_ptr<const LiveBufferText> text = raw_callbacks.live_buffer_text(path);
     if (text == nullptr) {
       return {};
     }
@@ -235,7 +235,7 @@ struct PluginHost::Impl {
   const std::shared_ptr<const std::string>* QueryBufferTextFor(
       const std::filesystem::path& normalized_path) const {
     return query_buffer_.text != nullptr && query_buffer_.path == normalized_path
-               ? &query_buffer_.text
+               ? &query_buffer_.text->Text()
                : nullptr;
   }
 

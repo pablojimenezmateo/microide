@@ -1051,7 +1051,7 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
             };
           },
       .live_buffer_text =
-          [shell](const std::filesystem::path& path) -> std::shared_ptr<const std::string> {
+          [shell](const std::filesystem::path& path) -> std::shared_ptr<const plugin::LiveBufferText> {
             const editor::TextViewport* viewport = shell->ActiveEditableViewport();
             if (viewport == nullptr || !util::SameAsNormalizedPath(viewport->path(), path)) {
               viewport = OpenEditorViewOfPath(shell->context_.current_project_state.editor_groups,

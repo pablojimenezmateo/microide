@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "editor/DiagnosticsStore.h"
+#include "plugin/LiveBufferText.h"
 #include "editor/PluginDecorationStore.h"
 #include "editor/PluginSurfaceStore.h"
 #include "platform/ProcessLauncher.h"
@@ -428,7 +429,7 @@ class PluginHost {
     std::function<bool(std::string_view)> is_command_name_available;
     std::function<bool(const OpenFileRequest&)> open_file;
     std::function<std::optional<ActiveBuffer>()> active_buffer;
-    std::function<std::shared_ptr<const std::string>(const std::filesystem::path&)>
+    std::function<std::shared_ptr<const LiveBufferText>(const std::filesystem::path&)>
         live_buffer_text;
     std::function<bool(std::string_view)> show_sidebar;
     std::function<void(std::string_view,

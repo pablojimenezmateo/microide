@@ -3671,11 +3671,12 @@ return ide.plugin({
   PluginHost host;
   auto callbacks = MakePluginHostCallbacks();
   int asked = 0;
-  const auto live = std::make_shared<const std::string>("first\r\nsecond line\r\nthird");
+  const auto live_text = plugin::LiveBufferText::Ready("first\r\nsecond line\r\nthird");
+  const std::shared_ptr<const std::string> live = live_text->Text();
   callbacks.live_buffer_text =
-      [&](const std::filesystem::path& path) -> std::shared_ptr<const std::string> {
+      [&](const std::filesystem::path& path) -> std::shared_ptr<const plugin::LiveBufferText> {
     ++asked;
-    return path.lexically_normal() == source.lexically_normal() ? live : nullptr;
+    return path.lexically_normal() == source.lexically_normal() ? live_text : nullptr;
   };
   host.SetCallbacks(std::move(callbacks));
   Expect(host.Reload(project_root), "the live-text fixture should load");

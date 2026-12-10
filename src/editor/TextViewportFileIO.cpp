@@ -217,20 +217,6 @@ void TraceSaveWriting(const TextViewport::PreparedSave& prepared, const TextView
       prepared.ensure_final_newline ? 1 : 0));
 }
 
-std::string SerializeSnapshot(const DocumentSnapshot& snapshot, util::LineEnding line_ending) {
-  const std::string_view separator = util::LineEndingSeparator(line_ending);
-  std::string text;
-  text.reserve(snapshot.ByteSize() + snapshot.LineCount() * separator.size());
-  bool first = true;
-  snapshot.ForEachLine([&](std::string_view line) {
-    if (!first) {
-      text += separator;
-    }
-    first = false;
-    text += line;
-  });
-  return text;
-}
 
 std::string BufferIoDigest(std::string_view bytes) {
   if (!BufferIoTraceEnabled()) {
@@ -324,7 +310,7 @@ std::optional<TextViewport::PreparedSave> TextViewport::PrepareSave(SaveTransfor
 
 std::string TextViewport::SavedText(const PreparedSave& prepared, const WrittenSave& written) {
   return written.normalized.has_value() ? util::SerializeLines(*written.normalized, prepared.line_ending)
-                                        : SerializeSnapshot(prepared.snapshot, prepared.line_ending);
+                                        : TextSnapshot{.lines = prepared.snapshot, .line_ending = prepared.line_ending}.Serialize();
 }
 
 TextViewport::WrittenSave TextViewport::WritePreparedSave(const PreparedSave& prepared,
@@ -739,6 +725,21 @@ TextViewport::TextEncoding TextViewport::DetectEncoding(LineSpan lines) {
   }
 
   return ascii_only ? TextEncoding::ASCII : TextEncoding::UTF8;
+}
+
+std::string TextViewport::TextSnapshot::Serialize() const {
+  const std::string_view separator = util::LineEndingSeparator(line_ending);
+  std::string text;
+  text.reserve(lines.ByteSize() + lines.LineCount() * separator.size());
+  bool first = true;
+  lines.ForEachLine([&](std::string_view line) {
+    if (!first) {
+      text += separator;
+    }
+    first = false;
+    text += line;
+  });
+  return text;
 }
 
 }
