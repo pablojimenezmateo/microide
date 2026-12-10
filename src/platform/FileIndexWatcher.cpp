@@ -608,7 +608,7 @@ struct FileIndexWatcher::Impl {
 
       DrainCycle cycle(root, exclude_globs);
       DrainInotifyEvents(cycle);
-      if (cycle.overflow_detected || cycle.ignore_rules_changed) {
+      if (cycle.overflow_detected) {
         ResyncTree();
         continue;
       }
@@ -618,6 +618,9 @@ struct FileIndexWatcher::Impl {
         batch.changes = std::move(cycle.changes);
         batch.tree_structure_changed = cycle.structure_changed;
         callback(std::move(batch));
+      }
+      if (cycle.ignore_rules_changed) {
+        ResyncTree();
       }
     }
   }

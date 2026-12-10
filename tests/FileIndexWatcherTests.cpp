@@ -726,6 +726,8 @@ void TestFileIndexWatcherAGitignoreEditRefiltersTheIndex() {
          }),
          "a .gitignore edit re-lists the project under its new rules: ignored/old.txt is in, "
          "visible.txt is out");
+  Expect(seen([](const IndexUpdateBatch& b) { return !b.is_initial && BatchContainsPath(b, ".gitignore"); }),
+         "and the edit itself is still reported file by file, for whoever follows single files");
 
   WriteFile(root / "ignored" / "new.txt", "new\n");
   Expect(seen([](const IndexUpdateBatch& b) { return !b.is_initial && BatchContainsPath(b, "ignored/new.txt"); }),
