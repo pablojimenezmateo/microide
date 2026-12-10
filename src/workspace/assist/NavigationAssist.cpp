@@ -386,7 +386,7 @@ bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_messa
                     kChannelId, title, *path,
                     static_cast<std::size_t>(std::max(range.start.line, 0)) + 1,
                     ReferenceColumn::LspCharacter(range.start.character, encoding),
-                    last && r + 1 >= call.call_ranges.size(), file_line_cache);
+                    !(last && r + 1 >= call.call_ranges.size()), file_line_cache);
               }
               continue;
             }

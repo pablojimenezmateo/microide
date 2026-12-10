@@ -4381,6 +4381,8 @@ return ide.plugin({
   Expect(has("caller"), "each caller is listed by name");
   Expect(has("notes.md:2:15") && has("notes.md:3:14"),
          "incoming calls navigate to the CALL SITES inside the caller, not its declaration");
+  Expect(channel->back() != "" && std::count(channel->begin(), channel->end(), "") == 1,
+         "call sites are separated from each other, and the listing does not end on a separator");
 
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 4);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "call-hierarchy outgoing"),
