@@ -486,19 +486,8 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildCompareTextI
   const CompareRightCaretPlacement placement = CompareRightCaretPlacementFor(
       *compare_tab, compare_tab->right_viewport.cursor_line(),
       compare_tab->right_viewport.cursor_visual_column());
-  const float cursor_x = TextGridCursorX(interaction, placement.column);
-  const float cursor_y = TextGridLineY(interaction, placement.visual_row);
-  return TextInputVisual{
-      .surface = TextInputSurface::Editor,
-      .area = MakeRect(cursor_x, cursor_y - 1.0f, interaction.char_width, interaction.line_height),
-      .text_x = cursor_x,
-      .text_y = cursor_y,
-      .cursor_x = cursor_x,
-      .foreground = theme_.text_primary,
-      .background = theme_.editor_background,
-      .displayed_text = {},
-      .selection_bytes = std::nullopt,
-  };
+  return CaretTextInputVisual(interaction, placement.column, placement.visual_row, theme_.text_primary,
+                              theme_.editor_background);
 }
 
 void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab) {

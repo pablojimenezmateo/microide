@@ -6609,6 +6609,49 @@ void TestTypingUnderAStickyBandRepaintsTheTypedRow() {
                       "typing on line " + std::to_string(line) + " under the sticky band");
 }
 
+void TestTheTextInputAreaStaysInTheViewWhenTheCaretIsScrolledAway() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::string body;
+  for (int i = 1; i <= 400; ++i) {
+    body += "line " + std::to_string(i) + "\n";
+  }
+  FlowFixture fixture("left.txt", body);
+  const auto expect_inside_the_editor = [&fixture](std::string_view what) {
+    TestAccess::NoteLayoutInputsChanged(fixture.shell);
+    fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    (void)fixture.shell.ConsumePendingRenderInvalidation();
+    const auto surface = TestAccess::ControlUi(fixture.shell)["surfaces"]["editorSurface"].AsArray();
+    const double top = surface[1].AsDouble();
+    const double bottom = top + surface[3].AsDouble();
+    const auto ime = TestAccess::ActiveTextInputArea(fixture.shell);
+    Expect(ime.has_value() && ime->y >= top - 1.0 && ime->y + ime->h <= bottom + 1.0, [&] {
+      return std::string(what) + ": the text-input area of a caret scrolled out of view stays in the editor (" +
+             std::to_string(top) + ".." + std::to_string(bottom) + "), not at y " +
+             (ime.has_value() ? std::to_string(ime->y) : std::string("nothing"));
+    });
+  };
+  TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(390, 0);
+  TestAccess::ActiveEditor(fixture.shell).SetScrollLine(0);
+  expect_inside_the_editor("an editor");
+
+  const std::filesystem::path right = fixture.root / "right.txt";
+  std::string changed;
+  for (int i = 1; i <= 400; ++i) {
+    changed += "changed " + std::to_string(i) + "\n";
+  }
+  WriteFile(right, changed);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files " + fixture.file.string() + " " + right.string()),
+         "compare-files should open a diff");
+  auto& compare = TestAccess::ActiveCompare(fixture.shell);
+  compare.right_view_active = true;
+  compare.right_viewport.MoveCursorTo(390, 0);
+  compare.scroll_row = 0;
+  TestAccess::SetFocusEditor(fixture.shell);
+  expect_inside_the_editor("a diff (soak 46a5db017c8f)");
+}
+
 void TestACommitFieldUnderAModalPromptTakesNoClickAndPaintsNoCaret() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -11370,6 +11413,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAFocusMoveByTheMaximizedPanelRulePaintsTheRingInItsFrame);
   AddTest(tests, "QaFlowRegression/TypingUnderAStickyBandRepaintsTheTypedRow",
           TestTypingUnderAStickyBandRepaintsTheTypedRow);
+  AddTest(tests, "QaFlowRegression/TheTextInputAreaStaysInTheViewWhenTheCaretIsScrolledAway",
+          TestTheTextInputAreaStaysInTheViewWhenTheCaretIsScrolledAway);
   AddTest(tests, "QaFlowRegression/ACommitFieldUnderAModalPromptTakesNoClickAndPaintsNoCaret",
           TestACommitFieldUnderAModalPromptTakesNoClickAndPaintsNoCaret);
   AddTest(tests, "QaFlowRegression/TypingUnderACodeLensStripRepaintsTheTypedLine",

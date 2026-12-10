@@ -198,18 +198,7 @@
   using CursorKind = workspace::CursorKind;
 
  public:
-  struct TextInputVisual {
-    TextInputSurface surface = TextInputSurface::None;
-    SDL_FRect area{};
-    float text_x = 0.0f;
-    float text_y = 0.0f;
-    float cursor_x = 0.0f;
-    float cursor_y = 0.0f;
-    SDL_Color foreground{};
-    SDL_Color background{};
-    std::string displayed_text;
-    std::optional<std::pair<std::size_t, std::size_t>> selection_bytes;
-  };
+  using TextInputVisual = workspace::TextInputVisual;
 
   using SingleLineViewMetrics = workspace::SingleLineViewMetrics;
 

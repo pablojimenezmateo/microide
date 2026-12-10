@@ -128,28 +128,19 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       const editor::EditorViewMetrics metrics = editor::EditorViewRenderer::ComputeMetrics(
           text_renderer_, *viewport, *active_editor_pane_rect, viewport->sticky_band_rows(),
           LineNumbersEnabled());
-      const std::size_t visual_column = viewport->cursor_visual_column();
-      const std::size_t h_scroll = viewport->horizontal_scroll();
-      const std::size_t visual_row = viewport->cursor_visual_row();
-      const std::size_t scroll_row = viewport->scroll_line();
-      const float cursor_x =
-          metrics.text_x +
-          static_cast<float>(visual_column > h_scroll ? visual_column - h_scroll : 0) * char_width;
-      const float cursor_y =
-          metrics.first_line_y +
-          static_cast<float>(visual_row > scroll_row ? visual_row - scroll_row : 0) *
-              metrics.line_height;
-      return TextInputVisual{
-          .surface = surface,
-          .area = MakeRect(cursor_x, cursor_y - 1.0f, char_width, metrics.line_height),
-          .text_x = cursor_x,
-          .text_y = cursor_y,
-          .cursor_x = cursor_x,
-          .foreground = theme_.text_primary,
-          .background = theme_.row_highlight,
-          .displayed_text = {},
-          .selection_bytes = std::nullopt,
+      const TextGridInteractionLayout grid{
+          .rect = *active_editor_pane_rect,
+          .text_x = metrics.text_x,
+          .first_line_y = metrics.first_line_y,
+          .line_height = metrics.line_height,
+          .char_width = char_width,
+          .scroll_line = viewport->scroll_line(),
+          .horizontal_scroll = viewport->horizontal_scroll(),
+          .visible_rows = metrics.visible_rows,
+          .visible_columns = metrics.visible_columns,
       };
+      return CaretTextInputVisual(grid, viewport->cursor_visual_column(), viewport->cursor_visual_row(),
+                                  theme_.text_primary, theme_.row_highlight);
     }
     case TextInputSurface::PromptInput: {
       const SDL_FRect dialog = ComputePromptSurfaceRect(layout.full);

@@ -107,22 +107,9 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildMergeTextInp
       ComputeMergeSurfaceLayout(editor_surface, *merge_tab);
   const MergeResultInteractionLayout interaction =
       BuildMergeResultInteractionLayout(editor_surface, surface_layout, *merge_tab);
-  const float cursor_x =
-      TextGridCursorX(interaction.text, merge_tab->result_viewport.cursor_visual_column());
-  const float cursor_y =
-      TextGridLineY(interaction.text, merge_tab->result_viewport.cursor_line());
-  return TextInputVisual{
-      .surface = TextInputSurface::Editor,
-      .area = MakeRect(cursor_x, cursor_y - 1.0f, interaction.text.char_width,
-                       interaction.text.line_height),
-      .text_x = cursor_x,
-      .text_y = cursor_y,
-      .cursor_x = cursor_x,
-      .foreground = theme_.text_primary,
-      .background = theme_.editor_background,
-      .displayed_text = {},
-      .selection_bytes = std::nullopt,
-  };
+  return CaretTextInputVisual(interaction.text, merge_tab->result_viewport.cursor_visual_column(),
+                              merge_tab->result_viewport.cursor_line(), theme_.text_primary,
+                              theme_.editor_background);
 }
 
 void WorkspaceShell::RenderMergeScrollbars(SDL_Renderer* renderer,
