@@ -48,10 +48,11 @@ bool DirectoryTree::SetRoot(const std::filesystem::path& root) {
     return false;
   }
 
-  if (absolute_root != root_) {
+  std::filesystem::path normalized_root = util::WithoutTrailingSeparator(absolute_root.lexically_normal());
+  if (normalized_root != root_) {
     pending_.reset();
   }
-  root_ = absolute_root;
+  root_ = std::move(normalized_root);
   root_generic_ = root_.generic_string();
   expanded_paths_.clear();
   expanded_paths_.insert(NormalizePathKey(root_));
@@ -103,6 +104,23 @@ void DirectoryTree::Refresh() {
   }
   MaybePruneDeletedDirectoryKeys();
   RebuildEntries();
+}
+
+bool DirectoryTree::ListingChangedBy(const std::filesystem::path& path, bool removed) const {
+  if (entries_.empty()) {
+    return false;
+  }
+  if (path.filename() == kIgnoreFileName) {
+    return true;
+  }
+  const std::filesystem::path parent = path.parent_path();
+  bool listed = false;
+  bool parent_shows_children = false;
+  for (const TreeEntry& entry : entries_) {
+    listed = listed || entry.path == path;
+    parent_shows_children = parent_shows_children || (entry.is_directory && entry.expanded && entry.path == parent);
+  }
+  return removed ? listed : !listed && parent_shows_children;
 }
 
 bool DirectoryTree::ApplyGitStatuses(SharedGitTreeStatusMap statuses) {

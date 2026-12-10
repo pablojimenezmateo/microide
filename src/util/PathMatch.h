@@ -189,6 +189,13 @@ inline bool SameAsNormalizedPath(const std::filesystem::path& candidate,
                                       canonical_root.lexically_normal());
 }
 
+[[nodiscard]] inline std::filesystem::path WithoutTrailingSeparator(std::filesystem::path path) {
+  if (path.has_relative_path() && !path.has_filename()) {
+    path = path.parent_path();
+  }
+  return path;
+}
+
 [[nodiscard]] inline bool PathEqualsOrWithin(const std::filesystem::path& candidate,
                                              const std::filesystem::path& root) {
   if (candidate.empty() || root.empty()) {
@@ -197,15 +204,10 @@ inline bool SameAsNormalizedPath(const std::filesystem::path& candidate,
   if (candidate == root) {
     return true;
   }
-  std::filesystem::path normalized_candidate = candidate.lexically_normal();
-  std::filesystem::path normalized_root = root.lexically_normal();
+  const std::filesystem::path normalized_candidate = WithoutTrailingSeparator(candidate.lexically_normal());
+  const std::filesystem::path normalized_root = WithoutTrailingSeparator(root.lexically_normal());
   if (normalized_candidate.empty() || normalized_root.empty()) {
     return false;
-  }
-  for (std::filesystem::path* path : {&normalized_candidate, &normalized_root}) {
-    if (path->has_relative_path() && !path->has_filename()) {
-      *path = path->parent_path();
-    }
   }
   if (normalized_candidate == normalized_root) {
     return true;

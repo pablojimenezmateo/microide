@@ -7432,6 +7432,31 @@ void TestWorkspaceShellProjectWatcherIgnoresGitignoredDirectories() {
          "project watcher should still detect visible project changes");
 }
 
+void TestWorkspaceShellAnEditToAListedFileRebuildsNoTree() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "tree_rebuilds";
+  WriteFile(root / "listed.txt", "one\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  Expect(WaitForFileIndexPath(shell, "listed.txt", true, std::chrono::seconds(2)), "the index lists the file");
+  for (int attempt = 0; attempt < 50 && WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  const std::uint64_t before = WorkspaceShellTestAccess::TreeEntriesRevision(shell);
+
+  WriteFile(root / "listed.txt", "two\n");
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(2)), "the edit reaches the shell");
+  Expect(WorkspaceShellTestAccess::TreeEntriesRevision(shell) == before,
+         "an edit to a file the tree already lists changes no row, so the tree is not re-read from disk");
+
+  WriteFile(root / "new.txt", "new\n");
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(2)), "the new file reaches the shell");
+  const auto& entries = WorkspaceShellTestAccess::TreeEntries(shell);
+  Expect(std::any_of(entries.begin(), entries.end(),
+                     [&](const project::TreeEntry& entry) { return entry.path == root / "new.txt"; }),
+         "a new name is a new row: the tree is re-read and lists it");
+}
+
 void TestWorkspaceShellProjectWatcherIgnoresGitMetadataLockfiles() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -8539,6 +8564,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AProjectWhoseFolderIsDeletedSaysSo", TestWorkspaceShellAProjectWhoseFolderIsDeletedSaysSo);
   AddTest(tests, "WorkspaceShell/ProjectWatcherIgnoresGitignoredDirectories",
           TestWorkspaceShellProjectWatcherIgnoresGitignoredDirectories);
+  AddTest(tests, "WorkspaceShell/AnEditToAListedFileRebuildsNoTree",
+          TestWorkspaceShellAnEditToAListedFileRebuildsNoTree);
   AddTest(tests, "WorkspaceShell/ProjectWatcherIgnoresGitMetadataLockfiles",
           TestWorkspaceShellProjectWatcherIgnoresGitMetadataLockfiles);
   AddTest(tests, "WorkspaceShell/WatcherIgnoresGitignoredIncrementalCreate",

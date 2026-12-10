@@ -534,6 +534,9 @@
   static const std::vector<project::TreeEntry>& TreeEntries(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.directory_tree.entries();
   }
+  static std::uint64_t TreeEntriesRevision(const WorkspaceShell& shell) {
+    return shell.context_.current_project_state.directory_tree.entries_revision();
+  }
   static std::optional<SDL_FRect> TreeSidebarRowRect(WorkspaceShell& shell, std::size_t entry_index) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     const ScrollableListLayout list = shell.ComputeTreeSidebarListLayout(

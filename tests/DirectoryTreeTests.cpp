@@ -404,7 +404,39 @@ void TestDirectoryTreeListsPendingPaths() {
          "cleared, only the disk is listed");
 }
 
+void TestDirectoryTreeListingChangesOnlyWithANameItShows() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "top.txt", "t\n");
+  WriteFile(root / "open" / "listed.txt", "l\n");
+  WriteFile(root / "closed" / "hidden.txt", "h\n");
+  DirectoryTree tree;
+  Expect(tree.SetRoot(root), "the tree opens");
+  tree.RestoreExpansionState({"open"}, {});
+  tree.Refresh();
+  Expect(FindEntry(tree, root / "open" / "listed.txt") != nullptr, "the expanded directory is listed");
+
+  Expect(!tree.ListingChangedBy(root / "top.txt", false), "an edit to a listed file changes no row");
+  Expect(!tree.ListingChangedBy(root / "open" / "listed.txt", false), "nor one in an expanded directory");
+  Expect(tree.ListingChangedBy(root / "new.txt", false), "a new name at the root is a new row");
+  Expect(tree.ListingChangedBy(root / "open" / "new.txt", false), "and in an expanded directory");
+  Expect(!tree.ListingChangedBy(root / "closed" / "new.txt", false),
+         "a new name in a collapsed directory shows nowhere until it is expanded");
+  Expect(tree.ListingChangedBy(root / "open" / "listed.txt", true), "a listed file removed is a row gone");
+  Expect(!tree.ListingChangedBy(root / "closed" / "hidden.txt", true), "an unlisted one is not");
+  Expect(!tree.ListingChangedBy(root / "open" / "never.txt", true), "nor a removal of what was never there");
+  Expect(tree.ListingChangedBy(root / "closed" / ".gitignore", false),
+         "an ignore file anywhere can change which rows are dimmed");
+
+  DirectoryTree spelled;
+  Expect(spelled.SetRoot(std::filesystem::path(root.string() + "/./")), "a root spelled with a trailing ./ opens");
+  Expect(spelled.ListingChangedBy(root / "new.txt", false),
+         "and still sees a new name at its top: the spelling of the root is not part of its rows' paths");
+}
+
 void RegisterDirectoryTreeTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "DirectoryTree/ListingChangesOnlyWithANameItShows",
+          TestDirectoryTreeListingChangesOnlyWithANameItShows);
   AddTest(tests, "DirectoryTree/ListsPendingPaths", TestDirectoryTreeListsPendingPaths);
   AddTest(tests, "DirectoryTree/PrunesDeletedDirectoryKeysOnRefresh",
           TestDirectoryTreePrunesDeletedDirectoryKeysOnRefresh);

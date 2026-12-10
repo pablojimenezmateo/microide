@@ -191,6 +191,7 @@ void WorkspaceShell::ApplyForcedFileIndexRefresh(const std::filesystem::path& ro
     return;
   }
   context_.current_project_state.file_index.ReplaceScannedFiles(std::move(files), status);
+  context_.current_project_state.directory_tree.Refresh();
   RefreshProjectFileViews();
 }
 

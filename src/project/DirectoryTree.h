@@ -48,6 +48,7 @@ class DirectoryTree {
 
   bool SetRoot(const std::filesystem::path& root);
   void Refresh();
+  [[nodiscard]] bool ListingChangedBy(const std::filesystem::path& path, bool removed) const;
   void SetFollowOutOfRootSymlinks(bool follow) { follow_out_of_root_symlinks_ = follow; }
   void SetExcludeGlobs(std::vector<std::string> globs) { exclude_globs_ = std::move(globs); }
   [[nodiscard]] bool ApplyGitStatuses(SharedGitTreeStatusMap statuses);

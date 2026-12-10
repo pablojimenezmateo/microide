@@ -1,6 +1,7 @@
 #include "workspace/git/MergeResultValidation.h"
 #include "workspace/shell/WorkspaceShell.h"
 
+#include <algorithm>
 #include <set>
 
 #include "project/ProjectChangeNormalizer.h"
@@ -12,6 +13,24 @@
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 
 namespace microide::workspace {
+
+namespace {
+
+constexpr std::size_t kTreeListingCheckedChanges = 64;
+
+bool ChangesTreeListing(const project::DirectoryTree& tree, const project::ProjectChangeBatch& batch) {
+  if (batch.tree_rescan_requested || batch.file_changes_truncated ||
+      batch.file_changes.size() > kTreeListingCheckedChanges) {
+    return true;
+  }
+  return std::any_of(batch.file_changes.begin(), batch.file_changes.end(),
+                     [&tree](const project::ProjectFileChange& change) {
+                       return tree.ListingChangedBy(change.absolute_path,
+                                                    change.kind == project::ProjectFileChangeKind::Deleted);
+                     });
+}
+
+}
 
 void WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& batch) {
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::ApplyProjectChangeBatch");
@@ -46,6 +65,9 @@ void WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& 
   }
 
   if (batch.tree_rescan_requested || !batch.file_changes.empty()) {
+    if (ChangesTreeListing(context_.current_project_state.directory_tree, batch)) {
+      context_.current_project_state.directory_tree.Refresh();
+    }
     RefreshProjectFileViews();
   }
 
@@ -140,7 +162,6 @@ void WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& 
 void WorkspaceShell::RefreshProjectFileViews() {
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::RefreshProjectFileViews");
   ProjectWorkspaceState& project = context_.current_project_state;
-  project.directory_tree.Refresh();
   project.file_finder.InvalidateIndexCache();
   const bool finder_open = project.overlay.visible && project.overlay.mode == OverlayMode::FileFinder;
   if (finder_open) {
