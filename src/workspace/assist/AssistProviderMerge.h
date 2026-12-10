@@ -27,11 +27,11 @@ struct IsStdHashable<
     Key, std::void_t<decltype(std::declval<std::hash<Key>>()(std::declval<const Key&>()))>>
     : std::true_type {};
 
-template <typename Item, typename KeyOf>
-std::vector<Item> RankedUnion(const std::vector<Item>& primary,
-                              const std::vector<Item>& secondary, KeyOf key_of) {
+template <typename Item, typename KeyOf, typename Take>
+std::vector<Item> RankedUnionImpl(std::size_t primary_size, std::size_t secondary_size,
+                                  KeyOf key_of, Take&& take) {
   using Key = std::decay_t<decltype(key_of(std::declval<const Item&>()))>;
-  const std::size_t total = primary.size() + secondary.size();
+  const std::size_t total = primary_size + secondary_size;
   std::vector<Item> merged;
   merged.reserve(total);
 
@@ -39,35 +39,53 @@ std::vector<Item> RankedUnion(const std::vector<Item>& primary,
     constexpr std::size_t kHashThreshold = 128;
     if (total >= kHashThreshold) {
       util::FlatDedupSet<Key> seen(total);
-      const auto append = [&](const std::vector<Item>& source) {
-        for (const Item& item : source) {
-          if (!seen.Insert(key_of(item))) {
-            continue;
-          }
-          merged.push_back(item);
+      take([&](auto&& item) {
+        if (seen.Contains(key_of(item))) {
+          return;
         }
-      };
-      append(primary);
-      append(secondary);
+        merged.push_back(std::forward<decltype(item)>(item));
+        (void)seen.Insert(key_of(merged.back()));
+      });
       return merged;
     }
   }
 
   std::vector<Key> seen;
   seen.reserve(total);
-  const auto append = [&](const std::vector<Item>& source) {
-    for (const Item& item : source) {
-      Key key = key_of(item);
-      if (std::find(seen.begin(), seen.end(), key) != seen.end()) {
-        continue;
-      }
-      seen.push_back(std::move(key));
-      merged.push_back(item);
+  take([&](auto&& item) {
+    if (std::find(seen.begin(), seen.end(), key_of(item)) != seen.end()) {
+      return;
     }
-  };
-  append(primary);
-  append(secondary);
+    merged.push_back(std::forward<decltype(item)>(item));
+    seen.push_back(key_of(merged.back()));
+  });
   return merged;
+}
+
+template <typename Item, typename KeyOf>
+std::vector<Item> RankedUnion(const std::vector<Item>& primary,
+                              const std::vector<Item>& secondary, KeyOf key_of) {
+  return RankedUnionImpl<Item>(primary.size(), secondary.size(), key_of, [&](auto&& append) {
+    for (const Item& item : primary) {
+      append(item);
+    }
+    for (const Item& item : secondary) {
+      append(item);
+    }
+  });
+}
+
+template <typename Item, typename KeyOf>
+std::vector<Item> RankedUnion(std::vector<Item>&& primary, std::vector<Item>&& secondary,
+                              KeyOf key_of) {
+  return RankedUnionImpl<Item>(primary.size(), secondary.size(), key_of, [&](auto&& append) {
+    for (Item& item : primary) {
+      append(std::move(item));
+    }
+    for (Item& item : secondary) {
+      append(std::move(item));
+    }
+  });
 }
 
 enum class NavChoice { Pending, UseLsp, UsePlugin, None };

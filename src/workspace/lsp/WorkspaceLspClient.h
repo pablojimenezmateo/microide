@@ -112,11 +112,13 @@ class LspClient {
   struct Position {
     int line = 0;
     int character = 0;
+    bool operator==(const Position&) const = default;
   };
 
   struct Range {
     Position start;
     Position end;
+    bool operator==(const Range&) const = default;
   };
 
   struct Location {

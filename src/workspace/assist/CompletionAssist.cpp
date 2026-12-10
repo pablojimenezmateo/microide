@@ -191,7 +191,7 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
             return;
           }
           if (list.has_value()) {
-            merge->lsp_items = TransformLspCompletions(list->items, encoding);
+            merge->lsp_items = TransformLspCompletions(std::move(list->items), encoding);
             merge->lsp_incomplete = list->is_incomplete;
           }
           PublishMerge(merge, request_path);
@@ -210,7 +210,7 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
         if (host_.IsStale(request_path) || merge->generation != request_generation_) {
           return;
         }
-        merge->plugin_items = TransformPluginCompletions(items);
+        merge->plugin_items = TransformPluginCompletions(std::move(items));
         PublishMerge(merge, request_path);
       });
 }
@@ -270,16 +270,16 @@ void CompletionAssist::FollowCompletionCaret() {
 }
 
 std::vector<CompletionSessionItem> CompletionAssist::TransformPluginCompletions(
-    const std::vector<plugin::PluginHost::CompletionCandidate>& items) const {
+    std::vector<plugin::PluginHost::CompletionCandidate>&& items) const {
   const bool snippets_on = host_.SnippetsEnabled();
   std::vector<CompletionSessionItem> result;
   result.reserve(items.size());
-  for (const auto& item : items) {
+  for (auto& item : items) {
     result.push_back(CompletionSessionItem{
-        .label = item.label,
-        .detail = item.detail,
-        .documentation = item.documentation,
-        .insert_text = item.insert_text,
+        .label = std::move(item.label),
+        .detail = std::move(item.detail),
+        .documentation = std::move(item.documentation),
+        .insert_text = std::move(item.insert_text),
         .is_snippet = snippets_on && item.is_snippet,
     });
   }
@@ -287,33 +287,40 @@ std::vector<CompletionSessionItem> CompletionAssist::TransformPluginCompletions(
 }
 
 std::vector<CompletionSessionItem> CompletionAssist::TransformLspCompletions(
-    const std::vector<LspClient::CompletionItem>& items,
+    std::vector<LspClient::CompletionItem>&& items,
     lsp_encoding::PositionEncoding encoding) const {
   std::vector<CompletionSessionItem> result;
   const bool snippets_on = host_.SnippetsEnabled();
   editor::TextViewport* apply_viewport = host_.ops().active_editable_viewport();
+  std::optional<std::pair<LspClient::Range, editor::SelectionRange>> last_range;
+  const auto convert = [&](const LspClient::Range& range) {
+    if (!last_range.has_value() || last_range->first != range) {
+      last_range.emplace(range, LspRangeToEditorRange(*apply_viewport, range, encoding));
+    }
+    return last_range->second;
+  };
   result.reserve(items.size());
-  for (const auto& item : items) {
+  for (auto& item : items) {
     std::optional<editor::SelectionRange> item_range;
     std::vector<CompletionAdditionalEdit> additional_edits;
     if (apply_viewport != nullptr) {
       if (item.replace_range.has_value()) {
-        item_range = LspRangeToEditorRange(*apply_viewport, *item.replace_range, encoding);
+        item_range = convert(*item.replace_range);
       }
       additional_edits.reserve(item.additional_text_edits.size());
-      for (const auto& [range, new_text] : item.additional_text_edits) {
+      for (auto& [range, new_text] : item.additional_text_edits) {
         additional_edits.push_back(CompletionAdditionalEdit{
-            .range = LspRangeToEditorRange(*apply_viewport, range, encoding),
-            .new_text = new_text,
+            .range = convert(range),
+            .new_text = std::move(new_text),
         });
       }
     }
     result.push_back(CompletionSessionItem{
-        .label = item.label,
-        .filter_text = item.filter_text,
-        .detail = item.detail,
-        .documentation = item.documentation,
-        .insert_text = item.insert_text,
+        .label = std::move(item.label),
+        .filter_text = std::move(item.filter_text),
+        .detail = std::move(item.detail),
+        .documentation = std::move(item.documentation),
+        .insert_text = std::move(item.insert_text),
         .is_snippet = snippets_on && item.insert_text_format == 2,
         .replacement_range = item_range,
         .additional_edits = std::move(additional_edits),
@@ -329,14 +336,20 @@ void CompletionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
   }
   const AssistHost::Operations& ops = host_.ops();
   auto& session = host_.context().current_project_state.overlay.workflow.completion;
-  const auto& primary = merge->sources.lsp_authoritative ? merge->lsp_items : merge->plugin_items;
-  const auto& secondary =
-      merge->sources.lsp_authoritative ? merge->plugin_items : merge->lsp_items;
-  session.items = assist_merge::RankedUnion(
-      primary, secondary, [](const CompletionSessionItem& item) { return item.label; });
+  auto& primary = merge->sources.lsp_authoritative ? merge->lsp_items : merge->plugin_items;
+  auto& secondary = merge->sources.lsp_authoritative ? merge->plugin_items : merge->lsp_items;
+  const auto label_of = [](const CompletionSessionItem& item) -> std::string_view {
+    return item.label;
+  };
+  const bool lsp_answered = !merge->lsp_items.empty();
+  if (merge->sources.AnyPending()) {
+    session.items = assist_merge::RankedUnion(primary, secondary, label_of);
+  } else {
+    session.items = assist_merge::RankedUnion(std::move(primary), std::move(secondary), label_of);
+  }
   session.is_incomplete = merge->lsp_incomplete;
   session.request_column = merge->request_column;
-  session.source = merge->lsp_items.empty() ? "plugin" : "lsp";
+  session.source = lsp_answered ? "lsp" : "plugin";
   const bool list_up = CompletionListUp(host_.context().current_project_state.overlay);
   if (!list_up && !session.automatic) {
     return;

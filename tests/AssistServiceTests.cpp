@@ -203,6 +203,27 @@ void RegisterAssistServiceTests(std::vector<TestCase>& tests) {
                      Expect(out.size() == labels.size() && out[0] == 0 && out[5] == 5,
                             "an empty word keeps every candidate in the sources' order");
                    }});
+
+  tests.push_back({"AssistService/RankedUnionMovedViewKeysDedupeLikeTheCopy", [] {
+                     for (const std::size_t count : {std::size_t{5}, std::size_t{300}}) {
+                       std::vector<std::string> primary;
+                       std::vector<std::string> secondary;
+                       for (std::size_t i = 0; i < count; ++i) {
+                         primary.push_back("k" + std::to_string(i));
+                         secondary.push_back("k" + std::to_string(i % 3 == 0 ? i : i + count));
+                       }
+                       const auto view_of = [](const std::string& item) -> std::string_view {
+                         return item;
+                       };
+                       const std::vector<std::string> copied =
+                           assist_merge::RankedUnion(primary, secondary, view_of);
+                       const std::vector<std::string> moved = assist_merge::RankedUnion(
+                           std::move(primary), std::move(secondary), view_of);
+                       Expect(moved == copied,
+                              "moving short (SSO) labels must not corrupt the dedup keys");
+                     }
+                   }});
+
 }
 
 }

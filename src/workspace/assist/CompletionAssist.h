@@ -46,9 +46,9 @@ class CompletionAssist {
   CompletionSessionState& ResetSession(const editor::TextViewport& viewport, bool automatic,
                                        const char* source);
   std::vector<CompletionSessionItem> TransformPluginCompletions(
-      const std::vector<plugin::PluginHost::CompletionCandidate>& items) const;
+      std::vector<plugin::PluginHost::CompletionCandidate>&& items) const;
   std::vector<CompletionSessionItem> TransformLspCompletions(
-      const std::vector<LspClient::CompletionItem>& items,
+      std::vector<LspClient::CompletionItem>&& items,
       lsp_encoding::PositionEncoding encoding) const;
   void RequestCompletions(editor::TextViewport& viewport, bool refresh,
                           LspClient::CompletionTrigger trigger = LspClient::CompletionTrigger::kInvoked,
