@@ -7,7 +7,9 @@ The headers of the Files panel, the Changes panel, the compare review and the me
 - show per-row actions only on the hovered or selected row;
 - put a destructive action (discard) behind a confirmation or the ⋯ menu, never as one click in a header.
 
-A glyph button's tooltip SHALL be the command's label, plus its bound shortcut joined with the shared hint separator, taken from the command and keybinding registries.
+#### Scenario: Glyph button tooltip
+- **WHEN** the pointer rests on a glyph button
+- **THEN** its tooltip is the command's label plus its bound shortcut, joined with the shared hint separator and taken from the command and keybinding registries
 
 #### Scenario: Source Control header
 - **WHEN** the Changes panel is shown for a repository with unstaged changes

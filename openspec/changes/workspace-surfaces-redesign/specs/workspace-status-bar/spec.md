@@ -3,7 +3,7 @@
 ### Requirement: Status Bar Segments Are Host-Owned And Click-Routable
 Status-bar segments SHALL be defined by a closed enum owned by the host. Each segment SHALL declare label text, an optional icon glyph, an optional click target action, and a tooltip. Plugins SHALL NOT add status-bar segments through the host; plugin contributions to status remain limited to the existing notification and diagnostics surfaces. A segment SHALL be shown only when it states something that is not the default.
 
-#### Scenario: Segment list
+#### Scenario: Segment list at first slice
 - **WHEN** the status bar is built
 - **THEN** the segment list SHALL be, from the left: host (remote projects only: host glyph, host name, connection state), branch (branch glyph, branch name, a dirty-dot glyph when the working tree has changes); and from the right: transient message, problems (error and warning glyph counts, omitted at zero), line/column, language, indent display, encoding and line ending (each omitted when equal to the effective default: the configured indent, UTF-8, LF), and LSP state — and any segment whose data is unavailable SHALL be omitted, never rendered as empty or as an internal token such as `scm-unknown` or `no-scm`
 
@@ -15,7 +15,7 @@ Status-bar segments SHALL be defined by a closed enum owned by the host. Each se
 - **WHEN** the user hovers a segment for the configured tooltip delay
 - **THEN** a tooltip SHALL render with the segment's full text, mirroring the existing chrome-tab tooltip pattern
 
-#### Scenario: Footer LSP segment shows only a server that is not ready
+#### Scenario: Footer LSP segment reports readiness, not activity
 - **WHEN** the footer LSP segment is populated
 - **THEN** it SHALL be shown only while a configured server is starting, failed or stopped, in the warning tone, and SHALL be omitted when the server is ready or no server is configured for the language; its state SHALL come from a passive query (`ensure_started=false`) that SHALL NOT start a server as a side effect, and ephemeral activity signals SHALL be surfaced through the breadcrumb status ribbon (`WorkspaceStatusRegistry`) rather than the footer
 

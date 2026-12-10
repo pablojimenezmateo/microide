@@ -19,7 +19,11 @@ Workspace chrome SHALL take every colour from a `render::Theme` role. Tones (inf
 - **THEN** its background, text and button border come from the one tone helper applied to `diagnostic_warning`, under every colour scheme
 
 ### Requirement: Chrome is built from catalogued components
-Workspace chrome SHALL be composed from these components, each with one owner and one paint:
+Workspace chrome SHALL be composed from catalogued components, each with one owner and one paint. A surface that needs something the catalog lacks SHALL add a component, not a one-off.
+
+#### Scenario: The catalog
+- **WHEN** `guidelines/ui-shell.md` is read
+- **THEN** it documents each of these components with its states and tokens:
 
 | component | owner |
 | --- | --- |
@@ -36,8 +40,6 @@ Workspace chrome SHALL be composed from these components, each with one owner an
 | menu | — |
 | status segment | — |
 | glyph | `WorkspaceShellRenderPrimitives.h` |
-
-The catalog, with each component's states and tokens, SHALL be documented in `guidelines/ui-shell.md`. A surface that needs something the catalog lacks SHALL add a component, not a one-off.
 
 #### Scenario: A header action
 - **WHEN** a view adds a header action

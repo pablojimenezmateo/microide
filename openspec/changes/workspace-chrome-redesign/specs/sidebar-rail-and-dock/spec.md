@@ -19,12 +19,15 @@ While the user drags the sidebar or debug pane divider, the terminal sessions in
 - **THEN** each visible terminal session receives exactly one resize, after the release
 
 ### Requirement: The sidebar is a rail of places and one panel
-The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the selected place. The rail SHALL list, top to bottom:
-- Files, Search, Changes, Outline, Problems, Tests;
-- a divider, then each plugin sidebar view in the order and visibility of the sidebar view policies;
-- Settings at the bottom.
+The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the selected place. The rail SHALL list Files, Search, Changes, Outline, Problems and Tests; then a divider and each plugin sidebar view, in the order and visibility of the sidebar view policies; then Settings at the bottom. Items that do not fit the rail's height SHALL move into a ⋯ rail item, lowest rank first.
 
-Built-in places SHALL draw glyphs made of the shared line and dot primitives. A plugin view SHALL draw the first letter of its label as a tile. Every rail item SHALL have a tooltip with its label and bound shortcut. The active item SHALL be marked with a 2 px accent bar on its panel-side edge. When the items do not fit the rail's height, the lowest-ranked items SHALL move into a ⋯ rail item that lists them.
+#### Scenario: Place glyphs and plugin tiles
+- **WHEN** the rail is drawn with one plugin view registered
+- **THEN** each built-in place draws a glyph made of the shared line and dot primitives, and the plugin view draws the first letter of its label as a tile
+
+#### Scenario: Rail item anatomy
+- **WHEN** the rail is drawn with Files active
+- **THEN** every item has a tooltip with its label and bound shortcut, and Files is marked with a 2 px accent bar on its panel-side edge
 
 #### Scenario: Switching places
 - **WHEN** the user clicks the Search item on the rail
@@ -44,15 +47,15 @@ The Changes item SHALL show a badge with the working-tree change count plus conf
 ### Requirement: The live dock shows what is happening
 The sidebar SHALL end in a live dock when, and only when, a program status record exists in any open project or the current project's host is connected.
 
-Folded, the dock SHALL be one 30 px line showing:
-- how many records need the user, or how many are working when none does;
-- and the host's name with its connection state.
+Folded, it SHALL be one 30 px line; expanded, it SHALL show the Agents roster (`program-status-agents`) and, for a connected host, the host's rows. The expanded dock SHALL take at most 40 % of the sidebar's height and scroll inside. Folded or expanded SHALL persist per project, and clicking the dock's header line SHALL toggle it.
 
-Expanded, it SHALL show:
-- the Agents roster (`program-status-agents`);
-- for a connected host, the host row, its meters and a summary row naming the server's terminal and process counts.
+#### Scenario: Folded line
+- **WHEN** the dock is folded with one record working and a connected host
+- **THEN** its one line shows how many records need the user, or how many are working when none does, and the host's name with its connection state
 
-The expanded dock SHALL take at most 40 % of the sidebar's height and scroll inside. Folded or expanded SHALL persist per project. Clicking the dock's header line SHALL toggle it.
+#### Scenario: Expanded with a host
+- **WHEN** the dock is expanded for a project whose host is connected
+- **THEN** it shows the Agents roster, then the host row, its meters and a summary row naming the server's terminal and process counts
 
 #### Scenario: Nothing to report
 - **WHEN** no terminal in any open project has a status record and the project is local

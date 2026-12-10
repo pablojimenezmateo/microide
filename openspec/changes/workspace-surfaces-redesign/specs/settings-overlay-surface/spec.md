@@ -9,11 +9,11 @@
 
 MicroIDE SHALL expose a host-owned Settings view reachable from the menu bar (Help → Settings…), the rail's Settings item, and a keyboard accelerator. The view SHALL open as an editor tab in the focused editor group, or focus the existing Settings tab; it SHALL NOT render as a modal overlay, SHALL NOT spawn an OS dialog, and SHALL close like any tab.
 
-#### Scenario: Settings opens as a tab
+#### Scenario: Overlay opens and consumes input focus
 - **WHEN** the user invokes the Settings action
 - **THEN** a Settings tab opens in the focused editor group with keyboard focus in its filter input, and the editor column's full height is available to it whether or not the bottom panel is open
 
-#### Scenario: Settings is host-owned
+#### Scenario: Overlay is host-owned
 - **WHEN** the source tree is searched for settings rendering
 - **THEN** the view's rendering SHALL be owned by `SettingsViewService` and SHALL NOT be replaceable by a plugin
 

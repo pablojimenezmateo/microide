@@ -4,7 +4,7 @@ Every phase ends green on `tools/run-checks.sh tests`, run from a private `MICRO
 
 ## 0. Prerequisites
 
-- [ ] 0.1 Archive `host-view-meters` and `panel-maximize-keeps-chrome` (all their tasks are checked) with `openspec archive`, then confirm that `openspec validate workspace-chrome-redesign --strict` still passes against the updated `openspec/specs/`.
+- [x] 0.1 Archive `host-view-meters` and `panel-maximize-keeps-chrome` (all their tasks are checked) with `openspec archive`, then confirm that `openspec validate workspace-chrome-redesign --strict` still passes against the updated `openspec/specs/`.
 
 ## 1. Layout rule
 
