@@ -66,6 +66,39 @@ void TestMergeIndependentChanges() {
   Expect(result[3] == "four-current", "merge should keep current-only change");
 }
 
+void TestMergeFarApartEditsInARepetitiveFileDoNotConflict() {
+  constexpr int kRecords = 700;
+  constexpr int kMiddle = kRecords / 2;
+  std::string base;
+  std::string incoming;
+  std::string current;
+  for (int record = 0; record < kRecords; ++record) {
+    for (const std::string_view line : {"  {", "    \"value\": 1", "  },"}) {
+      const bool value = line.starts_with("    ");
+      base.append(line).append("\n");
+      incoming.append(value && (record == 3 || record == kRecords - 4) ? std::string_view("    \"value\": 2") : line)
+          .append("\n");
+      current.append(value && record == kMiddle ? std::string_view("    \"value\": 3") : line).append("\n");
+    }
+  }
+  const auto model = BuildMergeModel(base, incoming, current);
+  std::size_t conflicts = 0;
+  for (const auto& hunk : model.hunks) {
+    conflicts += hunk.conflict ? 1 : 0;
+  }
+  Expect(model.hunks.size() == 3 && conflicts == 0,
+         "two far-apart edits on one side and one between them on the other merge cleanly in a file with no "
+         "unique line: hunks=" + std::to_string(model.hunks.size()) + " conflicts=" + std::to_string(conflicts));
+  const auto result = MergeResultLines(model);
+  const auto value_of = [&result](int record) {
+    const auto line = static_cast<std::size_t>(record * 3 + 1);
+    return line < result.size() ? result[line] : std::string();
+  };
+  Expect(result.size() == static_cast<std::size_t>(kRecords * 3 + 1) && value_of(3) == "    \"value\": 2" &&
+             value_of(kMiddle) == "    \"value\": 3" && value_of(kRecords - 4) == "    \"value\": 2",
+         "the merge keeps all three edits");
+}
+
 void TestMergeConflictChoiceHandling() {
   auto model = BuildMergeModel("keep\nbase-line\n", "keep\nincoming-line\n",
                                "keep\ncurrent-line\n");
@@ -376,6 +409,8 @@ void TestMergePreviewLayoutIsTabAware() {
 }
 
 void RegisterMergeModelTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "MergeModel/FarApartEditsInARepetitiveFileDoNotConflict",
+          TestMergeFarApartEditsInARepetitiveFileDoNotConflict);
   AddTest(tests, "MergeModel/ChoiceLabelsRoundTrip", TestMergeChoiceLabelsRoundTrip);
   AddTest(tests, "Merge/EnsureMergePreviewLinesCachesByKey",
           TestEnsureMergePreviewLinesCachesByKey);
