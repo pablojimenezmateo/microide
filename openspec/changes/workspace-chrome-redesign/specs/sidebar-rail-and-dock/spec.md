@@ -1,0 +1,105 @@
+## ADDED Requirements
+
+### Requirement: Side panes run the full height and the panel takes the editor column
+The sidebar and the right-hand debug pane SHALL run from below the menu bar (and the project tab strip when shown) to the top of the status bar, whether or not the bottom panel is shown or maximized. The bottom panel SHALL always take the editor column's x and width. Maximizing the panel SHALL only give it the editor column's height.
+
+#### Scenario: Terminal open beside the sidebar
+- **WHEN** the sidebar and the bottom panel are both visible and the panel is not maximized
+- **THEN** the sidebar's bottom edge meets the status bar, and the panel's left edge is the editor column's left edge
+
+#### Scenario: Debug pane with the terminal open
+- **WHEN** the debug pane and the bottom panel are both visible
+- **THEN** the debug pane runs to the status bar and the panel ends at the debug pane's left divider
+
+### Requirement: Dragging the sidebar resizes the terminal once
+While the user drags the sidebar or debug pane divider, the terminal sessions in the bottom panel SHALL keep their row and column counts. On release they SHALL be resized once to the panel's new size. Showing or hiding a side pane SHALL resize them once.
+
+#### Scenario: A long drag
+- **WHEN** the user drags the sidebar divider across 200 motion events and releases
+- **THEN** each visible terminal session receives exactly one resize, after the release
+
+### Requirement: The sidebar is a rail of places and one panel
+The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the selected place. The rail SHALL list, top to bottom:
+- Files, Search, Changes, Outline, Problems, Tests;
+- a divider, then each plugin sidebar view in the order and visibility of the sidebar view policies;
+- Settings at the bottom.
+
+Built-in places SHALL draw glyphs made of the shared line and dot primitives. A plugin view SHALL draw the first letter of its label as a tile. Every rail item SHALL have a tooltip with its label and bound shortcut. The active item SHALL be marked with a 2 px accent bar on its panel-side edge. When the items do not fit the rail's height, the lowest-ranked items SHALL move into a ⋯ rail item that lists them.
+
+#### Scenario: Switching places
+- **WHEN** the user clicks the Search item on the rail
+- **THEN** the panel shows Search, the Search item carries the accent bar, and no other surface changes size
+
+#### Scenario: A short window
+- **WHEN** the window is too short for every rail item
+- **THEN** the items that do not fit are reachable from a ⋯ item at the bottom of the list and none is drawn clipped
+
+### Requirement: Rail badges come from kept counts
+The Changes item SHALL show a badge with the working-tree change count plus conflicts. The Problems item SHALL show the error count in the error tone. The Tests item SHALL show the failed-test count. A count of zero SHALL show no badge. Counts SHALL be read from values their producers keep up to date, never computed by scanning during a frame. A badge SHALL repaint only when its value or tone changes.
+
+#### Scenario: A diagnostic arrives
+- **WHEN** the language server publishes one new error for an open file
+- **THEN** the Problems badge goes from 2 to 3, and the frame damages only that rail item
+
+### Requirement: The live dock shows what is happening
+The sidebar SHALL end in a live dock when, and only when, a program status record exists in any open project or the current project's host is connected.
+
+Folded, the dock SHALL be one 30 px line showing:
+- how many records need the user, or how many are working when none does;
+- and the host's name with its connection state.
+
+Expanded, it SHALL show:
+- the Agents roster (`program-status-agents`);
+- for a connected host, the host row, its meters and a summary row naming the server's terminal and process counts.
+
+The expanded dock SHALL take at most 40 % of the sidebar's height and scroll inside. Folded or expanded SHALL persist per project. Clicking the dock's header line SHALL toggle it.
+
+#### Scenario: Nothing to report
+- **WHEN** no terminal in any open project has a status record and the project is local
+- **THEN** the dock is absent, the panel takes the sidebar's full height, and no dock unit is committed
+
+#### Scenario: An agent blocks while the dock is folded
+- **WHEN** a terminal reports `blocked` while the dock is folded
+- **THEN** the folded line reads "1 need you" in the attention tone and the dock does not expand by itself
+
+### Requirement: A folded dock costs no host traffic
+A folded dock SHALL show no meters and SHALL NOT subscribe to host activity. The dock SHALL subscribe while expanded with a connected host, and unsubscribe when folded, hidden or disconnected.
+
+#### Scenario: Folded for a minute
+- **WHEN** the dock stays folded for 60 seconds with a host connected
+- **THEN** no activity request or push crosses the wire in that time
+
+### Requirement: No view appears on its own
+The panel SHALL change place only on a user action or a command. The Host list SHALL open in the panel only from the dock's summary row, `Remote: Show Status` or `sidebar-show host`, with a back glyph in its header that returns to the last rail place. It SHALL have no rail item.
+
+#### Scenario: A host connects
+- **WHEN** a remote project's host connects while the panel shows Files
+- **THEN** the panel still shows Files and the dock appears with the host's line
+
+#### Scenario: Back from the Host list
+- **WHEN** the user opened the Host list from the dock while on Search and then activates the back glyph
+- **THEN** the panel shows Search again
+
+### Requirement: Retired view ids still resolve
+`sidebar-show` and every command that names a sidebar view SHALL accept the retired ids:
+- `agents` expands the dock and focuses its roster;
+- `host` opens the Host list;
+- `host-changes` opens Changes at Changed on Host;
+- `conflicts` opens Changes at Host Conflicts.
+
+A persisted sidebar view id that names a retired view SHALL restore as Files. The default place SHALL be Files. The persisted format SHALL NOT change.
+
+#### Scenario: An old script
+- **WHEN** a control client sends `sidebar-show agents`
+- **THEN** the reply is ok, the dock is expanded and its first row is selected
+
+#### Scenario: A session saved by an older build
+- **WHEN** a project whose saved sidebar view is `agents` is opened
+- **THEN** the panel shows Files and no error is reported
+
+### Requirement: The rail and dock cost nothing when settled
+With no input, no status change and no host push, a frame SHALL derive no damage from the rail, the panel header or the dock, and building their view models SHALL not allocate.
+
+#### Scenario: An idle window
+- **WHEN** the window sits idle with the dock expanded on a local project with one working agent whose record does not change
+- **THEN** the settled frame derives no damage and the allocation counter does not move for these surfaces
