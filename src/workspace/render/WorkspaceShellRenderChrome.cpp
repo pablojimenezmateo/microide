@@ -1,7 +1,6 @@
 #include <optional>
 #include "render/PaintElement.h"
 #include "render/ScopedRenderClip.h"
-#include "workspace/BreadcrumbLayout.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <algorithm>
@@ -217,10 +216,8 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
       continue;
     }
     const render::PaintElement element(renderer, band, "breadcrumb");
-    const auto [breadcrumb_text_x, breadcrumb_text_right] = BreadcrumbTextSpan(
-        band, status_items,
-        [](const PreparedFrameState::WindowChromePaint::StatusItem& item) { return item.left_aligned; });
-    const float breadcrumb_text_width = std::max(0.0f, breadcrumb_text_right - breadcrumb_text_x);
+    const float breadcrumb_text_x = chrome.groups[gi].breadcrumb_text_x;
+    const float breadcrumb_text_width = std::max(0.0f, chrome.groups[gi].breadcrumb_text_right - breadcrumb_text_x);
     DrawVCenteredTextOn(text_renderer_, renderer,
                         MakeRect(breadcrumb_text_x, band.y, breadcrumb_text_width, band.h), 0.0f,
                         theme_.chrome_text, theme_.chrome_background,

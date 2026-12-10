@@ -2,6 +2,7 @@
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/services/SidebarService.h"
 
+#include "workspace/BreadcrumbLayout.h"
 #include "workspace/OpenDocumentWatch.h"
 #include "workspace/render/BottomPanelHeaderPaint.h"
 #include "workspace/render/BottomPanelOutputPaint.h"
@@ -35,6 +36,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <vector>
 
 #include "editor/PluginDecorationStore.h"
@@ -1841,7 +1843,6 @@ void WorkspaceShell::PrepareWindowChromeUnits(FramePrepPass& pass) {
         all_items = item.rect;
       }
     }
-    frame_state_.status_items_hash = key.value();
     chrome_unit(all_items, key.value(), ChromePainter::WindowChrome);
   }
   PrepareTabStripUnits(pass);
@@ -1861,6 +1862,9 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
     chrome.groups[gi].tab_strip = group_rects.groups[gi].tab_strip;
     chrome.groups[gi].breadcrumb = group_rects.groups[gi].breadcrumb;
     chrome.groups[gi].breadcrumb_label = BreadcrumbLabel(gi);
+    std::tie(chrome.groups[gi].breadcrumb_text_x, chrome.groups[gi].breadcrumb_text_right) = BreadcrumbTextSpan(
+        chrome.groups[gi].breadcrumb, chrome.status_items,
+        [](const PreparedFrameState::WindowChromePaint::StatusItem& item) { return item.left_aligned; });
   }
   for (std::size_t gi = 0; gi < kMaxEditorGroups; ++gi) {
     const bool present = gi < group_rects.groups.size() && gi < project_state.editor_groups.size();
@@ -1900,7 +1904,8 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
         }
       }
       strip.Add(FingerprintOf(strip_paint, 0));
-      band.Add(gi == focused).Add(std::string_view(chrome.groups[gi].breadcrumb_label)).Add(frame_state_.status_items_hash);
+      band.Add(gi == focused).Add(std::string_view(chrome.groups[gi].breadcrumb_label));
+      band.Add(chrome.groups[gi].breadcrumb_text_x).Add(chrome.groups[gi].breadcrumb_text_right);
     }
     chrome_unit(present ? std::optional<SDL_FRect>(group_rects.groups[gi].tab_strip) : std::nullopt, strip.value(), ChromePainter::WindowChrome);
     chrome_unit(present ? std::optional<SDL_FRect>(group_rects.groups[gi].breadcrumb) : std::nullopt, band.value(), ChromePainter::WindowChrome);

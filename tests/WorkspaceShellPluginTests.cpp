@@ -414,6 +414,61 @@ return ide.plugin({
          "nothing beneath the prompt hovers");
 }
 
+void TestWorkspaceShellPluginStatusTextChangeRepaintsNoBreadcrumb() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path source = project_root / "README.md";
+  WriteFile(source, "plugin status\n");
+  WritePluginInit(plugins_root, "status",
+                  R"(local ide = require("microide")
+return ide.plugin({
+  id = "status",
+  setup = function(ctx)
+    ctx.status.add({ id = "counter", text = "0", alignment = "right" })
+    ctx.commands.add("status.tick", function(ctx, args) ctx.status.update("counter", { text = "1" }) end)
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas{1280, 720};
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  pin_caret();
+  shell.Render(canvas.renderer(), 1280, 720);
+  (void)shell.ConsumePendingRenderInvalidation();
+  const auto before = WorkspaceShellTestAccess::VisibleStatusItems(shell);
+  Expect(before.size() == 1, "the counter is shown");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "status.tick"), "status.tick runs");
+  const auto after = WorkspaceShellTestAccess::VisibleStatusItems(shell);
+  Expect(after.size() == 1 && after.front().item.text == "1" && before.size() == 1 &&
+             after.front().rect.x == before.front().rect.x && after.front().rect.w == before.front().rect.w,
+         "the counter's text changed in the same rect");
+  const workspace::RenderInvalidation damage =
+      FrameDamage(shell, canvas, 1280, 720, shell.ConsumePendingRenderInvalidation());
+  const SDL_FRect band =
+      WorkspaceShellTestAccess::EditorGroupRectsFor(shell, WorkspaceShellTestAccess::CurrentLayout(shell))
+          .groups[0]
+          .breadcrumb;
+  Expect(band.w > 0.0f && !damage.full && !damage.rects.empty(), "the counter's change is damaged");
+  Expect(std::none_of(damage.rects.begin(), damage.rects.end(),
+                      [&](const SDL_FRect& rect) {
+                        return rect.x == band.x && rect.y == band.y && rect.w == band.w && rect.h == band.h;
+                      }),
+         "a status item that keeps its rect leaves the breadcrumb beside it alone (soak e95fcf9ce39a)");
+  const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, 1280, 720, damage, pin_caret);
+  Expect(diff.identical(), "the counter ticking; " + DescribePixelDiff(diff));
+}
+
 void TestWorkspaceShellPluginStatusItemsHideUnderAMaximizedPanel() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -7393,6 +7448,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellPluginStatusItemsRenderAndRedraw);
   AddTest(tests, "WorkspaceShell/PluginStatusItemDoesNotHoverUnderAModal",
           TestWorkspaceShellPluginStatusItemDoesNotHoverUnderAModal);
+  AddTest(tests, "WorkspaceShell/PluginStatusTextChangeRepaintsNoBreadcrumb",
+          TestWorkspaceShellPluginStatusTextChangeRepaintsNoBreadcrumb);
   AddTest(tests, "WorkspaceShell/PluginStatusItemsHideUnderAMaximizedPanel",
           TestWorkspaceShellPluginStatusItemsHideUnderAMaximizedPanel);
   AddTest(tests, "WorkspaceShell/DeferredSaveRunsParticipantsOnceOffThread",

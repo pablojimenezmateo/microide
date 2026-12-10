@@ -403,6 +403,8 @@ struct PreparedFrameState {
       SDL_FRect tab_strip{};
       SDL_FRect breadcrumb{};
       std::string breadcrumb_label;
+      float breadcrumb_text_x = 0.0f;
+      float breadcrumb_text_right = 0.0f;
     };
     struct StatusItem {
       SDL_FRect rect{};
@@ -495,7 +497,6 @@ struct PreparedFrameState {
   PromptDialogPaint dirty_prompt_dialog;
   CardPaint text_input_marks;
   CardPaint text_input_caret;
-  std::uint64_t status_items_hash = 0;
   std::optional<SDL_FRect> menu_popup_rect;
   std::optional<SDL_FRect> menu_submenu_rect;
   std::optional<SDL_FRect> context_menu_rect;
