@@ -57,7 +57,6 @@ class WorkspaceWatch {
   std::vector<Polled> polled_;
   WorkspaceTree::Changes pending_;
   bool has_pending_ = false;
-  bool listed_ = false;
   bool stop_ = false;
   std::thread thread_;
   platform::FileIndexWatcher watcher_;

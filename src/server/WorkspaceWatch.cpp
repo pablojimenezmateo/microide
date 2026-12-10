@@ -34,9 +34,6 @@ void WorkspaceWatch::OnBatch(platform::IndexUpdateBatch batch) {
   {
     std::lock_guard lock(mutex_);
     if (batch.is_initial) {
-      if (!std::exchange(listed_, true)) {
-        return;
-      }
       pending_.full = true;
     } else {
       for (const platform::IndexUpdateBatch::Change& change : batch.changes) {

@@ -469,6 +469,30 @@ void TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes() {
 }
 
 
+void TestWorkspaceWatchTheStartupListingAsksForARelist() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  WriteFile(root / "src/a.c", "a");
+
+  std::mutex mutex;
+  bool relist = false;
+  server::WorkspaceWatch watch(root,
+                               server::WorkspaceWatch::Options{.quiet = std::chrono::milliseconds(10),
+                                                               .max_delay = std::chrono::milliseconds(50)},
+                               [&](WorkspaceTree::Changes changes) {
+                                 std::lock_guard lock(mutex);
+                                 relist = relist || changes.full;
+                               });
+  Expect(WaitUntil(
+             [&] {
+               std::lock_guard lock(mutex);
+               return relist;
+             },
+             std::chrono::seconds(10), std::chrono::milliseconds(10)),
+         "the watch's first listing asks for a relist: a change made after the watch was asked for and "
+         "before its directories were watched is in no event, only in a relist after they are");
+}
+
 void TestWorkspaceWatchAGitignoreEditAsksForARelist() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "repo";
@@ -565,6 +589,8 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceTree/AdmitsASubmoduleCheckedOutAfterItWasListed",
           TestWorkspaceTreeAdmitsASubmoduleCheckedOutAfterItWasListed);
   AddTest(tests, "WorkspaceTree/RelistsWhenOnlyTheIndexMoved", TestWorkspaceTreeRelistsWhenOnlyTheIndexMoved);
+  AddTest(tests, "WorkspaceWatch/TheStartupListingAsksForARelist",
+          TestWorkspaceWatchTheStartupListingAsksForARelist);
   AddTest(tests, "WorkspaceWatch/AGitignoreEditAsksForARelist",
           TestWorkspaceWatchAGitignoreEditAsksForARelist);
   AddTest(tests, "WorkspaceWatch/PollsTrackedFilesItsFilterPrunes",
