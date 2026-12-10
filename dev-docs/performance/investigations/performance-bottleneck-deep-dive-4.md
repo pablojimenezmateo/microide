@@ -289,7 +289,7 @@ Closing Finding 2 likely closes most of this. Re-measure after.
 | 6 | LSP `didOpen` synchronous serialization | **open** — still worth fixing for huge buffer first-interaction |
 | 7 | Merge conflict grouping O(N²) | **open** — no measurable improvement |
 | 8 | `FileIndex::Snapshot` copies | **open** |
-| 9 | Search lowering allocates per line | **open** — `SearchProjectLowerLineCalls` counter exists; no callers reduced |
+| 9 | Search lowering allocates per line | **done** (2026-12-10) — `util::LiteralNeedle`: an ASCII needle matches in place, a non-ASCII one folds only non-ASCII lines; `SearchProjectLowerLineCalls` now counts only those folds |
 | 10 | `ProjectSearchService::SnapshotResults` | **open** |
 | 11 | Compare surface `VisualColumnForTextColumn` | **open** |
 | 12 | Plugin hover debounce | **open** |
