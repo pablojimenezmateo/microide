@@ -3351,6 +3351,25 @@ void TestEditorViewRendererWhitespaceMarkersMatchUnderSoftWrap() {
       "row-resume condition has to match on both sides");
 }
 
+void TestAWordWiderThanTheLineWrapsAtACharacter() {
+  microide::render::TextRenderer renderer;
+  const std::string text = "Install plugins into ~/.config/microide/plugins/<plugin>/ \xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9 then";
+  const float max_width = renderer.MeasureWidth("Install plugins");
+  std::string joined;
+  std::string failures;
+  renderer.ForEachWrappedLine(text, max_width, [&](std::string_view line) {
+    if (renderer.MeasureWidth(line) > max_width) {
+      failures += " [" + std::string(line) + "]";
+    }
+    joined += line;
+  });
+  Expect(failures.empty(), "every wrapped line fits the width; these do not:" + failures);
+  std::string expected = text;
+  std::erase(expected, ' ');
+  std::erase(joined, ' ');
+  Expect(joined == expected, "the wrapped lines keep every character, in order: " + joined);
+}
+
 void TestTruncateToWidthEphemeralViewIsInvalidatedByNextCall() {
   microide::render::TextRenderer renderer;
 
@@ -3490,6 +3509,7 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestSdlTtfAWideSymbolOverhangsIntoTheBlankCellAfterIt);
   AddTest(tests, "TextRenderer/MeasureWidthDoesNotCacheOversizedStrings",
           TestMeasureWidthDoesNotCacheOversizedStrings);
+  AddTest(tests, "TextRenderer/AWordWiderThanTheLineWrapsAtACharacter", TestAWordWiderThanTheLineWrapsAtACharacter);
   AddTest(tests, "TextRenderer/TruncateToWidthEphemeralViewIsInvalidatedByNextCall",
           TestTruncateToWidthEphemeralViewIsInvalidatedByNextCall);
   AddTest(tests, "TextLayout identifier range at cursor", TestTextLayoutIdentifierRangeAt);

@@ -178,33 +178,38 @@ std::string_view TextRenderer::TruncateToWidthEphemeralView(std::string_view tex
     return {};
   }
 
-  const float budget = max_width - ellipsis_width;
+  const std::size_t fit_length = FittingPrefixLength(text, max_width - ellipsis_width);
 
+  thread_local std::string truncated;
+  truncated.assign(text.substr(0, fit_length));
+  truncated.append(kEllipsis);
+  return truncated;
+}
+
+std::size_t TextRenderer::FittingPrefixLength(std::string_view text, float max_width) const {
   thread_local std::vector<std::size_t> boundaries;
   boundaries.clear();
   for (std::size_t offset = 0; offset < text.size();) {
     offset += util::Utf8SequenceLength(text, offset);
     boundaries.push_back(offset);
   }
-
   std::size_t fit_length = 0;
   std::size_t low = 0;
   std::size_t high = boundaries.size();
   while (low < high) {
     const std::size_t mid = low + (high - low) / 2;
-    const std::string_view prefix = text.substr(0, boundaries[mid]);
-    if (MeasureWidth(prefix) <= budget) {
+    if (MeasureWidth(text.substr(0, boundaries[mid])) <= max_width) {
       fit_length = boundaries[mid];
       low = mid + 1;
     } else {
       high = mid;
     }
   }
+  return fit_length;
+}
 
-  thread_local std::string truncated;
-  truncated.assign(text.substr(0, fit_length));
-  truncated.append(kEllipsis);
-  return truncated;
+std::size_t TextRenderer::FittingPrefixLengthOfAtLeastOneCodepoint(std::string_view text, float max_width) const {
+  return std::max(FittingPrefixLength(text, max_width), std::min(text.size(), util::Utf8SequenceLength(text, 0)));
 }
 
 TextRendererCacheStats TextRenderer::CacheStats() const {

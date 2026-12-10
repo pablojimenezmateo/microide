@@ -61,6 +61,14 @@ class TextRenderer {
         emit(text.substr(line_start, line_end - line_start));
         line_start = word_start;
       }
+      while (line_start == word_start && word_end > word_start &&
+             MeasureWidth(text.substr(word_start, word_end - word_start)) > max_width) {
+        const std::size_t piece = FittingPrefixLengthOfAtLeastOneCodepoint(text.substr(word_start, word_end - word_start),
+                                                                          max_width);
+        emit(text.substr(word_start, piece));
+        word_start += piece;
+        line_start = word_start;
+      }
       line_end = word_end;
       word_start = space == std::string_view::npos ? text.size() : space + 1;
     }
@@ -94,6 +102,8 @@ class TextRenderer {
   }
 
  private:
+  std::size_t FittingPrefixLength(std::string_view text, float max_width) const;
+  std::size_t FittingPrefixLengthOfAtLeastOneCodepoint(std::string_view text, float max_width) const;
   bool AcquireBackend();
   bool RequestFont(FontRequest font);
   void ValidateCaches() const;
