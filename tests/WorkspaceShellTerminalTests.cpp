@@ -2793,7 +2793,7 @@ void TestWorkspaceShellPanelMaximizeTakesTheEditorColumnAndRestoresOnEditorFocus
   const microide::workspace::WorkspaceLayout maximized = WorkspaceShellTestAccess::CurrentLayout(shell);
   Expect(before.sidebar.w > 0.0f && before.status_bar.h > 0.0f, "the sidebar and the status bar are shown");
   Expect(maximized.panel_maximized && maximized.editor_area.h == 0.0f && maximized.sidebar.w == before.sidebar.w &&
-             maximized.sidebar.h > before.sidebar.h && maximized.status_bar.h == before.status_bar.h,
+             maximized.sidebar.h == before.sidebar.h && maximized.status_bar.h == before.status_bar.h,
          "the editor column gives way; the sidebar and the status bar keep their room");
   Expect(maximized.bottom_panel.y == maximized.project_tab_strip.y + maximized.project_tab_strip.h &&
              std::abs(maximized.bottom_panel.y + maximized.bottom_panel.h - maximized.status_bar.y) < 1e-3f &&

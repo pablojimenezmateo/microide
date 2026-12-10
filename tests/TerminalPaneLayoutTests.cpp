@@ -3,6 +3,7 @@
 #include "workspace/TerminalPaneLayout.h"
 #include "workspace/WorkspaceLayout.h"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -210,8 +211,8 @@ void TestMaximizedPanelLayoutTakesTheEditorColumn() {
          "the panel reaches the status bar");
   Expect(maximized.bottom_panel.x == regular.editor_area.x && maximized.bottom_panel.w == regular.editor_area.w,
          "the panel takes the editor column, between the sidebar and the right pane");
-  Expect(regular.bottom_panel.x == 0.0f && regular.bottom_panel.w == inputs.window_width,
-         "the regular panel still spans the window width");
+  Expect(regular.bottom_panel.x == regular.editor_area.x && regular.bottom_panel.w == regular.editor_area.w,
+         "the regular panel takes the editor column too");
   Expect(maximized.tab_strip.h == 0.0f && maximized.editor_area.h == 0.0f &&
              maximized.editor_surface.h == 0.0f && maximized.breadcrumb.h == 0.0f,
          "the editor column collapses to zero height");
@@ -251,6 +252,65 @@ void TestMaximizedPanelLayoutTakesTheEditorColumn() {
          "with no side pane shown the maximized panel spans the window width");
 }
 
+void TestPanelAlwaysTakesTheEditorColumn() {
+  struct Case {
+    const char* name;
+    bool sidebar;
+    bool right_pane;
+    bool panel;
+    bool maximized;
+  };
+  constexpr std::array<Case, 6> kCases{{
+      {"sidebar open, panel shown", true, false, true, false},
+      {"sidebar hidden, panel shown", false, false, true, false},
+      {"sidebar and right pane open, panel shown", true, true, true, false},
+      {"right pane open alone, panel shown", false, true, true, false},
+      {"sidebar and right pane open, panel maximized", true, true, true, true},
+      {"sidebar and right pane open, panel hidden", true, true, false, false},
+  }};
+  for (const Case& c : kCases) {
+    WorkspaceLayoutInputs inputs;
+    inputs.window_width = 1440.0f;
+    inputs.window_height = 900.0f;
+    inputs.sidebar_visible = c.sidebar;
+    inputs.sidebar_width = 288.0f;
+    inputs.right_pane_visible = c.right_pane;
+    inputs.right_pane_width = 320.0f;
+    inputs.bottom_panel_visible = c.panel;
+    inputs.bottom_panel_height = 240.0f;
+    inputs.bottom_panel_maximized = c.maximized;
+    inputs.reserve_status_bar = true;
+    inputs.project_tab_strip_visible = true;
+    const WorkspaceLayout layout = ComputeLayout(inputs);
+    const std::string name = c.name;
+    const float status_top = layout.status_bar.y;
+    if (c.panel) {
+      Expect(layout.bottom_panel.x == layout.editor_area.x && layout.bottom_panel.w == layout.editor_area.w &&
+                 layout.bottom_panel.w > 0.0f,
+             name + ": the panel takes the editor column's x and width");
+      Expect(std::abs(layout.bottom_panel.y + layout.bottom_panel.h - status_top) < 1e-3f,
+             name + ": the panel ends at the status bar");
+    } else {
+      Expect(layout.bottom_panel.h == 0.0f, name + ": a hidden panel has no height");
+    }
+    if (c.sidebar) {
+      Expect(layout.sidebar.w > 0.0f && std::abs(layout.sidebar.y + layout.sidebar.h - status_top) < 1e-3f,
+             name + ": the sidebar runs to the status bar");
+      Expect(layout.bottom_panel.x >= layout.sidebar.x + layout.sidebar.w, name + ": the panel is beside the sidebar");
+    } else {
+      Expect(layout.sidebar.w == 0.0f && layout.editor_area.x == 0.0f, name + ": the editor column starts at 0");
+    }
+    if (c.right_pane) {
+      Expect(layout.right_pane.w > 0.0f && std::abs(layout.right_pane.y + layout.right_pane.h - status_top) < 1e-3f,
+             name + ": the right pane runs to the status bar");
+      Expect(layout.bottom_panel.x + layout.bottom_panel.w <= layout.right_pane.x,
+             name + ": the panel ends before the right pane");
+    }
+    Expect(layout.editor_area.y + layout.editor_area.h <= (c.panel ? layout.bottom_panel.y : status_top) + 1e-3f,
+           name + ": the editor area ends above the panel");
+  }
+}
+
 }
 
 void RegisterTerminalPaneLayoutTests(std::vector<TestCase>& tests) {
@@ -262,6 +322,7 @@ void RegisterTerminalPaneLayoutTests(std::vector<TestCase>& tests) {
           TestTerminalPaneDividerResizeMovesOnlyThePair);
   AddTest(tests, "TerminalPaneLayout/RectsTileTheBodyForEveryWeightMix",
           TestTerminalPaneRectsTileTheBodyForEveryWeightMix);
+  AddTest(tests, "WorkspaceLayout/PanelAlwaysTakesTheEditorColumn", TestPanelAlwaysTakesTheEditorColumn);
   AddTest(tests, "WorkspaceLayout/MaximizedPanelTakesTheEditorColumn",
           TestMaximizedPanelLayoutTakesTheEditorColumn);
 }

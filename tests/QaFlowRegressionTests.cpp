@@ -7477,7 +7477,7 @@ void TestASearchRowThatDoesNotFitTheSidebarIsLeftOut() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-  FlowFixture fixture("a.txt", "a\n", 213, 160);
+  FlowFixture fixture("a.txt", "a\n", 213, 120);
   TestAccess::ShowSearchSidebar(fixture.shell, "[]", false);
   WaitForProjectSearch(fixture.shell);
   TestAccess::SetFocusEditor(fixture.shell);

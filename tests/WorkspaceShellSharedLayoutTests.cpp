@@ -115,8 +115,10 @@ void TestWorkspaceSharedSidebarFillsTheTabStripBand() {
     const float under_project_strip = layout.project_tab_strip.y + layout.project_tab_strip.h;
     Expect(layout.sidebar.y == under_project_strip && layout.sidebar.y == layout.tab_strip.y,
            "the sidebar starts level with the editor tab strip");
-    Expect(layout.sidebar.y + layout.sidebar.h == layout.editor_area.y + layout.editor_area.h,
-           "and ends where the editor column does, at the panel");
+    Expect(layout.sidebar.y + layout.sidebar.h == layout.status_bar.y,
+           "and runs past the panel to the status bar");
+    Expect(layout.bottom_panel.x == layout.sidebar.x + layout.sidebar.w + 1.0f,
+           "the panel sits beside it, in the editor column");
     const SDL_FRect handle = microide::workspace::SidebarResizeHandleRect(layout);
     Expect(handle.y == layout.content.y && handle.y + handle.h == layout.sidebar.y + layout.sidebar.h,
            "its resize handle runs beside the content only");

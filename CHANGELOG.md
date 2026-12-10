@@ -30,6 +30,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Changed
 
+- **The sidebar and the debug pane run from the menu bar to the status bar.**
+  The bottom panel always sits in the editor column, beside them, as a
+  maximized panel already did, so opening the terminal no longer shortens the
+  sidebar or the debug pane.
 - **A project is indexed up to 500,000 files and folders**, up from 50,000,
   before "Project too large to index fully" — the same order as the 500,000
   files a host project's mirror already accepts.

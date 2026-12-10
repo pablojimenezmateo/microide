@@ -181,18 +181,20 @@ void TestHitRegionClickDispatchesCommand() {
   SendMouseUp(shell, click_x, click_y, SDL_BUTTON_LEFT);
 
   const bool sidebar_mid = state.sidebar.visible;
-  Expect(SendMouseDown(shell, click_x, body_y + pad + 200.0f, SDL_BUTTON_LEFT),
+  const float click_x_after_toggle = WorkspaceShellTestAccess::CurrentLayout(shell).bottom_panel.x + pad + 20.0f;
+  const float off_region_y = body_y + pad + 60.0f;
+  Expect(SendMouseDown(shell, click_x_after_toggle, off_region_y, SDL_BUTTON_LEFT),
          "a click off-region should still be handled by the panel");
   Expect(state.sidebar.visible == sidebar_mid,
          "a click outside every hit region should not run a command");
-  SendMouseUp(shell, click_x, body_y + pad + 200.0f, SDL_BUTTON_LEFT);
+  SendMouseUp(shell, click_x_after_toggle, off_region_y, SDL_BUTTON_LEFT);
 
   state.panel.surface_scroll_y = 0;
-  Expect(SendMouseDown(shell, click_x, click_y, SDL_BUTTON_LEFT),
+  Expect(SendMouseDown(shell, click_x_after_toggle, click_y, SDL_BUTTON_LEFT),
          "an unscrolled click should be handled");
   Expect(state.sidebar.visible == sidebar_mid,
          "hit-region mapping must account for the scroll offset");
-  SendMouseUp(shell, click_x, click_y, SDL_BUTTON_LEFT);
+  SendMouseUp(shell, click_x_after_toggle, click_y, SDL_BUTTON_LEFT);
 }
 
 void TestScrollbarDragScrollsPreview() {
