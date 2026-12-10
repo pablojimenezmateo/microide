@@ -154,6 +154,38 @@ void TestALongAgentRowWrapsItsTitleAndDetail() {
          "a click on a continuation line picks its row");
 }
 
+void TestShowingAnAgentsTerminalHighlightsItsRow() {
+  AgentsFixture f;
+  f.Report(f.Session(0), "state=working:app=builder");
+  f.Report(f.Session(1), "state=blocked:kind=question:app=agent");
+  f.Report(f.Session(1), "state=working:id=sub:title=" + std::string("U3RlcA"));
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
+  f.Paint();
+  const auto selected_label = [&]() {
+    const std::size_t index = WorkspaceShellTestAccess::CurrentProjectState(f.shell).sidebar.plugin.selected_index;
+    return index < f.Rows().size() ? f.Rows()[index].label : std::string("<none>");
+  };
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "the builder's terminal is shown");
+  f.Paint();
+  Expect(selected_label() == "builder", "showing a terminal highlights its agent: " + selected_label());
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 1), "the agent's terminal is shown");
+  f.Paint();
+  Expect(selected_label() == "agent", "and switching tabs moves the highlight with it: " + selected_label());
+
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 2);
+  f.Paint();
+  Expect(selected_label() == "Step", "a row picked in the roster stays picked while its terminal stays shown: " +
+                                         selected_label());
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "back to the builder");
+  f.Paint();
+  Expect(selected_label() == "builder", "the builder's row follows: " + selected_label());
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 2);
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 1), "then the agent's terminal is shown");
+  f.Paint();
+  Expect(selected_label() == "Step", "a sub-task of the terminal coming forward keeps the highlight: " +
+                                         selected_label());
+}
+
 void TestAFinishedAgentDimsOnceSeenAndStays() {
   AgentsFixture f;
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
@@ -380,6 +412,8 @@ void TestTheControlChannelReportsAgentsAndTheirInvariant() {
 void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Agents/ViewListsReportsGroupedByUrgency", TestAgentsViewListsReportsGroupedByUrgency);
   AddTest(tests, "WorkspaceShell/Agents/AFinishedAgentDimsOnceSeenAndStays", TestAFinishedAgentDimsOnceSeenAndStays);
+  AddTest(tests, "WorkspaceShell/Agents/ShowingAnAgentsTerminalHighlightsItsRow",
+          TestShowingAnAgentsTerminalHighlightsItsRow);
   AddTest(tests, "WorkspaceShell/Agents/ALongAgentRowWrapsItsTitleAndDetail", TestALongAgentRowWrapsItsTitleAndDetail);
   AddTest(tests, "WorkspaceShell/Agents/ClickingAnAgentBringsItsProjectAndPaneForward",
           TestClickingAnAgentBringsItsProjectAndPaneForward);

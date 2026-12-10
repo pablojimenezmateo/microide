@@ -322,6 +322,29 @@ bool AgentStatusService::Refresh() {
   return true;
 }
 
+std::optional<std::string> AgentStatusService::FollowActivePane() {
+  const ProjectWorkspaceState& front = context_.current_project_state;
+  const TerminalPaneState* pane = front.active_terminal_pane();
+  const std::uint64_t serial = pane != nullptr ? pane->serial : 0;
+  AgentStatusState& state = context_.agent_status;
+  if (serial == state.followed_pane_serial) {
+    return std::nullopt;
+  }
+  state.followed_pane_serial = serial;
+  if (pane == nullptr || pane->program_status.empty()) {
+    return std::nullopt;
+  }
+  std::string row = RowOfPane(*pane);
+  const PluginSidebarState& roster = front.sidebar.plugin;
+  if (roster.selected_index < roster.items.size()) {
+    const std::string_view selected = roster.items[roster.selected_index].id;
+    if (selected == row || (selected.starts_with(row) && selected[row.size()] == '/')) {
+      return std::nullopt;
+    }
+  }
+  return row;
+}
+
 bool AgentStatusService::ViewShown() const {
   const SidebarState& sidebar = context_.current_project_state.sidebar;
   return sidebar.visible && sidebar.view_id == "agents";

@@ -13,6 +13,7 @@ struct AgentStatusState {
   std::set<std::string> collapsed_groups;
   std::uint64_t fingerprint = 0;
   std::uint64_t revision = 0;
+  std::uint64_t followed_pane_serial = 0;
 };
 
 inline bool ProgramRecordSeen(const terminal::ProgramStatusRecord& record, std::uint64_t seen_serial) {

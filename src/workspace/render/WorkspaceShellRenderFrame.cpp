@@ -495,8 +495,13 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
     terminal_panel.SyncPanelMaximizedWithFocus();
     terminal_panel.NoteActiveTabShown();
   }
-  if (AgentStatusService agents(context_); agents.Refresh() && agents.ViewShown()) {
-    MakeSidebarService().RefreshHostView();
+  {
+    AgentStatusService agents(context_);
+    const bool rows_changed = agents.Refresh();
+    const std::optional<std::string> follow = agents.FollowActivePane();
+    if ((rows_changed || follow.has_value()) && agents.ViewShown()) {
+      MakeSidebarService().RefreshHostView(follow.value_or(std::string{}));
+    }
   }
   SDL_Window* render_window = SDL_GetRenderWindow(renderer);
   {
