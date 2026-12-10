@@ -564,7 +564,7 @@ LiteralNeedle::LiteralNeedle(std::string_view needle, bool case_sensitive) {
 }
 
 std::string_view LiteralNeedle::Prepare(std::string_view text) {
-  if (!folds_text_) {
+  if (!folds_text_ || IsAllAscii(text)) {
     return text;
   }
   Utf8CaseFoldInto(text, folded_text_);
@@ -572,35 +572,7 @@ std::string_view LiteralNeedle::Prepare(std::string_view text) {
 }
 
 std::size_t LiteralNeedle::Find(std::string_view prepared, std::size_t from) const {
-  if (!ascii_letters_fold_) {
-    return prepared.find(needle_, from);
-  }
-  const std::size_t length = needle_.size();
-  if (from > prepared.size() || prepared.size() - from < length) {
-    return std::string_view::npos;
-  }
-  const char lower = needle_.front();
-  const char upper = ToUpperAsciiChar(lower);
-  const std::string_view rest = std::string_view(needle_).substr(1);
-  const std::size_t candidate_end = prepared.size() - length + 1;
-  constexpr std::size_t kChunk = 256;
-  for (std::size_t begin = from; begin < candidate_end; begin += kChunk) {
-    const std::string_view chunk = prepared.substr(0, std::min(candidate_end, begin + kChunk));
-    std::size_t next_lower = chunk.find(lower, begin);
-    std::size_t next_upper = lower == upper ? std::string_view::npos : chunk.find(upper, begin);
-    while (next_lower != std::string_view::npos || next_upper != std::string_view::npos) {
-      const std::size_t at = std::min(next_lower, next_upper);
-      if (EqualsAsciiCaseInsensitive(prepared.substr(at + 1, length - 1), rest)) {
-        return at;
-      }
-      if (at == next_lower) {
-        next_lower = chunk.find(lower, at + 1);
-      } else {
-        next_upper = chunk.find(upper, at + 1);
-      }
-    }
-  }
-  return std::string_view::npos;
+  return ascii_letters_fold_ ? FindCaseInsensitiveAscii(prepared, needle_, from) : prepared.find(needle_, from);
 }
 
 bool LiteralNeedle::MatchesAt(std::string_view text, std::size_t at) {
@@ -715,32 +687,42 @@ bool IsAllAsciiDigits(std::string_view text) {
                      [](unsigned char c) { return c >= '0' && c <= '9'; });
 }
 
-bool ContainsCaseInsensitiveAscii(std::string_view haystack, std::string_view needle) {
+std::size_t FindCaseInsensitiveAscii(std::string_view haystack, std::string_view needle, std::size_t from) {
+  if (from > haystack.size() || haystack.size() - from < needle.size()) {
+    return std::string_view::npos;
+  }
   if (needle.empty()) {
-    return true;
+    return from;
   }
-  if (needle.size() > haystack.size()) {
-    return false;
-  }
-  const char first_lower = ToLowerAsciiChar(needle[0]);
-  const char first_upper = ToUpperAsciiChar(needle[0]);
-  const std::size_t last = haystack.size() - needle.size();
-  for (std::size_t i = 0; i <= last; ++i) {
-    const char c = haystack[i];
-    if (c != first_lower && c != first_upper) {
-      continue;
-    }
-    std::size_t j = 1;
-    for (; j < needle.size(); ++j) {
-      if (ToLowerAsciiChar(haystack[i + j]) != ToLowerAsciiChar(needle[j])) {
-        break;
+  const char lower = ToLowerAsciiChar(needle.front());
+  const char upper = ToUpperAsciiChar(lower);
+  const std::size_t candidate_end = haystack.size() - needle.size() + 1;
+  const auto rest_matches = [&](std::size_t at) {
+    for (std::size_t k = 1; k < needle.size(); ++k) {
+      if (ToLowerAsciiChar(haystack[at + k]) != ToLowerAsciiChar(needle[k])) {
+        return false;
       }
     }
-    if (j == needle.size()) {
-      return true;
+    return true;
+  };
+  constexpr std::size_t kChunk = 256;
+  for (std::size_t begin = from; begin < candidate_end; begin += kChunk) {
+    const std::string_view chunk = haystack.substr(0, std::min(candidate_end, begin + kChunk));
+    std::size_t next_lower = chunk.find(lower, begin);
+    std::size_t next_upper = lower == upper ? std::string_view::npos : chunk.find(upper, begin);
+    while (next_lower != std::string_view::npos || next_upper != std::string_view::npos) {
+      const std::size_t at = std::min(next_lower, next_upper);
+      if (rest_matches(at)) {
+        return at;
+      }
+      if (at == next_lower) {
+        next_lower = chunk.find(lower, at + 1);
+      } else {
+        next_upper = chunk.find(upper, at + 1);
+      }
     }
   }
-  return false;
+  return std::string_view::npos;
 }
 
 std::vector<std::string_view> SplitAsciiWhitespace(std::string_view text) {

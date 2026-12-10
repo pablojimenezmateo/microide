@@ -137,7 +137,7 @@ const std::vector<std::string_view>& SettingsOverlayService::FilteredFontFamilie
   filtered_font_cache_.clear();
   filtered_font_cache_.reserve(font_families_.size());
   for (const std::string& family : font_families_) {
-    if (query.empty() || util::ContainsCaseInsensitiveAscii(family, query)) {
+    if (query.empty() || util::FindCaseInsensitiveAscii(family, query) != std::string_view::npos) {
       filtered_font_cache_.emplace_back(family);
     }
   }
@@ -377,8 +377,8 @@ bool SettingsOverlayService::RowMatchesQuery(std::string_view label, std::string
   if (query_.empty()) {
     return true;
   }
-  return util::ContainsCaseInsensitiveAscii(label, query_) ||
-         util::ContainsCaseInsensitiveAscii(detail, query_);
+  return util::FindCaseInsensitiveAscii(label, query_) != std::string_view::npos ||
+         util::FindCaseInsensitiveAscii(detail, query_) != std::string_view::npos;
 }
 
 std::size_t SettingsOverlayService::RowCountInCategory(int category) const {

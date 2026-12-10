@@ -237,20 +237,22 @@ void TestWorkspaceSharedNextMatchScansALargeBufferInOnePass() {
     std::string number = std::to_string(i);
     lines.push_back(std::string(6 - number.size(), '0') + number + " The Quick Brown Fox");
   }
-  for (const bool case_sensitive : {false, true}) {
-    const TimingWindow timing;
-    std::size_t found = 0;
-    for (int press = 0; press < 10; ++press) {
-      found += microide::workspace::FindNextLiteralMatchAfterSeedWrapOnce(lines, 30000, 7, 10, "zebra", case_sensitive)
-                   .has_value();
+  for (const std::string_view needle : {std::string_view("zebra"), std::string_view("z\xC3\xA9" "bra")}) {
+    for (const bool case_sensitive : {false, true}) {
+      const TimingWindow timing;
+      std::size_t found = 0;
+      for (int press = 0; press < 10; ++press) {
+        found += microide::workspace::FindNextLiteralMatchAfterSeedWrapOnce(lines, 30000, 7, 10, needle, case_sensitive)
+                     .has_value();
+      }
+      const auto elapsed = timing.Elapsed();
+      Expect(found == 0, "a word the buffer lacks is not found");
+      Expect(timing.Within(elapsed, std::chrono::milliseconds(150)), [&] {
+        return std::string(needle) + ", " + (case_sensitive ? "case-sensitive" : "case-insensitive") +
+               ": ten next-match searches that wrap a 60,000-line buffer take " + timing.Describe() +
+               " (soak 32325094bfef, ea76b36b3ac2)";
+      });
     }
-    const auto elapsed = timing.Elapsed();
-    Expect(found == 0, "a word the buffer lacks is not found");
-    Expect(timing.Within(elapsed, std::chrono::milliseconds(150)), [&] {
-      return std::string(case_sensitive ? "case-sensitive" : "case-insensitive") +
-             ": ten next-match searches that wrap a 60,000-line buffer take " + timing.Describe() +
-             " (soak 32325094bfef)";
-    });
   }
 }
 

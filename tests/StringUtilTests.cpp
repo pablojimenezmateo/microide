@@ -733,17 +733,23 @@ void TestStringUtilAsciiClassifiersAreLocaleIndependent() {
          "ToUpperAsciiChar is idempotent over the letter range");
 }
 
-void TestStringUtilContainsCaseInsensitiveAscii() {
-  using microide::util::ContainsCaseInsensitiveAscii;
-  Expect(ContainsCaseInsensitiveAscii("Editor Wrap", "wrap"), "matches ignoring case");
-  Expect(ContainsCaseInsensitiveAscii("Editor Wrap", "EDITOR"), "matches an uppercase needle");
-  Expect(ContainsCaseInsensitiveAscii("abc", ""), "an empty needle always matches");
-  Expect(ContainsCaseInsensitiveAscii("abc", "abc"), "a whole-string needle matches");
-  Expect(!ContainsCaseInsensitiveAscii("abc", "abcd"), "an over-long needle cannot match");
-  Expect(!ContainsCaseInsensitiveAscii("", "a"), "an empty haystack matches nothing");
-  Expect(ContainsCaseInsensitiveAscii("ax ay aZq", "azq"),
-         "a repeated first byte does not hide a later match");
-  Expect(!ContainsCaseInsensitiveAscii("aaaa", "aab "), "a near-miss tail still rejects");
+void TestStringUtilFindCaseInsensitiveAscii() {
+  using microide::util::FindCaseInsensitiveAscii;
+  constexpr std::size_t npos = std::string_view::npos;
+  Expect(FindCaseInsensitiveAscii("Editor Wrap", "wrap") == 7, "matches ignoring case");
+  Expect(FindCaseInsensitiveAscii("Editor Wrap", "EDITOR") == 0, "matches an uppercase needle");
+  Expect(FindCaseInsensitiveAscii("abc", "") == 0, "an empty needle matches where the search starts");
+  Expect(FindCaseInsensitiveAscii("abc", "abc") == 0, "a whole-string needle matches");
+  Expect(FindCaseInsensitiveAscii("abc", "abcd") == npos, "an over-long needle cannot match");
+  Expect(FindCaseInsensitiveAscii("", "a") == npos, "an empty haystack matches nothing");
+  Expect(FindCaseInsensitiveAscii("ax ay aZq", "azq") == 6, "a repeated first byte does not hide a later match");
+  Expect(FindCaseInsensitiveAscii("aaaa", "aab ") == npos, "a near-miss tail still rejects");
+  Expect(FindCaseInsensitiveAscii("wrap Wrap", "wrap", 1) == 5, "the search starts at its offset");
+  Expect(FindCaseInsensitiveAscii("abc", "a", 4) == npos, "a start past the haystack finds nothing");
+  const std::string far = std::string(1000, 'x') + "Needle";
+  Expect(FindCaseInsensitiveAscii(far, "nEEDLE") == 1000, "a match past the first chunk is found");
+  const std::string straddling = std::string(253, 'x') + "Needle";
+  Expect(FindCaseInsensitiveAscii(straddling, "needle") == 253, "a match that crosses a chunk's end is found");
 }
 
 void TestPerformanceCounterNamesStayAlignedWithIds() {
@@ -988,8 +994,8 @@ void RegisterStringUtilTests(std::vector<TestCase>& tests) {
   AddTest(tests, "Util/Sha256MatchesReferenceVectors", TestUtilSha256MatchesReferenceVectors);
   AddTest(tests, "StringUtil/AsciiClassifiersAreLocaleIndependent",
           TestStringUtilAsciiClassifiersAreLocaleIndependent);
-  AddTest(tests, "StringUtil/ContainsCaseInsensitiveAscii",
-          TestStringUtilContainsCaseInsensitiveAscii);
+  AddTest(tests, "StringUtil/FindCaseInsensitiveAscii",
+          TestStringUtilFindCaseInsensitiveAscii);
   AddTest(tests, "StringUtil/CodepointDisplayWidth", TestStringUtilCodepointDisplayWidth);
   AddTest(tests, "StringUtil/UnicodeCaseFold", TestStringUtilUnicodeCaseFold);
   AddTest(tests, "StringUtil/AppendUtf8EncodesAllSequenceLengths",

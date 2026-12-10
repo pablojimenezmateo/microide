@@ -184,7 +184,7 @@ std::size_t Utf8IdentifierRunStart(std::string_view text, std::size_t end);
 std::size_t Utf8IdentifierRunEnd(std::string_view text, std::size_t start);
 bool IsSearchWordByte(char c);
 bool SearchMatchStandsAlone(std::string_view text, std::size_t start, std::size_t end);
-bool ContainsCaseInsensitiveAscii(std::string_view haystack, std::string_view needle);
+std::size_t FindCaseInsensitiveAscii(std::string_view haystack, std::string_view needle, std::size_t from = 0);
 bool IsAllAsciiDigits(std::string_view text);
 std::vector<std::string_view> SplitAsciiWhitespace(std::string_view text);
 std::vector<std::string_view> SplitOnByte(std::string_view text, char delimiter,
