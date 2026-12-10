@@ -1,6 +1,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/SidebarMetrics.h"
+#include "workspace/UiMetrics.h"
 
 #include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
@@ -25,10 +26,7 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr float kSidebarRowHeight = 20.0f;
 constexpr float kSidebarModeRowTop = 4.0f;
-constexpr float kSidebarModeRowHeight = 20.0f;
-constexpr float kSidebarModeTabGap = 4.0f;
 constexpr float kSidebarModeIconSlot = 16.0f;
 constexpr float kSidebarModeIconLabelGap = 5.0f;
 constexpr float kSidebarModeLabelPadding = 10.0f;
@@ -133,14 +131,14 @@ ScrollableListLayout WorkspaceShell::ComputeProjectSearchSidebarListLayout(
   return ComputeScrollableListLayout(sidebar_rect, sidebar_rect.y + project_search_panel::ResultsTop(
                                          ProjectSearchScopeExpanded()),
                                      line_count, context_.current_project_state.sidebar.scroll_row, kSidebarInset,
-                                     kSidebarRowHeight, kSidebarRowHeight - 2.0f);
+                                     ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
 
 ScrollableListLayout WorkspaceShell::ComputeGitSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                  std::size_t line_count) const {
   return ComputeScrollableListLayout(sidebar_rect, GitSidebarListTop(sidebar_rect), line_count,
-                                     context_.current_project_state.sidebar.scroll_row, kSidebarInset, kSidebarRowHeight,
-                                     kSidebarRowHeight - 2.0f, 0.0f, 0.0f, true);
+                                     context_.current_project_state.sidebar.scroll_row, kSidebarInset, ui::kRowHeight,
+                                     ui::kRowHeight - 2.0f, 0.0f, 0.0f, true);
 }
 
 ScrollableListLayout WorkspaceShell::ComputeTreeSidebarListLayout(const SDL_FRect& sidebar_rect,
@@ -149,7 +147,7 @@ ScrollableListLayout WorkspaceShell::ComputeTreeSidebarListLayout(const SDL_FRec
                                      sidebar_rect.y + kTreeSidebarActionRowTop +
                                          kTreeSidebarActionButtonHeight + kTreeSidebarListGap,
                                      line_count, context_.current_project_state.sidebar.scroll_row, kSidebarInset,
-                                     kSidebarRowHeight, kSidebarRowHeight - 2.0f);
+                                     ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
 
 ScrollableListLayout WorkspaceShell::ComputeProblemsSidebarListLayout(
@@ -157,14 +155,14 @@ ScrollableListLayout WorkspaceShell::ComputeProblemsSidebarListLayout(
     std::size_t line_count) const {
   return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect),
                                      line_count, context_.current_project_state.sidebar.scroll_row,
-                                     kSidebarInset, kSidebarRowHeight, kSidebarRowHeight - 2.0f);
+                                     kSidebarInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
 
 ScrollableListLayout WorkspaceShell::ComputeTestsSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                    std::size_t line_count) const {
   return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect),
                                      line_count, context_.current_project_state.sidebar.scroll_row,
-                                     kSidebarInset, kSidebarRowHeight, kSidebarRowHeight - 2.0f);
+                                     kSidebarInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
 
 ScrollableListLayout WorkspaceShell::ComputePluginSidebarListLayout(const SDL_FRect& sidebar_rect,
@@ -172,7 +170,7 @@ ScrollableListLayout WorkspaceShell::ComputePluginSidebarListLayout(const SDL_FR
   const auto compute = [&](std::size_t units) {
     return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect), units,
                                        context_.current_project_state.sidebar.scroll_row, kSidebarInset,
-                                       kSidebarRowHeight, kSidebarRowHeight - 2.0f);
+                                       ui::kRowHeight, ui::kRowHeight - 2.0f);
   };
   const PluginSidebarState& plugin = context_.current_project_state.sidebar.plugin;
   if (ActiveSidebarMode() != SidebarMode::Agents || item_count != plugin.items.size()) {
@@ -253,7 +251,7 @@ SidebarModeRowLayout WorkspaceShell::SidebarModeRow(const SDL_FRect& sidebar_rec
   const float left = sidebar_rect.x + kSidebarInset;
   const float top = sidebar_rect.y + kSidebarModeRowTop;
   const float right = sidebar_rect.x + sidebar_rect.w - kSidebarInset;
-  layout.row_rect = MakeRect(left, top, std::max(0.0f, right - left), kSidebarModeRowHeight);
+  layout.row_rect = MakeRect(left, top, std::max(0.0f, right - left), ui::kRowHeight);
   if (layout.row_rect.w <= 0.0f) {
     return layout;
   }
@@ -274,9 +272,9 @@ SidebarModeRowLayout WorkspaceShell::SidebarModeRow(const SDL_FRect& sidebar_rec
   }
 
   const float overflow_w =
-      layout.has_overflow ? kSidebarModeOverflowWidth + kSidebarModeTabGap : 0.0f;
+      layout.has_overflow ? kSidebarModeOverflowWidth + ui::kGapS : 0.0f;
   const float avail = std::max(0.0f, layout.row_rect.w - overflow_w);
-  const float gaps = kSidebarModeTabGap * static_cast<float>(layout.tab_count - 1);
+  const float gaps = ui::kGapS * static_cast<float>(layout.tab_count - 1);
 
   float labelled_total = gaps;
   for (int i = 0; i < layout.tab_count; ++i) {
@@ -288,9 +286,9 @@ SidebarModeRowLayout WorkspaceShell::SidebarModeRow(const SDL_FRect& sidebar_rec
   if (layout.icon_only) {
     const auto fits = [&](int count, bool overflow) {
       const float room =
-          layout.row_rect.w - (overflow ? kSidebarModeOverflowWidth + kSidebarModeTabGap : 0.0f);
+          layout.row_rect.w - (overflow ? kSidebarModeOverflowWidth + ui::kGapS : 0.0f);
       return static_cast<float>(count) * kSidebarModeIconSlot +
-                 kSidebarModeTabGap * static_cast<float>(std::max(0, count - 1)) <=
+                 ui::kGapS * static_cast<float>(std::max(0, count - 1)) <=
              room;
     };
     if (!fits(layout.tab_count, layout.has_overflow)) {
@@ -302,8 +300,8 @@ SidebarModeRowLayout WorkspaceShell::SidebarModeRow(const SDL_FRect& sidebar_rec
   }
   const float fitted_avail = std::max(
       0.0f, layout.row_rect.w -
-                (layout.has_overflow ? kSidebarModeOverflowWidth + kSidebarModeTabGap : 0.0f));
-  const float fitted_gaps = kSidebarModeTabGap * static_cast<float>(std::max(0, layout.tab_count - 1));
+                (layout.has_overflow ? kSidebarModeOverflowWidth + ui::kGapS : 0.0f));
+  const float fitted_gaps = ui::kGapS * static_cast<float>(std::max(0, layout.tab_count - 1));
 
   float x = layout.row_rect.x;
   for (int i = 0; i < layout.tab_count; ++i) {
@@ -318,7 +316,7 @@ SidebarModeRowLayout WorkspaceShell::SidebarModeRow(const SDL_FRect& sidebar_rec
     }
     layout.tabs[static_cast<std::size_t>(i)].rect = MakeRect(x, layout.row_rect.y, w,
                                                              layout.row_rect.h);
-    x += w + kSidebarModeTabGap;
+    x += w + ui::kGapS;
   }
   if (layout.has_overflow) {
     layout.overflow_rect =

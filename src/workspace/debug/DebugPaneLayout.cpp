@@ -11,6 +11,7 @@
 #include "workspace/debug/DebugPaneService.h"
 #include "workspace/debug/DebugService.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace {
@@ -18,10 +19,8 @@ namespace microide::workspace {
 namespace {
 
 constexpr float kDebugPaneModeRowTop = 4.0f;
-constexpr float kDebugPaneModeRowHeight = 20.0f;
-constexpr float kDebugPaneHeaderBandHeight = kDebugPaneModeRowTop + kDebugPaneModeRowHeight + 6.0f;
+constexpr float kDebugPaneHeaderBandHeight = kDebugPaneModeRowTop + ui::kRowHeight + ui::kGapM;
 constexpr float kDebugPaneInset = 10.0f;
-constexpr float kDebugPaneModeTabGap = 4.0f;
 constexpr float kDebugPaneModeIconSlot = 16.0f;
 constexpr float kDebugPaneModeIconLabelGap = 5.0f;
 constexpr float kDebugPaneModeLabelPadding = 10.0f;
@@ -68,7 +67,7 @@ DebugPaneModeRowLayout WorkspaceShell::DebugPaneModeRow(const SDL_FRect& pane_re
   const float left = pane_rect.x + kDebugPaneInset;
   const float top = pane_rect.y + kDebugPaneModeRowTop;
   const float right = pane_rect.x + pane_rect.w - kDebugPaneInset;
-  layout.row_rect = MakeRect(left, top, std::max(0.0f, right - left), kDebugPaneModeRowHeight);
+  layout.row_rect = MakeRect(left, top, std::max(0.0f, right - left), ui::kRowHeight);
   if (layout.row_rect.w <= 0.0f) {
     return layout;
   }
@@ -83,7 +82,7 @@ DebugPaneModeRowLayout WorkspaceShell::DebugPaneModeRow(const SDL_FRect& pane_re
     return layout;
   }
 
-  const float gaps = kDebugPaneModeTabGap * static_cast<float>(layout.tab_count - 1);
+  const float gaps = ui::kGapS * static_cast<float>(layout.tab_count - 1);
   float labelled_total = gaps;
   for (int i = 0; i < layout.tab_count; ++i) {
     labelled_total += kDebugPaneModeIconSlot + kDebugPaneModeIconLabelGap +
@@ -105,7 +104,7 @@ DebugPaneModeRowLayout WorkspaceShell::DebugPaneModeRow(const SDL_FRect& pane_re
     }
     layout.tabs[static_cast<std::size_t>(i)].rect =
         MakeRect(x, layout.row_rect.y, w, layout.row_rect.h);
-    x += w + kDebugPaneModeTabGap;
+    x += w + ui::kGapS;
   }
   return layout;
 }
