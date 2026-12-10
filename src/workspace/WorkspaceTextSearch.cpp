@@ -40,15 +40,13 @@ std::size_t ReplaceLiteralMatchesInText(std::string& content,
     return 0;
   }
 
-  const std::string folded_query = case_sensitive ? std::string() : ToLower(query);
-  const std::string folded_content = case_sensitive ? std::string() : ToLower(content);
-  const std::string_view haystack = case_sensitive ? std::string_view(content) : std::string_view(folded_content);
-  const std::string_view needle = case_sensitive ? query : std::string_view(folded_query);
+  util::LiteralNeedle needle(query, case_sensitive);
+  const std::string_view haystack = needle.Prepare(content);
   std::size_t replacements = 0;
   std::string rebuilt_content;
   std::size_t copy_from = 0;
-  for (std::size_t position = haystack.find(needle); position != std::string_view::npos;
-       position = haystack.find(needle, copy_from)) {
+  for (std::size_t position = needle.Find(haystack, 0); position != std::string_view::npos;
+       position = needle.Find(haystack, copy_from)) {
     if (replacements++ == 0) {
       rebuilt_content.reserve(content.size());
     }
@@ -226,25 +224,6 @@ std::vector<editor::SelectionRange> SplitRegexMatchHighlightFragments(
   return fragments;
 }
 
-std::optional<std::size_t> FindLiteralNeedleInLine(std::string_view haystack,
-                                                   std::size_t start_from,
-                                                   std::string_view needle,
-                                                   bool case_sensitive) {
-  if (needle.empty() || start_from > haystack.size()) {
-    return std::nullopt;
-  }
-  if (case_sensitive) {
-    const std::size_t position = haystack.find(needle, start_from);
-    return position != std::string_view::npos ? std::optional{position} : std::nullopt;
-  }
-  thread_local std::string lowered_haystack;
-  thread_local std::string lowered_needle;
-  util::Utf8CaseFoldInto(haystack, lowered_haystack);
-  util::Utf8CaseFoldInto(needle, lowered_needle);
-  const std::size_t position = lowered_haystack.find(lowered_needle, start_from);
-  return position != std::string::npos ? std::optional{position} : std::nullopt;
-}
-
 namespace {
 
 template <typename LineAt>
@@ -265,15 +244,15 @@ std::optional<editor::TextPosition> FindNextLiteralMatchImpl(std::size_t line_co
     return std::nullopt;
   }
 
+  util::LiteralNeedle literal(needle, case_sensitive);
   auto forward_from_cursor = [&](std::size_t li,
                                  std::size_t start_from_column) -> std::optional<editor::TextPosition> {
     if (li >= line_count) {
       return std::nullopt;
     }
-    const auto pos =
-        FindLiteralNeedleInLine(line_at(li), start_from_column, needle, case_sensitive);
-    if (pos.has_value()) {
-      return editor::TextPosition{li, *pos};
+    const std::size_t pos = literal.Find(literal.Prepare(line_at(li)), start_from_column);
+    if (pos != std::string_view::npos) {
+      return editor::TextPosition{li, pos};
     }
     return std::nullopt;
   };
@@ -291,18 +270,18 @@ std::optional<editor::TextPosition> FindNextLiteralMatchImpl(std::size_t line_co
     }
   }
 
+  const std::string_view seed_haystack = literal.Prepare(seed_line_text);
   std::size_t from = 0;
   while (true) {
-    const auto pos =
-        FindLiteralNeedleInLine(seed_line_text, from, needle, case_sensitive);
-    if (!pos.has_value() || *pos >= seed_end_col) {
+    const std::size_t pos = literal.Find(seed_haystack, from);
+    if (pos == std::string_view::npos || pos >= seed_end_col) {
       break;
     }
-    if (*pos == seed_start_col) {
-      from = *pos + needle.size();
+    if (pos == seed_start_col) {
+      from = pos + literal.size();
       continue;
     }
-    return editor::TextPosition{seed_line, *pos};
+    return editor::TextPosition{seed_line, pos};
   }
 
   return std::nullopt;
@@ -337,27 +316,28 @@ std::optional<editor::TextPosition> FindNextLiteralMatchAfterSeedWrapOnce(
 namespace {
 
 bool AppendLineLiteralMatches(std::size_t line_index,
-                              std::string_view haystack,
+                              std::string_view line,
                               std::size_t start_offset,
-                              std::string_view needle,
+                              util::LiteralNeedle& needle,
                               BufferSearchOptions options,
                               std::vector<editor::SelectionRange>& matches) {
-  std::size_t offset = haystack.find(needle, start_offset);
+  const std::string_view haystack = needle.Prepare(line);
+  std::size_t offset = needle.Find(haystack, start_offset);
   while (offset != std::string_view::npos) {
     if (options.whole_word && !util::SearchMatchStandsAlone(haystack, offset, offset + needle.size())) {
-      offset = haystack.find(needle, offset + 1);
+      offset = needle.Find(haystack, offset + 1);
       continue;
     }
     const editor::SelectionRange match{{line_index, offset}, {line_index, offset + needle.size()}};
     if (options.scope.has_value() && !editor::RangeContains(*options.scope, match)) {
-      offset = haystack.find(needle, offset + 1);
+      offset = needle.Find(haystack, offset + 1);
       continue;
     }
     if (matches.size() >= kMaxBufferSearchMatches) {
       return false;
     }
     matches.push_back(match);
-    offset = haystack.find(needle, offset + needle.size());
+    offset = needle.Find(haystack, offset + needle.size());
   }
   return true;
 }
@@ -369,20 +349,9 @@ bool AppendLiteralMatchesInLines(std::size_t first_line,
                                  std::string_view query,
                                  const BufferSearchOptions& options,
                                  std::vector<editor::SelectionRange>& matches) {
-  std::string folded_query;
-  if (!options.case_sensitive) {
-    util::Utf8CaseFoldInto(query, folded_query);
-  }
-  const std::string_view needle = options.case_sensitive ? query : std::string_view(folded_query);
-  std::string folded_line;
+  util::LiteralNeedle needle(query, options.case_sensitive);
   for (std::size_t line_index = first_line; line_index < end_line; ++line_index) {
-    const std::string_view raw_line = line_at(line_index);
-    std::string_view haystack = raw_line;
-    if (!options.case_sensitive) {
-      util::Utf8CaseFoldInto(raw_line, folded_line);
-      haystack = folded_line;
-    }
-    if (!AppendLineLiteralMatches(line_index, haystack, 0, needle, options, matches)) {
+    if (!AppendLineLiteralMatches(line_index, line_at(line_index), 0, needle, options, matches)) {
       return false;
     }
   }
@@ -476,20 +445,10 @@ AddCursorMatchScan CollectAddCursorMatchRanges(const editor::TextBuffer& buffer,
   if (needle.empty()) {
     return scan;
   }
-  std::string lowered_needle;
-  if (!case_sensitive) {
-    util::Utf8CaseFoldInto(needle, lowered_needle);
-  }
-  const std::string_view search_needle = case_sensitive ? needle : std::string_view(lowered_needle);
-  std::string lowered_line;
+  util::LiteralNeedle search_needle(needle, case_sensitive);
   for (std::size_t li = 0; li < buffer.LineCount(); ++li) {
-    const std::string_view raw = buffer.LineView(li);
-    std::string_view haystack = raw;
-    if (!case_sensitive) {
-      util::Utf8CaseFoldInto(raw, lowered_line);
-      haystack = lowered_line;
-    }
-    std::size_t offset = haystack.find(search_needle);
+    const std::string_view haystack = search_needle.Prepare(buffer.LineView(li));
+    std::size_t offset = search_needle.Find(haystack, 0);
     while (offset != std::string_view::npos) {
       if (!(li == seed_line && offset == seed_column)) {
         if (scan.ranges.size() >= max_matches) {
@@ -501,7 +460,7 @@ AddCursorMatchScan CollectAddCursorMatchRanges(const editor::TextBuffer& buffer,
             editor::TextPosition{li, offset + search_needle.size()},
         });
       }
-      offset = haystack.find(search_needle, offset + search_needle.size());
+      offset = search_needle.Find(haystack, offset + search_needle.size());
     }
   }
   return scan;
@@ -531,12 +490,8 @@ std::vector<editor::SelectionRange> RefineLiteralSearchMatches(
     return FindLiteralSearchMatches(buffer, query, options, truncated);
   }
 
-  std::string folded_query;
-  if (!options.case_sensitive) {
-    util::Utf8CaseFoldInto(query, folded_query);
-  }
-  const std::string_view needle =
-      options.case_sensitive ? query : std::string_view(folded_query);
+  util::LiteralNeedle literal(query, options.case_sensitive);
+  const std::string_view needle = literal.text();
   matches.reserve(previous.size());
   if (previous.empty()) {
     return matches;
@@ -560,7 +515,6 @@ std::vector<editor::SelectionRange> RefineLiteralSearchMatches(
   if (!previous_can_self_overlap && !options.whole_word) {
     std::size_t kept_line = std::numeric_limits<std::size_t>::max();
     std::size_t kept_end = 0;
-    thread_local std::string folded_slice;
     for (const editor::SelectionRange& match : previous) {
       const std::size_t line = match.start.line;
       const std::size_t column = match.start.column;
@@ -570,16 +524,7 @@ std::vector<editor::SelectionRange> RefineLiteralSearchMatches(
       if (line == kept_line && column < kept_end) {
         continue;
       }
-      const std::string_view text = buffer.LineView(line);
-      if (column > text.size() || needle.size() > text.size() - column) {
-        continue;
-      }
-      std::string_view slice = text.substr(column, needle.size());
-      if (!options.case_sensitive) {
-        util::Utf8CaseFoldInto(slice, folded_slice);
-        slice = folded_slice;
-      }
-      if (slice != needle) {
+      if (!literal.MatchesAt(buffer.LineView(line), column)) {
         continue;
       }
       const editor::SelectionRange longer{{line, column}, {line, column + needle.size()}};
@@ -600,7 +545,6 @@ std::vector<editor::SelectionRange> RefineLiteralSearchMatches(
   }
 
   std::size_t last_line = std::numeric_limits<std::size_t>::max();
-  thread_local std::string folded_line;
   for (const editor::SelectionRange& match : previous) {
     const std::size_t line = match.start.line;
     if (line == last_line || line >= buffer.LineCount()) {
@@ -611,12 +555,7 @@ std::vector<editor::SelectionRange> RefineLiteralSearchMatches(
     if (match.start.column > text.size()) {
       continue;
     }
-    std::string_view haystack = text;
-    if (!options.case_sensitive) {
-      util::Utf8CaseFoldInto(text, folded_line);
-      haystack = folded_line;
-    }
-    if (!AppendLineLiteralMatches(line, haystack, match.start.column, needle, options, matches)) {
+    if (!AppendLineLiteralMatches(line, text, match.start.column, literal, options, matches)) {
       if (truncated != nullptr) {
         *truncated = true;
       }

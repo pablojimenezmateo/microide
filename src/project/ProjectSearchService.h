@@ -91,7 +91,8 @@ class ProjectSearchMatcher {
     explicit Scanner(const ProjectSearchMatcher& matcher);
     const ProjectSearchMatcher* matcher_;
     util::RegexMatchData match_data_;
-    std::string folded_line_;
+    std::optional<util::LiteralNeedle> literal_;
+    std::string_view prepared_line_;
     util::RegexSubject subject_ = util::RegexSubject::Unknown;
   };
   Scanner NewScanner() const { return Scanner(*this); }
@@ -100,7 +101,6 @@ class ProjectSearchMatcher {
   std::optional<util::CompiledRegex> regex_;
   std::string query_;
   bool case_sensitive_ = false;
-  std::string folded_query_;
   std::string error_;
 };
 

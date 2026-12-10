@@ -80,26 +80,26 @@ ProjectSearchMatcher::ProjectSearchMatcher(std::string_view query, const Project
     }
     return;
   }
-  if (!case_sensitive_) {
-    folded_query_ = util::Utf8CaseFold(query_);
-  }
 }
 
 ProjectSearchMatcher::Scanner::Scanner(const ProjectSearchMatcher& matcher)
     : matcher_(&matcher),
-      match_data_(matcher.regex_.has_value() ? matcher.regex_->CreateMatchData() : util::RegexMatchData{}) {}
+      match_data_(matcher.regex_.has_value() ? matcher.regex_->CreateMatchData() : util::RegexMatchData{}) {
+  if (!matcher.regex_.has_value()) {
+    literal_.emplace(matcher.query_, matcher.case_sensitive_);
+  }
+}
 
 void ProjectSearchMatcher::Scanner::BeginLine(std::string_view line) {
   if (matcher_->regex_.has_value()) {
     subject_ = util::IsAllAscii(line) ? util::RegexSubject::Ascii : util::RegexSubject::Unknown;
     return;
   }
-  if (matcher_->case_sensitive_) {
-    return;
+  if (literal_->FoldsText()) {
+    util::AddPerformanceCounter(util::PerfCounterId::SearchProjectLowerLineCalls);
+    util::AddPerformanceCounter(util::PerfCounterId::SearchProjectLowerLineBytes, line.size());
   }
-  util::AddPerformanceCounter(util::PerfCounterId::SearchProjectLowerLineCalls);
-  util::AddPerformanceCounter(util::PerfCounterId::SearchProjectLowerLineBytes, line.size());
-  util::Utf8CaseFoldInto(line, folded_line_);
+  prepared_line_ = literal_->Prepare(line);
 }
 
 bool ProjectSearchMatcher::Scanner::Next(std::string_view line,
@@ -114,10 +114,7 @@ bool ProjectSearchMatcher::Scanner::Next(std::string_view line,
     return search_internal::FindNextRegexMatch(*matcher_->regex_, line, search_from, &match_data_, match_start,
                                                match_end, cancel, subject_);
   }
-  const std::string_view haystack = matcher_->case_sensitive_ ? line : std::string_view(folded_line_);
-  const std::string_view needle =
-      matcher_->case_sensitive_ ? std::string_view(matcher_->query_) : std::string_view(matcher_->folded_query_);
-  const std::size_t position = haystack.find(needle, *search_from);
+  const std::size_t position = literal_->Find(prepared_line_, *search_from);
   if (position == std::string_view::npos) {
     return false;
   }

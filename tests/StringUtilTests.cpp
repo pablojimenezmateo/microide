@@ -422,6 +422,39 @@ void TestStringUtilCodepointDisplayWidth() {
   Expect(CodepointDisplayWidth(0x0416) == 1, "Cyrillic Ж is one column");
 }
 
+void TestStringUtilLiteralNeedleFindsWhatAFoldedSearchFinds() {
+  using microide::util::LiteralNeedle;
+  const auto find_all = [](std::string_view text, std::string_view query, bool case_sensitive) {
+    LiteralNeedle needle(query, case_sensitive);
+    const std::string_view prepared = needle.Prepare(text);
+    std::vector<std::size_t> found;
+    for (std::size_t at = needle.Find(prepared, 0); at != std::string_view::npos; at = needle.Find(prepared, at + 1)) {
+      found.push_back(at);
+    }
+    return found;
+  };
+  using Offsets = std::vector<std::size_t>;
+  Expect(find_all("Foo foo FOO", "foo", false) == Offsets{0, 4, 8}, "an ASCII needle matches every case of it");
+  Expect(find_all("Foo foo FOO", "foo", true) == Offsets{4}, "a case-sensitive needle matches its own case");
+  Expect(find_all("ababa", "aba", true) == Offsets{0, 2}, "overlapping matches are each found");
+  Expect(find_all("a1 A1 a1", "A1", false) == Offsets{0, 3, 6}, "a needle with a digit folds its letter");
+  Expect(find_all("x 12 12", "12", false) == Offsets{2, 5}, "a needle without letters matches its bytes");
+  Expect(find_all("caf\xC3\xA9 CAF\xC3\x89 Caf\xC3\xA9", "caf\xC3\xA9", false) == Offsets{0, 6, 12},
+         "a non-ASCII needle matches its folded case, at the text's own byte offsets");
+  Expect(find_all("\xC3\x89t\xC3\xA9 ETE ete", "ete", false) == Offsets{6, 10},
+         "an ASCII needle matches no accented letter");
+  Expect(find_all("short", "longer than the text", false).empty(), "a needle longer than the text matches nothing");
+  Expect(LiteralNeedle("foo", false).Find("Foo", 4) == std::string_view::npos, "a start past the text finds nothing");
+
+  LiteralNeedle ascii("BrOwN", false);
+  Expect(ascii.MatchesAt("the brown fox", 4) && !ascii.MatchesAt("the brown fox", 3) &&
+             !ascii.MatchesAt("the brow", 4),
+         "MatchesAt holds an ASCII needle to the slice at that offset");
+  LiteralNeedle accented("\xC3\x89T\xC3\x89", false);
+  Expect(accented.MatchesAt("un \xC3\xA9t\xC3\xA9 chaud", 3) && !accented.MatchesAt("un ete chaud", 3),
+         "MatchesAt folds a non-ASCII needle's slice");
+}
+
 void TestStringUtilUnicodeCaseFold() {
   using microide::util::SimpleFoldCodepoint;
   using microide::util::Utf8CaseFold;
@@ -948,6 +981,7 @@ void TestReplaceInvalidUtf8WithReplacementCharacter() {
 }
 
 void RegisterStringUtilTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "StringUtil/LiteralNeedleFindsWhatAFoldedSearchFinds", TestStringUtilLiteralNeedleFindsWhatAFoldedSearchFinds);
   AddTest(tests, "StringUtil/ReplaceInvalidUtf8WithReplacementCharacter",
           TestReplaceInvalidUtf8WithReplacementCharacter);
   AddTest(tests, "StringUtil/ReplaceInvalidUtf8BytesKeepsColumns", TestReplaceInvalidUtf8BytesKeepsColumns);

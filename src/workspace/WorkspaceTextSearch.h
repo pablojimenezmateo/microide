@@ -77,11 +77,6 @@ FollowedSearchMatches FollowLiteralSearchMatchesThroughEdit(const editor::TextBu
 
 bool QueryExtendsCaseInsensitive(std::string_view prefix, std::string_view query);
 
-std::optional<std::size_t> FindLiteralNeedleInLine(std::string_view haystack,
-                                                   std::size_t start_from,
-                                                   std::string_view needle,
-                                                   bool case_sensitive);
-
 inline constexpr std::size_t kMaxAddCursorAtAllMatches = 10000;
 
 struct AddCursorMatchScan {

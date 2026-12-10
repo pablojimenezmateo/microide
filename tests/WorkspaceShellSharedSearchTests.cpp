@@ -230,6 +230,53 @@ void TestWorkspaceSharedLiteralReplaceIsLinearInTheText() {
   }
 }
 
+void TestWorkspaceSharedNextMatchScansALargeBufferInOnePass() {
+  std::vector<std::string> lines;
+  lines.reserve(60000);
+  for (int i = 0; i < 60000; ++i) {
+    std::string number = std::to_string(i);
+    lines.push_back(std::string(6 - number.size(), '0') + number + " The Quick Brown Fox");
+  }
+  for (const bool case_sensitive : {false, true}) {
+    const TimingWindow timing;
+    std::size_t found = 0;
+    for (int press = 0; press < 10; ++press) {
+      found += microide::workspace::FindNextLiteralMatchAfterSeedWrapOnce(lines, 30000, 7, 10, "zebra", case_sensitive)
+                   .has_value();
+    }
+    const auto elapsed = timing.Elapsed();
+    Expect(found == 0, "a word the buffer lacks is not found");
+    Expect(timing.Within(elapsed, std::chrono::milliseconds(150)), [&] {
+      return std::string(case_sensitive ? "case-sensitive" : "case-insensitive") +
+             ": ten next-match searches that wrap a 60,000-line buffer take " + timing.Describe() +
+             " (soak 32325094bfef)";
+    });
+  }
+}
+
+void TestWorkspaceSharedNextMatchHopsAlongALongLineWithoutRefoldingIt() {
+  std::string line;
+  for (int i = 0; i < 20000; ++i) {
+    line += "Fox ";
+  }
+  const std::vector<std::string> lines = {line};
+  const TimingWindow timing;
+  std::size_t seed = 0;
+  std::size_t hops = 0;
+  for (; hops < 5000; ++hops) {
+    const auto next = microide::workspace::FindNextLiteralMatchAfterSeedWrapOnce(lines, 0, seed, seed + 3, "fox", false);
+    if (!next.has_value() || next->column != seed + 4) {
+      break;
+    }
+    seed = next->column;
+  }
+  const auto elapsed = timing.Elapsed();
+  Expect(hops == 5000, "each hop finds the match after the last one");
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(150)), [&] {
+    return "5,000 add-cursor hops along an 80 KB line take " + timing.Describe() + " (soak 32325094bfef)";
+  });
+}
+
 void TestWorkspaceSharedLiteralSearchUtf8Fold() {
   const std::vector<std::string> lines = {"café CAFÉ", "ΔELTA δelta"};
   const auto cafe = FindLiteralSearchMatches(lines, "café");
@@ -366,23 +413,6 @@ void TestWorkspaceSharedLiteralReplaceModeHelpers() {
          "uppercase queries should enable case-sensitive mode");
   Expect(!UsesCaseSensitiveLiteralMatch("alpha"),
          "lowercase queries should keep case-insensitive mode");
-}
-
-void TestWorkspaceLiteralNeedleScanCaseModeInLine() {
-  using microide::workspace::FindLiteralNeedleInLine;
-
-  Expect(FindLiteralNeedleInLine("Foo foo FOO", 0, "foo", false) == 0,
-         "case-insensitive scan should prefer the earliest offset");
-  Expect(FindLiteralNeedleInLine("Foo foo FOO", 1, "foo", false) == 4,
-         "case-insensitive scan should skip earlier matches outside the slice");
-  Expect(!FindLiteralNeedleInLine("x Foo y", 0, "foo", true).has_value(),
-         "case-sensitive scan should reject byte mismatches against the seeded needle text");
-  const auto matched = FindLiteralNeedleInLine("Foo foo", 0, "Foo", true);
-  Expect(matched.has_value() && *matched == 0,
-         "case-sensitive scan should locate exact-case substrings");
-
-  Expect(FindLiteralNeedleInLine("ababa", 0, "aba", true) == 0,
-         "overlapping case-sensitive occurrences should expose the earliest match index");
 }
 
 void TestWorkspaceNextLiteralMatchAfterSeedWrapOnce() {
@@ -756,6 +786,10 @@ void TestWorkspaceSharedReplaceAllPathsAgree() {
 }
 
 void RegisterWorkspaceShellSharedSearchTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceSharedSearch/NextMatchScansALargeBufferInOnePass",
+          TestWorkspaceSharedNextMatchScansALargeBufferInOnePass);
+  AddTest(tests, "WorkspaceSharedSearch/NextMatchHopsAlongALongLineWithoutRefoldingIt",
+          TestWorkspaceSharedNextMatchHopsAlongALongLineWithoutRefoldingIt);
   AddTest(tests, "WorkspaceSharedSearch/LiteralReplaceIsLinearInTheText",
           TestWorkspaceSharedLiteralReplaceIsLinearInTheText);
   AddTest(tests, "WorkspaceGitSidebarPresentation/LineHelpers",
@@ -784,8 +818,6 @@ void RegisterWorkspaceShellSharedSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceSharedRegexSearchMatches);
   AddTest(tests, "WorkspaceTextSearch/RegexHighlightFragments",
           TestWorkspaceSharedRegexHighlightFragments);
-  AddTest(tests, "WorkspaceTextSearch/LiteralNeedleScanCaseModeInLine",
-          TestWorkspaceLiteralNeedleScanCaseModeInLine);
   AddTest(tests, "WorkspaceTextSearch/NextLiteralMatchAfterSeedWrapOnce",
           TestWorkspaceNextLiteralMatchAfterSeedWrapOnce);
   AddTest(tests, "WorkspaceTextSearch/IncrementalLiteralSearch",

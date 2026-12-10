@@ -376,7 +376,7 @@ std::size_t TextViewport::ReplaceAll(std::string_view needle, std::string_view r
   }
 
   const ViewState before_state = CaptureViewState();
-  const std::string lowered_needle = util::Utf8CaseFold(needle);
+  util::LiteralNeedle literal(needle, false);
   const bool replacement_has_break =
       replacement.find('\n') != std::string_view::npos ||
       replacement.find('\r') != std::string_view::npos;
@@ -387,26 +387,25 @@ std::size_t TextViewport::ReplaceAll(std::string_view needle, std::string_view r
   LineBlob after_changed_lines;
 
   std::string new_line;
-  std::string lowered_line;
   std::vector<SelectionRange> replaced;
   for (std::size_t line_index = 0; line_index < document_->lines.size(); ++line_index) {
     const std::string_view current_line = document_->lines.LineView(line_index);
-    util::Utf8CaseFoldInto(current_line, lowered_line);
-    std::size_t offset = lowered_line.find(lowered_needle);
-    if (offset == std::string::npos) {
+    const std::string_view haystack = literal.Prepare(current_line);
+    std::size_t offset = literal.Find(haystack, 0);
+    if (offset == std::string_view::npos) {
       continue;
     }
 
     new_line.clear();
     new_line.reserve(current_line.size());
     std::size_t copy_from = 0;
-    while (offset != std::string::npos) {
+    while (offset != std::string_view::npos) {
       new_line.append(current_line, copy_from, offset - copy_from);
       new_line.append(replacement);
       copy_from = offset + needle.size();
       replaced.push_back(SelectionRange{{line_index, offset}, {line_index, copy_from}});
       ++replacements;
-      offset = lowered_line.find(lowered_needle, copy_from);
+      offset = literal.Find(haystack, copy_from);
     }
     new_line.append(current_line, copy_from);
 

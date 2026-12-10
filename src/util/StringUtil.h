@@ -159,6 +159,24 @@ void Utf8CaseFoldInto(std::string_view text, std::string& out);
 void Utf8CaseFoldAppend(std::string_view text, std::string& out);
 std::string Utf8CaseFold(std::string_view text);
 bool Utf8QueryHasCaseVariation(std::string_view text);
+
+class LiteralNeedle {
+ public:
+  LiteralNeedle(std::string_view needle, bool case_sensitive);
+  [[nodiscard]] std::size_t size() const { return needle_.size(); }
+  [[nodiscard]] std::string_view text() const { return needle_; }
+  [[nodiscard]] bool FoldsText() const { return folds_text_; }
+  [[nodiscard]] std::string_view Prepare(std::string_view text);
+  [[nodiscard]] std::size_t Find(std::string_view prepared, std::size_t from) const;
+  [[nodiscard]] bool MatchesAt(std::string_view text, std::size_t at);
+
+ private:
+  std::string needle_;
+  bool ascii_letters_fold_ = false;
+  bool folds_text_ = false;
+  std::string folded_text_;
+};
+
 bool Utf8IsIdentifierCodepoint(char32_t cp);
 std::size_t Utf8CodepointStartAt(std::string_view text, std::size_t index);
 bool Utf8IdentifierCodepointAt(std::string_view text, std::size_t start, std::size_t* length);

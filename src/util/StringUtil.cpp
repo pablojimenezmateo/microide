@@ -548,6 +548,72 @@ std::string Utf8CaseFold(std::string_view text) {
   return out;
 }
 
+LiteralNeedle::LiteralNeedle(std::string_view needle, bool case_sensitive) {
+  if (case_sensitive) {
+    needle_ = needle;
+  } else if (IsAllAscii(needle)) {
+    needle_.reserve(needle.size());
+    for (const char c : needle) {
+      needle_ += ToLowerAsciiChar(c);
+      ascii_letters_fold_ = ascii_letters_fold_ || IsAsciiAlpha(static_cast<unsigned char>(c));
+    }
+  } else {
+    Utf8CaseFoldInto(needle, needle_);
+    folds_text_ = true;
+  }
+}
+
+std::string_view LiteralNeedle::Prepare(std::string_view text) {
+  if (!folds_text_) {
+    return text;
+  }
+  Utf8CaseFoldInto(text, folded_text_);
+  return folded_text_;
+}
+
+std::size_t LiteralNeedle::Find(std::string_view prepared, std::size_t from) const {
+  if (!ascii_letters_fold_) {
+    return prepared.find(needle_, from);
+  }
+  const std::size_t length = needle_.size();
+  if (from > prepared.size() || prepared.size() - from < length) {
+    return std::string_view::npos;
+  }
+  const char lower = needle_.front();
+  const char upper = ToUpperAsciiChar(lower);
+  const std::string_view rest = std::string_view(needle_).substr(1);
+  const std::size_t candidate_end = prepared.size() - length + 1;
+  constexpr std::size_t kChunk = 256;
+  for (std::size_t begin = from; begin < candidate_end; begin += kChunk) {
+    const std::string_view chunk = prepared.substr(0, std::min(candidate_end, begin + kChunk));
+    std::size_t next_lower = chunk.find(lower, begin);
+    std::size_t next_upper = lower == upper ? std::string_view::npos : chunk.find(upper, begin);
+    while (next_lower != std::string_view::npos || next_upper != std::string_view::npos) {
+      const std::size_t at = std::min(next_lower, next_upper);
+      if (EqualsAsciiCaseInsensitive(prepared.substr(at + 1, length - 1), rest)) {
+        return at;
+      }
+      if (at == next_lower) {
+        next_lower = chunk.find(lower, at + 1);
+      } else {
+        next_upper = chunk.find(upper, at + 1);
+      }
+    }
+  }
+  return std::string_view::npos;
+}
+
+bool LiteralNeedle::MatchesAt(std::string_view text, std::size_t at) {
+  if (at > text.size() || text.size() - at < needle_.size()) {
+    return false;
+  }
+  const std::string_view slice = text.substr(at, needle_.size());
+  if (ascii_letters_fold_) {
+    return EqualsAsciiCaseInsensitive(slice, needle_);
+  }
+  return Prepare(slice) == needle_;
+}
+
 bool Utf8QueryHasCaseVariation(std::string_view text) {
   std::size_t offset = 0;
   while (offset < text.size()) {
