@@ -1,5 +1,6 @@
 #include "util/MainThreadMailbox.h"
 
+#include <string_view>
 #include <utility>
 
 #include "util/PerformanceCounters.h"
@@ -11,29 +12,29 @@ void MainThreadMailbox::SetWakeChannel(WakeChannel channel) {
   wake_channel_.store(channel, std::memory_order_release);
 }
 
-void MainThreadMailbox::Post(Action action) {
-  PostWithoutWake(std::move(action));
+void MainThreadMailbox::Post(Action action, std::source_location posted_at) {
+  PostWithoutWake(std::move(action), posted_at);
   PushWake();
 }
 
-void MainThreadMailbox::PostWithoutWake(Action action) {
+void MainThreadMailbox::PostWithoutWake(Action action, std::source_location posted_at) {
   AddPerformanceCounter(PerfCounterId::MainThreadMailboxPosts);
   std::lock_guard lock(mutex_);
-  actions_.push_back(std::move(action));
+  actions_.push_back(Posted{std::move(action), posted_at});
   queued_.store(static_cast<int>(actions_.size()), std::memory_order_release);
 }
 
-void MainThreadMailbox::PostLatest(std::string key, Action action) {
+void MainThreadMailbox::PostLatest(std::string key, Action action, std::source_location posted_at) {
   AddPerformanceCounter(PerfCounterId::MainThreadMailboxPosts);
   {
     std::lock_guard lock(mutex_);
     if (const auto it = keyed_index_.find(key);
         it != keyed_index_.end() && it->second < actions_.size()) {
       AddPerformanceCounter(PerfCounterId::MainThreadMailboxPostsCoalesced);
-      actions_[it->second] = std::move(action);
+      actions_[it->second] = Posted{std::move(action), posted_at};
     } else {
       keyed_index_[std::move(key)] = actions_.size();
-      actions_.push_back(std::move(action));
+      actions_.push_back(Posted{std::move(action), posted_at});
       queued_.store(static_cast<int>(actions_.size()), std::memory_order_release);
     }
   }
@@ -70,7 +71,7 @@ bool MainThreadMailbox::RetryWakeIfPending() const {
 int MainThreadMailbox::Drain() {
   PerformanceTrace::Scope perf_scope("util::MainThreadMailbox::Drain");
   AddPerformanceCounter(PerfCounterId::MainThreadMailboxDrains);
-  std::vector<Action> actions;
+  std::vector<Posted> actions;
   {
     std::lock_guard lock(mutex_);
     actions.swap(actions_);
@@ -78,10 +79,19 @@ int MainThreadMailbox::Drain() {
     queued_.store(0, std::memory_order_release);
   }
   wake_delivery_failed_.store(false, std::memory_order_release);
-  for (auto& action : actions) {
-    if (action) {
-      action();
+  for (Posted& posted : actions) {
+    if (!posted.action) {
+      continue;
     }
+    if (!PerformanceTrace::Enabled()) {
+      posted.action();
+      continue;
+    }
+    const std::string_view file = posted.posted_at.file_name();
+    PerformanceTrace::ScopeLabel label("util::MainThreadMailbox::Run");
+    label.Field("posted_at", file.substr(file.rfind('/') + 1)).Field("line", posted.posted_at.line());
+    PerformanceTrace::Scope run_scope(label.View());
+    posted.action();
   }
   return static_cast<int>(actions.size());
 }

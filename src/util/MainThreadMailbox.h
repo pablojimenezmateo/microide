@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <source_location>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -23,11 +24,12 @@ class MainThreadMailbox {
   void SetWakeChannel(WakeChannel channel);
   WakeChannel wake_channel() const { return wake_channel_.load(std::memory_order_acquire); }
 
-  void Post(Action action);
+  void Post(Action action, std::source_location posted_at = std::source_location::current());
 
-  void PostWithoutWake(Action action);
+  void PostWithoutWake(Action action, std::source_location posted_at = std::source_location::current());
 
-  void PostLatest(std::string key, Action action);
+  void PostLatest(std::string key, Action action,
+                  std::source_location posted_at = std::source_location::current());
 
   bool PushWake() const;
 
@@ -46,8 +48,13 @@ class MainThreadMailbox {
   bool RetryWakeIfPending() const;
 
  private:
+  struct Posted {
+    Action action;
+    std::source_location posted_at;
+  };
+
   std::mutex mutex_;
-  std::vector<Action> actions_;
+  std::vector<Posted> actions_;
   std::unordered_map<std::string, std::size_t> keyed_index_;
   std::atomic<int> queued_{0};
   std::atomic<WakeChannel> wake_channel_{0};

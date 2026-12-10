@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <source_location>
 #include <string>
 #include <vector>
 
@@ -50,7 +51,7 @@ class FileReadService {
     bool read_path = true;
   };
 
-  std::uint64_t Begin(Request request);
+  std::uint64_t Begin(Request request, std::source_location begun_at = std::source_location::current());
 
   void Cancel(std::uint64_t id);
 
@@ -76,10 +77,12 @@ class FileReadService {
     std::filesystem::path path;
     std::shared_ptr<std::atomic<bool>> cancelled;
     std::function<void(Completion)> on_complete;
+    std::source_location begun_at;
   };
 
   std::shared_ptr<std::atomic<bool>> TrackRequest(std::uint64_t id, const std::filesystem::path& path,
-                                                  std::function<void(Completion)> on_complete);
+                                                  std::function<void(Completion)> on_complete,
+                                                  std::source_location begun_at);
   void PostUnlessReported(Completion completion);
 
   util::MainThreadMailbox mailbox_;

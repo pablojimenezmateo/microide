@@ -16,10 +16,11 @@ constexpr std::size_t kReadChunkBytes = 1u << 20;
 }
 
 std::shared_ptr<std::atomic<bool>> FileReadService::TrackRequest(std::uint64_t id, const std::filesystem::path& path,
-                                                                 std::function<void(Completion)> on_complete) {
+                                                                 std::function<void(Completion)> on_complete,
+                                                                 std::source_location begun_at) {
   auto cancelled = std::make_shared<std::atomic<bool>>(false);
   const std::lock_guard<std::mutex> lock(requests_mutex_);
-  requests_.push_back(InFlightRead{id, path, cancelled, std::move(on_complete)});
+  requests_.push_back(InFlightRead{id, path, cancelled, std::move(on_complete), begun_at});
   return cancelled;
 }
 
@@ -38,6 +39,7 @@ void FileReadService::PostUnlessReported(Completion completion) {
     return;
   }
   std::function<void(Completion)> on_complete = std::move(it->on_complete);
+  const std::source_location begun_at = it->begun_at;
   *it = std::move(requests_.back());
   requests_.pop_back();
   mailbox_.Post([this, completion = std::move(completion), on_complete = std::move(on_complete)]() mutable {
@@ -45,12 +47,13 @@ void FileReadService::PostUnlessReported(Completion completion) {
       on_complete(std::move(completion));
     }
     pending_.fetch_sub(1, std::memory_order_acq_rel);
-  });
+  }, begun_at);
 }
 
-std::uint64_t FileReadService::Begin(Request request) {
+std::uint64_t FileReadService::Begin(Request request, std::source_location begun_at) {
   const std::uint64_t id = next_id_.fetch_add(1, std::memory_order_acq_rel) + 1;
-  std::shared_ptr<std::atomic<bool>> cancelled = TrackRequest(id, request.path, std::move(request.on_complete));
+  std::shared_ptr<std::atomic<bool>> cancelled =
+      TrackRequest(id, request.path, std::move(request.on_complete), begun_at);
   pending_.fetch_add(1, std::memory_order_acq_rel);
 
   executor_.Submit([this, id, path = std::move(request.path), max_bytes = request.max_bytes,
