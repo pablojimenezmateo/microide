@@ -48,6 +48,7 @@ void RegisterEditorNavigationHistoryTests(std::vector<TestCase>& tests);
 void RegisterSmartSelectTests(std::vector<TestCase>& tests);
 void RegisterTerminalPaneLayoutTests(std::vector<TestCase>& tests);
 void RegisterGlyphPrimitivesTests(std::vector<TestCase>& tests);
+void RegisterToolbarLayoutTests(std::vector<TestCase>& tests);
 void RegisterRecentsServiceTests(std::vector<TestCase>& tests);
 void RegisterGitServiceTests(std::vector<TestCase>& tests);
 void RegisterRuntimeSyntaxSkipTests(std::vector<TestCase>& tests);
@@ -230,6 +231,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterSmartSelectTests(tests);
   RegisterTerminalPaneLayoutTests(tests);
   RegisterGlyphPrimitivesTests(tests);
+  RegisterToolbarLayoutTests(tests);
   RegisterRecentsServiceTests(tests);
   RegisterWorkspaceShellSharedCoreTests(tests);
   RegisterWorkspaceShellSharedLayoutTests(tests);

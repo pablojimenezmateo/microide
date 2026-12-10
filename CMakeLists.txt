@@ -783,6 +783,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/coordinators/WorkspaceLifecycleCoordinator.cpp
   src/workspace/EditorSplitTree.cpp
   src/workspace/TerminalPaneLayout.cpp
+  src/workspace/ToolbarLayout.cpp
   src/workspace/WorkspaceLayout.cpp
   src/workspace/render/OverviewRuler.cpp
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp
@@ -1296,6 +1297,7 @@ add_executable(microide_tests
   tests/EditorSplitTreeTests.cpp
   tests/TerminalPaneLayoutTests.cpp
   tests/GlyphPrimitivesTests.cpp
+  tests/ToolbarLayoutTests.cpp
   tests/RecentsServiceTests.cpp
   tests/GitServiceTests.cpp
   tests/GitRepositoryServiceTests.cpp
