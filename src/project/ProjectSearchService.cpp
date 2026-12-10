@@ -95,11 +95,11 @@ void ProjectSearchMatcher::Scanner::BeginLine(std::string_view line) {
     subject_ = util::IsAllAscii(line) ? util::RegexSubject::Ascii : util::RegexSubject::Unknown;
     return;
   }
-  if (literal_->FoldsText()) {
+  prepared_line_ = literal_->Prepare(line);
+  if (prepared_line_.data() != line.data()) {
     util::AddPerformanceCounter(util::PerfCounterId::SearchProjectLowerLineCalls);
     util::AddPerformanceCounter(util::PerfCounterId::SearchProjectLowerLineBytes, line.size());
   }
-  prepared_line_ = literal_->Prepare(line);
 }
 
 bool ProjectSearchMatcher::Scanner::Next(std::string_view line,

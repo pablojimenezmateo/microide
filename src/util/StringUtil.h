@@ -165,7 +165,6 @@ class LiteralNeedle {
   LiteralNeedle(std::string_view needle, bool case_sensitive);
   [[nodiscard]] std::size_t size() const { return needle_.size(); }
   [[nodiscard]] std::string_view text() const { return needle_; }
-  [[nodiscard]] bool FoldsText() const { return folds_text_; }
   [[nodiscard]] std::string_view Prepare(std::string_view text);
   [[nodiscard]] std::size_t Find(std::string_view prepared, std::size_t from) const;
   [[nodiscard]] bool MatchesAt(std::string_view text, std::size_t at);
