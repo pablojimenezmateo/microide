@@ -1,0 +1,37 @@
+## ADDED Requirements
+
+### Requirement: Items that never apply are hidden, items not ready are greyed
+Every menu-bar and context-menu item SHALL declare a context predicate (whether it can ever apply in the current context) separately from its enabled predicate (whether it can run now). The context inputs SHALL be project kind, host link state, debug session presence, git availability and the selection under the pointer. An item whose context predicate is false SHALL be hidden. An item whose enabled predicate is false SHALL be greyed, with its reason shown as the tooltip and not appended to the label. Separators SHALL collapse when a group has no visible item. A menu SHALL be built when it opens and SHALL do no per-frame work.
+
+#### Scenario: Remote menu in a local project
+- **WHEN** the Remote menu opens in a local project with no host connected
+- **THEN** it lists Open Folder on Host…, Open Recent Host… and Remove Mirror… (greyed when no closed remote project has a mirror), and no item carries a parenthesised reason
+
+#### Scenario: A greyed item explains itself on hover
+- **WHEN** the pointer rests on a greyed Save All with nothing unsaved
+- **THEN** the tooltip says why it cannot run, and the label reads only `Save All`
+
+### Requirement: The Debug menu follows the session
+The Debug menu SHALL NOT contain an Enable Debugger item. Start Debugging SHALL enable the debugger when it is disabled. With no session, the menu SHALL list Start Debugging, Select Launch Configuration…, Toggle Breakpoint, New Function Breakpoint… and Show Debug Pane. With a session, the menu SHALL list the step commands in the order of the debug pane toolbar.
+
+#### Scenario: Starting with the debugger disabled
+- **WHEN** `debug.enabled` is false and the user chooses Start Debugging
+- **THEN** the debugger is enabled and the session starts, with no prior toggle
+
+### Requirement: The palette keeps every command
+The command palette SHALL list every command regardless of context. A command that cannot run SHALL show its reason as dim detail and SHALL refuse with that reason when chosen.
+
+#### Scenario: A hidden remote command in the palette
+- **WHEN** the user searches the palette for `Disconnect` in a local project
+- **THEN** `Remote: Disconnect` is listed with the dim reason `connect to a host first`, and choosing it shows that reason without acting
+
+### Requirement: Context menus lead with what the target can do
+The editor context menu SHALL list, in order: language actions (Go to Definition, Find References, Rename Symbol…, Quick Fix…) when a server is ready for the file, then Cut, Copy and Paste, then Copy Reference, Send Reference to Terminal and Copy with Context, then Format Document. A tree folder menu SHALL offer New File…, New Folder…, Find in Folder…, Open Terminal Here, Rename…, Delete…, Copy Path, Copy Relative Path and Reveal in File Manager. A tab menu SHALL list Close first, and SHALL show Compare with Selected only once a file is selected for compare and Close Tabs to the Left only when tabs exist to the left.
+
+#### Scenario: Right-click on a symbol with a server ready
+- **WHEN** clangd is ready and the user right-clicks a symbol
+- **THEN** Go to Definition is the first item
+
+#### Scenario: Opening a terminal in a folder
+- **WHEN** the user chooses Open Terminal Here on `src`
+- **THEN** a new terminal starts with `src` as its working directory
