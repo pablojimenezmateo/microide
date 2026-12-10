@@ -586,28 +586,6 @@ struct PreparedFrameState {
     bool hovered = false;
     std::size_t hidden = 0;
   };
-  struct PanelHeaderPaint {
-    bool visible = false;
-    SDL_FRect header{};
-    std::vector<PanelTabPaint> tabs;
-    std::string text;
-    std::string_view label;
-    PanelButtonPaint overflow_left;
-    PanelButtonPaint overflow_right;
-    PanelButtonPaint new_terminal;
-    PanelButtonPaint maximize;
-    bool maximized = false;
-    SDL_FRect divider{};
-    bool divider_active = false;
-    std::vector<VisibleStripTab> drag_tabs_storage;
-    const std::vector<VisibleStripTab>* drag_tabs = nullptr;
-    bool dragging = false;
-    std::size_t drag_source = 0;
-    float drag_pointer_x = 0.0f;
-    float drag_grab_offset_x = 0.0f;
-  };
-  PanelHeaderPaint panel_header;
-
   struct TabStripPaint {
     bool shown = false;
     bool placeholder = false;
@@ -622,6 +600,19 @@ struct PreparedFrameState {
     float drag_pointer_x = 0.0f;
     float drag_grab_offset_x = 0.0f;
   };
+  struct PanelHeaderPaint {
+    bool visible = false;
+    SDL_FRect header{};
+    TabStripPaint strip;
+    std::string_view label;
+    PanelButtonPaint new_terminal;
+    PanelButtonPaint maximize;
+    bool maximized = false;
+    SDL_FRect divider{};
+    bool divider_active = false;
+  };
+  PanelHeaderPaint panel_header;
+
   TabStripPaint project_strip;
   std::array<TabStripPaint, kMaxEditorGroups> editor_strips;
 

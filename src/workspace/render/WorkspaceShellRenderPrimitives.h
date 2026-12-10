@@ -65,6 +65,7 @@ struct StripTabPalette {
   SDL_Color active_glyph{};
   SDL_Color inactive_glyph{};
   SDL_Color active_accent{};
+  SDL_Color inactive_close_hover{};
 };
 
 struct StripTabStyle {
@@ -1109,6 +1110,35 @@ inline void DrawTabDragFeedback(const render::TextRenderer& text_renderer,
                ghost->badge_color, ghost->show_badge, true, style, palette,
                false, RemoteMarkOf(*ghost));
   OutlineRect(renderer, ghost_rect, theme.accent);
+}
+
+inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
+                             SDL_Renderer* renderer,
+                             const render::Theme& theme,
+                             const PreparedFrameState::TabStripPaint& strip,
+                             const SDL_FRect& strip_rect,
+                             const StripTabStyle& style,
+                             const StripTabPalette& palette,
+                             std::string_view element_name) {
+  const render::ScopedRenderClip in_strip(renderer, strip_rect);
+  for (const PreparedFrameState::PanelTabPaint& tab : strip.tabs) {
+    const render::PaintElement element(renderer, tab.rect, element_name);
+    DrawStripTab(text_renderer, renderer, theme, tab.rect, tab.title, tab.badge_text, tab.badge_color, tab.show_badge,
+                 tab.active, style, palette, tab.hovered,
+                 StripTabRemoteMark{
+                     .secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed});
+    DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,
+                           tab.active ? palette.active_glyph : palette.inactive_glyph,
+                           tab.active ? palette.active_text : palette.inactive_close_hover);
+    if (tab.bell_mark || tab.activity_dot) {
+      DrawStripTabActivityMark(renderer, tab.rect, tab.close_rect, tab.bell_mark,
+                               tab.bell_mark ? theme.diagnostic_warning : theme.accent);
+    }
+  }
+  DrawTabStripOverflowButton(text_renderer, renderer, theme, strip.overflow_left.rect, false,
+                             strip.overflow_left.hidden, strip.overflow_left.hovered);
+  DrawTabStripOverflowButton(text_renderer, renderer, theme, strip.overflow_right.rect, true,
+                             strip.overflow_right.hidden, strip.overflow_right.hovered);
 }
 
 inline void DrawMenuRow(const render::TextRenderer& text_renderer,

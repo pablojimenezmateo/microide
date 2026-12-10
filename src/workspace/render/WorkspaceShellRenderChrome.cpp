@@ -28,30 +28,9 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
       .inactive_text = theme_.surface_text,
       .active_glyph = theme_.chrome_text_secondary,
       .inactive_glyph = theme_.text_disabled,
+      .inactive_close_hover = theme_.surface_text,
   };
   const PreparedFrameState::WindowChromePaint& chrome = frame_state_.window_chrome;
-  const auto draw_strip_tabs = [&](const PreparedFrameState::TabStripPaint& strip, const StripTabStyle& style,
-                                   const StripTabPalette& palette, std::string_view element_name) {
-    for (const PreparedFrameState::PanelTabPaint& tab : strip.tabs) {
-      const render::PaintElement element(renderer, tab.rect, element_name);
-      DrawStripTab(text_renderer_, renderer, theme_, tab.rect, tab.title, tab.badge_text, tab.badge_color,
-                   tab.show_badge, tab.active, style, palette, tab.hovered,
-                   StripTabRemoteMark{
-                       .secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed});
-      DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,
-                             tab.active ? palette.active_glyph : palette.inactive_glyph,
-                             tab.active ? palette.active_text : palette.inactive_text);
-      if (tab.bell_mark || tab.activity_dot) {
-        DrawStripTabActivityMark(renderer, tab.rect, tab.close_rect, tab.bell_mark,
-                                 tab.bell_mark ? theme_.diagnostic_warning : theme_.accent);
-      }
-    }
-    DrawTabStripOverflowButton(text_renderer_, renderer, theme_, strip.overflow_left.rect, false,
-                               strip.overflow_left.hidden, strip.overflow_left.hovered);
-    DrawTabStripOverflowButton(text_renderer_, renderer, theme_, strip.overflow_right.rect, true,
-                               strip.overflow_right.hidden, strip.overflow_right.hovered);
-  };
-
   for (const PreparedFrameState::WindowChromePaint::MenuItem& item : chrome.menu_items) {
     const render::PaintElement element(renderer, item.rect, "menu-bar-item");
     const bool hovered = item.hovered;
@@ -112,7 +91,8 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
         .close_right_reserve = 46.0f,
         .accent_edge = StripAccentEdge::Top,
     };
-    draw_strip_tabs(strip, kProjectTabStyle, chrome_tab_palette, "project-tab");
+    DrawTabStripTabs(text_renderer_, renderer, theme_, strip, layout.project_tab_strip, kProjectTabStyle,
+                     chrome_tab_palette, "project-tab");
     if (strip.dragging) {
       DrawTabDragFeedback(text_renderer_, renderer, theme_, layout.project_tab_strip, strip.drag_tabs,
                           strip.drag_tabs_strip, strip.drag_source, strip.drag_pointer_x, strip.drag_grab_offset_x,
@@ -137,6 +117,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
       .active_glyph = chrome_tab_palette.active_glyph,
       .inactive_glyph = chrome_tab_palette.inactive_glyph,
       .active_accent = render::BlendColors(theme_.accent, theme_.chrome_background, 0.6f),
+      .inactive_close_hover = chrome_tab_palette.inactive_close_hover,
   };
   const std::size_t focused_group_index = chrome.focused_group;
   for (std::size_t gi = 0; gi < chrome.groups.size(); ++gi) {
@@ -165,12 +146,8 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
     if (!strip.shown) {
       continue;
     }
-    std::optional<render::ScopedRenderClip> strip_clip;
-    strip_clip.emplace(renderer, SDL_Rect{static_cast<int>(std::floor(group_tab_strip.x)),
-                                          static_cast<int>(std::floor(group_tab_strip.y)),
-                                          static_cast<int>(std::ceil(group_tab_strip.w)),
-                                          static_cast<int>(std::ceil(group_tab_strip.h))});
     if (strip.placeholder) {
+      const render::ScopedRenderClip in_strip(renderer, group_tab_strip);
       DrawStripTab(text_renderer_, renderer, theme_, EmptyTabStripPlaceholderRect(group_tab_strip), "Welcome", {}, {},
                    false, true,
                    StripTabStyle{
@@ -181,8 +158,8 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
                    group_tab_palette);
       continue;
     }
-    draw_strip_tabs(strip, kEditorTabStyle, group_tab_palette, "tab");
-    strip_clip.reset();
+    DrawTabStripTabs(text_renderer_, renderer, theme_, strip, group_tab_strip, kEditorTabStyle, group_tab_palette,
+                     "tab");
     if (strip.dragging) {
       DrawTabDragFeedback(text_renderer_, renderer, theme_, group_tab_strip, strip.drag_tabs, strip.drag_tabs_strip,
                           strip.drag_source, strip.drag_pointer_x, strip.drag_grab_offset_x, kEditorTabStyle,

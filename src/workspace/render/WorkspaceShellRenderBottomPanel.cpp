@@ -29,6 +29,7 @@
 #include "workspace/render/BottomPanelOutputPaint.h"
 #include "workspace/render/BottomPanelTerminalChromePaint.h"
 #include "workspace/render/BottomPanelTerminalGridPaint.h"
+#include "workspace/render/TabStripPaint.h"
 #include "workspace/render/TerminalRowPaint.h"
 
 namespace microide::workspace {
@@ -68,6 +69,7 @@ StripTabPalette PanelTabPalette(const render::Theme& theme) {
       .inactive_text = theme.text_secondary,
       .active_glyph = theme.chrome_active_text,
       .inactive_glyph = theme.text_secondary,
+      .inactive_close_hover = theme.chrome_active_text,
   };
 }
 
@@ -81,11 +83,8 @@ constexpr StripTabStyle kPanelTabStyle{
 
 void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelHeaderInputs& inputs) {
   PreparedFrameState::PanelHeaderPaint& header = frame.panel_header;
-  header.tabs.clear();
-  header.text.clear();
+  ResetTabStripPaint(header.strip);
   header.visible = false;
-  header.drag_tabs = nullptr;
-  header.dragging = false;
   std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::BottomPanelHeader);
   const BottomPanelSurfaceViewModel& panel = *inputs.panel;
   const render::Theme& theme = *inputs.theme;
@@ -112,70 +111,42 @@ void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelH
                                           .Add(theme.surface_raised)
                                           .Add(theme.border)
                                           .value();
-    const bool still = !panel.tab_drag.active && !panel.tab_drag.sliding;
     const std::vector<VisibleStripTab>& tabs =
         panel.tabs != nullptr ? *panel.tabs : TabStripService::EmptyVisibleTabs();
-    std::size_t text_size = 0;
-    for (const VisibleStripTab& tab : tabs) {
-      text_size += tab.display_title.size() + tab.badge_text.size() + tab.secondary_title.size();
-    }
-    header.text.reserve(text_size);
-    const auto own = [&header](std::string_view text) {
-      const std::size_t at = header.text.size();
-      header.text.append(text);
-      return std::string_view(header.text).substr(at, text.size());
-    };
-    for (const VisibleStripTab& tab : tabs) {
-      if (panel.tab_drag.active && tab.index == panel.tab_drag.source_index) {
-        continue;
+    PreparedFrameState::TabStripPaint& strip = header.strip;
+    strip.shown = true;
+    const std::span<const float> slide = panel.tab_drag.sliding ? panel.tab_drag.offsets : std::span<const float>{};
+    SettleTabStripTabs(strip, tabs, slide,
+                       panel.tab_drag.active ? std::optional<std::size_t>(panel.tab_drag.source_index) : std::nullopt,
+                       !panel.tab_drag.active && !panel.tab_drag.sliding, inputs.pointer_over);
+    for (const PreparedFrameState::PanelTabPaint& painted : strip.tabs) {
+      SDL_FRect shown{};
+      if (SDL_GetRectIntersectionFloat(&painted.rect, &header.header, &shown)) {
+        units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, shown),
+                                            .fingerprint = FingerprintOf(painted, palette_key)});
       }
-      const float dx = panel.tab_drag.sliding && tab.index < panel.tab_drag.offsets.size()
-                           ? panel.tab_drag.offsets[tab.index]
-                           : 0.0f;
-      SDL_FRect rect = tab.rect;
-      SDL_FRect close_rect = tab.close_rect;
-      rect.x += dx;
-      close_rect.x += dx;
-      const PreparedFrameState::PanelTabPaint& painted = header.tabs.emplace_back(PreparedFrameState::PanelTabPaint{
-          .rect = rect,
-          .close_rect = close_rect,
-          .title = own(tab.display_title),
-          .badge_text = own(tab.badge_text),
-          .badge_color = tab.badge_color,
-          .secondary_title = own(tab.secondary_title),
-          .remote_state = tab.remote_state,
-          .show_badge = tab.show_badge,
-          .active = tab.active,
-          .hovered = still && inputs.pointer_over(rect),
-          .close_hovered = still && inputs.pointer_over(close_rect),
-          .dimmed = tab.dimmed,
-          .activity_dot = tab.activity_dot,
-          .bell_mark = tab.bell_mark,
-      });
-      units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect),
-                                          .fingerprint = FingerprintOf(painted, palette_key)});
     }
     header.label = tabs.empty() ? inputs.label : std::string_view{};
     units.push_back(DerivedDamage::Unit{
         .rect = render::SnapToDevicePixelsF(inputs.renderer, header.header),
         .fingerprint = PaintFingerprint().Add(header.header).Add(header.label).Add(palette_key).value()});
-    const auto button = [&](PreparedFrameState::PanelButtonPaint& slot, const SDL_FRect& rect, std::size_t hidden) {
-      slot = PreparedFrameState::PanelButtonPaint{.rect = rect, .hovered = inputs.pointer_over(rect), .hidden = hidden};
-      units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect),
+    SettleTabStripOverflow(strip, panel.tab_overflow, inputs.pointer_over);
+    const auto button_unit = [&](const PreparedFrameState::PanelButtonPaint& slot) {
+      units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, slot.rect),
                                           .fingerprint = FingerprintOf(slot, palette_key)});
     };
-    button(header.overflow_left, panel.tab_overflow.left_button, panel.tab_overflow.hidden_left);
-    button(header.overflow_right, panel.tab_overflow.right_button, panel.tab_overflow.hidden_right);
+    const auto button = [&](PreparedFrameState::PanelButtonPaint& slot, const SDL_FRect& rect, std::size_t hidden) {
+      slot = PreparedFrameState::PanelButtonPaint{.rect = rect, .hovered = inputs.pointer_over(rect), .hidden = hidden};
+      button_unit(slot);
+    };
+    button_unit(strip.overflow_left);
+    button_unit(strip.overflow_right);
     button(header.new_terminal, inputs.new_terminal_rect, 0);
     header.maximized = inputs.layout->panel_maximized;
     button(header.maximize, inputs.maximize_rect, header.maximized ? 1 : 0);
     if (panel.tab_drag.active) {
-      header.drag_tabs_storage = tabs;
-      header.drag_tabs = &header.drag_tabs_storage;
-      header.dragging = true;
-      header.drag_source = panel.tab_drag.source_index;
-      header.drag_pointer_x = panel.tab_drag.pointer_x;
-      header.drag_grab_offset_x = panel.tab_drag.grab_offset_x;
+      SettleTabStripDrag(strip, tabs, header.header, panel.tab_drag.source_index, panel.tab_drag.pointer_x,
+                         panel.tab_drag.grab_offset_x);
     }
     header.divider = MakeRect(header.header.x, header.header.y, header.header.w, kWorkspaceDividerThickness);
     header.divider_active = inputs.divider_dragged;
@@ -184,10 +155,10 @@ void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelH
         .fingerprint = PaintFingerprint().Add(header.divider).Add(header.divider_active).Add(palette_key).value()});
     units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, header.header),
                                         .fingerprint = PaintFingerprint()
-                                                           .Add(header.dragging)
-                                                           .Add(header.drag_source)
-                                                           .Add(header.drag_pointer_x)
-                                                           .Add(header.drag_grab_offset_x)
+                                                           .Add(strip.dragging)
+                                                           .Add(strip.drag_source)
+                                                           .Add(strip.drag_pointer_x)
+                                                           .Add(strip.drag_grab_offset_x)
                                                            .value()});
     const SDL_FRect body = BottomPanelContentRect(*inputs.layout);
     units.push_back(DerivedDamage::Unit{
@@ -205,32 +176,16 @@ void PaintBottomPanelHeader(SDL_Renderer* renderer, const PreparedFrameState& fr
     return;
   }
   const StripTabPalette palette = PanelTabPalette(theme);
-  for (const PreparedFrameState::PanelTabPaint& tab : header.tabs) {
-    const render::PaintElement element(renderer, tab.rect, "panel-tab");
-    DrawStripTab(text_renderer, renderer, theme, tab.rect, tab.title, tab.badge_text, tab.badge_color,
-                 tab.show_badge, tab.active, kPanelTabStyle, palette, tab.hovered,
-                 StripTabRemoteMark{
-                     .secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed});
-    DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,
-                           tab.active ? palette.active_glyph : palette.inactive_glyph, palette.active_text);
-    if (tab.activity_dot || tab.bell_mark) {
-      DrawStripTabActivityMark(renderer, tab.rect, tab.close_rect, tab.bell_mark,
-                               tab.bell_mark ? theme.diagnostic_warning : theme.accent);
-    }
-  }
+  DrawTabStripTabs(text_renderer, renderer, theme, header.strip, header.header, kPanelTabStyle, palette, "panel-tab");
   if (!header.label.empty()) {
     const render::PaintElement element(renderer, header.header, "panel-label");
     DrawVCenteredTextOn(text_renderer, renderer, header.header, 12.0f, theme.chrome_text, theme.chrome_background,
                         header.label);
   }
-  DrawTabStripOverflowButton(text_renderer, renderer, theme, header.overflow_left.rect, false,
-                             header.overflow_left.hidden, header.overflow_left.hovered);
-  DrawTabStripOverflowButton(text_renderer, renderer, theme, header.overflow_right.rect, true,
-                             header.overflow_right.hidden, header.overflow_right.hovered);
-  if (header.dragging && header.drag_tabs != nullptr) {
-    DrawTabDragFeedback(text_renderer, renderer, theme, header.header, *header.drag_tabs, header.header,
-                        header.drag_source, header.drag_pointer_x, header.drag_grab_offset_x, kPanelTabStyle,
-                        palette);
+  if (header.strip.dragging) {
+    DrawTabDragFeedback(text_renderer, renderer, theme, header.header, header.strip.drag_tabs,
+                        header.strip.drag_tabs_strip, header.strip.drag_source, header.strip.drag_pointer_x,
+                        header.strip.drag_grab_offset_x, kPanelTabStyle, palette);
   }
   {
     const PreparedFrameState::PanelButtonPaint& button = header.new_terminal;

@@ -30,6 +30,7 @@
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/render/BottomPanelHeaderPaint.h"
 #include "workspace/render/BottomPanelOutputPaint.h"
 
 #include <filesystem>
@@ -1445,6 +1446,74 @@ void TestAStripTabNeverDrawsOutsideItself() {
   Expect(failures.empty(), "a strip tab drew outside itself:" + failures);
 }
 
+void TestAPanelTabSlidingPastTheHeaderStaysInsideThePanel() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(800, 400);
+  TextRenderer text_renderer;
+  const render::Theme theme{};
+  workspace::WorkspaceLayout layout;
+  layout.bottom_panel = SDL_FRect{300.0f, 40.0f, 280.0f, 300.0f};
+  const float tab_y = layout.bottom_panel.y + 2.0f;
+  std::vector<workspace::VisibleStripTab> tabs;
+  for (std::size_t i = 0; i < 2; ++i) {
+    const float x = layout.bottom_panel.x + 4.0f + 90.0f * static_cast<float>(i);
+    tabs.push_back(workspace::VisibleStripTab{
+        .index = i,
+        .rect = SDL_FRect{x, tab_y, 84.0f, 26.0f},
+        .close_rect = SDL_FRect{x + 60.0f, tab_y + 5.0f, 16.0f, 16.0f},
+        .active = i == 0,
+        .display_title = "Terminal " + std::to_string(i + 1),
+    });
+  }
+  std::vector<float> offsets = {0.0f, 0.0f};
+  workspace::BottomPanelSurfaceViewModel panel{.content = workspace::PanelContentKind::Terminal};
+  panel.tab_drag = workspace::BottomPanelTabDragViewModel{.sliding = true, .offsets = offsets};
+  panel.tabs = &tabs;
+  std::vector<SDL_FRect> damaged;
+  workspace::PreparedFrameState frame;
+  const auto prepare = [&] {
+    workspace::PrepareBottomPanelHeaderFrame(
+        frame, workspace::BottomPanelHeaderInputs{
+                   .renderer = canvas.renderer(),
+                   .layout = &layout,
+                   .panel = &panel,
+                   .theme = &theme,
+                   .new_terminal_rect = SDL_FRect{540.0f, tab_y, 16.0f, 26.0f},
+                   .maximize_rect = SDL_FRect{560.0f, tab_y, 16.0f, 26.0f},
+                   .pointer_over = [](const SDL_FRect&) { return false; },
+                   .damage = [&damaged](const SDL_FRect& rect) { damaged.push_back(rect); },
+               });
+  };
+  prepare();
+  damaged.clear();
+  offsets[0] = -30.0f;
+  prepare();
+  Expect(!damaged.empty(), "the slide damages the tab it moves");
+  for (const SDL_FRect& rect : damaged) {
+    Expect(rect.x >= layout.bottom_panel.x, [&] {
+      return "a tab sliding past the header's left edge damages only inside the panel, not from x " +
+             std::to_string(rect.x);
+    });
+  }
+  workspace::PaintPassExtent extent;
+  extent.Add(layout.bottom_panel);
+  const bool was = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  {
+    const render::PaintPassScope pass(canvas.renderer(), "bottom-panel", &workspace::PaintPassExtent::CoversThunk,
+                                      &extent);
+    workspace::PaintBottomPanelHeader(canvas.renderer(), frame, theme, text_renderer);
+  }
+  const auto overruns = render::TakePaintOverruns();
+  render::SetPaintOverrunRecording(was);
+  Expect(overruns.empty(), [&] {
+    return "a panel tab sliding past the header's left edge paints only inside the panel (soak 37765899e629), drew "
+           "from x " +
+           (overruns.empty() ? std::string("-") : std::to_string(overruns.front().draw_rect.x));
+  });
+}
+
 void TestAShortStripTabDrawsNothingOutsideItself() {
   using namespace microide::workspace::detail;
   EnsureDummySdlVideoInitialized();
@@ -2162,6 +2231,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RenderViewModelBuilder/AStripTabNeverDrawsOutsideItself", TestAStripTabNeverDrawsOutsideItself);
   AddTest(tests, "RenderViewModelBuilder/AShortStripTabDrawsNothingOutsideItself",
           TestAShortStripTabDrawsNothingOutsideItself);
+  AddTest(tests, "RenderViewModelBuilder/APanelTabSlidingPastTheHeaderStaysInsideThePanel",
+          TestAPanelTabSlidingPastTheHeaderStaysInsideThePanel);
   AddTest(tests, "RenderViewModelBuilder/TheWelcomePageDrawsNothingOutsideItsSurface",
           TestTheWelcomePageDrawsNothingOutsideItsSurface);
   AddTest(tests, "RenderViewModelBuilder/AWrappedHintDrawsNothingOutsideItsBox",
