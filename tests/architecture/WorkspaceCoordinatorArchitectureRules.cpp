@@ -709,27 +709,6 @@ const std::regex& ServiceForwardingHookPattern() {
   return pattern;
 }
 
-std::size_t CodeMaskedMatchCount(const std::string& text, const std::regex& pattern,
-                                 std::vector<Violation>* where,
-                                 const std::filesystem::path& path) {
-  std::vector<bool> is_code;
-  std::size_t count = 0;
-  for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
-    if (is_code.empty()) {
-      is_code = BuildCodeMask(text);
-    }
-    const auto start = static_cast<std::size_t>(it->position());
-    if (start >= is_code.size() || !is_code[start]) {
-      continue;
-    }
-    ++count;
-    if (where != nullptr) {
-      where->push_back(Violation{.path = path, .line = LineNumberAt(text, start), .message = {}});
-    }
-  }
-  return count;
-}
-
 }
 
 RuleResult CheckRedrawHooksAreRequestFrame(const std::filesystem::path& repo_root) {

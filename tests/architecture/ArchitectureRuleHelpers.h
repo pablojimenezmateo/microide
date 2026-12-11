@@ -47,6 +47,8 @@ void AppendTrailingCodeRegexViolations(RuleResult& result,
                                        const std::regex& pattern,
                                        std::string_view message);
 bool CodeMaskedPatternAppears(const std::string& text, const std::regex& pattern);
+std::size_t CodeMaskedMatchCount(const std::string& text, const std::regex& pattern, std::vector<Violation>* where,
+                                 const std::filesystem::path& path);
 
 RuleResult CheckShellFileSize(const std::filesystem::path& repo_root,
                               std::string_view relative_path,

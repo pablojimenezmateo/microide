@@ -1364,6 +1364,7 @@ add_executable(microide_tests
   tests/architecture/ArchitectureRuleFixtures.cpp
   tests/architecture/InputHandlerRuleFixtures.cpp
   tests/architecture/UiTextRuleFixtures.cpp
+  tests/architecture/DesignSystemArchitectureRules.cpp
   tests/architecture/RemoteRuleFixtures.cpp
   tests/architecture/ArchitectureRuleHelpers.cpp
   tests/architecture/WorkspaceArchitectureRules.cpp
@@ -1508,6 +1509,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     tests/architecture/ArchitectureRuleFixtures.cpp
     tests/architecture/InputHandlerRuleFixtures.cpp
     tests/architecture/UiTextRuleFixtures.cpp
+    tests/architecture/DesignSystemArchitectureRules.cpp
     tests/architecture/RemoteRuleFixtures.cpp
     tests/architecture/ArchitectureRuleHelpers.cpp
     tests/architecture/WorkspaceArchitectureRules.cpp

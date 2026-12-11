@@ -21,3 +21,4 @@ no-damage-frame-unverified.patch	microide_tests	build/microide/microide_tests Ap
 compare-row-right-text-unkeyed.patch	microide_tests	build/microide/microide_tests ExternalRepoChange/AChangeKeepsAFileCompareAFileCompare
 editor-row-diagnostics-unkeyed.patch	microide_tests	build/microide/microide_tests WorkspaceShell/HoverOnASquiggleShowsTheSymbolToo
 outline-draw-unrecorded.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckDrawPrimitivesConsultTheDrawRecorder
+size-literal-in-render-unit.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckChromeSizeConstantsRatchetDown

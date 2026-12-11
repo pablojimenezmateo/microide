@@ -3,6 +3,7 @@
 #include "TestSupport.h"
 #include "architecture/TerminalArchitectureRules.h"
 #include "architecture/WorkspaceArchitectureRules.h"
+#include "architecture/DesignSystemArchitectureRules.h"
 #include "architecture/WorkspaceCoordinatorArchitectureRules.h"
 #include "architecture/WorkspaceServiceArchitectureRules.h"
 #include "architecture/WorkspaceShellArchitectureRules.h"
@@ -1142,6 +1143,7 @@ void RunAllRuleFixtures() {
   RunFactoryCaptureRuleFixtures();
   RunHintSeparatorRuleFixtures();
   RunSideNameRuleFixtures();
+  RunDesignSystemRuleFixtures();
   RunDerivedSurfacePaintRuleFixtures();
   RunEditorRowDrawRuleFixtures();
   RunDrawRecorderRuleFixtures();

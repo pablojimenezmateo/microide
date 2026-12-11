@@ -1,0 +1,13 @@
+diff --git a/src/workspace/render/SidebarDockPaint.cpp b/src/workspace/render/SidebarDockPaint.cpp
+index 80140c25b..fb6c73281 100644
+--- a/src/workspace/render/SidebarDockPaint.cpp
++++ b/src/workspace/render/SidebarDockPaint.cpp
+@@ -12,6 +12,8 @@
+ 
+ namespace microide::workspace {
+ 
++constexpr float kDockOwnLineHeight = 23.0f;
++
+ using namespace detail;
+ 
+ SDL_FRect SidebarDockLineRect(const SDL_FRect& dock) {
