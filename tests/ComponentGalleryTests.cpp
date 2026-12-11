@@ -4,6 +4,7 @@
 #include "architecture/ArchitectureFileScanner.h"
 #include "support/SoftwareCanvas.h"
 
+#include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
 #include "render/SurfacePrimitives.h"
 #include "render/TextRenderer.h"
@@ -682,6 +683,55 @@ void TestGalleryRendersEveryComponentInsideItsElement() {
   Expect(failures.empty(), "a gallery component drew outside its element, or drew nothing:" + failures);
 }
 
+void TestAOneDigitRailBadgeClearsItsGlyph() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  const Theme theme = render::MakeDefaultTheme();
+  const SDL_FRect cell{0.0f, 0.0f, ui::kRailWidth + kGalleryRailPanelWidth, kGalleryRailHeight};
+  SoftwareCanvas canvas(static_cast<int>(cell.w), static_cast<int>(cell.h));
+  TextRenderer text;
+  text.EnsureInitialized(canvas.renderer());
+  const GalleryContext context{.renderer = canvas.renderer(), .theme = theme, .text = text};
+  SDL_FRect item{};
+  const auto fills_in_the_item = [&](const workspace::RailBadgeCounts& badges) {
+    std::vector<render::RecordedDraw> draws;
+    {
+      const render::DrawRecorder recorder(draws, true);
+      const workspace::SidebarRailLayout rail = PaintGalleryRail(context, cell, "tree", badges, 99);
+      const workspace::RailItem* changes = rail.FindView("git");
+      Expect(changes != nullptr, "the fixture rail shows the Changes item");
+      item = changes != nullptr ? changes->rect : SDL_FRect{};
+    }
+    std::vector<SDL_FRect> fills;
+    for (const render::RecordedDraw& draw : draws) {
+      const SDL_FRect& at = draw.extent;
+      if (draw.what.starts_with("fill at ") && at.x >= item.x && at.y >= item.y && at.x + at.w <= item.x + item.w &&
+          at.y + at.h <= item.y + item.h) {
+        fills.push_back(at);
+      }
+    }
+    return fills;
+  };
+  const std::size_t plain = fills_in_the_item({}).size();
+  for (const std::size_t count : {1u, 9u}) {
+    const std::vector<SDL_FRect> badged = fills_in_the_item({.changes = count});
+    Expect(badged.size() == plain + 1, "a count adds one fill to its rail item: the badge");
+    const SDL_FRect badge = badged.back();
+    const float strokes = 2.0f * kGlyphReach + 1.0f;
+    const SDL_FRect glyph{std::floor(item.x + item.w * 0.5f) - kGlyphReach,
+                          std::floor(item.y + item.h * 0.5f) - kGlyphReach, strokes, strokes};
+    const bool overlaps = badge.x < glyph.x + glyph.w && glyph.x < badge.x + badge.w &&
+                          badge.y < glyph.y + glyph.h && glyph.y < badge.y + badge.h;
+    Expect(!overlaps,
+           "a one-digit badge leaves its item's glyph whole: badge " + DescribeRect(badge) + ", glyph strokes " +
+               DescribeRect(glyph));
+    Expect(badge.x + badge.w <= item.x + item.w - ui::kAccentBar,
+           "the badge leaves the active item's accent bar uncovered");
+  }
+}
+
 void TestGalleryHoldsEveryGlyphPrimitive() {
   const std::set<std::string> defined = GlyphPrimitivesInTheHeader();
   Expect(defined.size() >= 20, "the glyph scan should find the primitives header's glyphs, found " +
@@ -705,6 +755,7 @@ void RegisterComponentGalleryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ComponentGallery/RendersEveryComponentInsideItsElement",
           TestGalleryRendersEveryComponentInsideItsElement);
   AddTest(tests, "ComponentGallery/HoldsEveryGlyphPrimitive", TestGalleryHoldsEveryGlyphPrimitive);
+  AddTest(tests, "ComponentGallery/AOneDigitRailBadgeClearsItsGlyph", TestAOneDigitRailBadgeClearsItsGlyph);
 }
 
 }

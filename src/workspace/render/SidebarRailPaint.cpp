@@ -66,13 +66,14 @@ void DrawBadge(SDL_Renderer* renderer, const render::Theme& theme, const render:
   std::array<char, 4> buffer{};
   const std::string_view text = BadgeText(item.badge, buffer);
   const float text_width = text_renderer.MeasureWidth(text);
-  const float height = std::min(text_renderer.LineHeight(), item.rect.h * 0.5f);
-  const float width = std::min(item.rect.w - ui::kGapS, std::max(height, text_width + 2.0f * ui::kGapS));
-  const SDL_FRect pill{item.rect.x + item.rect.w - width - ui::kGapS, item.rect.y + ui::kGapS, width, height};
+  const float line_height = std::min(text_renderer.LineHeight(), item.rect.h * 0.5f);
+  const float width = std::min(item.rect.w - ui::kAccentBar, text_width + 2.0f * ui::kGapXs);
+  const SDL_FRect line{item.rect.x + item.rect.w - ui::kAccentBar - width, item.rect.y + ui::kGapXs, width,
+                       line_height};
   const SDL_Color fill = ToneForeground(theme, item.badge_tone, theme.accent);
-  FillRect(renderer, pill, fill);
-  DrawCenteredTextOn(text_renderer, renderer, pill, theme.chrome_background, fill,
-                     text_renderer.TruncateToWidthEphemeralView(text, pill.w));
+  FillRect(renderer, SDL_FRect{line.x, line.y + ui::kGapXs, line.w, line.h - 2.0f * ui::kGapXs}, fill);
+  DrawCenteredTextOn(text_renderer, renderer, line, theme.chrome_background, fill,
+                     text_renderer.TruncateToWidthEphemeralView(text, line.w));
 }
 
 void DrawRailItem(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text_renderer,
