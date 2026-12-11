@@ -12,7 +12,7 @@
 
 ## 0. Prerequisites
 
-- [ ] 0.1 `workspace-chrome-redesign` is implemented and archived. Confirm that `openspec validate workspace-surfaces-redesign --strict` still passes against the updated `openspec/specs/`, and rebase any MODIFIED block whose source text moved.
+- [x] 0.1 `workspace-chrome-redesign` is implemented and archived. Confirm that `openspec validate workspace-surfaces-redesign --strict` still passes against the updated `openspec/specs/`, and rebase any MODIFIED block whose source text moved.
 
 ## 1. Primitives
 
