@@ -78,6 +78,7 @@ class WorkspaceActionContext {
         paste_tree_path;
     std::function<void()> refresh_project_search;
     std::function<bool()> can_open_git_commit;
+    std::function<bool()> toggle_live_dock;
     std::function<bool()> open_git_commit_workflow;
     std::function<std::optional<SDL_FRect>()> current_window_rect;
     std::function<void()> reload_clean_open_buffers_from_disk;
@@ -293,6 +294,7 @@ class WorkspaceActionContext {
   void RefreshProjectFiles();
   bool CollapseTree();
   bool StageAllGitChanges();
+  bool ToggleLiveDock();
   bool DiscardAllGitChanges();
   void ReloadCleanOpenBuffersFromDisk();
   void RequestGitRefresh();

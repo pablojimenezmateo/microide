@@ -1,3 +1,4 @@
+#include "workspace/services/LiveDockService.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/services/TerminalPanelService.h"
@@ -368,6 +369,8 @@ bool ActionAvailability::IsEnabled(ActionId id) const {
     case ActionId::Tree:
     case ActionId::TreeRefresh:
       return !context_.current_project_state.root.empty();
+    case ActionId::DockToggle:
+      return LiveDockService::Present(context_);
     case ActionId::GitStageAll:
       return CanStageAllGitEntries(context_.current_project_state.sidebar.git);
     case ActionId::GitDiscardAll:

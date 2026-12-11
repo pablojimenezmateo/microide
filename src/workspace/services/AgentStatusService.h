@@ -80,6 +80,7 @@ class AgentStatusService {
 
  private:
   void MarkShownPanesSeen();
+  void Recount();
   std::uint64_t Fingerprint() const;
 
   WorkspaceContext& context_;

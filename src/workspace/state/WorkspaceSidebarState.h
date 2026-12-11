@@ -221,6 +221,7 @@ struct SidebarState {
   bool temporary = false;
   float width = kWorkspaceDefaultSidebarWidth;
   int scroll_row = 0;
+  bool dock_expanded = false;
   GitSidebarState git;
   ProblemsSidebarState problems;
   TestsSidebarState tests;

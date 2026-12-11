@@ -14,7 +14,11 @@ struct AgentStatusState {
   std::uint64_t fingerprint = 0;
   std::uint64_t revision = 0;
   std::uint64_t followed_pane_serial = 0;
+  std::uint32_t records = 0;
+  std::uint32_t needs_you = 0;
+  std::uint32_t working = 0;
 };
+
 
 inline bool ProgramRecordSeen(const terminal::ProgramStatusRecord& record, std::uint64_t seen_serial) {
   return record.serial <= seen_serial;

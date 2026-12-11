@@ -1,0 +1,90 @@
+#include "workspace/services/LiveDockService.h"
+
+#include <cstdint>
+#include <string_view>
+
+#include "editor/WelcomeView.h"
+#include "util/Fnv1a.h"
+#include "workspace/WorkspaceContext.h"
+#include "workspace/WorkspaceUiText.h"
+#include "workspace/services/AgentStatusService.h"
+
+namespace microide::workspace {
+namespace {
+
+bool HostConnected(const ProjectWorkspaceState& state) {
+  return state.id.IsRemote() && !state.remote_status.empty() &&
+         editor::WorstRemoteStage(state.remote_status) == editor::WelcomeStageState::Done;
+}
+
+std::string Counted(std::uint32_t count, std::string_view one, std::string_view many) {
+  return std::to_string(count).append(" ").append(count == 1 ? one : many);
+}
+
+}
+
+std::string LiveDockService::FoldedText(std::uint32_t needs_you, std::uint32_t working, std::string_view host,
+                                        bool host_connected) {
+  std::string agents = needs_you > 0 ? Counted(needs_you, "needs you", "need you")
+                       : working > 0 ? Counted(working, "working", "working")
+                                     : std::string();
+  std::string host_line =
+      host.empty() ? std::string() : std::string(host).append(" ").append(host_connected ? "connected" : "connecting");
+  return JoinHintSegments({agents, host_line});
+}
+
+std::uint64_t LiveDockService::Fingerprint() const {
+  const ProjectWorkspaceState& current = context_.current_project_state;
+  std::uint64_t hash = util::Fnv1aValue(util::kFnv1aOffsetBasis, context_.agent_status.revision);
+  hash = util::Fnv1aValue(hash, current.remote_status_revision);
+  hash = util::Fnv1aValue(hash, HostConnected(current) ? 1u : 0u);
+  return util::Fnv1aBytes(hash, current.id.Location());
+}
+
+bool LiveDockService::Refresh() {
+  const std::uint64_t fingerprint = Fingerprint();
+  LiveDockState& dock = context_.live_dock;
+  if (fingerprint == dock.fingerprint) {
+    return false;
+  }
+  dock.fingerprint = fingerprint;
+  ++dock.revision;
+  const AgentStatusState& agents = context_.agent_status;
+  const ProjectWorkspaceState& current = context_.current_project_state;
+  dock.host_connected = HostConnected(current);
+  const project::ProjectId::Remote* remote = current.id.remote();
+  dock.host = dock.host_connected && remote != nullptr ? remote->host : std::string();
+  dock.present = agents.records > 0 || dock.host_connected;
+  dock.attention = agents.needs_you > 0;
+  dock.folded_text = FoldedText(agents.needs_you, agents.working, dock.host, dock.host_connected);
+  dock.rows = agents.records > 0 ? AgentStatusService(context_).Rows() : std::vector<plugin::PluginHost::SidebarItem>{};
+  return true;
+}
+
+bool LiveDockService::Present(const WorkspaceContext& context) {
+  return context.live_dock.present;
+}
+
+bool LiveDockService::Expanded(const WorkspaceContext& context) {
+  return Present(context) && context.current_project_state.sidebar.dock_expanded;
+}
+
+bool LiveDockService::SetExpanded(bool expanded) {
+  if (!Present(context_)) {
+    return false;
+  }
+  context_.current_project_state.sidebar.dock_expanded = expanded;
+  return true;
+}
+
+float LiveDockService::RequestedHeight(const WorkspaceContext& context) {
+  if (!Present(context) || !context.current_project_state.sidebar.visible) {
+    return 0.0f;
+  }
+  if (!Expanded(context)) {
+    return kFoldedHeight;
+  }
+  return kFoldedHeight + static_cast<float>(context.live_dock.rows.size()) * kRowHeight;
+}
+
+}

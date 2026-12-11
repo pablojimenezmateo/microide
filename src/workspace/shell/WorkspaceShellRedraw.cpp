@@ -1,3 +1,4 @@
+#include "workspace/services/LiveDockService.h"
 #include "workspace/ProjectRootPresence.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -143,6 +144,7 @@ WorkspaceLayoutInputs WorkspaceShell::CurrentLayoutInputs(float window_width,
       .bottom_panel_maximized = state.panel.maximized,
       .editor_area_min_width = editor_area_min.width,
       .editor_area_min_height = editor_area_min.height,
+      .sidebar_dock_height = LiveDockService::RequestedHeight(context_),
   };
 }
 

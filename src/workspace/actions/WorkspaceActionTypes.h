@@ -103,6 +103,7 @@ enum class ActionId {
   GitOpenFileEntry,
   GitStageToggleEntry,
   GitStageAll,
+  DockToggle,
   GitDiscardAll,
   GitDiscardEntry,
   GitAcceptCurrent,

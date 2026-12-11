@@ -419,6 +419,7 @@ PersistedProjectSessionState BuildProjectSessionFixture() {
   session.selected_tree_path = "dir_a/sub/leaf.txt";
   session.sidebar_scroll_row = 7;
   session.sidebar_view_id = "git";
+  session.dock_expanded = true;
   return session;
 }
 
@@ -775,7 +776,7 @@ void TestPersistedStateProjectSessionRoundTripsTreeState() {
              decoded.collapsed_tree_paths[0] == "dir_b",
          "collapsed tree paths should round-trip");
   Expect(decoded.selected_tree_path == "dir_a/sub/leaf.txt" &&
-             decoded.sidebar_scroll_row == 7 && decoded.sidebar_view_id == "git",
+             decoded.sidebar_scroll_row == 7 && decoded.sidebar_view_id == "git" && decoded.dock_expanded,
          "selected node, sidebar scroll, and active view should round-trip");
 
   PersistedProjectSessionState legacy = BuildProjectSessionFixture();

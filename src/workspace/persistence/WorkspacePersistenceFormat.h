@@ -127,6 +127,7 @@ struct PersistedProjectSessionState {
   std::string selected_tree_path;
   int sidebar_scroll_row = 0;
   std::string sidebar_view_id;
+  bool dock_expanded = false;
   bool panel_maximized = false;
   TerminalLayoutRecord terminal_layout;
   std::vector<PersistedEditorTabState> closed_editors;

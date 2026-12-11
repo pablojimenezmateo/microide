@@ -1,3 +1,4 @@
+#include "workspace/services/LiveDockService.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/services/TerminalPanelService.h"
@@ -360,6 +361,14 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .refresh_project_search = [this]() { RefreshProjectSearch(); },
           .can_open_git_commit =
               [this]() { return !context_.current_project_state.sidebar.git.commit_workflow.open && GitCommitButtonEnabled(); },
+          .toggle_live_dock =
+              [this]() {
+                if (!LiveDockService(context_).Toggle()) {
+                  return false;
+                }
+                RequestPreparedFrame();
+                return true;
+              },
           .open_git_commit_workflow = [this]() { return OpenCommitWorkflow(); },
           .current_window_rect = [this]() { return CurrentWindowRect(); },
           .reload_clean_open_buffers_from_disk = [this]() { ReloadCleanOpenBuffersFromDisk(); },

@@ -110,13 +110,20 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   const float side_pane_height = std::max(0.0f, side_pane_bottom - sidebar_top);
   const float rail_width = std::min(ui::kRailWidth, resolved_sidebar_width);
   layout.sidebar_rail = MakeRect(0.0f, sidebar_top, rail_width, sidebar_visible ? side_pane_height : 0.0f);
-  layout.sidebar = MakeRect(rail_width, sidebar_top, resolved_sidebar_width - rail_width, side_pane_height);
+  const float dock_height =
+      sidebar_visible ? std::clamp(std::min(inputs.sidebar_dock_height, side_pane_height * kSidebarDockMaxShare), 0.0f,
+                                   side_pane_height)
+                      : 0.0f;
+  layout.sidebar =
+      MakeRect(rail_width, sidebar_top, resolved_sidebar_width - rail_width, side_pane_height - dock_height);
+  layout.sidebar_dock =
+      MakeRect(rail_width, side_pane_bottom - dock_height, resolved_sidebar_width - rail_width, dock_height);
   layout.editor_area = MakeRect(editor_area_x, layout.content.y, editor_area_width,
                                 layout.content.h);
   layout.right_pane =
       right_pane_effective_visible
           ? MakeRect(layout.editor_area.x + layout.editor_area.w + kDivider, layout.sidebar.y,
-                     resolved_right_pane_width, layout.sidebar.h)
+                     resolved_right_pane_width, side_pane_height)
           : MakeRect(0.0f, 0.0f, 0.0f, 0.0f);
   layout.breadcrumb =
       MakeRect(layout.editor_area.x, layout.editor_area.y, layout.editor_area.w, kHeaderHeight);
@@ -1388,7 +1395,7 @@ bool operator==(const WorkspaceLayout& lhs, const WorkspaceLayout& rhs) noexcept
   return lhs.layout_mode == rhs.layout_mode && RectsEqual(lhs.full, rhs.full) &&
          RectsEqual(lhs.menu_bar, rhs.menu_bar) && RectsEqual(lhs.project_tab_strip, rhs.project_tab_strip) &&
          RectsEqual(lhs.tab_strip, rhs.tab_strip) && RectsEqual(lhs.bottom_panel, rhs.bottom_panel) &&
-         RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar_rail, rhs.sidebar_rail) &&
+         RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar_rail, rhs.sidebar_rail) && RectsEqual(lhs.sidebar_dock, rhs.sidebar_dock) &&
          RectsEqual(lhs.sidebar, rhs.sidebar) &&
          RectsEqual(lhs.editor_area, rhs.editor_area) && RectsEqual(lhs.right_pane, rhs.right_pane) &&
          RectsEqual(lhs.breadcrumb, rhs.breadcrumb) && RectsEqual(lhs.editor_surface, rhs.editor_surface) &&

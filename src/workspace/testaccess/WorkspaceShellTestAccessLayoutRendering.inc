@@ -157,6 +157,8 @@
                                                      std::size_t max_lines) {
     return shell.WrapEditorHoverPopupText(text, max_width, max_lines);
   }
+  static const LiveDockState& LiveDock(const WorkspaceShell& shell) { return shell.context_.live_dock; }
+  static bool LiveDockExpanded(const WorkspaceShell& shell) { return LiveDockService::Expanded(shell.context_); }
   static git_sidebar_header::SectionActions GitSectionActionRects(WorkspaceShell& shell) {
     const auto section = shell.GitSectionActionsOnScreen(CurrentLayout(shell).sidebar);
     return section.has_value() ? section->actions : git_sidebar_header::SectionActions{};

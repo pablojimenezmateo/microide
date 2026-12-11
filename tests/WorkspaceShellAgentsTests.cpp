@@ -9,6 +9,7 @@
 #include "util/JsonValue.h"
 #include "workspace/TerminalAttention.h"
 #include "workspace/services/AgentStatusService.h"
+#include "workspace/services/LiveDockService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <filesystem>
@@ -94,6 +95,66 @@ void TestAgentsViewListsReportsGroupedByUrgency() {
   f.Report(f.Session(1), "state=clear");
   f.Paint();
   Expect(f.Outline() == "alpha\n  builder [working 40%]\n", "a clear removes the pane's rows:\n" + f.Outline());
+}
+
+void TestTheLiveDockIsAbsentWithNothingToReport() {
+  AgentsFixture f;
+  f.Paint();
+  const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  Expect(!WorkspaceShellTestAccess::LiveDock(f.shell).present && layout.sidebar_dock.h == 0.0f &&
+             layout.sidebar.h == layout.sidebar_rail.h,
+         "with no status record and a local project there is no dock and the panel keeps the full height");
+  Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "dock-toggle"), "there is no dock to toggle");
+}
+
+void TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou() {
+  AgentsFixture f;
+  f.Report(f.Session(0), "state=working:app=builder");
+  f.Paint();
+  const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(f.shell);
+  workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  Expect(dock.present && !WorkspaceShellTestAccess::LiveDockExpanded(f.shell) &&
+             layout.sidebar_dock.h == workspace::LiveDockService::kFoldedHeight &&
+             layout.sidebar.y + layout.sidebar.h == layout.sidebar_dock.y,
+         "one working agent shows a folded one-line dock under the panel");
+  Expect(dock.folded_text == "1 working" && !dock.attention, "the folded line counts the working agent: " +
+                                                                 dock.folded_text);
+  f.Report(f.Session(1), "state=blocked:kind=permission:app=agent");
+  f.Paint();
+  Expect(dock.folded_text == "1 needs you" && dock.attention && !WorkspaceShellTestAccess::LiveDockExpanded(f.shell),
+         "a blocked agent turns the line to the attention tone without expanding it: " + dock.folded_text);
+  f.Report(f.Session(0), "state=clear");
+  f.Report(f.Session(1), "state=clear");
+  f.Paint();
+  layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  Expect(!dock.present && layout.sidebar_dock.h == 0.0f, "clearing every record removes the dock");
+}
+
+void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
+  AgentsFixture f;
+  f.Report(f.Session(0), "state=working:app=builder");
+  f.Report(f.Session(1), "state=working:app=agent");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "dock-toggle"), "dock-toggle expands the dock");
+  f.Paint();
+  const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(f.shell);
+  const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell) && dock.rows.size() == 3,
+         "the expanded dock holds the roster: the project and its two agents");
+  Expect(layout.sidebar_dock.h ==
+             workspace::LiveDockService::kFoldedHeight + 3.0f * workspace::LiveDockService::kRowHeight,
+         "the dock is as tall as its line and its rows");
+
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, 200);
+  f.Paint();
+  const workspace::WorkspaceLayout short_layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  const float side = short_layout.sidebar_rail.h;
+  Expect(short_layout.sidebar_dock.h <= side * workspace::kSidebarDockMaxShare + 0.01f &&
+             short_layout.sidebar.h + short_layout.sidebar_dock.h == side,
+         "a short window caps the dock at 40% of the side column");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "dock-toggle") &&
+             !WorkspaceShellTestAccess::LiveDockExpanded(f.shell),
+         "dock-toggle folds it again");
 }
 
 std::string JoinedLines(const workspace::PreparedFrameState::SidebarListPaint& list,
@@ -412,6 +473,11 @@ void TestTheControlChannelReportsAgentsAndTheirInvariant() {
 
 void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Agents/ViewListsReportsGroupedByUrgency", TestAgentsViewListsReportsGroupedByUrgency);
+  AddTest(tests, "WorkspaceShell/LiveDock/IsAbsentWithNothingToReport", TestTheLiveDockIsAbsentWithNothingToReport);
+  AddTest(tests, "WorkspaceShell/LiveDock/FoldsToOneLineThatCountsWhoNeedsYou",
+          TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou);
+  AddTest(tests, "WorkspaceShell/LiveDock/ExpandedListsTheRosterUpToFortyPercent",
+          TestTheExpandedLiveDockListsTheRosterUpToFortyPercent);
   AddTest(tests, "WorkspaceShell/Agents/AFinishedAgentDimsOnceSeenAndStays", TestAFinishedAgentDimsOnceSeenAndStays);
   AddTest(tests, "WorkspaceShell/Agents/ShowingAnAgentsTerminalHighlightsItsRow",
           TestShowingAnAgentsTerminalHighlightsItsRow);

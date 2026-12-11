@@ -41,7 +41,7 @@ Every phase ends green on `tools/run-checks.sh tests`, run from a private `MICRO
 
 ## 4. Live dock and Host list
 
-- [ ] 4.1 Add a `LiveDockService` that owns presence, folded or expanded per project (persisted), the 40 % cap and the view model. Presence follows any status record, or a connected host for the current project. Verify with service tests: absent, folded, expanded, and persisted across a restart.
+- [x] 4.1 Add a `LiveDockService` that owns presence, folded or expanded per project (persisted), the 40 % cap and the view model. Presence follows any status record, or a connected host for the current project. Verify with service tests: absent, folded, expanded, and persisted across a restart.
 - [ ] 4.2 Dock paint as a derived surface:
   - folded line with the needs-you or working count and the host's connection state, never meters;
   - expanded roster from the existing Agents row model;

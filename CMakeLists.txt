@@ -797,6 +797,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/services/RemoteHostActivityRows.cpp
   src/workspace/services/TerminalPanelService.cpp
   src/workspace/services/AgentStatusService.cpp
+  src/workspace/services/LiveDockService.cpp
   src/workspace/services/QuickPickService.cpp
   src/workspace/services/TerminalFindService.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormat.cpp

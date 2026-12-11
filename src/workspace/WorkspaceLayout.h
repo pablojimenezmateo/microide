@@ -36,6 +36,7 @@ struct LayoutModeInputs {
 };
 
 inline constexpr float kWorkspaceMinEditorAreaWidth = 280.0f;
+inline constexpr float kSidebarDockMaxShare = 0.4f;
 inline constexpr float kWorkspaceMinEditorAreaHeight = 120.0f;
 
 struct WorkspaceLayoutInputs {
@@ -53,6 +54,7 @@ struct WorkspaceLayoutInputs {
   bool bottom_panel_maximized = false;
   float editor_area_min_width = kWorkspaceMinEditorAreaWidth;
   float editor_area_min_height = kWorkspaceMinEditorAreaHeight;
+  float sidebar_dock_height = 0.0f;
 
   friend bool operator==(const WorkspaceLayoutInputs&, const WorkspaceLayoutInputs&) = default;
 };
@@ -66,6 +68,7 @@ struct WorkspaceLayout {
   SDL_FRect content{};
   SDL_FRect sidebar_rail{};
   SDL_FRect sidebar{};
+  SDL_FRect sidebar_dock{};
   SDL_FRect editor_area{};
   SDL_FRect right_pane{};
   SDL_FRect breadcrumb{};

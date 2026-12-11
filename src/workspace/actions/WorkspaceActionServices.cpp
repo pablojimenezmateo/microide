@@ -277,6 +277,10 @@ bool WorkspaceActionContext::CollapseTree() {
   return true;
 }
 
+bool WorkspaceActionContext::ToggleLiveDock() {
+  return operations_.toggle_live_dock && operations_.toggle_live_dock();
+}
+
 bool WorkspaceActionContext::StageAllGitChanges() {
   return services_.sidebar.StageAllGitEntries();
 }

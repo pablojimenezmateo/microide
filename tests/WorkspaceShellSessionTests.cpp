@@ -384,6 +384,33 @@ void TestWorkspaceShellASavedRetiredSidebarViewRestoresAsFiles() {
   Expect(WorkspaceShellTestAccess::SidebarViewId(fresh) == "tree", "a project with no session starts on Files");
 }
 
+void TestWorkspaceShellTheLiveDockKeepsItsFoldPerProjectAcrossARestart() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "notes.txt", "notes\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(home);
+  std::filesystem::create_directories(xdg_state_home);
+  std::filesystem::create_directories(xdg_config_home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+
+  for (const bool expanded : {true, false}) {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::CurrentProjectState(shell).sidebar.dock_expanded = expanded;
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+
+    WorkspaceShell restored;
+    WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+    Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
+    Expect(WorkspaceShellTestAccess::CurrentProjectState(restored).sidebar.dock_expanded == expanded,
+           std::string("a dock saved ") + (expanded ? "expanded" : "folded") + " restores that way");
+  }
+}
+
 void TestWorkspaceShellRestoreWorkspaceSessionAcrossProjects() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path repo_root = temp_dir.path() / "repo";
@@ -4493,6 +4520,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionSharesADirtyBufferAcrossPanes);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesNestedEditorSplitShape",
           TestWorkspaceShellRestoreSessionPreservesNestedEditorSplitShape);
+  AddTest(tests, "WorkspaceShell/TheLiveDockKeepsItsFoldPerProjectAcrossARestart",
+          TestWorkspaceShellTheLiveDockKeepsItsFoldPerProjectAcrossARestart);
   AddTest(tests, "WorkspaceShell/ASavedRetiredSidebarViewRestoresAsFiles",
           TestWorkspaceShellASavedRetiredSidebarViewRestoresAsFiles);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesBranchCompareState",

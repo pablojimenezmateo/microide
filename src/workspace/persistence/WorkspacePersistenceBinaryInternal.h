@@ -121,6 +121,7 @@ enum class ProjectSessionTag : std::uint16_t {
   TerminalTab = 22,
   ActiveTerminalTab = 23,
   ClosedEditor = 24,
+  DockExpanded = 25,
 };
 
 enum class TerminalTabTag : std::uint16_t {

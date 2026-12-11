@@ -1,4 +1,5 @@
 #include "render/SurfacePrimitives.h"
+#include "workspace/services/LiveDockService.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/services/SidebarService.h"
 
@@ -504,6 +505,7 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
     if ((rows_changed || follow.has_value()) && agents.ViewShown()) {
       MakeSidebarService().RefreshHostView(follow.value_or(std::string{}));
     }
+    (void)LiveDockService(context_).Refresh();
   }
   SDL_Window* render_window = SDL_GetRenderWindow(renderer);
   {

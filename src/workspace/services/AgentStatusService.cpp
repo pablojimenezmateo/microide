@@ -319,7 +319,27 @@ bool AgentStatusService::Refresh() {
   }
   state.fingerprint = fingerprint;
   ++state.revision;
+  Recount();
   return true;
+}
+
+void AgentStatusService::Recount() {
+  AgentStatusState& state = context_.agent_status;
+  state.records = 0;
+  state.needs_you = 0;
+  state.working = 0;
+  const AgentProjects projects = ProjectsOf(context_);
+  for (std::size_t i = 0; i < projects.size(); ++i) {
+    if (const ProjectWorkspaceState* project = projects.At(i); project != nullptr) {
+      ForEachAgentPane(*project, [&](const TerminalPaneState& pane, std::size_t, std::size_t) {
+        for (const ProgramStatusRecord& record : pane.program_status) {
+          ++state.records;
+          state.needs_you += ProgramRecordNeedsYou(record, pane.program_status_seen_serial) ? 1u : 0u;
+          state.working += record.state == terminal::ProgramState::Working ? 1u : 0u;
+        }
+      });
+    }
+  }
 }
 
 std::optional<std::string> AgentStatusService::FollowActivePane() {

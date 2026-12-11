@@ -71,6 +71,11 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       return DispatchResult::Handled;
     }
+    case ActionId::DockToggle:
+      if (!context_.ToggleLiveDock()) {
+        return reject("Nothing to show in the live dock");
+      }
+      return DispatchResult::Handled;
     case ActionId::GitStageAll:
       if (!context_.StageAllGitChanges()) {
         return reject("No changes to stage");
