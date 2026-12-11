@@ -8,9 +8,9 @@ Every phase ends green on `tools/run-checks.sh tests`, run from a private `MICRO
 
 ## 1. Layout rule
 
-- [ ] 1.1 `ComputeLayout`: the bottom panel always takes the editor column's x and width; the sidebar and right pane run to the status bar whether the panel is shown or maximized. Verify with `WorkspaceLayout` tests: sidebar open and hidden, right pane open, panel shown, panel maximized.
-- [ ] 1.2 Sidebar and debug-pane divider drags keep the terminal sessions' size until release, then resize once; show and hide resize once. Verify with a test that sends 200 motion events and counts exactly one `TerminalSession::Resize` per visible session.
-- [ ] 1.3 Rewrite the shell, redraw and QA-flow tests that pin a full-width panel, and verify they pass with the `qa` lane green.
+- [x] 1.1 `ComputeLayout`: the bottom panel always takes the editor column's x and width; the sidebar and right pane run to the status bar whether the panel is shown or maximized. Verify with `WorkspaceLayout` tests: sidebar open and hidden, right pane open, panel shown, panel maximized.
+- [x] 1.2 Sidebar and debug-pane divider drags keep the terminal sessions' size until release, then resize once; show and hide resize once. Verify with a test that sends 200 motion events and counts exactly one `TerminalSession::Resize` per visible session.
+- [x] 1.3 Rewrite the shell, redraw and QA-flow tests that pin a full-width panel, and verify they pass with the `qa` lane green.
 
 ## 2. Glyphs and `ToolbarLayout`
 
