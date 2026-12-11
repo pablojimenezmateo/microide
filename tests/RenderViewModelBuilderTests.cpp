@@ -496,31 +496,40 @@ void TestAWrappedLineHoldingOneLongWordStaysInItsBox() {
 void TestBuilderStatusBarSurfacesTooltipFromService() {
   WorkspaceContext context;
   StatusBarService service;
-  service.SetSegment(microide::workspace::StatusBarSegmentId::Project,
-                     microide::workspace::StatusBarSegmentValue{
-                         .text = "microide",
-                         .tooltip = "Open Source Control (clean)",
-                         .command = "sidebar-show",
-                         .command_arg = "git",
-                         .visible = true,
-                     });
+  microide::workspace::StatusBarSegmentValue branch{
+      .text = "main, uncommitted changes",
+      .tooltip = "Open Changes",
+      .command = "sidebar-show",
+      .command_arg = "git",
+      .visible = true,
+      .dirty = true,
+      .run_count = 1,
+  };
+  branch.runs[0] = {.glyph = microide::workspace::StatusGlyph::Branch, .text = "main"};
+  service.SetSegment(microide::workspace::StatusBarSegmentId::Branch, std::move(branch));
+  service.SetSegment(microide::workspace::StatusBarSegmentId::LineColumn,
+                     microide::workspace::StatusBarSegmentValue{.text = "Ln 1, Col 1", .visible = true});
 
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
   const auto vm = RenderViewModelBuilder(context).BuildStatusBar(layout, service);
 
   Expect(vm.visible, "status bar VM should be visible when layout reserves the strip");
-  Expect(vm.left_segments.size() == 1,
-         "status bar VM should expose the project segment on the left");
-  Expect(vm.left_segments.front().text == "microide",
-         "status bar VM should forward segment text to the render path");
-  Expect(vm.left_segments.front().tooltip == "Open Source Control (clean)",
+  Expect(vm.left_segments.size() == 1, "status bar VM should expose the branch segment on the left");
+  const auto& segment = vm.left_segments.front();
+  Expect(segment.text == "main, uncommitted changes", "the label keeps the dirty state for the ui query");
+  Expect(segment.tooltip == "Open Changes",
          "status bar VM should forward the segment tooltip so the render path can paint it");
-  Expect(vm.left_segments.front().clickable,
-         "a segment carrying a command should report itself clickable");
-  Expect(vm.left_segments.front().command == "sidebar-show" &&
-             vm.left_segments.front().command_arg == "git",
+  Expect(segment.clickable, "a segment carrying a command should report itself clickable");
+  Expect(segment.command == "sidebar-show" && segment.command_arg == "git",
          "status bar VM should forward the command so the click handler has one source");
+  Expect(segment.runs.size() == 1 && segment.runs[0].glyph == microide::workspace::StatusGlyph::Branch &&
+             segment.runs[0].text == "main" && segment.dirty,
+         "the branch paints its glyph, its name and a dirty dot, not its label");
+  Expect(vm.right_segments.size() == 1 && vm.right_segments[0].runs.size() == 1 &&
+             vm.right_segments[0].runs[0].glyph == microide::workspace::StatusGlyph::None &&
+             vm.right_segments[0].runs[0].text == "Ln 1, Col 1",
+         "a segment without runs paints its text as one plain run");
 }
 
 void TestBuilderMarksExecutionLineOnlyForMatchingFile() {

@@ -1796,6 +1796,11 @@ class App:
         symbols, the debug console, logs) -- by default the one the Output tab shows."""
         return self.query("output", {"channel": channel} if channel else None).get("text", [])
 
+    def lsp_ready(self) -> bool:
+        """Whether the active editor's language server is ready (`status.lspReadiness`);
+        the footer shows `status:lsp` only while a server is not ready."""
+        return self.query("status").get("lspReadiness") == "Ready"
+
     def ui(self) -> dict[str, Any]:
         """Named on-screen elements and focus/overlay/menu state (the `ui` query)."""
         answer = self.query("ui")

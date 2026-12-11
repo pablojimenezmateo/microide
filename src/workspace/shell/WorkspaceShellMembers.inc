@@ -938,7 +938,6 @@
   void ShowDebugOutput();
   void RemoveDebugConsole(int session_id);
   const LspClient::ReadinessSnapshot& MenuLspReadiness() const;
-  void ActiveLspStatusStrings(bool ensure_started, std::string& text, std::string& tooltip, StatusTone& tone);
   void BeginTrackedLspRequest();
   void FinishTrackedLspRequest();
   LspClient* LspClientForViewport(const editor::TextViewport& viewport,

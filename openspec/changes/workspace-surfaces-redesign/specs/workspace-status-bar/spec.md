@@ -17,7 +17,7 @@ Status-bar segments SHALL be defined by a closed enum owned by the host. Each se
 
 #### Scenario: Footer LSP segment reports readiness, not activity
 - **WHEN** the footer LSP segment is populated
-- **THEN** it SHALL be shown only while a configured server is starting, failed or stopped, in the warning tone, and SHALL be omitted when the server is ready or no server is configured for the language; its state SHALL come from a passive query (`ensure_started=false`) that SHALL NOT start a server as a side effect, and ephemeral activity signals SHALL be surfaced through the breadcrumb status ribbon (`WorkspaceStatusRegistry`) rather than the footer
+- **THEN** it SHALL be shown only while a server is starting or indexing, or has failed, in the warning tone, and SHALL be omitted when the server is ready or idle (no server configured, or none started yet); its state SHALL come from a passive query (`ensure_started=false`) that SHALL NOT start a server as a side effect, and ephemeral activity signals SHALL be surfaced through the breadcrumb status ribbon (`WorkspaceStatusRegistry`) rather than the footer
 
 #### Scenario: Transient message
 - **WHEN** a host action posts a transient message such as `No references to Task`

@@ -454,6 +454,12 @@ action executor, dismisses a transient row afterwards unless the action keeps it
 open, and leaves a sticky row to its owner. `focus-notifications` is the keyboard
 route (arrows, Enter, Delete, Escape) a person uses for the same buttons.
 
+**Language-server readiness.** `status` carries `lspReadiness`: the readiness of the
+active editor's server from a passive query that starts nothing -- `Idle` (no editor,
+no configured server, or LSP off), `Starting…`, `Indexing…`, `Ready` or `Failed`.
+The footer's `status:lsp` segment is shown only while a server is starting, indexing
+or failed, so a driver waiting for a ready server reads this field, not the footer.
+
 **Outstanding language-server requests.** `status` carries `lspRequestsInFlight`:
 the tracked requests (format, rename, navigation, completion, hover) whose answer
 the app has neither applied nor dropped yet. A format-document answers

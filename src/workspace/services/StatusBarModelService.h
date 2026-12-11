@@ -7,6 +7,7 @@
 #include <optional>
 #include <cstddef>
 #include <string>
+#include <utility>
 
 #include "editor/RuntimeSyntaxRegistry.h"
 #include "project/GitCommandUtil.h"
@@ -22,8 +23,7 @@ class StatusBarModelService {
   struct Operations {
     std::function<project::GitAvailability(const std::filesystem::path&)> git_availability;
     std::function<std::optional<std::string>(const std::filesystem::path&)> read_head_branch;
-    std::function<void(bool, std::string&, std::string&, StatusTone&)>
-        active_lsp_status_strings;
+    std::function<bool(std::string&, std::string&)> lsp_footer;
     std::string_view startup_mode_text;
     std::string_view startup_mode_tooltip;
   };
@@ -41,11 +41,10 @@ class StatusBarModelService {
     bool valid = false;
   };
 
-  struct ProjectSegmentCache {
-    std::string branch_label;
-    std::string cleanliness;
-    std::string text;
-    std::string tooltip;
+  struct BranchSegmentCache {
+    std::string branch;
+    bool dirty = false;
+    std::string label;
     bool valid = false;
   };
 
@@ -82,15 +81,19 @@ class StatusBarModelService {
     std::string line_column_text;
     std::string indent_text;
     std::string problems_text;
+    std::string error_count_text;
+    std::string warning_count_text;
     std::string language_tooltip_source;
     std::string language_tooltip;
+    std::optional<std::pair<editor::TextViewport::TextEncoding, bool>> encoding_key;
     std::string encoding_label;
+    std::optional<std::pair<editor::TextViewport::LineEnding, bool>> line_ending_key;
     std::string line_ending_label;
     std::string lsp_text;
     std::string lsp_tooltip;
   };
 
-  ProjectSegmentCache project_segment_cache_;
+  BranchSegmentCache branch_segment_cache_;
   struct WorktreeSegmentCache {
     std::size_t count = 0;
     std::string text;

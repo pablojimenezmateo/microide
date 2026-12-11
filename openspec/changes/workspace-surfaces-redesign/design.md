@@ -140,7 +140,7 @@ A connection failure no longer posts a sticky toast or opens a panel tab, and th
 - **line-column.**
 - **language.**
 - **indent, encoding, line ending:** each only when it differs from the effective default (the configured indent, UTF-8, LF).
-- **lsp:** only when attached-but-not-ready, failed or stopped. Absent when no server is configured for the language.
+- **lsp:** only while a server is starting or indexing, or has failed (`LspReadinessSnapshot` Starting, Indexing, Failed). Absent when it is ready or idle: a passive query cannot tell an unconfigured server from one not yet started, so idle claims nothing.
 
 Every segment keeps its control name (`status:branch`, `status:lsp` and so on), so a hidden segment is simply absent from the `ui` query. The default comparisons read the cached settings, one compare each, inside the existing segment caches.
 

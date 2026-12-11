@@ -2586,14 +2586,14 @@ void TestAMergeToolbarButtonLosesItsHoverWhenThePointerLeaves() {
   }
   fixture.ExpectFresh(fixture.Click(*menu), "opening the Remote menu");
   fixture.ExpectFresh(fixture.Click(*toggle), "a click on Toggle Base that closes the menu");
-  const auto line_ending = fixture.ElementRect("status:line-ending");
-  Expect(line_ending.has_value(), "the status bar shows the line ending");
-  if (!line_ending.has_value()) {
+  const auto line_column = fixture.ElementRect("status:line-column");
+  Expect(line_column.has_value(), "the status bar shows the line and column");
+  if (!line_column.has_value()) {
     return;
   }
-  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(line_ending->x + line_ending->w / 2.0f,
-                                                                      line_ending->y + line_ending->h / 2.0f)}),
-                      "the pointer leaving Toggle Base for the line ending's tooltip");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(line_column->x + line_column->w / 2.0f,
+                                                                      line_column->y + line_column->h / 2.0f)}),
+                      "the pointer leaving Toggle Base for the line and column's tooltip");
 }
 
 void TestACaretMoveThatScrollsTheMergePanesRepaintsThemAll() {
@@ -3723,6 +3723,7 @@ void TestADiagnosticInAnotherFileRepaintsNoEditorPane() {
   const SDL_FRect editor = TestAccess::CurrentLayout(fixture.shell).editor_surface;
   Expect(!damage.full && !AnyRectIntersects(damage.rects, editor),
          "a diagnostic in a file no pane shows repaints no editor pane");
+  fixture.ExpectFresh(damage, "a diagnostic in another file");
   (void)TestAccess::PublishDiagnostics(
       fixture.shell, "qa", fixture.file,
       {editor::Diagnostic{.range = editor::SelectionRange{.start = {.line = 150, .column = 0},
@@ -10876,7 +10877,7 @@ void TestASubmenuAndAContextMenuRepaintRowByRow() {
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)}), "Escape closed the git entry menu");
 }
 
-void TestATrackedLspRequestRepaintsItsStatusSegmentNotTheWindow() {
+void TestATrackedLspRequestRepaintsItsRibbonItemNotTheWindow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
@@ -10898,7 +10899,7 @@ void TestATrackedLspRequestRepaintsItsStatusSegmentNotTheWindow() {
       covered += rect.w * rect.h;
     }
     Expect(covered < window * 0.05f,
-           what + " repaints its status segment, not the window: " + std::to_string(covered / window) + " of it");
+           what + " repaints its ribbon item, not the window: " + std::to_string(covered / window) + " of it");
     fixture.PinCaret();
     fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
     (void)fixture.shell.ConsumePendingRenderInvalidation();
@@ -10907,7 +10908,7 @@ void TestATrackedLspRequestRepaintsItsStatusSegmentNotTheWindow() {
   TestAccess::BeginTrackedLspRequest(fixture.shell);
   step("a language-server request going out");
   SDL_Surface* working = FullFrame(fixture);
-  Expect(DiffSurfaces(idle, working).count > 0, "a request in flight shows in the status bar");
+  Expect(DiffSurfaces(idle, working).count > 0, "a request in flight shows in the status ribbon");
   SDL_DestroySurface(idle);
   SDL_DestroySurface(working);
   TestAccess::FinishTrackedLspRequest(fixture.shell);
@@ -11411,8 +11412,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AnOpenMenusRowsRepaintWhatChanged", TestAnOpenMenusRowsRepaintWhatChanged);
   AddTest(tests, "QaFlowRegression/AnOpenMenusRowsRepaintAtFractionalScales",
           TestAnOpenMenusRowsRepaintAtFractionalScales);
-  AddTest(tests, "QaFlowRegression/ATrackedLspRequestRepaintsItsStatusSegmentNotTheWindow",
-          TestATrackedLspRequestRepaintsItsStatusSegmentNotTheWindow);
+  AddTest(tests, "QaFlowRegression/ATrackedLspRequestRepaintsItsRibbonItemNotTheWindow",
+          TestATrackedLspRequestRepaintsItsRibbonItemNotTheWindow);
   AddTest(tests, "QaFlowRegression/AnUnchangedCompareRowReadsTheLeftTokensUntilTheRightWalkHasIt",
           TestAnUnchangedCompareRowReadsTheLeftTokensUntilTheRightWalkHasIt);
   AddTest(tests, "QaFlowRegression/AMenuOpeningSwitchingAndClosingRepaintsItsBarItems",

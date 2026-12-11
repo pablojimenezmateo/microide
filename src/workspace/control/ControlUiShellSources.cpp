@@ -210,7 +210,10 @@ ControlUiQuery::Operations WorkspaceShell::MakeControlUiOperations() {
               if (const std::string prefix = item.item.plugin_id + "."; id.starts_with(prefix)) {
                 id.remove_prefix(prefix.size());
               }
-              AddControlUiElement(out, kStatus, "plugin/" + item.item.plugin_id + "/" + std::string(id),
+              AddControlUiElement(out, kStatus,
+                                  item.item.plugin_id.empty()
+                                      ? "activity/" + std::string(id)
+                                      : "plugin/" + item.item.plugin_id + "/" + std::string(id),
                                   item.rect, item.item.text);
               out.back().enabled = !item.item.command.empty();
             }

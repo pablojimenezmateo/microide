@@ -69,11 +69,10 @@ class LspService {
 
   std::size_t RetiringClientCountForTesting() const { return retiring_clients_.size(); }
 
-  enum class LspStatusSeverity : std::uint8_t { Idle, Busy, Error };
 
   LspClient::ReadinessSnapshot ActiveLspReadinessSnapshot(bool ensure_started = true);
-  void ActiveLspStatusStrings(bool ensure_started, std::string& text, std::string& tooltip,
-                              LspStatusSeverity* severity = nullptr);
+  bool FooterLspStatus(std::string& text, std::string& tooltip);
+  std::string_view ActiveLspReadinessWord();
 
   void BeginTrackedLspRequest();
   void FinishTrackedLspRequest();

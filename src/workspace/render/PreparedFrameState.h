@@ -394,6 +394,14 @@ struct PaintPassExtents {
   }
 };
 
+struct StatusRunPaint {
+  SDL_FRect glyph_rect{};
+  StatusGlyph glyph = StatusGlyph::None;
+  SDL_Color glyph_color{};
+  float text_x = 0.0f;
+  std::string_view text;
+};
+
 struct PreparedFrameState {
   bool caret_visible = false;
   bool terminal_owns_caret = false;
@@ -582,9 +590,11 @@ struct PreparedFrameState {
   std::array<DiffSurfacePaint, kMaxEditorGroups> diff_surface_paint{};
   struct StatusBarSegmentPaint {
     SDL_FRect row{};
-    std::string_view text;
+    util::InlineVector<StatusRunPaint, kMaxStatusRuns> runs;
     SDL_Color color{};
     bool hovered = false;
+    SDL_FRect dirty_dot{};
+    SDL_Color dirty_dot_color{};
   };
   StatusBarViewModel status_bar;
   std::vector<StatusBarSegmentPaint> status_bar_segments;
@@ -829,8 +839,14 @@ struct PreparedFrameState {
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::StatusBarSegmentPaint& segment,
                                    const SDL_Color& background) {
-  const auto& [row, text, color, hovered] = segment;
-  return PaintFingerprint().Add(row).Add(text).Add(color).Add(hovered).Add(background).value();
+  const auto& [row, runs, color, hovered, dirty_dot, dirty_dot_color] = segment;
+  PaintFingerprint fingerprint;
+  fingerprint.Add(row).Add(color).Add(hovered).Add(dirty_dot).Add(dirty_dot_color).Add(background).Add(runs.size());
+  for (const StatusRunPaint& run : runs) {
+    const auto& [glyph_rect, glyph, glyph_color, text_x, text] = run;
+    fingerprint.Add(glyph_rect).Add(glyph).Add(glyph_color).Add(text_x).Add(text);
+  }
+  return fingerprint.value();
 }
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab, std::uint64_t palette) {

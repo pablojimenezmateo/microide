@@ -380,8 +380,8 @@ def flow_git(app: q.App) -> None:
                    f"a subject-only commit has no body, not the field's hint ({message!r})")
         app.wait_until(lambda: not any(e["name"] == "row:git/main.cpp" for e in app.elements("row")),
                        5.0, "the committed file to leave the git view")
-        app.wait_until(lambda: "[clean]" in app.element("status:project").get("label", ""), 5.0,
-                       "the status bar to say the tree is clean")
+        app.wait_until(lambda: "uncommitted" not in app.element("status:branch").get("label", "uncommitted"), 5.0,
+                       "the status bar to drop the branch's uncommitted-changes mark")
 
 
 def flow_settings(app: q.App) -> None:

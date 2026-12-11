@@ -1308,9 +1308,13 @@ void TestWorkspaceShellStatusBarHidesEditorSegmentsWithNoEditorOpen() {
   Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::Tab, {}),
          "a new untitled tab should open");
   WorkspaceShellTestAccess::RefreshStatusBar(shell);
-  for (const StatusBarSegmentId id : kEditorSegments) {
+  for (const StatusBarSegmentId id : {StatusBarSegmentId::LineColumn, StatusBarSegmentId::Language}) {
     Expect(WorkspaceShellTestAccess::StatusBarSegmentVisible(shell, id),
-           "an untitled buffer is an editor: its segments stay visible");
+           "an untitled buffer is an editor: its position and language show");
+  }
+  for (const StatusBarSegmentId id : {StatusBarSegmentId::Indent, StatusBarSegmentId::Encoding}) {
+    Expect(!WorkspaceShellTestAccess::StatusBarSegmentVisible(shell, id),
+           "an untitled buffer has the default indent and encoding, which the bar does not repeat");
   }
   Expect(WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Language) ==
              "Plain Text",
@@ -2111,7 +2115,7 @@ void TestWorkspaceShellAStatusSegmentModalOwnsThePointer() {
   EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
-  WriteFile(root / "alpha.cpp", "int value = 1;\n");
+  WriteFile(root / "alpha.cpp", "\xEF\xBB\xBFint value() {\n\treturn 1;\n}\n");
 
   static constexpr int kWidth = 1280;
   static constexpr int kHeight = 720;
@@ -2133,7 +2137,8 @@ void TestWorkspaceShellAStatusSegmentModalOwnsThePointer() {
       WorkspaceShellTestAccess::StatusBarSegmentRect(shell, microide::workspace::StatusBarSegmentId::Indent);
   const std::optional<SDL_FRect> encoding =
       WorkspaceShellTestAccess::StatusBarSegmentRect(shell, microide::workspace::StatusBarSegmentId::Encoding);
-  Expect(indent.has_value() && encoding.has_value(), "the indent and encoding segments should show");
+  Expect(indent.has_value() && encoding.has_value(),
+         "a tab-indented file with a BOM shows its indent and encoding segments");
   const float x = indent->x + indent->w / 2.0f;
   const float y = indent->y + indent->h / 2.0f;
   const auto step = [&](std::string_view what, std::initializer_list<SDL_Event> events) {
@@ -2142,12 +2147,12 @@ void TestWorkspaceShellAStatusSegmentModalOwnsThePointer() {
     Expect(diff.identical(), std::string(what) + " should paint what a full repaint paints; " +
                                  DescribePixelDiff(diff));
   };
-  const std::optional<SDL_FRect> project =
-      WorkspaceShellTestAccess::StatusBarSegmentRect(shell, microide::workspace::StatusBarSegmentId::Project);
-  if (project.has_value()) {
-    const float px = project->x + project->w / 2.0f;
-    const float py = project->y + project->h / 2.0f;
-    step("clicking the project segment", {MouseMotionEvent(px, py),
+  const std::optional<SDL_FRect> branch =
+      WorkspaceShellTestAccess::StatusBarSegmentRect(shell, microide::workspace::StatusBarSegmentId::Branch);
+  if (branch.has_value()) {
+    const float px = branch->x + branch->w / 2.0f;
+    const float py = branch->y + branch->h / 2.0f;
+    step("clicking the branch segment", {MouseMotionEvent(px, py),
                                           MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, px, py),
                                           MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, px, py)});
   }
@@ -2186,7 +2191,7 @@ void TestWorkspaceShellChromeSegmentsAreInteractive() {
   EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
-  WriteFile(root / "src" / "ui" / "view.cpp", "int v = 1;\n");
+  WriteFile(root / "src" / "ui" / "view.cpp", "int v() {\r\n\treturn 1;\r\n}\r\n");
   WriteFile(root / "src" / "ui" / "other.cpp", "int o = 2;\n");
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
@@ -2205,25 +2210,30 @@ void TestWorkspaceShellChromeSegmentsAreInteractive() {
   using microide::workspace::StatusBarSegmentId;
 
   const auto eol = WorkspaceShellTestAccess::StatusBarSegmentRect(shell, StatusBarSegmentId::LineEnding);
-  Expect(eol.has_value(), "the line ending has a segment of its own");
+  Expect(eol.has_value(), "a CRLF file shows its line ending");
+  if (!eol.has_value()) {
+    return;
+  }
   click(*eol);
   const auto& pick = WorkspaceShellTestAccess::QuickPick(shell);
   Expect(WorkspaceShellTestAccess::OverlayVisible(shell) && pick.title == "Change End of Line Sequence" &&
              pick.items.size() == 2,
          "clicking it offers LF and CRLF");
-  Expect(SendKeyDown(shell, SDLK_DOWN, SDL_KMOD_NONE) && SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
-         "Down, Enter chooses CRLF");
-  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).line_ending() == microide::util::LineEnding::CRLF &&
-             WorkspaceShellTestAccess::ActiveEditor(shell).dirty(),
-         "the file is CRLF now, and dirty");
-  Expect(SendKeyDown(shell, SDLK_Z, SDL_KMOD_CTRL), "Ctrl+Z undoes it");
+  Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "Enter chooses LF");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).line_ending() == microide::util::LineEnding::LF &&
+             WorkspaceShellTestAccess::ActiveEditor(shell).dirty(),
+         "the file is LF now, and dirty");
+  Expect(SendKeyDown(shell, SDLK_Z, SDL_KMOD_CTRL), "Ctrl+Z undoes it");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).line_ending() == microide::util::LineEnding::CRLF &&
              !WorkspaceShellTestAccess::ActiveEditor(shell).dirty(),
-         "back to LF and clean");
+         "back to CRLF and clean");
 
   shell.Render(canvas.renderer(), 1280, 720);
   const auto indent = WorkspaceShellTestAccess::StatusBarSegmentRect(shell, StatusBarSegmentId::Indent);
-  Expect(indent.has_value(), "the indentation segment shows");
+  Expect(indent.has_value(), "a tab-indented file shows its indentation");
+  if (!indent.has_value()) {
+    return;
+  }
   click(*indent);
   Expect(WorkspaceShellTestAccess::OverlayVisible(shell) &&
              WorkspaceShellTestAccess::QuickPick(shell).title == "Indentation",

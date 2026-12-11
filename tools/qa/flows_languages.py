@@ -41,7 +41,7 @@ def _missing(app: q.App, what: str) -> bool:
 
 def _lsp_ready(app: q.App, relative: str, timeout: float = 60.0) -> bool:
     open_file(app, relative)
-    return app.wait_until(lambda: "Ready" in app.element("status:lsp").get("label", ""), timeout,
+    return app.wait_until(lambda: app.lsp_ready(), timeout,
                           f"the language server for {relative} to be ready")
 
 

@@ -278,10 +278,10 @@ void TestSafeModeSurfacesStartupState() {
 
   WorkspaceShellTestAccess::RefreshStatusBar(shell);
   Expect(WorkspaceShellTestAccess::StatusBarSegmentVisible(shell,
-                                                           microide::workspace::StatusBarSegmentId::Branch),
-         "status bar branch segment should be visible for startup mode");
+                                                           microide::workspace::StatusBarSegmentId::StartupMode),
+         "status bar startup-mode segment should be visible in safe mode");
   Expect(WorkspaceShellTestAccess::StatusBarSegmentText(
-             shell, microide::workspace::StatusBarSegmentId::Branch) == "Safe mode",
+             shell, microide::workspace::StatusBarSegmentId::StartupMode) == "Safe mode",
          "status bar should show safe mode state");
 
   WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);

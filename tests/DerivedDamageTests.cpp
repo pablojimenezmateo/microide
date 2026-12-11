@@ -172,21 +172,30 @@ void TestPaintFingerprintKeepsNearbyInputsApart() {
 void TestAStatusBarSegmentsFingerprintCoversWhatItPaints() {
   using Segment = workspace::PreparedFrameState::StatusBarSegmentPaint;
   const SDL_Color background{10, 10, 10, 255};
-  const Segment base{.row = SDL_FRect{1, 2, 30, 18}, .text = "Ln 1, Col 1", .color = SDL_Color{200, 200, 200, 255},
-                     .hovered = false};
+  Segment base{.row = SDL_FRect{1, 2, 60, 18}, .color = SDL_Color{200, 200, 200, 255}, .hovered = false,
+               .dirty_dot = SDL_FRect{50, 2, 6, 18}, .dirty_dot_color = SDL_Color{150, 150, 150, 255}};
+  base.runs.push_back(workspace::StatusRunPaint{.glyph_rect = SDL_FRect{1, 2, 12, 18},
+                                                .glyph = workspace::StatusGlyph::Branch,
+                                                .glyph_color = SDL_Color{200, 200, 200, 255},
+                                                .text_x = 17,
+                                                .text = "main"});
   const std::uint64_t reference = workspace::FingerprintOf(base, background);
-  Segment changed = base;
-  changed.row.x = 2;
-  Expect(workspace::FingerprintOf(changed, background) != reference, "the row");
-  changed = base;
-  changed.text = "Ln 1, Col 2";
-  Expect(workspace::FingerprintOf(changed, background) != reference, "the text");
-  changed = base;
-  changed.color.r = 201;
-  Expect(workspace::FingerprintOf(changed, background) != reference, "the color");
-  changed = base;
-  changed.hovered = true;
-  Expect(workspace::FingerprintOf(changed, background) != reference, "the hover");
+  const auto differs = [&](const char* what, const auto& change) {
+    Segment changed = base;
+    change(changed);
+    Expect(workspace::FingerprintOf(changed, background) != reference, what);
+  };
+  differs("the row", [](Segment& s) { s.row.x = 2; });
+  differs("the color", [](Segment& s) { s.color.r = 201; });
+  differs("the hover", [](Segment& s) { s.hovered = true; });
+  differs("the dirty dot", [](Segment& s) { s.dirty_dot = {}; });
+  differs("the dirty dot's colour", [](Segment& s) { s.dirty_dot_color.g = 151; });
+  differs("a run's glyph rect", [](Segment& s) { s.runs[0].glyph_rect.x = 2; });
+  differs("a run's glyph", [](Segment& s) { s.runs[0].glyph = workspace::StatusGlyph::Host; });
+  differs("a run's glyph colour", [](Segment& s) { s.runs[0].glyph_color.b = 201; });
+  differs("a run's text position", [](Segment& s) { s.runs[0].text_x = 18; });
+  differs("a run's text", [](Segment& s) { s.runs[0].text = "mainline"; });
+  differs("a second run", [](Segment& s) { s.runs.push_back(workspace::StatusRunPaint{}); });
   Expect(workspace::FingerprintOf(base, SDL_Color{11, 10, 10, 255}) != reference, "the background");
 }
 

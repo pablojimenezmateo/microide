@@ -284,11 +284,12 @@ void TestWorkspaceShellStatusBarSegmentsDispatchTheirCommands() {
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetStatusBarGitSnapshot(shell, true, "main", false);
   WorkspaceShellTestAccess::RefreshStatusBar(shell);
 
   const auto project_rect =
-      WorkspaceShellTestAccess::StatusBarSegmentRect(shell, StatusBarSegmentId::Project);
-  Expect(project_rect.has_value(), "the project segment should be present at this width");
+      WorkspaceShellTestAccess::StatusBarSegmentRect(shell, StatusBarSegmentId::Branch);
+  Expect(project_rect.has_value(), "the branch segment should be present at this width");
   const float px = project_rect->x + project_rect->w * 0.5f;
   const float py = project_rect->y + project_rect->h * 0.5f;
   Expect(WorkspaceShellTestAccess::CursorKindAtIsPointer(shell, px, py),
@@ -297,7 +298,7 @@ void TestWorkspaceShellStatusBarSegmentsDispatchTheirCommands() {
   Expect(SendMouseDown(shell, px, py, SDL_BUTTON_LEFT),
          "a click on an actionable status bar segment should be handled");
   Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Git,
-         "clicking the project segment should open the Source Control view");
+         "clicking the branch segment should open Changes");
 
   const auto encoding_rect =
       WorkspaceShellTestAccess::StatusBarSegmentRect(shell, StatusBarSegmentId::Encoding);

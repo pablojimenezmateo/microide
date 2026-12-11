@@ -204,7 +204,7 @@ def flow_outline(app: q.App) -> None:
     click goes to one."""
     write(app, "compile_flags.txt", "-Iinclude\n-std=c++17\n")
     open_file(app, "src/scheduler.cpp")
-    app.wait_until(lambda: "Ready" in app.element("status:lsp").get("label", ""), 30.0, "clangd")
+    app.wait_until(lambda: app.lsp_ready(), 30.0, "clangd")
     app.key("ctrl+alt+o")
     step(app, "ctrl+alt+o", 0.6)
     app.expect(app.ui()["sidebar"]["view"] == "outline", "ctrl+alt+o shows the outline")
@@ -225,7 +225,7 @@ def flow_goto_symbol(app: q.App) -> None:
     there."""
     write(app, "compile_flags.txt", "-Iinclude\n-std=c++17\n")
     open_file(app, "src/scheduler.cpp")
-    app.wait_until(lambda: "Ready" in app.element("status:lsp").get("label", ""), 30.0, "clangd")
+    app.wait_until(lambda: app.lsp_ready(), 30.0, "clangd")
     app.send("focus", "editor")
     app.send("goto", "1:1")
     start = app.cursors()

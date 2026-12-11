@@ -1380,6 +1380,9 @@ util::JsonValue ControlChannelService::BuildStatus() const {
   object["debugStopped"] = util::JsonValue(state.debug_execution.stopped);
   object["lspRequestsInFlight"] =
       util::JsonValue(static_cast<std::int64_t>(state.lsp.request_in_flight_count));
+  if (operations_.lsp_readiness) {
+    object["lspReadiness"] = util::JsonValue(std::string(operations_.lsp_readiness()));
+  }
   object["dapRequestsInFlight"] = util::JsonValue(
       static_cast<std::int64_t>(state.dap_manager == nullptr ? 0 : state.dap_manager->PendingRequestCount()));
   object["lspPendingByServer"] = PendingCountsObject(

@@ -25,7 +25,7 @@ def _require(app: q.App, tool: str) -> bool:
 def _lsp_ready(app: q.App, relative: str = "src/scheduler.cpp") -> bool:
     write(app, "compile_flags.txt", "-Iinclude\n-std=c++17\n")
     open_file(app, relative)
-    return app.wait_until(lambda: "Ready" in app.element("status:lsp").get("label", ""), 30.0,
+    return app.wait_until(lambda: app.lsp_ready(), 30.0,
                           "clangd to be ready")
 
 
@@ -122,7 +122,7 @@ def flow_lsp_navigation(app: q.App) -> None:
     app.expect(app.cursors()[0][0] == targets.get(title),
                f"F12 lands on Scheduler::add in {title} ({app.cursors()})")
     open_file(app, "src/main.cpp")
-    app.wait_until(lambda: "Ready" in app.element("status:lsp").get("label", ""), 15.0, "clangd")
+    app.wait_until(lambda: app.lsp_ready(), 15.0, "clangd")
     # The pointer still rests where F12 was pressed, so add()'s hover is back up
     # (below the line: there is no room above line 7) and covers line 12. A press
     # on a hover card is the card's, as in VS Code; move off it first.
@@ -274,7 +274,7 @@ def flow_lsp_format(app: q.App) -> None:
         return
     write(app, "src/ugly.cpp", "int   f( int a ){return a+1 ;}\n")
     open_file(app, "src/ugly.cpp")
-    app.wait_until(lambda: "Ready" in app.element("status:lsp").get("label", ""), 15.0, "clangd")
+    app.wait_until(lambda: app.lsp_ready(), 15.0, "clangd")
     app.key("ctrl+shift+i")
     app.wait_until(lambda: app.text() != "int   f( int a ){return a+1 ;}\n", 10.0,
                    "Format Document to change the text")
@@ -348,7 +348,7 @@ def flow_lsp_workspace_edits(app: q.App) -> None:
     write(app, "lsp/other.qalsp", "qa_name in other\nnot this\n")
     write(app, "lsp/old.qalsp", "old\n")
     open_file(app, "lsp/main.qalsp", "qa_name = 1\nuse qa_name\n")
-    if not app.wait_until(lambda: "Ready" in app.element("status:lsp").get("label", ""), 15.0,
+    if not app.wait_until(lambda: app.lsp_ready(), 15.0,
                           "the qa-lsp server to be ready"):
         return
 

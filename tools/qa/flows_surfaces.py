@@ -147,7 +147,7 @@ def flow_commands_args(app: q.App) -> None:
     app.expect("wip-args" in stashes, f"the stash carries the message ({stashes.strip()!r})")
     _run(app, "git-switch-branch feature/stable-sort",
          lambda: "feature/stable-sort" in next((e.get("label", "") for e in app.elements("status")
-                                                if e["name"] == "status:project"), ""), "the branch switched", 8.0)
+                                                if e["name"] == "status:branch"), ""), "the branch switched", 8.0)
     _run(app, "git-switch-branch main", None, "", 8.0)
     app.send("set-setting", "debug.enabled", "true")
     def breakpoint_lines() -> list[int]:

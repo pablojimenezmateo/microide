@@ -1806,7 +1806,7 @@ StatusBarViewModel RenderViewModelBuilder::BuildStatusBar(const WorkspaceLayout&
     if (!seg.visible || seg.text.empty()) {
       return;
     }
-    target.emplace_back(StatusBarSegmentViewModel{
+    StatusBarSegmentViewModel& segment = target.emplace_back(StatusBarSegmentViewModel{
         .id = id,
         .text = seg.text,
         .tooltip = seg.tooltip,
@@ -1815,12 +1815,21 @@ StatusBarViewModel RenderViewModelBuilder::BuildStatusBar(const WorkspaceLayout&
         .command_arg = seg.command_arg,
         .menu = seg.menu,
         .tone = seg.tone,
+        .dirty = seg.dirty,
     });
+    if (seg.run_count == 0) {
+      segment.runs.push_back(StatusRunView{.text = seg.text});
+      return;
+    }
+    for (std::size_t i = 0; i < seg.run_count && i < kMaxStatusRuns; ++i) {
+      segment.runs.push_back(
+          StatusRunView{.glyph = seg.runs[i].glyph, .tone = seg.runs[i].tone, .text = seg.runs[i].text});
+    }
   };
-  add_segment(StatusBarSegmentId::Project, vm.left_segments);
+  add_segment(StatusBarSegmentId::Remote, vm.left_segments);
   add_segment(StatusBarSegmentId::Branch, vm.left_segments);
   add_segment(StatusBarSegmentId::Worktrees, vm.left_segments);
-  add_segment(StatusBarSegmentId::Remote, vm.left_segments);
+  add_segment(StatusBarSegmentId::StartupMode, vm.left_segments);
   if (vm.layout_mode != LayoutMode::Compact) {
     add_segment(StatusBarSegmentId::Language, vm.left_segments);
     add_segment(StatusBarSegmentId::Indent, vm.left_segments);

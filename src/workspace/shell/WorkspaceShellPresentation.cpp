@@ -252,11 +252,9 @@ void WorkspaceShell::RefreshStatusBar() {
                     project_root,
                     project::GitMetadataFor(context_.current_project_state.launcher()));
               },
-          .active_lsp_status_strings =
-              [this](bool ensure_started, std::string& text, std::string& tooltip,
-                     StatusTone& tone) {
-                ActiveLspStatusStrings(ensure_started, text, tooltip, tone);
-              },
+          .lsp_footer = [this](std::string& text, std::string& tooltip) {
+            return lsp_service_.FooterLspStatus(text, tooltip);
+          },
           .startup_mode_text = startup_mode_text,
           .startup_mode_tooltip = startup_mode_tooltip,
       },

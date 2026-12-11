@@ -1937,18 +1937,19 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(shell);
     WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
     WorkspaceShellTestAccess::RefreshStatusBar(shell);
-    return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Project);
+    return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Branch);
   };
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect"), "disconnect again");
   Expect(WaitUntil([&] { pump_quietly(); return segment().find("disconnected") != std::string::npos; },
                    std::chrono::seconds(10), std::chrono::milliseconds(10)),
          "down again");
   (void)WorkspaceShellTestAccess::ExecuteCommandLine(shell, "git-refresh");
-  Expect(WaitUntil([&] { return settle_git().find("scm-unknown") != std::string::npos; },
-                   std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         [&] { return "a git refresh that could not reach the host reads as unknown: '" + settle_git() + "'"; });
+  Expect(WaitUntil([&] { return settle_git().empty(); }, std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         [&] {
+           return "a git refresh that could not reach the host shows no branch, not a guess: '" + settle_git() + "'";
+         });
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnect");
-  Expect(WaitUntil([&] { return settle_git().find("scm-unknown") == std::string::npos; },
+  Expect(WaitUntil([&] { return !settle_git().empty(); },
                    std::chrono::seconds(60), std::chrono::milliseconds(10)),
          [&] { return "and the reconnect refreshes git by itself: '" + settle_git() + "'"; });
 

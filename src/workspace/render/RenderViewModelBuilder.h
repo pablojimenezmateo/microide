@@ -257,7 +257,7 @@ struct HoverTargetsViewModel {
 };
 
 struct StatusBarSegmentViewModel {
-  StatusBarSegmentId id = StatusBarSegmentId::Project;
+  StatusBarSegmentId id = StatusBarSegmentId::Branch;
   std::string_view text;
   std::string_view tooltip;
   bool clickable = false;
@@ -265,7 +265,50 @@ struct StatusBarSegmentViewModel {
   std::string_view command_arg;
   MenuId menu = MenuId::None;
   StatusTone tone = StatusTone::Default;
+  util::InlineVector<StatusRunView, kMaxStatusRuns> runs;
+  bool dirty = false;
 };
+
+inline constexpr float kStatusGlyphSlot = ui::kGapL + ui::kGapXs;
+inline constexpr float kStatusDirtyDotSlot = ui::kGapM;
+
+struct PlacedStatusRun {
+  SDL_FRect glyph{};
+  float text_x = 0.0f;
+};
+
+struct StatusSegmentPlacement {
+  util::InlineVector<PlacedStatusRun, kMaxStatusRuns> runs;
+  SDL_FRect dirty_dot{};
+  float width = 0.0f;
+};
+
+template <typename TextRendererT>
+StatusSegmentPlacement PlaceStatusSegment(const StatusBarSegmentViewModel& segment, const SDL_FRect& row,
+                                          const TextRendererT& text_renderer) {
+  StatusSegmentPlacement placement;
+  float x = row.x;
+  for (std::size_t i = 0; i < segment.runs.size(); ++i) {
+    const StatusRunView& run = segment.runs[i];
+    if (i > 0) {
+      x += ui::kGapL;
+    }
+    PlacedStatusRun& placed = placement.runs.emplace_back();
+    if (run.glyph != StatusGlyph::None) {
+      placed.glyph = SDL_FRect{x, row.y, kStatusGlyphSlot, row.h};
+      x += kStatusGlyphSlot + ui::kGapS;
+    }
+    placed.text_x = x;
+    x += text_renderer.MeasureWidth(run.text);
+  }
+  if (segment.dirty) {
+    x += ui::kGapS;
+    placement.dirty_dot = SDL_FRect{x, row.y, kStatusDirtyDotSlot, row.h};
+    x += kStatusDirtyDotSlot;
+  }
+  placement.width = x - row.x;
+  return placement;
+}
 
 using StatusBarSegmentList = util::SmallVector<StatusBarSegmentViewModel, 8>;
 
@@ -291,7 +334,7 @@ void ForEachStatusBarSegmentRect(const StatusBarViewModel& vm,
   {
     float right_x = right_edge;
     for (std::size_t i = vm.right_segments.size(); i > 0; --i) {
-      const float width = text_renderer.MeasureWidth(vm.right_segments[i - 1].text);
+      const float width = PlaceStatusSegment(vm.right_segments[i - 1], vm.rect, text_renderer).width;
       if (right_x - width < left_edge) {
         break;
       }
@@ -305,7 +348,7 @@ void ForEachStatusBarSegmentRect(const StatusBarViewModel& vm,
 
   float left_x = left_edge;
   for (const StatusBarSegmentViewModel& segment : vm.left_segments) {
-    const float width = text_renderer.MeasureWidth(segment.text);
+    const float width = PlaceStatusSegment(segment, vm.rect, text_renderer).width;
     if (left_x + width > left_limit) {
       break;
     }
@@ -316,7 +359,7 @@ void ForEachStatusBarSegmentRect(const StatusBarViewModel& vm,
   const std::size_t right_count = vm.right_segments.size();
   for (std::size_t i = right_count; i > right_count - right_fit; --i) {
     const StatusBarSegmentViewModel& segment = vm.right_segments[i - 1];
-    const float width = text_renderer.MeasureWidth(segment.text);
+    const float width = PlaceStatusSegment(segment, vm.rect, text_renderer).width;
     right_x -= width;
     visit(segment, SDL_FRect{right_x, vm.rect.y, width, vm.rect.h});
     right_x -= kStatusGap;

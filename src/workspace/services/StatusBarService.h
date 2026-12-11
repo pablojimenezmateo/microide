@@ -3,6 +3,8 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -12,8 +14,8 @@
 namespace microide::workspace {
 
 enum class StatusBarSegmentId : std::uint8_t {
-  Project = 0,
-  Branch,
+  Branch = 0,
+  StartupMode,
   Worktrees,
   Language,
   Indent,
@@ -29,7 +31,7 @@ enum class StatusBarSegmentId : std::uint8_t {
 
 constexpr std::string_view StatusBarSegmentName(StatusBarSegmentId id) {
   switch (id) {
-    case StatusBarSegmentId::Project: return "project";
+    case StatusBarSegmentId::StartupMode: return "startup-mode";
     case StatusBarSegmentId::Branch: return "branch";
     case StatusBarSegmentId::Worktrees: return "worktrees";
     case StatusBarSegmentId::Language: return "language";
@@ -46,6 +48,22 @@ constexpr std::string_view StatusBarSegmentName(StatusBarSegmentId id) {
   return "unknown";
 }
 
+enum class StatusGlyph : std::uint8_t { None, Host, Branch, Error, Warning };
+
+inline constexpr std::size_t kMaxStatusRuns = 2;
+
+template <typename Text>
+struct BasicStatusRun {
+  StatusGlyph glyph = StatusGlyph::None;
+  StatusTone tone = StatusTone::Default;
+  Text text;
+
+  bool operator==(const BasicStatusRun&) const = default;
+};
+
+using StatusRun = BasicStatusRun<std::string>;
+using StatusRunView = BasicStatusRun<std::string_view>;
+
 struct StatusBarSegmentValue {
   std::string text;
   std::string tooltip;
@@ -54,8 +72,14 @@ struct StatusBarSegmentValue {
   MenuId menu = MenuId::None;
   bool visible = false;
   StatusTone tone = StatusTone::Default;
+  bool dirty = false;
+  std::array<StatusRun, kMaxStatusRuns> runs{};
+  std::uint8_t run_count = 0;
 
   bool clickable() const { return !command.empty() || menu != MenuId::None; }
+  bool PaintsLike(const StatusBarSegmentValue& other) const {
+    return text == other.text && visible == other.visible && tone == other.tone && dirty == other.dirty && run_count == other.run_count && runs == other.runs;
+  }
 };
 
 class StatusBarService {
@@ -64,7 +88,7 @@ class StatusBarService {
 
   bool SetSegment(StatusBarSegmentId id, StatusBarSegmentValue value) {
     StatusBarSegmentValue& slot = segments_[static_cast<std::size_t>(id)];
-    const bool painted = slot.text != value.text || slot.visible != value.visible || slot.tone != value.tone;
+    const bool painted = !slot.PaintsLike(value);
     slot = std::move(value);
     return painted;
   }
@@ -77,6 +101,9 @@ class StatusBarService {
     MenuId menu = MenuId::None;
     bool visible = false;
     StatusTone tone = StatusTone::Default;
+    bool dirty = false;
+    std::array<StatusRunView, kMaxStatusRuns> runs{};
+    std::uint8_t run_count = 0;
   };
 
   void SetSegment(StatusBarSegmentId id, const StatusBarSegmentUpdate& update) {
@@ -88,6 +115,13 @@ class StatusBarService {
     slot.menu = update.menu;
     slot.visible = update.visible;
     slot.tone = update.tone;
+    slot.dirty = update.dirty;
+    slot.run_count = update.run_count;
+    for (std::size_t i = 0; i < kMaxStatusRuns; ++i) {
+      slot.runs[i].glyph = update.runs[i].glyph;
+      slot.runs[i].tone = update.runs[i].tone;
+      slot.runs[i].text.assign(update.runs[i].text);
+    }
   }
   void ClearSegment(StatusBarSegmentId id) { SetSegment(id, StatusBarSegmentUpdate{}); }
   const StatusBarSegmentValue& Segment(StatusBarSegmentId id) const {

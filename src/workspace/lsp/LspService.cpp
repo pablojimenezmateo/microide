@@ -314,37 +314,11 @@ LspClient::ReadinessSnapshot LspService::ActiveLspReadinessSnapshot(bool ensure_
 
 
 
-void LspService::ActiveLspStatusStrings(bool ensure_started, std::string& text,
-                                        std::string& tooltip, LspStatusSeverity* severity) {
-  const auto set_severity = [severity](LspStatusSeverity value) {
-    if (severity != nullptr) *severity = value;
-  };
-  if (operations_.get_setting_value && !LspMasterEnabled(operations_.get_setting_value)) {
-    text = "LSP: Off";
-    tooltip = "Language Server Protocol disabled in settings";
-    set_severity(LspStatusSeverity::Idle);
-    return;
-  }
-  const LspClient::ReadinessSnapshot snapshot = ActiveLspReadinessSnapshot(ensure_started);
-  if (CurrentProjectState().lsp.request_in_flight_count > 0) {
-    text = "LSP: Working…";
-    tooltip = "Language server request in progress";
-    set_severity(LspStatusSeverity::Busy);
-    return;
-  }
+bool LspService::FooterLspStatus(std::string& text, std::string& tooltip) {
+  const LspClient::ReadinessSnapshot snapshot = ActiveLspReadinessSnapshot(false);
   using State = LspClient::ReadinessSnapshot::State;
-  switch (snapshot.state) {
-    case State::Failed:
-      set_severity(LspStatusSeverity::Error);
-      break;
-    case State::Starting:
-    case State::Indexing:
-      set_severity(LspStatusSeverity::Busy);
-      break;
-    case State::Idle:
-    case State::Ready:
-      set_severity(LspStatusSeverity::Idle);
-      break;
+  if (snapshot.state != State::Starting && snapshot.state != State::Indexing && snapshot.state != State::Failed) {
+    return false;
   }
   std::string scratch;
   const std::string_view readiness = LspReadinessText(snapshot, scratch);
@@ -356,6 +330,11 @@ void LspService::ActiveLspStatusStrings(bool ensure_started, std::string& text,
     tooltip += " — ";
     tooltip += snapshot.message;
   }
+  return true;
+}
+
+std::string_view LspService::ActiveLspReadinessWord() {
+  return LspReadinessWord(ActiveLspReadinessSnapshot(false).state);
 }
 
 void LspService::BeginTrackedLspRequest() {

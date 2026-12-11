@@ -32,7 +32,7 @@
 
 ## 2. Status bar, notifications, banners
 
-- [ ] 2.1 `StatusBarModelService` composes the segments as follows (design D9):
+- [x] 2.1 `StatusBarModelService` composes the segments as follows (design D9):
   - The host segment shows for remote projects only.
   - The branch segment shows a dirty dot, and is absent unless `GitAvailability::Repository`.
   - Problem counts use glyphs and are absent at zero.

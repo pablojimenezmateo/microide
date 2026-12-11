@@ -39,9 +39,7 @@ def flow_journey_feature_branch(app: q.App) -> None:
     app.expect(bool(reply.get("ok")), f"Git: Create Branch runs ({reply})")
     app.wait_until(lambda: git(app, "rev-parse", "--abbrev-ref", "HEAD") == "feature/qa-greet", 5.0,
                    "the new branch to be checked out")
-    app.wait_until(lambda: "feature/qa-greet" in (app.element("status:branch").get("label", "")
-                                                   if any(e["name"] == "status:branch" for e in app.elements("status"))
-                                                   else app.element("status:project").get("label", "")),
+    app.wait_until(lambda: "feature/qa-greet" in app.element("status:branch").get("label", ""),
                    5.0, "the status bar to name the branch")
 
     # A new file from the tree, written with the editor's own help.

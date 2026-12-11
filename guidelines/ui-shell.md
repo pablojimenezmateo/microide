@@ -369,9 +369,10 @@ Diagnosing "text renders as blocks":
   settings-overlay service and view model rather than ad-hoc render or plugin-owned surfaces.
 - Status surfaces split by **time scale**, not by ownership: the footer status bar
   (`workspace-status-bar` spec, `WorkspaceShellRenderStatusBar.cpp`) is **static identity** —
-  host-owned, closed enum, glanceable. It answers "where am I, what mode is this in, is a
-  language server attached?" Its segments are populated by `RefreshStatusBar` and the LSP
-  segment reads readiness only (`ensure_started=false`). Plugins SHALL NOT add footer
+  host-owned, closed enum, glanceable. It answers "where am I, what mode is this in, does a
+  language server need attention?" A segment shows only what differs from the default (D9 of
+  `workspace-surfaces-redesign`): the LSP segment appears only while a server starts, indexes
+  or has failed, read passively (`ensure_started=false`). Plugins SHALL NOT add footer
   segments. The **breadcrumb status ribbon** (`WorkspaceStatusRegistry`,
   `WorkspaceShell::ComputeVisibleStatusItems`) is **transient signal** — plugin-extensible,
   priority-sorted, ephemeral. It answers "what is happening right now?" — in-flight LSP

@@ -20,6 +20,25 @@ SDL_FRect StatusBarHoverRect(const SDL_FRect& row) {
   return MakeRect(row.x - 4.0f, row.y, row.w + 8.0f, row.h);
 }
 
+void DrawStatusGlyph(SDL_Renderer* renderer, StatusGlyph glyph, const SDL_FRect& rect, SDL_Color color) {
+  switch (glyph) {
+    case StatusGlyph::Host:
+      DrawHostGlyph(renderer, rect, color);
+      return;
+    case StatusGlyph::Branch:
+      DrawBranchGlyph(renderer, rect, color);
+      return;
+    case StatusGlyph::Error:
+      DrawErrorGlyph(renderer, rect, color);
+      return;
+    case StatusGlyph::Warning:
+      DrawProblemsGlyph(renderer, rect, color);
+      return;
+    case StatusGlyph::None:
+      return;
+  }
+}
+
 }
 
 void WorkspaceShell::PrepareStatusBarFrame(const WorkspaceLayout& layout) {
@@ -38,7 +57,7 @@ void WorkspaceShell::PrepareStatusBarFrame(const WorkspaceLayout& layout) {
     const auto segment_color = [&](const StatusBarSegmentViewModel& seg) -> SDL_Color {
       switch (seg.id) {
         case StatusBarSegmentId::Problems:
-          return ToneForeground(theme_, seg.tone, theme_.diagnostic_warning);
+          return theme_.chrome_text_secondary;
         case StatusBarSegmentId::Lsp:
           return ToneForeground(theme_, seg.tone, theme_.chrome_text_secondary);
         default:
@@ -48,7 +67,6 @@ void WorkspaceShell::PrepareStatusBarFrame(const WorkspaceLayout& layout) {
         return theme_.accent;
       }
       switch (seg.id) {
-        case StatusBarSegmentId::Project:
         case StatusBarSegmentId::Branch:
         case StatusBarSegmentId::LineColumn:
           return theme_.chrome_text;
@@ -60,9 +78,22 @@ void WorkspaceShell::PrepareStatusBarFrame(const WorkspaceLayout& layout) {
                                 [&](const StatusBarSegmentViewModel& seg, const SDL_FRect& row) {
       const bool hovered = seg.clickable && PointerOver(row);
       const SDL_Color color = hovered ? theme_.text_primary : segment_color(seg);
-      const PreparedFrameState::StatusBarSegmentPaint& segment =
+      const StatusSegmentPlacement placement = PlaceStatusSegment(seg, row, text_renderer_);
+      PreparedFrameState::StatusBarSegmentPaint& segment =
           frame.status_bar_segments.emplace_back(PreparedFrameState::StatusBarSegmentPaint{
-              .row = row, .text = seg.text, .color = color, .hovered = hovered});
+              .row = row, .color = color, .hovered = hovered,
+                                                                   .dirty_dot = placement.dirty_dot,
+                                                                   .dirty_dot_color = theme_.chrome_text_secondary});
+      for (std::size_t i = 0; i < seg.runs.size(); ++i) {
+        const StatusRunView& run = seg.runs[i];
+        segment.runs.push_back(StatusRunPaint{
+            .glyph_rect = placement.runs[i].glyph,
+            .glyph = run.glyph,
+            .glyph_color = ToneForeground(theme_, run.tone, color),
+            .text_x = placement.runs[i].text_x,
+            .text = run.text,
+        });
+      }
       units.push_back(DerivedDamage::Unit{
           .rect = StatusBarHoverRect(row),
           .fingerprint =
@@ -90,7 +121,14 @@ void WorkspaceShell::RenderStatusBar(SDL_Renderer* renderer,
                                   true);
       text_bg = theme_.row_highlight;
     }
-    DrawVCenteredTextOn(text_renderer_, renderer, segment.row, 0.0f, segment.color, text_bg, segment.text);
+    for (const StatusRunPaint& run : segment.runs) {
+      DrawStatusGlyph(renderer, run.glyph, run.glyph_rect, run.glyph_color);
+      DrawVCenteredTextOn(text_renderer_, renderer, segment.row, run.text_x - segment.row.x, segment.color, text_bg,
+                          run.text);
+    }
+    if (segment.dirty_dot.w > 0.0f) {
+      DrawDirtyDotGlyph(renderer, segment.dirty_dot, segment.dirty_dot_color);
+    }
   }
 }
 

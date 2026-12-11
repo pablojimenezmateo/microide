@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include "editor/DiagnosticsStore.h"
 #include "editor/TextViewport.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/services/StatusBarModelService.h"
@@ -53,8 +54,8 @@ void TestStatusBarSetSegmentReportsPaintedChanges() {
 void TestStatusBarBuildsVisibleSegments() {
   WorkspaceContext context;
   StatusBarService service;
-  SetSegment(service, StatusBarSegmentId::Project, "microide", true);
-  SetSegment(service, StatusBarSegmentId::Branch, "main");
+  SetSegment(service, StatusBarSegmentId::Branch, "main", true);
+  SetSegment(service, StatusBarSegmentId::StartupMode, "Safe mode");
   SetSegment(service, StatusBarSegmentId::LineColumn, "Ln 4, Col 2");
   SetSegment(service, StatusBarSegmentId::Lsp, "LSP: Ready", true);
 
@@ -65,12 +66,12 @@ void TestStatusBarBuildsVisibleSegments() {
   Expect(vm.visible, "status bar view model should be visible when layout reserves the strip");
   Expect(vm.rect.h > 0.0f, "status bar view model should retain the reserved rect");
   Expect(vm.left_segments.size() == 2,
-         "status bar should expose project and branch on the left");
+         "status bar should expose branch and startup mode on the left");
   Expect(vm.right_segments.size() == 2,
          "status bar should expose line/column and LSP on the right");
-  Expect(vm.left_segments[0].text == "microide" && vm.left_segments[0].clickable,
-         "project segment should preserve text and clickability");
-  Expect(vm.left_segments[0].id == StatusBarSegmentId::Project,
+  Expect(vm.left_segments[0].text == "main" && vm.left_segments[0].clickable,
+         "branch segment should preserve text and clickability");
+  Expect(vm.left_segments[0].id == StatusBarSegmentId::Branch,
          "status bar view model should preserve segment ids for click routing");
   Expect(vm.right_segments[1].text == "LSP: Ready" && vm.right_segments[1].clickable,
          "right-side status segments should preserve clickability");
@@ -81,7 +82,7 @@ void TestStatusBarBuildsVisibleSegments() {
 void TestStatusBarNoOpsWhenNotReserved() {
   WorkspaceContext context;
   StatusBarService service;
-  SetSegment(service, StatusBarSegmentId::Project, "microide");
+  SetSegment(service, StatusBarSegmentId::Branch, "main");
 
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, false);
@@ -105,9 +106,10 @@ void TestStatusBarSegmentsNeverOverlapOnANarrowBar() {
     s.id = id;
     s.text = text;
     s.clickable = true;
+    s.runs.push_back(microide::workspace::StatusRunView{.text = text});
     return s;
   };
-  vm.left_segments.push_back(seg(StatusBarSegmentId::Project, "taskflow"));
+  vm.left_segments.push_back(seg(StatusBarSegmentId::Remote, "taskflow"));
   vm.left_segments.push_back(seg(StatusBarSegmentId::Branch, "main"));
   vm.left_segments.push_back(seg(StatusBarSegmentId::Language, "Markdown"));
   vm.right_segments.push_back(seg(StatusBarSegmentId::LineColumn, "Ln 1, Col 1"));
@@ -152,7 +154,7 @@ void TestStatusBarSegmentsNeverOverlapOnANarrowBar() {
 void TestStatusBarCompactDropOrder() {
   WorkspaceContext context;
   StatusBarService service;
-  SetSegment(service, StatusBarSegmentId::Project, "microide");
+  SetSegment(service, StatusBarSegmentId::Remote, "microide");
   SetSegment(service, StatusBarSegmentId::Branch, "main");
   SetSegment(service, StatusBarSegmentId::Language, "C++");
   SetSegment(service, StatusBarSegmentId::Indent, "Spaces: 2");
@@ -170,9 +172,9 @@ void TestStatusBarCompactDropOrder() {
   Expect(vm.layout_mode == LayoutMode::Compact,
          "compact status-bar fixture should resolve compact layout mode");
   Expect(vm.left_segments.size() == 2,
-         "compact status bar should keep project and branch and drop lower-priority left segments");
+         "compact status bar should keep host and branch and drop lower-priority left segments");
   Expect(vm.left_segments[0].text == "microide" && vm.left_segments[1].text == "main",
-         "compact status bar should preserve project and branch order");
+         "compact status bar should preserve host and branch order");
   const auto find_segment = [&](StatusBarSegmentId id,
                                   const microide::workspace::StatusBarSegmentList& segments) {
     return std::any_of(segments.begin(), segments.end(),
@@ -215,195 +217,280 @@ void TestStatusBarPropagatesSemanticTone() {
          "builder must propagate the semantic tone so the render path never re-parses text");
 }
 
-void TestStatusBarLspToneFromTypedSeverityNotLabelText() {
+struct ModelFixture {
   WorkspaceContext context;
   StatusBarService service;
-  editor::TextViewport viewport;
-
   microide::workspace::StatusBarModelService model;
   microide::workspace::StatusBarModelService::Operations ops;
-  ops.git_availability = [](const std::filesystem::path&) {
-    return microide::project::GitAvailability::NotARepository;
-  };
-  ops.active_lsp_status_strings = [](bool, std::string& text, std::string& tooltip,
-                                     StatusTone& tone) {
-    text = "LSP: clangd Not Ready";
-    tooltip = "language server failed to start";
-    tone = StatusTone::Error;
-  };
 
-  model.Refresh(service, ops, context.current_project_state, &viewport);
+  ModelFixture() {
+    context.current_project_state.root = "/tmp/statusbar-model";
+    ops.git_availability = [](const std::filesystem::path&) {
+      return microide::project::GitAvailability::NotARepository;
+    };
+    ops.read_head_branch = [](const std::filesystem::path&) { return std::optional<std::string>("main"); };
+    ops.lsp_footer = [](std::string&, std::string&) { return false; };
+  }
 
-  const auto& lsp = service.Segment(StatusBarSegmentId::Lsp);
-  Expect(lsp.visible, "the Lsp segment should be visible with a non-empty status");
-  Expect(lsp.text == "LSP: clangd Not Ready", "the label text should pass through verbatim");
-  Expect(lsp.tone == StatusTone::Error,
-         "tone must follow the typed severity (Error), not a 'Ready' substring match");
+  void Refresh(const editor::TextViewport* viewport = nullptr) {
+    model.Refresh(service, ops, context.current_project_state, viewport);
+  }
+  const StatusBarSegmentValue& Segment(StatusBarSegmentId id) const { return service.Segment(id); }
+};
+
+editor::TextViewport ViewportWith(std::string_view content) {
+  editor::TextViewport viewport;
+  viewport.LoadContent(content, "/tmp/statusbar-model/main.cpp");
+  viewport.SetSoftTabs(true);
+  viewport.SetTabSize(4);
+  return viewport;
+}
+
+void TestAStatusBarForACleanRepositoryShowsTheBranchAlone() {
+  ModelFixture fixture;
+  fixture.ops.git_availability = [](const std::filesystem::path&) {
+    return microide::project::GitAvailability::Repository;
+  };
+  const editor::TextViewport viewport = ViewportWith("int main() {\n    return 0;\n}\n");
+  fixture.Refresh(&viewport);
+  const StatusBarSegmentValue& branch = fixture.Segment(StatusBarSegmentId::Branch);
+  Expect(branch.visible && branch.text == "main" && !branch.dirty, "a clean repository names its branch: " +
+                                                                        branch.text);
+  Expect(branch.run_count == 1 && branch.runs[0].glyph == microide::workspace::StatusGlyph::Branch &&
+             branch.runs[0].text == "main",
+         "the branch is its glyph and its name");
+  Expect(branch.command == "sidebar-show" && branch.command_arg == "git", "the branch opens Changes");
+  for (const StatusBarSegmentId hidden : {StatusBarSegmentId::Indent, StatusBarSegmentId::Encoding,
+                                          StatusBarSegmentId::LineEnding, StatusBarSegmentId::Problems,
+                                          StatusBarSegmentId::Lsp, StatusBarSegmentId::Remote,
+                                          StatusBarSegmentId::StartupMode}) {
+    Expect(!fixture.Segment(hidden).visible, std::string("a default ") +
+                                                 std::string(microide::workspace::StatusBarSegmentName(hidden)) +
+                                                 " segment is not shown");
+  }
+  Expect(fixture.Segment(StatusBarSegmentId::LineColumn).visible &&
+             fixture.Segment(StatusBarSegmentId::Language).visible,
+         "line/column and language are always shown");
+}
+
+void TestAStatusBarForADirtyRepositoryAddsTheDirtyDot() {
+  ModelFixture fixture;
+  auto& git = fixture.context.current_project_state.sidebar.git;
+  git.repo_available = true;
+  git.branch_label = "feature/stable-sort";
+  git.entries.push_back(workspace::GitSidebarEntry{.section = workspace::GitSidebarEntry::Section::Changed,
+                                                   .path = "main.cpp"});
+  ++git.snapshot_generation;
+  fixture.Refresh();
+  const StatusBarSegmentValue& branch = fixture.Segment(StatusBarSegmentId::Branch);
+  Expect(branch.visible && branch.dirty && branch.runs[0].text == "feature/stable-sort",
+         "a dirty repository marks the branch with the dirty dot");
+  Expect(branch.text == "feature/stable-sort, uncommitted changes",
+         "and its label says so for the ui query: " + branch.text);
+
+  git.entries.clear();
+  ++git.snapshot_generation;
+  fixture.Refresh();
+  Expect(!fixture.Segment(StatusBarSegmentId::Branch).dirty &&
+             fixture.Segment(StatusBarSegmentId::Branch).text == "feature/stable-sort",
+         "a commit that cleans the tree drops the dot");
+}
+
+void TestAStatusBarOutsideARepositoryShowsNoBranch() {
+  for (const auto availability :
+       {microide::project::GitAvailability::NotARepository, microide::project::GitAvailability::Unknown}) {
+    ModelFixture fixture;
+    fixture.ops.git_availability = [availability](const std::filesystem::path&) { return availability; };
+    fixture.Refresh();
+    const StatusBarSegmentValue& branch = fixture.Segment(StatusBarSegmentId::Branch);
+    Expect(!branch.visible && branch.text.empty(),
+           "a folder that is not a repository, or not known to be one yet, shows no branch segment");
+    for (const StatusBarSegmentValue& segment : fixture.service.Snapshot()) {
+      Expect(segment.text.find("scm-unknown") == std::string::npos &&
+                 segment.text.find("no-scm") == std::string::npos,
+             "no segment says scm-unknown or no-scm: " + segment.text);
+    }
+  }
+}
+
+void TestAStatusBarShowsOnlyTheNonDefaultFileFacts() {
+  ModelFixture fixture;
+  const editor::TextViewport crlf = ViewportWith("int a;\r\nint b;\r\n");
+  fixture.Refresh(&crlf);
+  Expect(fixture.Segment(StatusBarSegmentId::LineEnding).visible &&
+             fixture.Segment(StatusBarSegmentId::LineEnding).text == "CRLF",
+         "a CRLF file shows its line ending: " + fixture.Segment(StatusBarSegmentId::LineEnding).text);
+  Expect(!fixture.Segment(StatusBarSegmentId::Encoding).visible, "and not its UTF-8 encoding");
+
+  const editor::TextViewport bom = ViewportWith("\xEF\xBB\xBFint a;\n");
+  fixture.Refresh(&bom);
+  Expect(fixture.Segment(StatusBarSegmentId::Encoding).text == "UTF-8 with BOM" &&
+             !fixture.Segment(StatusBarSegmentId::LineEnding).visible,
+         "a file with a BOM shows its encoding and not its LF line ending");
+
+  editor::TextViewport tabs = ViewportWith("int a;\n");
+  tabs.SetSoftTabs(false);
+  fixture.Refresh(&tabs);
+  Expect(fixture.Segment(StatusBarSegmentId::Indent).visible &&
+             fixture.Segment(StatusBarSegmentId::Indent).text == "Tabs: 4",
+         "an indent that differs from the configured one is shown");
+  fixture.context.current_project_state.editor_preferences.soft_tabs = false;
+  fixture.Refresh(&tabs);
+  Expect(!fixture.Segment(StatusBarSegmentId::Indent).visible, "and hidden once it is the configured one");
+}
+
+void TestAStatusBarShowsTheLspOnlyWhileItIsNotReady() {
+  ModelFixture fixture;
+  const editor::TextViewport viewport = ViewportWith("int a;\n");
+  fixture.Refresh(&viewport);
+  Expect(!fixture.Segment(StatusBarSegmentId::Lsp).visible,
+         "a language without a server, or a ready server, shows no LSP segment");
+
+  fixture.ops.lsp_footer = [](std::string& text, std::string& tooltip) {
+    text = "LSP: Starting…";
+    tooltip = "Language server: Starting…";
+    return true;
+  };
+  fixture.Refresh(&viewport);
+  const StatusBarSegmentValue& lsp = fixture.Segment(StatusBarSegmentId::Lsp);
+  Expect(lsp.visible && lsp.text == "LSP: Starting…" && lsp.tone == StatusTone::Warning,
+         "a starting server is shown in the warning tone");
+  Expect(microide::workspace::StatusBarSegmentName(StatusBarSegmentId::Lsp) == "lsp",
+         "and keeps its control name");
+}
+
+void TestAStatusBarCountsProblemsWithGlyphs() {
+  ModelFixture fixture;
+  fixture.Refresh();
+  Expect(!fixture.Segment(StatusBarSegmentId::Problems).visible, "no problems, no segment");
+
+  auto& store = fixture.context.current_project_state.diagnostics_store;
+  using editor::DiagnosticSeverity;
+  const auto diagnostics = [](std::initializer_list<DiagnosticSeverity> severities) {
+    std::vector<editor::Diagnostic> list;
+    for (const DiagnosticSeverity severity : severities) {
+      list.push_back(editor::Diagnostic{.severity = severity, .message = "m" + std::to_string(list.size())});
+    }
+    return list;
+  };
+  store.ReplaceForOwnerFile("lsp", "/tmp/statusbar-model/main.cpp",
+                            diagnostics({DiagnosticSeverity::Error, DiagnosticSeverity::Error,
+                                         DiagnosticSeverity::Warning}));
+  fixture.Refresh();
+  const StatusBarSegmentValue& both = fixture.Segment(StatusBarSegmentId::Problems);
+  Expect(both.visible && both.text == "2 errors, 1 warning", "the label counts both: " + both.text);
+  Expect(both.run_count == 2 && both.runs[0].glyph == microide::workspace::StatusGlyph::Error &&
+             both.runs[0].tone == StatusTone::Error && both.runs[0].text == "2" &&
+             both.runs[1].glyph == microide::workspace::StatusGlyph::Warning &&
+             both.runs[1].tone == StatusTone::Warning && both.runs[1].text == "1",
+         "it paints an error glyph with its count and a warning glyph with its count");
+
+  store.ReplaceForOwnerFile("lsp", "/tmp/statusbar-model/main.cpp", diagnostics({DiagnosticSeverity::Warning}));
+  fixture.Refresh();
+  const StatusBarSegmentValue& warnings = fixture.Segment(StatusBarSegmentId::Problems);
+  Expect(warnings.run_count == 1 && warnings.runs[0].glyph == microide::workspace::StatusGlyph::Warning &&
+             warnings.runs[0].text == "1",
+         "a count at zero is not shown beside the other");
 }
 
 void TestStatusBarSteadyRefreshDoesNotAllocate() {
-  WorkspaceContext context;
-  StatusBarService service;
-  editor::TextViewport viewport;
-
-  microide::workspace::StatusBarModelService model;
-  microide::workspace::StatusBarModelService::Operations ops;
-  ops.git_availability = [](const std::filesystem::path&) {
-    return microide::project::GitAvailability::NotARepository;
+  ModelFixture fixture;
+  fixture.ops.git_availability = [](const std::filesystem::path&) {
+    return microide::project::GitAvailability::Repository;
   };
-  ops.active_lsp_status_strings = [](bool, std::string& text, std::string& tooltip,
-                                     StatusTone& tone) {
-    text = "LSP: clangd indexing the workspace";
+  fixture.ops.lsp_footer = [](std::string& text, std::string& tooltip) {
+    text = "LSP: Indexing 12…";
     tooltip = "language server is indexing the workspace, some results may be partial";
-    tone = StatusTone::Info;
+    return true;
   };
+  editor::TextViewport viewport = ViewportWith("int a;\r\n");
+  viewport.SetSoftTabs(false);
 
-  model.Refresh(service, ops, context.current_project_state, &viewport);
-  model.Refresh(service, ops, context.current_project_state, &viewport);
+  fixture.Refresh(&viewport);
+  fixture.Refresh(&viewport);
 #if MICROIDE_PERF_HARNESS_BUILD
   const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
 #endif
-  model.Refresh(service, ops, context.current_project_state, &viewport);
+  fixture.Refresh(&viewport);
 #if MICROIDE_PERF_HARNESS_BUILD
   const perf::AllocationDelta delta = perf::Allocations::DeltaSince(before);
-  Expect(delta.allocations == 0,
-         "a status-bar refresh that changes nothing should not allocate");
+  Expect(delta.allocations == 0, "a status-bar refresh that changes nothing should not allocate");
 #endif
-  Expect(service.Segment(StatusBarSegmentId::Lsp).text == "LSP: clangd indexing the workspace",
-         "the settled refresh should still publish the segment text");
-  Expect(service.Segment(StatusBarSegmentId::Lsp).tooltip ==
-             "language server is indexing the workspace, some results may be partial",
-         "the settled refresh should still publish the segment tooltip");
-  Expect(service.Segment(StatusBarSegmentId::Lsp).tone == StatusTone::Info,
-         "the settled refresh should still publish the segment tone");
+  Expect(fixture.Segment(StatusBarSegmentId::Lsp).text == "LSP: Indexing 12…" &&
+             fixture.Segment(StatusBarSegmentId::LineEnding).text == "CRLF" &&
+             fixture.Segment(StatusBarSegmentId::Indent).text == "Tabs: 4" &&
+             fixture.Segment(StatusBarSegmentId::Branch).runs[0].text == "main",
+         "the settled refresh still publishes every shown segment");
 }
 
 void TestStatusBarRepoAvailabilityReflectsInSessionGitInit() {
-  WorkspaceContext context;
-  context.current_project_state.root = "/tmp/statusbar-git-init-probe";
-  StatusBarService service;
-
-  microide::workspace::StatusBarModelService model;
-  microide::workspace::StatusBarModelService::Operations ops;
+  ModelFixture fixture;
   bool repo_valid = false;
   std::size_t probes = 0;
-  ops.git_availability = [&](const std::filesystem::path&) {
+  fixture.ops.git_availability = [&](const std::filesystem::path&) {
     ++probes;
     return repo_valid ? microide::project::GitAvailability::Repository
                       : microide::project::GitAvailability::NotARepository;
   };
-  ops.active_lsp_status_strings = [](bool, std::string&, std::string&, StatusTone&) {};
 
-  model.Refresh(service, ops, context.current_project_state, nullptr);
-  Expect(service.Segment(StatusBarSegmentId::Project).text == "no-scm",
-         "a non-repo project must show no-scm");
+  fixture.Refresh();
+  Expect(!fixture.Segment(StatusBarSegmentId::Branch).visible, "a non-repo project shows no branch");
   Expect(probes == 1, "the first refresh probes");
 
-  model.Refresh(service, ops, context.current_project_state, nullptr);
-  model.Refresh(service, ops, context.current_project_state, nullptr);
+  fixture.Refresh();
+  fixture.Refresh();
   Expect(probes == 1, "an unchanged repository must not be re-probed per frame");
 
   repo_valid = true;
-  ++context.current_project_state.sidebar.git.repository_marker_generation;
-  model.Refresh(service, ops, context.current_project_state, nullptr);
+  ++fixture.context.current_project_state.sidebar.git.repository_marker_generation;
+  fixture.Refresh();
   Expect(probes == 2, "a repository change re-probes");
-  Expect(service.Segment(StatusBarSegmentId::Project).text.find("[clean]") != std::string::npos,
+  Expect(fixture.Segment(StatusBarSegmentId::Branch).text == "main",
          "an in-session git init must be reflected without a stale project_root cache");
 
   repo_valid = false;
-  ++context.current_project_state.sidebar.git.repository_marker_generation;
-  model.Refresh(service, ops, context.current_project_state, nullptr);
-  Expect(service.Segment(StatusBarSegmentId::Project).text == "no-scm",
-         "removing .git in-session must be reflected too");
-}
-
-void TestStatusBarRendersUnknownGitAvailabilityAsUnknown() {
-  WorkspaceContext context;
-  context.current_project_state.root = "/tmp/statusbar-git-unknown";
-  StatusBarService service;
-
-  microide::workspace::StatusBarModelService model;
-  microide::workspace::StatusBarModelService::Operations ops;
-  ops.git_availability = [](const std::filesystem::path&) {
-    return microide::project::GitAvailability::Unknown;
-  };
-  ops.active_lsp_status_strings = [](bool, std::string&, std::string&, StatusTone&) {};
-
-  model.Refresh(service, ops, context.current_project_state, nullptr);
-  const auto& segment = service.Segment(StatusBarSegmentId::Project);
-  Expect(segment.visible, "the project segment stays visible while the answer is pending");
-  Expect(segment.text == "scm-unknown",
-         "a pending answer must not be rendered as 'no source control'");
-  Expect(segment.text.find("no-scm") == std::string::npos,
-         "and must not claim no-scm anywhere in the label");
-
-  microide::workspace::StatusBarModelService not_a_repo_model;
-  StatusBarService not_a_repo_service;
-  ops.git_availability = [](const std::filesystem::path&) {
-    return microide::project::GitAvailability::NotARepository;
-  };
-  not_a_repo_model.Refresh(not_a_repo_service, ops, context.current_project_state, nullptr);
-  Expect(not_a_repo_service.Segment(StatusBarSegmentId::Project).text == "no-scm",
-         "a settled 'not a repository' still says so");
+  ++fixture.context.current_project_state.sidebar.git.repository_marker_generation;
+  fixture.Refresh();
+  Expect(!fixture.Segment(StatusBarSegmentId::Branch).visible, "removing .git in-session must be reflected too");
 }
 
 void TestStatusBarNamesBranchFromHeadBeforeFirstGitSnapshot() {
-  WorkspaceContext context;
-  context.current_project_state.root = "/tmp/statusbar-head-branch";
-  StatusBarService service;
-
-  microide::workspace::StatusBarModelService model;
-  microide::workspace::StatusBarModelService::Operations ops;
-  ops.git_availability = [](const std::filesystem::path&) {
+  ModelFixture fixture;
+  fixture.ops.git_availability = [](const std::filesystem::path&) {
     return microide::project::GitAvailability::Repository;
   };
-  ops.active_lsp_status_strings = [](bool, std::string&, std::string&, StatusTone&) {};
   std::size_t head_reads = 0;
-  ops.read_head_branch = [&](const std::filesystem::path&) -> std::optional<std::string> {
+  fixture.ops.read_head_branch = [&](const std::filesystem::path&) -> std::optional<std::string> {
     ++head_reads;
     return std::string("main");
   };
 
-  model.Refresh(service, ops, context.current_project_state, nullptr);
-  Expect(service.Segment(StatusBarSegmentId::Project).text == "main [clean]",
-         "a repo with no snapshot yet should name its branch, not report no-scm");
+  fixture.Refresh();
+  Expect(fixture.Segment(StatusBarSegmentId::Branch).text == "main",
+         "a repo with no snapshot yet should name its branch");
   Expect(head_reads == 1, "the HEAD read should happen once");
 
-  model.Refresh(service, ops, context.current_project_state, nullptr);
-  model.Refresh(service, ops, context.current_project_state, nullptr);
+  fixture.Refresh();
+  fixture.Refresh();
   Expect(head_reads == 1, "the HEAD branch must be cached per project root, not re-read per frame");
 
-  ++context.current_project_state.sidebar.git.repository_marker_generation;
-  ops.read_head_branch = [&](const std::filesystem::path&) -> std::optional<std::string> {
+  ++fixture.context.current_project_state.sidebar.git.repository_marker_generation;
+  fixture.ops.read_head_branch = [&](const std::filesystem::path&) -> std::optional<std::string> {
     ++head_reads;
     return std::string("feature/stable-sort");
   };
-  model.Refresh(service, ops, context.current_project_state, nullptr);
+  fixture.Refresh();
   Expect(head_reads == 2, "a repository change must re-read HEAD");
-  Expect(service.Segment(StatusBarSegmentId::Project).text == "feature/stable-sort [clean]",
+  Expect(fixture.Segment(StatusBarSegmentId::Branch).text == "feature/stable-sort",
          "a checkout with no snapshot yet should show the new branch");
-  model.Refresh(service, ops, context.current_project_state, nullptr);
+  fixture.Refresh();
   Expect(head_reads == 2, "the re-read is cached until the next repository change");
 
-  WorkspaceContext detached;
-  detached.current_project_state.root = "/tmp/statusbar-head-detached";
-  StatusBarService detached_service;
-  microide::workspace::StatusBarModelService detached_model;
-  ops.read_head_branch = [](const std::filesystem::path&) { return std::nullopt; };
-  detached_model.Refresh(detached_service, ops, detached.current_project_state, nullptr);
-  Expect(detached_service.Segment(StatusBarSegmentId::Project).text == "detached [clean]",
-         "a detached HEAD is not 'no source control'");
-
-  WorkspaceContext bare;
-  bare.current_project_state.root = "/tmp/statusbar-head-none";
-  StatusBarService bare_service;
-  microide::workspace::StatusBarModelService bare_model;
-  ops.git_availability = [](const std::filesystem::path&) {
-    return microide::project::GitAvailability::NotARepository;
-  };
-  bare_model.Refresh(bare_service, ops, bare.current_project_state, nullptr);
-  Expect(bare_service.Segment(StatusBarSegmentId::Project).text == "no-scm",
-         "a project outside any repository still reports no-scm");
+  ModelFixture detached;
+  detached.ops.git_availability = fixture.ops.git_availability;
+  detached.ops.read_head_branch = [](const std::filesystem::path&) { return std::nullopt; };
+  detached.Refresh();
+  Expect(detached.Segment(StatusBarSegmentId::Branch).text == "detached", "a detached HEAD says so");
 }
 
 void TestStatusBarProblemsTextAgreesInNumber() {
@@ -420,16 +507,21 @@ void RegisterWorkspaceStatusBarTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceStatusBar/ProblemsTextAgreesInNumber", TestStatusBarProblemsTextAgreesInNumber);
   AddTest(tests, "WorkspaceStatusBar/SetSegmentReportsPaintedChanges",
           TestStatusBarSetSegmentReportsPaintedChanges);
-  AddTest(tests, "WorkspaceStatusBar/RendersUnknownGitAvailabilityAsUnknown",
-          TestStatusBarRendersUnknownGitAvailabilityAsUnknown);
+  AddTest(tests, "WorkspaceStatusBar/ACleanRepositoryShowsTheBranchAlone",
+          TestAStatusBarForACleanRepositoryShowsTheBranchAlone);
+  AddTest(tests, "WorkspaceStatusBar/ADirtyRepositoryAddsTheDirtyDot",
+          TestAStatusBarForADirtyRepositoryAddsTheDirtyDot);
+  AddTest(tests, "WorkspaceStatusBar/OutsideARepositoryShowsNoBranch", TestAStatusBarOutsideARepositoryShowsNoBranch);
+  AddTest(tests, "WorkspaceStatusBar/ShowsOnlyTheNonDefaultFileFacts", TestAStatusBarShowsOnlyTheNonDefaultFileFacts);
+  AddTest(tests, "WorkspaceStatusBar/ShowsTheLspOnlyWhileItIsNotReady",
+          TestAStatusBarShowsTheLspOnlyWhileItIsNotReady);
+  AddTest(tests, "WorkspaceStatusBar/CountsProblemsWithGlyphs", TestAStatusBarCountsProblemsWithGlyphs);
   AddTest(tests, "WorkspaceStatusBar/NamesBranchFromHeadBeforeFirstGitSnapshot",
           TestStatusBarNamesBranchFromHeadBeforeFirstGitSnapshot);
   AddTest(tests, "WorkspaceStatusBar/RepoAvailabilityReflectsInSessionGitInit",
           TestStatusBarRepoAvailabilityReflectsInSessionGitInit);
   AddTest(tests, "WorkspaceStatusBar/SteadyRefreshDoesNotAllocate",
           TestStatusBarSteadyRefreshDoesNotAllocate);
-  AddTest(tests, "WorkspaceStatusBar/LspToneFromTypedSeverityNotLabelText",
-          TestStatusBarLspToneFromTypedSeverityNotLabelText);
   AddTest(tests, "WorkspaceStatusBar/BuildsVisibleSegments",
           TestStatusBarBuildsVisibleSegments);
   AddTest(tests, "WorkspaceStatusBar/NoOpsWhenNotReserved",

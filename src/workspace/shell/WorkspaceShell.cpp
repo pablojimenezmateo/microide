@@ -479,16 +479,18 @@ std::vector<WorkspaceShell::VisibleStatusItem> WorkspaceShell::ComputeVisibleSta
   static constexpr float kInset = ui::kGapL;
   static constexpr float kIconSlot = 16.0f;
   static constexpr float kProgressSlot = 34.0f;
+  static const StatusItemView kLspActivity{.id = "lsp-activity",
+                                           .text = "LSP: Working…",
+                                           .tooltip = "Language server request in progress",
+                                           .tone = StatusTone::Info};
   std::vector<VisibleStatusItem> visible;
   const std::vector<StatusItemView>& items =
       ResolveStatusItems(plugin_runtime_.Host(), status_item_cache_);
-  if (items.empty()) {
+  const bool lsp_busy = context_.current_project_state.lsp.request_in_flight_count > 0;
+  if ((items.empty() && !lsp_busy) || breadcrumb.w <= 0.0f || breadcrumb.h <= 0.0f) {
     return visible;
   }
-  if (breadcrumb.w <= 0.0f || breadcrumb.h <= 0.0f) {
-    return visible;
-  }
-  visible.reserve(items.size());
+  visible.reserve(items.size() + 1);
 
   const auto item_width = [&](const StatusItemView& item) {
     float width = text_renderer_.MeasureWidth(item.text) + kItemPadding * 2.0f;
@@ -502,23 +504,22 @@ std::vector<WorkspaceShell::VisibleStatusItem> WorkspaceShell::ComputeVisibleSta
   };
 
   float right_x = breadcrumb.x + breadcrumb.w - kInset;
-  for (const StatusItemView& item : items) {
-    if (item.alignment != StatusAlignment::Right || item.text.empty()) {
-      continue;
-    }
+  const auto place_right = [&](const StatusItemView& item) {
     const float width = item_width(item);
     const float next_x = right_x - width;
     if (next_x < breadcrumb.x + kInset) {
-      break;
+      return false;
     }
-    visible.push_back(VisibleStatusItem{
-        .item = item,
-        .rect = MakeRect(next_x, breadcrumb.y + 3.0f, width,
-                         std::max(18.0f, breadcrumb.h - 6.0f)),
-        .hovered = PointerOver(MakeRect(next_x, breadcrumb.y + 3.0f, width,
-                                        std::max(18.0f, breadcrumb.h - 6.0f))),
-    });
+    const SDL_FRect rect = MakeRect(next_x, breadcrumb.y + 3.0f, width, std::max(18.0f, breadcrumb.h - 6.0f));
+    visible.push_back(VisibleStatusItem{.item = item, .rect = rect, .hovered = PointerOver(rect)});
     right_x = next_x - kItemGap;
+    return true;
+  };
+  bool room = !lsp_busy || place_right(kLspActivity);
+  for (const StatusItemView& item : items) {
+    if (room && item.alignment == StatusAlignment::Right && !item.text.empty()) {
+      room = place_right(item);
+    }
   }
 
   float left_x = breadcrumb.x + kInset;

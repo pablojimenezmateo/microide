@@ -60,7 +60,7 @@ def flow_code_actions(app: q.App) -> None:
     write(app, "src/unused.cpp", "#include <vector>\n\nint main() { return 0; }\n")
     write(app, ".clangd", "Diagnostics:\n  UnusedIncludes: Strict\n")
     open_file(app, "src/unused.cpp")
-    app.wait_until(lambda: "Ready" in app.element("status:lsp").get("label", ""), 30.0, "clangd")
+    app.wait_until(lambda: app.lsp_ready(), 30.0, "clangd")
     app.wait_until(lambda: any(e["name"] == "status:problems" and any(c.isdigit() and c != "0"
                                                                       for c in e.get("label", ""))
                                for e in app.elements("status")), 20.0, "the unused-include warning")

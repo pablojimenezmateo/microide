@@ -756,23 +756,16 @@ void TestWorkspaceShellStatusBarShowsSourceControlState() {
   WorkspaceShellTestAccess::SetStatusBarGitSnapshot(shell, true, "main", true);
   WorkspaceShellTestAccess::RefreshStatusBar(shell);
 
-  const std::string project_segment = WorkspaceShellTestAccess::StatusBarSegmentText(
-      shell, microide::workspace::StatusBarSegmentId::Project);
-  const std::string project_tooltip = WorkspaceShellTestAccess::StatusBarSegmentTooltip(
-      shell, microide::workspace::StatusBarSegmentId::Project);
   const std::string branch_segment = WorkspaceShellTestAccess::StatusBarSegmentText(
       shell, microide::workspace::StatusBarSegmentId::Branch);
-  const bool branch_visible = WorkspaceShellTestAccess::StatusBarSegmentVisible(
+  const std::string branch_tooltip = WorkspaceShellTestAccess::StatusBarSegmentTooltip(
       shell, microide::workspace::StatusBarSegmentId::Branch);
-
-  Expect(project_segment.find("main") != std::string::npos,
-         "status bar source-control segment should prioritize the branch label");
-  Expect(project_segment.find("[dirty]") != std::string::npos,
-         "status bar project segment should expose dirty working-tree state");
-  Expect(project_tooltip.find("Open Source Control") != std::string::npos,
-         "status bar source-control segment should expose click destination intent");
-  Expect(!branch_visible && branch_segment.empty(),
-         "status bar branch segment should stay hidden when branch is shown in the primary segment");
+  Expect(branch_segment == "main, uncommitted changes",
+         "the branch segment names the branch and its uncommitted changes: " + branch_segment);
+  Expect(branch_tooltip == "Open Changes", "the branch segment says where a click goes");
+  Expect(WorkspaceShellTestAccess::StatusBarSegmentText(shell, microide::workspace::StatusBarSegmentId::StartupMode)
+             .empty(),
+         "a normal start shows no startup mode");
 }
 
 void TestWorkspaceShellTerminalWakeRefreshesStatusBarAfterCommit() {
@@ -792,9 +785,8 @@ void TestWorkspaceShellTerminalWakeRefreshesStatusBarAfterCommit() {
   WorkspaceShellTestAccess::RefreshGitSidebar(shell);
   (void)SettleGitSidebarRefresh(shell);
   WorkspaceShellTestAccess::RefreshStatusBar(shell);
-  Expect(WorkspaceShellTestAccess::StatusBarSegmentText(
-             shell, microide::workspace::StatusBarSegmentId::Project)
-                 .find("[dirty]") != std::string::npos,
+  Expect(WorkspaceShellTestAccess::StatusBarSegmentText(shell, microide::workspace::StatusBarSegmentId::Branch)
+                 .find("uncommitted changes") != std::string::npos,
          "status bar should start dirty before the external commit");
 
   CommitAll(root, "Commit tracked change", "git metadata refresh post-open commit");
@@ -804,18 +796,18 @@ void TestWorkspaceShellTerminalWakeRefreshesStatusBarAfterCommit() {
   while (std::chrono::steady_clock::now() < clean_deadline) {
     WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
     WorkspaceShellTestAccess::RefreshStatusBar(shell);
-    if (WorkspaceShellTestAccess::StatusBarSegmentText(
-            shell, microide::workspace::StatusBarSegmentId::Project)
-            .find("[clean]") != std::string::npos) {
+    const std::string branch =
+        WorkspaceShellTestAccess::StatusBarSegmentText(shell, microide::workspace::StatusBarSegmentId::Branch);
+    if (!branch.empty() && branch.find("uncommitted changes") == std::string::npos) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 
-  const std::string project_segment = WorkspaceShellTestAccess::StatusBarSegmentText(
-      shell, microide::workspace::StatusBarSegmentId::Project);
-  Expect(project_segment.find("[clean]") != std::string::npos,
-         "terminal wake refresh should update the status bar after a commit");
+  const std::string branch_segment =
+      WorkspaceShellTestAccess::StatusBarSegmentText(shell, microide::workspace::StatusBarSegmentId::Branch);
+  Expect(!branch_segment.empty() && branch_segment.find("uncommitted changes") == std::string::npos,
+         "terminal wake refresh should update the status bar after a commit: " + branch_segment);
 }
 
 void TestWorkspaceShellTerminalWakeClearsTreeGitBadgesAfterCommit() {
