@@ -1,5 +1,7 @@
 #include "TestSupport.h"
 
+#include "render/TextRenderer.h"
+#include "workspace/MergeHeader.h"
 #include "workspace/PanelHeader.h"
 #include "workspace/ToolbarLayout.h"
 #include "workspace/ToolbarTooltip.h"
@@ -251,9 +253,55 @@ void TestAPanelHeaderShortensItsTitleToItsToolbar() {
          "a detail leads with a back glyph and its title follows it");
 }
 
+void TestAMergeHeaderIsOneRowOfNavigationTogglesAndSave() {
+  using workspace::LayOutMergeHeader;
+  using workspace::MergeHeader;
+  using workspace::MergeHeaderState;
+  const render::TextRenderer text;
+  const SDL_FRect surface{200.0f, 60.0f, 900.0f, 500.0f};
+  const MergeHeader header =
+      LayOutMergeHeader(surface, MergeHeaderState{.has_conflicts = true, .base_visible = true}, text);
+  Expect(header.row.y == surface.y && header.row.h == workspace::ui::kHeaderHeight,
+         "the merge header is one header-height row at the top of the surface");
+  const auto action_at = [&](std::size_t item) {
+    const std::optional<SDL_FRect> rect = header.toolbar.RectOf(item);
+    return rect.has_value() ? header.HitTest(rect->x + rect->w * 0.5f, rect->y + rect->h * 0.5f) : std::nullopt;
+  };
+  Expect(action_at(0) == ActionId::MergePreviousConflict && action_at(1) == ActionId::MergeNextConflict &&
+             action_at(2) == ActionId::MergeToggleBase && action_at(3) == ActionId::MergeMarkResolved &&
+             action_at(5) == ActionId::Save,
+         "each control answers its command");
+  Expect(header.items[0].glyph != ToolbarGlyph::None && header.items[1].glyph != ToolbarGlyph::None,
+         "previous and next are glyphs");
+  Expect(header.items[2].kind == ToolbarItemKind::Toggle && header.items[2].toggled &&
+             header.items[3].kind == ToolbarItemKind::Toggle && !header.items[3].toggled,
+         "Base and Resolved are toggles that show their state");
+  Expect(header.items[5].kind == ToolbarItemKind::Primary &&
+             header.toolbar.RectOf(5)->x > header.toolbar.overflow_button.x &&
+             header.toolbar.overflow_button.x > header.toolbar.RectOf(3)->x,
+         "the overflow sits between the toggles and Save, the last control");
+  Expect(header.toolbar.overflow.size() == 1 && header.items[header.toolbar.overflow[0]].action ==
+                                                    ActionId::MergeOpenResult,
+         "Open Result File lives in the overflow menu");
+  Expect(header.status.x == header.row.x && header.status.x + header.status.w < header.toolbar.RectOf(0)->x,
+         "the position and counts end before the first control");
+
+  const MergeHeader resolved = LayOutMergeHeader(surface, MergeHeaderState{.marked_resolved = true}, text);
+  const SDL_FRect previous = *resolved.toolbar.RectOf(0);
+  Expect(resolved.items[3].toggled && !resolved.HitTest(previous.x + 1.0f, previous.y + 1.0f).has_value(),
+         "a merge with no conflicts disables the arrows and shows Resolved on");
+
+  const MergeHeader narrow = LayOutMergeHeader(SDL_FRect{surface.x, surface.y, 160.0f, 500.0f},
+                                               MergeHeaderState{.has_conflicts = true}, text);
+  Expect(narrow.toolbar.RectOf(5).has_value() && !narrow.toolbar.RectOf(2).has_value(),
+         "a narrow merge keeps Save and folds Base into the overflow first");
+}
+
 }
 
 void RegisterToolbarLayoutTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "ToolbarLayout/AMergeHeaderIsOneRowOfNavigationTogglesAndSave",
+          TestAMergeHeaderIsOneRowOfNavigationTogglesAndSave);
   AddTest(tests, "ToolbarLayout/APanelHeaderShortensItsTitleToItsToolbar", TestAPanelHeaderShortensItsTitleToItsToolbar);
   AddTest(tests, "ToolbarLayout/EverythingFitsRightAligned", TestEverythingFitsRightAligned);
   AddTest(tests, "ToolbarLayout/ARailTooltipIsTheViewLabelAndTheChordThatOpensIt",

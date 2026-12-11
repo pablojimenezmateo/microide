@@ -88,21 +88,29 @@ TooltipHit StatusBarTooltip(const StatusBarViewModel& status_vm, const render::T
   return found;
 }
 
+TooltipHit ToolbarTooltip(const ToolbarLayout& toolbar,
+                          std::span<const ToolbarItem> items,
+                          std::span<const ResolvedKeybinding> bindings,
+                          float x,
+                          float y) {
+  if (toolbar.OverflowButtonContains(x, y)) {
+    return Hit("More Actions", toolbar.overflow_button);
+  }
+  const std::optional<std::size_t> item = toolbar.ItemAt(x, y);
+  if (!item.has_value() || *item >= items.size()) {
+    return {};
+  }
+  return Hit(ToolbarTooltipText(items[*item].action, bindings), *toolbar.RectOf(*item));
+}
+
 TooltipHit PanelHeaderTooltip(const PanelHeader& header,
                               std::span<const ResolvedKeybinding> bindings,
                               float x,
                               float y) {
-  if (header.toolbar.OverflowButtonContains(x, y)) {
-    return Hit("More Actions", header.toolbar.overflow_button);
-  }
   if (Contains(header.back, x, y)) {
     return Hit(ToolbarTooltipText(ActionId::SidebarBack, bindings), header.back);
   }
-  const std::optional<std::size_t> item = header.toolbar.ItemAt(x, y);
-  if (!item.has_value()) {
-    return {};
-  }
-  return Hit(ToolbarTooltipText(header.items[*item].action, bindings), *header.toolbar.RectOf(*item));
+  return ToolbarTooltip(header.toolbar, header.items, bindings, x, y);
 }
 
 TooltipHit GitSidebarHeaderTooltip(const git_sidebar_header::ChangesHeader& header,
@@ -302,6 +310,13 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
                              text_renderer_, x, y);
   }
 
+  if (!found && ActiveTabIsMerge()) {
+    const SDL_FRect view_surface = ActiveTabSurface(layout);
+    if (const MergeTabState* merge_tab = ActiveMergeTab(); merge_tab != nullptr && Contains(view_surface, x, y)) {
+      const MergeHeader header = ComputeMergeHeader(view_surface, *merge_tab);
+      found = ToolbarTooltip(header.toolbar, header.Items(), ResolvedKeybindings(), x, y);
+    }
+  }
   if (!found && ActiveTabIsCompare()) {
     const SDL_FRect view_surface = ActiveTabSurface(layout);
     if (const CompareTabState* compare_tab = ActiveCompareTab();

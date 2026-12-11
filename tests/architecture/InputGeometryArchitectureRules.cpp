@@ -132,7 +132,7 @@ RuleResult CheckTabSurfacesLayOutInTheFocusedPane(const std::filesystem::path& r
   }
   const std::regex call(
       R"(\b(Compute(Compare|Merge)(Surface|Scroll)Layout|Build(Compare|Merge)TextInputVisual|)"
-      R"(Build(Merge|MergeResult)InteractionLayout|ComputeMergeToolbarLayout|ComputeMergeResultViewportRect|)"
+      R"(Build(Merge|MergeResult)InteractionLayout|ComputeMergeHeader|ComputeMergeResultViewportRect|)"
       R"(CompareCollapsedContextBlockRect|CompareDividerHitRect|MergeDividerHitRects|)"
       R"(ComputeDebugToolbarLayout|ComputeFindWidgetRect|ComputeBufferFindWidgetLayout)\s*\(\s*)"
       R"(([A-Za-z_][A-Za-z_0-9]*)\s*(\([^()]*\))?\s*(\.|->)\s*editor_surface\b)");

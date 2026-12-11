@@ -293,6 +293,7 @@ struct DiffSurfacePaint {
   bool horizontal_bar_dragged = false;
   bool left_divider_dragged = false;
   bool right_divider_dragged = false;
+  bool header_menu_open = false;
   std::optional<SDL_FPoint> pointer;
   std::optional<editor::EditorBlameOverlay> blame;
   std::span<const editor::PublishedDiagnostic> diagnostics;

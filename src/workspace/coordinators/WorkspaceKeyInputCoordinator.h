@@ -143,7 +143,6 @@ class KeyInputCoordinator {
     std::function<std::optional<std::string>(std::string_view)> get_setting_value;
     std::function<MergeTabState*()> active_merge_tab;
     std::function<void(MergeTabState&)> update_merge_tracking_after_viewport_edit;
-    std::function<void(int)> move_merge_selection;
     std::function<void(compare::MergeChoice)> apply_merge_choice;
     std::function<void()> add_debug_watch_expression;
     std::function<void(std::size_t)> edit_debug_watch_expression;

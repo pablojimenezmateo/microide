@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "workspace/WorkspaceContext.h"
+#include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/services/AgentStatusService.h"
 #include "util/InvokeIfSet.h"
 #include "util/StringUtil.h"
@@ -90,6 +91,23 @@ void AddControlUiElement(ControlUiElements& out,
   element.label = std::move(label);
   CapControlUiText(element.label);
   out.push_back(std::move(element));
+}
+
+void AddToolbarControlUiElements(ControlUiElements& out,
+                                 std::string_view prefix,
+                                 const ToolbarLayout& toolbar,
+                                 std::span<const ToolbarItem> items) {
+  for (const PlacedToolbarItem& placed : toolbar.placed) {
+    const ToolbarItem& item = items[placed.item];
+    const ActionSpec* spec = FindWorkspaceActionSpec(item.action);
+    AddControlUiElement(out, control_ui_kind::kButton,
+                        std::string(prefix).append(spec != nullptr ? spec->command_name : item.label), placed.rect,
+                        std::string(item.label));
+    out.back().enabled = item.enabled;
+  }
+  if (toolbar.overflow_button.w > 0.0f) {
+    AddControlUiElement(out, control_ui_kind::kButton, std::string(prefix).append("more"), toolbar.overflow_button);
+  }
 }
 
 void AddControlUiScrollbar(ControlUiElements& out,

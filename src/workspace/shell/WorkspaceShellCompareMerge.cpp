@@ -535,24 +535,12 @@ void WorkspaceShell::OpenDiscardCompareSelectedLinesPrompt() {
   }
 }
 
-void WorkspaceShell::MoveMergeSelection(int delta) {
-  MakeCompareMergeService().interactions().MoveMergeSelection(delta);
-}
-
 void WorkspaceShell::ApplyMergeChoice(compare::MergeChoice choice) {
   MakeCompareMergeService().interactions().ApplyMergeChoice(choice);
 }
 
 void WorkspaceShell::ResetMergeHunk() {
   MakeCompareMergeService().interactions().ResetMergeHunk();
-}
-
-void WorkspaceShell::ToggleMergeBasePane() {
-  MakeCompareMergeService().interactions().ToggleMergeBasePane();
-}
-
-void WorkspaceShell::MarkMergeResolved() {
-  MakeCompareMergeService().interactions().MarkMergeResolved();
 }
 
 }

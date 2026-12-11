@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
+#include "workspace/UiMetrics.h"
 #include "support/ProjectReloadWait.h"
 
 #include "platform/ProcessLauncher.h"
@@ -2590,17 +2591,16 @@ void TestWorkspaceShellMergeToolbarLayoutClearsPaneHeaders() {
          "merge toolbar layout fixture should open");
 
   const auto surface = WorkspaceShellTestAccess::ActiveMergeSurfaceLayout(shell);
-  const auto toolbar = WorkspaceShellTestAccess::MergeToolbarNavigationRects(shell);
+  const workspace::MergeHeader header = WorkspaceShellTestAccess::ActiveMergeHeader(shell);
 
-  constexpr float kMergeToolbarButtonHeight = 22.0f;
-  Expect(surface.header_y >= surface.secondary_button_y + kMergeToolbarButtonHeight + 4.0f,
-         "pane headers should sit below the secondary toolbar row");
-  Expect(surface.rows_y >= surface.header_y + surface.line_height,
-         "merge rows should start below pane headers");
-  Expect(toolbar[0].y + toolbar[0].h <= surface.secondary_button_y + 0.5f,
-         "primary toolbar should stay on the first row");
-  Expect(surface.secondary_button_y + kMergeToolbarButtonHeight <= surface.header_y + 0.5f,
-         "secondary toolbar should stay above pane headers");
+  Expect(header.row.h == workspace::ui::kHeaderHeight, "the merge header is one header-height row");
+  Expect(header.row.y + header.row.h <= surface.header_y + 0.5f, "pane headers should sit below the merge header");
+  Expect(surface.rows_y >= surface.header_y + surface.line_height, "merge rows should start below pane headers");
+  Expect(header.toolbar.overflow.empty() == false, "Open Result File lives in the overflow menu");
+  for (const workspace::PlacedToolbarItem& placed : header.toolbar.placed) {
+    Expect(placed.rect.y >= header.row.y && placed.rect.y + placed.rect.h <= header.row.y + header.row.h + 0.5f,
+           "every header control sits on the one header row");
+  }
 }
 
 void TestWorkspaceShellCommitPickerDismissesAfterOpeningCompare() {

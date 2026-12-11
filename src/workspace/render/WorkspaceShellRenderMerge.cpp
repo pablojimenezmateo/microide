@@ -22,6 +22,7 @@
 #include "workspace/render/DiffOverviewMarkers.h"
 #include "workspace/render/OverviewRuler.h"
 #include "workspace/render/PreparedFrameState.h"
+#include "workspace/render/ToolbarPaint.h"
 #include "workspace/MergeWrapRows.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/WorkspaceLayout.h"
@@ -229,40 +230,28 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
 
   {
   util::PerformanceTrace::Scope chrome_scope("WorkspaceShell::RenderMergeSurface::Chrome");
-  const MergeToolbarLayout toolbar = ComputeMergeToolbarLayout(rect, surface);
-  draw_button(toolbar.prev_rect, "Prev", false, !merge_tab->conflicts.empty());
-  draw_button(toolbar.next_rect, "Next", false, !merge_tab->conflicts.empty());
-  draw_button(toolbar.save_rect, "Save", false, true);
-  draw_button(toolbar.open_rect, "Open Result", false, true);
-
-  const SDL_FRect mark_resolved_rect =
-      ComputeMergeSecondaryToolbarButtonRect(rect, surface, "Mark Resolved")
-          .value_or(SDL_FRect{});
-  const SDL_FRect toggle_base_rect =
-      ComputeMergeSecondaryToolbarButtonRect(rect, surface, "Toggle Base").value_or(SDL_FRect{});
-  const SDL_FRect unresolved_rect =
-      ComputeMergeSecondaryToolbarButtonRect(rect, surface, "Unresolved").value_or(SDL_FRect{});
+  const MergeHeader header = ComputeMergeHeader(rect, *merge_tab);
+  util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> header_buttons;
+  PrepareToolbarPaint(
+      header_buttons, header.toolbar, header.items,
+      [&](const SDL_FRect& button) {
+        return paint.pointer.has_value() && Contains(button, paint.pointer->x, paint.pointer->y);
+      },
+      paint.header_menu_open);
+  for (const ToolbarButtonPaint& button : header_buttons) {
+    PaintToolbarButton(renderer, button, theme_, editor_text_renderer_);
+  }
   const MergeResolverStatus resolver_status = BuildMergeResolverStatus(
       merge_tab->resolver_progress_buffer, *merge_tab, merge_tab->remaining_conflicted_files);
   const std::string_view status_text = merge_tab->status_message.empty()
                                            ? resolver_status.progress_label
                                            : std::string_view(merge_tab->status_message);
-  float status_right = rect.x + rect.w - kMergeToolbarEdgeInset + kMergeToolbarButtonGap;
-  for (const SDL_FRect& button : {mark_resolved_rect, toggle_base_rect, unresolved_rect}) {
-    if (button.w > 0.0f) {
-      status_right = button.x;
-    }
-  }
-  const float status_max_width =
-      std::max(0.0f, status_right - kMergeToolbarButtonGap - surface.left_x);
-  editor_text_renderer_.DrawString(renderer, surface.left_x, surface.secondary_button_y,
-                            theme_.text_secondary,
-                            TruncateLabelView(status_text, status_max_width));
-  draw_button(unresolved_rect, "Unresolved", false, !merge_tab->conflicts.empty());
-  draw_button(toggle_base_rect, "Toggle Base", merge_tab->base_pane_visible, true);
-  draw_button(mark_resolved_rect, "Mark Resolved", false, true);
+  editor_text_renderer_.DrawString(
+      renderer, header.status.x,
+      header.status.y + std::floor((header.status.h - editor_text_renderer_.LineHeight()) * 0.5f),
+      theme_.text_secondary, TruncateLabelView(status_text, header.status.w));
 
-  const float base_y = surface.secondary_button_y + kMergeToolbarButtonHeight + kMergeHeaderRowGap;
+  const float base_y = surface.base_band_y;
   const float base_band_height = surface.header_y - base_y;
   if (base_band_height > 0.5f) {
     DrawFilledRect(renderer, MakeRect(surface.left_x, base_y, content_width, base_band_height),

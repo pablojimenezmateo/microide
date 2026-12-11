@@ -63,6 +63,7 @@ struct ToolbarLayout {
   bool OverflowButtonContains(float x, float y) const;
   std::optional<ActionId> HitTest(std::span<const ToolbarItem> items, float x, float y) const;
   std::optional<SDL_FRect> RectOf(std::size_t item) const;
+  std::optional<SDL_FRect> ControlAt(std::span<const ToolbarItem> items, float x, float y) const;
 };
 
 float ToolbarItemWidth(const ToolbarItem& item);

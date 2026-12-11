@@ -403,16 +403,7 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
   }
   const SidebarMode mode = ActiveSidebarMode();
   const PanelHeader header = SidebarPanelHeader(layout);
-  for (const PlacedToolbarItem& placed : header.toolbar.placed) {
-    const ToolbarItem& item = header.items[placed.item];
-    const ActionSpec* spec = FindWorkspaceActionSpec(item.action);
-    AddControlUiElement(out, kButton, "toolbar/" + std::string(spec != nullptr ? spec->command_name : item.label),
-                        placed.rect, std::string(item.label));
-    out.back().enabled = item.enabled;
-  }
-  if (header.toolbar.overflow_button.w > 0.0f) {
-    AddControlUiElement(out, kButton, "toolbar/more", header.toolbar.overflow_button);
-  }
+  AddToolbarControlUiElements(out, "toolbar/", header.toolbar, header.items);
   if (header.back.w > 0.0f) {
     AddControlUiElement(out, kButton, "toolbar/sidebar-back", header.back, "Back");
   }
@@ -727,21 +718,8 @@ void WorkspaceShell::ControlUiButtons(const WorkspaceLayout& layout, ControlUiEl
       merge_tab != nullptr && ActiveTabSurface(layout).w > 0.0f && ActiveTabSurface(layout).h > 0.0f) {
     const SDL_FRect surface_rect = ActiveTabSurface(layout);
     const MergeSurfaceLayout surface = ComputeMergeSurfaceLayout(surface_rect, *merge_tab);
-    const MergeToolbarLayout toolbar = ComputeMergeToolbarLayout(surface_rect, surface);
-    for (const auto& [name, rect, label] :
-         {std::tuple{"merge/prev", toolbar.prev_rect, "Previous"}, std::tuple{"merge/next", toolbar.next_rect, "Next"},
-          std::tuple{"merge/open", toolbar.open_rect, "Open Result"},
-          std::tuple{"merge/save", toolbar.save_rect, "Save"}}) {
-      if (UiRectHasArea(rect)) {
-        AddControlUiElement(out, kButton, name, rect, label);
-      }
-    }
-    for (const std::string_view label : {"Unresolved", "Toggle Base", "Mark Resolved"}) {
-      if (const auto rect = ComputeMergeSecondaryToolbarButtonRect(surface_rect, surface, label);
-          rect.has_value() && UiRectHasArea(*rect)) {
-        AddControlUiElement(out, kButton, "merge/" + std::string(label), *rect, std::string(label));
-      }
-    }
+    const MergeHeader header = ComputeMergeHeader(surface_rect, *merge_tab);
+    AddToolbarControlUiElements(out, "merge/", header.toolbar, header.Items());
     const auto dividers = MergeDividerHitRects(surface_rect, surface);
     for (std::size_t i = 0; i < dividers.size(); ++i) {
       AddControlUiElement(out, kDivider, "merge/" + std::to_string(i), dividers[i]);

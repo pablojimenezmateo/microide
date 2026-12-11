@@ -2,8 +2,10 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string_view>
 
+#include "workspace/actions/WorkspaceActionTypes.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
 namespace microide::workspace {
@@ -75,6 +77,7 @@ class CompareInteractionCoordinator {
   void ToggleMergeBasePane();
   void CopyMergeSideSnippet(bool incoming);
   void MarkMergeResolved();
+  std::optional<bool> RunMergeHeaderAction(ActionId id);
 
  private:
   ProjectWorkspaceState& state_;

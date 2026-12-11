@@ -815,6 +815,13 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
 }
 
 bool WorkspaceShell::ActionContextRunCompareCommand(ActionId id, std::string* error) {
+  if (const std::optional<bool> ran = MakeCompareMergeService().interactions().RunMergeHeaderAction(id);
+      ran.has_value()) {
+    if (!*ran) {
+      *error = "Not a merge: open one from the git view's conflicts";
+    }
+    return *ran;
+  }
   if (id == ActionId::MergeReload || id == ActionId::MergeKeepMyEdits) {
     const MergeTabState* merge = ActiveMergeTab();
     if (merge == nullptr) {

@@ -721,7 +721,6 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
               [this](MergeTabState& merge_tab) {
                 UpdateMergeTrackingAfterViewportEdit(merge_tab);
               },
-          .move_merge_selection = [this](int delta) { MoveMergeSelection(delta); },
           .apply_merge_choice = [this](compare::MergeChoice choice) { ApplyMergeChoice(choice); },
           .add_debug_watch_expression = [this]() { OpenWatchExpressionPrompt(std::nullopt); },
           .edit_debug_watch_expression =

@@ -4,11 +4,13 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "util/JsonValue.h"
+#include "workspace/ToolbarLayout.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/registries/WorkspaceMenuRegistry.h"
 #include "workspace/state/WorkspaceProjectState.h"
@@ -63,6 +65,11 @@ void AddControlUiElement(ControlUiElements& out,
                          std::string_view locator,
                          const SDL_FRect& rect,
                          std::string label = {});
+
+void AddToolbarControlUiElements(ControlUiElements& out,
+                                 std::string_view prefix,
+                                 const ToolbarLayout& toolbar,
+                                 std::span<const ToolbarItem> items);
 
 void AddControlUiScrollbar(ControlUiElements& out,
                            std::string_view locator,

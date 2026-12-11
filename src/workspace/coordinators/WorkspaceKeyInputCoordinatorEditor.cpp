@@ -337,13 +337,11 @@ bool KeyInputCoordinator::HandleMergeKeyDown(const SDL_KeyboardEvent& event,
 
   if ((modifiers & SDL_KMOD_ALT) != 0) {
     const char input_character = operations_.keycode_to_ascii(event.key, modifiers & ~SDL_KMOD_ALT);
-    if (event.key == SDLK_LEFTBRACKET) {
-      operations_.move_merge_selection(-1);
-      return true;
-    }
-    if (event.key == SDLK_RIGHTBRACKET) {
-      operations_.move_merge_selection(1);
-      return true;
+    if (event.key == SDLK_LEFTBRACKET || event.key == SDLK_RIGHTBRACKET) {
+      return services_.compare_merge.interactions()
+          .RunMergeHeaderAction(event.key == SDLK_LEFTBRACKET ? ActionId::MergePreviousConflict
+                                                              : ActionId::MergeNextConflict)
+          .value_or(false);
     }
     if (input_character == 'i') {
       operations_.apply_merge_choice(compare::MergeChoice::Incoming);
@@ -370,8 +368,7 @@ bool KeyInputCoordinator::HandleMergeKeyDown(const SDL_KeyboardEvent& event,
       return true;
     }
     if (input_character == 'o') {
-      services_.compare_merge.interactions().OpenMergeResultFile();
-      return true;
+      return services_.compare_merge.interactions().RunMergeHeaderAction(ActionId::MergeOpenResult).value_or(false);
     }
     if (input_character == 'r' && operations_.execute_action) {
       return operations_.execute_action(ActionId::MergeResetConflict, {}, ActionSource::Shortcut);

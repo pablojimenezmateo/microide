@@ -42,8 +42,7 @@ struct MergeSurfaceLayout {
   float left_x = 0.0f;
   float center_x = 0.0f;
   float right_x = 0.0f;
-  float button_y = 0.0f;
-  float secondary_button_y = 0.0f;
+  float base_band_y = 0.0f;
   float header_y = 0.0f;
   float rows_y = 0.0f;
   int visible_rows = 1;
@@ -51,13 +50,6 @@ struct MergeSurfaceLayout {
   float min_divider_fraction = 1.0f / 3.0f;
   bool show_vertical = false;
   bool show_horizontal = false;
-};
-
-struct MergeToolbarLayout {
-  SDL_FRect prev_rect{};
-  SDL_FRect next_rect{};
-  SDL_FRect open_rect{};
-  SDL_FRect save_rect{};
 };
 
 struct MergeResultInteractionLayout {

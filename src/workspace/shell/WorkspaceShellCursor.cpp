@@ -882,9 +882,7 @@ WorkspaceShell::CursorKind WorkspaceShell::CursorKindOverMerge(float x, float y,
   if (Contains(divider_rects[0], x, y) || Contains(divider_rects[1], x, y)) {
     return CursorKind::EwResize;
   }
-  const MergeToolbarLayout toolbar = ComputeMergeToolbarLayout(view_surface, surface_layout);
-  if (Contains(toolbar.prev_rect, x, y) || Contains(toolbar.next_rect, x, y) || Contains(toolbar.save_rect, x, y) ||
-      Contains(toolbar.open_rect, x, y)) {
+  if (ComputeMergeHeader(view_surface, *merge_tab).ControlAt(x, y).has_value()) {
     return CursorKind::Pointer;
   }
   if (scroll_layout.vertical_scrollbar.has_value() && Contains(scroll_layout.vertical_scrollbar->track, x, y)) {
@@ -1171,18 +1169,9 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverChrome(const Wo
         continue;
       }
       const MergeTabState& merge_tab = *group.active_tab().merge;
-      const MergeSurfaceLayout merge_surface = ComputeMergeSurfaceLayout(surface, merge_tab);
-      const MergeToolbarLayout toolbar = ComputeMergeToolbarLayout(surface, merge_surface);
-      for (const SDL_FRect& rect : {toolbar.prev_rect, toolbar.next_rect, toolbar.open_rect, toolbar.save_rect}) {
-        if (Contains(rect, x, y)) {
-          return rect;
-        }
-      }
-      for (const std::string_view label : {"Unresolved", "Toggle Base", "Mark Resolved"}) {
-        if (const auto rect = ComputeMergeSecondaryToolbarButtonRect(surface, merge_surface, label);
-            rect.has_value() && Contains(*rect, x, y)) {
-          return rect;
-        }
+      if (const std::optional<SDL_FRect> control = ComputeMergeHeader(surface, merge_tab).ControlAt(x, y);
+          control.has_value()) {
+        return control;
       }
     }
   }

@@ -98,7 +98,7 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 
 ## 6. Merge header and review header
 
-- [ ] 6.1 Rebuild the merge header on `ToolbarLayout`:
+- [x] 6.1 Rebuild the merge header on `ToolbarLayout`:
   - position and counts on the left;
   - previous and next glyphs, then Base and Resolved text toggles (a neutral fill when on, no border);
   - ⋯ holding Open Result File, then Save as the primary.

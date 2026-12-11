@@ -7,11 +7,13 @@
 namespace microide::workspace {
 
 class CompareMergeService;
+class MenuCoordinator;
 
 class MergeMouseCoordinator {
  public:
   struct Services {
     CompareMergeService& compare_merge;
+    MenuCoordinator& menus;
   };
 
   struct Operations {
@@ -21,8 +23,7 @@ class MergeMouseCoordinator {
     std::function<workspace::MergeInteractionLayout(const SDL_FRect&, const workspace::MergeSurfaceLayout&,
                                                     MergeTabState&)>
         build_merge_interaction_layout;
-    std::function<workspace::MergeToolbarLayout(const SDL_FRect&, const workspace::MergeSurfaceLayout&)>
-        compute_merge_toolbar_layout;
+    std::function<MergeHeader(const SDL_FRect&, const MergeTabState&)> merge_header;
     std::function<bool(ActionId, const std::vector<std::string>&, ActionSource)> execute_action;
     std::function<SDL_FRect(const workspace::MergeSurfaceLayout&, const workspace::MergeInteractionLayout&,
                             const MergeTrackedConflict&, bool)>
@@ -45,10 +46,6 @@ class MergeMouseCoordinator {
                                                  float)>
         classify_merge_hover_state;
     std::function<void()> reset_caret_blink;
-    std::function<void()> mark_merge_resolved;
-    std::function<void()> toggle_merge_base_pane;
-    std::function<std::optional<SDL_FRect>(const SDL_FRect&, const workspace::MergeSurfaceLayout&, std::string_view)>
-        merge_secondary_toolbar_button_rect;
   };
 
   MergeMouseCoordinator(ProjectWorkspaceState& state,

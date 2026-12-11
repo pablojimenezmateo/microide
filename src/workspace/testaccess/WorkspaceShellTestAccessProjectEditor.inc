@@ -240,8 +240,12 @@
     shell.ApplyMergeChoice(choice);
   }
   static void ResetMergeHunk(WorkspaceShell& shell) { shell.ResetMergeHunk(); }
-  static void ToggleMergeBasePane(WorkspaceShell& shell) { shell.ToggleMergeBasePane(); }
-  static void MarkMergeResolved(WorkspaceShell& shell) { shell.MarkMergeResolved(); }
+  static void ToggleMergeBasePane(WorkspaceShell& shell) {
+    shell.MakeCompareMergeService().interactions().ToggleMergeBasePane();
+  }
+  static void MarkMergeResolved(WorkspaceShell& shell) {
+    shell.MakeCompareMergeService().interactions().MarkMergeResolved();
+  }
   static void RefreshMergeTabDerivedState(WorkspaceShell& shell) {
     shell.RefreshMergeTabDerivedState(ActiveMerge(shell));
   }
@@ -394,11 +398,9 @@
     const auto& conflict = merge.conflicts[conflict_index];
     return BuildMergeResultActionButtonRects(surface, interaction, conflict);
   }
-  static std::array<SDL_FRect, 2> MergeToolbarNavigationRects(WorkspaceShell& shell) {
+  static workspace::MergeHeader ActiveMergeHeader(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
-    const auto surface = ActiveMergeSurfaceLayout(shell);
-    const auto toolbar = shell.ComputeMergeToolbarLayout(shell.ActiveTabSurface(layout), surface);
-    return {toolbar.prev_rect, toolbar.next_rect};
+    return shell.ComputeMergeHeader(shell.ActiveTabSurface(layout), ActiveMerge(shell));
   }
 
   static void PrepareRenamePrompt(WorkspaceShell& shell,

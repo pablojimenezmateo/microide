@@ -512,7 +512,13 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteTab(ActionId id,
     case ActionId::MergeCopyCurrent:
     case ActionId::MergeResetConflict:
     case ActionId::MergeReload:
-    case ActionId::MergeKeepMyEdits: {
+    case ActionId::MergeKeepMyEdits:
+    case ActionId::MergePreviousConflict:
+    case ActionId::MergeNextConflict:
+    case ActionId::MergeNextUnresolved:
+    case ActionId::MergeToggleBase:
+    case ActionId::MergeMarkResolved:
+    case ActionId::MergeOpenResult: {
       std::string error;
       if (!context_.RunCompareCommand(id, &error)) {
         return reject(std::move(error));

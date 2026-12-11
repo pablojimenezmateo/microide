@@ -136,6 +136,17 @@ std::optional<ActionId> ToolbarLayout::HitTest(std::span<const ToolbarItem> item
   return items[*item].action;
 }
 
+std::optional<SDL_FRect> ToolbarLayout::ControlAt(std::span<const ToolbarItem> items, float x, float y) const {
+  if (OverflowButtonContains(x, y)) {
+    return overflow_button;
+  }
+  if (const std::optional<std::size_t> item = ItemAt(x, y); item.has_value() && *item < items.size() &&
+                                                             items[*item].enabled) {
+    return RectOf(*item);
+  }
+  return std::nullopt;
+}
+
 std::optional<SDL_FRect> ToolbarLayout::RectOf(std::size_t item) const {
   for (const PlacedToolbarItem& entry : placed) {
     if (entry.item == item) {

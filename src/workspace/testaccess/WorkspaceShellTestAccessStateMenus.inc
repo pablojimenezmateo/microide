@@ -1186,7 +1186,9 @@
   static std::optional<Uint32> NextCaretBlinkDelayMs(const WorkspaceShell& shell) {
     return shell.NextCaretBlinkDelayMs();
   }
-  static void MoveMergeSelection(WorkspaceShell& shell, int delta) { shell.MoveMergeSelection(delta); }
+  static void MoveMergeSelection(WorkspaceShell& shell, int delta) {
+    shell.MakeCompareMergeService().interactions().MoveMergeSelection(delta);
+  }
   static bool ShouldBlinkCaret(const WorkspaceShell& shell) { return shell.ShouldBlinkCaret(); }
   static bool FocusIsOverlay(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.surface.focus == WorkspaceShell::FocusTarget::Overlay;

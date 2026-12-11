@@ -92,13 +92,7 @@ std::optional<SDL_FRect> PanelHeader::ControlAt(float x, float y) const {
   if (Contains(back, x, y)) {
     return back;
   }
-  if (toolbar.OverflowButtonContains(x, y)) {
-    return toolbar.overflow_button;
-  }
-  if (const std::optional<std::size_t> item = toolbar.ItemAt(x, y); item.has_value() && items[*item].enabled) {
-    return toolbar.RectOf(*item);
-  }
-  return std::nullopt;
+  return toolbar.ControlAt(items, x, y);
 }
 
 }

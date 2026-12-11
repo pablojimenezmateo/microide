@@ -851,6 +851,12 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `merge-reset-conflict`
 - `merge-reload`
 - `merge-keep-my-edits`
+- `merge-previous-conflict`
+- `merge-next-conflict`
+- `merge-next-unresolved`
+- `merge-toggle-base`
+- `merge-mark-resolved`
+- `merge-open-result`
 - `indent-width [n]`
 - `jump <line[:col]>`
 - `open [path]`

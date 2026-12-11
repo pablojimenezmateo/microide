@@ -152,15 +152,20 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
     return sidebar_mode_menu_items_;
   }
 
-  if (id == MenuId::PanelHeaderOverflow) {
+  if (id == MenuId::PanelHeaderOverflow || id == MenuId::MergeHeaderOverflow) {
     const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
-    const PanelHeader header = layout.has_value() ? SidebarPanelHeader(*layout) : PanelHeader{};
-    panel_header_menu_items_.clear();
-    for (const std::uint8_t index : header.toolbar.overflow) {
-      const ToolbarItem& item = header.items[index];
-      panel_header_menu_items_.push_back(MenuItemSpec{.action = item.action, .label = item.label});
+    const MergeTabState* merge = id == MenuId::MergeHeaderOverflow && ActiveTabIsMerge() ? ActiveMergeTab() : nullptr;
+    const PanelHeader panel = id == MenuId::PanelHeaderOverflow && layout.has_value() ? SidebarPanelHeader(*layout)
+                                                                                      : PanelHeader{};
+    const MergeHeader merge_header =
+        merge != nullptr && layout.has_value() ? ComputeMergeHeader(ActiveTabSurface(*layout), *merge) : MergeHeader{};
+    const ToolbarLayout& toolbar = merge != nullptr ? merge_header.toolbar : panel.toolbar;
+    const std::span<const ToolbarItem> items = merge != nullptr ? merge_header.Items() : panel.items;
+    toolbar_overflow_menu_items_.clear();
+    for (const std::uint8_t index : toolbar.overflow) {
+      toolbar_overflow_menu_items_.push_back(MenuItemSpec{.action = items[index].action, .label = items[index].label});
     }
-    return {panel_header_menu_items_.data(), panel_header_menu_items_.size()};
+    return {toolbar_overflow_menu_items_.data(), toolbar_overflow_menu_items_.size()};
   }
 
   if (id == MenuId::GitOutgoingBase) {

@@ -17,11 +17,6 @@
 
 namespace microide::workspace {
 
-namespace {
-
-constexpr float kMergeToolbarRowGap = ui::kGapM;
-}
-
 bool WorkspaceShell::ActiveTabIsMerge() const {
   return ActiveMergeTab() != nullptr;
 }
@@ -34,67 +29,12 @@ const WorkspaceShell::MergeTabState* WorkspaceShell::ActiveMergeTab() const {
   return context_.current_project_state.focused_group().active_merge();
 }
 
-workspace::MergeToolbarLayout WorkspaceShell::ComputeMergeToolbarLayout(const SDL_FRect& rect,
-                                                                        const MergeSurfaceLayout& surface) const {
-  const auto make_button_rect = [&](float x, std::string_view label) {
-    const float width = ComputeChromeButtonWidth(editor_text_renderer_.MeasureWidth(label));
-    return MakeRect(x, surface.button_y, width, kMergeToolbarButtonHeight);
-  };
-
-  const SDL_FRect save_rect = make_button_rect(0.0f, "Save");
-  const float save_x = rect.x + rect.w - kMergeToolbarEdgeInset - save_rect.w;
-  const SDL_FRect aligned_save_rect = make_button_rect(save_x, "Save");
-  const SDL_FRect open_rect = make_button_rect(
-      aligned_save_rect.x - kMergeToolbarButtonGap - make_button_rect(0.0f, "Open Result").w,
-      "Open Result");
-  const SDL_FRect next_rect = make_button_rect(
-      open_rect.x - kMergeToolbarButtonGap - make_button_rect(0.0f, "Next").w, "Next");
-  const SDL_FRect prev_rect = make_button_rect(
-      next_rect.x - kMergeToolbarButtonGap - make_button_rect(0.0f, "Prev").w, "Prev");
-  const float min_x = rect.x + kMergeToolbarEdgeInset;
-  const float max_bottom = rect.y + rect.h;
-  const auto fitted = [min_x, max_bottom](const SDL_FRect& button) {
-    return button.x >= min_x && button.y + button.h <= max_bottom ? button : SDL_FRect{};
-  };
-  return {
-      .prev_rect = fitted(prev_rect),
-      .next_rect = fitted(next_rect),
-      .open_rect = fitted(open_rect),
-      .save_rect = fitted(aligned_save_rect),
-  };
-}
-
-std::optional<SDL_FRect> WorkspaceShell::ComputeMergeSecondaryToolbarButtonRect(
-    const SDL_FRect& rect,
-    const MergeSurfaceLayout& surface,
-    std::string_view label) const {
-  const float width = ComputeChromeButtonWidth(editor_text_renderer_.MeasureWidth(label));
-  const float min_x = rect.x + kMergeToolbarEdgeInset;
-  const float max_bottom = rect.y + rect.h;
-  const auto fitted = [&](float x) -> std::optional<SDL_FRect> {
-    if (x < min_x || surface.secondary_button_y + kMergeToolbarButtonHeight > max_bottom) {
-      return std::nullopt;
-    }
-    return MakeRect(x, surface.secondary_button_y, width, kMergeToolbarButtonHeight);
-  };
-  if (label == "Mark Resolved") {
-    return fitted(rect.x + rect.w - kMergeToolbarEdgeInset - width);
-  }
-  if (label == "Toggle Base") {
-    const auto mark = ComputeMergeSecondaryToolbarButtonRect(rect, surface, "Mark Resolved");
-    if (!mark.has_value()) {
-      return std::nullopt;
-    }
-    return fitted(mark->x - kMergeToolbarButtonGap - width);
-  }
-  if (label == "Unresolved") {
-    const auto toggle = ComputeMergeSecondaryToolbarButtonRect(rect, surface, "Toggle Base");
-    if (!toggle.has_value()) {
-      return std::nullopt;
-    }
-    return fitted(toggle->x - kMergeToolbarButtonGap - width);
-  }
-  return std::nullopt;
+MergeHeader WorkspaceShell::ComputeMergeHeader(const SDL_FRect& rect, const MergeTabState& merge_tab) const {
+  return LayOutMergeHeader(rect,
+                           MergeHeaderState{.has_conflicts = !merge_tab.conflicts.empty(),
+                                            .base_visible = merge_tab.base_pane_visible,
+                                            .marked_resolved = merge_tab.marked_resolved},
+                           editor_text_renderer_);
 }
 
 workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SDL_FRect& rect,
@@ -116,17 +56,14 @@ workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SD
                      static_cast<std::size_t>(line_count_end - line_count_buf.data())}) +
                      12.0f);
     layout.divider_width = 16.0f;
-    layout.button_y = rect.y + 6.0f;
-    layout.secondary_button_y =
-        layout.button_y + kMergeToolbarButtonHeight + kMergeToolbarRowGap;
+    layout.base_band_y = rect.y + std::min(ui::kHeaderHeight, rect.h) + kMergeHeaderRowGap;
     const float base_band_height =
         merge_tab.base_pane_visible && !merge_tab.model.base_lines.empty()
             ? layout.line_height *
                       static_cast<float>(std::min<std::size_t>(4, merge_tab.model.base_lines.size()) + 1) +
                   8.0f
             : 0.0f;
-    layout.header_y = layout.secondary_button_y + kMergeToolbarButtonHeight + kMergeHeaderRowGap +
-                      base_band_height;
+    layout.header_y = layout.base_band_y + base_band_height;
     layout.rows_y = layout.header_y + layout.line_height + 8.0f;
 
     const float reserved_width = reserve_vertical

@@ -2544,8 +2544,8 @@ void TestTogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh() {
          "the merge editor opens");
   fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
   (void)fixture.shell.ConsumePendingRenderInvalidation();
-  const auto toggle = fixture.ElementRect("button:merge/Toggle Base");
-  const auto prev_before = fixture.ElementRect("button:merge/prev");
+  const auto toggle = fixture.ElementRect("button:merge/merge-toggle-base");
+  const auto prev_before = fixture.ElementRect("button:merge/merge-previous-conflict");
   Expect(toggle.has_value() && prev_before.has_value(), "the toolbar shows Toggle Base and Previous");
   if (!toggle.has_value()) {
     return;
@@ -2553,7 +2553,7 @@ void TestTogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh() {
   fixture.ExpectFresh(fixture.Click(*toggle), "Toggle Base (shown)");
   Expect(TestAccess::ActiveMerge(fixture.shell).base_pane_visible, "the base pane is out");
   const auto accept = fixture.ElementRect("button:merge/0/result-incoming");
-  const auto toggle_after = fixture.ElementRect("button:merge/Toggle Base");
+  const auto toggle_after = fixture.ElementRect("button:merge/merge-toggle-base");
   Expect(toggle_after.has_value() && accept.has_value() &&
              accept->y > toggle_after->y + toggle_after->h + 3.0f * 14.0f,
          "the panes move down below the band, which sits under the toolbar");
@@ -2572,7 +2572,7 @@ void TestAMergeToolbarButtonLosesItsHoverWhenThePointerLeaves() {
                                      fixture.root / "current.txt", fixture.root / "result.txt"),
          "the merge editor opens");
   fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the merge editor");
-  const auto toggle = fixture.ElementRect("button:merge/Toggle Base");
+  const auto toggle = fixture.ElementRect("button:merge/merge-toggle-base");
   Expect(toggle.has_value(), "the toolbar shows Toggle Base");
   if (!toggle.has_value()) {
     return;
@@ -4172,7 +4172,7 @@ void TestAConflictOutOfSightHasNoButtons() {
                               (phantom.empty() ? std::string() : phantom.front()));
   const workspace::ScrollSurfaceLayout scroll = TestAccess::ActiveMergeScrollLayout(fixture.shell);
   Expect(scroll.vertical_scrollbar.has_value(), "a long merge has a vertical scrollbar");
-  for (const char* button : {"button:merge/save", "button:merge/Mark Resolved"}) {
+  for (const char* button : {"button:merge/save", "button:merge/merge-mark-resolved"}) {
     const auto rect = fixture.ElementRect(button);
     Expect(rect.has_value() && scroll.vertical_scrollbar.has_value() &&
                !RectsIntersect(*rect, scroll.vertical_scrollbar->track),
@@ -7284,8 +7284,8 @@ void TestMergeToolbarHoverRepaintsTheButton() {
   (void)fixture.shell.ConsumePendingRenderInvalidation();
   const auto away = fixture.ElementRect("button:merge/save");
   Expect(away.has_value(), "the ui query should name the merge Save button");
-  for (const std::string_view name : {"button:merge/save", "button:merge/open", "button:merge/prev",
-                                      "button:merge/Toggle Base", "button:merge/Mark Resolved"}) {
+  for (const std::string_view name : {"button:merge/save", "button:merge/more", "button:merge/merge-previous-conflict",
+                                      "button:merge/merge-toggle-base", "button:merge/merge-mark-resolved"}) {
     const auto rect = fixture.ElementRect(name);
     Expect(rect.has_value(), "the ui query should name " + std::string(name));
     if (!rect.has_value()) {

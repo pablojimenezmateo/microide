@@ -1001,6 +1001,7 @@ struct WorkspaceShell::EditorPanesPass {
   bool line_numbers = false;
   DragTarget drag = DragTarget::None;
   SDL_FPoint pointer{};
+  bool merge_menu_open = false;
   std::array<bool, kMaxEditorGroups> committed{};
   std::array<std::array<DerivedDamage::Unit, 2>, kMaxEditorGroups> diff_bars{};
 
@@ -1014,6 +1015,7 @@ struct WorkspaceShell::EditorPanesPass {
     paint.horizontal_bar_dragged = focused && drag == horizontal;
     paint.left_divider_dragged = focused && drag == DragTarget::MergeLeftDivider;
     paint.right_divider_dragged = focused && drag == DragTarget::MergeRightDivider;
+    paint.header_menu_open = focused && merge_menu_open;
     paint.pointer = Contains(area, pointer.x, pointer.y) ? std::optional<SDL_FPoint>(pointer) : std::nullopt;
     paint.blame.reset();
     paint.diagnostics = {};
@@ -1122,6 +1124,8 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
       .line_numbers = setting("editor.line_numbers", true),
       .drag = context_.interaction_state.drag_target,
       .pointer = SDL_FPoint{last_mouse_x_, last_mouse_y_},
+      .merge_menu_open =
+          context_.menu_state.menu_bar_open && context_.menu_state.active_menu_id == MenuId::MergeHeaderOverflow,
   };
   for (const EditorPaneLayout& pane : panes) {
     const std::size_t gi = pane.group_index;

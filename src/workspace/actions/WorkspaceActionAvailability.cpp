@@ -614,11 +614,18 @@ bool ActionAvailability::IsEnabled(ActionId id) const {
       return operations_.active_compare_tab != nullptr && operations_.active_compare_tab() != nullptr;
     case ActionId::MergeCopyIncoming:
     case ActionId::MergeCopyCurrent:
-    case ActionId::MergeResetConflict: {
+    case ActionId::MergeResetConflict:
+    case ActionId::MergePreviousConflict:
+    case ActionId::MergeNextConflict:
+    case ActionId::MergeNextUnresolved: {
       const MergeTabState* tab =
           operations_.active_merge_tab != nullptr ? operations_.active_merge_tab() : nullptr;
       return tab != nullptr && !tab->conflicts.empty();
     }
+    case ActionId::MergeToggleBase:
+    case ActionId::MergeMarkResolved:
+    case ActionId::MergeOpenResult:
+      return operations_.active_merge_tab != nullptr && operations_.active_merge_tab() != nullptr;
     case ActionId::MergeReload:
     case ActionId::MergeKeepMyEdits: {
       const MergeTabState* tab =

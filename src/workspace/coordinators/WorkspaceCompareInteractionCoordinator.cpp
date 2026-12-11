@@ -646,6 +646,44 @@ void CompareInteractionCoordinator::CopyMergeSideSnippet(bool incoming) {
       util::SerializeLinesStreaming(lines, merge_tab->result_line_ending));
 }
 
+std::optional<bool> CompareInteractionCoordinator::RunMergeHeaderAction(ActionId id) {
+  switch (id) {
+    case ActionId::MergePreviousConflict:
+    case ActionId::MergeNextConflict:
+    case ActionId::MergeNextUnresolved:
+    case ActionId::MergeToggleBase:
+    case ActionId::MergeMarkResolved:
+    case ActionId::MergeOpenResult:
+      break;
+    default:
+      return std::nullopt;
+  }
+  if (operations_.active_merge_tab() == nullptr) {
+    return false;
+  }
+  switch (id) {
+    case ActionId::MergePreviousConflict:
+      MoveMergeSelection(-1);
+      break;
+    case ActionId::MergeNextConflict:
+      MoveMergeSelection(1);
+      break;
+    case ActionId::MergeNextUnresolved:
+      JumpNextUnresolvedMergeConflict();
+      break;
+    case ActionId::MergeToggleBase:
+      ToggleMergeBasePane();
+      break;
+    case ActionId::MergeMarkResolved:
+      MarkMergeResolved();
+      break;
+    default:
+      OpenMergeResultFile();
+      break;
+  }
+  return true;
+}
+
 void CompareInteractionCoordinator::MarkMergeResolved() {
   MergeTabState* merge_tab = operations_.active_merge_tab();
   if (merge_tab == nullptr || merge_tab->output_path.empty()) {

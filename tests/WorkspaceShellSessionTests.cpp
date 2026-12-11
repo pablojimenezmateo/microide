@@ -3921,20 +3921,39 @@ void TestWorkspaceShellMergeToolbarButtonsNavigateConflicts() {
   Expect(merge.selected_hunk == 0,
          "toolbar navigation fixture should start on the first conflict");
 
-  const auto nav_rects = WorkspaceShellTestAccess::MergeToolbarNavigationRects(shell);
-  const float next_x = nav_rects[1].x + nav_rects[1].w * 0.5f;
-  const float next_y = nav_rects[1].y + nav_rects[1].h * 0.5f;
+  const workspace::MergeHeader header = WorkspaceShellTestAccess::ActiveMergeHeader(shell);
+  const SDL_FRect prev_rect = *header.toolbar.RectOf(0);
+  const SDL_FRect next_rect = *header.toolbar.RectOf(1);
+  const float next_x = next_rect.x + next_rect.w * 0.5f;
+  const float next_y = next_rect.y + next_rect.h * 0.5f;
   Expect(SendMouseDown(shell, next_x, next_y, SDL_BUTTON_LEFT),
          "clicking the merge next button should be handled");
   Expect(merge.selected_hunk == 1,
          "clicking the merge next button should select the next conflict");
 
-  const float prev_x = nav_rects[0].x + nav_rects[0].w * 0.5f;
-  const float prev_y = nav_rects[0].y + nav_rects[0].h * 0.5f;
+  const float prev_x = prev_rect.x + prev_rect.w * 0.5f;
+  const float prev_y = prev_rect.y + prev_rect.h * 0.5f;
   Expect(SendMouseDown(shell, prev_x, prev_y, SDL_BUTTON_LEFT),
          "clicking the merge prev button should be handled");
   Expect(merge.selected_hunk == 0,
          "clicking the merge prev button should select the previous conflict");
+
+  const auto click = [&](std::size_t item) {
+    const SDL_FRect rect = *header.toolbar.RectOf(item);
+    return SendMouseDown(shell, rect.x + rect.w * 0.5f, rect.y + rect.h * 0.5f, SDL_BUTTON_LEFT);
+  };
+  Expect(header.items[2].action == WorkspaceShell::ActionId::MergeToggleBase && click(2) &&
+             merge.base_pane_visible,
+         "clicking Base shows the base pane");
+  Expect(header.items[3].action == WorkspaceShell::ActionId::MergeMarkResolved && click(3) &&
+             !merge.marked_resolved && !merge.status_message.empty(),
+         "clicking Resolved with conflicts open refuses and says why");
+  const SDL_FRect more = WorkspaceShellTestAccess::ActiveMergeHeader(shell).toolbar.overflow_button;
+  Expect(SendMouseDown(shell, more.x + more.w * 0.5f, more.y + more.h * 0.5f, SDL_BUTTON_LEFT) &&
+             WorkspaceShellTestAccess::ActiveMenuId(shell) == WorkspaceShell::MenuId::MergeHeaderOverflow &&
+             WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::MergeHeaderOverflow) ==
+                 std::vector<std::string>{"Open Result File"},
+         "the header's More button opens a menu holding Open Result File");
 }
 
 void TestWorkspaceShellRestoreSessionPreservesMergeNavigationState() {

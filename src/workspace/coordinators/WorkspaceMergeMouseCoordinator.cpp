@@ -3,6 +3,7 @@
 #include "workspace/coordinators/WorkspaceMergeMouseCoordinator.h"
 
 #include "workspace/coordinators/SelectionAutoscroll.h"
+#include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 #include "workspace/coordinators/SelectionGranularity.h"
 
 #include "workspace/render/DiffDividerGeometry.h"
@@ -93,41 +94,19 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     return true;
   }
 
-  const auto toolbar = operations_.compute_merge_toolbar_layout(surface, surface_layout);
-  if (Contains(toolbar.prev_rect, event.button.x, event.button.y)) {
-    services_.compare_merge.interactions().MoveMergeSelection(-1);
-    return true;
-  }
-  if (Contains(toolbar.next_rect, event.button.x, event.button.y)) {
-    services_.compare_merge.interactions().MoveMergeSelection(1);
-    return true;
-  }
-  if (Contains(toolbar.save_rect, event.button.x, event.button.y)) {
-    operations_.execute_action(ActionId::Save, {}, ActionSource::Menu);
-    return true;
-  }
-  if (Contains(toolbar.open_rect, event.button.x, event.button.y)) {
-    services_.compare_merge.interactions().OpenMergeResultFile();
-    return true;
-  }
-  if (operations_.merge_secondary_toolbar_button_rect) {
-    const auto hit = [&](std::string_view label) {
-      const auto rect = operations_.merge_secondary_toolbar_button_rect(
-          surface, surface_layout, label);
-      return rect.has_value() && Contains(*rect, event.button.x, event.button.y);
-    };
-    if (hit("Unresolved")) {
-      services_.compare_merge.interactions().JumpNextUnresolvedMergeConflict();
+  if (const MergeHeader header = operations_.merge_header(surface, *merge_tab);
+      Contains(header.row, event.button.x, event.button.y)) {
+    if (event.button.button != SDL_BUTTON_LEFT) {
       return true;
     }
-    if (hit("Toggle Base") && operations_.toggle_merge_base_pane) {
-      operations_.toggle_merge_base_pane();
+    if (header.toolbar.OverflowButtonContains(event.button.x, event.button.y)) {
+      services_.menus.OpenAnchoredMenu(MenuId::MergeHeaderOverflow, header.toolbar.overflow_button);
       return true;
     }
-    if (hit("Mark Resolved") && operations_.mark_merge_resolved) {
-      operations_.mark_merge_resolved();
-      return true;
+    if (const std::optional<ActionId> action = header.HitTest(event.button.x, event.button.y); action.has_value()) {
+      operations_.execute_action(*action, {}, ActionSource::Menu);
     }
+    return true;
   }
 
   const auto source_button_rect = [&](const MergeTrackedConflict& conflict, bool incoming) {
@@ -483,6 +462,7 @@ MergeMouseCoordinator& WorkspaceShell::MakeMergeMouseCoordinator() {
       context_.interaction_state,
       MergeMouseCoordinator::Services{
           .compare_merge = MakeCompareMergeService(),
+          .menus = MakeMenuCoordinator(),
       },
       MergeMouseCoordinator::Operations{
           .compute_merge_surface_layout =
@@ -499,9 +479,9 @@ MergeMouseCoordinator& WorkspaceShell::MakeMergeMouseCoordinator() {
                      MergeTabState& merge_tab) {
                 return BuildMergeInteractionLayout(rect, surface, merge_tab);
               },
-          .compute_merge_toolbar_layout =
-              [this](const SDL_FRect& rect, const MergeSurfaceLayout& surface) {
-                return ComputeMergeToolbarLayout(rect, surface);
+          .merge_header =
+              [this](const SDL_FRect& rect, const MergeTabState& merge_tab) {
+                return ComputeMergeHeader(rect, merge_tab);
               },
           .execute_action =
               [this](ActionId id, const std::vector<std::string>& args, ActionSource source) {
@@ -541,13 +521,6 @@ MergeMouseCoordinator& WorkspaceShell::MakeMergeMouseCoordinator() {
                 return ClassifyMergeHoverState(surface, interaction, merge_tab, x, y);
               },
           .reset_caret_blink = [this]() { ResetCaretBlink(); },
-          .mark_merge_resolved = [this]() { MarkMergeResolved(); },
-          .toggle_merge_base_pane = [this]() { ToggleMergeBasePane(); },
-          .merge_secondary_toolbar_button_rect =
-              [this](const SDL_FRect& rect, const MergeSurfaceLayout& surface,
-                     std::string_view label) {
-                return ComputeMergeSecondaryToolbarButtonRect(rect, surface, label);
-              },
       });
   return *glue_->merge_mouse_coordinator;
 }

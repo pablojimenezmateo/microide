@@ -558,11 +558,7 @@
                                                          const MergeTabState& merge_tab,
                                                          float x,
                                                          float y) const;
-  MergeToolbarLayout ComputeMergeToolbarLayout(const SDL_FRect& rect,
-                                               const MergeSurfaceLayout& surface) const;
-  std::optional<SDL_FRect> ComputeMergeSecondaryToolbarButtonRect(const SDL_FRect& rect,
-                                                                  const MergeSurfaceLayout& surface,
-                                                                  std::string_view label) const;
+  MergeHeader ComputeMergeHeader(const SDL_FRect& rect, const MergeTabState& merge_tab) const;
   void RevealActiveMergeSelection();
   bool OpenComparePickerForPath(const std::filesystem::path& path,
                                 std::string_view commit_spec = {});
@@ -622,11 +618,8 @@
   void RefreshPluginEditorEventInterest();
   void SamplePluginEditorEvents();
   bool DispatchDuePluginEditorEvents();
-  void MoveMergeSelection(int delta);
   void ApplyMergeChoice(compare::MergeChoice choice);
   void ResetMergeHunk();
-  void ToggleMergeBasePane();
-  void MarkMergeResolved();
   void MoveFileFinderSelection(int delta);
   void RenderCompareSurface(SDL_Renderer* renderer,
                             const SDL_FRect& rect,
@@ -1235,7 +1228,7 @@
   };
   mutable std::vector<SidebarModeMenuEntry> sidebar_mode_menu_entries_;
   mutable std::vector<MenuItemSpec> sidebar_mode_menu_items_;
-  mutable util::InlineVector<MenuItemSpec, kMaxToolbarItems> panel_header_menu_items_;
+  mutable util::InlineVector<MenuItemSpec, kMaxToolbarItems> toolbar_overflow_menu_items_;
   struct DynamicMenuEntryStorage {
     std::string label;
     std::string accelerator;
