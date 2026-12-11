@@ -3358,7 +3358,8 @@ class App:
 
 # Which surface a control belongs to, by its name (the `surface` oracle).
 _SURFACE_OWNERS = (
-    ("sidebar-view:", "sidebar"), ("button:sidebar/", "sidebar"), ("button:search/", "sidebar"),
+    ("sidebar-view:", "sidebarRail"), ("button:sidebar/more", "sidebarRail"), ("button:sidebar/settings", "sidebarRail"),
+    ("button:sidebar/", "sidebar"), ("button:search/", "sidebar"),
     ("debug-tab:", "rightPane"), ("debug-row:", "rightPane"),
     ("panel-tab:", "bottomPanel"), ("button:panel/", "bottomPanel"), ("button:close-panel-tab/", "bottomPanel"),
 )
