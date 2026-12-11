@@ -871,6 +871,65 @@ void TestWorkspaceShellMergeHorizontalNavigationInvalidatesResultPane() {
   Expect(!incoming_pane, "merge horizontal navigation should avoid repainting the incoming pane");
 }
 
+void TestWorkspaceShellMergeNextSkipsResolvedConflicts() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path base = root / "base.txt";
+  const std::filesystem::path incoming = root / "incoming.txt";
+  const std::filesystem::path current = root / "current.txt";
+  const std::filesystem::path output = root / "output.txt";
+  WriteFile(base, "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\n");
+  WriteFile(incoming, "line 1\nincoming 2\nline 3\nincoming 4\nline 5\nincoming 6\nline 7\n");
+  WriteFile(current, "line 1\ncurrent 2\nline 3\ncurrent 4\nline 5\ncurrent 6\nline 7\n");
+  WriteFile(output,
+            "line 1\n"
+            "<<<<<<< ours\ncurrent 2\n=======\nincoming 2\n>>>>>>> theirs\n"
+            "line 3\n"
+            "<<<<<<< ours\ncurrent 4\n=======\nincoming 4\n>>>>>>> theirs\n"
+            "line 5\n"
+            "<<<<<<< ours\ncurrent 6\n=======\nincoming 6\n>>>>>>> theirs\n"
+            "line 7\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, base, incoming, current, output),
+         "the three-conflict merge opens");
+  auto& merge = WorkspaceShellTestAccess::ActiveMerge(shell);
+  Expect(merge.conflicts.size() == 3, "the fixture has three conflicts");
+  if (merge.conflicts.size() != 3) {
+    return;
+  }
+  const auto step = [&](int delta) {
+    WorkspaceShellTestAccess::MoveMergeSelection(shell, delta);
+    return merge.selected_hunk;
+  };
+
+  merge.selected_hunk = 1;
+  WorkspaceShellTestAccess::ApplyMergeChoice(shell, MergeChoice::Incoming);
+  Expect(!merge.conflicts[0].resolved && merge.conflicts[1].resolved && !merge.conflicts[2].resolved,
+         "conflicts 1 and 3 of 3 are unresolved");
+
+  merge.selected_hunk = 0;
+  Expect(step(1) == 2, "Next skips the resolved conflict");
+  Expect(step(1) == 0, "Next again wraps to the first unresolved conflict");
+  Expect(step(-1) == 2, "Previous wraps back to the last unresolved conflict");
+  Expect(step(-1) == 0, "and skips the resolved conflict on the way back");
+
+  merge.selected_hunk = 1;
+  Expect(step(1) == 2, "from a resolved conflict Next takes the nearest unresolved one");
+
+  merge.selected_hunk = 0;
+  WorkspaceShellTestAccess::ApplyMergeChoice(shell, MergeChoice::Incoming);
+  Expect(step(1) == 2 && step(1) == 2, "the one conflict left keeps the selection");
+
+  WorkspaceShellTestAccess::ApplyMergeChoice(shell, MergeChoice::Incoming);
+  Expect(merge.conflicts[0].resolved && merge.conflicts[1].resolved && merge.conflicts[2].resolved,
+         "every conflict is resolved");
+  merge.selected_hunk = 0;
+  Expect(step(1) == 1, "with none left Next walks every conflict");
+  Expect(step(1) == 2 && step(-1) == 1, "in both directions");
+}
+
 void TestWorkspaceShellMoveMergeSelectionInvalidatesConflictBand() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -4661,6 +4720,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMergeBlameInvalidationRepaintsTheResultPane);
   AddTest(tests, "WorkspaceShell/MergeHorizontalNavigationInvalidatesResultPane",
           TestWorkspaceShellMergeHorizontalNavigationInvalidatesResultPane);
+  AddTest(tests, "WorkspaceShell/MergeNextSkipsResolvedConflicts",
+          TestWorkspaceShellMergeNextSkipsResolvedConflicts);
   AddTest(tests, "WorkspaceShell/MoveMergeSelectionInvalidatesConflictBand",
           TestWorkspaceShellMoveMergeSelectionInvalidatesConflictBand);
   AddTest(tests, "WorkspaceShell/SessionSaveOmitsOverBudgetDirtySnapshot",

@@ -462,6 +462,51 @@ std::string LinesWhere(int count, const std::function<bool(int)>& changed) {
   return text;
 }
 
+struct ThreeChangeReview {
+  ThreeChangeReview()
+      : scene(Lines(60), LinesWhere(60, [](int line) { return line == 5 || line == 30 || line == 55; })) {
+    Expect(scene.Tab().model.hunks.size() == 3, "the review has three changes");
+    Expect(Selected() == 0, "and opens on the first");
+  }
+
+  int Selected() { return workspace::CompareTabSelectedHunkIndex(scene.Tab()); }
+
+  int Next() {
+    scene.Click("compare/next-change", "Next Change");
+    return Selected();
+  }
+
+  int Previous() {
+    scene.Click("compare/previous-change", "Previous Change");
+    return Selected();
+  }
+
+  ReviewScene scene;
+};
+
+void TestNextSkipsReviewedChanges() {
+  ThreeChangeReview review;
+  Expect(review.Next() == 1, "with nothing reviewed Next takes the second change");
+  review.scene.Click("compare/hunk-1/toggle-reviewed", "marking the second change reviewed");
+  Expect(workspace::CompareHunkReviewStatus(review.scene.Tab(), 1) == BranchReviewMarkerStatus::Reviewed,
+         "the second change is reviewed");
+
+  Expect(review.Previous() == 0, "Previous goes to the first change");
+  Expect(review.Next() == 2, "Next skips the reviewed change");
+  Expect(review.Next() == 0, "Next wraps to the first change that is not reviewed");
+  Expect(review.Previous() == 2, "Previous wraps back to the last");
+  Expect(review.Previous() == 0, "and skips the reviewed change on the way back");
+}
+
+void TestNextWalksEveryChangeOnceAllAreReviewed() {
+  ThreeChangeReview review;
+  review.scene.Click("compare/file-reviewed", "Mark File Reviewed");
+  Expect(workspace::CompareFileFullyReviewed(review.scene.Tab()), "every change is reviewed");
+  Expect(review.Next() == 1, "Next selects the second change");
+  Expect(review.Next() == 2, "then the third");
+  Expect(review.Previous() == 1, "and Previous goes back one");
+}
+
 void TestALongChangeKeepsItsButtonsOnScreen() {
   ReviewScene scene(Lines(300), LinesWhere(300, [](int line) { return line >= 5 && line <= 250; }));
   const std::optional<SDL_FRect> first = scene.Button("compare/hunk-0/toggle-reviewed");
@@ -621,6 +666,9 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewControls/CommentPromptPinsItsChange", TestCommentPromptPinsItsChange);
   AddTest(tests, "ReviewControls/HeaderStepsChangesAndMarksTheFile", TestHeaderStepsChangesAndMarksTheFile);
   AddTest(tests, "ReviewControls/AStagingDiffStepsButTakesNoMarks", TestAStagingDiffStepsButTakesNoMarks);
+  AddTest(tests, "ReviewControls/NextSkipsReviewedChanges", TestNextSkipsReviewedChanges);
+  AddTest(tests, "ReviewControls/NextWalksEveryChangeOnceAllAreReviewed",
+          TestNextWalksEveryChangeOnceAllAreReviewed);
   AddTest(tests, "ReviewControls/ALongChangeKeepsItsButtonsOnScreen", TestALongChangeKeepsItsButtonsOnScreen);
   AddTest(tests, "ReviewControls/ScrollingMovesTheHoveredChange", TestScrollingMovesTheHoveredChange);
   AddTest(tests, "ReviewControls/ACommentOutlivesItsChange", TestACommentOutlivesItsChange);

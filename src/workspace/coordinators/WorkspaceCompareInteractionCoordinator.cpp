@@ -19,6 +19,7 @@
 #include "project/GitCompareService.h"
 #include "project/PatchGenerator.h"
 #include "workspace/git/CompareTabReview.h"
+#include "workspace/render/CompareReviewControls.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/SelectionMovement.h"
 #include "workspace/WorkspaceTextSearch.h"
@@ -55,6 +56,52 @@ GitPickerItem MakeBranchPickerItem(const project::GitBranchReference& branch) {
   item.secondary_label = "branch";
   item.search_text = ToLower(item.primary_label + " " + item.secondary_label + " " + item.ref);
   return item;
+}
+
+std::optional<std::size_t> NearestUnresolvedMergeConflict(const MergeTabState& merge_tab, int delta) {
+  return NearestWantedIndexWrapping(merge_tab.conflicts.size(), static_cast<long long>(merge_tab.selected_hunk),
+                                    delta, [&merge_tab](std::size_t index) {
+                                      return merge_tab.conflicts[index].valid && !merge_tab.conflicts[index].resolved;
+                                    });
+}
+
+int CompareHunkStepAnchor(const CompareTabState& compare_tab, int delta) {
+  const std::vector<compare::CompareHunk>& hunks = compare_tab.model.hunks;
+  const int hunk_count = static_cast<int>(hunks.size());
+  if (const int selected_hunk = CompareTabSelectedHunkIndex(compare_tab); selected_hunk >= 0) {
+    for (int i = 0; i < hunk_count; ++i) {
+      if (hunks[static_cast<std::size_t>(i)].index == selected_hunk) {
+        return i;
+      }
+    }
+  }
+  const auto model_row = static_cast<int>(CompareTabSelectedModelRow(compare_tab));
+  if (delta > 0) {
+    for (int i = 0; i < hunk_count; ++i) {
+      if (hunks[static_cast<std::size_t>(i)].start_row > model_row) {
+        return i - 1;
+      }
+    }
+    return hunk_count - 1;
+  }
+  for (int i = hunk_count - 1; i >= 0; --i) {
+    if (hunks[static_cast<std::size_t>(i)].start_row < model_row) {
+      return i + 1;
+    }
+  }
+  return 0;
+}
+
+std::optional<std::size_t> NearestUnreviewedCompareHunk(const CompareTabState& compare_tab, int anchor, int delta) {
+  if (!CompareTabTakesReviewMarks(compare_tab)) {
+    return std::nullopt;
+  }
+  return NearestWantedIndexWrapping(compare_tab.model.hunks.size(), anchor, delta,
+                                    [&compare_tab](std::size_t position) {
+                                      return CompareHunkReviewStatus(compare_tab,
+                                                                     compare_tab.model.hunks[position].index) !=
+                                             compare::BranchReviewMarkerStatus::Reviewed;
+                                    });
 }
 
 }
@@ -317,48 +364,22 @@ void CompareInteractionCoordinator::MoveCompareSelection(int delta) {
 
 void CompareInteractionCoordinator::JumpCompareHunk(int delta) {
   CompareTabState* compare_tab = operations_.active_compare_tab();
-  if (compare_tab == nullptr || compare_tab->model.hunks.empty()) {
+  if (compare_tab == nullptr || compare_tab->model.hunks.empty() || delta == 0) {
     return;
   }
 
   const int hunk_count = static_cast<int>(compare_tab->model.hunks.size());
-  int target_hunk = -1;
-  if (const int selected_hunk = CompareTabSelectedHunkIndex(*compare_tab); selected_hunk >= 0) {
-    for (int i = 0; i < hunk_count; ++i) {
-      if (compare_tab->model.hunks[static_cast<std::size_t>(i)].index == selected_hunk) {
-        target_hunk = std::clamp(i + delta, 0, hunk_count - 1);
-        break;
-      }
-    }
-  }
-  if (target_hunk < 0) {
-    const auto model_row = static_cast<int>(CompareTabSelectedModelRow(*compare_tab));
-    target_hunk = delta > 0 ? hunk_count - 1 : 0;
-    if (delta > 0) {
-      for (int i = 0; i < hunk_count; ++i) {
-        if (compare_tab->model.hunks[static_cast<std::size_t>(i)].start_row > model_row) {
-          target_hunk = i;
-          break;
-        }
-      }
-    } else {
-      for (int i = hunk_count - 1; i >= 0; --i) {
-        if (compare_tab->model.hunks[static_cast<std::size_t>(i)].start_row < model_row) {
-          target_hunk = i;
-          break;
-        }
-      }
-    }
-  }
-  const int hunk_index = compare_tab->model.hunks[static_cast<std::size_t>(target_hunk)].index;
+  const int anchor = CompareHunkStepAnchor(*compare_tab, delta);
+  const std::optional<std::size_t> unreviewed = NearestUnreviewedCompareHunk(*compare_tab, anchor, delta);
+  const std::size_t target_hunk =
+      unreviewed.value_or(static_cast<std::size_t>(std::clamp(anchor + delta, 0, hunk_count - 1)));
+  const int hunk_index = compare_tab->model.hunks[target_hunk].index;
   if (const auto presentation_row = CompareTabPresentationRowForHunk(*compare_tab, hunk_index);
       presentation_row.has_value()) {
     compare_tab->selected_row = *presentation_row;
   } else {
     compare_tab->selected_row = compare::ComparePresentationRowForModelRow(
-        compare_tab->presentation,
-        static_cast<std::size_t>(
-            compare_tab->model.hunks[static_cast<std::size_t>(target_hunk)].start_row));
+        compare_tab->presentation, static_cast<std::size_t>(compare_tab->model.hunks[target_hunk].start_row));
   }
   SyncCompareCaretToSelectedRow(*compare_tab);
   operations_.reveal_active_compare_selection();
@@ -505,7 +526,10 @@ void CompareInteractionCoordinator::MoveMergeSelection(int delta) {
     return;
   }
 
-  if (!MoveSelectionIndex(merge_tab->conflicts.size(), &merge_tab->selected_hunk, delta)) {
+  if (const std::optional<std::size_t> unresolved = NearestUnresolvedMergeConflict(*merge_tab, delta);
+      unresolved.has_value()) {
+    merge_tab->selected_hunk = *unresolved;
+  } else if (!MoveSelectionIndex(merge_tab->conflicts.size(), &merge_tab->selected_hunk, delta)) {
     return;
   }
   operations_.reveal_active_merge_selection();
@@ -588,15 +612,11 @@ void CompareInteractionCoordinator::JumpNextUnresolvedMergeConflict() {
   if (merge_tab == nullptr || merge_tab->conflicts.empty()) {
     return;
   }
-  const std::size_t start = merge_tab->selected_hunk;
-  for (std::size_t offset = 1; offset <= merge_tab->conflicts.size(); ++offset) {
-    const std::size_t index = (start + offset) % merge_tab->conflicts.size();
-    if (merge_tab->conflicts[index].valid && !merge_tab->conflicts[index].resolved) {
-      merge_tab->selected_hunk = index;
-      operations_.reveal_active_merge_selection();
-      operations_.request_frame();
-      return;
-    }
+  if (const std::optional<std::size_t> unresolved = NearestUnresolvedMergeConflict(*merge_tab, 1);
+      unresolved.has_value()) {
+    merge_tab->selected_hunk = *unresolved;
+    operations_.reveal_active_merge_selection();
+    operations_.request_frame();
   }
 }
 
