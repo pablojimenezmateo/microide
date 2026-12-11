@@ -737,7 +737,7 @@ SDL_FRect ComputeEditorBannerStripRect(const SDL_FRect& editor_surface) {
 
 EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
                                                         std::span<const EditorBannerButton> buttons) {
-  constexpr float kButtonHeight = 20.0f;
+  constexpr float kButtonHeight = ui::kControlHeight;
   constexpr float kButtonGap = ui::kGapM;
   constexpr float kEdgePad = ui::kGapL;
   constexpr float kDismissSize = 18.0f;
