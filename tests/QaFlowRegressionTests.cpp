@@ -3705,6 +3705,27 @@ void TestTheHoverCardFollowsARepublishedDiagnosticUnderAStillPointer() {
          "the card follows the diagnostic republished under a still pointer");
 }
 
+void TestTheUiQueryNamesOnlyTheStatusSegmentsThatShow() {
+  FlowFixture fixture("plain.txt", "plain\n");
+  const auto names_shown = [&](const std::string& what, std::initializer_list<std::string_view> shown,
+                               std::initializer_list<std::string_view> hidden) {
+    for (const std::string_view name : shown) {
+      Expect(fixture.ElementRect(name).has_value(), what + ": the ui query names " + std::string(name));
+    }
+    for (const std::string_view name : hidden) {
+      Expect(!fixture.ElementRect(name).has_value(), what + ": the ui query omits " + std::string(name));
+    }
+  };
+  names_shown("an LF UTF-8 file outside git", {"status:line-column", "status:language"},
+              {"status:line-ending", "status:encoding", "status:branch", "status:problems", "status:lsp",
+               "status:project"});
+  WriteFile(fixture.root / "crlf.txt", "one\r\ntwo\r\n");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "crlf.txt");
+  fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+  names_shown("a CRLF file", {"status:line-column", "status:language", "status:line-ending"},
+              {"status:encoding", "status:branch"});
+}
+
 void TestADiagnosticInAnotherFileRepaintsNoEditorPane() {
   std::string text;
   for (int i = 0; i < 200; ++i) {
@@ -11412,6 +11433,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AnOpenMenusRowsRepaintWhatChanged", TestAnOpenMenusRowsRepaintWhatChanged);
   AddTest(tests, "QaFlowRegression/AnOpenMenusRowsRepaintAtFractionalScales",
           TestAnOpenMenusRowsRepaintAtFractionalScales);
+  AddTest(tests, "QaFlowRegression/TheUiQueryNamesOnlyTheStatusSegmentsThatShow",
+          TestTheUiQueryNamesOnlyTheStatusSegmentsThatShow);
   AddTest(tests, "QaFlowRegression/ATrackedLspRequestRepaintsItsRibbonItemNotTheWindow",
           TestATrackedLspRequestRepaintsItsRibbonItemNotTheWindow);
   AddTest(tests, "QaFlowRegression/AnUnchangedCompareRowReadsTheLeftTokensUntilTheRightWalkHasIt",
