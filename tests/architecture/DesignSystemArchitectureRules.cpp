@@ -731,6 +731,18 @@ void RunHeaderToolbarRuleFixtures() {
 
 }
 
+const std::vector<NamedRule>& DesignSystemArchitectureRuleList() {
+  static const std::vector<NamedRule> rules = {
+      {"CheckChromeSizeConstantsRatchetDown", CheckChromeSizeConstantsRatchetDown},
+      {"CheckChromeColorLiteralsRatchetDown", CheckChromeColorLiteralsRatchetDown},
+      {"CheckBorderedButtonsRatchetDown", CheckBorderedButtonsRatchetDown},
+      {"CheckEmptyRowsGoThroughEmptyStateRow", CheckEmptyRowsGoThroughEmptyStateRow},
+      {"CheckMarksAreDrawnNotTyped", CheckMarksAreDrawnNotTyped},
+      {"CheckHeaderActionsUseToolbarLayout", CheckHeaderActionsUseToolbarLayout},
+  };
+  return rules;
+}
+
 void RunDesignSystemRuleFixtures() {
   RunSizeRuleFixtures();
   RunColorRuleFixtures();

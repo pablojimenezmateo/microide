@@ -1,6 +1,5 @@
 #include "architecture/WorkspaceArchitectureRules.h"
 
-#include "architecture/DesignSystemArchitectureRules.h"
 #include "architecture/WorkspaceCoordinatorArchitectureRules.h"
 #include "architecture/WorkspaceFileSizeArchitectureRules.h"
 #include "architecture/WorkspaceServiceArchitectureRules.h"
@@ -64,12 +63,6 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckRedrawHooksAreRequestFrame", CheckRedrawHooksAreRequestFrame},
       {"CheckFactoryHooksDoNotForwardToServices", CheckFactoryHooksDoNotForwardToServices},
       {"CheckWorkspaceGitCallsRatchetDown", CheckWorkspaceGitCallsRatchetDown},
-      {"CheckChromeSizeConstantsRatchetDown", CheckChromeSizeConstantsRatchetDown},
-      {"CheckChromeColorLiteralsRatchetDown", CheckChromeColorLiteralsRatchetDown},
-      {"CheckBorderedButtonsRatchetDown", CheckBorderedButtonsRatchetDown},
-      {"CheckEmptyRowsGoThroughEmptyStateRow", CheckEmptyRowsGoThroughEmptyStateRow},
-      {"CheckMarksAreDrawnNotTyped", CheckMarksAreDrawnNotTyped},
-      {"CheckHeaderActionsUseToolbarLayout", CheckHeaderActionsUseToolbarLayout},
       {"CheckRenderTuDoesNotMaterializeStrings", CheckRenderTuDoesNotMaterializeStrings},
       {"CheckRenderTuDoesNotCallToStringOrFormat", CheckRenderTuDoesNotCallToStringOrFormat},
       {"CheckTextViewportNoFullDocCopy", CheckTextViewportNoFullDocCopy},

@@ -3,6 +3,7 @@
 #include "architecture/ArchitectureFileScanner.h"
 #include "architecture/ArchitectureRuleFixtures.h"
 #include "architecture/ArchitectureRuleHelpers.h"
+#include "architecture/DesignSystemArchitectureRules.h"
 #include "architecture/KernelArchitectureRules.h"
 #include "architecture/PluginArchitectureRules.h"
 #include "architecture/TerminalArchitectureRules.h"
@@ -402,6 +403,7 @@ void TestArchitectureInvariantTargetedScannerFixtures() {
 void RegisterArchitectureInvariantsTests(std::vector<TestCase>& tests) {
   const std::pair<std::string_view, const std::vector<architecture::NamedRule>&> groups[] = {
       {"Workspace", architecture::WorkspaceArchitectureRuleList()},
+      {"DesignSystem", architecture::DesignSystemArchitectureRuleList()},
       {"Plugin", architecture::PluginArchitectureRuleList()},
       {"Terminal", architecture::TerminalArchitectureRuleList()},
       {"Kernel", architecture::KernelArchitectureRuleList()},
