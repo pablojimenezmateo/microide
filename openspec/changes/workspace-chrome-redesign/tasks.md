@@ -86,14 +86,14 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 
 ## 5. Debug pane sections
 
-- [ ] 5.1 Stacked sections:
+- [x] 5.1 Stacked sections:
   - Call Stack takes its rows' height up to 30 %;
   - Variables takes the rest;
   - Watch and Breakpoints start collapsed with counts;
   - collapse state persists per project.
 
   The existing `DebugPaneMode` painters become section bodies. Verify with layout tests and a paused-session shell test that the stack and the variables show together.
-- [ ] 5.2 The step toolbar goes into the pane header while the pane is open, with the paused reason from the DAP `stopped` event on the line under it; it floats in the focused editor pane only while the pane is closed. Update `CheckTabSurfacesLayOutInTheFocusedPane` and `dev-docs/project/architecture-invariants.md`. Verify with both scenarios in tests and the `qa` lane.
+- [x] 5.2 The step toolbar goes into the pane header while the pane is open, with the paused reason from the DAP `stopped` event on the line under it; it floats in the focused editor pane only while the pane is closed. Update `CheckTabSurfacesLayOutInTheFocusedPane` and `dev-docs/project/architecture-invariants.md`. Verify with both scenarios in tests and the `qa` lane.
 - [ ] 5.3 Watch eye and Breakpoints octagon glyphs replace `DrawSearchGlyph` and the 2 px dot. Verify with a paint test.
 
 ## 6. Merge header and review header
