@@ -898,6 +898,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/SidebarListPaint.cpp
   src/workspace/render/TreeSidebarPaint.cpp
   src/workspace/render/SidebarRailPaint.cpp
+  src/workspace/render/SidebarDockPaint.cpp
   src/workspace/render/ToolbarPaint.cpp
   src/workspace/render/MenuPopupPaint.cpp
   src/workspace/render/BottomPanelTerminalGridPaint.cpp

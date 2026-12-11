@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 
+#include "plugin/PluginHost.h"
 #include "editor/BracketScanner.h"
 #include <string>
 #include <utility>
@@ -759,6 +760,17 @@ struct PreparedFrameState {
     std::optional<PanelScrollbarPaint> scrollbar;
   };
   SidebarListPaint sidebar_list;
+  struct SidebarDockPaint {
+    bool visible = false;
+    SDL_FRect line{};
+    bool expanded = false;
+    bool attention = false;
+    bool line_hovered = false;
+    std::string folded_text;
+    std::shared_ptr<const std::vector<plugin::PluginHost::SidebarItem>> rows;
+    SidebarListPaint roster;
+  };
+  SidebarDockPaint sidebar_dock;
   struct SearchSidebarPaint {
     bool visible = false;
     std::array<SearchSidebarFieldPaint, 4> fields{};

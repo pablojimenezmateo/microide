@@ -1,3 +1,6 @@
+#include "workspace/actions/WorkspaceActionCoordinator.h"
+#include "workspace/services/AgentStatusService.h"
+#include "workspace/render/SidebarDockPaint.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/SidebarMetrics.h"
@@ -198,6 +201,48 @@ PanelHeader WorkspaceShell::SidebarPanelHeader(const WorkspaceLayout& layout) co
     return PanelHeader{};
   }
   return LayOutPanelHeader(ActiveSidebarMode(), layout.sidebar, state.directory_tree.CanCollapseAll());
+}
+
+std::optional<SDL_FRect> WorkspaceShell::SidebarDockControlAt(const WorkspaceLayout& layout, float x, float y) const {
+  if (!Contains(layout.sidebar_dock, x, y)) {
+    return std::nullopt;
+  }
+  if (const SDL_FRect line = SidebarDockLineRect(layout.sidebar_dock); Contains(line, x, y)) {
+    return line;
+  }
+  const LiveDockState& dock = context_.live_dock;
+  if (!LiveDockService::Expanded(context_) || dock.rows == nullptr) {
+    return std::nullopt;
+  }
+  const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, dock.rows->size(), dock.scroll_row);
+  const std::optional<std::size_t> index = ScrollableListItemAt(list, x, y, dock.rows->size());
+  return index.has_value() ? std::optional<SDL_FRect>(ScrollableListItemRect(list, *index)) : std::nullopt;
+}
+
+bool WorkspaceShell::ClickSidebarDock(const WorkspaceLayout& layout, float x, float y) {
+  if (Contains(SidebarDockLineRect(layout.sidebar_dock), x, y)) {
+    return ActionCoordinator(MakeActionContext()).Execute(ActionId::DockToggle, {}, ActionSource::Shortcut);
+  }
+  const LiveDockState& dock = context_.live_dock;
+  if (!LiveDockService::Expanded(context_) || dock.rows == nullptr) {
+    return true;
+  }
+  const std::shared_ptr<const std::vector<plugin::PluginHost::SidebarItem>> rows = dock.rows;
+  const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, rows->size(), dock.scroll_row);
+  const std::optional<std::size_t> index = ScrollableListItemAt(list, x, y, rows->size());
+  if (!index.has_value()) {
+    return true;
+  }
+  const plugin::PluginHost::SidebarItem& item = (*rows)[*index];
+  if (item.collapsible) {
+    AgentStatusService(context_).ToggleGroup(item.id);
+    LiveDockService(context_).Invalidate();
+    RequestPreparedFrame();
+    return true;
+  }
+  const std::string_view target = AgentStatusService::RowTarget(item.id);
+  return target.empty() ||
+         ActionCoordinator(MakeActionContext()).Execute(ActionId::AgentsFocus, {std::string(target)}, ActionSource::Shortcut);
 }
 
 SidebarRailLayout WorkspaceShell::SidebarRail(const WorkspaceLayout& layout) const {

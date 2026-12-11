@@ -1,3 +1,5 @@
+#include "workspace/services/LiveDockService.h"
+#include "workspace/render/SidebarDockPaint.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -378,6 +380,20 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     } else {
       AddControlUiElement(out, kSidebarView, item.view_id, item.rect, std::string(item.label));
       out.back().active = item.view_id == state.sidebar.view_id;
+    }
+  }
+  if (UiRectHasArea(layout.sidebar_dock)) {
+    const LiveDockState& dock = context_.live_dock;
+    AddControlUiElement(out, kButton, "dock/line", SidebarDockLineRect(layout.sidebar_dock), dock.folded_text);
+    out.back().active = LiveDockService::Expanded(context_);
+    if (out.back().active && dock.rows != nullptr) {
+      const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, dock.rows->size(), dock.scroll_row);
+      const auto [first, end] = ScrollableListVisibleItems(list, dock.rows->size());
+      for (std::size_t index = first; index < end; ++index) {
+        const plugin::PluginHost::SidebarItem& item = (*dock.rows)[index];
+        AddControlUiElement(out, kRow, "dock/" + (item.label.empty() ? "#" + std::to_string(index) : item.label),
+                            ScrollableListItemRect(list, index), item.label);
+      }
     }
   }
   if (!UiRectHasArea(layout.sidebar)) {

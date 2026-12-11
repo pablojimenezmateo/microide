@@ -25,6 +25,7 @@ class LiveDockService {
   static float RequestedHeight(const WorkspaceContext& context);
 
   bool Refresh();
+  void Invalidate();
   bool SetExpanded(bool expanded);
   bool Toggle() { return SetExpanded(!Expanded(context_)); }
 

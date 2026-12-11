@@ -22,6 +22,7 @@
 #include "workspace/render/SearchSidebarPaint.h"
 #include "workspace/render/SettingsCardPaint.h"
 #include "workspace/render/TabStripPaint.h"
+#include "workspace/render/SidebarDockPaint.h"
 #include "workspace/render/SidebarRailPaint.h"
 #include "workspace/SidebarMetrics.h"
 #include "workspace/render/TreeSidebarPaint.h"
@@ -407,6 +408,7 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
     region(PaintPass::Editor, layout.editor_surface, shown(layout.editor_surface));
     region(PaintPass::Sidebar, layout.sidebar, shown(layout.sidebar));
     extents[PaintPass::Sidebar].Add(layout.sidebar_rail);
+    extents[PaintPass::Sidebar].Add(layout.sidebar_dock);
     region(PaintPass::RightPane, layout.right_pane, shown(layout.right_pane));
     region(PaintPass::BottomPanel, layout.bottom_panel, shown(layout.bottom_panel));
     region(PaintPass::WindowChrome, layout.menu_bar, true);
@@ -620,7 +622,7 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
     style = MixRowKey(style, scale_bits);
     chrome_unit(MakeRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)), style, ChromePainter::Always);
   }
-  for (const SDL_FRect& region : {layout.sidebar_rail, layout.sidebar, layout.bottom_panel, layout.editor_surface, layout.right_pane,
+  for (const SDL_FRect& region : {layout.sidebar_rail, layout.sidebar, layout.sidebar_dock, layout.bottom_panel, layout.editor_surface, layout.right_pane,
                                   layout.status_bar, layout.tab_strip}) {
     chrome_unit(region, 0, ChromePainter::Always);
   }
@@ -632,7 +634,8 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
         .sidebar_divider_lit = context_.interaction_state.drag_target == DragTarget::SidebarDivider,
     };
     chrome_unit(shown ? std::optional<SDL_FRect>(MakeRect(layout.sidebar.x + layout.sidebar.w, layout.sidebar.y,
-                                                          kWorkspaceDividerThickness, layout.sidebar.h))
+                                                          kWorkspaceDividerThickness,
+                                                          layout.sidebar.h + layout.sidebar_dock.h))
                       : std::nullopt,
                 frame_state_.frame_base.sidebar_divider_lit ? 1u : 2u, ChromePainter::Always);
   }
@@ -2302,6 +2305,21 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
           .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
           .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
       });
+  const LiveDockState& dock = context_.live_dock;
+  PrepareSidebarDockFrame(frame_state_,
+                          SidebarDockInputs{
+                              .renderer = renderer,
+                              .dock = sidebar_vm.visible ? layout.sidebar_dock : SDL_FRect{},
+                              .expanded = LiveDockService::Expanded(context_),
+                              .attention = dock.attention,
+                              .folded_text = dock.folded_text,
+                              .rows = dock.rows,
+                              .scroll_row = dock.scroll_row,
+                              .theme = &theme_,
+                              .text_renderer = &text_renderer_,
+                              .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
+                              .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
+                          });
   PrepareTreeSidebarSurface(pass);
   PrepareSidebarListSurface(pass);
   PrepareSearchSidebarSurface(pass);
@@ -2925,9 +2943,10 @@ void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayo
   if (frame_state_.frame_base.sidebar_visible) {
     DrawFilledRect(renderer, layout.sidebar_rail, theme_.chrome_background);
     DrawFilledRect(renderer, layout.sidebar, theme_.surface_background);
+    DrawFilledRect(renderer, layout.sidebar_dock, theme_.surface_background);
     DrawFilledRect(renderer,
                    MakeRect(layout.sidebar.x + layout.sidebar.w, layout.sidebar.y,
-                            kWorkspaceDividerThickness, layout.sidebar.h),
+                            kWorkspaceDividerThickness, layout.sidebar.h + layout.sidebar_dock.h),
                    frame_state_.frame_base.sidebar_divider_lit ? theme_.accent : theme_.border);
     const SDL_FRect sidebar_header = MakeRect(layout.sidebar.x, layout.sidebar.y, layout.sidebar.w,
                                               kWorkspaceHeaderHeight);

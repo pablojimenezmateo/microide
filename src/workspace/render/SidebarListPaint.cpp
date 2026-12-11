@@ -18,7 +18,22 @@ namespace {
 
 constexpr float kRowTextRightPadding = 6.0f;
 
-std::optional<SDL_Color> StatusColor(const render::Theme& theme, SidebarRowStatus status) {
+SDL_Color MeterFillColor(const render::Theme& theme, SidebarRowMeter::Level level) {
+  switch (level) {
+    case SidebarRowMeter::Level::Normal:
+      return theme.diff_added;
+    case SidebarRowMeter::Level::High:
+      return theme.diagnostic_warning;
+    case SidebarRowMeter::Level::Critical:
+      return theme.diagnostic_error;
+  }
+  return theme.diff_added;
+}
+
+
+}
+
+std::optional<SDL_Color> SidebarRowStatusColor(const render::Theme& theme, SidebarRowStatus status) {
   switch (status) {
     case SidebarRowStatus::None:
       return std::nullopt;
@@ -36,19 +51,7 @@ std::optional<SDL_Color> StatusColor(const render::Theme& theme, SidebarRowStatu
   return std::nullopt;
 }
 
-SDL_Color MeterFillColor(const render::Theme& theme, SidebarRowMeter::Level level) {
-  switch (level) {
-    case SidebarRowMeter::Level::Normal:
-      return theme.diff_added;
-    case SidebarRowMeter::Level::High:
-      return theme.diagnostic_warning;
-    case SidebarRowMeter::Level::Critical:
-      return theme.diagnostic_error;
-  }
-  return theme.diff_added;
-}
-
-void DrawStatusMark(SDL_Renderer* renderer, const SDL_FRect& row, float slot_x, SDL_Color color, bool hollow) {
+void DrawSidebarRowStatusMark(SDL_Renderer* renderer, const SDL_FRect& row, float slot_x, SDL_Color color, bool hollow) {
   constexpr float kMark = 7.0f;
   const SDL_FRect mark{std::floor(slot_x + (kWorkspaceSidebarTreeChevronSlotWidth - kMark) * 0.5f),
                        std::floor(row.y + (row.h - kMark) * 0.5f), kMark, kMark};
@@ -57,8 +60,6 @@ void DrawStatusMark(SDL_Renderer* renderer, const SDL_FRect& row, float slot_x, 
   } else {
     FillRect(renderer, mark, color);
   }
-}
-
 }
 
 SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item) {
@@ -133,15 +134,14 @@ SDL_FRect SidebarPlaceholderBox(const SDL_FRect& sidebar, const ScrollableListLa
                   std::max(0.0f, list.list_rect.y + list.list_rect.h - top));
 }
 
-void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs& inputs) {
-  PreparedFrameState::SidebarListPaint& list = frame.sidebar_list;
+void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::vector<DerivedDamage::Unit>& units,
+                             const SidebarListInputs& inputs) {
   list.visible = false;
   list.rows.clear();
   list.lines.clear();
   list.text.clear();
   list.placeholder_length = 0;
   list.scrollbar.reset();
-  std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::SidebarList);
   if (inputs.visible) {
     list.visible = true;
     const render::Theme& theme = *inputs.theme;
@@ -250,12 +250,20 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, painted.rect), .fingerprint = key});
     }
   }
+}
+
+void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs& inputs) {
+  PrepareSidebarListPaint(frame.sidebar_list, frame.derived_damage.Begin(DerivedSurface::SidebarList), inputs);
   frame.derived_damage.Commit(DerivedSurface::SidebarList, inputs.damage);
 }
 
 void PaintSidebarList(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
                       const render::TextRenderer& text_renderer) {
-  const PreparedFrameState::SidebarListPaint& list = frame.sidebar_list;
+  PaintSidebarListRows(renderer, frame.sidebar_list, theme, text_renderer);
+}
+
+void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::SidebarListPaint& list,
+                          const render::Theme& theme, const render::TextRenderer& text_renderer) {
   if (!list.visible) {
     return;
   }
@@ -267,8 +275,8 @@ void PaintSidebarList(SDL_Renderer* renderer, const PreparedFrameState& frame, c
     const auto draw_marks = [&](const SDL_FRect& lead) {
       if (row.chevron) {
         DrawChevron(renderer, row.tree_x, lead.y + lead.h * 0.5f, !row.collapsed, theme.text_muted);
-      } else if (const std::optional<SDL_Color> color = StatusColor(theme, row.status); color.has_value()) {
-        DrawStatusMark(renderer, lead, row.tree_x, row.dimmed ? theme.text_disabled : *color,
+      } else if (const std::optional<SDL_Color> color = SidebarRowStatusColor(theme, row.status); color.has_value()) {
+        DrawSidebarRowStatusMark(renderer, lead, row.tree_x, row.dimmed ? theme.text_disabled : *color,
                        row.status == SidebarRowStatus::Idle || row.dimmed);
       }
       if (constexpr int kCorner = 6; row.remote_state.has_value() && lead.h >= kCorner && lead.w >= kCorner) {

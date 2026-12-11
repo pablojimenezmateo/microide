@@ -76,6 +76,12 @@ bool ChromeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     return true;
   }
 
+  if (event.button.button == SDL_BUTTON_LEFT && state_.sidebar.visible &&
+      Contains(layout.sidebar_dock, event.button.x, event.button.y)) {
+    (void)operations_.click_sidebar_dock(layout, event.button.x, event.button.y);
+    return true;
+  }
+
   if (HandleOverlayButtonDown(event, layout)) {
     return true;
   }
@@ -546,6 +552,8 @@ ChromeMouseCoordinator& WorkspaceShell::MakeChromeMouseCoordinator() {
       },
       ChromeMouseCoordinator::Operations{
           .sidebar_rail = [this](const WorkspaceLayout& layout) { return SidebarRail(layout); },
+          .click_sidebar_dock = [this](const WorkspaceLayout& layout, float x,
+                                       float y) { return ClickSidebarDock(layout, x, y); },
           .open_settings =
               [this]() {
                 ActionCoordinator(MakeActionContext()).Execute(ActionId::OpenSettings, {}, ActionSource::Menu);

@@ -649,6 +649,8 @@
   void ShowTestsSidebar();
   SidebarRailLayout SidebarRail(const WorkspaceLayout& layout) const;
   PanelHeader SidebarPanelHeader(const WorkspaceLayout& layout) const;
+  std::optional<SDL_FRect> SidebarDockControlAt(const WorkspaceLayout& layout, float x, float y) const;
+  bool ClickSidebarDock(const WorkspaceLayout& layout, float x, float y);
   void RefreshProjectFiles();
   void RefreshGitSidebar();
   void ConsumeGitSidebarRefresh();

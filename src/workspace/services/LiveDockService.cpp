@@ -57,8 +57,14 @@ bool LiveDockService::Refresh() {
   dock.present = agents.records > 0 || dock.host_connected;
   dock.attention = agents.needs_you > 0;
   dock.folded_text = FoldedText(agents.needs_you, agents.working, dock.host, dock.host_connected);
-  dock.rows = agents.records > 0 ? AgentStatusService(context_).Rows() : std::vector<plugin::PluginHost::SidebarItem>{};
+  dock.rows = agents.records > 0
+                  ? std::make_shared<const std::vector<plugin::PluginHost::SidebarItem>>(AgentStatusService(context_).Rows())
+                  : nullptr;
   return true;
+}
+
+void LiveDockService::Invalidate() {
+  context_.live_dock.fingerprint = 0;
 }
 
 bool LiveDockService::Present(const WorkspaceContext& context) {
@@ -84,7 +90,8 @@ float LiveDockService::RequestedHeight(const WorkspaceContext& context) {
   if (!Expanded(context)) {
     return kFoldedHeight;
   }
-  return kFoldedHeight + static_cast<float>(context.live_dock.rows.size()) * kRowHeight;
+  const auto& rows = context.live_dock.rows;
+  return kFoldedHeight + static_cast<float>(rows != nullptr ? rows->size() : 0) * kRowHeight;
 }
 
 }

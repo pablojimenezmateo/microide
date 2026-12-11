@@ -477,6 +477,9 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverSidebar(
   if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar_rail, x, y)) {
     return SidebarRail(layout).ItemAt(x, y).has_value() ? CursorKind::Pointer : CursorKind::Default;
   }
+  if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar_dock, x, y)) {
+    return SidebarDockControlAt(layout, x, y).has_value() ? CursorKind::Pointer : CursorKind::Default;
+  }
   if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar, x, y)) {
     const SidebarMode sidebar_mode = ActiveSidebarMode();
     if (const PanelHeader header = SidebarPanelHeader(layout); Contains(header.row, x, y)) {
@@ -1198,6 +1201,14 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
     const std::optional<std::size_t> item = rail.ItemAt(x, y);
     return item.has_value() ? std::optional<SDL_FRect>(rail.items[*item].rect) : kNothingHovered;
   }
+  if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar_dock, x, y)) {
+    if (MenuSurfaceCapturingMouse()) {
+      return kNothingHovered;
+    }
+    const std::optional<SDL_FRect> control = SidebarDockControlAt(layout, x, y);
+    return control.has_value() ? control : kNothingHovered;
+  }
+
   if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar, x, y)) {
     if (!MenuSurfaceCapturingMouse()) {
       const auto first_containing = [x, y](std::initializer_list<std::optional<SDL_FRect>> rects)

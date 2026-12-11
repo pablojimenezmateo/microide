@@ -38,6 +38,14 @@ project (see [README](README.md)); versions track meaningful shipped work.
   (changed files, errors, failed tests; red while a conflict is open), read
   from totals kept as the data changes, never recounted per frame. The panel
   beside it is titled by the view it shows. "Project" now reads Files and "Source Control" reads Changes.
+- **The sidebar ends in a live dock.** While an agent reports status in
+  any open project, or the project's host is connected, a one-line dock
+  sits under the panel. It reads "N need you" in the attention tone, or
+  "N working", and the host with its state. Clicking the line, or
+  `dock-toggle`, expands it to the Agents roster, up to 40% of the column.
+  A click on an agent brings its terminal forward; a click on a project
+  folds its agents. Folded or expanded is kept per project. With nothing
+  to report there is no dock and the panel keeps the full height.
 - **The Changes header is a branch chip and one commit row.** The branch
   chip shows the branch with its behind and ahead counts. Below it is the
   commit message field and one Commit button. Clicking the field opens the

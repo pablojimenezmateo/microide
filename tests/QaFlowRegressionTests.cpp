@@ -3665,6 +3665,12 @@ void TestASettledFrameDerivesNoDamage() {
   settles("the debug pane", 1);
   run("term");
   settles("a terminal", 100);
+  TerminalSessionTestAccess::AppendOutput(TestAccess::TerminalTabSession(fixture.shell, 0),
+                                          "\x1b]7501;state=working:app=builder\x07");
+  TestAccess::ConsumeTerminalSessionUpdates(fixture.shell);
+  settles("a folded live dock", 1);
+  run("dock-toggle");
+  settles("the expanded live dock with an unchanged record", 1);
   run("toggle-theme");
   settles("the other theme", 1);
 }

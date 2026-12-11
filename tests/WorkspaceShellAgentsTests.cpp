@@ -9,6 +9,7 @@
 #include "util/JsonValue.h"
 #include "workspace/TerminalAttention.h"
 #include "workspace/services/AgentStatusService.h"
+#include "workspace/render/SidebarDockPaint.h"
 #include "workspace/services/LiveDockService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
@@ -139,7 +140,7 @@ void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
   f.Paint();
   const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(f.shell);
   const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
-  Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell) && dock.rows.size() == 3,
+  Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell) && dock.rows != nullptr && dock.rows->size() == 3,
          "the expanded dock holds the roster: the project and its two agents");
   Expect(layout.sidebar_dock.h ==
              workspace::LiveDockService::kFoldedHeight + 3.0f * workspace::LiveDockService::kRowHeight,
@@ -155,6 +156,40 @@ void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "dock-toggle") &&
              !WorkspaceShellTestAccess::LiveDockExpanded(f.shell),
          "dock-toggle folds it again");
+}
+
+void TestTheLiveDockRepaintsWhatChangesAndAClickActs() {
+  AgentsFixture f;
+  f.Report(f.Session(0), "state=working:app=builder");
+  f.Paint();
+  const SDL_FRect line = workspace::SidebarDockLineRect(WorkspaceShellTestAccess::CurrentLayout(f.shell).sidebar_dock);
+  (void)f.shell.ConsumePendingRenderInvalidation();
+  workspace::RenderInvalidation redraw = DispatchEvents(
+      f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, line.x + line.w * 0.5f, line.y + line.h * 0.5f)});
+  Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell), "clicking the dock's line expands it");
+  render::PixelDiffResult diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight, redraw);
+  Expect(diff.count == 0, "expanding the dock repaints what moved: " + DescribePixelDiff(diff));
+
+  f.Report(f.Session(0), "state=blocked:kind=permission:app=builder");
+  redraw = f.shell.ConsumePendingRenderInvalidation();
+  diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight, redraw);
+  Expect(diff.count == 0, "a blocked agent repaints the line and its row: " + DescribePixelDiff(diff));
+  Expect(WorkspaceShellTestAccess::LiveDock(f.shell).folded_text == "1 needs you", "the line counts it");
+
+  const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  const auto& rows = *WorkspaceShellTestAccess::LiveDock(f.shell).rows;
+  const workspace::ScrollableListLayout list = workspace::SidebarDockList(layout.sidebar_dock, rows.size(), 0);
+  const SDL_FRect agent = workspace::ScrollableListItemRect(list, 1);
+  WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show tree");
+  Expect(SendMouseDown(f.shell, agent.x + 4.0f, agent.y + agent.h * 0.5f, SDL_BUTTON_LEFT),
+         "clicking the agent's row is handled");
+  Expect(WorkspaceShellTestAccess::SidebarViewId(f.shell) == "tree" &&
+             WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 0,
+         "it brings the agent's terminal forward and leaves the panel on its place");
+  const SDL_FRect group = workspace::ScrollableListItemRect(list, 0);
+  Expect(SendMouseDown(f.shell, group.x + 4.0f, group.y + group.h * 0.5f, SDL_BUTTON_LEFT), "clicking the group");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::LiveDock(f.shell).rows->size() == 1, "folds its agents away");
 }
 
 std::string JoinedLines(const workspace::PreparedFrameState::SidebarListPaint& list,
@@ -474,6 +509,8 @@ void TestTheControlChannelReportsAgentsAndTheirInvariant() {
 void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Agents/ViewListsReportsGroupedByUrgency", TestAgentsViewListsReportsGroupedByUrgency);
   AddTest(tests, "WorkspaceShell/LiveDock/IsAbsentWithNothingToReport", TestTheLiveDockIsAbsentWithNothingToReport);
+  AddTest(tests, "WorkspaceShell/LiveDock/RepaintsWhatChangesAndAClickActs",
+          TestTheLiveDockRepaintsWhatChangesAndAClickActs);
   AddTest(tests, "WorkspaceShell/LiveDock/FoldsToOneLineThatCountsWhoNeedsYou",
           TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou);
   AddTest(tests, "WorkspaceShell/LiveDock/ExpandedListsTheRosterUpToFortyPercent",

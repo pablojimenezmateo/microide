@@ -290,6 +290,7 @@ selected?}` in layout units -- the coordinates the app's mouse paths test, which
 | `project-tab:<title>` | a project tab |
 | `tab:<group>/<title>` | an editor tab of split group `<group>` (0-based) |
 | `sidebar-view:<view id>` | a place or plugin view on the sidebar rail (`tree`, `search`, `git`, `outline`, `problems`, `tests`, then plugin views), its label (`Files`, `Changes`, a plugin view's title) as `label`; a view that does not fit is in `button:sidebar/more` |
+| `button:dock/line` | the live dock's line (its folded text as `label`, `active` while expanded); a click toggles it. `row:dock/<label>` is an expanded dock's roster row |
 | `row:<view id>/<label>` | a visible sidebar row (`row:tree/src`; `#<index>` when a row has no label) |
 | `panel-tab:<title>` | a bottom-panel tab |
 | `status:<segment>` | a status-bar segment (`project`, `branch`, `language`, `indent`, `encoding`, `line-column`, `problems`, `lsp`, `layout-mode`, `remote`), `enabled` when a click does something, and `menu` naming the menu a click opens in place of a command (`remote` opens `Remote`, anchored at the segment); `status:plugin/<plugin>/<item>` is a plugin status item (drawn in the breadcrumb row), its text as `label`, `enabled` when a click runs a command |

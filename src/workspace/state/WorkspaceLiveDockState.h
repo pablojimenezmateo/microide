@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,8 @@ struct LiveDockState {
   bool host_connected = false;
   std::string host;
   std::string folded_text;
-  std::vector<plugin::PluginHost::SidebarItem> rows;
+  std::shared_ptr<const std::vector<plugin::PluginHost::SidebarItem>> rows;
+  int scroll_row = 0;
 };
 
 }

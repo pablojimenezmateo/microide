@@ -23,6 +23,7 @@ class ChromeMouseCoordinator {
 
   struct Operations {
     std::function<SidebarRailLayout(const WorkspaceLayout&)> sidebar_rail;
+    std::function<bool(const WorkspaceLayout&, float, float)> click_sidebar_dock;
     std::function<void()> open_settings;
     std::function<void(std::string_view)> activate_sidebar_view;
     std::function<void()> request_frame;

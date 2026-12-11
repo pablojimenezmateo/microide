@@ -371,6 +371,8 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
       {"src/workspace/render/GitSidebarPaint.cpp", "void PaintGitPanel("},
       {"src/workspace/render/TreeSidebarPaint.cpp", "void PaintTreeSidebar("},
       {"src/workspace/render/SidebarListPaint.cpp", "void PaintSidebarList("},
+      {"src/workspace/render/SidebarListPaint.cpp", "void PaintSidebarListRows("},
+      {"src/workspace/render/SidebarDockPaint.cpp", "void PaintSidebarDock("},
       {"src/workspace/render/SearchSidebarPaint.cpp", "void PaintSearchSidebar("},
       {"src/workspace/render/SidebarRailPaint.cpp", "void PaintSidebarRail("},
       {"src/workspace/render/MenuPopupPaint.cpp", "void PaintMenuPopups("},

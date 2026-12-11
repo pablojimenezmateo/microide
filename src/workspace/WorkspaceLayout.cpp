@@ -485,7 +485,7 @@ SDL_FRect SidebarResizeHandleRect(const WorkspaceLayout& layout) {
     return MakeRect(0.0f, 0.0f, 0.0f, 0.0f);
   }
   const float top = std::max(layout.sidebar.y, layout.content.y);
-  const float bottom = layout.sidebar.y + layout.sidebar.h;
+  const float bottom = layout.sidebar.y + layout.sidebar.h + layout.sidebar_dock.h;
   if (bottom <= top) {
     return MakeRect(0.0f, 0.0f, 0.0f, 0.0f);
   }

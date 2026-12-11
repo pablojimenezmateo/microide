@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "editor/WelcomeView.h"
 #include "plugin/PluginHost.h"
@@ -15,6 +16,7 @@
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/render/DerivedDamage.h"
 #include "workspace/render/PreparedFrameState.h"
 
 namespace microide::workspace {
@@ -33,6 +35,8 @@ struct SidebarListRow {
 };
 
 SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item);
+std::optional<SDL_Color> SidebarRowStatusColor(const render::Theme& theme, SidebarRowStatus status);
+void DrawSidebarRowStatusMark(SDL_Renderer* renderer, const SDL_FRect& row, float slot_x, SDL_Color color, bool hollow);
 
 float SidebarListRowLabelOffset(const SidebarListRow& row);
 
@@ -63,8 +67,12 @@ struct SidebarListInputs {
   std::function<void(const SDL_FRect&)> damage;
 };
 
+void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::vector<DerivedDamage::Unit>& units,
+                             const SidebarListInputs& inputs);
 void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs& inputs);
 
+void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::SidebarListPaint& list,
+                          const render::Theme& theme, const render::TextRenderer& text_renderer);
 void PaintSidebarList(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
                       const render::TextRenderer& text_renderer);
 
