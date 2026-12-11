@@ -444,12 +444,13 @@ def flow_external_change(app: q.App) -> None:
     step(app, "dirty it again")
     mine = app.text()
     write(app, "notes/disk.txt", "four\n")
-    if app.wait_for("button:banner/Overwrite", 6.0):
-        app.click_named("button:banner/Overwrite")
-        step(app, "click Overwrite", 0.4)
+    if app.wait_for("button:banner/Keep my edits", 6.0):
+        app.click_named("button:banner/Keep my edits")
+        step(app, "click Keep my edits", 0.4)
+        app.key("ctrl+s")
         app.wait_until(lambda: read(app, "notes/disk.txt") == mine, 3.0,
-                       "Overwrite to write the buffer")
-        app.expect(not app.buffer()["dirty"], "Overwrite leaves the buffer clean")
+                       "the save after Keep my edits to write the buffer")
+        app.expect(not app.buffer()["dirty"], "the save leaves the buffer clean")
     app.type("x")
     step(app, "dirty a third time")
     kept = app.text()

@@ -36,6 +36,8 @@ RuleResult CheckMarksAreDrawnNotTyped(const std::filesystem::path& repo_root);
 
 RuleResult CheckHeaderActionsUseToolbarLayout(const std::filesystem::path& repo_root);
 
+RuleResult CheckBannersPaintThroughTheBannerStrip(const std::filesystem::path& repo_root);
+
 const std::vector<NamedRule>& DesignSystemArchitectureRuleList();
 
 void RunDesignSystemRuleFixtures();

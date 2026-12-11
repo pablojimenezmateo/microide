@@ -604,6 +604,11 @@ void TextViewport::SetPath(const std::filesystem::path& path) {
   SetDocumentPath(path);
 }
 
+void TextViewport::AdoptDiskSignature(const util::FileSignature& signature) {
+  EnsureDocument();
+  document_->disk_signature = signature;
+}
+
 void TextViewport::RebindToPath(const std::filesystem::path& path,
                                 const util::FileSignature& signature) {
   EnsureDocument();

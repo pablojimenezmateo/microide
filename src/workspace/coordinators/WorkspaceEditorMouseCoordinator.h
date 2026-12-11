@@ -45,6 +45,7 @@ class EditorMouseCoordinator {
                          Services services,
                          Operations operations);
 
+  bool HandleBannerButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleGutterContextMenu(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleDrag(const SDL_Event& event, const WorkspaceLayout& layout);

@@ -1,0 +1,14 @@
+diff --git a/src/workspace/render/SidebarDockPaint.cpp b/src/workspace/render/SidebarDockPaint.cpp
+--- a/src/workspace/render/SidebarDockPaint.cpp
++++ b/src/workspace/render/SidebarDockPaint.cpp
+@@ -14,6 +14,10 @@
+ 
+ namespace microide::workspace {
+ 
++void PaintDockStrip(SDL_Renderer* renderer, const SDL_FRect& rect) {
++  const render::PaintElement element(renderer, rect, "dock-banner");
++}
++
+ using namespace detail;
+ 
+ SDL_FRect SidebarDockLineRect(const SDL_FRect& dock) {

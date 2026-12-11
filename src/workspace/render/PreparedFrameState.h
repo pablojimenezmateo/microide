@@ -502,6 +502,7 @@ struct PreparedFrameState {
     };
     std::vector<Divider> dividers;
     Banner banner;
+    Banner host_banner;
     bool focus_ring = false;
   };
   EditorAreaChromePaint editor_area_chrome;

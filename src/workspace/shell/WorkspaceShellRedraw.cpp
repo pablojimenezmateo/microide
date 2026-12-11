@@ -150,6 +150,7 @@ WorkspaceLayoutInputs WorkspaceShell::CurrentLayoutInputs(float window_width,
       .compact_sidebar_panel_open = state.sidebar.visible &&
                                     FocusBeneathPrompts(context_.prompts, state.surface.focus) == FocusTarget::Sidebar &&
                                     ResolveLayoutMode(window_width, layout_mode) == LayoutMode::Compact,
+      .host_banner = state.remote_status.link_down,
   };
 }
 

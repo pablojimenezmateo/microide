@@ -48,7 +48,7 @@
   - Info rows without actions expire after 4 s.
 
   Verify with a test that a failed push leaves the panel closed and the toast carries Details, and with a grep-style architecture rule that only user actions call `show_output_panel`.
-- [ ] 2.5 Banners:
+- [x] 2.5 Banners:
   - Add `EditorBannerState::Kind::HostDisconnected`, drawn across the editor column above the groups.
   - Add `EditorBannerAction::{Reconnect, CopySshCommand, KeepMyEdits}`.
   - The external-change banner's Keep reads "Keep my edits", and its Overwrite action is removed; `kMaxEditorBannerButtons` goes from 4 to 3.

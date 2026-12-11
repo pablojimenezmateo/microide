@@ -12,8 +12,7 @@ std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Ki
   static constexpr EditorBannerButton kExternalChange[] = {
       {EditorBannerAction::Compare, "Compare", 72.0f},
       {EditorBannerAction::Reload, "Reload", 64.0f},
-      {EditorBannerAction::Overwrite, "Overwrite", 78.0f},
-      {EditorBannerAction::Keep, "Keep", 54.0f},
+      {EditorBannerAction::KeepMyEdits, "Keep my edits", 116.0f},
   };
   static constexpr EditorBannerButton kOpenFailed[] = {
       {EditorBannerAction::Retry, "Retry", 58.0f},
@@ -21,7 +20,15 @@ std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Ki
   static constexpr EditorBannerButton kReadOnly[] = {
       {EditorBannerAction::OverwriteReadOnly, "Overwrite", 78.0f},
       {EditorBannerAction::SaveAs, "Save As…", 78.0f},
-      {EditorBannerAction::Keep, "Keep", 54.0f},
+  };
+  static constexpr EditorBannerButton kHostDisconnected[] = {
+      {EditorBannerAction::Reconnect, "Reconnect", 84.0f},
+      {EditorBannerAction::CopySshCommand, "Copy ssh command", 140.0f},
+  };
+  static constexpr EditorBannerButton kHostInstallFailed[] = {
+      {EditorBannerAction::Reconnect, "Reconnect", 84.0f},
+      {EditorBannerAction::CopySshCommand, "Copy ssh command", 140.0f},
+      {EditorBannerAction::CopyInstallCommand, "Copy install command", 164.0f},
   };
   static constexpr EditorBannerButton kMergeStaleIndex[] = {
       {EditorBannerAction::MergeReload, "Reload", 64.0f},
@@ -41,6 +48,10 @@ std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Ki
       return kMergeStaleIndex;
     case EditorBannerState::Kind::MergeStaleResult:
       return kMergeStaleResult;
+    case EditorBannerState::Kind::HostDisconnected:
+      return kHostDisconnected;
+    case EditorBannerState::Kind::HostInstallFailed:
+      return kHostInstallFailed;
     case EditorBannerState::Kind::ReloadedNotice:
       break;
   }
@@ -51,6 +62,14 @@ EditorBannerButtonLayout EditorBannerLayoutFor(const SDL_FRect& strip, EditorBan
   return ComputeEditorBannerButtonRects(strip, EditorBannerButtonsFor(kind), EditorBannerIsDismissible(kind));
 }
 
+std::optional<EditorBannerState::Kind> HostBannerKind(const editor::WelcomeRemoteStatus& status) {
+  if (!status.link_down) {
+    return std::nullopt;
+  }
+  return status.link_error.find("install") != std::string::npos ? EditorBannerState::Kind::HostInstallFailed
+                                                                 : EditorBannerState::Kind::HostDisconnected;
+}
+
 StatusTone EditorBannerTone(EditorBannerState::Kind kind) {
   switch (kind) {
     case EditorBannerState::Kind::ExternalChange:
@@ -59,6 +78,8 @@ StatusTone EditorBannerTone(EditorBannerState::Kind kind) {
     case EditorBannerState::Kind::MergeStaleResult:
       return StatusTone::Warning;
     case EditorBannerState::Kind::OpenFailed:
+    case EditorBannerState::Kind::HostDisconnected:
+    case EditorBannerState::Kind::HostInstallFailed:
       return StatusTone::Error;
     case EditorBannerState::Kind::ReloadedNotice:
       break;
@@ -103,6 +124,34 @@ SDL_FRect ActiveEditorBannerStripRect(const ProjectWorkspaceState& state,
     return SDL_FRect{};
   }
   return ComputeEditorBannerStripRect(group_rects.groups[focused].editor_surface);
+}
+
+ShownBanners ShownBannersOf(const ProjectWorkspaceState& state, const WorkspaceLayout& layout,
+                            const EditorGroupRectsLayout& group_rects) {
+  ShownBanners shown;
+  if (const std::optional<EditorBannerState::Kind> kind = HostBannerKind(state.remote_status);
+      kind.has_value() && layout.host_banner.h > 0.0f) {
+    shown[0] = ShownBanner{.kind = *kind, .strip = layout.host_banner, .path = &state.root};
+  }
+  if (const std::optional<ActiveEditorBanner> banner = ActiveEditorBannerForTab(state); banner.has_value()) {
+    if (const SDL_FRect strip = ActiveEditorBannerStripRect(state, group_rects); strip.h > 0.0f) {
+      shown[1] = ShownBanner{.kind = banner->kind, .strip = strip, .path = banner->path};
+    }
+  }
+  return shown;
+}
+
+std::optional<EditorBannerAction> BannerActionAt(const ShownBanner& banner, float x, float y) {
+  const EditorBannerButtonLayout buttons = EditorBannerLayoutFor(banner.strip, banner.kind);
+  for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
+    if (Contains(buttons.rects[i], x, y)) {
+      return buttons.buttons[i].action;
+    }
+  }
+  if (Contains(buttons.dismiss, x, y)) {
+    return EditorBannerAction::Dismiss;
+  }
+  return std::nullopt;
 }
 
 void SetEditorBanner(ProjectWorkspaceState& state, EditorBannerState::Kind kind,
@@ -164,14 +213,22 @@ void WorkspaceShell::ActivateEditorBannerAction(EditorBannerAction action,
       MakeEditorTabService().ReloadEditorTabsForPathFromDisk(path);
       RefreshOpenCompareTabsForPath(path);
       break;
-    case EditorBannerAction::Overwrite:
-      if (!MakeEditorTabService().OverwriteEditorTabsForPath(path)) {
-        RequestPreparedFrame();
-        return;
-      }
+    case EditorBannerAction::KeepMyEdits:
+      (void)MakeEditorTabService().KeepEditorTabsForPath(path);
       break;
-    case EditorBannerAction::Keep:
+    case EditorBannerAction::Dismiss:
       break;
+    case EditorBannerAction::Reconnect:
+      (void)ExecuteCommandName("remote-reconnect", {context_.current_project_state.remote_status.host},
+                               ActionSource::Menu, nullptr);
+      return;
+    case EditorBannerAction::CopySshCommand:
+    case EditorBannerAction::CopyInstallCommand:
+      (void)ExecuteCommandName("remote-copy-command",
+                               {context_.current_project_state.remote_status.host,
+                                action == EditorBannerAction::CopySshCommand ? "ssh" : "install"},
+                               ActionSource::Menu, nullptr);
+      return;
     case EditorBannerAction::Retry: {
       MakeEditorTabService().RetryFailedOpen(path);
       SyncActiveEditorTabMetadata();

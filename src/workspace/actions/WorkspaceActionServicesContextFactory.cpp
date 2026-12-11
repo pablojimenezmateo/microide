@@ -714,10 +714,11 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .note_layout_inputs_changed = [this]() { NoteLayoutInputsChanged(); },
           .activate_editor_banner =
               [this](std::string_view label, std::string* error) {
-                const std::optional<ActiveEditorBanner> banner =
-                    ActiveEditorBannerForTab(context_.current_project_state);
-                if (!banner.has_value()) {
-                  *error = "the active tab shows no banner";
+                const ProjectWorkspaceState& state = context_.current_project_state;
+                const std::optional<ActiveEditorBanner> tab_banner = ActiveEditorBannerForTab(state);
+                const std::optional<EditorBannerState::Kind> host_banner = HostBannerKind(state.remote_status);
+                if (!tab_banner.has_value() && !host_banner.has_value()) {
+                  *error = "no banner is shown";
                   return false;
                 }
                 const auto bare = [](std::string_view text) {
@@ -730,12 +731,19 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                   return text;
                 };
                 const std::string wanted = util::ToLowerAscii(bare(label));
-                for (const EditorBannerButton& button : EditorBannerButtonsFor(banner->kind)) {
-                  if (util::EqualsAsciiCaseInsensitive(bare(button.label), wanted)) {
-                    ActivateEditorBannerAction(button.action, std::filesystem::path(*banner->path));
-                    RequestPreparedFrame();
-                    return true;
+                const auto press = [&](EditorBannerState::Kind kind, const std::filesystem::path& path) {
+                  for (const EditorBannerButton& button : EditorBannerButtonsFor(kind)) {
+                    if (util::EqualsAsciiCaseInsensitive(bare(button.label), wanted)) {
+                      ActivateEditorBannerAction(button.action, path);
+                      RequestPreparedFrame();
+                      return true;
+                    }
                   }
+                  return false;
+                };
+                if ((tab_banner.has_value() && press(tab_banner->kind, std::filesystem::path(*tab_banner->path))) ||
+                    (host_banner.has_value() && press(*host_banner, state.root))) {
+                  return true;
                 }
                 *error = "the banner has no \"" + std::string(label) + "\" button";
                 return false;

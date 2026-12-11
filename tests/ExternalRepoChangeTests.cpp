@@ -396,7 +396,7 @@ void TestWorkspaceShellUndoAfterADiskChangeInTheBackgroundDoesNotReadClean() {
 
   Expect(WorkspaceShellTestAccess::HasExternalChangeBanner(shell, file_path),
          "the change made in the background should be shown under the unsaved edit");
-  WorkspaceShellTestAccess::EditorBannerKeep(shell, file_path);
+  WorkspaceShellTestAccess::EditorBannerKeepMyEdits(shell, file_path);
   Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1), "to the second project again");
   Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "and back");
   DrainProjectChanges(shell);
@@ -769,7 +769,7 @@ void TestWorkspaceShellAutosaveFlushRespectsDiskConflict() {
          "a blocked autosave should raise the external-change banner just like a manual save");
 }
 
-void TestWorkspaceShellBannerOverwriteWritesInMemoryEdits() {
+void TestWorkspaceShellBannerKeepMyEditsThenSaveWritesTheBuffer() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path file_path = root / "notes.txt";
@@ -778,21 +778,28 @@ void TestWorkspaceShellBannerOverwriteWritesInMemoryEdits() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
-         "overwrite fixture should open the project");
+         "keep-then-save fixture should open the project");
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("dirty ");
   DrainProjectChanges(shell);
   WriteFile(file_path, "newer on disk\n");
   Expect(WaitForExternalChangeBanner(shell, file_path, std::chrono::seconds(1)),
-         "overwrite fixture should reach the external-change banner");
+         "keep-then-save fixture should reach the external-change banner");
+  const auto buttons = microide::workspace::EditorBannerButtonsFor(
+      microide::workspace::EditorBannerState::Kind::ExternalChange);
+  Expect(buttons.size() == 3 && buttons[0].label == "Compare" && buttons[1].label == "Reload" &&
+             buttons[2].label == "Keep my edits",
+         "the banner offers exactly Compare, Reload and Keep my edits");
 
-  WorkspaceShellTestAccess::EditorBannerOverwrite(shell, file_path);
-  Expect(ReadFile(file_path) == "dirty original\n",
-         "Overwrite should write the in-memory edits over the disk content");
-  Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 0,
-         "Overwrite should clear the banner");
-  Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(),
-         "Overwrite should leave the buffer clean after saving");
+  WorkspaceShellTestAccess::EditorBannerKeepMyEdits(shell, file_path);
+  Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 0, "Keep my edits takes the banner down");
+  Expect(ReadFile(file_path) == "newer on disk\n", "and writes nothing by itself");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "save"),
+         "the next save goes through without asking again");
+  Expect(ReadFile(file_path) == "dirty original\n", "and writes the buffer over the changed file");
+  Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(), "leaving the buffer clean");
+  DrainProjectChanges(shell);
+  Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 0, "its own write raises no banner");
 }
 
 void TestWorkspaceShellBannerCompareShowsDiskBesideTheBuffer() {
@@ -821,7 +828,7 @@ void TestWorkspaceShellBannerCompareShowsDiskBesideTheBuffer() {
   WorkspaceShellTestAccess::EditorBannerCompare(shell, file_path);
   Expect(WorkspaceShellTestAccess::ActiveTabIsCompare(shell), "Compare opens a comparison");
   Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 1,
-         "and leaves the banner up: Reload or Overwrite is still the choice");
+         "and leaves the banner up: Reload or Keep my edits is still the choice");
   Expect(ReadFile(file_path) == "newer on disk\n", "nothing was written");
 }
 
@@ -866,13 +873,13 @@ void TestWorkspaceShellBannerKeepPreservesBoth() {
   Expect(WaitForExternalChangeBanner(shell, file_path, std::chrono::seconds(1)),
          "keep fixture should reach the external-change banner");
 
-  WorkspaceShellTestAccess::EditorBannerKeep(shell, file_path);
+  WorkspaceShellTestAccess::EditorBannerKeepMyEdits(shell, file_path);
   Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 0,
-         "Keep should dismiss the banner");
+         "Keep my edits should dismiss the banner");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0].starts_with("dirty "),
-         "Keep should preserve the in-memory edits");
+         "Keep my edits should preserve the in-memory edits");
   Expect(ReadFile(file_path) == "newer on disk\n",
-         "Keep should leave the on-disk content untouched");
+         "Keep my edits should leave the on-disk content untouched");
 }
 
 void TestWorkspaceShellCleanReloadDoesNotSnapshotBuffers() {
@@ -1444,8 +1451,8 @@ AddTest(tests, "ExternalRepoChange/ABackgroundChangeReachesAFileOpenOnlyInDiffs"
           TestWorkspaceShellSaveTimeConflictGuardBlocksClobber);
   AddTest(tests, "ExternalRepoChange/BannerCompareShowsDiskBesideTheBuffer",
           TestWorkspaceShellBannerCompareShowsDiskBesideTheBuffer);
-  AddTest(tests, "ExternalRepoChange/BannerOverwriteWritesInMemoryEdits",
-          TestWorkspaceShellBannerOverwriteWritesInMemoryEdits);
+  AddTest(tests, "ExternalRepoChange/BannerKeepMyEditsThenSaveWritesTheBuffer",
+          TestWorkspaceShellBannerKeepMyEditsThenSaveWritesTheBuffer);
   AddTest(tests, "ExternalRepoChange/BannerReloadReplacesBuffer",
           TestWorkspaceShellBannerReloadReplacesBuffer);
   AddTest(tests, "ExternalRepoChange/BannerKeepPreservesBoth",

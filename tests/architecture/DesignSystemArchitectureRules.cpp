@@ -448,6 +448,60 @@ RuleResult CheckMarksAreDrawnNotTyped(const std::filesystem::path& repo_root) {
   return result;
 }
 
+constexpr std::string_view kBannerStripUnit = "src/workspace/render/EditorBannerPaint.cpp";
+
+RuleResult CheckBannersPaintThroughTheBannerStrip(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "a banner-like strip paints only through the banner strip (PaintEditorBanner)";
+  result.hard_fail = true;
+  const std::filesystem::path strip_unit = repo_root / kBannerStripUnit;
+  const std::string strip_text = ReadRuleTarget(result, strip_unit);
+  if (strip_text.empty()) {
+    return result;
+  }
+  if (strip_text.find("\"editor-banner\"") == std::string::npos ||
+      strip_text.find("void PaintEditorBanner(") == std::string::npos) {
+    result.missing_targets.push_back(Violation{
+        .path = strip_unit,
+        .line = 1,
+        .message = "the banner strip no longer defines PaintEditorBanner painting the \"editor-banner\" element: "
+                   "repoint this rule at the strip",
+    });
+    return result;
+  }
+  for (const std::filesystem::path& path : SourceFilesUnder(repo_root / "src/workspace", kChromeSourceExtensions)) {
+    if (path == strip_unit) {
+      continue;
+    }
+    const std::string text = ReadText(path);
+    ForEachStringLiteral(text, [&](std::string_view literal, std::size_t literal_start) {
+      const std::size_t line_start = text.rfind('\n', literal_start);
+      const std::string_view line_head(text.data() + (line_start == std::string::npos ? 0 : line_start + 1),
+                                       literal_start - (line_start == std::string::npos ? 0 : line_start + 1));
+      if (literal.find("banner") != std::string_view::npos && line_head.find("PaintElement") != std::string_view::npos) {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = LineNumberAt(text, literal_start),
+            .message = "this unit paints a banner element of its own: show the state through the banner strip "
+                       "(an EditorBannerState kind painted by PaintEditorBanner)",
+        });
+      }
+    });
+    for (std::size_t at = text.find("void Paint"); at != std::string::npos; at = text.find("void Paint", at + 1)) {
+      const std::size_t open = text.find('(', at);
+      const std::string_view name(text.data() + at + 5, open == std::string::npos ? 0 : open - at - 5);
+      if (name.ends_with("Banner") && name != "PaintEditorBanner") {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = LineNumberAt(text, at),
+            .message = "a banner painter besides PaintEditorBanner: give the state a banner kind instead",
+        });
+      }
+    }
+  }
+  return result;
+}
+
 namespace {
 
 constexpr std::string_view kTokenHeader = kSizeRatchet.home;
@@ -739,11 +793,37 @@ const std::vector<NamedRule>& DesignSystemArchitectureRuleList() {
       {"CheckEmptyRowsGoThroughEmptyStateRow", CheckEmptyRowsGoThroughEmptyStateRow},
       {"CheckMarksAreDrawnNotTyped", CheckMarksAreDrawnNotTyped},
       {"CheckHeaderActionsUseToolbarLayout", CheckHeaderActionsUseToolbarLayout},
+      {"CheckBannersPaintThroughTheBannerStrip", CheckBannersPaintThroughTheBannerStrip},
   };
   return rules;
 }
 
+void RunBannerStripRuleFixtures() {
+  TemporaryDirectory fixture;
+  const std::filesystem::path& root = fixture.path();
+  std::filesystem::create_directories(root / "src/workspace/render");
+  const std::filesystem::path probe = root / "src/workspace/render/Probe.cpp";
+  WriteFile(probe, "void PaintProbe() { const render::PaintElement element(renderer, rect, \"probe-row\"); }\n");
+  Expect(!CheckBannersPaintThroughTheBannerStrip(root).missing_targets.empty(),
+         "a tree without the banner strip must report a missing target, not pass");
+  WriteFile(root / kBannerStripUnit,
+            "void PaintEditorBanner(SDL_Renderer* renderer) {\n"
+            "  const render::PaintElement element(renderer, strip, \"editor-banner\");\n}\n");
+  const RuleResult clean = CheckBannersPaintThroughTheBannerStrip(root);
+  Expect(clean.missing_targets.empty() && clean.violations.empty(), "the strip itself and a plain row pass");
+  WriteFile(probe, "void PaintProbe() {\n  const render::PaintElement element(renderer, rect, \"host-banner\");\n}\n");
+  Expect(CheckBannersPaintThroughTheBannerStrip(root).violations.size() == 1,
+         "an element named for a banner outside the strip fails");
+  WriteFile(probe, "void PaintMergeBanner(SDL_Renderer* renderer) {}\n");
+  Expect(CheckBannersPaintThroughTheBannerStrip(root).violations.size() == 1,
+         "a second banner painter fails");
+  WriteFile(probe, "std::string_view text = \"the banner says\";\n");
+  Expect(CheckBannersPaintThroughTheBannerStrip(root).violations.empty(),
+         "the word banner in plain text is not a strip");
+}
+
 void RunDesignSystemRuleFixtures() {
+  RunBannerStripRuleFixtures();
   RunSizeRuleFixtures();
   RunColorRuleFixtures();
   RunBorderedButtonRuleFixtures();

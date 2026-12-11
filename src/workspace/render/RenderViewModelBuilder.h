@@ -105,6 +105,7 @@ struct FrameSurfaceViewModel {
   bool bottom_panel_visible = false;
   std::optional<CompareSurfaceViewModel> compare_surface;
   std::optional<EditorBannerViewModel> editor_banner;
+  std::optional<EditorBannerViewModel> host_banner;
   ProjectWorkspaceState* project_state = nullptr;
 };
 

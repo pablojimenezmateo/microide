@@ -1519,7 +1519,9 @@ class Suite:
                         f"{reply} tabs={[(t.get('kind'), t.get('title')) for t in tabs]}")
             app.screenshot("D-compare")
             app.send("open", EDIT_FILE); app.settle(0.3)
-            reply = app.send("banner-action", "Overwrite")
+            reply = app.send("banner-action", "Keep my edits")
+            if reply.get("ok"):
+                reply = app.send("save")
             ok, dt = self.host_has(f"QA-DIRTY-{tok}")
             content = host.file(EDIT_FILE)
             self.record("D.overwrite-pushes-mine",

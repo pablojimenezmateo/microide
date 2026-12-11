@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "TestSupportSdl.h"
 #include "platform/AsyncSubprocess.h"
 #include "RemoteServerTestSupport.h"
 #include "TerminalSessionTestAccess.h"
@@ -20,6 +21,7 @@
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/persistence/PersistenceService.h"
 #include "project/remote/RemoteProject.h"
+#include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 
 #include <algorithm>
@@ -538,11 +540,17 @@ void TestForwardAPortAsksForTheHostWhenSeveralAreOpen() {
 }
 
 void TestAFailedInstallOffersTheInstallCommand() {
+  using Kind = workspace::EditorBannerState::Kind;
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "install";
   WriteFile(host_root / "a.txt", "a\n");
   WorkspaceShell shell;
   PointAtFakeHost(shell, host);
+  std::string copied;
+  WorkspaceShellTestAccess::SetClipboardTextWriter(shell, [&](std::string_view text) {
+    copied = std::string(text);
+    return true;
+  });
   Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.server_install", "false"),
          "installing is off");
   const std::string target = "dev@fake-install-" + std::to_string(::getpid());
@@ -552,18 +560,103 @@ void TestAFailedInstallOffersTheInstallCommand() {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               const auto* row = FindRow(shell, key);
-               return row != nullptr && row->tone == workspace::NotificationService::Tone::Error;
+               return workspace::HostBannerKind(WorkspaceShellTestAccess::ProjectRemoteStatus(shell)) ==
+                      std::optional(Kind::HostInstallFailed);
              },
              std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         "the connection fails with a row");
-  const auto* row = FindRow(shell, key);
-  Expect(row != nullptr && row->message.find("install") != std::string::npos && row->actions.size() == 3 &&
-             row->actions[0].label == "Reconnect" && row->actions[1].label == "Copy ssh Command" &&
-             row->actions[2].label == "Copy Install Command" && row->actions[2].args.size() == 2 &&
-             row->actions[2].args[1] == "install",
-         "with Reconnect, Copy ssh Command and Copy Install Command: '" +
-             (row != nullptr ? row->message : std::string()) + "'");
+         "the connection fails with the install banner");
+  const auto buttons = workspace::EditorBannerButtonsFor(Kind::HostInstallFailed);
+  Expect(buttons.size() == 3 && buttons[0].label == "Reconnect" && buttons[1].label == "Copy ssh command" &&
+             buttons[2].label == "Copy install command",
+         "with Reconnect, Copy ssh command and Copy install command");
+  Expect(FindRow(shell, key) == nullptr, "and no notification says it a second time");
+  Expect(WorkspaceShellTestAccess::ProjectRemoteStatus(shell).detail.empty(),
+         "nor does the welcome page");
+  const auto outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "banner-action Copy install command");
+  Expect(outcome.ok && !copied.empty() && copied != WorkspaceShellTestAccess::ProjectRemoteStatus(shell).host,
+         "the banner's Copy install command copies the command: " + outcome.error + " '" + copied + "'");
+  RemoveFakeMaster(target);
+}
+
+void TestARefusedConnectionIsOneBannerAndRecoveryClearsIt() {
+  using Kind = workspace::EditorBannerState::Kind;
+  EnsureDummySdlVideoInitialized();
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "refused";
+  WriteFile(host_root / "a.txt", "a\n");
+  const std::filesystem::path reachable = host.dir.scratch() / "reachable";
+  std::string fake_ssh;
+  for (const std::string& word : host.SshArgv()) {
+    fake_ssh += (fake_ssh.empty() ? "" : " ") + word;
+  }
+  const std::filesystem::path refuse = host.dir.scratch() / "refuse-ssh";
+  WriteFile(refuse, "#!/bin/sh\nif [ -e '" + reachable.string() + "' ]; then exec " + fake_ssh +
+                        " \"$@\"; fi\necho 'ssh: connect to host box port 22: Connection refused' >&2\nexit 255\n");
+  std::filesystem::permissions(refuse, std::filesystem::perms::owner_all);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.ssh_command", refuse.string()),
+         "ssh is refused");
+  constexpr int kWidth = 1280;
+  constexpr int kHeight = 720;
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+  SoftwareCanvas canvas(kWidth, kHeight);
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+  const std::string target = "dev@fake-refused-" + std::to_string(::getpid());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  const std::string key = "remote.project." + WorkspaceShellTestAccess::ProjectRoot(shell).string();
+  const auto banner = [&]() { return workspace::HostBannerKind(WorkspaceShellTestAccess::ProjectRemoteStatus(shell)); };
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return banner() == std::optional(Kind::HostDisconnected);
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(5)),
+         "a refused connection raises the disconnected banner");
+  const auto fresh = [&](const std::string& what) {
+    const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight,
+                                                  shell.ConsumePendingRenderInvalidation(), [] {});
+    Expect(diff.identical(), what + " paints what a full repaint paints; " + DescribePixelDiff(diff));
+  };
+  fresh("the banner appearing");
+  const SDL_FRect strip = WorkspaceShellTestAccess::CurrentLayout(shell).host_banner;
+  Expect(strip.h > 0.0f && strip.y < WorkspaceShellTestAccess::CurrentLayout(shell).tab_strip.y,
+         "across the editor column, above the tab strip");
+  const std::string error = WorkspaceShellTestAccess::ProjectRemoteStatus(shell).link_error;
+  Expect(error.find("refused") != std::string::npos, "the banner says why: '" + error + "'");
+  Expect(FindRow(shell, key) == nullptr, "no notification says it again: " + WhatTheShellSaid(shell));
+  for (const auto& row : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
+    Expect(row.message.find("refused") == std::string::npos, "no other row carries the failure: " + row.message);
+  }
+  Expect(WorkspaceShellTestAccess::ProjectRemoteStatus(shell).detail.empty(), "nor the welcome page");
+  Expect(WorkspaceShellTestAccess::PanelContent(shell) != WorkspaceShell::PanelContentKind::Output &&
+             WorkspaceShellTestAccess::TerminalTabCount(shell) == 1,
+         "and no panel tab opens for it: only the project's own terminal, " +
+             std::to_string(WorkspaceShellTestAccess::TerminalTabCount(shell)) + " terminals");
+  const auto& segment = WorkspaceShellTestAccess::StatusBarSegment(shell, StatusBarSegmentId::Remote);
+  Expect(segment.text.find("disconnected") != std::string::npos && segment.tone == workspace::StatusTone::Error,
+         "the host segment reads disconnected in the error tone: '" + segment.text + "'");
+
+  WriteFile(reachable, "");
+  const auto outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "banner-action Reconnect");
+  Expect(outcome.ok, "the banner's Reconnect is pressable: " + outcome.error);
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return !banner().has_value() &&
+                      WorkspaceShellTestAccess::ProjectRemoteStatus(shell).stages.size() >= 2;
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(5)),
+         [&] {
+           const auto& status = WorkspaceShellTestAccess::ProjectRemoteStatus(shell);
+           return "recovering takes the banner down: link_down " + std::to_string(status.link_down) + " error '" +
+                  status.link_error + "' stages " + std::to_string(status.stages.size()) + " " +
+                  (status.stages.empty() ? std::string() : status.stages[0].text);
+         });
+  fresh("the banner clearing");
+  Expect(WorkspaceShellTestAccess::CurrentLayout(shell).host_banner.h == 0.0f, "and gives the row back");
   RemoveFakeMaster(target);
 }
 
@@ -1270,12 +1363,16 @@ void TestProjectHomeStatusBlockFollowsTheConnection() {
   const auto block = [&](State state, std::string error = {}) {
     return workspace::RemoteHostService::StatusBlock(
         "box", "/srv/app", project::remote::RemoteHostSession::Status{.state = state, .message = {}, .error = error},
-        sync, "ssh -- box", "2.13.0");
+        sync, "2.13.0");
   };
   const editor::WelcomeRemoteStatus failed = block(State::Offline, "Connection refused");
   Expect(failed.heading == "box:/srv/app" && failed.stages.size() == 1 && failed.stages[0].state == Stage::Failed &&
-             failed.retry && failed.detail == "Connection refused — try: ssh -- box",
-         "a failure says why, how to reproduce it, and offers Retry: '" + failed.detail + "'");
+             failed.retry && failed.detail.empty(),
+         "a failure offers Retry and leaves its text to the banner: '" + failed.detail + "'");
+  Expect(failed.link_down && failed.link_error == "Connection refused", "the link is down, and the banner says why");
+  const editor::WelcomeRemoteStatus left = block(State::Disconnected);
+  Expect(!left.link_down, "a disconnect the user asked for raises no banner");
+  Expect(block(State::Offline).link_down, "an offline host does, with or without an error");
   const editor::WelcomeRemoteStatus starting = block(State::StartingServer);
   Expect(starting.stages.size() == 2 && starting.stages[0].state == Stage::Done &&
              starting.stages[1].state == Stage::Active && !starting.retry,
@@ -2308,6 +2405,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestForwardAPortAsksForTheHostWhenSeveralAreOpen);
   AddTest(tests, "RemoteHostService/AClosedProjectDoesNotAnswerForItsHost",
           TestAClosedProjectDoesNotAnswerForItsHost);
+  AddTest(tests, "RemoteHostService/ARefusedConnectionIsOneBannerAndRecoveryClearsIt",
+          TestARefusedConnectionIsOneBannerAndRecoveryClearsIt);
   AddTest(tests, "RemoteHostService/AFailedInstallOffersTheInstallCommand",
           TestAFailedInstallOffersTheInstallCommand);
   AddTest(tests, "RemoteHostService/HostTerminalSettingsReachTheProjectLauncher",

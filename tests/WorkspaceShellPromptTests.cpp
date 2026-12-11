@@ -224,9 +224,8 @@ void TestWorkspaceShellSavingAReadOnlyFileAsksFirst() {
 
   std::filesystem::permissions(source, std::filesystem::perms::owner_read);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("again ");
-  WorkspaceShellTestAccess::EditorBannerOverwrite(shell, source);
-  Expect(ReadFile(source) == "edited base text\n",
-         "the changed-on-disk Overwrite does not write a read-only file");
+  Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "save"), "saving a read-only file again is refused");
+  Expect(ReadFile(source) == "edited base text\n", "and writes nothing");
   Expect(WorkspaceShellTestAccess::HasEditorBanner(
              shell, source, microide::workspace::EditorBannerState::Kind::ReadOnly),
          "it raises the read-only banner instead");
@@ -468,16 +467,16 @@ void TestWorkspaceShellBannerActionCommandPressesTheActiveTabsBanner() {
   outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "save");
   Expect(!outcome.ok && WorkspaceShellTestAccess::HasExternalChangeBanner(shell, source),
          "a second external change refuses the save again");
-  outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "banner-action Overwrite");
-  Expect(outcome.ok, "Overwrite is pressed: " + outcome.error + " banners=" +
+  outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "banner-action Keep my edits");
+  Expect(outcome.ok, "Keep my edits is pressed: " + outcome.error + " banners=" +
                          WorkspaceShellTestAccess::DescribeEditorBanners(shell));
+  Expect(!WorkspaceShellTestAccess::HasExternalChangeBanner(shell, source), "Keep my edits takes the banner down");
+  outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "save");
+  Expect(outcome.ok, "and the next save goes through: " + outcome.error);
   Expect(ReadFile(source).find("mine ") != std::string::npos &&
              ReadFile(source).find("changed again") == std::string::npos,
-         "Overwrite writes the buffer over the external content: " + ReadFile(source));
-  Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(),
-         "the buffer is clean after Overwrite");
-  Expect(!WorkspaceShellTestAccess::HasExternalChangeBanner(shell, source),
-         "Overwrite takes the banner down");
+         "writing the buffer over the external content: " + ReadFile(source));
+  Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(), "the buffer is clean after the save");
 }
 
 void TestWorkspaceShellGoToLinePromptNavigatesActiveEditor() {

@@ -39,6 +39,8 @@ struct WelcomeRemoteStatus {
   std::string detail;
   std::string host;
   bool retry = false;
+  bool link_down = false;
+  std::string link_error;
   bool empty() const { return stages.empty(); }
   friend bool operator==(const WelcomeRemoteStatus&, const WelcomeRemoteStatus&) = default;
 };

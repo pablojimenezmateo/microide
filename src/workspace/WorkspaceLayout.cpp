@@ -60,7 +60,8 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   const float resolved_bottom_panel_height =
       panel_maximized         ? std::max(0.0f, window_height - chrome_top - status_bar_height)
       : bottom_panel_visible
-          ? ClampBottomPanelHeight(bottom_panel_height, window_height, inputs.editor_area_min_height)
+          ? ClampBottomPanelHeight(bottom_panel_height, window_height,
+                                   inputs.editor_area_min_height + (inputs.host_banner ? ui::kHeaderHeight : 0.0f))
           : 0.0f;
   const bool sidebar_floats = sidebar_visible && layout_mode == LayoutMode::Compact;
   const float sidebar_span =
@@ -89,9 +90,12 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   const float editor_area_width =
       std::max(0.0f, window_width - editor_area_x - right_pane_reserve);
   const float tab_strip_height = panel_maximized ? 0.0f : ui::kTabStripHeight;
-  layout.tab_strip = MakeRect(editor_area_x, ui::kHeaderHeight + project_tab_strip_height,
-                              editor_area_width, tab_strip_height);
-  const float content_top = ui::kHeaderHeight + project_tab_strip_height + tab_strip_height;
+  const float host_banner_height = inputs.host_banner && !panel_maximized ? ui::kHeaderHeight : 0.0f;
+  layout.host_banner = MakeRect(editor_area_x, ui::kHeaderHeight + project_tab_strip_height, editor_area_width,
+                                host_banner_height);
+  layout.tab_strip = MakeRect(editor_area_x, layout.host_banner.y + host_banner_height, editor_area_width,
+                              tab_strip_height);
+  const float content_top = layout.tab_strip.y + tab_strip_height;
   const float content_bottom_reserved = resolved_bottom_panel_height + status_bar_height;
   layout.bottom_panel = MakeRect(editor_area_x, window_height - content_bottom_reserved, editor_area_width,
                                  resolved_bottom_panel_height);
@@ -1474,7 +1478,8 @@ DebugPaneHeaderLayout ComputeDebugPaneHeaderLayout(const SDL_FRect& pane, bool i
 bool operator==(const WorkspaceLayout& lhs, const WorkspaceLayout& rhs) noexcept {
   return lhs.layout_mode == rhs.layout_mode && RectsEqual(lhs.full, rhs.full) &&
          RectsEqual(lhs.menu_bar, rhs.menu_bar) && RectsEqual(lhs.project_tab_strip, rhs.project_tab_strip) &&
-         RectsEqual(lhs.tab_strip, rhs.tab_strip) && RectsEqual(lhs.bottom_panel, rhs.bottom_panel) &&
+         RectsEqual(lhs.host_banner, rhs.host_banner) && RectsEqual(lhs.tab_strip, rhs.tab_strip) &&
+         RectsEqual(lhs.bottom_panel, rhs.bottom_panel) &&
          RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar_rail, rhs.sidebar_rail) && RectsEqual(lhs.sidebar_dock, rhs.sidebar_dock) && lhs.sidebar_floats == rhs.sidebar_floats &&
          RectsEqual(lhs.sidebar, rhs.sidebar) &&
          RectsEqual(lhs.editor_area, rhs.editor_area) && RectsEqual(lhs.right_pane, rhs.right_pane) &&

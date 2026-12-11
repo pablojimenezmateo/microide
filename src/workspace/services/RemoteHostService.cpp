@@ -354,21 +354,7 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
     case State::Offline:
     case State::Disconnected:
       entry.auth_terminal_opened = false;
-      if (status.error.empty()) {
-        dismiss();
-      } else {
-        std::vector<NotificationAction> actions = {
-            NotificationAction{.label = "Reconnect", .id = ActionId::RemoteReconnect, .args = {record.host}},
-            NotificationAction{.label = "Copy ssh Command", .id = ActionId::RemoteCopyCommand,
-                               .args = {record.host, "ssh"}, .keep_open = true},
-        };
-        if (status.error.find("install") != std::string::npos) {
-          actions.push_back(NotificationAction{.label = "Copy Install Command", .id = ActionId::RemoteCopyCommand,
-                                               .args = {record.host, "install"}, .keep_open = true});
-        }
-        row(Tone::Error, label + ": " + status.error + " (the mirror stays editable; saves are queued)",
-            std::move(actions));
-      }
+      dismiss();
       break;
     case State::Ready:
       entry.auth_terminal_opened = false;
@@ -416,8 +402,7 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
   PublishConflictRows(tree, entry);
   PublishBlockedRows(tree, entry);
   PublishHostChanges(tree, entry, sync);
-  if (editor::WelcomeRemoteStatus block = StatusBlock(record.host, record.host_root, status, sync,
-                                                             project.session().SshCommandText(), ServerRelease(project));
+  if (editor::WelcomeRemoteStatus block = StatusBlock(record.host, record.host_root, status, sync, ServerRelease(project));
       block != entry.status_block) {
     entry.status_block = std::move(block);
     util::InvokeIfSet(operations_.project_status_changed, tree, entry.status_block);
@@ -603,7 +588,6 @@ editor::WelcomeRemoteStatus RemoteHostService::ProjectStatusOf(const std::filesy
 editor::WelcomeRemoteStatus RemoteHostService::StatusBlock(std::string_view host, std::string_view host_root,
                                                            const remote::RemoteHostSession::Status& state,
                                                            const remote::MirrorSyncEngine::Status& sync,
-                                                           std::string_view command,
                                                            std::string_view server_release) {
   using Stage = editor::WelcomeStageState;
   editor::WelcomeRemoteStatus block;
@@ -625,13 +609,11 @@ editor::WelcomeRemoteStatus RemoteHostService::StatusBlock(std::string_view host
       return block;
     case State::Offline:
     case State::Disconnected:
-      if (state.error.empty()) {
-        stage("disconnected", Stage::Attention);
-      } else {
-        stage("not connected", Stage::Failed);
-        block.detail = state.error + " — try: " + std::string(command);
-      }
+      stage(state.error.empty() ? "disconnected" : "not connected",
+            state.error.empty() ? Stage::Attention : Stage::Failed);
       block.retry = true;
+      block.link_down = state.state == State::Offline || !state.error.empty();
+      block.link_error = state.error;
       return block;
     case State::StartingServer:
     case State::Installing:

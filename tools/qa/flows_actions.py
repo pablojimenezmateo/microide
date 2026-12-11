@@ -73,10 +73,12 @@ def flow_notification_banner_commands(app: q.App) -> None:
     # reloaded with no banner, and the late " again" typed into the new text.
     app.wait_until(lambda: app.buffer().get("dirty") and " again" in app.text(), 3.0, "the edit to land")
     if clash("theirs four\n"):
-        app.send("banner-action", "Overwrite")
-        app.wait_until(lambda: read(app, "banner/note.txt").endswith(" again\n"), 3.0, "Overwrite to write the buffer")
-        app.expect(not _banner(app), "the banner goes with the overwrite")
-    reply = app.send("banner-action", "Keep")
+        app.send("banner-action", "Keep my edits")
+        app.expect(not _banner(app), "the banner goes with Keep my edits")
+        app.send("save")
+        app.wait_until(lambda: read(app, "banner/note.txt").endswith(" again\n"), 3.0,
+                       "the save after Keep my edits to write the buffer")
+    reply = app.send("banner-action", "Keep my edits")
     app.expect(not reply.get("ok"), f"banner-action with no banner up is refused ({reply})")
 
 

@@ -15,42 +15,26 @@
 
 namespace microide::workspace {
 
-bool TabCoordinator::OverwriteEditorTabsForPath(const std::filesystem::path& path) {
+bool TabCoordinator::KeepEditorTabsForPath(const std::filesystem::path& path) {
   std::filesystem::path normalized_storage;
   const std::filesystem::path& normalized_path =
       util::PathTextNeedsNormalizing(path.native()) ? (normalized_storage = path.lexically_normal())
                                                     : path;
-  if (!RefuseIfReadOnly(normalized_path, true)) {
+  const util::FileSignature on_disk = util::StatFileSignature(normalized_path);
+  if (!on_disk.exists || on_disk.error) {
     return false;
   }
-  bool saved_any = false;
+  bool kept_any = false;
   for (EditorGroup& group : state_.editor_groups) {
     for (auto& tab : group.open_tabs) {
-      if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value()) {
-        continue;
-      }
-      editor::TextViewport& viewport = tab.editor_state->viewport;
-      if (!util::SameAsNormalizedPath(viewport.path(), normalized_path) || !viewport.dirty()) {
-        continue;
-      }
-      if (operations_.prepare_editor_view_for_save &&
-          !operations_.prepare_editor_view_for_save(viewport.path(), viewport, nullptr,
-                                                    SaveMode::Blocking)
-               .ok()) {
-        continue;
-      }
-      if (viewport.Save(state_.write_gate())) {
-        saved_any = true;
-        operations_.invalidate_editor_blame_path(normalized_path);
-        operations_.notify_plugin_buffer_save(normalized_path);
+      if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value() &&
+          util::SameAsNormalizedPath(tab.editor_state->viewport.path(), normalized_path)) {
+        tab.editor_state->viewport.AdoptDiskSignature(on_disk);
+        kept_any = true;
       }
     }
   }
-  if (saved_any) {
-    state_.directory_tree.Refresh();
-    util::InvokeIfSet(operations_.request_automatic_git_sidebar_refresh);
-  }
-  return saved_any;
+  return kept_any;
 }
 
 namespace {

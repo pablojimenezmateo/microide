@@ -3,6 +3,7 @@
 #include "compare/CompareModel.h"
 #include "compare/ComparePresentationModel.h"
 #include "compare/CompareSemanticMetadata.h"
+#include "workspace/state/WorkspaceProjectState.h"
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/render/OverviewRuler.h"
@@ -1973,8 +1974,22 @@ void TestFindWidgetStaysInsideAShortOrNarrowArea() {
 
 }
 
+void TestNoBannerHoldsMoreThanThreeTextActions() {
+  using Kind = workspace::EditorBannerState::Kind;
+  Expect(workspace::kMaxEditorBannerButtons == 3, "a banner holds at most three actions");
+  for (int raw = 0; raw <= static_cast<int>(Kind::HostInstallFailed); ++raw) {
+    const auto buttons = workspace::EditorBannerButtonsFor(static_cast<Kind>(raw));
+    Expect(buttons.size() <= workspace::kMaxEditorBannerButtons,
+           "banner kind " + std::to_string(raw) + " offers " + std::to_string(buttons.size()) + " actions");
+    for (const workspace::EditorBannerButton& button : buttons) {
+      Expect(button.label != "Keep" && button.label != "Keep mine",
+             "the action that keeps the buffer reads Keep my edits, kind " + std::to_string(raw));
+    }
+  }
+}
+
 void TestEditorBannerKeepsInsideTheEditorArea() {
-  static constexpr workspace::EditorBannerButton kButtons[] = {{workspace::EditorBannerAction::Keep, "Keep", 54.0f}};
+  static constexpr workspace::EditorBannerButton kButtons[] = {{workspace::EditorBannerAction::Dismiss, "Keep", 54.0f}};
   const SDL_FRect roomy{100.0f, 60.0f, 800.0f, 400.0f};
   const SDL_FRect strip = workspace::ComputeEditorBannerStripRect(roomy);
   const workspace::EditorBannerButtonLayout fits = workspace::ComputeEditorBannerButtonRects(strip, kButtons);
@@ -1991,9 +2006,9 @@ void TestEditorBannerKeepsInsideTheEditorArea() {
 
 void TestEditorBannerButtonsStayInsideANarrowStrip() {
   static constexpr workspace::EditorBannerButton kButtons[] = {
-      {workspace::EditorBannerAction::Keep, "Reload", 64.0f},
-      {workspace::EditorBannerAction::Keep, "Compare", 72.0f},
-      {workspace::EditorBannerAction::Keep, "Overwrite", 78.0f}};
+      {workspace::EditorBannerAction::Dismiss, "Reload", 64.0f},
+      {workspace::EditorBannerAction::Dismiss, "Compare", 72.0f},
+      {workspace::EditorBannerAction::Dismiss, "Overwrite", 78.0f}};
   const SDL_FRect strip{280.0f, 88.0f, 150.0f, 26.0f};
   const workspace::EditorBannerButtonLayout layout = workspace::ComputeEditorBannerButtonRects(strip, kButtons);
   Expect(!layout.buttons.empty() && layout.buttons.size() < 3, "a narrow strip keeps only the buttons that fit");
@@ -2038,7 +2053,7 @@ void TestFindWidgetStaysInsideAShortPane() {
 
 void TestEditorBannerDismissStaysInsideASliverStrip() {
   static constexpr workspace::EditorBannerButton kButtons[] = {
-      {workspace::EditorBannerAction::Keep, "Reload", 64.0f}};
+      {workspace::EditorBannerAction::Dismiss, "Reload", 64.0f}};
   for (float width = 1.0f; width <= 60.0f; width += 1.0f) {
     const SDL_FRect strip{377.0f, 88.0f, width, 26.0f};
     const workspace::EditorBannerButtonLayout layout = workspace::ComputeEditorBannerButtonRects(strip, kButtons);
@@ -2087,6 +2102,7 @@ void RegisterWorkspaceShellSharedLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShared/FindWidgetStaysInsideAShortOrNarrowArea",
           TestFindWidgetStaysInsideAShortOrNarrowArea);
   AddTest(tests, "WorkspaceShared/EditorBannerKeepsInsideTheEditorArea", TestEditorBannerKeepsInsideTheEditorArea);
+  AddTest(tests, "WorkspaceShared/NoBannerHoldsMoreThanThreeTextActions", TestNoBannerHoldsMoreThanThreeTextActions);
   AddTest(tests, "WorkspaceShared/EditorSplitTreeRevision",
           TestWorkspaceSharedEditorSplitTreeRevision);
   AddTest(tests, "WorkspaceShared/LayoutInputsStructMatchesPositionalForm",

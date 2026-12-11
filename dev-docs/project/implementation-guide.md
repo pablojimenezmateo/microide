@@ -77,7 +77,7 @@ The current SDL shell already includes:
 - deferred-commit drag reordering with a ghost preview for project tabs, file tabs, and terminal tabs, constrained to reinsert within the existing strip instead of spawning detached windows
 - multi-caret editing with caret position remap across edits and region-stack highlighting
 - soft word wrap with wrap-aware caret motion, hit-testing, and hanging indent
-- durable document writes with a save-time conflict guard and a non-blocking external-change banner (Reload / Overwrite / Keep)
+- durable document writes with a save-time conflict guard and a non-blocking external-change banner (Compare / Reload / Keep my edits); a lost remote link is one host banner across the editor column (Reconnect / Copy ssh command), not a toast
 - terminal copy-with-context from the terminal-tab context menu, formatting clipboard text as the last submitted command plus its rendered output and falling back to the invoked command while an alternate-screen app owns the terminal
 - compare flows against `HEAD`, arbitrary commits, and base-branch outgoing files
 - a PTY-backed terminal panel with tabs, scrollback, selection, clipboard paste shortcuts, alternate-screen support, application cursor-key mode, origin mode, autowrap control, bracketed paste mode, basic device/cursor query replies, and common ANSI scroll-region handling

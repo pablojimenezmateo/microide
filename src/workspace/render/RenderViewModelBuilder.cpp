@@ -594,7 +594,7 @@ FrameSurfaceViewModel RenderViewModelBuilder::BuildFrameSurface(const WorkspaceL
     view_model.dismissible = EditorBannerIsDismissible(banner->kind);
     switch (banner->kind) {
       case EditorBannerState::Kind::ExternalChange:
-        view_model.message = name + " changed on disk - reload, overwrite, or keep editing?";
+        view_model.message = name + " changed on disk: reload it, or keep your edits and save over it?";
         break;
       case EditorBannerState::Kind::ReloadedNotice:
         view_model.message = "Reloaded " + name + " from disk";
@@ -611,8 +611,23 @@ FrameSurfaceViewModel RenderViewModelBuilder::BuildFrameSurface(const WorkspaceL
       case EditorBannerState::Kind::MergeStaleResult:
         view_model.message = "The merge result changed on disk after this merge opened.";
         break;
+      case EditorBannerState::Kind::HostDisconnected:
+      case EditorBannerState::Kind::HostInstallFailed:
+        break;
     }
     editor_banner = std::move(view_model);
+  }
+
+  std::optional<EditorBannerViewModel> host_banner;
+  const editor::WelcomeRemoteStatus& remote = context_.current_project_state.remote_status;
+  if (const std::optional<EditorBannerState::Kind> kind = HostBannerKind(remote); kind.has_value()) {
+    host_banner = EditorBannerViewModel{
+        .buttons = EditorBannerButtonsFor(*kind),
+        .message = remote.host + " is disconnected" + (remote.link_error.empty() ? "" : ": " + remote.link_error) +
+                   ". Edits stay in the mirror and are sent when it reconnects.",
+        .tone = EditorBannerTone(*kind),
+        .dismissible = EditorBannerIsDismissible(*kind),
+    };
   }
 
   return FrameSurfaceViewModel{
@@ -622,6 +637,7 @@ FrameSurfaceViewModel RenderViewModelBuilder::BuildFrameSurface(const WorkspaceL
           context_.current_project_state.panel.content != PanelContentKind::None,
       .compare_surface = compare_surface,
       .editor_banner = std::move(editor_banner),
+      .host_banner = std::move(host_banner),
       .project_state = const_cast<ProjectWorkspaceState*>(&context_.current_project_state),
   };
 }

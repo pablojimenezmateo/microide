@@ -923,8 +923,9 @@ host notices when the link drops.
   path in this design. So `file/write` and `fs/op` both take `expect` as a
   three-valued field — a hash, `absent`, or `any` — `absent` is what a create
   sends, the server implements it with `O_EXCL`, and a violated `absent` returns
-  the same `conflict {current_hash}` an update's would. `any` exists for the
-  Overwrite choice in § 6.3's conflict flow and is never a default.
+  the same `conflict {current_hash}` an update's would. `any` is for a tree
+  operation on a path the mirror holds no base for, and is never a content push's
+  default.
 
   A **rename** has the same hole on its destination. `fs/op rename` carries `expect`
   on the source, and renaming onto a path that is `absent` locally but present on the
@@ -956,8 +957,9 @@ host notices when the link drops.
   place they can live given the content set is a file set.
 - **Conflict.** If `expect` does not match, the push is refused and parked; the
   local file keeps the user's content. The shell shows the external-change banner
-  with three choices: **Reload** (pull remote, discard local), **Overwrite**
-  (push without precondition), **Compare** (a compare tab: local buffer vs the
+  with three choices: **Reload** (pull remote, discard local), **Keep my edits**
+  (take the fetched version as the base, so the next save pushes the buffer over
+  it), **Compare** (a compare tab: local buffer vs the
   fetched remote content, using `CompareMergeService`; the user resolves and
   saves, which pushes). Nothing is done automatically; both sides' content exist
   until the user chooses.

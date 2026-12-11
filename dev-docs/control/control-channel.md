@@ -494,12 +494,15 @@ background keeps its shells running, and `terminals` lists the active one's only
 instead of reading the sync row's text.
 
 **Editor banner buttons.** A `save` refused because the file changed on disk
-answers with the banner's choices; `banner-action <Compare|Reload|Overwrite|Keep>`
+answers with the banner's choices; `banner-action <Compare|Reload|Keep my edits>`
 presses one on the active tab's banner exactly as a click does (label
-case-insensitive; `Retry` on a failed open). It rejects when the active tab shows
-no banner or the banner has no such button. In a remote project this is the
-conflict flow of `dev-docs/design/remote-projects.md` § 7.7: the host's version is
-what the mirror pulled, Compare shows it beside the unsaved buffer, Overwrite
+case-insensitive; `Retry` on a failed open, `Overwrite` / `Save As…` on a read-only
+file, `Reconnect` / `Copy ssh command` / `Copy install command` on the host banner
+across the editor column). It rejects when no banner shows or the banner has no
+such button. Keep my edits takes the disk's version as the new base, so the next
+`save` writes the buffer. In a remote project this is the conflict flow of
+`dev-docs/design/remote-projects.md` § 7.7: the host's version is what the mirror
+pulled, Compare shows it beside the unsaved buffer, Keep my edits then `save`
 pushes the buffer to the host, Reload takes the host's.
 
 The last four are the agent-facing ones (ported 2026-10-07 from the never-merged

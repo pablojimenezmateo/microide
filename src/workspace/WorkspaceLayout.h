@@ -57,6 +57,7 @@ struct WorkspaceLayoutInputs {
   float editor_area_min_height = kWorkspaceMinEditorAreaHeight;
   float sidebar_dock_height = 0.0f;
   bool compact_sidebar_panel_open = false;
+  bool host_banner = false;
 
   friend bool operator==(const WorkspaceLayoutInputs&, const WorkspaceLayoutInputs&) = default;
 };
@@ -65,6 +66,7 @@ struct WorkspaceLayout {
   SDL_FRect full{};
   SDL_FRect menu_bar{};
   SDL_FRect project_tab_strip{};
+  SDL_FRect host_banner{};
   SDL_FRect tab_strip{};
   SDL_FRect bottom_panel{};
   SDL_FRect content{};
@@ -323,20 +325,23 @@ inline constexpr float kWorkspaceLayoutCompactHysteresis = 12.0f;
 enum class EditorBannerAction {
   Compare,
   Reload,
-  Overwrite,
-  Keep,
+  KeepMyEdits,
+  Dismiss,
   Retry,
   OverwriteReadOnly,
   SaveAs,
   MergeReload,
   MergeKeepMyEdits,
+  Reconnect,
+  CopySshCommand,
+  CopyInstallCommand,
 };
 struct EditorBannerButton {
-  EditorBannerAction action = EditorBannerAction::Keep;
+  EditorBannerAction action = EditorBannerAction::Dismiss;
   std::string_view label;
   float width = 0.0f;
 };
-inline constexpr std::size_t kMaxEditorBannerButtons = 4;
+inline constexpr std::size_t kMaxEditorBannerButtons = 3;
 struct EditorBannerButtonLayout {
   std::span<const EditorBannerButton> buttons;
   std::array<SDL_FRect, kMaxEditorBannerButtons> rects{};

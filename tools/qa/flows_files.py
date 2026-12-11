@@ -51,7 +51,7 @@ def flow_file_formats(app: q.App) -> None:
     cases = (
         ("fmt/two.py", "def f():\n  if x:\n    return 1\n  return 2\n", True, 2, "Spaces: 2"),
         ("fmt/tabs.c", "int f() {\n\tif (x) {\n\t\treturn 1;\n\t}\n}\n", False, None, "Tabs:"),
-        ("fmt/four.js", "function f() {\n    if (x) {\n        return 1;\n    }\n}\n", True, 4, "Spaces: 4"),
+        ("fmt/four.js", "function f() {\n    if (x) {\n        return 1;\n    }\n}\n", True, 4, ""),
     )
     for relative, content, soft, width, label in cases:
         open_file(app, relative, content)
@@ -59,8 +59,9 @@ def flow_file_formats(app: q.App) -> None:
         app.expect(buffer.get("softTabs") == soft and (width is None or buffer.get("tabSize") == width),
                    f"{relative}: indentation detected as {'spaces' if soft else 'tabs'} {width or ''} "
                    f"(softTabs={buffer.get('softTabs')}, tabSize={buffer.get('tabSize')})")
-        app.expect(_status(app, "indent").startswith(label),
-                   f"{relative}: the status bar says {label!r} ({_status(app, 'indent')!r})")
+        shown = _status(app, "indent")
+        app.expect(shown.startswith(label) if label else shown == "",
+                   f"{relative}: the status bar says {label or 'nothing, the default'!r} ({shown!r})")
     # Enter after a detected two-space line indents by two -- after switching away
     # and back, which used to reset the file to the settings' tabs.
     open_file(app, "fmt/two.py")
@@ -169,12 +170,14 @@ def flow_file_vanish(app: q.App) -> None:
     step(app, "save over an external change", 0.4)
     app.expect(read(app, "vanish/clash.txt") == "theirs\n",
                f"a save over an external change is refused ({read(app, 'vanish/clash.txt')!r})")
-    overwrite = app.wait_for("button:banner/Overwrite", 3.0)
-    if overwrite:
-        app.click(*app.center(overwrite))
+    keep = app.wait_for("button:banner/Keep my edits", 3.0)
+    if keep:
+        app.click(*app.center(keep))
+        step(app, "keep my edits", 0.3)
+        app.key("ctrl+s")
         app.wait_until(lambda: read(app, "vanish/clash.txt").startswith("mine edited"), 3.0,
-                       "Overwrite to write the buffer")
-        step(app, "overwrite", 0.3)
+                       "the save after Keep my edits to write the buffer")
+        step(app, "save over it", 0.3)
 
 
 def flow_file_read_only(app: q.App) -> None:
@@ -391,7 +394,7 @@ def flow_revert_file(app: q.App) -> None:
     app.type("mine")
     step(app, "edit again", 0.2)
     write(app, "revert/notes.txt", "theirs\n")
-    app.wait_for("button:banner/Overwrite", 6.0)
+    app.wait_for("button:banner/Reload", 6.0)
     app.send("revert-file")
     step(app, "revert under the banner", 0.5)
     app.expect(app.text() == "theirs\n" and not app.buffer()["dirty"],

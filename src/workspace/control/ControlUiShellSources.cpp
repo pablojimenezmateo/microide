@@ -696,19 +696,18 @@ void WorkspaceShell::ControlUiButtons(const WorkspaceLayout& layout, ControlUiEl
       }
     }
   }
-  if (const std::optional<ActiveEditorBanner> banner = ActiveEditorBannerForTab(context_.current_project_state);
-      banner.has_value()) {
-    if (const SDL_FRect strip =
-            ActiveEditorBannerStripRect(context_.current_project_state, ComputeEditorGroupRectsForState(layout));
-        strip.h > 0.0f) {
-      const EditorBannerButtonLayout buttons = EditorBannerLayoutFor(strip, banner->kind);
-      for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
-        const std::string label(buttons.buttons[i].label);
-        AddControlUiElement(out, kButton, "banner/" + label, buttons.rects[i], label);
-      }
-      if (buttons.dismiss.w > 0.0f) {
-        AddControlUiElement(out, kButton, "banner/dismiss", buttons.dismiss);
-      }
+  for (const std::optional<ShownBanner>& banner :
+       ShownBannersOf(context_.current_project_state, layout, ComputeEditorGroupRectsForState(layout))) {
+    if (!banner.has_value()) {
+      continue;
+    }
+    const EditorBannerButtonLayout buttons = EditorBannerLayoutFor(banner->strip, banner->kind);
+    for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
+      const std::string label(buttons.buttons[i].label);
+      AddControlUiElement(out, kButton, "banner/" + label, buttons.rects[i], label);
+    }
+    if (buttons.dismiss.w > 0.0f) {
+      AddControlUiElement(out, kButton, "banner/dismiss", buttons.dismiss);
     }
   }
   if (MergeTabState* merge_tab = ActiveTabIsMerge() ? ActiveMergeTab() : nullptr;

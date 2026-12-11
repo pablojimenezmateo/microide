@@ -518,6 +518,8 @@ struct EditorBannerState {
     ReadOnly,
     MergeStaleIndex,
     MergeStaleResult,
+    HostDisconnected,
+    HostInstallFailed,
   };
   Kind kind = Kind::ExternalChange;
   std::filesystem::path path;
@@ -533,9 +535,11 @@ struct ActiveEditorBanner {
 std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Kind kind);
 StatusTone EditorBannerTone(EditorBannerState::Kind kind);
 constexpr bool EditorBannerIsDismissible(EditorBannerState::Kind kind) {
-  return kind != EditorBannerState::Kind::MergeStaleIndex && kind != EditorBannerState::Kind::MergeStaleResult;
+  return kind != EditorBannerState::Kind::MergeStaleIndex && kind != EditorBannerState::Kind::MergeStaleResult &&
+         kind != EditorBannerState::Kind::HostDisconnected && kind != EditorBannerState::Kind::HostInstallFailed;
 }
 EditorBannerButtonLayout EditorBannerLayoutFor(const SDL_FRect& strip, EditorBannerState::Kind kind);
+std::optional<EditorBannerState::Kind> HostBannerKind(const editor::WelcomeRemoteStatus& status);
 
 struct FileIconRenderCache {
   std::vector<std::optional<WorkspaceFileIconRegistry::Icon>> icons;
@@ -981,6 +985,16 @@ SDL_FRect ActiveEditorBannerStripRect(const ProjectWorkspaceState& state,
 void SetEditorBanner(ProjectWorkspaceState& state, EditorBannerState::Kind kind,
                      const std::filesystem::path& path, std::string reason = {});
 bool DismissEditorBannerForPath(ProjectWorkspaceState& state, const std::filesystem::path& path);
+
+struct ShownBanner {
+  EditorBannerState::Kind kind = EditorBannerState::Kind::ExternalChange;
+  SDL_FRect strip{};
+  const std::filesystem::path* path = nullptr;
+};
+using ShownBanners = std::array<std::optional<ShownBanner>, 2>;
+ShownBanners ShownBannersOf(const ProjectWorkspaceState& state, const WorkspaceLayout& layout,
+                            const EditorGroupRectsLayout& group_rects);
+std::optional<EditorBannerAction> BannerActionAt(const ShownBanner& banner, float x, float y);
 
 struct ProjectCatalogState {
   std::vector<std::unique_ptr<ProjectWorkspaceState>> entries;

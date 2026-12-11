@@ -103,7 +103,7 @@ class TabCoordinator {
   bool ReopenEditor(DeferredTabHandle view);
   bool ReloadEditorTabsForPath(const std::filesystem::path& path, bool clean_only,
                                EchoGuard echo_guard = EchoGuard::Check);
-  bool OverwriteEditorTabsForPath(const std::filesystem::path& path);
+  bool KeepEditorTabsForPath(const std::filesystem::path& path);
   bool DiskSignatureMatchesOpenView(const std::filesystem::path& path) const;
 
   enum class ExternalChangeVerdict {

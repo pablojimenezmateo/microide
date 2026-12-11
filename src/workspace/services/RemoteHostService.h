@@ -150,7 +150,7 @@ class RemoteHostService {
   static editor::WelcomeRemoteStatus StatusBlock(std::string_view host, std::string_view host_root,
                                                  const project::remote::RemoteHostSession::Status& state,
                                                  const project::remote::MirrorSyncEngine::Status& sync,
-                                                 std::string_view command, std::string_view server_release);
+                                                 std::string_view server_release);
   std::vector<plugin::PluginHost::SidebarItem> HostChangeRows(const std::filesystem::path& root) const;
   bool OpenHostChange(const std::filesystem::path& root, const std::string& relative);
   void ClearHostChanges(const std::filesystem::path& root);

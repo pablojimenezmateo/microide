@@ -1547,31 +1547,37 @@ def flow_chrome_segments(app: q.App) -> None:
     then written with CRLF); its Spaces/Tabs segment opens the indentation pick;
     a breadcrumb segment, and Ctrl+Shift+., browse the folder's entries, where a
     subfolder browses on and a file opens."""
-    open_file(app, "chrome/deep/one.txt", "one\ntwo\n")
+    open_file(app, "chrome/deep/one.txt", "one\r\n\ttwo\r\n")
     write(app, "chrome/deep/two.txt", "2\n")
+
+    def line_ending() -> str:
+        return next((e for e in app.elements("status") if e["name"] == "status:line-ending"), {}).get("label", "")
+
+    app.expect(line_ending() == "CRLF", f"a CRLF file shows its line ending ({line_ending()!r})")
     app.click_named("status:line-ending")
     app.wait_until(lambda: app.ui()["overlay"].get("title") == "Change End of Line Sequence", 3.0,
                    "the end-of-line pick")
     app.expect(app.ui()["overlay"].get("count") == 2, f"it offers LF and CRLF ({app.ui()['overlay']})")
-    app.type("crlf")
+    app.type("lf")
     app.key("Return")
-    step(app, "choose CRLF", 0.3)
-    status = next((e for e in app.elements("status") if e["name"] == "status:line-ending"), {}).get("label", "")
-    app.expect(status == "CRLF" and (app.active_tab() or {}).get("dirty"),
-               f"the file is CRLF and dirty ({status!r}, {app.active_tab()})")
+    step(app, "choose LF", 0.3)
+    app.expect(line_ending() == "" and (app.active_tab() or {}).get("dirty"),
+               f"the file is LF, the default the bar does not repeat, and dirty ({line_ending()!r}, {app.active_tab()})")
     app.key("ctrl+z")
     step(app, "undo", 0.2)
-    app.expect(not (app.active_tab() or {}).get("dirty"), "undoing it leaves the file clean again")
+    app.expect(not (app.active_tab() or {}).get("dirty") and line_ending() == "CRLF",
+               "undoing it leaves the file clean and CRLF again")
     app.key("ctrl+y")
     app.key("ctrl+s")
-    app.wait_until(lambda: b"\r\n" in (app.project / "chrome/deep/one.txt").read_bytes(), 3.0,
-                   "the save to write CRLF")
-    app.expect((app.project / "chrome/deep/one.txt").read_bytes() == b"one\r\ntwo\r\n",
-               "saved, the file is written with CRLF")
+    app.wait_until(lambda: b"\r\n" not in (app.project / "chrome/deep/one.txt").read_bytes(), 3.0,
+                   "the save to write LF")
+    app.expect((app.project / "chrome/deep/one.txt").read_bytes() == b"one\n\ttwo\n",
+               "saved, the file is written with LF")
 
     app.click_named("status:indent")
     app.wait_until(lambda: app.ui()["overlay"].get("title") == "Indentation", 3.0, "the indentation pick")
-    app.expect(app.ui()["overlay"].get("title") == "Indentation", "the Spaces/Tabs segment opens the indentation pick")
+    app.expect(app.ui()["overlay"].get("title") == "Indentation",
+               "a tab-indented file's Tabs segment opens the indentation pick")
     app.key("Escape")
 
     app.send("focus", "editor")

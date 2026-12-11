@@ -402,6 +402,12 @@ std::optional<bool> WorkspaceShell::MouseDownOnDividersAndPanels(const SDL_Event
     return true;
   }
 
+  if (Contains(layout.host_banner, event.button.x, event.button.y) &&
+      MakeEditorMouseCoordinator().HandleBannerButtonDown(event, layout)) {
+    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+    return true;
+  }
+
   {
     util::PerformanceTrace::Scope tab_scope("WorkspaceShell::HandleMouseButtonDown::Tabs");
     if (MakeTabMouseCoordinator().HandleButtonDown(event, layout)) {

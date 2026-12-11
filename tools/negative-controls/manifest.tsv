@@ -29,3 +29,4 @@ problems-detail-pipe-joiner.patch	microide_tests	build/microide/microide_tests A
 header-hand-placed-button.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckHeaderActionsUseToolbarLayout
 failed-push-without-details.patch	microide_tests	build/microide/microide_tests WorkspaceShell/FailedPushIsSaidOnceWithDetails
 git-output-auto-revealed.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckOnlyUserActionsRevealOutput
+banner-painted-outside-the-strip.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckBannersPaintThroughTheBannerStrip

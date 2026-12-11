@@ -272,6 +272,7 @@ class TextViewport {
                                    std::uint64_t disk_content_hash) const;
   bool HoldsSameFileContentAs(const TextViewport& other) const;
   void AdoptDiskBaselineOf(const TextViewport& other);
+  void AdoptDiskSignature(const util::FileSignature& signature);
   bool RevertToDiskContent(const TextViewport& disk);
   void NoteDiskChangedUnderEdits();
   bool DirtyWithACleanPosition() const;

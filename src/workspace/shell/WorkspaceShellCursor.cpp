@@ -1141,22 +1141,18 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverChrome(const Wo
     }
   }
 
-  if (const std::optional<ActiveEditorBanner> banner = ActiveEditorBannerForTab(context_.current_project_state);
-      banner.has_value()) {
-    const SDL_FRect strip = ActiveEditorBannerStripRect(context_.current_project_state,
-                                                        ComputeEditorGroupRectsForState(layout));
-    if (Contains(strip, x, y)) {
-      const EditorBannerButtonLayout buttons = EditorBannerLayoutFor(strip, banner->kind);
-      for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
-        if (Contains(buttons.rects[i], x, y)) {
-          return buttons.rects[i];
-        }
-      }
-      if (Contains(buttons.dismiss, x, y)) {
-        return buttons.dismiss;
-      }
-      return kNothingHovered;
+  for (const std::optional<ShownBanner>& banner :
+       ShownBannersOf(context_.current_project_state, layout, ComputeEditorGroupRectsForState(layout))) {
+    if (!banner.has_value() || !Contains(banner->strip, x, y)) {
+      continue;
     }
+    const EditorBannerButtonLayout buttons = EditorBannerLayoutFor(banner->strip, banner->kind);
+    for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
+      if (Contains(buttons.rects[i], x, y)) {
+        return buttons.rects[i];
+      }
+    }
+    return Contains(buttons.dismiss, x, y) ? buttons.dismiss : kNothingHovered;
   }
 
   {

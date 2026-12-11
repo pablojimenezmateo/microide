@@ -2716,27 +2716,30 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
     chrome_unit(tooltip_rect, FingerprintOf(tooltip_card), ChromePainter::Always);
     {
       PreparedFrameState::EditorAreaChromePaint& area = frame_state_.editor_area_chrome;
-      PreparedFrameState::EditorAreaChromePaint::Banner& banner = area.banner;
       EnsureClipFrameAndOverlayViewModels(layout);
-      const std::optional<EditorBannerViewModel>& banner_vm = clip_cached_frame_vm_->editor_banner;
-      const SDL_FRect strip = !banner_vm.has_value()
-                                  ? SDL_FRect{}
-                                  : ActiveEditorBannerStripRect(project_state, ComputeEditorGroupRectsForState(layout));
-      banner.shown = strip.h > 0.0f;
-      banner.hovered = {};
-      banner.dismiss_hovered = false;
-      if (banner.shown) {
-        banner.strip = strip;
-        banner.message = banner_vm->message;
-        banner.tone = banner_vm->tone;
-        banner.buttons = ComputeEditorBannerButtonRects(strip, banner_vm->buttons, banner_vm->dismissible);
-        for (std::size_t i = 0; i < banner.buttons.buttons.size(); ++i) {
-          banner.hovered[i] = PointerOver(banner.buttons.rects[i]);
+      const auto prepare_banner = [&](PreparedFrameState::EditorAreaChromePaint::Banner& banner,
+                                      const std::optional<EditorBannerViewModel>& banner_vm, const SDL_FRect& strip) {
+        banner.shown = banner_vm.has_value() && strip.h > 0.0f;
+        banner.hovered = {};
+        banner.dismiss_hovered = false;
+        if (banner.shown) {
+          banner.strip = strip;
+          banner.message = banner_vm->message;
+          banner.tone = banner_vm->tone;
+          banner.buttons = ComputeEditorBannerButtonRects(strip, banner_vm->buttons, banner_vm->dismissible);
+          for (std::size_t i = 0; i < banner.buttons.buttons.size(); ++i) {
+            banner.hovered[i] = PointerOver(banner.buttons.rects[i]);
+          }
+          banner.dismiss_hovered = PointerOver(banner.buttons.dismiss);
         }
-        banner.dismiss_hovered = PointerOver(banner.buttons.dismiss);
-      }
-      chrome_unit(banner.shown ? std::optional<SDL_FRect>(strip) : std::nullopt, FingerprintOf(banner),
-                  ChromePainter::Editor);
+        chrome_unit(banner.shown ? std::optional<SDL_FRect>(strip) : std::nullopt, FingerprintOf(banner),
+                    ChromePainter::Editor);
+      };
+      const std::optional<EditorBannerViewModel>& banner_vm = clip_cached_frame_vm_->editor_banner;
+      prepare_banner(area.banner, banner_vm,
+                     banner_vm.has_value() ? ActiveEditorBannerStripRect(project_state, ComputeEditorGroupRectsForState(layout))
+                                           : SDL_FRect{});
+      prepare_banner(area.host_banner, clip_cached_frame_vm_->host_banner, layout.host_banner);
       area.focus_ring = project_state.surface.focus == FocusTarget::Editor;
     }
     {
@@ -3113,6 +3116,7 @@ void WorkspaceShell::PaintEditorAreaChrome(SDL_Renderer* renderer, const Workspa
   }
 
   PaintEditorBanner(renderer, area.banner, theme_, text_renderer_);
+  PaintEditorBanner(renderer, area.host_banner, theme_, text_renderer_);
 
   if (area.focus_ring) {
     DrawSurfaceFocusRing(renderer, layout.editor_surface);

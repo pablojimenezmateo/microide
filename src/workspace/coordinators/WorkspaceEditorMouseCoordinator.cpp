@@ -186,31 +186,29 @@ bool EditorMouseCoordinator::HandleGutterContextMenu(const SDL_Event& event,
   return true;
 }
 
+bool EditorMouseCoordinator::HandleBannerButtonDown(const SDL_Event& event, const WorkspaceLayout& layout) {
+  for (const std::optional<ShownBanner>& banner :
+       ShownBannersOf(state_, layout, ComputeEditorGroupRects(layout, state_.editor_split))) {
+    if (!banner.has_value() || !Contains(banner->strip, event.button.x, event.button.y)) {
+      continue;
+    }
+    const std::filesystem::path path = *banner->path;
+    state_.surface.focus = FocusTarget::Editor;
+    if (const std::optional<EditorBannerAction> action = BannerActionAt(*banner, event.button.x, event.button.y);
+        action.has_value() && operations_.editor_banner_action) {
+      operations_.editor_banner_action(*action, path);
+    }
+    return true;
+  }
+  return false;
+}
+
 bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
                                               const WorkspaceLayout& layout) {
   util::PerformanceTrace::Scope perf_scope("EditorMouseCoordinator::HandleButtonDown");
 
-  if (const std::optional<ActiveEditorBanner> banner = ActiveEditorBannerForTab(state_); banner.has_value()) {
-    const SDL_FRect strip =
-        ActiveEditorBannerStripRect(state_, ComputeEditorGroupRects(layout, state_.editor_split));
-    if (Contains(strip, event.button.x, event.button.y)) {
-      const EditorBannerButtonLayout buttons = EditorBannerLayoutFor(strip, banner->kind);
-      const std::filesystem::path path = *banner->path;
-      state_.surface.focus = FocusTarget::Editor;
-      if (operations_.editor_banner_action) {
-        if (Contains(buttons.dismiss, event.button.x, event.button.y)) {
-          operations_.editor_banner_action(EditorBannerAction::Keep, path);
-        } else {
-          for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
-            if (Contains(buttons.rects[i], event.button.x, event.button.y)) {
-              operations_.editor_banner_action(buttons.buttons[i].action, path);
-              break;
-            }
-          }
-        }
-      }
-      return true;
-    }
+  if (HandleBannerButtonDown(event, layout)) {
+    return true;
   }
 
   const auto panes = operations_.compute_editor_pane_layouts(layout);
