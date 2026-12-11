@@ -6,6 +6,8 @@
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
+#include "workspace/SidebarRail.h"
+#include "workspace/ToolbarTooltip.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/services/StatusBarService.h"
@@ -34,21 +36,19 @@ TooltipHit Hit(std::string_view text, const SDL_FRect& anchor) {
   return TooltipHit{.text = std::string(text), .anchor = anchor};
 }
 
-TooltipHit SidebarModeRowTooltip(const SidebarModeRowLayout& mode_row, float x, float y) {
-  if (mode_row.icon_only) {
-    for (int i = 0; i < mode_row.tab_count; ++i) {
-      const SidebarModeTab& tab = mode_row.tabs[static_cast<std::size_t>(i)];
-      if (!Contains(tab.rect, x, y)) {
-        continue;
-      }
-      const SidebarViewSpec* spec = FindBuiltinSidebarView(tab.mode);
-      return spec != nullptr ? Hit(spec->label, tab.rect) : TooltipHit{};
-    }
+TooltipHit SidebarRailTooltip(const SidebarRailLayout& rail,
+                              std::span<const ResolvedKeybinding> bindings,
+                              float x,
+                              float y) {
+  const std::optional<std::size_t> hit = rail.ItemAt(x, y);
+  if (!hit.has_value()) {
+    return {};
   }
-  if (mode_row.has_overflow && Contains(mode_row.overflow_rect, x, y)) {
-    return Hit("More Views", mode_row.overflow_rect);
+  const RailItem& item = rail.items[*hit];
+  if (item.kind == RailItemKind::Settings) {
+    return Hit(ToolbarTooltipText(ActionId::OpenSettings, bindings), item.rect);
   }
-  return {};
+  return Hit(SidebarViewTooltipText(item.label, item.view_id, bindings), item.rect);
 }
 
 TooltipHit BottomPanelHeaderTooltip(const TabStripService& tab_strips, LayoutMode mode, const SDL_FRect& panel,
@@ -225,10 +225,11 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     }
   }
 
+  if (!found && context_.current_project_state.sidebar.visible && Contains(layout.sidebar_rail, x, y)) {
+    found = SidebarRailTooltip(SidebarRail(layout), ResolvedKeybindings(), x, y);
+  }
   if (!found && context_.current_project_state.sidebar.visible &&
       Contains(layout.sidebar, x, y)) {
-    found = SidebarModeRowTooltip(SidebarModeRow(layout.sidebar), x, y);
-
     const SidebarMode mode = ActiveSidebarMode();
     if (!found && mode == SidebarMode::Git) {
       found = GitSidebarHeaderTooltip(layout.sidebar, context_.current_project_state.sidebar.git, x, y);

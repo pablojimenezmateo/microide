@@ -1,0 +1,229 @@
+#include "workspace/render/SidebarRailPaint.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <charconv>
+#include <string_view>
+
+#include "render/DevicePixelSnap.h"
+#include "render/PaintElement.h"
+#include "workspace/UiMetrics.h"
+#include "workspace/render/WorkspaceShellRenderPrimitives.h"
+
+namespace microide::workspace {
+
+using namespace detail;
+
+namespace {
+
+constexpr float kGlyphSize = 16.0f;
+constexpr float kPluginTileSize = 18.0f;
+constexpr std::uint32_t kBadgeCap = 99;
+
+SDL_FRect CenteredSquare(const SDL_FRect& rect, float size) {
+  return SDL_FRect{rect.x + std::floor((rect.w - size) * 0.5f), rect.y + std::floor((rect.h - size) * 0.5f), size,
+                   size};
+}
+
+void DrawPlaceGlyph(SDL_Renderer* renderer, SidebarMode mode, const SDL_FRect& icon, SDL_Color color) {
+  switch (mode) {
+    case SidebarMode::Tree:
+      DrawFolderGlyph(renderer, icon, color);
+      break;
+    case SidebarMode::Search:
+      DrawSearchGlyph(renderer, icon, color);
+      break;
+    case SidebarMode::Git:
+      DrawBranchGlyph(renderer, icon, color);
+      break;
+    case SidebarMode::Outline:
+      DrawOutlineGlyph(renderer, icon, color);
+      break;
+    case SidebarMode::Problems:
+      DrawProblemsGlyph(renderer, icon, color);
+      break;
+    case SidebarMode::Tests:
+      DrawCheckGlyph(renderer, icon, color);
+      break;
+    default:
+      break;
+  }
+}
+
+SDL_Color BadgeColor(const render::Theme& theme, StatusTone tone) {
+  switch (tone) {
+    case StatusTone::Error:
+      return theme.diagnostic_error;
+    case StatusTone::Warning:
+      return theme.diagnostic_warning;
+    default:
+      return theme.accent;
+  }
+}
+
+std::string_view BadgeText(std::uint32_t badge, std::array<char, 4>& buffer) {
+  if (badge > kBadgeCap) {
+    return "99+";
+  }
+  const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), badge);
+  return std::string_view(buffer.data(), static_cast<std::size_t>(result.ptr - buffer.data()));
+}
+
+void DrawBadge(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text_renderer,
+               const SidebarRailItemPaint& item) {
+  std::array<char, 4> buffer{};
+  const std::string_view text = BadgeText(item.badge, buffer);
+  const float text_width = text_renderer.MeasureWidth(text);
+  const float height = std::min(text_renderer.LineHeight(), item.rect.h * 0.5f);
+  const float width = std::min(item.rect.w - ui::kGapS, std::max(height, text_width + 2.0f * ui::kGapS));
+  const SDL_FRect pill{item.rect.x + item.rect.w - width - ui::kGapS, item.rect.y + ui::kGapS, width, height};
+  FillRect(renderer, pill, BadgeColor(theme, item.badge_tone));
+  DrawCenteredTextOn(text_renderer, renderer, pill, theme.chrome_background, BadgeColor(theme, item.badge_tone),
+                     text_renderer.TruncateToWidthEphemeralView(text, pill.w));
+}
+
+void DrawRailItem(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text_renderer,
+                  const SidebarRailItemPaint& item) {
+  const SDL_Color fill = item.active    ? theme.surface_background
+                         : item.hovered ? theme.row_highlight
+                                        : theme.chrome_background;
+  FillRect(renderer, item.rect, fill);
+  if (item.active) {
+    FillRect(renderer,
+             SDL_FRect{item.rect.x + item.rect.w - ui::kAccentBar, item.rect.y, ui::kAccentBar, item.rect.h},
+             theme.accent);
+  }
+  const SDL_Color ink = item.active ? theme.text_primary : item.hovered ? theme.text_secondary : theme.text_muted;
+  switch (item.kind) {
+    case RailItemKind::Place:
+      DrawPlaceGlyph(renderer, item.mode, CenteredSquare(item.rect, kGlyphSize), ink);
+      break;
+    case RailItemKind::Plugin: {
+      const SDL_FRect tile = CenteredSquare(item.rect, kPluginTileSize);
+      OutlineRect(renderer, tile, ink);
+      const char letter[1] = {item.letter};
+      DrawCenteredTextOn(text_renderer, renderer, tile, ink, fill,
+                         text_renderer.TruncateToWidthEphemeralView(std::string_view(letter, 1), tile.w));
+      break;
+    }
+    case RailItemKind::Overflow:
+      DrawEllipsisGlyph(renderer, CenteredSquare(item.rect, kGlyphSize), ink);
+      break;
+    case RailItemKind::Settings:
+      DrawSettingsGlyph(renderer, CenteredSquare(item.rect, kGlyphSize), ink);
+      break;
+  }
+  if (item.badge > 0) {
+    DrawBadge(renderer, theme, text_renderer, item);
+  }
+}
+
+char TileLetter(std::string_view label) {
+  for (const char c : label) {
+    if (std::isalnum(static_cast<unsigned char>(c)) != 0) {
+      return static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+  }
+  return '?';
+}
+
+}
+
+void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs& inputs) {
+  PreparedFrameState::SidebarRailPaint& paint = frame.sidebar_rail;
+  paint = PreparedFrameState::SidebarRailPaint{};
+  std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::SidebarRail);
+  if (inputs.visible && inputs.rail != nullptr) {
+    const SidebarRailLayout& rail = *inputs.rail;
+    paint.visible = true;
+    const bool active_is_shown = rail.FindView(inputs.active_view_id) != nullptr;
+    for (const RailItem& item : rail.items) {
+      const bool active = item.kind == RailItemKind::Overflow
+                              ? inputs.overflow_menu_open || !active_is_shown
+                              : !item.view_id.empty() && item.view_id == inputs.active_view_id;
+      paint.items.push_back(SidebarRailItemPaint{
+          .rect = item.rect,
+          .kind = item.kind,
+          .mode = item.mode,
+          .letter = item.kind == RailItemKind::Plugin ? TileLetter(item.label) : '\0',
+          .hovered = inputs.pointer_over(item.rect),
+          .active = active,
+      });
+    }
+    paint.divider = rail.divider;
+    paint.title_rect = inputs.title_rect;
+    for (const char c : rail.title) {
+      if (paint.title.size() == paint.title.capacity()) {
+        break;
+      }
+      paint.title.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+    }
+
+    const render::Theme& theme = *inputs.theme;
+    const std::uint64_t style = PaintFingerprint()
+                                    .Add(theme.chrome_background)
+                                    .Add(theme.surface_background)
+                                    .Add(theme.row_highlight)
+                                    .Add(theme.accent)
+                                    .Add(theme.border)
+                                    .Add(theme.text_primary)
+                                    .Add(theme.text_secondary)
+                                    .Add(theme.text_muted)
+                                    .Add(theme.chrome_text_secondary)
+                                    .Add(theme.diagnostic_error)
+                                    .Add(theme.diagnostic_warning)
+                                    .Add(inputs.text_renderer->MetricsGeneration())
+                                    .value();
+    const auto unit = [&](const SDL_FRect& rect, std::uint64_t fingerprint) {
+      units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect),
+                                          .fingerprint = fingerprint});
+    };
+    for (const SidebarRailItemPaint& item : paint.items) {
+      unit(item.rect, PaintFingerprint()
+                          .Add(style)
+                          .Add(item.rect)
+                          .Add(item.kind)
+                          .Add(item.mode)
+                          .Add(item.letter)
+                          .Add(item.hovered)
+                          .Add(item.active)
+                          .Add(item.badge)
+                          .Add(item.badge_tone)
+                          .value());
+    }
+    unit(paint.divider, PaintFingerprint().Add(style).Add(paint.divider).value());
+    unit(paint.title_rect,
+         PaintFingerprint().Add(style).Add(paint.title_rect).Add(std::string_view(paint.title.data(), paint.title.size())).value());
+  }
+  frame.derived_damage.Commit(DerivedSurface::SidebarRail, inputs.damage);
+}
+
+void PaintSidebarRail(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
+                      const render::TextRenderer& text_renderer) {
+  const PreparedFrameState::SidebarRailPaint& paint = frame.sidebar_rail;
+  if (!paint.visible) {
+    return;
+  }
+  for (const SidebarRailItemPaint& item : paint.items) {
+    if (item.rect.w <= 0.0f || item.rect.h <= 0.0f) {
+      continue;
+    }
+    const render::PaintElement element(renderer, item.rect, "sidebar-rail-item");
+    DrawRailItem(renderer, theme, text_renderer, item);
+  }
+  if (paint.divider.w > 0.0f && paint.divider.h > 0.0f) {
+    const render::PaintElement element(renderer, paint.divider, "sidebar-rail-divider");
+    FillRect(renderer, paint.divider, theme.border);
+  }
+  if (paint.title_rect.w > 0.0f && paint.title_rect.h > 0.0f && !paint.title.empty()) {
+    const render::PaintElement element(renderer, paint.title_rect, "sidebar-title");
+    const std::string_view title = text_renderer.TruncateToWidthEphemeralView(
+        std::string_view(paint.title.data(), paint.title.size()), paint.title_rect.w);
+    const float y =
+        paint.title_rect.y + std::floor(std::max(0.0f, paint.title_rect.h - text_renderer.LineHeight()) * 0.5f);
+    DrawText(text_renderer, renderer, paint.title_rect.x, y, theme.chrome_text_secondary, title);
+  }
+}
+
+}

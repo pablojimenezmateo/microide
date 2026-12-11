@@ -21,6 +21,7 @@
 #include "workspace/render/HoverCardPaint.h"
 #include "workspace/render/OverviewRuler.h"
 #include "workspace/render/RowKeyVerification.h"
+#include "workspace/SidebarRail.h"
 #include "workspace/StatusTone.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/render/TerminalRowPaint.h"
@@ -168,12 +169,15 @@ struct MenuPopupPaint {
 };
 enum class MenuPopupSlot : std::uint8_t { Popup, Submenu, Overflow, Context, Count };
 
-struct SidebarModeTabPaint {
+struct SidebarRailItemPaint {
   SDL_FRect rect{};
+  RailItemKind kind = RailItemKind::Place;
   SidebarMode mode = SidebarMode::None;
-  std::string_view label;
+  char letter = '\0';
   bool hovered = false;
   bool active = false;
+  std::uint32_t badge = 0;
+  StatusTone badge_tone = StatusTone::Default;
 };
 struct TreeSidebarButtonPaint {
   SDL_FRect rect{};
@@ -699,16 +703,14 @@ struct PreparedFrameState {
   };
   DebugPaneBodyPaint debug_pane;
 
-  struct SidebarModeRowPaint {
+  struct SidebarRailPaint {
     bool visible = false;
-    std::array<SidebarModeTabPaint, kSidebarModeRowTabs> tabs{};
-    int tab_count = 0;
-    bool has_overflow = false;
-    SDL_FRect overflow_rect{};
-    bool overflow_hovered = false;
-    bool overflow_active = false;
+    util::InlineVector<SidebarRailItemPaint, kMaxRailItems> items;
+    SDL_FRect divider{};
+    SDL_FRect title_rect{};
+    util::InlineVector<char, 48> title;
   };
-  SidebarModeRowPaint sidebar_mode_row;
+  SidebarRailPaint sidebar_rail;
   struct TreeSidebarPaint {
     bool visible = false;
     std::array<TreeSidebarButtonPaint, 2> buttons{};

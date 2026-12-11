@@ -636,7 +636,7 @@ void TestWorkspaceMenuRegistryLspAvailabilityLabels() {
 void TestWorkspaceSidebarRegistry() {
   const SidebarViewSpec* tree = FindBuiltinSidebarView(WorkspaceShell::SidebarMode::Tree);
   Expect(tree != nullptr, "sidebar registry should expose the tree tool");
-  Expect(tree->id == "tree" && tree->label == "Project",
+  Expect(tree->id == "tree" && tree->label == "Files",
          "tree sidebar tool metadata mismatch");
 
   const SidebarViewSpec* git = FindBuiltinSidebarView("git");
@@ -646,7 +646,7 @@ void TestWorkspaceSidebarRegistry() {
   microide::plugin::PluginHost plugin_host;
   const auto views = SidebarViews(plugin_host);
   Expect(views.size() == 10, "sidebar registry should expose ten built-in views");
-  Expect(views[0].id == "agents" && views[1].id == "tree" && views[1].label == "Project" &&
+  Expect(views[0].id == "agents" && views[1].id == "tree" && views[1].label == "Files" &&
              views[2].id == "search" && views[3].id == "git" && views[4].id == "problems" &&
              views[5].id == "tests" && views[6].id == "outline" &&
              views[7].id == "host-changes" && views[8].id == "host" && views[9].id == "conflicts",

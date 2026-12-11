@@ -125,31 +125,29 @@ const WorkspaceShell::MenuSpec* WorkspaceShell::FindMenuSpec(MenuId id) {
 
 std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
   if (id == MenuId::SidebarMode) {
-    const auto views =
-        OrderedSidebarViews(plugin_runtime_.Host(),
-                            context_.current_project_state.sidebar_policies);
+    const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
+    const SidebarRailLayout rail = layout.has_value() ? SidebarRail(*layout) : SidebarRailLayout{};
     sidebar_mode_menu_items_.clear();
     sidebar_mode_menu_entries_.clear();
-    sidebar_mode_menu_items_.reserve(views.size());
-    sidebar_mode_menu_entries_.reserve(views.size());
-
-    for (const SidebarViewInfo& view : views) {
+    sidebar_mode_menu_items_.reserve(rail.overflow.size());
+    sidebar_mode_menu_entries_.reserve(rail.overflow.size());
+    for (const RailItem& item : rail.overflow) {
       sidebar_mode_menu_entries_.push_back(
-          SidebarModeMenuEntry{.label = std::string(view.label), .id = std::string(view.id)});
+          SidebarModeMenuEntry{.label = std::string(item.label), .id = std::string(item.view_id)});
       const auto& entry = sidebar_mode_menu_entries_.back();
+      const bool settings = item.kind == RailItemKind::Settings;
       sidebar_mode_menu_items_.push_back(MenuItemSpec{
-          .action = ActionId::SidebarShow,
+          .action = settings ? ActionId::OpenSettings : ActionId::SidebarShow,
           .label = entry.label,
           .accelerator = {},
           .args = std::array<std::string_view, 2>{entry.id, {}},
-          .arg_count = 1,
+          .arg_count = settings ? std::size_t{0} : std::size_t{1},
           .separator = false,
-          .checkable = true,
+          .checkable = !settings,
           .submenu = MenuId::None,
           .command_name = {},
       });
     }
-
     return sidebar_mode_menu_items_;
   }
 

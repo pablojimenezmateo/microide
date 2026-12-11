@@ -4912,10 +4912,14 @@ return ide.plugin({
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
          "sidebar mode menu fixture should open the project");
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const SDL_FRect tile = WorkspaceShellTestAccess::SidebarModeTabRect(shell, "menu-sidebar");
+  Expect(tile.h > 0.0f, "a loaded plugin sidebar is a tile on a tall rail");
+  Expect(WorkspaceShellTestAccess::SidebarModeOverflowRect(shell).h == 0.0f, "a tall rail has no ⋯");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 260);
 
   const SDL_FRect overflow_rect = WorkspaceShellTestAccess::SidebarModeOverflowRect(shell);
   Expect(overflow_rect.w > 0.0f,
-         "a loaded plugin sidebar should produce a mode-row overflow button");
+         "a short rail moves the plugin sidebar into ⋯");
   const float click_x = overflow_rect.x + overflow_rect.w * 0.5f;
   const float click_y = overflow_rect.y + overflow_rect.h * 0.5f;
   Expect(SendMouseDown(shell, click_x, click_y, SDL_BUTTON_LEFT),

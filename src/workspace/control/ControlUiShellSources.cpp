@@ -369,18 +369,19 @@ void WorkspaceShell::ControlUiTabs(const WorkspaceLayout& layout, ControlUiEleme
 
 void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiElements& out) {
   using namespace control_ui_kind;
+  const ProjectWorkspaceState& state = context_.current_project_state;
+  for (const RailItem& item : SidebarRail(layout).items) {
+    if (item.kind == RailItemKind::Overflow) {
+      AddControlUiElement(out, kButton, "sidebar/more", item.rect);
+    } else if (item.kind == RailItemKind::Settings) {
+      AddControlUiElement(out, kButton, "sidebar/settings", item.rect);
+    } else {
+      AddControlUiElement(out, kSidebarView, item.view_id, item.rect, std::string(item.view_id));
+      out.back().active = item.view_id == state.sidebar.view_id;
+    }
+  }
   if (!UiRectHasArea(layout.sidebar)) {
     return;
-  }
-  const ProjectWorkspaceState& state = context_.current_project_state;
-  const SidebarModeRowLayout row = SidebarModeRow(layout.sidebar);
-  for (int i = 0; i < row.tab_count; ++i) {
-    const SidebarModeTab& tab = row.tabs[static_cast<std::size_t>(i)];
-    AddControlUiElement(out, kSidebarView, tab.id, tab.rect, std::string(tab.id));
-    out.back().active = tab.id == state.sidebar.view_id;
-  }
-  if (row.has_overflow) {
-    AddControlUiElement(out, kButton, "sidebar/more", row.overflow_rect);
   }
   const SidebarMode mode = ActiveSidebarMode();
   if (mode == SidebarMode::Tree) {

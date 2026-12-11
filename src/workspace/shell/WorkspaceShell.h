@@ -42,6 +42,7 @@
 #include "workspace/EditorHoverTypes.h"
 #include "workspace/EditorPreferenceSettings.h"
 #include "workspace/HoverTooltip.h"
+#include "workspace/SidebarRail.h"
 #include "workspace/ProjectReplaceOutcome.h"
 #include "workspace/SystemClipboard.h"
 #include "workspace/render/SingleLineViewMetrics.h"

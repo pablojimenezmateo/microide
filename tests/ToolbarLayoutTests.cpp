@@ -204,10 +204,25 @@ void TestTooltipIsTheCommandLabelAndItsChord() {
          "an unbound command's tooltip is its label alone, with no dangling separator");
 }
 
+void TestARailTooltipIsTheViewLabelAndTheChordThatOpensIt() {
+  const std::vector<workspace::ResolvedKeybinding> bindings = workspace::ResolveKeybindings(
+      std::vector<plugin::PluginHost::ContributedKeybinding>{});
+  Expect(workspace::SidebarViewTooltipText("Files", "tree", bindings) == "Files · Ctrl+Shift+E",
+         "Files reads its sidebar-show binding");
+  Expect(workspace::SidebarViewTooltipText("Search", "search", bindings) == "Search · Ctrl+Shift+F",
+         "Search reads the project-search binding that opens it");
+  Expect(workspace::SidebarViewTooltipText("Changes", "git", bindings) == "Changes · Ctrl+Shift+G",
+         "Changes reads its sidebar-show binding, not another view's");
+  Expect(workspace::SidebarViewTooltipText("Todo", "todo", bindings) == "Todo",
+         "an unbound plugin view shows its label alone");
+}
+
 }
 
 void RegisterToolbarLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ToolbarLayout/EverythingFitsRightAligned", TestEverythingFitsRightAligned);
+  AddTest(tests, "ToolbarLayout/ARailTooltipIsTheViewLabelAndTheChordThatOpensIt",
+          TestARailTooltipIsTheViewLabelAndTheChordThatOpensIt);
   AddTest(tests, "ToolbarLayout/OverflowFollowsRankLowestFirst", TestOverflowFollowsRankLowestFirst);
   AddTest(tests, "ToolbarLayout/PrimaryOutlastsGlyphsWithTheLowestRank", TestPrimaryOutlastsGlyphsWithTheLowestRank);
   AddTest(tests, "ToolbarLayout/MenuOnlyItemsAlwaysOverflow", TestMenuOnlyItemsAlwaysOverflow);

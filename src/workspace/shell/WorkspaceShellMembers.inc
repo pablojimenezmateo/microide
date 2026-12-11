@@ -647,7 +647,7 @@
   void ShowProblemsSidebar();
   void ShowGitSidebar();
   void ShowTestsSidebar();
-  SidebarModeRowLayout SidebarModeRow(const SDL_FRect& sidebar_rect) const;
+  SidebarRailLayout SidebarRail(const WorkspaceLayout& layout) const;
   void RefreshProjectFiles();
   void RefreshGitSidebar();
   void ConsumeGitSidebarRefresh();

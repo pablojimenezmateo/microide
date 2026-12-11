@@ -22,7 +22,8 @@ class ChromeMouseCoordinator {
   };
 
   struct Operations {
-    std::function<SidebarModeRowLayout(const SDL_FRect&)> sidebar_mode_row;
+    std::function<SidebarRailLayout(const WorkspaceLayout&)> sidebar_rail;
+    std::function<void()> open_settings;
     std::function<void(std::string_view)> activate_sidebar_view;
     std::function<void()> request_frame;
     std::function<WorkspaceShell::VisibleMenuBarItems(const SDL_FRect&)>

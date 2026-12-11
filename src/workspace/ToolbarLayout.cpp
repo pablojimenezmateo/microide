@@ -4,15 +4,11 @@
 #include <array>
 
 #include "workspace/UiMetrics.h"
+#include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace {
 
 namespace {
-
-bool Contains(const SDL_FRect& rect, float x, float y) {
-  return rect.w > 0.0f && rect.h > 0.0f && x >= rect.x && x < rect.x + rect.w && y >= rect.y &&
-         y < rect.y + rect.h;
-}
 
 std::optional<std::size_t> NextToOverflow(std::span<const ToolbarItem> items,
                                           const std::array<bool, kMaxToolbarItems>& shown) {

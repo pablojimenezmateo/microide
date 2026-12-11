@@ -273,7 +273,7 @@ binding runs, as the `ui` action receipt names it), `chord` spelled as the menus
 `{window:{width,height,scale,focused}, focus, textInput, composing, modal, sidebar:{visible,view,temporary}, agents,
 overlay:{visible,mode}, menu:{open,menu,activeItem,submenu,contextMenu,overflow,rowsRun,lastRun},
 panel:{visible,content,maximized}, surfaces:{menuBar,projectTabStrip,tabStrip,
-breadcrumb,editorSurface,sidebar,rightPane,bottomPanel,statusBar}, elements:[...]}`.
+breadcrumb,editorSurface,sidebarRail,sidebar,rightPane,bottomPanel,statusBar}, elements:[...]}`.
 `modal` names the surface that owns the keyboard and pointer (`settings`, `help`,
 `prompt`, `unsaved-prompt`) or is null. `textInput` names where typed text goes, and
 `composing` says whether an input method's composition is in flight there. `agents` lists
@@ -289,11 +289,11 @@ selected?}` in layout units -- the coordinates the app's mouse paths test, which
 | `menu-item:<menu>/<label>` | a row of the open menu, submenu (`menu-item:Edit/Undo`), tree context menu (`menu-item:context/...`) or overflow popup (`menu-item:more/...`); separators are not elements |
 | `project-tab:<title>` | a project tab |
 | `tab:<group>/<title>` | an editor tab of split group `<group>` (0-based) |
-| `sidebar-view:<view id>` | a sidebar view button (`tree`, `search`, `git`) |
+| `sidebar-view:<view id>` | a place or plugin view on the sidebar rail (`tree`, `search`, `git`, `outline`, `problems`, `tests`, then plugin views); a view that does not fit is in `button:sidebar/more` |
 | `row:<view id>/<label>` | a visible sidebar row (`row:tree/src`; `#<index>` when a row has no label) |
 | `panel-tab:<title>` | a bottom-panel tab |
 | `status:<segment>` | a status-bar segment (`project`, `branch`, `language`, `indent`, `encoding`, `line-column`, `problems`, `lsp`, `layout-mode`, `remote`), `enabled` when a click does something, and `menu` naming the menu a click opens in place of a command (`remote` opens `Remote`, anchored at the segment); `status:plugin/<plugin>/<item>` is a plugin status item (drawn in the breadcrumb row), its text as `label`, `enabled` when a click runs a command |
-| `button:<surface>/<label>` | `window/{minimize,maximize,close}`, `close-tab/<group>/<title>`, `sidebar/{more,Collapse,Refresh}`, `panel/{new-terminal,maximize}`, `banner/<label>`, `banner/dismiss`, `notification/<label>`; in a merge tab `merge/{prev,next,open,save,Unresolved,Toggle Base,Mark Resolved}` and, per visible conflict `i`, `merge/<i>/accept-incoming`, `merge/<i>/accept-current`, `merge/<i>/result-{base,incoming,current,both}` (hover one to show it, as a person does) |
+| `button:<surface>/<label>` | `window/{minimize,maximize,close}`, `close-tab/<group>/<title>`, `sidebar/{more,settings,Collapse,Refresh}`, `panel/{new-terminal,maximize}`, `banner/<label>`, `banner/dismiss`, `notification/<label>`; in a merge tab `merge/{prev,next,open,save,Unresolved,Toggle Base,Mark Resolved}` and, per visible conflict `i`, `merge/<i>/accept-incoming`, `merge/<i>/accept-current`, `merge/<i>/result-{base,incoming,current,both}` (hover one to show it, as a person does) |
 | `divider:<which>` | `sidebar`, `panel`, `right-pane` resize handles; `editor/<n>` split dividers |
 | `scrollbar:<surface>` | a scrollbar on screen, its track as `rect` plus its `thumb` rect and `vertical`/`horizontal` as `label`: `editor/<group>` (and `editor/<group>/h`), `sidebar`, `terminal/<pane>`, `panel` (Output, a plugin surface), `overlay`, `settings`, `settings/categories`, `compare` / `merge` (and `/h`), `debug` |
 | `overlay-row:<label>` | a visible row of the open list overlay (file finder, command palette, project search, pickers, completion, code actions), by its painted primary text; `selected` marks the one Enter runs |

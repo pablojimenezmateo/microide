@@ -17,7 +17,7 @@
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/SearchSidebarPaint.h"
 #include "workspace/render/SidebarListPaint.h"
-#include "workspace/render/SidebarModeRowPaint.h"
+#include "workspace/render/SidebarRailPaint.h"
 #include "workspace/render/TreeSidebarPaint.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
@@ -41,12 +41,11 @@ void WorkspaceShell::RenderSidebarSurface(SDL_Renderer* renderer, const Workspac
   if (!sidebar_vm.visible) {
     return;
   }
+  PaintSidebarRail(renderer, frame_state_, theme_, text_renderer_);
   const SDL_FRect& sidebar_area = layout.sidebar;
   const render::ScopedRenderClip sidebar_clip(
       renderer, SDL_Rect{static_cast<int>(std::floor(sidebar_area.x)), static_cast<int>(std::floor(sidebar_area.y)),
                          static_cast<int>(std::ceil(sidebar_area.w)), static_cast<int>(std::ceil(sidebar_area.h))});
-
-  PaintSidebarModeRow(renderer, frame_state_, theme_, text_renderer_);
 
   const SidebarMode sidebar_mode = sidebar_vm.mode;
   if (sidebar_mode == SidebarMode::Search) {

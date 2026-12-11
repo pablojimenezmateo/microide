@@ -262,7 +262,8 @@ void TestTheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-width 412"), "the roster is given a width");
   f.Paint();
-  const float roster_width = WorkspaceShellTestAccess::CurrentLayout(f.shell).sidebar.w;
+  const workspace::WorkspaceLayout beta_layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  const float roster_width = beta_layout.sidebar_rail.w + beta_layout.sidebar.w;
   Expect(roster_width == 412.0f, "the roster is as wide as asked: " + std::to_string(roster_width));
   Expect(!WorkspaceShellTestAccess::PanelMaximized(f.shell), "beta's panel is not maximized");
 
@@ -277,7 +278,7 @@ void TestTheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel() {
          "the roster follows into a project whose sidebar was hidden");
   const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
   Expect(layout.panel_maximized, "alpha's panel is still maximized");
-  Expect(layout.sidebar.w == roster_width && layout.sidebar.h > 0.0f,
+  Expect(layout.sidebar_rail.w + layout.sidebar.w == roster_width && layout.sidebar.h > 0.0f,
          "the roster keeps the width it had in beta: " + std::to_string(layout.sidebar.w));
   Expect(layout.bottom_panel.x >= layout.sidebar.x + layout.sidebar.w, "and sits beside the maximized panel");
   f.Paint();

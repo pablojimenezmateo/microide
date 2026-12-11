@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "util/PerformanceCounters.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 
 namespace microide::workspace {
@@ -106,8 +107,10 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
                std::max(0.0f, window_height - content_top - content_bottom_reserved));
   const float sidebar_top = kMenuBarHeight + project_tab_strip_height;
   const float side_pane_bottom = window_height - status_bar_height;
-  layout.sidebar =
-      MakeRect(0.0f, sidebar_top, resolved_sidebar_width, std::max(0.0f, side_pane_bottom - sidebar_top));
+  const float side_pane_height = std::max(0.0f, side_pane_bottom - sidebar_top);
+  const float rail_width = std::min(ui::kRailWidth, resolved_sidebar_width);
+  layout.sidebar_rail = MakeRect(0.0f, sidebar_top, rail_width, sidebar_visible ? side_pane_height : 0.0f);
+  layout.sidebar = MakeRect(rail_width, sidebar_top, resolved_sidebar_width - rail_width, side_pane_height);
   layout.editor_area = MakeRect(editor_area_x, layout.content.y, editor_area_width,
                                 layout.content.h);
   layout.right_pane =
@@ -415,10 +418,11 @@ std::optional<SDL_FRect> UnionOptionalRects(std::optional<SDL_FRect> lhs,
 
 namespace {
 constexpr float kSideSurfaceMinWidth = 120.0f;
+constexpr float kSidebarMinWidth = kSideSurfaceMinWidth + ui::kRailWidth;
 }
 
 float ClampSidebarWidth(float width, float window_width, float editor_area_min_width) {
-  const float viable_min_width = kSideSurfaceMinWidth;
+  const float viable_min_width = kSidebarMinWidth;
   const float max_width = std::max(viable_min_width, window_width - editor_area_min_width - kDivider);
   return std::clamp(width, viable_min_width, max_width);
 }
@@ -1384,7 +1388,8 @@ bool operator==(const WorkspaceLayout& lhs, const WorkspaceLayout& rhs) noexcept
   return lhs.layout_mode == rhs.layout_mode && RectsEqual(lhs.full, rhs.full) &&
          RectsEqual(lhs.menu_bar, rhs.menu_bar) && RectsEqual(lhs.project_tab_strip, rhs.project_tab_strip) &&
          RectsEqual(lhs.tab_strip, rhs.tab_strip) && RectsEqual(lhs.bottom_panel, rhs.bottom_panel) &&
-         RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar, rhs.sidebar) &&
+         RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar_rail, rhs.sidebar_rail) &&
+         RectsEqual(lhs.sidebar, rhs.sidebar) &&
          RectsEqual(lhs.editor_area, rhs.editor_area) && RectsEqual(lhs.right_pane, rhs.right_pane) &&
          RectsEqual(lhs.breadcrumb, rhs.breadcrumb) && RectsEqual(lhs.editor_surface, rhs.editor_surface) &&
          RectsEqual(lhs.status_bar, rhs.status_bar) && RectsEqual(lhs.overlay_anchor, rhs.overlay_anchor) &&

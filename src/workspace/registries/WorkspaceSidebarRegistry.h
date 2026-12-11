@@ -18,6 +18,7 @@ struct SidebarViewSpec {
   std::string_view label;
   SidebarMode mode = SidebarMode::None;
   bool contextual = false;
+  ActionId opened_by = ActionId::SidebarShow;
 };
 
 struct SidebarViewInfo {

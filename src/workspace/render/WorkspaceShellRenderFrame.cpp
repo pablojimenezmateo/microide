@@ -21,7 +21,8 @@
 #include "workspace/render/SearchSidebarPaint.h"
 #include "workspace/render/SettingsCardPaint.h"
 #include "workspace/render/TabStripPaint.h"
-#include "workspace/render/SidebarModeRowPaint.h"
+#include "workspace/render/SidebarRailPaint.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/render/TreeSidebarPaint.h"
 #include "workspace/render/HoverCardLimits.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
@@ -404,6 +405,7 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
     const auto shown = [](const SDL_FRect& r) { return r.w > 0.0f && r.h > 0.0f; };
     region(PaintPass::Editor, layout.editor_surface, shown(layout.editor_surface));
     region(PaintPass::Sidebar, layout.sidebar, shown(layout.sidebar));
+    extents[PaintPass::Sidebar].Add(layout.sidebar_rail);
     region(PaintPass::RightPane, layout.right_pane, shown(layout.right_pane));
     region(PaintPass::BottomPanel, layout.bottom_panel, shown(layout.bottom_panel));
     region(PaintPass::WindowChrome, layout.menu_bar, true);
@@ -616,7 +618,7 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
     style = MixRowKey(style, scale_bits);
     chrome_unit(MakeRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)), style, ChromePainter::Always);
   }
-  for (const SDL_FRect& region : {layout.sidebar, layout.bottom_panel, layout.editor_surface, layout.right_pane,
+  for (const SDL_FRect& region : {layout.sidebar_rail, layout.sidebar, layout.bottom_panel, layout.editor_surface, layout.right_pane,
                                   layout.status_bar, layout.tab_strip}) {
     chrome_unit(region, 0, ChromePainter::Always);
   }
@@ -2271,12 +2273,16 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
   const SidebarSurfaceViewModel& sidebar_vm = *pass.sidebar_vm;
   WorkspaceLayout& layout = pass.layout;
   PrepareGitPanelSurface(pass);
-  PrepareSidebarModeRowFrame(
+  const SidebarRailLayout rail = sidebar_vm.visible ? SidebarRail(layout) : SidebarRailLayout{};
+  PrepareSidebarRailFrame(
       frame_state_,
-      SidebarModeRowInputs{
+      SidebarRailInputs{
           .renderer = renderer,
           .visible = sidebar_vm.visible,
-          .row = sidebar_vm.visible ? SidebarModeRow(layout.sidebar) : SidebarModeRowLayout{},
+          .rail = &rail,
+          .title_rect = MakeRect(layout.sidebar.x + kSidebarInset, layout.sidebar.y,
+                                 std::max(0.0f, layout.sidebar.w - 2.0f * kSidebarInset),
+                                 std::min(layout.sidebar.h, kWorkspaceHeaderHeight - kWorkspaceDividerThickness)),
           .active_view_id = sidebar_vm.project_state->sidebar.view_id,
           .overflow_menu_open = context_.menu_state.menu_bar_open &&
                                 context_.menu_state.active_menu_id == MenuId::SidebarMode &&
@@ -2904,6 +2910,7 @@ void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayo
                  theme_.border);
 
   if (frame_state_.frame_base.sidebar_visible) {
+    DrawFilledRect(renderer, layout.sidebar_rail, theme_.chrome_background);
     DrawFilledRect(renderer, layout.sidebar, theme_.surface_background);
     DrawFilledRect(renderer,
                    MakeRect(layout.sidebar.x + layout.sidebar.w, layout.sidebar.y,

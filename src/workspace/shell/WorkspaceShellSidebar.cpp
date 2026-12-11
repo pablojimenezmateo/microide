@@ -19,6 +19,7 @@
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
+#include "workspace/SidebarRail.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/coordinators/WorkspaceSidebarCoordinator.h"
 
@@ -26,16 +27,7 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr float kSidebarModeRowTop = 4.0f;
-constexpr float kSidebarModeIconSlot = 16.0f;
-constexpr float kSidebarModeIconLabelGap = 5.0f;
-constexpr float kSidebarModeLabelPadding = 10.0f;
-constexpr float kSidebarModeOverflowWidth = 24.0f;
 
-std::string_view BuiltinSidebarModeLabel(SidebarMode mode) {
-  const SidebarViewSpec* view = FindBuiltinSidebarView(mode);
-  return view != nullptr ? view->label : std::string_view{};
-}
 constexpr float kGitSidebarListGap = 8.0f;
 constexpr float kTreeSidebarActionRowTop = 34.0f;
 constexpr float kTreeSidebarActionButtonHeight = 18.0f;
@@ -242,88 +234,14 @@ SDL_FRect WorkspaceShell::TreeSidebarRefreshButtonRect(const SDL_FRect& sidebar_
                   button_width, kTreeSidebarActionButtonHeight);
 }
 
-SidebarModeRowLayout WorkspaceShell::SidebarModeRow(const SDL_FRect& sidebar_rect) const {
-  SidebarModeRowLayout layout;
-  if (sidebar_rect.w <= 0.0f || sidebar_rect.h <= 0.0f) {
-    return layout;
+SidebarRailLayout WorkspaceShell::SidebarRail(const WorkspaceLayout& layout) const {
+  const ProjectWorkspaceState& state = context_.current_project_state;
+  if (!state.sidebar.visible) {
+    return SidebarRailLayout{};
   }
-
-  const float left = sidebar_rect.x + kSidebarInset;
-  const float top = sidebar_rect.y + kSidebarModeRowTop;
-  const float right = sidebar_rect.x + sidebar_rect.w - kSidebarInset;
-  layout.row_rect = MakeRect(left, top, std::max(0.0f, right - left), ui::kRowHeight);
-  if (layout.row_rect.w <= 0.0f) {
-    return layout;
-  }
-
-  const auto& policies = context_.current_project_state.sidebar_policies;
-  for (const SidebarViewInfo& view : OrderedSidebarViews(plugin_runtime_.Host(), policies)) {
-    if (HasSidebarModeRowTab(view.mode)) {
-      if (layout.tab_count < static_cast<int>(layout.tabs.size())) {
-        layout.tabs[static_cast<std::size_t>(layout.tab_count++)] =
-            SidebarModeTab{.id = view.id, .mode = view.mode, .rect = {}};
-      }
-    } else {
-      layout.has_overflow = true;
-    }
-  }
-  if (layout.tab_count == 0) {
-    return layout;
-  }
-
-  const float overflow_w =
-      layout.has_overflow ? kSidebarModeOverflowWidth + ui::kGapS : 0.0f;
-  const float avail = std::max(0.0f, layout.row_rect.w - overflow_w);
-  const float gaps = ui::kGapS * static_cast<float>(layout.tab_count - 1);
-
-  float labelled_total = gaps;
-  for (int i = 0; i < layout.tab_count; ++i) {
-    labelled_total += kSidebarModeIconSlot + kSidebarModeIconLabelGap +
-                      text_renderer_.MeasureWidth(BuiltinSidebarModeLabel(layout.tabs[i].mode)) +
-                      kSidebarModeLabelPadding;
-  }
-  layout.icon_only = labelled_total > avail;
-  if (layout.icon_only) {
-    const auto fits = [&](int count, bool overflow) {
-      const float room =
-          layout.row_rect.w - (overflow ? kSidebarModeOverflowWidth + ui::kGapS : 0.0f);
-      return static_cast<float>(count) * kSidebarModeIconSlot +
-                 ui::kGapS * static_cast<float>(std::max(0, count - 1)) <=
-             room;
-    };
-    if (!fits(layout.tab_count, layout.has_overflow)) {
-      layout.has_overflow = true;
-      while (layout.tab_count > 0 && !fits(layout.tab_count, true)) {
-        --layout.tab_count;
-      }
-    }
-  }
-  const float fitted_avail = std::max(
-      0.0f, layout.row_rect.w -
-                (layout.has_overflow ? kSidebarModeOverflowWidth + ui::kGapS : 0.0f));
-  const float fitted_gaps = ui::kGapS * static_cast<float>(std::max(0, layout.tab_count - 1));
-
-  float x = layout.row_rect.x;
-  for (int i = 0; i < layout.tab_count; ++i) {
-    float w = 0.0f;
-    if (layout.icon_only) {
-      w = std::max(kSidebarModeIconSlot,
-                   (fitted_avail - fitted_gaps) / static_cast<float>(layout.tab_count));
-    } else {
-      w = kSidebarModeIconSlot + kSidebarModeIconLabelGap +
-          text_renderer_.MeasureWidth(BuiltinSidebarModeLabel(layout.tabs[i].mode)) +
-          kSidebarModeLabelPadding;
-    }
-    layout.tabs[static_cast<std::size_t>(i)].rect = MakeRect(x, layout.row_rect.y, w,
-                                                             layout.row_rect.h);
-    x += w + ui::kGapS;
-  }
-  if (layout.has_overflow) {
-    layout.overflow_rect =
-        MakeRect(layout.row_rect.x + layout.row_rect.w - kSidebarModeOverflowWidth,
-                 layout.row_rect.y, kSidebarModeOverflowWidth, layout.row_rect.h);
-  }
-  return layout;
+  return ComputeSidebarRail(layout.sidebar_rail,
+                            OrderedSidebarViews(plugin_runtime_.Host(), state.sidebar_policies),
+                            state.sidebar.view_id);
 }
 
 const std::vector<WorkspaceShell::GitSidebarLine>& WorkspaceShell::BuildGitSidebarLines() const {

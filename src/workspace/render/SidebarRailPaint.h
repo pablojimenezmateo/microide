@@ -7,6 +7,7 @@
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "workspace/SidebarRail.h"
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/state/WorkspaceSidebarState.h"
@@ -25,10 +26,11 @@ constexpr DerivedSurface SidebarViewSurface(SidebarMode mode) {
                                         : DerivedSurface::Count;
 }
 
-struct SidebarModeRowInputs {
+struct SidebarRailInputs {
   SDL_Renderer* renderer = nullptr;
   bool visible = false;
-  SidebarModeRowLayout row;
+  const SidebarRailLayout* rail = nullptr;
+  SDL_FRect title_rect{};
   std::string_view active_view_id;
   bool overflow_menu_open = false;
   const render::Theme* theme = nullptr;
@@ -37,9 +39,9 @@ struct SidebarModeRowInputs {
   std::function<void(const SDL_FRect&)> damage;
 };
 
-void PrepareSidebarModeRowFrame(PreparedFrameState& frame, const SidebarModeRowInputs& inputs);
+void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs& inputs);
 
-void PaintSidebarModeRow(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
-                         const render::TextRenderer& text_renderer);
+void PaintSidebarRail(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
+                      const render::TextRenderer& text_renderer);
 
 }

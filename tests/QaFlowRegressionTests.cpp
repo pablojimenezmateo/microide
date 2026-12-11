@@ -42,7 +42,7 @@
 #include "workspace/render/CompareRowUnits.h"
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/RowKeyVerification.h"
-#include "workspace/render/SidebarModeRowPaint.h"
+#include "workspace/render/SidebarRailPaint.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 namespace microide::tests {
@@ -2418,7 +2418,8 @@ void TestEveryElementStaysInsideItsSurfaceAtEverySize() {
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-breakpoints"), "the debug pane opens");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "term"), "a terminal panel opens");
   const std::vector<std::pair<std::string, std::string>> owners = {
-      {"sidebar-view:", "sidebar"}, {"row:", "sidebar"},          {"button:sidebar/", "sidebar"},
+      {"sidebar-view:", "sidebarRail"}, {"button:sidebar/more", "sidebarRail"},
+      {"button:sidebar/settings", "sidebarRail"}, {"row:", "sidebar"}, {"button:sidebar/", "sidebar"},
       {"button:search/", "sidebar"}, {"field:search/", "sidebar"}, {"debug-tab:", "rightPane"},
       {"debug-row:", "rightPane"},   {"panel-tab:", "bottomPanel"}, {"button:panel/", "bottomPanel"},
       {"close-panel-tab", "bottomPanel"},
@@ -5282,34 +5283,39 @@ void TestStopWithNoSessionLeavesTheDebugPane() {
          "and the debug pane stays open");
 }
 
-void TestSidebarViewTabsStayInsideANarrowSidebar() {
+void TestRailItemsStayInsideTheRailAndApart() {
   FlowFixture fixture("main.c", "int main() { return 0; }\n");
-  for (const float width : {46.0f, 60.0f, 80.0f, 120.0f}) {
+  for (const float width : {46.0f, 60.0f, 80.0f, 120.0f, 300.0f}) {
     TestAccess::SetSidebarWidth(fixture.shell, width);
     TestAccess::NoteLayoutInputsChanged(fixture.shell);
     const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
-    const auto& sidebar = ui["surfaces"]["sidebar"].AsArray();
-    if (sidebar.size() != 4) {
+    const util::JsonValue& rail_json = ui["surfaces"]["sidebarRail"];
+    Expect(!rail_json.IsNull(), "the rail shows at " + std::to_string(static_cast<int>(width)) + " px");
+    if (rail_json.IsNull()) {
       continue;
     }
-    const float right = static_cast<float>(sidebar[0].AsInt() + sidebar[2].AsInt());
-    std::vector<SDL_FRect> header;
+    const auto& rail = rail_json.AsArray();
+    const SDL_FRect rail_rect{static_cast<float>(rail[0].AsInt()), static_cast<float>(rail[1].AsInt()),
+                              static_cast<float>(rail[2].AsInt()), static_cast<float>(rail[3].AsInt())};
+    std::vector<SDL_FRect> items;
     for (const util::JsonValue& entry : ui["elements"].AsArray()) {
       const std::string name = entry["name"].AsString();
-      if (name.starts_with("sidebar-view:") || name == "button:sidebar/more") {
-        const auto& r = entry["rect"].AsArray();
-        const SDL_FRect rect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
-                             static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())};
-        Expect(rect.x + rect.w <= right, name + " ends inside a " + std::to_string(static_cast<int>(width)) +
-                                             " px sidebar");
-        for (const SDL_FRect& other : header) {
-          Expect(rect.x >= other.x + other.w || other.x >= rect.x + rect.w,
-                 name + " does not overlap another header control at " +
-                     std::to_string(static_cast<int>(width)) + " px");
-        }
-        header.push_back(rect);
+      if (!name.starts_with("sidebar-view:") && name != "button:sidebar/more" && name != "button:sidebar/settings") {
+        continue;
       }
+      const auto& r = entry["rect"].AsArray();
+      const SDL_FRect rect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                           static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())};
+      Expect(rect.x >= rail_rect.x && rect.x + rect.w <= rail_rect.x + rail_rect.w && rect.y >= rail_rect.y &&
+                 rect.y + rect.h <= rail_rect.y + rail_rect.h,
+             name + " sits inside the rail at " + std::to_string(static_cast<int>(width)) + " px");
+      for (const SDL_FRect& other : items) {
+        Expect(rect.y >= other.y + other.h || other.y >= rect.y + rect.h,
+               name + " does not overlap another rail item at " + std::to_string(static_cast<int>(width)) + " px");
+      }
+      items.push_back(rect);
     }
+    Expect(items.size() >= 7, "the six places and Settings are on the rail");
   }
 }
 
@@ -8854,27 +8860,47 @@ void TestTheGitViewsSelectionAndScrollRepaintTheirRows() {
 
 namespace {
 
-void TestTheSidebarsModeRowRepaintsWhatChangedWithNoDamageRequest() {
+std::string RectText(const SDL_FRect& rect) {
+  return std::to_string(static_cast<int>(rect.x)) + "," + std::to_string(static_cast<int>(rect.y)) + " " +
+         std::to_string(static_cast<int>(rect.w)) + "x" + std::to_string(static_cast<int>(rect.h));
+}
+
+void TestTheSidebarRailRepaintsWhatChangedWithNoDamageRequest() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
   TreeFixture fixture;
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
-  Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::SidebarModeRow) >= 3,
-         "the mode row lays its tabs out as units");
+  Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::SidebarRail) >= 7,
+         "the rail lays its places and Settings out as units");
   TestAccess::ShowSearchSidebar(fixture.shell, "", false);
   (void)fixture.shell.ConsumePendingRenderInvalidation();
   fixture.ExpectFresh(NothingAnnounced(), "the sidebar switched to Search");
   TestAccess::ShowTreeSidebar(fixture.shell);
   (void)fixture.shell.ConsumePendingRenderInvalidation();
   fixture.ExpectFresh(NothingAnnounced(), "the sidebar switched back to the tree");
-  const SDL_FRect sidebar = TestAccess::CurrentLayout(fixture.shell).sidebar;
-  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(sidebar.x + 30.0f, sidebar.y + 12.0f)}),
-                      "the pointer onto a mode tab");
-  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(900.0f, 400.0f)}), "the pointer off the mode row");
+  const SDL_FRect search = TestAccess::SidebarModeTabRect(fixture.shell, "search");
+  const workspace::RenderInvalidation hover = FrameDamage(
+      fixture.shell, fixture.canvas, TreeFixture::kWidth, TreeFixture::kHeight,
+      DispatchEvents(fixture.shell, {MouseMotionEvent(search.x + 20.0f, search.y + 12.0f)}));
+  Expect(!hover.full && !hover.rects.empty(), "hovering a rail item damages something, not the window");
+  const std::optional<SDL_FRect> tooltip = TestAccess::HoveredTooltipRect(fixture.shell);
+  const auto within = [](const SDL_FRect& rect, const SDL_FRect& area) {
+    constexpr float kClipPadding = 8.0f;
+    return rect.x >= area.x - kClipPadding && rect.y >= area.y - kClipPadding &&
+           rect.x + rect.w <= area.x + area.w + kClipPadding && rect.y + rect.h <= area.y + area.h + kClipPadding;
+  };
+  for (const SDL_FRect& rect : hover.rects) {
+    Expect(within(rect, search) || (tooltip.has_value() && within(rect, *tooltip)),
+           "hovering Search damages only the Search item, not " + RectText(rect) + " (item " + RectText(search) + ")");
+  }
+  fixture.Paint();
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(search.x + 20.0f, search.y + 14.0f)}),
+                      "the pointer moving on a rail item");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(900.0f, 400.0f)}), "the pointer off the rail");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "sidebar-show problems"), "the Problems view should show");
   (void)fixture.shell.ConsumePendingRenderInvalidation();
-  fixture.ExpectFresh(NothingAnnounced(), "the sidebar switched to a view behind the overflow");
+  fixture.ExpectFresh(NothingAnnounced(), "the sidebar switched to the Problems place");
   TestAccess::ShowTreeSidebar(fixture.shell);
   (void)fixture.shell.ConsumePendingRenderInvalidation();
   fixture.ExpectFresh(NothingAnnounced(), "and back to the tree");
@@ -8920,8 +8946,8 @@ void TestADerivedSidebarViewCommitsItsSurfacesUnits() {
     fixture.Paint();
     Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::SidebarViewSurface(mode)) > 0,
            "a sidebar view said to be derived lays units out on its surface");
-    Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::SidebarModeRow) > 0,
-           "and its mode row does");
+    Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::SidebarRail) > 0,
+           "and its rail does");
   }
 
   TreeFixture fixture;
@@ -11008,8 +11034,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestTheMenuOverflowPopupsRowsRepaintRowByRow);
   AddTest(tests, "QaFlowRegression/ASubmenuAndAContextMenuRepaintRowByRow",
           TestASubmenuAndAContextMenuRepaintRowByRow);
-  AddTest(tests, "QaFlowRegression/TheSidebarsModeRowRepaintsWhatChangedWithNoDamageRequest",
-          TestTheSidebarsModeRowRepaintsWhatChangedWithNoDamageRequest);
+  AddTest(tests, "QaFlowRegression/TheSidebarRailRepaintsWhatChangedWithNoDamageRequest",
+          TestTheSidebarRailRepaintsWhatChangedWithNoDamageRequest);
   AddTest(tests, "QaFlowRegression/ADerivedSidebarViewCommitsItsSurfacesUnits",
           TestADerivedSidebarViewCommitsItsSurfacesUnits);
   AddTest(tests, "QaFlowRegression/TheFileTreesRowsRepaintWhatChangedWithNoDamageRequest",
@@ -11280,7 +11306,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/ASettingsRowValueClickRepaintsTheRows", TestASettingsRowValueClickRepaintsTheRows);
   AddTest(tests, "QaFlowRegression/ExceptionFiltersStayListedAfterAStop", TestExceptionFiltersStayListedAfterAStop);
   AddTest(tests, "QaFlowRegression/StopWithNoSessionLeavesTheDebugPane", TestStopWithNoSessionLeavesTheDebugPane);
-  AddTest(tests, "QaFlowRegression/SidebarViewTabsStayInsideANarrowSidebar", TestSidebarViewTabsStayInsideANarrowSidebar);
+  AddTest(tests, "QaFlowRegression/RailItemsStayInsideTheRailAndApart", TestRailItemsStayInsideTheRailAndApart);
   AddTest(tests, "QaFlowRegression/ClickingTheOtherGroupAfterATreeDragRepaintsTheTabStrips",
           TestClickingTheOtherGroupAfterATreeDragRepaintsTheTabStrips);
   AddTest(tests, "QaFlowRegression/AClickThatClearsASelectionUnderTheFindWidgetRepaintsIt",

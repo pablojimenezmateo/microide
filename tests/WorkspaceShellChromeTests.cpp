@@ -1075,7 +1075,7 @@ void TestWorkspaceShellProjectTabBadgeColorStableAcrossSwitch() {
          "inactive project tab badge should remain stable after reactivation");
 }
 
-void TestWorkspaceShellSidebarModeTabsPresent() {
+void TestWorkspaceShellSidebarRailListsThePlaces() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = root / "main.txt";
@@ -1085,16 +1085,51 @@ void TestWorkspaceShellSidebarModeTabsPresent() {
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::ShowTreeSidebar(shell);
 
-  const SDL_FRect tree_tab = WorkspaceShellTestAccess::SidebarModeTabRect(shell, "tree");
-  const SDL_FRect search_tab = WorkspaceShellTestAccess::SidebarModeTabRect(shell, "search");
-  const SDL_FRect git_tab = WorkspaceShellTestAccess::SidebarModeTabRect(shell, "git");
-  Expect(tree_tab.w > 0.0f && search_tab.w > 0.0f && git_tab.w > 0.0f,
-         "Project, Search, and Source Control tabs should all be present");
-  Expect(tree_tab.x < search_tab.x && search_tab.x < git_tab.x,
-         "mode tabs should be laid out in Project / Search / Source Control order");
-  Expect(WorkspaceShellTestAccess::SidebarModeOverflowRect(shell).w > 0.0f,
-         "the tabless builtin views should give the row an overflow button");
+  const SDL_FRect tree = WorkspaceShellTestAccess::SidebarModeTabRect(shell, "tree");
+  const SDL_FRect search = WorkspaceShellTestAccess::SidebarModeTabRect(shell, "search");
+  const SDL_FRect git = WorkspaceShellTestAccess::SidebarModeTabRect(shell, "git");
+  const SDL_FRect tests = WorkspaceShellTestAccess::SidebarModeTabRect(shell, "tests");
+  Expect(tree.h > 0.0f && search.h > 0.0f && git.h > 0.0f && tests.h > 0.0f, "the places are all on the rail");
+  Expect(tree.y < search.y && search.y < git.y && git.y < tests.y, "the places stack Files, Search, Changes … Tests");
+  Expect(WorkspaceShellTestAccess::SidebarModeOverflowRect(shell).w == 0.0f, "a tall rail needs no ⋯");
+
+  (void)SendMouseMotion(shell, search.x + search.w * 0.5f, search.y + search.h * 0.5f, 0);
+  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Search · Ctrl+Shift+F",
+         "a rail item's tooltip is its label and chord: " + WorkspaceShellTestAccess::HoveredTooltipLabel(shell));
+  (void)SendMouseDown(shell, search.x + search.w * 0.5f, search.y + search.h * 0.5f, SDL_BUTTON_LEFT);
+  (void)SendMouseUp(shell, search.x + search.w * 0.5f, search.y + search.h * 0.5f, SDL_BUTTON_LEFT);
+  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "search", "clicking a place shows it");
+
+  const SDL_FRect settings = WorkspaceShellTestAccess::SidebarRailItemRect(shell, workspace::RailItemKind::Settings);
+  Expect(settings.y + settings.h == WorkspaceShellTestAccess::CurrentLayout(shell).sidebar_rail.y +
+                                        WorkspaceShellTestAccess::CurrentLayout(shell).sidebar_rail.h,
+         "Settings sits at the bottom of the rail");
+  (void)SendMouseDown(shell, settings.x + 5.0f, settings.y + 5.0f, SDL_BUTTON_LEFT);
+  (void)SendMouseUp(shell, settings.x + 5.0f, settings.y + 5.0f, SDL_BUTTON_LEFT);
+  Expect(WorkspaceShellTestAccess::SettingsOverlayVisible(shell), "the Settings item opens Settings");
+}
+
+void TestWorkspaceShellAShortRailOpensItsOverflowAsAMenu() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "main.txt";
+  WriteFile(source, "alpha\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 260);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::ShowTreeSidebar(shell);
+
+  const SDL_FRect more = WorkspaceShellTestAccess::SidebarModeOverflowRect(shell);
+  Expect(more.h > 0.0f, "a short rail shows ⋯");
+  (void)SendMouseDown(shell, more.x + 5.0f, more.y + 5.0f, SDL_BUTTON_LEFT);
+  (void)SendMouseUp(shell, more.x + 5.0f, more.y + 5.0f, SDL_BUTTON_LEFT);
+  const std::vector<std::string> labels = WorkspaceShellTestAccess::SidebarModeMenuLabels(shell);
+  Expect(!labels.empty() && labels.back() == "Tests", "⋯ lists the places that did not fit, lowest rank last");
+  Expect(std::find(labels.begin(), labels.end(), "Files") == labels.end(), "a shown place is not in ⋯");
 }
 
 void TestWorkspaceShellTabTooltipRendersAboveSidebar() {
@@ -2244,7 +2279,7 @@ void TestWorkspaceShellClosingAnAnchoredMenuReleasesItsButton() {
   WriteFile(root / "alpha.cpp", "int value = 1;\n");
 
   static constexpr int kWidth = 1280;
-  static constexpr int kHeight = 720;
+  static constexpr int kHeight = 300;
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "the sidebar fixture should open its project");
@@ -2272,14 +2307,14 @@ void TestWorkspaceShellClosingAnAnchoredMenuReleasesItsButton() {
   Expect(open.identical(), "opening the views menu should paint what a full repaint paints; " +
                                DescribePixelDiff(open));
   const auto away = PaintAndDiffWithFullRepaint(
-      shell, canvas, kWidth, kHeight, DispatchEvents(shell, {MouseMotionEvent(700.0f, 400.0f)}),
+      shell, canvas, kWidth, kHeight, DispatchEvents(shell, {MouseMotionEvent(700.0f, 200.0f)}),
       pin_caret);
   Expect(away.identical(), "moving off the menu should paint what a full repaint paints; " +
                                DescribePixelDiff(away));
   const auto closed = PaintAndDiffWithFullRepaint(
       shell, canvas, kWidth, kHeight,
-      DispatchEvents(shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, 700.0f, 400.0f),
-                             MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, 700.0f, 400.0f)}),
+      DispatchEvents(shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, 700.0f, 200.0f),
+                             MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, 700.0f, 200.0f)}),
       pin_caret);
   Expect(!WorkspaceShellTestAccess::MenuBarOpen(shell), "a click outside should close the views menu");
   Expect(closed.identical(), "closing the views menu should release its button; " +
@@ -2392,7 +2427,7 @@ void TestWorkspaceShellMenuArrowsWalkOnlyTheMenuBar() {
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "the menu fixture should open its project");
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 300);
   WorkspaceShellTestAccess::ShowTreeSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
 
@@ -6180,8 +6215,8 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellProjectTabsShowBadges);
   AddTest(tests, "WorkspaceShell/ProjectTabBadgeColorStableAcrossSwitch",
           TestWorkspaceShellProjectTabBadgeColorStableAcrossSwitch);
-  AddTest(tests, "WorkspaceShell/SidebarModeTabsPresent",
-          TestWorkspaceShellSidebarModeTabsPresent);
+  AddTest(tests, "WorkspaceShell/SidebarRailListsThePlaces", TestWorkspaceShellSidebarRailListsThePlaces);
+  AddTest(tests, "WorkspaceShell/AShortRailOpensItsOverflowAsAMenu", TestWorkspaceShellAShortRailOpensItsOverflowAsAMenu);
   AddTest(tests, "WorkspaceShell/TabTooltipRendersAboveSidebar",
           TestWorkspaceShellTabTooltipRendersAboveSidebar);
   AddTest(tests, "WorkspaceShell/GitSidebarTooltipUsesSharedCompactCard",

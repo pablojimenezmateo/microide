@@ -3026,14 +3026,14 @@ void TestWorkspaceShellTreeHeaderCompactsBeforeButtonsOverlap() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 520, 720);
   WorkspaceShellTestAccess::OpenFile(shell, source);
 
-  const SDL_FRect mode_rect = WorkspaceShellTestAccess::SidebarModeButtonRect(shell);
+  const SDL_FRect sidebar = WorkspaceShellTestAccess::CurrentLayout(shell).sidebar;
   const SDL_FRect collapse_rect = WorkspaceShellTestAccess::TreeSidebarCollapseButtonRect(shell);
   const SDL_FRect refresh_rect = WorkspaceShellTestAccess::TreeSidebarRefreshButtonRect(shell);
 
-  Expect(mode_rect.w > 0.0f && collapse_rect.w > 0.0f && refresh_rect.w > 0.0f,
+  Expect(collapse_rect.w > 0.0f && refresh_rect.w > 0.0f,
          "compact tree-header fixture should still expose all header controls");
-  Expect(mode_rect.y + mode_rect.h <= collapse_rect.y,
-         "project sidebar actions should render on a dedicated row below the selector");
+  Expect(sidebar.y + workspace::kWorkspaceHeaderHeight <= collapse_rect.y,
+         "project sidebar actions should render on a dedicated row below the panel title");
   Expect(collapse_rect.x + collapse_rect.w <= refresh_rect.x,
          "collapse and refresh controls should remain non-overlapping in compact header mode");
   Expect(std::abs(collapse_rect.y - refresh_rect.y) < 0.1f,
@@ -5918,9 +5918,6 @@ void TestWorkspaceShellSidebarModeTabsSwitchView() {
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
 
-  Expect(WorkspaceShellTestAccess::SidebarModeOverflowRect(shell).w > 0.0f,
-         "the builtin overflow views should give the mode row an overflow button");
-
   const auto click_tab = [&](std::string_view id) {
     const SDL_FRect tab = WorkspaceShellTestAccess::SidebarModeTabRect(shell, id);
     Expect(tab.w > 0.0f, "each primary view should expose a clickable mode tab");
@@ -5943,7 +5940,9 @@ void TestWorkspaceShellSidebarModeTabsSwitchView() {
   Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Tree,
          "clicking the Project tab should activate Tree mode");
 
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 260);
   const SDL_FRect overflow = WorkspaceShellTestAccess::SidebarModeOverflowRect(shell);
+  Expect(overflow.h > 0.0f, "a short rail gives the places that do not fit a ⋯ item");
   Expect(SendMouseDown(shell, overflow.x + overflow.w * 0.5f, overflow.y + overflow.h * 0.5f,
                        SDL_BUTTON_LEFT),
          "clicking the mode-row overflow button should be handled");
@@ -5953,7 +5952,7 @@ void TestWorkspaceShellSidebarModeTabsSwitchView() {
                        [&](const std::string& item) { return item == label; });
   };
   Expect(lists("Problems") && lists("Tests") && lists("Outline"),
-         "the mode-row overflow menu should list every view that has no tab");
+         "the rail's ⋯ menu lists every place that did not fit");
   const auto problems_rect = WorkspaceShellTestAccess::SidebarModeMenuItemRect(shell, "Problems");
   Expect(problems_rect.has_value(), "the overflow menu should expose a Problems entry rect");
   Expect(SendMouseDown(shell, problems_rect->x + problems_rect->w * 0.5f,

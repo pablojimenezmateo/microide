@@ -7,6 +7,7 @@
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/render/OverviewRuler.h"
 #include "workspace/EditorBodyDrop.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 
@@ -89,14 +90,21 @@ using microide::workspace::VisibleLineRangeLayout;
 void TestWorkspaceSharedLayoutHelpers() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 300.0f, 180.0f);
   Expect(layout.menu_bar.h == 25.0f, "layout should preserve menu bar height");
-  Expect(layout.sidebar.w == 300.0f, "layout should preserve visible sidebar width");
+  Expect(layout.sidebar_rail.w + layout.sidebar.w == 300.0f, "layout should preserve visible sidebar width");
+  Expect(layout.sidebar_rail.x == 0.0f && layout.sidebar_rail.w == microide::workspace::ui::kRailWidth &&
+             layout.sidebar.x == layout.sidebar_rail.x + layout.sidebar_rail.w &&
+             layout.sidebar_rail.y == layout.sidebar.y && layout.sidebar_rail.h == layout.sidebar.h,
+         "the rail is the sidebar's left 40 px and runs its full height beside the panel");
+  const auto hidden = ComputeLayout(1280.0f, 720.0f, false, true, 300.0f, 180.0f);
+  Expect(hidden.sidebar_rail.w == 0.0f && hidden.sidebar_rail.h == 0.0f && hidden.sidebar.w == 0.0f,
+         "a hidden sidebar hides its rail too");
   Expect(layout.bottom_panel.h == 180.0f, "layout should preserve visible bottom panel height");
   Expect(layout.editor_surface.y == layout.editor_area.y + 27.0f,
          "editor surface should sit below the breadcrumb and divider");
 
-  Expect(ClampSidebarWidth(140.0f, 800.0f) == 140.0f,
+  Expect(ClampSidebarWidth(180.0f, 800.0f) == 180.0f,
          "sidebar width should allow any width above the viable minimum");
-  Expect(ClampSidebarWidth(80.0f, 800.0f) == 120.0f,
+  Expect(ClampSidebarWidth(80.0f, 800.0f) == 160.0f,
          "sidebar width stops at the width its header controls need");
   Expect(ClampSidebarWidth(700.0f, 800.0f) == 519.0f,
          "sidebar width should leave room for the minimum editor width");

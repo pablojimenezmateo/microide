@@ -235,6 +235,7 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
         {"tabStrip", layout->tab_strip},
         {"breadcrumb", layout->breadcrumb},
         {"editorSurface", layout->editor_surface},
+        {"sidebarRail", layout->sidebar_rail},
         {"sidebar", layout->sidebar},
         {"rightPane", layout->right_pane},
         {"bottomPanel", layout->bottom_panel},

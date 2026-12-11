@@ -32,7 +32,7 @@ enum class DerivedSurface : std::uint8_t {
   SidebarTree,
   SidebarList,
   SidebarSearch,
-  SidebarModeRow,
+  SidebarRail,
   Chrome,
   MenuPopup,
   MenuSubmenu,

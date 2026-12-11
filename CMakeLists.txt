@@ -785,6 +785,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/TerminalPaneLayout.cpp
   src/workspace/ToolbarLayout.cpp
   src/workspace/ToolbarTooltip.cpp
+  src/workspace/SidebarRail.cpp
   src/workspace/WorkspaceLayout.cpp
   src/workspace/render/OverviewRuler.cpp
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp
@@ -894,7 +895,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/GitSidebarPaint.cpp
   src/workspace/render/SidebarListPaint.cpp
   src/workspace/render/TreeSidebarPaint.cpp
-  src/workspace/render/SidebarModeRowPaint.cpp
+  src/workspace/render/SidebarRailPaint.cpp
   src/workspace/render/MenuPopupPaint.cpp
   src/workspace/render/BottomPanelTerminalGridPaint.cpp
   src/workspace/render/SettingsCardPaint.cpp
@@ -1299,6 +1300,7 @@ add_executable(microide_tests
   tests/TerminalPaneLayoutTests.cpp
   tests/GlyphPrimitivesTests.cpp
   tests/ToolbarLayoutTests.cpp
+  tests/SidebarRailTests.cpp
   tests/RecentsServiceTests.cpp
   tests/GitServiceTests.cpp
   tests/GitRepositoryServiceTests.cpp

@@ -49,12 +49,6 @@ enum class SidebarMode {
 
 inline constexpr std::string_view kDefaultSidebarViewId = "agents";
 
-constexpr bool HasSidebarModeRowTab(SidebarMode mode) {
-  return mode == SidebarMode::Agents || mode == SidebarMode::Tree || mode == SidebarMode::Search ||
-         mode == SidebarMode::Git;
-}
-inline constexpr std::size_t kSidebarModeRowTabs = 4;
-
 constexpr bool UsesPluginItemSurface(SidebarMode mode) {
   return mode == SidebarMode::Plugin || mode == SidebarMode::Outline ||
          mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
@@ -65,21 +59,6 @@ constexpr bool IsHostOwnedItemView(SidebarMode mode) {
   return mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
          mode == SidebarMode::Conflicts || mode == SidebarMode::Agents;
 }
-
-struct SidebarModeTab {
-  std::string_view id;
-  SidebarMode mode = SidebarMode::None;
-  SDL_FRect rect{};
-};
-
-struct SidebarModeRowLayout {
-  std::array<SidebarModeTab, kSidebarModeRowTabs> tabs{};
-  int tab_count = 0;
-  bool has_overflow = false;
-  SDL_FRect overflow_rect{};
-  bool icon_only = false;
-  SDL_FRect row_rect{};
-};
 
 enum class GitSidebarRefreshScope {
   StatusOnly,

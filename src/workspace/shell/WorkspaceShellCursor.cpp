@@ -474,17 +474,11 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverChrome(f
 
 std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverSidebar(float x, float y,
                                                                                 const WorkspaceLayout& layout) const {
+  if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar_rail, x, y)) {
+    return SidebarRail(layout).ItemAt(x, y).has_value() ? CursorKind::Pointer : CursorKind::Default;
+  }
   if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar, x, y)) {
     const SidebarMode sidebar_mode = ActiveSidebarMode();
-    const SidebarModeRowLayout mode_row = SidebarModeRow(layout.sidebar);
-    for (int i = 0; i < mode_row.tab_count; ++i) {
-      if (Contains(mode_row.tabs[static_cast<std::size_t>(i)].rect, x, y)) {
-        return CursorKind::Pointer;
-      }
-    }
-    if (mode_row.has_overflow && Contains(mode_row.overflow_rect, x, y)) {
-      return CursorKind::Pointer;
-    }
     if (sidebar_mode == SidebarMode::Search) {
       for (const auto& field : project_search_panel::SidebarSearchFieldRects(
                layout.sidebar,
@@ -1215,6 +1209,14 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverChrome(const Wo
 
 std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const WorkspaceLayout& layout, float x,
                                                                          float y) const {
+  if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar_rail, x, y)) {
+    if (MenuSurfaceCapturingMouse()) {
+      return kNothingHovered;
+    }
+    const SidebarRailLayout rail = SidebarRail(layout);
+    const std::optional<std::size_t> item = rail.ItemAt(x, y);
+    return item.has_value() ? std::optional<SDL_FRect>(rail.items[*item].rect) : kNothingHovered;
+  }
   if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar, x, y)) {
     if (!MenuSurfaceCapturingMouse()) {
       const auto first_containing = [x, y](std::initializer_list<std::optional<SDL_FRect>> rects)
@@ -1226,15 +1228,6 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
         }
         return kNothingHovered;
       };
-      const SidebarModeRowLayout mode_row = SidebarModeRow(layout.sidebar);
-      for (int i = 0; i < mode_row.tab_count; ++i) {
-        if (Contains(mode_row.tabs[static_cast<std::size_t>(i)].rect, x, y)) {
-          return mode_row.tabs[static_cast<std::size_t>(i)].rect;
-        }
-      }
-      if (mode_row.has_overflow && Contains(mode_row.overflow_rect, x, y)) {
-        return mode_row.overflow_rect;
-      }
       const SDL_FRect sidebar = layout.sidebar;
       std::optional<SDL_FRect> button;
       switch (ActiveSidebarMode()) {

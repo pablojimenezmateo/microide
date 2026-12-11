@@ -64,6 +64,7 @@ struct WorkspaceLayout {
   SDL_FRect tab_strip{};
   SDL_FRect bottom_panel{};
   SDL_FRect content{};
+  SDL_FRect sidebar_rail{};
   SDL_FRect sidebar{};
   SDL_FRect editor_area{};
   SDL_FRect right_pane{};

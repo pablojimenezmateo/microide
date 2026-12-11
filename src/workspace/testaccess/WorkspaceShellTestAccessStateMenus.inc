@@ -408,24 +408,27 @@
     return PopupMenuItemRect(shell, WorkspaceShell::MenuId::SidebarMode, label);
   }
   static SDL_FRect SidebarModeButtonRect(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    const SidebarModeRowLayout row = shell.SidebarModeRow(layout.sidebar);
-    return row.tab_count > 0 ? row.tabs[0].rect : SDL_FRect{};
+    const SidebarRailLayout rail = shell.SidebarRail(CurrentLayout(shell));
+    return rail.items.empty() ? SDL_FRect{} : rail.items[0].rect;
   }
   static SDL_FRect SidebarModeTabRect(WorkspaceShell& shell, std::string_view view_id) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    const SidebarModeRowLayout row = shell.SidebarModeRow(layout.sidebar);
-    for (int i = 0; i < row.tab_count; ++i) {
-      if (row.tabs[static_cast<std::size_t>(i)].id == view_id) {
-        return row.tabs[static_cast<std::size_t>(i)].rect;
+    const SidebarRailLayout rail = shell.SidebarRail(CurrentLayout(shell));
+    const RailItem* item = rail.FindView(view_id);
+    return item != nullptr ? item->rect : SDL_FRect{};
+  }
+  static SDL_FRect SidebarModeOverflowRect(WorkspaceShell& shell) {
+    return SidebarRailItemRect(shell, RailItemKind::Overflow);
+  }
+  static SDL_FRect SidebarRailItemRect(WorkspaceShell& shell, RailItemKind kind) {
+    for (const RailItem& item : shell.SidebarRail(CurrentLayout(shell)).items) {
+      if (item.kind == kind) {
+        return item.rect;
       }
     }
     return SDL_FRect{};
   }
-  static SDL_FRect SidebarModeOverflowRect(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    const SidebarModeRowLayout row = shell.SidebarModeRow(layout.sidebar);
-    return row.has_overflow ? row.overflow_rect : SDL_FRect{};
+  static SidebarRailLayout SidebarRail(WorkspaceShell& shell) {
+    return shell.SidebarRail(CurrentLayout(shell));
   }
   static SDL_FRect SearchSidebarModeButtonRect(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);

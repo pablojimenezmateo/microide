@@ -54,23 +54,26 @@ bool ChromeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     return true;
   }
 
-  if (event.button.button == SDL_BUTTON_LEFT && state_.sidebar.visible) {
-    const SidebarModeRowLayout mode_row = operations_.sidebar_mode_row(layout.sidebar);
-    for (int i = 0; i < mode_row.tab_count; ++i) {
-      const SidebarModeTab& tab = mode_row.tabs[static_cast<std::size_t>(i)];
-      if (Contains(tab.rect, event.button.x, event.button.y)) {
-        operations_.activate_sidebar_view(tab.id);
-        state_.surface.focus = FocusTarget::Sidebar;
-        operations_.request_frame();
-        return true;
-      }
-    }
-    if (mode_row.has_overflow && Contains(mode_row.overflow_rect, event.button.x, event.button.y)) {
-      services_.menus.OpenAnchoredMenu(MenuId::SidebarMode, mode_row.overflow_rect);
-      state_.surface.focus = FocusTarget::Sidebar;
-      operations_.request_frame();
+  if (event.button.button == SDL_BUTTON_LEFT && state_.sidebar.visible &&
+      Contains(layout.sidebar_rail, event.button.x, event.button.y)) {
+    const SidebarRailLayout rail = operations_.sidebar_rail(layout);
+    const std::optional<std::size_t> hit = rail.ItemAt(event.button.x, event.button.y);
+    if (!hit.has_value()) {
       return true;
     }
+    const RailItem& item = rail.items[*hit];
+    if (item.kind == RailItemKind::Settings) {
+      operations_.open_settings();
+      return true;
+    }
+    if (item.kind == RailItemKind::Overflow) {
+      services_.menus.OpenAnchoredMenu(MenuId::SidebarMode, item.rect);
+    } else {
+      operations_.activate_sidebar_view(item.view_id);
+    }
+    state_.surface.focus = FocusTarget::Sidebar;
+    operations_.request_frame();
+    return true;
   }
 
   if (HandleOverlayButtonDown(event, layout)) {
@@ -542,7 +545,11 @@ ChromeMouseCoordinator& WorkspaceShell::MakeChromeMouseCoordinator() {
           .menus = MakeMenuCoordinator(),
       },
       ChromeMouseCoordinator::Operations{
-          .sidebar_mode_row = [this](const SDL_FRect& rect) { return SidebarModeRow(rect); },
+          .sidebar_rail = [this](const WorkspaceLayout& layout) { return SidebarRail(layout); },
+          .open_settings =
+              [this]() {
+                ActionCoordinator(MakeActionContext()).Execute(ActionId::OpenSettings, {}, ActionSource::Menu);
+              },
           .activate_sidebar_view =
               [this](std::string_view id) {
                 ActionCoordinator(MakeActionContext())
