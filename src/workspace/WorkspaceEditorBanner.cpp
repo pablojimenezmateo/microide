@@ -36,6 +36,19 @@ std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Ki
   return {};
 }
 
+StatusTone EditorBannerTone(EditorBannerState::Kind kind) {
+  switch (kind) {
+    case EditorBannerState::Kind::ExternalChange:
+    case EditorBannerState::Kind::ReadOnly:
+      return StatusTone::Warning;
+    case EditorBannerState::Kind::OpenFailed:
+      return StatusTone::Error;
+    case EditorBannerState::Kind::ReloadedNotice:
+      break;
+  }
+  return StatusTone::Info;
+}
+
 const EditorBannerState* ActiveEditorBannerForTab(const ProjectWorkspaceState& state) {
   const EditorGroup& group = state.focused_group();
   if (state.editor_banners.empty() || !group.has_active_tab()) {

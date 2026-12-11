@@ -10,7 +10,10 @@
 #include "workspace/EditorBodyDrop.h"
 #include "workspace/PanelHeader.h"
 #include "workspace/SidebarMetrics.h"
+#include "render/ColorMath.h"
+#include "render/Theme.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/render/TonePaint.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 
@@ -1823,6 +1826,52 @@ void TestWorkspaceSharedProjectTabStripVisibility() {
          "the editor tab strip height is unaffected by hiding the project strip");
 }
 
+void TestToneColorsComeFromThemeRoles() {
+  using microide::workspace::StatusTone;
+  using microide::workspace::ToneColors;
+  using microide::workspace::ToneOn;
+  const auto same = [](SDL_Color a, SDL_Color b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; };
+  struct Scheme {
+    const char* name;
+    microide::render::Theme theme;
+  };
+  const Scheme schemes[] = {{"default", microide::render::MakeDefaultTheme()},
+                            {"light", microide::render::MakeLightTheme()}};
+  for (const Scheme& scheme : schemes) {
+    const microide::render::Theme& theme = scheme.theme;
+    const std::string in = std::string(" in the ") + scheme.name + " scheme";
+    const SDL_Color surface = theme.chrome_background;
+    const SDL_Color untoned = theme.text_secondary;
+    struct Toned {
+      StatusTone tone;
+      SDL_Color role;
+      const char* name;
+    };
+    const Toned toned[] = {{StatusTone::Info, theme.diagnostic_info, "info"},
+                           {StatusTone::Warning, theme.diagnostic_warning, "warning"},
+                           {StatusTone::Error, theme.diagnostic_error, "error"},
+                           {StatusTone::Accent, theme.accent, "accent"}};
+    for (const Toned& entry : toned) {
+      const ToneColors colors = ToneOn(theme, entry.tone, surface, untoned);
+      const std::string which = std::string(entry.name) + in;
+      Expect(same(colors.foreground, entry.role), "a tone's foreground is its theme role: " + which);
+      Expect(!same(colors.background, surface), "a tone tints the surface under it: " + which);
+      Expect(microide::render::Contrast(colors.background, surface) <
+                 microide::render::Contrast(colors.background, colors.foreground),
+             "the tint stays nearer the surface than the tone: " + which);
+      Expect(microide::render::Contrast(theme.text_primary, colors.background) >= 4.5f,
+             "primary text stays readable on the tint: " + which + ", contrast " +
+                 std::to_string(microide::render::Contrast(theme.text_primary, colors.background)));
+    }
+    const ToneColors plain = ToneOn(theme, StatusTone::Default, surface, untoned);
+    Expect(same(plain.foreground, untoned) && same(plain.background, surface),
+           "no tone leaves the caller's colour on the bare surface" + in);
+    const ToneColors muted = ToneOn(theme, StatusTone::Muted, surface, untoned);
+    Expect(same(muted.foreground, theme.text_muted) && same(muted.background, surface),
+           "muted is the muted text role on the bare surface" + in);
+  }
+}
+
 void TestEveryStripTakesItsHeightFromItsToken() {
   namespace ui = microide::workspace::ui;
   namespace workspace = microide::workspace;
@@ -2103,6 +2152,7 @@ void RegisterWorkspaceShellSharedLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShared/ProjectTabStripVisibility",
           TestWorkspaceSharedProjectTabStripVisibility);
   AddTest(tests, "WorkspaceShared/EveryStripTakesItsHeightFromItsToken", TestEveryStripTakesItsHeightFromItsToken);
+  AddTest(tests, "WorkspaceShared/ToneColorsComeFromThemeRoles", TestToneColorsComeFromThemeRoles);
 }
 
 }

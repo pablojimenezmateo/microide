@@ -29,6 +29,7 @@
 #include "workspace/SidebarMetrics.h"
 #include "workspace/render/TreeSidebarPaint.h"
 #include "workspace/render/HoverCardLimits.h"
+#include "workspace/render/TonePaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <cstring>
@@ -2702,6 +2703,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
       if (banner.shown) {
         banner.strip = strip;
         banner.message = banner_vm->message;
+        banner.tone = banner_vm->tone;
         banner.buttons = ComputeEditorBannerButtonRects(strip, banner_vm->buttons);
         for (std::size_t i = 0; i < banner.buttons.buttons.size(); ++i) {
           banner.hovered[i] = PointerOver(banner.buttons.rects[i]);
@@ -3089,19 +3091,19 @@ void WorkspaceShell::PaintEditorAreaChrome(SDL_Renderer* renderer, const Workspa
   if (const PreparedFrameState::EditorAreaChromePaint::Banner& banner = area.banner; banner.shown) {
     const SDL_FRect& strip = banner.strip;
     const render::PaintElement element(renderer, strip, "editor-banner");
-    DrawFilledRect(renderer, strip, theme_.chrome_background);
+    const ToneColors tone = ToneOn(theme_, banner.tone, theme_.chrome_background, theme_.text_secondary);
+    DrawFilledRect(renderer, strip, tone.background);
     DrawFilledRect(renderer,
                    MakeRect(strip.x, strip.y + strip.h - kWorkspaceDividerThickness, strip.w,
                             kWorkspaceDividerThickness),
                    theme_.border);
-    DrawFilledRect(renderer, MakeRect(strip.x, strip.y, 3.0f, strip.h), theme_.accent);
 
     const EditorBannerButtonLayout& buttons = banner.buttons;
     const float message_right = buttons.controls_left();
     const SDL_FRect message_rect = MakeRect(strip.x + ui::kGapL, strip.y,
                                             std::max(0.0f, message_right - strip.x - 2.0f * ui::kGapL), strip.h);
-    DrawVCenteredTextOn(text_renderer_, renderer, message_rect, 0.0f, theme_.text_secondary,
-                        theme_.chrome_background, TruncateLabelView(banner.message, message_rect.w));
+    DrawVCenteredTextOn(text_renderer_, renderer, message_rect, 0.0f, theme_.text_primary, tone.background,
+                        TruncateLabelView(banner.message, message_rect.w));
 
     const auto draw_banner_button = [&](const SDL_FRect& rect, std::string_view label, ButtonTone tone,
                                         bool hovered) {

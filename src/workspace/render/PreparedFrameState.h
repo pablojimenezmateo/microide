@@ -472,6 +472,7 @@ struct PreparedFrameState {
       bool shown = false;
       SDL_FRect strip{};
       std::string message;
+      StatusTone tone = StatusTone::Info;
       EditorBannerButtonLayout buttons;
       std::array<bool, kMaxEditorBannerButtons> hovered{};
       bool dismiss_hovered = false;
@@ -860,13 +861,13 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::WindowChromePaint::
 }
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::EditorAreaChromePaint::Banner& banner) {
-  const auto& [shown, strip, message, buttons, hovered, dismiss_hovered] = banner;
+  const auto& [shown, strip, message, tone, buttons, hovered, dismiss_hovered] = banner;
   PaintFingerprint key;
   key.Add(shown);
   if (!shown) {
     return key.value();
   }
-  key.Add(strip).Add(std::string_view(message)).Add(buttons.buttons.size()).Add(buttons.dismiss).Add(dismiss_hovered);
+  key.Add(strip).Add(std::string_view(message)).Add(tone).Add(buttons.buttons.size()).Add(buttons.dismiss).Add(dismiss_hovered);
   for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
     key.Add(buttons.rects[i]).Add(buttons.buttons[i].label).Add(buttons.buttons[i].destructive).Add(hovered[i]);
   }

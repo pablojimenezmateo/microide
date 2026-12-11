@@ -590,6 +590,7 @@ FrameSurfaceViewModel RenderViewModelBuilder::BuildFrameSurface(const WorkspaceL
     const std::string name = banner->path.filename().string();
     EditorBannerViewModel view_model;
     view_model.buttons = EditorBannerButtonsFor(banner->kind);
+    view_model.tone = EditorBannerTone(banner->kind);
     switch (banner->kind) {
       case EditorBannerState::Kind::ExternalChange:
         view_model.message = name + " changed on disk - reload, overwrite, or keep editing?";

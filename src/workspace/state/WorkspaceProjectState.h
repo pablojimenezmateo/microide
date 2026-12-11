@@ -24,6 +24,7 @@
 #include "editor/TextViewport.h"
 #include "editor/WelcomeView.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
+#include "workspace/StatusTone.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/EditorNavigationHistory.h"
 #include "workspace/state/TerminalLayoutRecord.h"
@@ -491,6 +492,7 @@ struct EditorBannerState {
 };
 
 std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Kind kind);
+StatusTone EditorBannerTone(EditorBannerState::Kind kind);
 
 struct FileIconRenderCache {
   std::vector<std::optional<WorkspaceFileIconRegistry::Icon>> icons;

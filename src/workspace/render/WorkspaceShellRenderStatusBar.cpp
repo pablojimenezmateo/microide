@@ -3,6 +3,7 @@
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "render/ScopedRenderClip.h"
 #include "workspace/render/NotificationLayout.h"
+#include "workspace/render/TonePaint.h"
 #include "workspace/services/StatusBarService.h"
 
 #include <algorithm>
@@ -37,9 +38,9 @@ void WorkspaceShell::PrepareStatusBarFrame(const WorkspaceLayout& layout) {
     const auto segment_color = [&](const StatusBarSegmentViewModel& seg) -> SDL_Color {
       switch (seg.id) {
         case StatusBarSegmentId::Problems:
-          return StatusToneColor(theme_, seg.tone, theme_.diagnostic_warning);
+          return ToneForeground(theme_, seg.tone, theme_.diagnostic_warning);
         case StatusBarSegmentId::Lsp:
-          return StatusToneColor(theme_, seg.tone, theme_.chrome_text_secondary);
+          return ToneForeground(theme_, seg.tone, theme_.chrome_text_secondary);
         default:
           break;
       }

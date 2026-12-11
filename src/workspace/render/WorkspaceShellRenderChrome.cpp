@@ -1,6 +1,7 @@
 #include <optional>
 #include "render/PaintElement.h"
 #include "render/ScopedRenderClip.h"
+#include "workspace/render/TonePaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <algorithm>
@@ -169,8 +170,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
   const auto& status_items = chrome.status_items;
   for (const PreparedFrameState::WindowChromePaint::StatusItem& item : status_items) {
     const render::PaintElement element(renderer, item.rect, "status-item");
-    const SDL_Color tone_fill =
-        StatusToneColor(theme_, item.tone, theme_.chrome_background);
+    const SDL_Color tone_fill = ToneForeground(theme_, item.tone, theme_.chrome_background);
     const bool has_tone = item.tone != StatusTone::Default;
     const bool hovered = item.hovered;
     const SDL_Color text_color = hovered ? theme_.text_primary : theme_.text_muted;

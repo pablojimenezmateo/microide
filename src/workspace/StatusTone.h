@@ -9,6 +9,8 @@ enum class StatusTone : std::uint8_t {
   Info,
   Warning,
   Error,
+  Accent,
+  Muted,
 };
 
 }

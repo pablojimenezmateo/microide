@@ -11,6 +11,8 @@
 #include "perf/AllocationCounter.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/BreadcrumbLayout.h"
+#include "workspace/UiMetrics.h"
+#include "workspace/render/TonePaint.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
@@ -6115,7 +6117,67 @@ void TestWorkspaceShellAnEditThatChangesTheLanguageRepaintsThePane() {
   Expect(typed.identical(), "every row repaints in the new language; " + DescribePixelDiff(typed));
 }
 
+void TestWorkspaceShellBannerStripTakesItsToneFromItsKind() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  using microide::workspace::EditorBannerState;
+  using microide::workspace::StatusTone;
+  namespace ui = microide::workspace::ui;
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "alpha.cpp";
+  WriteFile(file, "int alpha = 1;\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file);
+  SoftwareCanvas canvas{1280, 720};
+  const auto same = [](SDL_Color a, SDL_Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
+  struct Case {
+    const char* scheme;
+    EditorBannerState::Kind kind;
+    StatusTone tone;
+  };
+  const Case cases[] = {{"default", EditorBannerState::Kind::ExternalChange, StatusTone::Warning},
+                        {"default", EditorBannerState::Kind::ReloadedNotice, StatusTone::Info},
+                        {"light", EditorBannerState::Kind::ReadOnly, StatusTone::Warning},
+                        {"light", EditorBannerState::Kind::ReloadedNotice, StatusTone::Info}};
+  Expect(microide::workspace::EditorBannerTone(EditorBannerState::Kind::OpenFailed) == StatusTone::Error,
+         "a file that could not be read is the one error banner");
+  for (const Case& entry : cases) {
+    Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "editor.colorscheme", entry.scheme),
+           "the fixture should switch its colour scheme");
+    microide::workspace::SetEditorBanner(WorkspaceShellTestAccess::CurrentProjectState(shell), entry.kind, file,
+                                         "could not read it");
+    Expect(microide::workspace::EditorBannerTone(entry.kind) == entry.tone, "the banner's kind names its tone");
+    WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+    const SDL_FRect strip = microide::workspace::ComputeEditorBannerStripRect(
+        WorkspaceShellTestAccess::CurrentLayout(shell).editor_surface);
+    Expect(strip.h == ui::kHeaderHeight, "the banner strip is one header tall");
+    const microide::render::Theme& theme = WorkspaceShellTestAccess::PaintTheme(shell);
+    const microide::workspace::ToneColors tone =
+        microide::workspace::ToneOn(theme, entry.tone, theme.chrome_background, theme.text_secondary);
+    const int mid_y = static_cast<int>(strip.y + strip.h * 0.5f);
+    const std::string which = std::string(" (") + entry.scheme + ", kind " +
+                              std::to_string(static_cast<int>(entry.kind)) + ")";
+    Expect(!same(tone.background, theme.chrome_background), "a banner's tone tints its strip" + which);
+    const SDL_Color edge = canvas.PixelAt(static_cast<int>(strip.x), mid_y);
+    Expect(same(edge, tone.background),
+           "the strip is the tone's tint from its left edge: the accent bar means selection, not tone" + which +
+               ": painted " + std::to_string(edge.r) + "," + std::to_string(edge.g) + "," + std::to_string(edge.b) +
+               ", tint " + std::to_string(tone.background.r) + "," + std::to_string(tone.background.g) + "," +
+               std::to_string(tone.background.b));
+    Expect(same(canvas.PixelAt(static_cast<int>(strip.x + ui::kGapL - 1.0f), mid_y), tone.background),
+           "the tint fills the strip up to the message" + which);
+  }
+}
+
 void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/BannerStripTakesItsToneFromItsKind",
+          TestWorkspaceShellBannerStripTakesItsToneFromItsKind);
   AddTest(tests, "WorkspaceShell/TreeContextMenuHoverMatchesTheRowBuilder",
           TestWorkspaceShellTreeContextMenuHoverMatchesTheRowBuilder);
   AddTest(tests, "WorkspaceShell/SameNameTabsShowTheirParentFolder",

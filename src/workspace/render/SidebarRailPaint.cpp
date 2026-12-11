@@ -9,6 +9,7 @@
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/render/TonePaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 namespace microide::workspace {
@@ -51,17 +52,6 @@ void DrawPlaceGlyph(SDL_Renderer* renderer, SidebarMode mode, const SDL_FRect& i
   }
 }
 
-SDL_Color BadgeColor(const render::Theme& theme, StatusTone tone) {
-  switch (tone) {
-    case StatusTone::Error:
-      return theme.diagnostic_error;
-    case StatusTone::Warning:
-      return theme.diagnostic_warning;
-    default:
-      return theme.accent;
-  }
-}
-
 std::string_view BadgeText(std::uint32_t badge, std::array<char, 4>& buffer) {
   if (badge > kBadgeCap) {
     return "99+";
@@ -78,8 +68,9 @@ void DrawBadge(SDL_Renderer* renderer, const render::Theme& theme, const render:
   const float height = std::min(text_renderer.LineHeight(), item.rect.h * 0.5f);
   const float width = std::min(item.rect.w - ui::kGapS, std::max(height, text_width + 2.0f * ui::kGapS));
   const SDL_FRect pill{item.rect.x + item.rect.w - width - ui::kGapS, item.rect.y + ui::kGapS, width, height};
-  FillRect(renderer, pill, BadgeColor(theme, item.badge_tone));
-  DrawCenteredTextOn(text_renderer, renderer, pill, theme.chrome_background, BadgeColor(theme, item.badge_tone),
+  const SDL_Color fill = ToneForeground(theme, item.badge_tone, theme.accent);
+  FillRect(renderer, pill, fill);
+  DrawCenteredTextOn(text_renderer, renderer, pill, theme.chrome_background, fill,
                      text_renderer.TruncateToWidthEphemeralView(text, pill.w));
 }
 

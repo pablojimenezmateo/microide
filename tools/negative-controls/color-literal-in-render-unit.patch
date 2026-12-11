@@ -1,0 +1,12 @@
+diff --git a/src/workspace/render/SidebarDockPaint.cpp b/src/workspace/render/SidebarDockPaint.cpp
+--- a/src/workspace/render/SidebarDockPaint.cpp
++++ b/src/workspace/render/SidebarDockPaint.cpp
+@@ -13,6 +13,8 @@
+ 
+ namespace microide::workspace {
+ 
++constexpr SDL_Color kDockOwnAttention{0xe2, 0xb4, 0x55, 0xff};
++
+ using namespace detail;
+ 
+ SDL_FRect SidebarDockLineRect(const SDL_FRect& dock) {

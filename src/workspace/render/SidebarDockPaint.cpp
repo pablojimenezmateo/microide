@@ -7,6 +7,7 @@
 #include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/render/SidebarListPaint.h"
+#include "workspace/render/TonePaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/services/LiveDockService.h"
 
@@ -122,7 +123,9 @@ void PaintSidebarDock(SDL_Renderer* renderer, const PreparedFrameState& frame, c
     const float text_x = SidebarRowLabelAfterMark(chevron_x);
     const float text_width = std::max(0.0f, dock.line.x + dock.line.w - kSidebarInset - text_x);
     DrawVCenteredTextOn(text_renderer, renderer, SDL_FRect{text_x, dock.line.y, text_width, dock.line.h}, 0.0f,
-                        dock.attention ? theme.diagnostic_warning : theme.text_secondary, background,
+                        ToneForeground(theme, dock.attention ? StatusTone::Warning : StatusTone::Default,
+                                       theme.text_secondary),
+                        background,
                         text_renderer.TruncateToWidthEphemeralView(dock.folded_text, text_width));
   }
   PaintSidebarListRows(renderer, dock.roster, theme, text_renderer);

@@ -56,6 +56,7 @@ void ComputeStickyScrollLinesUncached(const editor::TextViewport& viewport,
 struct EditorBannerViewModel {
   std::span<const EditorBannerButton> buttons;
   std::string message;
+  StatusTone tone = StatusTone::Info;
 };
 
 struct NotificationButtonViewModel {
