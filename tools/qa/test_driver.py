@@ -370,13 +370,29 @@ class PressGuardTests(unittest.TestCase):
 class TerminalTabNamesTests(unittest.TestCase):
     """The panel's tabs name their terminals (App._terminal_tab_findings)."""
 
-    def _findings(self, shown: list[str], label: str = "bash") -> list:
+    def _findings(self, shown: list[str], label: str = "bash", **ui_extra) -> list:
         app = q.App.__new__(q.App)
         app.query = Mock(return_value=[{"tab": 0, "active": True, "panes": [
             {"active": True, "labelPrefix": "qa-local · ", "label": label}]}])
         ui = {"panel": {"visible": True},
-              "elements": [{"kind": "panel-tab", "label": text, "active": i == 0} for i, text in enumerate(shown)]}
+              "elements": [{"kind": "panel-tab", "label": text, "active": i == 0} for i, text in enumerate(shown)],
+              **ui_extra}
         return app._terminal_tab_findings(ui)
+
+    def test_a_tab_under_the_floating_panel_is_not_owed(self):
+        # qa-scale at ui.scale 1.75: Compact mode's Tests panel floats over the
+        # first terminal tabs, and the ui query lists no control it covers.
+        floating = {"sidebar": {"floating": True},
+                    "surfaces": {"sidebar": [40, 28, 130, 770], "bottomPanel": [41, 636, 1639, 160]}}
+        self.assertEqual(self._findings(["Git"], **floating), [])
+
+    def test_a_floating_panel_clear_of_the_strip_still_owes_every_tab(self):
+        clear = {"sidebar": {"floating": True},
+                 "surfaces": {"sidebar": [40, 28, 130, 500], "bottomPanel": [41, 636, 1639, 160]}}
+        self.assertEqual(len(self._findings(["Git"], **clear)), 1)
+        docked = {"sidebar": {"floating": False},
+                  "surfaces": {"sidebar": [40, 28, 130, 770], "bottomPanel": [171, 636, 1509, 160]}}
+        self.assertEqual(len(self._findings(["Git"], **docked)), 1)
 
     def test_a_detached_host_terminal_is_still_named_by_its_tab(self):
         # A disconnected remote project's terminals: the strip says " · detached"

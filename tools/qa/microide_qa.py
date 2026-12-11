@@ -439,6 +439,13 @@ class ReplayStopped(Exception):
     with the app, and the replay says nothing about the finding."""
 
 
+
+def _rects_meet(a: list[int] | None, b: list[int] | None) -> bool:
+    """Whether two `ui` rects ([x, y, w, h]) overlap; a missing one meets nothing."""
+    if not a or not b:
+        return False
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
 class AppGone(QaFailure):
     """The request failed because the app is dead or dying -- not a refusal, not
     a stall. The crash oracle (App.check) reports the death with its status and
@@ -2930,7 +2937,13 @@ class App:
         # design (the monkey's fifteen terminals). Only an unscrolled strip owes a
         # tab to every terminal; the highlight check below holds either way.
         scrolled = any(e.get("name", "").startswith("button:panel-tabs/more-") for e in ui.get("elements", []))
-        for tab in [] if scrolled else tabs:
+        # In Compact mode the sidebar panel floats over the workbench, and the
+        # `ui` query lists no control it covers (b20f6c5c4): a tab under it is
+        # named by no listed tab either (qa-scale, ui.scale 1.75, the Tests
+        # panel over the first two terminal tabs).
+        covered = bool(ui.get("sidebar", {}).get("floating")) and \
+            _rects_meet(ui.get("surfaces", {}).get("sidebar"), ui.get("surfaces", {}).get("bottomPanel"))
+        for tab in [] if scrolled or covered else tabs:
             label = label_of(tab)
             if label and not any(names(e, label) for e in shown):
                 out.append(("state", f"terminal {tab.get('tab')} is {label!r}, and no panel tab names it "
