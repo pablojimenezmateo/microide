@@ -22,10 +22,10 @@ def _banner(app: q.App) -> list[str]:
 def flow_notification_banner_commands(app: q.App) -> None:
     """A plugin's failed setup toasts with a Show Errors button; notification-action
     presses it by label: the Plugin Errors channel shows and the toast is gone. A
-    file changed on disk under an edit raises the banner; banner-action Keep keeps
-    the edit and drops the banner, Compare opens the disk against the buffer,
-    Reload takes the disk's text, Overwrite writes the buffer; a banner-action
-    with no banner up is refused."""
+    file changed on disk under an edit raises the banner; banner-action Keep my
+    edits keeps the edit and drops the banner, Compare opens the disk against the
+    buffer, Reload takes the disk's text, Keep my edits then save writes the
+    buffer; a banner-action with no banner up is refused."""
     app.wait_until(lambda: any(n.get("key") == "plugins.load-errors" for n in app.query("notifications")),
                    5.0, "the qa-broken plugin's error toast")
     toast = next((n for n in app.query("notifications") if n.get("key") == "plugins.load-errors"), None)
@@ -44,14 +44,14 @@ def flow_notification_banner_commands(app: q.App) -> None:
 
     def clash(content: str) -> bool:
         write(app, "banner/note.txt", content)
-        return app.wait_until(lambda: "Keep" in _banner(app), 5.0, "the external-change banner")
+        return app.wait_until(lambda: "Keep my edits" in _banner(app), 5.0, "the external-change banner")
 
     open_file(app, "banner/note.txt", "mine\n")
     app.key("End")
     app.type(" edited")
     step(app, "edit", 0.2)
     if clash("theirs one\n"):
-        app.send("banner-action", "keep")
+        app.send("banner-action", "keep my edits")
         step(app, "keep", 0.3)
         app.expect(not _banner(app) and app.buffer().get("dirty") and "mine edited" in app.text(),
                    f"Keep drops the banner and keeps the edit ({_banner(app)}, {app.text()!r})")
