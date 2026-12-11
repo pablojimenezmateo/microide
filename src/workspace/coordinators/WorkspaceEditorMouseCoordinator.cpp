@@ -190,13 +190,12 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
                                               const WorkspaceLayout& layout) {
   util::PerformanceTrace::Scope perf_scope("EditorMouseCoordinator::HandleButtonDown");
 
-  if (const EditorBannerState* banner = ActiveEditorBannerForTab(state_); banner != nullptr) {
+  if (const std::optional<ActiveEditorBanner> banner = ActiveEditorBannerForTab(state_); banner.has_value()) {
     const SDL_FRect strip =
         ActiveEditorBannerStripRect(state_, ComputeEditorGroupRects(layout, state_.editor_split));
     if (Contains(strip, event.button.x, event.button.y)) {
-      const EditorBannerButtonLayout buttons =
-          ComputeEditorBannerButtonRects(strip, EditorBannerButtonsFor(banner->kind));
-      const std::filesystem::path path = banner->path;
+      const EditorBannerButtonLayout buttons = EditorBannerLayoutFor(strip, banner->kind);
+      const std::filesystem::path path = *banner->path;
       state_.surface.focus = FocusTarget::Editor;
       if (operations_.editor_banner_action) {
         if (Contains(buttons.dismiss, event.button.x, event.button.y)) {

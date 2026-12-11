@@ -12,6 +12,7 @@
 #include "util/PathMatch.h"
 #include "util/TextFileIO.h"
 #include "workspace/git/CompareTabReview.h"
+#include "workspace/git/MergeResultValidation.h"
 #include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
@@ -260,6 +261,39 @@ void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
     }
   }
   operations_.dismiss_overlay(true);
+}
+
+bool DiffTabCoordinator::ReloadActiveMerge() {
+  EditorGroup& group = state_.focused_group();
+  if (!group.has_active_tab() || !group.active_tab().merge.has_value()) {
+    return false;
+  }
+  const std::size_t index = group.active_tab_index;
+  MergeTabState& merge = *group.open_tabs[index].merge;
+  if (merge.follows_index) {
+    return OpenGitConflictMerge(std::filesystem::path(merge.output_path), nullptr, MergeEdits::Discard);
+  }
+  auto rebuilt = operations_.build_merge_tab_entry(merge.base_path, merge.incoming_path, merge.current_path,
+                                                   merge.output_path);
+  if (!rebuilt.has_value() || !rebuilt->merge.has_value()) {
+    return false;
+  }
+  RestoreMergeViewState(rebuilt->merge.value(), merge);
+  group.open_tabs[index] = std::move(*rebuilt);
+  ActivateMergeTab(index);
+  return true;
+}
+
+void DiffTabCoordinator::KeepActiveMergeEdits() {
+  EditorGroup& group = state_.focused_group();
+  if (!group.has_active_tab() || !group.active_tab().merge.has_value()) {
+    return;
+  }
+  MergeTabState& merge = *group.active_tab().merge;
+  merge.result_viewport.RebindToPath(merge.output_path, util::StatFileSignature(merge.output_path));
+  RebaselineMergeResult(merge, util::ReadTextFile(merge.output_path));
+  SyncMergeResultDirtyWithBaseline(merge);
+  merge.result_viewport.NoteDiskChangedUnderEdits();
 }
 
 bool DiffTabCoordinator::OpenMergeEditor(const std::filesystem::path& base_path,
@@ -681,10 +715,11 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
 }
 
 bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
-                                              const project::GitRevisionBlobCache* prefetched) {
+                                              const project::GitRevisionBlobCache* prefetched, MergeEdits edits) {
   const std::filesystem::path normalized_path = util::NormalizedPath(path);
   if (const auto existing_index = FindOpenMergeTabIndex(normalized_path);
-      existing_index.has_value() && state_.focused_group().open_tabs[*existing_index].merge.has_value() &&
+      edits == MergeEdits::Keep && existing_index.has_value() &&
+      state_.focused_group().open_tabs[*existing_index].merge.has_value() &&
       state_.focused_group().open_tabs[*existing_index].merge->result_viewport.dirty()) {
     operations_.sync_active_editor_tab();
     ActivateMergeTab(*existing_index);
@@ -692,7 +727,7 @@ bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
   }
 
   if (prefetched == nullptr && operations_.begin_git_conflict_prefetch) {
-    operations_.begin_git_conflict_prefetch(normalized_path);
+    operations_.begin_git_conflict_prefetch(normalized_path, edits == MergeEdits::Discard);
     return true;
   }
 

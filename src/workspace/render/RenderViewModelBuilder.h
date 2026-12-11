@@ -57,6 +57,7 @@ struct EditorBannerViewModel {
   std::span<const EditorBannerButton> buttons;
   std::string message;
   StatusTone tone = StatusTone::Info;
+  bool dismissible = true;
 };
 
 struct NotificationButtonViewModel {

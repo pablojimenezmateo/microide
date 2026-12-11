@@ -1148,13 +1148,12 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverChrome(const Wo
     }
   }
 
-  if (const EditorBannerState* banner = ActiveEditorBannerForTab(context_.current_project_state);
-      banner != nullptr) {
+  if (const std::optional<ActiveEditorBanner> banner = ActiveEditorBannerForTab(context_.current_project_state);
+      banner.has_value()) {
     const SDL_FRect strip = ActiveEditorBannerStripRect(context_.current_project_state,
                                                         ComputeEditorGroupRectsForState(layout));
     if (Contains(strip, x, y)) {
-      const EditorBannerButtonLayout buttons =
-          ComputeEditorBannerButtonRects(strip, EditorBannerButtonsFor(banner->kind));
+      const EditorBannerButtonLayout buttons = EditorBannerLayoutFor(strip, banner->kind);
       for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
         if (Contains(buttons.rects[i], x, y)) {
           return buttons.rects[i];

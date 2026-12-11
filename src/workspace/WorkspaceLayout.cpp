@@ -736,7 +736,8 @@ SDL_FRect ComputeEditorBannerStripRect(const SDL_FRect& editor_surface) {
 }
 
 EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
-                                                        std::span<const EditorBannerButton> buttons) {
+                                                        std::span<const EditorBannerButton> buttons,
+                                                        bool dismissible) {
   constexpr float kButtonHeight = ui::kControlHeight;
   constexpr float kButtonGap = ui::kGapM;
   constexpr float kEdgePad = ui::kGapL;
@@ -752,8 +753,9 @@ EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
       buttons.first(std::min(buttons.size(), kMaxEditorBannerButtons));
   const float dismiss_size = std::min(kDismissSize, strip.w);
   const float dismiss_pad = std::clamp(strip.w - dismiss_size, 0.0f, kEdgePad);
-  layout.dismiss = MakeRect(strip.x + strip.w - dismiss_pad - dismiss_size,
-                            strip.y + (strip.h - dismiss_size) * 0.5f, dismiss_size, dismiss_size);
+  layout.dismiss = dismissible ? MakeRect(strip.x + strip.w - dismiss_pad - dismiss_size,
+                                          strip.y + (strip.h - dismiss_size) * 0.5f, dismiss_size, dismiss_size)
+                               : MakeRect(strip.x + strip.w - dismiss_pad + kButtonGap, strip.y, 0.0f, 0.0f);
   const float min_x = strip.x + kEdgePad;
   std::size_t fit = 0;
   float x = layout.dismiss.x;

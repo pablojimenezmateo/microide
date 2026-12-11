@@ -10,6 +10,7 @@
 #include "util/InvokeIfSet.h"
 #include "util/TextFileIO.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/git/MergeResultValidation.h"
 
 namespace microide::workspace {
 
@@ -64,6 +65,12 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
     if (!merge_tab.result_viewport.dirty()) {
       return true;
     }
+    if (merge_tab.external_result_stale || MergeResultChangedOnDisk(merge_tab)) {
+      merge_tab.external_result_stale = true;
+      merge_tab.marked_resolved = false;
+      operations_.request_frame();
+      return false;
+    }
     if (mode != SaveMode::Blocking) {
       const PaneSave checked = CheckPaneSave(merge_tab.result_viewport, merge_tab.pending_format_save, mode);
       if (checked != PaneSave::Ready) {
@@ -77,7 +84,7 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
     if (saved != PaneSave::Written) {
       return saved == PaneSave::Deferred;
     }
-    NoteMergeResultWritten(merge_tab, merge_tab.result_viewport.SerializeDocumentText(merge_tab.result_line_ending));
+    RebaselineMergeResult(merge_tab, merge_tab.result_viewport.SerializeDocumentText(merge_tab.result_line_ending));
     AfterFileSaved(merge_tab.result_viewport.path().lexically_normal());
     return true;
   }
@@ -205,7 +212,7 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
     }
   }
   if (merge_tab != nullptr && wrote) {
-    NoteMergeResultWritten(*merge_tab, editor::TextViewport::SavedText(prepared, written));
+    RebaselineMergeResult(*merge_tab, editor::TextViewport::SavedText(prepared, written));
   }
   bool applied = false;
   if (viewport != nullptr) {
@@ -222,18 +229,11 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
     }
   }
   if (merge_tab != nullptr && wrote && !applied) {
-    merge_tab->result_viewport.SetDirty(*merge_tab->persisted_output_baseline !=
-                                        merge_tab->result_viewport.SerializeDocumentText(merge_tab->result_line_ending));
+    SyncMergeResultDirtyWithBaseline(*merge_tab);
     AfterFileSaved(prepared.path.lexically_normal());
     operations_.request_frame();
   }
   util::InvokeIfSet(operations_.settle_save, tab_id, wrote && (applied || merge_tab != nullptr));
-}
-
-void TabCoordinator::NoteMergeResultWritten(MergeTabState& merge_tab, std::string written) {
-  merge_tab.persisted_output_baseline = std::move(written);
-  merge_tab.disk_result_tick = util::FileModificationTick(merge_tab.result_viewport.path());
-  merge_tab.external_result_stale = false;
 }
 
 TabCoordinator::PaneSave TabCoordinator::CheckPaneSave(

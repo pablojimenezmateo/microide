@@ -229,10 +229,7 @@ void WorkspaceShell::RefreshMergeTabDerivedState(MergeTabState& merge_tab) const
   const std::string result_text = compare::MergeResultText(merge_tab.model);
   merge_tab.result_viewport.LoadContent(result_text, merge_tab.output_path, merge_tab.result_line_ending);
   merge_tab.result_viewport.SetPath(merge_tab.output_path);
-  merge_tab.result_viewport.SetDirty(
-      !merge_tab.persisted_output_baseline.has_value() ||
-      *merge_tab.persisted_output_baseline !=
-          merge_tab.result_viewport.SerializeDocumentText(merge_tab.result_line_ending));
+  SyncMergeResultDirtyWithBaseline(merge_tab);
   merge_tab.conflicts = BuildMergeTrackedConflicts(merge_tab.model);
   ResyncMergeTabViewState(merge_tab);
 }
@@ -426,22 +423,47 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildMergeTabFromBuffers
 }
 
 void WorkspaceShell::InvalidateStaleMergeTabs() {
-  const GitRepositoryService::Summary repository = git_repository_service_.CurrentSummary();
-  for (TabEntry& tab : context_.current_project_state.focused_group().open_tabs) {
-    if (!tab.merge.has_value()) {
-      continue;
+  ProjectWorkspaceState& project = context_.current_project_state;
+  const auto holds_a_merge = [](const EditorGroup& group) {
+    return std::any_of(group.open_tabs.begin(), group.open_tabs.end(),
+                       [](const TabEntry& tab) { return tab.merge.has_value(); });
+  };
+  if (std::none_of(project.editor_groups.begin(), project.editor_groups.end(), holds_a_merge)) {
+    return;
+  }
+  const project::GitRepositoryState repository = git_repository_service_.CurrentState();
+  const auto conflicted_files = static_cast<std::size_t>(
+      std::count_if(repository.entries.begin(), repository.entries.end(),
+                    [](const project::GitRepositoryEntry& entry) { return entry.conflicted; }));
+  bool changed = false;
+  for (EditorGroup& group : project.editor_groups) {
+    for (TabEntry& tab : group.open_tabs) {
+      if (!tab.merge.has_value()) {
+        continue;
+      }
+      MergeTabState& merge_tab = tab.merge.value();
+      const bool was_stale = merge_tab.index_stale || merge_tab.external_result_stale;
+      if (const std::optional<MergeIndexConflict> current =
+              merge_tab.follows_index ? IndexConflictOf(repository, project.root, merge_tab.output_path)
+                                      : std::nullopt;
+          current.has_value()) {
+        if (!merge_tab.expected_index.has_value()) {
+          merge_tab.expected_index = current;
+        }
+        merge_tab.index_stale = *current != *merge_tab.expected_index;
+      }
+      if (MergeResultChangedOnDisk(merge_tab)) {
+        merge_tab.external_result_stale = true;
+      }
+      if (merge_tab.index_stale || merge_tab.external_result_stale) {
+        merge_tab.marked_resolved = false;
+      }
+      changed = changed || was_stale != (merge_tab.index_stale || merge_tab.external_result_stale);
+      merge_tab.remaining_conflicted_files = conflicted_files;
     }
-    MergeTabState& merge_tab = tab.merge.value();
-    if (merge_tab.open_index_generation != 0 &&
-        merge_tab.open_index_generation != repository.generation) {
-      merge_tab.index_stale = true;
-      merge_tab.marked_resolved = false;
-    }
-    if (MergeResultChangedOnDisk(merge_tab)) {
-      merge_tab.external_result_stale = true;
-      merge_tab.marked_resolved = false;
-    }
-    merge_tab.remaining_conflicted_files = repository.conflicted_entry_count;
+  }
+  if (changed) {
+    RequestPreparedFrame();
   }
 }
 
@@ -456,7 +478,7 @@ void WorkspaceShell::FinalizeGitMergeTab(MergeTabState& merge_tab,
   merge_tab.base_label = labels.base_label;
 
   const std::optional<project::GitRepositoryEntry> entry =
-      FindConflictRepositoryEntry(repository_state, path);
+      FindConflictEntryForFile(repository_state, context_.current_project_state.root, path);
   const std::string base_content =
       util::SerializeLinesStreaming(merge_tab.model.base_lines, merge_tab.result_line_ending);
   const std::string incoming_content =
@@ -475,7 +497,8 @@ void WorkspaceShell::FinalizeGitMergeTab(MergeTabState& merge_tab,
   merge_tab.model.file_conflict = compare::ClassifyMergeFileConflict(classification);
   merge_tab.file_conflict = merge_tab.model.file_conflict;
 
-  merge_tab.open_index_generation = repository_state.generation;
+  merge_tab.follows_index = true;
+  merge_tab.expected_index = IndexConflictOf(repository_state, context_.current_project_state.root, path);
   std::size_t remaining_files = 0;
   for (const project::GitRepositoryEntry& repository_entry : repository_state.entries) {
     if (repository_entry.conflicted) {

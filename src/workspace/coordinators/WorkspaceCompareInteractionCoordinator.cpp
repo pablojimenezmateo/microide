@@ -657,6 +657,14 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
     return;
   }
 
+  if (const std::optional<MergeValidationResult> stale = StaleMergeIssue(*merge_tab); stale.has_value()) {
+    merge_tab->status_message = stale->message;
+    merge_tab->external_result_stale =
+        merge_tab->external_result_stale || stale->issue == MergeValidationIssue::ExternalModification;
+    operations_.request_frame();
+    return;
+  }
+
   const auto unresolved = static_cast<std::size_t>(
       std::count_if(merge_tab->conflicts.begin(), merge_tab->conflicts.end(),
                     [](const MergeTrackedConflict& conflict) { return conflict.valid && !conflict.resolved; }));
@@ -699,15 +707,12 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
     const MergeValidationResult delete_validation = ValidateMergeResult(MergeValidationRequest{
         .merge_tab = *merge_tab,
         .project_root = state_.root,
-        .repository_generation = merge_tab->open_index_generation,
         .allow_conflict_marker_override = merge_tab->allow_conflict_marker_override,
         .result_should_exist = false,
     });
     if (!delete_validation.ok) {
       restore_working_file();
       merge_tab->status_message = delete_validation.message;
-      merge_tab->index_stale =
-          delete_validation.issue == MergeValidationIssue::StaleIndexGeneration;
       operations_.request_frame();
       return;
     }
@@ -718,7 +723,7 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
       operations_.request_frame();
       return;
     }
-    merge_tab->marked_resolved = true;
+    NoteMergeMarkedResolved(*merge_tab);
     merge_tab->marker_override_prompt_pending = false;
     merge_tab->allow_conflict_marker_override = false;
     merge_tab->status_message = "Marked resolved (deleted).";
@@ -740,7 +745,6 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
   MergeValidationRequest request{
       .merge_tab = *merge_tab,
       .project_root = state_.root,
-      .repository_generation = merge_tab->open_index_generation,
       .allow_conflict_marker_override = merge_tab->allow_conflict_marker_override,
       .result_should_exist = result_should_exist,
   };
@@ -765,12 +769,8 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
   }
   if (!validation.ok) {
     merge_tab->status_message = validation.message;
-    if (validation.issue == MergeValidationIssue::StaleIndexGeneration ||
-        validation.issue == MergeValidationIssue::ExternalModification) {
-      merge_tab->index_stale = validation.issue == MergeValidationIssue::StaleIndexGeneration;
-      merge_tab->external_result_stale =
-          validation.issue == MergeValidationIssue::ExternalModification;
-    }
+    merge_tab->external_result_stale =
+        merge_tab->external_result_stale || validation.issue == MergeValidationIssue::ExternalModification;
     operations_.request_frame();
     return;
   }
@@ -782,7 +782,7 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
     return;
   }
 
-  merge_tab->marked_resolved = true;
+  NoteMergeMarkedResolved(*merge_tab);
   merge_tab->marker_override_prompt_pending = false;
   merge_tab->allow_conflict_marker_override = false;
   merge_tab->status_message = "Marked resolved.";

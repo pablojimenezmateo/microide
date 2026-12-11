@@ -485,14 +485,26 @@ struct EditorBannerState {
     ReloadedNotice,
     OpenFailed,
     ReadOnly,
+    MergeStaleIndex,
+    MergeStaleResult,
   };
   Kind kind = Kind::ExternalChange;
   std::filesystem::path path;
   std::string reason;
 };
 
+struct ActiveEditorBanner {
+  EditorBannerState::Kind kind = EditorBannerState::Kind::ExternalChange;
+  const std::filesystem::path* path = nullptr;
+  std::string_view reason;
+};
+
 std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Kind kind);
 StatusTone EditorBannerTone(EditorBannerState::Kind kind);
+constexpr bool EditorBannerIsDismissible(EditorBannerState::Kind kind) {
+  return kind != EditorBannerState::Kind::MergeStaleIndex && kind != EditorBannerState::Kind::MergeStaleResult;
+}
+EditorBannerButtonLayout EditorBannerLayoutFor(const SDL_FRect& strip, EditorBannerState::Kind kind);
 
 struct FileIconRenderCache {
   std::vector<std::optional<WorkspaceFileIconRegistry::Icon>> icons;
@@ -932,7 +944,7 @@ inline void ClearBottomPanelContent(ProjectWorkspaceState& state) {
   }
 }
 
-const EditorBannerState* ActiveEditorBannerForTab(const ProjectWorkspaceState& state);
+std::optional<ActiveEditorBanner> ActiveEditorBannerForTab(const ProjectWorkspaceState& state);
 SDL_FRect ActiveEditorBannerStripRect(const ProjectWorkspaceState& state,
                                       const EditorGroupRectsLayout& group_rects);
 void SetEditorBanner(ProjectWorkspaceState& state, EditorBannerState::Kind kind,

@@ -585,12 +585,13 @@ FrameSurfaceViewModel RenderViewModelBuilder::BuildFrameSurface(const WorkspaceL
   }
 
   std::optional<EditorBannerViewModel> editor_banner;
-  if (const EditorBannerState* banner = ActiveEditorBannerForTab(context_.current_project_state);
-      banner != nullptr) {
-    const std::string name = banner->path.filename().string();
+  if (const std::optional<ActiveEditorBanner> banner = ActiveEditorBannerForTab(context_.current_project_state);
+      banner.has_value()) {
+    const std::string name = banner->path->filename().string();
     EditorBannerViewModel view_model;
     view_model.buttons = EditorBannerButtonsFor(banner->kind);
     view_model.tone = EditorBannerTone(banner->kind);
+    view_model.dismissible = EditorBannerIsDismissible(banner->kind);
     switch (banner->kind) {
       case EditorBannerState::Kind::ExternalChange:
         view_model.message = name + " changed on disk - reload, overwrite, or keep editing?";
@@ -599,10 +600,16 @@ FrameSurfaceViewModel RenderViewModelBuilder::BuildFrameSurface(const WorkspaceL
         view_model.message = "Reloaded " + name + " from disk";
         break;
       case EditorBannerState::Kind::OpenFailed:
-        view_model.message = banner->reason.empty() ? "Could not read " + name : banner->reason;
+        view_model.message = banner->reason.empty() ? "Could not read " + name : std::string(banner->reason);
         break;
       case EditorBannerState::Kind::ReadOnly:
         view_model.message = "Failed to save " + name + ": the file is read-only";
+        break;
+      case EditorBannerState::Kind::MergeStaleIndex:
+        view_model.message = "Git's conflict state for this file changed.";
+        break;
+      case EditorBannerState::Kind::MergeStaleResult:
+        view_model.message = "The merge result changed on disk after this merge opened.";
         break;
     }
     editor_banner = std::move(view_model);

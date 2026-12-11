@@ -23,6 +23,13 @@ std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Ki
       {EditorBannerAction::SaveAs, "Save As…", 78.0f},
       {EditorBannerAction::Keep, "Keep", 54.0f},
   };
+  static constexpr EditorBannerButton kMergeStaleIndex[] = {
+      {EditorBannerAction::MergeReload, "Reload", 64.0f},
+  };
+  static constexpr EditorBannerButton kMergeStaleResult[] = {
+      {EditorBannerAction::MergeReload, "Reload", 64.0f},
+      {EditorBannerAction::MergeKeepMyEdits, "Keep my edits", 116.0f},
+  };
   switch (kind) {
     case EditorBannerState::Kind::ExternalChange:
       return kExternalChange;
@@ -30,16 +37,26 @@ std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Ki
       return kOpenFailed;
     case EditorBannerState::Kind::ReadOnly:
       return kReadOnly;
+    case EditorBannerState::Kind::MergeStaleIndex:
+      return kMergeStaleIndex;
+    case EditorBannerState::Kind::MergeStaleResult:
+      return kMergeStaleResult;
     case EditorBannerState::Kind::ReloadedNotice:
       break;
   }
   return {};
 }
 
+EditorBannerButtonLayout EditorBannerLayoutFor(const SDL_FRect& strip, EditorBannerState::Kind kind) {
+  return ComputeEditorBannerButtonRects(strip, EditorBannerButtonsFor(kind), EditorBannerIsDismissible(kind));
+}
+
 StatusTone EditorBannerTone(EditorBannerState::Kind kind) {
   switch (kind) {
     case EditorBannerState::Kind::ExternalChange:
     case EditorBannerState::Kind::ReadOnly:
+    case EditorBannerState::Kind::MergeStaleIndex:
+    case EditorBannerState::Kind::MergeStaleResult:
       return StatusTone::Warning;
     case EditorBannerState::Kind::OpenFailed:
       return StatusTone::Error;
@@ -49,14 +66,23 @@ StatusTone EditorBannerTone(EditorBannerState::Kind kind) {
   return StatusTone::Info;
 }
 
-const EditorBannerState* ActiveEditorBannerForTab(const ProjectWorkspaceState& state) {
+std::optional<ActiveEditorBanner> ActiveEditorBannerForTab(const ProjectWorkspaceState& state) {
   const EditorGroup& group = state.focused_group();
-  if (state.editor_banners.empty() || !group.has_active_tab()) {
-    return nullptr;
+  if (!group.has_active_tab()) {
+    return std::nullopt;
   }
   const TabEntry& tab = group.active_tab();
-  if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value()) {
-    return nullptr;
+  if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
+    const MergeTabState& merge = *tab.merge;
+    if (!merge.index_stale && !merge.external_result_stale) {
+      return std::nullopt;
+    }
+    return ActiveEditorBanner{.kind = merge.index_stale ? EditorBannerState::Kind::MergeStaleIndex
+                                                        : EditorBannerState::Kind::MergeStaleResult,
+                              .path = &merge.output_path};
+  }
+  if (state.editor_banners.empty() || tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value()) {
+    return std::nullopt;
   }
   const std::filesystem::path active_path =
       tab.editor_state->viewport.path().lexically_normal();
@@ -64,16 +90,16 @@ const EditorBannerState* ActiveEditorBannerForTab(const ProjectWorkspaceState& s
   for (const EditorBannerState& banner : state.editor_banners) {
     if (active_path == banner.path &&
         (banner.kind != EditorBannerState::Kind::OpenFailed || failed)) {
-      return &banner;
+      return ActiveEditorBanner{.kind = banner.kind, .path = &banner.path, .reason = banner.reason};
     }
   }
-  return nullptr;
+  return std::nullopt;
 }
 
 SDL_FRect ActiveEditorBannerStripRect(const ProjectWorkspaceState& state,
                                       const EditorGroupRectsLayout& group_rects) {
   const std::size_t focused = state.clamped_focused_group_index();
-  if (focused >= group_rects.groups.size() || ActiveEditorBannerForTab(state) == nullptr) {
+  if (focused >= group_rects.groups.size() || !ActiveEditorBannerForTab(state).has_value()) {
     return SDL_FRect{};
   }
   return ComputeEditorBannerStripRect(group_rects.groups[focused].editor_surface);
@@ -167,6 +193,12 @@ void WorkspaceShell::ActivateEditorBannerAction(EditorBannerAction action,
       DismissEditorBannerForPath(context_.current_project_state, path);
       (void)ExecuteCommandName("save-as", {}, ActionSource::Menu, nullptr);
       RequestPreparedFrame();
+      return;
+    case EditorBannerAction::MergeReload:
+      (void)ExecuteCommandName("merge-reload", {}, ActionSource::Menu, nullptr);
+      return;
+    case EditorBannerAction::MergeKeepMyEdits:
+      (void)ExecuteCommandName("merge-keep-my-edits", {}, ActionSource::Menu, nullptr);
       return;
   }
   DismissEditorBannerForPath(context_.current_project_state, path);

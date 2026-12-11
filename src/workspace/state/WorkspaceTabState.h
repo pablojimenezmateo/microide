@@ -230,6 +230,14 @@ inline const std::vector<editor::SyntaxTokenKind>& CompareRowRightOwnTokens(cons
   return row.right_line > 0 ? tab.right_token_window.Tokens(static_cast<std::size_t>(row.right_line - 1)) : kNone;
 }
 
+struct MergeIndexConflict {
+  bool conflicted = false;
+  project::GitConflictKind kind = project::GitConflictKind::None;
+  std::string merge_head;
+
+  bool operator==(const MergeIndexConflict&) const = default;
+};
+
 struct MergeTabState {
   editor::AsyncBufferWork pending_format_save;
   std::optional<StartedSave> save_writing;
@@ -244,7 +252,8 @@ struct MergeTabState {
   std::string base_label;
   compare::MergeFileConflictMetadata file_conflict;
   std::size_t remaining_conflicted_files = 0;
-  std::uint64_t open_index_generation = 0;
+  bool follows_index = false;
+  std::optional<MergeIndexConflict> expected_index;
   std::optional<std::uint64_t> disk_result_tick;
   bool base_pane_visible = false;
   bool marked_resolved = false;
@@ -292,6 +301,13 @@ struct MergeTabState {
   float right_divider_fraction = kWorkspaceDefaultMergeRightDividerFraction;
   bool persistable = true;
 };
+
+inline void NoteMergeMarkedResolved(MergeTabState& merge_tab) {
+  merge_tab.marked_resolved = true;
+  if (merge_tab.follows_index) {
+    merge_tab.expected_index = MergeIndexConflict{};
+  }
+}
 
 struct DeferredTabHandle {
   std::filesystem::path path;

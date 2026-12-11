@@ -510,7 +510,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteTab(ActionId id,
     case ActionId::ComparePreviousChange:
     case ActionId::MergeCopyIncoming:
     case ActionId::MergeCopyCurrent:
-    case ActionId::MergeResetConflict: {
+    case ActionId::MergeResetConflict:
+    case ActionId::MergeReload:
+    case ActionId::MergeKeepMyEdits: {
       std::string error;
       if (!context_.RunCompareCommand(id, &error)) {
         return reject(std::move(error));

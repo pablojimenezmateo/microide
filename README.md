@@ -849,6 +849,8 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `merge-copy-remote`
 - `merge-copy-local`
 - `merge-reset-conflict`
+- `merge-reload`
+- `merge-keep-my-edits`
 - `indent-width [n]`
 - `jump <line[:col]>`
 - `open [path]`

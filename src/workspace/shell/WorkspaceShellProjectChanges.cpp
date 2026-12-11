@@ -47,20 +47,6 @@ void WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& 
     git_repository_service_.MarkStale();
     context_.current_project_state.sidebar.git.snapshot_stale = true;
     ++context_.current_project_state.sidebar.git.repository_marker_generation;
-    bool marked_merge_tab = false;
-    for (EditorGroup& group : context_.current_project_state.editor_groups) {
-      for (TabEntry& tab : group.open_tabs) {
-        if (!tab.merge.has_value()) {
-          continue;
-        }
-        tab.merge->index_stale = true;
-        tab.merge->marked_resolved = false;
-        marked_merge_tab = true;
-      }
-    }
-    if (marked_merge_tab) {
-      RequestPreparedFrame();
-    }
     RequestPreparedFrame();
   }
 

@@ -328,6 +328,8 @@ enum class EditorBannerAction {
   Retry,
   OverwriteReadOnly,
   SaveAs,
+  MergeReload,
+  MergeKeepMyEdits,
 };
 struct EditorBannerButton {
   EditorBannerAction action = EditorBannerAction::Keep;
@@ -445,7 +447,8 @@ SDL_FRect ComputeDirtyPromptRect(const SDL_FRect& full);
 std::array<SDL_FRect, 3> ComputeDirtyPromptButtonRects(const SDL_FRect& dialog);
 SDL_FRect ComputeEditorBannerStripRect(const SDL_FRect& editor_surface);
 EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
-                                                        std::span<const EditorBannerButton> buttons);
+                                                        std::span<const EditorBannerButton> buttons,
+                                                        bool dismissible = true);
 SDL_FRect ComputePromptSurfaceRect(const SDL_FRect& full);
 std::vector<SDL_FRect> ComputePromptSurfaceButtonRects(const SDL_FRect& dialog,
                                                        int button_count = 2);

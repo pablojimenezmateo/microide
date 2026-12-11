@@ -37,6 +37,12 @@ MergeResolverStatus BuildMergeResolverStatus(std::string& label_buffer,
 std::optional<project::GitRepositoryEntry> FindConflictRepositoryEntry(
     const project::GitRepositoryState& repository_state,
     const std::filesystem::path& relative_path);
+std::optional<project::GitRepositoryEntry> FindConflictEntryForFile(
+    const project::GitRepositoryState& repository_state, const std::filesystem::path& project_root,
+    const std::filesystem::path& file);
+std::optional<MergeIndexConflict> IndexConflictOf(const project::GitRepositoryState& repository_state,
+                                                  const std::filesystem::path& project_root,
+                                                  const std::filesystem::path& file);
 
 std::span<const std::string> EnsureMergePreviewLines(MergeTabState& merge_tab,
                                                      std::size_t conflict_index,

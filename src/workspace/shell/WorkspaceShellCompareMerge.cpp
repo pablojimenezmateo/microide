@@ -135,7 +135,7 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                 });
               },
           .begin_git_conflict_prefetch =
-              [this](const std::filesystem::path& path) {
+              [this](const std::filesystem::path& path, bool discard_edits) {
                 const std::filesystem::path root = context_.current_project_state.root;
                 const platform::ProcessLauncher* launcher =
                     &context_.current_project_state.launcher();
@@ -147,14 +147,21 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                           cache->Prefetch(root, *launcher, {":1", ":2", ":3"}, {path});
                         },
                     .on_complete =
-                        [this, root, path, cache](
+                        [this, root, path, cache, discard_edits](
                             project::FileReadService::Completion completion) {
                           if (completion.status ==
                                   project::FileReadService::Status::Cancelled ||
                               context_.current_project_state.root != root) {
                             return;
                           }
-                          (void)MakeDiffTabCoordinator().OpenGitConflictMerge(path, cache.get());
+                          using MergeEdits = DiffTabCoordinator::MergeEdits;
+                          if (!MakeDiffTabCoordinator().OpenGitConflictMerge(
+                                  path, cache.get(), discard_edits ? MergeEdits::Discard : MergeEdits::Keep)) {
+                            Notify(NotificationService::Tone::Error,
+                                   path.filename().string() +
+                                       " is no longer in conflict, or its sides could not be read");
+                          }
+                          RequestPreparedFrame();
                         },
                     .read_path = false,
                 });

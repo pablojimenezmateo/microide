@@ -71,6 +71,39 @@ bool MergeResultChangedOnDisk(const MergeTabState& merge_tab) {
   return !on_disk.has_value() || *on_disk != *merge_tab.persisted_output_baseline;
 }
 
+void RebaselineMergeResult(MergeTabState& merge_tab, std::optional<std::string> on_disk) {
+  merge_tab.persisted_output_baseline = std::move(on_disk);
+  merge_tab.disk_result_tick = util::FileModificationTick(merge_tab.output_path);
+  merge_tab.external_result_stale = false;
+}
+
+void SyncMergeResultDirtyWithBaseline(MergeTabState& merge_tab) {
+  merge_tab.result_viewport.SetDirty(
+      !merge_tab.persisted_output_baseline.has_value() ||
+      *merge_tab.persisted_output_baseline !=
+          merge_tab.result_viewport.SerializeDocumentText(merge_tab.result_line_ending));
+}
+
+std::optional<MergeValidationResult> StaleMergeIssue(const MergeTabState& merge_tab) {
+  if (merge_tab.external_result_stale || MergeResultChangedOnDisk(merge_tab)) {
+    return MergeValidationResult{
+        .ok = false,
+        .issue = MergeValidationIssue::ExternalModification,
+        .message = "The merge result changed on disk; choose Reload or Keep my edits in the banner first.",
+        .marker_line = std::nullopt,
+    };
+  }
+  if (merge_tab.index_stale) {
+    return MergeValidationResult{
+        .ok = false,
+        .issue = MergeValidationIssue::StaleIndexGeneration,
+        .message = "Git's conflict state for this file changed; choose Reload in the banner first.",
+        .marker_line = std::nullopt,
+    };
+  }
+  return std::nullopt;
+}
+
 MergeValidationResult ValidateMergeResult(const MergeValidationRequest& request) {
   const MergeTabState& merge_tab = request.merge_tab;
   if (merge_tab.result_viewport.dirty()) {
@@ -108,22 +141,8 @@ MergeValidationResult ValidateMergeResult(const MergeValidationRequest& request)
     };
   }
 
-  if (merge_tab.external_result_stale) {
-    return MergeValidationResult{
-        .ok = false,
-        .issue = MergeValidationIssue::ExternalModification,
-        .message = "The merge result changed on disk; refresh the resolver before marking resolved.",
-        .marker_line = std::nullopt,
-    };
-  }
-
-  if (merge_tab.open_index_generation != 0 && merge_tab.open_index_generation != request.repository_generation) {
-    return MergeValidationResult{
-        .ok = false,
-        .issue = MergeValidationIssue::StaleIndexGeneration,
-        .message = "Git index conflict state changed; refresh the resolver before marking resolved.",
-        .marker_line = std::nullopt,
-    };
+  if (std::optional<MergeValidationResult> stale = StaleMergeIssue(merge_tab); stale.has_value()) {
+    return std::move(*stale);
   }
 
   if (merge_tab.persisted_output_baseline.has_value()) {
@@ -136,15 +155,6 @@ MergeValidationResult ValidateMergeResult(const MergeValidationRequest& request)
           .marker_line = std::nullopt,
       };
     }
-  }
-
-  if (MergeResultChangedOnDisk(merge_tab)) {
-    return MergeValidationResult{
-        .ok = false,
-        .issue = MergeValidationIssue::ExternalModification,
-        .message = "The merge result changed on disk; refresh the resolver before marking resolved.",
-        .marker_line = std::nullopt,
-    };
   }
 
   return MergeValidationResult{

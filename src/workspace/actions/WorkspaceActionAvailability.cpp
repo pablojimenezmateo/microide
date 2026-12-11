@@ -619,6 +619,13 @@ bool ActionAvailability::IsEnabled(ActionId id) const {
           operations_.active_merge_tab != nullptr ? operations_.active_merge_tab() : nullptr;
       return tab != nullptr && !tab->conflicts.empty();
     }
+    case ActionId::MergeReload:
+    case ActionId::MergeKeepMyEdits: {
+      const MergeTabState* tab =
+          operations_.active_merge_tab != nullptr ? operations_.active_merge_tab() : nullptr;
+      return tab != nullptr &&
+             (tab->external_result_stale || (id == ActionId::MergeReload && tab->index_stale));
+    }
     case ActionId::CompareNextReviewFile:
     case ActionId::ComparePreviousReviewFile: {
       const CompareTabState* tab =

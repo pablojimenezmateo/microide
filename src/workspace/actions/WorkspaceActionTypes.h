@@ -286,6 +286,8 @@ enum class ActionId {
   MergeCopyIncoming,
   MergeCopyCurrent,
   MergeResetConflict,
+  MergeReload,
+  MergeKeepMyEdits,
   DebugToggleEnabled,
   StartDebugging,
   StopDebugging,

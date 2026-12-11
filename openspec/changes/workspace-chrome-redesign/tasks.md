@@ -105,11 +105,11 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 
   Delete `ComputeMergeSecondaryToolbarButtonRect` and the label-string `hit(...)` in `WorkspaceMergeMouseCoordinator`. Verify with merge shell tests, the toolbar hit-test test and the `qa` lane.
 - [x] 6.2 `MoveMergeSelection(±1)` moves among unresolved conflicts, wrapping, while any remain, and among all of them once none remain. "Jump to next unresolved" stays an `ActionId`. `MoveCompareSelection(±1)` follows the same rule in a review: among unreviewed changes while any remain, among all once none remain. Verify with the "Next skips resolved conflicts" and "Next skips reviewed changes" scenarios.
-- [ ] 6.3 Stale banner by cause:
+- [x] 6.3 Stale banner by cause:
   - `index_stale`: Reload, which reopens the resolver;
   - `external_result_stale`: Reload, which loads the disk result and rescans, and Keep my edits, which clears the flag and re-baselines `disk_result_tick` and `persisted_output_baseline`.
 
-  Paint it through the editor banner strip as a new `EditorBannerState::Kind::MergeStale`, not a merge-specific paint; its actions are plain text actions. Add the `merge-reload` and `merge-keep-my-edits` `ActionId`s, and point the validation messages at the banner. Verify with a test where an external write shows the banner, Keep my edits plus save writes the in-app result, and Reload takes the disk content; plus an index-generation change test.
+  Paint it through the editor banner strip as new `EditorBannerState` kinds (`MergeStaleIndex`, `MergeStaleResult`; see D9), not a merge-specific paint; its actions are plain text actions. Add the `merge-reload` and `merge-keep-my-edits` `ActionId`s, and point the validation messages at the banner. Verify with a test where an external write shows the banner, Keep my edits plus save writes the in-app result, and Reload takes the disk content; plus an index-generation change test.
 - [ ] 6.4 Compare and review header on one line: path and sides, the position as "Change N of M" and the reviewed count, previous and next glyphs, a Reviewed text toggle. Hunk actions are two glyph buttons over the line-number gutter of the hunk's first row while the hunk is hovered or holds the caret; that row's line numbers are not drawn meanwhile, and no column is reserved. Verify with review tests that no hunk action rect intersects the text area, that the text area's x and width are the same with and without a hovered hunk, and the `qa` lane.
 - [ ] 6.5 Add the `CheckHeaderActionsUseToolbarLayout` lint over the migrated header TUs, with fixtures both ways and `RequireRuleTarget`. Verify it fails on an injected hand-placed button.
 

@@ -2693,10 +2693,9 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
     {
       PreparedFrameState::EditorAreaChromePaint& area = frame_state_.editor_area_chrome;
       PreparedFrameState::EditorAreaChromePaint::Banner& banner = area.banner;
-      const bool diff_in_front = ActiveTabIsCompare() || ActiveTabIsMerge();
       EnsureClipFrameAndOverlayViewModels(layout);
       const std::optional<EditorBannerViewModel>& banner_vm = clip_cached_frame_vm_->editor_banner;
-      const SDL_FRect strip = diff_in_front || !banner_vm.has_value()
+      const SDL_FRect strip = !banner_vm.has_value()
                                   ? SDL_FRect{}
                                   : ActiveEditorBannerStripRect(project_state, ComputeEditorGroupRectsForState(layout));
       banner.shown = strip.h > 0.0f;
@@ -2706,7 +2705,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
         banner.strip = strip;
         banner.message = banner_vm->message;
         banner.tone = banner_vm->tone;
-        banner.buttons = ComputeEditorBannerButtonRects(strip, banner_vm->buttons);
+        banner.buttons = ComputeEditorBannerButtonRects(strip, banner_vm->buttons, banner_vm->dismissible);
         for (std::size_t i = 0; i < banner.buttons.buttons.size(); ++i) {
           banner.hovered[i] = PointerOver(banner.buttons.rects[i]);
         }

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "util/StringUtil.h"
+#include "workspace/git/MergeResolverContext.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/actions/WorkspaceActionServices.h"
@@ -713,9 +714,9 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .note_layout_inputs_changed = [this]() { NoteLayoutInputsChanged(); },
           .activate_editor_banner =
               [this](std::string_view label, std::string* error) {
-                const EditorBannerState* banner =
+                const std::optional<ActiveEditorBanner> banner =
                     ActiveEditorBannerForTab(context_.current_project_state);
-                if (banner == nullptr) {
+                if (!banner.has_value()) {
                   *error = "the active tab shows no banner";
                   return false;
                 }
@@ -731,7 +732,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 const std::string wanted = util::ToLowerAscii(bare(label));
                 for (const EditorBannerButton& button : EditorBannerButtonsFor(banner->kind)) {
                   if (util::EqualsAsciiCaseInsensitive(bare(button.label), wanted)) {
-                    ActivateEditorBannerAction(button.action, std::filesystem::path(banner->path));
+                    ActivateEditorBannerAction(button.action, std::filesystem::path(*banner->path));
                     RequestPreparedFrame();
                     return true;
                   }
@@ -814,6 +815,37 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
 }
 
 bool WorkspaceShell::ActionContextRunCompareCommand(ActionId id, std::string* error) {
+  if (id == ActionId::MergeReload || id == ActionId::MergeKeepMyEdits) {
+    const MergeTabState* merge = ActiveMergeTab();
+    if (merge == nullptr) {
+      *error = "Not a merge: open one from the git view's conflicts";
+      return false;
+    }
+    if (id == ActionId::MergeKeepMyEdits ? !merge->external_result_stale
+                                         : !merge->index_stale && !merge->external_result_stale) {
+      *error = id == ActionId::MergeKeepMyEdits ? "The merge result has not changed on disk"
+                                                : "The merge is up to date";
+      return false;
+    }
+    if (const std::optional<MergeIndexConflict> current =
+            id == ActionId::MergeReload && merge->follows_index
+                ? IndexConflictOf(git_repository_service_.CurrentState(), context_.current_project_state.root,
+                                  merge->output_path)
+                : std::nullopt;
+        current.has_value() && !current->conflicted) {
+      *error = merge->output_path.filename().string() + " is no longer in conflict; close this merge";
+      return false;
+    }
+    DiffTabCoordinator& tabs = MakeCompareMergeService().diff_tabs();
+    if (id == ActionId::MergeKeepMyEdits) {
+      tabs.KeepActiveMergeEdits();
+    } else if (!tabs.ReloadActiveMerge()) {
+      *error = "Could not reload the merge";
+      return false;
+    }
+    RequestPreparedFrame();
+    return true;
+  }
   if (id == ActionId::MergeCopyIncoming || id == ActionId::MergeCopyCurrent || id == ActionId::MergeResetConflict) {
     const MergeTabState* merge = ActiveMergeTab();
     if (merge == nullptr) {

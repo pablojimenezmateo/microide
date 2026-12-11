@@ -56,7 +56,7 @@ class DiffTabCoordinator {
     std::function<void(MergeTabState&, const std::filesystem::path&)> finalize_git_merge_tab;
     std::function<void(CompareTabState&)> refresh_compare_tab_derived_state;
     std::function<std::uint64_t(CompareTabLoadRequest)> begin_compare_tab_load;
-    std::function<void(const std::filesystem::path& path)> begin_git_conflict_prefetch;
+    std::function<void(const std::filesystem::path& path, bool discard_edits)> begin_git_conflict_prefetch;
     std::function<void(editor::TextViewport&)> apply_editor_preferences;
     std::function<void(std::string)> report_compare_load_failure;
     std::function<std::uint64_t(CompareTabRefreshRequest)> begin_compare_tab_refresh;
@@ -89,8 +89,15 @@ class DiffTabCoordinator {
                                 const std::string& right_ref,
                                 const std::string& right_label,
                                 const std::vector<std::filesystem::path>* review_files = nullptr);
+  enum class MergeEdits {
+    Keep,
+    Discard,
+  };
   bool OpenGitConflictMerge(const std::filesystem::path& path,
-                            const project::GitRevisionBlobCache* prefetched = nullptr);
+                            const project::GitRevisionBlobCache* prefetched = nullptr,
+                            MergeEdits edits = MergeEdits::Keep);
+  bool ReloadActiveMerge();
+  void KeepActiveMergeEdits();
 
   bool StartPendingCompareLoad(CompareTabState& compare_tab);
   void RefreshCompareTabsForPath(const std::filesystem::path& normalized_path);

@@ -705,8 +705,8 @@ void TestMergeStatusNamesTheConflictTheUnresolvedCountAndTheFiles() {
          "an invalid result says that conflict markers remain, not '" + status(0) + "'");
 
   merge_tab.index_stale = true;
-  Expect(status(0) == "Conflict 3 of 3 \u00b7 2 unresolved \u00b7 stale",
-         "a stale result says so, not '" + status(0) + "'");
+  Expect(status(0) == "Conflict 3 of 3 \u00b7 2 unresolved \u00b7 conflict markers remain",
+         "a stale result adds no word, its banner names the cause, not '" + status(0) + "'");
 }
 
 void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {

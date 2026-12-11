@@ -45,6 +45,18 @@ EditorGroupRectsLayout WorkspaceShell::ComputeEditorGroupRectsForState(
 
 SDL_FRect WorkspaceShell::ActiveTabSurface(const WorkspaceLayout& layout, const void* shown) const {
   const ProjectWorkspaceState& state = context_.current_project_state;
+  const EditorGroup& focused = state.focused_group();
+  const bool merge_under_a_banner = focused.has_active_tab() && focused.active_tab().merge.has_value() &&
+                                    (shown == nullptr || shown == &*focused.active_tab().merge) &&
+                                    ActiveEditorBannerForTab(state).has_value();
+  if (merge_under_a_banner) {
+    const EditorGroupRectsLayout rects = ComputeEditorGroupRectsForState(layout);
+    SDL_FRect surface = FocusedGroupSurface(rects, state.clamped_focused_group_index(), layout);
+    const float banner = ActiveEditorBannerStripRect(state, rects).h;
+    surface.y += banner;
+    surface.h = std::max(0.0f, surface.h - banner);
+    return surface;
+  }
   if (state.editor_groups.size() < 2) {
     return layout.editor_surface;
   }

@@ -60,7 +60,7 @@ std::string_view ResultStateNote(MergeResultState state, const compare::MergeFil
   if (state == MergeResultState::Invalid && metadata.text_hunks_available) {
     return "conflict markers remain";
   }
-  return state == MergeResultState::Stale ? std::string_view("stale") : std::string_view();
+  return {};
 }
 
 }
@@ -129,6 +129,32 @@ std::optional<project::GitRepositoryEntry> FindConflictRepositoryEntry(
     }
   }
   return std::nullopt;
+}
+
+std::optional<project::GitRepositoryEntry> FindConflictEntryForFile(
+    const project::GitRepositoryState& repository_state, const std::filesystem::path& project_root,
+    const std::filesystem::path& file) {
+  if (!file.is_absolute()) {
+    return FindConflictRepositoryEntry(repository_state, file);
+  }
+  const std::filesystem::path& root =
+      repository_state.repository_root.empty() ? project_root : repository_state.repository_root;
+  return FindConflictRepositoryEntry(repository_state, file.lexically_normal().lexically_relative(root));
+}
+
+std::optional<MergeIndexConflict> IndexConflictOf(const project::GitRepositoryState& repository_state,
+                                                  const std::filesystem::path& project_root,
+                                                  const std::filesystem::path& file) {
+  if (!repository_state.repo_available || repository_state.generation == 0) {
+    return std::nullopt;
+  }
+  const std::optional<project::GitRepositoryEntry> entry =
+      FindConflictEntryForFile(repository_state, project_root, file);
+  return MergeIndexConflict{
+      .conflicted = entry.has_value(),
+      .kind = entry.has_value() ? entry->conflict_kind : project::GitConflictKind::None,
+      .merge_head = entry.has_value() ? repository_state.pending_merge_head : std::string(),
+  };
 }
 
 std::span<const std::string> EnsureMergePreviewLines(MergeTabState& merge_tab,

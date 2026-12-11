@@ -13,6 +13,8 @@
 namespace microide::workspace {
 
 bool MergeResultChangedOnDisk(const MergeTabState& merge_tab);
+void RebaselineMergeResult(MergeTabState& merge_tab, std::optional<std::string> on_disk);
+void SyncMergeResultDirtyWithBaseline(MergeTabState& merge_tab);
 
 enum class MergeResultState {
   Dirty,
@@ -42,7 +44,6 @@ struct MergeValidationResult {
 struct MergeValidationRequest {
   const MergeTabState& merge_tab = {};
   std::filesystem::path project_root;
-  std::uint64_t repository_generation = 0;
   bool allow_conflict_marker_override = false;
   bool result_should_exist = true;
 };
@@ -53,5 +54,6 @@ bool MergeResultContainsConflictMarkers(std::string_view text);
 MergeResultState ComputeMergeResultState(const MergeTabState& merge_tab,
                                          const compare::MergeFileConflictMetadata& metadata);
 std::size_t CountRemainingMergeConflicts(std::span<const MergeTrackedConflict> conflicts);
+std::optional<MergeValidationResult> StaleMergeIssue(const MergeTabState& merge_tab);
 MergeValidationResult ValidateMergeResult(const MergeValidationRequest& request);
 }

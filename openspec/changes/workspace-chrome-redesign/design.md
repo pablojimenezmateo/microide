@@ -177,7 +177,9 @@ A new lint, `CheckHeaderActionsUseToolbarLayout`, forbids hand-placed header but
 
 The label is "Keep my edits", not "Keep mine": in a merge, "mine" reads as the Local side, and "my edits" can only mean the buffer. The file external-change banner takes the same label in `workspace-surfaces-redesign`.
 
-The banner paints through the existing editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`) as a new `MergeStale` kind, not through a merge-specific paint. Its actions are plain text actions; a banner never holds a filled button (D12). `workspace-surfaces-redesign` D8 builds on that strip.
+The banner paints through the existing editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`) as two new kinds, `MergeStaleIndex` and `MergeStaleResult` (one per cause, since their messages and actions differ), not through a merge-specific paint. A merge tab derives its banner from its own two flags; nothing is stored in `editor_banners`. Neither kind can be dismissed: the cause stays until Reload or Keep my edits. While a banner is up, the merge lays out below the strip. Its actions are plain text actions; a banner never holds a filled button (D12). `workspace-surfaces-redesign` D8 builds on that strip.
+
+**When the index is stale.** A git conflict merge records, at open, this file's conflict state in the index: conflicted or not, the conflict kind, and `MERGE_HEAD`. A refresh marks the tab `index_stale` only when that per-file state differs, never because some other file or a plain refresh bumped the repository generation. If git data has not loaded yet at open, the first refresh with data sets the expectation. A Mark Resolved that microide performs itself moves the expectation to "not conflicted", so its own `git add` does not raise the banner. While stale, save and Mark Resolved are refused.
 
 New `ActionId`s: `merge-reload` and `merge-keep-my-edits`. The validation messages that said "refresh the resolver" name the banner's action instead.
 

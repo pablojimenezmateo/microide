@@ -122,7 +122,7 @@
   static void EditorBannerRetry(WorkspaceShell& shell, const std::filesystem::path& path) {
     shell.ActivateEditorBannerAction(EditorBannerAction::Retry, path);
   }
-  static const EditorBannerState* ActiveEditorBanner(const WorkspaceShell& shell) {
+  static std::optional<workspace::ActiveEditorBanner> ActiveEditorBanner(const WorkspaceShell& shell) {
     return ActiveEditorBannerForTab(shell.context_.current_project_state);
   }
   static void OpenPromptSurfaceForTest(WorkspaceShell& shell,
