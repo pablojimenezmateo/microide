@@ -202,6 +202,7 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
   sidebar["visible"] = util::JsonValue(HasArea(layout->sidebar));
   sidebar["view"] = util::JsonValue(state.sidebar.view_id);
   sidebar["temporary"] = util::JsonValue(state.sidebar.temporary);
+  sidebar["floating"] = util::JsonValue(FloatingSidebarPanelRect(*layout).has_value());
   object["sidebar"] = util::JsonValue(std::move(sidebar));
   object["agents"] = AgentsJson(context);
 

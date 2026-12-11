@@ -82,6 +82,11 @@ def scenario_context_menus(app: q.App) -> None:
         if where.startswith("tree"):
             app.send("sidebar-show", "tree")
             app.settle(0.2)
+        elif app.ui()["sidebar"]["floating"]:
+            # In Compact the panel lies over the editor column: a right-click meant
+            # for the text or a tab under it opens the tree's menu instead.
+            app.send("sidebar-hide")
+            app.wait_until(lambda: not app.ui()["sidebar"]["visible"], 3.0, "the floating panel to close")
         _sweep(app, where, _right_click(app, point))
 
     app.send("sidebar-show", "git")
