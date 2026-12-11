@@ -199,4 +199,15 @@ std::string_view DebugPaneSectionDetail(const DebugExecutionView& execution, Deb
   return execution.frames[execution.focused_frame_index].display_primary;
 }
 
+DebugPaneStatusText DebugPaneStatus(const DebugExecutionView& execution, bool session_stopped) {
+  if (!session_stopped) {
+    return DebugPaneStatusText{.state = "Running", .reason = {}, .location = {}};
+  }
+  return DebugPaneStatusText{
+      .state = "Paused",
+      .reason = execution.stop_reason,
+      .location = execution.frames.empty() ? std::string_view{} : std::string_view(execution.frames.front().display_secondary),
+  };
+}
+
 }

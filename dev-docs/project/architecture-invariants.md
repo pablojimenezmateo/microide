@@ -58,14 +58,31 @@ Several patterns were intentionally removed by the 2026-04-29 `comprehensive-tec
   the capacity of every per-pane inline container plus the tree's node budget
   (2N-1), so raising it cannot leave one behind.
 
-- A compare, a merge, the find widget and the debug toolbar lay out and hit-test
-  in the FOCUSED PANE -- `WorkspaceShell::ActiveTabSurface(layout)` (memoized) or
+- A compare, a merge and the find widget lay out and hit-test in the FOCUSED
+  PANE -- `WorkspaceShell::ActiveTabSurface(layout)` (memoized) or
   `FocusedGroupSurface(layout, split, focused)` -- never in `layout.editor_surface`,
   which is the whole editor column. With one group they are the same rect, which is
   how a diff in a split came to paint over every other pane (TD-2026-11-11-439).
   Each pane renders its own front tab, a diff or merge included. Enforced by
   `CheckTabSurfacesLayOutInTheFocusedPane` (no layout entry point of those surfaces
   fed `*.editor_surface`; fixtures both ways).
+
+- The debug step toolbar has one placement, decided in one place:
+  `WorkspaceShell::PlaceDebugToolbar(layout)` (`debug/DebugToolbarSurface.cpp`).
+  While the debug pane is open the toolbar is the pane's header
+  (`ComputeDebugPaneHeaderLayout`: the step buttons, wrapped onto more rows in a
+  narrow pane, and under them the line that says why the session paused), and
+  nothing floats over the editor. While the pane is closed, or has no area, it
+  floats in the focused pane (`ComputeDebugToolbarLayout` on `ActiveTabSurface`),
+  under the find widget and the editor banner -- and not over a compare or a merge,
+  where it was never painted. Paint, the press, the cursor, the tooltip and the
+  control channel all read that one `DebugToolbarPlacement`; before, each computed
+  the floating layout itself, and the paint alone left it out over a diff, so the
+  buttons were listed and clickable where nothing was drawn. The same
+  `CheckTabSurfacesLayOutInTheFocusedPane` enforces it: a call to either layout
+  entry point outside `PlaceDebugToolbar` is a violation, the floating one is
+  never fed `*.editor_surface`, and the rule fails loudly if the resolver stops
+  laying out both (fixtures both ways).
 
 - Key-hint lists join through `AppendHintSegment`/`JoinHintSegments` in `workspace/WorkspaceUiText.h` (separator `kFactSeparator`, `" · "`). Do not re-declare `AppendHintSegment` in a TU — two files independently grew byte-identical private copies joining on `"  |  "`, which is how the git sidebar's action line and the compare review header ended up spelled differently from every other hint in the app. (The "both are also mirrored into Help/About" once recorded here is not true of the compare one: its strings live only in `CompareTabReview.cpp`, and as of 2026-09-19 that line is not drawn at all — see TD-2026-09-19-296.) Enforced by `CheckHintSegmentsUseTheSharedSeparator`, which has **two** halves. The first targets the redefinition. The second (2026-09-19) targets a string literal that contains `"  |  "` as part of a larger line: scoping to the redefinition alone missed every line that simply typed the wrong separator inline, which was two more — the dirty prompt's hint line, and the git sidebar action line's **no-selection** variant, so the very line the first cleanup was about still changed punctuation as the selection came and went. A third half (2026-12-11) retires the pipe and the ASCII arrow from workspace text altogether: in `src/workspace` outside `control/` (protocol text), a literal that is `" | "`, `"  |  "` or `" -> "`, or that opens or closes with ` | ` or ` -> `, fails; text joins on `kFactSeparator`, `kHierarchySeparator` (`" › "`) and `kDirectionArrow` (`" → "`), one meaning each. The bare `"  |  "` this rule once left legal "between unrelated fields" is what kept the compare breadcrumb as `path  |  left -> right`, which a click then parsed back by searching for the separator; the breadcrumb is a `BreadcrumbText` with fields now. A pipe or arrow in the middle of a literal (a log line, the man page synopsis, the `  12 | code` snippet gutter) is not a joiner and passes. That half walks string literals itself rather than matching with a regex and skipping on `BuildCodeMask` — the mask marks literal BODIES as not-code, so the mask-and-skip draft was structurally incapable of firing, and `std::regex` recursed per character and segfaulted on this repo's longer sources.
 

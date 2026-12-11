@@ -691,11 +691,28 @@ struct DebugToolbarLayout {
   std::array<SDL_FRect, static_cast<std::size_t>(DebugToolbarButton::Count)> buttons{};
   std::array<DebugToolbarButton, static_cast<std::size_t>(DebugToolbarButton::Count)> kinds{};
   std::size_t button_count = 0;
+
+  std::optional<std::size_t> ButtonAt(float x, float y) const;
 };
 
 DebugToolbarLayout ComputeDebugToolbarLayout(const SDL_FRect& editor_area,
                                              std::optional<float> avoid_below_y,
                                              bool include_reverse);
+
+struct DebugPaneHeaderLayout {
+  SDL_FRect rect{};
+  DebugToolbarLayout toolbar;
+  SDL_FRect status{};
+};
+
+DebugPaneHeaderLayout ComputeDebugPaneHeaderLayout(const SDL_FRect& pane, bool include_reverse);
+
+struct DebugToolbarPlacement {
+  DebugPaneHeaderLayout pane_header;
+  DebugToolbarLayout floating;
+
+  const DebugToolbarLayout& Shown() const { return pane_header.rect.h > 0.0f ? pane_header.toolbar : floating; }
+};
 
 std::string_view DebugToolbarButtonTooltip(DebugToolbarButton button, bool session_stopped);
 

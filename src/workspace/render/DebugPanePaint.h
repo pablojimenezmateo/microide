@@ -37,6 +37,8 @@ struct DebugPaneInputs {
   const DebugPaneSurfaceViewModel* pane = nullptr;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;
+  DebugPaneHeaderLayout header;
+  bool session_stopped = false;
   std::array<DebugPaneSectionInputs, kDebugPaneSectionCount> sections{};
   float line_height = 0.0f;
   bool edit_caret_shown = false;

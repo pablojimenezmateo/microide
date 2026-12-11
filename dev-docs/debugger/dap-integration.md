@@ -39,6 +39,19 @@ fresh agent on any machine should be able to read this file and continue without
 >   session written before it keeps the defaults.
 > - An open Watch section keeps one empty row under its expressions: a click there
 >   adds an expression, as a click on the old Watch surface's empty space did.
+>
+> **Step toolbar in the pane header (2026-12-11, task 5.2).** While the pane is
+> open and a session is live, the pane starts with a header: the step buttons
+> (`ComputeDebugPaneHeaderLayout`; a narrow pane wraps them onto more rows) and,
+> under them, one line saying why the session paused -- "Paused", the DAP
+> `stopped` event's reason and the top frame's `file:line`, joined with the fact
+> separator ("Paused · breakpoint · main.cpp:9"), or "Running". The sections lay
+> out under it. The toolbar floats over the focused editor pane only while the
+> pane is closed; `WorkspaceShell::PlaceDebugToolbar` is the one place that
+> decides, and everything that draws or hit-tests the toolbar reads its result.
+> The header is two more units of the pane's derived surface (`debug-pane-toolbar`,
+> `debug-pane-status`), painted by `render/DebugPaneHeaderPaint.cpp` with the same
+> step glyphs, without the floating card's bordered buttons.
 
 ## Goal
 

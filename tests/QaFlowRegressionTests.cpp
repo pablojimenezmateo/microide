@@ -4732,11 +4732,7 @@ void TestDebugToolbarDoesNotHoverUnderAModal() {
                       "the pointer over Restart under the prompt");
 }
 
-void TestTheDebugToolbarCoversNoOtherControl() {
-#if !MICROIDE_HAS_SDL3_TTF
-  return;
-#endif
-  FlowFixture fixture("main.c", "int main() { return 0; }\n");
+void StartAStoppedMockSession(FlowFixture& fixture) {
   const std::filesystem::path adapter = fixture.temp_dir.path() / "adapter.py";
   WriteFile(adapter, MockAdapterSource());
   TestAccess::RegisterDebugAdapterForTest(fixture.shell, "mock", MockAdapterCommand(adapter, "stop"));
@@ -4744,10 +4740,155 @@ void TestTheDebugToolbarCoversNoOtherControl() {
          "debug.enabled should turn on");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-run --type mock /bin/true"),
          "debug-run should start the mock session");
-  Expect(WaitUntil([&]() { return TestAccess::DebugSessionStopped(fixture.shell); },
-                   std::chrono::seconds(10), std::chrono::milliseconds(5),
-                   [&]() { TestAccess::ConsumeDapCallbacks(fixture.shell); }),
-         "the mock adapter should stop on configurationDone");
+  Expect(WaitUntil(
+             [&]() {
+               return TestAccess::DebugSessionStopped(fixture.shell) &&
+                      !TestAccess::DebugExecution(fixture.shell).frames.empty();
+             },
+             std::chrono::seconds(10), std::chrono::milliseconds(5),
+             [&]() { TestAccess::ConsumeDapCallbacks(fixture.shell); }),
+         "the mock adapter should stop on configurationDone and send its stack");
+}
+
+std::vector<std::pair<std::string, SDL_FRect>> DebugToolbarButtons(FlowFixture& fixture) {
+  std::vector<std::pair<std::string, SDL_FRect>> buttons;
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& element : ui["elements"].AsArray()) {
+    const std::string name = element["name"].AsString();
+    const auto& rect = element["rect"].AsArray();
+    if (name.starts_with("button:debug-toolbar/") && rect.size() == 4) {
+      buttons.emplace_back(name, SDL_FRect{static_cast<float>(rect[0].AsDouble()), static_cast<float>(rect[1].AsDouble()),
+                                           static_cast<float>(rect[2].AsDouble()), static_cast<float>(rect[3].AsDouble())});
+    }
+  }
+  return buttons;
+}
+
+bool RectInside(const SDL_FRect& inner, const SDL_FRect& outer) {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w &&
+         inner.y + inner.h <= outer.y + outer.h;
+}
+
+void TestTheStepToolbarIsInThePaneHeaderWhileThePaneIsOpen() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.c", "int main() { return 0; }\n");
+  StartAStoppedMockSession(fixture);
+  const workspace::RenderInvalidation full{.full = true};
+  fixture.ExpectFresh(full, "the first stop");
+
+  const SDL_FRect pane = TestAccess::CurrentLayout(fixture.shell).right_pane;
+  Expect(TestAccess::CurrentProjectState(fixture.shell).debug_pane.visible && pane.w > 0.0f && pane.h > 0.0f,
+         "the stop opens the debug pane");
+  const workspace::DebugToolbarPlacement placement = TestAccess::PlaceDebugToolbar(fixture.shell);
+  Expect(placement.floating.button_count == 0 && !TestAccess::FloatingDebugToolbarPainted(fixture.shell),
+         "with the pane open no toolbar floats over the editor");
+  Expect(placement.pane_header.toolbar.button_count == 6 && TestAccess::PaneHeaderDebugToolbarPainted(fixture.shell),
+         "and the pane's header holds the step buttons");
+  const auto buttons = DebugToolbarButtons(fixture);
+  Expect(buttons.size() == 6, "the control channel lists each step button once");
+  for (const auto& [name, rect] : buttons) {
+    Expect(RectInside(rect, placement.pane_header.rect) && RectInside(rect, pane), name + " is in the pane's header");
+  }
+  Expect(TestAccess::DebugPaneStatusLine(fixture.shell) == "Paused \xC2\xB7 breakpoint \xC2\xB7 main.py:10",
+         "the line under the buttons reads why the session paused and where (" +
+             TestAccess::DebugPaneStatusLine(fixture.shell) + ")");
+  const workspace::DebugPaneSectionsLayout sections = TestAccess::DebugPaneSections(fixture.shell);
+  Expect(sections.Of(workspace::DebugPaneMode::CallStack).header.y ==
+             placement.pane_header.rect.y + placement.pane_header.rect.h,
+         "the sections start under the header");
+
+  const auto step_over = fixture.ElementRect("button:debug-toolbar/step-over");
+  Expect(step_over.has_value(), "the header shows Step Over");
+  if (!step_over.has_value()) {
+    return;
+  }
+  const float x = step_over->x + step_over->w / 2.0f;
+  const float y = step_over->y + step_over->h / 2.0f;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(x, y)}), "the pointer over Step Over in the header");
+  Expect(TestAccess::CursorKindAtIsPointer(fixture.shell, x, y), "a header step button takes the hand cursor");
+  Expect(TestAccess::CursorKindAtIsDefault(fixture.shell, placement.pane_header.status.x + 4.0f,
+                                           placement.pane_header.status.y + 4.0f),
+         "the status line is not a control");
+
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)}),
+                      "a click on Step Over in the header");
+  Expect(!TestAccess::DebugSessionStopped(fixture.shell) && TestAccess::DebugPaneStatusLine(fixture.shell) == "Running",
+         "the click steps the session and the line reads Running (" + TestAccess::DebugPaneStatusLine(fixture.shell) +
+             ")");
+  Expect(WaitUntil(
+             [&]() {
+               return TestAccess::DebugSessionStopped(fixture.shell) &&
+                      !TestAccess::DebugExecution(fixture.shell).frames.empty();
+             },
+             std::chrono::seconds(10), std::chrono::milliseconds(5),
+             [&]() { TestAccess::ConsumeDapCallbacks(fixture.shell); }),
+         "the mock adapter stops again after the step");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the next stop, from the frame its callback asked for");
+  Expect(TestAccess::DebugPaneStatusLine(fixture.shell).starts_with("Paused"), "and the line reads Paused again");
+}
+
+void TestTheStepToolbarFloatsOnlyWhileThePaneIsClosed() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.c", "int main() { return 0; }\n");
+  StartAStoppedMockSession(fixture);
+  const workspace::RenderInvalidation full{.full = true};
+  fixture.ExpectFresh(full, "the first stop");
+  const auto toggle_pane = [&](const std::string& what) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "debug-pane-toggle should run");
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), what);
+  };
+
+  toggle_pane("the pane closed during the paused session");
+  Expect(!TestAccess::CurrentProjectState(fixture.shell).debug_pane.visible, "the pane is closed");
+  workspace::DebugToolbarPlacement placement = TestAccess::PlaceDebugToolbar(fixture.shell);
+  Expect(placement.pane_header.rect.h == 0.0f && !TestAccess::PaneHeaderDebugToolbarPainted(fixture.shell),
+         "a closed pane has no header");
+  Expect(placement.floating.button_count == 6 && TestAccess::FloatingDebugToolbarPainted(fixture.shell),
+         "and the step toolbar floats");
+  const SDL_FRect editor_pane = TestAccess::GroupEditorSurfaceRect(fixture.shell, 0);
+  auto buttons = DebugToolbarButtons(fixture);
+  Expect(buttons.size() == 6, "the control channel lists the floating buttons");
+  for (const auto& [name, rect] : buttons) {
+    Expect(RectInside(rect, editor_pane), name + " floats over the focused editor pane");
+  }
+  const auto restart = fixture.ElementRect("button:debug-toolbar/restart");
+  if (Expect(restart.has_value(), "the floating toolbar shows Restart"); restart.has_value()) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(restart->x + restart->w / 2.0f,
+                                                                        restart->y + restart->h / 2.0f)}),
+                        "the pointer over the floating Restart");
+  }
+
+  toggle_pane("the pane opened again");
+  placement = TestAccess::PlaceDebugToolbar(fixture.shell);
+  Expect(placement.floating.button_count == 0 && !TestAccess::FloatingDebugToolbarPainted(fixture.shell) &&
+             placement.pane_header.toolbar.button_count == 6 && TestAccess::PaneHeaderDebugToolbarPainted(fixture.shell),
+         "opening the pane takes the toolbar off the editor and into the header");
+  const SDL_FRect pane = TestAccess::CurrentLayout(fixture.shell).right_pane;
+  for (const auto& [name, rect] : DebugToolbarButtons(fixture)) {
+    Expect(RectInside(rect, pane), name + " is back in the pane");
+  }
+
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-stop"), "debug-stop should end the session");
+  Expect(WaitUntil([&]() { return !TestAccess::DebugSessionActive(fixture.shell); }, std::chrono::seconds(10),
+                   std::chrono::milliseconds(5), [&]() { TestAccess::ConsumeDapCallbacks(fixture.shell); }),
+         "the session ends");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the session gone");
+  Expect(DebugToolbarButtons(fixture).empty() && !TestAccess::PaneHeaderDebugToolbarPainted(fixture.shell) &&
+             !TestAccess::FloatingDebugToolbarPainted(fixture.shell),
+         "with no session there is no step toolbar anywhere");
+}
+
+void TestTheDebugToolbarCoversNoOtherControl() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.c", "int main() { return 0; }\n");
+  StartAStoppedMockSession(fixture);
   const auto covered = [&](const char* what) {
     fixture.PinCaret();
     fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
@@ -4759,7 +4900,7 @@ void TestTheDebugToolbarCoversNoOtherControl() {
       const std::string name = element["name"].AsString();
       const auto& rect = element["rect"].AsArray();
       const std::string kind = element["kind"].AsString();
-      if (rect.size() != 4 || (kind != "button" && kind != "panel-tab" && kind != "tab")) {
+      if (rect.size() != 4 || (kind != "button" && kind != "panel-tab" && kind != "tab" && kind != "debug-section")) {
         continue;
       }
       const std::array<float, 4> r{static_cast<float>(rect[0].AsDouble()), static_cast<float>(rect[1].AsDouble()),
@@ -4772,9 +4913,16 @@ void TestTheDebugToolbarCoversNoOtherControl() {
         Expect(!overlap, std::string(what) + ": " + tool + " covers " + other);
       }
     }
+    Expect(toolbar.empty() == (!TestAccess::FloatingDebugToolbarPainted(fixture.shell) &&
+                               !TestAccess::PaneHeaderDebugToolbarPainted(fixture.shell)),
+           std::string(what) + ": the toolbar is listed exactly when it is painted");
     return toolbar.size();
   };
-  Expect(covered("the first stop") > 0, "the toolbar shows at the stop");
+  Expect(covered("the first stop, in the pane's header") > 0, "the toolbar shows at the stop");
+
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "the debug pane should close");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  Expect(covered("the pane closed") > 0, "the toolbar floats once the pane is closed");
 
   workspace::SetEditorBanner(TestAccess::CurrentProjectState(fixture.shell),
                              workspace::EditorBannerState::Kind::ExternalChange, fixture.file,
@@ -4816,7 +4964,13 @@ void TestTheDebugToolbarCoversNoOtherControl() {
   TestAccess::FocusEditorGroup(fixture.shell, 0);
   Expect(TestAccess::OpenMergeEditor(fixture.shell, base, incoming, current, current), "the merge opens");
   TestAccess::NoteLayoutInputsChanged(fixture.shell);
-  Expect(covered("a merge in the focused pane") > 0, "the toolbar still shows over the merge");
+  Expect(covered("a merge in the focused pane, the debug pane closed") == 0,
+         "no toolbar floats over a merge, where it is not painted");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "the debug pane should open");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  Expect(covered("a merge in the focused pane, the debug pane open") > 0,
+         "the pane's header keeps the toolbar whatever the focused tab is");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "the debug pane should close again");
 
   const std::filesystem::path left = fixture.temp_dir.path() / "left.c";
   const std::filesystem::path right = fixture.temp_dir.path() / "right.c";
@@ -4826,7 +4980,12 @@ void TestTheDebugToolbarCoversNoOtherControl() {
          "the compare opens");
   TestAccess::NoteLayoutInputsChanged(fixture.shell);
   Expect(fixture.ElementRect("button:compare/previous-change").has_value(), "the compare shows its header buttons");
-  Expect(covered("a compare in the focused pane") > 0, "the toolbar still shows over the compare");
+  Expect(covered("a compare in the focused pane, the debug pane closed") == 0,
+         "no toolbar floats over a compare, where it is not painted");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "the debug pane should open");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  Expect(covered("a compare in the focused pane, the debug pane open") > 0,
+         "the pane's header keeps the toolbar over a compare too");
 }
 
 void TestATabActivatedWithNoRequestRepaintsItsStrip() {
@@ -11570,6 +11729,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/DebugSessionRepaintsToolbarAndOutput", TestDebugSessionRepaintsToolbarAndOutput);
   AddTest(tests, "QaFlowRegression/DebugToolbarDoesNotHoverUnderAModal", TestDebugToolbarDoesNotHoverUnderAModal);
   AddTest(tests, "QaFlowRegression/TheDebugToolbarCoversNoOtherControl", TestTheDebugToolbarCoversNoOtherControl);
+  AddTest(tests, "QaFlowRegression/TheStepToolbarIsInThePaneHeaderWhileThePaneIsOpen",
+          TestTheStepToolbarIsInThePaneHeaderWhileThePaneIsOpen);
+  AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOnlyWhileThePaneIsClosed",
+          TestTheStepToolbarFloatsOnlyWhileThePaneIsClosed);
   AddTest(tests, "QaFlowRegression/ACodeLensStaysInsideItsPane", TestACodeLensStaysInsideItsPane);
   AddTest(tests, "QaFlowRegression/TheMergeEditorsColumnsPaintInsideThemselves", TestTheMergeEditorsColumnsPaintInsideThemselves);
   AddTest(tests, "QaFlowRegression/AMergeToolbarButtonLosesItsHoverWhenThePointerLeaves",

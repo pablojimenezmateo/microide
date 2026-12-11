@@ -2294,6 +2294,8 @@ void WorkspaceShell::PrepareDebugPaneSurface(FramePrepPass& pass) {
     inputs.line_height = text_renderer_.LineHeight();
     inputs.edit_caret_shown =
         context_.interaction_state.window_has_input_focus && context_.text_input.composition.text.empty();
+    inputs.header = PlaceDebugToolbar(layout).pane_header;
+    inputs.session_stopped = IsDebugSessionStopped();
     const DebugPaneSectionsLayout sections = DebugPaneSections(layout);
     for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
       const DebugPaneMode mode = DebugPaneSectionAt(i);
@@ -2749,11 +2751,10 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
     {
       PreparedFrameState::DebugToolbarPaint& toolbar = frame_state_.debug_toolbar;
       toolbar = {};
-      if (DebugToolbarVisible() && !ActiveTabIsCompare() && !ActiveTabIsMerge()) {
+      if (const DebugToolbarLayout floating = PlaceDebugToolbar(layout).floating; floating.button_count > 0) {
         toolbar.visible = true;
         toolbar.stopped = IsDebugSessionStopped();
-        toolbar.layout = ComputeDebugToolbarLayout(ActiveTabSurface(layout), DebugToolbarAvoidBelowY(layout),
-                                                   debug_service_.SupportsStepBack());
+        toolbar.layout = floating;
         for (std::size_t i = 0; i < toolbar.layout.button_count; ++i) {
           toolbar.pointer_over[i] = PointerOver(toolbar.layout.buttons[i]);
         }

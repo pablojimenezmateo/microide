@@ -1,4 +1,4 @@
-#include "workspace/MergeToolbarMetrics.h"
+#include "workspace/debug/DebugToolbarPaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <algorithm>
@@ -51,11 +51,20 @@ std::string_view DebugToolbarButtonTooltip(DebugToolbarButton button, bool sessi
   return kButtonSpecs[Index(button)].tooltip;
 }
 
-bool WorkspaceShell::DebugToolbarVisible() const {
-  return DebugEnabled() && debug_service_.IsSessionActive();
-}
-
-std::optional<float> WorkspaceShell::DebugToolbarAvoidBelowY(const WorkspaceLayout& layout) const {
+DebugToolbarPlacement WorkspaceShell::PlaceDebugToolbar(const WorkspaceLayout& layout) const {
+  DebugToolbarPlacement placement;
+  if (!DebugEnabled() || !debug_service_.IsSessionActive()) {
+    return placement;
+  }
+  const bool include_reverse = debug_service_.SupportsStepBack();
+  if (context_.current_project_state.debug_pane.visible && layout.right_pane.w > 0.0f &&
+      layout.right_pane.h > 0.0f) {
+    placement.pane_header = ComputeDebugPaneHeaderLayout(layout.right_pane, include_reverse);
+    return placement;
+  }
+  if (ActiveTabIsCompare() || ActiveTabIsMerge()) {
+    return placement;
+  }
   std::optional<float> below;
   const OverlayState& overlay = context_.current_project_state.overlay;
   if (overlay.visible &&
@@ -69,47 +78,18 @@ std::optional<float> WorkspaceShell::DebugToolbarAvoidBelowY(const WorkspaceLayo
       banner.h > 0.0f) {
     below = std::max(below.value_or(banner.y + banner.h), banner.y + banner.h);
   }
-  if (const MergeTabState* merge_tab = ActiveTabIsMerge() ? ActiveMergeTab() : nullptr; merge_tab != nullptr) {
-    const MergeSurfaceLayout merge = ComputeMergeSurfaceLayout(ActiveTabSurface(layout), *merge_tab);
-    const float toolbar_bottom = merge.secondary_button_y + kMergeToolbarButtonHeight;
-    below = std::max(below.value_or(toolbar_bottom), toolbar_bottom);
-  }
-  if (const CompareTabState* compare_tab = ActiveCompareTab(); compare_tab != nullptr) {
-    const float header_bottom = ComputeCompareSurfaceLayout(ActiveTabSurface(layout), *compare_tab).rows_y;
-    below = std::max(below.value_or(header_bottom), header_bottom);
-  }
-  return below;
+  placement.floating = ComputeDebugToolbarLayout(ActiveTabSurface(layout), below, include_reverse);
+  return placement;
 }
 
-void WorkspaceShell::RenderDebugToolbar(SDL_Renderer* renderer) const {
-  const PreparedFrameState::DebugToolbarPaint& toolbar = frame_state_.debug_toolbar;
+void PaintDebugToolbarButtons(SDL_Renderer* renderer, const render::Theme& theme,
+                              const PreparedFrameState::DebugToolbarPaint& toolbar, DebugToolbarStyle style) {
   const DebugToolbarLayout& tb = toolbar.layout;
-  const bool session_stopped = toolbar.stopped;
-  if (renderer == nullptr || !toolbar.visible || tb.widget.w <= 0.0f || tb.widget.h <= 0.0f) {
-    return;
-  }
-
-  const render::PaintElement element(renderer, tb.widget, "debug-toolbar");
-  render::DrawCardFrame(renderer, theme_, tb.widget, render::CardStyle::Overlay);
-
-  const auto button_enabled = [&](DebugToolbarButton button) {
-    return IsStepButton(button) ? session_stopped : true;
-  };
-
-  std::optional<std::size_t> hovered_index;
-  std::optional<std::size_t> tooltip_index;
   for (std::size_t i = 0; i < tb.button_count; ++i) {
     const DebugToolbarButton button = tb.kinds[i];
     const SDL_FRect& rect = tb.buttons[i];
-    const bool enabled = button_enabled(button);
-    const bool pointer_over = toolbar.pointer_over[i];
-    const bool hovered = enabled && pointer_over;
-    if (hovered) {
-      hovered_index = i;
-    }
-    if (pointer_over) {
-      tooltip_index = i;
-    }
+    const bool enabled = !IsStepButton(button) || toolbar.stopped;
+    const bool hovered = enabled && toolbar.pointer_over[i];
 
     ButtonTone tone = ButtonTone::Neutral;
     if (button == DebugToolbarButton::ContinuePause) {
@@ -117,17 +97,21 @@ void WorkspaceShell::RenderDebugToolbar(SDL_Renderer* renderer) const {
     } else if (button == DebugToolbarButton::Stop) {
       tone = ButtonTone::Destructive;
     }
-    const ButtonColors colors = ResolveButtonColors(
-        theme_, tone, ButtonVisualState{.enabled = enabled, .hovered = hovered});
-    FillRect(renderer, rect, colors.fill);
-    OutlineRect(renderer, rect, colors.border);
+    const ButtonColors colors =
+        ResolveButtonColors(theme, tone, ButtonVisualState{.enabled = enabled, .hovered = hovered});
+    if (style == DebugToolbarStyle::Floating) {
+      FillRect(renderer, rect, colors.fill);
+      OutlineRect(renderer, rect, colors.border);
+    } else if (hovered) {
+      FillRect(renderer, rect, theme.row_highlight);
+    }
 
     SDL_Color glyph = colors.text;
     switch (button) {
       case DebugToolbarButton::ContinuePause:
-        if (session_stopped) {
+        if (toolbar.stopped) {
           if (enabled) {
-            glyph = theme_.diff_added;
+            glyph = theme.diff_added;
           }
           DrawPlayGlyph(renderer, rect, glyph);
         } else {
@@ -154,7 +138,7 @@ void WorkspaceShell::RenderDebugToolbar(SDL_Renderer* renderer) const {
         break;
       case DebugToolbarButton::Stop:
         if (enabled) {
-          glyph = theme_.diff_deleted;
+          glyph = theme.diff_deleted;
         }
         DrawStopGlyph(renderer, rect, glyph);
         break;
@@ -162,17 +146,23 @@ void WorkspaceShell::RenderDebugToolbar(SDL_Renderer* renderer) const {
         break;
     }
   }
-
-  (void)tooltip_index;
 }
 
-bool WorkspaceShell::HandleDebugToolbarButtonDown(const SDL_Event& event,
-                                                  const WorkspaceLayout& layout) {
-  if (event.button.button != SDL_BUTTON_LEFT || !DebugToolbarVisible()) {
+void WorkspaceShell::RenderDebugToolbar(SDL_Renderer* renderer) const {
+  const PreparedFrameState::DebugToolbarPaint& toolbar = frame_state_.debug_toolbar;
+  const SDL_FRect& widget = toolbar.layout.widget;
+  if (renderer == nullptr || !toolbar.visible || widget.w <= 0.0f || widget.h <= 0.0f) {
+    return;
+  }
+  const render::PaintElement element(renderer, widget, "debug-toolbar");
+  render::DrawCardFrame(renderer, theme_, widget, render::CardStyle::Overlay);
+  PaintDebugToolbarButtons(renderer, theme_, toolbar, DebugToolbarStyle::Floating);
+}
+
+bool WorkspaceShell::HandleDebugToolbarButtonDown(const SDL_Event& event, const DebugToolbarLayout& tb) {
+  if (event.button.button != SDL_BUTTON_LEFT) {
     return false;
   }
-  const DebugToolbarLayout tb = ComputeDebugToolbarLayout(
-      ActiveTabSurface(layout), DebugToolbarAvoidBelowY(layout), debug_service_.SupportsStepBack());
   const float x = static_cast<float>(event.button.x);
   const float y = static_cast<float>(event.button.y);
   if (!Contains(tb.widget, x, y)) {

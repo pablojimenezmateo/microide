@@ -1044,9 +1044,8 @@
   void RenderFindWidget(SDL_Renderer* renderer, const OverlayFindWidgetViewModel& fw_vm, const PreparedFrameState::FindWidgetPointerPaint& pointer);
   void RenderDebugToolbar(SDL_Renderer* renderer) const;
   void PaintEditorAreaChrome(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
-  std::optional<float> DebugToolbarAvoidBelowY(const WorkspaceLayout& layout) const;
-  bool HandleDebugToolbarButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
-  bool DebugToolbarVisible() const;
+  DebugToolbarPlacement PlaceDebugToolbar(const WorkspaceLayout& layout) const;
+  bool HandleDebugToolbarButtonDown(const SDL_Event& event, const DebugToolbarLayout& toolbar);
   void RenderBottomPanelSurface(SDL_Renderer* renderer, const WorkspaceLayout& layout);
   void RenderDebugPaneSurface(SDL_Renderer* renderer, const WorkspaceLayout& layout);
   DebugPaneSectionsLayout DebugPaneSections(const WorkspaceLayout& layout) const;

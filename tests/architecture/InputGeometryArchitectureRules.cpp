@@ -122,7 +122,9 @@ void RunEditorMetricsStickyBandRuleFixtures() {
 
 RuleResult CheckTabSurfacesLayOutInTheFocusedPane(const std::filesystem::path& repo_root) {
   RuleResult result;
-  result.label = "compare / merge / find widget / debug toolbar lay out in the focused pane, not the column";
+  result.label = "compare / merge / find widget lay out in the focused pane, not the column; the debug toolbar "
+                 "is placed by PlaceDebugToolbar alone (pane header while the debug pane is open, else the "
+                 "focused pane)";
   result.hard_fail = true;
   const std::filesystem::path dir = repo_root / "src" / "workspace";
   if (!RequireRuleTarget(result, dir)) {
@@ -136,7 +138,11 @@ RuleResult CheckTabSurfacesLayOutInTheFocusedPane(const std::filesystem::path& r
       R"(([A-Za-z_][A-Za-z_0-9]*)\s*(\([^()]*\))?\s*(\.|->)\s*editor_surface\b)");
   const std::regex any_call(
       R"(\b(Compute(Compare|Merge)(Surface|Scroll)Layout|ComputeDebugToolbarLayout|ComputeBufferFindWidgetLayout)\s*\()");
+  const std::regex toolbar_layout(R"(\bCompute(DebugToolbarLayout|DebugPaneHeaderLayout)\s*\()");
+  const std::filesystem::path placement_unit = dir / "debug" / "DebugToolbarSurface.cpp";
+  const std::string_view placement_function = "DebugToolbarPlacement WorkspaceShell::PlaceDebugToolbar(";
   std::size_t calls = 0;
+  std::size_t placed_layouts = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(dir)) {
     const std::filesystem::path extension = entry.path().extension();
     if (!entry.is_regular_file() || (extension != ".cpp" && extension != ".h" && extension != ".inc")) {
@@ -149,6 +155,27 @@ RuleResult CheckTabSurfacesLayOutInTheFocusedPane(const std::filesystem::path& r
       if (!is_code[i] && code[i] != '\n') {
         code[i] = ' ';
       }
+    }
+    const bool declares_the_layouts = entry.path().filename() == "WorkspaceLayout.h" ||
+                                      entry.path().filename() == "WorkspaceLayout.cpp";
+    const std::size_t placement_start =
+        entry.path() == placement_unit ? code.find(placement_function) : std::string::npos;
+    const std::size_t placement_end =
+        placement_start == std::string::npos ? std::string::npos : code.find("\n}\n", placement_start);
+    for (std::sregex_iterator it(code.begin(), code.end(), toolbar_layout), last; !declares_the_layouts && it != last;
+         ++it) {
+      const auto at = static_cast<std::size_t>(it->position());
+      if (placement_start != std::string::npos && at > placement_start && at < placement_end) {
+        ++placed_layouts;
+        continue;
+      }
+      result.violations.push_back(Violation{
+          .path = entry.path(),
+          .line = LineNumberAt(text, at),
+          .message = "debug toolbar laid out outside WorkspaceShell::PlaceDebugToolbar: the toolbar is in the debug "
+                     "pane's header while the pane is open and floats in the focused pane only while it is closed, "
+                     "and one resolver decides which -- read PlaceDebugToolbar(layout) instead",
+      });
     }
     calls += static_cast<std::size_t>(
         std::distance(std::sregex_iterator(code.begin(), code.end(), any_call), std::sregex_iterator()));
@@ -169,28 +196,74 @@ RuleResult CheckTabSurfacesLayOutInTheFocusedPane(const std::filesystem::path& r
         .message = "rule target moved -- no compare/merge/find/toolbar layout call found to scan; "
                    "re-anchor CheckTabSurfacesLayOutInTheFocusedPane"});
   }
+  if (placed_layouts < 2) {
+    result.missing_targets.push_back(Violation{
+        .path = placement_unit,
+        .line = 0,
+        .message = "rule target moved -- WorkspaceShell::PlaceDebugToolbar no longer lays out both the pane header "
+                   "and the floating toolbar; re-anchor CheckTabSurfacesLayOutInTheFocusedPane"});
+  }
   return result;
 }
 
 void RunTabSurfacesRuleFixtures() {
   TemporaryDirectory fixture;
   const std::filesystem::path& root = fixture.path();
-  std::filesystem::create_directories(root / "src" / "workspace");
+  std::filesystem::create_directories(root / "src" / "workspace" / "debug");
+  const std::string placement =
+      "DebugToolbarPlacement WorkspaceShell::PlaceDebugToolbar(const WorkspaceLayout& layout) const {\n"
+      "  placement.pane_header = ComputeDebugPaneHeaderLayout(layout.right_pane, reverse);\n"
+      "  placement.floating = ComputeDebugToolbarLayout(ActiveTabSurface(layout), below, reverse);\n"
+      "  return placement;\n"
+      "}\n";
+  WriteFile(root / "src/workspace/debug/DebugToolbarSurface.cpp", placement);
+  WriteFile(root / "src/workspace/WorkspaceLayout.h",
+            "DebugToolbarLayout ComputeDebugToolbarLayout(const SDL_FRect& editor_area, float y, bool r);\n"
+            "DebugPaneHeaderLayout ComputeDebugPaneHeaderLayout(const SDL_FRect& pane, bool r);\n");
   WriteFile(root / "src/workspace/Bad.cpp",
             "void A(){ auto s = ComputeCompareSurfaceLayout(layout.editor_surface, tab); }\n"
             "void B(){ auto s = ComputeMergeScrollLayout(\n    layout_state->editor_surface, s, tab); }\n"
-            "void C(){ auto t = ComputeDebugToolbarLayout(layout.editor_surface, y, r); }\n"
             "void D(){ auto f = ComputeBufferFindWidgetLayout(CurrentLayout(shell).editor_surface, r); }\n");
-  Expect(CheckTabSurfacesLayOutInTheFocusedPane(root).violations.size() == 4,
-         "the tab-surface rule must flag a compare, merge or toolbar laid out in the column");
+  Expect(CheckTabSurfacesLayOutInTheFocusedPane(root).violations.size() == 3,
+         "the tab-surface rule must flag a compare, merge or find widget laid out in the column");
   WriteFile(root / "src/workspace/Bad.cpp",
             "void A(){ auto s = ComputeCompareSurfaceLayout(ActiveTabSurface(layout), tab); }\n"
             "void B(const SDL_FRect& editor_surface){ auto s = ComputeMergeSurfaceLayout(editor_surface, t); }\n"
             "// ComputeCompareSurfaceLayout(layout.editor_surface, tab)\n"
-            "const char* k = \"ComputeDebugToolbarLayout(layout.editor_surface\";\n");
-  Expect(CheckTabSurfacesLayOutInTheFocusedPane(root).violations.empty(),
-         "the tab-surface rule must pass the pane, a surface parameter, comments and strings");
+            "// ComputeDebugToolbarLayout(ActiveTabSurface(layout), y, r)\n"
+            "const char* k = \"ComputeDebugToolbarLayout(layout.editor_surface\";\n"
+            "void C(){ auto t = PlaceDebugToolbar(layout).Shown(); }\n");
+  {
+    const RuleResult clean = CheckTabSurfacesLayOutInTheFocusedPane(root);
+    Expect(clean.violations.empty() && clean.missing_targets.empty(),
+           "the tab-surface rule must pass the pane, a surface parameter, comments, strings, the layouts' "
+           "declarations and a toolbar read through its placement");
+  }
+  WriteFile(root / "src/workspace/Bad.cpp",
+            "void C(){ auto t = ComputeDebugToolbarLayout(ActiveTabSurface(layout), y, r); }\n"
+            "void E(){ auto h = ComputeDebugPaneHeaderLayout(layout.right_pane, r); }\n");
+  Expect(CheckTabSurfacesLayOutInTheFocusedPane(root).violations.size() == 2,
+         "a debug toolbar laid out outside PlaceDebugToolbar must be flagged, floating or in the pane header");
   WriteFile(root / "src/workspace/Bad.cpp", "void A(){}\n");
+  WriteFile(root / "src/workspace/debug/DebugToolbarSurface.cpp",
+            placement + "void Later(){ auto t = ComputeDebugToolbarLayout(ActiveTabSurface(layout), y, r); }\n");
+  Expect(CheckTabSurfacesLayOutInTheFocusedPane(root).violations.size() == 1,
+         "a second layout call in the placement unit, outside the resolver, must be flagged");
+  WriteFile(root / "src/workspace/debug/DebugToolbarSurface.cpp",
+            "DebugToolbarPlacement WorkspaceShell::PlaceDebugToolbar(const WorkspaceLayout& layout) const {\n"
+            "  placement.floating = ComputeDebugToolbarLayout(layout.editor_surface, below, reverse);\n"
+            "  return placement;\n"
+            "}\n");
+  {
+    const RuleResult column = CheckTabSurfacesLayOutInTheFocusedPane(root);
+    Expect(column.violations.size() == 1 && !column.missing_targets.empty(),
+           "a resolver that floats the toolbar in the column is flagged, and one that lost the pane header fails "
+           "loudly");
+  }
+  std::filesystem::remove(root / "src/workspace/debug/DebugToolbarSurface.cpp");
+  Expect(!CheckTabSurfacesLayOutInTheFocusedPane(root).missing_targets.empty(),
+         "the tab-surface rule must fail loudly when the toolbar's resolver is gone");
+  std::filesystem::remove(root / "src/workspace/WorkspaceLayout.h");
   Expect(!CheckTabSurfacesLayOutInTheFocusedPane(root).missing_targets.empty(),
          "the tab-surface rule must fail loudly when it finds nothing to scan");
 }

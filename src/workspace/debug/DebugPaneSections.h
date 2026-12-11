@@ -49,4 +49,12 @@ bool DebugPaneRowIsActionable(const ProjectWorkspaceState& state, DebugPaneMode 
 int DebugPaneSelectedRow(const ProjectWorkspaceState& state, DebugPaneMode section);
 std::string_view DebugPaneSectionDetail(const DebugExecutionView& execution, DebugPaneMode section);
 
+struct DebugPaneStatusText {
+  std::string_view state;
+  std::string_view reason;
+  std::string_view location;
+};
+
+DebugPaneStatusText DebugPaneStatus(const DebugExecutionView& execution, bool session_stopped);
+
 }

@@ -50,7 +50,10 @@ DebugPaneRowHit DebugPaneRowAtPoint(const SDL_FRect& content_rect, float text_y,
 }
 
 DebugPaneSectionsLayout WorkspaceShell::DebugPaneSections(const WorkspaceLayout& layout) const {
-  return ComputeDebugPaneSections(layout.right_pane, text_renderer_.LineHeight(),
+  const float header = PlaceDebugToolbar(layout).pane_header.rect.h;
+  const SDL_FRect& pane = layout.right_pane;
+  return ComputeDebugPaneSections(MakeRect(pane.x, pane.y + header, pane.w, std::max(0.0f, pane.h - header)),
+                                  text_renderer_.LineHeight(),
                                   DebugPaneSectionContents(context_.current_project_state));
 }
 

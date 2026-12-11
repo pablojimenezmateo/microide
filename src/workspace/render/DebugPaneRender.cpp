@@ -10,9 +10,9 @@
 #include "render/PaintElement.h"
 #include "util/PerformanceTrace.h"
 #include "workspace/UiMetrics.h"
-#include "workspace/WorkspaceUiText.h"
 #include "workspace/debug/DebugPaneRegistry.h"
 #include "workspace/debug/DebugPaneSections.h"
+#include "workspace/render/DebugPaneHeaderPaint.h"
 #include "workspace/render/DebugPanePaint.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 
@@ -228,33 +228,6 @@ class DebugPaneRowLayout {
   const render::TextRenderer& text_;
 };
 
-void DrawModeGlyph(SDL_Renderer* renderer, DebugPaneMode mode, const SDL_FRect& icon, SDL_Color color) {
-  const float cx = icon.x + icon.w * 0.5f;
-  const float cy = icon.y + icon.h * 0.5f;
-  switch (mode) {
-    case DebugPaneMode::CallStack: {
-      const float bar_w = std::min(10.0f, icon.w - 4.0f);
-      for (int i = -1; i <= 1; ++i) {
-        FillRect(renderer, MakeRect(cx - bar_w * 0.5f, cy + static_cast<float>(i) * 3.0f - 0.5f, bar_w, 1.5f),
-                 color);
-      }
-      break;
-    }
-    case DebugPaneMode::Variables: {
-      const float bar_w = std::min(9.0f, icon.w - 4.0f);
-      FillRect(renderer, MakeRect(cx - bar_w * 0.5f, cy - 2.5f, bar_w, 1.5f), color);
-      FillRect(renderer, MakeRect(cx - bar_w * 0.5f, cy + 1.0f, bar_w, 1.5f), color);
-      break;
-    }
-    case DebugPaneMode::Watch:
-      DrawSearchGlyph(renderer, icon, color);
-      break;
-    case DebugPaneMode::Breakpoints:
-      DrawGlyphDot(renderer, cx, cy, color);
-      break;
-  }
-}
-
 void DrawDisclosure(SDL_Renderer* renderer, float x, float band_y, float line_height, bool expanded,
                     SDL_Color color) {
   constexpr int kSize = 7;
@@ -303,50 +276,13 @@ void LayOutSectionRows(DebugPaneRowLayout& layout, const DebugPaneSurfaceViewMod
   }
 }
 
-constexpr float kSectionHeaderGlyphSlot = ui::kRowHeight - ui::kGapS;
-
-void PaintSectionHeader(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text_renderer,
-                        const DebugSectionHeaderPaint& header) {
-  const SDL_Color background = header.hovered ? theme.row_highlight : theme.surface_raised;
-  FillRect(renderer, header.rect, background);
-  FillRect(renderer, MakeRect(header.rect.x, header.rect.y, header.rect.w, 1.0f), theme.border);
-  const float center_y = header.rect.y + header.rect.h * 0.5f;
-  float x = header.rect.x + ui::kGapM;
-  DrawChevron(renderer, x, center_y, !header.collapsed, theme.text_muted);
-  x += ui::kGapL + ui::kGapS;
-  const SDL_Color foreground = header.focused ? theme.text_primary : theme.text_secondary;
-  DrawModeGlyph(renderer, header.mode, MakeRect(x, header.rect.y, kSectionHeaderGlyphSlot, header.rect.h), foreground);
-  x += kSectionHeaderGlyphSlot + ui::kGapS;
-  const std::string_view count(header.count.data(), header.count_length);
-  const float count_width = count.empty() ? 0.0f : text_renderer.MeasureWidth(count) + ui::kGapL;
-  const float right = header.rect.x + header.rect.w - ui::kGapL;
-  if (const float label_width = right - count_width - x; label_width > 0.0f) {
-    DrawVCenteredTextOn(text_renderer, renderer, MakeRect(x, header.rect.y, label_width, header.rect.h), 0.0f,
-                        foreground, background, text_renderer.TruncateToWidthEphemeralView(header.label, label_width));
-    const float detail_x = x + text_renderer.MeasureWidth(header.label);
-    const float separator_width = text_renderer.MeasureWidth(kFactSeparator);
-    if (const float detail_width = right - count_width - detail_x - separator_width;
-        !header.detail.empty() && detail_width > 0.0f) {
-      DrawVCenteredTextOn(text_renderer, renderer, MakeRect(detail_x, header.rect.y, separator_width, header.rect.h),
-                          0.0f, theme.text_muted, background, kFactSeparator);
-      DrawVCenteredTextOn(text_renderer, renderer,
-                          MakeRect(detail_x + separator_width, header.rect.y, detail_width, header.rect.h), 0.0f,
-                          theme.text_muted, background,
-                          text_renderer.TruncateToWidthEphemeralView(header.detail, detail_width));
-    }
-  }
-  if (!count.empty() && right - count_width > x) {
-    DrawVCenteredTextOn(text_renderer, renderer,
-                        MakeRect(right - count_width + ui::kGapL, header.rect.y, count_width, header.rect.h), 0.0f,
-                        theme.text_muted, background, count);
-  }
-}
-
 }
 
 void PrepareDebugPaneFrame(PreparedFrameState& frame, const DebugPaneInputs& inputs) {
   PreparedFrameState::DebugPaneBodyPaint& body = frame.debug_pane;
   body.visible = false;
+  body.toolbar = {};
+  body.status = {};
   body.headers.clear();
   body.rows.clear();
   body.hints.fill(TerminalHintPaint{});
@@ -374,6 +310,21 @@ void PrepareDebugPaneFrame(PreparedFrameState& frame, const DebugPaneInputs& inp
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect), .fingerprint = fingerprint});
     };
+    if (inputs.header.toolbar.button_count > 0) {
+      body.toolbar.visible = true;
+      body.toolbar.stopped = inputs.session_stopped;
+      body.toolbar.layout = inputs.header.toolbar;
+      for (std::size_t i = 0; i < body.toolbar.layout.button_count; ++i) {
+        body.toolbar.pointer_over[i] = inputs.pointer_over(body.toolbar.layout.buttons[i]);
+      }
+    }
+    unit(body.toolbar.layout.widget, PaintFingerprint().Add(FingerprintOf(body.toolbar)).Add(style).value());
+    if (inputs.header.status.h > 0.0f) {
+      const DebugPaneStatusText status = DebugPaneStatus(*pane.execution, inputs.session_stopped);
+      body.status = DebugPaneStatusPaint{
+          .rect = inputs.header.status, .state = status.state, .reason = status.reason, .location = status.location};
+    }
+    unit(body.status.rect, FingerprintOf(body.status, style));
     for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
       const DebugPaneSectionInputs& section = inputs.sections[i];
       const DebugPaneMode mode = DebugPaneSectionAt(i);
@@ -442,9 +393,9 @@ void PaintDebugPaneBody(SDL_Renderer* renderer, const PreparedFrameState& frame,
   if (!body.visible) {
     return;
   }
+  PaintDebugPaneHeader(renderer, theme, text_renderer, body.toolbar, body.status);
   for (const DebugSectionHeaderPaint& header : body.headers) {
-    const render::PaintElement element(renderer, header.rect, "debug-section-header");
-    PaintSectionHeader(renderer, theme, text_renderer, header);
+    PaintDebugSectionHeader(renderer, theme, text_renderer, header);
   }
   for (const PreparedFrameState::DebugPaneRowPaint& row : body.rows) {
     const render::PaintElement element(renderer, row.band, "debug-row");

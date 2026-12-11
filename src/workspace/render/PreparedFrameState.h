@@ -43,6 +43,12 @@ struct TerminalHintPaint {
   SDL_FRect rect{};
   std::string_view text;
 };
+struct DebugPaneStatusPaint {
+  SDL_FRect rect{};
+  std::string_view state;
+  std::string_view reason;
+  std::string_view location;
+};
 struct TerminalDividerPaint {
   SDL_FRect rect{};
   bool active = false;
@@ -707,6 +713,8 @@ struct PreparedFrameState {
   struct DebugPaneBodyPaint {
     bool visible = false;
     float line_height = 0.0f;
+    DebugToolbarPaint toolbar;
+    DebugPaneStatusPaint status;
     util::InlineVector<DebugSectionHeaderPaint, kDebugPaneSectionCount> headers;
     std::vector<DebugPaneRowPaint> rows;
     std::array<DebugEditPaint, kDebugPaneSectionCount> edits;
@@ -992,6 +1000,11 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::TerminalHintPaint& 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::TerminalDividerPaint& divider, std::uint64_t style) {
   const auto& [rect, active] = divider;
   return PaintFingerprint().Add(rect).Add(active).Add(style).value();
+}
+
+inline std::uint64_t FingerprintOf(const DebugPaneStatusPaint& status, std::uint64_t style) {
+  const auto& [rect, state, reason, location] = status;
+  return PaintFingerprint().Add(rect).Add(state).Add(reason).Add(location).Add(style).value();
 }
 
 inline std::uint64_t FingerprintOf(const DebugSectionHeaderPaint& header, std::uint64_t style) {

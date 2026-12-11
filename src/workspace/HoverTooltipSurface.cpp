@@ -69,13 +69,8 @@ TooltipHit BottomPanelHeaderTooltip(const TabStripService& tab_strips, LayoutMod
 }
 
 TooltipHit DebugToolbarTooltip(const DebugToolbarLayout& toolbar, bool session_stopped, float x, float y) {
-  if (!Contains(toolbar.widget, x, y)) {
-    return {};
-  }
-  for (std::size_t i = 0; i < toolbar.button_count; ++i) {
-    if (Contains(toolbar.buttons[i], x, y)) {
-      return Hit(DebugToolbarButtonTooltip(toolbar.kinds[i], session_stopped), toolbar.buttons[i]);
-    }
+  if (const std::optional<std::size_t> i = toolbar.ButtonAt(x, y); i.has_value()) {
+    return Hit(DebugToolbarButtonTooltip(toolbar.kinds[*i], session_stopped), toolbar.buttons[*i]);
   }
   return {};
 }
@@ -299,10 +294,8 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
         x, y);
   }
 
-  if (!found && DebugToolbarVisible()) {
-    found = DebugToolbarTooltip(ComputeDebugToolbarLayout(ActiveTabSurface(layout), DebugToolbarAvoidBelowY(layout),
-                                                          debug_service_.SupportsStepBack()),
-                                IsDebugSessionStopped(), x, y);
+  if (!found) {
+    found = DebugToolbarTooltip(PlaceDebugToolbar(layout).Shown(), IsDebugSessionStopped(), x, y);
   }
   if (!found && Contains(layout.status_bar, x, y)) {
     found = StatusBarTooltip(RenderViewModelBuilder(context_).BuildStatusBar(layout, status_bar_service_),

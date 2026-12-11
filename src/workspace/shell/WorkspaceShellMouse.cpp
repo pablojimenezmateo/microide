@@ -381,7 +381,8 @@ std::optional<bool> WorkspaceShell::MouseDownOnDividersAndPanels(const SDL_Event
     }
   }
 
-  if (MakeDebugPaneMouseCoordinator().HandleButtonDown(event, layout)) {
+  if (HandleDebugToolbarButtonDown(event, PlaceDebugToolbar(layout).pane_header.toolbar) ||
+      MakeDebugPaneMouseCoordinator().HandleButtonDown(event, layout)) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
@@ -531,7 +532,7 @@ bool WorkspaceShell::MouseDownOnEditorArea(const SDL_Event& event, const Workspa
     return handled;
   }
 
-  if (HandleDebugToolbarButtonDown(event, layout)) {
+  if (HandleDebugToolbarButtonDown(event, PlaceDebugToolbar(layout).floating)) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }

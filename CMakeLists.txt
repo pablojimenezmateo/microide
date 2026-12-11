@@ -895,6 +895,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/debug/DebugPaneRegistry.cpp
   src/workspace/debug/DebugPaneSections.cpp
   src/workspace/debug/DebugPaneLayout.cpp
+  src/workspace/render/DebugPaneHeaderPaint.cpp
   src/workspace/render/DebugPaneRender.cpp
   src/workspace/render/GitSidebarPaint.cpp
   src/workspace/render/SidebarListPaint.cpp

@@ -6,9 +6,11 @@
 #include "workspace/debug/DebugPaneMouseCoordinator.h"
 #include "workspace/debug/DebugPaneRegistry.h"
 #include "workspace/debug/DebugPaneSections.h"
+#include "workspace/debug/DebugViewModel.h"
 #include "workspace/debug/DebugPaneService.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
 #include <array>
@@ -591,6 +593,101 @@ void TestDebugPaneHeaderClickTogglesAndTheWheelScrollsTheSectionUnderThePointer(
          "a press in a section's body makes it the section the keyboard and the row menus act on");
 }
 
+bool Inside(const SDL_FRect& inner, const SDL_FRect& outer) {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w + 0.001f &&
+         inner.y + inner.h <= outer.y + outer.h + 0.001f;
+}
+
+void ExpectHeaderInsidePane(const microide::workspace::DebugPaneHeaderLayout& header, const SDL_FRect& pane,
+                            const std::string& what) {
+  if (header.rect.h <= 0.0f) {
+    Expect(header.toolbar.button_count == 0 && header.status.h == 0.0f, what + ": an empty header shows nothing");
+    return;
+  }
+  Expect(Inside(header.rect, pane) && header.rect.y == pane.y && header.rect.w == pane.w,
+         what + ": the header is the top of the pane");
+  Expect(Inside(header.toolbar.widget, header.rect) && header.toolbar.widget.y == pane.y,
+         what + ": the buttons' strip opens the header");
+  Expect(header.status.h == 0.0f ||
+             (Inside(header.status, header.rect) && header.status.y == header.toolbar.widget.y + header.toolbar.widget.h),
+         what + ": the status line is directly under the strip");
+  for (std::size_t i = 0; i < header.toolbar.button_count; ++i) {
+    Expect(Inside(header.toolbar.buttons[i], header.toolbar.widget), what + ": every button is inside the strip");
+    for (std::size_t j = 0; j < i; ++j) {
+      Expect(!SDL_HasRectIntersectionFloat(&header.toolbar.buttons[i], &header.toolbar.buttons[j]),
+             what + ": no two buttons overlap");
+    }
+  }
+}
+
+void TestDebugPaneHeaderHoldsTheStepButtonsAndTheStatusLine() {
+  using microide::workspace::ComputeDebugPaneHeaderLayout;
+  using microide::workspace::DebugToolbarButton;
+  const SDL_FRect pane = MakeRect(900.0f, 40.0f, 320.0f, 600.0f);
+  const microide::workspace::DebugPaneHeaderLayout header = ComputeDebugPaneHeaderLayout(pane, false);
+  ExpectHeaderInsidePane(header, pane, "a wide pane");
+  Expect(header.toolbar.button_count == 6 && header.toolbar.kinds[0] == DebugToolbarButton::ContinuePause &&
+             header.toolbar.kinds[5] == DebugToolbarButton::Stop,
+         "the header holds continue, the three steps, restart and stop");
+  Expect(header.toolbar.buttons[0].y == header.toolbar.buttons[5].y, "a wide pane keeps them on one row");
+  Expect(header.status.h == microide::workspace::ui::kControlHeight && header.rect.h == header.toolbar.widget.h + header.status.h,
+         "the status line is one control tall and the header is the strip plus it");
+
+  const microide::workspace::DebugPaneHeaderLayout reverse = ComputeDebugPaneHeaderLayout(pane, true);
+  Expect(reverse.toolbar.button_count == 8 && reverse.toolbar.kinds[4] == DebugToolbarButton::ReverseContinue &&
+             reverse.toolbar.kinds[5] == DebugToolbarButton::StepBack,
+         "an adapter that steps back adds the two reverse buttons");
+
+  const SDL_FRect narrow = MakeRect(900.0f, 40.0f, 120.0f, 600.0f);
+  const microide::workspace::DebugPaneHeaderLayout wrapped = ComputeDebugPaneHeaderLayout(narrow, true);
+  ExpectHeaderInsidePane(wrapped, narrow, "a narrow pane");
+  Expect(wrapped.toolbar.button_count == 8 && wrapped.toolbar.buttons[7].y > wrapped.toolbar.buttons[0].y &&
+             wrapped.toolbar.buttons[0].w == header.toolbar.buttons[0].w,
+         "a narrow pane wraps the buttons onto more rows at their full size");
+  Expect(wrapped.rect.h > header.rect.h, "and its header grows by the rows it added");
+}
+
+void TestDebugPaneHeaderStaysInsideAnyPane() {
+  for (const float width : {0.0f, 20.0f, 37.0f, 38.0f, 64.0f, 120.0f, 199.0f, 248.0f, 249.0f, 600.0f}) {
+    for (const float height : {0.0f, 10.0f, 37.0f, 38.0f, 59.0f, 60.0f, 61.0f, 100.0f, 720.0f}) {
+      for (const bool reverse : {false, true}) {
+        const SDL_FRect pane = MakeRect(13.0f, 7.0f, width, height);
+        ExpectHeaderInsidePane(microide::workspace::ComputeDebugPaneHeaderLayout(pane, reverse), pane,
+                               "pane " + std::to_string(width) + "x" + std::to_string(height));
+      }
+    }
+  }
+}
+
+void TestDebugPaneStatusNamesWhyTheSessionPaused() {
+  microide::workspace::DebugExecutionView execution;
+  microide::workspace::DebugPaneStatusText running = microide::workspace::DebugPaneStatus(execution, false);
+  Expect(running.state == "Running" && running.reason.empty() && running.location.empty(),
+         "a running session has no reason and no place");
+
+  execution.stopped = true;
+  execution.stop_reason = "breakpoint";
+  microide::workspace::DebugStackFrameView top;
+  top.display_primary = "main";
+  top.display_secondary = "main.cpp:9";
+  microide::workspace::DebugStackFrameView caller;
+  caller.display_secondary = "start.cpp:40";
+  execution.frames = {top, caller};
+  execution.focused_frame_index = 1;
+  const microide::workspace::DebugPaneStatusText paused = microide::workspace::DebugPaneStatus(execution, true);
+  Expect(microide::workspace::JoinHintSegments({paused.state, paused.reason, paused.location}) ==
+             "Paused \xC2\xB7 breakpoint \xC2\xB7 main.cpp:9",
+         "a paused session reads Paused, the adapter's reason, and where the top frame stopped");
+  Expect(microide::workspace::DebugPaneStatus(execution, false).state == "Running",
+         "a session resumed before its frames clear reads Running");
+
+  execution.frames.clear();
+  execution.stop_reason.clear();
+  const microide::workspace::DebugPaneStatusText bare = microide::workspace::DebugPaneStatus(execution, true);
+  Expect(bare.state == "Paused" && bare.reason.empty() && bare.location.empty(),
+         "a stop with no reason and no frames is just Paused");
+}
+
 void TestDebugPaneRowAtPointLargeScrolledList() {
   const SDL_FRect content = MakeRect(0.0f, 30.0f, 240.0f, 800.0f);
   const float text_y = 38.0f;
@@ -650,6 +747,10 @@ void RegisterDebugPaneTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugPane/SectionHitsNameTheSectionUnderThePoint", TestDebugPaneSectionHitsNameTheSectionUnderThePoint);
   AddTest(tests, "DebugPane/HeaderClickTogglesAndTheWheelScrollsTheSectionUnderThePointer",
           TestDebugPaneHeaderClickTogglesAndTheWheelScrollsTheSectionUnderThePointer);
+  AddTest(tests, "DebugPane/HeaderHoldsTheStepButtonsAndTheStatusLine",
+          TestDebugPaneHeaderHoldsTheStepButtonsAndTheStatusLine);
+  AddTest(tests, "DebugPane/HeaderStaysInsideAnyPane", TestDebugPaneHeaderStaysInsideAnyPane);
+  AddTest(tests, "DebugPane/StatusNamesWhyTheSessionPaused", TestDebugPaneStatusNamesWhyTheSessionPaused);
   AddTest(tests, "DebugPane/RowAtPointMapsCenters", TestDebugPaneRowAtPointMapsCenters);
   AddTest(tests, "DebugPane/RowAtPointTopBandIsRowZero", TestDebugPaneRowAtPointTopBandIsRowZero);
   AddTest(tests, "DebugPane/RowAtPointMisses", TestDebugPaneRowAtPointMisses);

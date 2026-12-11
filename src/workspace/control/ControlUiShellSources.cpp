@@ -1005,18 +1005,15 @@ void WorkspaceShell::ControlUiFields(const WorkspaceLayout& layout, ControlUiEle
 void WorkspaceShell::ControlUiDebug(const WorkspaceLayout& layout, ControlUiElements& out) {
   using namespace control_ui_kind;
   const ProjectWorkspaceState& ps = context_.current_project_state;
-  if (DebugToolbarVisible()) {
-    const DebugToolbarLayout tb =
-        ComputeDebugToolbarLayout(ActiveTabSurface(layout), DebugToolbarAvoidBelowY(layout), debug_service_.SupportsStepBack());
-    const bool stopped = IsDebugSessionStopped();
-    for (std::size_t i = 0; i < tb.button_count; ++i) {
-      const DebugToolbarButton button = tb.kinds[i];
-      AddControlUiElement(out, kButton, "debug-toolbar/" + std::string(DebugToolbarButtonId(button)), tb.buttons[i],
-                          std::string(DebugToolbarButtonTooltip(button, stopped)));
-      const bool step = button != DebugToolbarButton::ContinuePause && button != DebugToolbarButton::Restart &&
-                        button != DebugToolbarButton::Stop;
-      out.back().enabled = !step || stopped;
-    }
+  const DebugToolbarLayout tb = PlaceDebugToolbar(layout).Shown();
+  const bool stopped = IsDebugSessionStopped();
+  for (std::size_t i = 0; i < tb.button_count; ++i) {
+    const DebugToolbarButton button = tb.kinds[i];
+    AddControlUiElement(out, kButton, "debug-toolbar/" + std::string(DebugToolbarButtonId(button)), tb.buttons[i],
+                        std::string(DebugToolbarButtonTooltip(button, stopped)));
+    const bool step = button != DebugToolbarButton::ContinuePause && button != DebugToolbarButton::Restart &&
+                      button != DebugToolbarButton::Stop;
+    out.back().enabled = !step || stopped;
   }
   if (!ps.debug_pane.visible || !UiRectHasArea(layout.right_pane)) {
     return;

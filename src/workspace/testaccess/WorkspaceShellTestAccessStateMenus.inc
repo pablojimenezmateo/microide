@@ -1132,6 +1132,18 @@
   static void SetDebugPaneSectionCollapsed(WorkspaceShell& shell, DebugPaneMode section, bool collapsed) {
     shell.context_.current_project_state.debug_pane.collapsed[DebugPaneSectionIndex(section)] = collapsed;
   }
+  static DebugToolbarPlacement PlaceDebugToolbar(WorkspaceShell& shell) {
+    const auto layout = shell.CurrentWorkspaceLayout();
+    return layout.has_value() ? shell.PlaceDebugToolbar(*layout) : DebugToolbarPlacement{};
+  }
+  static bool FloatingDebugToolbarPainted(const WorkspaceShell& shell) { return shell.frame_state_.debug_toolbar.visible; }
+  static bool PaneHeaderDebugToolbarPainted(const WorkspaceShell& shell) {
+    return shell.frame_state_.debug_pane.toolbar.visible;
+  }
+  static std::string DebugPaneStatusLine(const WorkspaceShell& shell) {
+    const DebugPaneStatusPaint& status = shell.frame_state_.debug_pane.status;
+    return JoinHintSegments({status.state, status.reason, status.location});
+  }
   static DebugPaneSectionsLayout DebugPaneSections(WorkspaceShell& shell) {
     const auto layout = shell.CurrentWorkspaceLayout();
     return layout.has_value() ? shell.DebugPaneSections(*layout) : DebugPaneSectionsLayout{};

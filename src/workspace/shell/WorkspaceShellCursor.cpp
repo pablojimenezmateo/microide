@@ -583,6 +583,9 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverPanels(f
                                                                                const WorkspaceLayout& layout) const {
   if (context_.current_project_state.debug_pane.visible && layout.right_pane.w > 0.0f &&
       Contains(layout.right_pane, x, y)) {
+    if (PlaceDebugToolbar(layout).pane_header.toolbar.ButtonAt(x, y).has_value()) {
+      return CursorKind::Pointer;
+    }
     const DebugPaneSectionsLayout sections = DebugPaneSections(layout);
     if (sections.HeaderAt(x, y).has_value()) {
       return CursorKind::Pointer;
@@ -741,17 +744,8 @@ WorkspaceShell::CursorKind WorkspaceShell::CursorKindOverEditorArea(float x, flo
     }
   }
 
-  if (DebugToolbarVisible()) {
-    const DebugToolbarLayout toolbar = ComputeDebugToolbarLayout(
-        ActiveTabSurface(layout), DebugToolbarAvoidBelowY(layout), debug_service_.SupportsStepBack());
-    if (Contains(toolbar.widget, x, y)) {
-      for (std::size_t i = 0; i < toolbar.button_count; ++i) {
-        if (Contains(toolbar.buttons[i], x, y)) {
-          return CursorKind::Pointer;
-        }
-      }
-      return CursorKind::Default;
-    }
+  if (const DebugToolbarLayout toolbar = PlaceDebugToolbar(layout).floating; Contains(toolbar.widget, x, y)) {
+    return toolbar.ButtonAt(x, y).has_value() ? CursorKind::Pointer : CursorKind::Default;
   }
 
   if (!Contains(layout.editor_surface, x, y)) {
@@ -1080,9 +1074,7 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverOverlayAndWidge
     if (BottomPanelVisible() && terminal_find_service_.visible()) {
       probe_find_widget(ComputeTerminalFindWidgetLayout(ActiveTerminalBodyRect(layout), layout));
     }
-    if (DebugToolbarVisible()) {
-      const DebugToolbarLayout tb = ComputeDebugToolbarLayout(
-          ActiveTabSurface(layout), DebugToolbarAvoidBelowY(layout), debug_service_.SupportsStepBack());
+    if (const DebugToolbarLayout tb = PlaceDebugToolbar(layout).Shown(); tb.button_count > 0) {
       probe(tb.widget, std::span<const SDL_FRect>(tb.buttons.data(), tb.button_count));
     }
     if (floating.has_value()) {

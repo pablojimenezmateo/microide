@@ -1383,9 +1383,9 @@ FindWidgetLayout ComputeFindWidgetLayout(const SDL_FRect& editor_area,
   return layout;
 }
 
-DebugToolbarLayout ComputeDebugToolbarLayout(const SDL_FRect& editor_area,
-                                             std::optional<float> avoid_below_y,
-                                             bool include_reverse) {
+namespace {
+
+DebugToolbarLayout DebugToolbarButtons(bool include_reverse) {
   DebugToolbarLayout layout;
   layout.kinds[layout.button_count++] = DebugToolbarButton::ContinuePause;
   layout.kinds[layout.button_count++] = DebugToolbarButton::StepOver;
@@ -1397,6 +1397,24 @@ DebugToolbarLayout ComputeDebugToolbarLayout(const SDL_FRect& editor_area,
   }
   layout.kinds[layout.button_count++] = DebugToolbarButton::Restart;
   layout.kinds[layout.button_count++] = DebugToolbarButton::Stop;
+  return layout;
+}
+
+}
+
+std::optional<std::size_t> DebugToolbarLayout::ButtonAt(float x, float y) const {
+  for (std::size_t i = 0; i < button_count; ++i) {
+    if (Contains(buttons[i], x, y)) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+DebugToolbarLayout ComputeDebugToolbarLayout(const SDL_FRect& editor_area,
+                                             std::optional<float> avoid_below_y,
+                                             bool include_reverse) {
+  DebugToolbarLayout layout = DebugToolbarButtons(include_reverse);
 
   const auto count = static_cast<float>(layout.button_count);
   const float width = 2.0f * kDebugToolbarPad + count * kDebugToolbarButton +
@@ -1418,6 +1436,39 @@ DebugToolbarLayout ComputeDebugToolbarLayout(const SDL_FRect& editor_area,
     bx += kDebugToolbarButton + kDebugToolbarButtonGap;
   }
   return layout;
+}
+
+DebugPaneHeaderLayout ComputeDebugPaneHeaderLayout(const SDL_FRect& pane, bool include_reverse) {
+  DebugPaneHeaderLayout header;
+  const float pitch = kDebugToolbarButton + kDebugToolbarButtonGap;
+  const auto per_row = static_cast<std::size_t>((pane.w - 2.0f * kDebugToolbarPad + kDebugToolbarButtonGap) / pitch);
+  if (pane.w <= 0.0f || pane.h <= 0.0f || per_row == 0) {
+    return header;
+  }
+  const DebugToolbarLayout buttons = DebugToolbarButtons(include_reverse);
+  const std::size_t wanted_rows = (buttons.button_count + per_row - 1) / per_row;
+  const auto rows_that_fit = static_cast<std::size_t>(
+      std::max(0.0f, (pane.h - 2.0f * kDebugToolbarPad + kDebugToolbarButtonGap) / pitch));
+  const std::size_t rows = std::min(wanted_rows, rows_that_fit);
+  if (rows == 0) {
+    return header;
+  }
+  header.toolbar.widget =
+      MakeRect(pane.x, pane.y, pane.w, 2.0f * kDebugToolbarPad + static_cast<float>(rows) * pitch - kDebugToolbarButtonGap);
+  header.toolbar.button_count = std::min(buttons.button_count, rows * per_row);
+  for (std::size_t i = 0; i < header.toolbar.button_count; ++i) {
+    header.toolbar.kinds[i] = buttons.kinds[i];
+    header.toolbar.buttons[i] =
+        MakeRect(pane.x + kDebugToolbarPad + static_cast<float>(i % per_row) * pitch,
+                 pane.y + kDebugToolbarPad + static_cast<float>(i / per_row) * pitch, kDebugToolbarButton,
+                 kDebugToolbarButton);
+  }
+  const float status_y = header.toolbar.widget.y + header.toolbar.widget.h;
+  if (status_y + ui::kControlHeight <= pane.y + pane.h) {
+    header.status = MakeRect(pane.x, status_y, pane.w, ui::kControlHeight);
+  }
+  header.rect = MakeRect(pane.x, pane.y, pane.w, header.toolbar.widget.h + header.status.h);
+  return header;
 }
 
 bool operator==(const WorkspaceLayout& lhs, const WorkspaceLayout& rhs) noexcept {
