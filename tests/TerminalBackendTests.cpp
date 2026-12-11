@@ -10,6 +10,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -256,8 +257,11 @@ void TestTerminalBackendReportsOutputItHasNotDelivered() {
     cv.wait(lock, [&] { return released; });
     output.append(bytes);
   };
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path printed = temp_dir.path() / "printed-second";
   const auto result = backend->Start(
-      TerminalStartRequest{.command = "printf first; sleep 0.3; printf second; sleep 30",
+      TerminalStartRequest{.command = "printf first; sleep 0.3; printf second; : > '" + printed.string() +
+                                      "'; sleep 30",
                            .rows = 24,
                            .columns = 80},
       std::move(callbacks));
@@ -270,7 +274,8 @@ void TestTerminalBackendReportsOutputItHasNotDelivered() {
            "the first output reaches on_output");
   }
   Expect(backend->HasUnreadOutput(), "output being delivered is not yet delivered");
-  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  Expect(WaitUntil([&] { return std::filesystem::exists(printed); }, std::chrono::seconds(10)),
+         "the program prints its second output while the first is held in on_output");
   Expect(backend->HasUnreadOutput(), "nor is output still in the pty");
   {
     std::lock_guard<std::mutex> lock(mutex);
