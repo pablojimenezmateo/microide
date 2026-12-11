@@ -181,7 +181,7 @@ need (`git`, `titles`, `tree_rows`, `search_rows`, `search_hit_names`,
   which buffer line each visible row shows, text x, char width, line height, the
   gutter and fold-marker x -- so `App.click_text(line, column)` lands exactly) and
   the action receipt `actions`. The debug toolbar's buttons
-  (`button:debug-toolbar/step-into`), the debug pane's mode tabs (`debug-tab:watch`)
+  (`button:debug-toolbar/step-into`), the debug pane's section headers (`debug-section:watch`)
   and its visible rows (`debug-row:callstack/1`, labelled as painted) are named too.
 - **`output`** (`App.output(channel)`) -- an output channel's lines: references,
   call hierarchy, workspace symbols, the debug console, the logs.

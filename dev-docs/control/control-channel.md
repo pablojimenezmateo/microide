@@ -306,7 +306,7 @@ selected?}` in layout units -- the coordinates the app's mouse paths test, which
 | `settings-category:<label>` | a Settings category in the left rail |
 | `button:debug-toolbar/<id>` | the floating debug toolbar's `continue`, `step-over`, `step-into`, `step-out`, `reverse-continue`, `step-back`, `restart`, `stop` (tooltip as `label`; `enabled` false for a step while the program runs) |
 | `notification:<index>` | a toast, by its index in the `notifications` query, its message as `label` (`active` = the keyboard is on it); a click dismisses it |
-| `debug-tab:<mode>` | the debug pane's mode tabs: `variables`, `breakpoints`, `watch`, `callstack` (`active` = shown) |
+| `debug-section:<mode>` | the debug pane's stacked section headers, top to bottom: `callstack`, `variables`, `watch`, `breakpoints` (`active` = expanded; a click toggles it). The label is the section's name, and for `variables` the selected frame after ` · ` |
 | `debug-row:<mode>/<index>` | a visible debug pane row, `<index>` into that mode's rows, with its painted text as `label` (`name = value : type` for variables and watches, `function  file:line` for frames); `selected` marks the focused frame or selected row |
 
 `menu.lastRun` is the receipt for a menu row: the `<menu>/<label>` locator (the

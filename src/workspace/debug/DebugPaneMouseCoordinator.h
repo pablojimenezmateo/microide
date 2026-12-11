@@ -6,6 +6,7 @@
 
 #include "editor/TextViewport.h"
 #include "workspace/debug/DebugPaneRegistry.h"
+#include "workspace/debug/DebugPaneSections.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceProjectState.h"
@@ -16,12 +17,10 @@ namespace microide::workspace {
 class DebugPaneMouseCoordinator {
  public:
   struct Operations {
-    std::function<WorkspaceShell::LogSurfaceLayout(const WorkspaceLayout&, std::size_t)>
+    std::function<DebugPaneSectionsLayout(const WorkspaceLayout&)> debug_pane_sections;
+    std::function<WorkspaceShell::LogSurfaceLayout(const WorkspaceLayout&, DebugPaneMode)>
         compute_debug_pane_list_layout;
-    std::function<DebugPaneModeRowLayout(const SDL_FRect&)> debug_pane_mode_row;
-    std::function<std::size_t()> debug_pane_active_row_count;
-    std::function<void(int, std::size_t, int)> set_debug_pane_scroll_row;
-    std::function<void(DebugPaneMode)> show_debug_pane_mode;
+    std::function<void(DebugPaneMode)> toggle_debug_pane_section;
     std::function<void(const std::filesystem::path&)> open_file;
     std::function<editor::TextViewport*()> active_editor_viewport;
     std::function<void(int)> on_debug_frame_focus_changed;
@@ -52,9 +51,10 @@ class DebugPaneMouseCoordinator {
                              bool move_focus_to_editor);
 
  private:
-  bool HandleRowClick(const SDL_Event& event, const WorkspaceLayout& layout);
-  bool HandleRowContextMenu(const SDL_Event& event, const WorkspaceLayout& layout);
-  bool BeginScrollbarDrag(const SDL_Event& event, const WorkspaceLayout& layout);
+  bool HandleRowClick(const SDL_Event& event, const WorkspaceLayout& layout, DebugPaneMode section);
+  bool HandleRowContextMenu(const SDL_Event& event, const WorkspaceLayout& layout, DebugPaneMode section);
+  bool BeginScrollbarDrag(const SDL_Event& event, const WorkspaceLayout& layout, DebugPaneMode section);
+  void ScrollSection(DebugPaneMode section, const WorkspaceShell::LogSurfaceLayout& panel_layout, int scroll_row);
 
   ProjectWorkspaceState& state_;
   InteractionState& interaction_state_;

@@ -127,6 +127,10 @@ enum class DebugPaneMode {
   Breakpoints,
 };
 
+inline constexpr std::size_t kDebugPaneSectionCount = 4;
+constexpr std::size_t DebugPaneSectionIndex(DebugPaneMode section) { return static_cast<std::size_t>(section); }
+constexpr DebugPaneMode DebugPaneSectionAt(std::size_t index) { return static_cast<DebugPaneMode>(index); }
+
 enum class BufferSearchField {
   Search,
   Replace,
@@ -447,12 +451,39 @@ struct DebugPaneState {
   bool visible = false;
   float width = 288.0f;
   DebugPaneMode mode = DebugPaneMode::Variables;
-  int call_stack_scroll_row = 0;
-  int variables_scroll_row = 0;
-  int watch_scroll_row = 0;
-  int breakpoints_scroll_row = 0;
+  std::array<int, kDebugPaneSectionCount> scroll_rows{};
+  std::array<bool, kDebugPaneSectionCount> collapsed{false, false, true, true};
   int breakpoints_selected_row = 0;
+
+  int ScrollRow(DebugPaneMode section) const { return scroll_rows[DebugPaneSectionIndex(section)]; }
+  bool Collapsed(DebugPaneMode section) const { return collapsed[DebugPaneSectionIndex(section)]; }
 };
+
+constexpr std::uint8_t DebugPaneCollapsedSectionBits(const DebugPaneState& pane) {
+  std::uint8_t bits = 0;
+  for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+    bits = static_cast<std::uint8_t>(bits | (pane.collapsed[i] ? 1u << i : 0u));
+  }
+  return bits;
+}
+
+constexpr void SetDebugPaneCollapsedSectionBits(DebugPaneState& pane, std::uint8_t bits) {
+  for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+    pane.collapsed[i] = (bits & (1u << i)) != 0;
+  }
+}
+
+constexpr DebugPaneMode DebugPaneFocusableSection(const DebugPaneState& pane, DebugPaneMode preferred) {
+  if (!pane.Collapsed(preferred)) {
+    return preferred;
+  }
+  for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+    if (!pane.collapsed[i]) {
+      return DebugPaneSectionAt(i);
+    }
+  }
+  return preferred;
+}
 
 struct LspUiState {
   int request_in_flight_count = 0;

@@ -805,12 +805,10 @@ def flow_debug_keys(app: q.App) -> None:
     step(app, "breakpoints pane", 0.5)
     rows = app.elements("debug-row", prefix="debug-row:breakpoints/")
     app.expect(bool(rows), "the Breakpoints pane lists the breakpoint")
-    tab = next(iter(app.elements("debug-tab", prefix="debug-tab:breakpoints")), None)
-    if rows and tab:
-        # A click on a row goes to the breakpoint's line (focusing the editor), so
-        # take the pane by its tab and walk to the row with the keyboard.
-        app.click(*app.center(tab))
-        step(app, "focus the Breakpoints pane", 0.3)
+    if rows:
+        # A click on a row goes to the breakpoint's line (focusing the editor), and a
+        # click on the open section's header would collapse it: the command above
+        # already gave the section the keyboard, so walk to the row with it.
         # A live session lists its exception filters above the breakpoints.
         for _ in range(12):
             selected = next((e for e in app.elements("debug-row", prefix="debug-row:breakpoints/")

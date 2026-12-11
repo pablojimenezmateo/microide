@@ -20,7 +20,7 @@ from flows_common import dismiss, open_file, step, write
 # Element kinds a click acts on, held to the hand cursor.
 POINTER_KINDS = frozenset({
     "menu", "menu-item", "project-tab", "tab", "sidebar-view", "panel-tab", "button",
-    "overlay-row", "settings-category", "debug-tab", "notification", "status", "row",
+    "overlay-row", "settings-category", "debug-section", "notification", "status", "row",
     "setting", "debug-row",
 })
 # Text inputs, held to the I-beam.

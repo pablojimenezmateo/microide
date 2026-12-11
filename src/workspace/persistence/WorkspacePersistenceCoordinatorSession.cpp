@@ -350,6 +350,8 @@ bool PersistenceCoordinator::RestoreSessionState() {
   persisted_session.right_pane_width = CurrentProjectState().debug_pane.width;
   persisted_session.right_pane_mode =
       static_cast<std::uint8_t>(CurrentProjectState().debug_pane.mode);
+  persisted_session.right_pane_collapsed_sections =
+      DebugPaneCollapsedSectionBits(CurrentProjectState().debug_pane);
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::RestoreSessionState::ParseSessionFile");
     if (!operations_.persistence_service->LoadProjectSession(session_path, &persisted_session)) {
@@ -543,6 +545,10 @@ void PersistenceCoordinator::RestoreSessionLayout(
                                   static_cast<std::uint8_t>(DebugPaneMode::Breakpoints)
                               ? static_cast<DebugPaneMode>(persisted_session.right_pane_mode)
                               : DebugPaneMode::CallStack;
+  if (persisted_session.right_pane_collapsed_sections.has_value()) {
+    SetDebugPaneCollapsedSectionBits(state.debug_pane, *persisted_session.right_pane_collapsed_sections);
+  }
+  state.debug_pane.mode = DebugPaneFocusableSection(state.debug_pane, state.debug_pane.mode);
   const bool debugger_enabled =
       operations_.debugger_enabled && operations_.debugger_enabled();
   state.debug_pane.visible = persisted_session.right_pane_visible && debugger_enabled;
@@ -592,6 +598,7 @@ void PersistenceCoordinator::SaveSessionState() {
   persisted_session.right_pane_visible = state.debug_pane.visible;
   persisted_session.right_pane_width = state.debug_pane.width;
   persisted_session.right_pane_mode = static_cast<std::uint8_t>(state.debug_pane.mode);
+  persisted_session.right_pane_collapsed_sections = DebugPaneCollapsedSectionBits(state.debug_pane);
 
   persisted_session.expanded_tree_paths = state.directory_tree.ExpandedRelativePaths();
   persisted_session.collapsed_tree_paths = state.directory_tree.ManuallyCollapsedRelativePaths();

@@ -1,6 +1,7 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <string_view>
 #include <vector>
@@ -8,7 +9,10 @@
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
 #include "util/PerformanceTrace.h"
+#include "workspace/UiMetrics.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/debug/DebugPaneRegistry.h"
+#include "workspace/debug/DebugPaneSections.h"
 #include "workspace/render/DebugPanePaint.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 
@@ -40,15 +44,21 @@ SDL_Color ValueKindColor(const render::Theme& theme, DebugValueKind kind) {
 
 class DebugPaneRowLayout {
  public:
-  DebugPaneRowLayout(PreparedFrameState::DebugPaneBodyPaint& body, const DebugPaneInputs& inputs)
-      : body_(body), in_(inputs), theme_(*inputs.theme), text_(*inputs.text_renderer) {}
+  DebugPaneRowLayout(PreparedFrameState::DebugPaneBodyPaint& body, const DebugPaneInputs& inputs,
+                     DebugPaneMode section)
+      : body_(body),
+        pane_(inputs),
+        in_(inputs.sections[DebugPaneSectionIndex(section)]),
+        edit_slot_(static_cast<int>(DebugPaneSectionIndex(section))),
+        theme_(*inputs.theme),
+        text_(*inputs.text_renderer) {}
 
   PreparedFrameState::DebugPaneRowPaint& Row(int row, bool lit, bool hoverable = true) {
     PreparedFrameState::DebugPaneRowPaint& painted = body_.rows.emplace_back();
-    painted.band = MakeRect(in_.content.x, DebugPaneRowBandTop(in_.text_y, in_.line_height, row), in_.content.w,
-                            in_.line_height);
+    painted.band = MakeRect(in_.content.x, DebugPaneRowBandTop(in_.text_y, pane_.line_height, row), in_.content.w,
+                            pane_.line_height);
     painted.text_y = painted.band.y;
-    painted.highlighted = lit || (hoverable && in_.pointer_over(painted.band));
+    painted.highlighted = lit || (hoverable && pane_.pointer_over(painted.band));
     return painted;
   }
   static void Run(PreparedFrameState::DebugPaneRowPaint& row, float x, float width, SDL_Color color,
@@ -188,8 +198,8 @@ class DebugPaneRowLayout {
     if (value_w <= 4.0f) {
       return;
     }
-    row.editing = true;
-    PreparedFrameState::DebugEditPaint& edit = body_.edit;
+    row.edit_slot = edit_slot_;
+    PreparedFrameState::DebugEditPaint& edit = body_.edits[static_cast<std::size_t>(edit_slot_)];
     edit.field = MakeRect(value_x - 2.0f, row.band.y, value_w, row.band.h);
     edit.text_x = value_x + 2.0f;
     const SingleLineViewMetrics metrics =
@@ -205,13 +215,15 @@ class DebugPaneRowLayout {
         edit.selection = MakeRect(sel_x, row.band.y, sel_w, row.band.h);
       }
     }
-    edit.caret = in_.edit_caret_shown
+    edit.caret = pane_.edit_caret_shown
                      ? MakeRect(edit.text_x + metrics.cursor_x, row.band.y, 1.5f, std::min(text_.LineHeight(), row.band.h))
                      : SDL_FRect{};
   }
 
   PreparedFrameState::DebugPaneBodyPaint& body_;
-  const DebugPaneInputs& in_;
+  const DebugPaneInputs& pane_;
+  const DebugPaneSectionInputs& in_;
+  int edit_slot_ = -1;
   const render::Theme& theme_;
   const render::TextRenderer& text_;
 };
@@ -259,15 +271,88 @@ void DrawDisclosure(SDL_Renderer* renderer, float x, float band_y, float line_he
   }
 }
 
+std::string_view SectionHint(DebugPaneMode section) {
+  switch (section) {
+    case DebugPaneMode::CallStack:
+      return "Not paused — start a debug session and hit a breakpoint.";
+    case DebugPaneMode::Variables:
+      return "No variables — start a debug session and pause to inspect scope.";
+    case DebugPaneMode::Watch:
+      return "No watch expressions — click or press Insert to add one.";
+    case DebugPaneMode::Breakpoints:
+      return "No breakpoints — click the editor gutter to add one.";
+  }
+  return {};
+}
+
+void LayOutSectionRows(DebugPaneRowLayout& layout, const DebugPaneSurfaceViewModel& pane, DebugPaneMode section,
+                       std::size_t entry, int row) {
+  switch (section) {
+    case DebugPaneMode::CallStack:
+      layout.CallStackRow(*pane.execution, entry, row);
+      break;
+    case DebugPaneMode::Variables:
+      layout.ValueTreeRow(*pane.variables, entry, row);
+      break;
+    case DebugPaneMode::Watch:
+      layout.ValueTreeRow(*pane.watch, entry, row);
+      break;
+    case DebugPaneMode::Breakpoints:
+      layout.BreakpointRow(*pane.breakpoints, entry, row, pane.breakpoints_selected_row);
+      break;
+  }
+}
+
+constexpr float kSectionHeaderGlyphSlot = ui::kRowHeight - ui::kGapS;
+
+void PaintSectionHeader(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text_renderer,
+                        const DebugSectionHeaderPaint& header) {
+  const SDL_Color background = header.hovered ? theme.row_highlight : theme.surface_raised;
+  FillRect(renderer, header.rect, background);
+  FillRect(renderer, MakeRect(header.rect.x, header.rect.y, header.rect.w, 1.0f), theme.border);
+  const float center_y = header.rect.y + header.rect.h * 0.5f;
+  float x = header.rect.x + ui::kGapM;
+  DrawChevron(renderer, x, center_y, !header.collapsed, theme.text_muted);
+  x += ui::kGapL + ui::kGapS;
+  const SDL_Color foreground = header.focused ? theme.text_primary : theme.text_secondary;
+  DrawModeGlyph(renderer, header.mode, MakeRect(x, header.rect.y, kSectionHeaderGlyphSlot, header.rect.h), foreground);
+  x += kSectionHeaderGlyphSlot + ui::kGapS;
+  const std::string_view count(header.count.data(), header.count_length);
+  const float count_width = count.empty() ? 0.0f : text_renderer.MeasureWidth(count) + ui::kGapL;
+  const float right = header.rect.x + header.rect.w - ui::kGapL;
+  if (const float label_width = right - count_width - x; label_width > 0.0f) {
+    DrawVCenteredTextOn(text_renderer, renderer, MakeRect(x, header.rect.y, label_width, header.rect.h), 0.0f,
+                        foreground, background, text_renderer.TruncateToWidthEphemeralView(header.label, label_width));
+    const float detail_x = x + text_renderer.MeasureWidth(header.label);
+    const float separator_width = text_renderer.MeasureWidth(kFactSeparator);
+    if (const float detail_width = right - count_width - detail_x - separator_width;
+        !header.detail.empty() && detail_width > 0.0f) {
+      DrawVCenteredTextOn(text_renderer, renderer, MakeRect(detail_x, header.rect.y, separator_width, header.rect.h),
+                          0.0f, theme.text_muted, background, kFactSeparator);
+      DrawVCenteredTextOn(text_renderer, renderer,
+                          MakeRect(detail_x + separator_width, header.rect.y, detail_width, header.rect.h), 0.0f,
+                          theme.text_muted, background,
+                          text_renderer.TruncateToWidthEphemeralView(header.detail, detail_width));
+    }
+  }
+  if (!count.empty() && right - count_width > x) {
+    DrawVCenteredTextOn(text_renderer, renderer,
+                        MakeRect(right - count_width + ui::kGapL, header.rect.y, count_width, header.rect.h), 0.0f,
+                        theme.text_muted, background, count);
+  }
+}
+
 }
 
 void PrepareDebugPaneFrame(PreparedFrameState& frame, const DebugPaneInputs& inputs) {
   PreparedFrameState::DebugPaneBodyPaint& body = frame.debug_pane;
   body.visible = false;
-  body.tabs.clear();
+  body.headers.clear();
   body.rows.clear();
-  body.hint = TerminalHintPaint{};
-  body.scrollbar.reset();
+  body.hints.fill(TerminalHintPaint{});
+  for (std::optional<PanelScrollbarPaint>& scrollbar : body.scrollbars) {
+    scrollbar.reset();
+  }
   std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::DebugPane);
   if (inputs.visible) {
     const DebugPaneSurfaceViewModel& pane = *inputs.pane;
@@ -289,60 +374,63 @@ void PrepareDebugPaneFrame(PreparedFrameState& frame, const DebugPaneInputs& inp
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect), .fingerprint = fingerprint});
     };
-    for (int i = 0; i < inputs.mode_row.tab_count; ++i) {
-      const DebugPaneModeTab& tab = inputs.mode_row.tabs[static_cast<std::size_t>(i)];
-      const DebugModeTabPaint& painted = body.tabs.emplace_back(DebugModeTabPaint{
-          .rect = tab.rect,
-          .mode = tab.mode,
-          .label = inputs.mode_row.icon_only ? std::string_view{} : tab.label,
-          .hovered = inputs.pointer_over(tab.rect),
-          .active = tab.mode == pane.mode,
+    for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+      const DebugPaneSectionInputs& section = inputs.sections[i];
+      const DebugPaneMode mode = DebugPaneSectionAt(i);
+      const DebugPaneSurfaceSpec* spec = FindDebugPaneSurface(mode);
+      DebugSectionHeaderPaint& header = body.headers.emplace_back(DebugSectionHeaderPaint{
+          .rect = section.header,
+          .mode = mode,
+          .label = spec != nullptr ? spec->label : std::string_view{},
+          .detail = DebugPaneSectionDetail(*pane.execution, mode),
+          .hovered = inputs.pointer_over(section.header),
+          .focused = pane.focus == FocusTarget::DebugPane && pane.mode == mode,
+          .collapsed = section.collapsed,
       });
-      unit(painted.rect, FingerprintOf(painted, style));
-    }
-    DebugPaneRowLayout layout(body, inputs);
-    for (int row = 0; row < inputs.visible_rows; ++row) {
-      const int index = inputs.first_row + row;
-      if (index < 0 || static_cast<std::size_t>(index) >= inputs.line_count) {
-        break;
+      if (section.collapsed) {
+        const std::to_chars_result written =
+            std::to_chars(header.count.data(), header.count.data() + header.count.size(), section.item_count);
+        header.count_length =
+            written.ec == std::errc{} ? static_cast<std::uint8_t>(written.ptr - header.count.data()) : std::uint8_t{0};
       }
-      const auto entry = static_cast<std::size_t>(index);
-      if (pane.execution != nullptr) {
-        layout.CallStackRow(*pane.execution, entry, row);
-      } else if (pane.variables != nullptr) {
-        layout.ValueTreeRow(*pane.variables, entry, row);
-      } else if (pane.watch != nullptr) {
-        layout.ValueTreeRow(*pane.watch, entry, row);
-      } else if (pane.breakpoints != nullptr) {
-        layout.BreakpointRow(*pane.breakpoints, entry, row, pane.breakpoints_selected_row);
+      unit(header.rect, FingerprintOf(header, style));
+    }
+    for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+      const DebugPaneSectionInputs& section = inputs.sections[i];
+      if (!section.collapsed && section.line_count == 0) {
+        body.hints[i] = TerminalHintPaint{
+            .rect = MakeRect(section.text_x, section.content.y, section.text_width, section.content.h),
+            .text = SectionHint(DebugPaneSectionAt(i))};
+      }
+      unit(body.hints[i].rect, FingerprintOf(body.hints[i], style));
+    }
+    for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+      const DebugPaneSectionInputs& section = inputs.sections[i];
+      if (!section.collapsed && section.scrollbar.has_value()) {
+        body.scrollbars[i] = PanelScrollbarPaint{
+            .track = section.scrollbar->track, .thumb = section.scrollbar->thumb, .active = section.scrollbar_active};
+        unit(body.scrollbars[i]->track, FingerprintOf(*body.scrollbars[i], style));
+      } else {
+        unit(SDL_FRect{}, 0);
+      }
+    }
+    for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+      const DebugPaneSectionInputs& section = inputs.sections[i];
+      if (section.collapsed) {
+        continue;
+      }
+      DebugPaneRowLayout layout(body, inputs, DebugPaneSectionAt(i));
+      for (int row = 0; row < section.visible_rows; ++row) {
+        const int index = section.first_row + row;
+        if (index < 0 || static_cast<std::size_t>(index) >= section.line_count) {
+          break;
+        }
+        LayOutSectionRows(layout, pane, DebugPaneSectionAt(i), static_cast<std::size_t>(index), row);
       }
     }
     for (const PreparedFrameState::DebugPaneRowPaint& row : body.rows) {
-      unit(row.band, FingerprintOf(row, body.edit, style));
-    }
-    std::string_view hint;
-    if (pane.watch != nullptr && pane.watch->Rows().empty()) {
-      hint = "No watch expressions — click or press Insert to add one.";
-    } else if (pane.breakpoints != nullptr && pane.breakpoints->RowCount() == 0) {
-      hint = "No breakpoints — click the editor gutter to add one.";
-    } else if (pane.variables != nullptr && inputs.line_count == 0) {
-      hint = "No variables — start a debug session and pause to inspect scope.";
-    } else if (pane.execution != nullptr && inputs.line_count == 0) {
-      hint = "Not paused — start a debug session and hit a breakpoint.";
-    }
-    if (!hint.empty()) {
-      body.hint = TerminalHintPaint{
-          .rect = MakeRect(inputs.text_x, inputs.text_y, inputs.text_width,
-                           std::max(0.0f, inputs.content.y + inputs.content.h - inputs.text_y)),
-          .text = hint};
-    }
-    unit(body.hint.rect, FingerprintOf(body.hint, style));
-    if (inputs.scrollbar.has_value()) {
-      body.scrollbar = PanelScrollbarPaint{
-          .track = inputs.scrollbar->track, .thumb = inputs.scrollbar->thumb, .active = inputs.scrollbar_active};
-      unit(body.scrollbar->track, FingerprintOf(*body.scrollbar, style));
-    } else {
-      unit(SDL_FRect{}, 0);
+      unit(row.band, FingerprintOf(row, row.edit_slot >= 0 ? &body.edits[static_cast<std::size_t>(row.edit_slot)] : nullptr,
+                                   style));
     }
   }
   frame.derived_damage.Commit(DerivedSurface::DebugPane, inputs.damage);
@@ -354,10 +442,9 @@ void PaintDebugPaneBody(SDL_Renderer* renderer, const PreparedFrameState& frame,
   if (!body.visible) {
     return;
   }
-  for (const DebugModeTabPaint& tab : body.tabs) {
-    const render::PaintElement element(renderer, tab.rect, "debug-mode-tab");
-    DrawModeTab(text_renderer, renderer, theme, tab.rect, tab.hovered, tab.active, tab.label,
-                [&](const SDL_FRect& icon, SDL_Color color) { DrawModeGlyph(renderer, tab.mode, icon, color); });
+  for (const DebugSectionHeaderPaint& header : body.headers) {
+    const render::PaintElement element(renderer, header.rect, "debug-section-header");
+    PaintSectionHeader(renderer, theme, text_renderer, header);
   }
   for (const PreparedFrameState::DebugPaneRowPaint& row : body.rows) {
     const render::PaintElement element(renderer, row.band, "debug-row");
@@ -372,8 +459,8 @@ void PaintDebugPaneBody(SDL_Renderer* renderer, const PreparedFrameState& frame,
       DrawTextOn(text_renderer, renderer, run.x, row.text_y, run.color, background,
                  text_renderer.TruncateToWidthEphemeralView(run.text, run.width));
     }
-    if (row.editing) {
-      const PreparedFrameState::DebugEditPaint& edit = body.edit;
+    if (row.edit_slot >= 0) {
+      const PreparedFrameState::DebugEditPaint& edit = body.edits[static_cast<std::size_t>(row.edit_slot)];
       DrawTextFieldFrame(renderer, theme, edit.field, true);
       if (edit.selection.w > 0.0f) {
         FillRect(renderer, edit.selection, theme.selection_fill);
@@ -384,14 +471,19 @@ void PaintDebugPaneBody(SDL_Renderer* renderer, const PreparedFrameState& frame,
       }
     }
   }
-  if (!body.hint.text.empty()) {
-    const render::PaintElement element(renderer, body.hint.rect, "debug-hint");
-    DrawWrappedPlaceholderIn(text_renderer, renderer, body.hint.rect, theme.text_muted, theme.surface_background,
-                             body.hint.text);
+  for (const TerminalHintPaint& hint : body.hints) {
+    if (hint.text.empty()) {
+      continue;
+    }
+    const render::PaintElement element(renderer, hint.rect, "debug-hint");
+    DrawWrappedPlaceholderIn(text_renderer, renderer, hint.rect, theme.text_muted, theme.surface_background, hint.text);
   }
-  if (body.scrollbar.has_value()) {
-    const render::PaintElement element(renderer, body.scrollbar->track, "debug-scrollbar");
-    DrawScrollbar(renderer, theme, body.scrollbar->track, body.scrollbar->thumb, body.scrollbar->active);
+  for (const std::optional<PanelScrollbarPaint>& scrollbar : body.scrollbars) {
+    if (!scrollbar.has_value()) {
+      continue;
+    }
+    const render::PaintElement element(renderer, scrollbar->track, "debug-scrollbar");
+    DrawScrollbar(renderer, theme, scrollbar->track, scrollbar->thumb, scrollbar->active);
   }
 }
 

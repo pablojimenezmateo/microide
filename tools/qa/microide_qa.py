@@ -1772,7 +1772,7 @@ class App:
     # field -- the channel is byte-transparent, and a binary file opened as text
     # legitimately puts raw bytes into a find query or a tab title.
     _CHROME_KINDS = ("menu", "menu-item", "status", "button", "setting", "settings-category",
-                     "debug-tab", "panel-tab", "sidebar-view")
+                     "debug-section", "panel-tab", "sidebar-view")
 
     def _check_chrome_utf8(self, ui: dict[str, Any]) -> None:
         if self._reported_bad_utf8:
@@ -3360,10 +3360,10 @@ class App:
 _SURFACE_OWNERS = (
     ("sidebar-view:", "sidebarRail"), ("button:sidebar/more", "sidebarRail"), ("button:sidebar/settings", "sidebarRail"),
     ("button:sidebar/", "sidebar"), ("button:search/", "sidebar"),
-    ("debug-tab:", "rightPane"), ("debug-row:", "rightPane"),
+    ("debug-section:", "rightPane"), ("debug-row:", "rightPane"),
     ("panel-tab:", "bottomPanel"), ("button:panel/", "bottomPanel"), ("button:close-panel-tab/", "bottomPanel"),
 )
-_OVERLAP_KINDS = {"button", "sidebar-view", "debug-tab", "panel-tab"}
+_OVERLAP_KINDS = {"button", "sidebar-view", "debug-section", "panel-tab"}
 _FLOATING_PREFIX = "button:notification/"
 # The keys that choose an open menu's highlighted row (App.activation_guard).
 _ACTIVATING_KEYS = {"Return", "KP_Enter", "Enter", "space"}

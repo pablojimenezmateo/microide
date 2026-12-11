@@ -221,6 +221,9 @@ bool EncodeProjectSessionRecord(const PersistedProjectSessionState& state,
                     [&](PrimitiveWriter& w) { return w.WriteF32(state.right_pane_width); }, out) ||
       !AppendRecord(ProjectSessionTag::RightPaneMode,
                     [&](PrimitiveWriter& w) { return w.WriteU8(state.right_pane_mode); }, out) ||
+      (state.right_pane_collapsed_sections.has_value() &&
+       !AppendRecord(ProjectSessionTag::RightPaneCollapsedSections,
+                     [&](PrimitiveWriter& w) { return w.WriteU8(*state.right_pane_collapsed_sections); }, out)) ||
       !AppendRecord(ProjectSessionTag::SelectedTreePath,
                     [&](PrimitiveWriter& w) { return w.WriteString(state.selected_tree_path); },
                     out) ||
@@ -325,6 +328,9 @@ bool DecodeProjectSessionRecord(std::span<const std::byte> input,
                    return reader.ReadF32(&state->right_pane_width) && reader.remaining() == 0;
                  case ProjectSessionTag::RightPaneMode:
                    return reader.ReadU8(&state->right_pane_mode) && reader.remaining() == 0;
+                 case ProjectSessionTag::RightPaneCollapsedSections:
+                   return reader.ReadU8(&state->right_pane_collapsed_sections.emplace()) &&
+                          reader.remaining() == 0;
                  case ProjectSessionTag::ExpandedTreePath: {
                    std::string value;
                    if (!reader.ReadString(&value) || reader.remaining() != 0) {

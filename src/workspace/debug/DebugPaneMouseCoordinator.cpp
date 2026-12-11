@@ -45,25 +45,27 @@ bool DebugPaneMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     return false;
   }
 
-  if (is_right) {
-    return HandleRowContextMenu(event, layout);
-  }
-
-  if (BeginScrollbarDrag(event, layout)) {
+  const float x = static_cast<float>(event.button.x);
+  const float y = static_cast<float>(event.button.y);
+  const DebugPaneSectionsLayout sections = operations_.debug_pane_sections(layout);
+  if (const std::optional<DebugPaneMode> header = sections.HeaderAt(x, y); header.has_value()) {
+    if (!is_right) {
+      util::InvokeIfSet(operations_.toggle_debug_pane_section, *header);
+    }
     return true;
   }
-
-  const DebugPaneModeRowLayout mode_row = operations_.debug_pane_mode_row(layout.right_pane);
-  for (int i = 0; i < mode_row.tab_count; ++i) {
-    const DebugPaneModeTab& tab = mode_row.tabs[static_cast<std::size_t>(i)];
-    if (Contains(tab.rect, static_cast<float>(event.button.x),
-                 static_cast<float>(event.button.y))) {
-      util::InvokeIfSet(operations_.show_debug_pane_mode, tab.mode);
-      return true;
-    }
+  const std::optional<DebugPaneMode> section = sections.BodyAt(x, y);
+  if (!section.has_value()) {
+    return false;
   }
-
-  return HandleRowClick(event, layout);
+  state_.debug_pane.mode = *section;
+  if (is_right) {
+    return HandleRowContextMenu(event, layout, *section);
+  }
+  if (BeginScrollbarDrag(event, layout, *section)) {
+    return true;
+  }
+  return HandleRowClick(event, layout, *section);
 }
 
 void DebugPaneMouseCoordinator::ActivateCallStackRow(std::size_t line_index,
@@ -135,17 +137,17 @@ void DebugPaneMouseCoordinator::ActivateBreakpointRow(std::size_t line_index, bo
   state_.surface.focus = move_focus_to_editor ? FocusTarget::Editor : FocusTarget::DebugPane;
 }
 
-bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event,
-                                               const WorkspaceLayout& layout) {
-  const DebugPaneMode mode = state_.debug_pane.mode;
+bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event, const WorkspaceLayout& layout,
+                                               DebugPaneMode mode) {
 
   if (mode == DebugPaneMode::CallStack) {
     DebugExecutionView& exec = state_.debug_execution;
     const std::size_t row_count = exec.PanelRowCount();
     if (row_count == 0) {
-      return false;
+      state_.surface.focus = FocusTarget::DebugPane;
+      return true;
     }
-    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, row_count);
+    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
     if (!Contains(panel_layout.content_rect, static_cast<float>(event.button.x),
                   static_cast<float>(event.button.y))) {
       return false;
@@ -165,9 +167,10 @@ bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event,
     DebugVariablesModel& model = state_.debug_variables;
     const std::vector<DebugVariableRowView>& rows = model.Rows();
     if (rows.empty()) {
-      return false;
+      state_.surface.focus = FocusTarget::DebugPane;
+      return true;
     }
-    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, rows.size());
+    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
     if (!Contains(panel_layout.content_rect, static_cast<float>(event.button.x),
                   static_cast<float>(event.button.y))) {
       return false;
@@ -191,8 +194,7 @@ bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event,
   if (mode == DebugPaneMode::Watch) {
     DebugWatchModel& model = state_.debug_watch;
     const std::vector<DebugVariableRowView>& rows = model.Rows();
-    const auto panel_layout =
-        operations_.compute_debug_pane_list_layout(layout, std::max<std::size_t>(rows.size(), 1));
+    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
     if (!Contains(panel_layout.content_rect, static_cast<float>(event.button.x),
                   static_cast<float>(event.button.y))) {
       return false;
@@ -220,9 +222,10 @@ bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event,
     const DebugBreakpointsModel& model = state_.debug_breakpoints_panel;
     const std::vector<DebugBreakpointRowView>& rows = model.Rows();
     if (rows.empty()) {
-      return false;
+      state_.surface.focus = FocusTarget::DebugPane;
+      return true;
     }
-    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, rows.size());
+    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
     if (!Contains(panel_layout.content_rect, static_cast<float>(event.button.x),
                   static_cast<float>(event.button.y))) {
       return false;
@@ -243,18 +246,17 @@ bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event,
   return false;
 }
 
-bool DebugPaneMouseCoordinator::HandleRowContextMenu(const SDL_Event& event,
-                                                     const WorkspaceLayout& layout) {
-  const DebugPaneMode mode = state_.debug_pane.mode;
+bool DebugPaneMouseCoordinator::HandleRowContextMenu(const SDL_Event& event, const WorkspaceLayout& layout,
+                                                     DebugPaneMode mode) {
   if (mode == DebugPaneMode::CallStack) {
     return true;
   }
 
-  const std::size_t row_count = operations_.debug_pane_active_row_count();
+  const std::size_t row_count = DebugPaneSectionRowCount(state_, mode);
   if (row_count == 0) {
     return true;
   }
-  const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, row_count);
+  const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
   const auto line_index =
       DebugPaneLineIndexAtPoint(panel_layout, static_cast<float>(event.button.x),
                                 static_cast<float>(event.button.y), row_count);
@@ -288,10 +290,16 @@ bool DebugPaneMouseCoordinator::HandleRowContextMenu(const SDL_Event& event,
   return true;
 }
 
-bool DebugPaneMouseCoordinator::BeginScrollbarDrag(const SDL_Event& event,
-                                                   const WorkspaceLayout& layout) {
-  const std::size_t line_count = operations_.debug_pane_active_row_count();
-  const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, line_count);
+void DebugPaneMouseCoordinator::ScrollSection(DebugPaneMode section,
+                                              const WorkspaceShell::LogSurfaceLayout& panel_layout,
+                                              int scroll_row) {
+  state_.debug_pane.scroll_rows[DebugPaneSectionIndex(section)] =
+      std::clamp(scroll_row, 0, panel_layout.scroll.max_vertical_scroll);
+}
+
+bool DebugPaneMouseCoordinator::BeginScrollbarDrag(const SDL_Event& event, const WorkspaceLayout& layout,
+                                                   DebugPaneMode section) {
+  const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, section);
   if (!panel_layout.scroll.vertical_scrollbar.has_value() ||
       !Contains(VerticalScrollbarHitRect(*panel_layout.scroll.vertical_scrollbar),
                 static_cast<float>(event.button.x), static_cast<float>(event.button.y))) {
@@ -302,12 +310,10 @@ bool DebugPaneMouseCoordinator::BeginScrollbarDrag(const SDL_Event& event,
   interaction_state_.drag_scrollbar_offset =
       ScrollbarGrabOffset(*panel_layout.scroll.vertical_scrollbar,
                           static_cast<float>(event.button.y), true);
-  operations_.set_debug_pane_scroll_row(
-      std::clamp(static_cast<int>(std::lround(ScrollUnitsForPointer(
-                     *panel_layout.scroll.vertical_scrollbar, static_cast<float>(event.button.y),
-                     interaction_state_.drag_scrollbar_offset))),
-                 0, panel_layout.scroll.max_vertical_scroll),
-      line_count, panel_layout.scroll.visible_rows);
+  ScrollSection(section, panel_layout,
+                static_cast<int>(std::lround(ScrollUnitsForPointer(*panel_layout.scroll.vertical_scrollbar,
+                                                                   static_cast<float>(event.button.y),
+                                                                   interaction_state_.drag_scrollbar_offset))));
   state_.surface.focus = FocusTarget::DebugPane;
   return true;
 }
@@ -318,19 +324,17 @@ bool DebugPaneMouseCoordinator::HandleDrag(const SDL_Event& event, const Workspa
     return false;
   }
 
-  const std::size_t line_count = operations_.debug_pane_active_row_count();
-  const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, line_count);
+  const DebugPaneMode section = state_.debug_pane.mode;
+  const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, section);
   if (!panel_layout.scroll.vertical_scrollbar.has_value()) {
     interaction_state_.drag_target = DragTarget::None;
     return false;
   }
 
-  operations_.set_debug_pane_scroll_row(
-      std::clamp(static_cast<int>(std::lround(ScrollUnitsForPointer(
-                     *panel_layout.scroll.vertical_scrollbar, static_cast<float>(event.motion.y),
-                     interaction_state_.drag_scrollbar_offset))),
-                 0, panel_layout.scroll.max_vertical_scroll),
-      line_count, panel_layout.scroll.visible_rows);
+  ScrollSection(section, panel_layout,
+                static_cast<int>(std::lround(ScrollUnitsForPointer(*panel_layout.scroll.vertical_scrollbar,
+                                                                   static_cast<float>(event.motion.y),
+                                                                   interaction_state_.drag_scrollbar_offset))));
   state_.surface.focus = FocusTarget::DebugPane;
   return true;
 }
@@ -342,12 +346,12 @@ bool DebugPaneMouseCoordinator::HandleWheel(const SDL_Event& event, const Worksp
                 static_cast<float>(event.wheel.mouse_y))) {
     return false;
   }
-  const std::size_t line_count = operations_.debug_pane_active_row_count();
-  const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, line_count);
-  operations_.set_debug_pane_scroll_row(
-      std::clamp(panel_layout.scroll.vertical_scroll - vertical_ticks * kWheelScrollRows, 0,
-                 panel_layout.scroll.max_vertical_scroll),
-      line_count, panel_layout.scroll.visible_rows);
+  const std::optional<DebugPaneMode> section = operations_.debug_pane_sections(layout).BodyAt(
+      static_cast<float>(event.wheel.mouse_x), static_cast<float>(event.wheel.mouse_y));
+  if (section.has_value()) {
+    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, *section);
+    ScrollSection(*section, panel_layout, panel_layout.scroll.vertical_scroll - vertical_ticks * kWheelScrollRows);
+  }
   return true;
 }
 

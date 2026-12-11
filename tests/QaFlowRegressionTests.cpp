@@ -2332,7 +2332,7 @@ void CollectControlOverlaps(const util::JsonValue& ui, const std::string& what,
   std::vector<std::pair<std::string, SDL_FRect>> controls;
   for (const util::JsonValue& entry : ui["elements"].AsArray()) {
     const std::string kind = entry["kind"].AsString();
-    if (kind != "button" && kind != "sidebar-view" && kind != "debug-tab" && kind != "panel-tab") {
+    if (kind != "button" && kind != "sidebar-view" && kind != "debug-section" && kind != "panel-tab") {
       continue;
     }
     const auto& r = entry["rect"].AsArray();
@@ -2424,7 +2424,7 @@ void TestEveryElementStaysInsideItsSurfaceAtEverySize() {
   const std::vector<std::pair<std::string, std::string>> owners = {
       {"sidebar-view:", "sidebarRail"}, {"button:sidebar/more", "sidebarRail"},
       {"button:sidebar/settings", "sidebarRail"}, {"row:", "sidebar"}, {"button:sidebar/", "sidebar"},
-      {"button:search/", "sidebar"}, {"field:search/", "sidebar"}, {"debug-tab:", "rightPane"},
+      {"button:search/", "sidebar"}, {"field:search/", "sidebar"}, {"debug-section:", "rightPane"},
       {"debug-row:", "rightPane"},   {"panel-tab:", "bottomPanel"}, {"button:panel/", "bottomPanel"},
       {"close-panel-tab", "bottomPanel"},
   };
@@ -5757,14 +5757,14 @@ void TestCtrlShiftTReopensClosedEditorsNewestFirst() {
          "with nothing left to reopen, Ctrl+Shift+T should say so");
 }
 
-void TestDebugPaneModeTabHoverRepaints() {
+void TestDebugPaneSectionHeaderHoverRepaints() {
   FlowFixture fixture("hover.txt", "plain\n");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting debug.enabled on"),
          "the debugger should enable");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "the debug pane should open");
   fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
   (void)fixture.shell.ConsumePendingRenderInvalidation();
-  for (const char* tab : {"debug-tab:callstack", "debug-tab:watch"}) {
+  for (const char* tab : {"debug-section:callstack", "debug-section:watch"}) {
     const std::optional<SDL_FRect> rect = fixture.ElementRect(tab);
     Expect(rect.has_value(), std::string("the debug pane should show ") + tab);
     if (!rect.has_value()) {
@@ -5774,6 +5774,39 @@ void TestDebugPaneModeTabHoverRepaints() {
                                                                         rect->y + rect->h / 2.0f)}),
                         std::string("the pointer moving onto ") + tab);
   }
+}
+
+void TestDebugPaneSectionHeadersToggleAndRepaint() {
+  FlowFixture fixture("sections.txt", "plain\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting debug.enabled on"),
+         "the debugger should enable");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "the debug pane should open");
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  const workspace::DebugPaneState& pane = TestAccess::CurrentProjectState(fixture.shell).debug_pane;
+  const auto click_header = [&](const char* name, const std::string& what) {
+    const std::optional<SDL_FRect> rect = fixture.ElementRect(name);
+    Expect(rect.has_value(), std::string("the debug pane should show ") + name);
+    if (rect.has_value()) {
+      fixture.ExpectFresh(fixture.Click(*rect), what);
+    }
+  };
+
+  Expect(pane.Collapsed(workspace::DebugPaneMode::Watch), "Watch starts collapsed");
+  click_header("debug-section:watch", "expanding Watch from its header");
+  Expect(!pane.Collapsed(workspace::DebugPaneMode::Watch) && pane.mode == workspace::DebugPaneMode::Watch &&
+             TestAccess::FocusIsDebugPane(fixture.shell),
+         "a click on a collapsed header expands the section and gives it the keyboard");
+  click_header("debug-section:callstack", "collapsing the call stack from its header");
+  Expect(pane.Collapsed(workspace::DebugPaneMode::CallStack) && pane.mode == workspace::DebugPaneMode::Watch,
+         "a click on an open header collapses it and leaves the focused section alone");
+  click_header("debug-section:watch", "collapsing Watch again");
+  Expect(pane.Collapsed(workspace::DebugPaneMode::Watch) && pane.mode == workspace::DebugPaneMode::Variables,
+         "collapsing the focused section hands the keyboard to the first one still open");
+  click_header("debug-section:variables", "collapsing the last open section");
+  click_header("debug-section:breakpoints", "expanding Breakpoints alone");
+  Expect(TestAccess::DebugPaneSections(fixture.shell).Of(workspace::DebugPaneMode::Breakpoints).body.h > 0.0f,
+         "a section open alone takes the pane");
 }
 
 void TestGitCommitButtonHoverRepaints() {
@@ -11573,7 +11606,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestEveryElementStaysInsideItsSurfaceAtEverySize);
   AddTest(tests, "QaFlowRegression/TallMenusStayInsideTheWindow", TestTallMenusStayInsideTheWindow);
   AddTest(tests, "QaFlowRegression/F1AndCtrlNumberFocusGroups", TestF1AndCtrlNumberFocusGroups);
-  AddTest(tests, "QaFlowRegression/DebugPaneModeTabHoverRepaints", TestDebugPaneModeTabHoverRepaints);
+  AddTest(tests, "QaFlowRegression/DebugPaneSectionHeaderHoverRepaints", TestDebugPaneSectionHeaderHoverRepaints);
+  AddTest(tests, "QaFlowRegression/DebugPaneSectionHeadersToggleAndRepaint", TestDebugPaneSectionHeadersToggleAndRepaint);
   AddTest(tests, "QaFlowRegression/AnEditThatAddsAFoldMarkerRepaintsTheGutter",
           TestAnEditThatAddsAFoldMarkerRepaintsTheGutter);
   AddTest(tests, "QaFlowRegression/GitCommitButtonHoverRepaints", TestGitCommitButtonHoverRepaints);

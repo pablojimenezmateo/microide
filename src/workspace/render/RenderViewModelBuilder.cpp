@@ -1199,35 +1199,16 @@ SidebarSurfaceViewModel RenderViewModelBuilder::BuildSidebarSurface() const {
 }
 
 DebugPaneSurfaceViewModel RenderViewModelBuilder::BuildDebugPaneSurface() const {
-  const DebugPaneState& pane = context_.current_project_state.debug_pane;
-  int scroll_row = 0;
-  switch (pane.mode) {
-    case DebugPaneMode::CallStack:
-      scroll_row = pane.call_stack_scroll_row;
-      break;
-    case DebugPaneMode::Variables:
-      scroll_row = pane.variables_scroll_row;
-      break;
-    case DebugPaneMode::Watch:
-      scroll_row = pane.watch_scroll_row;
-      break;
-    case DebugPaneMode::Breakpoints:
-      scroll_row = pane.breakpoints_scroll_row;
-      break;
-  }
-  const DebugPaneSurfaceSpec* spec = FindDebugPaneSurface(pane.mode);
   const ProjectWorkspaceState& state = context_.current_project_state;
+  const DebugPaneState& pane = state.debug_pane;
   return DebugPaneSurfaceViewModel{
       .visible = pane.visible,
       .mode = pane.mode,
-      .scroll_row = scroll_row,
-      .header_label = spec != nullptr ? spec->label : std::string_view{},
       .focus = state.surface.focus,
-      .execution = pane.mode == DebugPaneMode::CallStack ? &state.debug_execution : nullptr,
-      .variables = pane.mode == DebugPaneMode::Variables ? &state.debug_variables : nullptr,
-      .watch = pane.mode == DebugPaneMode::Watch ? &state.debug_watch : nullptr,
-      .breakpoints =
-          pane.mode == DebugPaneMode::Breakpoints ? &state.debug_breakpoints_panel : nullptr,
+      .execution = &state.debug_execution,
+      .variables = &state.debug_variables,
+      .watch = &state.debug_watch,
+      .breakpoints = &state.debug_breakpoints_panel,
       .breakpoints_selected_row = pane.breakpoints_selected_row,
   };
 }

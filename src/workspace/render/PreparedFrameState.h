@@ -81,12 +81,16 @@ struct DebugTextRun {
   SDL_Color color{};
   std::string_view text;
 };
-struct DebugModeTabPaint {
+struct DebugSectionHeaderPaint {
   SDL_FRect rect{};
   DebugPaneMode mode = DebugPaneMode::CallStack;
   std::string_view label;
+  std::string_view detail;
   bool hovered = false;
-  bool active = false;
+  bool focused = false;
+  bool collapsed = false;
+  std::array<char, 8> count{};
+  std::uint8_t count_length = 0;
 };
 
 using SidebarRowStatus = plugin::PluginHost::SidebarItem::Status;
@@ -691,7 +695,7 @@ struct PreparedFrameState {
     bool disclosure = false;
     bool expanded = false;
     float disclosure_x = 0.0f;
-    bool editing = false;
+    int edit_slot = -1;
   };
   struct DebugEditPaint {
     SDL_FRect field{};
@@ -703,11 +707,11 @@ struct PreparedFrameState {
   struct DebugPaneBodyPaint {
     bool visible = false;
     float line_height = 0.0f;
-    util::InlineVector<DebugModeTabPaint, 4> tabs;
+    util::InlineVector<DebugSectionHeaderPaint, kDebugPaneSectionCount> headers;
     std::vector<DebugPaneRowPaint> rows;
-    DebugEditPaint edit;
-    TerminalHintPaint hint;
-    std::optional<PanelScrollbarPaint> scrollbar;
+    std::array<DebugEditPaint, kDebugPaneSectionCount> edits;
+    std::array<TerminalHintPaint, kDebugPaneSectionCount> hints;
+    std::array<std::optional<PanelScrollbarPaint>, kDebugPaneSectionCount> scrollbars;
   };
   DebugPaneBodyPaint debug_pane;
 
@@ -990,23 +994,33 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::TerminalDividerPain
   return PaintFingerprint().Add(rect).Add(active).Add(style).value();
 }
 
-inline std::uint64_t FingerprintOf(const DebugModeTabPaint& tab, std::uint64_t style) {
-  const auto& [rect, mode, label, hovered, active] = tab;
-  return PaintFingerprint().Add(rect).Add(mode).Add(label).Add(hovered).Add(active).Add(style).value();
+inline std::uint64_t FingerprintOf(const DebugSectionHeaderPaint& header, std::uint64_t style) {
+  const auto& [rect, mode, label, detail, hovered, focused, collapsed, count, count_length] = header;
+  return PaintFingerprint()
+      .Add(rect)
+      .Add(mode)
+      .Add(label)
+      .Add(detail)
+      .Add(hovered)
+      .Add(focused)
+      .Add(collapsed)
+      .Add(std::string_view(count.data(), count_length))
+      .Add(style)
+      .value();
 }
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::DebugPaneRowPaint& row,
-                                   const PreparedFrameState::DebugEditPaint& edit, std::uint64_t style) {
-  const auto& [band, text_y, highlighted, runs, disclosure, expanded, disclosure_x, editing] = row;
+                                   const PreparedFrameState::DebugEditPaint* edit, std::uint64_t style) {
+  const auto& [band, text_y, highlighted, runs, disclosure, expanded, disclosure_x, edit_slot] = row;
   PaintFingerprint fingerprint;
   fingerprint.Add(band).Add(text_y).Add(highlighted).Add(runs.size());
   for (const DebugTextRun& run : runs) {
     const auto& [x, width, color, text] = run;
     fingerprint.Add(x).Add(width).Add(color).Add(text);
   }
-  fingerprint.Add(disclosure).Add(expanded).Add(disclosure_x).Add(editing);
-  if (editing) {
-    const auto& [field, text_x, text, selection, caret] = edit;
+  fingerprint.Add(disclosure).Add(expanded).Add(disclosure_x).Add(edit_slot);
+  if (edit != nullptr) {
+    const auto& [field, text_x, text, selection, caret] = *edit;
     fingerprint.Add(field).Add(text_x).Add(std::string_view(text)).Add(selection).Add(caret);
   }
   return fingerprint.Add(style).value();

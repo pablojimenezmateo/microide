@@ -313,22 +313,18 @@ void TestBuildOverlaySurfaceFindWidgetSubmodel() {
   Expect(fw.fw.widget.w > 0.0f, "the widget geometry should be computed in the builder");
 }
 
-void TestBuildDebugPaneSurfaceWiresNarrowModelPointers() {
+void TestBuildDebugPaneSurfaceWiresEverySectionModel() {
   WorkspaceContext context;
   context.current_project_state.debug_pane.visible = true;
   context.current_project_state.debug_pane.mode = microide::workspace::DebugPaneMode::Variables;
   RenderViewModelBuilder builder(context);
   const auto vm = builder.BuildDebugPaneSurface();
-  Expect(vm.variables == &context.current_project_state.debug_variables,
-         "Variables mode wires the variables model");
-  Expect(vm.execution == nullptr && vm.watch == nullptr && vm.breakpoints == nullptr,
-         "inactive modes stay null");
-
-  context.current_project_state.debug_pane.mode = microide::workspace::DebugPaneMode::CallStack;
-  const auto stack_vm = builder.BuildDebugPaneSurface();
-  Expect(stack_vm.execution == &context.current_project_state.debug_execution,
-         "CallStack mode wires the execution view");
-  Expect(stack_vm.variables == nullptr, "the variables model is unwired outside its mode");
+  Expect(vm.execution == &context.current_project_state.debug_execution &&
+             vm.variables == &context.current_project_state.debug_variables &&
+             vm.watch == &context.current_project_state.debug_watch &&
+             vm.breakpoints == &context.current_project_state.debug_breakpoints_panel,
+         "the stacked sections paint together, so every section's model is wired");
+  Expect(vm.mode == microide::workspace::DebugPaneMode::Variables, "the focused section is carried as the mode");
 }
 
 void TestBuildSidebarSurfaceFallbacksAreViewsIntoStableStorage() {
@@ -2385,8 +2381,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RenderViewModelBuilder/OverlayComposesCompletion", TestBuildOverlaySurfaceComposesCompletion);
   AddTest(tests, "RenderViewModelBuilder/OverlayFindWidgetSubmodel",
           TestBuildOverlaySurfaceFindWidgetSubmodel);
-  AddTest(tests, "RenderViewModelBuilder/DebugPaneWiresNarrowModelPointers",
-          TestBuildDebugPaneSurfaceWiresNarrowModelPointers);
+  AddTest(tests, "RenderViewModelBuilder/DebugPaneWiresEverySectionModel",
+          TestBuildDebugPaneSurfaceWiresEverySectionModel);
   AddTest(tests, "RenderViewModelBuilder/SidebarFallbacksAreViewsIntoStableStorage",
           TestBuildSidebarSurfaceFallbacksAreViewsIntoStableStorage);
   AddTest(tests, "RenderViewModelBuilder/ProjectSearchSidebarStatusFitsSidebarWidth",

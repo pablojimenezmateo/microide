@@ -19,6 +19,26 @@ fresh agent on any machine should be able to read this file and continue without
 > and the persisted `right_pane_*` session fields. Data models
 > (`DebugExecutionView`/`DebugVariablesModel`/`DebugWatchModel`/`DebugBreakpointsModel`)
 > are unchanged and reused.
+>
+> **Stacked sections (2026-12-11, workspace-chrome-redesign task 5.1).** The pane
+> no longer switches between four surfaces with a mode row: Call Stack, Variables,
+> Watch and Breakpoints are sections stacked in one column, each under a header
+> that toggles it (`DebugPaneSections.h`, `ComputeDebugPaneSections`).
+> - Call Stack takes its rows' height up to 30 % of the pane, in whole rows.
+> - Variables takes the rest. With Variables collapsed, the last open section does.
+> - Any other open section takes its rows' height up to the same 30 %, after three
+>   rows are set aside for the section that takes the rest.
+> - Watch and Breakpoints start collapsed; a collapsed header shows the section's
+>   item count. There are no splitters: sizes follow from which sections are open.
+> - The Variables header names the selected frame.
+> - `DebugPaneState::mode` is now the section the keyboard and the row menus act on.
+>   A press in a section's body, expanding a section, or a `debug-pane-<section>`
+>   command sets it; collapsing the focused section moves it to the first open one.
+> - Collapse state persists per project in the session record
+>   (`ProjectSessionTag::RightPaneCollapsedSections`, one bit per section); a
+>   session written before it keeps the defaults.
+> - An open Watch section keeps one empty row under its expressions: a click there
+>   adds an expression, as a click on the old Watch surface's empty space did.
 
 ## Goal
 

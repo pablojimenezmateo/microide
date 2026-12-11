@@ -1049,16 +1049,11 @@
   bool DebugToolbarVisible() const;
   void RenderBottomPanelSurface(SDL_Renderer* renderer, const WorkspaceLayout& layout);
   void RenderDebugPaneSurface(SDL_Renderer* renderer, const WorkspaceLayout& layout);
-  DebugPaneModeRowLayout DebugPaneModeRow(const SDL_FRect& pane_rect) const;
-  LogSurfaceLayout ComputeDebugPaneListLayout(const WorkspaceLayout& layout,
-                                                  std::size_t line_count) const;
-  std::size_t DebugPaneActiveRowCount() const;
+  DebugPaneSectionsLayout DebugPaneSections(const WorkspaceLayout& layout) const;
+  LogSurfaceLayout ComputeDebugPaneListLayout(const WorkspaceLayout& layout, DebugPaneMode section) const;
   void RevealDebugPaneSelection();
   void FocusDebugCallStackRow(std::size_t row);
   void ActivateDebugBreakpointRow(std::size_t row, bool toggle);
-  bool DebugPaneRowIsActionable(std::size_t row) const;
-  int DebugPaneScrollRow(std::size_t line_count, int visible_rows) const;
-  void SetDebugPaneScrollRow(int scroll_row, std::size_t line_count, int visible_rows);
   void RenderMenuPopups(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
   void RenderStatusBar(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
   void PrepareStatusBarFrame(const WorkspaceLayout& layout);

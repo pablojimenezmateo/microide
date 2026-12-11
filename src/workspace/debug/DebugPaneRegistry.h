@@ -21,20 +21,6 @@ std::span<const DebugPaneSurfaceSpec> BuiltinDebugPaneSurfaceSpecs();
 const DebugPaneSurfaceSpec* FindDebugPaneSurface(std::string_view id);
 const DebugPaneSurfaceSpec* FindDebugPaneSurface(DebugPaneMode mode);
 
-struct DebugPaneModeTab {
-  std::string_view id;
-  std::string_view label;
-  DebugPaneMode mode = DebugPaneMode::CallStack;
-  SDL_FRect rect{};
-};
-
-struct DebugPaneModeRowLayout {
-  std::array<DebugPaneModeTab, 4> tabs{};
-  int tab_count = 0;
-  bool icon_only = false;
-  SDL_FRect row_rect{};
-};
-
 inline constexpr float kDebugPaneTreeIndentStep = 14.0f;
 inline constexpr float kDebugPaneTreeDisclosureSlot = 14.0f;
 inline constexpr float kDebugPaneBreakpointIndent = 16.0f;

@@ -6,8 +6,10 @@
 #include <cmath>
 #include <vector>
 
+#include "render/DevicePixelSnap.h"
 #include "workspace/debug/DebugPaneMouseCoordinator.h"
 #include "workspace/debug/DebugPaneRegistry.h"
+#include "workspace/debug/DebugPaneSections.h"
 #include "workspace/debug/DebugPaneService.h"
 #include "workspace/debug/DebugService.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
@@ -18,20 +20,8 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr float kDebugPaneModeRowTop = 4.0f;
-constexpr float kDebugPaneHeaderBandHeight = kDebugPaneModeRowTop + ui::kRowHeight + ui::kGapM;
-constexpr float kDebugPaneInset = ui::kGapL;
-constexpr float kDebugPaneModeIconSlot = 16.0f;
-constexpr float kDebugPaneModeIconLabelGap = ui::kGapS;
-constexpr float kDebugPaneModeLabelPadding = ui::kGapL;
 constexpr float kDebugPaneTextInset = ui::kGapL;
-constexpr float kDebugPaneTextTopInset = ui::kGapM;
-constexpr float kDebugPaneScrollbarTextReserve = 16.0f;
-
-SDL_FRect DebugPaneContentRect(const SDL_FRect& pane) {
-  return MakeRect(pane.x, pane.y + kDebugPaneHeaderBandHeight, pane.w,
-                  std::max(0.0f, pane.h - kDebugPaneHeaderBandHeight));
-}
+constexpr float kDebugPaneScrollbarTextReserve = ui::kGapL + ui::kGapM;
 
 }
 
@@ -59,69 +49,9 @@ DebugPaneRowHit DebugPaneRowAtPoint(const SDL_FRect& content_rect, float text_y,
   return hit;
 }
 
-DebugPaneModeRowLayout WorkspaceShell::DebugPaneModeRow(const SDL_FRect& pane_rect) const {
-  DebugPaneModeRowLayout layout;
-  if (pane_rect.w <= 0.0f || pane_rect.h <= 0.0f) {
-    return layout;
-  }
-  const float left = pane_rect.x + kDebugPaneInset;
-  const float top = pane_rect.y + kDebugPaneModeRowTop;
-  const float right = pane_rect.x + pane_rect.w - kDebugPaneInset;
-  layout.row_rect = MakeRect(left, top, std::max(0.0f, right - left), ui::kRowHeight);
-  if (layout.row_rect.w <= 0.0f) {
-    return layout;
-  }
-
-  for (const DebugPaneSurfaceSpec& spec : BuiltinDebugPaneSurfaceSpecs()) {
-    if (layout.tab_count < static_cast<int>(layout.tabs.size())) {
-      layout.tabs[static_cast<std::size_t>(layout.tab_count++)] =
-          DebugPaneModeTab{.id = spec.id, .label = spec.label, .mode = spec.mode, .rect = {}};
-    }
-  }
-  if (layout.tab_count == 0) {
-    return layout;
-  }
-
-  const float gaps = ui::kGapS * static_cast<float>(layout.tab_count - 1);
-  float labelled_total = gaps;
-  for (int i = 0; i < layout.tab_count; ++i) {
-    labelled_total += kDebugPaneModeIconSlot + kDebugPaneModeIconLabelGap +
-                      text_renderer_.MeasureWidth(layout.tabs[static_cast<std::size_t>(i)].label) +
-                      kDebugPaneModeLabelPadding;
-  }
-  layout.icon_only = labelled_total > layout.row_rect.w;
-
-  float x = layout.row_rect.x;
-  for (int i = 0; i < layout.tab_count; ++i) {
-    float w = 0.0f;
-    if (layout.icon_only) {
-      w = std::max(kDebugPaneModeIconSlot,
-                   (layout.row_rect.w - gaps) / static_cast<float>(layout.tab_count));
-    } else {
-      w = kDebugPaneModeIconSlot + kDebugPaneModeIconLabelGap +
-          text_renderer_.MeasureWidth(layout.tabs[static_cast<std::size_t>(i)].label) +
-          kDebugPaneModeLabelPadding;
-    }
-    layout.tabs[static_cast<std::size_t>(i)].rect =
-        MakeRect(x, layout.row_rect.y, w, layout.row_rect.h);
-    x += w + ui::kGapS;
-  }
-  return layout;
-}
-
-std::size_t WorkspaceShell::DebugPaneActiveRowCount() const {
-  const ProjectWorkspaceState& ps = context_.current_project_state;
-  switch (ps.debug_pane.mode) {
-    case DebugPaneMode::CallStack:
-      return ps.debug_execution.PanelRowCount();
-    case DebugPaneMode::Variables:
-      return ps.debug_variables.Rows().size();
-    case DebugPaneMode::Watch:
-      return ps.debug_watch.Rows().size();
-    case DebugPaneMode::Breakpoints:
-      return ps.debug_breakpoints_panel.RowCount();
-  }
-  return 0;
+DebugPaneSectionsLayout WorkspaceShell::DebugPaneSections(const WorkspaceLayout& layout) const {
+  return ComputeDebugPaneSections(layout.right_pane, text_renderer_.LineHeight(),
+                                  DebugPaneSectionContents(context_.current_project_state));
 }
 
 void WorkspaceShell::RevealDebugPaneSelection() {
@@ -129,29 +59,13 @@ void WorkspaceShell::RevealDebugPaneSelection() {
   if (!layout_state.has_value()) {
     return;
   }
-  const ProjectWorkspaceState& ps = context_.current_project_state;
-  int selected = -1;
-  switch (ps.debug_pane.mode) {
-    case DebugPaneMode::Variables:
-      selected = static_cast<int>(ps.debug_variables.SelectedRow());
-      break;
-    case DebugPaneMode::Watch:
-      selected = static_cast<int>(ps.debug_watch.SelectedRow());
-      break;
-    case DebugPaneMode::CallStack:
-      selected = static_cast<int>(ps.debug_execution.FocusedPanelRow());
-      break;
-    case DebugPaneMode::Breakpoints:
-      selected = ps.debug_pane.breakpoints_selected_row;
-      break;
-    default:
-      return;
-  }
-  const std::size_t line_count = DebugPaneActiveRowCount();
-  const LogSurfaceLayout panel_layout = ComputeDebugPaneListLayout(*layout_state, line_count);
-  SetDebugPaneScrollRow(RevealedScrollRow(panel_layout.scroll.vertical_scroll,
-                                          panel_layout.scroll.visible_rows, selected),
-                        line_count, panel_layout.scroll.visible_rows);
+  ProjectWorkspaceState& ps = context_.current_project_state;
+  const DebugPaneMode section = ps.debug_pane.mode;
+  const LogSurfaceLayout panel_layout = ComputeDebugPaneListLayout(*layout_state, section);
+  ps.debug_pane.scroll_rows[DebugPaneSectionIndex(section)] = ClampScrollRowToContent(
+      RevealedScrollRow(panel_layout.scroll.vertical_scroll, panel_layout.scroll.visible_rows,
+                        DebugPaneSelectedRow(ps, section)),
+      DebugPaneSectionRowCount(ps, section), panel_layout.scroll.visible_rows);
 }
 
 void WorkspaceShell::FocusDebugCallStackRow(std::size_t row) {
@@ -161,87 +75,6 @@ void WorkspaceShell::FocusDebugCallStackRow(std::size_t row) {
 void WorkspaceShell::ActivateDebugBreakpointRow(std::size_t row, bool toggle) {
   MakeDebugPaneMouseCoordinator().ActivateBreakpointRow(row, toggle,
                                                         false);
-}
-
-bool WorkspaceShell::DebugPaneRowIsActionable(std::size_t row) const {
-  const ProjectWorkspaceState& ps = context_.current_project_state;
-  switch (ps.debug_pane.mode) {
-    case DebugPaneMode::CallStack:
-      return row < ps.debug_execution.PanelRowCount();
-    case DebugPaneMode::Variables: {
-      const std::vector<DebugVariableRowView>& rows = ps.debug_variables.Rows();
-      if (row >= rows.size()) {
-        return false;
-      }
-      const DebugVariableRowView& r = rows[row];
-      return !r.is_placeholder && (r.has_children || r.is_show_more || r.editable);
-    }
-    case DebugPaneMode::Watch: {
-      const std::vector<DebugVariableRowView>& rows = ps.debug_watch.Rows();
-      if (row >= rows.size()) {
-        return false;
-      }
-      const DebugVariableRowView& r = rows[row];
-      return !r.is_placeholder &&
-             (r.has_children || r.is_show_more || r.editable ||
-              ps.debug_watch.ExpressionIndexForRow(row).has_value());
-    }
-    case DebugPaneMode::Breakpoints: {
-      const std::vector<DebugBreakpointRowView>& rows = ps.debug_breakpoints_panel.Rows();
-      if (row >= rows.size()) {
-        return false;
-      }
-      const DebugBreakpointRowView& r = rows[row];
-      if (r.kind == DebugBreakpointRowView::Kind::ExceptionFilter) {
-        return true;
-      }
-      if (r.kind == DebugBreakpointRowView::Kind::Breakpoint) {
-        return !r.path.empty();
-      }
-      return false;
-    }
-  }
-  return false;
-}
-
-int WorkspaceShell::DebugPaneScrollRow(std::size_t line_count, int visible_rows) const {
-  const DebugPaneState& pane = context_.current_project_state.debug_pane;
-  int requested = 0;
-  switch (pane.mode) {
-    case DebugPaneMode::CallStack:
-      requested = pane.call_stack_scroll_row;
-      break;
-    case DebugPaneMode::Variables:
-      requested = pane.variables_scroll_row;
-      break;
-    case DebugPaneMode::Watch:
-      requested = pane.watch_scroll_row;
-      break;
-    case DebugPaneMode::Breakpoints:
-      requested = pane.breakpoints_scroll_row;
-      break;
-  }
-  return ClampScrollRowToContent(requested, line_count, visible_rows);
-}
-
-void WorkspaceShell::SetDebugPaneScrollRow(int scroll_row, std::size_t line_count,
-                                           int visible_rows) {
-  const int clamped = ClampScrollRowToContent(scroll_row, line_count, visible_rows);
-  DebugPaneState& pane = context_.current_project_state.debug_pane;
-  switch (pane.mode) {
-    case DebugPaneMode::CallStack:
-      pane.call_stack_scroll_row = clamped;
-      break;
-    case DebugPaneMode::Variables:
-      pane.variables_scroll_row = clamped;
-      break;
-    case DebugPaneMode::Watch:
-      pane.watch_scroll_row = clamped;
-      break;
-    case DebugPaneMode::Breakpoints:
-      pane.breakpoints_scroll_row = clamped;
-      break;
-  }
 }
 
 DebugPaneService& WorkspaceShell::MakeDebugPaneService() {
@@ -263,18 +96,13 @@ DebugPaneMouseCoordinator& WorkspaceShell::MakeDebugPaneMouseCoordinator() {
   glue_->debug_pane_mouse_coordinator = std::make_unique<DebugPaneMouseCoordinator>(
       context_.current_project_state, context_.interaction_state,
       DebugPaneMouseCoordinator::Operations{
+          .debug_pane_sections = [this](const WorkspaceLayout& layout) { return DebugPaneSections(layout); },
           .compute_debug_pane_list_layout =
-              [this](const WorkspaceLayout& layout, std::size_t line_count) {
-                return ComputeDebugPaneListLayout(layout, line_count);
+              [this](const WorkspaceLayout& layout, DebugPaneMode section) {
+                return ComputeDebugPaneListLayout(layout, section);
               },
-          .debug_pane_mode_row =
-              [this](const SDL_FRect& pane_rect) { return DebugPaneModeRow(pane_rect); },
-          .debug_pane_active_row_count = [this]() { return DebugPaneActiveRowCount(); },
-          .set_debug_pane_scroll_row =
-              [this](int row, std::size_t count, int visible_rows) {
-                SetDebugPaneScrollRow(row, count, visible_rows);
-              },
-          .show_debug_pane_mode = [this](DebugPaneMode mode) { MakeDebugPaneService().ShowMode(mode); },
+          .toggle_debug_pane_section =
+              [this](DebugPaneMode section) { MakeDebugPaneService().ToggleSection(section); },
           .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
           .active_editor_viewport = [this]() { return ActiveEditorViewport(); },
           .on_debug_frame_focus_changed =
@@ -321,27 +149,26 @@ DebugPaneMouseCoordinator& WorkspaceShell::MakeDebugPaneMouseCoordinator() {
   return *glue_->debug_pane_mouse_coordinator;
 }
 
-WorkspaceShell::LogSurfaceLayout WorkspaceShell::ComputeDebugPaneListLayout(
-    const WorkspaceLayout& layout, std::size_t line_count) const {
+WorkspaceShell::LogSurfaceLayout WorkspaceShell::ComputeDebugPaneListLayout(const WorkspaceLayout& layout,
+                                                                           DebugPaneMode section) const {
+  const ProjectWorkspaceState& ps = context_.current_project_state;
   LogSurfaceLayout panel_layout;
-  panel_layout.content_rect = DebugPaneContentRect(layout.right_pane);
+  panel_layout.content_rect = DebugPaneSections(layout).Of(section).body;
   panel_layout.text_x = panel_layout.content_rect.x + kDebugPaneTextInset;
-  panel_layout.text_y = panel_layout.content_rect.y + kDebugPaneTextTopInset;
+  panel_layout.text_y = panel_layout.content_rect.y + kDebugPaneRowBandLift;
   panel_layout.line_height = text_renderer_.LineHeight();
 
   int visible_rows = 1;
   if (panel_layout.line_height > 0.0f) {
-    visible_rows = std::max(1, static_cast<int>((panel_layout.content_rect.h -
-                                                 kDebugPaneTextTopInset) /
+    visible_rows = std::max(1, static_cast<int>((panel_layout.content_rect.h + render::kSnapEdgeNoise) /
                                                 panel_layout.line_height));
   }
-  const int scroll_row = DebugPaneScrollRow(line_count, visible_rows);
-  panel_layout.scroll =
-      ComputeScrollSurfaceLayout(panel_layout.content_rect, line_count, visible_rows, scroll_row);
+  const std::size_t line_count = DebugPaneSectionRowCount(ps, section);
+  panel_layout.scroll = ComputeScrollSurfaceLayout(panel_layout.content_rect, line_count, visible_rows,
+                                                   ps.debug_pane.ScrollRow(section));
   panel_layout.text_width =
       std::max(0.0f, panel_layout.content_rect.w - kDebugPaneTextInset * 2.0f -
-                         (panel_layout.scroll.show_vertical ? kDebugPaneScrollbarTextReserve
-                                                            : 0.0f));
+                         (panel_layout.scroll.show_vertical ? kDebugPaneScrollbarTextReserve : 0.0f));
   return panel_layout;
 }
 

@@ -1030,9 +1030,9 @@ void TestUiQueryNamesTheDebugPane() {
   (void)fixture.shell.ConsumePendingRenderInvalidation();
 
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
-  const auto breakpoints_tab = Find(ui, "debug-tab:breakpoints");
-  Expect(breakpoints_tab.has_value() && breakpoints_tab->active == true,
-         "the ui query should name the active debug-tab:breakpoints");
+  const auto breakpoints_section = Find(ui, "debug-section:breakpoints");
+  Expect(breakpoints_section.has_value() && breakpoints_section->active == true,
+         "the ui query should name the expanded debug-section:breakpoints");
   std::optional<UiElement> row;
   for (const util::JsonValue& entry : ui["elements"].AsArray()) {
     if (entry["name"].AsString().starts_with("debug-row:breakpoints/") &&
@@ -1048,13 +1048,14 @@ void TestUiQueryNamesTheDebugPane() {
     Expect(tab.has_value() && tab->active == true,
            "a click on the named breakpoint row should go to alpha.cpp");
   }
-  const auto watch_tab = Find(TestAccess::ControlUi(fixture.shell), "debug-tab:watch");
-  Expect(watch_tab.has_value(), "the ui query should name debug-tab:watch");
-  if (watch_tab) {
-    fixture.ClickCenter(*watch_tab);
-    const auto after = Find(TestAccess::ControlUi(fixture.shell), "debug-tab:watch");
+  const auto watch_section = Find(TestAccess::ControlUi(fixture.shell), "debug-section:watch");
+  Expect(watch_section.has_value(), "the ui query should name debug-section:watch");
+  if (watch_section) {
+    Expect(watch_section->active == false, "Watch starts collapsed");
+    fixture.ClickCenter(*watch_section);
+    const auto after = Find(TestAccess::ControlUi(fixture.shell), "debug-section:watch");
     Expect(after.has_value() && after->active == true,
-           "a click on debug-tab:watch should switch the pane to Watch");
+           "a click on the collapsed debug-section:watch should expand Watch");
   }
 }
 

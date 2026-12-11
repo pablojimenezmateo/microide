@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -15,23 +16,29 @@
 
 namespace microide::workspace {
 
+struct DebugPaneSectionInputs {
+  SDL_FRect header{};
+  bool collapsed = false;
+  std::size_t item_count = 0;
+  SDL_FRect content{};
+  float text_x = 0.0f;
+  float text_y = 0.0f;
+  float text_width = 0.0f;
+  int first_row = 0;
+  int visible_rows = 0;
+  std::size_t line_count = 0;
+  std::optional<ScrollbarGeometry> scrollbar;
+  bool scrollbar_active = false;
+};
+
 struct DebugPaneInputs {
   SDL_Renderer* renderer = nullptr;
   bool visible = false;
   const DebugPaneSurfaceViewModel* pane = nullptr;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;
-  DebugPaneModeRowLayout mode_row;
-  SDL_FRect content{};
-  float text_x = 0.0f;
-  float text_y = 0.0f;
-  float text_width = 0.0f;
+  std::array<DebugPaneSectionInputs, kDebugPaneSectionCount> sections{};
   float line_height = 0.0f;
-  int first_row = 0;
-  int visible_rows = 0;
-  std::size_t line_count = 0;
-  std::optional<ScrollbarGeometry> scrollbar;
-  bool scrollbar_active = false;
   bool edit_caret_shown = false;
   std::function<bool(const SDL_FRect&)> pointer_over;
   std::function<void(const SDL_FRect&)> damage;

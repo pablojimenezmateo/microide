@@ -19,6 +19,7 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "project/GitCompareService.h"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -411,6 +412,43 @@ void TestWorkspaceShellTheLiveDockKeepsItsFoldPerProjectAcrossARestart() {
     Expect(WorkspaceShellTestAccess::CurrentProjectState(restored).sidebar.dock_expanded == expanded,
            std::string("a dock saved ") + (expanded ? "expanded" : "folded") + " restores that way");
   }
+}
+
+void TestWorkspaceShellTheDebugPaneKeepsItsCollapsedSectionsPerProjectAcrossARestart() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "notes.txt", "notes\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(home);
+  std::filesystem::create_directories(xdg_state_home);
+  std::filesystem::create_directories(xdg_config_home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  using microide::workspace::DebugPaneMode;
+
+  {
+    WorkspaceShell fresh;
+    WorkspaceShellTestAccess::SetProjectRoot(fresh, temp_dir.path() / "never-saved");
+    const auto& pane = WorkspaceShellTestAccess::CurrentProjectState(fresh).debug_pane;
+    Expect(!pane.Collapsed(DebugPaneMode::CallStack) && !pane.Collapsed(DebugPaneMode::Variables) &&
+               pane.Collapsed(DebugPaneMode::Watch) && pane.Collapsed(DebugPaneMode::Breakpoints),
+           "a project with no session shows Call Stack and Variables, with Watch and Breakpoints collapsed");
+  }
+
+  const std::array<bool, microide::workspace::kDebugPaneSectionCount> saved = {true, false, false, true};
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::CurrentProjectState(shell).debug_pane.collapsed = saved;
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+  }
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
+  Expect(WorkspaceShellTestAccess::CurrentProjectState(restored).debug_pane.collapsed == saved,
+         "the sections a project saved collapsed restore collapsed, and the others expanded");
 }
 
 void TestWorkspaceShellRestoreWorkspaceSessionAcrossProjects() {
@@ -4742,6 +4780,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionTabSwitchSelectsTreePath);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesOutgoingBaseChoice",
           TestWorkspaceShellRestoreSessionPreservesOutgoingBaseChoice);
+  AddTest(tests, "WorkspaceShell/TheDebugPaneKeepsItsCollapsedSectionsPerProjectAcrossARestart",
+          TestWorkspaceShellTheDebugPaneKeepsItsCollapsedSectionsPerProjectAcrossARestart);
   AddTest(tests, "WorkspaceShell/RestoreWorkspaceSessionAcrossProjects",
           TestWorkspaceShellRestoreWorkspaceSessionAcrossProjects);
   AddTest(tests, "WorkspaceShell/RestoreRemapsActiveIndexAfterMissingProjectCulled",

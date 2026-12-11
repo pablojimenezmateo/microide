@@ -203,9 +203,12 @@ def _debug_rows(app: q.App, mode: str) -> list[dict]:
 
 
 def _show_debug_mode(app: q.App, mode: str) -> None:
-    app.click_named(f"debug-tab:{mode}")
-    step(app, f"debug pane: {mode}", 0.4)
-    app.expect(app.element(f"debug-tab:{mode}").get("active") is True, f"clicking the {mode} tab shows it")
+    """Open a debug pane section. The sections are stacked and each header toggles
+    its own, so an open one is left alone: a click would collapse it."""
+    if app.element(f"debug-section:{mode}").get("active") is not True:
+        app.click_named(f"debug-section:{mode}")
+        step(app, f"debug pane: {mode}", 0.4)
+    app.expect(app.element(f"debug-section:{mode}").get("active") is True, f"the {mode} section is open")
 
 
 def flow_debug_stepping(app: q.App) -> None:

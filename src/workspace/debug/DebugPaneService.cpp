@@ -2,6 +2,7 @@
 
 #include <utility>
 #include "util/InvokeIfSet.h"
+#include "workspace/debug/DebugPaneSections.h"
 
 namespace microide::workspace {
 
@@ -20,7 +21,22 @@ void DebugPaneService::Activate(DebugPaneMode mode) {
   util::InvokeIfSet(operations_.request_frame);
 }
 
-void DebugPaneService::ShowMode(DebugPaneMode mode) { Activate(mode); }
+void DebugPaneService::ShowMode(DebugPaneMode mode) {
+  state_.debug_pane.collapsed[DebugPaneSectionIndex(mode)] = false;
+  Activate(mode);
+}
+
+void DebugPaneService::ToggleSection(DebugPaneMode section) {
+  DebugPaneState& pane = state_.debug_pane;
+  if (pane.Collapsed(section)) {
+    ShowMode(section);
+    return;
+  }
+  pane.collapsed[DebugPaneSectionIndex(section)] = true;
+  pane.mode = DebugPaneFocusableSection(pane, pane.mode);
+  state_.surface.focus = FocusTarget::DebugPane;
+  util::InvokeIfSet(operations_.request_frame);
+}
 
 void DebugPaneService::Close() {
   DebugPaneState& pane = state_.debug_pane;
@@ -39,7 +55,7 @@ void DebugPaneService::Toggle() {
   if (state_.debug_pane.visible) {
     Close();
   } else {
-    Activate(state_.debug_pane.mode);
+    Activate(DebugPaneFocusableSection(state_.debug_pane, state_.debug_pane.mode));
   }
 }
 
@@ -47,7 +63,7 @@ void DebugPaneService::OpenOnStop() {
   if (state_.debug_pane.visible) {
     return;
   }
-  Activate(DebugPaneMode::Variables);
+  Activate(DebugPaneFocusableSection(state_.debug_pane, DebugPaneMode::Variables));
 }
 
 }

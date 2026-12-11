@@ -16,6 +16,7 @@ class DebugPaneService {
   DebugPaneService(ProjectWorkspaceState& state, Operations operations);
 
   void ShowMode(DebugPaneMode mode);
+  void ToggleSection(DebugPaneMode section);
 
   void Close();
   void Toggle();

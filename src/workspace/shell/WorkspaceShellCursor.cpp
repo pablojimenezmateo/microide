@@ -583,22 +583,24 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverPanels(f
                                                                                const WorkspaceLayout& layout) const {
   if (context_.current_project_state.debug_pane.visible && layout.right_pane.w > 0.0f &&
       Contains(layout.right_pane, x, y)) {
-    const DebugPaneModeRowLayout mode_row = DebugPaneModeRow(layout.right_pane);
-    for (int i = 0; i < mode_row.tab_count; ++i) {
-      if (Contains(mode_row.tabs[static_cast<std::size_t>(i)].rect, x, y)) {
-        return CursorKind::Pointer;
-      }
+    const DebugPaneSectionsLayout sections = DebugPaneSections(layout);
+    if (sections.HeaderAt(x, y).has_value()) {
+      return CursorKind::Pointer;
     }
-    const std::size_t row_count = DebugPaneActiveRowCount();
-    const auto panel_layout = ComputeDebugPaneListLayout(layout, row_count);
+    const std::optional<DebugPaneMode> section = sections.BodyAt(x, y);
+    if (!section.has_value()) {
+      return CursorKind::Default;
+    }
+    const auto panel_layout = ComputeDebugPaneListLayout(layout, *section);
     if (panel_layout.scroll.vertical_scrollbar.has_value() &&
         Contains(panel_layout.scroll.vertical_scrollbar->track, x, y)) {
       return CursorKind::Default;
     }
     const DebugPaneRowHit hit = DebugPaneRowAtPoint(
-        panel_layout.content_rect, panel_layout.text_y, panel_layout.line_height,
-        panel_layout.scroll.visible_rows, panel_layout.scroll.vertical_scroll, row_count, x, y);
-    if (hit.row_index >= 0 && DebugPaneRowIsActionable(static_cast<std::size_t>(hit.row_index))) {
+        panel_layout.content_rect, panel_layout.text_y, panel_layout.line_height, panel_layout.scroll.visible_rows,
+        panel_layout.scroll.vertical_scroll, DebugPaneSectionRowCount(context_.current_project_state, *section), x, y);
+    if (hit.row_index >= 0 && DebugPaneRowIsActionable(context_.current_project_state, *section,
+                                                       static_cast<std::size_t>(hit.row_index))) {
       return CursorKind::Pointer;
     }
     return CursorKind::Default;
@@ -1347,20 +1349,19 @@ std::optional<SDL_FRect> WorkspaceShell::HoverOverPanels(const WorkspaceLayout& 
 
   if (context_.current_project_state.debug_pane.visible && layout.right_pane.w > 0.0f &&
       Contains(layout.right_pane, x, y)) {
-    const DebugPaneModeRowLayout modes = DebugPaneModeRow(layout.right_pane);
-    for (int i = 0; i < modes.tab_count; ++i) {
-      if (Contains(modes.tabs[static_cast<std::size_t>(i)].rect, x, y)) {
-        return modes.tabs[static_cast<std::size_t>(i)].rect;
-      }
+    const DebugPaneSectionsLayout sections = DebugPaneSections(layout);
+    if (const std::optional<DebugPaneMode> header = sections.HeaderAt(x, y); header.has_value()) {
+      return sections.Of(*header).header;
     }
-    const std::size_t row_count = DebugPaneActiveRowCount();
-    const auto panel_layout = ComputeDebugPaneListLayout(layout, row_count);
-    const float band_top = DebugPaneRowBandTop(panel_layout.text_y, panel_layout.line_height, 0);
-    if (panel_layout.line_height > 0.0f && Contains(panel_layout.content_rect, x, y) && y >= band_top) {
-      const int visible_row = static_cast<int>((y - band_top) / panel_layout.line_height);
-      return MakeRect(panel_layout.content_rect.x,
-                      DebugPaneRowBandTop(panel_layout.text_y, panel_layout.line_height, visible_row),
-                      panel_layout.content_rect.w, panel_layout.line_height);
+    if (const std::optional<DebugPaneMode> section = sections.BodyAt(x, y); section.has_value()) {
+      const auto panel_layout = ComputeDebugPaneListLayout(layout, *section);
+      const float band_top = DebugPaneRowBandTop(panel_layout.text_y, panel_layout.line_height, 0);
+      if (panel_layout.line_height > 0.0f && y >= band_top) {
+        const int visible_row = static_cast<int>((y - band_top) / panel_layout.line_height);
+        return MakeRect(panel_layout.content_rect.x,
+                        DebugPaneRowBandTop(panel_layout.text_y, panel_layout.line_height, visible_row),
+                        panel_layout.content_rect.w, panel_layout.line_height);
+      }
     }
   }
 

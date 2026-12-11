@@ -235,8 +235,6 @@ struct BottomPanelSurfaceViewModel {
 struct DebugPaneSurfaceViewModel {
   bool visible = false;
   DebugPaneMode mode = DebugPaneMode::CallStack;
-  int scroll_row = 0;
-  std::string_view header_label;
   FocusTarget focus = FocusTarget::Sidebar;
   const DebugExecutionView* execution = nullptr;
   const DebugVariablesModel* variables = nullptr;

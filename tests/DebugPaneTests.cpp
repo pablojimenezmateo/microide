@@ -5,10 +5,13 @@
 #include "editor/GutterMetrics.h"
 #include "workspace/debug/DebugPaneMouseCoordinator.h"
 #include "workspace/debug/DebugPaneRegistry.h"
+#include "workspace/debug/DebugPaneSections.h"
 #include "workspace/debug/DebugPaneService.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -19,16 +22,23 @@ using microide::workspace::BuiltinDebugPaneSurfaceSpecs;
 using microide::workspace::Contains;
 using microide::workspace::DebugBreakpointRowView;
 using microide::workspace::DebugPaneMode;
-using microide::workspace::DebugPaneModeRowLayout;
+using microide::workspace::DebugPaneSectionsLayout;
 using microide::workspace::DebugPaneMouseCoordinator;
 using microide::workspace::DebugPaneRowAtPoint;
 using microide::workspace::DebugPaneRowHit;
 using microide::workspace::DebugPaneService;
+using microide::workspace::DebugPaneState;
 using microide::workspace::FindDebugPaneSurface;
 using microide::workspace::MakeRect;
 using microide::workspace::ProjectWorkspaceState;
 using microide::workspace::WorkspaceLayout;
 using microide::workspace::WorkspaceShell;
+
+DebugPaneSectionsLayout OneSectionBody(DebugPaneMode section, const SDL_FRect& body) {
+  DebugPaneSectionsLayout sections;
+  sections.sections[microide::workspace::DebugPaneSectionIndex(section)].body = body;
+  return sections;
+}
 
 DebugPaneService MakeService(ProjectWorkspaceState& state) {
   return DebugPaneService(state, DebugPaneService::Operations{
@@ -167,10 +177,10 @@ void TestDebugPaneClickFrameNavigates() {
   DebugPaneMouseCoordinator coordinator(
       state, interaction,
       DebugPaneMouseCoordinator::Operations{
+          .debug_pane_sections =
+              [&](const WorkspaceLayout&) { return OneSectionBody(state.debug_pane.mode, panel_layout.content_rect); },
           .compute_debug_pane_list_layout =
-              [&](const WorkspaceLayout&, std::size_t) { return panel_layout; },
-          .debug_pane_mode_row = [](const SDL_FRect&) { return DebugPaneModeRowLayout{}; },
-          .debug_pane_active_row_count = [&]() { return state.debug_execution.PanelRowCount(); },
+              [&](const WorkspaceLayout&, DebugPaneMode) { return panel_layout; },
           .open_file = [&](const std::filesystem::path& p) { opened = p.string(); },
           .active_editor_viewport = []() -> microide::editor::TextViewport* { return nullptr; },
           .on_debug_frame_focus_changed = [&](int id) { focused_frame = id; },
@@ -212,7 +222,7 @@ void TestDebugPaneScrollbarDrags() {
   panel_layout.text_y = 38.0f;
   panel_layout.line_height = 16.0f;
 
-  int scroll_row = 0;
+  const int& scroll_row = state.debug_pane.scroll_rows[microide::workspace::DebugPaneSectionIndex(DebugPaneMode::CallStack)];
   auto rebuild = [&]() {
     panel_layout.scroll = microide::workspace::ComputeScrollSurfaceLayout(content, row_count,
                                                                          20,
@@ -226,14 +236,12 @@ void TestDebugPaneScrollbarDrags() {
   DebugPaneMouseCoordinator coordinator(
       state, interaction,
       DebugPaneMouseCoordinator::Operations{
+          .debug_pane_sections =
+              [&](const WorkspaceLayout&) { return OneSectionBody(DebugPaneMode::CallStack, content); },
           .compute_debug_pane_list_layout =
-              [&](const WorkspaceLayout&, std::size_t) { return panel_layout; },
-          .debug_pane_mode_row = [](const SDL_FRect&) { return DebugPaneModeRowLayout{}; },
-          .debug_pane_active_row_count = [&]() { return row_count; },
-          .set_debug_pane_scroll_row =
-              [&](int row, std::size_t, int) {
-                scroll_row = row;
+              [&](const WorkspaceLayout&, DebugPaneMode) {
                 rebuild();
+                return panel_layout;
               },
           .open_file = [&](const std::filesystem::path&) { ++opened_count; },
           .active_editor_viewport = []() -> microide::editor::TextViewport* { return nullptr; },
@@ -288,6 +296,7 @@ void TestDebugPaneRightClickOpensRowMenus() {
   const std::size_t breakpoint_rows = state.debug_breakpoints_panel.RowCount();
   Expect(breakpoint_rows > 0, "the breakpoints panel fixture should have rows");
 
+  DebugPaneMode clicked_section = DebugPaneMode::Breakpoints;
   std::string breakpoint_menu_path;
   int value_menus_opened = 0;
   int opened_files = 0;
@@ -295,15 +304,10 @@ void TestDebugPaneRightClickOpensRowMenus() {
   DebugPaneMouseCoordinator coordinator(
       state, interaction,
       DebugPaneMouseCoordinator::Operations{
+          .debug_pane_sections =
+              [&](const WorkspaceLayout&) { return OneSectionBody(clicked_section, panel_layout.content_rect); },
           .compute_debug_pane_list_layout =
-              [&](const WorkspaceLayout&, std::size_t) { return panel_layout; },
-          .debug_pane_mode_row = [](const SDL_FRect&) { return DebugPaneModeRowLayout{}; },
-          .debug_pane_active_row_count =
-              [&]() -> std::size_t {
-                return state.debug_pane.mode == DebugPaneMode::Breakpoints
-                           ? state.debug_breakpoints_panel.RowCount()
-                           : state.debug_watch.Rows().size();
-              },
+              [&](const WorkspaceLayout&, DebugPaneMode) { return panel_layout; },
           .open_file = [&](const std::filesystem::path&) { ++opened_files; },
           .active_editor_viewport = []() -> microide::editor::TextViewport* { return nullptr; },
           .open_debug_value_context_menu = [&](const SDL_FRect&) { ++value_menus_opened; },
@@ -344,7 +348,7 @@ void TestDebugPaneRightClickOpensRowMenus() {
   Expect(state.surface.focus == microide::workspace::FocusTarget::DebugPane,
          "a right-click in the pane should focus the pane");
 
-  state.debug_pane.mode = DebugPaneMode::Watch;
+  clicked_section = DebugPaneMode::Watch;
   state.debug_watch.AddExpression("counter");
   state.debug_watch.AddExpression("total");
   Expect(state.debug_watch.Rows().size() >= 2, "the watch fixture should have two rows");
@@ -354,6 +358,237 @@ void TestDebugPaneRightClickOpensRowMenus() {
   Expect(value_menus_opened == 1, "a value row should open the shared value row menu");
   Expect(state.debug_watch.SelectedRow() == 1,
          "the row under the pointer should be selected before the menu opens");
+}
+
+using SectionContents = std::array<microide::workspace::DebugPaneSectionContent, microide::workspace::kDebugPaneSectionCount>;
+
+SectionContents Contents(std::size_t call_stack, std::size_t variables, std::size_t watch, std::size_t breakpoints,
+                         std::array<bool, 4> collapsed = {false, false, true, true}) {
+  return SectionContents{{{call_stack, collapsed[0]},
+                          {variables, collapsed[1]},
+                          {watch, collapsed[2]},
+                          {breakpoints, collapsed[3]}}};
+}
+
+void ExpectSectionsTileTheArea(const DebugPaneSectionsLayout& layout, const SDL_FRect& area, const std::string& what) {
+  float y = area.y;
+  for (const microide::workspace::DebugPaneSectionLayout& section : layout.sections) {
+    for (const SDL_FRect* rect : {&section.header, &section.body}) {
+      Expect(rect->h >= 0.0f && rect->y == y && rect->x == area.x && rect->w == area.w,
+             what + ": each header and body starts where the one above ends and spans the pane");
+      y += rect->h;
+    }
+    Expect(!section.collapsed || section.body.h == 0.0f, what + ": a collapsed section has no body");
+  }
+  Expect(y <= area.y + area.h + 0.001f, what + ": the sections end inside the pane");
+}
+
+void TestDebugPaneSectionsStackWithTheCallStackBounded() {
+  namespace ui = microide::workspace::ui;
+  const SDL_FRect area = MakeRect(10.0f, 20.0f, 300.0f, 1000.0f);
+  const float line_height = 20.0f;
+  const float headers = ui::kControlHeight * 4.0f;
+
+  const DebugPaneSectionsLayout few = microide::workspace::ComputeDebugPaneSections(area, line_height, Contents(5, 40, 3, 2));
+  ExpectSectionsTileTheArea(few, area, "five frames");
+  Expect(few.Of(DebugPaneMode::CallStack).header.h == ui::kControlHeight &&
+             few.Of(DebugPaneMode::CallStack).body.h == 5.0f * line_height,
+         "the call stack takes its rows' height");
+  Expect(few.Of(DebugPaneMode::Variables).body.h == area.h - headers - 5.0f * line_height,
+         "the variables take the rest");
+  Expect(few.Of(DebugPaneMode::Breakpoints).header.y + ui::kControlHeight == area.y + area.h,
+         "the collapsed sections' headers sit at the foot of the pane");
+
+  const DebugPaneSectionsLayout deep = microide::workspace::ComputeDebugPaneSections(area, line_height, Contents(100, 40, 3, 2));
+  ExpectSectionsTileTheArea(deep, area, "a hundred frames");
+  Expect(deep.Of(DebugPaneMode::CallStack).body.h == 300.0f, "a deep call stack stops at 30 % of the pane");
+  Expect(deep.Of(DebugPaneMode::Variables).body.h == area.h - headers - 300.0f, "and the variables keep the rest");
+
+  const DebugPaneSectionsLayout ragged =
+      microide::workspace::ComputeDebugPaneSections(MakeRect(0.0f, 0.0f, 300.0f, 990.0f), 17.0f, Contents(100, 40, 3, 2));
+  Expect(ragged.Of(DebugPaneMode::CallStack).body.h == 17.0f * 17.0f,
+         "the bound is whole rows: 30 % of 990 is 297, which holds 17 rows of 17");
+}
+
+void TestDebugPaneSectionsFillFallsToTheLastExpandedSection() {
+  const SDL_FRect area = MakeRect(0.0f, 0.0f, 300.0f, 1000.0f);
+  const float bodies = area.h - microide::workspace::ui::kControlHeight * 4.0f;
+
+  const DebugPaneSectionsLayout without_variables = microide::workspace::ComputeDebugPaneSections(
+      area, 20.0f, Contents(100, 40, 2, 0, {false, true, false, true}));
+  ExpectSectionsTileTheArea(without_variables, area, "variables collapsed");
+  Expect(without_variables.Of(DebugPaneMode::CallStack).body.h == 300.0f &&
+             without_variables.Of(DebugPaneMode::Watch).body.h == bodies - 300.0f,
+         "with Variables collapsed the last expanded section takes the rest");
+
+  const DebugPaneSectionsLayout only_stack = microide::workspace::ComputeDebugPaneSections(
+      area, 20.0f, Contents(100, 40, 2, 0, {false, true, true, true}));
+  Expect(only_stack.Of(DebugPaneMode::CallStack).body.h == bodies,
+         "a section alone is not bounded: it takes the whole pane");
+
+  const DebugPaneSectionsLayout none = microide::workspace::ComputeDebugPaneSections(
+      area, 20.0f, Contents(100, 40, 2, 0, {true, true, true, true}));
+  ExpectSectionsTileTheArea(none, area, "everything collapsed");
+  Expect(!microide::workspace::DebugPaneFillSection(Contents(1, 1, 1, 1, {true, true, true, true})).has_value(),
+         "with everything collapsed nothing fills");
+}
+
+void TestDebugPaneSectionsKeepRoomForTheFillSection() {
+  const SDL_FRect area = MakeRect(0.0f, 0.0f, 300.0f, 600.0f);
+  const DebugPaneSectionsLayout layout = microide::workspace::ComputeDebugPaneSections(
+      area, 20.0f, Contents(100, 100, 100, 100, {false, false, false, false}));
+  ExpectSectionsTileTheArea(layout, area, "everything expanded and overflowing");
+  Expect(layout.Of(DebugPaneMode::CallStack).body.h == 180.0f && layout.Of(DebugPaneMode::Watch).body.h == 180.0f,
+         "the bounded sections take their 30 % in order");
+  Expect(layout.Of(DebugPaneMode::Breakpoints).body.h == 80.0f,
+         "the last bounded section takes the whole rows left once the fill section's room is set aside");
+  Expect(layout.Of(DebugPaneMode::Variables).body.h >=
+             20.0f * static_cast<float>(microide::workspace::kDebugPaneFillSectionReservedRows),
+         "and the variables keep at least their reserved rows");
+}
+
+void TestDebugPaneSectionsStayInsideAnyPane() {
+  for (const float height : {0.0f, 1.0f, 21.0f, 50.0f, 88.0f, 89.0f, 140.0f, 399.5f, 2000.0f}) {
+    for (const float line_height : {0.0f, 13.0f, 20.0f, 41.0f}) {
+      for (const std::size_t rows : {std::size_t{0}, std::size_t{1}, std::size_t{7}, std::size_t{5000}}) {
+        for (unsigned bits = 0; bits < 16; ++bits) {
+          const SDL_FRect area = MakeRect(700.0f, 31.0f, 288.0f, height);
+          const DebugPaneSectionsLayout layout = microide::workspace::ComputeDebugPaneSections(
+              area, line_height,
+              Contents(rows, rows + 3, rows, rows / 2,
+                       {(bits & 1u) != 0, (bits & 2u) != 0, (bits & 4u) != 0, (bits & 8u) != 0}));
+          if (height <= 0.0f) {
+            Expect(layout.Of(DebugPaneMode::CallStack).header.h == 0.0f, "a pane with no height lays out nothing");
+            continue;
+          }
+          ExpectSectionsTileTheArea(layout, area,
+                                    "height " + std::to_string(height) + " line " + std::to_string(line_height) +
+                                        " rows " + std::to_string(rows) + " collapsed " + std::to_string(bits));
+        }
+      }
+    }
+  }
+}
+
+void TestDebugPaneSectionHitsNameTheSectionUnderThePoint() {
+  const SDL_FRect area = MakeRect(0.0f, 0.0f, 300.0f, 1000.0f);
+  const DebugPaneSectionsLayout layout = microide::workspace::ComputeDebugPaneSections(area, 20.0f, Contents(5, 40, 3, 2));
+  const SDL_FRect variables = layout.Of(DebugPaneMode::Variables).body;
+  Expect(layout.BodyAt(150.0f, variables.y + 1.0f) == DebugPaneMode::Variables &&
+             !layout.HeaderAt(150.0f, variables.y + 1.0f).has_value(),
+         "a point in a body names its section and no header");
+  const SDL_FRect watch = layout.Of(DebugPaneMode::Watch).header;
+  Expect(layout.HeaderAt(150.0f, watch.y + 1.0f) == DebugPaneMode::Watch &&
+             !layout.BodyAt(150.0f, watch.y + 1.0f).has_value(),
+         "a point in a collapsed section's header names it and no body");
+  Expect(!layout.HeaderAt(-5.0f, 10.0f).has_value() && !layout.BodyAt(150.0f, 1001.0f).has_value(),
+         "a point outside the pane names nothing");
+}
+
+void TestDebugPaneServiceCollapsesAndExpandsSections() {
+  ProjectWorkspaceState state;
+  DebugPaneService service = MakeService(state);
+  const DebugPaneState& pane = state.debug_pane;
+  Expect(!pane.Collapsed(DebugPaneMode::CallStack) && !pane.Collapsed(DebugPaneMode::Variables) &&
+             pane.Collapsed(DebugPaneMode::Watch) && pane.Collapsed(DebugPaneMode::Breakpoints),
+         "Watch and Breakpoints start collapsed");
+
+  service.ShowMode(DebugPaneMode::Watch);
+  Expect(pane.visible && pane.mode == DebugPaneMode::Watch && !pane.Collapsed(DebugPaneMode::Watch) &&
+             state.surface.focus == microide::workspace::FocusTarget::DebugPane,
+         "showing a section opens the pane, expands the section and focuses it");
+
+  service.ToggleSection(DebugPaneMode::Watch);
+  Expect(pane.Collapsed(DebugPaneMode::Watch) && pane.mode == DebugPaneMode::CallStack,
+         "collapsing the focused section moves the keyboard to the first section still open");
+
+  service.ToggleSection(DebugPaneMode::Breakpoints);
+  Expect(!pane.Collapsed(DebugPaneMode::Breakpoints) && pane.mode == DebugPaneMode::Breakpoints,
+         "expanding a section focuses it");
+
+  service.ToggleSection(DebugPaneMode::Variables);
+  Expect(pane.Collapsed(DebugPaneMode::Variables) && pane.mode == DebugPaneMode::Breakpoints,
+         "collapsing another section leaves the focused one alone");
+
+  service.Close();
+  service.OpenOnStop();
+  Expect(pane.visible && pane.mode == DebugPaneMode::CallStack && pane.Collapsed(DebugPaneMode::Variables),
+         "a stop opens the pane on the first open section and expands nothing the user collapsed");
+}
+
+void TestDebugPaneHeaderClickTogglesAndTheWheelScrollsTheSectionUnderThePointer() {
+  ProjectWorkspaceState state;
+  state.debug_pane.visible = true;
+  state.debug_pane.mode = DebugPaneMode::Variables;
+  state.debug_execution.stopped = true;
+  for (int i = 0; i < 100; ++i) {
+    microide::workspace::DebugStackFrameView frame;
+    frame.id = i;
+    state.debug_execution.frames.push_back(frame);
+  }
+  WorkspaceLayout layout;
+  layout.right_pane = MakeRect(0.0f, 0.0f, 200.0f, 1000.0f);
+  const float line_height = 20.0f;
+  const auto sections = [&]() {
+    return microide::workspace::ComputeDebugPaneSections(layout.right_pane, line_height,
+                                                         microide::workspace::DebugPaneSectionContents(state));
+  };
+  std::vector<DebugPaneMode> toggled;
+  microide::workspace::InteractionState interaction;
+  DebugPaneMouseCoordinator coordinator(
+      state, interaction,
+      DebugPaneMouseCoordinator::Operations{
+          .debug_pane_sections = [&](const WorkspaceLayout&) { return sections(); },
+          .compute_debug_pane_list_layout =
+              [&](const WorkspaceLayout&, DebugPaneMode section) {
+                WorkspaceShell::LogSurfaceLayout list;
+                list.content_rect = sections().Of(section).body;
+                list.text_x = list.content_rect.x;
+                list.text_y = list.content_rect.y;
+                list.line_height = line_height;
+                list.scroll = microide::workspace::ComputeScrollSurfaceLayout(
+                    list.content_rect, microide::workspace::DebugPaneSectionRowCount(state, section),
+                    static_cast<int>(list.content_rect.h / line_height), state.debug_pane.ScrollRow(section));
+                return list;
+              },
+          .toggle_debug_pane_section = [&](DebugPaneMode section) { toggled.push_back(section); },
+          .open_file = [](const std::filesystem::path&) {},
+          .active_editor_viewport = []() -> microide::editor::TextViewport* { return nullptr; },
+      });
+
+  const auto press = [&](const SDL_FRect& rect, Uint8 button) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    event.button.button = button;
+    event.button.clicks = 1;
+    event.button.x = rect.x + rect.w * 0.5f;
+    event.button.y = rect.y + rect.h * 0.5f;
+    return coordinator.HandleButtonDown(event, layout);
+  };
+  Expect(press(sections().Of(DebugPaneMode::Watch).header, SDL_BUTTON_LEFT) &&
+             toggled == std::vector<DebugPaneMode>{DebugPaneMode::Watch},
+         "a click on a section's header toggles that section");
+  Expect(press(sections().Of(DebugPaneMode::Breakpoints).header, SDL_BUTTON_RIGHT) && toggled.size() == 1,
+         "a right-click on a header is taken and toggles nothing");
+
+  SDL_Event wheel{};
+  wheel.type = SDL_EVENT_MOUSE_WHEEL;
+  const SDL_FRect stack = sections().Of(DebugPaneMode::CallStack).body;
+  wheel.wheel.mouse_x = stack.x + 20.0f;
+  wheel.wheel.mouse_y = stack.y + 20.0f;
+  Expect(coordinator.HandleWheel(wheel, layout, -1), "the wheel over the call stack is taken");
+  Expect(state.debug_pane.ScrollRow(DebugPaneMode::CallStack) > 0 &&
+             state.debug_pane.ScrollRow(DebugPaneMode::Variables) == 0 && state.debug_pane.mode == DebugPaneMode::Variables,
+         "it scrolls the section under the pointer, not the focused one, and moves no focus");
+
+  SDL_Event body_press{};
+  body_press.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+  body_press.button.button = SDL_BUTTON_RIGHT;
+  body_press.button.clicks = 1;
+  body_press.button.x = stack.x + 20.0f;
+  body_press.button.y = stack.y + 20.0f;
+  Expect(coordinator.HandleButtonDown(body_press, layout) && state.debug_pane.mode == DebugPaneMode::CallStack,
+         "a press in a section's body makes it the section the keyboard and the row menus act on");
 }
 
 void TestDebugPaneRowAtPointLargeScrolledList() {
@@ -406,6 +641,15 @@ void RegisterDebugPaneTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugPane/ServiceShowAndToggle", TestDebugPaneServiceShowAndToggle);
   AddTest(tests, "DebugPane/ServiceOpenOnStop", TestDebugPaneServiceOpenOnStop);
   AddTest(tests, "DebugPane/ServiceClose", TestDebugPaneServiceClose);
+  AddTest(tests, "DebugPane/ServiceCollapsesAndExpandsSections", TestDebugPaneServiceCollapsesAndExpandsSections);
+  AddTest(tests, "DebugPane/SectionsStackWithTheCallStackBounded", TestDebugPaneSectionsStackWithTheCallStackBounded);
+  AddTest(tests, "DebugPane/SectionsFillFallsToTheLastExpandedSection",
+          TestDebugPaneSectionsFillFallsToTheLastExpandedSection);
+  AddTest(tests, "DebugPane/SectionsKeepRoomForTheFillSection", TestDebugPaneSectionsKeepRoomForTheFillSection);
+  AddTest(tests, "DebugPane/SectionsStayInsideAnyPane", TestDebugPaneSectionsStayInsideAnyPane);
+  AddTest(tests, "DebugPane/SectionHitsNameTheSectionUnderThePoint", TestDebugPaneSectionHitsNameTheSectionUnderThePoint);
+  AddTest(tests, "DebugPane/HeaderClickTogglesAndTheWheelScrollsTheSectionUnderThePointer",
+          TestDebugPaneHeaderClickTogglesAndTheWheelScrollsTheSectionUnderThePointer);
   AddTest(tests, "DebugPane/RowAtPointMapsCenters", TestDebugPaneRowAtPointMapsCenters);
   AddTest(tests, "DebugPane/RowAtPointTopBandIsRowZero", TestDebugPaneRowAtPointTopBandIsRowZero);
   AddTest(tests, "DebugPane/RowAtPointMisses", TestDebugPaneRowAtPointMisses);

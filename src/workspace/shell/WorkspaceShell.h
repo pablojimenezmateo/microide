@@ -114,7 +114,7 @@
 #include "workspace/WorkspacePluginRuntime.h"
 #include "workspace/state/WorkspaceProjectDialogState.h"
 #include "workspace/state/WorkspaceProjectState.h"
-#include "workspace/debug/DebugPaneRegistry.h"
+#include "workspace/debug/DebugPaneSections.h"
 #include "workspace/debug/DebugPaneService.h"
 #include "workspace/WorkspaceProjectSearchRuntime.h"
 #include "workspace/state/WorkspacePromptState.h"

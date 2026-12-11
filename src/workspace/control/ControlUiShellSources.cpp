@@ -1021,76 +1021,84 @@ void WorkspaceShell::ControlUiDebug(const WorkspaceLayout& layout, ControlUiElem
   if (!ps.debug_pane.visible || !UiRectHasArea(layout.right_pane)) {
     return;
   }
-  const DebugPaneModeRowLayout modes = DebugPaneModeRow(layout.right_pane);
-  for (int i = 0; i < modes.tab_count; ++i) {
-    const DebugPaneModeTab& tab = modes.tabs[static_cast<std::size_t>(i)];
-    AddControlUiElement(out, kDebugTab, tab.id, tab.rect, std::string(tab.label));
-    out.back().active = tab.mode == ps.debug_pane.mode;
-  }
-  const DebugPaneSurfaceSpec* spec = FindDebugPaneSurface(ps.debug_pane.mode);
-  const std::string mode_id = spec != nullptr ? std::string(spec->id) : "debug";
-  const std::size_t count = DebugPaneActiveRowCount();
-  const LogSurfaceLayout list = ComputeDebugPaneListLayout(layout, count);
-  if (list.scroll.vertical_scrollbar.has_value()) {
-    AddControlUiScrollbar(out, "debug", *list.scroll.vertical_scrollbar);
-  }
-  for (int r = 0; r < list.scroll.visible_rows; ++r) {
-    const std::size_t index = static_cast<std::size_t>(list.scroll.vertical_scroll + r);
-    if (index >= count) {
-      break;
+  const DebugPaneSectionsLayout sections = DebugPaneSections(layout);
+  for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+    const DebugPaneMode section = DebugPaneSectionAt(i);
+    const DebugPaneSurfaceSpec* spec = FindDebugPaneSurface(section);
+    if (spec == nullptr) {
+      continue;
     }
-    std::string label;
-    bool selected = false;
-    switch (ps.debug_pane.mode) {
-      case DebugPaneMode::CallStack: {
-        const DebugExecutionView& exec = ps.debug_execution;
-        const auto ref = exec.PanelRowAt(index);
-        using Kind = DebugExecutionView::PanelRowRef::Kind;
-        if (ref.kind == Kind::Session && ref.index < exec.sessions.size()) {
-          label = exec.sessions[ref.index].display;
-          selected = exec.sessions[ref.index].id == exec.focused_session_id;
-        } else if (ref.kind == Kind::Thread && ref.index < exec.threads.size()) {
-          label = exec.threads[ref.index].display;
-          selected = exec.threads[ref.index].id == exec.focused_thread_id;
-        } else if (ref.kind == Kind::Frame && ref.index < exec.frames.size()) {
-          const DebugStackFrameView& frame = exec.frames[ref.index];
-          label = frame.display_primary;
-          if (!frame.display_secondary.empty()) {
-            label += "  ";
-            label += frame.display_secondary;
-          }
-          selected = ref.index == exec.focused_frame_index;
-        }
+    const std::string section_id(spec->id);
+    std::string section_label(spec->label);
+    AppendHintSegment(section_label, DebugPaneSectionDetail(ps.debug_execution, section));
+    AddControlUiElement(out, kDebugSection, section_id, sections.sections[i].header, std::move(section_label));
+    out.back().active = !sections.sections[i].collapsed;
+    if (sections.sections[i].collapsed) {
+      continue;
+    }
+    const std::size_t count = DebugPaneSectionRowCount(ps, section);
+    const LogSurfaceLayout list = ComputeDebugPaneListLayout(layout, section);
+    if (list.scroll.vertical_scrollbar.has_value()) {
+      AddControlUiScrollbar(out, "debug/" + section_id, *list.scroll.vertical_scrollbar);
+    }
+    for (int r = 0; r < list.scroll.visible_rows; ++r) {
+      const std::size_t index = static_cast<std::size_t>(list.scroll.vertical_scroll + r);
+      if (index >= count) {
         break;
       }
-      case DebugPaneMode::Variables:
-        if (index < ps.debug_variables.Rows().size()) {
-          label = DebugValueRowLabel(ps.debug_variables.Rows()[index]);
-          selected = ps.debug_variables.SelectedRow() == index;
-        }
-        break;
-      case DebugPaneMode::Watch:
-        if (index < ps.debug_watch.Rows().size()) {
-          label = DebugValueRowLabel(ps.debug_watch.Rows()[index]);
-          selected = ps.debug_watch.SelectedRow() == index;
-        }
-        break;
-      case DebugPaneMode::Breakpoints:
-        if (index < ps.debug_breakpoints_panel.Rows().size()) {
-          const DebugBreakpointRowView& row = ps.debug_breakpoints_panel.Rows()[index];
-          label = row.display;
-          if (!row.secondary.empty()) {
-            label += "  ";
-            label += row.secondary;
+      std::string label;
+      bool selected = false;
+      switch (section) {
+        case DebugPaneMode::CallStack: {
+          const DebugExecutionView& exec = ps.debug_execution;
+          const auto ref = exec.PanelRowAt(index);
+          using Kind = DebugExecutionView::PanelRowRef::Kind;
+          if (ref.kind == Kind::Session && ref.index < exec.sessions.size()) {
+            label = exec.sessions[ref.index].display;
+            selected = exec.sessions[ref.index].id == exec.focused_session_id;
+          } else if (ref.kind == Kind::Thread && ref.index < exec.threads.size()) {
+            label = exec.threads[ref.index].display;
+            selected = exec.threads[ref.index].id == exec.focused_thread_id;
+          } else if (ref.kind == Kind::Frame && ref.index < exec.frames.size()) {
+            const DebugStackFrameView& frame = exec.frames[ref.index];
+            label = frame.display_primary;
+            if (!frame.display_secondary.empty()) {
+              label += "  ";
+              label += frame.display_secondary;
+            }
+            selected = ref.index == exec.focused_frame_index;
           }
-          selected = ps.debug_pane.breakpoints_selected_row == static_cast<int>(index);
+          break;
         }
-        break;
+        case DebugPaneMode::Variables:
+          if (index < ps.debug_variables.Rows().size()) {
+            label = DebugValueRowLabel(ps.debug_variables.Rows()[index]);
+            selected = ps.debug_variables.SelectedRow() == index;
+          }
+          break;
+        case DebugPaneMode::Watch:
+          if (index < ps.debug_watch.Rows().size()) {
+            label = DebugValueRowLabel(ps.debug_watch.Rows()[index]);
+            selected = ps.debug_watch.SelectedRow() == index;
+          }
+          break;
+        case DebugPaneMode::Breakpoints:
+          if (index < ps.debug_breakpoints_panel.Rows().size()) {
+            const DebugBreakpointRowView& row = ps.debug_breakpoints_panel.Rows()[index];
+            label = row.display;
+            if (!row.secondary.empty()) {
+              label += "  ";
+              label += row.secondary;
+            }
+            selected = ps.debug_pane.breakpoints_selected_row == static_cast<int>(index);
+          }
+          break;
+      }
+      const float y = DebugPaneRowBandTop(list.text_y, list.line_height, r);
+      AddControlUiElement(out, kDebugRow, section_id + "/" + std::to_string(index),
+                          MakeRect(list.content_rect.x, y, list.content_rect.w, list.line_height), std::move(label));
+      out.back().selected = selected;
     }
-    const float y = DebugPaneRowBandTop(list.text_y, list.line_height, r);
-    AddControlUiElement(out, kDebugRow, mode_id + "/" + std::to_string(index),
-                        MakeRect(list.content_rect.x, y, list.content_rect.w, list.line_height), std::move(label));
-    out.back().selected = selected;
   }
 }
 

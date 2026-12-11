@@ -4,6 +4,7 @@
 #include "support/SoftwareCanvas.h"
 
 #include "workspace/debug/DapProtocol.h"
+#include "workspace/debug/DebugPaneSections.h"
 #include "workspace/debug/DebugVariablesModel.h"
 #include "workspace/debug/DebugViewModel.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -269,7 +270,21 @@ void TestTheDebugPaneRepaintsWhatChangedWithNoDamageRequest() {
   ExpectFreshPane(shell, canvas, "a variable's value rewritten by the adapter with no damage request");
 }
 
-void TestAChangeInAHiddenDebugSurfaceRepaintsNothingInThePane() {
+std::vector<SDL_FRect> PaneDamageAfterPrepare(WorkspaceShell& shell, SoftwareCanvas& canvas, const std::string& what) {
+  (void)shell.PrepareFrameOnce(canvas.renderer(), kWindowWidth, kWindowHeight);
+  const workspace::RenderInvalidation prepared = shell.ConsumePendingRenderInvalidation();
+  Expect(!prepared.full, what + " does not repaint the window");
+  const SDL_FRect pane = WorkspaceShellTestAccess::CurrentLayout(shell).right_pane;
+  std::vector<SDL_FRect> damaged;
+  for (const SDL_FRect& rect : prepared.rects) {
+    if (SDL_HasRectIntersectionFloat(&rect, &pane)) {
+      damaged.push_back(rect);
+    }
+  }
+  return damaged;
+}
+
+void TestAChangeInACollapsedDebugSectionRepaintsOnlyItsCount() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = MakeProject(root);
@@ -279,17 +294,145 @@ void TestAChangeInAHiddenDebugSurfaceRepaintsNothingInThePane() {
   SeedCallStack(shell, source, 12);
   SeedVariables(shell, 12);
   WorkspaceShellTestAccess::SetDebugPaneMode(shell, DebugPaneMode::CallStack);
+  WorkspaceShellTestAccess::SetDebugPaneSectionCollapsed(shell, DebugPaneMode::Variables, true);
   shell.Render(canvas.renderer(), kWindowWidth, kWindowHeight);
   (void)shell.ConsumePendingRenderInvalidation();
+
+  auto& variables = WorkspaceShellTestAccess::DebugVariables(shell);
+  std::vector<dap::DapVariable> relabelled;
+  for (int i = 0; i < 12; ++i) {
+    dap::DapVariable variable;
+    variable.name = "local_" + std::to_string(i);
+    variable.value = "rewritten while collapsed";
+    variable.type = "int";
+    variable.variables_reference = (i % 3 == 0) ? 3000 + i : 0;
+    relabelled.push_back(std::move(variable));
+  }
+  (void)variables.ApplyVariables(1000, relabelled, 0);
+  Expect(PaneDamageAfterPrepare(shell, canvas, "a value rewritten in a collapsed section").empty(),
+         "a collapsed section's rows are not painted, so their change repaints nothing in the pane");
+
   SeedVariables(shell, 13);
-  (void)shell.PrepareFrameOnce(canvas.renderer(), kWindowWidth, kWindowHeight);
-  const workspace::RenderInvalidation prepared = shell.ConsumePendingRenderInvalidation();
+  const SDL_FRect header = WorkspaceShellTestAccess::DebugPaneSections(shell).Of(DebugPaneMode::Variables).header;
+  const std::vector<SDL_FRect> damaged = PaneDamageAfterPrepare(shell, canvas, "a row added to a collapsed section");
+  Expect(!damaged.empty(), "a collapsed section's count is painted, so a new row repaints its header");
+  for (const SDL_FRect& rect : damaged) {
+    Expect(rect.y >= header.y - 1.0f && rect.y + rect.h <= header.y + header.h + 1.0f,
+           "and nothing but its header (damaged " + std::to_string(rect.x) + "," + std::to_string(rect.y) + " " +
+               std::to_string(rect.w) + "x" + std::to_string(rect.h) + ")");
+  }
+}
+
+bool HasInk(const SoftwareCanvas& canvas, const SDL_FRect& rect) {
+  const int left = static_cast<int>(rect.x) + 1;
+  const int top = static_cast<int>(rect.y) + 1;
+  const int right = static_cast<int>(rect.x + rect.w) - 1;
+  const int bottom = static_cast<int>(rect.y + rect.h) - 1;
+  if (right <= left || bottom <= top) {
+    return false;
+  }
+  const SDL_Color ground = canvas.PixelAt(left, top);
+  for (int y = top; y < bottom; ++y) {
+    for (int x = left; x < right; ++x) {
+      const SDL_Color pixel = canvas.PixelAt(x, y);
+      if (pixel.r != ground.r || pixel.g != ground.g || pixel.b != ground.b) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+std::size_t NamedRows(WorkspaceShell& shell, std::string_view prefix) {
+  std::size_t count = 0;
+  const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(shell);
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    count += entry["name"].AsString().starts_with(prefix) ? 1 : 0;
+  }
+  return count;
+}
+
+std::string SectionLabel(WorkspaceShell& shell, std::string_view name) {
+  const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(shell);
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    if (entry["name"].AsString() == name) {
+      return entry["label"].AsString();
+    }
+  }
+  return {};
+}
+
+void TestAPausedSessionShowsTheStackAndTheVariablesTogether() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = MakeProject(root);
+  SoftwareCanvas canvas(kWindowWidth, kWindowHeight);
+  WorkspaceShell shell;
+  OpenDebugShell(shell, root, source);
+  SeedCallStack(shell, source, 6);
+  SeedVariables(shell, 8);
+  shell.Render(canvas.renderer(), kWindowWidth, kWindowHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+
   const SDL_FRect pane = WorkspaceShellTestAccess::CurrentLayout(shell).right_pane;
-  Expect(!prepared.full, "a hidden surface's change does not repaint the window");
-  for (const SDL_FRect& rect : prepared.rects) {
-    Expect(!SDL_HasRectIntersectionFloat(&rect, &pane),
-           "a hidden surface's change repaints nothing in the pane (damaged " + std::to_string(rect.x) + "," +
-               std::to_string(rect.y) + " " + std::to_string(rect.w) + "x" + std::to_string(rect.h) + ")");
+  const workspace::DebugPaneSectionsLayout sections = WorkspaceShellTestAccess::DebugPaneSections(shell);
+  const SDL_FRect stack = sections.Of(DebugPaneMode::CallStack).body;
+  const SDL_FRect variables = sections.Of(DebugPaneMode::Variables).body;
+  const std::size_t stack_rows = WorkspaceShellTestAccess::DebugExecution(shell).PanelRowCount();
+  Expect(stack.h > 0.0f && stack.h <= pane.h * workspace::kDebugPaneBoundedSectionShare,
+         "the call stack is open and holds no more than 30 % of the pane");
+  Expect(variables.h > stack.h && variables.y >= stack.y + stack.h, "the variables take the rest, under it");
+  Expect(sections.Of(DebugPaneMode::Watch).collapsed && sections.Of(DebugPaneMode::Breakpoints).collapsed &&
+             sections.Of(DebugPaneMode::Breakpoints).header.y + sections.Of(DebugPaneMode::Breakpoints).header.h <=
+                 pane.y + pane.h + 0.001f,
+         "Watch and Breakpoints are collapsed headers at the foot of the pane");
+  Expect(NamedRows(shell, "debug-row:callstack/") == stack_rows && NamedRows(shell, "debug-row:variables/") >= 8,
+         "every call stack row and the frame's variables are listed at the same time (" +
+             std::to_string(NamedRows(shell, "debug-row:callstack/")) + " of " + std::to_string(stack_rows) +
+             " stack rows, " + std::to_string(NamedRows(shell, "debug-row:variables/")) + " variable rows, stack body " +
+             std::to_string(stack.h) + " in a pane of " + std::to_string(pane.h) + ")");
+  Expect(NamedRows(shell, "debug-row:watch/") == 0 && NamedRows(shell, "debug-row:breakpoints/") == 0,
+         "a collapsed section lists no rows");
+#if MICROIDE_HAS_SDL3_TTF
+  Expect(HasInk(canvas, stack) && HasInk(canvas, variables), "both sections are painted in the same frame");
+#endif
+
+  Expect(SectionLabel(shell, "debug-section:variables").ends_with("frame_function_with_a_long_name_0"),
+         "the Variables header names the selected frame");
+  WorkspaceShellTestAccess::DebugExecution(shell).focused_frame_index = 1;
+  ExpectFreshPane(shell, canvas, "another frame selected with no damage request");
+  Expect(SectionLabel(shell, "debug-section:variables").ends_with("frame_function_with_a_long_name_1"),
+         "selecting the second frame renames the Variables header after it");
+}
+
+void TestCollapsingAndExpandingDebugSectionsRepaintsWithNoDamageRequest() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = MakeProject(root);
+  SoftwareCanvas canvas(kWindowWidth, kWindowHeight);
+  WorkspaceShell shell;
+  OpenDebugShell(shell, root, source);
+  SeedCallStack(shell, source, 60);
+  SeedVariables(shell, 40);
+  for (int i = 0; i < 5; ++i) {
+    WorkspaceShellTestAccess::AddDebugWatchExpressionForTest(shell, "expr_" + std::to_string(i));
+  }
+  for (std::size_t line = 0; line < 40; ++line) {
+    WorkspaceShellTestAccess::ToggleBreakpointForTest(shell, source, line);
+  }
+  shell.Render(canvas.renderer(), kWindowWidth, kWindowHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+
+  const DebugPaneMode steps[] = {DebugPaneMode::Watch,       DebugPaneMode::Breakpoints, DebugPaneMode::Variables,
+                                 DebugPaneMode::CallStack,   DebugPaneMode::Watch,       DebugPaneMode::Breakpoints,
+                                 DebugPaneMode::Variables,   DebugPaneMode::CallStack};
+  for (const DebugPaneMode section : steps) {
+    const bool collapsed =
+        WorkspaceShellTestAccess::CurrentProjectState(shell).debug_pane.Collapsed(section);
+    WorkspaceShellTestAccess::SetDebugPaneSectionCollapsed(shell, section, !collapsed);
+    ExpectFreshPane(shell, canvas,
+                    std::string(collapsed ? "expanding" : "collapsing") + " section " +
+                        std::to_string(static_cast<int>(section)) + " with no damage request");
   }
 }
 
@@ -305,8 +448,12 @@ void RegisterDebugPaneRenderTests(std::vector<TestCase>& tests) {
           TestDebugPanePaintsAtDegenerateWidths);
   AddTest(tests, "DebugPaneRender/RepaintsWhatChangedWithNoDamageRequest",
           TestTheDebugPaneRepaintsWhatChangedWithNoDamageRequest);
-  AddTest(tests, "DebugPaneRender/AChangeInAHiddenSurfaceRepaintsNothingInThePane",
-          TestAChangeInAHiddenDebugSurfaceRepaintsNothingInThePane);
+  AddTest(tests, "DebugPaneRender/APausedSessionShowsTheStackAndTheVariablesTogether",
+          TestAPausedSessionShowsTheStackAndTheVariablesTogether);
+  AddTest(tests, "DebugPaneRender/CollapsingAndExpandingSectionsRepaintsWithNoDamageRequest",
+          TestCollapsingAndExpandingDebugSectionsRepaintsWithNoDamageRequest);
+  AddTest(tests, "DebugPaneRender/AChangeInACollapsedSectionRepaintsOnlyItsCount",
+          TestAChangeInACollapsedDebugSectionRepaintsOnlyItsCount);
 }
 
 }

@@ -1084,18 +1084,15 @@
     }
   }
   static void FocusDebugPaneWatch(WorkspaceShell& shell) {
-    SetDebugPaneVisible(shell, true);
-    shell.context_.current_project_state.debug_pane.mode = DebugPaneMode::Watch;
+    SetDebugPaneMode(shell, DebugPaneMode::Watch);
     shell.context_.current_project_state.surface.focus = WorkspaceShell::FocusTarget::DebugPane;
   }
   static void FocusDebugPaneCallStack(WorkspaceShell& shell) {
-    SetDebugPaneVisible(shell, true);
-    shell.context_.current_project_state.debug_pane.mode = DebugPaneMode::CallStack;
+    SetDebugPaneMode(shell, DebugPaneMode::CallStack);
     shell.context_.current_project_state.surface.focus = WorkspaceShell::FocusTarget::DebugPane;
   }
   static void FocusDebugPaneBreakpoints(WorkspaceShell& shell) {
-    SetDebugPaneVisible(shell, true);
-    shell.context_.current_project_state.debug_pane.mode = DebugPaneMode::Breakpoints;
+    SetDebugPaneMode(shell, DebugPaneMode::Breakpoints);
     shell.context_.current_project_state.surface.focus = WorkspaceShell::FocusTarget::DebugPane;
   }
   static void ToggleBreakpointForTest(WorkspaceShell& shell, const std::filesystem::path& path,
@@ -1121,7 +1118,7 @@
     return shell.context_.current_project_state.debug_execution;
   }
   static int DebugPaneCallStackScrollRow(const WorkspaceShell& shell) {
-    return shell.context_.current_project_state.debug_pane.call_stack_scroll_row;
+    return shell.context_.current_project_state.debug_pane.ScrollRow(DebugPaneMode::CallStack);
   }
   static bool LastPaintedDebugPaneWasVisible(const WorkspaceShell& shell) {
     return shell.prepare_cached_debug_pane_vm_.has_value() &&
@@ -1130,6 +1127,14 @@
   static void SetDebugPaneMode(WorkspaceShell& shell, DebugPaneMode mode) {
     SetDebugPaneVisible(shell, true);
     shell.context_.current_project_state.debug_pane.mode = mode;
+    shell.context_.current_project_state.debug_pane.collapsed[DebugPaneSectionIndex(mode)] = false;
+  }
+  static void SetDebugPaneSectionCollapsed(WorkspaceShell& shell, DebugPaneMode section, bool collapsed) {
+    shell.context_.current_project_state.debug_pane.collapsed[DebugPaneSectionIndex(section)] = collapsed;
+  }
+  static DebugPaneSectionsLayout DebugPaneSections(WorkspaceShell& shell) {
+    const auto layout = shell.CurrentWorkspaceLayout();
+    return layout.has_value() ? shell.DebugPaneSections(*layout) : DebugPaneSectionsLayout{};
   }
   static DebugVariablesModel& DebugVariables(WorkspaceShell& shell) {
     return shell.context_.current_project_state.debug_variables;
@@ -1147,14 +1152,14 @@
     return shell.context_.current_project_state.debug_watch.SelectedRow();
   }
   static int DebugPaneWatchScrollRow(const WorkspaceShell& shell) {
-    return shell.context_.current_project_state.debug_pane.watch_scroll_row;
+    return shell.context_.current_project_state.debug_pane.ScrollRow(DebugPaneMode::Watch);
   }
   static int DebugPaneVisibleRows(WorkspaceShell& shell) {
     const auto layout = shell.CurrentWorkspaceLayout();
     if (!layout.has_value()) {
       return 0;
     }
-    return shell.ComputeDebugPaneListLayout(*layout, shell.DebugPaneActiveRowCount())
+    return shell.ComputeDebugPaneListLayout(*layout, shell.context_.current_project_state.debug_pane.mode)
         .scroll.visible_rows;
   }
   static void ResetCaretBlink(WorkspaceShell& shell) { shell.ResetCaretBlink(); }

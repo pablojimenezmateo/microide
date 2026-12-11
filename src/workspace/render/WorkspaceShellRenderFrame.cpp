@@ -2289,22 +2289,34 @@ void WorkspaceShell::PrepareDebugPaneSurface(FramePrepPass& pass) {
       .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
   };
   if (inputs.visible) {
+    ProjectWorkspaceState& project_state = *pass.project_state;
     inputs.pane = &*prepare_cached_debug_pane_vm_;
-    inputs.mode_row = DebugPaneModeRow(layout.right_pane);
-    inputs.line_count = DebugPaneActiveRowCount();
-    const LogSurfaceLayout list = ComputeDebugPaneListLayout(layout, inputs.line_count);
-    SetDebugPaneScrollRow(list.scroll.vertical_scroll, inputs.line_count, list.scroll.visible_rows);
-    inputs.content = list.content_rect;
-    inputs.text_x = list.text_x;
-    inputs.text_y = list.text_y;
-    inputs.text_width = list.text_width;
-    inputs.line_height = list.line_height;
-    inputs.first_row = list.scroll.vertical_scroll;
-    inputs.visible_rows = list.scroll.visible_rows;
-    inputs.scrollbar = list.scroll.vertical_scrollbar;
-    inputs.scrollbar_active = context_.interaction_state.drag_target == DragTarget::DebugPaneScrollbar;
+    inputs.line_height = text_renderer_.LineHeight();
     inputs.edit_caret_shown =
         context_.interaction_state.window_has_input_focus && context_.text_input.composition.text.empty();
+    const DebugPaneSectionsLayout sections = DebugPaneSections(layout);
+    for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
+      const DebugPaneMode mode = DebugPaneSectionAt(i);
+      DebugPaneSectionInputs& section = inputs.sections[i];
+      section.header = sections.sections[i].header;
+      section.collapsed = sections.sections[i].collapsed;
+      if (section.collapsed) {
+        section.item_count = DebugPaneSectionItemCount(project_state, mode);
+        continue;
+      }
+      const LogSurfaceLayout list = ComputeDebugPaneListLayout(layout, mode);
+      project_state.debug_pane.scroll_rows[i] = list.scroll.vertical_scroll;
+      section.content = list.content_rect;
+      section.text_x = list.text_x;
+      section.text_y = list.text_y;
+      section.text_width = list.text_width;
+      section.first_row = list.scroll.vertical_scroll;
+      section.visible_rows = list.scroll.visible_rows;
+      section.line_count = DebugPaneSectionRowCount(project_state, mode);
+      section.scrollbar = list.scroll.vertical_scrollbar;
+      section.scrollbar_active = context_.interaction_state.drag_target == DragTarget::DebugPaneScrollbar &&
+                                 project_state.debug_pane.mode == mode;
+    }
   }
   PrepareDebugPaneFrame(frame_state_, inputs);
 }

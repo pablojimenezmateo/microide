@@ -212,7 +212,7 @@ def action_key(action: dict[str, Any], element: dict[str, Any] | None = None) ->
         name = element.get("name", "")
         kind = element.get("kind", "?")
         head, _, rest = name.partition("/")
-        if kind in ("menu", "menu-item", "button", "sidebar-view", "panel-tab", "status", "debug-tab",
+        if kind in ("menu", "menu-item", "button", "sidebar-view", "panel-tab", "status", "debug-section",
                     "setting", "settings-category"):
             target = name
         else:

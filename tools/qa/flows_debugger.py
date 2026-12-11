@@ -473,8 +473,8 @@ def flow_debug_commands(app: q.App) -> None:
 
     app.send("debug-pane-callstack")
     step(app, "show call stack", 0.3)
-    tabs = {e["name"]: e.get("active") for e in app.elements() if e["name"].startswith("debug-tab:")}
-    app.expect(tabs.get("debug-tab:callstack") is True, f"Show Call Stack selects the call stack ({tabs})")
+    sections = {e["name"]: e.get("active") for e in app.elements() if e["name"].startswith("debug-section:")}
+    app.expect(sections.get("debug-section:callstack") is True, f"Show Call Stack opens the call stack ({sections})")
     app.send("debug-show-output")
     step(app, "show debug output", 0.3)
     shown = app.query("output").get("shown", "")
@@ -482,10 +482,10 @@ def flow_debug_commands(app: q.App) -> None:
                f"Show Debug Output shows the session's console ({shown!r})")
     app.send("debug-pane-toggle")
     step(app, "pane away", 0.3)
-    app.expect(not any(e["name"].startswith("debug-tab:") for e in app.elements()), "the pane toggles away")
+    app.expect(not any(e["name"].startswith("debug-section:") for e in app.elements()), "the pane toggles away")
     app.send("debug-pane-toggle")
     step(app, "pane back", 0.3)
-    app.expect(any(e["name"].startswith("debug-tab:") for e in app.elements()), "and back")
+    app.expect(any(e["name"].startswith("debug-section:") for e in app.elements()), "and back")
 
     for verb in ("debug-step-back", "debug-reverse-continue"):
         reply = app.send(verb)
