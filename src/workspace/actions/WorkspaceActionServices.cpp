@@ -110,19 +110,23 @@ std::optional<AgentPaneLocation> WorkspaceActionContext::LocateAgentPane(std::op
   return serial.has_value() ? AgentStatusService::Locate(projects, *serial) : AgentStatusService::MostUrgent(projects);
 }
 
-void WorkspaceActionContext::SelectAgentRosterRow(const AgentPaneLocation& pane, std::string_view row) {
-  if (!row.empty()) {
-    services_.sidebar.RefreshHostView(row);
-    return;
-  }
+bool WorkspaceActionContext::RevealAgentInDock(const AgentPaneLocation& pane, std::string row) {
   const TerminalTabState* tab = pane.tab < state_.terminal_tabs.size() ? state_.terminal_tabs[pane.tab].get() : nullptr;
-  if (tab != nullptr && pane.pane < tab->panes.size() && tab->panes[pane.pane] != nullptr) {
-    services_.sidebar.RefreshHostView(AgentStatusService::RowOfPane(*tab->panes[pane.pane]));
+  if (row.empty() && tab != nullptr && pane.pane < tab->panes.size() && tab->panes[pane.pane] != nullptr) {
+    row = AgentStatusService::RowOfPane(*tab->panes[pane.pane]);
   }
+  return FocusLiveDock(std::move(row));
 }
 
-bool WorkspaceActionContext::SidebarShowsView(std::string_view view_id) const {
-  return state_.sidebar.visible && state_.sidebar.view_id == view_id;
+bool WorkspaceActionContext::LiveDockShown() const {
+  return state_.sidebar.visible && state_.sidebar.dock_expanded;
+}
+
+bool WorkspaceActionContext::FocusLiveDock(std::string row) {
+  if (!state_.sidebar.visible) {
+    services_.sidebar.Toggle();
+  }
+  return operations_.focus_live_dock && operations_.focus_live_dock(std::move(row));
 }
 
 std::filesystem::path WorkspaceActionContext::ProjectRoot() const {
@@ -203,9 +207,10 @@ bool WorkspaceActionContext::ShowSidebarView(const SidebarViewInfo& view,
       services_.sidebar.ShowGitSection(GitSidebarEntry::Section::HostConflicts);
       return true;
     case SidebarMode::Host:
-    case SidebarMode::Agents:
       services_.sidebar.ShowHostView(view.mode);
       return true;
+    case SidebarMode::Agents:
+      return FocusLiveDock({});
     case SidebarMode::Plugin:
       return services_.sidebar.ShowPlugin(view.id, false);
     case SidebarMode::None:
@@ -227,7 +232,6 @@ bool WorkspaceActionContext::ToggleSidebarView(const SidebarViewInfo& view,
     case SidebarMode::HostChanges:
     case SidebarMode::Host:
     case SidebarMode::Conflicts:
-    case SidebarMode::Agents:
     case SidebarMode::Plugin:
       if (same_view) {
         services_.sidebar.Close();
@@ -240,6 +244,8 @@ bool WorkspaceActionContext::ToggleSidebarView(const SidebarViewInfo& view,
         return true;
       }
       return ShowSidebarView(view, root, query);
+    case SidebarMode::Agents:
+      return LiveDockShown() ? ToggleLiveDock() : FocusLiveDock({});
     case SidebarMode::None:
       return false;
   }

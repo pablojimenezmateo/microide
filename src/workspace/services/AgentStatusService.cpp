@@ -355,19 +355,11 @@ std::optional<std::string> AgentStatusService::FollowActivePane() {
     return std::nullopt;
   }
   std::string row = RowOfPane(*pane);
-  const PluginSidebarState& roster = front.sidebar.plugin;
-  if (roster.selected_index < roster.items.size()) {
-    const std::string_view selected = roster.items[roster.selected_index].id;
-    if (selected == row || (selected.starts_with(row) && selected[row.size()] == '/')) {
-      return std::nullopt;
-    }
+  const std::string_view selected = front.sidebar.dock_selected;
+  if (selected == row || (selected.starts_with(row) && selected.size() > row.size() && selected[row.size()] == '/')) {
+    return std::nullopt;
   }
   return row;
-}
-
-bool AgentStatusService::ViewShown() const {
-  const SidebarState& sidebar = context_.current_project_state.sidebar;
-  return sidebar.visible && sidebar.view_id == "agents";
 }
 
 std::vector<SidebarItem> AgentStatusService::Rows() const {

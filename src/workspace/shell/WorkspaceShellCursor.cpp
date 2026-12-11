@@ -1280,8 +1280,7 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
       case SidebarMode::Outline:
       case SidebarMode::HostChanges:
       case SidebarMode::Host:
-      case SidebarMode::Conflicts:
-      case SidebarMode::Agents: {
+      case SidebarMode::Conflicts: {
         const std::size_t count = context_.current_project_state.sidebar.plugin.items.size();
         return row_band(ComputePluginSidebarListLayout(layout.sidebar, count), count);
       }
@@ -1298,6 +1297,7 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
         const std::size_t count = context_.current_project_state.sidebar.tests.entries.size();
         return row_band(ComputeTestsSidebarListLayout(layout.sidebar, count), count);
       }
+      case SidebarMode::Agents:
       case SidebarMode::None:
         break;
     }

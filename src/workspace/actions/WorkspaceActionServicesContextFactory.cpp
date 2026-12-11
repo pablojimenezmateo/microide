@@ -369,6 +369,14 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 RequestPreparedFrame();
                 return true;
               },
+          .focus_live_dock =
+              [this](std::string row) {
+                if (!LiveDockService(context_).Focus(std::move(row))) {
+                  return false;
+                }
+                RequestPreparedFrame();
+                return true;
+              },
           .open_git_commit_workflow = [this]() { return OpenCommitWorkflow(); },
           .current_window_rect = [this]() { return CurrentWindowRect(); },
           .reload_clean_open_buffers_from_disk = [this]() { ReloadCleanOpenBuffersFromDisk(); },

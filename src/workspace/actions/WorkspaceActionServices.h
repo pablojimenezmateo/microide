@@ -79,6 +79,7 @@ class WorkspaceActionContext {
     std::function<void()> refresh_project_search;
     std::function<bool()> can_open_git_commit;
     std::function<bool()> toggle_live_dock;
+    std::function<bool(std::string)> focus_live_dock;
     std::function<bool()> open_git_commit_workflow;
     std::function<std::optional<SDL_FRect>()> current_window_rect;
     std::function<void()> reload_clean_open_buffers_from_disk;
@@ -267,8 +268,9 @@ class WorkspaceActionContext {
   std::size_t ActiveProjectIndex() const;
   std::optional<TerminalAlertTarget> NextTerminalAlert() const;
   std::optional<AgentPaneLocation> LocateAgentPane(std::optional<std::uint64_t> serial) const;
-  void SelectAgentRosterRow(const AgentPaneLocation& pane, std::string_view row);
-  bool SidebarShowsView(std::string_view view_id) const;
+  bool RevealAgentInDock(const AgentPaneLocation& pane, std::string row);
+  bool LiveDockShown() const;
+  bool FocusLiveDock(std::string row);
   std::filesystem::path ProjectRoot() const;
   bool OpenProject(const std::filesystem::path& project_root,
                    bool restore_persistence,

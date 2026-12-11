@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "plugin/PluginHost.h"
+#include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace {
 
@@ -21,6 +22,11 @@ struct LiveDockState {
   std::vector<plugin::PluginHost::SidebarItem> host_rows;
   std::uint64_t host_revision = 0;
   std::string subscribed_host;
+  std::shared_ptr<const ScrollableListWrap> wrap;
+  std::uint64_t wrap_inputs = 0;
+  std::size_t line_count = 0;
+  std::string selected_row;
+  std::size_t selected_index = static_cast<std::size_t>(-1);
   int scroll_row = 0;
 };
 

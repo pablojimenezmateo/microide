@@ -163,38 +163,9 @@ ScrollableListLayout WorkspaceShell::ComputeTestsSidebarListLayout(const SDL_FRe
 
 ScrollableListLayout WorkspaceShell::ComputePluginSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                     std::size_t item_count) const {
-  const auto compute = [&](std::size_t units) {
-    return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect), units,
-                                       context_.current_project_state.sidebar.scroll_row, kSidebarInset,
-                                       ui::kRowHeight, ui::kRowHeight - 2.0f);
-  };
-  const PluginSidebarState& plugin = context_.current_project_state.sidebar.plugin;
-  if (ActiveSidebarMode() != SidebarMode::Agents || item_count != plugin.items.size()) {
-    return compute(item_count);
-  }
-  const std::function<SidebarListRow(std::size_t)> row_at = [&plugin](std::size_t i) {
-    return PluginSidebarListRow(plugin.items[i]);
-  };
-  const auto wrap_at = [&](float row_width) {
-    const std::uint64_t key = SidebarListWrapKey(item_count, row_at, row_width, text_renderer_);
-    auto& cache = plugin.wrap_cache;
-    if (cache[1] != nullptr && cache[1]->key == key) {
-      std::swap(cache[0], cache[1]);
-    }
-    if (cache[0] == nullptr || cache[0]->key != key) {
-      cache[1] = std::move(cache[0]);
-      cache[0] = WrapSidebarListRows(key, item_count, row_at, row_width, text_renderer_);
-    }
-    return cache[0];
-  };
-  std::shared_ptr<const ScrollableListWrap> wrap = wrap_at(compute(0).row_width);
-  ScrollableListLayout layout = compute(wrap->lines.size());
-  if (layout.max_scroll > 0) {
-    wrap = wrap_at(layout.row_width);
-    layout = compute(wrap->lines.size());
-  }
-  layout.wrap = std::move(wrap);
-  return layout;
+  return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect), item_count,
+                                     context_.current_project_state.sidebar.scroll_row, kSidebarInset, ui::kRowHeight,
+                                     ui::kRowHeight - 2.0f);
 }
 
 PanelHeader WorkspaceShell::SidebarPanelHeader(const WorkspaceLayout& layout) const {
@@ -217,7 +188,7 @@ std::optional<SDL_FRect> WorkspaceShell::SidebarDockControlAt(const WorkspaceLay
   if (!LiveDockService::Expanded(context_) || dock.rows == nullptr) {
     return std::nullopt;
   }
-  const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, dock.rows->size(), dock.scroll_row);
+  const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, dock.wrap, dock.scroll_row);
   const std::optional<std::size_t> index = ScrollableListItemAt(list, x, y, dock.rows->size());
   return index.has_value() ? std::optional<SDL_FRect>(ScrollableListItemRect(list, *index)) : std::nullopt;
 }
@@ -238,7 +209,7 @@ bool WorkspaceShell::ClickSidebarDock(const WorkspaceLayout& layout, float x, fl
     return true;
   }
   const std::shared_ptr<const std::vector<plugin::PluginHost::SidebarItem>> rows = dock.rows;
-  const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, rows->size(), dock.scroll_row);
+  const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, dock.wrap, dock.scroll_row);
   const std::optional<std::size_t> index = ScrollableListItemAt(list, x, y, rows->size());
   if (!index.has_value()) {
     return true;

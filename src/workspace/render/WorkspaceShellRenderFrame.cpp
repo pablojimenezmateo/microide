@@ -358,6 +358,7 @@ struct WorkspaceShell::FramePrepPass {
   const BottomPanelSurfaceViewModel* panel_vm = nullptr;
   ProjectWorkspaceState* project_state = nullptr;
   WorkspaceLayout layout;
+  std::uint64_t layout_generation_at_start = 0;
   bool workspace_layout_recomputed = false;
   std::vector<DerivedDamage::Unit>* chrome = nullptr;
   PaintPassExtents* extents = nullptr;
@@ -389,7 +390,10 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
 
   util::PerformanceTrace::Scope trace_scope("WorkspaceShell::PrepareFrameOnce");
   util::AddPerformanceCounter(util::PerfCounterId::FramePrepareCalls);
-  FramePrepPass pass{.renderer = renderer, .width = width, .height = height};
+  FramePrepPass pass{.renderer = renderer,
+                     .width = width,
+                     .height = height,
+                     .layout_generation_at_start = layout_memo_generation_};
   PrepareFrameState(pass);
   pass.sidebar_vm = &*prepare_cached_sidebar_vm_;
   pass.panel_vm = &*prepare_cached_bottom_panel_vm_;
@@ -503,12 +507,11 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
   }
   {
     AgentStatusService agents(context_);
-    const bool rows_changed = agents.Refresh();
-    const std::optional<std::string> follow = agents.FollowActivePane();
-    if ((rows_changed || follow.has_value()) && agents.ViewShown()) {
-      MakeSidebarService().RefreshHostView(follow.value_or(std::string{}));
-    }
+    (void)agents.Refresh();
     LiveDockService dock(context_);
+    if (std::optional<std::string> follow = agents.FollowActivePane(); follow.has_value()) {
+      dock.Select(std::move(*follow));
+    }
     (void)dock.Refresh();
     if (const std::string_view wanted = LiveDockService::WantedHost(context_);
         wanted != context_.live_dock.subscribed_host && glue_->remote_host_service != nullptr) {
@@ -516,6 +519,24 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
       glue_->remote_host_service->SetDockHost(context_.live_dock.subscribed_host);
       RefreshDockHostRows();
       (void)dock.Refresh();
+    }
+    LiveDockState& docked = context_.live_dock;
+    if (const std::optional<WorkspaceLayout> side =
+            LiveDockService::Expanded(context_) ? CurrentWorkspaceLayout() : std::nullopt;
+        side.has_value()) {
+      const float max_height = side->sidebar_rail.h * kSidebarDockMaxShare;
+      const std::uint64_t wrap_inputs = PaintFingerprint()
+                                            .Add(docked.revision)
+                                            .Add(side->sidebar.w)
+                                            .Add(max_height)
+                                            .Add(text_renderer_.MetricsGeneration())
+                                            .value();
+      if (wrap_inputs != docked.wrap_inputs) {
+        docked.wrap_inputs = wrap_inputs;
+        docked.wrap = WrapSidebarDockRows(docked.rows.get(), side->sidebar.w, max_height, text_renderer_,
+                                          std::move(docked.wrap));
+        docked.line_count = docked.wrap != nullptr ? docked.wrap->lines.size() : 0;
+      }
     }
   }
   SDL_Window* render_window = SDL_GetRenderWindow(renderer);
@@ -577,13 +598,12 @@ void WorkspaceShell::ResolveFrameLayout(FramePrepPass& pass) {
   util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::FrameLayout");
   ProjectWorkspaceState& project_state = *pass.project_state;
 
-  const std::uint64_t layout_generation_before = layout_memo_generation_;
   WorkspaceLayout& layout = pass.layout;
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::PrepareFrameOnce::ComputeLayout");
     layout = *CurrentWorkspaceLayout();
   }
-  pass.workspace_layout_recomputed = layout_memo_generation_ != layout_generation_before;
+  pass.workspace_layout_recomputed = layout_memo_generation_ != pass.layout_generation_at_start;
   const bool workspace_layout_recomputed = pass.workspace_layout_recomputed;
   if (workspace_layout_recomputed) {
     ++prepare_frame_layout_compute_count_;
@@ -2325,6 +2345,8 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
                               .attention = dock.attention,
                               .folded_text = dock.folded_text,
                               .rows = dock.rows,
+                              .wrap = dock.wrap,
+                              .selected_index = dock.selected_index,
                               .scroll_row = dock.scroll_row,
                               .theme = &theme_,
                               .text_renderer = &text_renderer_,

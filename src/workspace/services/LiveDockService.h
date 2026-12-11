@@ -28,10 +28,13 @@ class LiveDockService {
   bool Refresh();
   void Invalidate();
   bool SetExpanded(bool expanded);
+  bool Focus(std::string row);
+  void Select(std::string row);
   bool Toggle() { return SetExpanded(!Expanded(context_)); }
 
  private:
   std::uint64_t Fingerprint() const;
+  bool RebuildRows();
 
   WorkspaceContext& context_;
 };

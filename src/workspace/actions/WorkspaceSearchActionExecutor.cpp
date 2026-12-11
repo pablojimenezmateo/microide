@@ -82,27 +82,21 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSearch(
       if (!target.has_value()) {
         return reject(serial.has_value() ? "That terminal is gone" : "No agent needs you");
       }
-      const bool follow = context_.SidebarShowsView("agents");
+      const bool follow = context_.LiveDockShown();
       const float roster_width = context_.SidebarWidth();
       const bool other_project = target->project != context_.ActiveProjectIndex();
       if (other_project &&
           (!context_.SwitchProject(target->project, false) || context_.ActiveProjectIndex() != target->project)) {
         return reject("The project with that terminal could not be brought forward");
       }
-      if (follow && !context_.SidebarShowsView("agents")) {
-        if (const SidebarViewSpec* view = FindBuiltinSidebarView(SidebarMode::Agents); view != nullptr) {
-          (void)context_.ShowSidebarView(SidebarViewInfo{.id = view->id, .label = view->label, .mode = view->mode},
-                                         {}, {});
+      if (follow) {
+        (void)context_.RevealAgentInDock(*target, std::move(roster_row));
+        if (other_project) {
+          context_.SetSidebarWidth(roster_width);
         }
-      }
-      if (follow && other_project) {
-        context_.SetSidebarWidth(roster_width);
       }
       if (!context_.terminal_panel().FocusPane(target->tab, target->pane)) {
         return reject("That terminal is gone");
-      }
-      if (follow) {
-        context_.SelectAgentRosterRow(*target, roster_row);
       }
       return DispatchResult::Handled;
     }

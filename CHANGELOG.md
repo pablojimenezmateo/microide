@@ -44,7 +44,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
   "N working", and the host with its state. Clicking the line, or
   `dock-toggle`, expands it to the Agents roster, up to 40% of the column.
   A click on an agent brings its terminal forward; a click on a project
-  folds its agents. With a connected host, the expanded dock also lists
+  folds its agents. The dock replaces the Agents view: `sidebar-show
+  agents` expands it and selects its first row, rows still wrap to the
+  column's width, and the row of the terminal you show is highlighted.
+  With the dock expanded, `agents-focus` and a row click bring the dock
+  along, expanded and at the same width, into the agent's project, even
+  one whose sidebar was hidden. With the dock folded, the target project's
+  sidebar is left as it was. With a connected host, the expanded dock also lists
   the host, its CPU, memory and disk meters, and a summary row ("server ·
   N terminals · M processes") that opens the Host view. It subscribes to
   the host's activity only while it is expanded and shown, so a folded

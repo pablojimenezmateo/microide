@@ -43,6 +43,23 @@ std::uint64_t LiveDockService::Fingerprint() const {
 }
 
 bool LiveDockService::Refresh() {
+  LiveDockState& dock = context_.live_dock;
+  const bool rebuilt = RebuildRows();
+  const std::string& wanted = context_.current_project_state.sidebar.dock_selected;
+  if (rebuilt || dock.selected_row != wanted) {
+    dock.selected_row = wanted;
+    dock.selected_index = static_cast<std::size_t>(-1);
+    for (std::size_t i = 0; dock.rows != nullptr && !wanted.empty() && i < dock.rows->size(); ++i) {
+      if ((*dock.rows)[i].id == wanted) {
+        dock.selected_index = i;
+        break;
+      }
+    }
+  }
+  return rebuilt;
+}
+
+bool LiveDockService::RebuildRows() {
   const std::uint64_t fingerprint = Fingerprint();
   LiveDockState& dock = context_.live_dock;
   if (fingerprint == dock.fingerprint) {
@@ -88,6 +105,22 @@ bool LiveDockService::Expanded(const WorkspaceContext& context) {
   return Present(context) && context.current_project_state.sidebar.dock_expanded;
 }
 
+bool LiveDockService::Focus(std::string row) {
+  if (!SetExpanded(true)) {
+    return false;
+  }
+  const auto& rows = context_.live_dock.rows;
+  if (row.empty() && rows != nullptr && !rows->empty()) {
+    row = rows->front().id;
+  }
+  Select(std::move(row));
+  return true;
+}
+
+void LiveDockService::Select(std::string row) {
+  context_.current_project_state.sidebar.dock_selected = std::move(row);
+}
+
 bool LiveDockService::SetExpanded(bool expanded) {
   if (!Present(context_)) {
     return false;
@@ -103,8 +136,7 @@ float LiveDockService::RequestedHeight(const WorkspaceContext& context) {
   if (!Expanded(context)) {
     return kFoldedHeight;
   }
-  const auto& rows = context.live_dock.rows;
-  return kFoldedHeight + static_cast<float>(rows != nullptr ? rows->size() : 0) * kRowHeight;
+  return kFoldedHeight + static_cast<float>(context.live_dock.line_count) * kRowHeight;
 }
 
 }

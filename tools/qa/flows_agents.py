@@ -1,6 +1,6 @@
-"""The Agents view: programs in terminals report their state with OSC 7501 and
-the sidebar lists them across every project tab, the ones that need the user
-first; a click brings the project and its terminal forward."""
+"""The Agents roster: programs in terminals report their state with OSC 7501 and
+the sidebar's live dock lists them across every project tab, the ones that need
+the user first; a click brings the project and its terminal forward."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _holds(app: q.App) -> None:
 
 def flow_agents_view(app: q.App) -> None:
     """A blocked agent in one project is listed, needing the user, from another
-    project's Agents view; malformed and over-long reports change nothing; a
+    project's expanded dock; malformed and over-long reports change nothing; a
     child record nests under it and a clear drops it; a click on the row brings
     the first project and its terminal forward; a finished record shown with the
     window focused is seen and stops needing the user; the next prompt (OSC 133
@@ -61,18 +61,18 @@ def flow_agents_view(app: q.App) -> None:
     app.send("project-open", str(other))
     app.wait_until(lambda: active_root(app) == str(other), 8.0, "the second project in front")
     app.send("sidebar-show", "agents")
-    app.wait_until(lambda: any(e["name"] == "row:agents/qa-agent" for e in app.elements("row")), 5.0,
-                   "the other project's agent listed in this project's Agents view")
+    app.wait_until(lambda: any(e["name"] == "row:dock/qa-agent" for e in app.elements("row")), 5.0,
+                   "the other project's agent listed in this project's dock")
     agent = _agents(app)
     app.expect(len(agent) == 1 and agent[0]["project"] != next(
         (i for i, p in enumerate(app.query("projects")) if p.get("active")), None) and not agent[0]["remote"],
         f"the row is the first project's local agent ({agent})")
     _holds(app)
 
-    app.click_named("row:agents/qa-agent")
+    app.click_named("row:dock/qa-agent")
     app.wait_until(lambda: active_root(app) == home, 5.0, "the agent's project forward")
-    ui = app.query("ui")
-    app.expect(ui["sidebar"]["view"] == "agents", f"the Agents view follows ({ui['sidebar']})")
+    app.wait_until(lambda: any(e["name"] == "button:dock/line" and e.get("active") for e in app.elements("button")),
+                   5.0, "the expanded dock follows")
     app.expect(_states(app) == [("", "blocked", True)], f"a blocked agent still needs the user ({_states(app)})")
 
     app.send("focus", "panel")

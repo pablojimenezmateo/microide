@@ -74,7 +74,6 @@ class AgentStatusService {
 
   bool Refresh();
   std::optional<std::string> FollowActivePane();
-  bool ViewShown() const;
   std::vector<plugin::PluginHost::SidebarItem> Rows() const;
   bool ToggleGroup(std::string_view row_id);
 

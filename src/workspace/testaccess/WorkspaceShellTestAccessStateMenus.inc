@@ -730,6 +730,8 @@
   static float SidebarWidth(const WorkspaceShell& shell) { return shell.context_.current_project_state.sidebar.width; }
   static const PreparedFrameState::SidebarListPaint& PreparedSidebarList(const WorkspaceShell& shell) {
     return shell.frame_state_.sidebar_list;
+  }  static const PreparedFrameState::SidebarListPaint& PreparedSidebarDockRoster(const WorkspaceShell& shell) {
+    return shell.frame_state_.sidebar_dock.roster;
   }
   static void SetSidebarWidth(WorkspaceShell& shell, float width) {
     shell.context_.current_project_state.sidebar.width = width;

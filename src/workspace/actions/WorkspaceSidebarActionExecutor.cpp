@@ -28,6 +28,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
           if (request.view->mode == SidebarMode::Plugin) {
             return reject("Failed to show plugin sidebar: " + std::string(request.view->id));
           }
+          if (request.view->mode == SidebarMode::Agents) {
+            return reject("No terminal program reports its status");
+          }
           return DispatchResult::Handled;
         }
         return DispatchResult::Handled;
@@ -41,6 +44,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
         if (!context_.ShowSidebarView(*request.view, request.root, request.query)) {
           if (request.view->mode == SidebarMode::Plugin) {
             return reject("Failed to show plugin sidebar: " + std::string(request.view->id));
+          }
+          if (request.view->mode == SidebarMode::Agents) {
+            return reject("No terminal program reports its status");
           }
           return DispatchResult::Handled;
         }

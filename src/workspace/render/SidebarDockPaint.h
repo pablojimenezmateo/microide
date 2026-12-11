@@ -17,7 +17,11 @@
 namespace microide::workspace {
 
 SDL_FRect SidebarDockLineRect(const SDL_FRect& dock);
-ScrollableListLayout SidebarDockList(const SDL_FRect& dock, std::size_t row_count, int scroll_row);
+ScrollableListLayout SidebarDockList(const SDL_FRect& dock, const std::shared_ptr<const ScrollableListWrap>& wrap,
+                                     int scroll_row);
+std::shared_ptr<const ScrollableListWrap> WrapSidebarDockRows(
+    const std::vector<plugin::PluginHost::SidebarItem>* rows, float dock_width, float max_height,
+    const render::TextRenderer& text_renderer, std::shared_ptr<const ScrollableListWrap> previous);
 
 struct SidebarDockInputs {
   SDL_Renderer* renderer = nullptr;
@@ -26,6 +30,7 @@ struct SidebarDockInputs {
   bool attention = false;
   std::string_view folded_text;
   std::shared_ptr<const std::vector<plugin::PluginHost::SidebarItem>> rows;
+  std::shared_ptr<const ScrollableListWrap> wrap;
   std::size_t selected_index = static_cast<std::size_t>(-1);
   int scroll_row = 0;
   const render::Theme* theme = nullptr;

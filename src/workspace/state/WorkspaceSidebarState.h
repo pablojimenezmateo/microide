@@ -56,12 +56,12 @@ constexpr bool IsRetiredSidebarViewId(std::string_view id) {
 constexpr bool UsesPluginItemSurface(SidebarMode mode) {
   return mode == SidebarMode::Plugin || mode == SidebarMode::Outline ||
          mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
-         mode == SidebarMode::Conflicts || mode == SidebarMode::Agents;
+         mode == SidebarMode::Conflicts;
 }
 
 constexpr bool IsHostOwnedItemView(SidebarMode mode) {
   return mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
-         mode == SidebarMode::Conflicts || mode == SidebarMode::Agents;
+         mode == SidebarMode::Conflicts;
 }
 
 enum class GitSidebarRefreshScope {
@@ -208,7 +208,6 @@ struct PluginSidebarState {
   std::size_t selected_index = 0;
   std::string placeholder;
   bool placeholder_is_error = false;
-  mutable std::array<std::shared_ptr<const ScrollableListWrap>, 2> wrap_cache;
 };
 
 struct SidebarState;
@@ -223,6 +222,7 @@ struct SidebarState {
   float width = kWorkspaceDefaultSidebarWidth;
   int scroll_row = 0;
   bool dock_expanded = false;
+  std::string dock_selected;
   GitSidebarState git;
   ProblemsSidebarState problems;
   TestsSidebarState tests;

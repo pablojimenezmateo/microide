@@ -387,12 +387,13 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     AddControlUiElement(out, kButton, "dock/line", SidebarDockLineRect(layout.sidebar_dock), dock.folded_text);
     out.back().active = LiveDockService::Expanded(context_);
     if (out.back().active && dock.rows != nullptr) {
-      const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, dock.rows->size(), dock.scroll_row);
+      const ScrollableListLayout list = SidebarDockList(layout.sidebar_dock, dock.wrap, dock.scroll_row);
       const auto [first, end] = ScrollableListVisibleItems(list, dock.rows->size());
       for (std::size_t index = first; index < end; ++index) {
         const plugin::PluginHost::SidebarItem& item = (*dock.rows)[index];
         AddControlUiElement(out, kRow, "dock/" + (item.label.empty() ? "#" + std::to_string(index) : item.label),
                             ScrollableListItemRect(list, index), item.label);
+        out.back().active = index == dock.selected_index;
       }
     }
   }

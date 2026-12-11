@@ -359,11 +359,13 @@ void TestWorkspaceShellASavedRetiredSidebarViewRestoresAsFiles() {
   ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   const std::pair<std::string_view, std::string_view> retired_views[] = {
-      {"agents", "agents"}, {"host", "host"}, {"host-changes", "git"}, {"conflicts", "git"}};
+      {"agents", "tree"}, {"host", "host"}, {"host-changes", "git"}, {"conflicts", "git"}};
   for (const auto& [retired, opens] : retired_views) {
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show " + std::string(retired)) &&
+    const bool expands_the_dock_with_nothing_in_it = retired == "agents";
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show " + std::string(retired)) !=
+                   expands_the_dock_with_nothing_in_it &&
                WorkspaceShellTestAccess::SidebarVisible(shell) && WorkspaceShellTestAccess::SidebarViewId(shell) == opens,
            "sidebar-show " + std::string(retired) + " still resolves, to " + std::string(opens) + ": " +
                WorkspaceShellTestAccess::SidebarViewId(shell));

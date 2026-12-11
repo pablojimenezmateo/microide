@@ -18,9 +18,44 @@ SDL_FRect SidebarDockLineRect(const SDL_FRect& dock) {
   return SDL_FRect{dock.x, dock.y, dock.w, std::min(dock.h, LiveDockService::kFoldedHeight)};
 }
 
-ScrollableListLayout SidebarDockList(const SDL_FRect& dock, std::size_t row_count, int scroll_row) {
-  return ComputeScrollableListLayout(dock, dock.y + LiveDockService::kFoldedHeight, row_count, scroll_row,
-                                     kSidebarInset, LiveDockService::kRowHeight, LiveDockService::kRowHeight - 2.0f);
+ScrollableListLayout SidebarDockList(const SDL_FRect& dock, const std::shared_ptr<const ScrollableListWrap>& wrap,
+                                     int scroll_row) {
+  ScrollableListLayout list = ComputeScrollableListLayout(
+      dock, dock.y + LiveDockService::kFoldedHeight, wrap != nullptr ? wrap->lines.size() : 0, scroll_row,
+      kSidebarInset, LiveDockService::kRowHeight, LiveDockService::kRowHeight - 2.0f);
+  list.wrap = wrap;
+  return list;
+}
+
+std::shared_ptr<const ScrollableListWrap> WrapSidebarDockRows(
+    const std::vector<plugin::PluginHost::SidebarItem>* rows, float dock_width, float max_height,
+    const render::TextRenderer& text_renderer, std::shared_ptr<const ScrollableListWrap> previous) {
+  const std::size_t count = rows != nullptr ? rows->size() : 0;
+  if (count == 0) {
+    return nullptr;
+  }
+  const std::function<SidebarListRow(std::size_t)> row_at = [rows](std::size_t i) {
+    return PluginSidebarListRow((*rows)[i]);
+  };
+  const auto wrap_at = [&](float row_width) {
+    const std::uint64_t key = SidebarListWrapKey(count, row_at, row_width, text_renderer);
+    if (previous == nullptr || previous->key != key) {
+      previous = WrapSidebarListRows(key, count, row_at, row_width, text_renderer);
+    }
+    return previous;
+  };
+  const auto list_at = [&](std::size_t lines) {
+    const float height = std::min(
+        LiveDockService::kFoldedHeight + static_cast<float>(lines) * LiveDockService::kRowHeight, max_height);
+    return ComputeScrollableListLayout(SDL_FRect{0.0f, 0.0f, dock_width, height}, LiveDockService::kFoldedHeight,
+                                       lines, 0, kSidebarInset, LiveDockService::kRowHeight,
+                                       LiveDockService::kRowHeight - 2.0f);
+  };
+  std::shared_ptr<const ScrollableListWrap> wrap = wrap_at(list_at(0).row_width);
+  if (const ScrollableListLayout scrolled = list_at(wrap->lines.size()); scrolled.max_scroll > 0) {
+    wrap = wrap_at(scrolled.row_width);
+  }
+  return wrap;
 }
 
 void PrepareSidebarDockFrame(PreparedFrameState& frame, const SidebarDockInputs& inputs) {
@@ -59,7 +94,7 @@ void PrepareSidebarDockFrame(PreparedFrameState& frame, const SidebarDockInputs&
                               .renderer = inputs.renderer,
                               .visible = count > 0,
                               .sidebar = inputs.dock,
-                              .list = SidebarDockList(inputs.dock, count, inputs.scroll_row),
+                              .list = SidebarDockList(inputs.dock, count > 0 ? inputs.wrap : nullptr, inputs.scroll_row),
                               .row_count = count,
                               .selected_index = inputs.selected_index,
                               .row_at = [rows](std::size_t i) { return PluginSidebarListRow((*rows)[i]); },

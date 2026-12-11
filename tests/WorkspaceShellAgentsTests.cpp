@@ -55,7 +55,27 @@ struct AgentsFixture {
     WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
   }
   void Paint() { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); }
-  const std::vector<SidebarItem>& Rows() { return WorkspaceShellTestAccess::PluginSidebarItems(shell); }
+  const std::vector<SidebarItem>& Rows() {
+    static const std::vector<SidebarItem> kNone;
+    const auto& rows = WorkspaceShellTestAccess::LiveDock(shell).rows;
+    return rows != nullptr ? *rows : kNone;
+  }
+  std::string Selected() {
+    Paint();
+    const std::size_t index = WorkspaceShellTestAccess::LiveDock(shell).selected_index;
+    return index < Rows().size() ? Rows()[index].label : std::string("<none>");
+  }
+  SDL_FRect RowRect(std::size_t index) {
+    Paint();
+    const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(shell);
+    const workspace::ScrollableListLayout list = workspace::SidebarDockList(
+        WorkspaceShellTestAccess::CurrentLayout(shell).sidebar_dock, dock.wrap, dock.scroll_row);
+    return workspace::ScrollableListItemRect(list, index);
+  }
+  bool ClickRow(std::size_t index) {
+    const SDL_FRect row = RowRect(index);
+    return row.w > 0.0f && SendMouseDown(shell, row.x + 4.0f, row.y + row.h * 0.5f, SDL_BUTTON_LEFT);
+  }
   std::string Outline() {
     std::string out;
     for (const SidebarItem& row : Rows()) {
@@ -71,10 +91,9 @@ struct AgentsFixture {
 
 void TestAgentsViewListsReportsGroupedByUrgency() {
   AgentsFixture f;
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
   f.Paint();
-  Expect(f.Rows().empty() && !WorkspaceShellTestAccess::PluginSidebarPlaceholder(f.shell).empty(),
-         "with no report the view says what it lists");
+  Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents") && f.Rows().empty(),
+         "with no report there is no roster to show");
 
   f.Report(f.Session(0), "state=working:app=builder:progress=40");
   f.Report(f.Session(1), "state=blocked:kind=permission:app=agent:msg=" + std::string("UnVuIG1ha2U/"));
@@ -142,9 +161,10 @@ void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
   const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
   Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell) && dock.rows != nullptr && dock.rows->size() == 3,
          "the expanded dock holds the roster: the project and its two agents");
-  Expect(layout.sidebar_dock.h ==
-             workspace::LiveDockService::kFoldedHeight + 3.0f * workspace::LiveDockService::kRowHeight,
-         "the dock is as tall as its line and its rows");
+  Expect(dock.line_count >= 3 && layout.sidebar_dock.h == workspace::LiveDockService::kFoldedHeight +
+                                                             static_cast<float>(dock.line_count) *
+                                                                 workspace::LiveDockService::kRowHeight,
+         "the dock is as tall as its line and its wrapped rows: " + std::to_string(layout.sidebar_dock.h));
 
   WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, 200);
   f.Paint();
@@ -176,18 +196,12 @@ void TestTheLiveDockRepaintsWhatChangesAndAClickActs() {
   Expect(diff.count == 0, "a blocked agent repaints the line and its row: " + DescribePixelDiff(diff));
   Expect(WorkspaceShellTestAccess::LiveDock(f.shell).folded_text == "1 needs you", "the line counts it");
 
-  const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
-  const auto& rows = *WorkspaceShellTestAccess::LiveDock(f.shell).rows;
-  const workspace::ScrollableListLayout list = workspace::SidebarDockList(layout.sidebar_dock, rows.size(), 0);
-  const SDL_FRect agent = workspace::ScrollableListItemRect(list, 1);
   WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show tree");
-  Expect(SendMouseDown(f.shell, agent.x + 4.0f, agent.y + agent.h * 0.5f, SDL_BUTTON_LEFT),
-         "clicking the agent's row is handled");
+  Expect(f.ClickRow(1), "clicking the agent's row is handled");
   Expect(WorkspaceShellTestAccess::SidebarViewId(f.shell) == "tree" &&
              WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 0,
          "it brings the agent's terminal forward and leaves the panel on its place");
-  const SDL_FRect group = workspace::ScrollableListItemRect(list, 0);
-  Expect(SendMouseDown(f.shell, group.x + 4.0f, group.y + group.h * 0.5f, SDL_BUTTON_LEFT), "clicking the group");
+  Expect(f.ClickRow(0), "clicking the group");
   f.Paint();
   Expect(WorkspaceShellTestAccess::LiveDock(f.shell).rows->size() == 1, "folds its agents away");
 }
@@ -210,15 +224,16 @@ void TestALongAgentRowWrapsItsTitleAndDetail() {
   f.Report(f.Session(1), "state=blocked:kind=question:app=agent:msg="
                          "UnVuIHRoZSBmdWxsIHRlc3Qgc3VpdGUgYW5kIHRoZW4gcHVzaCB0aGUgYnJhbmNoIG9uY2UgZXZlcnkgY2hlY2sgcGFzc2Vz");
   f.Report(f.Session(1), "state=working:id=sub:title=UmVidWlsZCB0aGUgaW5jcmVtZW50YWwgaGlnaGxpZ2h0ZXIgY2FjaGUgZm9yIGV2ZXJ5IG9wZW4gdGFi");
-  WorkspaceShellTestAccess::SetSidebarWidth(f.shell, 220.0f);
+  WorkspaceShellTestAccess::SetSidebarWidth(f.shell, 300.0f);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(f.shell);
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the dock expands");
   f.shell.Render(f.canvas.renderer(), kWidth, kHeight);
   (void)f.shell.ConsumePendingRenderInvalidation();
   Expect(f.Rows().size() == 3 && f.Rows()[1].detail.ends_with(message) && f.Rows()[2].label == title,
          "the roster holds the long report:\n" + f.Outline());
 
-  const auto& list = WorkspaceShellTestAccess::PreparedSidebarList(f.shell);
+  const auto& list = WorkspaceShellTestAccess::PreparedSidebarDockRoster(f.shell);
   Expect(list.rows.size() == 3, "every row is on screen: " + std::to_string(list.rows.size()));
   if (list.rows.size() != 3) {
     return;
@@ -242,12 +257,11 @@ void TestALongAgentRowWrapsItsTitleAndDetail() {
   const auto diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight,
                                                 DispatchEvents(f.shell, {MouseMotionEvent(x, y)}));
   Expect(diff.identical(), "hovering a wrapped row paints what a full repaint paints; " + DescribePixelDiff(diff));
-  Expect(WorkspaceShellTestAccess::PreparedSidebarList(f.shell).rows[1].emphasized,
+  Expect(WorkspaceShellTestAccess::PreparedSidebarDockRoster(f.shell).rows[1].emphasized,
          "hovering a continuation line lights the whole row");
   (void)DispatchEvents(f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
                                  MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
-  Expect(WorkspaceShellTestAccess::CurrentProjectState(f.shell).sidebar.plugin.selected_index == 1,
-         "a click on a continuation line picks its row");
+  Expect(f.Selected() == "agent", "a click on a continuation line picks its row: " + f.Selected());
 }
 
 void TestShowingAnAgentsTerminalHighlightsItsRow() {
@@ -255,12 +269,9 @@ void TestShowingAnAgentsTerminalHighlightsItsRow() {
   f.Report(f.Session(0), "state=working:app=builder");
   f.Report(f.Session(1), "state=blocked:kind=question:app=agent");
   f.Report(f.Session(1), "state=working:id=sub:title=" + std::string("U3RlcA"));
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
   f.Paint();
-  const auto selected_label = [&]() {
-    const std::size_t index = WorkspaceShellTestAccess::CurrentProjectState(f.shell).sidebar.plugin.selected_index;
-    return index < f.Rows().size() ? f.Rows()[index].label : std::string("<none>");
-  };
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the dock expands");
+  const auto selected_label = [&]() { return f.Selected(); };
   Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "the builder's terminal is shown");
   f.Paint();
   Expect(selected_label() == "builder", "showing a terminal highlights its agent: " + selected_label());
@@ -268,14 +279,14 @@ void TestShowingAnAgentsTerminalHighlightsItsRow() {
   f.Paint();
   Expect(selected_label() == "agent", "and switching tabs moves the highlight with it: " + selected_label());
 
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 2);
+  Expect(f.ClickRow(2), "the sub-task's row is clicked");
   f.Paint();
   Expect(selected_label() == "Step", "a row picked in the roster stays picked while its terminal stays shown: " +
                                          selected_label());
   Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "back to the builder");
   f.Paint();
   Expect(selected_label() == "builder", "the builder's row follows: " + selected_label());
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 2);
+  Expect(f.ClickRow(2), "the sub-task's row is clicked again");
   Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 1), "then the agent's terminal is shown");
   f.Paint();
   Expect(selected_label() == "Step", "a sub-task of the terminal coming forward keeps the highlight: " +
@@ -284,7 +295,6 @@ void TestShowingAnAgentsTerminalHighlightsItsRow() {
 
 void TestAFinishedAgentDimsOnceSeenAndStays() {
   AgentsFixture f;
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
   Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "the first terminal is shown");
   WorkspaceShellTestAccess::InteractionState_(f.shell).window_has_input_focus = false;
   f.Report(f.Session(1), "state=done:app=agent");
@@ -310,23 +320,24 @@ void TestClickingAnAgentBringsItsProjectAndPaneForward() {
   AgentsFixture f;
   terminal::TerminalSession& agent = f.Session(1);
   Expect(WorkspaceShellTestAccess::OpenProjectTab(f.shell, f.temp_dir.path() / "beta"), "beta opens in front");
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
   f.Report(agent, "state=blocked:kind=question:app=agent");
   f.Paint();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta expands its dock");
+  f.Paint();
   Expect(f.Outline() == "alpha [1 needs you]\n  agent [has a question]\n",
-         "beta's view lists alpha's waiting agent:\n" + f.Outline());
+         "beta's dock lists alpha's waiting agent:\n" + f.Outline());
   const std::optional<WorkspaceShell::VisibleStripTab> alpha_tab = WorkspaceShellTestAccess::VisibleProjectTab(f.shell, 0);
   Expect(alpha_tab.has_value() && alpha_tab->bell_mark, "alpha's project tab carries the needs-you mark");
   Expect(WorkspaceShellTestAccess::ProjectTabTooltipLabel(f.shell, 0).find("needs you") != std::string::npos,
          "and its tooltip says why");
 
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 1);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(f.shell), "the row opens");
+  Expect(f.ClickRow(1), "the row is clicked");
   Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 &&
              WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 1 &&
              WorkspaceShellTestAccess::PanelContent(f.shell) == WorkspaceShell::PanelContentKind::Terminal,
          "alpha comes forward with the agent's terminal shown");
-  Expect(WorkspaceShellTestAccess::SidebarViewId(f.shell) == "agents", "and the Agents view comes with it");
+  Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell) && WorkspaceShellTestAccess::SidebarViewId(f.shell) == "tree",
+         "and the expanded dock comes with it, beside alpha's own place");
   f.Paint();
   Expect(f.Outline() == "alpha [1 needs you]\n  agent [has a question]\n",
          "a blocked agent still needs you after being seen:\n" + f.Outline());
@@ -355,7 +366,8 @@ void TestTheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel() {
   Expect(WorkspaceShellTestAccess::PanelMaximized(f.shell), "and its panel still maximized");
 
   Expect(WorkspaceShellTestAccess::SwitchProject(f.shell, 1), "back to beta");
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"),
+         "beta shows its sidebar with the dock expanded");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-width 412"), "the roster is given a width");
   f.Paint();
   const workspace::WorkspaceLayout beta_layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
@@ -363,15 +375,14 @@ void TestTheRosterFollowsIntoAProjectWithAHiddenSidebarAndAMaximizedPanel() {
   Expect(roster_width == 412.0f, "the roster is as wide as asked: " + std::to_string(roster_width));
   Expect(!WorkspaceShellTestAccess::PanelMaximized(f.shell), "beta's panel is not maximized");
 
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 1);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(f.shell), "the row opens");
+  Expect(f.ClickRow(1), "the agent's row is clicked");
   f.Paint();
   Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 &&
              WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 1 &&
              WorkspaceShellTestAccess::FocusIsPanel(f.shell),
          "alpha comes forward with the agent's terminal holding the keyboard");
-  Expect(WorkspaceShellTestAccess::SidebarVisible(f.shell) && WorkspaceShellTestAccess::SidebarViewId(f.shell) == "agents",
-         "the roster follows into a project whose sidebar was hidden");
+  Expect(WorkspaceShellTestAccess::SidebarVisible(f.shell) && WorkspaceShellTestAccess::LiveDockExpanded(f.shell),
+         "the expanded dock follows into a project whose sidebar was hidden");
   const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
   Expect(layout.panel_maximized, "alpha's panel is still maximized");
   Expect(layout.sidebar_rail.w + layout.sidebar.w == roster_width && layout.sidebar.h > 0.0f,
@@ -392,22 +403,18 @@ void TestTheRosterHighlightsTheAgentItBroughtForward() {
   f.Report(builder, "state=working:app=builder");
   f.Report(agent, "state=blocked:kind=question:app=agent");
   f.Report(agent, "state=working:id=sub:title=" + std::string("U3RlcA"));
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "alpha shows the Agents view");
   f.Paint();
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 1);
-  const auto selected_label = [&]() {
-    const std::size_t index = WorkspaceShellTestAccess::CurrentProjectState(f.shell).sidebar.plugin.selected_index;
-    return index < f.Rows().size() ? f.Rows()[index].label : std::string("<none>");
-  };
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "alpha expands its dock");
+  Expect(f.ClickRow(1), "alpha's agent row is clicked");
+  const auto selected_label = [&]() { return f.Selected(); };
   Expect(selected_label() == "agent", "alpha's roster is left on the agent: " + selected_label());
 
   Expect(WorkspaceShellTestAccess::OpenProjectTab(f.shell, f.temp_dir.path() / "beta"), "beta opens in front");
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta expands its dock");
   f.Paint();
   Expect(f.Outline() == "alpha [1 needs you]\n  agent [has a question]\n    Step [working]\n  builder [working]\n",
-         "beta's view lists alpha's agents:\n" + f.Outline());
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 3);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(f.shell), "the builder's row opens");
+         "beta's dock lists alpha's agents:\n" + f.Outline());
+  Expect(f.ClickRow(3), "the builder's row is clicked");
   Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 &&
              WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 0,
          "alpha comes forward with the builder's terminal shown");
@@ -418,14 +425,12 @@ void TestTheRosterHighlightsTheAgentItBroughtForward() {
   Expect(selected_label() == "builder", "and a painted frame keeps it: " + selected_label());
 
   Expect(WorkspaceShellTestAccess::SwitchProject(f.shell, 1), "back to beta");
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 2);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(f.shell), "the agent's child row opens");
+  Expect(f.ClickRow(2), "the agent's child row is clicked");
   Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 &&
              WorkspaceShellTestAccess::ActiveTerminalTabIndex(f.shell) == 1 && selected_label() == "Step",
          "a child row brings its pane forward and stays the highlighted row: " + selected_label());
 
   Expect(WorkspaceShellTestAccess::SwitchProject(f.shell, 1), "back to beta");
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(f.shell, 3);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "agents-focus"), "the command goes to the agent that needs you");
   Expect(WorkspaceShellTestAccess::ActiveProjectIndex(f.shell) == 0 && selected_label() == "agent",
          "and the roster highlights the agent the command chose: " + selected_label());
@@ -435,12 +440,13 @@ void TestARosterLeftBehindIsCurrentWhenItsProjectComesBack() {
   AgentsFixture f;
   terminal::TerminalSession& builder = f.Session(0);
   f.Report(builder, "state=working:app=builder");
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "alpha shows the Agents view");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "alpha expands its dock");
   f.Paint();
   Expect(f.Outline() == "alpha\n  builder [working]\n", "alpha's roster lists the builder:\n" + f.Outline());
 
   Expect(WorkspaceShellTestAccess::OpenProjectTab(f.shell, f.temp_dir.path() / "beta"), "beta opens in front");
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta shows the Agents view");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "beta expands its dock");
   f.Report(builder, "state=blocked:kind=question:app=builder");
   f.Paint();
   Expect(f.Outline() == "alpha [1 needs you]\n  builder [has a question]\n",
@@ -467,8 +473,9 @@ void TestAgentAlertsAnnounceWithoutStickingABell() {
 
 void TestASettledRosterRebuildsNothingAndRepaintsItsRows() {
   AgentsFixture f;
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the Agents view opens");
   f.Report(f.Session(0), "state=working:app=a");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the dock expands");
   f.Paint();
   const std::uint64_t revision = WorkspaceShellTestAccess::AgentStatus(f.shell).revision;
   f.Paint();
