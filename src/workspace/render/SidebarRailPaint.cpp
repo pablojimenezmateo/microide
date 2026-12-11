@@ -9,6 +9,7 @@
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/render/TonePaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
@@ -196,7 +197,7 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
     };
     append_title(rail.title);
     if (!inputs.title_detail.empty()) {
-      append_title(" \xc2\xb7 ");
+      append_title(kFactSeparator);
       append_title(inputs.title_detail);
     }
 

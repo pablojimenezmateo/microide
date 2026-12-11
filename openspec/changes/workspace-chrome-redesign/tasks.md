@@ -104,7 +104,7 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
   - ⋯ holding Open Result File, then Save as the primary.
 
   Delete `ComputeMergeSecondaryToolbarButtonRect` and the label-string `hit(...)` in `WorkspaceMergeMouseCoordinator`. Verify with merge shell tests, the toolbar hit-test test and the `qa` lane.
-- [ ] 6.2 `MoveMergeSelection(±1)` moves among unresolved conflicts, wrapping, while any remain, and among all of them once none remain. "Jump to next unresolved" stays an `ActionId`. `MoveCompareSelection(±1)` follows the same rule in a review: among unreviewed changes while any remain, among all once none remain. Verify with the "Next skips resolved conflicts" and "Next skips reviewed changes" scenarios.
+- [x] 6.2 `MoveMergeSelection(±1)` moves among unresolved conflicts, wrapping, while any remain, and among all of them once none remain. "Jump to next unresolved" stays an `ActionId`. `MoveCompareSelection(±1)` follows the same rule in a review: among unreviewed changes while any remain, among all once none remain. Verify with the "Next skips resolved conflicts" and "Next skips reviewed changes" scenarios.
 - [ ] 6.3 Stale banner by cause:
   - `index_stale`: Reload, which reopens the resolver;
   - `external_result_stale`: Reload, which loads the disk result and rescans, and Keep my edits, which clears the flag and re-baselines `disk_result_tick` and `persisted_output_baseline`.
@@ -115,10 +115,10 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 
 ## 7. Separators
 
-- [ ] 7.1 Add `kFactSeparator`, `kHierarchySeparator` and `kDirectionArrow` to `WorkspaceUiText.h`. The merge status reads "Conflict N of M · K unresolved · F files". Verify with a `MergeResolverContext` test.
-- [ ] 7.2 The compare breadcrumb carries separate path and sides fields; `WorkspaceShellMouse.cpp:274` reads the path field and no longer cuts the label. Verify with a breadcrumb click test that passes with any separator.
-- [ ] 7.3 Replace the remaining ` | ` and `->` literals: the problems row detail, `assist/ReferenceListing.cpp`, and any others the lint finds. Verify with the lint green.
-- [ ] 7.4 Extend `CheckHintSegmentsUseTheSharedSeparator` to reject `" | "`, `"  |  "` and `" -> "` in `src/workspace`, exempting `control/` protocol text, tests and fixtures, with fixtures both ways and a missing-target guard. Verify it fails on an injected literal (`tools/check-invariants-bite.sh`).
+- [x] 7.1 Add `kFactSeparator`, `kHierarchySeparator` and `kDirectionArrow` to `WorkspaceUiText.h`. The merge status reads "Conflict N of M · K unresolved · F files". Verify with a `MergeResolverContext` test.
+- [x] 7.2 The compare breadcrumb carries separate path and sides fields; `WorkspaceShellMouse.cpp:274` reads the path field and no longer cuts the label. Verify with a breadcrumb click test that passes with any separator.
+- [x] 7.3 Replace the remaining ` | ` and `->` literals: the problems row detail, `assist/ReferenceListing.cpp`, and any others the lint finds. Verify with the lint green.
+- [x] 7.4 Extend `CheckHintSegmentsUseTheSharedSeparator` to reject `" | "`, `"  |  "` and `" -> "` in `src/workspace`, exempting `control/` protocol text, tests and fixtures, with fixtures both ways and a missing-target guard. Verify it fails on an injected literal (`tools/check-invariants-bite.sh`).
 
 ## 8. Docs, media and checks
 
