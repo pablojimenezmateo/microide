@@ -2125,6 +2125,10 @@ void TestASaveIntoAMirrorFromALocalProjectReachesTheHost() {
          "a local project opens in front");
   Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == local_root, "the local project is the active one");
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).path() == mirror / "main.c", [&] {
+    return "the mirror's file opens in the local window: " + WhatTheShellSaid(shell) + "; the active editor is '" +
+           WorkspaceShellTestAccess::ActiveEditor(shell).path().string() + "'";
+  });
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// from the local window\n");
   ExpectSavedLocally(shell, WorkspaceShellTestAccess::ActiveTabIndex(shell), "the save succeeds locally");

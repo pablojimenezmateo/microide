@@ -696,11 +696,13 @@ void TestWorkspaceShellDeferredSaveRefusedByAFailingParticipant() {
   Expect(ReadFile(source) == "hello\n", "a refused save writes nothing");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).dirty(), "the buffer stays dirty");
   bool reported = false;
+  std::string shown;
   for (const auto& notification : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
     reported = reported || (notification.message.find("save participant failed") != std::string::npos &&
                             notification.message.find("lint-gate says no") != std::string::npos);
+    shown += " [" + notification.message + "]";
   }
-  Expect(reported, "the participant's error is shown");
+  Expect(reported, "the participant's error is shown; the notifications are:" + shown);
 }
 
 void TestWorkspaceShellSavePipelineFormatterFailureLeavesBufferUnchanged() {
