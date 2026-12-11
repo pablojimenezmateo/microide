@@ -108,9 +108,11 @@ sudo apt install xvfb x11-apps python3-pil xdotool gdb
 
 ## Troubleshooting
 
-- **Leftover Xvfb on `:99`** — a crashed run can leave it. Clear with
-  `for p in $(pgrep -x Xvfb); do kill "$p"; done; rm -f /tmp/.X99-lock`. Do **not**
-  `pkill -f Xvfb`: `-f` can match an unrelated wrapper process.
+- **Another X server on the display** — each run lets Xvfb pick a free display
+  (`-displayfd`), so a leftover Xvfb or another session's display never collides.
+  `CM_DISPLAY_NUM=:N` pins one; a pinned display that is already taken passes the
+  readiness check against the other server and captures its screen. Stop only the
+  Xvfb your own run started (its PID), never every Xvfb on the machine.
 - **`/tmp/.X11-unix` owner is not root** — Xvfb may fail before SDL starts with
   `Owner of /tmp/.X11-unix should be set to root`. Repair the socket directory:
   `sudo chown root:root /tmp/.X11-unix && sudo chmod 1777 /tmp/.X11-unix`.

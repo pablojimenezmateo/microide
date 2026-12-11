@@ -26,7 +26,10 @@ else
 fi
 # The showcase ships the built-in default theme — what users see out of the box.
 CM_THEME="${CM_THEME:-default}"
-CM_DISPLAY_NUM="${CM_DISPLAY_NUM:-:99}"
+# Empty: Xvfb picks a free display (-displayfd). A fixed number that another
+# server already holds would pass the readiness check against THAT server and
+# capture someone else's screen.
+CM_DISPLAY_NUM="${CM_DISPLAY_NUM:-}"
 
 # Plugins seeded into the isolated config so adapters/highlighters are present.
 CM_SEED_PLUGINS=(${CM_SEED_PLUGINS:-gdb-dap})
@@ -83,14 +86,23 @@ RC
 
 # cm_start_xvfb — launch the private virtual display.
 cm_start_xvfb() {
-  Xvfb "$CM_DISPLAY_NUM" -screen 0 "${CM_W}x${CM_H}x24" -nolisten tcp >/dev/null 2>&1 &
+  local screen=(-screen 0 "${CM_W}x${CM_H}x24" -nolisten tcp)
+  local display_file="$CM_WORK/xvfb-display"
+  if [[ -n "$CM_DISPLAY_NUM" ]]; then
+    Xvfb "$CM_DISPLAY_NUM" "${screen[@]}" >/dev/null 2>&1 &
+  else
+    : >"$display_file"
+    Xvfb -displayfd 3 "${screen[@]}" 3>"$display_file" >/dev/null 2>&1 &
+  fi
   CM_XVFB_PID=$!
-  export DISPLAY="$CM_DISPLAY_NUM"
   export SDL_VIDEODRIVER=x11
   # Wait for the display to accept connections.
   local i ready=0
   for i in $(seq 1 40); do
-    if command -v xdpyinfo >/dev/null && xdpyinfo -display "$CM_DISPLAY_NUM" >/dev/null 2>&1; then
+    if [[ -z "$CM_DISPLAY_NUM" && -s "$display_file" ]]; then
+      CM_DISPLAY_NUM=":$(tr -d '[:space:]' <"$display_file")"
+    fi
+    if [[ -n "$CM_DISPLAY_NUM" ]] && command -v xdpyinfo >/dev/null && xdpyinfo -display "$CM_DISPLAY_NUM" >/dev/null 2>&1; then
       ready=1
       break
     fi
@@ -98,8 +110,9 @@ cm_start_xvfb() {
     sleep 0.1
   done
   if [[ "$ready" != "1" ]]; then
-    cm_die "Xvfb failed to start on $CM_DISPLAY_NUM; if the log mentions /tmp/.X11-unix, repair it with: sudo chown root:root /tmp/.X11-unix && sudo chmod 1777 /tmp/.X11-unix"
+    cm_die "Xvfb failed to start on ${CM_DISPLAY_NUM:-a free display}; if the log mentions /tmp/.X11-unix, repair it with: sudo chown root:root /tmp/.X11-unix && sudo chmod 1777 /tmp/.X11-unix"
   fi
+  export DISPLAY="$CM_DISPLAY_NUM"
   cm_log "Xvfb up on $CM_DISPLAY_NUM (${CM_W}x${CM_H})"
 }
 
