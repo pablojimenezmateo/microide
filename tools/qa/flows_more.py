@@ -132,26 +132,41 @@ def flow_drag_drop_text(app: q.App) -> None:
 
 
 def flow_terminal_find(app: q.App) -> None:
-    """Ctrl+F in a focused terminal finds in its scrollback; Escape closes it."""
+    """Ctrl+Shift+F in a focused terminal finds in its scrollback; the query goes
+    to the find bar and not to the shell; Escape closes it and gives the keyboard
+    back to the shell."""
     if not app.ui()["panel"]["visible"]:
         app.send("term-toggle")
         app.wait_until(lambda: app.ui()["panel"]["visible"], 5.0, "the terminal")
     app.send("focus", "panel")
     app.type("echo needle-one; echo needle-two\n")
     app.wait_until(lambda: "needle-two" in app.query("terminal-output").get("text", ""), 5.0, "output")
-    app.key("ctrl+f")
-    step(app, "ctrl+f", 0.3)
+
+    def find_bar() -> dict | None:
+        return next((e for e in app.elements("field") if e["name"] == "field:terminal-find/query"), None)
+
+    def shell_ran(word: str) -> bool:
+        return any(line.strip() == word for line in app.query("terminal-output").get("text", "").splitlines())
+
+    def needles() -> int:
+        return app.query("terminal-output").get("text", "").count("needle")
+
+    typed_to_the_shell = needles()
+    app.key("ctrl+shift+f")
+    if not app.wait_until(lambda: (find_bar() or {}).get("active") is True, 3.0,
+                          "Ctrl+Shift+F to open the terminal's find bar with the keyboard in it"):
+        return
     app.type("needle")
-    step(app, "type needle", 0.4)
-    shot = app.grab()
-    app.expect(shot is not None, "the find bar paints")
+    app.wait_until(lambda: app.field_text("field:terminal-find/query") == "needle", 3.0,
+                   "the query to land in the find bar")
     app.key("Return")
     step(app, "Enter", 0.2)
+    app.expect(find_bar() is not None, "Enter steps to the next match and keeps the find bar open")
     app.key("Escape")
-    step(app, "Escape", 0.2)
+    app.wait_until(lambda: find_bar() is None, 3.0, "Escape to close the find bar")
     app.type("echo after-find\n")
-    app.wait_until(lambda: "after-find" in app.query("terminal-output").get("text", ""), 5.0,
-                   "Escape to give the keyboard back to the shell")
+    app.wait_until(lambda: shell_ran("after-find"), 5.0, "Escape to give the keyboard back to the shell")
+    app.expect(needles() == typed_to_the_shell, "the query never reached the shell")
 
 
 def flow_projects(app: q.App) -> None:
