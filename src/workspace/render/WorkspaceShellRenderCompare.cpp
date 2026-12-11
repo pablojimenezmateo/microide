@@ -245,16 +245,7 @@ void PaintCompareHeader(const CompareControlPainter& control_painter,
   const render::Theme& theme = control_painter.theme;
   render::TextRenderer& text = control_painter.text;
   const CompareTabState& compare_tab = control_painter.compare_tab;
-  util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> buttons;
-  PrepareToolbarPaint(
-      buttons, header.toolbar, header.Items(),
-      [&](const SDL_FRect& button) {
-        return paint.pointer.has_value() && Contains(button, paint.pointer->x, paint.pointer->y);
-      },
-      paint.header_menu_open);
-  for (const ToolbarButtonPaint& button : buttons) {
-    PaintToolbarButton(renderer, button, theme, text);
-  }
+  PaintToolbar(renderer, header.toolbar, header.Items(), paint.pointer, paint.header_menu_open, theme, text);
   std::array<char, kComparePositionBytes> position_buffer{};
   const CompareHeaderText line = LayOutCompareHeaderText(text, header.status, compare_tab, position_buffer);
   const float separator_width = text.MeasureWidth(kFactSeparator);

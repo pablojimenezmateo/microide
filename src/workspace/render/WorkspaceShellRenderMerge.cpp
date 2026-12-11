@@ -32,6 +32,17 @@ namespace microide::workspace {
 
 namespace {
 
+void PaintMergeHeader(SDL_Renderer* renderer,
+                      const render::Theme& theme,
+                      render::TextRenderer& text,
+                      const MergeHeader& header,
+                      std::string_view status,
+                      const DiffSurfacePaint& paint) {
+  PaintToolbar(renderer, header.toolbar, header.Items(), paint.pointer, paint.header_menu_open, theme, text);
+  text.DrawString(renderer, header.status.x, header.status.y + std::floor((header.status.h - text.LineHeight()) * 0.5f),
+                  theme.text_secondary, text.TruncateToWidthEphemeralView(status, header.status.w));
+}
+
 constexpr float kMergeDiffRowTint = 0.14f;
 constexpr float kMergeDiffRowTintSelected = 0.22f;
 
@@ -230,26 +241,12 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
 
   {
   util::PerformanceTrace::Scope chrome_scope("WorkspaceShell::RenderMergeSurface::Chrome");
-  const MergeHeader header = ComputeMergeHeader(rect, *merge_tab);
-  util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> header_buttons;
-  PrepareToolbarPaint(
-      header_buttons, header.toolbar, header.items,
-      [&](const SDL_FRect& button) {
-        return paint.pointer.has_value() && Contains(button, paint.pointer->x, paint.pointer->y);
-      },
-      paint.header_menu_open);
-  for (const ToolbarButtonPaint& button : header_buttons) {
-    PaintToolbarButton(renderer, button, theme_, editor_text_renderer_);
-  }
   const MergeResolverStatus resolver_status = BuildMergeResolverStatus(
       merge_tab->resolver_progress_buffer, *merge_tab, merge_tab->remaining_conflicted_files);
-  const std::string_view status_text = merge_tab->status_message.empty()
-                                           ? resolver_status.progress_label
-                                           : std::string_view(merge_tab->status_message);
-  editor_text_renderer_.DrawString(
-      renderer, header.status.x,
-      header.status.y + std::floor((header.status.h - editor_text_renderer_.LineHeight()) * 0.5f),
-      theme_.text_secondary, TruncateLabelView(status_text, header.status.w));
+  PaintMergeHeader(renderer, theme_, editor_text_renderer_, ComputeMergeHeader(rect, *merge_tab),
+                   merge_tab->status_message.empty() ? resolver_status.progress_label
+                                                     : std::string_view(merge_tab->status_message),
+                   paint);
 
   const float base_y = surface.base_band_y;
   const float base_band_height = surface.header_y - base_y;

@@ -127,4 +127,29 @@ void PaintToolbarButton(SDL_Renderer* renderer,
   DrawToolbarGlyph(renderer, button.glyph, button.rect, ink);
 }
 
+void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons>& paint,
+                         const ToolbarLayout& layout,
+                         std::span<const ToolbarItem> items,
+                         const std::optional<SDL_FPoint>& pointer,
+                         bool overflow_menu_open) {
+  PrepareToolbarPaint(
+      paint, layout, items,
+      [&pointer](const SDL_FRect& button) { return pointer.has_value() && Contains(button, pointer->x, pointer->y); },
+      overflow_menu_open);
+}
+
+void PaintToolbar(SDL_Renderer* renderer,
+                  const ToolbarLayout& layout,
+                  std::span<const ToolbarItem> items,
+                  const std::optional<SDL_FPoint>& pointer,
+                  bool overflow_menu_open,
+                  const render::Theme& theme,
+                  const render::TextRenderer& text_renderer) {
+  util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> buttons;
+  PrepareToolbarPaint(buttons, layout, items, pointer, overflow_menu_open);
+  for (const ToolbarButtonPaint& button : buttons) {
+    PaintToolbarButton(renderer, button, theme, text_renderer);
+  }
+}
+
 }

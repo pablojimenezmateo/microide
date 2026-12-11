@@ -189,6 +189,7 @@ Design system (vocabulary and component catalog: `guidelines/ui-shell.md` § Des
 - Colours are `render::Theme` roles, and a state colour is a tone through `render/TonePaint.h`; `SDL_Color` literals in `src/workspace` are capped. `CheckChromeColorLiteralsRatchetDown`
 - A mark is a drawn glyph, never a typed character: none of `◆ ◐ ● ○ ◌ ✓ ✕ × ■ ▸ ▾ ⌄ ⌃ ‹ ↑ ↓ ⋯ ⇅` in a `src/workspace` string literal (exempt: `control/` protocol text, `WindowTitleText.h`). `CheckMarksAreDrawnNotTyped`
 - A text action is the one filled primary of its surface (`DrawPrimaryAction`) or a plain text action (`DrawTextAction`), a toggle shows "on" as a neutral fill (`DrawTextToggle`), and nothing is a bordered box; the sites still drawing one ratchet DOWN to zero. `CheckBorderedButtonsRatchetDown`
+- A tab or panel header's actions are `ToolbarItem`s that `LayoutToolbar` places, ranks and overflows, and `PaintToolbar` paints; a header type holds no rect of its own beyond its row, status, title and back. `CheckHeaderActionsUseToolbarLayout`
 - The 2 px accent bar marks the selected one of a set and nothing else; a neutral dot is unsaved, an accent dot wants attention; a position reads "N of M". Reviewer.
 
 Durable contracts: `openspec/specs/workspace-architecture/spec.md`,

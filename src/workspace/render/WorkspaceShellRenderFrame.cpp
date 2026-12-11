@@ -1300,12 +1300,8 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
     units.push_back({header_text.position_rect,
                      PaintFingerprint().Add(surface_key.value()).Add(header_text.position).value()});
     util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> header_buttons;
-    PrepareToolbarPaint(
-        header_buttons, compare_header.toolbar, compare_header.Items(),
-        [&](const SDL_FRect& button) {
-          return diff_paint.pointer.has_value() && Contains(button, diff_paint.pointer->x, diff_paint.pointer->y);
-        },
-        diff_paint.header_menu_open);
+    PrepareToolbarPaint(header_buttons, compare_header.toolbar, compare_header.Items(), diff_paint.pointer,
+                        diff_paint.header_menu_open);
     for (const ToolbarButtonPaint& button : header_buttons) {
       units.push_back({button.rect, ToolbarButtonFingerprint(button, surface_key.value())});
     }

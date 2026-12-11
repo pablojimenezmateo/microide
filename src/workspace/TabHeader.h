@@ -16,11 +16,11 @@ template <std::size_t N>
 struct TabHeader {
   SDL_FRect row{};
   SDL_FRect status{};
-  std::array<ToolbarItem, N> items{};
+  std::array<ToolbarItem, N> slots{};
   std::size_t item_count = 0;
   ToolbarLayout toolbar;
 
-  std::span<const ToolbarItem> Items() const { return std::span<const ToolbarItem>(items).first(item_count); }
+  std::span<const ToolbarItem> Items() const { return std::span<const ToolbarItem>(slots).first(item_count); }
   std::optional<ActionId> HitTest(float x, float y) const { return toolbar.HitTest(Items(), x, y); }
   std::optional<SDL_FRect> ControlAt(float x, float y) const { return toolbar.ControlAt(Items(), x, y); }
 };

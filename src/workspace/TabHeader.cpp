@@ -47,7 +47,7 @@ MergeHeader LayOutMergeHeader(const SDL_FRect& surface,
                               const MergeHeaderState& state,
                               const render::TextRenderer& text_renderer) {
   MergeHeader header;
-  header.items = {
+  header.slots = {
       ArrowItem(ActionId::MergePreviousConflict, ToolbarGlyph::ChevronUp, "Previous Conflict", state.has_conflicts),
       ArrowItem(ActionId::MergeNextConflict, ToolbarGlyph::ChevronDown, "Next Conflict", state.has_conflicts),
       TextItem(text_renderer, ActionId::MergeToggleBase, "Base", ToolbarItemKind::Toggle, 1, state.base_visible),
@@ -56,7 +56,7 @@ MergeHeader LayOutMergeHeader(const SDL_FRect& surface,
       ToolbarItem{.action = ActionId::MergeOpenResult, .label = "Open Result File", .menu_only = true},
       TextItem(text_renderer, ActionId::Save, "Save", ToolbarItemKind::Primary, 4, false),
   };
-  header.item_count = header.items.size();
+  header.item_count = header.slots.size();
   LayOutTabHeader(header, surface);
   return header;
 }
@@ -65,12 +65,12 @@ CompareHeader LayOutCompareHeader(const SDL_FRect& surface,
                                   const CompareHeaderState& state,
                                   const render::TextRenderer& text_renderer) {
   CompareHeader header;
-  header.items[0] =
+  header.slots[0] =
       ArrowItem(ActionId::ComparePreviousChange, ToolbarGlyph::ChevronUp, "Previous Change", state.has_changes);
-  header.items[1] = ArrowItem(ActionId::CompareNextChange, ToolbarGlyph::ChevronDown, "Next Change", state.has_changes);
+  header.slots[1] = ArrowItem(ActionId::CompareNextChange, ToolbarGlyph::ChevronDown, "Next Change", state.has_changes);
   header.item_count = 2;
   if (state.takes_review_marks && state.has_changes) {
-    header.items[header.item_count++] =
+    header.slots[header.item_count++] =
         TextItem(text_renderer,
                  state.file_reviewed ? ActionId::UnmarkBranchFileReviewed : ActionId::MarkBranchFileReviewed,
                  "Reviewed", ToolbarItemKind::Toggle, 1, state.file_reviewed);

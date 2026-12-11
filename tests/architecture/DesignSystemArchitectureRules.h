@@ -28,6 +28,8 @@ RuleResult CheckBorderedButtonsRatchetDown(const std::filesystem::path& repo_roo
 
 RuleResult CheckMarksAreDrawnNotTyped(const std::filesystem::path& repo_root);
 
+RuleResult CheckHeaderActionsUseToolbarLayout(const std::filesystem::path& repo_root);
+
 void RunDesignSystemRuleFixtures();
 
 }

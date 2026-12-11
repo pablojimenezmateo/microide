@@ -3942,10 +3942,10 @@ void TestWorkspaceShellMergeToolbarButtonsNavigateConflicts() {
     const SDL_FRect rect = *header.toolbar.RectOf(item);
     return SendMouseDown(shell, rect.x + rect.w * 0.5f, rect.y + rect.h * 0.5f, SDL_BUTTON_LEFT);
   };
-  Expect(header.items[2].action == WorkspaceShell::ActionId::MergeToggleBase && click(2) &&
+  Expect(header.Items()[2].action == WorkspaceShell::ActionId::MergeToggleBase && click(2) &&
              merge.base_pane_visible,
          "clicking Base shows the base pane");
-  Expect(header.items[3].action == WorkspaceShell::ActionId::MergeMarkResolved && click(3) &&
+  Expect(header.Items()[3].action == WorkspaceShell::ActionId::MergeMarkResolved && click(3) &&
              !merge.marked_resolved && !merge.status_message.empty(),
          "clicking Resolved with conflicts open refuses and says why");
   const SDL_FRect more = WorkspaceShellTestAccess::ActiveMergeHeader(shell).toolbar.overflow_button;

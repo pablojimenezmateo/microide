@@ -26,3 +26,4 @@ color-literal-in-render-unit.patch	microide_tests	build/microide/microide_tests 
 bordered-button-in-render-unit.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckBorderedButtonsRatchetDown
 typed-mark-in-presentation.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckMarksAreDrawnNotTyped
 problems-detail-pipe-joiner.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckHintSegmentsUseTheSharedSeparator
+header-hand-placed-button.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckHeaderActionsUseToolbarLayout

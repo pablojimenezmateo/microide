@@ -2,6 +2,7 @@
 
 #include "TestSupport.h"
 
+#include <algorithm>
 #include <array>
 #include <regex>
 #include <string>
@@ -150,6 +151,109 @@ RuleResult CheckChromeColorLiteralsRatchetDownAtCap(const std::filesystem::path&
 
 RuleResult CheckChromeColorLiteralsRatchetDown(const std::filesystem::path& repo_root) {
   return CheckChromeColorLiteralsRatchetDownAtCap(repo_root, kMaxChromeColorLiterals);
+}
+
+namespace {
+
+constexpr std::array<std::string_view, 2> kHeaderTypes = {"src/workspace/TabHeader.h", "src/workspace/PanelHeader.h"};
+constexpr std::array<std::string_view, 2> kHeaderLayoutUnits = {"src/workspace/TabHeader.cpp",
+                                                                "src/workspace/PanelHeader.cpp"};
+constexpr std::array<std::string_view, 4> kHeaderRegions = {"row", "status", "title", "back"};
+
+struct HeaderPaint {
+  std::string_view path;
+  std::string_view signature;
+};
+
+constexpr std::array<HeaderPaint, 2> kHeaderPaints = {{
+    {"src/workspace/render/WorkspaceShellRenderCompare.cpp", "void PaintCompareHeader("},
+    {"src/workspace/render/WorkspaceShellRenderMerge.cpp", "void PaintMergeHeader("},
+}};
+
+constexpr std::string_view kHeaderAdvice =
+    "a header action is a ToolbarItem that LayoutToolbar places, ranks and overflows, painted by PaintToolbar";
+
+const std::regex& HeaderRectMemberPattern() {
+  static const std::regex pattern(
+      R"((?:^|\n)[ \t]*SDL_FRect[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:\{[^}\n]*\}|=[^;\n]*)?;)");
+  return pattern;
+}
+
+const std::regex& HandPaintedActionPattern() {
+  static const std::regex pattern(
+      R"(\b(?:DrawButtonCentered|ResolveButtonColors|DrawModeTab|DrawLabelBox|DrawButton|DrawPrimaryAction|DrawTextAction|DrawTextToggle|PaintToolbarButton)\s*\()");
+  return pattern;
+}
+
+void CheckHeaderRegions(RuleResult& result, const std::filesystem::path& path, const std::string& text) {
+  if (!CodeMaskedPatternAppears(text, std::regex(R"(\bToolbarLayout\s+toolbar\b)"))) {
+    result.missing_targets.push_back(
+        Violation{.path = path, .line = 1, .message = "the header type holds no ToolbarLayout toolbar to check"});
+    return;
+  }
+  const std::vector<bool> is_code = BuildCodeMask(text);
+  for (std::sregex_iterator it(text.begin(), text.end(), HeaderRectMemberPattern()), end; it != end; ++it) {
+    const std::size_t name = static_cast<std::size_t>(it->position(1));
+    if (!is_code[name] ||
+        std::find(kHeaderRegions.begin(), kHeaderRegions.end(), it->str(1)) != kHeaderRegions.end()) {
+      continue;
+    }
+    result.violations.push_back(Violation{
+        .path = path,
+        .line = LineNumberAt(text, name),
+        .message = "header rect '" + it->str(1) + "' is placed by hand: " + std::string(kHeaderAdvice),
+    });
+  }
+}
+
+}
+
+RuleResult CheckHeaderActionsUseToolbarLayout(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "tab and panel headers lay their actions out with ToolbarLayout";
+  result.hard_fail = true;
+  for (const std::string_view type : kHeaderTypes) {
+    const std::filesystem::path path = repo_root / type;
+    const std::string text = ReadRuleTarget(result, path);
+    if (!text.empty()) {
+      CheckHeaderRegions(result, path, text);
+    }
+  }
+  for (const std::string_view unit : kHeaderLayoutUnits) {
+    const std::filesystem::path path = repo_root / unit;
+    const std::string text = ReadRuleTarget(result, path);
+    if (!text.empty() && !CodeMaskedPatternAppears(text, std::regex(R"(\bLayoutToolbar\s*\()"))) {
+      result.violations.push_back(Violation{
+          .path = path, .line = 1, .message = "the header unit lays out no toolbar: " + std::string(kHeaderAdvice)});
+    }
+  }
+  for (const HeaderPaint& paint : kHeaderPaints) {
+    const std::filesystem::path path = repo_root / paint.path;
+    const std::string text = ReadRuleTarget(result, path);
+    if (text.empty()) {
+      continue;
+    }
+    const auto body = ExtractMemberFunctionBodyWithOffset(text, paint.signature);
+    if (!body.has_value()) {
+      result.missing_targets.push_back(Violation{
+          .path = path, .line = 1, .message = "no " + std::string(paint.signature) + "...) body to check"});
+      continue;
+    }
+    const std::size_t body_line = LineNumberAt(text, body->second) - 1;
+    if (!CodeMaskedPatternAppears(body->first, std::regex(R"(\bPaintToolbar\s*\()"))) {
+      result.violations.push_back(Violation{.path = path,
+                                            .line = body_line + 1,
+                                            .message = "the header paint draws no PaintToolbar: " +
+                                                       std::string(kHeaderAdvice)});
+    }
+    const std::size_t before = result.violations.size();
+    AppendCodeMaskRegexViolations(result, path, body->first, HandPaintedActionPattern(),
+                                  "a header action painted by hand: " + std::string(kHeaderAdvice));
+    for (std::size_t i = before; i < result.violations.size(); ++i) {
+      result.violations[i].line += body_line;
+    }
+  }
+  return result;
 }
 
 namespace {
@@ -458,6 +562,97 @@ void RunMarkRuleFixtures() {
          "a title unit that types no mark must report a missing target, not pass");
 }
 
+void WriteCleanHeaderTree(const std::filesystem::path& root) {
+  std::filesystem::create_directories(root / "src/workspace/render");
+  WriteFile(root / kHeaderTypes[0],
+            "template <std::size_t N>\n"
+            "struct TabHeader {\n"
+            "  SDL_FRect row{};\n"
+            "  SDL_FRect status{};\n"
+            "  ToolbarLayout toolbar;\n"
+            "  std::optional<SDL_FRect> ControlAt(float x, float y) const;\n"
+            "};\n"
+            "MergeHeader LayOutMergeHeader(const SDL_FRect& surface);\n");
+  WriteFile(root / kHeaderTypes[1],
+            "struct PanelHeader {\n"
+            "  SDL_FRect row{};\n"
+            "  SDL_FRect title{};\n"
+            "  SDL_FRect back{};\n"
+            "  ToolbarLayout toolbar;\n"
+            "};\n");
+  for (const std::string_view unit : kHeaderLayoutUnits) {
+    WriteFile(root / unit, "void LayOut(Header& header) { header.toolbar = LayoutToolbar(header.row, items); }\n");
+  }
+  WriteFile(root / kHeaderPaints[0].path,
+            "void PaintCompareHeader(const Painter& painter, const CompareHeader& header) {\n"
+            "  PaintToolbar(renderer, header.toolbar, header.Items(), pointer, open, theme, text);\n"
+            "}\n"
+            "void PaintRows() { painter.DrawButton(rect, \"Show all\", hovered); }\n");
+  WriteFile(root / kHeaderPaints[1].path,
+            "void PaintMergeHeader(SDL_Renderer* renderer, const MergeHeader& header) {\n"
+            "  PaintToolbar(renderer, header.toolbar, header.Items(), pointer, open, theme, text);\n"
+            "  // DrawTextAction(text, renderer, theme, rect, \"Save\", state);\n"
+            "}\n");
+}
+
+void RunHeaderToolbarRuleFixtures() {
+  TemporaryDirectory fixture;
+  const std::filesystem::path& root = fixture.path();
+  Expect(!CheckHeaderActionsUseToolbarLayout(root).missing_targets.empty(),
+         "a tree without the header units must report missing targets, not pass");
+
+  WriteCleanHeaderTree(root);
+  const RuleResult clean = CheckHeaderActionsUseToolbarLayout(root);
+  Expect(clean.missing_targets.empty() && clean.violations.empty(),
+         "headers whose regions are row, status, title and back, laid out and painted through the toolbar, pass; "
+         "a parameter rect, a rect inside optional, a button outside the header paint and a comment are free");
+
+  WriteFile(root / kHeaderTypes[0],
+            "struct TabHeader {\n"
+            "  SDL_FRect row{};\n"
+            "  SDL_FRect save_button{};\n"
+            "  ToolbarLayout toolbar;\n"
+            "};\n");
+  const RuleResult own_rect = CheckHeaderActionsUseToolbarLayout(root);
+  Expect(own_rect.violations.size() == 1 && own_rect.violations[0].line == 3 &&
+             own_rect.violations[0].path == root / kHeaderTypes[0],
+         "a hand-placed button rect in a header type fails, naming the file and line");
+
+  WriteCleanHeaderTree(root);
+  WriteFile(root / kHeaderLayoutUnits[1], "void LayOut(Header& header) { header.sync = header.row; }\n");
+  Expect(CheckHeaderActionsUseToolbarLayout(root).violations.size() == 1,
+         "a header unit that lays out no toolbar fails");
+
+  WriteCleanHeaderTree(root);
+  WriteFile(root / kHeaderPaints[1].path,
+            "\n"
+            "void PaintMergeHeader(SDL_Renderer* renderer, const MergeHeader& header) {\n"
+            "  PaintToolbar(renderer, header.toolbar, header.Items(), pointer, open, theme, text);\n"
+            "  DrawTextAction(text, renderer, theme, rect, \"Save\", state);\n"
+            "  PaintToolbarButton(renderer, button, theme, text);\n"
+            "}\n");
+  const RuleResult hand_painted = CheckHeaderActionsUseToolbarLayout(root);
+  Expect(hand_painted.violations.size() == 2 && hand_painted.violations[0].line == 4 &&
+             hand_painted.violations[1].line == 5,
+         "a text action and a lone toolbar button painted in a header paint fail, each on its own line");
+
+  WriteFile(root / kHeaderPaints[1].path,
+            "void PaintMergeHeader(SDL_Renderer* renderer, const MergeHeader& header) {\n"
+            "  painter.DrawButton(rect, \"Base\", hovered);\n"
+            "}\n");
+  Expect(CheckHeaderActionsUseToolbarLayout(root).violations.size() == 2,
+         "a header paint that skips the toolbar fails, and so does its bordered button");
+
+  WriteFile(root / kHeaderPaints[1].path, "void PaintMergeRows() {}\n");
+  Expect(!CheckHeaderActionsUseToolbarLayout(root).missing_targets.empty(),
+         "a renamed header paint must report a missing target, not pass");
+
+  WriteCleanHeaderTree(root);
+  WriteFile(root / kHeaderTypes[1], "struct PanelHeader { SDL_FRect row{}; };\n");
+  Expect(!CheckHeaderActionsUseToolbarLayout(root).missing_targets.empty(),
+         "a header type without a toolbar must report a missing target, not pass");
+}
+
 }
 
 void RunDesignSystemRuleFixtures() {
@@ -465,6 +660,7 @@ void RunDesignSystemRuleFixtures() {
   RunColorRuleFixtures();
   RunBorderedButtonRuleFixtures();
   RunMarkRuleFixtures();
+  RunHeaderToolbarRuleFixtures();
 }
 
 }

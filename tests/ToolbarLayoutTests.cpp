@@ -271,16 +271,16 @@ void TestAMergeHeaderIsOneRowOfNavigationTogglesAndSave() {
              action_at(2) == ActionId::MergeToggleBase && action_at(3) == ActionId::MergeMarkResolved &&
              action_at(5) == ActionId::Save,
          "each control answers its command");
-  Expect(header.items[0].glyph != ToolbarGlyph::None && header.items[1].glyph != ToolbarGlyph::None,
+  Expect(header.Items()[0].glyph != ToolbarGlyph::None && header.Items()[1].glyph != ToolbarGlyph::None,
          "previous and next are glyphs");
-  Expect(header.items[2].kind == ToolbarItemKind::Toggle && header.items[2].toggled &&
-             header.items[3].kind == ToolbarItemKind::Toggle && !header.items[3].toggled,
+  Expect(header.Items()[2].kind == ToolbarItemKind::Toggle && header.Items()[2].toggled &&
+             header.Items()[3].kind == ToolbarItemKind::Toggle && !header.Items()[3].toggled,
          "Base and Resolved are toggles that show their state");
-  Expect(header.items[5].kind == ToolbarItemKind::Primary &&
+  Expect(header.Items()[5].kind == ToolbarItemKind::Primary &&
              header.toolbar.RectOf(5)->x > header.toolbar.overflow_button.x &&
              header.toolbar.overflow_button.x > header.toolbar.RectOf(3)->x,
          "the overflow sits between the toggles and Save, the last control");
-  Expect(header.toolbar.overflow.size() == 1 && header.items[header.toolbar.overflow[0]].action ==
+  Expect(header.toolbar.overflow.size() == 1 && header.Items()[header.toolbar.overflow[0]].action ==
                                                     ActionId::MergeOpenResult,
          "Open Result File lives in the overflow menu");
   Expect(header.status.x == header.row.x && header.status.x + header.status.w < header.toolbar.RectOf(0)->x,
@@ -288,7 +288,7 @@ void TestAMergeHeaderIsOneRowOfNavigationTogglesAndSave() {
 
   const MergeHeader resolved = LayOutMergeHeader(surface, MergeHeaderState{.marked_resolved = true}, text);
   const SDL_FRect previous = *resolved.toolbar.RectOf(0);
-  Expect(resolved.items[3].toggled && !resolved.HitTest(previous.x + 1.0f, previous.y + 1.0f).has_value(),
+  Expect(resolved.Items()[3].toggled && !resolved.HitTest(previous.x + 1.0f, previous.y + 1.0f).has_value(),
          "a merge with no conflicts disables the arrows and shows Resolved on");
 
   const MergeHeader narrow = LayOutMergeHeader(SDL_FRect{surface.x, surface.y, 160.0f, 500.0f},

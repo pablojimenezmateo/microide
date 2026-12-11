@@ -1,0 +1,11 @@
+diff --git a/src/workspace/TabHeader.h b/src/workspace/TabHeader.h
+--- a/src/workspace/TabHeader.h
++++ b/src/workspace/TabHeader.h
+@@ -16,6 +16,7 @@
+ struct TabHeader {
+   SDL_FRect row{};
+   SDL_FRect status{};
++  SDL_FRect save_button{};
+   std::array<ToolbarItem, N> slots{};
+   std::size_t item_count = 0;
+   ToolbarLayout toolbar;

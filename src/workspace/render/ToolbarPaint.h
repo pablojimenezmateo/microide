@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -33,11 +34,25 @@ void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButto
                          const std::function<bool(const SDL_FRect&)>& pointer_over,
                          bool overflow_menu_open);
 
+void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons>& paint,
+                         const ToolbarLayout& layout,
+                         std::span<const ToolbarItem> items,
+                         const std::optional<SDL_FPoint>& pointer,
+                         bool overflow_menu_open);
+
 std::uint64_t ToolbarButtonFingerprint(const ToolbarButtonPaint& button, std::uint64_t style);
 
 void PaintToolbarButton(SDL_Renderer* renderer,
                         const ToolbarButtonPaint& button,
                         const render::Theme& theme,
                         const render::TextRenderer& text_renderer);
+
+void PaintToolbar(SDL_Renderer* renderer,
+                  const ToolbarLayout& layout,
+                  std::span<const ToolbarItem> items,
+                  const std::optional<SDL_FPoint>& pointer,
+                  bool overflow_menu_open,
+                  const render::Theme& theme,
+                  const render::TextRenderer& text_renderer);
 
 }

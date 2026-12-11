@@ -111,7 +111,7 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 
   Paint it through the editor banner strip as new `EditorBannerState` kinds (`MergeStaleIndex`, `MergeStaleResult`; see D9), not a merge-specific paint; its actions are plain text actions. Add the `merge-reload` and `merge-keep-my-edits` `ActionId`s, and point the validation messages at the banner. Verify with a test where an external write shows the banner, Keep my edits plus save writes the in-app result, and Reload takes the disk content; plus an index-generation change test.
 - [x] 6.4 Compare and review header on one line: path and sides, the position as "Change N of M" and the reviewed count, previous and next glyphs, a Reviewed text toggle. Hunk actions are two glyph buttons over the line-number gutter of the hunk's first row while the hunk is hovered or holds the caret; that row's line numbers are not drawn meanwhile, and no column is reserved. Verify with review tests that no hunk action rect intersects the text area, that the text area's x and width are the same with and without a hovered hunk, and the `qa` lane.
-- [ ] 6.5 Add the `CheckHeaderActionsUseToolbarLayout` lint over the migrated header TUs, with fixtures both ways and `RequireRuleTarget`. Verify it fails on an injected hand-placed button.
+- [x] 6.5 Add the `CheckHeaderActionsUseToolbarLayout` lint over the migrated header TUs, with fixtures both ways and `RequireRuleTarget`. Verify it fails on an injected hand-placed button.
 
 ## 7. Separators
 
