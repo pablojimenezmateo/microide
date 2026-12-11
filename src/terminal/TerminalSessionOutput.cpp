@@ -66,15 +66,10 @@ void TerminalSession::ExecuteC0Locked(unsigned char byte) {
       cursor_column_ = 0;
       break;
     case '\n':
-      AdvanceCursorRowLocked();
-      break;
     case '\v':
-    case '\f': {
-      const std::size_t saved_column = cursor_column_;
+    case '\f':
       AdvanceCursorRowLocked();
-      cursor_column_ = saved_column;
       break;
-    }
     case '\b':
       ClampPendingWrapColumn(cursor_column_, columns_);
       if (cursor_column_ > 0) {
@@ -263,12 +258,12 @@ void TerminalSession::ConsumeAfterEscapeByteLocked(unsigned char byte) {
       SendBytesLocked("\x1b[?1;2c");
       break;
     case 'D':
-    case 'E': {
-      const std::size_t saved_column = cursor_column_;
       AdvanceCursorRowLocked();
-      cursor_column_ = byte == 'D' ? saved_column : 0;
       break;
-    }
+    case 'E':
+      AdvanceCursorRowLocked();
+      cursor_column_ = 0;
+      break;
     case 'M':
       ReverseIndexLocked();
       break;

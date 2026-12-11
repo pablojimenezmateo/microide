@@ -733,7 +733,7 @@ void TestWorkspaceShellCopyLastTerminalCommandIncludesOutput() {
   Expect(WorkspaceShellTestAccess::HandleTerminalKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
          "Enter should submit the terminal command");
   TerminalSessionTestAccess::AppendOutput(
-      session, "\nfile-a.txt\nfile-b.txt\nuser@host:~/repo$ ");
+      session, "\r\nfile-a.txt\r\nfile-b.txt\r\nuser@host:~/repo$ ");
 
   Expect(WorkspaceShellTestAccess::ExecuteCopyLastTerminalCommand(shell),
          "copy last terminal command should execute");
@@ -786,7 +786,7 @@ void TestWorkspaceShellCopyLastTerminalCommandEnablementUsesCheapPredicate() {
   TerminalSessionTestAccess::AppendOutput(session, "ll");
   Expect(WorkspaceShellTestAccess::HandleTerminalKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
          "Enter should submit the terminal command");
-  TerminalSessionTestAccess::AppendOutput(session, "\nout\nuser@host:~/repo$ ");
+  TerminalSessionTestAccess::AppendOutput(session, "\r\nout\r\nuser@host:~/repo$ ");
 
   Expect(WorkspaceShellTestAccess::IsActionEnabled(
              shell, WorkspaceShell::ActionId::CopyLastTerminalCommand),
@@ -812,7 +812,7 @@ void TestWorkspaceShellCopyLastTerminalCommandFallsBackDuringAlternateScreen() {
   TerminalSessionTestAccess::AppendOutput(session, "vim");
   Expect(WorkspaceShellTestAccess::HandleTerminalKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
          "Enter should submit the terminal command");
-  TerminalSessionTestAccess::AppendOutput(session, "\n\x1b[?1049hvim screen");
+  TerminalSessionTestAccess::AppendOutput(session, "\r\n\x1b[?1049hvim screen");
 
   Expect(WorkspaceShellTestAccess::ExecuteCopyLastTerminalCommand(shell),
          "copy last terminal command should execute during alternate screen use");
@@ -833,13 +833,13 @@ void TestWorkspaceShellCopyLastTerminalCommandIgnoresPrecedingFullWidthOutput() 
         return true;
       });
 
-  TerminalSessionTestAccess::AppendOutput(session, "ABCD\n$ ");
+  TerminalSessionTestAccess::AppendOutput(session, "ABCD\r\n$ ");
   Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "ls"),
          "terminal text input should be handled");
   TerminalSessionTestAccess::AppendOutput(session, "ls");
   Expect(WorkspaceShellTestAccess::HandleTerminalKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
          "Enter should submit the terminal command");
-  TerminalSessionTestAccess::AppendOutput(session, "\nok\n$ ");
+  TerminalSessionTestAccess::AppendOutput(session, "\r\nok\r\n$ ");
 
   Expect(WorkspaceShellTestAccess::ExecuteCopyLastTerminalCommand(shell),
          "copy last terminal command should execute after a full-width output row");
@@ -866,7 +866,7 @@ void TestWorkspaceShellCopyLastTerminalCommandPreservesSoftWrappedInvocation() {
   TerminalSessionTestAccess::AppendOutput(session, "long");
   Expect(WorkspaceShellTestAccess::HandleTerminalKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
          "Enter should submit the terminal command");
-  TerminalSessionTestAccess::AppendOutput(session, "\nok\n$ ");
+  TerminalSessionTestAccess::AppendOutput(session, "\r\nok\r\n$ ");
 
   Expect(WorkspaceShellTestAccess::ExecuteCopyLastTerminalCommand(shell),
          "copy last terminal command should execute after a soft-wrapped invocation");

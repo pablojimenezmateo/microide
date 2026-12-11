@@ -150,6 +150,7 @@ void TerminalSession::SetAlternateScreenLocked(bool enabled, bool clear) {
 }
 
 void TerminalSession::AdvanceCursorRowLocked(bool wrapped_from_previous) {
+  ClampPendingWrapColumn(cursor_column_, columns_);
   if (use_alternate_screen_) {
     const std::size_t terminal_rows = std::max<std::size_t>(1, rows_);
     if (lines_.size() < terminal_rows) {
@@ -160,19 +161,16 @@ void TerminalSession::AdvanceCursorRowLocked(bool wrapped_from_previous) {
     if (cursor_row_ >= scroll_region_top && cursor_row_ <= scroll_region_bottom) {
       if (cursor_row_ == scroll_region_bottom) {
         ScrollRegionLocked(scroll_region_top, scroll_region_bottom, 1, ScrollDirection::Up);
-        cursor_column_ = 0;
         EnsureCursorLineExistsLocked();
         lines_[cursor_row_].wrapped_from_previous = wrapped_from_previous;
         return;
       }
       ++cursor_row_;
-      cursor_column_ = 0;
       EnsureCursorLineExistsLocked();
       lines_[cursor_row_].wrapped_from_previous = wrapped_from_previous;
       return;
     }
     if (cursor_row_ + 1 >= terminal_rows) {
-      cursor_column_ = 0;
       EnsureCursorLineExistsLocked();
       return;
     }
@@ -186,26 +184,22 @@ void TerminalSession::AdvanceCursorRowLocked(bool wrapped_from_previous) {
     if (cursor_row_ >= region_top_abs && cursor_row_ <= region_bottom_abs) {
       if (cursor_row_ == region_bottom_abs) {
         ScrollRegionLocked(rel_top, rel_bottom, 1, ScrollDirection::Up);
-        cursor_column_ = 0;
         EnsureCursorLineExistsLocked();
         lines_[cursor_row_].wrapped_from_previous = wrapped_from_previous;
         return;
       }
       ++cursor_row_;
-      cursor_column_ = 0;
       EnsureCursorLineExistsLocked();
       lines_[cursor_row_].wrapped_from_previous = wrapped_from_previous;
       return;
     }
     if (cursor_row_ > region_bottom_abs && cursor_row_ + 1 >= screen_top + terminal_rows) {
-      cursor_column_ = 0;
       EnsureCursorLineExistsLocked();
       return;
     }
   }
 
   ++cursor_row_;
-  cursor_column_ = 0;
   const bool row_existed = cursor_row_ < lines_.size();
   EnsureCursorLineExistsLocked();
   if (!row_existed || wrapped_from_previous) {
@@ -280,6 +274,7 @@ void TerminalSession::PutGlyphLocked(std::string_view glyph) {
   if (columns_ > 0 && cursor_column_ + advance > columns_) {
     if (auto_wrap_mode_) {
       AdvanceCursorRowLocked(true);
+      cursor_column_ = 0;
     } else {
       cursor_column_ = columns_ - 1;
       EnsureCursorLineExistsLocked();

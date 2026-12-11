@@ -62,7 +62,7 @@ void ExpectLineText(const std::vector<microide::terminal::TerminalLine>& lines,
 
 void ResetAlternateScreenFixture(microide::terminal::TerminalSession& session) {
   TerminalSessionTestAccess::Reset(session, 4, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049hA\nB\nC\nD");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049hA\r\nB\r\nC\r\nD");
 }
 
 void TestTerminalSessionSwallowsUnknownCsiFinals() {
@@ -80,7 +80,7 @@ void TestTerminalSessionScrollsBottomMarginOnLineFeed() {
   microide::terminal::TerminalSession session;
   ResetAlternateScreenFixture(session);
 
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[2;4r\x1b[4;1H\nZ");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[2;4r\x1b[4;1H\r\nZ");
 
   const auto lines = session.SnapshotLines();
   Expect(lines.size() == 4, "alternate-screen scroll should keep a fixed row count");
@@ -144,7 +144,7 @@ void TestTerminalSessionPrimaryReverseIndexDoesNotClimbScrollback() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
 
-  TerminalSessionTestAccess::AppendOutput(session, "P0\nP1\nP2\nP3\nP4\nP5");
+  TerminalSessionTestAccess::AppendOutput(session, "P0\r\nP1\r\nP2\r\nP3\r\nP4\r\nP5");
   const auto before = session.SnapshotLines();
   Expect(before.size() == 6, "primary buffer should accumulate scrollback beyond the viewport");
 
@@ -188,7 +188,7 @@ void TestTerminalSessionAlternateScreenPreservesPrimaryScrollback() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
 
-  TerminalSessionTestAccess::AppendOutput(session, "P0\nP1\nP2\nP3\nP4\nP5");
+  TerminalSessionTestAccess::AppendOutput(session, "P0\r\nP1\r\nP2\r\nP3\r\nP4\r\nP5");
   const auto primary_before = session.SnapshotLines();
   Expect(primary_before.size() == 6,
          "primary screen should accumulate scrollback beyond the viewport");
@@ -410,7 +410,7 @@ void TestTerminalSessionTracksSoftWrappedRowsSeparatelyFromHardNewlines() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 3, 4);
 
-  TerminalSessionTestAccess::AppendOutput(session, "ABCD\nEFGHI");
+  TerminalSessionTestAccess::AppendOutput(session, "ABCD\r\nEFGHI");
 
   const auto lines = session.SnapshotLines();
   Expect(lines.size() >= 3, "soft-wrap tracking fixture should preserve the wrapped third row");
@@ -457,7 +457,7 @@ void TestTerminalSnapshotRangeReusesDestinationCellBuffers() {
 void TestTerminalSessionLineRangeSnapshotSkipsUnchangedGeneration() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "ABCD\nEFGH");
+  TerminalSessionTestAccess::AppendOutput(session, "ABCD\r\nEFGH");
 
   microide::terminal::TerminalLineRangeSnapshot snapshot;
   Expect(session.SnapshotLineRangeIfChanged(0, 2, 0, &snapshot),
@@ -470,7 +470,7 @@ void TestTerminalSessionLineRangeSnapshotSkipsUnchangedGeneration() {
   Expect(!session.SnapshotLineRangeIfChanged(0, 2, stable_generation, &snapshot),
          "unchanged terminal generation should skip the visible-range copy");
 
-  TerminalSessionTestAccess::AppendOutput(session, "\nIJKL");
+  TerminalSessionTestAccess::AppendOutput(session, "\r\nIJKL");
   Expect(session.SnapshotLineRangeIfChanged(1, 2, stable_generation, &snapshot),
          "terminal output should advance the snapshot generation");
   Expect(snapshot.generation != stable_generation,
@@ -729,7 +729,7 @@ void TestTerminalSessionSnapshotsLineRanges() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 5, 8);
 
-  TerminalSessionTestAccess::AppendOutput(session, "A\nB\nC\nD\nE");
+  TerminalSessionTestAccess::AppendOutput(session, "A\r\nB\r\nC\r\nD\r\nE");
 
   const auto lines = session.SnapshotLineRange(1, 2);
   Expect(lines.size() == 2, "terminal range snapshots should return only the requested rows");
@@ -1003,6 +1003,114 @@ void TestTerminalCellExtraTableRecyclesOnlyDeadIds() {
   Expect(table.full() && table.Intern("https://overflow", {}) == 0, "a full table refuses");
 }
 
+void TestTerminalSessionLineFeedKeepsTheCursorColumn() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 10);
+  TerminalSessionTestAccess::AppendOutput(session, "abcd\x1b[2D\nX");
+  ExpectLineText(session.SnapshotLines(), 1, "  X", "a bare LF moves down without returning to column 0");
+  Expect(session.cursor_column() == 3, "the cursor sits after X on the column it kept");
+
+  TerminalSessionTestAccess::Reset(session, 4, 10);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049h\x1b[4;5HA\nB");
+  const auto alternate = session.SnapshotLines();
+  ExpectLineText(alternate, 2, "    A", "the LF at the bottom row scrolled the alternate screen up");
+  ExpectLineText(alternate, 3, "     B", "and the new bottom row is written on the kept column");
+
+  TerminalSessionTestAccess::Reset(session, 4, 10);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049h\x1b[2;3r\x1b[3;4HC\nD");
+  const auto region = session.SnapshotLines();
+  ExpectLineText(region, 1, "   C", "the LF at the region bottom scrolled the region up");
+  ExpectLineText(region, 2, "    D", "and kept the column inside the region");
+
+  TerminalSessionTestAccess::Reset(session, 4, 10);
+  TerminalSessionTestAccess::AppendOutput(session, "abcdefghij\nX");
+  const auto pending = session.SnapshotLines();
+  ExpectLineText(pending, 1, "         X", "an LF cancels a pending wrap and keeps the last column");
+  Expect(!pending[1].wrapped_from_previous, "the row reached by an LF is not a soft-wrap continuation");
+
+  TerminalSessionTestAccess::Reset(session, 4, 10);
+  TerminalSessionTestAccess::AppendOutput(session, "ab\vc\fd\x1b" "De\x1b" "Ef");
+  const auto others = session.SnapshotLines();
+  ExpectLineText(others, 1, "  c", "VT indexes like LF");
+  ExpectLineText(others, 2, "   d", "FF indexes like LF");
+  ExpectLineText(others, 3, "    e", "IND keeps the column");
+  Expect(others.size() > 4, "NEL opened a row");
+  ExpectLineText(others, 4, "f", "NEL returns to column 0");
+}
+
+void TestTerminalSessionDefaultForegroundAfterABasicColourIsTheDefaultStyle() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 2, 10);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[36mA\x1b[39mB\x1b[35m\x1b[0mC");
+  const auto lines = session.SnapshotLines();
+  const microide::terminal::TerminalStyle plain{};
+  for (const std::size_t column : {std::size_t{1}, std::size_t{2}}) {
+    const auto& style = lines[0].cells[column].style;
+    Expect(style.foreground == plain.foreground && style.attrs == plain.attrs,
+           "a reset foreground leaves no trace of the basic colour in column " + std::to_string(column) +
+               ": attrs " + std::to_string(style.attrs));
+  }
+}
+
+struct VisibleCell {
+  std::string text;
+  microide::terminal::TerminalStyle style;
+
+  bool operator==(const VisibleCell& other) const {
+    return text == other.text && style.foreground == other.style.foreground &&
+           style.background == other.style.background && style.attrs == other.style.attrs;
+  }
+};
+
+VisibleCell VisibleCellAt(const microide::terminal::TerminalLine& line, std::size_t column) {
+  if (column >= line.cells.size()) {
+    return {" ", {}};
+  }
+  const auto& cell = line.cells[column];
+  return {cell.length == 0 ? std::string(" ") : std::string(cell.DisplayText()), cell.style};
+}
+
+std::string ReadTerminalFixture(std::string_view name) {
+  std::ifstream in(std::filesystem::path(MICROIDE_TEST_SOURCE_DIR) / "fixtures" / "terminal" / name,
+                   std::ios::binary);
+  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+void TestTerminalSessionGnuScreenIncrementalUpdatesMatchItsRedraw() {
+  constexpr std::size_t kRows = 12;
+  constexpr std::size_t kColumns = 40;
+  const std::string incremental = ReadTerminalFixture("gnu-screen-4.09.01-12x40.incremental.raw");
+  const std::string redraw = ReadTerminalFixture("gnu-screen-4.09.01-12x40.redraw.raw");
+  Expect(incremental.size() > 10000 && redraw.size() > 300, "the recordings are present");
+
+  const auto feed_in_chunks = [&](std::size_t chunk) {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, kRows, kColumns);
+    for (std::size_t at = 0; at < incremental.size(); at += chunk) {
+      TerminalSessionTestAccess::AppendOutput(session, std::string_view(incremental).substr(at, chunk));
+    }
+    const auto incremental_screen = session.SnapshotLines();
+    TerminalSessionTestAccess::AppendOutput(session, redraw);
+    const auto redrawn_screen = session.SnapshotLines();
+    Expect(incremental_screen.size() == kRows && redrawn_screen.size() == kRows,
+           "screen runs on the alternate screen, one line per row");
+    for (std::size_t row = 0; row < kRows; ++row) {
+      for (std::size_t column = 0; column < kColumns; ++column) {
+        const VisibleCell drawn = VisibleCellAt(incremental_screen[row], column);
+        const VisibleCell expected = VisibleCellAt(redrawn_screen[row], column);
+        Expect(drawn == expected,
+               "chunk " + std::to_string(chunk) + ": row " + std::to_string(row) + " column " +
+                   std::to_string(column) + " drew '" + drawn.text + "' where screen's redraw puts '" +
+                   expected.text + "'; row reads '" + LineText(incremental_screen[row]) + "', redraw '" +
+                   LineText(redrawn_screen[row]) + "'");
+      }
+    }
+  };
+  feed_in_chunks(incremental.size());
+  feed_in_chunks(1);
+  feed_in_chunks(61);
+}
+
 void TestTerminalSessionReplaysClaudeCodeTrustDialog() {
   std::ifstream in(std::filesystem::path(MICROIDE_TEST_SOURCE_DIR) / "fixtures" / "terminal" /
                        "claude-code-2.1.294-trust-dialog.raw",
@@ -1028,6 +1136,8 @@ void TestTerminalSessionReplaysClaudeCodeTrustDialog() {
   Expect(replies.find("\x1b[?0u") != std::string::npos, "the kitty keyboard query answered");
   Expect(replies.find("\x1b[?1;2c") != std::string::npos, "DA1 answered");
 }
+
+
 
 void TestTerminalSessionEncodesModifiedAndFunctionKeys() {
   using KeyPress = microide::terminal::TerminalSession::KeyPress;
@@ -1512,7 +1622,7 @@ void TestTerminalSessionResizeTrimScrollbackClampsSavedCursor() {
   std::string bulk;
   bulk.reserve(2600 * 2);
   for (int i = 0; i < 2600; ++i) {
-    bulk.append("x\n");
+    bulk.append("x\r\n");
   }
   TerminalSessionTestAccess::AppendOutput(session, bulk);
   const std::size_t line_count_before_cursor_move = session.LineCount();
@@ -1703,7 +1813,7 @@ void TestTerminalSessionHardNewlineOntoExistingRowKeepsWrapFlag() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 3, 4);
 
-  TerminalSessionTestAccess::AppendOutput(session, "ABCDE\x1b[A\n");
+  TerminalSessionTestAccess::AppendOutput(session, "ABCDE\x1b[A\r\n");
   const auto lines = session.SnapshotLines();
   Expect(lines.size() >= 2, "soft-wrap fixture should preserve the wrapped second row");
   Expect(lines[1].wrapped_from_previous,
@@ -1793,7 +1903,7 @@ void TestTerminalSessionMouseRoutingRequiresTrackingMode() {
 void TestTerminalSessionResizeClampsCursorAndPreservesBuffer() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "ABCDEFGH\nIJKL");
+  TerminalSessionTestAccess::AppendOutput(session, "ABCDEFGH\r\nIJKL");
   TerminalSessionTestAccess::SetCursorPosition(session, 0, 7);
 
   session.Resize(4, 4);
@@ -2154,7 +2264,7 @@ void TestTerminalSessionHardLineFeedDoesNotRelabelWrappedRow() {
     Expect(lines.size() >= 2 && lines[1].wrapped_from_previous,
            "the wrapped row should start as a continuation");
   }
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[1;1H\n");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[1;1H\r\n");
   const auto lines = session.SnapshotLines();
   Expect(lines.size() >= 2 && lines[1].wrapped_from_previous,
          "a hard LF onto an existing wrapped row must not relabel it as a hard start");
@@ -2183,7 +2293,7 @@ void TestTerminalSessionInvalidUtf8StoredAsReplacementChar() {
 void TestTerminalSessionCursorUpClampsToVisibleScreenTop() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 3, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "L0\nL1\nL2\nL3\nL4\nL5");
+  TerminalSessionTestAccess::AppendOutput(session, "L0\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5");
   Expect(session.cursor_row() == 5, "cursor should sit on the last written primary row");
 
   TerminalSessionTestAccess::AppendOutput(session, "\r\x1b[4AX");
@@ -2435,7 +2545,7 @@ void TestTerminalSessionCursorMovesStopAtTheScreensBottomRow() {
 void TestTerminalSessionOriginModeToggleHomesToVisibleScreenTop() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 3, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "L0\nL1\nL2\nL3\nL4\nL5");
+  TerminalSessionTestAccess::AppendOutput(session, "L0\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b[?6lX");
   const auto lines = session.SnapshotLines();
@@ -2453,7 +2563,7 @@ void TestTerminalSessionScrollbackTrimTotalTracksDroppedLines() {
   std::string output;
   const int kLines = 300;
   for (int i = 0; i < kLines; ++i) {
-    output += "line\n";
+    output += "line\r\n";
   }
   TerminalSessionTestAccess::AppendOutput(session, output);
 
@@ -2518,7 +2628,7 @@ void TestTerminalSessionRecyclesTrimmedLineBuffers() {
 void TestTerminalSessionDecstbmIgnoresEqualMargins() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 6, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049hA\nB\nC\nD\nE\nF");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049hA\r\nB\r\nC\r\nD\r\nE\r\nF");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b[5;5r\x1b[?6h\x1b[1;1HZ");
 
@@ -2532,7 +2642,7 @@ void TestTerminalSessionDecstbmIgnoresEqualMargins() {
 void TestTerminalSessionDecstbmIgnoresInvertedMargins() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 8, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049hA\nB\nC\nD\nE\nF\nG\nH");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049hA\r\nB\r\nC\r\nD\r\nE\r\nF\r\nG\r\nH");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b[8;3r\x1b[?6h\x1b[1;1HZ");
 
@@ -2546,7 +2656,7 @@ void TestTerminalSessionDecstbmIgnoresInvertedMargins() {
 void TestTerminalSessionDecstbmFullScreenResetsRegion() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 6, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049hA\nB\nC\nD\nE\nF");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049hA\r\nB\r\nC\r\nD\r\nE\r\nF");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b[3;5r\x1b[r\x1b[?6h\x1b[1;1HZ");
 
@@ -2577,7 +2687,7 @@ void TestTerminalSessionAltScreenLineFeedBelowRegionDoesNotScroll() {
   microide::terminal::TerminalSession session;
   ResetAlternateScreenFixture(session);
 
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[1;2r\x1b[4;1HZ\n");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[1;2r\x1b[4;1HZ\r\n");
 
   const auto lines = session.SnapshotLines();
   Expect(lines.size() == 4, "alt-screen row count stays fixed");
@@ -2633,8 +2743,8 @@ void TestTerminalSessionBasicForegroundBrightnessTracksBold() {
 void TestTerminalSessionPrimaryScreenScrollRegionScrollsOnlyRegion() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
-  TerminalSessionTestAccess::AppendOutput(session, "L0\nL1\nL2\nL3");
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[2;3r\x1b[3;1H\n");
+  TerminalSessionTestAccess::AppendOutput(session, "L0\r\nL1\r\nL2\r\nL3");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[2;3r\x1b[3;1H\r\n");
 
   const auto lines = session.SnapshotLines();
   Expect(lines.size() == 4, "primary scroll region must not grow the screen");
@@ -2647,7 +2757,7 @@ void TestTerminalSessionPrimaryScreenScrollRegionScrollsOnlyRegion() {
 void TestTerminalSessionDecstbmClampsOutOfRangeBottom() {
   microide::terminal::TerminalSession session;
   ResetAlternateScreenFixture(session);
-  TerminalSessionTestAccess::AppendOutput(session, "\x1b[2;99r\x1b[4;1H\n");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[2;99r\x1b[4;1H\r\n");
 
   const auto lines = session.SnapshotLines();
   ExpectLineText(lines, 0, "A", "an out-of-range bottom margin clamps, keeping the top row fixed");
@@ -2662,7 +2772,7 @@ void TestTerminalSessionC0ControlExecutesMidCsi() {
   const auto lines = session.SnapshotLines();
   Expect(lines.size() == 2, "the mid-CSI line feed opened a new row");
   ExpectLineText(lines, 0, "A", "content before the CSI stays on the first row");
-  ExpectLineText(lines, 1, "B", "the mid-CSI line feed moved the cursor down before B printed");
+  ExpectLineText(lines, 1, " B", "the mid-CSI line feed moved the cursor down, keeping its column, before B printed");
 }
 
 void TestTerminalSessionMidCsiC0MatchesGroundState() {
@@ -3085,6 +3195,12 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionReportsWorkingDirectoryAndColors);
   AddTest(tests, "TerminalSession/QueuesDesktopNotifications",
           TestTerminalSessionQueuesDesktopNotifications);
+  AddTest(tests, "TerminalSession/LineFeedKeepsTheCursorColumn",
+          TestTerminalSessionLineFeedKeepsTheCursorColumn);
+  AddTest(tests, "TerminalSession/DefaultForegroundAfterABasicColourIsTheDefaultStyle",
+          TestTerminalSessionDefaultForegroundAfterABasicColourIsTheDefaultStyle);
+  AddTest(tests, "TerminalSession/GnuScreenIncrementalUpdatesMatchItsRedraw",
+          TestTerminalSessionGnuScreenIncrementalUpdatesMatchItsRedraw);
   AddTest(tests, "TerminalSession/ReplaysClaudeCodeTrustDialog",
           TestTerminalSessionReplaysClaudeCodeTrustDialog);
   AddTest(tests, "TerminalSession/AnswersModernTuiQueries",

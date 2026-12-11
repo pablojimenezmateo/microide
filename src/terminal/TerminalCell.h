@@ -94,7 +94,9 @@ struct TerminalStyle {
                                        (static_cast<std::uint16_t>(index & 0x7) << kFgBasicIndexShift));
     set(cell_attr::kFgBasic, true);
   }
-  void clear_basic_foreground() { set(cell_attr::kFgBasic, false); }
+  void clear_basic_foreground() {
+    attrs = static_cast<std::uint16_t>(attrs & ~(kFgBasicIndexMask | cell_attr::kFgBasic));
+  }
 
   static constexpr std::uint16_t kUnderlineVariantShift = 14;
   static constexpr std::uint16_t kUnderlineVariantMask = static_cast<std::uint16_t>(0x3u << 14);

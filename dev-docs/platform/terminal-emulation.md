@@ -127,6 +127,18 @@ delete/erase/insert char `P X @`, scroll `S T`, scroll region `r` (DECSTBM),
 save/restore cursor (`s u`, `ESC 7/8`), origin/autowrap modes, alternate screen
 (47/1047/1048/1049).
 
+LF, VT, FF and IND (`ESC D`) move down one row (scrolling at the region bottom)
+and keep the column; only CR, NEL (`ESC E`) and autowrap return to column 0.
+LNM is not supported, so a bare LF never implies CR. A program's own newlines
+arrive as CRLF because the pty keeps `ONLCR`; a bare LF is a deliberate
+cursor-down (terminfo `cud1`), which GNU screen and curses use for cheap
+motion. Treating it as CRLF put screen's incremental updates in the wrong
+column until its next full redraw.
+`TerminalSession/GnuScreenIncrementalUpdatesMatchItsRedraw` replays a recording
+of screen redrawing a Claude Code-like program and requires the grid after the
+incremental stream to equal the grid after screen's own `redisplay`;
+`tools/gen-screen-replay-fixture.py` regenerates it.
+
 ### Tab stops
 
 Real per-column tab stops: HTS (`ESC H`), TBC (`CSI g`), CHT (`CSI I`), CBT
