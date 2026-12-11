@@ -345,7 +345,6 @@ struct CompletionSessionState {
   bool is_incomplete = false;
   bool automatic = false;
   std::string source;
-  std::string error;
 
   std::size_t VisibleCount() const { return visible.size(); }
   const CompletionSessionItem& VisibleItem(std::size_t row) const { return items[visible[row]]; }

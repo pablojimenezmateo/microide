@@ -11,14 +11,18 @@ const std::vector<std::string>* WorkspaceShell::OutputChannelEntries(std::string
   return output_channels_.Entries(id);
 }
 
-void WorkspaceShell::EnsureOutputChannelTabOpen(std::string_view channel_id) {
+void WorkspaceShell::ShowOutputChannel(std::string_view channel_id) {
   if (channel_id.empty()) {
     return;
   }
-  auto& tabs = context_.current_project_state.panel.output.open_channel_ids;
-  if (std::find(tabs.begin(), tabs.end(), channel_id) == tabs.end()) {
-    tabs.emplace_back(channel_id);
+  auto& output = context_.current_project_state.panel.output;
+  if (std::find(output.open_channel_ids.begin(), output.open_channel_ids.end(), channel_id) ==
+      output.open_channel_ids.end()) {
+    output.open_channel_ids.emplace_back(channel_id);
   }
+  context_.current_project_state.panel.content = PanelContentKind::Output;
+  output.channel_id = channel_id;
+  RequestPreparedFrame();
 }
 
 bool WorkspaceShell::MoveActiveOutputTabTo(std::size_t index) {

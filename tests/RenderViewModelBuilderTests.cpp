@@ -274,14 +274,12 @@ void TestBuildOverlaySurfaceComposesCompletion() {
       .detail = "void(T&&)",
   });
   completion.visible = {0};
-  completion.error = "server offline";
   context.current_project_state.overlay.mode = microide::workspace::OverlayMode::Completion;
   builder.BuildOverlaySurfaceInto(vm, layout, layout.editor_area, text_renderer);
   Expect(vm.caret_anchored, "completion popup renders caret-anchored");
   Expect(vm.rows.size() == 1 && vm.rows[0].primary == "push_back  void(T&&)",
          "completion label+detail should be joined in the builder");
-  Expect(vm.error_line == "server offline" && vm.error_at_title_row,
-         "the completion error draws at the title row in the deleted tint");
+  Expect(vm.error_line.empty(), "a completion popup carries no error line: an empty answer opens nothing");
 }
 
 void TestCodeActionsHaveNoTitleRow() {

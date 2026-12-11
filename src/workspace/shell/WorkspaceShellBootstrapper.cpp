@@ -610,8 +610,7 @@ void WorkspaceShell::Bootstrapper::WireTabStrip() const {
               [shell](std::size_t group_index) { return shell->EditorGroupTabStripWidth(group_index); },
           .measure_width =
               [shell](std::string_view text) { return shell->text_renderer_.MeasureWidth(text); },
-          .ensure_output_channel_tab_open =
-              [shell](std::string_view id) { shell->EnsureOutputChannelTabOpen(id); },
+          .show_output_channel = [shell](std::string_view id) { shell->ShowOutputChannel(id); },
           .close_output_channel_tab =
               [shell](std::string_view id) { shell->CloseOutputChannelTab(id); },
           .close_terminal_tab =
@@ -921,6 +920,16 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
                 shell->UpdateMergeTrackingAfterViewportEdit(tab);
               },
           .notify_info = [shell](std::string message) { shell->Notify(NotificationService::Tone::Info, message); },
+          .post_status_message =
+              [shell](std::string_view text) {
+                shell->status_bar_model_service_.PostMessage(text, StatusTone::Default, SDL_GetTicks());
+                shell->RequestPreparedFrame();
+              },
+          .notify_warning =
+              [shell](std::string key, std::string message) {
+                shell->Notify(NotificationService::Request{
+                    .tone = NotificationService::Tone::Warning, .key = std::move(key), .message = std::move(message)});
+              },
       },
       AssistService::Ports{
           .completion =
@@ -976,6 +985,7 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
                         then();
                         return true;
                       },
+                  .show_listing = [shell](std::string_view channel_id) { shell->ShowOutputChannel(channel_id); },
                   .render_listing =
                       [shell](reference_listing::Request request,
                               std::function<void(std::vector<std::string>)> deliver) {

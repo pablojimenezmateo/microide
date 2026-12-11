@@ -328,12 +328,23 @@ RuleResult CheckOnlyUserActionsRevealOutput(const std::filesystem::path& repo_ro
   result.hard_fail = true;
   const std::regex reveal_callback(R"(\bshow_output_panel\b)");
   const std::regex output_reveal(R"(\bcontent\s*=\s*(?:\w+::)*PanelContentKind::Output\b)");
-  const std::array<std::string_view, 3> reveal_owner_files = {
+  const std::regex show_channel(R"(\b(?:ShowOutputChannel|show_output_channel|show_listing)\b)");
+  constexpr std::string_view kRevealSite = "src/workspace/shell/WorkspaceShellOutput.cpp";
+  const std::array<std::string_view, 12> show_callers = {
+      kRevealSite,
+      "src/workspace/shell/WorkspaceShellMembers.inc",
+      "src/workspace/shell/WorkspaceShellBootstrapper.cpp",
       "src/workspace/actions/WorkspaceActionServicesContextFactory.cpp",
+      "src/workspace/actions/WorkspaceActionServices.h",
+      "src/workspace/actions/WorkspaceActionServices.cpp",
+      "src/workspace/actions/WorkspaceGlobalActionExecutor.cpp",
+      "src/workspace/WorkspaceTabStripChrome.h",
       "src/workspace/WorkspaceTabStripChrome.cpp",
       "src/workspace/shell/WorkspaceShellLsp.cpp",
+      "src/workspace/assist/NavigationAssist.h",
+      "src/workspace/assist/NavigationAssist.cpp",
   };
-  for (const std::string_view file : reveal_owner_files) {
+  for (const std::string_view file : show_callers) {
     (void)RequireRuleTarget(result, repo_root / file);
   }
   const std::filesystem::path workspace = repo_root / "src/workspace";
@@ -358,14 +369,17 @@ RuleResult CheckOnlyUserActionsRevealOutput(const std::filesystem::path& repo_ro
         "a service never opens the output panel: post the notification with "
         "DetailsAction(channel id) and let the user open it");
     const std::string relative_text = relative.generic_string();
-    if (std::find(reveal_owner_files.begin(), reveal_owner_files.end(), relative_text) !=
-        reveal_owner_files.end()) {
-      continue;
+    if (relative_text != kRevealSite) {
+      AppendCodeMaskRegexViolations(
+          result, entry.path(), text, output_reveal,
+          "the panel switches to an output channel only in WorkspaceShell::ShowOutputChannel");
     }
-    AppendCodeMaskRegexViolations(
-        result, entry.path(), text, output_reveal,
-        "only a user action switches the panel to an output channel; a service posts "
-        "DetailsAction(channel id) on its notification instead");
+    if (std::find(show_callers.begin(), show_callers.end(), relative_text) == show_callers.end()) {
+      AppendCodeMaskRegexViolations(
+          result, entry.path(), text, show_channel,
+          "only a user action (a command, a panel tab, the debug console, the listing a user asked for) "
+          "shows an output channel; a service posts DetailsAction(channel id) on its notification instead");
+    }
   }
   return result;
 }

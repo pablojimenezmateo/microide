@@ -85,6 +85,20 @@ void AssistHost::MaybeLogLspUnavailable(const std::string& language_id,
   }
 }
 
+void AssistHost::ReportEmptyAnswer(const assist_merge::TwoSourceState& sources, std::string_view language_id,
+                                   std::string_view request, std::string_view empty_message) const {
+  if (sources.lsp_failed) {
+    std::string message = "The ";
+    message += language_id;
+    message += " language server did not answer ";
+    message += request;
+    operations_.notify_warning("lsp.no-answer." + std::string(language_id), std::move(message));
+    return;
+  }
+  operations_.post_status_message(empty_message);
+  MaybeLogLspUnavailable(std::string(language_id), sources.lsp_authoritative);
+}
+
 void AssistHost::Report(const char* channel_id, const char* channel_title,
                         const std::string& message) const {
   output_channels_->AppendLine(channel_id, channel_title, message);

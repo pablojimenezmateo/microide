@@ -11,6 +11,7 @@
 #include "workspace/WorkspaceContext.h"
 #include "workspace/WorkspaceLanguageContract.h"
 #include "workspace/WorkspaceOutputChannels.h"
+#include "workspace/assist/AssistProviderMerge.h"
 #include "workspace/WorkspacePluginRuntime.h"
 #include "workspace/lsp/LspPositionEncoding.h"
 #include "workspace/lsp/WorkspaceLspManager.h"
@@ -45,6 +46,8 @@ class AssistHost {
     std::function<void(CompareTabState&, bool)> sync_compare_selection_from_viewport;
     std::function<void(MergeTabState&)> update_merge_tracking_after_viewport_edit;
     std::function<void(std::string)> notify_info;
+    std::function<void(std::string_view)> post_status_message;
+    std::function<void(std::string key, std::string message)> notify_warning;
   };
 
   void Configure(WorkspaceContext& context,
@@ -67,6 +70,8 @@ class AssistHost {
   editor::TextViewport* RequireActiveEditableViewport(std::string* error_message) const;
   LspClient* PrepareLspRequest(editor::TextViewport& viewport, std::string* error_message) const;
   void MaybeLogLspUnavailable(const std::string& language_id, bool lsp_authoritative) const;
+  void ReportEmptyAnswer(const assist_merge::TwoSourceState& sources, std::string_view language_id,
+                         std::string_view request, std::string_view empty_message) const;
   void Report(const char* channel_id, const char* channel_title, const std::string& message) const;
 
   struct EditSnapshot {

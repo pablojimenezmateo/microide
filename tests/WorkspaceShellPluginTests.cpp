@@ -2848,7 +2848,10 @@ void TestWorkspaceShellFindReferencesShowsTheResults() {
             });
         Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "find-references"),
                "find-references should run");
-        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        (void)WaitUntil(
+            [&] { return WorkspaceShellTestAccess::ControlUi(shell)["panel"]["content"].AsString() == "output"; },
+            std::chrono::seconds(5), std::chrono::milliseconds(5),
+            [&] { WorkspaceShellTestAccess::ConsumeLspCallbacks(shell); });
         const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(shell);
         Expect(ui["panel"]["content"].AsString() == "output",
                "Find References should show the output panel, got " + ui["panel"]["content"].AsString());

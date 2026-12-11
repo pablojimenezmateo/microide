@@ -33,6 +33,41 @@ bool WaitForLspCondition(WorkspaceShell& shell, Predicate&& ready, int timeout_m
                    [&shell]() { WorkspaceShellTestAccess::ConsumeLspCallbacks(shell); });
 }
 
+void TestPhase5EmptyAnswersPostAMessageAndOpenNothing() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "empty-answers";
+  const std::filesystem::path source = root / "notes.txt";
+  WriteFile(source, "Task runs once\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 2);
+  const auto message = [&] {
+    WorkspaceShellTestAccess::RefreshStatusBar(shell);
+    return WorkspaceShellTestAccess::StatusBarSegmentText(shell, microide::workspace::StatusBarSegmentId::Message);
+  };
+  const std::size_t panel_tabs = WorkspaceShellTestAccess::BottomPanelTabDisplayTitles(shell).size();
+  for (const auto& [command, expected] : {std::pair<std::string, std::string>{"completion", "No completions"},
+                                          {"code-actions", "No code actions"},
+                                          {"find-references", "No references to Task"}}) {
+    WorkspaceShellTestAccess::PostStatusMessage(shell, "", microide::workspace::StatusTone::Default, 0);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, command), command + " is accepted");
+    Expect(WaitForLspCondition(shell, [&] { return message() == expected; }),
+           command + ": the empty answer is the status message '" + expected + "', not '" + message() + "'");
+    Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), command + ": no popup opens");
+  }
+  const std::vector<std::string> titles = WorkspaceShellTestAccess::BottomPanelTabDisplayTitles(shell);
+  std::string shown;
+  for (const std::string& title : titles) {
+    shown += " [" + title + "]";
+  }
+  const auto* references = WorkspaceShellTestAccess::OutputChannelEntries(shell, "lsp.references");
+  Expect(titles.size() == panel_tabs && (references == nullptr || references->empty()),
+         "no LSP References tab or channel is created for no references:" + shown + " entries " +
+             std::to_string(references == nullptr ? 0 : references->size()));
+}
+
 void TestPhase3CommandSurfaceDrivesCompletionTasksAndTests() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -417,8 +452,7 @@ return ide.plugin({
          "completion should execute with an LSP-backed provider");
   Expect(
       WaitForLspCondition(shell, [&] {
-        const auto& session = WorkspaceShellTestAccess::CompletionSession(shell);
-        return !session.items.empty() || session.error != "Loading\xE2\x80\xA6";
+        return !WorkspaceShellTestAccess::CompletionSession(shell).items.empty();
       }),
       "completion should populate overlay items from the language server");
   Expect(WorkspaceShellTestAccess::CompletionSession(shell).items.size() == 1 &&
@@ -434,8 +468,7 @@ return ide.plugin({
          "code-actions should execute with an LSP-backed provider");
   Expect(
       WaitForLspCondition(shell, [&] {
-        const auto& session = WorkspaceShellTestAccess::CodeActionSession(shell);
-        return !session.items.empty() || session.error != "Loading\xE2\x80\xA6";
+        return !WorkspaceShellTestAccess::CodeActionSession(shell).items.empty();
       }),
       "code actions should parse nested LSP command payloads");
   Expect(WorkspaceShellTestAccess::CodeActionSession(shell).items.size() == 1 &&
@@ -1241,6 +1274,7 @@ void RegisterPhase5Tests(std::vector<TestCase>& tests) {
           TestPhase5WorkspaceSymbolDropsSupersededResponse);
   AddTest(tests, "Phase5.SignatureHelpDropsSupersededResponse",
           TestPhase5SignatureHelpDropsSupersededResponse);
+  AddTest(tests, "Phase5.EmptyAnswersPostAMessageAndOpenNothing", TestPhase5EmptyAnswersPostAMessageAndOpenNothing);
 }
 
 }

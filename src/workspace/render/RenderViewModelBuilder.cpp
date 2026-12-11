@@ -962,11 +962,6 @@ class ListOverlayBuilder {
 
   void Completion() {
     const CompletionSessionState& completion = overlay_.workflow.completion;
-    if (!completion.error.empty()) {
-      error_ref_ = AddTruncatedLabel(tr_, blob_, completion.error, overlay_rect_.w - 36.0f,
-                                     true);
-      out_.error_at_title_row = true;
-    }
     std::string& scratch = ComposeScratch();
     ForVisible([&](std::size_t item_index) {
       const CompletionSessionItem& item = completion.VisibleItem(item_index);

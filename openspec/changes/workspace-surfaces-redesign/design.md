@@ -115,6 +115,7 @@ The palette lists every command regardless of context. A command that cannot run
 ### D7 Notifications: once, with Details
 - `GitOperationService` stops calling `show_output_panel` on failure. The toast carries a `Details` action (the existing `ActionId::ShowOutput` with the channel id as its argument).
 - The same rule applies to every service that auto-revealed an output channel. A sweep finds them through the `show_output_panel` callback name.
+- The panel switches to an output channel in one place, `WorkspaceShell::ShowOutputChannel`. Only user-action paths call it: the Show Output command, a panel tab, the debug console, and the listing of a Find References the user asked for (it opens on a non-empty answer; an empty one posts "No references to <symbol>" instead). `CheckOnlyUserActionsRevealOutput` lists the callers.
 - Info toasts expire after 4 s. Warnings and errors are sticky until dismissed or cleared by key, as today.
 - A toast's actions are plain text actions; a toast holds no filled button.
 - There is no notification history. It was cut on 2026-12-11: errors already stay until dismissed, and Details opens the raw output.

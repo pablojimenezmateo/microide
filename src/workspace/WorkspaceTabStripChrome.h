@@ -31,7 +31,7 @@ class WorkspaceTabStripChrome {
     std::function<std::optional<SDL_FRect>()> current_window_rect;
     std::function<float(std::size_t group_index)> editor_group_tab_strip_width;
     std::function<float(std::string_view)> measure_width;
-    std::function<void(std::string_view)> ensure_output_channel_tab_open;
+    std::function<void(std::string_view)> show_output_channel;
     std::function<void(std::string_view)> close_output_channel_tab;
     std::function<void(std::size_t)> close_terminal_tab;
     std::function<void()> request_bottom_panel_frame;

@@ -473,11 +473,8 @@ void WorkspaceShell::AppendDebugConsoleOutput(int session_id, const std::string&
 void WorkspaceShell::ShowDebugConsole(int session_id, const std::string& label) {
   const std::string channel_id = DebugConsoleChannelId(session_id);
   const std::string channel_label = DebugConsoleChannelLabel(label);
-  EnsureOutputChannelTabOpen(channel_id);
   output_channels_.EnsureChannel(channel_id, channel_label);
-  context_.current_project_state.panel.content = PanelContentKind::Output;
-  context_.current_project_state.panel.output.channel_id = channel_id;
-  RequestPreparedFrame();
+  ShowOutputChannel(channel_id);
 }
 
 void WorkspaceShell::ShowDebugOutput() {

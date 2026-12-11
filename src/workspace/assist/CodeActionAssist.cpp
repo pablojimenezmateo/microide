@@ -15,8 +15,6 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr const char* kLoading = "Loading\xE2\x80\xA6";
-
 std::string JsonValueToArgumentString(const util::JsonValue& value) {
   return value.IsString() ? value.AsString() : util::SerializeJson(value);
 }
@@ -44,10 +42,9 @@ bool CodeActionAssist::ShowOverlay(std::string* error_message,
   session.items.clear();
   session.selected_index = 0;
   session.source = "lsp";
-  session.error = kLoading;
+  session.error.clear();
   session.request_path = request_path;
   session.request_revision = viewport->content_revision();
-  ops.show_overlay(OverlayMode::CodeActions);
 
   auto merge = std::make_shared<Merge>();
   merge->language_id = language_id;
@@ -74,6 +71,7 @@ bool CodeActionAssist::ShowOverlay(std::string* error_message,
         [this, request_path, merge](LspResult<std::vector<LspClient::CodeAction>> actions) {
           host_.ops().finish_tracked_lsp_request();
           merge->sources.lsp_pending = false;
+          merge->sources.lsp_failed = !actions.answered();
           if (host_.IsStale(request_path) || merge->generation != request_generation_) {
             return;
           }
@@ -191,13 +189,22 @@ void CodeActionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
     session.selected_index = 0;
   }
   session.source = merge->lsp_items.empty() ? "plugin" : "lsp";
-  if (merge->sources.AnyPending()) {
-    session.error = session.items.empty() ? kLoading : std::string{};
-  } else if (session.items.empty()) {
-    session.error = "No code actions available";
-    host_.MaybeLogLspUnavailable(merge->language_id, merge->sources.lsp_authoritative);
-  } else {
-    session.error.clear();
+  const OverlayState& overlay = host_.context().current_project_state.overlay;
+  const bool list_up = overlay.visible && overlay.mode == OverlayMode::CodeActions;
+  if (overlay.visible && !list_up) {
+    return;
+  }
+  if (session.items.empty()) {
+    if (!merge->sources.AnyPending()) {
+      if (list_up) {
+        host_.ops().dismiss_overlay(true);
+      }
+      host_.ReportEmptyAnswer(merge->sources, merge->language_id, "code actions", "No code actions");
+    }
+    return;
+  }
+  if (!list_up) {
+    host_.ops().show_overlay(OverlayMode::CodeActions);
   }
   host_.ops().request_frame();
 }

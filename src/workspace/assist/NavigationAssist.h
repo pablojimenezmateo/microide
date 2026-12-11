@@ -22,6 +22,7 @@ class NavigationAssist {
   struct Port {
     std::function<bool(const std::filesystem::path&)> open_file_in_new_tab;
     std::function<bool(const std::filesystem::path&, std::function<void()> then)> open_file_then;
+    std::function<void(std::string_view channel_id)> show_listing;
     std::function<void(reference_listing::Request request,
                        std::function<void(std::vector<std::string>)> deliver)>
         render_listing;
@@ -58,6 +59,8 @@ class NavigationAssist {
     lsp_encoding::PositionEncoding lsp_encoding = lsp_encoding::PositionEncoding::Utf8;
     std::vector<plugin::PluginHost::LocationResult> plugin_locations;
     std::vector<LspClient::Location> lsp_locations;
+    std::string language_id;
+    std::string symbol;
     bool acted = false;
     std::uint64_t generation = 0;
   };

@@ -100,7 +100,7 @@ def flow_plugin_api(app: q.App) -> None:
     app.key("End")
     app.type(" ")
     app.key("ctrl+space")
-    # The list opens ("Loading…") before the plugin thread answers.
+    # The list opens when the plugin thread answers, not before.
     app.wait_until(lambda: app.ui()["overlay"].get("mode") == "completion"
                    and (app.ui()["overlay"].get("count") or 0) > 0, 5.0, "the completion list's items")
     overlay = app.ui()["overlay"]

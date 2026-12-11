@@ -1116,7 +1116,7 @@
   std::optional<SDL_FRect> FocusSurfaceRect(const WorkspaceLayout& layout,
                                             FocusTarget focus) const;
   void DrawSurfaceFocusRing(SDL_Renderer* renderer, const SDL_FRect& region) const;
-  void EnsureOutputChannelTabOpen(std::string_view channel_id);
+  void ShowOutputChannel(std::string_view channel_id);
   void CloseOutputChannelTab(std::string_view channel_id);
   SDL_FRect ComputeOverlayRect(const SDL_FRect& editor_area) const;
   SDL_FRect FindWidgetAnchorRect(const SDL_FRect& fallback) const;

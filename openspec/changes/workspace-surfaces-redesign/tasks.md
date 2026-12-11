@@ -73,7 +73,7 @@
 - [ ] 3.5 Signature help: anchored to the opening parenthesis, above the caret line, never covering it; active parameter bold and underlined; "i of N"; doc clamped to two lines. Verify with a layout test that the popup rect never intersects the caret line, using the stub LSP.
 - [ ] 3.6 Gutter bolt on lines with a fix-it or cached code action, derived from held diagnostics. Verify with a test that a diagnostic with a fix shows the glyph and that the stub LSP saw no extra request, plus a row-key damage test.
 - [ ] 3.7 Inline rename input over the symbol, plus the reach line from prepareRename. Verify with a shell test (F2 → input rect equals the symbol rect, Enter applies, Esc cancels) and a control-channel flow.
-- [ ] 3.8 Empty answers (`kEmpty`) from completion, code actions and references post the transient message, open nothing, and create no references tab. Verify with tests for each, and update the QA flows that expected the popups or the tab.
+- [x] 3.8 Empty answers (`kEmpty`) from completion, code actions and references post the transient message, open nothing, and create no references tab. Verify with tests for each, and update the QA flows that expected the popups or the tab.
 
 ## 4. Picker
 

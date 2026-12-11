@@ -278,10 +278,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
   };
   const auto show_results_channel = [this](const char* channel_id, const char* label) {
     output_channels_.EnsureChannel(channel_id, label);
-    EnsureOutputChannelTabOpen(channel_id);
-    context_.current_project_state.panel.content = PanelContentKind::Output;
-    context_.current_project_state.panel.output.channel_id = channel_id;
-    RequestPreparedFrame();
+    ShowOutputChannel(channel_id);
   };
   const auto run_off_shell_thread = [this](std::function<void()> gather, std::function<void()> apply) {
     const std::filesystem::path root = context_.current_project_state.root;
@@ -458,12 +455,8 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .refresh_buffer_search = [this]() { RefreshBufferSearch(); },
           .open_buffer_replace = [this]() { OpenBufferReplace(); },
           .find_lsp_references =
-              [this, show_results_channel](std::string* error_message) {
-                const bool ok = assist_service_.navigation().FindReferences(error_message);
-                if (ok) {
-                  show_results_channel("lsp.references", "LSP References");
-                }
-                return ok;
+              [this](std::string* error_message) {
+                return assist_service_.navigation().FindReferences(error_message);
               },
           .show_call_hierarchy =
               [this, show_results_channel](bool incoming, std::string* error_message) {
@@ -764,13 +757,9 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                     })) {
                   return false;
                 }
-                EnsureOutputChannelTabOpen(channel_id);
-                auto& panel = context_.current_project_state.panel;
-                panel.content = PanelContentKind::Output;
-                panel.output.channel_id = std::string(channel_id);
-                panel.output.follow_tail = true;
+                ShowOutputChannel(channel_id);
+                context_.current_project_state.panel.output.follow_tail = true;
                 NoteLayoutInputsChanged();
-                RequestPreparedFrame();
                 return true;
               },
           .remote_hosts = [this]() -> RemoteHostService& { return MakeRemoteHostService(); },

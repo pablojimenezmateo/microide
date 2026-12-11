@@ -19,7 +19,6 @@ namespace {
 
 using editor::PositionBefore;
 
-constexpr const char* kLoading = "Loading\xE2\x80\xA6";
 
 editor::TextPosition RemapAcrossEdit(editor::TextPosition position,
                                      const CompletionAdditionalEdit& edit) {
@@ -83,7 +82,6 @@ CompletionSessionState& CompletionAssist::ResetSession(const editor::TextViewpor
   session.is_incomplete = false;
   session.automatic = automatic;
   session.source = source;
-  session.error.clear();
   return session;
 }
 
@@ -94,8 +92,7 @@ bool CompletionAssist::ShowCompletionOverlay(std::string* error_message) {
     return false;
   }
 
-  ResetSession(*viewport, false, "lsp").error = kLoading;
-  host_.ops().show_overlay(OverlayMode::Completion);
+  ResetSession(*viewport, false, "lsp");
   RequestCompletions(*viewport, false);
   return true;
 }
@@ -187,6 +184,7 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
         [this, request_path, encoding, merge](LspResult<LspClient::CompletionList> list) {
           host_.ops().finish_tracked_lsp_request();
           merge->sources.lsp_pending = false;
+          merge->sources.lsp_failed = !list.answered();
           if (host_.IsStale(request_path) || merge->generation != request_generation_) {
             return;
           }
@@ -262,7 +260,7 @@ void CompletionAssist::FollowCompletionCaret() {
   const bool word_changed = session.replacement_range.end.column != previous_end;
   if (word_changed && session.is_incomplete && session.source != "snippet") {
     RequestCompletions(*viewport, true);
-  } else if (session.visible.empty() && session.error.empty()) {
+  } else if (session.visible.empty()) {
     host_.ops().dismiss_overlay(true);
     return;
   }
@@ -350,8 +348,9 @@ void CompletionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
   session.is_incomplete = merge->lsp_incomplete;
   session.request_column = merge->request_column;
   session.source = lsp_answered ? "lsp" : "plugin";
-  const bool list_up = CompletionListUp(host_.context().current_project_state.overlay);
-  if (!list_up && !session.automatic) {
+  const OverlayState& overlay = host_.context().current_project_state.overlay;
+  const bool list_up = CompletionListUp(overlay);
+  if (overlay.visible && !list_up) {
     return;
   }
   editor::TextViewport* viewport = ops.active_editable_viewport();
@@ -361,27 +360,20 @@ void CompletionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
     }
     return;
   }
-  if (session.automatic) {
-    session.error.clear();
-    if (session.visible.empty()) {
-      if (list_up && !merge->sources.AnyPending()) {
-        ops.dismiss_overlay(true);
-      }
+  if (session.visible.empty()) {
+    if (merge->sources.AnyPending()) {
       return;
     }
-    if (!list_up) {
-      ops.show_overlay(OverlayMode::Completion);
+    if (list_up) {
+      ops.dismiss_overlay(true);
     }
-    ops.request_frame();
+    if (!session.automatic) {
+      host_.ReportEmptyAnswer(merge->sources, merge->language_id, "completion", "No completions");
+    }
     return;
   }
-  if (merge->sources.AnyPending()) {
-    session.error = session.visible.empty() ? kLoading : std::string{};
-  } else if (session.visible.empty()) {
-    session.error = "No completions available";
-    host_.MaybeLogLspUnavailable(merge->language_id, merge->sources.lsp_authoritative);
-  } else {
-    session.error.clear();
+  if (!list_up) {
+    ops.show_overlay(OverlayMode::Completion);
   }
   ops.request_frame();
 }

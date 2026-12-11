@@ -43,6 +43,13 @@ bool NavigationAssist::QueryLocations(LocationQuery query, std::string* error_me
 
   auto merge = std::make_shared<Merge>();
   merge->generation = references ? ++references_generation_ : ++navigation_generation_;
+  merge->language_id = language_id;
+  if (const auto word = viewport->WordRangeAt(editor::TextPosition{request_line, request_column});
+      word.has_value() && word->start.line == request_line && word->end.line == request_line) {
+    const std::string_view line = assist::LineViewAt(*viewport, request_line);
+    const std::size_t end = std::min(word->end.column, line.size());
+    merge->symbol.assign(line.substr(std::min(word->start.column, end), end - std::min(word->start.column, end)));
+  }
   const auto settle = [this, query](const std::shared_ptr<Merge>& settled,
                                     const std::filesystem::path& path) {
     if (query == LocationQuery::References) {
@@ -267,11 +274,9 @@ void NavigationAssist::PublishReferences(const std::shared_ptr<Merge>& merge,
       });
 
   if (merged.empty()) {
-    host_.output().Clear("lsp.references");
-    host_.output().AppendLine(
-        "lsp.references", "LSP References",
-        merge->sources.lsp_failed ? "Language server did not respond (no references resolved)"
-                                  : "No references found");
+    host_.ReportEmptyAnswer(merge->sources, merge->language_id, "Find References",
+                            merge->symbol.empty() ? std::string("No references")
+                                                  : "No references to " + merge->symbol);
     return;
   }
   reference_listing::Request request;
@@ -499,6 +504,9 @@ void NavigationAssist::PublishListing(const char* channel_id, const char* channe
     host_.output().Clear(channel_id);
     for (std::string& line : lines) {
       host_.output().AppendLine(channel_id, channel_title, std::move(line));
+    }
+    if (port_.show_listing) {
+      port_.show_listing(channel_id);
     }
     host_.ops().request_frame();
   };

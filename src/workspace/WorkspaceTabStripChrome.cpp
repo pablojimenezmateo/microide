@@ -336,9 +336,7 @@ bool WorkspaceTabStripChrome::ActivateBottomPanelTab(std::size_t model_index) {
       context_->current_project_state.panel.content = PanelContentKind::Terminal;
       break;
     case BottomPanelTabKind::Output:
-      operations_.ensure_output_channel_tab_open(tab.output_channel_id);
-      context_->current_project_state.panel.content = PanelContentKind::Output;
-      context_->current_project_state.panel.output.channel_id = tab.output_channel_id;
+      operations_.show_output_channel(tab.output_channel_id);
       break;
     case BottomPanelTabKind::PluginSurface:
       context_->current_project_state.panel.content = PanelContentKind::PluginSurface;
