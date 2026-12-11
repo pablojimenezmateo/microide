@@ -430,6 +430,17 @@ std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry,
   return "Discard changes for " + path_label + "?";
 }
 
+bool CanStageAllGitEntries(const GitSidebarState& git_state) {
+  return std::any_of(git_state.entries.begin(), git_state.entries.end(), [](const GitSidebarEntry& entry) {
+    return entry.section == GitSidebarEntry::Section::Changed || entry.section == GitSidebarEntry::Section::Untracked;
+  });
+}
+
+bool CanDiscardAllGitEntries(const GitSidebarState& git_state) {
+  return std::any_of(git_state.entries.begin(), git_state.entries.end(),
+                     [](const GitSidebarEntry& entry) { return IsGitWorkflowSection(entry.section); });
+}
+
 std::string BuildGitUpstreamSummary(const GitSidebarState& git_state) {
   if (git_state.upstream_label.empty()) {
     return "No upstream branch \u2014 publish this branch first";
@@ -462,7 +473,6 @@ GitSidebarViewModel BuildGitSidebarViewModel(
   const bool commit_ready = git_state.repo_available && counts.conflicts == 0 && counts.staged > 0 &&
                             !git_state.commit_workflow.open &&
                             !git_state.commit_workflow.operation_in_flight;
-  view_model.show_commit_button = git_state.repo_available && !git_state.commit_workflow.open;
   view_model.commit_ready = commit_ready;
   if (!commit_ready) {
     if (git_state.commit_workflow.operation_in_flight) {

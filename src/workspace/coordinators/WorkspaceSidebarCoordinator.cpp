@@ -643,21 +643,14 @@ bool WorkspaceShell::ToggleSelectedPluginSidebarItem() {
   return MakeSidebarService().TogglePluginItem();
 }
 
-bool WorkspaceShell::CanStageAllGitSidebarEntries() const {
-  return const_cast<WorkspaceShell*>(this)->MakeSidebarService().CanStageAllGitEntries();
-}
-
-bool WorkspaceShell::CanOpenGitCommitButton() const {
-  const GitSidebarViewModel& view_model =
-      workspace::CachedGitSidebarPresentation(context_.current_project_state.sidebar.git,
-                                              context_.current_project_state.root,
-                                              context_.current_project_state.branch_review)
-          .view_model;
-  return view_model.show_commit_button && view_model.commit_ready;
-}
-
-bool WorkspaceShell::CanDiscardAllGitSidebarEntries() const {
-  return const_cast<WorkspaceShell*>(this)->MakeSidebarService().CanDiscardAllGitEntries();
+bool WorkspaceShell::GitCommitButtonEnabled() const {
+  const auto& git = context_.current_project_state.sidebar.git;
+  if (git.commit_workflow.open) {
+    return commit_workflow_service_.CanExecuteCommit(git.commit_workflow);
+  }
+  return workspace::CachedGitSidebarPresentation(git, context_.current_project_state.root,
+                                                 context_.current_project_state.branch_review)
+      .view_model.commit_ready;
 }
 
 bool WorkspaceShell::StageGitSidebarEntry(std::size_t entry_index) {

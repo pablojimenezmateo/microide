@@ -10,6 +10,7 @@
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/git/CommitWorkflowState.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
 #include "workspace/render/PreparedFrameState.h"
@@ -22,14 +23,17 @@ struct GitPanelInputs {
   SDL_FRect sidebar{};
   std::shared_ptr<const GitSidebarPresentation> presentation;
   const CommitWorkflowState* workflow = nullptr;
+  const editor::SingleLineEditor* subject = nullptr;
+  bool repository = false;
+  bool commit_enabled = false;
   bool stage_all_enabled = false;
   bool discard_all_enabled = false;
-  bool commit_can_execute = false;
   bool panel_focused = false;
   bool caret_on = false;
   ScrollableListLayout list;
   std::size_t selected_entry = 0;
   std::optional<SDL_FRect> outgoing_base_button;
+  std::optional<git_sidebar_header::SectionActionRow> section_actions;
   bool outgoing_base_menu_open = false;
   bool scrollbar_active = false;
   const render::Theme* theme = nullptr;

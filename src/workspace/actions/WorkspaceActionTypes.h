@@ -102,6 +102,8 @@ enum class ActionId {
   GitOpenChanges,
   GitOpenFileEntry,
   GitStageToggleEntry,
+  GitStageAll,
+  GitDiscardAll,
   GitDiscardEntry,
   GitAcceptCurrent,
   GitAcceptIncoming,

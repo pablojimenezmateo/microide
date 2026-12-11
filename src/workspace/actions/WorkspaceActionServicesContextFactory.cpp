@@ -358,7 +358,8 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 return MakePathMutationCoordinator(editor_tabs, prompt_surfaces).PastePath(source, cut, directory);
               },
           .refresh_project_search = [this]() { RefreshProjectSearch(); },
-          .can_open_git_commit = [this]() { return CanOpenGitCommitButton(); },
+          .can_open_git_commit =
+              [this]() { return !context_.current_project_state.sidebar.git.commit_workflow.open && GitCommitButtonEnabled(); },
           .open_git_commit_workflow = [this]() { return OpenCommitWorkflow(); },
           .current_window_rect = [this]() { return CurrentWindowRect(); },
           .reload_clean_open_buffers_from_disk = [this]() { ReloadCleanOpenBuffersFromDisk(); },

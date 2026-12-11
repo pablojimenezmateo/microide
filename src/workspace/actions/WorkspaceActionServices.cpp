@@ -1,3 +1,4 @@
+#include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/actions/WorkspaceActionServices.h"
@@ -273,6 +274,18 @@ bool WorkspaceActionContext::CollapseTree() {
   tree.CollapseAll();
   services_.sidebar.RevealSelectedTreeLine();
   util::InvokeIfSet(operations_.request_frame);
+  return true;
+}
+
+bool WorkspaceActionContext::StageAllGitChanges() {
+  return services_.sidebar.StageAllGitEntries();
+}
+
+bool WorkspaceActionContext::DiscardAllGitChanges() {
+  if (!CanDiscardAllGitEntries(state_.sidebar.git)) {
+    return false;
+  }
+  services_.sidebar.OpenDiscardAllGitPrompt();
   return true;
 }
 

@@ -108,13 +108,8 @@ void WorkspaceShell::CloseCommitWorkflow() {
   RequestPreparedFrame();
 }
 
-namespace {
-
-float CommitWorkflowTop(const SDL_FRect& sidebar_rect, float summary_height) {
-  const SDL_FRect branch_row = git_sidebar_header::ActionRowRect(sidebar_rect, 1);
-  return branch_row.y + branch_row.h + 10.0f + summary_height + 4.0f;
-}
-
+float WorkspaceShell::CommitWorkflowTop(const SDL_FRect& sidebar_rect) const {
+  return GitChangesHeader(sidebar_rect).bottom + GitSidebarSummaryHeight();
 }
 
 float WorkspaceShell::GitSidebarCommitWorkflowHeight(const SDL_FRect& sidebar_rect) const {
@@ -124,7 +119,7 @@ float WorkspaceShell::GitSidebarCommitWorkflowHeight(const SDL_FRect& sidebar_re
   }
   const float line_height = text_renderer_.LineHeight();
   const bool has_status = !workflow.status_message.empty();
-  const int rows = FitCommitWorkflowBodyRows(CommitWorkflowTop(sidebar_rect, GitSidebarSummaryHeight()),
+  const int rows = FitCommitWorkflowBodyRows(CommitWorkflowTop(sidebar_rect),
                                              sidebar_rect.y + sidebar_rect.h, line_height,
                                              workflow.checks.size(), has_status);
   return ComputeCommitWorkflowLayout(0.0f, 0.0f, 0.0f, line_height, rows, workflow.checks.size(),
@@ -141,7 +136,7 @@ void WorkspaceShell::PrepareCommitBodyViewportForFrame(const SDL_FRect& sidebar_
   const float avail_w = std::max(1.0f, field_w - 12.0f);
   const float char_width = std::max(1.0f, text_renderer_.CharWidth());
   const std::size_t rows = static_cast<std::size_t>(FitCommitWorkflowBodyRows(
-      CommitWorkflowTop(sidebar_rect, GitSidebarSummaryHeight()), sidebar_rect.y + sidebar_rect.h,
+      CommitWorkflowTop(sidebar_rect), sidebar_rect.y + sidebar_rect.h,
       text_renderer_.LineHeight(), workflow.checks.size(), !workflow.status_message.empty()));
   workflow.body.SetViewportSize(rows,
                                 static_cast<std::size_t>(std::max(1.0f, avail_w / char_width)));

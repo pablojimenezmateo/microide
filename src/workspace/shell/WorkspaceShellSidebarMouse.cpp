@@ -50,12 +50,10 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
               },
           .seed_buffer_search_from_project_search =
               [this]() { OpenBufferSearchFromProjectSearchResult(); },
-          .can_stage_all_git_sidebar_entries = [this]() { return CanStageAllGitSidebarEntries(); },
-          .can_open_git_commit_button = [this]() { return CanOpenGitCommitButton(); },
+          .git_changes_header = [this](const SDL_FRect& rect) { return GitChangesHeader(rect); },
+          .git_section_actions = [this](const SDL_FRect& rect) { return GitSectionActionsOnScreen(rect); },
           .open_git_commit_workflow = [this]() { return OpenCommitWorkflow(); },
           .confirm_commit_workflow = [this]() { return RequestCommitWorkflowCommit(); },
-          .can_discard_all_git_sidebar_entries =
-              [this]() { return CanDiscardAllGitSidebarEntries(); },
           .git_sidebar_outgoing_base_button_rect =
               [this](const SDL_FRect& rect) { return GitSidebarOutgoingBaseButtonRect(rect); },
           .execute_action =

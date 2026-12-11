@@ -124,6 +124,12 @@ struct GitPanelRowPaint {
   SDL_FRect base_button{};
   bool base_button_hovered = false;
   bool base_menu_open = false;
+  SDL_FRect stage_all{};
+  SDL_FRect discard_all{};
+  bool stage_all_enabled = false;
+  bool discard_all_enabled = false;
+  bool stage_all_hovered = false;
+  bool discard_all_hovered = false;
 };
 struct MenuRowPaint {
   SDL_FRect rect{};
@@ -1014,7 +1020,8 @@ inline std::uint64_t FingerprintOf(const GitPanelTextPaint& line, std::uint64_t 
 
 inline std::uint64_t FingerprintOf(const GitPanelRowPaint& row, std::uint64_t style) {
   const auto& [rect, kind, label, detail, indent, expanded, status, selected, hovered, base_button,
-               base_button_hovered, base_menu_open] = row;
+               base_button_hovered, base_menu_open, stage_all, discard_all, stage_all_enabled, discard_all_enabled,
+               stage_all_hovered, discard_all_hovered] = row;
   return PaintFingerprint()
       .Add(rect)
       .Add(kind)
@@ -1028,6 +1035,12 @@ inline std::uint64_t FingerprintOf(const GitPanelRowPaint& row, std::uint64_t st
       .Add(base_button)
       .Add(base_button_hovered)
       .Add(base_menu_open)
+      .Add(stage_all)
+      .Add(discard_all)
+      .Add(stage_all_enabled)
+      .Add(discard_all_enabled)
+      .Add(stage_all_hovered)
+      .Add(discard_all_hovered)
       .Add(style)
       .value();
 }

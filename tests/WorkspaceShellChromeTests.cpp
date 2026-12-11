@@ -629,13 +629,12 @@ void TestWorkspaceShellGitSidebarHeaderHoverReturnsButtonOnlyInvalidation() {
   Expect(WaitForGitSidebarEntryCount(shell, 1),
          "git header hover fixture should expose one changed row");
 
-  const auto top_action_rects = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell);
+  const SDL_FRect stage_all = WorkspaceShellTestAccess::GitSectionActionRects(shell).stage_all;
   const SDL_FRect sync = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, ActionId::GitSync);
-  Expect(top_action_rects[0].w > 0.0f && sync.w > 0.0f,
-         "git hover fixture should expose the stage-all button and the Sync glyph");
+  Expect(stage_all.w > 0.0f && sync.w > 0.0f,
+         "git hover fixture should expose the stage-all glyph and the Sync glyph");
 
-  Expect(SendMouseMotion(shell, top_action_rects[0].x + top_action_rects[0].w * 0.5f,
-                         top_action_rects[0].y + top_action_rects[0].h * 0.5f, 0),
+  Expect(SendMouseMotion(shell, stage_all.x + stage_all.w * 0.5f, stage_all.y + stage_all.h * 0.5f, 0),
          "priming the git stage-all hover should be handled");
 
   const HoverRepaint hover = PaintThenMovePointer(shell, sync.x + sync.w * 0.5f, sync.y + sync.h * 0.5f);
@@ -643,13 +642,13 @@ void TestWorkspaceShellGitSidebarHeaderHoverReturnsButtonOnlyInvalidation() {
   Expect(!hover.damage.full && !hover.damage.rects.empty(), "git header hover should stay on a partial redraw path");
   Expect(DamagedArea(hover.damage) < 0.05f * 1280.0f * 720.0f,
          "git header hover should only repaint the affected controls");
-  Expect(AnyRectCovers(hover.damage.rects, top_action_rects[0]),
+  Expect(AnyRectCovers(hover.damage.rects, stage_all),
          "git header hover should redraw the previously hovered control");
   Expect(AnyRectCovers(hover.damage.rects, sync), "git header hover should redraw the newly hovered control");
   const auto arrived_tooltip = WorkspaceShellTestAccess::HoveredTooltipRect(shell);
-  Expect(arrived_tooltip.has_value(), "hovering git Refresh should resolve a tooltip");
+  Expect(arrived_tooltip.has_value(), "hovering git Sync should resolve a tooltip");
   Expect(AnyRectCovers(hover.damage.rects, *arrived_tooltip),
-         "arriving on git Refresh should repaint its tooltip card");
+         "arriving on git Sync should repaint its tooltip card");
 }
 
 void TestWorkspaceShellGitSidebarHeaderButtonsHaveTooltips() {
@@ -675,23 +674,28 @@ void TestWorkspaceShellGitSidebarHeaderButtonsHaveTooltips() {
          "hovering the git Sync glyph should be handled");
   Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Git: Sync (Pull then Push)",
          "the Sync glyph's tooltip is its command label: " + WorkspaceShellTestAccess::HoveredTooltipLabel(shell));
-  const SDL_FRect branch = WorkspaceShellTestAccess::GitSidebarBranchButtonRect(shell);
+  const SDL_FRect branch = WorkspaceShellTestAccess::GitChangesHeaderRects(shell).branch_chip;
   Expect(SendMouseMotion(shell, branch.x + branch.w * 0.5f, branch.y + branch.h * 0.5f, 0),
          "hovering the branch button should be handled");
   Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell).find("upstream") != std::string::npos,
          "the branch button says there is no upstream: " + WorkspaceShellTestAccess::HoveredTooltipLabel(shell));
 
-  const auto top_action_rects = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell);
-  Expect(SendMouseMotion(shell, top_action_rects[0].x + top_action_rects[0].w * 0.5f,
-                         top_action_rects[0].y + top_action_rects[0].h * 0.5f, 0),
-         "hovering the git Stage All button should be handled");
-  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Stage All Changes",
-         "hovering Stage All should name what it does");
-  Expect(SendMouseMotion(shell, top_action_rects[1].x + top_action_rects[1].w * 0.5f,
-                         top_action_rects[1].y + top_action_rects[1].h * 0.5f, 0),
-         "hovering the git Discard All button should be handled");
-  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Discard All Changes",
-         "hovering Discard All should name what it does");
+  const auto actions = WorkspaceShellTestAccess::GitSectionActionRects(shell);
+  Expect(SendMouseMotion(shell, actions.stage_all.x + actions.stage_all.w * 0.5f,
+                         actions.stage_all.y + actions.stage_all.h * 0.5f, 0),
+         "hovering the section's Stage All glyph should be handled");
+  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Git: Stage All Changes",
+         "hovering Stage All should name its command");
+  Expect(SendMouseMotion(shell, actions.discard_all.x + actions.discard_all.w * 0.5f,
+                         actions.discard_all.y + actions.discard_all.h * 0.5f, 0),
+         "hovering the section's Discard All glyph should be handled");
+  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Git: Discard All Changes",
+         "hovering Discard All should name its command");
+  const SDL_FRect commit = WorkspaceShellTestAccess::GitChangesHeaderRects(shell).commit_button;
+  Expect(SendMouseMotion(shell, commit.x + commit.w * 0.5f, commit.y + commit.h * 0.5f, 0),
+         "hovering Commit should be handled");
+  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Commit · nothing staged",
+         "a disabled Commit says why: " + WorkspaceShellTestAccess::HoveredTooltipLabel(shell));
 }
 
 void TestWorkspaceShellOpenMenuSuppressesUnderlyingTabTooltip() {

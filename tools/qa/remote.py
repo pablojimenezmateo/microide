@@ -1732,7 +1732,7 @@ class Suite:
                 # a round trip later over a slow link.
                 wait_for(lambda: app.element("button:git/commit").get("enabled", True) or None, 20, 0.3)
                 app.click_named("button:git/commit")
-                confirm = app.wait_for("button:git/confirm-commit", 5.0)
+                confirm = app.wait_for("field:git/body", 5.0) and app.wait_for("button:git/commit", 1.0)
                 app.send("type", f"qa remote commit {tok}")
                 if confirm is not None:
                     app.click(*app.center(confirm))

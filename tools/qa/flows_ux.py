@@ -1064,7 +1064,7 @@ def flow_git_commit_body(app: q.App) -> None:
     if not app.wait_until(lambda: app.element("button:git/commit").get("enabled", True), 5.0, "Commit to be enabled"):
         return
     app.click_named("button:git/commit")
-    subject = app.wait_for("field:git/subject", 3.0)
+    subject = app.wait_for("field:git/body", 3.0) and app.wait_for("field:git/subject", 1.0)
     if not app.expect(subject is not None, "Commit opens the message panel"):
         return
     app.click(*app.center(subject))
@@ -1248,9 +1248,9 @@ def flow_git_remote(app: q.App) -> None:
     git(app, "add", "notes/ahead.txt")
     git(app, "commit", "-q", "-m", "qa: ahead by one")
     app.send("git-refresh")
-    app.wait_until(lambda: "1" in _sync_label(app), 10.0,
-                   f"the Sync button to count the commit ahead ({_sync_label(app)!r})")
-    sync = app.wait_for("button:git/sync", 2.0)
+    app.wait_until(lambda: "1\u2191" in _branch_label(app), 10.0,
+                   f"the branch button to count the commit ahead ({_branch_label(app)!r})")
+    sync = app.wait_for("button:toolbar/git-sync", 2.0)
     if sync:
         app.click(*app.center(sync))
         step(app, "click Sync", 1.0)
@@ -1265,16 +1265,16 @@ def flow_git_remote(app: q.App) -> None:
         subprocess.run(["git", *args], cwd=other, check=True)
     if _palette_contains(app, "git: fetch"):
         app.send("git-refresh")
-        app.wait_until(lambda: "1" in _sync_label(app), 10.0,
-                       f"Fetch to count the commit behind ({_sync_label(app)!r})")
+        app.wait_until(lambda: "1\u2193" in _branch_label(app), 10.0,
+                       f"Fetch to count the commit behind ({_branch_label(app)!r})")
     if _palette_contains(app, "git: pull"):
         app.wait_until(lambda: "upstream line" in read(app, "README.md"), 10.0, "Pull to bring the commit in")
         app.send("open", "README.md")
         app.wait_until(lambda: "upstream line" in app.text(), 5.0, "the clean editor to reload the pulled file")
 
 
-def _sync_label(app: q.App) -> str:
-    return next((e.get("label", "") for e in app.elements("button") if e["name"] == "button:git/sync"), "")
+def _branch_label(app: q.App) -> str:
+    return next((e.get("label", "") for e in app.elements("button") if e["name"] == "button:git/branch"), "")
 
 
 def _palette_contains(app: q.App, label: str) -> bool:
@@ -1486,7 +1486,7 @@ def flow_tree_keys(app: q.App) -> None:
             app.wait_until(lambda: (app.project / "notes" / "drafts").is_dir(), 3.0, "the folder on disk")
             app.wait_until(lambda: "row:tree/drafts" in tree_rows(app), 3.0, "the tree to show drafts")
         dismiss(app)
-    collapse = app.wait_for("button:sidebar/Collapse", 2.0)
+    collapse = app.wait_for("button:toolbar/tree-collapse-all", 2.0)
     app.expect(collapse is not None, "the tree header has Collapse All")
     if collapse:
         app.click(*app.center(collapse))

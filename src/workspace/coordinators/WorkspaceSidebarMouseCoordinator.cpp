@@ -259,27 +259,25 @@ bool SidebarMouseCoordinator::HandleGitButtonDown(const SDL_Event& event,
   if (is_left) {
     const float px = static_cast<float>(event.button.x);
     const float py = static_cast<float>(event.button.y);
-    if (operations_.can_stage_all_git_sidebar_entries() &&
-        Contains(git_sidebar_header::StageAllButtonRect(layout.sidebar), px, py)) {
-      services_.sidebar.StageAllGitEntries();
-      return true;
-    }
-    if (operations_.can_discard_all_git_sidebar_entries() &&
-        Contains(git_sidebar_header::DiscardAllButtonRect(layout.sidebar), px, py)) {
-      services_.sidebar.OpenDiscardAllGitPrompt();
-      return true;
-    }
-    if (Contains(git_sidebar_header::BranchButtonRect(layout.sidebar), px, py)) {
+    const git_sidebar_header::ChangesHeader header = operations_.git_changes_header(layout.sidebar);
+    if (Contains(header.branch_chip, px, py)) {
       return operations_.execute_action(ActionId::GitSwitchBranch, {}, ActionSource::Shortcut);
     }
-    if (operations_.can_open_git_commit_button() &&
-        Contains(git_sidebar_header::CommitButtonRect(layout.sidebar), px, py)) {
+    auto& workflow = state_.sidebar.git.commit_workflow;
+    if (Contains(header.commit_button, px, py)) {
+      return workflow.open ? operations_.confirm_commit_workflow()
+                           : operations_.execute_action(ActionId::GitCommit, {}, ActionSource::Shortcut);
+    }
+    if (!workflow.open && Contains(header.message_field, px, py)) {
       return operations_.open_git_commit_workflow();
     }
-    if (auto& workflow = state_.sidebar.git.commit_workflow;
-        workflow.open && workflow.commit_button_rect.w > 0.0f &&
-        Contains(workflow.commit_button_rect, event.button.x, event.button.y)) {
-      return operations_.confirm_commit_workflow();
+    if (const auto section = operations_.git_section_actions(layout.sidebar); section.has_value()) {
+      if (Contains(section->actions.stage_all, px, py)) {
+        return operations_.execute_action(ActionId::GitStageAll, {}, ActionSource::Shortcut);
+      }
+      if (Contains(section->actions.discard_all, px, py)) {
+        return operations_.execute_action(ActionId::GitDiscardAll, {}, ActionSource::Shortcut);
+      }
     }
     const std::optional<SDL_FRect> button_rect =
         painted.lines != nullptr ? painted.outgoing_base_button

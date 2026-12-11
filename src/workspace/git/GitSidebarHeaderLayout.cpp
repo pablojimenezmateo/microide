@@ -1,61 +1,49 @@
 #include "workspace/git/GitSidebarHeaderLayout.h"
 
 #include <algorithm>
-#include <cmath>
+
+#include "workspace/UiMetrics.h"
+#include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace::git_sidebar_header {
 
-namespace {
-
-constexpr SDL_FRect kEmpty{0.0f, 0.0f, 0.0f, 0.0f};
-
-SDL_FRect MakeRect(float x, float y, float w, float h) { return SDL_FRect{x, y, w, h}; }
-
-}
-
-SDL_FRect ActionRowRect(const SDL_FRect& sidebar_rect, const std::size_t row_index) {
-  if (sidebar_rect.w <= 0.0f || sidebar_rect.h <= 0.0f) {
-    return kEmpty;
+ChangesHeader LayOutChangesHeader(const SDL_FRect& sidebar_rect, bool repository) {
+  ChangesHeader header;
+  header.bottom = sidebar_rect.y + kWorkspaceHeaderHeight + ui::kGapS;
+  if (!repository || sidebar_rect.w <= 0.0f || sidebar_rect.h <= 0.0f) {
+    return header;
   }
-  const float top = sidebar_rect.y + kActionRowTop + static_cast<float>(row_index) * kActionRowStride;
-  if (top + kActionButtonHeight > sidebar_rect.y + sidebar_rect.h) {
-    return kEmpty;
+  const float x = sidebar_rect.x + kInset;
+  const float width = std::max(0.0f, sidebar_rect.w - kInset * 2.0f);
+  const float limit = sidebar_rect.y + sidebar_rect.h;
+  float y = header.bottom;
+  if (y + ui::kControlHeight > limit) {
+    return header;
   }
-  return MakeRect(sidebar_rect.x + kInset, top, std::max(0.0f, sidebar_rect.w - kInset * 2.0f),
-                  kActionButtonHeight);
-}
-
-SDL_FRect ActionSlotRect(const SDL_FRect& row_rect,
-                         const std::size_t index,
-                         const std::size_t count) {
-  if (row_rect.w <= 0.0f || row_rect.h <= 0.0f || count == 0 || index >= count) {
-    return kEmpty;
+  header.branch_chip = SDL_FRect{x, y, width, ui::kControlHeight};
+  y += ui::kControlHeight + ui::kGapM;
+  header.bottom = y;
+  if (y + ui::kControlHeight > limit) {
+    return header;
   }
-  const float gaps = kActionGap * static_cast<float>(count - 1);
-  const float button_width = std::max(0.0f, (row_rect.w - gaps) / static_cast<float>(count));
-  return MakeRect(row_rect.x + (button_width + kActionGap) * static_cast<float>(index), row_rect.y,
-                  button_width, row_rect.h);
+  const float button_width = std::min(kCommitButtonWidth, width);
+  header.commit_button = SDL_FRect{x + width - button_width, y, button_width, ui::kControlHeight};
+  header.message_field = SDL_FRect{x, y, std::max(0.0f, width - button_width - ui::kGapS), ui::kControlHeight};
+  header.bottom = y + ui::kControlHeight + ui::kGapL;
+  return header;
 }
 
-SDL_FRect StageAllButtonRect(const SDL_FRect& sidebar_rect) {
-  return ActionSlotRect(ActionRowRect(sidebar_rect, 0), 0, 2);
-}
-
-SDL_FRect DiscardAllButtonRect(const SDL_FRect& sidebar_rect) {
-  return ActionSlotRect(ActionRowRect(sidebar_rect, 0), 1, 2);
-}
-
-SDL_FRect BranchButtonRect(const SDL_FRect& sidebar_rect) {
-  return ActionRowRect(sidebar_rect, 1);
-}
-
-SDL_FRect CommitButtonRect(const SDL_FRect& sidebar_rect) {
-  const SDL_FRect last_row = ActionRowRect(sidebar_rect, 1);
-  if (last_row.w <= 0.0f || last_row.h <= 0.0f) {
-    return kEmpty;
+SectionActions LayOutSectionActions(const SDL_FRect& header_row) {
+  if (header_row.w < 3.0f * ui::kGlyphButtonWidth || header_row.h <= 0.0f) {
+    return {};
   }
-  return MakeRect(last_row.x, last_row.y + last_row.h + 10.0f, std::min(last_row.w, 96.0f),
-                  kCommitButtonHeight);
+  const float right = header_row.x + header_row.w - ui::kGapS;
+  const float height = std::min(ui::kGlyphButtonHeight, header_row.h);
+  const float y = header_row.y + std::max(0.0f, (header_row.h - height) * 0.5f);
+  SectionActions actions;
+  actions.discard_all = SDL_FRect{right - ui::kGlyphButtonWidth, y, ui::kGlyphButtonWidth, height};
+  actions.stage_all = SDL_FRect{actions.discard_all.x - ui::kGlyphButtonWidth, y, ui::kGlyphButtonWidth, height};
+  return actions;
 }
 
 }

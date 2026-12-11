@@ -2327,9 +2327,11 @@ void WorkspaceShell::PrepareGitPanelSurface(FramePrepPass& pass) {
       .sidebar = layout.sidebar,
       .presentation = git_visible ? sidebar_vm.git_presentation : nullptr,
       .workflow = draft_open ? &workflow : nullptr,
-      .stage_all_enabled = git_visible && CanStageAllGitSidebarEntries(),
-      .discard_all_enabled = git_visible && CanDiscardAllGitSidebarEntries(),
-      .commit_can_execute = draft_open && commit_workflow_service_.CanExecuteCommit(workflow),
+      .subject = &workflow.subject,
+      .repository = project_state.sidebar.git.repo_available,
+      .commit_enabled = git_visible && GitCommitButtonEnabled(),
+      .stage_all_enabled = git_visible && CanStageAllGitEntries(project_state.sidebar.git),
+      .discard_all_enabled = git_visible && CanDiscardAllGitEntries(project_state.sidebar.git),
       .panel_focused = project_state.surface.focus == FocusTarget::Sidebar && git_visible,
       .caret_on = frame_state_.caret_visible && sidebar_vm.commit_field_owns_caret,
       .theme = &theme_,
@@ -2342,6 +2344,10 @@ void WorkspaceShell::PrepareGitPanelSurface(FramePrepPass& pass) {
     project_state.sidebar.scroll_row = inputs.list.scroll_row;
     inputs.selected_entry = project_state.sidebar.git.selected_index;
     inputs.outgoing_base_button = GitSidebarOutgoingBaseButtonRect(layout.sidebar);
+    if (auto section = GitSectionActionsOnScreen(layout.sidebar);
+        section.has_value() && GitSectionActionsShown(project_state.sidebar.git, PointerOver(section->row))) {
+      inputs.section_actions = section;
+    }
     inputs.outgoing_base_menu_open = context_.menu_state.menu_bar_open &&
                                      context_.menu_state.active_menu_id == MenuId::GitOutgoingBase &&
                                      context_.menu_state.active_menu_anchor_rect.has_value();

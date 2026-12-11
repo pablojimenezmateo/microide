@@ -85,21 +85,35 @@ float WorkspaceShell::GitSidebarSummaryHeight() const {
                                               context_.current_project_state.branch_review)
           .view_model;
 
-  float height = 0.0f;
-  if (view_model.show_commit_button) {
-    height += git_sidebar_header::kCommitButtonHeight + git_sidebar_header::kCommitButtonGap;
-  } else if (!view_model.commit_summary_line.empty()) {
-    height += git_sidebar_header::kSummaryLineHeight;
+  return static_cast<float>(view_model.summary_lines.size()) * git_sidebar_header::kSummaryLineHeight;
+}
+
+git_sidebar_header::ChangesHeader WorkspaceShell::GitChangesHeader(const SDL_FRect& sidebar_rect) const {
+  return git_sidebar_header::LayOutChangesHeader(sidebar_rect, context_.current_project_state.sidebar.git.repo_available);
+}
+
+std::optional<git_sidebar_header::SectionActionRow> WorkspaceShell::GitSectionActionsOnScreen(
+    const SDL_FRect& sidebar_rect) const {
+  const auto& lines = BuildGitSidebarLines();
+  const std::optional<std::size_t> line = GitSectionActionLine(lines);
+  if (!line.has_value()) {
+    return std::nullopt;
   }
-  height += static_cast<float>(view_model.summary_lines.size()) * git_sidebar_header::kSummaryLineHeight;
-  return height;
+  const auto list_layout = ComputeGitSidebarListLayout(sidebar_rect, lines.size());
+  const int visible_row = static_cast<int>(*line) - list_layout.scroll_row;
+  if (visible_row < 0 || visible_row >= list_layout.visible_rows) {
+    return std::nullopt;
+  }
+  const SDL_FRect row = ScrollableListRowRect(list_layout, visible_row);
+  return git_sidebar_header::SectionActionRow{.section = lines[*line].section,
+                             .row = row,
+                             .actions = git_sidebar_header::LayOutSectionActions(row)};
 }
 
 float WorkspaceShell::GitSidebarListTop(const SDL_FRect& sidebar_rect) const {
   const float summary_height = GitSidebarSummaryHeight();
   const float commit_height = GitSidebarCommitWorkflowHeight(sidebar_rect);
-  return sidebar_rect.y + git_sidebar_header::kActionRowTop +
-         git_sidebar_header::kActionRowsHeight + kGitSidebarListGap + summary_height +
+  return GitChangesHeader(sidebar_rect).bottom + summary_height +
          (summary_height > 0.0f ? kGitSidebarListGap * 0.5f : 0.0f) + commit_height +
          (commit_height > 0.0f ? kGitSidebarListGap : 0.0f);
 }

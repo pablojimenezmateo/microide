@@ -85,8 +85,8 @@ def flow_git_view_keys(app: q.App) -> None:
     app.wait_until(lambda: app.element("button:git/commit").get("enabled", True), 5.0,
                    "the git view to show the staged entry (Commit enabled)")
     app.send("git-commit")
-    app.wait_until(lambda: app.elements("field", prefix="field:git/subject"), 3.0, "Git: Commit… to open the editor")
-    app.expect(bool(app.elements("field", prefix="field:git/subject")), "Git: Commit… opens the commit message editor")
+    app.wait_until(lambda: app.elements("field", prefix="field:git/body"), 3.0, "Git: Commit… to open the editor")
+    app.expect(bool(app.elements("field", prefix="field:git/body")), "Git: Commit… opens the commit message editor")
     app.key("Escape")
     app.settle(0.2)
     app.send("focus", "sidebar")

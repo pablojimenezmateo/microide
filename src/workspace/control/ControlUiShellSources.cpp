@@ -950,27 +950,26 @@ void WorkspaceShell::ControlUiFields(const WorkspaceLayout& layout, ControlUiEle
       CachedGitSidebarPresentation(context_.current_project_state.sidebar.git, context_.current_project_state.root,
                                    context_.current_project_state.branch_review)
           .view_model;
-  AddControlUiElement(out, kButton, "git/stage-all", git_sidebar_header::StageAllButtonRect(sidebar), "Stage All");
-  out.back().enabled = CanStageAllGitSidebarEntries();
-  AddControlUiElement(out, kButton, "git/discard-all", git_sidebar_header::DiscardAllButtonRect(sidebar),
-                      "Discard All");
-  out.back().enabled = CanDiscardAllGitSidebarEntries();
-  AddControlUiElement(out, kButton, "git/branch", git_sidebar_header::BranchButtonRect(sidebar),
-                      git_vm.branch_button_label);
+  const git_sidebar_header::ChangesHeader header = GitChangesHeader(sidebar);
+  AddControlUiElement(out, kButton, "git/branch", header.branch_chip, git_vm.branch_button_label);
+  if (const auto section = GitSectionActionsOnScreen(sidebar); section.has_value()) {
+    AddControlUiElement(out, kButton, "git/stage-all", section->actions.stage_all, "Stage All");
+    out.back().enabled = CanStageAllGitEntries(context_.current_project_state.sidebar.git);
+    AddControlUiElement(out, kButton, "git/discard-all", section->actions.discard_all, "Discard All");
+    out.back().enabled = CanDiscardAllGitEntries(context_.current_project_state.sidebar.git);
+  }
   if (const auto outgoing_base = GitSidebarOutgoingBaseButtonRect(sidebar); outgoing_base.has_value()) {
     AddControlUiElement(out, kButton, "git/outgoing-base", *outgoing_base);
   }
   const auto& workflow = context_.current_project_state.sidebar.git.commit_workflow;
-  if (!workflow.open) {
-    AddControlUiElement(out, kButton, "git/commit", git_sidebar_header::CommitButtonRect(sidebar), "Commit");
-    out.back().enabled = git_vm.commit_ready;
-    return;
+  AddControlUiElement(out, kField, "git/subject", header.message_field, workflow.subject.text());
+  out.back().active = workflow.open && workflow.focus_field == CommitWorkflowFocusField::Subject;
+  AddControlUiElement(out, kButton, "git/commit", header.commit_button, "Commit");
+  out.back().enabled = GitCommitButtonEnabled();
+  if (workflow.open) {
+    AddControlUiElement(out, kField, "git/body", workflow.body_field_rect, workflow.BodyText());
+    out.back().active = workflow.focus_field == CommitWorkflowFocusField::Body;
   }
-  AddControlUiElement(out, kField, "git/subject", workflow.subject_field_rect, workflow.subject.text());
-  out.back().active = workflow.focus_field == CommitWorkflowFocusField::Subject;
-  AddControlUiElement(out, kField, "git/body", workflow.body_field_rect, workflow.BodyText());
-  out.back().active = workflow.focus_field == CommitWorkflowFocusField::Body;
-  AddControlUiElement(out, kButton, "git/confirm-commit", workflow.commit_button_rect);
 }
 
 void WorkspaceShell::ControlUiDebug(const WorkspaceLayout& layout, ControlUiElements& out) {

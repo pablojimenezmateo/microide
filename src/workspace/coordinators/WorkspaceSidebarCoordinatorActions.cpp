@@ -461,21 +461,8 @@ bool SidebarCoordinator::EndPluginItem() {
   return operations_.end_host_view_row(mode, item);
 }
 
-bool SidebarCoordinator::CanStageAllGitEntries() const {
-  return std::any_of(state_.sidebar.git.entries.begin(), state_.sidebar.git.entries.end(),
-                     [](const GitSidebarEntry& entry) {
-                       return entry.section == GitSidebarEntry::Section::Changed ||
-                              entry.section == GitSidebarEntry::Section::Untracked;
-                     });
-}
-
-bool SidebarCoordinator::CanDiscardAllGitEntries() const {
-  return std::any_of(state_.sidebar.git.entries.begin(), state_.sidebar.git.entries.end(),
-                     [](const GitSidebarEntry& entry) { return IsGitWorkflowSection(entry.section); });
-}
-
 bool SidebarCoordinator::StageAllGitEntries() {
-  if (!CanStageAllGitEntries()) {
+  if (!CanStageAllGitEntries(state_.sidebar.git)) {
     return false;
   }
   std::vector<std::filesystem::path> affected_paths;
@@ -503,7 +490,7 @@ bool SidebarCoordinator::StageAllGitEntries() {
 }
 
 void SidebarCoordinator::OpenDiscardAllGitPrompt() {
-  if (!CanDiscardAllGitEntries()) {
+  if (!CanDiscardAllGitEntries(state_.sidebar.git)) {
     return;
   }
   operations_.open_prompt_surface(PromptSurfaceState::Action::DiscardGitChanges,
@@ -522,7 +509,7 @@ void SidebarCoordinator::OpenDiscardGitEntryPrompt(const std::size_t entry_index
 }
 
 bool SidebarCoordinator::DiscardAllGitEntries() {
-  if (!CanDiscardAllGitEntries()) {
+  if (!CanDiscardAllGitEntries(state_.sidebar.git)) {
     return false;
   }
 

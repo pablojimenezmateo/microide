@@ -25,6 +25,9 @@ std::vector<GitSidebarLine> BuildGitSidebarLines(
     const std::unordered_set<std::string>* collapsed_directory_keys = nullptr);
 std::string_view GitSidebarDirectoryPath(const GitSidebarLine& line);
 
+std::optional<std::size_t> GitSectionActionLine(const std::vector<GitSidebarLine>& lines);
+bool GitSectionActionsShown(const GitSidebarState& git, bool header_hovered);
+
 std::optional<std::size_t> FindSelectedGitSidebarLineIndex(
     const std::vector<GitSidebarLine>& lines,
     std::size_t selected_entry_index);

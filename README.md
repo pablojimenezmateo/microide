@@ -809,6 +809,8 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `signature-help`
 - `goto [line[:col]]`
 - `git-refresh`
+- `git-stage-all`
+- `git-discard-all`
 - `git-switch-branch [branch]`
 - `git-worktrees`
 - `git-commits`

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/PanelHeader.h"
 #include "workspace/WorkspaceLayout.h"
@@ -39,11 +40,10 @@ class SidebarMouseCoordinator {
         compute_project_search_sidebar_list_layout;
     std::function<void(const std::filesystem::path&, std::size_t, std::size_t)> open_file_at_location;
     std::function<void()> seed_buffer_search_from_project_search;
-    std::function<bool()> can_stage_all_git_sidebar_entries;
-    std::function<bool()> can_open_git_commit_button;
+    std::function<git_sidebar_header::ChangesHeader(const SDL_FRect&)> git_changes_header;
+    std::function<std::optional<git_sidebar_header::SectionActionRow>(const SDL_FRect&)> git_section_actions;
     std::function<bool()> open_git_commit_workflow;
     std::function<bool()> confirm_commit_workflow;
-    std::function<bool()> can_discard_all_git_sidebar_entries;
     std::function<std::optional<SDL_FRect>(const SDL_FRect&)> git_sidebar_outgoing_base_button_rect;
     std::function<bool(ActionId, const std::vector<std::string>&, ActionSource)> execute_action;
     std::function<float(const SDL_FRect&)> git_sidebar_list_top;

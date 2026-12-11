@@ -2,28 +2,34 @@
 
 #include <SDL3/SDL.h>
 
-#include <cstddef>
+#include "workspace/state/WorkspaceSidebarState.h"
 
 namespace microide::workspace::git_sidebar_header {
 
 inline constexpr float kInset = 10.0f;
-inline constexpr float kActionRowTop = 34.0f;
-inline constexpr float kActionButtonHeight = 18.0f;
-inline constexpr float kActionGap = 6.0f;
-inline constexpr float kActionRowStride = kActionButtonHeight + kActionGap;
-inline constexpr float kCommitButtonHeight = 22.0f;
-inline constexpr float kCommitButtonGap = 8.0f;
+inline constexpr float kCommitButtonWidth = 72.0f;
 inline constexpr float kSummaryLineHeight = 17.0f;
-inline constexpr float kActionRowsHeight = kActionRowStride + kActionButtonHeight;
 
-SDL_FRect ActionRowRect(const SDL_FRect& sidebar_rect, std::size_t row_index);
+struct ChangesHeader {
+  SDL_FRect branch_chip{};
+  SDL_FRect message_field{};
+  SDL_FRect commit_button{};
+  float bottom = 0.0f;
+};
 
-SDL_FRect ActionSlotRect(const SDL_FRect& row_rect, std::size_t index, std::size_t count);
+ChangesHeader LayOutChangesHeader(const SDL_FRect& sidebar_rect, bool repository);
 
-SDL_FRect StageAllButtonRect(const SDL_FRect& sidebar_rect);
-SDL_FRect DiscardAllButtonRect(const SDL_FRect& sidebar_rect);
-SDL_FRect BranchButtonRect(const SDL_FRect& sidebar_rect);
+struct SectionActions {
+  SDL_FRect stage_all{};
+  SDL_FRect discard_all{};
+};
 
-SDL_FRect CommitButtonRect(const SDL_FRect& sidebar_rect);
+SectionActions LayOutSectionActions(const SDL_FRect& header_row);
+
+struct SectionActionRow {
+  GitSidebarEntry::Section section = GitSidebarEntry::Section::Changed;
+  SDL_FRect row{};
+  SectionActions actions;
+};
 
 }

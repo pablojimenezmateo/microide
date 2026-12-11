@@ -38,6 +38,14 @@ project (see [README](README.md)); versions track meaningful shipped work.
   (changed files, errors, failed tests; red while a conflict is open), read
   from totals kept as the data changes, never recounted per frame. The panel
   beside it is titled by the view it shows. "Project" now reads Files and "Source Control" reads Changes.
+- **The Changes header is a branch chip and one commit row.** The branch
+  chip shows the branch with its behind and ahead counts. Below it is the
+  commit message field and one Commit button. Clicking the field opens the
+  commit draft. Commit opens the draft, then commits it; while it is
+  disabled, its tooltip says why. Stage All and Discard All are glyphs on
+  the Changes section header, shown while the header is hovered or a
+  change in it is selected; Discard All still asks first. Both are
+  commands too: `git-stage-all` and `git-discard-all`.
 - **The Files and Changes headers carry their actions on the title row.**
   Files has a Collapse glyph, and Changes a Sync glyph. Their other
   commands (Refresh, and Fetch, Pull and Push on Changes) are in a ⋯ menu.

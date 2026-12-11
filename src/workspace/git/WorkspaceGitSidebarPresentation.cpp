@@ -213,6 +213,28 @@ std::vector<GitSidebarLine> BuildGitSidebarLines(
   return lines;
 }
 
+std::optional<std::size_t> GitSectionActionLine(const std::vector<GitSidebarLine>& lines) {
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    const GitSidebarLine& line = lines[i];
+    if (line.kind == GitSidebarLine::Kind::Header &&
+        (line.section == GitSidebarEntry::Section::Changed || line.section == GitSidebarEntry::Section::Untracked)) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+bool GitSectionActionsShown(const GitSidebarState& git, bool header_hovered) {
+  if (header_hovered) {
+    return true;
+  }
+  if (git.selected_index >= git.entries.size()) {
+    return false;
+  }
+  const GitSidebarEntry::Section selected = git.entries[git.selected_index].section;
+  return selected == GitSidebarEntry::Section::Changed || selected == GitSidebarEntry::Section::Untracked;
+}
+
 std::optional<std::size_t> FindSelectedGitSidebarLineIndex(
     const std::vector<GitSidebarLine>& lines,
     const std::size_t selected_entry_index) {

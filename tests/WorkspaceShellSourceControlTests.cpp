@@ -964,19 +964,94 @@ void TestWorkspaceShellGitStageFailureSurfacesFeedback() {
 
 void TestGitSidebarHeaderRowsThatDoNotFitAreLeftOut() {
   namespace header = microide::workspace::git_sidebar_header;
-  const SDL_FRect short_sidebar{0.0f, 25.0f, 120.0f, 61.0f};
-  const auto inside = [&](const SDL_FRect& rect) {
-    return rect.w <= 0.0f || rect.y + rect.h <= short_sidebar.y + short_sidebar.h;
-  };
-  for (const auto& [name, rect] : {std::pair{"Stage All", header::StageAllButtonRect(short_sidebar)},
-                                   std::pair{"Discard All", header::DiscardAllButtonRect(short_sidebar)},
-                                   std::pair{"branch", header::BranchButtonRect(short_sidebar)},
-                                   std::pair{"Commit", header::CommitButtonRect(short_sidebar)}}) {
-    Expect(inside(rect), std::string(name) + " should end inside the sidebar or not be laid out");
+  const SDL_FRect tall{0.0f, 25.0f, 240.0f, 400.0f};
+  const header::ChangesHeader laid_out = header::LayOutChangesHeader(tall, true);
+  Expect(laid_out.branch_chip.w > 0.0f && laid_out.message_field.w > 0.0f && laid_out.commit_button.w > 0.0f,
+         "a sidebar with room lays out the branch chip, the message and Commit");
+  Expect(laid_out.message_field.y == laid_out.commit_button.y &&
+             laid_out.message_field.x + laid_out.message_field.w < laid_out.commit_button.x &&
+             laid_out.commit_button.x + laid_out.commit_button.w == tall.x + tall.w - header::kInset,
+         "the message field and Commit share a row, Commit at its end");
+  Expect(laid_out.branch_chip.y + laid_out.branch_chip.h <= laid_out.message_field.y,
+         "the branch chip sits above the commit row");
+  Expect(header::LayOutChangesHeader(tall, false).branch_chip.w == 0.0f, "no repository, no header controls");
+  for (const float height : {20.0f, 40.0f, 61.0f, 80.0f}) {
+    const SDL_FRect short_sidebar{0.0f, 25.0f, 120.0f, height};
+    const header::ChangesHeader fitted = header::LayOutChangesHeader(short_sidebar, true);
+    for (const SDL_FRect& rect : {fitted.branch_chip, fitted.message_field, fitted.commit_button}) {
+      Expect(rect.w <= 0.0f || rect.y + rect.h <= short_sidebar.y + short_sidebar.h,
+             "at height " + std::to_string(height) + " a header control ends inside the sidebar or is left out");
+    }
   }
-  Expect(header::StageAllButtonRect(short_sidebar).w > 0.0f, "the first row fits and is laid out");
-  const SDL_FRect tall_sidebar{0.0f, 25.0f, 120.0f, 400.0f};
-  Expect(header::BranchButtonRect(tall_sidebar).w > 0.0f, "a sidebar with room lays the second row out");
+  const header::SectionActions actions = header::LayOutSectionActions(SDL_FRect{0.0f, 100.0f, 240.0f, 20.0f});
+  Expect(actions.discard_all.x + actions.discard_all.w <= 240.0f && actions.stage_all.x < actions.discard_all.x &&
+             actions.stage_all.y >= 100.0f && actions.stage_all.y + actions.stage_all.h <= 120.0f,
+         "the section glyphs sit at the end of the section header row");
+  Expect(header::LayOutSectionActions(SDL_FRect{0.0f, 100.0f, 40.0f, 20.0f}).stage_all.w == 0.0f,
+         "a row too narrow for the glyphs leaves them out");
+}
+
+void TestWorkspaceShellChangesHeaderCommitsFromItsOwnRow() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "main.cpp";
+  WriteFile(source, "int main() { return 0; }\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "seed commit", "seed body");
+  WriteFile(source, "int main() { return 1; }\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "fixture should expose a single modified entry");
+  SoftwareCanvas canvas(1280, 720);
+  const auto paint = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  paint();
+
+  const auto header = WorkspaceShellTestAccess::GitChangesHeaderRects(shell);
+  Expect(SendMouseDown(shell, header.commit_button.x + 2.0f, header.commit_button.y + 2.0f, SDL_BUTTON_LEFT) &&
+             !WorkspaceShellTestAccess::CommitWorkflow(shell).open,
+         "Commit with nothing staged opens nothing");
+
+  WorkspaceShellTestAccess::SetMousePositionForTest(shell, 5.0f, 700.0f);
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(shell, WorkspaceShellTestAccess::GitSidebarEntries(shell).size());
+  paint();
+  Expect(!WorkspaceShellTestAccess::GitSectionActionsPainted(shell),
+         "Stage All and Discard All stay hidden while the section is neither hovered nor selected");
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(shell, 0);
+  paint();
+  Expect(WorkspaceShellTestAccess::GitSectionActionsPainted(shell), "selecting a change shows the section's actions");
+
+  const auto actions = WorkspaceShellTestAccess::GitSectionActionRects(shell);
+  Expect(SendMouseDown(shell, actions.stage_all.x + actions.stage_all.w * 0.5f,
+                       actions.stage_all.y + actions.stage_all.h * 0.5f, SDL_BUTTON_LEFT),
+         "clicking the section's Stage All is handled");
+  Expect(WaitUntil(
+             [&] {
+               const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(shell);
+               return entries.size() == 1 && entries[0].section == WorkspaceShell::GitSidebarEntry::Section::Staged &&
+                      !WorkspaceShellTestAccess::GitSidebarRefreshing(shell);
+             },
+             std::chrono::seconds(5), std::chrono::milliseconds(10),
+             [&shell] { WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell); }),
+         "Stage All stages the change");
+  paint();
+
+  Expect(SendMouseDown(shell, header.message_field.x + 4.0f, header.message_field.y + 4.0f, SDL_BUTTON_LEFT),
+         "clicking the message field is handled");
+  Expect(WorkspaceShellTestAccess::CommitWorkflow(shell).open, "the message field opens the commit draft");
+  WorkspaceShellTestAccess::CommitWorkflow(shell).subject.SetText("Header commit");
+  paint();
+  Expect(WorkspaceShellTestAccess::CommitWorkflow(shell).subject_field_rect.y == header.message_field.y,
+         "the draft's subject is the header's message field");
+  Expect(SendMouseDown(shell, header.commit_button.x + 2.0f, header.commit_button.y + 2.0f, SDL_BUTTON_LEFT),
+         "clicking Commit with the draft open is handled");
+  Expect(WaitUntil([&] { return !WorkspaceShellTestAccess::CommitWorkflow(shell).open; }, std::chrono::seconds(10),
+                   std::chrono::milliseconds(5), [&shell] { WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell); }),
+         "the draft closes once the commit lands");
+  Expect(RunCommand("git -C " + EscapedRepoPath(root) + " log -1 --format=%s | grep -qx \"Header commit\"") == 0,
+         "Commit confirms the open draft");
 }
 
 void TestWorkspaceShellCommitButtonStaysInsideAShortSidebar() {
@@ -1484,14 +1559,11 @@ void TestWorkspaceShellGitSidebarBranchRowIsClickable() {
   WorkspaceShellTestAccess::ShowGitSidebar(shell);
   Expect(WaitForGitSidebarEntryCount(shell, 0), "the fixture repo should start clean");
 
-  const auto top_row = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell);
-  const SDL_FRect branch_rect = WorkspaceShellTestAccess::GitSidebarBranchButtonRect(shell);
+  const SDL_FRect branch_rect = WorkspaceShellTestAccess::GitChangesHeaderRects(shell).branch_chip;
   const SDL_FRect sync_rect = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::GitSync);
-  Expect(branch_rect.w > 0.0f && sync_rect.w > 0.0f, "the branch button and the Sync glyph should be laid out");
-  Expect(branch_rect.y > top_row[0].y + top_row[0].h - 1.0f,
-         "the branch row must sit below the working-tree action row, not overlap it");
-  Expect(!RectsIntersect(branch_rect, sync_rect) && sync_rect.y + sync_rect.h <= top_row[0].y,
-         "Sync sits on the title row, above the panel's rows");
+  Expect(branch_rect.w > 0.0f && sync_rect.w > 0.0f, "the branch chip and the Sync glyph should be laid out");
+  Expect(!RectsIntersect(branch_rect, sync_rect) && sync_rect.y + sync_rect.h <= branch_rect.y,
+         "Sync sits on the title row, above the branch chip");
 
   Expect(SendMouseDown(shell, branch_rect.x + branch_rect.w * 0.5f,
                        branch_rect.y + branch_rect.h * 0.5f, SDL_BUTTON_LEFT),
@@ -1523,8 +1595,8 @@ void TestWorkspaceShellGitSidebarDiscardAllIgnoresUnrelatedDirtyTab() {
   Expect(WaitForGitSidebarEntryCount(shell, 1),
          "the untracked file should surface as the single git sidebar row");
 
-  const SDL_FRect discard_rect = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell)[1];
-  Expect(discard_rect.w > 0.0f, "the Discard All button should be laid out");
+  const SDL_FRect discard_rect = WorkspaceShellTestAccess::GitSectionActionRects(shell).discard_all;
+  Expect(discard_rect.w > 0.0f, "the section's Discard All glyph should be laid out");
   Expect(SendMouseDown(shell, discard_rect.x + discard_rect.w * 0.5f,
                        discard_rect.y + discard_rect.h * 0.5f, SDL_BUTTON_LEFT),
          "clicking Discard All should be handled by the git sidebar");
@@ -1763,6 +1835,7 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCommitWorkflowFieldsAreKeyboardEditable);
   AddTest(tests, "WorkspaceShell/GitSidebarHeaderRowsThatDoNotFitAreLeftOut",
           TestGitSidebarHeaderRowsThatDoNotFitAreLeftOut);
+  AddTest(tests, "WorkspaceShell/ChangesHeaderCommitsFromItsOwnRow", TestWorkspaceShellChangesHeaderCommitsFromItsOwnRow);
   AddTest(tests, "WorkspaceShell/CommitButtonStaysInsideAShortSidebar",
           TestWorkspaceShellCommitButtonStaysInsideAShortSidebar);
 }

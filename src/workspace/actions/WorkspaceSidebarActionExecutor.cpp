@@ -71,6 +71,16 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       return DispatchResult::Handled;
     }
+    case ActionId::GitStageAll:
+      if (!context_.StageAllGitChanges()) {
+        return reject("No changes to stage");
+      }
+      return DispatchResult::Handled;
+    case ActionId::GitDiscardAll:
+      if (!context_.DiscardAllGitChanges()) {
+        return reject("No changes to discard");
+      }
+      return DispatchResult::Handled;
     case ActionId::TreeCollapseAll:
       if (!context_.CollapseTree()) {
         return reject("No open folders to collapse");

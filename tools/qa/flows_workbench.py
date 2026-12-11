@@ -363,7 +363,7 @@ def flow_git(app: q.App) -> None:
                    5.0, "the git view to show a Staged group")
     app.click_named("button:git/commit")
     step(app, "open the commit panel", 0.4)
-    subject = app.wait_for("field:git/subject", 3.0)
+    subject = app.wait_for("field:git/body", 3.0) and app.wait_for("field:git/subject", 1.0)
     app.expect(subject is not None, "Commit opens the commit message panel")
     if subject:
         app.click(*app.center(subject))

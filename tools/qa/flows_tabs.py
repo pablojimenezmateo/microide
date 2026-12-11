@@ -105,7 +105,7 @@ def flow_tab_context_menu(app: q.App) -> None:
 
     # Reveal in File Tree, with the tree collapsed and on another view.
     app.send("sidebar-show", "tree")
-    collapse = next((e for e in app.elements("button") if e["name"] == "button:sidebar/Collapse"), None)
+    collapse = next((e for e in app.elements("button") if e["name"] == "button:toolbar/tree-collapse-all"), None)
     if collapse:
         app.click(*app.center(collapse))
         step(app, "collapse the tree", 0.3)

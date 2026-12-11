@@ -94,7 +94,7 @@ def flow_journey_feature_branch(app: q.App) -> None:
                        "Stage All to stage the new file")
     git(app, "reset", "-q", "greet.o")  # Stage All took the build output too: it is not the feature's
     app.click_named("button:git/commit")
-    subject = app.wait_for("field:git/subject", 3.0)
+    subject = app.wait_for("field:git/body", 3.0) and app.wait_for("field:git/subject", 1.0)
     if subject:
         app.click(*app.center(subject))
         app.type("feat: greet")

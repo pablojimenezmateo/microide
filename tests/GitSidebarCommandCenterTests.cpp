@@ -555,7 +555,6 @@ std::string DigestPresentation(const GitSidebarViewModel& vm,
   add("selection_action", vm.selection_action_line);
   add("stale", vm.stale_banner);
   add("error", vm.error_banner);
-  addb("show_commit", vm.show_commit_button);
   addb("commit_ready", vm.commit_ready);
   add("commit_blocked", vm.commit_blocked_reason);
   addb("refreshing", vm.refreshing);

@@ -3054,8 +3054,8 @@ void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
   Expect(WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::PanelHeaderOverflow) ==
              std::vector<std::string>{"Refresh", "Fetch", "Pull", "Push"},
          "Changes' ⋯ holds Refresh, Fetch, Pull and Push");
-  const SDL_FRect stage_all = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell)[0];
-  Expect(stage_all.y >= sidebar.y + workspace::kWorkspaceHeaderHeight, "the panel's own rows start below the title row");
+  Expect(WorkspaceShellTestAccess::GitChangesHeaderRects(shell).bottom >= sidebar.y + workspace::kWorkspaceHeaderHeight,
+         "the panel's own rows start below the title row");
 }
 
 void TestWorkspaceShellTabSizeSettingAppliesImmediately() {

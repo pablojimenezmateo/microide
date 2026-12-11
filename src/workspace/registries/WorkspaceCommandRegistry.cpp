@@ -152,6 +152,8 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "Signature Help", "Ctrl+Shift+Space"},
       ActionSpec{ActionId::Goto, "goto", "goto [line[:col]]", "Go to Line…", "Ctrl+G"},
       ActionSpec{ActionId::GitRefresh, "git-refresh", "git-refresh", "Git: Refresh", ""},
+      ActionSpec{ActionId::GitStageAll, "git-stage-all", "git-stage-all", "Git: Stage All Changes", ""},
+      ActionSpec{ActionId::GitDiscardAll, "git-discard-all", "git-discard-all", "Git: Discard All Changes", ""},
       ActionSpec{ActionId::GitSwitchBranch, "git-switch-branch", "git-switch-branch [branch]",
                  "Git: Switch Branch…", ""},
       ActionSpec{ActionId::GitWorktrees, "git-worktrees", "git-worktrees", "Git: Switch Worktree…", ""},

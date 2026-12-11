@@ -506,34 +506,25 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverSidebar(
                                                                    : CursorKind::Default;
     }
     if (sidebar_mode == SidebarMode::Git) {
-      if (Contains(git_sidebar_header::StageAllButtonRect(layout.sidebar), x, y) &&
-          CanStageAllGitSidebarEntries()) {
+      const git_sidebar_header::ChangesHeader header = GitChangesHeader(layout.sidebar);
+      const auto& workflow = context_.current_project_state.sidebar.git.commit_workflow;
+      if (Contains(header.message_field, x, y) ||
+          (workflow.open && workflow.body_field_rect.w > 0.0f && Contains(workflow.body_field_rect, x, y))) {
+        return CursorKind::Text;
+      }
+      if (Contains(header.branch_chip, x, y) || (Contains(header.commit_button, x, y) && GitCommitButtonEnabled())) {
         return CursorKind::Pointer;
       }
-      if (Contains(git_sidebar_header::DiscardAllButtonRect(layout.sidebar), x, y) &&
-          CanDiscardAllGitSidebarEntries()) {
-        return CursorKind::Pointer;
-      }
-      if (Contains(git_sidebar_header::BranchButtonRect(layout.sidebar), x, y)) {
+      if (const auto section = GitSectionActionsOnScreen(layout.sidebar);
+          section.has_value() &&
+          ((Contains(section->actions.stage_all, x, y) && CanStageAllGitEntries(context_.current_project_state.sidebar.git)) ||
+           (Contains(section->actions.discard_all, x, y) &&
+            CanDiscardAllGitEntries(context_.current_project_state.sidebar.git)))) {
         return CursorKind::Pointer;
       }
       if (const auto button_rect = GitSidebarOutgoingBaseButtonRect(layout.sidebar);
           button_rect.has_value() && Contains(*button_rect, x, y)) {
         return CursorKind::Pointer;
-      }
-      if (CanOpenGitCommitButton() &&
-          Contains(git_sidebar_header::CommitButtonRect(layout.sidebar), x, y)) {
-        return CursorKind::Pointer;
-      }
-      if (const auto& workflow = context_.current_project_state.sidebar.git.commit_workflow;
-          workflow.open) {
-        if ((workflow.subject_field_rect.w > 0.0f && Contains(workflow.subject_field_rect, x, y)) ||
-            (workflow.body_field_rect.w > 0.0f && Contains(workflow.body_field_rect, x, y))) {
-          return CursorKind::Text;
-        }
-        if (workflow.commit_button_rect.w > 0.0f && Contains(workflow.commit_button_rect, x, y)) {
-          return CursorKind::Pointer;
-        }
       }
       const PaintedGitSidebarList painted = PaintedGitSidebarListOf(frame_state_);
       const auto& lines = painted.lines != nullptr ? *painted.lines : BuildGitSidebarLines();
@@ -1232,17 +1223,18 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
                                      project_search_panel::ReplaceAllButtonRect(sidebar)});
           break;
         case SidebarMode::Git: {
-          const auto& workflow = context_.current_project_state.sidebar.git.commit_workflow;
+          const auto& git = context_.current_project_state.sidebar.git;
+          const git_sidebar_header::ChangesHeader header = GitChangesHeader(sidebar);
+          const auto section = GitSectionActionsOnScreen(sidebar);
           const auto if_enabled = [](bool enabled, SDL_FRect rect) {
             return enabled ? std::optional<SDL_FRect>(rect) : std::nullopt;
           };
           button = first_containing(
-              {if_enabled(CanStageAllGitSidebarEntries(), git_sidebar_header::StageAllButtonRect(sidebar)),
-               if_enabled(CanDiscardAllGitSidebarEntries(),
-                          git_sidebar_header::DiscardAllButtonRect(sidebar)),
-               git_sidebar_header::BranchButtonRect(sidebar),
-               if_enabled(CanOpenGitCommitButton(), git_sidebar_header::CommitButtonRect(sidebar)),
-               if_enabled(workflow.open, workflow.commit_button_rect),
+              {header.branch_chip, if_enabled(GitCommitButtonEnabled(), header.commit_button),
+               if_enabled(section.has_value() && CanStageAllGitEntries(git),
+                          section.has_value() ? section->actions.stage_all : SDL_FRect{}),
+               if_enabled(section.has_value() && CanDiscardAllGitEntries(git),
+                          section.has_value() ? section->actions.discard_all : SDL_FRect{}),
                GitSidebarOutgoingBaseButtonRect(sidebar)});
           break;
         }

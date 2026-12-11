@@ -87,6 +87,7 @@
 #include "workspace/git/GitRepositoryService.h"
 #include "workspace/git/CommitWorkflowService.h"
 #include "workspace/git/GitOperationService.h"
+#include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/render/NotificationLayout.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/SavePreparation.h"

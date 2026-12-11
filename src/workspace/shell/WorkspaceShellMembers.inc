@@ -700,11 +700,14 @@
                         const editor::EditorViewMetrics& metrics, std::size_t scroll_line,
                         const editor::EditorViewModel& view_model);
   bool RefreshTestsSidebarState();
-  bool CanOpenGitCommitButton() const;
+  bool GitCommitButtonEnabled() const;
   std::optional<SDL_FRect> GitSidebarOutgoingBaseButtonRect(const SDL_FRect& sidebar_rect) const;
   std::vector<std::string> GitSidebarSummaryLines() const;
   float GitSidebarSummaryHeight() const;
   float GitSidebarListTop(const SDL_FRect& sidebar_rect) const;
+  float CommitWorkflowTop(const SDL_FRect& sidebar_rect) const;
+  git_sidebar_header::ChangesHeader GitChangesHeader(const SDL_FRect& sidebar_rect) const;
+  std::optional<git_sidebar_header::SectionActionRow> GitSectionActionsOnScreen(const SDL_FRect& sidebar_rect) const;
   ScrollableListLayout ComputeProjectSearchSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                              std::size_t line_count) const;
   ScrollableListLayout ComputeGitSidebarListLayout(const SDL_FRect& sidebar_rect,
@@ -722,8 +725,6 @@
   std::optional<std::size_t> SelectedGitSidebarLineIndex() const;
   bool OpenSelectedPluginSidebarItem();
   bool ToggleSelectedPluginSidebarItem();
-  bool CanStageAllGitSidebarEntries() const;
-  bool CanDiscardAllGitSidebarEntries() const;
   void InitializeCommitWorkflowService();
   void InitializeGitOperationService();
   std::string DispatchGitOperationAction(ActionId id, const std::vector<std::string>& args);

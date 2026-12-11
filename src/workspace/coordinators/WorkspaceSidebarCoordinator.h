@@ -132,8 +132,6 @@ class SidebarCoordinator {
   bool OpenPluginItem();
   bool TogglePluginItem();
   bool EndPluginItem();
-  bool CanStageAllGitEntries() const;
-  bool CanDiscardAllGitEntries() const;
   bool StageAllGitEntries();
   void OpenDiscardAllGitPrompt();
   bool DiscardAllGitEntries();

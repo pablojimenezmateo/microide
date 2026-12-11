@@ -157,14 +157,20 @@
                                                      std::size_t max_lines) {
     return shell.WrapEditorHoverPopupText(text, max_width, max_lines);
   }
-  static std::array<SDL_FRect, 2> GitSidebarTopActionRects(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    return {git_sidebar_header::StageAllButtonRect(layout.sidebar),
-            git_sidebar_header::DiscardAllButtonRect(layout.sidebar)};
+  static git_sidebar_header::SectionActions GitSectionActionRects(WorkspaceShell& shell) {
+    const auto section = shell.GitSectionActionsOnScreen(CurrentLayout(shell).sidebar);
+    return section.has_value() ? section->actions : git_sidebar_header::SectionActions{};
   }
-  static SDL_FRect GitSidebarBranchButtonRect(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    return git_sidebar_header::BranchButtonRect(layout.sidebar);
+  static git_sidebar_header::ChangesHeader GitChangesHeaderRects(WorkspaceShell& shell) {
+    return shell.GitChangesHeader(CurrentLayout(shell).sidebar);
+  }
+  static bool GitSectionActionsPainted(const WorkspaceShell& shell) {
+    for (const auto& row : shell.frame_state_.git_panel.rows) {
+      if (row.stage_all.w > 0.0f) {
+        return true;
+      }
+    }
+    return false;
   }
   static SDL_FRect PanelHeaderItemRect(WorkspaceShell& shell, ActionId action) {
     const PanelHeader header = shell.SidebarPanelHeader(CurrentLayout(shell));

@@ -72,7 +72,6 @@ struct GitSidebarViewModel {
   std::string selection_action_line;
   std::string stale_banner;
   std::string error_banner;
-  bool show_commit_button = false;
   bool commit_ready = false;
   std::string commit_blocked_reason;
   bool refreshing = false;
@@ -89,6 +88,8 @@ GitSidebarEntry::Section ClassifyGitSidebarSection(bool conflicted,
 GitSidebarRowKind RowKindFromSection(GitSidebarEntry::Section section);
 
 bool IsGitWorkflowSection(GitSidebarEntry::Section section);
+bool CanStageAllGitEntries(const GitSidebarState& git_state);
+bool CanDiscardAllGitEntries(const GitSidebarState& git_state);
 
 GitSidebarActionAvailability GitSidebarActionAvailabilityForEntry(
     const GitSidebarEntry& entry,

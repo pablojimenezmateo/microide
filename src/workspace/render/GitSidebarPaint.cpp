@@ -34,6 +34,41 @@ SDL_Color InkColor(const render::Theme& theme, GitPanelInk ink) {
   return theme.text_muted;
 }
 
+constexpr std::string_view kMessagePlaceholder = "Message";
+
+void LayOutMessageField(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs& inputs, const SDL_FRect& frame) {
+  const render::TextRenderer& tr = *inputs.text_renderer;
+  const float line_height = tr.LineHeight();
+  const bool focused = inputs.workflow != nullptr && inputs.panel_focused &&
+                       inputs.workflow->focus_field == CommitWorkflowFocusField::Subject;
+  GitPanelFieldPaint& field = head.subject;
+  field.frame = frame;
+  field.focused = focused;
+  field.text_x = field.frame.x + 6.0f;
+  field.text_width = std::max(1.0f, field.frame.w - 12.0f);
+  const float text_y = field.frame.y + std::floor((field.frame.h - line_height) * 0.5f);
+  if (inputs.subject == nullptr || (inputs.subject->text().empty() && !focused)) {
+    field.placeholder = kMessagePlaceholder;
+    field.placeholder_y = text_y;
+    return;
+  }
+  SingleLineViewMetrics metrics = ComputeSingleLineViewMetrics(tr, *inputs.subject, "", field.text_width);
+  head.subject_text.swap(metrics.displayed_text);
+  const std::string_view shown = head.subject_text;
+  SDL_FRect selection{};
+  if (focused && metrics.selection_bytes.has_value()) {
+    const auto [start, end] = *metrics.selection_bytes;
+    if (end <= shown.size() && start < end) {
+      selection = MakeRect(field.text_x + tr.MeasureWidth(shown.substr(0, start)), field.frame.y + 2.0f,
+                           tr.MeasureWidth(shown.substr(start, end - start)), field.frame.h - 4.0f);
+    }
+  }
+  field.lines.push_back(GitPanelFieldLine{.y = text_y, .text = shown, .selection = selection});
+  if (focused) {
+    head.caret = MakeRect(field.text_x + metrics.cursor_x, field.frame.y + 2.0f, 1.0f, field.frame.h - 4.0f);
+  }
+}
+
 void LayOutCommitDraft(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs& inputs, float top) {
   const CommitWorkflowState& workflow = *inputs.workflow;
   const render::TextRenderer& tr = *inputs.text_renderer;
@@ -41,7 +76,6 @@ void LayOutCommitDraft(PreparedFrameState::GitPanelPaint& head, const GitPanelIn
   const float field_w = inputs.sidebar.w - kInset * 2.0f;
   const float line_height = tr.LineHeight();
   const float bottom = inputs.sidebar.y + inputs.sidebar.h;
-  const bool subject_focused = inputs.panel_focused && workflow.focus_field == CommitWorkflowFocusField::Subject;
   const bool body_focused = inputs.panel_focused && workflow.focus_field == CommitWorkflowFocusField::Body;
   const int body_rows =
       FitCommitWorkflowBodyRows(top, bottom, line_height, workflow.checks.size(), !workflow.status_message.empty());
@@ -59,36 +93,6 @@ void LayOutCommitDraft(PreparedFrameState::GitPanelPaint& head, const GitPanelIn
   };
 
   line(field_x, panel.staged_summary_y, field_w, workflow.staged_summary_line, GitPanelInk::Primary);
-
-  if (fits(panel.subject_field)) {
-    line(field_x, panel.subject_label_y, field_w, "Subject:", GitPanelInk::Muted);
-    GitPanelFieldPaint& field = head.subject;
-    field.frame = panel.subject_field;
-    field.focused = subject_focused;
-    field.text_x = field.frame.x + 6.0f;
-    field.text_width = std::max(1.0f, field.frame.w - 12.0f);
-    const float text_y = field.frame.y + std::floor((field.frame.h - line_height) * 0.5f);
-    if (workflow.subject.text().empty() && !subject_focused) {
-      field.placeholder = "<required>";
-      field.placeholder_y = text_y;
-    } else {
-      SingleLineViewMetrics metrics = ComputeSingleLineViewMetrics(tr, workflow.subject, "", field.text_width);
-      head.subject_text.swap(metrics.displayed_text);
-      const std::string_view shown = head.subject_text;
-      SDL_FRect selection{};
-      if (metrics.selection_bytes.has_value()) {
-        const auto [start, end] = *metrics.selection_bytes;
-        if (end <= shown.size() && start < end) {
-          selection = MakeRect(field.text_x + tr.MeasureWidth(shown.substr(0, start)), field.frame.y + 2.0f,
-                               tr.MeasureWidth(shown.substr(start, end - start)), field.frame.h - 4.0f);
-        }
-      }
-      field.lines.push_back(GitPanelFieldLine{.y = text_y, .text = shown, .selection = selection});
-      if (subject_focused) {
-        head.caret = MakeRect(field.text_x + metrics.cursor_x, field.frame.y + 2.0f, 1.0f, field.frame.h - 4.0f);
-      }
-    }
-  }
 
   if (fits(panel.body_field)) {
     line(field_x, panel.body_label_y, field_w, "Body:", GitPanelInk::Muted);
@@ -137,16 +141,6 @@ void LayOutCommitDraft(PreparedFrameState::GitPanelPaint& head, const GitPanelIn
         }
       }
     }
-  }
-
-  if (fits(panel.commit_button)) {
-    head.commit_button = panel.commit_button;
-    head.buttons.push_back(GitPanelButtonPaint{.rect = panel.commit_button,
-                                               .label = "Commit",
-                                               .tone = GitPanelTone::Accent,
-                                               .enabled = inputs.commit_can_execute,
-                                               .hovered = inputs.commit_can_execute &&
-                                                          inputs.pointer_over(panel.commit_button)});
   }
 
   float check_y = panel.checks_y;
@@ -220,6 +214,16 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
           row.base_button_hovered = inputs.pointer_over(row.base_button);
           row.base_menu_open = inputs.outgoing_base_menu_open;
         }
+        if (inputs.section_actions.has_value() && inputs.section_actions->section == line.section &&
+            inputs.section_actions->row.y == row.rect.y) {
+          const git_sidebar_header::SectionActions& actions = inputs.section_actions->actions;
+          row.stage_all = actions.stage_all;
+          row.discard_all = actions.discard_all;
+          row.stage_all_enabled = inputs.stage_all_enabled;
+          row.discard_all_enabled = inputs.discard_all_enabled;
+          row.stage_all_hovered = inputs.stage_all_enabled && inputs.pointer_over(actions.stage_all);
+          row.discard_all_hovered = inputs.discard_all_enabled && inputs.pointer_over(actions.discard_all);
+        }
         break;
       case GitSidebarLine::Kind::Directory:
         row.hovered = inputs.pointer_over(row.rect);
@@ -277,6 +281,17 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
         DrawChevron(renderer, std::floor(button.x + (button.w - 8.0f) * 0.5f), std::floor(button.y + button.h * 0.5f),
                     true, lit ? theme.text_primary : theme.text_muted);
         label_width = std::max(0.0f, button.x - rect.x - 8.0f);
+      }
+      if (row.stage_all.w > 0.0f) {
+        const auto glyph = [&](const SDL_FRect& button, bool enabled, bool hovered, auto draw) {
+          if (hovered) {
+            FillRect(renderer, button, theme.row_highlight);
+          }
+          draw(renderer, button, !enabled ? theme.text_disabled : hovered ? theme.text_primary : theme.text_secondary);
+        };
+        glyph(row.stage_all, row.stage_all_enabled, row.stage_all_hovered, DrawPlusGlyph);
+        glyph(row.discard_all, row.discard_all_enabled, row.discard_all_hovered, DrawDiscardGlyph);
+        label_width = std::max(0.0f, row.stage_all.x - rect.x - 8.0f);
       }
       DrawVCenteredTextOn(tr, renderer, rect, 8.0f, theme.text_secondary, theme.surface_raised,
                           tr.TruncateToWidthEphemeralView(row.label, label_width));
@@ -364,51 +379,28 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
     const SDL_FRect& sidebar = inputs.sidebar;
     const float text_width = sidebar.w - kInset * 2.0f;
 
-    const auto action = [&](const SDL_FRect& rect, std::string_view label, bool enabled, GitPanelTone tone) {
-      head.buttons.push_back(GitPanelButtonPaint{.rect = rect,
-                                                 .label = label,
-                                                 .tone = tone,
-                                                 .enabled = enabled,
-                                                 .hovered = enabled && inputs.pointer_over(rect)});
-    };
-    action(git_sidebar_header::StageAllButtonRect(sidebar), "Stage All", inputs.stage_all_enabled,
-           GitPanelTone::Neutral);
-    action(git_sidebar_header::DiscardAllButtonRect(sidebar), "Discard All", inputs.discard_all_enabled,
-           GitPanelTone::Destructive);
-
-    const SDL_FRect branch_rect = git_sidebar_header::BranchButtonRect(sidebar);
-    head.buttons.push_back(GitPanelButtonPaint{.rect = branch_rect,
-                                               .label = git.branch_button_label,
-                                               .hovered = inputs.pointer_over(branch_rect),
-                                               .ellipsize = true});
-
-    const SDL_FRect action_row = git_sidebar_header::ActionRowRect(sidebar, 1);
-    float y = action_row.y + action_row.h + 10.0f;
-    using git_sidebar_header::kCommitButtonGap;
-    using git_sidebar_header::kCommitButtonHeight;
-    using git_sidebar_header::kSummaryLineHeight;
-    if (git.show_commit_button) {
-      const SDL_FRect commit_rect = git_sidebar_header::CommitButtonRect(sidebar);
-      head.buttons.push_back(GitPanelButtonPaint{.rect = commit_rect,
+    const git_sidebar_header::ChangesHeader changes =
+        git_sidebar_header::LayOutChangesHeader(sidebar, inputs.repository);
+    if (changes.branch_chip.w > 0.0f) {
+      head.buttons.push_back(GitPanelButtonPaint{.rect = changes.branch_chip,
+                                                 .label = git.branch_button_label,
+                                                 .hovered = inputs.pointer_over(changes.branch_chip),
+                                                 .ellipsize = true});
+    }
+    if (changes.message_field.w > 0.0f) {
+      LayOutMessageField(head, inputs, changes.message_field);
+    }
+    if (changes.commit_button.w > 0.0f) {
+      head.commit_button = changes.commit_button;
+      head.buttons.push_back(GitPanelButtonPaint{.rect = changes.commit_button,
                                                  .label = "Commit",
                                                  .tone = GitPanelTone::Accent,
-                                                 .enabled = git.commit_ready,
-                                                 .hovered = git.commit_ready && inputs.pointer_over(commit_rect)});
-      if (!git.commit_ready && !git.commit_blocked_reason.empty()) {
-        const float reason_x = commit_rect.x + commit_rect.w + 8.0f;
-        const float reason_width = std::max(0.0f, sidebar.x + sidebar.w - kInset - reason_x);
-        const float reason_y = commit_rect.y + std::floor(std::max(0.0f, commit_rect.h - line_height) * 0.5f);
-        head.lines.push_back(GitPanelTextPaint{.rect = MakeRect(reason_x, reason_y, reason_width, line_height),
-                                               .text = git.commit_blocked_reason,
-                                               .ink = GitPanelInk::Muted});
-      }
-      y += kCommitButtonHeight + kCommitButtonGap;
-    } else if (!git.commit_summary_line.empty()) {
-      head.lines.push_back(GitPanelTextPaint{.rect = MakeRect(sidebar.x + kInset, y, text_width, line_height),
-                                             .text = git.commit_summary_line,
-                                             .ink = GitPanelInk::Muted});
-      y += kSummaryLineHeight;
+                                                 .enabled = inputs.commit_enabled,
+                                                 .hovered = inputs.commit_enabled &&
+                                                            inputs.pointer_over(changes.commit_button)});
     }
+    float y = changes.bottom;
+    using git_sidebar_header::kSummaryLineHeight;
     for (const std::string& banner : git.summary_lines) {
       head.lines.push_back(GitPanelTextPaint{
           .rect = MakeRect(sidebar.x + kInset, y, text_width, line_height),
@@ -417,9 +409,9 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
       y += kSummaryLineHeight;
     }
     if (inputs.workflow != nullptr) {
-      LayOutCommitDraft(head, inputs, y + 4.0f);
-      head.caret_on = inputs.caret_on && head.caret.w > 0.0f;
+      LayOutCommitDraft(head, inputs, y);
     }
+    head.caret_on = inputs.caret_on && head.caret.w > 0.0f;
     DropHeadBelow(head, sidebar.y + sidebar.h);
 
     const render::Theme& theme = *inputs.theme;

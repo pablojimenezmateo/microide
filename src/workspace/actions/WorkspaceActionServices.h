@@ -292,6 +292,8 @@ class WorkspaceActionContext {
   void SetSidebarWidth(float width);
   void RefreshProjectFiles();
   bool CollapseTree();
+  bool StageAllGitChanges();
+  bool DiscardAllGitChanges();
   void ReloadCleanOpenBuffersFromDisk();
   void RequestGitRefresh();
   std::string DispatchGitOperation(ActionId id, const std::vector<std::string>& args);

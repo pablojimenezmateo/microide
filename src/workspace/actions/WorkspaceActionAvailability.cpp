@@ -368,6 +368,10 @@ bool ActionAvailability::IsEnabled(ActionId id) const {
     case ActionId::Tree:
     case ActionId::TreeRefresh:
       return !context_.current_project_state.root.empty();
+    case ActionId::GitStageAll:
+      return CanStageAllGitEntries(context_.current_project_state.sidebar.git);
+    case ActionId::GitDiscardAll:
+      return CanDiscardAllGitEntries(context_.current_project_state.sidebar.git);
     case ActionId::TreeCollapseAll:
       return !context_.current_project_state.root.empty() &&
              context_.current_project_state.directory_tree.CanCollapseAll();

@@ -204,7 +204,7 @@ def flow_chrome_commands(app: q.App) -> None:
         app.expect(menus() == regular, f"and back ({menus()} of {regular} menus)")
 
     app.send("sidebar-show", "tree")
-    app.click_named("button:sidebar/Collapse")
+    app.click_named("button:toolbar/tree-collapse-all")
     app.wait_until(lambda: not any(e["name"] == "row:tree/nested.txt" for e in app.elements("row")), 3.0,
                    "the tree collapsed")
     step(app, "a collapsed tree", 0.3)
