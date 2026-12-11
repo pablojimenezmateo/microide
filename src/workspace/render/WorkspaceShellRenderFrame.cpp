@@ -1911,7 +1911,7 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
   for (std::size_t gi = 0; gi < group_rects.groups.size(); ++gi) {
     chrome.groups[gi].tab_strip = group_rects.groups[gi].tab_strip;
     chrome.groups[gi].breadcrumb = group_rects.groups[gi].breadcrumb;
-    chrome.groups[gi].breadcrumb_label = BreadcrumbLabel(gi);
+    chrome.groups[gi].breadcrumb_label = Breadcrumb(gi).label;
     std::tie(chrome.groups[gi].breadcrumb_text_x, chrome.groups[gi].breadcrumb_text_right) = BreadcrumbTextSpan(
         chrome.groups[gi].breadcrumb, chrome.status_items,
         [](const PreparedFrameState::WindowChromePaint::StatusItem& item) { return item.left_aligned; });

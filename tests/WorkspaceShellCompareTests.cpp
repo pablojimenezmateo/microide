@@ -2171,10 +2171,22 @@ void TestWorkspaceShellCompareTabUsesFilenameOnlyLabelAndTooltip() {
   Expect(WorkspaceShellTestAccess::TabTooltipLabel(shell, 0) == "src/nested/compare.txt",
          "compare tab tooltip should expose the full relative path");
   const std::string breadcrumb = WorkspaceShellTestAccess::BreadcrumbLabel(shell);
-  Expect(breadcrumb.find("src/nested/compare.txt") != std::string::npos,
-         "active compare breadcrumbs should keep the relative path");
-  Expect(breadcrumb.find("HEAD -> Working tree") != std::string::npos,
-         "active compare breadcrumbs should keep the compare refs");
+  Expect(breadcrumb == "src \u203a nested \u203a compare.txt \u00b7 HEAD \u2192 Working tree",
+         "the compare breadcrumb shows the path by level, then the sides: " + breadcrumb);
+
+  EnsureDummySdlVideoInitialized();
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+  SoftwareCanvas canvas(1280, 720);
+  shell.Render(canvas.renderer(), 1280, 720);
+  const auto rects = WorkspaceShellTestAccess::EditorGroupRectsFor(shell, WorkspaceShellTestAccess::CurrentLayout(shell));
+  const SDL_FRect band = rects.groups[0].breadcrumb;
+  (void)SendMouseDown(shell, band.x + 14.0f, band.y + band.h / 2.0f, SDL_BUTTON_LEFT);
+  const auto& browse = WorkspaceShellTestAccess::QuickPick(shell);
+  Expect(WorkspaceShellTestAccess::OverlayVisible(shell) && browse.title == "src" &&
+             std::any_of(browse.items.begin(), browse.items.end(),
+                         [](const auto& item) { return item.primary_label == "nested/"; }),
+         "a click on the src level of a compare breadcrumb browses src: " + browse.title);
 }
 
 void TestWorkspaceShellMergeTabUsesFilenameOnlyLabelAndTooltip() {
@@ -2198,7 +2210,7 @@ void TestWorkspaceShellMergeTabUsesFilenameOnlyLabelAndTooltip() {
          "merge tabs should display only the output filename");
   Expect(WorkspaceShellTestAccess::TabTooltipLabel(shell, 0) == "src/result.txt",
          "merge tab tooltip should expose the full relative path");
-  Expect(WorkspaceShellTestAccess::BreadcrumbLabel(shell).find("src/result.txt") != std::string::npos,
+  Expect(WorkspaceShellTestAccess::BreadcrumbLabel(shell).find("src \u203a result.txt") != std::string::npos,
          "active merge breadcrumbs should keep the relative path");
 }
 

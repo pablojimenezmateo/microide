@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "workspace/BreadcrumbLayout.h"
 #include "workspace/state/WorkspaceProjectState.h"
 #include "render/Theme.h"
 
@@ -39,14 +40,14 @@ WorkspaceTabTextModel BuildWorkspaceTabTextModel(const std::filesystem::path& pr
 std::string BuildEditorBreadcrumbLabel(const std::filesystem::path& project_root,
                                        const std::filesystem::path& path,
                                        bool placeholder);
-std::string BuildCompareBreadcrumbLabel(const std::filesystem::path& project_root,
-                                        const std::filesystem::path& path,
-                                        std::string_view left_label,
-                                        std::string_view right_label);
-std::string BuildMergeBreadcrumbLabel(const std::filesystem::path& project_root,
-                                      const std::filesystem::path& output_path,
-                                      std::string_view incoming_label,
-                                      std::string_view current_label);
+BreadcrumbText BuildCompareBreadcrumb(const std::filesystem::path& project_root,
+                                     const std::filesystem::path& path,
+                                     std::string_view left_label,
+                                     std::string_view right_label);
+BreadcrumbText BuildMergeBreadcrumb(const std::filesystem::path& project_root,
+                                   const std::filesystem::path& output_path,
+                                   std::string_view incoming_label,
+                                   std::string_view current_label);
 SDL_Color DefaultProjectBaseColor(const std::filesystem::path& project_root);
 void ApplyProjectAccent(render::Theme& theme, SDL_Color accent);
 

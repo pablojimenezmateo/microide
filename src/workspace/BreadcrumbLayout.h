@@ -12,6 +12,13 @@
 
 namespace microide::workspace {
 
+struct BreadcrumbText {
+  std::string path;
+  std::string sides;
+  std::string label;
+  std::string_view level_separator = "/";
+};
+
 template <typename Items, typename IsLeft>
 std::pair<float, float> BreadcrumbTextSpan(const SDL_FRect& band, const Items& status_items, IsLeft&& is_left) {
   float start = band.x + ui::kGapL;
@@ -30,21 +37,24 @@ std::pair<float, float> BreadcrumbTextSpan(const SDL_FRect& band, const Items& s
 }
 
 template <typename WidthOf>
-std::optional<std::string> BreadcrumbFolderAt(std::string_view path_label, float text_x, float x, WidthOf&& width_of) {
-  if (path_label.empty() || x < text_x || x > text_x + width_of(path_label)) {
+std::optional<std::string> BreadcrumbFolderAt(std::string_view path, std::string_view level_separator, float text_x,
+                                              float x, WidthOf&& width_of) {
+  if (path.empty() || x < text_x) {
     return std::nullopt;
   }
-  std::size_t segment_end = 0;
-  for (;;) {
-    const std::size_t slash = path_label.find('/', segment_end);
-    if (slash == std::string_view::npos) {
-      const std::size_t last = path_label.rfind('/');
-      return std::string(last == std::string_view::npos ? std::string_view{} : path_label.substr(0, last));
+  std::string shown;
+  for (std::size_t level_start = 0;;) {
+    const std::size_t slash = path.find('/', level_start);
+    const bool is_file = slash == std::string_view::npos;
+    shown.append(path.substr(level_start, is_file ? slash : slash - level_start));
+    if (x <= text_x + width_of(std::string_view(shown))) {
+      return std::string(path.substr(0, is_file ? (level_start == 0 ? 0 : level_start - 1) : slash));
     }
-    if (x <= text_x + width_of(path_label.substr(0, slash))) {
-      return std::string(path_label.substr(0, slash));
+    if (is_file) {
+      return std::nullopt;
     }
-    segment_end = slash + 1;
+    shown.append(level_separator);
+    level_start = slash + 1;
   }
 }
 

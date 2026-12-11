@@ -1148,7 +1148,7 @@
                                             const SDL_FRect& caret_anchor) const;
   SDL_FRect ComputeCenteredMenuOverlayRect(const SDL_FRect& editor_area) const;
   const std::string& BreadcrumbLabel() const;
-  const std::string& BreadcrumbLabel(std::size_t group_index) const;
+  const BreadcrumbText& Breadcrumb(std::size_t group_index) const;
   mutable std::array<BreadcrumbLabelCache, kMaxEditorGroups> breadcrumb_label_cache_;
   std::string ProjectLabel() const;
   ControlUiQuery::Operations MakeControlUiOperations();

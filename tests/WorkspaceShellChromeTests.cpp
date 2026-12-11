@@ -13,6 +13,7 @@
 #include "util/PerformanceCounters.h"
 #include "workspace/BreadcrumbLayout.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/render/TonePaint.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
@@ -2160,17 +2161,25 @@ void TestWorkspaceShellAStatusSegmentModalOwnsThePointer() {
 void TestBreadcrumbFolderAtNamesTheSegmentUnderTheClick() {
   using microide::workspace::BreadcrumbFolderAt;
   const auto width = [](std::string_view text) { return static_cast<float>(text.size()) * 10.0f; };
-  Expect(BreadcrumbFolderAt("src/ui/view.cpp", 100.0f, 115.0f, width) == std::optional<std::string>("src"),
-         "a click on src names src");
-  Expect(BreadcrumbFolderAt("src/ui/view.cpp", 100.0f, 150.0f, width) == std::optional<std::string>("src/ui"),
-         "a click on ui names src/ui");
-  Expect(BreadcrumbFolderAt("src/ui/view.cpp", 100.0f, 200.0f, width) == std::optional<std::string>("src/ui"),
-         "a click on the file names its folder");
-  Expect(BreadcrumbFolderAt("main.cpp", 100.0f, 120.0f, width) == std::optional<std::string>(""),
-         "a file at the top names the project's own folder");
-  Expect(!BreadcrumbFolderAt("src/ui/view.cpp", 100.0f, 90.0f, width).has_value() &&
-             !BreadcrumbFolderAt("src/ui/view.cpp", 100.0f, 400.0f, width).has_value(),
-         "off the text names nothing");
+  for (const std::string_view separator : {std::string_view("/"), microide::workspace::kHierarchySeparator,
+                                           std::string_view(" :: "), std::string_view("")}) {
+    const std::string drawn_with = " drawn with '" + std::string(separator) + "'";
+    const float gap = width(separator);
+    const auto folder_at = [&](std::string_view path, float x) {
+      return BreadcrumbFolderAt(path, separator, 100.0f, x, width);
+    };
+    Expect(folder_at("src/ui/view.cpp", 115.0f) == std::optional<std::string>("src"),
+           "a click on src names src" + drawn_with);
+    Expect(folder_at("src/ui/view.cpp", 140.0f + gap) == std::optional<std::string>("src/ui"),
+           "a click on ui names src/ui" + drawn_with);
+    Expect(folder_at("src/ui/view.cpp", 190.0f + 2.0f * gap) == std::optional<std::string>("src/ui"),
+           "a click on the file names its folder" + drawn_with);
+    Expect(folder_at("main.cpp", 120.0f) == std::optional<std::string>(""),
+           "a file at the top names the project's own folder" + drawn_with);
+    Expect(!folder_at("src/ui/view.cpp", 90.0f).has_value() &&
+               !folder_at("src/ui/view.cpp", 231.0f + 2.0f * gap).has_value(),
+           "off the path names nothing" + drawn_with);
+  }
 }
 
 void TestWorkspaceShellChromeSegmentsAreInteractive() {

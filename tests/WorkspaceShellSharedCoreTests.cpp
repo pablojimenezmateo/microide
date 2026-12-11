@@ -33,9 +33,9 @@ namespace {
 using microide::workspace::ActionId;
 using WorkspaceShellTestAccess = microide::workspace::WorkspaceShell::TestAccess;
 using microide::workspace::ActionSpec;
-using microide::workspace::BuildCompareBreadcrumbLabel;
+using microide::workspace::BuildCompareBreadcrumb;
 using microide::workspace::BuildEditorBreadcrumbLabel;
-using microide::workspace::BuildMergeBreadcrumbLabel;
+using microide::workspace::BuildMergeBreadcrumb;
 using microide::workspace::BuildWorkspaceTabTextModel;
 using microide::workspace::CollapseWhitespace;
 using microide::workspace::CommandCompletionCandidate;
@@ -941,12 +941,22 @@ void TestWorkspaceSharedChromeTextModel() {
   Expect(BuildEditorBreadcrumbLabel(root, root / "docs" / "notes.md", false) ==
              "docs/notes.md",
          "editor breadcrumb helper should return the relative editor path");
-  Expect(BuildCompareBreadcrumbLabel(root, root / "src" / "compare.txt", "HEAD", "Working tree") ==
-             "src/compare.txt  |  HEAD -> Working tree",
-         "compare breadcrumb helper should include both refs");
-  Expect(BuildMergeBreadcrumbLabel(root, root / "src" / "result.txt", "Incoming", "Current") ==
-             "src/result.txt  |  Incoming -> Current",
-         "merge breadcrumb helper should include both merge sides");
+  const microide::workspace::BreadcrumbText compare_breadcrumb =
+      BuildCompareBreadcrumb(root, root / "src" / "compare.txt", "HEAD", "Working tree");
+  Expect(compare_breadcrumb.path == "src/compare.txt" && compare_breadcrumb.sides == "HEAD \u2192 Working tree",
+         "the compare breadcrumb carries its path and its sides as fields: '" + compare_breadcrumb.path + "', '" +
+             compare_breadcrumb.sides + "'");
+  Expect(compare_breadcrumb.label == "src \u203a compare.txt \u00b7 HEAD \u2192 Working tree",
+         "and shows the path by level, then the sides: '" + compare_breadcrumb.label + "'");
+  const microide::workspace::BreadcrumbText merge_breadcrumb =
+      BuildMergeBreadcrumb(root, root / "src" / "result.txt", "Incoming", "Current");
+  Expect(merge_breadcrumb.path == "src/result.txt" && merge_breadcrumb.sides == "Incoming \u2192 Current" &&
+             merge_breadcrumb.label == "src \u203a result.txt \u00b7 Incoming \u2192 Current",
+         "the merge breadcrumb is built the same way: '" + merge_breadcrumb.label + "'");
+  Expect(BuildCompareBreadcrumb(root, root / "notes.txt", {}, {}).label == "notes.txt" &&
+             BuildCompareBreadcrumb(root, {}, "HEAD", "Working tree").label == "HEAD \u2192 Working tree" &&
+             BuildCompareBreadcrumb(root, {}, {}, {}).label == "compare",
+         "a breadcrumb with no sides, no path or neither shows what it has");
 }
 
 void TestWorkspaceReadmeCommandDocsStayInSync() {

@@ -51,6 +51,7 @@
 #include "workspace/MenuPopupGeometry.h"
 #include "workspace/state/EditorGroupTabs.h"
 #include "workspace/MergeTrackedConflicts.h"
+#include "workspace/BreadcrumbLayout.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/actions/WorkspaceActionAvailability.h"
 #include "workspace/shell/ShellGlueCache.h"
@@ -166,7 +167,7 @@ struct BreadcrumbLabelCache {
   std::filesystem::path path;
   std::string left_label;
   std::string right_label;
-  std::string label;
+  BreadcrumbText text;
 };
 
 class WorkspaceShell {

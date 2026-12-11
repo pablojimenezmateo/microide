@@ -168,38 +168,49 @@ std::string BuildEditorBreadcrumbLabel(const std::filesystem::path& project_root
 
 namespace {
 
-std::string BuildTwoSideBreadcrumbLabel(const std::filesystem::path& project_root,
-                                        const std::filesystem::path& path, std::string_view from,
-                                        std::string_view to, std::string_view fallback) {
-  std::string label = RelativePathLabel(project_root, path);
-  const bool has_sides = !from.empty() || !to.empty();
-  if (!has_sides) {
-    return label.empty() ? std::string(fallback) : label;
+void AppendPathLevels(std::string& out, std::string_view path, std::string_view level_separator) {
+  for (std::size_t level_start = 0;;) {
+    const std::size_t slash = path.find('/', level_start);
+    out.append(path.substr(level_start, slash == std::string_view::npos ? slash : slash - level_start));
+    if (slash == std::string_view::npos) {
+      return;
+    }
+    out.append(level_separator);
+    level_start = slash + 1;
   }
-  if (!label.empty()) {
-    label += "  |  ";
+}
+
+BreadcrumbText BuildTwoSideBreadcrumb(const std::filesystem::path& project_root,
+                                      const std::filesystem::path& path, std::string_view from,
+                                      std::string_view to, std::string_view fallback) {
+  BreadcrumbText breadcrumb;
+  breadcrumb.level_separator = kHierarchySeparator;
+  breadcrumb.path = RelativePathLabel(project_root, path);
+  if (!from.empty() || !to.empty()) {
+    breadcrumb.sides.append(from).append(kDirectionArrow).append(to);
   }
-  label += from;
-  label += " -> ";
-  label += to;
-  return label;
+  AppendPathLevels(breadcrumb.label, breadcrumb.path, breadcrumb.level_separator);
+  AppendHintSegment(breadcrumb.label, breadcrumb.sides);
+  if (breadcrumb.label.empty()) {
+    breadcrumb.label = fallback;
+  }
+  return breadcrumb;
 }
 
 }
 
-std::string BuildCompareBreadcrumbLabel(const std::filesystem::path& project_root,
-                                        const std::filesystem::path& path,
-                                        std::string_view left_label,
-                                        std::string_view right_label) {
-  return BuildTwoSideBreadcrumbLabel(project_root, path, left_label, right_label, "compare");
+BreadcrumbText BuildCompareBreadcrumb(const std::filesystem::path& project_root,
+                                     const std::filesystem::path& path,
+                                     std::string_view left_label,
+                                     std::string_view right_label) {
+  return BuildTwoSideBreadcrumb(project_root, path, left_label, right_label, "compare");
 }
 
-std::string BuildMergeBreadcrumbLabel(const std::filesystem::path& project_root,
-                                      const std::filesystem::path& output_path,
-                                      std::string_view incoming_label,
-                                      std::string_view current_label) {
-  return BuildTwoSideBreadcrumbLabel(project_root, output_path, incoming_label, current_label,
-                                     "merge");
+BreadcrumbText BuildMergeBreadcrumb(const std::filesystem::path& project_root,
+                                   const std::filesystem::path& output_path,
+                                   std::string_view incoming_label,
+                                   std::string_view current_label) {
+  return BuildTwoSideBreadcrumb(project_root, output_path, incoming_label, current_label, "merge");
 }
 
 SDL_Color DefaultProjectBaseColor(const std::filesystem::path& project_root) {

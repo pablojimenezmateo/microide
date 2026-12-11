@@ -274,10 +274,9 @@ std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, co
       const auto [text_x, text_right] = BreadcrumbTextSpan(
           band, ComputeVisibleStatusItems(layout.breadcrumb),
           [](const VisibleStatusItem& item) { return item.item.alignment == StatusAlignment::Left; });
-      std::string_view label = BreadcrumbLabel(gi);
-      label = label.substr(0, label.find("  |  "));
+      const BreadcrumbText& breadcrumb = Breadcrumb(gi);
       const std::optional<std::string> folder =
-          BreadcrumbFolderAt(label, text_x, static_cast<float>(event.button.x),
+          BreadcrumbFolderAt(breadcrumb.path, breadcrumb.level_separator, text_x, static_cast<float>(event.button.x),
                              [this](std::string_view prefix) { return text_renderer_.MeasureWidth(prefix); });
       if (!folder.has_value()) {
         break;

@@ -20,10 +20,10 @@
 namespace microide::workspace {
 
 const std::string& WorkspaceShell::BreadcrumbLabel() const {
-  return BreadcrumbLabel(context_.current_project_state.clamped_focused_group_index());
+  return Breadcrumb(context_.current_project_state.clamped_focused_group_index()).label;
 }
 
-const std::string& WorkspaceShell::BreadcrumbLabel(std::size_t group_index) const {
+const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const {
   static const std::filesystem::path kEmptyPath;
   const std::vector<EditorGroup>& groups = context_.current_project_state.editor_groups;
   const std::size_t slot = group_index < groups.size() && group_index < kMaxEditorGroups
@@ -42,8 +42,9 @@ const std::string& WorkspaceShell::BreadcrumbLabel(std::size_t group_index) cons
   if (active != nullptr && active->kind == TabEntry::Kind::Compare) {
     if (!active->compare.has_value()) {
       cache.valid = false;
-      cache.label = "compare";
-      return cache.label;
+      cache.text = BreadcrumbText{};
+      cache.text.label = "compare";
+      return cache.text;
     }
     mode = 1;
     path = &active->compare->path;
@@ -52,8 +53,9 @@ const std::string& WorkspaceShell::BreadcrumbLabel(std::size_t group_index) cons
   } else if (active != nullptr && active->kind == TabEntry::Kind::Merge) {
     if (!active->merge.has_value()) {
       cache.valid = false;
-      cache.label = "merge";
-      return cache.label;
+      cache.text = BreadcrumbText{};
+      cache.text.label = "merge";
+      return cache.text;
     }
     mode = 2;
     path = &active->merge->output_path;
@@ -72,22 +74,26 @@ const std::string& WorkspaceShell::BreadcrumbLabel(std::size_t group_index) cons
   if (cache.valid && cache.mode == mode && cache.placeholder == placeholder &&
       cache.root == root && cache.path == *path && cache.left_label == left &&
       cache.right_label == right) {
-    return cache.label;
+    return cache.text;
   }
 
   switch (mode) {
     case 1:
-      cache.label = BuildCompareBreadcrumbLabel(root, *path, left, right);
+      cache.text = BuildCompareBreadcrumb(root, *path, left, right);
       break;
     case 2:
-      cache.label = BuildMergeBreadcrumbLabel(root, *path, left, right);
+      cache.text = BuildMergeBreadcrumb(root, *path, left, right);
       break;
-    default:
-      cache.label = context_.current_project_state.launcher().DisplayPathOf(*path);
-      if (cache.label.empty()) {
-        cache.label = BuildEditorBreadcrumbLabel(root, *path, placeholder);
+    default: {
+      std::string label = context_.current_project_state.launcher().DisplayPathOf(*path);
+      if (label.empty()) {
+        label = BuildEditorBreadcrumbLabel(root, *path, placeholder);
       }
+      cache.text = BreadcrumbText{};
+      cache.text.path = label;
+      cache.text.label = std::move(label);
       break;
+    }
   }
   cache.valid = true;
   cache.mode = mode;
@@ -96,7 +102,7 @@ const std::string& WorkspaceShell::BreadcrumbLabel(std::size_t group_index) cons
   cache.path = *path;
   cache.left_label = left;
   cache.right_label = right;
-  return cache.label;
+  return cache.text;
 }
 
 std::string WorkspaceShell::ProjectLabel() const {
