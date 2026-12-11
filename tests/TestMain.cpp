@@ -155,6 +155,7 @@ void RegisterHoverPresentationTests(std::vector<TestCase>& tests);
 void RegisterPickerLayoutTests(std::vector<TestCase>& tests);
 void RegisterPopupFrameTests(std::vector<TestCase>& tests);
 void RegisterQuickOpenPrefixTests(std::vector<TestCase>& tests);
+void RegisterPickerRowsTests(std::vector<TestCase>& tests);
 void RegisterContributionRegistryTests(std::vector<TestCase>& tests);
 void RegisterPhase4Tests(std::vector<TestCase>& tests);
 void RegisterPhase5Tests(std::vector<TestCase>& tests);
@@ -321,6 +322,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterPickerLayoutTests(tests);
   RegisterPopupFrameTests(tests);
   RegisterQuickOpenPrefixTests(tests);
+  RegisterPickerRowsTests(tests);
   RegisterWorkspaceShellChromeTests(tests);
   RegisterWorkspaceShellEditorBlameTests(tests);
   RegisterWorkspaceShellPluginTests(tests);

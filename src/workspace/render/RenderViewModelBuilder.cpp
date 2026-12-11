@@ -1,6 +1,7 @@
 #include "workspace/render/RenderViewModelBuilder.h"
 
 #include "workspace/PickerLayout.h"
+#include "workspace/PickerMatchSpans.h"
 #include "workspace/state/QuickOpenMode.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspacePathUtils.h"
@@ -683,8 +684,23 @@ OverlayLabelRef AddTruncatedLabel(const render::TextRenderer& tr, std::string& b
 
 struct OverlayRowRef {
   OverlayLabelRef primary;
+  OverlayLabelRef detail;
   OverlayLabelRef secondary;
+  float detail_offset = 0.0f;
   float secondary_width = 0.0f;
+  std::size_t spans_begin = 0;
+  std::size_t spans_count = 0;
+};
+
+struct PickerRowText {
+  std::string_view primary;
+  std::string_view detail;
+  std::string_view secondary;
+};
+
+struct PickerRowMatch {
+  PickerMatchRule rule = PickerMatchRule::None;
+  std::string_view folded_query;
 };
 
 OverlayLabelRef QueryFieldText(const render::TextRenderer& tr, std::string& blob, bool focused,
@@ -861,22 +877,73 @@ class ListOverlayBuilder {
   }
 
   template <typename RowAt>
-  void EmitTwoColumnRows(RowAt&& row_at) {
+  void EmitPickerRows(RowAt&& row_at, PickerRowMatch match) {
     ForVisible([&](std::size_t item_index) {
-      const auto [primary, secondary] = row_at(item_index);
+      const PickerRowText text = row_at(item_index);
       OverlayRowRef row_ref;
-      if (!secondary.empty()) {
-        const float primary_room = std::min(tr_.MeasureWidth(primary) + 22.0f, row_width_ * 0.5f);
+      if (!text.secondary.empty()) {
+        const float primary_room = std::min(tr_.MeasureWidth(text.primary) + 22.0f, row_width_ * 0.5f);
         const float secondary_room = std::max(0.0f, row_width_ - primary_room - 12.0f);
-        row_ref.secondary =
-            AddTruncatedLabel(tr_, blob_, secondary, secondary_room, true);
+        row_ref.secondary = AddTruncatedLabel(tr_, blob_, text.secondary, secondary_room, true);
         const std::string_view shown = row_ref.secondary.Resolve(blob_);
         row_ref.secondary_width = shown.empty() ? 0.0f : tr_.MeasureWidth(shown) + 12.0f;
       }
-      const float primary_width = std::max(20.0f, row_width_ - 12.0f - row_ref.secondary_width);
-      row_ref.primary = AddTruncatedLabel(tr_, blob_, primary, primary_width, true);
+      const float label_width = std::max(20.0f, row_width_ - 12.0f - row_ref.secondary_width);
+      row_ref.primary = AddTruncatedLabel(tr_, blob_, text.primary, label_width, true);
+      const std::string_view shown = row_ref.primary.Resolve(blob_);
+      AddMatchSpans(row_ref, text.primary, shown, match);
+      if (!text.detail.empty()) {
+        row_ref.detail_offset = tr_.MeasureWidth(shown) + ui::kGapL;
+        if (const float room = label_width - row_ref.detail_offset; room > 0.0f) {
+          row_ref.detail = AddTruncatedLabel(tr_, blob_, text.detail, room, true);
+        }
+      }
       row_refs_.push_back(row_ref);
     });
+  }
+
+  void AddMatchSpans(OverlayRowRef& row_ref, std::string_view label, std::string_view shown,
+                     PickerRowMatch match) {
+    if (match.rule == PickerMatchRule::None || match.folded_query.empty()) {
+      return;
+    }
+    std::vector<PickerMatchSpan>& spans = SpanScratch();
+    spans.clear();
+    AppendPickerMatchSpans(label, match.folded_query, match.rule, spans);
+    const std::size_t kept = util::CommonPrefixBytes(label, shown);
+    row_ref.spans_begin = out_.match_spans.size();
+    std::size_t drawn_to = 0;
+    for (const PickerMatchSpan& span : spans) {
+      std::size_t start = std::max<std::size_t>(span.start, drawn_to);
+      std::size_t end = std::min<std::size_t>(span.start + span.length, kept);
+      if (start >= end) {
+        continue;
+      }
+      while (start > drawn_to && util::IsUtf8ContinuationByte(static_cast<unsigned char>(shown[start]))) {
+        --start;
+      }
+      while (end < kept && util::IsUtf8ContinuationByte(static_cast<unsigned char>(shown[end]))) {
+        ++end;
+      }
+      out_.match_spans.push_back(OverlayMatchSpan{
+          .start = static_cast<std::uint32_t>(start),
+          .length = static_cast<std::uint32_t>(end - start),
+          .x = tr_.MeasureWidth(shown.substr(0, start)),
+          .width = tr_.MeasureWidth(shown.substr(start, end - start)),
+      });
+      drawn_to = end;
+    }
+    row_ref.spans_count = out_.match_spans.size() - row_ref.spans_begin;
+  }
+
+  static std::string_view FoldedQuery(std::string_view query, bool utf8) {
+    std::string& folded = FoldScratch();
+    if (utf8) {
+      util::Utf8CaseFoldInto(query, folded);
+    } else {
+      util::ToLowerAsciiInto(query, folded);
+    }
+    return folded;
   }
 
   static constexpr std::string_view kPickerKeyHints = "Enter choose · Esc cancel";
@@ -929,9 +996,9 @@ class ListOverlayBuilder {
     FillPickerChrome(picker.title.empty() ? std::string_view("Compare against") : picker.title,
                      picker.context_label, picker.query, TextInputSurface::CommitPicker,
                      picker.summary_line, {}, scratch, false);
-    EmitTwoColumnRows([&](std::size_t i) -> std::pair<std::string_view, std::string_view> {
-      return {picker.matches[i].primary_label, picker.matches[i].secondary_label};
-    });
+    EmitPickerRows([&](std::size_t i) {
+      return PickerRowText{.primary = picker.matches[i].primary_label, .secondary = picker.matches[i].secondary_label};
+    }, PickerRowMatch{});
   }
 
   void QuickPick() {
@@ -942,9 +1009,12 @@ class ListOverlayBuilder {
         picker.title.empty() ? std::string_view("Select Launch Configuration") : picker.title,
         std::string_view{}, picker.query, TextInputSurface::QuickPick, picker.summary_line, {},
         scratch, false);
-    EmitTwoColumnRows([&](std::size_t i) -> std::pair<std::string_view, std::string_view> {
-      return {picker.matches[i].primary_label, picker.matches[i].secondary_label};
-    });
+    const PickerMatchRule rule = picker.kind == QuickPickKind::GoToLine ? PickerMatchRule::None
+                                 : picker.server_filtered              ? PickerMatchRule::Fuzzy
+                                                                       : PickerMatchRule::Substring;
+    EmitPickerRows([&](std::size_t i) {
+      return PickerRowText{.primary = picker.matches[i].primary_label, .secondary = picker.matches[i].secondary_label};
+    }, PickerRowMatch{.rule = rule, .folded_query = FoldedQuery(QuickPickFilterText(picker), false)});
   }
 
   void CommandPalette() {
@@ -954,10 +1024,11 @@ class ListOverlayBuilder {
     FillPickerChrome(palette.title,
                      std::string_view{}, palette.query, TextInputSurface::CommandPalette,
                      palette.summary_line, {}, scratch, false);
-    EmitTwoColumnRows([&](std::size_t i) -> std::pair<std::string_view, std::string_view> {
+    EmitPickerRows([&](std::size_t i) {
       const CommandPaletteItem& item = palette.items[palette.matches[i]];
-      return {item.primary_label, item.secondary_label};
-    });
+      return PickerRowText{.primary = item.primary_label, .secondary = item.secondary_label};
+    }, PickerRowMatch{.rule = PickerMatchRule::EveryWord,
+                      .folded_query = FoldedQuery(CommandPaletteQueryText(palette), false)});
   }
 
   void Completion() {
@@ -1000,9 +1071,17 @@ class ListOverlayBuilder {
                      std::string_view{}, finder.query_state(), TextInputSurface::FileFinder,
                      scratch, ScanIncompleteNote(finder.index_scan_status()),
                      "No matching files", true);
-    ForVisible([&](std::size_t item_index) {
-      EmitRow(results[item_index].path_string, true);
-    });
+    const std::string_view folded = FoldedQuery(project::SplitFileFinderQuery(finder.query()).path, true);
+    const std::size_t slash = folded.rfind('/');
+    const std::string_view name_query = slash == std::string_view::npos ? folded : folded.substr(slash + 1);
+    EmitPickerRows([&](std::size_t i) {
+      const std::string_view path = results[i].path_string;
+      const std::size_t split = path.rfind('/');
+      if (split == std::string_view::npos) {
+        return PickerRowText{.primary = path};
+      }
+      return PickerRowText{.primary = path.substr(split + 1), .detail = path.substr(0, split)};
+    }, PickerRowMatch{.rule = PickerMatchRule::Fuzzy, .folded_query = name_query});
   }
 
   void Resolve() {
@@ -1016,6 +1095,10 @@ class ListOverlayBuilder {
     for (const OverlayRowRef& row_ref : row_refs_) {
       out_.rows.push_back(OverlayListRowViewModel{
           .primary = row_ref.primary.Resolve(blob_),
+          .matches = std::span<const OverlayMatchSpan>(out_.match_spans).subspan(row_ref.spans_begin,
+                                                                                 row_ref.spans_count),
+          .detail = row_ref.detail.Resolve(blob_),
+          .detail_offset = row_ref.detail_offset,
           .secondary = row_ref.secondary.Resolve(blob_),
           .secondary_width = row_ref.secondary_width,
       });
@@ -1029,6 +1112,16 @@ class ListOverlayBuilder {
 
   static std::string& HeaderScratch() {
     thread_local std::string scratch;
+    return scratch;
+  }
+
+  static std::string& FoldScratch() {
+    thread_local std::string scratch;
+    return scratch;
+  }
+
+  static std::vector<PickerMatchSpan>& SpanScratch() {
+    thread_local std::vector<PickerMatchSpan> scratch;
     return scratch;
   }
 
@@ -1083,6 +1176,7 @@ void RenderViewModelBuilder::BuildOverlaySurfaceInto(OverlaySurfaceViewModel& ou
   out.error_at_title_row = false;
   out.empty_label = {};
   out.rows.clear();
+  out.match_spans.clear();
   out.label_storage.clear();
   out.find_widget = OverlayFindWidgetViewModel{};
   if (!out.visible) {

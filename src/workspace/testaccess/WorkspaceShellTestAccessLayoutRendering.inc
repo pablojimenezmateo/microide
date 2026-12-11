@@ -673,6 +673,15 @@
     shell.MakeTerminalPanelService().CloseTerminalTab(index);
   }
   static void NoteLayoutInputsChanged(WorkspaceShell& shell) { shell.NoteLayoutInputsChanged(); }
+  static const OverlaySurfaceViewModel& RebuildOverlayViewModel(WorkspaceShell& shell) {
+    const WorkspaceLayout layout = CurrentLayout(shell);
+    if (!shell.clip_cached_overlay_vm_.has_value()) {
+      shell.clip_cached_overlay_vm_.emplace();
+    }
+    RenderViewModelBuilder(shell.context_).BuildOverlaySurfaceInto(
+        *shell.clip_cached_overlay_vm_, layout, shell.ComputeOverlayRect(layout.overlay_anchor), shell.text_renderer_);
+    return *shell.clip_cached_overlay_vm_;
+  }
   static SDL_FRect TerminalTabRect(WorkspaceShell& shell, std::size_t index) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     const SDL_FRect panel_header =

@@ -109,8 +109,18 @@ struct FrameSurfaceViewModel {
   ProjectWorkspaceState* project_state = nullptr;
 };
 
+struct OverlayMatchSpan {
+  std::uint32_t start = 0;
+  std::uint32_t length = 0;
+  float x = 0.0f;
+  float width = 0.0f;
+};
+
 struct OverlayListRowViewModel {
   std::string_view primary;
+  std::span<const OverlayMatchSpan> matches;
+  std::string_view detail;
+  float detail_offset = 0.0f;
   std::string_view secondary;
   float secondary_width = 0.0f;
 };
@@ -162,6 +172,7 @@ struct OverlaySurfaceViewModel {
   std::string_view empty_label;
 
   std::vector<OverlayListRowViewModel> rows;
+  std::vector<OverlayMatchSpan> match_spans;
   OverlayFindWidgetViewModel find_widget;
 
   std::string label_storage;

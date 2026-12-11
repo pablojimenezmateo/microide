@@ -34,16 +34,11 @@ void QuickPickService::Open(QuickPickState picker) {
 
 namespace {
 
-std::string_view FilterText(const QuickPickState& picker) {
-  const std::optional<QuickOpenMode> mode = QuickOpenModeOfKind(picker.kind);
-  return mode.has_value() ? QueryAfterQuickOpenPrefix(picker.query.text(), *mode) : picker.query.text();
-}
-
 std::optional<QuickPickItem> LineItem(const QuickPickState& picker) {
   if (picker.line_count == 0 || !picker.revert_view.has_value()) {
     return std::nullopt;
   }
-  const std::string spec(FilterText(picker));
+  const std::string spec(QuickPickFilterText(picker));
   std::size_t line = picker.revert_view->line;
   std::size_t column = picker.revert_view->column;
   bool column_given = false;
@@ -83,7 +78,7 @@ void QuickPickService::Refilter() {
   if (picker.server_filtered) {
     picker.loading = true;
     if (operations_.requery) {
-      operations_.requery(picker.kind, std::string(FilterText(picker)));
+      operations_.requery(picker.kind, std::string(QuickPickFilterText(picker)));
     }
     ShowItemsAsTheyAre();
     return;
@@ -94,12 +89,12 @@ void QuickPickService::Refilter() {
     }
     picker.summary_line.clear();
     util::InvokeIfSet(operations_.list_changed);
-    if (!FilterText(picker).empty()) {
+    if (!QuickPickFilterText(picker).empty()) {
       Preview();
     }
     return;
   }
-  const std::string query = util::ToLowerAscii(FilterText(picker));
+  const std::string query = util::ToLowerAscii(QuickPickFilterText(picker));
   const auto rank_of = [&](const std::string& text) {
     const std::size_t at = text.find(query);
     if (at == std::string::npos) {

@@ -792,6 +792,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/SidebarRail.cpp
   src/workspace/WorkspaceLayout.cpp
   src/workspace/PickerLayout.cpp
+  src/workspace/PickerMatchSpans.cpp
   src/workspace/PopupFrame.cpp
   src/workspace/render/TextInputVisual.cpp
   src/workspace/render/MarkdownHoverCard.cpp
@@ -1477,6 +1478,7 @@ add_executable(microide_tests
   tests/PickerLayoutTests.cpp
   tests/PopupFrameTests.cpp
   tests/QuickOpenPrefixTests.cpp
+  tests/PickerRowsTests.cpp
   tests/WorkspaceStatusBarTests.cpp
   tests/WorkspaceShellSharedCoreTests.cpp
   tests/WorkspaceShellSharedLayoutTests.cpp

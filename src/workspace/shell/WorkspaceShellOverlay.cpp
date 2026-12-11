@@ -383,21 +383,11 @@ void WorkspaceShell::OpenCommandPalette(std::string seed) {
   ShowOverlay(OverlayMode::CommandPalette);
 }
 
-namespace {
-std::string_view PaletteQueryText(const CommandPaletteState& palette) {
-  std::string_view text = QueryAfterQuickOpenPrefix(palette.query.text(), QuickOpenMode::Commands);
-  while (!text.empty() && text.front() == ' ') {
-    text.remove_prefix(1);
-  }
-  return text;
-}
-}
-
 void WorkspaceShell::RefreshCommandPalette() {
   CommandPaletteState& palette = context_.current_project_state.overlay.workflow.command_palette;
   palette.matches.clear();
   palette.selected_index = 0;
-  const std::string query = util::ToLowerAscii(PaletteQueryText(palette));
+  const std::string query = util::ToLowerAscii(CommandPaletteQueryText(palette));
   const std::vector<std::string_view> query_words = util::SplitAsciiWhitespace(query);
   for (std::size_t i = 0; i < palette.items.size(); ++i) {
     const std::string& text = palette.items[i].search_text;
@@ -451,7 +441,7 @@ void WorkspaceShell::RefreshCommandPalette() {
 bool WorkspaceShell::CommandPaletteQueryIsCommandLine() const {
   const CommandPaletteState& palette =
       context_.current_project_state.overlay.workflow.command_palette;
-  const ParsedCommandLine parsed = ParseCommandLine(PaletteQueryText(palette));
+  const ParsedCommandLine parsed = ParseCommandLine(CommandPaletteQueryText(palette));
   if (parsed.tokens.empty() || parsed.open_quote != '\0') {
     return false;
   }
@@ -462,7 +452,7 @@ void WorkspaceShell::ConfirmCommandPaletteSelection() {
   CommandPaletteState& palette = context_.current_project_state.overlay.workflow.command_palette;
   bool verb_with_arguments = false;
   {
-    const ParsedCommandLine parsed = ParseCommandLine(PaletteQueryText(palette));
+    const ParsedCommandLine parsed = ParseCommandLine(CommandPaletteQueryText(palette));
     if (parsed.tokens.size() > 1 && parsed.open_quote == '\0') {
       const std::string verb = util::ToLowerAscii(parsed.tokens.front().text);
       for (const CommandPaletteItem& item : palette.items) {
@@ -474,7 +464,7 @@ void WorkspaceShell::ConfirmCommandPaletteSelection() {
     }
     if (verb_with_arguments && palette.selected_index < palette.matches.size()) {
       const std::string& label = palette.items[palette.matches[palette.selected_index]].primary_label;
-      const std::string query = util::ToLowerAscii(PaletteQueryText(palette));
+      const std::string query = util::ToLowerAscii(CommandPaletteQueryText(palette));
       verb_with_arguments = util::ToLowerAscii(label).rfind(query, 0) != 0;
     }
   }
@@ -499,7 +489,7 @@ void WorkspaceShell::ConfirmCommandPaletteSelection() {
   }
 
   if (CommandPaletteQueryIsCommandLine()) {
-    const std::string command_line(PaletteQueryText(palette));
+    const std::string command_line(CommandPaletteQueryText(palette));
     DismissOverlay(true);
     const bool ok = MakeCommandLineCoordinator().ExecuteCommandLine(command_line);
     if (const std::string& feedback = context_.current_project_state.panel.feedback.text;

@@ -2932,18 +2932,26 @@ void WorkspaceShell::PrepareOverlayUnits(const WorkspaceLayout& layout, bool ove
         SDL_GetRectUnionFloat(&layout.overlay_anchor, &vm.overlay_rect, &backdrop_and_card);
       }
       unit(backdrop_and_card, card);
-      pointer.row_hovered.resize(vm.rows.size());
       for (std::size_t row = 0; row < vm.rows.size(); ++row) {
         const OverlayListRowViewModel& item = vm.rows[row];
         const SDL_FRect row_rect = ScrollableListRowRect(vm.list_layout, static_cast<int>(row));
         const bool selected = vm.scroll_row + static_cast<int>(row) == vm.selected_row;
-        pointer.row_hovered[row] = PointerOver(row_rect);
-        unit(row_rect, PaintFingerprint()
+        const bool hovered = PointerOver(row_rect);
+        if (hovered) {
+          pointer.hovered_row = row;
+        }
+        PaintFingerprint row_key;
+        for (const OverlayMatchSpan& span : item.matches) {
+          row_key.Add(span.start).Add(span.length).Add(span.x);
+        }
+        unit(row_rect, row_key
                            .Add(item.primary)
+                           .Add(item.detail)
+                           .Add(item.detail_offset)
                            .Add(item.secondary)
                            .Add(item.secondary_width)
                            .Add(selected)
-                           .Add(static_cast<bool>(pointer.row_hovered[row]))
+                           .Add(hovered)
                            .value());
       }
       pointer.scrollbar_dragged = context_.interaction_state.drag_target == DragTarget::OverlayScrollbar;

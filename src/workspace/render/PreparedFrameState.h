@@ -480,7 +480,7 @@ struct PreparedFrameState {
     bool replace_all_hovered = false;
   };
   struct OverlayPointerPaint {
-    std::vector<bool> row_hovered;
+    std::optional<std::size_t> hovered_row;
     bool scrollbar_dragged = false;
     FindWidgetPointerPaint find_widget;
   };
@@ -923,8 +923,9 @@ inline std::uint64_t FingerprintOfOverlayCard(const OverlaySurfaceViewModel& vm)
   const auto& [visible, mode, scroll_row, current_surface, buffer_search_query_text, caret_anchored, overlay_rect,
                list_layout, total_rows, selected_row, title, has_query_field, query_surface, query_field,
                query_display_text, query_placeholder, query_placeholder_offset, count_rect, count_text, error_line,
-               error_at_title_row, empty_label, rows, find_widget, label_storage] = vm;
+               error_at_title_row, empty_label, rows, match_spans, find_widget, label_storage] = vm;
   (void)rows;
+  (void)match_spans;
   (void)label_storage;
   PaintFingerprint key;
   key.Add(visible).Add(mode).Add(scroll_row).Add(current_surface).Add(buffer_search_query_text);

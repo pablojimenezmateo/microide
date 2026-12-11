@@ -103,4 +103,17 @@ inline std::optional<QuickOpenMode> ShownQuickOpenMode(const OverlayState& overl
   return std::nullopt;
 }
 
+inline std::string_view QuickPickFilterText(const QuickPickState& picker) {
+  const std::optional<QuickOpenMode> mode = QuickOpenModeOfKind(picker.kind);
+  return mode.has_value() ? QueryAfterQuickOpenPrefix(picker.query.text(), *mode) : picker.query.text();
+}
+
+inline std::string_view CommandPaletteQueryText(const CommandPaletteState& palette) {
+  std::string_view text = QueryAfterQuickOpenPrefix(palette.query.text(), QuickOpenMode::Commands);
+  while (!text.empty() && text.front() == ' ') {
+    text.remove_prefix(1);
+  }
+  return text;
+}
+
 }

@@ -823,9 +823,11 @@ void WorkspaceShell::ControlUiOverlay(const WorkspaceLayout& layout, ControlUiEl
     AddControlUiElement(out, kButton, "find/close", fw.close_button);
     return;
   }
+  const auto& file_results = context_.current_project_state.file_finder.results();
   for (std::size_t i = 0; i < vm.rows.size(); ++i) {
     const std::size_t index = static_cast<std::size_t>(vm.list_layout.scroll_row) + i;
-    const std::string label(vm.rows[i].primary);
+    const bool file_row = vm.mode == OverlayMode::FileFinder && index < file_results.size();
+    const std::string label(file_row ? std::string_view(file_results[index].path_string) : vm.rows[i].primary);
     AddControlUiElement(out, kOverlayRow, label.empty() ? "#" + std::to_string(index) : label,
                         ScrollableListRowRect(vm.list_layout, static_cast<int>(i)), label);
     out.back().selected = static_cast<int>(index) == vm.selected_row;

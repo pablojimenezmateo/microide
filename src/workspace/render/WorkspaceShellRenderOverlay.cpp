@@ -5,10 +5,38 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
+#include <string_view>
 
 namespace microide::workspace {
 
 using namespace detail;
+
+namespace {
+
+void DrawMatchedLabel(const render::TextRenderer& text_renderer, SDL_Renderer* renderer, const SDL_FRect& rect,
+                      SDL_Color text, SDL_Color matched, SDL_Color background, std::string_view label,
+                      std::span<const OverlayMatchSpan> spans) {
+  const auto draw = [&](float x, SDL_Color color, std::string_view part) {
+    DrawVCenteredTextOn(text_renderer, renderer, MakeRect(rect.x + x, rect.y, std::max(0.0f, rect.w - x), rect.h),
+                        0.0f, color, background, part);
+  };
+  std::size_t at = 0;
+  float x = 0.0f;
+  for (const OverlayMatchSpan& span : spans) {
+    if (span.start > at) {
+      draw(x, text, label.substr(at, span.start - at));
+    }
+    draw(span.x, matched, label.substr(span.start, span.length));
+    at = span.start + span.length;
+    x = span.x + span.width;
+  }
+  if (at < label.size()) {
+    draw(x, text, label.substr(at));
+  }
+}
+
+}
 
 void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
                                           const WorkspaceLayout& layout,
@@ -83,7 +111,7 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
     SDL_FRect row_rect = ScrollableListRowRect(list_layout, static_cast<int>(row));
     const render::PaintElement element(renderer, row_rect, "overlay-row");
     const bool emphasized =
-        selected || (row < frame_state_.overlay_pointer.row_hovered.size() && frame_state_.overlay_pointer.row_hovered[row]);
+        selected || frame_state_.overlay_pointer.hovered_row == row;
     DrawSelectableRowBackground(renderer, theme_, row_rect, theme_.surface_raised, emphasized,
                                 selected);
     if (selected) {
@@ -99,10 +127,13 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
           0.0f, theme_.text_muted, row_bg, item.secondary);
     }
     const float primary_width = std::max(20.0f, row_rect.w - 12.0f - item.secondary_width);
-    DrawVCenteredTextOn(text_renderer_, renderer,
-                        MakeRect(row_rect.x + 10.0f, row_rect.y, primary_width, row_rect.h), 0.0f,
-                        emphasized ? theme_.text_primary : theme_.text_secondary, row_bg,
-                        item.primary);
+    const SDL_FRect label_rect = MakeRect(row_rect.x + 10.0f, row_rect.y, primary_width, row_rect.h);
+    DrawMatchedLabel(text_renderer_, renderer, label_rect, emphasized ? theme_.text_primary : theme_.text_secondary,
+                     theme_.accent, row_bg, item.primary, item.matches);
+    if (!item.detail.empty()) {
+      DrawVCenteredTextOn(text_renderer_, renderer, label_rect, item.detail_offset, theme_.text_muted, row_bg,
+                          item.detail);
+    }
   }
 
   if (const auto geometry = MakeVerticalScrollbarGeometry(

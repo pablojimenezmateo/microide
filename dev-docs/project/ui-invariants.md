@@ -62,6 +62,16 @@ files. An opener seeds its prefix (Ctrl+Shift+P `>`, Ctrl+G `:`, Ctrl+Shift+O `@
 without switching. Go to Line is the picker's line mode, not a prompt; leaving it by
 Escape or by another mode restores the caret and the scroll it previewed over.
 
+A row is its label, the characters the mode's matcher matched drawn in the accent colour,
+a dim location after the label and a right-aligned key, kind or position. A file row's
+label is the file name and its location the folder; the marks come from the same walk
+that ranked the file (`project/FuzzyMatch.h`), so a mark is never a character the ranking
+did not score. A command row marks every query word; a quick pick marks its query, fuzzily
+when the server filtered it. Marks are computed for the visible rows only, into the
+card's one `match_spans` buffer, which keeps its capacity: a settled picker frame
+allocates nothing (`PickerRows/ASettledPickerFrameDoesNotAllocate`, armed in the
+`perf-tests` lane). An empty query lists recent files and recent commands first.
+
 Do not reintroduce a per-mode overlay rect.
 
 ### A group's active tab is hydrated, or its pane paints the Welcome screen
