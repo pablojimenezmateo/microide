@@ -8,6 +8,7 @@
 
 #include "editor/DiagnosticsStore.h"
 #include "plugin/PluginHost.h"
+#include "workspace/PopupFrame.h"
 
 namespace microide::workspace {
 

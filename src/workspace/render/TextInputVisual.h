@@ -11,6 +11,14 @@
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceTextInputState.h"
 
+namespace microide::render {
+class TextRenderer;
+}
+
+namespace microide::editor {
+class TextViewport;
+}
+
 namespace microide::workspace {
 
 struct TextInputVisual {
@@ -43,5 +51,9 @@ inline TextInputVisual CaretTextInputVisual(const TextGridInteractionLayout& gri
       .background = background,
   };
 }
+
+TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const editor::TextViewport& viewport,
+                                  const SDL_FRect& pane, bool line_numbers, SDL_Color foreground,
+                                  SDL_Color background);
 
 }

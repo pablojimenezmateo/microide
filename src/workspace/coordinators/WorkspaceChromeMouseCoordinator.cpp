@@ -455,7 +455,7 @@ bool ChromeMouseCoordinator::HandleOverlayButtonDown(const SDL_Event& event,
 
   const SDL_FRect overlay = operations_.compute_overlay_rect(layout.overlay_anchor);
   if (!Contains(overlay, event.button.x, event.button.y)) {
-    if (state_.overlay.mode == OverlayMode::Completion) {
+    if (OverlayIsCaretPopup(state_.overlay.mode)) {
       operations_.dismiss_overlay(true);
       return false;
     }

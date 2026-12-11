@@ -284,6 +284,29 @@ void TestBuildOverlaySurfaceComposesCompletion() {
          "the completion error draws at the title row in the deleted tint");
 }
 
+void TestCodeActionsHaveNoTitleRow() {
+  WorkspaceContext context;
+  context.current_project_state.overlay.visible = true;
+  RenderViewModelBuilder builder(context);
+  TextRenderer text_renderer;
+  const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
+                                    LayoutModeInputs{}, true);
+  microide::workspace::OverlaySurfaceViewModel vm;
+  auto& actions = context.current_project_state.overlay.workflow.code_actions;
+  actions.items.resize(2);
+  actions.items[0].title = "Add include <cstdio>";
+  actions.items[1].title = "Fix spelling to 'printf'";
+  context.current_project_state.overlay.mode = microide::workspace::OverlayMode::CodeActions;
+  builder.BuildOverlaySurfaceInto(vm, layout, layout.editor_area, text_renderer);
+  Expect(vm.caret_anchored, "the code-action list is a caret popup");
+  Expect(vm.title.empty(), "with no Code Actions heading");
+  Expect(vm.rows.size() == 2 && vm.rows[0].primary == "Add include <cstdio>",
+         "two actions show exactly two rows");
+  Expect(microide::workspace::OverlayListStartOffset(microide::workspace::OverlayMode::CodeActions) ==
+             microide::workspace::OverlayListStartOffset(microide::workspace::OverlayMode::Completion),
+         "and its list starts where completion's does, with no title row above it");
+}
+
 void TestBuildOverlaySurfaceFindWidgetSubmodel() {
   WorkspaceContext context;
   auto& buffer_search = context.current_project_state.overlay.workflow.buffer_search;
@@ -2397,6 +2420,7 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RenderViewModelBuilder/OverlayBoundsALongSecondaryColumnToTheRow",
           TestBuildOverlaySurfaceBoundsALongSecondaryColumnToTheRow);
   AddTest(tests, "RenderViewModelBuilder/OverlayComposesCompletion", TestBuildOverlaySurfaceComposesCompletion);
+  AddTest(tests, "RenderViewModelBuilder/CodeActionsHaveNoTitleRow", TestCodeActionsHaveNoTitleRow);
   AddTest(tests, "RenderViewModelBuilder/OverlayFindWidgetSubmodel",
           TestBuildOverlaySurfaceFindWidgetSubmodel);
   AddTest(tests, "RenderViewModelBuilder/DebugPaneWiresEverySectionModel",

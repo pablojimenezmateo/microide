@@ -382,7 +382,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverChrome(f
         return y >= overlay.y + 48.0f && y < overlay.y + 68.0f ? CursorKind::Text
                                                                 : CursorKind::Default;
       }
-      if (overlay_mode == OverlayMode::Completion || overlay_mode == OverlayMode::CodeActions) {
+      if (OverlayIsCaretPopup(overlay_mode)) {
         return CursorKind::Default;
       }
       return y >= overlay.y + 40.0f && y < overlay.y + 60.0f ? CursorKind::Text

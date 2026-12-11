@@ -777,7 +777,7 @@
                                          std::size_t max_title_lines,
                                          std::size_t max_content_lines,
                                          const SDL_FRect& anchor_rect,
-                                         const SDL_FRect& editor_surface) const;
+                                         const SDL_FRect& editor_surface, PopupSide side) const;
   void LayOutTwoBlockHoverCard(CardPaint& card,
                                const SDL_FRect& area,
                                std::string_view title,
@@ -1120,9 +1120,6 @@
   void CloseOutputChannelTab(std::string_view channel_id);
   SDL_FRect ComputeOverlayRect(const SDL_FRect& editor_area) const;
   SDL_FRect FindWidgetAnchorRect(const SDL_FRect& fallback) const;
-  SDL_FRect ComputeCaretAnchoredOverlayRect(const SDL_FRect& editor_area,
-                                            const SDL_FRect& caret_anchor) const;
-  SDL_FRect ComputeCenteredMenuOverlayRect(const SDL_FRect& editor_area) const;
   const std::string& BreadcrumbLabel() const;
   const BreadcrumbText& Breadcrumb(std::size_t group_index) const;
   mutable std::array<BreadcrumbLabelCache, kMaxEditorGroups> breadcrumb_label_cache_;

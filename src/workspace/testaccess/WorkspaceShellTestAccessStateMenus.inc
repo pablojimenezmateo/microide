@@ -875,15 +875,22 @@
   static const std::optional<SDL_FRect>& OverlayCaretAnchor(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.overlay.caret_anchor;
   }
-  static SDL_FRect CodeActionMenuRectForItemCount(WorkspaceShell& shell, std::size_t item_count) {
+  static SDL_FRect CaretPopupRectForItemCount(WorkspaceShell& shell, WorkspaceShell::OverlayMode mode,
+                                              std::size_t item_count) {
     auto& overlay = shell.context_.current_project_state.overlay;
     overlay.visible = true;
-    overlay.mode = WorkspaceShell::OverlayMode::CodeActions;
-    overlay.caret_anchor.reset();
+    overlay.mode = mode;
     overlay.workflow.code_actions.items.clear();
     overlay.workflow.code_actions.items.resize(item_count);
     overlay.workflow.code_actions.selected_index = 0;
+    overlay.workflow.completion.items.clear();
+    overlay.workflow.completion.items.resize(item_count);
+    overlay.workflow.completion.visible.clear();
+    for (std::size_t i = 0; i < item_count; ++i) {
+      overlay.workflow.completion.visible.push_back(i);
+    }
     const WorkspaceLayout layout = CurrentLayout(shell);
+    overlay.caret_anchor = shell.ActiveEditorCaretRect(layout);
     return shell.ComputeOverlayRect(layout.overlay_anchor);
   }
   static int SettingsOverlayScrollRow(const WorkspaceShell& shell) {

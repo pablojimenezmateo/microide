@@ -73,6 +73,10 @@ enum class OverlayMode {
   CodeActions,
 };
 
+inline bool OverlayIsCaretPopup(OverlayMode mode) {
+  return mode == OverlayMode::Completion || mode == OverlayMode::CodeActions;
+}
+
 inline bool OverlayIsQuickOpen(OverlayMode mode) {
   switch (mode) {
     case OverlayMode::FileFinder:
@@ -95,9 +99,8 @@ inline float OverlayListStartOffset(OverlayMode mode) {
     case OverlayMode::BufferReplace:
       return 106.0f;
     case OverlayMode::Completion:
-      return 8.0f;
     case OverlayMode::CodeActions:
-      return 40.0f;
+      return 8.0f;
     case OverlayMode::BufferSearch:
       return 86.0f;
     default:

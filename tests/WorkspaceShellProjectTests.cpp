@@ -4718,7 +4718,7 @@ void TestWorkspaceShellShapingCapabilityTogglesGateExecutorCommandsAndIndentTab(
          "enabled sort-lines-ascending should lexicographically order the selection");
 }
 
-void TestWorkspaceShellCodeActionMenuIsCentered() {
+void TestWorkspaceShellCodeActionPopupHangsUnderTheCaret() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = root / "main.cpp";
@@ -4728,18 +4728,54 @@ void TestWorkspaceShellCodeActionMenuIsCentered() {
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::OpenFile(shell, source);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 4);
 
-  const SDL_FRect editor_area = WorkspaceShellTestAccess::EditorAreaRect(shell);
-  const SDL_FRect menu = WorkspaceShellTestAccess::CodeActionMenuRectForItemCount(shell, 3);
-  const float menu_center = menu.x + menu.w * 0.5f;
-  const float area_center = editor_area.x + editor_area.w * 0.5f;
-  Expect(std::fabs(menu_center - area_center) <= 1.0f,
-         "code-action menu should be horizontally centered in the editor area");
-  Expect(menu.w < editor_area.w,
-         "code-action menu should be a compact modal, narrower than the editor area");
+  const SDL_FRect menu = WorkspaceShellTestAccess::CaretPopupRectForItemCount(shell, WorkspaceShell::OverlayMode::CodeActions, 2);
+  const auto& caret = WorkspaceShellTestAccess::OverlayCaretAnchor(shell);
+  Expect(caret.has_value(), "the code-action popup anchors at the caret");
+  if (!caret.has_value()) {
+    return;
+  }
+  Expect(menu.y >= caret->y + caret->h && std::fabs(menu.x - std::floor(caret->x)) <= 1.0f,
+         "it hangs below the caret, its left edge at the caret");
 
-  const SDL_FRect taller = WorkspaceShellTestAccess::CodeActionMenuRectForItemCount(shell, 8);
+  const SDL_FRect taller = WorkspaceShellTestAccess::CaretPopupRectForItemCount(shell, WorkspaceShell::OverlayMode::CodeActions, 8);
   Expect(taller.h > menu.h, "a longer action list should produce a taller menu");
+}
+
+void TestWorkspaceShellCompletionFlipsAboveTheCaretAtTheBottomEdge() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "main.cpp";
+  std::string text;
+  for (int i = 0; i < 200; ++i) {
+    text += "int v" + std::to_string(i) + " = 0;\n";
+  }
+  WriteFile(source, text);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto metrics = WorkspaceShellTestAccess::ActiveEditorMetrics(shell);
+  const std::size_t last_visible = metrics.visible_rows - 1;
+  WorkspaceShellTestAccess::ActiveEditor(shell).SetViewportSize(metrics.visible_rows, metrics.visible_columns);
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(last_visible, 3);
+
+  const SDL_FRect popup =
+      WorkspaceShellTestAccess::CaretPopupRectForItemCount(shell, WorkspaceShell::OverlayMode::Completion, 6);
+  const auto& caret = WorkspaceShellTestAccess::OverlayCaretAnchor(shell);
+  Expect(caret.has_value(), "completion anchors at the caret");
+  if (!caret.has_value()) {
+    return;
+  }
+  Expect(caret->h < metrics.line_height * 2.0f, "the anchor is the caret's cell, not the whole pane");
+  const SDL_FRect pane = WorkspaceShellTestAccess::ActiveEditorPaneRect(shell);
+  Expect(caret->y + caret->h + popup.h > pane.y + pane.h, "the caret sits too low for the popup to fit below it");
+  Expect(popup.y + popup.h <= caret->y, "on the last visible line the popup sits above the caret line");
+  const SDL_FRect area = WorkspaceShellTestAccess::EditorAreaRect(shell);
+  Expect(popup.y >= area.y && popup.x + popup.w <= area.x + area.w, "inside the editor");
+  Expect(popup.w <= 60.0f * WorkspaceShellTestAccess::TextCharWidth(shell) + 1.0f, "at most sixty columns wide");
 }
 
 void TestWorkspaceShellSettingsOverlayRightClickDoesNotOpenEditorContextMenu() {
@@ -8902,8 +8938,10 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAddCursorAtAllMatchesFromFindWidgetFocusesTheEditor);
   AddTest(tests, "WorkspaceShell/ShapingCapabilityTogglesGateExecutorCommandsAndIndentTab",
           TestWorkspaceShellShapingCapabilityTogglesGateExecutorCommandsAndIndentTab);
-  AddTest(tests, "WorkspaceShell/CodeActionMenuIsCentered",
-          TestWorkspaceShellCodeActionMenuIsCentered);
+  AddTest(tests, "WorkspaceShell/CompletionFlipsAboveTheCaretAtTheBottomEdge",
+          TestWorkspaceShellCompletionFlipsAboveTheCaretAtTheBottomEdge);
+  AddTest(tests, "WorkspaceShell/CodeActionPopupHangsUnderTheCaret",
+          TestWorkspaceShellCodeActionPopupHangsUnderTheCaret);
   AddTest(tests, "WorkspaceShell/SettingsOverlayRightClickDoesNotOpenEditorContextMenu",
           TestWorkspaceShellSettingsOverlayRightClickDoesNotOpenEditorContextMenu);
   AddTest(tests, "WorkspaceShell/VsCodeParityBindings", TestWorkspaceShellVsCodeParityBindings);

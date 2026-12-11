@@ -1,5 +1,6 @@
 #include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/PickerLayout.h"
+#include "workspace/PopupFrame.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -152,56 +153,6 @@ std::string WorkspaceShell::ProjectTabTooltipLabel(std::size_t index) const {
   return label;
 }
 
-SDL_FRect WorkspaceShell::ComputeCaretAnchoredOverlayRect(const SDL_FRect& editor_area,
-                                                          const SDL_FRect& caret_anchor) const {
-  constexpr float kRowStep = 22.0f;
-  constexpr float kListBottomPadding = ui::kGapL;
-  constexpr float kMaxVisibleRows = 9.0f;
-  constexpr float kMargin = ui::kGapS;
-
-  const int rows = std::clamp(static_cast<int>(OverlayItemCount()), 1,
-                              static_cast<int>(kMaxVisibleRows));
-  const float height =
-      OverlayListStartOffset() + kListBottomPadding + static_cast<float>(rows) * kRowStep + 6.0f;
-  const float width =
-      std::min(editor_area.w - 2.0f * kMargin, std::max(260.0f, editor_area.w * 0.42f));
-
-  float x = caret_anchor.x;
-  if (x + width > editor_area.x + editor_area.w - kMargin) {
-    x = editor_area.x + editor_area.w - width - kMargin;
-  }
-  x = std::max(x, editor_area.x + kMargin);
-
-  const float top = editor_area.y + kMargin;
-  const float lowest_top = std::max(top, editor_area.y + editor_area.h - height - kMargin);
-  float y = caret_anchor.y + caret_anchor.h + 2.0f;
-  if (y > lowest_top) {
-    const float above_y = caret_anchor.y - height - 2.0f;
-    y = above_y >= top ? above_y : lowest_top;
-  }
-  y = std::clamp(y, top, lowest_top);
-
-  return SDL_FRect{std::floor(x), std::floor(y), std::floor(width), std::floor(height)};
-}
-
-SDL_FRect WorkspaceShell::ComputeCenteredMenuOverlayRect(const SDL_FRect& editor_area) const {
-  constexpr float kRowStep = 22.0f;
-  constexpr float kListBottomPadding = ui::kGapL;
-  constexpr float kMaxVisibleRows = 9.0f;
-  constexpr float kVerticalFrac = 0.30f;
-
-  const int rows = std::clamp(static_cast<int>(OverlayItemCount()), 1,
-                              static_cast<int>(kMaxVisibleRows));
-  const float height =
-      OverlayListStartOffset() + kListBottomPadding + static_cast<float>(rows) * kRowStep + 6.0f;
-  const float width =
-      std::min(editor_area.w - 32.0f, std::max(320.0f, editor_area.w * 0.42f));
-
-  const float x = editor_area.x + (editor_area.w - width) * 0.5f;
-  const float y = editor_area.y + std::max(0.0f, (editor_area.h - height) * kVerticalFrac);
-  return SDL_FRect{std::floor(x), std::floor(y), std::floor(width), std::floor(height)};
-}
-
 SDL_FRect WorkspaceShell::FindWidgetAnchorRect(const SDL_FRect& fallback) const {
   if (const auto layout = CurrentWorkspaceLayout(); layout.has_value()) {
     if (const SDL_FRect surface = ActiveTabSurface(*layout); surface.w > 0.0f && surface.h > 0.0f) {
@@ -213,11 +164,10 @@ SDL_FRect WorkspaceShell::FindWidgetAnchorRect(const SDL_FRect& fallback) const 
 
 SDL_FRect WorkspaceShell::ComputeOverlayRect(const SDL_FRect& editor_area) const {
   const OverlayState& overlay = context_.current_project_state.overlay;
-  if (overlay.mode == OverlayMode::Completion && overlay.caret_anchor.has_value()) {
-    return ComputeCaretAnchoredOverlayRect(editor_area, *overlay.caret_anchor);
-  }
-  if (overlay.mode == OverlayMode::CodeActions) {
-    return ComputeCenteredMenuOverlayRect(editor_area);
+  if (OverlayIsCaretPopup(overlay.mode)) {
+    return CaretListPopupRect(overlay.caret_anchor.value_or(SDL_FRect{editor_area.x, editor_area.y, 0.0f, 0.0f}),
+                              OverlayItemCount(), OverlayListStartOffset(), editor_text_renderer_.CharWidth(),
+                              editor_area);
   }
   if (overlay.mode == OverlayMode::BufferSearch || overlay.mode == OverlayMode::BufferReplace) {
     return ComputeFindWidgetRect(FindWidgetAnchorRect(editor_area),

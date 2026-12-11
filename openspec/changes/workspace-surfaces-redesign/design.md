@@ -77,7 +77,7 @@ Settings becomes a tab kind in the focused editor group, the same way compare an
 - **About** shows on the existing prompt surface, the one confirmations use: version, build date, SDL version, video driver, scale, and a Copy version info text action. No dialog component is added; the catalog lists the surface as "prompt".
 
 ### D4 Editor popup frame
-All popups share one frame: a 1 px border, no title row, a maximum width of 60 columns, anchored below their target and flipped above when there is no room.
+All popups share one frame (`workspace/PopupFrame`): a 1 px border, no title row, a maximum width of 60 columns, anchored on their preferred side of the target and flipped to the other side when there is no room. Completion and code actions prefer below the caret. Hover prefers above the hovered line and signature help above the caret line: a card below the pointer covers the lines a person clicks next, and a press on the card belongs to the card (d47cdfd6d, pinned by `WorkspaceShell/HoverCardOpensAboveTheLine`). With no room on either side the roomier side wins, and the card stays inside the editor.
 
 - **Markdown:** a small renderer turns server markdown into styled runs: code spans, fenced code (highlighted with the editor tokenizer for the fence language), emphasis, and unescaping. It runs once per response, not per frame. Today's raw `\_\_THROW` is a test case.
 - **Hover:** the first fenced block, or the signature, is the header line. The prose follows in the UI font, and a dim footer shows the source and the next key (`F12 definition`).

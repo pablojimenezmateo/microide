@@ -37,7 +37,7 @@ void WorkspaceShell::ShowOverlay(OverlayMode mode) {
   }
   context_.current_project_state.overlay.visible = true;
   context_.current_project_state.overlay.mode = mode;
-  if (mode == OverlayMode::Completion) {
+  if (OverlayIsCaretPopup(mode)) {
     if (const auto layout = CurrentWorkspaceLayout(); layout.has_value()) {
       context_.current_project_state.overlay.caret_anchor = ActiveEditorCaretRect(*layout);
     } else {

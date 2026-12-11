@@ -78,7 +78,6 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
   const TextInputSurfaceViewModel& text_input_vm = *prepare_cached_text_input_vm_;
   const TextInputSurface surface = text_input_vm.current_surface;
   const float line_height = text_renderer_.LineHeight();
-  const float char_width = std::max(1.0f, text_renderer_.CharWidth());
   const auto field_visual = [&](float text_x, float text_y, float available_width, SingleLineViewMetrics vm,
                                 SDL_Color foreground) {
     return TextInputVisual{
@@ -109,22 +108,8 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       if (viewport == nullptr) {
         return std::nullopt;
       }
-      const editor::EditorViewMetrics metrics = editor::EditorViewRenderer::ComputeMetrics(
-          text_renderer_, *viewport, *active_editor_pane_rect, viewport->sticky_band_rows(),
-          LineNumbersEnabled());
-      const TextGridInteractionLayout grid{
-          .rect = *active_editor_pane_rect,
-          .text_x = metrics.text_x,
-          .first_line_y = metrics.first_line_y,
-          .line_height = metrics.line_height,
-          .char_width = char_width,
-          .scroll_line = viewport->scroll_line(),
-          .horizontal_scroll = viewport->horizontal_scroll(),
-          .visible_rows = metrics.visible_rows,
-          .visible_columns = metrics.visible_columns,
-      };
-      return CaretTextInputVisual(grid, viewport->cursor_visual_column(), viewport->cursor_visual_row(),
-                                  theme_.text_primary, theme_.row_highlight);
+      return EditorCaretVisual(editor_text_renderer_, *viewport, *active_editor_pane_rect, LineNumbersEnabled(),
+                               theme_.text_primary, theme_.row_highlight);
     }
     case TextInputSurface::PromptInput: {
       const SDL_FRect dialog = ComputePromptSurfaceRect(layout.full);

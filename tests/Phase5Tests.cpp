@@ -93,6 +93,7 @@ return ide.plugin({
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
          "phase3 command fixture should open the project");
   WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 5);
 
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "completion"),
@@ -116,8 +117,8 @@ return ide.plugin({
              WorkspaceShellTestAccess::ActiveOverlayMode(shell) ==
                  WorkspaceShell::OverlayMode::CodeActions,
          "code-actions command should open the action overlay");
-  Expect(!WorkspaceShellTestAccess::OverlayCaretAnchor(shell).has_value(),
-         "code actions must not carry a caret anchor (centered menu, not caret-anchored)");
+  Expect(WorkspaceShellTestAccess::OverlayCaretAnchor(shell).has_value(),
+         "code actions hang from the caret, like completion");
   Expect(WorkspaceShellTestAccess::ExecuteSelectedCodeAction(shell),
          "selected code action should execute");
   Expect(!WorkspaceShellTestAccess::PluginMessages(shell).empty() &&

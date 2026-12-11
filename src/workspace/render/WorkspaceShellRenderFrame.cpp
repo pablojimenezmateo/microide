@@ -2844,7 +2844,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
         signature_rect = ComputeTwoBlockHoverCardRect(
             active_signature_help_->signature, active_signature_help_->documentation,
             kEditorHoverPopupMaxPluginTitleLines, kEditorHoverPopupMaxPluginContentLines, *caret,
-            layout.editor_surface);
+            layout.editor_surface, PopupSide::Above);
         LayOutSignatureHelpCard(*active_signature_help_, *signature_rect, signature_card);
       }
     }

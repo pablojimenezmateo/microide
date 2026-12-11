@@ -1,7 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Editor popups share one frame
-Hover, completion, signature help and code actions SHALL use one popup frame: a 1 px border, no title row, a maximum width of 60 columns, anchored below their target and flipped above when there is no room below.
+Hover, completion, signature help and code actions SHALL use one popup frame: a 1 px border, no title row, a maximum width of 60 columns, anchored on the popup's preferred side of its target and flipped to the other side when there is no room there. Completion and code actions SHALL prefer below the caret; hover SHALL prefer above the hovered line and signature help above the caret line, so neither covers the lines below the pointer or the caret.
+
+#### Scenario: Completion flips at the bottom edge
+- **WHEN** completion opens on the last visible line of the editor
+- **THEN** the popup sits above the caret line, inside the editor
+
+#### Scenario: A popup shifts left at the right edge
+- **WHEN** a popup's target is near the editor's right edge
+- **THEN** the popup's right side meets the editor's margin and it keeps its width
 
 #### Scenario: Code actions have no title row
 - **WHEN** the code-action list opens with two actions

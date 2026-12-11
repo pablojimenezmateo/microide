@@ -977,12 +977,9 @@ class ListOverlayBuilder {
 
   void CodeActions() {
     const CodeActionSessionState& actions = overlay_.workflow.code_actions;
-    title_ref_ = AddTruncatedLabel(tr_, blob_, "Code Actions",
-                                   std::max(1.0f, overlay_rect_.w - kOverlayInset * 2.0f),
-                                   true);
     if (!actions.error.empty()) {
-      error_ref_ =
-          AddTruncatedLabel(tr_, blob_, actions.error, overlay_rect_.w - 36.0f, true);
+      error_ref_ = AddTruncatedLabel(tr_, blob_, actions.error, overlay_rect_.w - 36.0f, true);
+      out_.error_at_title_row = true;
     }
     ForVisible([&](std::size_t item_index) {
       EmitRow(actions.items[item_index].title, true);
@@ -1067,7 +1064,7 @@ void RenderViewModelBuilder::BuildOverlaySurfaceInto(OverlaySurfaceViewModel& ou
   out.current_surface = current_surface;
   out.scroll_row = overlay.scroll_row;
   out.buffer_search_query_text = overlay.workflow.buffer_search.query.text();
-  out.caret_anchored = overlay.mode == OverlayMode::Completion;
+  out.caret_anchored = OverlayIsCaretPopup(overlay.mode);
   out.overlay_rect = overlay_rect;
   out.total_rows = 0;
   out.selected_row = 0;

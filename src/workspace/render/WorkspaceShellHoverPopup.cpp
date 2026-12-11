@@ -21,6 +21,7 @@
 #include "workspace/HoverTextWrap.h"
 #include "workspace/render/EditorInteractionGrid.h"
 #include "workspace/render/RenderViewModelBuilder.h"
+#include "workspace/PopupFrame.h"
 #include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace {
@@ -40,7 +41,6 @@ void TruncateHoverText(std::string& text) {
 constexpr float kEditorHoverPopupPadding = ui::kGapL;
 constexpr float kEditorHoverPopupGap = ui::kGapM;
 constexpr float kEditorHoverPopupMinWidth = 280.0f;
-constexpr float kEditorHoverPopupMaxWidth = 640.0f;
 constexpr float kEditorHoverPopupHoverMargin = ui::kGapS;
 constexpr float kEditorHoverPopupLineGap = ui::kGapXs;
 constexpr float kEditorHoverPopupSectionGap = ui::kGapM;
@@ -68,25 +68,6 @@ float ClampPopupWidth(float preferred_width, float minimum_width, float max_widt
   return std::max(clamped_min, std::min(preferred_width, clamped_max));
 }
 
-SDL_FRect PositionHoverPopup(const SDL_FRect& anchor_rect,
-                             float card_width,
-                             float card_height,
-                             const SDL_FRect& editor_surface) {
-  float x = anchor_rect.x;
-  if (x + card_width > editor_surface.x + editor_surface.w - 8.0f) {
-    x = editor_surface.x + editor_surface.w - card_width - 8.0f;
-  }
-  float y = anchor_rect.y - card_height - kEditorHoverPopupGap;
-  if (y < editor_surface.y + 8.0f) {
-    y = anchor_rect.y + anchor_rect.h + kEditorHoverPopupGap;
-    if (y + card_height > editor_surface.y + editor_surface.h - 8.0f) {
-      y = editor_surface.y + editor_surface.h - 8.0f - card_height;
-    }
-  }
-  x = std::max(editor_surface.x + 8.0f, x);
-  y = std::max(editor_surface.y + 8.0f, y);
-  return MakeRect(x, y, card_width, card_height);
-}
 
 }
 
@@ -108,8 +89,7 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
     return std::nullopt;
   }
   const WorkspaceLayout layout = *layout_state;
-  const float available_width = std::max(220.0f, layout.editor_surface.w - 16.0f);
-  const float max_card_width = std::min(kEditorHoverPopupMaxWidth, available_width);
+  const float max_card_width = PopupMaxWidth(editor_text_renderer_.CharWidth(), layout.editor_surface);
   const float line_height = text_renderer_.LineHeight();
 
   if (active_editor_hover_target_->kind == EditorHoverTarget::Kind::Blame) {
@@ -145,8 +125,10 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
         kEditorHoverPopupPadding * 2.0f + line_height * 2.0f + kEditorHoverPopupLineGap +
         (summary_lines.empty() ? 0.0f : kEditorHoverPopupSectionGap + summary_height) +
         kEditorHoverPopupSectionGap + button_height;
-    const SDL_FRect card_rect = PositionHoverPopup(active_editor_hover_target_->anchor_rect,
-                                                   card_width, card_height, layout.editor_surface);
+    const SDL_FRect card_rect =
+        PlacePopup(active_editor_hover_target_->anchor_rect, card_width, card_height, layout.editor_surface,
+                   PopupSide::Above)
+            .rect;
     const SDL_FRect action_rect = MakeRect(
         card_rect.x + kEditorHoverPopupPadding,
         card_rect.y + card_rect.h - button_height - kEditorHoverPopupPadding, copy_width,
@@ -173,7 +155,7 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
         .rect = ComputeTwoBlockHoverCardRect(
             hover.title, hover.content, kEditorHoverPopupMaxPluginTitleLines,
             kEditorHoverPopupMaxPluginContentLines, active_editor_hover_target_->anchor_rect,
-            layout.editor_surface),
+            layout.editor_surface, PopupSide::Above),
         .blame_line_index = 0,
         .diagnostic = std::nullopt,
         .plugin_hover = hover,
@@ -196,7 +178,7 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
         .rect = ComputeTwoBlockHoverCardRect(
             debug_value.type, debug_value.value, kEditorHoverPopupMaxPluginTitleLines,
             kEditorHoverPopupMaxPluginContentLines, active_editor_hover_target_->anchor_rect,
-            layout.editor_surface),
+            layout.editor_surface, PopupSide::Above),
         .blame_line_index = 0,
         .diagnostic = std::nullopt,
         .plugin_hover = std::nullopt,
@@ -268,8 +250,10 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
                                                    : kEditorHoverPopupSectionGap + message_height) +
                             symbol_height +
                             (offer_quick_fix ? kEditorHoverPopupSectionGap + button_height : 0.0f);
-  const SDL_FRect card_rect = PositionHoverPopup(active_editor_hover_target_->anchor_rect,
-                                                 card_width, card_height, layout.editor_surface);
+  const SDL_FRect card_rect =
+      PlacePopup(active_editor_hover_target_->anchor_rect, card_width, card_height, layout.editor_surface,
+                   PopupSide::Above)
+            .rect;
   std::optional<SDL_FRect> action_rect;
   if (offer_quick_fix) {
     action_rect = MakeRect(card_rect.x + kEditorHoverPopupPadding,
@@ -366,9 +350,9 @@ SDL_FRect WorkspaceShell::ComputeTwoBlockHoverCardRect(std::string_view title,
                                                        std::size_t max_title_lines,
                                                        std::size_t max_content_lines,
                                                        const SDL_FRect& anchor_rect,
-                                                       const SDL_FRect& editor_surface) const {
-  const float available_width = std::max(220.0f, editor_surface.w - 16.0f);
-  const float max_card_width = std::min(kEditorHoverPopupMaxWidth, available_width);
+                                                       const SDL_FRect& editor_surface,
+                                                       PopupSide side) const {
+  const float max_card_width = PopupMaxWidth(editor_text_renderer_.CharWidth(), editor_surface);
   const float line_height = text_renderer_.LineHeight();
   const float title_width =
       title.empty() ? 0.0f
@@ -398,7 +382,7 @@ SDL_FRect WorkspaceShell::ComputeTwoBlockHoverCardRect(std::string_view title,
       kEditorHoverPopupPadding * 2.0f + block_height(title_lines) +
       (title_lines.empty() || content_lines.empty() ? 0.0f : kEditorHoverPopupSectionGap) +
       block_height(content_lines);
-  return PositionHoverPopup(anchor_rect, card_width, card_height, editor_surface);
+  return PlacePopup(anchor_rect, card_width, card_height, editor_surface, side).rect;
 }
 
 void WorkspaceShell::LayOutTwoBlockHoverCard(CardPaint& card,

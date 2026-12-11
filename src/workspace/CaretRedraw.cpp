@@ -189,7 +189,11 @@ std::optional<SDL_FRect> WorkspaceShell::ActiveEditorCaretRect(
                ? std::optional<SDL_FRect>(layout.editor_surface)
                : std::nullopt;
   }
-  return pane_it->rect;
+  const editor::TextViewport* viewport = ViewportForPane(*pane_it);
+  if (viewport == nullptr || viewport->is_placeholder()) {
+    return pane_it->rect;
+  }
+  return EditorCaretVisual(editor_text_renderer_, *viewport, pane_it->rect, LineNumbersEnabled(), {}, {}).area;
 }
 
 std::optional<SDL_FRect> WorkspaceShell::ActiveTerminalCaretRect(
