@@ -235,6 +235,7 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
           break;
         }
         row.label = line.display_label;
+        row.detail = IsHostSection(line.section) ? std::string_view(row_vm->secondary_label) : std::string_view{};
         row.status = row_vm->status;
         row.selected = static_cast<std::size_t>(line.entry_index) == inputs.selected_entry;
         row.hovered = inputs.pointer_over(row.rect);
@@ -310,8 +311,8 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
       }
       DrawPrimarySecondaryRowText(tr, renderer, rect, name_x, right - 8.0f,
                                   emphasized ? theme.text_primary : theme.text_secondary,
-                                  emphasized ? theme.text_secondary : theme.text_muted, background, row.label, {},
-                                  1.0f);
+                                  emphasized ? theme.text_secondary : theme.text_muted, background, row.label,
+                                  row.detail, row.detail.empty() ? 1.0f : 0.62f);
       return;
     }
     case GitSidebarLine::Kind::Empty:

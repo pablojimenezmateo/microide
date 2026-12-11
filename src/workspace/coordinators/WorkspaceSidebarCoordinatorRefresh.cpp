@@ -82,12 +82,51 @@ void FlattenDocumentSymbols(const std::vector<plugin::PluginHost::DocumentSymbol
   }
 }
 
+bool CountsAsConflict(const GitSidebarEntry& entry) {
+  return entry.conflicted ||
+         (entry.section == GitSidebarEntry::Section::HostConflicts && entry.status == project::GitFileStatus::Conflicted);
+}
+
+std::string_view SelectionKeyOf(const GitSidebarEntry& entry) {
+  return IsHostSection(entry.section) ? std::string_view(entry.relative_path) : std::string_view(entry.path);
+}
+
+void RecountConflicts(GitSidebarState& git_state) {
+  git_state.conflict_count = static_cast<std::size_t>(
+      std::count_if(git_state.entries.begin(), git_state.entries.end(), CountsAsConflict));
+  util::AddPerformanceCounter(util::PerfCounterId::SidebarBadgeCountsKept);
+}
+
+std::vector<GitSidebarEntry> TakeHostEntries(GitSidebarState& git_state) {
+  std::vector<GitSidebarEntry> host;
+  for (GitSidebarEntry& entry : git_state.entries) {
+    if (IsHostSection(entry.section)) {
+      host.push_back(std::move(entry));
+    }
+  }
+  std::erase_if(git_state.entries, [](const GitSidebarEntry& entry) { return IsHostSection(entry.section); });
+  return host;
+}
+
+bool SameHostRows(const std::vector<GitSidebarEntry>& lhs, const std::vector<GitSidebarEntry>& rhs) {
+  return std::equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end(), [](const GitSidebarEntry& a, const GitSidebarEntry& b) {
+    return a.section == b.section && a.relative_path == b.relative_path && a.path == b.path && a.status == b.status &&
+           a.host_label == b.host_label && a.host_detail == b.host_detail;
+  });
+}
+
+project::GitFileStatus HostChangeStatus(std::string_view detail) {
+  return detail.starts_with("added")     ? project::GitFileStatus::Added
+         : detail.starts_with("deleted") ? project::GitFileStatus::Deleted
+                                         : project::GitFileStatus::Modified;
+}
+
 void ApplyGitRefreshSnapshot(GitSidebarState& git_state,
                              GitSidebarState::RefreshSnapshot&& snapshot,
                              const std::filesystem::path& project_root) {
+  std::vector<GitSidebarEntry> host_entries = TakeHostEntries(git_state);
   git_state.entries.clear();
-  git_state.conflict_count = 0;
-  git_state.entries.reserve(snapshot.entries.size());
+  git_state.entries.reserve(snapshot.entries.size() + host_entries.size());
   const std::filesystem::path normalized_root =
       util::PathTextNeedsNormalizing(project_root.native()) ? project_root.lexically_normal()
                                                             : project_root;
@@ -120,10 +159,10 @@ void ApplyGitRefreshSnapshot(GitSidebarState& git_state,
         git_entry, snapshot.repo_available, git_state.supports_mutations);
     git_entry.supports_stage = availability.stage;
     git_entry.supports_discard = availability.discard;
-    git_state.conflict_count += git_entry.conflicted ? 1 : 0;
     git_state.entries.push_back(std::move(git_entry));
   }
-  util::AddPerformanceCounter(util::PerfCounterId::SidebarBadgeCountsKept);
+  std::move(host_entries.begin(), host_entries.end(), std::back_inserter(git_state.entries));
+  RecountConflicts(git_state);
   git_state.repo_available = snapshot.repo_available;
   git_state.branch_label = snapshot.branch_label;
   git_state.upstream_label = snapshot.upstream_label;
@@ -152,7 +191,73 @@ SidebarCoordinator::GitSelectionKey SidebarCoordinator::CurrentGitSelection() co
     return {};
   }
   const GitSidebarEntry& entry = git.entries[git.selected_index];
-  return GitSelectionKey{.path = entry.path, .section = entry.section};
+  return GitSelectionKey{.path = std::string(SelectionKeyOf(entry)), .section = entry.section};
+}
+
+void SidebarCoordinator::RefreshHostSections() {
+  if (!operations_.host_view_rows) {
+    return;
+  }
+  std::vector<GitSidebarEntry> rows;
+  const auto add = [&](SidebarMode mode, GitSidebarEntry::Section section) {
+    for (plugin::PluginHost::SidebarItem& item : operations_.host_view_rows(mode)) {
+      const bool file = !item.path.empty();
+      rows.push_back(GitSidebarEntry{
+          .section = section,
+          .path = item.path.generic_string(),
+          .relative_path = std::move(item.id),
+          .status = section == GitSidebarEntry::Section::HostChanged ? HostChangeStatus(item.detail)
+                    : file                                           ? project::GitFileStatus::Conflicted
+                                                                     : project::GitFileStatus::Clean,
+          .supports_stage = false,
+          .supports_discard = false,
+          .host_label = std::move(item.label),
+          .host_detail = std::move(item.detail),
+      });
+    }
+  };
+  add(SidebarMode::Conflicts, GitSidebarEntry::Section::HostConflicts);
+  add(SidebarMode::HostChanges, GitSidebarEntry::Section::HostChanged);
+  GitSidebarState& git = state_.sidebar.git;
+  const GitSelectionKey previous = CurrentGitSelection();
+  std::vector<GitSidebarEntry> shown = TakeHostEntries(git);
+  if (SameHostRows(shown, rows)) {
+    std::move(shown.begin(), shown.end(), std::back_inserter(git.entries));
+    SelectGitEntry(previous);
+    return;
+  }
+  std::move(rows.begin(), rows.end(), std::back_inserter(git.entries));
+  RecountConflicts(git);
+  ++git.host_generation;
+  SelectGitEntry(previous);
+  if (state_.sidebar.visible && ActiveSidebarMode() == SidebarMode::Git) {
+    operations_.request_frame();
+  }
+}
+
+bool SidebarCoordinator::SelectGitEntry(const GitSelectionKey& key) {
+  GitSidebarState& git = state_.sidebar.git;
+  for (std::size_t i = 0; i < git.entries.size(); ++i) {
+    if (git.entries[i].section == key.section && SelectionKeyOf(git.entries[i]) == key.path) {
+      git.selected_index = i;
+      return true;
+    }
+  }
+  return false;
+}
+
+bool SidebarCoordinator::ShowGitSection(GitSidebarEntry::Section section) {
+  ShowGit();
+  GitSidebarState& git = state_.sidebar.git;
+  for (std::size_t i = 0; i < git.entries.size(); ++i) {
+    if (git.entries[i].section == section) {
+      git.selected_index = i;
+      RevealSelectedGitLine();
+      operations_.request_frame();
+      return true;
+    }
+  }
+  return false;
 }
 
 void SidebarCoordinator::ApplyGitSnapshotKeepingSelection(
@@ -169,15 +274,12 @@ void SidebarCoordinator::ApplyGitSnapshotKeepingSelection(
   }
 
   const bool git_view_shown = state_.sidebar.visible && ActiveSidebarMode() == SidebarMode::Git;
-  for (std::size_t i = 0; i < git.entries.size(); ++i) {
-    if (git.entries[i].path == previous.path && git.entries[i].section == previous.section) {
-      git.selected_index = i;
-      RevealSelectedGitLine();
-      if (git_view_shown) {
-        operations_.request_frame();
-      }
-      return;
+  if (SelectGitEntry(previous)) {
+    RevealSelectedGitLine();
+    if (git_view_shown) {
+      operations_.request_frame();
     }
+    return;
   }
 
   RevealSelectedGitLine();

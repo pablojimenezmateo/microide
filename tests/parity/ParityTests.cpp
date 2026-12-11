@@ -35,6 +35,10 @@ std::string_view SectionName(workspace::GitSidebarEntry::Section section) {
       return "untracked";
     case workspace::GitSidebarEntry::Section::Outgoing:
       return "outgoing";
+    case workspace::GitSidebarEntry::Section::HostConflicts:
+      return "host-conflicts";
+    case workspace::GitSidebarEntry::Section::HostChanged:
+      return "host-changed";
   }
   return "?";
 }

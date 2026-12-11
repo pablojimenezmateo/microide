@@ -431,6 +431,7 @@ void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
   RefreshPluginEditorEventInterest();
   NormalizeSidebarViewSelection();
   MakeSidebarService().RefreshPlugin();
+  MakeSidebarService().RefreshHostSections();
   if (ActiveSidebarMode() == SidebarMode::Git) {
     RefreshGitSidebar();
   }

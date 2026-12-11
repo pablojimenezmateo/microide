@@ -149,6 +149,19 @@ std::vector<GitSidebarLine> BuildGitSidebarLines(
       });
       continue;
     }
+    if (IsHostSection(section.section)) {
+      for (const GitSidebarRowViewModel& row : section.rows) {
+        lines.push_back(GitSidebarLine{
+            .kind = GitSidebarLine::Kind::Entry,
+            .section = section.section,
+            .label = row.primary_label,
+            .display_label = row.primary_label,
+            .tree_node_key = {},
+            .entry_index = row.entry_index,
+        });
+      }
+      continue;
+    }
 
     std::vector<KeyedRow> sorted_rows;
     sorted_rows.reserve(section.rows.size());
@@ -216,6 +229,7 @@ namespace {
 
 struct GitSidebarPresentationKey {
   std::uint64_t snapshot_generation = 0;
+  std::uint64_t host_generation = 0;
   std::size_t entries_size = 0;
   std::size_t selected_index = 0;
   bool repo_available = false;
@@ -238,6 +252,7 @@ GitSidebarPresentationKey CaptureGitSidebarPresentationKey(
     const compare::BranchReviewStateService& branch_review) {
   return GitSidebarPresentationKey{
       .snapshot_generation = git.snapshot_generation,
+      .host_generation = git.host_generation,
       .entries_size = git.entries.size(),
       .selected_index = git.selected_index,
       .repo_available = git.repo_available,
@@ -260,7 +275,7 @@ bool GitSidebarPresentationKeyMatches(const GitSidebarPresentationKey& key,
                                       const GitSidebarState& git,
                                       const std::filesystem::path& root,
                                       const compare::BranchReviewStateService& branch_review) {
-  return key.snapshot_generation == git.snapshot_generation &&
+  return key.snapshot_generation == git.snapshot_generation && key.host_generation == git.host_generation &&
          key.entries_size == git.entries.size() &&
          key.selected_index == git.selected_index &&
          key.repo_available == git.repo_available && key.refreshing == git.refreshing &&

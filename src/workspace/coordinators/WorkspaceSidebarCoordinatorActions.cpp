@@ -323,6 +323,13 @@ bool SidebarCoordinator::DispatchGitSidebarAction(const GitSidebarActionId actio
         ReportDisabledGitAction(action, entry_index);
         return false;
       }
+      if (IsHostSection(entry->section)) {
+        const SidebarMode host_view =
+            entry->section == GitSidebarEntry::Section::HostConflicts ? SidebarMode::Conflicts : SidebarMode::HostChanges;
+        return operations_.open_host_view_row != nullptr &&
+               operations_.open_host_view_row(
+                   host_view, plugin::PluginHost::SidebarItem{.path = entry->path, .id = entry->relative_path});
+      }
       if (entry->section == GitSidebarEntry::Section::Conflicts ||
           entry->conflicted) {
         return DispatchGitSidebarAction(GitSidebarActionId::Merge, entry_index);

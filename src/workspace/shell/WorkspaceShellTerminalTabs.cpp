@@ -344,16 +344,14 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
           },
       .host_changes_updated =
           [this](const std::filesystem::path& root) {
-            if (context_.current_project_state.root == root &&
-                context_.current_project_state.sidebar.view_id == "host-changes") {
-              MakeSidebarService().RefreshHostView();
+            if (context_.current_project_state.root == root) {
+              MakeSidebarService().RefreshHostSections();
             }
           },
       .conflicts_updated =
           [this](const std::filesystem::path& root) {
-            if (context_.current_project_state.root == root &&
-                context_.current_project_state.sidebar.view_id == "conflicts") {
-              MakeSidebarService().RefreshHostView();
+            if (context_.current_project_state.root == root) {
+              MakeSidebarService().RefreshHostSections();
             }
           },
       .open_url = [this](std::string_view url) { return OpenExternalUrl(url); },

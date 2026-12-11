@@ -108,6 +108,8 @@ class SidebarCoordinator {
   bool RefreshPlugin();
   bool RefreshOutline();
   void RefreshHostView(std::string_view select_row = {});
+  void RefreshHostSections();
+  bool ShowGitSection(GitSidebarEntry::Section section);
   void ApplyOutlineResult(const std::filesystem::path& request_path, const std::string& error,
                           const std::vector<plugin::PluginHost::DocumentSymbolNode>& symbols);
   void ApplyPluginSidebarResult(const std::string& request_view_id, bool ok,
@@ -151,6 +153,7 @@ class SidebarCoordinator {
     GitSidebarEntry::Section section = GitSidebarEntry::Section::Changed;
   };
   GitSelectionKey CurrentGitSelection() const;
+  bool SelectGitEntry(const GitSelectionKey& key);
   void ApplyGitSnapshotKeepingSelection(GitSidebarState::RefreshSnapshot snapshot,
                                         const GitSelectionKey& previous);
   const GitSidebarEntry* GitEntry(std::size_t entry_index) const;

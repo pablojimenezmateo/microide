@@ -30,7 +30,7 @@ Every phase ends green on `tools/run-checks.sh tests`, run from a private `MICRO
   The internal ids stay; the labels become Files and Changes. Verify with registry and layout tests, including a short window.
 - [x] 3.2 Rail paint as a derived surface. Each item's fingerprint is place, active, hover, badge value and tone; the accent bar sits on the panel-side edge. Repoint every lint target that named `SidebarModeRowPaint`, using `RequireRuleTarget`. Verify with `ASettledFrameDerivesNoDamage` and a test that one new diagnostic damages only the Problems item.
 - [x] 3.3 Badges read kept counts: changes plus conflicts from the git summary, errors from `DiagnosticsStore`, failed tests from the tests provider. Verify with a counter-absence test that no scan runs per frame.
-- [ ] 3.4 Changes absorbs Host Conflicts and Changed on Host as sections for remote projects. `remote-changes` and `remote-show-conflicts` open Changes at their section. Verify with remote fixture tests and the existing Changed on Host persistence tests.
+- [x] 3.4 Changes absorbs Host Conflicts and Changed on Host as sections for remote projects. `remote-changes` and `remote-show-conflicts` open Changes at their section. Verify with remote fixture tests and the existing Changed on Host persistence tests.
 - [ ] 3.5 Retired ids resolve (`agents`, `host`, `host-changes`, `conflicts`); a persisted retired id restores as `tree`; `kDefaultSidebarViewId = "tree"`. Verify with control-channel tests for each id and a persistence round-trip from a state file that names `agents`.
 - [ ] 3.6 Files and Changes headers follow the toolbar pattern:
   - Files: Collapse as a glyph, Refresh in ⋯.

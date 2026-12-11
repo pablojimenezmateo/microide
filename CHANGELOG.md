@@ -38,6 +38,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   (changed files, errors, failed tests; red while a conflict is open), read
   from totals kept as the data changes, never recounted per frame. The panel
   beside it is titled by the view it shows. "Project" now reads Files and "Source Control" reads Changes.
+- **Changes lists a remote project's Host Conflicts and Changed on Host.**
+  They are sections after the git ones, in the host's order, so the
+  conflicts and the host's changes sit beside the repository's.
+  `remote-conflicts`, `remote-changes` and their notification buttons open
+  Changes at the section.
 - **The sidebar and the debug pane run from the menu bar to the status bar.**
   The bottom panel always sits in the editor column, beside them, as a
   maximized panel already did, so opening the terminal no longer shortens the

@@ -24,6 +24,10 @@ struct GitSidebarCounts {
   std::size_t changed = 0;
   std::size_t untracked = 0;
   std::size_t outgoing = 0;
+  std::size_t host_conflicts = 0;
+  std::size_t host_changed = 0;
+
+  std::size_t GitTotal() const { return conflicts + staged + changed + untracked + outgoing; }
 };
 
 GitSidebarCounts CountEntriesBySection(const GitSidebarState& git_state) {
@@ -45,6 +49,12 @@ GitSidebarCounts CountEntriesBySection(const GitSidebarState& git_state) {
       case GitSidebarEntry::Section::Outgoing:
         ++counts.outgoing;
         break;
+      case GitSidebarEntry::Section::HostConflicts:
+        ++counts.host_conflicts;
+        break;
+      case GitSidebarEntry::Section::HostChanged:
+        ++counts.host_changed;
+        break;
     }
   }
   return counts;
@@ -62,6 +72,10 @@ std::string_view SectionTitle(GitSidebarEntry::Section section) {
       return kSectionTitleUntracked;
     case GitSidebarEntry::Section::Outgoing:
       return kSectionTitleOutgoing;
+    case GitSidebarEntry::Section::HostConflicts:
+      return "Host Conflicts";
+    case GitSidebarEntry::Section::HostChanged:
+      return "Changed on Host";
   }
   return {};
 }
@@ -199,6 +213,9 @@ std::string EmptySectionLabel(GitSidebarEntry::Section section, std::string_view
       return "No untracked files";
     case GitSidebarEntry::Section::Outgoing:
       return git_base_ref.empty() ? "Base branch unavailable" : "No outgoing files";
+    case GitSidebarEntry::Section::HostConflicts:
+    case GitSidebarEntry::Section::HostChanged:
+      return {};
   }
   return {};
 }
@@ -215,6 +232,10 @@ std::size_t SectionCount(const GitSidebarCounts& counts, GitSidebarEntry::Sectio
       return counts.untracked;
     case GitSidebarEntry::Section::Outgoing:
       return counts.outgoing;
+    case GitSidebarEntry::Section::HostConflicts:
+      return counts.host_conflicts;
+    case GitSidebarEntry::Section::HostChanged:
+      return counts.host_changed;
   }
   return 0;
 }
@@ -222,6 +243,9 @@ std::size_t SectionCount(const GitSidebarCounts& counts, GitSidebarEntry::Sectio
 bool ShouldShowSection(GitSidebarEntry::Section section,
                        std::size_t count,
                        const GitSidebarState& git_state) {
+  if (IsHostSection(section)) {
+    return count > 0;
+  }
   if (!git_state.repo_available) {
     return false;
   }
@@ -257,12 +281,15 @@ GitSidebarRowKind RowKindFromSection(GitSidebarEntry::Section section) {
       return GitSidebarRowKind::Untracked;
     case GitSidebarEntry::Section::Outgoing:
       return GitSidebarRowKind::Outgoing;
+    case GitSidebarEntry::Section::HostConflicts:
+    case GitSidebarEntry::Section::HostChanged:
+      return GitSidebarRowKind::Host;
   }
   return GitSidebarRowKind::Changed;
 }
 
 bool IsGitWorkflowSection(GitSidebarEntry::Section section) {
-  return section != GitSidebarEntry::Section::Outgoing;
+  return section != GitSidebarEntry::Section::Outgoing && !IsHostSection(section);
 }
 
 GitSidebarActionAvailability GitSidebarActionAvailabilityForEntry(
@@ -270,6 +297,10 @@ GitSidebarActionAvailability GitSidebarActionAvailabilityForEntry(
     const bool repo_available,
     const bool supports_mutations) {
   GitSidebarActionAvailability availability;
+  if (IsHostSection(entry.section)) {
+    availability.default_view = true;
+    return availability;
+  }
   if (!repo_available || !supports_mutations) {
     return availability;
   }
@@ -307,8 +338,9 @@ GitSidebarActionAvailability GitSidebarActionAvailabilityForEntry(
       availability.open_file = true;
       break;
     case GitSidebarRowKind::Outgoing:
+    case GitSidebarRowKind::Host:
       availability.default_view = true;
-      availability.diff = true;
+      availability.diff = row_kind == GitSidebarRowKind::Outgoing;
       break;
   }
   return availability;
@@ -388,6 +420,9 @@ std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry,
              "? A working-tree diff preview is shown when available.";
     case GitSidebarEntry::Section::Outgoing:
       return "Outgoing entries cannot be discarded from the Git sidebar.";
+    case GitSidebarEntry::Section::HostConflicts:
+    case GitSidebarEntry::Section::HostChanged:
+      return "Host entries cannot be discarded from the Git sidebar.";
   }
   if (!project_label.empty()) {
     return "Discard changes for " + path_label + " in " + std::string(project_label) + "?";
@@ -461,15 +496,14 @@ GitSidebarViewModel BuildGitSidebarViewModel(
   view_model.workflow_summary_line = GitSidebarWorkflowSummaryLine(git_state, counts);
   view_model.commit_summary_line = GitSidebarCommitSummaryLine(git_state, counts);
 
-  const std::array<GitSidebarEntry::Section, 5> section_order = {
-      GitSidebarEntry::Section::Conflicts,
-      GitSidebarEntry::Section::Staged,
-      GitSidebarEntry::Section::Changed,
-      GitSidebarEntry::Section::Untracked,
-      GitSidebarEntry::Section::Outgoing,
+  const std::array<GitSidebarEntry::Section, 7> section_order = {
+      GitSidebarEntry::Section::Conflicts,     GitSidebarEntry::Section::Staged,
+      GitSidebarEntry::Section::Changed,       GitSidebarEntry::Section::Untracked,
+      GitSidebarEntry::Section::Outgoing,      GitSidebarEntry::Section::HostConflicts,
+      GitSidebarEntry::Section::HostChanged,
   };
 
-  if (!git_state.repo_available || git_state.entries.empty()) {
+  if (!git_state.repo_available || counts.GitTotal() == 0) {
     view_model.sections.push_back(GitSidebarSectionViewModel{
         .section = GitSidebarEntry::Section::Changed,
         .header_label = {},
@@ -499,7 +533,9 @@ GitSidebarViewModel BuildGitSidebarViewModel(
       }
       const GitSidebarEntry& entry = git_state.entries[i];
       GitSidebarEntryTextModel text_model =
-          BuildGitSidebarEntryTextModel(entry.relative_path, entry.section == GitSidebarEntry::Section::Staged);
+          IsHostSection(entry.section)
+              ? GitSidebarEntryTextModel{.primary_label = entry.host_label, .secondary_label = entry.host_detail}
+              : BuildGitSidebarEntryTextModel(entry.relative_path, entry.section == GitSidebarEntry::Section::Staged);
       const GitSidebarActionAvailability actions = GitSidebarActionAvailabilityForEntry(
           entry, git_state.repo_available, git_state.supports_mutations);
       std::string review_marker_label;

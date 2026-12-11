@@ -981,12 +981,14 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
   }
 
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-conflicts"), "Manage… is accepted");
-  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "conflicts", "the Conflicts view opens");
-  using Item = plugin::PluginHost::SidebarItem;
-  const auto rows = [&]() -> const std::vector<Item>& { return WorkspaceShellTestAccess::PluginSidebarItems(shell); };
+  using Section = workspace::GitSidebarEntry::Section;
+  const auto rows = [&]() { return WorkspaceShellTestAccess::HostSectionRows(shell, Section::HostConflicts); };
+  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "git" &&
+             WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell) == rows().front().entry_index,
+         "Changes opens at its Host Conflicts section");
   const auto row_ids = [&]() {
     std::string ids;
-    for (const Item& item : rows()) {
+    for (const auto& item : rows()) {
       ids += " " + item.id + "=" + item.label;
     }
     return ids;
@@ -998,16 +1000,13 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
          "four action rows, then the three files unticked:" + row_ids());
   Expect(rows()[1].detail == "tick files first" && rows()[4].detail == "changed on both sides",
          "the actions say they need a tick: " + rows()[1].detail + " / " + rows()[4].detail);
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(shell, 4);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "Enter on a.txt is taken");
+  Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[4].entry_index), "Enter on a.txt is taken");
   Expect(rows().size() == 7 && rows()[4].label == "[x] a.txt" && rows()[0].detail == "1 of 3 selected" &&
              rows()[1].detail == "overwrites remote: 1 file",
          "a.txt is ticked and counted:" + row_ids());
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(shell, 5);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "Enter on b.txt is taken");
+  Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[5].entry_index), "Enter on b.txt is taken");
   Expect(rows()[5].label == "[x] b.txt" && rows()[0].detail == "2 of 3 selected", "b.txt too:" + row_ids());
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(shell, 1);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "Keep Local is taken");
+  Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[1].entry_index), "Keep Local is taken");
   Expect(WaitUntil(
              [&] {
                Pump(shell);
@@ -1020,8 +1019,7 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
   Expect(rows().size() == 5 && rows()[4].id == "c.txt" && rows()[4].label == "[ ] c.txt" &&
              rows()[0].detail == "0 of 1 selected",
          "the view follows: one file left, its tick gone with the settled ones:" + row_ids());
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(shell, 0);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "Select all is taken");
+  Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[0].entry_index), "Select all is taken");
   Expect(rows().size() == 5 && rows()[0].label == "Clear selection" && rows()[4].label == "[x] c.txt",
          "every file is ticked and the row offers to clear:" + row_ids());
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve-all " + mirror.string() + " remote"),
@@ -1640,15 +1638,19 @@ void TestOpenFolderOnHostEditsTheHostTree() {
          "and its rewrite");
   Expect(counted, "one counted 'changed on host' row with a Show button");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-changes"), "Show is accepted");
-  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "host-changes", "the view opens");
+  using Section = workspace::GitSidebarEntry::Section;
+  const auto host_changes = [&]() { return WorkspaceShellTestAccess::HostSectionRows(shell, Section::HostChanged); };
+  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "git" && !host_changes().empty() &&
+             WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell) == host_changes().front().entry_index,
+         "Changes opens at its Changed on Host section");
   {
-    const auto& rows = WorkspaceShellTestAccess::PluginSidebarItems(shell);
+    const auto rows = host_changes();
     Expect(rows.size() >= 2 && rows[0].id == "main.c" && rows[0].detail.rfind("modified", 0) == 0 &&
                rows[1].id == "agent.c" && rows[1].detail == "added",
            "newest first: the rewrite, then the added file (" + std::to_string(rows.size()) + " rows)");
   }
-  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(shell, 0);
-  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "the modified row opens");
+  Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, host_changes().front().entry_index),
+         "the modified row opens");
   Expect(WaitUntil(
              [&] {
                Pump(shell);
@@ -1667,7 +1669,7 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               return WorkspaceShellTestAccess::PluginSidebarItems(shell).empty();
+               return host_changes().empty();
              },
              std::chrono::seconds(10), std::chrono::milliseconds(10)),
          "and the cleared view is empty");
@@ -1891,8 +1893,8 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-changes " + mirror.string()),
            "the row's Show is accepted from another project");
     Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == mirror &&
-               WorkspaceShellTestAccess::SidebarViewId(shell) == "host-changes",
-           "it brings the remote project forward on its Changed on Host view: " +
+               WorkspaceShellTestAccess::SidebarViewId(shell) == "git",
+           "it brings the remote project forward on Changes: " +
                WorkspaceShellTestAccess::ProjectRoot(shell).string());
     Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-changes " + other.string()),
            "a root that is not a remote project is refused");

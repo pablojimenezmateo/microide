@@ -113,6 +113,7 @@ void SidebarCoordinator::ShowGit() {
     operations_.request_git_refresh();
   }
   RefreshGit();
+  RefreshHostSections();
   ShowMode(SidebarMode::Git, false);
   RevealSelectedGitLine();
 }

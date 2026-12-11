@@ -234,6 +234,66 @@ std::vector<Line> Build(const microide::workspace::GitSidebarSectionViewModel& s
 
 }
 
+void TestHostSectionsFollowTheGitSectionsInTheHostsOrder() {
+  GitSidebarState git_state;
+  git_state.repo_available = true;
+  const auto host = [](GitSidebarEntry::Section section, std::string id, std::string label, std::string detail,
+                       GitFileStatus status) {
+    return GitSidebarEntry{.section = section,
+                           .path = "/mirror/" + id,
+                           .relative_path = id,
+                           .status = status,
+                           .supports_stage = false,
+                           .supports_discard = false,
+                           .host_label = std::move(label),
+                           .host_detail = std::move(detail)};
+  };
+  using Section = GitSidebarEntry::Section;
+  git_state.entries = {
+      GitSidebarEntry{.section = Section::Changed, .path = "/mirror/src/a.cpp", .relative_path = "src/a.cpp",
+                      .status = GitFileStatus::Modified},
+      host(Section::HostConflicts, "z/conflict.txt", "[ ] z/conflict.txt", "changed on both sides",
+           GitFileStatus::Conflicted),
+      host(Section::HostChanged, "zeta.c", "zeta.c", "modified", GitFileStatus::Modified),
+      host(Section::HostChanged, "alpha.c", "alpha.c", "added", GitFileStatus::Added),
+      host(Section::HostChanged, "mid/beta.c", "mid/beta.c", "deleted", GitFileStatus::Deleted),
+  };
+  const BranchReviewStateService branch_review;
+  const GitSidebarViewModel view_model =
+      BuildGitSidebarViewModel(git_state, std::filesystem::path{"/mirror"}, branch_review);
+  std::vector<Section> order;
+  for (const auto& section : view_model.sections) {
+    order.push_back(section.section);
+  }
+  Expect(order == std::vector<Section>{Section::Changed, Section::Outgoing, Section::HostConflicts, Section::HostChanged},
+         "the host sections come after the git sections");
+  Expect(view_model.sections[2].header_label == "Host Conflicts (1)" &&
+             view_model.sections[3].header_label == "Changed on Host (3)",
+         "each host section is titled and counted");
+  const auto lines = microide::workspace::BuildGitSidebarLines(view_model);
+  std::vector<std::string> host_lines;
+  for (const auto& line : lines) {
+    if (microide::workspace::IsHostSection(line.section) && line.kind == GitSidebarLineKind::Entry) {
+      host_lines.push_back(line.display_label);
+    }
+  }
+  Expect(host_lines == std::vector<std::string>{"[ ] z/conflict.txt", "zeta.c", "alpha.c", "mid/beta.c"},
+         "host rows keep the host's order and labels, with no folder tree");
+  Expect(view_model.sections[3].rows[1].secondary_label == "added", "a host row's detail is its secondary text");
+  const auto availability =
+      GitSidebarActionAvailabilityForEntry(git_state.entries[2], false, false);
+  Expect(availability.default_view && !availability.stage && !availability.discard && !availability.diff,
+         "a host row opens, even off a git repository, and offers no git mutation");
+
+  git_state.repo_available = false;
+  git_state.entries.erase(git_state.entries.begin());
+  const GitSidebarViewModel off_git =
+      BuildGitSidebarViewModel(git_state, std::filesystem::path{"/mirror"}, branch_review);
+  Expect(off_git.sections.size() == 3 && off_git.sections[0].empty_label == "Not a git repository" &&
+             off_git.sections[1].section == Section::HostConflicts,
+         "a mirror that is not a git repository still lists its host sections");
+}
+
 void TestGitSidebarTreeGroupingMatchesPathAlgebra() {
   using microide::workspace::GitSidebarRowViewModel;
   using microide::workspace::GitSidebarSectionViewModel;
@@ -713,6 +773,8 @@ void RegisterGitSidebarCommandCenterTests(std::vector<TestCase>& tests) {
   AddTest(tests, "GitSidebarCommandCenter/SectionClassification",
           TestGitSidebarSectionClassification);
   AddTest(tests, "GitSidebarCommandCenter/ViewModelGrouping", TestGitSidebarViewModelGrouping);
+  AddTest(tests, "GitSidebarCommandCenter/HostSectionsFollowTheGitSectionsInTheHostsOrder",
+          TestHostSectionsFollowTheGitSectionsInTheHostsOrder);
   AddTest(tests, "GitSidebarCommandCenter/TreeGroupingMatchesPathAlgebra",
           TestGitSidebarTreeGroupingMatchesPathAlgebra);
   AddTest(tests, "GitSidebarCommandCenter/EntryDisplayLabelCarriesReviewMarker",

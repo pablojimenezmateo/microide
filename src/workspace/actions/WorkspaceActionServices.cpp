@@ -196,8 +196,12 @@ bool WorkspaceActionContext::ShowSidebarView(const SidebarViewInfo& view,
       services_.sidebar.ShowOutline();
       return true;
     case SidebarMode::HostChanges:
-    case SidebarMode::Host:
+      services_.sidebar.ShowGitSection(GitSidebarEntry::Section::HostChanged);
+      return true;
     case SidebarMode::Conflicts:
+      services_.sidebar.ShowGitSection(GitSidebarEntry::Section::HostConflicts);
+      return true;
+    case SidebarMode::Host:
     case SidebarMode::Agents:
       services_.sidebar.ShowHostView(view.mode);
       return true;

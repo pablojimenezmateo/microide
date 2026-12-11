@@ -544,6 +544,27 @@
     return shell.RefreshProblemsSidebar();
   }
   static void RefreshGitSidebar(WorkspaceShell& shell) { shell.RefreshGitSidebar(); }
+  struct HostSectionRow {
+    std::size_t entry_index = 0;
+    std::string id;
+    std::string label;
+    std::string detail;
+  };
+  static std::vector<HostSectionRow> HostSectionRows(const WorkspaceShell& shell, GitSidebarEntry::Section section) {
+    std::vector<HostSectionRow> rows;
+    const auto& entries = shell.context_.current_project_state.sidebar.git.entries;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (entries[i].section == section) {
+        rows.push_back(HostSectionRow{
+            .entry_index = i, .id = entries[i].relative_path, .label = entries[i].host_label, .detail = entries[i].host_detail});
+      }
+    }
+    return rows;
+  }
+  static bool OpenGitSidebarEntry(WorkspaceShell& shell, std::size_t entry_index) {
+    shell.context_.current_project_state.sidebar.git.selected_index = entry_index;
+    return shell.MakeSidebarService().DispatchGitSidebarAction(GitSidebarActionId::DefaultView, entry_index);
+  }
   static void RevealGitSidebarEntry(WorkspaceShell& shell, std::size_t entry_index) {
     shell.context_.current_project_state.sidebar.git.selected_index = entry_index;
     shell.MakeSidebarService().RevealSelectedGitLine();

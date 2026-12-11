@@ -31,6 +31,7 @@ enum class GitSidebarRowKind {
   Changed,
   Untracked,
   Outgoing,
+  Host,
 };
 
 struct GitSidebarActionAvailability {

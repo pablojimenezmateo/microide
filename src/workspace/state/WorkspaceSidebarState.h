@@ -73,6 +73,8 @@ struct GitSidebarEntry {
     Changed,
     Untracked,
     Outgoing,
+    HostConflicts,
+    HostChanged,
   };
 
   Section section = Section::Changed;
@@ -86,7 +88,13 @@ struct GitSidebarEntry {
   std::string provider_label;
   bool supports_stage = true;
   bool supports_discard = true;
+  std::string host_label;
+  std::string host_detail;
 };
+
+constexpr bool IsHostSection(GitSidebarEntry::Section section) {
+  return section == GitSidebarEntry::Section::HostConflicts || section == GitSidebarEntry::Section::HostChanged;
+}
 
 struct GitSidebarLine {
   enum class Kind {
@@ -144,6 +152,7 @@ struct GitSidebarState {
 
   std::vector<GitSidebarEntry> entries;
   std::size_t conflict_count = 0;
+  std::uint64_t host_generation = 0;
   std::string branch_label;
   std::string upstream_label;
   int ahead = 0;
