@@ -25,20 +25,21 @@ TerminalAlertOutcome DecideTerminalAlert(const TerminalAlert& alert) {
   if (alert.window_focused || !alert.alert_when_unfocused) {
     return outcome;
   }
-  outcome.flag_window = true;
+  DesktopNotification desktop;
+  if (!alert.project_label.empty()) {
+    desktop.summary.append(alert.project_label).append(" — ");
+  }
+  desktop.summary.append(alert.terminal_label);
   if (announces) {
-    DesktopNotification desktop;
-    if (!alert.project_label.empty()) {
-      desktop.summary.append(alert.project_label).append(" — ");
-    }
-    desktop.summary.append(alert.terminal_label);
     desktop.body.append(alert.title);
     if (!alert.title.empty() && !alert.body.empty()) {
       desktop.body.append(" — ");
     }
     desktop.body.append(alert.body);
-    outcome.desktop = std::move(desktop);
+  } else {
+    desktop.body.append(kBellNotificationBody);
   }
+  outcome.desktop = std::move(desktop);
   return outcome;
 }
 

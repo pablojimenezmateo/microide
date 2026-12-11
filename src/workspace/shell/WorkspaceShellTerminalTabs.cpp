@@ -523,12 +523,6 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
             tab->has_unseen_bell = true;
             marked = true;
           }
-          if (alert.flag_window) {
-            ++interaction.window_flags_requested;
-            if (dialog_window_ != nullptr) {
-              SDL_FlashWindow(dialog_window_, SDL_FLASH_UNTIL_FOCUSED);
-            }
-          }
           if (alert.desktop.has_value() &&
               AdmitDesktopNotification(SDL_GetTicks(), interaction.last_desktop_notification_ms)) {
             ++interaction.desktop_notifications_posted;

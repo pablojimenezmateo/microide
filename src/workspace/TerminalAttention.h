@@ -31,9 +31,10 @@ struct TerminalAlert {
 struct TerminalAlertOutcome {
   bool mark_tab = false;
   std::string toast;
-  bool flag_window = false;
   std::optional<DesktopNotification> desktop;
 };
+
+inline constexpr std::string_view kBellNotificationBody = "Rang the bell";
 
 TerminalAlertOutcome DecideTerminalAlert(const TerminalAlert& alert);
 

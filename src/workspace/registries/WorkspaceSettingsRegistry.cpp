@@ -680,10 +680,10 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "terminal.alert_when_unfocused",
           .label = "Alert When Unfocused",
-          .description = "When a terminal program rings the bell or posts a notification (OSC 9 / "
-                         "777) while this window is not focused, flag the window with the desktop "
-                         "until it is focused again; a notification is also posted as a desktop "
-                         "notification. How an agent waiting for input reaches you in another "
+          .description = "When a terminal program rings the bell, posts a notification (OSC 9 / "
+                         "777) or reports that it needs you while this window is not focused, post "
+                         "a desktop notification naming the project and the terminal, with the "
+                         "program's text. How an agent waiting for input reaches you in another "
                          "application.",
           .type = SettingType::Bool,
           .scope = SettingScope::User,

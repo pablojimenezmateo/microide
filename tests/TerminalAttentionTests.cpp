@@ -33,7 +33,7 @@ TerminalAlert AgentAlert() {
 void TestAlertSeenOnScreenInAFocusedWindowDoesNothing() {
   const TerminalAlertOutcome outcome = DecideTerminalAlert(AgentAlert());
   Expect(!outcome.mark_tab && outcome.toast.empty(), "the program is already showing it");
-  Expect(!outcome.flag_window && !outcome.desktop.has_value(), "and the user is looking at the window");
+  Expect(!outcome.desktop.has_value(), "and the user is looking at the window");
 
   Expect(!DecideTerminalAlert(TerminalAlert{}).mark_tab, "no signal, no mark");
 }
@@ -44,7 +44,7 @@ void TestAlertBehindAnotherTabToastsAndMarks() {
   TerminalAlertOutcome outcome = DecideTerminalAlert(alert);
   Expect(outcome.mark_tab, "a tab out of sight is marked");
   Expect(outcome.toast == "claude: needs your input", "the front project's toast names the terminal: " + outcome.toast);
-  Expect(!outcome.flag_window && !outcome.desktop.has_value(), "a focused window needs no desktop alert");
+  Expect(!outcome.desktop.has_value(), "a focused window needs no desktop alert");
 
   alert.project_in_front = false;
   alert.title = "Claude Code";
@@ -62,8 +62,7 @@ void TestAlertInAnUnfocusedWindowReachesTheDesktop() {
   TerminalAlert alert = AgentAlert();
   alert.window_focused = false;
   TerminalAlertOutcome outcome = DecideTerminalAlert(alert);
-  Expect(outcome.flag_window, "the window is flagged");
-  Expect(outcome.desktop.has_value(), "and the notification is posted to the desktop");
+  Expect(outcome.desktop.has_value(), "the notification is posted to the desktop");
   if (outcome.desktop.has_value()) {
     Expect(outcome.desktop->summary == "alpha \xe2\x80\x94 claude",
            "the summary says which project and terminal: " + outcome.desktop->summary);
@@ -73,13 +72,17 @@ void TestAlertInAnUnfocusedWindowReachesTheDesktop() {
 
   alert.notification = false;
   alert.bell = true;
+  alert.title = {};
+  alert.body = {};
   outcome = DecideTerminalAlert(alert);
-  Expect(outcome.flag_window && !outcome.desktop.has_value(), "a bell flags the window and posts nothing");
+  Expect(outcome.desktop.has_value() && outcome.desktop->summary == "alpha \xe2\x80\x94 claude" &&
+             outcome.desktop->body == "Rang the bell",
+         "a bell posts a notification of its own, naming the project and the terminal, never the window's title");
 
   alert.alert_when_unfocused = false;
   alert.notification = true;
   outcome = DecideTerminalAlert(alert);
-  Expect(!outcome.flag_window && !outcome.desktop.has_value(), "the setting turns both off");
+  Expect(!outcome.desktop.has_value(), "the setting turns it off");
 }
 
 void TestDesktopNotificationsAreSpaced() {

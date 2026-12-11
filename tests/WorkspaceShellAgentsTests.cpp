@@ -510,8 +510,8 @@ void TestAgentAlertsAnnounceWithoutStickingABell() {
       .window_focused = false,
   });
   Expect(!outcome.mark_tab, "the needs-you mark is derived, so no bell is latched");
-  Expect(!outcome.toast.empty() && outcome.desktop.has_value() && outcome.flag_window,
-         "but it toasts, flags the window and posts to the desktop like a notification");
+  Expect(!outcome.toast.empty() && outcome.desktop.has_value(),
+         "but it toasts and posts to the desktop like a notification");
 }
 
 void TestASettledRosterRebuildsNothingAndRepaintsItsRows() {

@@ -3113,36 +3113,38 @@ void TestWorkspaceShellTerminalAlertReachesPastAnUnfocusedWindow() {
   WorkspaceShell& shell = fixture.shell;
   auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
   TerminalSessionTestAccess::Reset(session, 24, 80);
-  const auto& interaction = WorkspaceShellTestAccess::InteractionState_(shell);
+  auto& interaction = WorkspaceShellTestAccess::InteractionState_(shell);
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]9;focused\x07");
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
-  Expect(interaction.window_flags_requested == 0 && interaction.desktop_notifications_posted == 0,
-         "a focused window is not flagged");
+  Expect(interaction.desktop_notifications_posted == 0, "a focused window posts nothing");
 
   SDL_Event focus_lost{};
   focus_lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;
   Expect(shell.HandleEvent(focus_lost).handled, "focus loss is handled");
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]9;needs your input\x07");
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
-  Expect(interaction.window_flags_requested == 1, "an unfocused window is flagged");
-  Expect(interaction.desktop_notifications_posted == 1, "and the notification is posted to the desktop");
+  Expect(interaction.desktop_notifications_posted == 1, "an unfocused window posts the notification");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x07");
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
-  Expect(interaction.window_flags_requested == 2 && interaction.desktop_notifications_posted == 1,
-         "a bell flags the window and posts nothing");
+  Expect(interaction.desktop_notifications_posted == 1, "a bell inside the spacing is not posted");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]9;again at once\x07");
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
-  Expect(interaction.window_flags_requested == 3 && interaction.desktop_notifications_posted == 1,
-         "a second notification inside the spacing flags the window and is not posted");
+  Expect(interaction.desktop_notifications_posted == 1, "nor is a second notification inside it");
+
+  interaction.last_desktop_notification_ms = 0;
+  TerminalSessionTestAccess::AppendOutput(session, "\x07");
+  WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
+  Expect(interaction.desktop_notifications_posted == 2, "past the spacing a bell posts a notification of its own");
 
   Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "terminal.alert_when_unfocused", "false"),
          "the setting is registered");
+  interaction.last_desktop_notification_ms = 0;
   TerminalSessionTestAccess::AppendOutput(session, "\x07");
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
-  Expect(interaction.window_flags_requested == 3, "off, nothing leaves the window");
+  Expect(interaction.desktop_notifications_posted == 2, "off, nothing leaves the window");
 }
 
 void TestWorkspaceShellTerminalNotificationToastsFromABackgroundProject() {

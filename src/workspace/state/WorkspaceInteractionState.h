@@ -171,7 +171,6 @@ struct InteractionState {
   bool window_has_input_focus = true;
   std::uint64_t last_desktop_notification_ms = 0;
   std::uint32_t desktop_notifications_posted = 0;
-  std::uint32_t window_flags_requested = 0;
   SDL_Keymod key_modifiers = SDL_KMOD_NONE;
   bool mouse_selecting = false;
   DragTarget drag_target = DragTarget::None;
