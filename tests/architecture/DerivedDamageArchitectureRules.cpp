@@ -254,8 +254,7 @@ void CheckPaintCalleesReadNoLiveSource(RuleResult& result, const MemberIndex& in
 }
 
 namespace {
-constexpr std::array<std::string_view, 3> kElementFreeDrawingTus = {
-    "src/workspace/render/WorkspaceShellRenderTextInput.cpp",
+constexpr std::array<std::string_view, 2> kElementFreeDrawingTus = {
     "src/workspace/render/WorkspaceShellRenderCompare.cpp",
     "src/workspace/render/WorkspaceShellRenderMerge.cpp",
 };
@@ -358,8 +357,9 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
       {"src/workspace/render/WorkspaceShellRenderSettingsOverlay.cpp", "void WorkspaceShell::RenderSettingsOverlay("},
       {"src/workspace/render/NotificationToastPaint.cpp", "void PaintNotificationToasts("},
       {"src/workspace/render/HoverCardPaint.cpp", "void PaintCard("},
-      {"src/workspace/render/WorkspaceShellRenderPrompts.cpp", "void WorkspaceShell::RenderPromptSurface("},
-      {"src/workspace/render/WorkspaceShellRenderPrompts.cpp", "void WorkspaceShell::RenderDirtyPromptSurface("},
+      {"src/workspace/render/PromptDialogPaint.cpp", "void PaintPromptDialog("},
+      {"src/workspace/render/PromptDialogPaint.cpp", "void PaintDirtyPromptDialog("},
+      {"src/workspace/render/EditorBannerPaint.cpp", "void PaintEditorBanner("},
       {"src/workspace/render/WorkspaceShellRenderFrame.cpp", "void WorkspaceShell::RenderFrameBase("},
       {"src/workspace/debug/DebugToolbarSurface.cpp", "void WorkspaceShell::RenderDebugToolbar("},
       {"src/workspace/render/WorkspaceShellRenderChrome.cpp", "void WorkspaceShell::RenderWindowChrome("},

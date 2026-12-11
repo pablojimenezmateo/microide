@@ -55,10 +55,9 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
   if (overlay_vm.has_query_field) {
     DrawTextFieldFrame(renderer, theme_, overlay_field_rect(overlay_vm.query_row_y),
                        overlay_vm.current_surface == overlay_vm.query_surface);
-    DrawSingleLineTextTail(renderer, overlay.x + kOverlayInset,
+    DrawSingleLineTextTail(text_renderer_, renderer, overlay.x + kOverlayInset,
                            overlay_field_text_y(overlay_vm.query_row_y),
-                           std::max(1.0f, overlay.w - kOverlayInset * 2.0f),
-                           theme_.text_secondary, theme_.surface_background,
+                           std::max(1.0f, overlay.w - kOverlayInset * 2.0f), theme_.text_secondary,
                            overlay_vm.query_display_text);
   }
   if (!overlay_vm.summary_line.empty()) {
@@ -140,9 +139,8 @@ void WorkspaceShell::RenderFindWidget(SDL_Renderer* renderer, const OverlayFindW
     }
     DrawTextFieldFrame(renderer, theme_, field, focused);
     const float text_y = field.y + std::floor((field.h - text_renderer_.LineHeight()) * 0.5f);
-    DrawSingleLineTextTail(renderer, field.x + 6.0f, text_y, std::max(1.0f, field.w - 12.0f),
-                           focused ? theme_.text_primary : theme_.text_secondary,
-                           theme_.surface_background, text);
+    DrawSingleLineTextTail(text_renderer_, renderer, field.x + 6.0f, text_y, std::max(1.0f, field.w - 12.0f),
+                           focused ? theme_.text_primary : theme_.text_secondary, text);
   };
 
   enum class Icon { Prev, Next, Close };

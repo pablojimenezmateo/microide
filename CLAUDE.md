@@ -136,7 +136,7 @@ lint needs fixtures both ways and a loud missing-target guard (`RequireRuleTarge
 Shell and coordinators
 - Coordinator constructors take service interfaces, never `WorkspaceShell&`/`*`. `CheckCoordinatorShellConstructors`
 - No `friend` in `src/workspace/*` except the `*TestAccess` backdoor. `CheckWorkspaceFriends`
-- The shell is a thin orchestrator: `WorkspaceShell.h` <= 400 and `WorkspaceShell.cpp` <= 600 code lines, `WorkspaceShellMembers.inc` under a cap that ratchets DOWN (read it from the test, never from memory), companion TUs capped at 47. New behavior lands on a service. `CheckShellFileSize`, `CheckWorkspaceShellCompanionTuCount`
+- The shell is a thin orchestrator: `WorkspaceShell.h` <= 400 and `WorkspaceShell.cpp` <= 600 code lines, `WorkspaceShellMembers.inc` under a cap that ratchets DOWN (read it from the test, never from memory), companion TUs capped at 46. New behavior lands on a service. `CheckShellFileSize`, `CheckWorkspaceShellCompanionTuCount`
 - `Make*Service()`/`Make*Coordinator()` results are bound by reference and never captured by value into a lambda. `CheckShellGlueIsBoundByReference`, `CheckFactoryResultsAreNotCapturedByValue`
 - No `platform::RunSubprocess` and no synchronous subprocess wait in workspace code; dispatch through `ProjectBackgroundExecutor`. `CheckNoSynchronousSubprocessInWorkspace`, `CheckNoSynchronousSubprocessWaitInWorkspace`
 - `project::` git entry points called from `src/workspace` outside the git worker units are counted against a cap that ratchets DOWN; a diff reads git through `git/CompareTabLoad` on the reader thread. `CheckWorkspaceGitCallsRatchetDown`

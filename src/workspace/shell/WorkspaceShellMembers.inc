@@ -1092,10 +1092,6 @@
   void TogglePluginEnabled(std::string_view plugin_id);
   void EnsureSettingsSelectionVisible();
   void ScrollSettingsOverlayRows(int delta);
-  void RenderPromptSurface(
-      SDL_Renderer* renderer,
-      const WorkspaceLayout& layout) const;
-  void RenderDirtyPromptSurface(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
   void LayOutTextInputMarks(const std::optional<TextInputVisual>& visual, CardPaint& marks) const;
   void LayOutTextInputCaret(const std::optional<TextInputVisual>& visual, CardPaint& caret) const;
   std::optional<TextInputVisual> BuildActiveTextInputVisual(
@@ -1124,13 +1120,6 @@
                                                             float y);
   bool HandleSingleLineInputMouseDown(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleSingleLineInputDrag(const SDL_Event& event, const WorkspaceLayout& layout);
-  void DrawSingleLineTextTail(SDL_Renderer* renderer,
-                              float x,
-                              float y,
-                              float available_width,
-                              SDL_Color foreground,
-                              SDL_Color background,
-                              std::string_view text) const;
   void UpdateTextInputArea(SDL_Renderer* renderer,
                            SDL_Window* render_window,
                            const std::optional<TextInputVisual>& visual) const;

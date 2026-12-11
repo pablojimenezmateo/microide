@@ -10,6 +10,7 @@
 #include "workspace/StatusTone.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceUiText.h"
+#include "workspace/render/SingleLineViewMetrics.h"
 #include "workspace/render/TabStripAnimation.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -230,6 +231,18 @@ inline void DrawSelectableRowBackground(SDL_Renderer* renderer,
   if (emphasized && accent_strip) {
     const SDL_Color strip = accent_color.a == 0 ? theme.accent : accent_color;
     FillRect(renderer, SDL_FRect{rect.x, rect.y, 2.0f, rect.h}, strip);
+  }
+}
+
+inline void DrawSingleLineTextTail(const render::TextRenderer& text_renderer, SDL_Renderer* renderer, float x,
+                                   float y, float available_width, SDL_Color foreground, std::string_view text) {
+  if (available_width <= 0.0f || text.empty()) {
+    return;
+  }
+  const std::size_t start = FittingTailStart(
+      text, available_width, [&text_renderer](std::string_view tail) { return text_renderer.MeasureWidth(tail); });
+  if (start < text.size()) {
+    text_renderer.DrawString(renderer, x, y, foreground, text.substr(start));
   }
 }
 

@@ -727,7 +727,8 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/WorkspaceShellRenderOverlay.cpp
   src/workspace/render/WorkspaceShellRenderBottomPanel.cpp
   src/workspace/render/WorkspaceShellRenderMenus.cpp
-  src/workspace/render/WorkspaceShellRenderPrompts.cpp
+  src/workspace/render/PromptDialogPaint.cpp
+  src/workspace/render/EditorBannerPaint.cpp
   src/workspace/render/WorkspaceShellRenderChrome.cpp
   src/workspace/render/WorkspaceShellRenderStatusBar.cpp
   src/workspace/render/NotificationToastPaint.cpp

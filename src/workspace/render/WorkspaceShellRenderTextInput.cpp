@@ -55,24 +55,6 @@ bool UsesSharedSingleLineCaret(TextInputSurface surface) {
 
 using namespace detail;
 
-void WorkspaceShell::DrawSingleLineTextTail(SDL_Renderer* renderer,
-                                            float x,
-                                            float y,
-                                            float available_width,
-                                            SDL_Color foreground,
-                                            SDL_Color background,
-                                            std::string_view text) const {
-  (void) background;
-  if (available_width <= 0.0f || text.empty()) {
-    return;
-  }
-  const std::size_t start = FittingTailStart(
-      text, available_width, [this](std::string_view tail) { return text_renderer_.MeasureWidth(tail); });
-  if (start < text.size()) {
-    text_renderer_.DrawString(renderer, x, y, foreground, text.substr(start));
-  }
-}
-
 WorkspaceShell::SingleLineViewMetrics WorkspaceShell::ComputeSingleLineViewMetrics(
     const editor::SingleLineEditor& state,
     std::string_view prefix,

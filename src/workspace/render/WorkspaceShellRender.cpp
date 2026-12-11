@@ -1,5 +1,6 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/render/NotificationToastPaint.h"
+#include "workspace/render/PromptDialogPaint.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include <SDL3/SDL.h>
@@ -125,10 +126,10 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
 
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::TextInputAndNotifications");
-    RenderPromptSurface(renderer, layout);
+    PaintPromptDialog(renderer, layout.full, frame_state_.prompt_dialog, theme_, text_renderer_);
     PaintCard(renderer, frame_state_.text_input_marks, frame_state_.text_input_marks.rect, theme_, text_renderer_);
     PaintCard(renderer, frame_state_.text_input_caret, frame_state_.text_input_caret.rect, theme_, text_renderer_);
-    RenderDirtyPromptSurface(renderer, layout);
+    PaintDirtyPromptDialog(renderer, layout.full, frame_state_.dirty_prompt_dialog, theme_, text_renderer_);
     PaintNotificationToasts(renderer, frame_state_, theme_, text_renderer_);
   }
 

@@ -16,6 +16,7 @@
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CompareRowUnits.h"
 #include "workspace/render/CompareReviewControls.h"
+#include "workspace/render/EditorBannerPaint.h"
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/MenuPopupPaint.h"
@@ -3089,30 +3090,7 @@ void WorkspaceShell::PaintEditorAreaChrome(SDL_Renderer* renderer, const Workspa
     DrawFilledRect(renderer, divider.rect, divider.lit ? theme_.accent : theme_.border);
   }
 
-  if (const PreparedFrameState::EditorAreaChromePaint::Banner& banner = area.banner; banner.shown) {
-    const SDL_FRect& strip = banner.strip;
-    const render::PaintElement element(renderer, strip, "editor-banner");
-    const ToneColors tone = ToneOn(theme_, banner.tone, theme_.chrome_background, theme_.text_secondary);
-    DrawFilledRect(renderer, strip, tone.background);
-    DrawFilledRect(renderer,
-                   MakeRect(strip.x, strip.y + strip.h - kWorkspaceDividerThickness, strip.w,
-                            kWorkspaceDividerThickness),
-                   theme_.border);
-
-    const EditorBannerButtonLayout& buttons = banner.buttons;
-    const float message_right = buttons.controls_left();
-    const SDL_FRect message_rect = MakeRect(strip.x + ui::kGapL, strip.y,
-                                            std::max(0.0f, message_right - strip.x - 2.0f * ui::kGapL), strip.h);
-    DrawVCenteredTextOn(text_renderer_, renderer, message_rect, 0.0f, theme_.text_primary, tone.background,
-                        TruncateLabelView(banner.message, message_rect.w));
-
-    for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
-      DrawTextAction(text_renderer_, renderer, theme_, buttons.rects[i], buttons.buttons[i].label,
-                     TextActionState{.hovered = banner.hovered[i]});
-    }
-    DrawHoverableCloseGlyph(renderer, buttons.dismiss, banner.dismiss_hovered, theme_.text_secondary,
-                            theme_.text_primary);
-  }
+  PaintEditorBanner(renderer, area.banner, theme_, text_renderer_);
 
   if (area.focus_ring) {
     DrawSurfaceFocusRing(renderer, layout.editor_surface);

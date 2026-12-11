@@ -1,13 +1,13 @@
-diff --git a/src/workspace/render/WorkspaceShellRenderPrompts.cpp b/src/workspace/render/WorkspaceShellRenderPrompts.cpp
-index d3481d61e..c9ed414db 100644
---- a/src/workspace/render/WorkspaceShellRenderPrompts.cpp
-+++ b/src/workspace/render/WorkspaceShellRenderPrompts.cpp
-@@ -83,7 +83,7 @@ void WorkspaceShell::RenderDirtyPromptSurface(SDL_Renderer* renderer,
+diff --git a/src/workspace/render/PromptDialogPaint.cpp b/src/workspace/render/PromptDialogPaint.cpp
+--- a/src/workspace/render/PromptDialogPaint.cpp
++++ b/src/workspace/render/PromptDialogPaint.cpp
+@@ -93,8 +93,7 @@
        message_rect.y + static_cast<float>(std::max<std::size_t>(1, message_lines)) * line_height + 4.0f;
-   DrawTextOn(text_renderer_, renderer, message_rect.x, hint_y, theme_.text_muted,
-              theme_.overlay_background,
--             TruncateLabelView("Enter confirm · Left/Right choose · Esc cancel", message_rect.w));
+   DrawTextOn(text_renderer, renderer, message_rect.x, hint_y, theme.text_muted,
+              theme.overlay_background,
+-             text_renderer.TruncateToWidthEphemeralView("Enter confirm · Left/Right choose · Esc cancel",
+-                                                        message_rect.w));
 +             std::string_view("Enter confirm · Left/Right choose · Esc cancel"));
  
    for (std::size_t i = 0; i < std::min(buttons.size(), dirty.button_count); ++i) {
-     DrawButtonCentered(text_renderer_, renderer, theme_, buttons[i], dirty.labels[i],
+     DrawButtonCentered(text_renderer, renderer, theme, buttons[i], dirty.labels[i],
