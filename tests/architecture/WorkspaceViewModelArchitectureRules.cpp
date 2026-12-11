@@ -318,9 +318,22 @@ RuleResult CheckEditorViewModelStickyAndOccurrenceAreSpans(const std::filesystem
   return result;
 }
 
+namespace {
+
+constexpr std::string_view kDoubleSpacedPipe = "  |  ";
+constexpr std::array<std::string_view, 2> kRetiredJoiners = {" | ", " -> "};
+
+bool JoinsOnARetiredSeparator(std::string_view literal) {
+  return std::ranges::any_of(kRetiredJoiners, [literal](std::string_view joiner) {
+    return literal.starts_with(joiner) || literal.ends_with(joiner);
+  });
+}
+
+}
+
 RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& repo_root) {
   RuleResult result;
-  result.label = "key-hint lists use the shared separator";
+  result.label = "user-visible text joins on the shared separators";
   result.hard_fail = true;
 
   const std::filesystem::path shared = repo_root / "src/workspace/WorkspaceUiText.h";
@@ -336,17 +349,35 @@ RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& r
     return result;
   }
 
-  constexpr std::string_view kPipeSeparator = "  |  ";
-  const auto scan_composed_pipe_literals = [&](const std::filesystem::path& path,
-                                               const std::string& text) {
+  const std::string workspace_text = "src/workspace/";
+  const std::string protocol_text = "src/workspace/control/";
+  if (!RequireRuleTarget(result, repo_root / workspace_text) ||
+      !RequireRuleTarget(result, repo_root / protocol_text)) {
+    return result;
+  }
+
+  const auto scan_separator_literals = [&](const std::filesystem::path& path, const std::string& text) {
+    const std::string relative = path.lexically_relative(repo_root).generic_string();
+    const bool user_visible_workspace_text =
+        relative.starts_with(workspace_text) && !relative.starts_with(protocol_text);
     ForEachStringLiteral(text, [&](std::string_view literal, std::size_t literal_start) {
-      if (literal != kPipeSeparator && literal.find(kPipeSeparator) != std::string_view::npos) {
+      const bool composed_pipe = literal != kDoubleSpacedPipe && literal.find(kDoubleSpacedPipe) != std::string_view::npos;
+      if (composed_pipe) {
         result.violations.push_back(Violation{
             .path = path,
             .line = LineNumberAt(text, literal_start),
             .message = "this literal joins fields on \"  |  \" inline — a composed "
-                       "key-hint line uses kFactSeparator (\" · \"); write the separator "
-                       "as a bare literal if these really are unrelated fields",
+                       "key-hint line uses kFactSeparator (\" · \")",
+        });
+        return;
+      }
+      if (user_visible_workspace_text && (literal == kDoubleSpacedPipe || JoinsOnARetiredSeparator(literal))) {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = LineNumberAt(text, literal_start),
+            .message = "this literal joins workspace text on a pipe or an ASCII arrow — use kFactSeparator "
+                       "(\" · \") between facts, kHierarchySeparator (\" › \") between levels and "
+                       "kDirectionArrow (\" → \") from one side to the other (WorkspaceUiText.h)",
         });
       }
     });
@@ -378,7 +409,7 @@ RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& r
                      "WorkspaceUiText.h so every key-hint list joins on the same separator",
       });
     }
-    scan_composed_pipe_literals(entry.path(), text);
+    scan_separator_literals(entry.path(), text);
   }
   return result;
 }

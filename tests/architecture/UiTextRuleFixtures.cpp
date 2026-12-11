@@ -197,40 +197,65 @@ void RunHintSeparatorRuleFixtures() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path();
   std::filesystem::create_directories(root / "src/workspace/git");
+  std::filesystem::create_directories(root / "src/workspace/control");
+  std::filesystem::create_directories(root / "src/editor");
 
   WriteFile(root / "src/workspace/WorkspaceUiText.h",
             "inline constexpr std::string_view kFactSeparator = \" \\u00b7 \";\n"
             "void AppendHintSegment(std::string& line, std::string_view s);\n");
 
   const std::filesystem::path probe = root / "src/workspace/git/GitSidebarCommandCenter.cpp";
+  const auto flags = [&](const std::filesystem::path& path, const std::string& source) {
+    WriteFile(path, source);
+    const RuleResult result = CheckHintSegmentsUseTheSharedSeparator(root);
+    std::filesystem::remove(path);
+    return !result.violations.empty();
+  };
+  const auto passes = [&](const std::filesystem::path& path, const std::string& source) {
+    WriteFile(path, source);
+    const RuleResult result = CheckHintSegmentsUseTheSharedSeparator(root);
+    std::filesystem::remove(path);
+    return result.violations.empty() && result.missing_targets.empty();
+  };
 
-  WriteFile(probe, "void AppendHintSegment(std::string& l, std::string_view s) {}\n");
-  Expect(!CheckHintSegmentsUseTheSharedSeparator(root).violations.empty(),
+  Expect(flags(probe, "void AppendHintSegment(std::string& l, std::string_view s) {}\n"),
          "the hint rule must still flag a redefined AppendHintSegment");
-
-  WriteFile(probe, "const char* k = \"Enter default  |  r refresh\";\n");
-  Expect(!CheckHintSegmentsUseTheSharedSeparator(root).violations.empty(),
+  Expect(flags(probe, "const char* k = \"Enter default  |  r refresh\";\n"),
          "the hint rule must flag a key-hint separator typed inline into a literal");
+  Expect(passes(probe, "const char* k = \"Enter default \\u00b7 r refresh\";\n"),
+         "the hint rule must pass a composed line that uses the shared separator");
+  Expect(passes(probe, "// was \"Enter default  |  r refresh\" until 2026-09-19\nint k = 0;\n"),
+         "the hint rule must not flag a comment that quotes the old separator");
 
-  WriteFile(probe, "std::string F(std::string a, std::string b){ return a + \"  |  \" + b; }\n");
+  Expect(flags(probe, "void F(std::string& label) { label += \" | \"; }\n"),
+         "the separator rule must flag a pipe joiner in workspace text");
+  Expect(flags(probe, "std::string F(std::string a, std::string b){ return a + \"  |  \" + b; }\n"),
+         "the separator rule must flag a double-spaced pipe joiner in workspace text");
+  Expect(flags(probe, "void F(std::string& label) { label += \" -> \"; }\n"),
+         "the separator rule must flag an ASCII arrow joiner in workspace text");
+  Expect(flags(probe, "void F(std::string& label) { label += \" | remaining \"; }\n") &&
+             flags(probe, "void F(std::string& label) { label += \"files -> \"; }\n"),
+         "the separator rule must flag a literal that opens or closes with a retired joiner");
+  Expect(passes(probe, "void F(std::string& label) { label += kFactSeparator; label += kDirectionArrow; }\n"),
+         "the separator rule must pass text joined with the shared constants");
+  Expect(passes(probe, "const char* k = \"usage: tool (a | b) [--x]\";\nconst char* m = \"cache-hit -> popup\";\n"
+                       "const char* d = \"| \";\nbool F(int a, int b) { return a | b; }\n"),
+         "the separator rule must pass a pipe or an arrow that is not a joiner");
+  Expect(passes(root / "src/workspace/control/ControlProtocol.cpp",
+                "void F(std::string& text) { text += \" | \"; text += \" -> \"; }\n"),
+         "the separator rule must exempt protocol text under control/");
+  Expect(passes(root / "src/editor/Probe.cpp", "std::string F(std::string a){ return a + \" | \" + a + \"  |  \"; }\n"),
+         "the separator rule's joiner half must stay inside src/workspace");
+
+  std::filesystem::remove_all(root / "src/workspace/control");
   {
-    const RuleResult bare = CheckHintSegmentsUseTheSharedSeparator(root);
-    Expect(bare.violations.empty() && bare.missing_targets.empty(),
-           "the hint rule must pass a bare separator literal joined at runtime");
+    const RuleResult moved = CheckHintSegmentsUseTheSharedSeparator(root);
+    Expect(!moved.missing_targets.empty(), "the separator rule must report a missing control/ directory");
   }
-
-  WriteFile(probe, "const char* k = \"Enter default \\u00b7 r refresh\";\n");
+  std::filesystem::remove(root / "src/workspace/WorkspaceUiText.h");
   {
-    const RuleResult fixed = CheckHintSegmentsUseTheSharedSeparator(root);
-    Expect(fixed.violations.empty() && fixed.missing_targets.empty(),
-           "the hint rule must pass a composed line that uses the shared separator");
-  }
-
-  WriteFile(probe, "// was \"Enter default  |  r refresh\" until 2026-09-19\nint k = 0;\n");
-  {
-    const RuleResult commented = CheckHintSegmentsUseTheSharedSeparator(root);
-    Expect(commented.violations.empty() && commented.missing_targets.empty(),
-           "the hint rule must not flag a comment that quotes the old separator");
+    const RuleResult moved = CheckHintSegmentsUseTheSharedSeparator(root);
+    Expect(!moved.missing_targets.empty(), "the separator rule must report a missing WorkspaceUiText.h");
   }
 }
 
