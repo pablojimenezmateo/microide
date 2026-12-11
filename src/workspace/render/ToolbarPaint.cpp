@@ -103,9 +103,19 @@ void PaintToolbarButton(SDL_Renderer* renderer,
   }
   const render::PaintElement element(renderer, button.rect, "toolbar-button");
   if (!PaintsAsGlyph(button)) {
-    DrawButtonCentered(text_renderer, renderer, theme, button.rect, button.label,
-                       button.kind == ToolbarItemKind::Primary ? ButtonTone::Accent : ButtonTone::Neutral,
-                       ButtonVisualState{.enabled = button.enabled, .hovered = button.hovered, .active = button.active});
+    const TextActionState state{.enabled = button.enabled, .hovered = button.hovered, .on = button.active};
+    switch (button.kind) {
+      case ToolbarItemKind::Primary:
+        DrawPrimaryAction(text_renderer, renderer, theme, button.rect, button.label, state);
+        break;
+      case ToolbarItemKind::Toggle:
+        DrawTextToggle(text_renderer, renderer, theme, button.rect, button.label, state);
+        break;
+      case ToolbarItemKind::Text:
+      case ToolbarItemKind::Glyph:
+        DrawTextAction(text_renderer, renderer, theme, button.rect, button.label, state);
+        break;
+    }
     return;
   }
   if (button.hovered || button.active) {

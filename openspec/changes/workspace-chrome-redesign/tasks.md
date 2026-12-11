@@ -73,7 +73,7 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
   - every other typed mark the rule finds is replaced.
 
   Add the rule that rejects the mark characters listed in D12 in `src/workspace` string literals, exempting `control/` protocol text, the window title, tests and fixtures. Verify with paint tests for the two fixes, fixtures both ways, and the missing-target guard.
-- [ ] 4A.7 Two text action styles:
+- [x] 4A.7 Two text action styles:
   - add the plain text action paint and the neutral-fill toggle to the `ToolbarLayout` paint;
   - convert the banner strip's actions and the Files and Changes headers to them (Commit stays the one filled button);
   - add the rule that counts bordered-button call sites, with today's count after this task as the cap.

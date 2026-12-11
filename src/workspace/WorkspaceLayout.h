@@ -333,7 +333,6 @@ struct EditorBannerButton {
   EditorBannerAction action = EditorBannerAction::Keep;
   std::string_view label;
   float width = 0.0f;
-  bool destructive = false;
 };
 inline constexpr std::size_t kMaxEditorBannerButtons = 4;
 struct EditorBannerButtonLayout {

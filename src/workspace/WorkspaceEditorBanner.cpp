@@ -12,14 +12,14 @@ std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Ki
   static constexpr EditorBannerButton kExternalChange[] = {
       {EditorBannerAction::Compare, "Compare", 72.0f},
       {EditorBannerAction::Reload, "Reload", 64.0f},
-      {EditorBannerAction::Overwrite, "Overwrite", 78.0f, true},
+      {EditorBannerAction::Overwrite, "Overwrite", 78.0f},
       {EditorBannerAction::Keep, "Keep", 54.0f},
   };
   static constexpr EditorBannerButton kOpenFailed[] = {
       {EditorBannerAction::Retry, "Retry", 58.0f},
   };
   static constexpr EditorBannerButton kReadOnly[] = {
-      {EditorBannerAction::OverwriteReadOnly, "Overwrite", 78.0f, true},
+      {EditorBannerAction::OverwriteReadOnly, "Overwrite", 78.0f},
       {EditorBannerAction::SaveAs, "Save As…", 78.0f},
       {EditorBannerAction::Keep, "Keep", 54.0f},
   };

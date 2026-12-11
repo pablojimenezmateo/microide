@@ -128,6 +128,21 @@ inline ButtonColors ResolveButtonColors(const render::Theme& theme,
   };
 }
 
+inline void DrawActionLabel(const render::TextRenderer& text_renderer,
+                            SDL_Renderer* renderer,
+                            const SDL_FRect& rect,
+                            SDL_Color ink,
+                            std::string_view label) {
+  const float line_height = text_renderer.LineHeight();
+  if (rect.h + render::kSnapEdgeNoise < line_height) {
+    return;
+  }
+  const std::string_view fitted = text_renderer.TruncateToWidthEphemeralView(label, rect.w);
+  const float x = rect.x + std::floor(std::max(0.0f, rect.w - text_renderer.MeasureWidth(fitted)) * 0.5f);
+  const float y = rect.y + std::floor(std::max(0.0f, rect.h - line_height) * 0.5f);
+  text_renderer.DrawString(renderer, x, y, ink, fitted);
+}
+
 inline void DrawButtonCentered(const render::TextRenderer& text_renderer,
                                SDL_Renderer* renderer,
                                const render::Theme& theme,
@@ -141,15 +156,66 @@ inline void DrawButtonCentered(const render::TextRenderer& text_renderer,
   const ButtonColors colors = ResolveButtonColors(theme, tone, state);
   FillRect(renderer, rect, colors.fill);
   OutlineRect(renderer, rect, colors.border);
-  const float line_height = text_renderer.LineHeight();
-  if (rect.h + render::kSnapEdgeNoise < line_height) {
+  DrawActionLabel(text_renderer, renderer, rect, colors.text, label);
+}
+
+struct TextActionState {
+  bool enabled = true;
+  bool hovered = false;
+  bool on = false;
+};
+
+inline void DrawPrimaryAction(const render::TextRenderer& text_renderer,
+                              SDL_Renderer* renderer,
+                              const render::Theme& theme,
+                              const SDL_FRect& rect,
+                              std::string_view label,
+                              const TextActionState& state) {
+  if (rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
-  const std::string_view fitted = text_renderer.TruncateToWidthEphemeralView(label, rect.w);
-  const float text_width = text_renderer.MeasureWidth(fitted);
-  const float x = rect.x + std::floor(std::max(0.0f, rect.w - text_width) * 0.5f);
-  const float y = rect.y + std::floor(std::max(0.0f, rect.h - line_height) * 0.5f);
-  text_renderer.DrawString(renderer, x, y, colors.text, fitted);
+  FillRect(renderer, rect,
+           !state.enabled  ? theme.surface_raised
+           : state.hovered ? render::BlendColors(theme.accent, theme.text_primary, 0.18f)
+                           : theme.accent);
+  DrawActionLabel(text_renderer, renderer, rect, state.enabled ? theme.chrome_background : theme.text_muted, label);
+}
+
+inline void FillUnboxedAction(SDL_Renderer* renderer, const render::Theme& theme, const SDL_FRect& rect,
+                              const TextActionState& state) {
+  if (state.enabled && (state.hovered || state.on)) {
+    FillRect(renderer, rect, theme.row_highlight);
+  }
+}
+
+inline void DrawTextAction(const render::TextRenderer& text_renderer,
+                           SDL_Renderer* renderer,
+                           const render::Theme& theme,
+                           const SDL_FRect& rect,
+                           std::string_view label,
+                           const TextActionState& state) {
+  if (rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  FillUnboxedAction(renderer, theme, rect, state);
+  DrawActionLabel(text_renderer, renderer, rect, state.enabled ? theme.accent : theme.text_disabled, label);
+}
+
+inline void DrawTextToggle(const render::TextRenderer& text_renderer,
+                           SDL_Renderer* renderer,
+                           const render::Theme& theme,
+                           const SDL_FRect& rect,
+                           std::string_view label,
+                           const TextActionState& state) {
+  if (rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  FillUnboxedAction(renderer, theme, rect, state);
+  DrawActionLabel(text_renderer, renderer, rect,
+                  !state.enabled                  ? theme.text_disabled
+                  : (state.on || state.hovered) ? theme.text_primary
+                                                : theme.text_secondary,
+                  label);
 }
 
 inline void DrawSelectableRowBackground(SDL_Renderer* renderer,

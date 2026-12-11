@@ -93,11 +93,9 @@ using SidebarRowStatus = plugin::PluginHost::SidebarItem::Status;
 using SidebarRowMeter = plugin::PluginHost::SidebarItem::Meter;
 
 enum class GitPanelInk : std::uint8_t { Muted, Secondary, Primary, Error };
-enum class GitPanelTone : std::uint8_t { Neutral, Accent, Destructive };
 struct GitPanelButtonPaint {
   SDL_FRect rect{};
   std::string_view label;
-  GitPanelTone tone = GitPanelTone::Neutral;
   bool enabled = true;
   bool hovered = false;
 };
@@ -796,14 +794,13 @@ struct PreparedFrameState {
     bool visible = false;
     std::shared_ptr<const GitSidebarPresentation> presentation;
     GitBranchChipPaint branch_chip;
-    std::vector<GitPanelButtonPaint> buttons;
+    GitPanelButtonPaint commit;
     std::vector<GitPanelTextPaint> lines;
     GitPanelFieldPaint subject;
     GitPanelFieldPaint body;
     std::string subject_text;
     SDL_FRect caret{};
     bool caret_on = false;
-    SDL_FRect commit_button{};
     int body_visible_rows = 0;
     ScrollableListLayout list;
     std::vector<GitPanelRowPaint> rows;
@@ -876,7 +873,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::EditorAreaChromePai
   }
   key.Add(strip).Add(std::string_view(message)).Add(tone).Add(buttons.buttons.size()).Add(buttons.dismiss).Add(dismiss_hovered);
   for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
-    key.Add(buttons.rects[i]).Add(buttons.buttons[i].label).Add(buttons.buttons[i].destructive).Add(hovered[i]);
+    key.Add(buttons.rects[i]).Add(buttons.buttons[i].label).Add(hovered[i]);
   }
   return key.value();
 }
@@ -1026,11 +1023,10 @@ inline std::uint64_t FingerprintOf(const GitBranchChipPaint& chip, std::uint64_t
 }
 
 inline std::uint64_t FingerprintOf(const GitPanelButtonPaint& button, std::uint64_t style) {
-  const auto& [rect, label, tone, enabled, hovered] = button;
+  const auto& [rect, label, enabled, hovered] = button;
   return PaintFingerprint()
       .Add(rect)
       .Add(label)
-      .Add(tone)
       .Add(enabled)
       .Add(hovered)
       .Add(style)

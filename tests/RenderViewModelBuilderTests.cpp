@@ -2062,8 +2062,8 @@ void TestAGitPanelLaysOutNothingBelowItsSidebar() {
                                      " lies below the " + std::to_string(bottom) +
                                      " px sidebar's bottom, where it can only paint outside the sidebar");
   }
-  for (const workspace::GitPanelButtonPaint& button : frame.git_panel.buttons) {
-    Expect(button.rect.y < bottom, "a git panel button at y=" + std::to_string(button.rect.y) + " lies below the sidebar");
+  for (const SDL_FRect& control : {frame.git_panel.branch_chip.rect, frame.git_panel.commit.rect}) {
+    Expect(control.y < bottom, "a git panel control at y=" + std::to_string(control.y) + " lies below the sidebar");
   }
 }
 
@@ -2082,6 +2082,10 @@ void TestTheBranchChipDrawsItsCountsBesideArrowGlyphs() {
     std::vector<std::string> texts;
     int arrow_strokes = 0;
     bool typed_arrow = false;
+    bool chip_boxed = false;
+    bool chip_filled = false;
+    bool commit_boxed = false;
+    bool commit_filled = false;
   };
   const auto paint = [&](int behind, int ahead) {
     auto presentation = std::make_shared<workspace::GitSidebarPresentation>();
@@ -2108,7 +2112,16 @@ void TestTheBranchChipDrawsItsCountsBesideArrowGlyphs() {
       workspace::PaintGitPanel(canvas.renderer(), frame, theme, text);
     }
     const SDL_FRect& chip = painted.chip;
+    const SDL_FRect& commit = frame.git_panel.commit.rect;
+    const auto covers = [](const render::RecordedDraw& draw, const SDL_FRect& rect) {
+      return draw.extent.x == rect.x && draw.extent.y == rect.y && draw.extent.w == rect.w &&
+             draw.extent.h == rect.h;
+    };
     for (const render::RecordedDraw& draw : draws) {
+      painted.chip_boxed = painted.chip_boxed || (draw.what.starts_with("outline at ") && covers(draw, chip));
+      painted.chip_filled = painted.chip_filled || (draw.what.starts_with("fill at ") && covers(draw, chip));
+      painted.commit_boxed = painted.commit_boxed || (draw.what.starts_with("outline at ") && covers(draw, commit));
+      painted.commit_filled = painted.commit_filled || (draw.what.starts_with("fill at ") && covers(draw, commit));
       const bool inside = draw.extent.x >= chip.x && draw.extent.x + draw.extent.w <= chip.x + chip.w &&
                           draw.extent.y >= chip.y && draw.extent.y + draw.extent.h <= chip.y + chip.h;
       if (!inside) {
@@ -2137,6 +2150,10 @@ void TestTheBranchChipDrawsItsCountsBesideArrowGlyphs() {
   Expect(diverged.arrow_strokes == 4, "each count has an arrow glyph of two strokes beside it, drew " +
                                           std::to_string(diverged.arrow_strokes) + " strokes");
   Expect(!diverged.typed_arrow, "no arrow character is drawn as text");
+  Expect(!diverged.chip_boxed && !diverged.chip_filled,
+         "the branch chip is a plain text action: no border, and no fill until the pointer is on it");
+  Expect(diverged.commit_filled && !diverged.commit_boxed,
+         "Commit is the header's one filled button, and it has no border either");
 
   const Painted level = paint(0, 0);
   Expect(has(level, "main") && level.texts.size() == 1 && level.arrow_strokes == 0,

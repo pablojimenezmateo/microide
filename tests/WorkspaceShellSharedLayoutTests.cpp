@@ -1863,6 +1863,14 @@ void TestToneColorsComeFromThemeRoles() {
              "primary text stays readable on the tint: " + which + ", contrast " +
                  std::to_string(microide::render::Contrast(theme.text_primary, colors.background)));
     }
+    for (const SDL_Color under : {theme.chrome_background, theme.surface_background,
+                                  ToneOn(theme, StatusTone::Warning, surface, untoned).background}) {
+      Expect(microide::render::Contrast(theme.accent, under) >= 3.0f,
+             "a plain text action's ink reads on every surface it sits on" + in + ", contrast " +
+                 std::to_string(microide::render::Contrast(theme.accent, under)));
+    }
+    Expect(microide::render::Contrast(theme.chrome_background, theme.accent) >= 3.0f,
+           "the filled primary's label reads on its fill" + in);
     const ToneColors plain = ToneOn(theme, StatusTone::Default, surface, untoned);
     Expect(same(plain.foreground, untoned) && same(plain.background, surface),
            "no tone leaves the caller's colour on the bare surface" + in);
@@ -1966,7 +1974,7 @@ void TestFindWidgetStaysInsideAShortOrNarrowArea() {
 }
 
 void TestEditorBannerKeepsInsideTheEditorArea() {
-  static constexpr workspace::EditorBannerButton kButtons[] = {{workspace::EditorBannerAction::Keep, "Keep", 54.0f, false}};
+  static constexpr workspace::EditorBannerButton kButtons[] = {{workspace::EditorBannerAction::Keep, "Keep", 54.0f}};
   const SDL_FRect roomy{100.0f, 60.0f, 800.0f, 400.0f};
   const SDL_FRect strip = workspace::ComputeEditorBannerStripRect(roomy);
   const workspace::EditorBannerButtonLayout fits = workspace::ComputeEditorBannerButtonRects(strip, kButtons);
@@ -1983,9 +1991,9 @@ void TestEditorBannerKeepsInsideTheEditorArea() {
 
 void TestEditorBannerButtonsStayInsideANarrowStrip() {
   static constexpr workspace::EditorBannerButton kButtons[] = {
-      {workspace::EditorBannerAction::Keep, "Reload", 64.0f, false},
-      {workspace::EditorBannerAction::Keep, "Compare", 72.0f, false},
-      {workspace::EditorBannerAction::Keep, "Overwrite", 78.0f, false}};
+      {workspace::EditorBannerAction::Keep, "Reload", 64.0f},
+      {workspace::EditorBannerAction::Keep, "Compare", 72.0f},
+      {workspace::EditorBannerAction::Keep, "Overwrite", 78.0f}};
   const SDL_FRect strip{280.0f, 88.0f, 150.0f, 26.0f};
   const workspace::EditorBannerButtonLayout layout = workspace::ComputeEditorBannerButtonRects(strip, kButtons);
   Expect(!layout.buttons.empty() && layout.buttons.size() < 3, "a narrow strip keeps only the buttons that fit");
@@ -2030,7 +2038,7 @@ void TestFindWidgetStaysInsideAShortPane() {
 
 void TestEditorBannerDismissStaysInsideASliverStrip() {
   static constexpr workspace::EditorBannerButton kButtons[] = {
-      {workspace::EditorBannerAction::Keep, "Reload", 64.0f, false}};
+      {workspace::EditorBannerAction::Keep, "Reload", 64.0f}};
   for (float width = 1.0f; width <= 60.0f; width += 1.0f) {
     const SDL_FRect strip{377.0f, 88.0f, width, 26.0f};
     const workspace::EditorBannerButtonLayout layout = workspace::ComputeEditorBannerButtonRects(strip, kButtons);

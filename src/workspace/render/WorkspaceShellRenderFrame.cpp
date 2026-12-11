@@ -2420,7 +2420,7 @@ void WorkspaceShell::PrepareGitPanelSurface(FramePrepPass& pass) {
     const PreparedFrameState::GitPanelPaint& head = frame_state_.git_panel;
     workflow.subject_field_rect = head.subject.frame;
     workflow.body_field_rect = head.body.frame;
-    workflow.commit_button_rect = head.commit_button;
+    workflow.commit_button_rect = head.commit.rect;
     workflow.caret_rect = head.caret;
     workflow.body_visible_rows = head.body_visible_rows;
   }
@@ -3106,18 +3106,9 @@ void WorkspaceShell::PaintEditorAreaChrome(SDL_Renderer* renderer, const Workspa
     DrawVCenteredTextOn(text_renderer_, renderer, message_rect, 0.0f, theme_.text_primary, tone.background,
                         TruncateLabelView(banner.message, message_rect.w));
 
-    const auto draw_banner_button = [&](const SDL_FRect& rect, std::string_view label, ButtonTone tone,
-                                        bool hovered) {
-      if (rect.w <= 0.0f) {
-        return;
-      }
-      DrawButtonCentered(text_renderer_, renderer, theme_, rect, label, tone,
-                         ButtonVisualState{.enabled = true, .hovered = hovered, .active = false});
-    };
     for (std::size_t i = 0; i < buttons.buttons.size(); ++i) {
-      draw_banner_button(buttons.rects[i], buttons.buttons[i].label,
-                         buttons.buttons[i].destructive ? ButtonTone::Destructive : ButtonTone::Neutral,
-                         banner.hovered[i]);
+      DrawTextAction(text_renderer_, renderer, theme_, buttons.rects[i], buttons.buttons[i].label,
+                     TextActionState{.hovered = banner.hovered[i]});
     }
     DrawHoverableCloseGlyph(renderer, buttons.dismiss, banner.dismiss_hovered, theme_.text_secondary,
                             theme_.text_primary);

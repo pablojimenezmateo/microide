@@ -25,6 +25,12 @@ const std::regex& ColorLiteralPattern() {
   return pattern;
 }
 
+const std::regex& BorderedButtonPattern() {
+  static const std::regex pattern(
+      R"(\b(?:DrawButtonCentered|ResolveButtonColors|DrawModeTab|DrawLabelBox|DrawButton)\s*\()");
+  return pattern;
+}
+
 struct LiteralRatchet {
   std::string_view label;
   std::string_view home;
@@ -52,6 +58,17 @@ constexpr LiteralRatchet kColorRatchet{
         "the theme source writes no literal colour; the pattern no longer matches a colour literal",
     .noun = "literal colours in src/workspace",
     .advice = "read a render::Theme role, or a tone through workspace/render/TonePaint.h",
+};
+
+constexpr LiteralRatchet kBorderedButtonRatchet{
+    .label = "workspace chrome draws no more bordered text buttons than the cap",
+    .home = "src/workspace/render/WorkspaceShellRenderPrimitives.h",
+    .pattern = BorderedButtonPattern,
+    .home_matches_nothing =
+        "the primitives header defines no bordered button; delete this rule with the style, or re-anchor it",
+    .noun = "bordered button sites outside the primitives header",
+    .advice = "a text action is DrawPrimaryAction (one per surface), DrawTextAction or DrawTextToggle, and a "
+              "header lays its actions out with ToolbarLayout",
 };
 
 std::size_t CountLiterals(const LiteralRatchet& ratchet, const std::filesystem::path& repo_root,
@@ -109,6 +126,18 @@ RuleResult CheckChromeSizeConstantsRatchetDownAtCap(const std::filesystem::path&
 
 RuleResult CheckChromeSizeConstantsRatchetDown(const std::filesystem::path& repo_root) {
   return CheckChromeSizeConstantsRatchetDownAtCap(repo_root, kMaxChromeSizeLiterals);
+}
+
+std::size_t CountBorderedButtonSites(const std::filesystem::path& repo_root, std::vector<Violation>* where) {
+  return CountLiterals(kBorderedButtonRatchet, repo_root, where);
+}
+
+RuleResult CheckBorderedButtonsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap) {
+  return CheckLiteralsAtCap(kBorderedButtonRatchet, repo_root, cap);
+}
+
+RuleResult CheckBorderedButtonsRatchetDown(const std::filesystem::path& repo_root) {
+  return CheckBorderedButtonsRatchetDownAtCap(repo_root, kMaxBorderedButtonSites);
 }
 
 std::size_t CountChromeColorLiterals(const std::filesystem::path& repo_root, std::vector<Violation>* where) {
@@ -350,6 +379,48 @@ void RunColorRuleFixtures() {
          "a theme source the pattern matches nothing in must report a missing target, not pass");
 }
 
+void RunBorderedButtonRuleFixtures() {
+  TemporaryDirectory fixture;
+  const std::filesystem::path& root = fixture.path();
+  std::filesystem::create_directories(root / "src/workspace/render");
+  const std::filesystem::path unit = root / "src/workspace/render/Probe.cpp";
+  WriteFile(unit, "void Paint() { DrawButtonCentered(text, renderer, theme, rect, label, tone, state); }\n");
+  Expect(!CheckBorderedButtonsRatchetDownAtCap(root, 0).missing_targets.empty(),
+         "a tree without the primitives header must report a missing target, not pass");
+
+  WriteFile(root / kBorderedButtonRatchet.home,
+            "inline void DrawButtonCentered(const render::TextRenderer& text_renderer) {}\n");
+  Expect(CheckBorderedButtonsRatchetDownAtCap(root, 0).violations.size() == 1,
+         "a bordered button in a render unit above the cap fails, and the definition in its header is free");
+  Expect(CheckBorderedButtonsRatchetDownAtCap(root, 1).violations.empty(), "a count at the cap passes");
+
+  WriteFile(unit,
+            "void Paint() {\n"
+            "  DrawPrimaryAction(text, renderer, theme, rect, label, state);\n"
+            "  DrawTextAction(text, renderer, theme, rect, label, state);\n"
+            "  DrawTextToggle(text, renderer, theme, rect, label, state);\n"
+            "  DrawButtonGlyph(renderer, rect);\n"
+            "  const char* doc = \"DrawButtonCentered(\";\n"
+            "}\n");
+  Expect(CountBorderedButtonSites(root, nullptr) == 0,
+         "the two text action styles, a toggle, another name starting the same way and a string are not bordered "
+         "buttons");
+
+  WriteFile(unit,
+            "void Paint() {\n"
+            "  const ButtonColors colors = ResolveButtonColors(theme, tone, state);\n"
+            "  DrawModeTab(text, renderer, theme, rect, hovered, active, label, icon);\n"
+            "  painter.DrawButton(rect, label, hovered);\n"
+            "  painter.DrawLabelBox(rect, label, fill, border, ink);\n"
+            "}\n");
+  Expect(CountBorderedButtonSites(root, nullptr) == 4,
+         "the colour resolver, the mode tab, and the compare painter's button and label box all count");
+
+  WriteFile(root / kBorderedButtonRatchet.home, "inline void DrawTextAction() {}\n");
+  Expect(!CheckBorderedButtonsRatchetDownAtCap(root, 100).missing_targets.empty(),
+         "a primitives header with no bordered button left must report a missing target, not pass");
+}
+
 void RunMarkRuleFixtures() {
   TemporaryDirectory fixture;
   const std::filesystem::path& root = fixture.path();
@@ -392,6 +463,7 @@ void RunMarkRuleFixtures() {
 void RunDesignSystemRuleFixtures() {
   RunSizeRuleFixtures();
   RunColorRuleFixtures();
+  RunBorderedButtonRuleFixtures();
   RunMarkRuleFixtures();
 }
 

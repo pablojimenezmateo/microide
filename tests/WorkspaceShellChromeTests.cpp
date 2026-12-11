@@ -6127,7 +6127,7 @@ void TestWorkspaceShellAnEditThatChangesTheLanguageRepaintsThePane() {
   Expect(typed.identical(), "every row repaints in the new language; " + DescribePixelDiff(typed));
 }
 
-void TestWorkspaceShellBannerStripTakesItsToneFromItsKind() {
+void TestWorkspaceShellBannerStripIsATintedBarOfTextActions() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
@@ -6191,6 +6191,21 @@ void TestWorkspaceShellBannerStripTakesItsToneFromItsKind() {
       const microide::render::DrawRecorder recorder(draws, true);
       WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
     }
+    const microide::workspace::EditorBannerButtonLayout actions = microide::workspace::ComputeEditorBannerButtonRects(
+        strip, microide::workspace::EditorBannerButtonsFor(entry.kind));
+    for (std::size_t i = 0; i < actions.buttons.size(); ++i) {
+      const SDL_FRect& action = actions.rects[i];
+      bool boxed = false;
+      bool labelled = false;
+      for (const microide::render::RecordedDraw& draw : draws) {
+        const bool rect_draw = draw.what.starts_with("outline at ") || draw.what.starts_with("fill at ");
+        boxed = boxed || (rect_draw && draw.extent.x == action.x && draw.extent.y == action.y &&
+                          draw.extent.w == action.w && draw.extent.h == action.h);
+        labelled = labelled || draw.what.starts_with(std::string(actions.buttons[i].label) + " at ");
+      }
+      Expect(labelled && !boxed, "a banner action is its label alone, with no box and no fill: " +
+                                     std::string(actions.buttons[i].label) + which);
+    }
     int strokes = 0;
     bool typed = false;
     for (const microide::render::RecordedDraw& draw : draws) {
@@ -6209,8 +6224,8 @@ void TestWorkspaceShellBannerStripTakesItsToneFromItsKind() {
 }
 
 void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
-  AddTest(tests, "WorkspaceShell/BannerStripTakesItsToneFromItsKind",
-          TestWorkspaceShellBannerStripTakesItsToneFromItsKind);
+  AddTest(tests, "WorkspaceShell/BannerStripIsATintedBarOfTextActions",
+          TestWorkspaceShellBannerStripIsATintedBarOfTextActions);
   AddTest(tests, "WorkspaceShell/TreeContextMenuHoverMatchesTheRowBuilder",
           TestWorkspaceShellTreeContextMenuHoverMatchesTheRowBuilder);
   AddTest(tests, "WorkspaceShell/SameNameTabsShowTheirParentFolder",

@@ -352,10 +352,8 @@ void PaintBranchChip(SDL_Renderer* renderer, const GitBranchChipPaint& chip, con
     return;
   }
   const render::PaintElement element(renderer, chip.rect, "git-branch-chip");
-  const ButtonColors colors = ResolveButtonColors(
-      theme, ButtonTone::Neutral, ButtonVisualState{.enabled = true, .hovered = chip.hovered, .active = false});
-  FillRect(renderer, chip.rect, colors.fill);
-  OutlineRect(renderer, chip.rect, colors.border);
+  FillUnboxedAction(renderer, theme, chip.rect, TextActionState{.hovered = chip.hovered});
+  const SDL_Color fill = chip.hovered ? theme.row_highlight : theme.surface_background;
 
   struct Count {
     int value = 0;
@@ -365,7 +363,7 @@ void PaintBranchChip(SDL_Renderer* renderer, const GitBranchChipPaint& chip, con
     float width = 0.0f;
   };
   std::array<Count, 2> counts{Count{.value = chip.behind, .up = false}, Count{.value = chip.ahead, .up = true}};
-  const float room = std::max(0.0f, chip.rect.w - 2.0f * ui::kGapS);
+  const float room = std::max(0.0f, chip.rect.w - 2.0f * kSidebarRowLabelInset);
   float counts_width = 0.0f;
   for (Count& count : counts) {
     if (count.value <= 0) {
@@ -381,9 +379,9 @@ void PaintBranchChip(SDL_Renderer* renderer, const GitBranchChipPaint& chip, con
   }
   const std::string_view label = tr.TruncateToWidthEphemeralView(chip.label, room - counts_width);
   const float label_width = tr.MeasureWidth(label);
-  float x = chip.rect.x + std::floor(std::max(0.0f, chip.rect.w - label_width - counts_width) * 0.5f);
-  DrawVCenteredTextOn(tr, renderer, MakeRect(x, chip.rect.y, label_width, chip.rect.h), 0.0f, colors.text,
-                      colors.fill, label);
+  float x = chip.rect.x + kSidebarRowLabelInset;
+  DrawVCenteredTextOn(tr, renderer, MakeRect(x, chip.rect.y, label_width, chip.rect.h), 0.0f, theme.accent, fill,
+                      label);
   if (!counts_fit) {
     return;
   }
@@ -393,10 +391,11 @@ void PaintBranchChip(SDL_Renderer* renderer, const GitBranchChipPaint& chip, con
       continue;
     }
     x += kChipCountGap;
-    DrawVCenteredTextOn(tr, renderer, MakeRect(x, chip.rect.y, count.width, chip.rect.h), 0.0f, colors.text,
-                        colors.fill, count.text);
+    DrawVCenteredTextOn(tr, renderer, MakeRect(x, chip.rect.y, count.width, chip.rect.h), 0.0f,
+                        theme.text_secondary, fill, count.text);
     x += count.width;
-    DrawArrowGlyph(renderer, MakeRect(x, chip.rect.y, kChipArrowWidth, chip.rect.h), count.up, colors.text);
+    DrawArrowGlyph(renderer, MakeRect(x, chip.rect.y, kChipArrowWidth, chip.rect.h), count.up,
+                   theme.text_secondary);
     x += kChipArrowWidth;
   }
 }
@@ -406,7 +405,9 @@ void DropHeadBelow(PreparedFrameState::GitPanelPaint& head, float bottom) {
   if (below(head.branch_chip.rect)) {
     head.branch_chip = GitBranchChipPaint{};
   }
-  std::erase_if(head.buttons, [&](const GitPanelButtonPaint& button) { return below(button.rect); });
+  if (below(head.commit.rect)) {
+    head.commit = GitPanelButtonPaint{};
+  }
   std::erase_if(head.lines, [&](const GitPanelTextPaint& line) { return below(line.rect); });
   for (GitPanelFieldPaint* field : {&head.subject, &head.body}) {
     if (below(field->frame)) {
@@ -426,13 +427,12 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
   head.visible = false;
   head.presentation.reset();
   head.branch_chip = GitBranchChipPaint{};
-  head.buttons.clear();
+  head.commit = GitPanelButtonPaint{};
   head.lines.clear();
   head.subject = GitPanelFieldPaint{};
   head.body = GitPanelFieldPaint{};
   head.caret = SDL_FRect{};
   head.caret_on = false;
-  head.commit_button = SDL_FRect{};
   head.body_visible_rows = 0;
   head.list = ScrollableListLayout{};
   head.rows.clear();
@@ -460,13 +460,11 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
       LayOutMessageField(head, inputs, changes.message_field);
     }
     if (changes.commit_button.w > 0.0f) {
-      head.commit_button = changes.commit_button;
-      head.buttons.push_back(GitPanelButtonPaint{.rect = changes.commit_button,
-                                                 .label = "Commit",
-                                                 .tone = GitPanelTone::Accent,
-                                                 .enabled = inputs.commit_enabled,
-                                                 .hovered = inputs.commit_enabled &&
-                                                            inputs.pointer_over(changes.commit_button)});
+      head.commit = GitPanelButtonPaint{.rect = changes.commit_button,
+                                        .label = "Commit",
+                                        .enabled = inputs.commit_enabled,
+                                        .hovered = inputs.commit_enabled &&
+                                                   inputs.pointer_over(changes.commit_button)};
     }
     float y = changes.bottom;
     using git_sidebar_header::kSummaryLineHeight;
@@ -501,9 +499,7 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect), .fingerprint = fingerprint});
     };
     unit(head.branch_chip.rect, FingerprintOf(head.branch_chip, style));
-    for (const GitPanelButtonPaint& button : head.buttons) {
-      unit(button.rect, FingerprintOf(button, style));
-    }
+    unit(head.commit.rect, FingerprintOf(head.commit, style));
     for (const GitPanelTextPaint& text : head.lines) {
       unit(text.rect, FingerprintOf(text, style));
     }
@@ -528,17 +524,10 @@ void PaintGitPanel(SDL_Renderer* renderer, const PreparedFrameState& frame, cons
     return;
   }
   PaintBranchChip(renderer, head.branch_chip, theme, text_renderer);
-  for (const GitPanelButtonPaint& button : head.buttons) {
-    if (button.rect.w <= 0.0f || button.rect.h <= 0.0f) {
-      continue;
-    }
-    const render::PaintElement element(renderer, button.rect, "git-button");
-    DrawButtonCentered(
-        text_renderer, renderer, theme, button.rect, button.label,
-        button.tone == GitPanelTone::Accent        ? ButtonTone::Accent
-        : button.tone == GitPanelTone::Destructive ? ButtonTone::Destructive
-                                                   : ButtonTone::Neutral,
-        ButtonVisualState{.enabled = button.enabled, .hovered = button.hovered, .active = false});
+  if (head.commit.rect.w > 0.0f && head.commit.rect.h > 0.0f) {
+    const render::PaintElement element(renderer, head.commit.rect, "git-commit");
+    DrawPrimaryAction(text_renderer, renderer, theme, head.commit.rect, head.commit.label,
+                      TextActionState{.enabled = head.commit.enabled, .hovered = head.commit.hovered});
   }
   for (const GitPanelTextPaint& line : head.lines) {
     if (line.rect.w <= 0.0f || line.text.empty()) {

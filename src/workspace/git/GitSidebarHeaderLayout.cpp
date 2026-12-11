@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 
@@ -20,7 +21,8 @@ ChangesHeader LayOutChangesHeader(const SDL_FRect& sidebar_rect, bool repository
   if (y + ui::kControlHeight > limit) {
     return header;
   }
-  header.branch_chip = SDL_FRect{x, y, width, ui::kControlHeight};
+  header.branch_chip = SDL_FRect{sidebar_rect.x + kSidebarRowInset, y,
+                                 std::max(0.0f, sidebar_rect.w - kSidebarRowInset * 2.0f), ui::kControlHeight};
   y += ui::kControlHeight + ui::kGapM;
   header.bottom = y;
   if (y + ui::kControlHeight > limit) {
