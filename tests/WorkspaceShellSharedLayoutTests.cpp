@@ -961,7 +961,7 @@ void TestCompactLayoutKeepsTheRailAndFloatsThePanel() {
       .sidebar_width = 260.0f,
       .bottom_panel_height = 150.0f,
       .reserve_status_bar = true,
-      .sidebar_dock_height = 30.0f,
+      .sidebar_dock_height = ui::kHeaderHeight,
   };
   const WorkspaceLayout closed = ComputeLayout(inputs);
   Expect(closed.layout_mode == LayoutMode::Compact && closed.sidebar_floats, "a 600px window is Compact");
@@ -982,7 +982,7 @@ void TestCompactLayoutKeepsTheRailAndFloatsThePanel() {
   Expect(open.sidebar.x == ui::kRailWidth && open.sidebar.w == 260.0f - ui::kRailWidth &&
              open.sidebar.x + open.sidebar.w > open.editor_surface.x,
          "the panel opens beside the rail, over the editor column");
-  Expect(open.sidebar_dock.h == 30.0f && open.sidebar_dock.w == open.sidebar.w &&
+  Expect(open.sidebar_dock.h == ui::kHeaderHeight && open.sidebar_dock.w == open.sidebar.w &&
              open.sidebar.y + open.sidebar.h == open.sidebar_dock.y &&
              open.sidebar.h + open.sidebar_dock.h == open.sidebar_rail.h,
          "the dock sits under the floating panel, inside the side column's height");

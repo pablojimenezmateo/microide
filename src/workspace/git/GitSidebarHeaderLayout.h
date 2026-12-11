@@ -6,7 +6,6 @@
 
 namespace microide::workspace::git_sidebar_header {
 
-inline constexpr float kInset = 10.0f;
 inline constexpr float kCommitButtonWidth = 72.0f;
 inline constexpr float kSummaryLineHeight = 17.0f;
 

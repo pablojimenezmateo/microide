@@ -5,9 +5,9 @@ namespace microide::workspace::ui {
 inline constexpr float kRowHeight = 20.0f;
 inline constexpr float kHeaderHeight = 28.0f;
 inline constexpr float kControlHeight = 22.0f;
+inline constexpr float kTabStripHeight = 32.0f;
 inline constexpr float kGlyphButtonWidth = 24.0f;
 inline constexpr float kGlyphButtonHeight = 22.0f;
-inline constexpr float kBannerHeight = 30.0f;
 inline constexpr float kRailWidth = 40.0f;
 inline constexpr float kRailItemHeight = 38.0f;
 inline constexpr float kGapXs = 2.0f;

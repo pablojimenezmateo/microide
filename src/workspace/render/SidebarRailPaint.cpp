@@ -17,8 +17,8 @@ using namespace detail;
 
 namespace {
 
-constexpr float kGlyphSize = 16.0f;
-constexpr float kPluginTileSize = 18.0f;
+constexpr float kGlyphSize = ui::kRowHeight - ui::kGapS;
+constexpr float kPluginTileSize = ui::kRowHeight - ui::kGapXs;
 constexpr std::uint32_t kBadgeCap = 99;
 
 SDL_FRect CenteredSquare(const SDL_FRect& rect, float size) {

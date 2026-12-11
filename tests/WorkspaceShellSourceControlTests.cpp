@@ -4,6 +4,7 @@
 
 #include "editor/TextBuffer.h"
 #include "project/GitCompareService.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
@@ -970,7 +971,7 @@ void TestGitSidebarHeaderRowsThatDoNotFitAreLeftOut() {
          "a sidebar with room lays out the branch chip, the message and Commit");
   Expect(laid_out.message_field.y == laid_out.commit_button.y &&
              laid_out.message_field.x + laid_out.message_field.w < laid_out.commit_button.x &&
-             laid_out.commit_button.x + laid_out.commit_button.w == tall.x + tall.w - header::kInset,
+             laid_out.commit_button.x + laid_out.commit_button.w == tall.x + tall.w - microide::workspace::ui::kGapL,
          "the message field and Commit share a row, Commit at its end");
   Expect(laid_out.branch_chip.y + laid_out.branch_chip.h <= laid_out.message_field.y,
          "the branch chip sits above the commit row");

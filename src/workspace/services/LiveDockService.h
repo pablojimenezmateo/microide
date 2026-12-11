@@ -12,7 +12,7 @@ struct WorkspaceContext;
 
 class LiveDockService {
  public:
-  static constexpr float kFoldedHeight = 30.0f;
+  static constexpr float kFoldedHeight = ui::kHeaderHeight;
   static constexpr float kRowHeight = ui::kRowHeight;
 
   explicit LiveDockService(WorkspaceContext& context) : context_(context) {}

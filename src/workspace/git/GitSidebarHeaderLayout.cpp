@@ -13,8 +13,8 @@ ChangesHeader LayOutChangesHeader(const SDL_FRect& sidebar_rect, bool repository
   if (!repository || sidebar_rect.w <= 0.0f || sidebar_rect.h <= 0.0f) {
     return header;
   }
-  const float x = sidebar_rect.x + kInset;
-  const float width = std::max(0.0f, sidebar_rect.w - kInset * 2.0f);
+  const float x = sidebar_rect.x + ui::kGapL;
+  const float width = std::max(0.0f, sidebar_rect.w - ui::kGapL * 2.0f);
   const float limit = sidebar_rect.y + sidebar_rect.h;
   float y = header.bottom;
   if (y + ui::kControlHeight > limit) {
