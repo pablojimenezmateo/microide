@@ -67,8 +67,10 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
       : bottom_panel_visible
           ? ClampBottomPanelHeight(bottom_panel_height, window_height, inputs.editor_area_min_height)
           : 0.0f;
-  const float resolved_sidebar_width =
+  const bool sidebar_floats = sidebar_visible && layout_mode == LayoutMode::Compact;
+  const float sidebar_span =
       sidebar_visible ? ClampSidebarWidth(sidebar_width, window_width, inputs.editor_area_min_width) : 0.0f;
+  const float resolved_sidebar_width = sidebar_floats ? std::min(ui::kRailWidth, sidebar_span) : sidebar_span;
   const bool right_pane_effective_visible =
       right_pane_visible && layout_mode != LayoutMode::Compact &&
       RightPaneFits(window_width, resolved_sidebar_width, inputs.editor_area_min_width);
@@ -110,14 +112,18 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   const float side_pane_height = std::max(0.0f, side_pane_bottom - sidebar_top);
   const float rail_width = std::min(ui::kRailWidth, resolved_sidebar_width);
   layout.sidebar_rail = MakeRect(0.0f, sidebar_top, rail_width, sidebar_visible ? side_pane_height : 0.0f);
+  layout.sidebar_floats = sidebar_floats;
+  const bool panel_shown = sidebar_visible && (!sidebar_floats || inputs.compact_sidebar_panel_open);
+  const float panel_width = !panel_shown    ? 0.0f
+                            : sidebar_floats ? std::min(sidebar_span - rail_width,
+                                                        std::max(0.0f, window_width - rail_width - kDivider))
+                                             : sidebar_span - rail_width;
   const float dock_height =
-      sidebar_visible ? std::clamp(std::min(inputs.sidebar_dock_height, side_pane_height * kSidebarDockMaxShare), 0.0f,
-                                   side_pane_height)
-                      : 0.0f;
-  layout.sidebar =
-      MakeRect(rail_width, sidebar_top, resolved_sidebar_width - rail_width, side_pane_height - dock_height);
-  layout.sidebar_dock =
-      MakeRect(rail_width, side_pane_bottom - dock_height, resolved_sidebar_width - rail_width, dock_height);
+      panel_shown ? std::clamp(std::min(inputs.sidebar_dock_height, side_pane_height * kSidebarDockMaxShare), 0.0f,
+                               side_pane_height)
+                  : 0.0f;
+  layout.sidebar = MakeRect(rail_width, sidebar_top, panel_width, side_pane_height - dock_height);
+  layout.sidebar_dock = MakeRect(rail_width, side_pane_bottom - dock_height, panel_width, dock_height);
   layout.editor_area = MakeRect(editor_area_x, layout.content.y, editor_area_width,
                                 layout.content.h);
   layout.right_pane =
@@ -478,6 +484,23 @@ int TailScrollRowForContent(std::size_t line_count, int visible_rows) {
 
 int ClampScrollRowToContent(int scroll_row, std::size_t line_count, int visible_rows) {
   return std::clamp(scroll_row, 0, TailScrollRowForContent(line_count, visible_rows));
+}
+
+SDL_FRect SidebarRailEdge(const WorkspaceLayout& layout) {
+  return MakeRect(layout.sidebar_rail.x + layout.sidebar_rail.w, layout.sidebar_rail.y, kDivider, layout.sidebar_rail.h);
+}
+
+std::optional<SDL_FRect> FloatingSidebarPanelRect(const WorkspaceLayout& layout) {
+  if (!layout.sidebar_floats || layout.sidebar.w <= 0.0f) {
+    return std::nullopt;
+  }
+  return MakeRect(layout.sidebar.x, layout.sidebar.y, layout.sidebar.w + kDivider,
+                  layout.sidebar.h + layout.sidebar_dock.h);
+}
+
+bool OverFloatingSidebarPanel(const WorkspaceLayout& layout, float x, float y) {
+  const std::optional<SDL_FRect> floating = FloatingSidebarPanelRect(layout);
+  return floating.has_value() && Contains(*floating, x, y);
 }
 
 SDL_FRect SidebarResizeHandleRect(const WorkspaceLayout& layout) {
@@ -1395,7 +1418,7 @@ bool operator==(const WorkspaceLayout& lhs, const WorkspaceLayout& rhs) noexcept
   return lhs.layout_mode == rhs.layout_mode && RectsEqual(lhs.full, rhs.full) &&
          RectsEqual(lhs.menu_bar, rhs.menu_bar) && RectsEqual(lhs.project_tab_strip, rhs.project_tab_strip) &&
          RectsEqual(lhs.tab_strip, rhs.tab_strip) && RectsEqual(lhs.bottom_panel, rhs.bottom_panel) &&
-         RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar_rail, rhs.sidebar_rail) && RectsEqual(lhs.sidebar_dock, rhs.sidebar_dock) &&
+         RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar_rail, rhs.sidebar_rail) && RectsEqual(lhs.sidebar_dock, rhs.sidebar_dock) && lhs.sidebar_floats == rhs.sidebar_floats &&
          RectsEqual(lhs.sidebar, rhs.sidebar) &&
          RectsEqual(lhs.editor_area, rhs.editor_area) && RectsEqual(lhs.right_pane, rhs.right_pane) &&
          RectsEqual(lhs.breadcrumb, rhs.breadcrumb) && RectsEqual(lhs.editor_surface, rhs.editor_surface) &&

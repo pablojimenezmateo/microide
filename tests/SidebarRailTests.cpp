@@ -37,6 +37,7 @@ std::vector<std::string> IdsOf(const SidebarRailLayout& rail) {
   for (const auto& item : rail.items) {
     ids.emplace_back(item.kind == RailItemKind::Settings   ? "<settings>"
                      : item.kind == RailItemKind::Overflow ? "<more>"
+                     : item.kind == RailItemKind::Dock     ? "<dock>"
                                                            : std::string(item.view_id));
   }
   return ids;
@@ -44,7 +45,7 @@ std::vector<std::string> IdsOf(const SidebarRailLayout& rail) {
 
 void TestPlacesThenPluginsThenSettings() {
   const auto views = OrderedViewsWithPlugins(2);
-  const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 57.0f, 40.0f, 800.0f}, views, "search");
+  const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 57.0f, 40.0f, 800.0f}, views, "search", false);
   const std::vector<std::string> expected{"tree", "search", "git",  "outline",   "problems",
                                           "tests", "todo",  "tasks", "<settings>"};
   Expect(IdsOf(rail) == expected, "the rail lists the six places, the plugin views in policy order, then Settings");
@@ -63,15 +64,15 @@ void TestPlacesThenPluginsThenSettings() {
   Expect(rail.items.back().rect.y + rail.items.back().rect.h == 857.0f, "Settings sits at the bottom of the rail");
   Expect(rail.FindView("agents") == nullptr, "Agents is not a place");
   Expect(rail.title == "Search", "the title is the active view's label");
-  Expect(ComputeSidebarRail(SDL_FRect{0.0f, 57.0f, 40.0f, 800.0f}, views, "tasks").title == "tasks",
+  Expect(ComputeSidebarRail(SDL_FRect{0.0f, 57.0f, 40.0f, 800.0f}, views, "tasks", false).title == "tasks",
          "a plugin view titles the panel with its label");
-  Expect(ComputeSidebarRail(SDL_FRect{0.0f, 57.0f, 40.0f, 800.0f}, views, "git").title == "Changes",
+  Expect(ComputeSidebarRail(SDL_FRect{0.0f, 57.0f, 40.0f, 800.0f}, views, "git", false).title == "Changes",
          "a built-in view titles the panel even when the ordered list omits it");
 }
 
 void TestNoPluginsNoDivider() {
   const auto views = OrderedViewsWithPlugins(0);
-  const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 600.0f}, views, "search");
+  const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 600.0f}, views, "search", false);
   Expect(rail.items.size() == 7 && rail.divider.h == 0.0f, "six places and Settings, no divider");
   Expect(rail.items[5].rect.y + rail.items[5].rect.h == rail.items[0].rect.y + 6.0f * workspace::ui::kRailItemHeight,
          "places stack with no gaps");
@@ -81,7 +82,7 @@ void TestAShortRailOverflowsTheLowestRankFirst() {
   const auto views = OrderedViewsWithPlugins(3);
   std::size_t last_shown = 100;
   for (float height = 600.0f; height >= workspace::ui::kRailItemHeight; height -= 1.0f) {
-    const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 10.0f, 40.0f, height}, views, "search");
+    const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 10.0f, 40.0f, height}, views, "search", false);
     const std::vector<std::string> ids = IdsOf(rail);
     if (height < 2.0f * workspace::ui::kRailItemHeight) {
       Expect(ids == std::vector<std::string>{"<more>"} && rail.overflow.size() == 10 &&
@@ -115,13 +116,76 @@ void TestAShortRailOverflowsTheLowestRankFirst() {
 
 void TestItemAtFindsTheItemUnderThePointer() {
   const auto views = OrderedViewsWithPlugins(1);
-  const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 50.0f, 40.0f, 700.0f}, views, "search");
+  const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 50.0f, 40.0f, 700.0f}, views, "search", false);
   const auto search = rail.ItemAt(20.0f, rail.items[1].rect.y);
   Expect(search.has_value() && rail.items[*search].view_id == "search", "the top edge of Search hits Search");
   Expect(!rail.ItemAt(40.0f, rail.items[1].rect.y + 3.0f).has_value(), "the rail's right edge is outside it");
   Expect(!rail.ItemAt(20.0f, rail.divider.y).has_value(), "the divider band is not an item");
   const auto settings = rail.ItemAt(5.0f, 749.0f);
   Expect(settings.has_value() && rail.items[*settings].kind == RailItemKind::Settings, "the bottom hits Settings");
+}
+
+void TestTheDockItemSitsAboveSettingsWhileItFits() {
+  const auto views = OrderedViewsWithPlugins(1);
+  const SidebarRailLayout tall = ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 600.0f}, views, "search", true);
+  const std::vector<std::string> expected{"tree", "search", "git", "outline", "problems",
+                                          "tests", "todo", "<dock>", "<settings>"};
+  Expect(IdsOf(tall) == expected, "the dock item is the last one above Settings");
+  const auto& dock = tall.items[7];
+  Expect(dock.view_id == "agents" && dock.label == "Agents" && dock.mode == SidebarMode::Agents,
+         "it shows the Agents view");
+  Expect(dock.rect.y + dock.rect.h == tall.items[8].rect.y && dock.rect.h == workspace::ui::kRailItemHeight,
+         "it sits directly on Settings");
+  Expect(IdsOf(ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 600.0f}, views, "search", false)).size() == 8,
+         "a rail asked for no dock item has none");
+
+  for (float height = 600.0f; height >= workspace::ui::kRailItemHeight; height -= 1.0f) {
+    const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 10.0f, 40.0f, height}, views, "search", true);
+    std::size_t placed = 0;
+    std::size_t in_menu = 0;
+    for (const auto& item : rail.items) {
+      placed += item.kind == RailItemKind::Dock ? 1 : 0;
+      Expect(item.rect.y >= 10.0f && item.rect.y + item.rect.h <= 10.0f + height + 1e-3f,
+             "no item is clipped at height " + std::to_string(height));
+      for (const auto& other : rail.items) {
+        Expect(&item == &other || item.rect.y + item.rect.h <= other.rect.y + 1e-3f ||
+                   other.rect.y + other.rect.h <= item.rect.y + 1e-3f,
+               "no two items overlap at height " + std::to_string(height));
+      }
+    }
+    for (const auto& item : rail.overflow) {
+      in_menu += item.kind == RailItemKind::Dock ? 1 : 0;
+    }
+    Expect(placed + in_menu == 1, "the dock item is on the rail or in ⋯, once, at height " + std::to_string(height));
+    Expect(in_menu == 0 || IdsOf(rail).front() == "<more>" || IdsOf(rail)[IdsOf(rail).size() - 2] == "<more>",
+           "a dock item in ⋯ has a ⋯ to open at height " + std::to_string(height));
+  }
+}
+
+void TestMoreViewsThanTheRailHoldsKeepItsFixedItems() {
+  std::vector<std::string> ids;
+  for (int i = 0; i < 40; ++i) {
+    ids.push_back("plugin-" + std::to_string(i));
+  }
+  std::vector<SidebarViewInfo> views;
+  for (const std::string& id : ids) {
+    views.push_back(SidebarViewInfo{.id = id, .label = id, .mode = SidebarMode::Plugin});
+  }
+  const SidebarRailLayout tall = ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 4000.0f}, views, "tree", true);
+  const std::vector<std::string> tall_ids = IdsOf(tall);
+  Expect(tall.items.size() == workspace::kMaxRailViews + 2 && tall_ids.back() == "<settings>" &&
+             tall_ids[tall_ids.size() - 2] == "<dock>",
+         "a rail with room for every view it ranks still ends in the dock item and Settings: " +
+             std::to_string(tall.items.size()));
+  const SidebarRailLayout shorter = ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 400.0f}, views, "tree", true);
+  const std::vector<std::string> short_ids = IdsOf(shorter);
+  Expect(short_ids.back() == "<settings>" && short_ids[short_ids.size() - 2] == "<dock>" &&
+             short_ids[short_ids.size() - 3] == "<more>",
+         "a shorter one ends in ⋯, the dock item and Settings");
+  const SidebarRailLayout one = ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, workspace::ui::kRailItemHeight},
+                                                   views, "tree", true);
+  Expect(one.overflow.size() == workspace::kMaxRailViews + 2 && one.overflow.back().kind == RailItemKind::Settings,
+         "a one-item rail keeps every ranked view, the dock item and Settings in ⋯");
 }
 
 }
@@ -131,6 +195,9 @@ void RegisterSidebarRailTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SidebarRail/NoPluginsNoDivider", TestNoPluginsNoDivider);
   AddTest(tests, "SidebarRail/AShortRailOverflowsTheLowestRankFirst", TestAShortRailOverflowsTheLowestRankFirst);
   AddTest(tests, "SidebarRail/ItemAtFindsTheItemUnderThePointer", TestItemAtFindsTheItemUnderThePointer);
+  AddTest(tests, "SidebarRail/TheDockItemSitsAboveSettingsWhileItFits", TestTheDockItemSitsAboveSettingsWhileItFits);
+  AddTest(tests, "SidebarRail/MoreViewsThanTheRailHoldsKeepItsFixedItems",
+          TestMoreViewsThanTheRailHoldsKeepItsFixedItems);
 }
 
 }

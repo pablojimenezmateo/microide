@@ -491,7 +491,9 @@ void WorkspaceShell::LayOutEditorHoverCard(const EditorHoverPopupLayout& popup, 
 
 void WorkspaceShell::UpdateEditorHover(float x, float y) {
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::UpdateEditorHover");
-  if (MenuSurfaceCapturingMouse()) {
+  const std::optional<WorkspaceLayout> hovered_layout = CurrentWorkspaceLayout();
+  if (MenuSurfaceCapturingMouse() ||
+      (hovered_layout.has_value() && OverFloatingSidebarPanel(*hovered_layout, x, y))) {
     active_editor_hover_target_.reset();
     editor_hover_refresh_pending_ = false;
     return;

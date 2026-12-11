@@ -7015,7 +7015,7 @@ void TestMergeToolbarStaysInsideANarrowPane() {
   WriteFile(output, "alpha\none\ntwo\n");
   Expect(TestAccess::OpenMergeEditor(fixture.shell, base, incoming, current, output),
          "the merge editor should open");
-  constexpr int kNarrowWidth = 520;
+  constexpr int kNarrowWidth = 430;
   TestAccess::SetWindowSize(fixture.shell, kNarrowWidth, FlowFixture::kHeight);
   fixture.shell.Render(fixture.canvas.renderer(), kNarrowWidth, FlowFixture::kHeight);
   const workspace::WorkspaceLayout layout = TestAccess::CurrentLayout(fixture.shell);
@@ -7495,7 +7495,6 @@ void TestASearchRowThatDoesNotFitTheSidebarIsLeftOut() {
   FlowFixture fixture("a.txt", "a\n", 213, 120);
   TestAccess::ShowSearchSidebar(fixture.shell, "[]", false);
   WaitForProjectSearch(fixture.shell);
-  TestAccess::SetFocusEditor(fixture.shell);
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "status-bar-toggle"), "status-bar-toggle should run");
   TestAccess::ShowNotification(fixture.shell, workspace::NotificationService::Tone::Error,
                                "fatal: No configured push destination");
@@ -11050,6 +11049,81 @@ void TestACompareWhoseBufferIsReplacedRestartsItsSyntaxWalk() {
   }
 }
 
+void TestTheCompactSidebarPanelFloatsOverTheEditorColumn() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::string content;
+  for (int line = 1; line <= 40; ++line) {
+    content += "line " + std::to_string(line) + " runs under the floating panel\n";
+  }
+  FlowFixture fixture("a.txt", content, 600, 400);
+  const workspace::WorkspaceLayout closed = TestAccess::CurrentLayout(fixture.shell);
+  Expect(closed.layout_mode == workspace::LayoutMode::Compact && closed.sidebar.w == 0.0f &&
+             closed.sidebar_rail.w == workspace::ui::kRailWidth,
+         "a 600px window with the editor focused shows the rail and no panel");
+  const auto open_from_the_rail = [&](const std::string& what) {
+    fixture.ExpectFresh(fixture.Click(TestAccess::SidebarModeTabRect(fixture.shell, "tree")), what);
+    return TestAccess::CurrentLayout(fixture.shell);
+  };
+  const auto expect_closed = [&](const std::string& what) {
+    const workspace::WorkspaceLayout layout = TestAccess::CurrentLayout(fixture.shell);
+    Expect(layout.sidebar.w == 0.0f && TestAccess::FocusIsEditor(fixture.shell), what);
+  };
+
+  const workspace::WorkspaceLayout open = open_from_the_rail("opening the panel from the rail");
+  Expect(open.sidebar.w > 0.0f && TestAccess::FocusIsSidebar(fixture.shell), "Files on the rail opens the panel");
+  Expect(open.editor_surface.x == closed.editor_surface.x && open.editor_surface.w == closed.editor_surface.w &&
+             open.sidebar.x + open.sidebar.w > open.editor_surface.x,
+         "the panel lies over an editor column that did not move");
+
+  const float inside_x = open.sidebar.x + open.sidebar.w - 12.0f;
+  const float inside_y = open.sidebar.y + open.sidebar.h - 12.0f;
+  Expect(inside_x > open.editor_surface.x && inside_y > open.editor_surface.y,
+         "the fixture's probe point is over editor text");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(inside_x, inside_y)}),
+                      "the pointer over the floating panel");
+  Expect(!TestAccess::CursorKindAtIsText(fixture.shell, inside_x, inside_y),
+         "the editor under the panel does not turn the pointer into a text cursor");
+  const std::size_t caret_line = TestAccess::ActiveEditor(fixture.shell).cursor_line();
+  const std::size_t scroll_line = TestAccess::ActiveEditor(fixture.shell).scroll_line();
+  fixture.ExpectFresh(DispatchEvents(fixture.shell,
+                                     {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, inside_x, inside_y),
+                                      MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, inside_x, inside_y),
+                                      MouseWheelEvent(inside_x, inside_y, -3.0f)}),
+                      "a click and a wheel turn on the floating panel");
+  Expect(TestAccess::FocusIsSidebar(fixture.shell) && TestAccess::CurrentLayout(fixture.shell).sidebar.w > 0.0f &&
+             TestAccess::ActiveEditor(fixture.shell).cursor_line() == caret_line &&
+             TestAccess::ActiveEditor(fixture.shell).scroll_line() == scroll_line,
+         "neither reaches the editor underneath, and the panel stays open");
+
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)}), "Escape closing the panel");
+  expect_closed("Escape closes the panel and returns to the editor");
+
+  (void)open_from_the_rail("opening it again");
+  const float editor_x = open.editor_surface.x + open.editor_surface.w - 30.0f;
+  const float editor_y = open.editor_surface.y + 30.0f;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(editor_x, editor_y),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, editor_x, editor_y),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, editor_x, editor_y)}),
+                      "clicking the editor beside the panel");
+  expect_closed("the editor taking focus closes the panel");
+
+  (void)open_from_the_rail("opening it a third time");
+  (void)open_from_the_rail("clicking the open place again");
+  expect_closed("the open place's rail item closes the panel");
+
+  (void)open_from_the_rail("opening it to pick a file");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_DOWN), KeyDownEvent(SDLK_RETURN)}),
+                      "opening a file from the floating tree");
+  expect_closed("opening a file from the tree closes the panel that would cover it");
+
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "sidebar-show search"), "sidebar-show search runs");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "sidebar-show opening the panel");
+  Expect(TestAccess::CurrentLayout(fixture.shell).sidebar.w > 0.0f && TestAccess::SidebarViewId(fixture.shell) == "search",
+         "a command that shows a place opens the panel on it");
+}
+
 }
 
 void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
@@ -11555,6 +11629,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/HidingTheRightPaneRepaintsItsDivider", TestHidingTheRightPaneRepaintsItsDivider);
   AddTest(tests, "QaFlowRegression/LeavingAFindToggleOverTheSidebarRepaintsIt",
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
+  AddTest(tests, "QaFlowRegression/TheCompactSidebarPanelFloatsOverTheEditorColumn",
+          TestTheCompactSidebarPanelFloatsOverTheEditorColumn);
 }
 
 }

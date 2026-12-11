@@ -411,8 +411,8 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
     };
     const auto shown = [](const SDL_FRect& r) { return r.w > 0.0f && r.h > 0.0f; };
     region(PaintPass::Editor, layout.editor_surface, shown(layout.editor_surface));
-    region(PaintPass::Sidebar, layout.sidebar, shown(layout.sidebar));
-    extents[PaintPass::Sidebar].Add(layout.sidebar_rail);
+    region(PaintPass::Sidebar, layout.sidebar_rail, shown(layout.sidebar_rail) || shown(layout.sidebar));
+    extents[PaintPass::Sidebar].Add(layout.sidebar);
     extents[PaintPass::Sidebar].Add(layout.sidebar_dock);
     region(PaintPass::RightPane, layout.right_pane, shown(layout.right_pane));
     region(PaintPass::BottomPanel, layout.bottom_panel, shown(layout.bottom_panel));
@@ -651,11 +651,14 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
     style = MixRowKey(style, scale_bits);
     chrome_unit(MakeRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)), style, ChromePainter::Always);
   }
-  for (const SDL_FRect& region : {layout.sidebar_rail, layout.sidebar, layout.sidebar_dock, layout.bottom_panel, layout.editor_surface, layout.right_pane,
+  for (const SDL_FRect& region : {layout.sidebar_rail, layout.bottom_panel, layout.editor_surface, layout.right_pane,
                                   layout.status_bar, layout.tab_strip}) {
     chrome_unit(region, 0, ChromePainter::Always);
   }
   {
+    const ChromePainter panel_base = layout.sidebar_floats ? ChromePainter::Sidebar : ChromePainter::Always;
+    chrome_unit(layout.sidebar, 0, panel_base);
+    chrome_unit(layout.sidebar_dock, 0, panel_base);
     const bool shown = project_state.sidebar.visible && layout.sidebar.w > 0.0f && layout.sidebar.h > 0.0f;
     frame_state_.frame_base = PreparedFrameState::FrameBasePaint{
         .sidebar_visible = project_state.sidebar.visible,
@@ -666,7 +669,9 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
                                                           kWorkspaceDividerThickness,
                                                           layout.sidebar.h + layout.sidebar_dock.h))
                       : std::nullopt,
-                frame_state_.frame_base.sidebar_divider_lit ? 1u : 2u, ChromePainter::Always);
+                frame_state_.frame_base.sidebar_divider_lit ? 1u : 2u, panel_base);
+    chrome_unit(layout.sidebar_floats ? std::optional<SDL_FRect>(SidebarRailEdge(layout)) : std::nullopt, 0,
+                ChromePainter::Always);
   }
   {
     const PanelState& panel = project_state.panel;
@@ -809,7 +814,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
       }
     }
   }
-  if (sidebar_vm.visible && sidebar_vm.mode == SidebarMode::Git) {
+  if (sidebar_vm.visible && SidebarPanelShown(layout) && sidebar_vm.mode == SidebarMode::Git) {
     PrepareCommitBodyViewportForFrame(layout.sidebar);
   }
   {
@@ -2308,7 +2313,8 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
   WorkspaceLayout& layout = pass.layout;
   PrepareGitPanelSurface(pass);
   const SidebarRailLayout rail = sidebar_vm.visible ? SidebarRail(layout) : SidebarRailLayout{};
-  const PanelHeader header = sidebar_vm.visible ? SidebarPanelHeader(layout) : PanelHeader{};
+  const PanelHeader header =
+      sidebar_vm.visible && SidebarPanelShown(layout) ? SidebarPanelHeader(layout) : PanelHeader{};
   PrepareSidebarRailFrame(
       frame_state_,
       SidebarRailInputs{
@@ -2327,6 +2333,7 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
                   .conflicts = sidebar_vm.project_state->sidebar.git.conflict_count > 0,
                   .errors = sidebar_vm.project_state->diagnostics_store.ErrorCount(),
                   .failed_tests = test_controller_.FailedCount(),
+                  .needs_you = context_.agent_status.needs_you,
               },
           .overflow_menu_open = context_.menu_state.menu_bar_open &&
                                 context_.menu_state.active_menu_id == MenuId::SidebarMode &&
@@ -2370,7 +2377,7 @@ void WorkspaceShell::PrepareGitPanelSurface(FramePrepPass& pass) {
   SDL_Renderer* const renderer = pass.renderer;
   const SidebarSurfaceViewModel& sidebar_vm = *pass.sidebar_vm;
   WorkspaceLayout& layout = pass.layout;
-  const bool git_visible = sidebar_vm.visible && sidebar_vm.mode == SidebarMode::Git;
+  const bool git_visible = sidebar_vm.visible && SidebarPanelShown(layout) && sidebar_vm.mode == SidebarMode::Git;
   ProjectWorkspaceState& project_state = *sidebar_vm.project_state;
   CommitWorkflowState& workflow = project_state.sidebar.git.commit_workflow;
   const bool draft_open = git_visible && workflow.open;
@@ -2421,7 +2428,7 @@ void WorkspaceShell::PrepareTreeSidebarSurface(FramePrepPass& pass) {
   SDL_Renderer* const renderer = pass.renderer;
   const SidebarSurfaceViewModel& sidebar_vm = *pass.sidebar_vm;
   WorkspaceLayout& layout = pass.layout;
-  const bool tree_visible = sidebar_vm.visible && sidebar_vm.mode == SidebarMode::Tree;
+  const bool tree_visible = sidebar_vm.visible && SidebarPanelShown(layout) && sidebar_vm.mode == SidebarMode::Tree;
   ProjectWorkspaceState& project_state = *sidebar_vm.project_state;
   TreeSidebarInputs inputs{
       .renderer = renderer,
@@ -2466,7 +2473,7 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
   const SidebarSurfaceViewModel& sidebar_vm = *pass.sidebar_vm;
   WorkspaceLayout& layout = pass.layout;
   const SidebarMode mode = sidebar_vm.mode;
-  const bool list_visible = sidebar_vm.visible && SidebarViewUsesTheList(mode);
+  const bool list_visible = sidebar_vm.visible && SidebarPanelShown(layout) && SidebarViewUsesTheList(mode);
   ProjectWorkspaceState& project_state = *sidebar_vm.project_state;
   const auto& problems = project_state.sidebar.problems;
   const auto& tests = project_state.sidebar.tests;
@@ -2525,7 +2532,7 @@ void WorkspaceShell::PrepareSearchSidebarSurface(FramePrepPass& pass) {
   ProjectWorkspaceState& project_state = *sidebar_vm.project_state;
   SearchSidebarInputs inputs{
       .renderer = renderer,
-      .visible = sidebar_vm.visible && sidebar_vm.mode == SidebarMode::Search,
+      .visible = sidebar_vm.visible && SidebarPanelShown(layout) && sidebar_vm.mode == SidebarMode::Search,
       .theme = &theme_,
       .text_renderer = &text_renderer_,
       .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
@@ -2975,20 +2982,11 @@ void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayo
 
   if (frame_state_.frame_base.sidebar_visible) {
     DrawFilledRect(renderer, layout.sidebar_rail, theme_.chrome_background);
-    DrawFilledRect(renderer, layout.sidebar, theme_.surface_background);
-    DrawFilledRect(renderer, layout.sidebar_dock, theme_.surface_background);
-    DrawFilledRect(renderer,
-                   MakeRect(layout.sidebar.x + layout.sidebar.w, layout.sidebar.y,
-                            kWorkspaceDividerThickness, layout.sidebar.h + layout.sidebar_dock.h),
-                   frame_state_.frame_base.sidebar_divider_lit ? theme_.accent : theme_.border);
-    const SDL_FRect sidebar_header = MakeRect(layout.sidebar.x, layout.sidebar.y, layout.sidebar.w,
-                                              kWorkspaceHeaderHeight);
-    DrawFilledRect(renderer, sidebar_header, theme_.chrome_background);
-    DrawFilledRect(renderer,
-                   MakeRect(sidebar_header.x,
-                            sidebar_header.y + sidebar_header.h - kWorkspaceDividerThickness,
-                            sidebar_header.w, kWorkspaceDividerThickness),
-                   theme_.border);
+    if (layout.sidebar_floats) {
+      DrawFilledRect(renderer, SidebarRailEdge(layout), theme_.border);
+    } else {
+      PaintSidebarPanelBase(renderer, layout, theme_, frame_state_.frame_base.sidebar_divider_lit);
+    }
   }
 
   if (layout.right_pane.w > 0.0f && layout.right_pane.h > 0.0f) {

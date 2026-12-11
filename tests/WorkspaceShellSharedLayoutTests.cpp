@@ -937,6 +937,77 @@ void TestWorkspaceLayoutInputsStructMatchesPositionalForm() {
   v = inputs;
   v.project_tab_strip_visible = true;
   expect_field("project_tab_strip_visible", v);
+  v = inputs;
+  v.layout_mode.user_override = LayoutModeInputs::Override::Compact;
+  WorkspaceLayoutInputs open = v;
+  open.compact_sidebar_panel_open = true;
+  Expect(!(open == v) && ComputeLayout(open) != ComputeLayout(v),
+         "compact_sidebar_panel_open should move a Compact layout");
+}
+
+void TestCompactLayoutKeepsTheRailAndFloatsThePanel() {
+  using microide::workspace::ComputeLayout;
+  using microide::workspace::FloatingSidebarPanelRect;
+  using microide::workspace::LayoutMode;
+  using microide::workspace::WorkspaceLayout;
+  using microide::workspace::WorkspaceLayoutInputs;
+  namespace ui = microide::workspace::ui;
+
+  WorkspaceLayoutInputs inputs{
+      .window_width = 600.0f,
+      .window_height = 500.0f,
+      .sidebar_visible = true,
+      .bottom_panel_visible = true,
+      .sidebar_width = 260.0f,
+      .bottom_panel_height = 150.0f,
+      .reserve_status_bar = true,
+      .sidebar_dock_height = 30.0f,
+  };
+  const WorkspaceLayout closed = ComputeLayout(inputs);
+  Expect(closed.layout_mode == LayoutMode::Compact && closed.sidebar_floats, "a 600px window is Compact");
+  Expect(closed.sidebar_rail.w == ui::kRailWidth && closed.sidebar_rail.h > 0.0f, "the rail stays at its width");
+  Expect(closed.sidebar.w == 0.0f && closed.sidebar_dock.w == 0.0f && closed.sidebar_dock.h == 0.0f &&
+             !FloatingSidebarPanelRect(closed).has_value(),
+         "with the panel closed there is no panel and no dock");
+  Expect(closed.editor_surface.x == ui::kRailWidth + 1.0f &&
+             closed.editor_surface.x + closed.editor_surface.w == 600.0f,
+         "the editor column starts after the rail and takes the rest of the window");
+
+  inputs.compact_sidebar_panel_open = true;
+  const WorkspaceLayout open = ComputeLayout(inputs);
+  Expect(open.editor_surface.x == closed.editor_surface.x && open.editor_surface.w == closed.editor_surface.w &&
+             open.bottom_panel.x == closed.bottom_panel.x && open.bottom_panel.w == closed.bottom_panel.w &&
+             open.tab_strip.x == closed.tab_strip.x && open.tab_strip.w == closed.tab_strip.w,
+         "opening the panel moves neither the editor column nor the bottom panel");
+  Expect(open.sidebar.x == ui::kRailWidth && open.sidebar.w == 260.0f - ui::kRailWidth &&
+             open.sidebar.x + open.sidebar.w > open.editor_surface.x,
+         "the panel opens beside the rail, over the editor column");
+  Expect(open.sidebar_dock.h == 30.0f && open.sidebar_dock.w == open.sidebar.w &&
+             open.sidebar.y + open.sidebar.h == open.sidebar_dock.y &&
+             open.sidebar.h + open.sidebar_dock.h == open.sidebar_rail.h,
+         "the dock sits under the floating panel, inside the side column's height");
+  const std::optional<SDL_FRect> floating = FloatingSidebarPanelRect(open);
+  Expect(floating.has_value() && floating->x == open.sidebar.x && floating->y == open.sidebar.y &&
+             floating->w == open.sidebar.w + 1.0f && floating->h == open.sidebar_rail.h,
+         "the floating rect is the panel, its dock and its right border");
+  Expect(microide::workspace::OverFloatingSidebarPanel(open, open.sidebar.x + open.sidebar.w, open.sidebar.y) &&
+             !microide::workspace::OverFloatingSidebarPanel(open, open.sidebar.x + open.sidebar.w + 1.0f,
+                                                            open.sidebar.y) &&
+             !microide::workspace::OverFloatingSidebarPanel(closed, 100.0f, 200.0f),
+         "a point is over the floating panel only while it is open and inside it");
+
+  inputs.window_width = 150.0f;
+  const WorkspaceLayout tiny = ComputeLayout(inputs);
+  Expect(tiny.sidebar.x + tiny.sidebar.w + 1.0f <= 150.0f + 1e-3f && tiny.sidebar.w >= 0.0f,
+         "a panel wider than the window stops at its edge: " + std::to_string(tiny.sidebar.w));
+
+  inputs.window_width = 1280.0f;
+  const WorkspaceLayout regular_open = ComputeLayout(inputs);
+  inputs.compact_sidebar_panel_open = false;
+  Expect(regular_open == ComputeLayout(inputs) && !regular_open.sidebar_floats &&
+             !FloatingSidebarPanelRect(regular_open).has_value() &&
+             regular_open.editor_surface.x == regular_open.sidebar.x + regular_open.sidebar.w + 1.0f,
+         "a Regular layout docks the panel whatever the flag says");
 }
 
 void TestWorkspaceEditorPanesKeepTheirMinimumSize() {
@@ -1916,6 +1987,8 @@ void RegisterWorkspaceShellSharedLayoutTests(std::vector<TestCase>& tests) {
           TestWorkspaceSharedEditorSplitTreeRevision);
   AddTest(tests, "WorkspaceShared/LayoutInputsStructMatchesPositionalForm",
           TestWorkspaceLayoutInputsStructMatchesPositionalForm);
+  AddTest(tests, "WorkspaceShared/CompactLayoutKeepsTheRailAndFloatsThePanel",
+          TestCompactLayoutKeepsTheRailAndFloatsThePanel);
   AddTest(tests, "WorkspaceShared/LayoutDropsADebugPaneThatCannotFitBesideTheSidebar",
           TestWorkspaceLayoutDropsADebugPaneThatCannotFitBesideTheSidebar);
   AddTest(tests, "WorkspaceShared/LayoutHelpers", TestWorkspaceSharedLayoutHelpers);

@@ -59,7 +59,11 @@ void SidebarCoordinator::ActivateTreeSelection() {
     return;
   }
   operations_.open_file(*opened);
-  state_.surface.focus = PanelCoversEditorColumn(state_) ? FocusTarget::Editor : FocusTarget::Sidebar;
+  const std::optional<WorkspaceLayout> layout =
+      operations_.current_workspace_layout ? operations_.current_workspace_layout() : std::nullopt;
+  const bool panel_would_cover_the_file = layout.has_value() && layout->sidebar_floats;
+  state_.surface.focus = PanelCoversEditorColumn(state_) || panel_would_cover_the_file ? FocusTarget::Editor
+                                                                                      : FocusTarget::Sidebar;
 }
 
 bool SidebarCoordinator::OpenEditorFileFromSidebar(

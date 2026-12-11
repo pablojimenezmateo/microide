@@ -25,7 +25,7 @@ std::span<const SidebarMode> RailPlaceModes() {
 
 SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
                                      std::span<const SidebarViewInfo> ordered_views,
-                                     std::string_view active_view_id) {
+                                     std::string_view active_view_id, bool dock_item) {
   SidebarRailLayout layout;
   layout.rail = rail;
   for (const SidebarViewInfo& view : ordered_views) {
@@ -36,7 +36,7 @@ SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
   if (const SidebarViewSpec* spec = FindBuiltinSidebarView(active_view_id); layout.title.empty() && spec != nullptr) {
     layout.title = spec->label;
   }
-  util::InlineVector<RailItem, kMaxRailItems> ranked;
+  util::InlineVector<RailItem, kMaxRailViews> ranked;
   std::size_t places = 0;
   for (const SidebarMode mode : kRailPlaceModes) {
     if (const SidebarViewSpec* spec = FindBuiltinSidebarView(mode); spec != nullptr) {
@@ -50,13 +50,24 @@ SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
     }
   }
   const float item_height = ui::kRailItemHeight;
+  const SidebarViewSpec* dock_spec = dock_item ? FindBuiltinSidebarView(SidebarMode::Agents) : nullptr;
+  const std::optional<RailItem> dock =
+      dock_spec != nullptr ? std::optional<RailItem>(RailItem{.kind = RailItemKind::Dock,
+                                                              .view_id = dock_spec->id,
+                                                              .label = dock_spec->label,
+                                                              .mode = SidebarMode::Agents})
+                           : std::nullopt;
   if (rail.w <= 0.0f || rail.h < item_height) {
     for (const RailItem& item : ranked) {
       layout.overflow.push_back(item);
     }
+    if (dock.has_value()) {
+      layout.overflow.push_back(*dock);
+    }
     return layout;
   }
-  const float list_room = rail.h - item_height;
+  const bool dock_fits = dock.has_value() && rail.h >= 3.0f * item_height;
+  const float list_room = rail.h - (dock_fits ? 2.0f : 1.0f) * item_height;
   const auto needed = [&](std::size_t shown, bool overflow) {
     const bool divider = shown > places;
     return static_cast<float>(shown + (overflow ? 1 : 0)) * item_height + (divider ? kDividerBand : 0.0f);
@@ -73,6 +84,9 @@ SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
   if (overflow && needed(shown, true) > list_room) {
     for (const RailItem& item : ranked) {
       layout.overflow.push_back(item);
+    }
+    if (dock.has_value()) {
+      layout.overflow.push_back(*dock);
     }
     RailItem settings_in_menu = settings;
     settings_in_menu.rect = SDL_FRect{};
@@ -99,6 +113,13 @@ SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
     layout.items.push_back(RailItem{.kind = RailItemKind::Overflow,
                                     .label = kRailOverflowLabel,
                                     .rect = SDL_FRect{rail.x, y, rail.w, item_height}});
+  }
+  if (dock_fits) {
+    RailItem placed = *dock;
+    placed.rect = SDL_FRect{rail.x, settings.rect.y - item_height, rail.w, item_height};
+    layout.items.push_back(placed);
+  } else if (dock.has_value()) {
+    layout.overflow.push_back(*dock);
   }
   layout.items.push_back(settings);
   return layout;

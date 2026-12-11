@@ -110,6 +110,9 @@ void DrawRailItem(SDL_Renderer* renderer, const render::Theme& theme, const rend
     case RailItemKind::Overflow:
       DrawEllipsisGlyph(renderer, CenteredSquare(item.rect, kGlyphSize), ink);
       break;
+    case RailItemKind::Dock:
+      DrawPromptGlyph(renderer, CenteredSquare(item.rect, kGlyphSize), ink);
+      break;
     case RailItemKind::Settings:
       DrawSettingsGlyph(renderer, CenteredSquare(item.rect, kGlyphSize), ink);
       break;
@@ -129,6 +132,9 @@ std::uint32_t Clamped(std::size_t count) {
 }
 
 Badge BadgeFor(const RailItem& item, const RailBadgeCounts& counts) {
+  if (item.kind == RailItemKind::Dock) {
+    return Badge{.value = Clamped(counts.needs_you), .tone = StatusTone::Warning};
+  }
   if (item.kind != RailItemKind::Place) {
     return {};
   }
@@ -244,6 +250,21 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
     }
   }
   frame.derived_damage.Commit(DerivedSurface::SidebarRail, inputs.damage);
+}
+
+void PaintSidebarPanelBase(SDL_Renderer* renderer, const WorkspaceLayout& layout, const render::Theme& theme,
+                           bool divider_lit) {
+  FillRect(renderer, layout.sidebar, theme.surface_background);
+  FillRect(renderer, layout.sidebar_dock, theme.surface_background);
+  FillRect(renderer,
+           SDL_FRect{layout.sidebar.x + layout.sidebar.w, layout.sidebar.y, kWorkspaceDividerThickness,
+                     layout.sidebar.h + layout.sidebar_dock.h},
+           divider_lit ? theme.accent : theme.border);
+  const SDL_FRect header{layout.sidebar.x, layout.sidebar.y, layout.sidebar.w, kWorkspaceHeaderHeight};
+  FillRect(renderer, header, theme.chrome_background);
+  FillRect(renderer,
+           SDL_FRect{header.x, header.y + header.h - kWorkspaceDividerThickness, header.w, kWorkspaceDividerThickness},
+           theme.border);
 }
 
 void PaintSidebarRail(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,

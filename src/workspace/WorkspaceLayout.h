@@ -55,6 +55,7 @@ struct WorkspaceLayoutInputs {
   float editor_area_min_width = kWorkspaceMinEditorAreaWidth;
   float editor_area_min_height = kWorkspaceMinEditorAreaHeight;
   float sidebar_dock_height = 0.0f;
+  bool compact_sidebar_panel_open = false;
 
   friend bool operator==(const WorkspaceLayoutInputs&, const WorkspaceLayoutInputs&) = default;
 };
@@ -69,6 +70,7 @@ struct WorkspaceLayout {
   SDL_FRect sidebar_rail{};
   SDL_FRect sidebar{};
   SDL_FRect sidebar_dock{};
+  bool sidebar_floats = false;
   SDL_FRect editor_area{};
   SDL_FRect right_pane{};
   SDL_FRect breadcrumb{};
@@ -423,6 +425,12 @@ std::optional<std::size_t> BottomPanelLineIndexAtY(float text_y,
                                                    std::size_t line_count);
 int TailScrollRowForContent(std::size_t line_count, int visible_rows);
 int ClampScrollRowToContent(int scroll_row, std::size_t line_count, int visible_rows);
+SDL_FRect SidebarRailEdge(const WorkspaceLayout& layout);
+inline bool SidebarPanelShown(const WorkspaceLayout& layout) {
+  return layout.sidebar.w > 0.0f && layout.sidebar.h > 0.0f;
+}
+std::optional<SDL_FRect> FloatingSidebarPanelRect(const WorkspaceLayout& layout);
+bool OverFloatingSidebarPanel(const WorkspaceLayout& layout, float x, float y);
 SDL_FRect SidebarResizeHandleRect(const WorkspaceLayout& layout);
 SDL_FRect BottomPanelResizeHandleRect(const WorkspaceLayout& layout);
 SDL_FRect RightPaneResizeHandleRect(const WorkspaceLayout& layout);

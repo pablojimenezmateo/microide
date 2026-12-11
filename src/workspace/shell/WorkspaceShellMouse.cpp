@@ -245,6 +245,10 @@ std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, co
     return true;
   }
 
+  if (OverFloatingSidebarPanel(layout, event.button.x, event.button.y)) {
+    return std::nullopt;
+  }
+
   if (event.button.button == SDL_BUTTON_LEFT && !MenuSurfaceCapturingMouse()) {
     for (const VisibleStatusItem& status_item : ComputeVisibleStatusItems(layout.breadcrumb)) {
       if (!status_item.item.command.empty() &&
@@ -329,6 +333,13 @@ std::optional<bool> WorkspaceShell::MouseDownOnDividersAndPanels(const SDL_Event
       return true;
     }
     context_.interaction_state.drag_target = DragTarget::SidebarDivider;
+    return true;
+  }
+
+  if (OverFloatingSidebarPanel(layout, event.button.x, event.button.y)) {
+    if (MakeSidebarMouseCoordinator().HandleButtonDown(event, layout)) {
+      EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+    }
     return true;
   }
 

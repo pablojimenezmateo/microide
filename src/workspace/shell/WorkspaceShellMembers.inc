@@ -1192,7 +1192,7 @@
     if (damage_generation_ == since) request_redraw();
   }
   void QueueEditorHoverRefresh();
-  util::InlineVector<SDL_FRect, 5> CurrentChromeRects() const;
+  util::InlineVector<SDL_FRect, 6> CurrentChromeRects() const;
   std::optional<SDL_FRect> CurrentEditorLineRangeRect(std::size_t start_line,
                                                       std::size_t end_line) const;
   std::optional<SDL_FRect> CurrentCompareRowRangeRect(std::size_t start_row,

@@ -220,11 +220,12 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     return {};
   };
 
+  const bool over_floating_sidebar = OverFloatingSidebarPanel(layout, x, y);
   TooltipHit found =
       strip_hit(layout.project_tab_strip, [&]() -> const std::vector<VisibleStripTab>& {
         return tab_strip_chrome_.ComputeVisibleProjectTabs(layout.project_tab_strip);
       });
-  if (!found && !context_.current_project_state.root.empty()) {
+  if (!found && !over_floating_sidebar && !context_.current_project_state.root.empty()) {
     const EditorGroupRectsLayout rects = ComputeEditorGroupRectsForState(layout);
     for (std::size_t group = 0; group < rects.groups.size() && !found; ++group) {
       const SDL_FRect& strip = rects.groups[group].tab_strip;
@@ -234,7 +235,7 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     }
   }
 
-  if (!found && Contains(layout.breadcrumb, x, y)) {
+  if (!found && !over_floating_sidebar && Contains(layout.breadcrumb, x, y)) {
     for (const VisibleStatusItem& item : ComputeVisibleStatusItems(layout.breadcrumb)) {
       if (item.hovered && !item.item.tooltip.empty()) {
         found = Hit(item.item.tooltip, item.rect);
@@ -266,6 +267,9 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     }
   }
 
+  if (over_floating_sidebar && !found) {
+    return std::nullopt;
+  }
   if (!found) {
     const OverlayState& overlay = context_.current_project_state.overlay;
     if (overlay.visible && (overlay.mode == OverlayMode::BufferSearch ||

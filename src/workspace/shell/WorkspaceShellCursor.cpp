@@ -393,6 +393,9 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverChrome(f
       Contains(SidebarResizeCursorRect(layout), x, y)) {
     return CursorKind::EwResize;
   }
+  if (OverFloatingSidebarPanel(layout, x, y)) {
+    return CursorKindOverSidebar(x, y, layout).value_or(CursorKind::Default);
+  }
   if (context_.current_project_state.debug_pane.visible &&
       Contains(RightPaneResizeCursorRect(layout), x, y)) {
     return CursorKind::EwResize;
@@ -1007,6 +1010,9 @@ std::optional<SDL_FRect> WorkspaceShell::HoveredInteractiveRect(const WorkspaceL
                                                                float x, float y) const {
   if (const auto hovered = HoverOverOverlayAndWidgets(layout, x, y)) {
     return *hovered;
+  }
+  if (OverFloatingSidebarPanel(layout, x, y)) {
+    return HoverOverSidebar(layout, x, y).value_or(kNothingHovered);
   }
   if (const auto hovered = HoverOverChrome(layout, x, y)) {
     return *hovered;

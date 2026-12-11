@@ -1,4 +1,5 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
+#include "render/PaintElement.h"
 #include "render/ScopedRenderClip.h"
 
 #include "workspace/ProjectSearchPanelLayout.h"
@@ -42,8 +43,15 @@ void WorkspaceShell::RenderSidebarSurface(SDL_Renderer* renderer, const Workspac
   if (!sidebar_vm.visible) {
     return;
   }
+  if (const std::optional<SDL_FRect> floating = FloatingSidebarPanelRect(layout); floating.has_value()) {
+    const render::PaintElement element(renderer, *floating, "sidebar-floating-panel");
+    PaintSidebarPanelBase(renderer, layout, theme_, frame_state_.frame_base.sidebar_divider_lit);
+  }
   PaintSidebarRail(renderer, frame_state_, theme_, text_renderer_);
   PaintSidebarDock(renderer, frame_state_, theme_, text_renderer_);
+  if (!SidebarPanelShown(layout)) {
+    return;
+  }
   const SDL_FRect& sidebar_area = layout.sidebar;
   const render::ScopedRenderClip sidebar_clip(
       renderer, SDL_Rect{static_cast<int>(std::floor(sidebar_area.x)), static_cast<int>(std::floor(sidebar_area.y)),

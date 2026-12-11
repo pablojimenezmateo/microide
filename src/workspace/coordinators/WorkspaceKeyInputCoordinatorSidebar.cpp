@@ -7,6 +7,7 @@
 #include "project/CommitWorkflowTypes.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/ListSelection.h"
+#include "workspace/services/LayoutModeService.h"
 #include "workspace/services/SidebarService.h"
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 
@@ -31,10 +32,14 @@ bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
          state_.overlay.workflow.project_search.editing) ||
         (sidebar_mode == SidebarMode::Git && state_.sidebar.git.commit_workflow.open);
     if (!sub_editor_active) {
-      if (!state_.sidebar.temporary) {
+      if (state_.sidebar.temporary) {
+        services_.sidebar.Close();
+        return true;
+      }
+      if (services_.layout_mode.CurrentMode() != LayoutMode::Compact) {
         return false;
       }
-      services_.sidebar.Close();
+      state_.surface.focus = FocusAfterSidePaneCloses(state_);
       return true;
     }
   }

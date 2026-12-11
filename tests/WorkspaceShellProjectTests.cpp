@@ -3054,7 +3054,7 @@ void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 520, 720);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1000, 720);
   WorkspaceShellTestAccess::OpenFile(shell, source);
 
   const SDL_FRect sidebar = WorkspaceShellTestAccess::CurrentLayout(shell).sidebar;

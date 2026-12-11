@@ -236,7 +236,7 @@ SidebarRailLayout WorkspaceShell::SidebarRail(const WorkspaceLayout& layout) con
   }
   return ComputeSidebarRail(layout.sidebar_rail,
                             OrderedSidebarViews(plugin_runtime_.Host(), state.sidebar_policies),
-                            state.sidebar.view_id);
+                            state.sidebar.view_id, layout.sidebar_floats && LiveDockService::Present(context_));
 }
 
 const std::vector<WorkspaceShell::GitSidebarLine>& WorkspaceShell::BuildGitSidebarLines() const {

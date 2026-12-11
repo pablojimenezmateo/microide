@@ -66,6 +66,12 @@ bool ChromeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
       operations_.open_settings();
       return true;
     }
+    if (layout.sidebar_floats && layout.sidebar.w > 0.0f && item.kind != RailItemKind::Overflow &&
+        item.kind != RailItemKind::Dock && item.view_id == state_.sidebar.view_id) {
+      state_.surface.focus = FocusAfterSidePaneCloses(state_);
+      operations_.request_frame();
+      return true;
+    }
     if (item.kind == RailItemKind::Overflow) {
       services_.menus.OpenAnchoredMenu(MenuId::SidebarMode, item.rect);
     } else {

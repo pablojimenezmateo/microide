@@ -559,13 +559,17 @@ bool WorkspaceShell::HandleMouseWheel(const SDL_Event& event) {
     return true;
   }
 
-  if (MakeTabMouseCoordinator().HandleWheel(event, layout, vertical_ticks)) {
+  const bool over_floating_sidebar = OverFloatingSidebarPanel(layout, event.wheel.mouse_x, event.wheel.mouse_y);
+  if (!over_floating_sidebar && MakeTabMouseCoordinator().HandleWheel(event, layout, vertical_ticks)) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
 
   if (MakeSidebarMouseCoordinator().HandleWheel(event, layout, vertical_ticks)) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+    return true;
+  }
+  if (over_floating_sidebar) {
     return true;
   }
 

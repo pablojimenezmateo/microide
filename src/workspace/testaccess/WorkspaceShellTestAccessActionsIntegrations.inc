@@ -524,7 +524,7 @@
   }
   static std::optional<SidebarRailItemPaint> PreparedRailItem(const WorkspaceShell& shell, SidebarMode mode) {
     for (const SidebarRailItemPaint& item : shell.frame_state_.sidebar_rail.items) {
-      if (item.kind == RailItemKind::Place && item.mode == mode) {
+      if ((item.kind == RailItemKind::Place || item.kind == RailItemKind::Dock) && item.mode == mode) {
         return item;
       }
     }

@@ -129,6 +129,7 @@ WorkspaceLayoutInputs WorkspaceShell::CurrentLayoutInputs(float window_width,
                                                           float window_height) const {
   const ProjectWorkspaceState& state = context_.current_project_state;
   const EditorAreaMinimum editor_area_min = EditorAreaMinimumSize(state.editor_split);
+  const LayoutModeInputs layout_mode = layout_mode_service_.SnapshotInputs();
   return WorkspaceLayoutInputs{
       .window_width = window_width,
       .window_height = window_height,
@@ -136,7 +137,7 @@ WorkspaceLayoutInputs WorkspaceShell::CurrentLayoutInputs(float window_width,
       .bottom_panel_visible = BottomPanelVisible(),
       .sidebar_width = state.sidebar.width,
       .bottom_panel_height = state.panel.height,
-      .layout_mode = layout_mode_service_.SnapshotInputs(),
+      .layout_mode = layout_mode,
       .reserve_status_bar = layout_mode_service_.StatusBarVisible(),
       .right_pane_visible = state.debug_pane.visible && DebugEnabled(),
       .right_pane_width = state.debug_pane.width,
@@ -145,6 +146,8 @@ WorkspaceLayoutInputs WorkspaceShell::CurrentLayoutInputs(float window_width,
       .editor_area_min_width = editor_area_min.width,
       .editor_area_min_height = editor_area_min.height,
       .sidebar_dock_height = LiveDockService::RequestedHeight(context_),
+      .compact_sidebar_panel_open = state.sidebar.visible && state.surface.focus == FocusTarget::Sidebar &&
+                                    ResolveLayoutMode(window_width, layout_mode) == LayoutMode::Compact,
   };
 }
 
@@ -310,13 +313,16 @@ void WorkspaceShell::QueueEditorHoverRefresh() {
       last_mouse_position_valid_ || context_.interaction_state.caret_hover.active;
 }
 
-util::InlineVector<SDL_FRect, 5> WorkspaceShell::CurrentChromeRects() const {
-  util::InlineVector<SDL_FRect, 5> rects;
+util::InlineVector<SDL_FRect, 6> WorkspaceShell::CurrentChromeRects() const {
+  util::InlineVector<SDL_FRect, 6> rects;
   const auto layout = CurrentWorkspaceLayout();
   if (!layout.has_value()) {
     return rects;
   }
   rects.push_back(layout->menu_bar);
+  if (const std::optional<SDL_FRect> floating = FloatingSidebarPanelRect(*layout); floating.has_value()) {
+    rects.push_back(*floating);
+  }
   if (context_.menu_state.menu_bar_open) {
     if (const auto popup_rect = ComputePopupMenuRect(layout->menu_bar, context_.menu_state.active_menu_id);
         popup_rect.has_value()) {

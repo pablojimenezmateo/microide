@@ -32,6 +32,7 @@ struct RailBadgeCounts {
   bool conflicts = false;
   std::size_t errors = 0;
   std::size_t failed_tests = 0;
+  std::size_t needs_you = 0;
 };
 
 struct SidebarRailInputs {
@@ -54,5 +55,8 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
 
 void PaintSidebarRail(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
                       const render::TextRenderer& text_renderer);
+
+void PaintSidebarPanelBase(SDL_Renderer* renderer, const WorkspaceLayout& layout, const render::Theme& theme,
+                           bool divider_lit);
 
 }

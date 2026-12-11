@@ -206,6 +206,48 @@ void TestTheLiveDockRepaintsWhatChangesAndAClickActs() {
   Expect(WorkspaceShellTestAccess::LiveDock(f.shell).rows->size() == 1, "folds its agents away");
 }
 
+void TestCompactModeShowsTheDockAsARailBadge() {
+  constexpr int kCompactWidth = 600;
+  AgentsFixture f;
+  SoftwareCanvas canvas{kCompactWidth, kHeight};
+  const auto paint = [&]() { WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer()); };
+  f.Report(f.Session(0), "state=working:app=builder");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::SidebarRailItemRect(f.shell, workspace::RailItemKind::Dock).w == 0.0f,
+         "a Regular window shows the dock itself, not a rail item for it");
+
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, kCompactWidth, kHeight);
+  WorkspaceShellTestAccess::SetFocusEditor(f.shell);
+  paint();
+  workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  const SDL_FRect item = WorkspaceShellTestAccess::SidebarRailItemRect(f.shell, workspace::RailItemKind::Dock);
+  const SDL_FRect settings = WorkspaceShellTestAccess::SidebarRailItemRect(f.shell, workspace::RailItemKind::Settings);
+  Expect(layout.sidebar_floats && layout.sidebar_dock.h == 0.0f && item.w > 0.0f &&
+             item.y + item.h == settings.y,
+         "a Compact window folds the dock into a rail item above Settings");
+  std::optional<workspace::SidebarRailItemPaint> painted =
+      WorkspaceShellTestAccess::PreparedRailItem(f.shell, workspace::SidebarMode::Agents);
+  Expect(painted.has_value() && painted->badge == 0, "a working agent needs nobody, so the item carries no badge");
+
+  (void)f.shell.ConsumePendingRenderInvalidation();
+  f.Report(f.Session(1), "state=blocked:kind=permission:app=agent");
+  render::PixelDiffResult diff = PaintAndDiffWithFullRepaint(f.shell, canvas, kCompactWidth, kHeight,
+                                                             f.shell.ConsumePendingRenderInvalidation());
+  Expect(diff.count == 0, "a blocked agent repaints the rail item's badge: " + DescribePixelDiff(diff));
+  painted = WorkspaceShellTestAccess::PreparedRailItem(f.shell, workspace::SidebarMode::Agents);
+  Expect(painted.has_value() && painted->badge == 1 && painted->badge_tone == workspace::StatusTone::Warning,
+         "the badge counts the agent that needs the user, in the attention tone");
+
+  const workspace::RenderInvalidation redraw = DispatchEvents(
+      f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, item.x + item.w * 0.5f, item.y + item.h * 0.5f)});
+  diff = PaintAndDiffWithFullRepaint(f.shell, canvas, kCompactWidth, kHeight, redraw);
+  Expect(diff.count == 0, "opening the dock from the rail repaints the panel: " + DescribePixelDiff(diff));
+  layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
+  Expect(layout.sidebar.w > 0.0f && layout.sidebar_dock.h > workspace::LiveDockService::kFoldedHeight &&
+             WorkspaceShellTestAccess::LiveDockExpanded(f.shell) && WorkspaceShellTestAccess::FocusIsSidebar(f.shell),
+         "clicking the item opens the floating panel with the dock expanded");
+}
+
 std::string JoinedLines(const workspace::PreparedFrameState::SidebarListPaint& list,
                         const workspace::PreparedFrameState::SidebarListRowPaint& row, bool secondary) {
   std::string out;
@@ -518,6 +560,7 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/LiveDock/IsAbsentWithNothingToReport", TestTheLiveDockIsAbsentWithNothingToReport);
   AddTest(tests, "WorkspaceShell/LiveDock/RepaintsWhatChangesAndAClickActs",
           TestTheLiveDockRepaintsWhatChangesAndAClickActs);
+  AddTest(tests, "WorkspaceShell/LiveDock/CompactModeShowsTheDockAsARailBadge", TestCompactModeShowsTheDockAsARailBadge);
   AddTest(tests, "WorkspaceShell/LiveDock/FoldsToOneLineThatCountsWhoNeedsYou",
           TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou);
   AddTest(tests, "WorkspaceShell/LiveDock/ExpandedListsTheRosterUpToFortyPercent",

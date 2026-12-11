@@ -458,6 +458,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .debug = debug_service_,
           .assist = assist_service_,
           .settings_overlay = settings_overlay_service_,
+          .layout_mode = layout_mode_service_,
           .compare_merge = MakeCompareMergeService(),
           .text_input = MakeTextInputCoordinator(),
           .quick_pick = quick_pick_service_,

@@ -90,11 +90,6 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::WindowChrome");
     RenderWindowChrome(renderer, layout);
   }
-  if (!skip_sidebar) {
-    const render::PaintPassScope pass = pass_scope(PaintPass::Sidebar, "sidebar");
-    util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::Sidebar");
-    RenderSidebarSurface(renderer, layout);
-  }
   if (!skip_right_pane) {
     const render::PaintPassScope pass = pass_scope(PaintPass::RightPane, "right-pane");
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::DebugPane");
@@ -104,6 +99,11 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
     const render::PaintPassScope pass = pass_scope(PaintPass::BottomPanel, "bottom-panel");
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::BottomPanel");
     RenderBottomPanelSurface(renderer, layout);
+  }
+  if (!skip_sidebar) {
+    const render::PaintPassScope pass = pass_scope(PaintPass::Sidebar, "sidebar");
+    util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::Sidebar");
+    RenderSidebarSurface(renderer, layout);
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::Overlay");

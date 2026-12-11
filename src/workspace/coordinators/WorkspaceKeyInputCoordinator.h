@@ -25,6 +25,7 @@ class ActionAvailability;
 class AssistService;
 class CompareMergeService;
 class DebugService;
+class LayoutModeService;
 class MenuCoordinator;
 class QuickPickService;
 class SettingsOverlayService;
@@ -40,6 +41,7 @@ class KeyInputCoordinator {
     DebugService& debug;
     AssistService& assist;
     SettingsOverlayService& settings_overlay;
+    const LayoutModeService& layout_mode;
     CompareMergeService& compare_merge;
     TextInputCoordinator& text_input;
     QuickPickService& quick_pick;

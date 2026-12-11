@@ -19,6 +19,7 @@ enum class RailItemKind : std::uint8_t {
   Place,
   Plugin,
   Overflow,
+  Dock,
   Settings,
 };
 
@@ -30,12 +31,13 @@ struct RailItem {
   SDL_FRect rect{};
 };
 
-inline constexpr std::size_t kMaxRailItems = 24;
+inline constexpr std::size_t kMaxRailViews = 24;
+inline constexpr std::size_t kMaxRailItems = kMaxRailViews + 3;
 
 struct SidebarRailLayout {
   SDL_FRect rail{};
   util::InlineVector<RailItem, kMaxRailItems> items;
-  util::InlineVector<RailItem, kMaxRailItems> overflow;
+  util::InlineVector<RailItem, kMaxRailViews + 2> overflow;
   SDL_FRect divider{};
   std::string_view title;
 
@@ -50,6 +52,6 @@ std::span<const SidebarMode> RailPlaceModes();
 
 SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
                                      std::span<const SidebarViewInfo> ordered_views,
-                                     std::string_view active_view_id);
+                                     std::string_view active_view_id, bool dock_item);
 
 }
