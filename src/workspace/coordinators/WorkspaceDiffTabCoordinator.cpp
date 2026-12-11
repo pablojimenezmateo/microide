@@ -155,17 +155,8 @@ bool DiffTabCoordinator::OpenPlainComparison(CompareInput left, CompareInput rig
   return AddCompareTab(std::move(*compare_tab), false);
 }
 
-bool DiffTabCoordinator::LoadsOffThread(const std::filesystem::path& normalized_path,
-                                        const project::GitRevisionBlobCache* prefetched) const {
-  if (!operations_.begin_compare_tab_load) {
-    return false;
-  }
-  if (prefetched == nullptr) {
-    return true;
-  }
-  std::error_code error;
-  const std::uintmax_t size = std::filesystem::file_size(normalized_path, error);
-  return !error && size >= kAsyncCompareThresholdBytes;
+bool DiffTabCoordinator::LoadsOffThread() const {
+  return static_cast<bool>(operations_.begin_compare_tab_load);
 }
 
 bool DiffTabCoordinator::AddCompareTab(TabEntry tab, bool load_off_thread) {
@@ -315,8 +306,7 @@ bool DiffTabCoordinator::OpenMergeEditor(const std::filesystem::path& base_path,
 bool DiffTabCoordinator::OpenWorkingTreeComparison(
     const std::filesystem::path& path,
     const std::string& left_ref,
-    const std::string& left_label,
-    const project::GitRevisionBlobCache* prefetched) {
+    const std::string& left_label) {
   const std::filesystem::path normalized_path = util::NormalizedPath(path);
   if (const auto existing_index = FindOpenCompareTabIndex(normalized_path, left_ref, "WORKTREE");
       existing_index.has_value()) {
@@ -326,7 +316,7 @@ bool DiffTabCoordinator::OpenWorkingTreeComparison(
     return true;
   }
 
-  const bool load_off_thread = LoadsOffThread(normalized_path, prefetched);
+  const bool load_off_thread = LoadsOffThread();
 
   std::optional<TabEntry> compare_tab;
   if (load_off_thread) {
@@ -334,8 +324,7 @@ bool DiffTabCoordinator::OpenWorkingTreeComparison(
         normalized_path, "", "", left_label, "Working tree", 0, true, true, true);
   } else {
     const auto left_content =
-        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, left_ref,
-                                     prefetched);
+        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, left_ref);
     if (!left_content.has_value() || left_content->truncated) {
       return false;
     }
@@ -632,7 +621,6 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
     const std::string& left_label,
     const std::string& right_ref,
     const std::string& right_label,
-    const project::GitRevisionBlobCache* prefetched,
     const std::vector<std::filesystem::path>* review_files) {
   const std::filesystem::path normalized_path = util::NormalizedPath(path);
   if (const auto existing_index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
@@ -643,8 +631,7 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
     return true;
   }
 
-  const bool load_off_thread =
-      LoadsOffThread(normalized_path, prefetched) || (review_files == nullptr && operations_.begin_compare_tab_load);
+  const bool load_off_thread = LoadsOffThread();
 
   std::optional<TabEntry> compare_tab;
   if (load_off_thread) {
@@ -652,11 +639,9 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
         normalized_path, "", "", left_label, right_label, 0, true, true, true);
   } else {
     const auto left_content =
-        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, left_ref,
-                                     prefetched);
+        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, left_ref);
     const auto right_content =
-        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, right_ref,
-                                     prefetched);
+        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, right_ref);
     if (!left_content.has_value() || !right_content.has_value() || left_content->truncated ||
         right_content->truncated) {
       return false;

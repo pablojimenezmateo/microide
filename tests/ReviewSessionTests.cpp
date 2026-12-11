@@ -112,6 +112,42 @@ void TestReviewCommitOpensOnItsFirstFile() {
          "Next File goes to the second");
 }
 
+void TestAReviewOpensItsTabsWithoutReadingThem() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  constexpr int kFiles = 12;
+  for (int i = 0; i < kFiles; ++i) {
+    WriteFile(repo_path / ("f" + std::to_string(i) + ".txt"), "one\n");
+  }
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "first", "first commit");
+  for (int i = 0; i < kFiles; ++i) {
+    WriteFile(repo_path / ("f" + std::to_string(i) + ".txt"), "two\n");
+  }
+
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-branch HEAD"), "review-branch runs");
+  TestAccess::FlushPendingFileReads(shell);
+  std::size_t waiting = 0;
+  for (const TabEntry& tab : TestAccess::OpenTabs(shell)) {
+    waiting += tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() && tab.compare->load_pending ? 1 : 0;
+  }
+  Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == kFiles && waiting == kFiles,
+         "a review opens one tab per file and reads none of them on the shell thread: " + std::to_string(waiting) +
+             " of " + std::to_string(CountTabsOfKind(shell, TabEntry::Kind::Compare)) + " wait for their load");
+
+  TestAccess::SettleCompareLoads(shell);
+  waiting = 0;
+  for (const TabEntry& tab : TestAccess::OpenTabs(shell)) {
+    waiting += tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() && tab.compare->load_pending ? 1 : 0;
+  }
+  const auto* active = TestAccess::ActiveCompareOrNull(shell);
+  Expect(waiting == kFiles - 1 && active != nullptr && !active->load_pending && !active->model.hunks.empty(),
+         "only the tab in front loads, off the shell thread; the others wait until they are shown: " +
+             std::to_string(waiting) + " still wait");
+}
+
 void TestReviewBranchOpensAndCleansCompareTabs() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -551,8 +587,10 @@ void TestReviewNotesAreHandedOverAsReferences() {
     return;
   }
   TestAccess::ActivateTab(shell, review_tabs[0]);
+  TestAccess::SettleCompareLoads(shell);
   note_on_active_tab("first note");
   TestAccess::ActivateTab(shell, review_tabs[1]);
+  TestAccess::SettleCompareLoads(shell);
   note_on_active_tab("second note");
 
   Expect(TestAccess::IsActionEnabled(shell, WorkspaceShell::ActionId::CopyBranchReviewNotes) &&
@@ -618,6 +656,7 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestReviewCommitTabsCarryTheirOwnReviewFileIndex);
   AddTest(tests, "ReviewSession/CommitOpensCompareTabsPerChangedFile",
           TestReviewCommitOpensCompareTabsPerChangedFile);
+  AddTest(tests, "ReviewSession/AReviewOpensItsTabsWithoutReadingThem", TestAReviewOpensItsTabsWithoutReadingThem);
   AddTest(tests, "ReviewSession/BranchOpensAndCleansCompareTabs",
           TestReviewBranchOpensAndCleansCompareTabs);
   AddTest(tests, "ReviewSession/MergeHeaderRepaintsWhenTheResultGoesStale",

@@ -64,7 +64,6 @@ class DiffTabCoordinator {
     std::function<void(std::uint64_t)> cancel_file_read;
   };
 
-  static constexpr std::uintmax_t kAsyncCompareThresholdBytes = 4ull * 1024 * 1024;
   static constexpr std::size_t kAsyncCompareRebuildBytes = std::size_t{1} << 20;
 
   DiffTabCoordinator(ProjectWorkspaceState& state, Operations operations);
@@ -83,14 +82,12 @@ class DiffTabCoordinator {
                        const std::filesystem::path& output_path);
   bool OpenWorkingTreeComparison(const std::filesystem::path& path,
                                  const std::string& left_ref,
-                                 const std::string& left_label,
-                                 const project::GitRevisionBlobCache* prefetched = nullptr);
+                                 const std::string& left_label);
   bool OpenBranchHeadComparison(const std::filesystem::path& path,
                                 const std::string& left_ref,
                                 const std::string& left_label,
                                 const std::string& right_ref,
                                 const std::string& right_label,
-                                const project::GitRevisionBlobCache* prefetched = nullptr,
                                 const std::vector<std::filesystem::path>* review_files = nullptr);
   bool OpenGitConflictMerge(const std::filesystem::path& path,
                             const project::GitRevisionBlobCache* prefetched = nullptr);
@@ -106,8 +103,7 @@ class DiffTabCoordinator {
                            CompareTabLoadResult& result);
 
  private:
-  bool LoadsOffThread(const std::filesystem::path& normalized_path,
-                      const project::GitRevisionBlobCache* prefetched) const;
+  bool LoadsOffThread() const;
   bool AddCompareTab(TabEntry tab, bool load_off_thread);
   void ActivateCompareTab(std::size_t index, bool dismiss_overlay);
   void ActivateMergeTab(std::size_t index);

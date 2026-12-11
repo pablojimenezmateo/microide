@@ -298,7 +298,7 @@ CompareInteractionCoordinator WorkspaceShell::MakeCompareInteractionCoordinator(
                      const std::string& right_label,
                      const std::vector<std::filesystem::path>* review_files) {
                 return OpenBranchHeadComparison(path, left_ref, left_label, right_ref,
-                                                right_label, nullptr, review_files);
+                                                right_label, review_files);
               },
           .refresh_compare_tab_derived_state =
               [this](CompareTabState& compare_tab) { RefreshCompareTabDerivedState(compare_tab); },
@@ -376,10 +376,9 @@ bool WorkspaceShell::OpenBranchHeadComparison(
     const std::string& left_label,
     const std::string& right_ref,
     const std::string& right_label,
-    const project::GitRevisionBlobCache* prefetched,
     const std::vector<std::filesystem::path>* review_files) {
   return MakeCompareMergeService().diff_tabs().OpenBranchHeadComparison(path, left_ref, left_label, right_ref,
-                                                            right_label, prefetched, review_files);
+                                                            right_label, review_files);
 }
 
 bool WorkspaceShell::OpenGitConflictMerge(const std::filesystem::path& path) {

@@ -52,6 +52,7 @@ struct ReviewScene {
         }) {
     Expect(TestAccess::ExecuteCommandLine(fixture.shell, "review-branch main"), "the review opens");
     TestAccess::FlushPendingFileReads(fixture.shell);
+    TestAccess::SettleCompareLoads(fixture.shell);
     fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the review's first frame");
     TestAccess::FlushPendingFileReads(fixture.shell);
     fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the loaded review");

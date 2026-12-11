@@ -234,7 +234,6 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
              project::CollectGitWorkingTreeDiffFiles(root, *launcher, gathered->ref)) {
           targets.push_back((root / entry.relative_path).lexically_normal());
         }
-        gathered->prefetched.Prefetch(root, *launcher, {gathered->ref}, PrefetchSet(targets));
         gathered->targets = std::move(targets);
       },
       [gathered](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
@@ -253,8 +252,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
               return std::nullopt;
             },
             [&self, gathered, ref, label](const std::filesystem::path& path) {
-              return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(path, ref, label,
-                                                                   &gathered->prefetched);
+              return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(path, ref, label);
             },
             "no differences");
       });
@@ -275,7 +273,6 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
         for (const std::filesystem::path& relative : gathered->review_files) {
           targets.push_back((root / relative).lexically_normal());
         }
-        gathered->prefetched.Prefetch(root, *launcher, {left_ref, right_ref}, PrefetchSet(targets));
         gathered->targets = std::move(targets);
       },
       [gathered, ref, left_ref, right_ref](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
@@ -290,8 +287,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
             },
             [&self, gathered, left_ref, right_ref](const std::filesystem::path& path) {
               return self.compare_merge_.diff_tabs().OpenBranchHeadComparison(
-                  path, left_ref, left_ref, right_ref, right_ref, &gathered->prefetched,
-                  &gathered->review_files);
+                  path, left_ref, left_ref, right_ref, right_ref, &gathered->review_files);
             },
             "no changes in commit");
       });
@@ -319,7 +315,6 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
              project::CollectGitTreeDiffFiles(root, *launcher, *checkpoint, now.commit)) {
           targets.push_back((root / entry.relative_path).lexically_normal());
         }
-        gathered->prefetched.Prefetch(root, *launcher, {gathered->ref}, PrefetchSet(targets));
         gathered->targets = std::move(targets);
       },
       [gathered](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
@@ -337,8 +332,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
               return std::nullopt;
             },
             [&self, gathered, ref](const std::filesystem::path& path) {
-              return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(path, ref, "checkpoint",
-                                                                   &gathered->prefetched);
+              return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(path, ref, "checkpoint");
             },
             "no changes since the checkpoint");
       });
