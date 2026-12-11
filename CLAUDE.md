@@ -181,8 +181,15 @@ Plugins
 
 User-visible text
 - Bool settings read with a literal key are declared in `WorkspaceSettingsRegistry`. `CheckSettingsReadAreRegistered`
-- Key-hint lists join through `AppendHintSegment`/`JoinHintSegments` (`" · "`). `CheckHintSegmentsUseTheSharedSeparator`
+- Key-hint lists join through `AppendHintSegment`/`JoinHintSegments` (`kFactSeparator`, `" · "`); a path's levels join on `kHierarchySeparator` (`›`) and a direction on `kDirectionArrow` (`→`); no literal joins on `" | "` or `" -> "`. `CheckHintSegmentsUseTheSharedSeparator`
 - The two sides of a conflict, merge or compare are **Local** and **Remote** in every user-visible string; "Host" names the remote machine. `CheckSideNamesAreLocalAndRemote`
+
+Design system (vocabulary and component catalog: `guidelines/ui-shell.md` § Design system)
+- UI sizes are the tokens of `workspace/UiMetrics.h`, or expressions of them; a named literal size elsewhere in `src/workspace` counts against a cap that ratchets DOWN (read it from the test). `CheckChromeSizeConstantsRatchetDown`
+- Colours are `render::Theme` roles, and a state colour is a tone through `render/TonePaint.h`; `SDL_Color` literals in `src/workspace` are capped. `CheckChromeColorLiteralsRatchetDown`
+- A mark is a drawn glyph, never a typed character: none of `◆ ◐ ● ○ ◌ ✓ ✕ × ■ ▸ ▾ ⌄ ⌃ ‹ ↑ ↓ ⋯ ⇅` in a `src/workspace` string literal (exempt: `control/` protocol text, `WindowTitleText.h`). `CheckMarksAreDrawnNotTyped`
+- A text action is the one filled primary of its surface (`DrawPrimaryAction`) or a plain text action (`DrawTextAction`), a toggle shows "on" as a neutral fill (`DrawTextToggle`), and nothing is a bordered box; the sites still drawing one ratchet DOWN to zero. `CheckBorderedButtonsRatchetDown`
+- The 2 px accent bar marks the selected one of a set and nothing else; a neutral dot is unsaved, an accent dot wants attention; a position reads "N of M". Reviewer.
 
 Durable contracts: `openspec/specs/workspace-architecture/spec.md`,
 `persisted-state-format/spec.md`, `shared-edit-primitives/spec.md`; update them in the

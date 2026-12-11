@@ -29,6 +29,113 @@ Plugins may request contributions, but they do not own frame composition, paint 
 - Keep root views and render helpers responsible for drawing current state, not inventing new behavior.
 - If a feature needs new shell behavior, prefer adding a focused state model or coordinator instead of widening unrelated ones.
 
+## Design system
+
+One set of sizes, one meaning per mark, two text action styles. The contract is
+`openspec` spec `ui-design-system`; the reasons are in
+`dev-docs/project/architecture-invariants.md`. Four architecture rules hold it, and
+each only ratchets down.
+
+### Tokens
+
+`src/workspace/UiMetrics.h` (`workspace::ui`) is the one home for UI sizes, in layout
+units. A layout or render unit reads a token, or writes a size as an expression of
+tokens.
+
+| token | value | used by |
+| --- | --- | --- |
+| `kRowHeight` | 20 | every list row |
+| `kControlHeight` | 22 | inputs, text actions, glyph buttons, the status bar |
+| `kHeaderHeight` | 28 | the menu bar, panel headers, the breadcrumb, the find row, banners, the folded dock line |
+| `kTabStripHeight` | 32 | the editor and project tab strips |
+| `kGlyphButtonWidth` x `kGlyphButtonHeight` | 24 x 22 | glyph buttons |
+| `kRailWidth` / `kRailItemHeight` | 40 / 38 | the rail |
+| `kGapXs` / `kGapS` / `kGapM` / `kGapL` | 2 / 4 / 6 / 10 | every gap, padding and inset |
+| `kAccentBar` | 2 | the selected mark |
+
+- `kGapL` is the content inset: text starts 10 from the left edge of every panel
+  (`WorkspaceShell/PanelTextStartsAtTheContentInset`). A sidebar row is inset `kGapS`
+  with its label `kGapM` inside it (`SidebarMetrics.h`), which puts the first column
+  at the same 10.
+- A size with one owner that no token names (a meter's height, the scrollbar's
+  thickness) stays a named constant in its layout unit and counts against
+  `CheckChromeSizeConstantsRatchetDown`. Adding one fails the rule: use a token, an
+  expression of tokens, or remove another.
+- Sizes written inline in an expression are not counted yet (TD-2026-12-11-464).
+
+### Colours and tones
+
+Colours come from `render::Theme` roles. A state colour comes from a tone
+(`StatusTone`: info, warning, error, accent, muted) through
+`workspace/render/TonePaint.h`: `ToneForeground` gives the role, `ToneOn` adds the
+surface tinted toward it. The status bar, the rail badges, the dock's attention line
+and the banner strip use it. `CheckChromeColorLiteralsRatchetDown` caps the
+`SDL_Color` literals left in `src/workspace` (the project badge palette and the file
+icon colours are most of them).
+
+### Marks, letters, bar and dot
+
+- A mark that is not part of a sentence is a glyph primitive from
+  `render/WorkspaceShellRenderPrimitives.h`, never a font character: a typed mark
+  depends on the user's editor font and never matches the 1 px strokes. Running text
+  holds letters, digits, `·` (`kFactSeparator`), `›` (`kHierarchySeparator`), `→`
+  (`kDirectionArrow`) and `…` only. `CheckMarksAreDrawnNotTyped` rejects the mark
+  characters in any `src/workspace` string literal; `control/` protocol text and the
+  window title (`WindowTitleText.h`) are exempt.
+- A key in a hint is a word: `Up/Down select · Enter choose · Esc cancel`.
+- A letter stands in for a glyph in three ways only: one dim, unboxed letter for a
+  symbol's kind (completion, Outline); a boxed tile for a thing the user named (a
+  project, a plugin view); and `Aa`, `ab`, `.*` in find, which show what they match.
+- The 2 px accent bar (`kAccentBar`) means "the selected one" and nothing else: the
+  active rail item, the active tab, the chosen segment of a pick-one control. It is
+  not a tone and not a modified mark, which is why the banner has none.
+- A neutral dot means unsaved or modified. An accent dot means something wants the
+  user: unseen output, a program waiting for input.
+- A position reads "N of M" ("Conflict 1 of 3", "Change 2 of 5"), never "1/3".
+
+### Text actions
+
+Two styles, and no bordered box:
+
+- **Primary** (`DrawPrimaryAction`): filled with the accent. At most one per surface,
+  in its header or prompt. A banner or a toast never holds one.
+- **Plain** (`DrawTextAction`): the label in the accent, a neutral fill only under
+  the pointer. Everything else is this: banners, toasts, empty states, prompts.
+- An on/off **toggle** (`DrawTextToggle`, or a glyph button with `toggled`) shows "on"
+  as a neutral fill. A pick-one control marks its chosen segment with the accent bar
+  instead.
+- There is no destructive style. A destructive action is a plain action whose label
+  ends in "…" and that asks before it acts.
+
+`CheckBorderedButtonsRatchetDown` counts the sites that still draw the old bordered
+button; each goes with its surface, and at zero the style is deleted.
+
+### Catalog
+
+Chrome is composed from these components. A surface that needs something the catalog
+lacks adds a component here, with one owner and one paint, not a one-off.
+
+| component | owner | tokens | states |
+| --- | --- | --- | --- |
+| text action: primary, plain, toggle | `ToolbarLayout` (`ToolbarItemKind::{Primary, Text, Toggle}`), painted by `render/ToolbarPaint` | `kControlHeight`; width is the label plus `2 * kGapL` | default, hover, disabled; a toggle also on |
+| glyph button | `ToolbarLayout` (`ToolbarItemKind::Glyph`), painted by `render/ToolbarPaint` | `kGlyphButtonWidth` x `kGlyphButtonHeight` | default, hover, toggled, disabled |
+| list row (chevron or status mark, label, detail, meter) | `render/SidebarListPaint` (`SidebarListRow`); the tree and Changes rows share its offsets (`SidebarMetrics.h`) | `kRowHeight`; `kSidebarRowInset`, `kSidebarRowLabelInset` | default, hover, selected, selected with focus, dimmed, a status colour |
+| section header | the list's paint (a collapsible `SidebarListRow`; Changes sections in `render/GitSidebarPaint`) | `kRowHeight` | collapsed, expanded, hover; a count; glyph actions at its right while hovered |
+| rail item and badge | `render/SidebarRailPaint` | `kRailWidth`, `kRailItemHeight`, `kAccentBar` | default, hover, active; a badge with a tone |
+| banner | the editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`, painted in `PaintEditorAreaChrome`) | `kHeaderHeight`, `kGapL` | a tone by kind (info, warning, error); up to `kMaxEditorBannerButtons` plain actions; a close glyph |
+| prompt | the prompt surface (`PromptSurfaceService`, `WorkspaceShellRenderPrompts.cpp`) | its own dialog sizes, counted by the size rule | one focused button; an input; an error line |
+| glyph | `render/WorkspaceShellRenderPrimitives.h` (`Draw*Glyph`) | 1 px strokes and 2 x 2 dots within 5 px of the rect's centre | the colour its caller passes |
+
+- A header's actions are `ToolbarLayout` items: the layout places them, moves what
+  does not fit into the overflow menu in rank order, and answers the hit test, so the
+  paint, the pointer and the `ui` query agree on every rect.
+- The branch chip of the Changes header is a plain text action with its ahead and
+  behind counts drawn as digits beside the arrow glyphs (`GitBranchChipPaint`).
+- The component gallery in `microide_tests` renders each of these in each state at
+  1.0, 1.5 and 2.0 and writes a contact sheet per scale into the lane's log
+  directory. A glyph replaces a text label only after the user has approved it on
+  that sheet.
+
 ## Render-Path Rules
 
 - Rendering stays host-owned.
