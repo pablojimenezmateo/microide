@@ -429,6 +429,25 @@ void TestAPassIsHeldToTheDevicePixelsItsExtentSnapsTo() {
     Expect(OverrunsOfAPassDrawing(canvas.renderer(), pane, SDL_FRect{10.0f, 10.0f, 80.5f, 20.0f}).size() == 1,
            "and half a pixel past it reaches a device pixel no clip of the pane repaints");
   }
+  for (const float scale : {1.0f, 1.25f, 1.5f, 1.75f, 2.0f}) {
+    SoftwareCanvas canvas(static_cast<int>(std::ceil(200.0f * scale)), static_cast<int>(std::ceil(100.0f * scale)));
+    Expect(SDL_SetRenderScale(canvas.renderer(), scale, scale), "the canvas should take its scale");
+    const SDL_FRect strip{12.0f, 10.0f, 80.0f, 20.0f};
+    const SDL_FRect hairline = render::HairlineOf(canvas.renderer(), SDL_FRect{strip.x, strip.y + strip.h - 1.0f,
+                                                                               strip.w, 1.0f});
+    const SDL_Rect below{0, static_cast<int>(strip.y + strip.h), 200, 40};
+    const SDL_Rect right_of{static_cast<int>(strip.x + strip.w), 0, 40, 100};
+    for (const SDL_Rect& damage : {below, right_of}) {
+      Expect(SDL_SetRenderClipRect(canvas.renderer(), &damage), "the canvas should take a damage clip");
+      Expect(OverrunsOfAPassDrawing(canvas.renderer(), SDL_FRect{}, hairline).empty(),
+             "a hairline snapped to its strip's last device row draws nothing into damage that starts past the strip, "
+             "so a pass with nothing to paint there is not overrun at " + std::to_string(scale));
+    }
+    Expect(SDL_SetRenderClipRect(canvas.renderer(), &below), "the canvas should take a damage clip");
+    Expect(OverrunsOfAPassDrawing(canvas.renderer(), SDL_FRect{}, SDL_FRect{hairline.x, hairline.y + 1.0f, hairline.w,
+                                                                          hairline.h}).size() == 1,
+           "but a draw that reaches a device row of the damage is reported at " + std::to_string(scale));
+  }
 }
 
 }

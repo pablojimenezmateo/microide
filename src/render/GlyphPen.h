@@ -4,12 +4,15 @@
 
 #include "render/ClipStableLine.h"
 #include "render/DevicePixelSnap.h"
+#include "render/DrawRecorder.h"
 #include "render/SurfacePrimitives.h"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace microide::render {
 
@@ -29,6 +32,10 @@ class GlyphPen {
   [[nodiscard]] int StrokePixels() const { return stroke_; }
 
   void Line(float x1, float y1, float x2, float y2) {
+    if (Recorded(DrawRecorder::Op::Line, SDL_FRect{std::min(x1, x2), std::min(y1, y2), std::abs(x2 - x1) + 1.0f,
+                                                   std::abs(y2 - y1) + 1.0f})) {
+      return;
+    }
     const int dx1 = X(x1);
     const int dy1 = Y(y1);
     const int dx2 = X(x2);
@@ -46,13 +53,24 @@ class GlyphPen {
 
   void Span(float left, float right, float y) { Line(left, y, right, y); }
 
-  void Point(float x, float y) { Stamp(X(x), Y(y), stroke_, stroke_); }
+  void Point(float x, float y) {
+    if (Recorded(DrawRecorder::Op::Fill, SDL_FRect{x, y, 1.0f, 1.0f})) {
+      return;
+    }
+    Stamp(X(x), Y(y), stroke_, stroke_);
+  }
 
   void Dot(float cx, float cy) {
+    if (Recorded(DrawRecorder::Op::Fill, SDL_FRect{std::floor(cx) - 1.0f, std::floor(cy) - 1.0f, 2.0f, 2.0f})) {
+      return;
+    }
     Stamp(X(std::floor(cx) - 1.0f), Y(std::floor(cy) - 1.0f), 2 * stroke_, 2 * stroke_);
   }
 
   void Fill(const SDL_FRect& area) {
+    if (area.w <= 0.0f || area.h <= 0.0f || Recorded(DrawRecorder::Op::Fill, area)) {
+      return;
+    }
     const int left = X(area.x);
     const int top = Y(area.y);
     Stamp(left, top, std::max(1, X(area.x + area.w) - left), std::max(1, Y(area.y + area.h) - top));
@@ -61,6 +79,9 @@ class GlyphPen {
   void FillRow(float left, float right, float y) { Fill(SDL_FRect{left, y, right - left + 1.0f, 1.0f}); }
 
   void Outline(const SDL_FRect& rect) {
+    if (Recorded(DrawRecorder::Op::Outline, rect)) {
+      return;
+    }
     const int left = X(rect.x);
     const int top = Y(rect.y);
     const int right = std::max(left, X(rect.x + rect.w - 1.0f));
@@ -84,6 +105,14 @@ class GlyphPen {
     if (radius <= 0.0f) {
       return;
     }
+    if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+      recorder->SetColor(color_);
+      recorder->Shape(renderer_, DrawRecorder::Op::Geometry,
+                      SDL_FRect{cx - radius, cy - radius, 2.0f * radius + 1.0f, 2.0f * radius + 1.0f},
+                      std::bit_cast<std::uint32_t>(start_rad) |
+                          (static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(end_rad)) << 32U));
+      return;
+    }
     const float device_radius = radius * std::max(scale_.x, scale_.y);
     const float sweep = std::fabs(end_rad - start_rad);
     constexpr int kMaxSamples = 320;
@@ -99,6 +128,15 @@ class GlyphPen {
  private:
   [[nodiscard]] int X(float logical) const { return DevicePixelOf(logical, scale_.x); }
   [[nodiscard]] int Y(float logical) const { return DevicePixelOf(logical, scale_.y); }
+
+  bool Recorded(DrawRecorder::Op op, const SDL_FRect& extent) {
+    DrawRecorder* recorder = ActiveDrawRecorder();
+    if (recorder == nullptr) [[likely]] {
+      return false;
+    }
+    recorder->Rect(renderer_, op, extent, color_);
+    return true;
+  }
 
   void Stamp(int x, int y, int w, int h) {
     if (used_ == batch_.size()) {

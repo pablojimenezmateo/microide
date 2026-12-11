@@ -116,8 +116,10 @@ void PaintPassScope::Check(SDL_Renderer* renderer, const SDL_FRect& logical) con
       return;
     }
   }
-  if (visible.w <= 0.0f || visible.h <= 0.0f ||
-      covers_(context_, visible, device_pixel_snap_detail::DeviceScale(renderer))) {
+  const SDL_FRect interior{visible.x + kSnapEdgeNoise, visible.y + kSnapEdgeNoise, visible.w - 2.0f * kSnapEdgeNoise,
+                          visible.h - 2.0f * kSnapEdgeNoise};
+  if (interior.w <= 0.0f || interior.h <= 0.0f ||
+      covers_(context_, interior, device_pixel_snap_detail::DeviceScale(renderer))) {
     return;
   }
   if (std::none_of(t_overruns.begin(), t_overruns.end(),
