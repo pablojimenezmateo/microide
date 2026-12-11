@@ -1,5 +1,6 @@
 #include "workspace/shell/WorkspaceShell.h"
 
+#include "workspace/PickerLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
 
 #include <algorithm>
@@ -148,15 +149,13 @@ std::optional<WorkspaceShell::SingleLineInputHit> WorkspaceShell::FindSingleLine
     if (!Contains(overlay, x, y)) {
       return std::nullopt;
     }
-    const auto overlay_field_rect = [&](float text_y) { return OverlayFieldRect(overlay, text_y); };
 
     auto& state = context_.current_project_state;
-    const float query_row_offset = OverlayQueryRowOffset(state.overlay.mode);
     switch (state.overlay.mode) {
       case OverlayMode::FileFinder: {
-        const SDL_FRect r = overlay_field_rect(overlay.y + query_row_offset);
+        const SDL_FRect r = LayoutPicker(overlay, 0.0f).input;
         if (Contains(r, x, y)) {
-          return FilledHit(TextInputSurface::FileFinder, r, "> ",
+          return FilledHit(TextInputSurface::FileFinder, r, "",
                            &state.file_finder.query_state());
         }
         break;
@@ -182,25 +181,25 @@ std::optional<WorkspaceShell::SingleLineInputHit> WorkspaceShell::FindSingleLine
         break;
       }
       case OverlayMode::CommitPicker: {
-        const SDL_FRect r = overlay_field_rect(overlay.y + query_row_offset);
+        const SDL_FRect r = LayoutPicker(overlay, 0.0f).input;
         if (Contains(r, x, y)) {
-          return FilledHit(TextInputSurface::CommitPicker, r, "> ",
+          return FilledHit(TextInputSurface::CommitPicker, r, "",
                            &state.overlay.workflow.compare_picker.query);
         }
         break;
       }
       case OverlayMode::QuickPick: {
-        const SDL_FRect r = overlay_field_rect(overlay.y + query_row_offset);
+        const SDL_FRect r = LayoutPicker(overlay, 0.0f).input;
         if (Contains(r, x, y)) {
-          return FilledHit(TextInputSurface::QuickPick, r, "> ",
+          return FilledHit(TextInputSurface::QuickPick, r, "",
                            &state.overlay.workflow.quick_pick.query);
         }
         break;
       }
       case OverlayMode::CommandPalette: {
-        const SDL_FRect r = overlay_field_rect(overlay.y + query_row_offset);
+        const SDL_FRect r = LayoutPicker(overlay, 0.0f).input;
         if (Contains(r, x, y)) {
-          return FilledHit(TextInputSurface::CommandPalette, r, "> ",
+          return FilledHit(TextInputSurface::CommandPalette, r, "",
                            &state.overlay.workflow.command_palette.query);
         }
         break;
@@ -397,13 +396,11 @@ bool WorkspaceShell::HandleSingleLineInputDrag(const SDL_Event& event,
     case TextInputSurface::SidebarSearchExclude:
     case TextInputSurface::TerminalFind: {
       const SDL_FRect overlay = ComputeOverlayRect(layout.overlay_anchor);
-      const auto overlay_field_rect = [&](float text_y) { return OverlayFieldRect(overlay, text_y); };
-      auto& proj = context_.current_project_state;
-      const float query_row_offset = OverlayQueryRowOffset(proj.overlay.mode);
+        auto& proj = context_.current_project_state;
       switch (surface) {
         case TextInputSurface::FileFinder:
           if (proj.overlay.visible) {
-            hit = FilledHit(surface, overlay_field_rect(overlay.y + query_row_offset), "> ",
+            hit = FilledHit(surface, LayoutPicker(overlay, 0.0f).input, "",
                             &proj.file_finder.query_state());
           }
           break;
@@ -427,19 +424,19 @@ bool WorkspaceShell::HandleSingleLineInputDrag(const SDL_Event& event,
           break;
         case TextInputSurface::CommitPicker:
           if (proj.overlay.visible) {
-            hit = FilledHit(surface, overlay_field_rect(overlay.y + query_row_offset), "> ",
+            hit = FilledHit(surface, LayoutPicker(overlay, 0.0f).input, "",
                             &proj.overlay.workflow.compare_picker.query);
           }
           break;
         case TextInputSurface::QuickPick:
           if (proj.overlay.visible) {
-            hit = FilledHit(surface, overlay_field_rect(overlay.y + query_row_offset), "> ",
+            hit = FilledHit(surface, LayoutPicker(overlay, 0.0f).input, "",
                             &proj.overlay.workflow.quick_pick.query);
           }
           break;
         case TextInputSurface::CommandPalette:
           if (proj.overlay.visible) {
-            hit = FilledHit(surface, overlay_field_rect(overlay.y + query_row_offset), "> ",
+            hit = FilledHit(surface, LayoutPicker(overlay, 0.0f).input, "",
                             &proj.overlay.workflow.command_palette.query);
           }
           break;

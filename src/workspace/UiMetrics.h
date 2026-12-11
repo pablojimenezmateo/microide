@@ -15,5 +15,7 @@ inline constexpr float kGapS = 4.0f;
 inline constexpr float kGapM = 6.0f;
 inline constexpr float kGapL = 10.0f;
 inline constexpr float kAccentBar = 2.0f;
+inline constexpr float kPickerMinWidth = 560.0f;
+inline constexpr float kPickerMaxWidth = 760.0f;
 
 }

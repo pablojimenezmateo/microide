@@ -1,5 +1,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 
+#include "workspace/PickerLayout.h"
+
 #include <algorithm>
 #include <span>
 #include <string>
@@ -158,9 +160,8 @@ float WorkspaceShell::OverlayListStartOffset() const {
 }
 
 ScrollableListLayout WorkspaceShell::ComputeOverlayListLayout(const SDL_FRect& overlay) const {
-  return ComputeScrollableListLayout(overlay, overlay.y + OverlayListStartOffset(),
-                                     OverlayItemCount(), context_.current_project_state.overlay.scroll_row, 18.0f,
-                                     22.0f, 18.0f, 16.0f, 8.0f);
+  const auto& state = context_.current_project_state.overlay;
+  return LayoutOverlayList(state.mode, overlay, OverlayItemCount(), state.scroll_row);
 }
 
 std::size_t WorkspaceShell::OverlayItemCount() const {

@@ -677,12 +677,6 @@ LayoutMode ResolveLayoutMode(float window_width, const LayoutModeInputs& inputs)
   return window_width <= lower ? LayoutMode::Compact : LayoutMode::Regular;
 }
 
-SDL_FRect OverlayFieldRect(const SDL_FRect& overlay, float text_y) {
-  constexpr float kFieldHeight = 18.0f;
-  return MakeRect(overlay.x + kWorkspaceOverlayFieldInset, text_y - ui::kGapS,
-                  std::max(0.0f, overlay.w - 2.0f * kWorkspaceOverlayFieldInset), kFieldHeight);
-}
-
 SDL_FRect BottomPanelHeaderRect(const WorkspaceLayout& layout) {
   return MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
                   std::min(ui::kHeaderHeight, layout.bottom_panel.h));
@@ -1265,10 +1259,6 @@ SDL_FRect ComputeOverlaySurfaceRectImpl(const SDL_FRect& editor_area,
                              std::max(bounds.y + kWindowMargin, bounds.y + bounds.h - kWindowMargin - height));
   return MakeRect(x, y, width, height);
 }
-}
-
-SDL_FRect ComputeQuickOpenOverlaySurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds) {
-  return ComputeOverlaySurfaceRectImpl(editor_area, {0.66f, 0.60f, 0.18f, 260.0f, 160.0f}, bounds);
 }
 
 SDL_FRect ComputeSettingsOverlaySurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds) {

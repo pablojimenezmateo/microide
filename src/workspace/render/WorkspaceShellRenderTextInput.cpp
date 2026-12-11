@@ -2,6 +2,7 @@
 #include "workspace/UiMetrics.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
+#include "workspace/PickerLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
 
 #include "workspace/render/RenderViewModelBuilder.h"
@@ -179,32 +180,27 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       if (!overlay_vm.visible) {
         return std::nullopt;
       }
-      const SDL_FRect overlay = overlay_vm.overlay_rect;
-      const float inset = kOverlayInset;
-      const float text_x = overlay.x + inset;
-      const auto overlay_field_text_y = [&](float row_y) {
-        const SDL_FRect field = OverlayFieldRect(overlay, row_y);
-        return field.y + std::floor((field.h - line_height) * 0.5f);
-      };
-      const float text_y = overlay_field_text_y(overlay_vm.query_row_y);
-      const float available_width = std::max(1.0f, overlay.w - inset * 2.0f);
+      const SDL_FRect field = overlay_vm.query_field;
+      const float text_x = field.x + kPickerQueryTextInset;
+      const float text_y = field.y + std::floor((field.h - line_height) * 0.5f);
+      const float available_width = std::max(1.0f, field.w - 2.0f * kPickerQueryTextInset);
       SingleLineViewMetrics vm;
       switch (surface) {
         case TextInputSurface::CommitPicker:
-          vm = ComputeSingleLineViewMetrics(*text_input_vm.commit_picker_query, "> ",
+          vm = ComputeSingleLineViewMetrics(*text_input_vm.commit_picker_query, "",
                                             available_width);
           break;
         case TextInputSurface::QuickPick:
-          vm = ComputeSingleLineViewMetrics(*text_input_vm.quick_pick_query, "> ",
+          vm = ComputeSingleLineViewMetrics(*text_input_vm.quick_pick_query, "",
                                             available_width);
           break;
         case TextInputSurface::CommandPalette:
-          vm = ComputeSingleLineViewMetrics(*text_input_vm.command_palette_query, "> ",
+          vm = ComputeSingleLineViewMetrics(*text_input_vm.command_palette_query, "",
                                             available_width);
           break;
         case TextInputSurface::FileFinder:
         default:
-          vm = ComputeSingleLineViewMetrics(*text_input_vm.file_finder_query, "> ",
+          vm = ComputeSingleLineViewMetrics(*text_input_vm.file_finder_query, "",
                                             available_width);
           break;
       }

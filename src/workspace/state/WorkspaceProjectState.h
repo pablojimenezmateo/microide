@@ -90,14 +90,6 @@ inline bool OverlayIsModal(OverlayMode mode) {
          mode != OverlayMode::Completion;
 }
 
-inline float OverlayQueryRowOffset(OverlayMode mode) {
-  return OverlayIsQuickOpen(mode) ? 52.0f : 0.0f;
-}
-
-inline float OverlaySummaryRowOffset(OverlayMode mode) {
-  return OverlayIsQuickOpen(mode) ? 78.0f : 0.0f;
-}
-
 inline float OverlayListStartOffset(OverlayMode mode) {
   switch (mode) {
     case OverlayMode::BufferReplace:

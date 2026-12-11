@@ -1,5 +1,6 @@
 #include "workspace/render/RenderViewModelBuilder.h"
 
+#include "workspace/PickerLayout.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/debug/DebugPaneRegistry.h"
@@ -689,13 +690,12 @@ OverlayLabelRef QueryFieldText(const render::TextRenderer& tr, std::string& blob
                                const editor::SingleLineEditor& editor, float available_width) {
   if (focused) {
     if (std::string shown =
-            ComputeSingleLineViewMetrics(tr, editor, "> ", available_width).displayed_text;
+            ComputeSingleLineViewMetrics(tr, editor, "", available_width).displayed_text;
         !shown.empty()) {
       return OverlayLabelRef::Owned(blob, shown);
     }
   }
   const std::size_t offset = blob.size();
-  blob.append("> ");
   blob.append(editor.text());
   OverlayLabelRef ref;
   ref.offset = offset;
@@ -774,9 +774,7 @@ class ListOverlayBuilder {
 
   void Build() {
     total_rows_ = TotalRows();
-    out_.list_layout = ComputeScrollableListLayout(
-        overlay_rect_, overlay_rect_.y + OverlayListStartOffset(overlay_.mode), total_rows_,
-        overlay_.scroll_row, 18.0f, 22.0f, 18.0f, 16.0f, 8.0f);
+    out_.list_layout = LayoutOverlayList(overlay_.mode, overlay_rect_, total_rows_, overlay_.scroll_row);
     out_.scroll_row = out_.list_layout.scroll_row;
     out_.total_rows = total_rows_;
     out_.selected_row = static_cast<int>(SelectedIndex());
@@ -806,8 +804,6 @@ class ListOverlayBuilder {
   }
 
  private:
-  static constexpr std::string_view kPickerHint = "Up/Down select · Enter choose · Esc cancel";
-
   std::size_t TotalRows() const {
     switch (overlay_.mode) {
       case OverlayMode::CommitPicker:
@@ -842,17 +838,6 @@ class ListOverlayBuilder {
       default:
         return project_.file_finder.selected_index();
     }
-  }
-
-  float RightAlignedX(std::string_view text) const {
-    return overlay_rect_.x + overlay_rect_.w - kOverlayInset - tr_.MeasureWidth(text);
-  }
-
-  void SetRightAlignedNote(std::string_view note) {
-    const float inner_width = std::max(1.0f, overlay_rect_.w - kOverlayInset * 2.0f);
-    const std::string_view shown = tr_.TruncateToWidthEphemeralView(note, inner_width);
-    out_.note_x = RightAlignedX(shown);
-    note_ref_ = AddTruncatedLabel(tr_, blob_, note, inner_width, true);
   }
 
   template <typename EmitRow>
@@ -893,36 +878,39 @@ class ListOverlayBuilder {
     });
   }
 
-  void FillPickerChrome(std::string_view title, std::string_view context_label,
+  static constexpr std::string_view kPickerKeyHints = "Enter choose · Esc cancel";
+
+  void FillPickerChrome(std::string_view mode_name, std::string_view context_label,
                         const editor::SingleLineEditor& query, TextInputSurface surface,
-                        std::string_view summary_line, bool summary_stable,
+                        std::string_view count, std::string_view note,
                         std::string_view empty_label, bool empty_label_stable) {
-    const float inner_width = std::max(1.0f, overlay_rect_.w - kOverlayInset * 2.0f);
-    title_ref_ = AddTruncatedLabel(tr_, blob_, title, inner_width, true);
-    if (!context_label.empty()) {
-      context_ref_ = AddTruncatedLabel(tr_, blob_, context_label,
-                                       overlay_rect_.w - kOverlayInset * 2.0f, true);
+    std::string& composed = HeaderScratch();
+    composed.assign(count);
+    if (!note.empty()) {
+      AppendHintSegment(composed, note);
     }
+    const float card_inner = std::max(1.0f, overlay_rect_.w - 2.0f * kPickerPad);
+    const PickerLayout picker =
+        LayoutPicker(overlay_rect_, composed.empty() ? 0.0f : tr_.MeasureWidth(composed));
+    if (!composed.empty()) {
+      count_ref_ = AddTruncatedLabel(tr_, blob_, composed, picker.count.w, false);
+    }
+    out_.count_rect = picker.count;
     out_.has_query_field = true;
     out_.query_surface = surface;
-    out_.query_row_y = overlay_rect_.y + OverlayQueryRowOffset(overlay_.mode);
-    query_ref_ = QueryFieldText(tr_, blob_, current_surface_ == surface, query,
-                                std::max(1.0f, overlay_rect_.w - kOverlayInset * 2.0f));
-    const float summary_width = summary_line.empty() ? 0.0f : tr_.MeasureWidth(summary_line);
-    const float hint_width = tr_.MeasureWidth(kPickerHint);
-    const bool show_hint = summary_line.empty()
-                               ? hint_width <= inner_width
-                               : summary_width + kOverlayInset + hint_width <= inner_width;
-    if (!summary_line.empty()) {
-      summary_ref_ = AddTruncatedLabel(tr_, blob_, summary_line, inner_width, summary_stable);
-    }
-    out_.summary_y = overlay_rect_.y + OverlaySummaryRowOffset(overlay_.mode);
-    if (show_hint) {
-      out_.hint = kPickerHint;
-      out_.hint_x = RightAlignedX(kPickerHint);
+    out_.query_field = picker.input;
+    const float text_width = std::max(1.0f, picker.input.w - 2.0f * kPickerQueryTextInset);
+    query_ref_ = QueryFieldText(tr_, blob_, current_surface_ == surface, query, text_width);
+    if (query.text().empty()) {
+      composed.assign(mode_name);
+      if (!context_label.empty()) {
+        AppendHintSegment(composed, context_label);
+      }
+      AppendHintSegment(composed, kPickerKeyHints);
+      placeholder_ref_ = AddTruncatedLabel(tr_, blob_, composed, text_width, false);
     }
     if (total_rows_ == 0) {
-      empty_ref_ = AddTruncatedLabel(tr_, blob_, empty_label, inner_width, empty_label_stable);
+      empty_ref_ = AddTruncatedLabel(tr_, blob_, empty_label, card_inner, empty_label_stable);
     }
   }
 
@@ -933,8 +921,7 @@ class ListOverlayBuilder {
                              : FormatEmptyState("matching revisions");
     FillPickerChrome(picker.title.empty() ? std::string_view("Compare against") : picker.title,
                      picker.context_label, picker.query, TextInputSurface::CommitPicker,
-                     picker.summary_line, true, scratch,
-                     false);
+                     picker.summary_line, {}, scratch, false);
     EmitTwoColumnRows([&](std::size_t i) -> std::pair<std::string_view, std::string_view> {
       return {picker.matches[i].primary_label, picker.matches[i].secondary_label};
     });
@@ -946,8 +933,8 @@ class ListOverlayBuilder {
     scratch = FormatEmptyState("matching " + picker.noun);
     FillPickerChrome(
         picker.title.empty() ? std::string_view("Select Launch Configuration") : picker.title,
-        std::string_view{}, picker.query, TextInputSurface::QuickPick, picker.summary_line,
-        true, scratch, false);
+        std::string_view{}, picker.query, TextInputSurface::QuickPick, picker.summary_line, {},
+        scratch, false);
     EmitTwoColumnRows([&](std::size_t i) -> std::pair<std::string_view, std::string_view> {
       return {picker.matches[i].primary_label, picker.matches[i].secondary_label};
     });
@@ -959,8 +946,7 @@ class ListOverlayBuilder {
     scratch = FormatEmptyState("matching commands");
     FillPickerChrome(palette.title.empty() ? std::string_view("Commands") : palette.title,
                      std::string_view{}, palette.query, TextInputSurface::CommandPalette,
-                     palette.summary_line, true, scratch,
-                     false);
+                     palette.summary_line, {}, scratch, false);
     EmitTwoColumnRows([&](std::size_t i) -> std::pair<std::string_view, std::string_view> {
       const CommandPaletteItem& item = palette.items[palette.matches[i]];
       return {item.primary_label, item.secondary_label};
@@ -1005,20 +991,16 @@ class ListOverlayBuilder {
 
   void FileFinder() {
     const auto& finder = project_.file_finder;
-    if (const std::string_view note = ScanIncompleteNote(finder.index_scan_status());
-        !note.empty()) {
-      SetRightAlignedNote(note);
-    }
     const auto& results = finder.results();
     std::string& scratch = ComposeScratch();
     scratch.clear();
     AppendFilteredCountSummary(scratch, results.size(), finder.indexed_file_count(), "files");
     const std::string& compare_title = overlay_.workflow.file_finder_compare_title;
-    FillPickerChrome(compare_title.empty() ? std::string_view("Find File")
+    FillPickerChrome(compare_title.empty() ? std::string_view("Go to file")
                                            : std::string_view(compare_title),
                      std::string_view{}, finder.query_state(), TextInputSurface::FileFinder,
-                     scratch, false, "No matching files",
-                     true);
+                     scratch, ScanIncompleteNote(finder.index_scan_status()),
+                     "No matching files", true);
     ForVisible([&](std::size_t item_index) {
       EmitRow(results[item_index].path_string, true);
     });
@@ -1026,10 +1008,9 @@ class ListOverlayBuilder {
 
   void Resolve() {
     out_.title = title_ref_.Resolve(blob_);
-    out_.note = note_ref_.Resolve(blob_);
-    out_.context_label = context_ref_.Resolve(blob_);
     out_.query_display_text = query_ref_.Resolve(blob_);
-    out_.summary_line = summary_ref_.Resolve(blob_);
+    out_.query_placeholder = placeholder_ref_.Resolve(blob_);
+    out_.count_text = count_ref_.Resolve(blob_);
     out_.error_line = error_ref_.Resolve(blob_);
     out_.empty_label = empty_ref_.Resolve(blob_);
     out_.rows.reserve(row_refs_.size());
@@ -1047,6 +1028,11 @@ class ListOverlayBuilder {
     return scratch;
   }
 
+  static std::string& HeaderScratch() {
+    thread_local std::string scratch;
+    return scratch;
+  }
+
   OverlaySurfaceViewModel& out_;
   const ProjectWorkspaceState& project_;
   const OverlayState& overlay_;
@@ -1057,10 +1043,9 @@ class ListOverlayBuilder {
   std::size_t total_rows_ = 0;
   float row_width_ = 0.0f;
   OverlayLabelRef title_ref_;
-  OverlayLabelRef note_ref_;
-  OverlayLabelRef context_ref_;
   OverlayLabelRef query_ref_;
-  OverlayLabelRef summary_ref_;
+  OverlayLabelRef placeholder_ref_;
+  OverlayLabelRef count_ref_;
   OverlayLabelRef error_ref_;
   OverlayLabelRef empty_ref_;
   static thread_local std::vector<OverlayRowRef> row_refs_;
@@ -1087,17 +1072,13 @@ void RenderViewModelBuilder::BuildOverlaySurfaceInto(OverlaySurfaceViewModel& ou
   out.total_rows = 0;
   out.selected_row = 0;
   out.title = {};
-  out.note = {};
-  out.note_x = 0.0f;
-  out.context_label = {};
   out.has_query_field = false;
   out.query_surface = TextInputSurface::None;
-  out.query_row_y = 0.0f;
+  out.query_field = {};
   out.query_display_text = {};
-  out.summary_line = {};
-  out.summary_y = 0.0f;
-  out.hint = {};
-  out.hint_x = 0.0f;
+  out.query_placeholder = {};
+  out.count_rect = {};
+  out.count_text = {};
   out.error_line = {};
   out.error_at_title_row = false;
   out.empty_label = {};

@@ -1,4 +1,5 @@
 #include "workspace/state/WorkspaceAgentState.h"
+#include "workspace/PickerLayout.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -223,7 +224,8 @@ SDL_FRect WorkspaceShell::ComputeOverlayRect(const SDL_FRect& editor_area) const
                                  overlay.mode == OverlayMode::BufferReplace);
   }
   const auto layout = CurrentWorkspaceLayout();
-  return ComputeQuickOpenOverlaySurfaceRect(editor_area, layout.has_value() ? layout->full : editor_area);
+  return PickerCardRect(layout.has_value() ? PickerAnchorRect(*layout) : editor_area,
+                        OverlayItemCount());
 }
 
 void WorkspaceShell::RefreshStatusBar() {

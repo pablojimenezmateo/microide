@@ -15,6 +15,7 @@
 #include "support/SoftwareCanvas.h"
 #include "plugin/PluginHost.h"
 #include "util/JsonValue.h"
+#include "workspace/PickerLayout.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
@@ -518,27 +519,28 @@ void TestSwitchingBackToATabKeepsItsScroll() {
 
 void TestTheQuickOpenCaretSitsInItsField() {
   UxFixture fixture("caret.txt", "x\n");
-  const auto check = [&](const std::string& what, workspace::OverlayMode mode) {
+  const auto check = [&](const std::string& what) {
     fixture.Frame();
-    const SDL_FRect overlay = TestAccess::ActiveOverlayRect(fixture.shell);
-    const float field_top = overlay.y + workspace::OverlayQueryRowOffset(mode) - 4.0f;
-    const float field_bottom = field_top + 18.0f;
+    const SDL_FRect field =
+        workspace::LayoutPicker(TestAccess::ActiveOverlayRect(fixture.shell), 0.0f).input;
+    const float field_top = field.y;
+    const float field_bottom = field.y + field.h;
     const std::optional<SDL_FRect> caret = TestAccess::CaretDirtyRect(fixture.shell);
     Expect(caret.has_value(), what + ": a caret is drawn");
     if (!caret.has_value()) {
       return;
     }
-    const float text_y = field_top + std::floor((18.0f - caret->h) * 0.5f);
+    const float text_y = field_top + std::floor((field.h - caret->h) * 0.5f);
     Expect(std::fabs(caret->y - (text_y - 1.0f)) < 0.5f && caret->y >= field_top - 1.0f &&
                caret->y + caret->h <= field_bottom + 2.0f,
            what + ": the caret is on its field's text row (caret y " + std::to_string(caret->y) +
                ", the row at " + std::to_string(text_y - 1.0f) + ")");
   };
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "files"), "Go to File opens");
-  check("Go to File", workspace::OverlayMode::FileFinder);
+  check("Go to File");
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
   TestAccess::OpenCommandPalette(fixture.shell);
-  check("the command palette", workspace::OverlayMode::CommandPalette);
+  check("the command palette");
 }
 
 void TestEveryFieldsCaretSitsOnItsText() {
@@ -758,6 +760,8 @@ void TestEveryClickableElementTheUiNamesIsAHoverTarget() {
     std::string missing;
     std::size_t swept = 0;
     const util::JsonValue ui = TestAccess::ControlUi(shell);
+    const std::optional<SDL_FRect> card =
+        TestAccess::OverlayVisible(shell) ? std::optional(TestAccess::ActiveOverlayRect(shell)) : std::nullopt;
     for (const util::JsonValue& entry : ui["elements"].AsArray()) {
       const std::string kind = entry["kind"].AsString();
       static const std::set<std::string> kHoverable = {"button", "tab", "project-tab", "panel-tab", "sidebar-view",
@@ -768,6 +772,10 @@ void TestEveryClickableElementTheUiNamesIsAHoverTarget() {
       const auto& r = entry["rect"].AsArray();
       const float x = static_cast<float>(r[0].AsInt()) + static_cast<float>(r[2].AsInt()) / 2.0f;
       const float y = static_cast<float>(r[1].AsInt()) + static_cast<float>(r[3].AsInt()) / 2.0f;
+      if (card.has_value() && kind != "overlay-row" && x >= card->x && x <= card->x + card->w && y >= card->y &&
+          y <= card->y + card->h) {
+        continue;
+      }
       ++swept;
       (void)DispatchEvents(shell, {MouseMotionEvent(x, y)});
       const std::optional<SDL_FRect> hovered = TestAccess::HoverTargetRect(shell, x, y);

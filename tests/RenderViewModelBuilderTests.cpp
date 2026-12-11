@@ -12,6 +12,7 @@
 #include "editor/WelcomeView.h"
 
 #include <algorithm>
+#include <cmath>
 #include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
 #include "render/Theme.h"
@@ -32,6 +33,7 @@
 #include "workspace/services/StatusBarService.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/WorkspaceContext.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/render/BottomPanelHeaderPaint.h"
 #include "workspace/render/BottomPanelOutputPaint.h"
@@ -133,12 +135,15 @@ void TestPickerChromeFitsANarrowOverlay() {
   const float left = vm.overlay_rect.x;
   const float right = vm.overlay_rect.x + vm.overlay_rect.w;
   const auto width = [&](std::string_view text) { return text_renderer.MeasureWidth(text); };
-  Expect(vm.hint.empty() || vm.hint_x >= left, "the key hint starts inside the box (or is dropped): x " +
-                                                   std::to_string(vm.hint_x) + ", box from " + std::to_string(left));
+  Expect(vm.title.empty(), "a picker has no title row");
+  Expect(!vm.query_placeholder.empty(), "the empty query names its mode");
+  Expect(vm.query_field.x >= left && vm.query_field.x + vm.query_field.w <= right + 0.5f,
+         "the query field sits inside the box");
+  Expect(vm.query_field.x + width(vm.query_placeholder) <= vm.query_field.x + vm.query_field.w + 0.5f,
+         "the placeholder fits its field: \"" + std::string(vm.query_placeholder) + "\"");
   Expect(!vm.empty_label.empty(), "the empty state still says something");
   Expect(left + 18.0f + width(vm.empty_label) <= right + 0.5f,
          "the empty-state line fits the box: \"" + std::string(vm.empty_label) + "\"");
-  Expect(left + 18.0f + width(vm.title) <= right + 0.5f, "the title fits the box: \"" + std::string(vm.title) + "\"");
 }
 
 void TestAPickersSummaryLineFitsItsBox() {
@@ -158,13 +163,16 @@ void TestAPickersSummaryLineFitsItsBox() {
     Expect(vm.visible, "the quick pick is up");
     const float left = vm.overlay_rect.x;
     const float right = vm.overlay_rect.x + vm.overlay_rect.w;
-    const float summary_right = left + 18.0f + text_renderer.MeasureWidth(vm.summary_line);
-    Expect(!vm.summary_line.empty(), "the reason still shows");
-    Expect(summary_right <= right + 0.5f,
-           "the summary fits the box: \"" + std::string(vm.summary_line) + "\" ends at " +
-               std::to_string(summary_right) + ", box to " + std::to_string(right));
-    Expect(vm.hint.empty() || summary_right <= vm.hint_x,
-           "the summary does not run under the key hint: \"" + std::string(vm.summary_line) + "\"");
+    const float count_left = vm.count_rect.x;
+    const float count_right = count_left + text_renderer.MeasureWidth(vm.count_text);
+    Expect(!vm.count_text.empty(), "the reason still shows");
+    Expect(count_left >= left && count_right <= right + 0.5f,
+           "the count fits the box: \"" + std::string(vm.count_text) + "\" ends at " +
+               std::to_string(count_right) + ", box to " + std::to_string(right));
+    Expect(vm.query_field.x + vm.query_field.w <= count_left,
+           "the count does not run under the query: \"" + std::string(vm.count_text) + "\"");
+    Expect(std::fabs(vm.count_rect.y - vm.query_field.y) < microide::workspace::ui::kHeaderHeight,
+           "the count shares the query's header row");
   }
 }
 
@@ -195,14 +203,15 @@ void TestBuildOverlaySurfaceOwnsPickerRowsAndChrome() {
   builder.BuildOverlaySurfaceInto(vm, layout, layout.editor_area, text_renderer);
 
   Expect(vm.visible, "overlay VM should be visible");
-  Expect(vm.title == "Commands", "palette title should be prebuilt");
+  Expect(vm.title.empty(), "a picker has no title row");
   Expect(vm.has_query_field &&
              vm.query_surface == microide::workspace::TextInputSurface::CommandPalette,
          "palette VM should carry its query surface");
-  Expect(vm.query_display_text == "> ",
-         "an empty unfocused query shows the composed '> ' fallback");
-  Expect(vm.summary_line == "2 of 2", "summary should view the state-owned string");
-  Expect(!vm.hint.empty() && vm.hint_x > 0.0f, "picker hint should be prebuilt with its x");
+  Expect(vm.query_display_text.empty(), "an empty query prints no prefix of its own");
+  Expect(vm.query_placeholder.starts_with("Commands") &&
+             vm.query_placeholder.find("Esc") != std::string_view::npos,
+         "the placeholder names the mode and its keys, got \"" + std::string(vm.query_placeholder) + "\"");
+  Expect(vm.count_text == "2 of 2", "the header shows the state-owned count");
   Expect(vm.total_rows == 2 && vm.rows.size() == 2, "both matches fit the visible window");
   Expect(vm.selected_row == 1, "selected row index should be forwarded");
   Expect(vm.rows[0].primary == "Open File" && vm.rows[1].primary == "Save All",
@@ -1200,7 +1209,7 @@ void TestEmptyPickerStatesAreNotStatedTwice() {
     Expect(vm.total_rows == 0, "the fixture should leave every picker with no rows");
     Expect(!vm.empty_label.empty(),
            "an empty picker must explain itself in the list area");
-    Expect(vm.summary_line.empty(),
+    Expect(vm.count_text.empty(),
            "an empty picker must not repeat its empty state in the count row");
   }
 }

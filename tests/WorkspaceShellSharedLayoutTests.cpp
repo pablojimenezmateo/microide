@@ -45,7 +45,6 @@ using microide::workspace::ComputeMergeResultActionButtonRects;
 using microide::workspace::ComputeMergeResultViewportRect;
 using microide::workspace::ComputeMergeSourceActionButtonRect;
 using microide::workspace::FindMergeTrackedConflictAtSourceLine;
-using microide::workspace::ComputeQuickOpenOverlaySurfaceRect;
 using microide::workspace::ComputeSettingsOverlaySurfaceRect;
 using microide::workspace::ComputePromptSurfaceButtonRects;
 using microide::workspace::ComputePromptSurfaceInputRect;
@@ -1550,28 +1549,6 @@ void TestWorkspaceSharedMergeSourceButtonUsesSourceScroll() {
 }
 
 void TestWorkspaceSharedOverlayRectHelpers() {
-  const SDL_FRect roomy = ComputeQuickOpenOverlaySurfaceRect(MakeRect(100.0f, 200.0f, 1200.0f, 800.0f),
-                                                               MakeRect(0.0f, 0.0f, 4000.0f, 4000.0f));
-  Expect(std::fabs(roomy.w - 792.0f) < 0.01f,
-         "overlay rect should use the preferred width ratio when within bounds");
-  Expect(std::fabs(roomy.h - 360.0f) < 0.01f,
-         "overlay rect should clamp height to the shared overlay maximum");
-  Expect(std::fabs(roomy.x - 304.0f) < 0.01f,
-         "overlay rect should stay horizontally centered in the editor area");
-  Expect(std::fabs(roomy.y - 279.2f) < 0.01f,
-         "overlay rect should bias vertically toward the top of the editor area");
-
-  const SDL_FRect compact = ComputeQuickOpenOverlaySurfaceRect(MakeRect(0.0f, 0.0f, 300.0f, 200.0f),
-                                                                 MakeRect(-100.0f, -100.0f, 4000.0f, 4000.0f));
-  Expect(std::fabs(compact.w - 260.0f) < 0.01f,
-         "overlay rect should clamp width to the compact fallback width");
-  Expect(std::fabs(compact.h - 160.0f) < 0.01f,
-         "overlay rect should clamp height to the compact fallback height");
-  Expect(std::fabs(compact.x - 20.0f) < 0.01f,
-         "overlay rect should remain centered after compact-width clamping");
-  Expect(std::fabs(compact.y - 7.2f) < 0.01f,
-         "overlay rect should preserve the vertical bias after compact-height clamping");
-
   const SDL_FRect window = MakeRect(0.0f, 0.0f, 640.0f, 480.0f);
   const SDL_FRect narrow_editor = MakeRect(289.0f, 58.0f, 351.0f, 240.0f);
   const SDL_FRect settings = ComputeSettingsOverlaySurfaceRect(narrow_editor, window);

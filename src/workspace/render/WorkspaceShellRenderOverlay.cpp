@@ -1,5 +1,6 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
+#include "workspace/PickerLayout.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 
 #include <algorithm>
@@ -27,46 +28,34 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
   }
   const SDL_FRect overlay = overlay_vm.overlay_rect;
   const render::PaintElement card(renderer, overlay, "overlay-card");
-  if (overlay_vm.caret_anchored) {
+  if (overlay_vm.caret_anchored || OverlayIsQuickOpen(overlay_vm.mode)) {
     render::DrawCardFrame(renderer, theme_, overlay, render::CardStyle::Overlay);
   } else {
     DrawTitledCardFrame(renderer, theme_, overlay, 32.0f, CardStyle::Overlay);
   }
-  const auto overlay_field_rect = [&](float text_y) {
-    return OverlayFieldRect(overlay, text_y);
-  };
-  const auto overlay_field_text_y = [&](float row_y) {
-    const SDL_FRect field = overlay_field_rect(row_y);
-    return field.y + std::floor((field.h - text_renderer_.LineHeight()) * 0.5f);
-  };
 
   if (!overlay_vm.title.empty()) {
     DrawTextOn(text_renderer_, renderer, overlay.x + kOverlayInset, overlay.y + 8.0f,
                theme_.text_primary, theme_.chrome_background, overlay_vm.title);
   }
-  if (!overlay_vm.note.empty()) {
-    DrawTextOn(text_renderer_, renderer, overlay_vm.note_x, overlay.y + 8.0f, theme_.text_muted,
-               theme_.overlay_background, overlay_vm.note);
-  }
-  if (!overlay_vm.context_label.empty()) {
-    DrawTextOn(text_renderer_, renderer, overlay.x + kOverlayInset, overlay.y + 30.0f,
-               theme_.text_muted, theme_.overlay_background, overlay_vm.context_label);
-  }
   if (overlay_vm.has_query_field) {
-    DrawTextFieldFrame(renderer, theme_, overlay_field_rect(overlay_vm.query_row_y),
+    const SDL_FRect field = overlay_vm.query_field;
+    DrawTextFieldFrame(renderer, theme_, field,
                        overlay_vm.current_surface == overlay_vm.query_surface);
-    DrawSingleLineTextTail(text_renderer_, renderer, overlay.x + kOverlayInset,
-                           overlay_field_text_y(overlay_vm.query_row_y),
-                           std::max(1.0f, overlay.w - kOverlayInset * 2.0f), theme_.text_secondary,
-                           overlay_vm.query_display_text);
+    const float text_x = field.x + kPickerQueryTextInset;
+    const float text_y = field.y + std::floor((field.h - text_renderer_.LineHeight()) * 0.5f);
+    const float text_width = std::max(1.0f, field.w - 2.0f * kPickerQueryTextInset);
+    if (!overlay_vm.query_display_text.empty()) {
+      DrawSingleLineTextTail(text_renderer_, renderer, text_x, text_y, text_width,
+                             theme_.text_secondary, overlay_vm.query_display_text);
+    } else if (!overlay_vm.query_placeholder.empty()) {
+      DrawSingleLineTextTail(text_renderer_, renderer, text_x, text_y, text_width,
+                             theme_.text_disabled, overlay_vm.query_placeholder);
+    }
   }
-  if (!overlay_vm.summary_line.empty()) {
-    DrawTextOn(text_renderer_, renderer, overlay.x + kOverlayInset, overlay_vm.summary_y,
-               theme_.text_muted, theme_.overlay_background, overlay_vm.summary_line);
-  }
-  if (!overlay_vm.hint.empty()) {
-    DrawTextOn(text_renderer_, renderer, overlay_vm.hint_x, overlay_vm.summary_y,
-               theme_.text_disabled, theme_.overlay_background, overlay_vm.hint);
+  if (!overlay_vm.count_text.empty()) {
+    DrawVCenteredTextOn(text_renderer_, renderer, overlay_vm.count_rect, 0.0f, theme_.text_muted,
+                        theme_.overlay_background, overlay_vm.count_text);
   }
   const ScrollableListLayout& list_layout = overlay_vm.list_layout;
   if (!overlay_vm.error_line.empty()) {

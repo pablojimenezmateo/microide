@@ -43,12 +43,15 @@ change that skips the present. Full reasoning: `dev-docs/platform/wayland-stale-
 ## Surfaces and layout
 
 ### One quick-open surface
-The file finder, project search, command palette, and the git commit/launch pickers
-share `ComputeQuickOpenOverlaySurfaceRect`, one header block (title, query field,
-result summary, `Up/Down select · Enter choose · Esc cancel` hint), and one set of row
-offsets — `OverlayQueryRowOffset` / `OverlaySummaryRowOffset` / `OverlayListStartOffset`,
-read by both the view-model builder and the click hit-test so a field cannot be
-painted off its own hit target.
+The file finder, the command palette, and the git commit and launch pickers share
+one `PickerLayout` (`workspace/PickerLayout.h`): the card anchors under the menu bar,
+centred in the window and independent of the editor area and the bottom panel, with a
+width of `clamp(kPickerMinWidth, 0.5 × window, kPickerMaxWidth)` and a height that fits
+up to `kPickerMaxRows` rows. Its one header row holds the query field and the result
+count; there is no title or key-hint row, and an empty query's placeholder names the
+mode and its keys. `LayoutPicker` and `LayoutOverlayList` are read by the view-model
+builder, the caret and the click hit-test, so a field cannot be painted off its own hit
+target.
 
 Do not reintroduce a per-mode overlay rect.
 

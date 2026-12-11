@@ -1359,7 +1359,7 @@ void TestACodeActionsTitleStaysInsideItsMenu() {
                       "a key in the open menu (a partial frame clipped to the card)");
 }
 
-void TestAPaletteCardOverTheMenuBarKeepsItsItemUnlit() {
+void TestAPaletteCardUnderTheMenuBarKeepsItsItemUnlit() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
@@ -1375,10 +1375,12 @@ void TestAPaletteCardOverTheMenuBarKeepsItsItemUnlit() {
     return;
   }
   const SDL_FRect card = TestAccess::ActiveOverlayRect(fixture.shell);
-  Expect(card.y > file->y && card.y < file->y + file->h, "the palette card should cover the lower part of File");
+  Expect(card.y >= file->y + file->h, "the palette card hangs under the menu bar, not over File");
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(36.0f, 25.0f)}), "the pointer on the list");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(file->x + 30.0f, file->y + file->h - 2.0f)}),
+                      "the pointer onto File above the card");
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(file->x + 30.0f, card.y + 4.0f)}),
-                      "the pointer onto the card where it covers File");
+                      "the pointer onto the card just under File");
 }
 
 void TestTabIndentingASecondarySelectionRepaintsEachOfItsLines() {
@@ -11998,8 +12000,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestHoveringARowAfterAltRightToTheNextMenuRepaints);
   AddTest(tests, "QaFlowRegression/AnOpenMenuRepaintsARowWhoseEnablementChanges",
           TestAnOpenMenuRepaintsARowWhoseEnablementChanges);
-  AddTest(tests, "QaFlowRegression/APaletteCardOverTheMenuBarKeepsItsItemUnlit",
-          TestAPaletteCardOverTheMenuBarKeepsItsItemUnlit);
+  AddTest(tests, "QaFlowRegression/APaletteCardUnderTheMenuBarKeepsItsItemUnlit",
+          TestAPaletteCardUnderTheMenuBarKeepsItsItemUnlit);
   AddTest(tests, "QaFlowRegression/HoveringTheEditorFindCloseLeavesTheTerminalFindCloseUnlit",
           TestHoveringTheEditorFindCloseLeavesTheTerminalFindCloseUnlit);
   AddTest(tests, "QaFlowRegression/NarrowingTheIndentWidthRepaintsTheIndentGuides",

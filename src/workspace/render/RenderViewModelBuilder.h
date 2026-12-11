@@ -149,17 +149,13 @@ struct OverlaySurfaceViewModel {
   int selected_row = 0;
 
   std::string_view title;
-  std::string_view note;
-  float note_x = 0.0f;
-  std::string_view context_label;
   bool has_query_field = false;
   TextInputSurface query_surface = TextInputSurface::None;
-  float query_row_y = 0.0f;
+  SDL_FRect query_field{};
   std::string_view query_display_text;
-  std::string_view summary_line;
-  float summary_y = 0.0f;
-  std::string_view hint;
-  float hint_x = 0.0f;
+  std::string_view query_placeholder;
+  SDL_FRect count_rect{};
+  std::string_view count_text;
   std::string_view error_line;
   bool error_at_title_row = false;
   std::string_view empty_label;

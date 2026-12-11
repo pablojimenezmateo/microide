@@ -445,7 +445,6 @@ std::optional<std::size_t> MenuOverflowPopupRowAt(const SDL_FRect& popup,
                                                   float x,
                                                   float y);
 inline constexpr float kWorkspaceOverlayFieldInset = ui::kGapL;
-SDL_FRect OverlayFieldRect(const SDL_FRect& overlay, float text_y);
 SDL_FRect BottomPanelHeaderRect(const WorkspaceLayout& layout);
 SDL_FRect BottomPanelContentRect(const WorkspaceLayout& layout);
 SDL_FRect ComputeDirtyPromptRect(const SDL_FRect& full);
@@ -625,7 +624,6 @@ std::optional<MergeHoverState> ClassifyMergeHoverState(
     std::span<const MergeTrackedConflict> conflicts,
     float x,
     float y);
-SDL_FRect ComputeQuickOpenOverlaySurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds);
 SDL_FRect ComputeSettingsOverlaySurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds);
 
 inline constexpr std::size_t kFindWidgetMaxToggles = 4;

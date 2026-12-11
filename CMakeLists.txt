@@ -791,6 +791,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/ToolbarTooltip.cpp
   src/workspace/SidebarRail.cpp
   src/workspace/WorkspaceLayout.cpp
+  src/workspace/PickerLayout.cpp
   src/workspace/render/OverviewRuler.cpp
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp
   src/workspace/WorkspaceOutputChannels.cpp
@@ -1468,6 +1469,7 @@ add_executable(microide_tests
   tests/WorkspaceShellSourceControlTests.cpp
   tests/NotificationServiceTests.cpp
   tests/MarkdownRunsTests.cpp
+  tests/PickerLayoutTests.cpp
   tests/WorkspaceStatusBarTests.cpp
   tests/WorkspaceShellSharedCoreTests.cpp
   tests/WorkspaceShellSharedLayoutTests.cpp
