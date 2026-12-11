@@ -1,4 +1,5 @@
 #include "workspace/render/CompareReviewControls.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -605,8 +606,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverPanels(f
 
   if (BottomPanelVisible() && Contains(layout.bottom_panel, x, y)) {
     const SDL_FRect panel_header =
-        MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
-                 kWorkspaceBottomPanelHeaderHeight);
+        BottomPanelHeaderRect(layout);
     if (Contains(panel_header, x, y)) {
       if (Contains(tab_strip_service_.BottomPanelTerminalNewTabRect(
                        layout_mode_service_.CurrentMode(), panel_header),
@@ -696,7 +696,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverPanels(f
       }
     }
     if (BottomPanelShowsTerminal() && ActiveTerminalPane() != nullptr &&
-        y >= layout.bottom_panel.y + kWorkspaceBottomPanelHeaderHeight) {
+        y >= layout.bottom_panel.y + ui::kHeaderHeight) {
       if (const TerminalTabState* tab = context_.current_project_state.active_terminal_tab();
           tab != nullptr && tab->pane_count() > 1) {
         for (const TerminalPaneDividerRect& divider :
@@ -1316,8 +1316,7 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
 std::optional<SDL_FRect> WorkspaceShell::HoverOverPanels(const WorkspaceLayout& layout, float x, float y) const {
   if (BottomPanelVisible() && Contains(layout.bottom_panel, x, y)) {
     const SDL_FRect panel_header =
-        MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
-                 kWorkspaceBottomPanelHeaderHeight);
+        BottomPanelHeaderRect(layout);
     if (Contains(panel_header, x, y)) {
       const auto& panel_tabs = tab_strip_service_.ComputeVisibleBottomPanelTabs(
           context_.current_project_state, panel_header, layout_mode_service_.CurrentMode(),

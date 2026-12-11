@@ -8,6 +8,7 @@
 #include "util/Waker.h"
 #include "workspace/PluginRasterSize.h"
 #include "workspace/PluginSurfacePreview.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <atomic>
@@ -26,7 +27,6 @@ using microide::editor::SurfaceContent;
 using microide::editor::SurfaceHitRegion;
 using microide::workspace::FindPluginSurfacePreviewHitRegion;
 using microide::workspace::kPluginSurfacePreviewPadding;
-using microide::workspace::kWorkspaceBottomPanelHeaderHeight;
 using microide::workspace::MaxPluginSurfacePreviewScroll;
 using microide::workspace::PanelContentKind;
 using microide::workspace::WorkspaceShell;
@@ -91,9 +91,9 @@ void TestWheelScrollsAndClampsPreview() {
   const auto layout = WorkspaceShellTestAccess::CurrentLayout(shell);
   Expect(layout.bottom_panel.h > 0.0f,
          "a plugin surface preview should reserve the bottom panel in the layout");
-  const float body_height = layout.bottom_panel.h - kWorkspaceBottomPanelHeaderHeight;
+  const float body_height = layout.bottom_panel.h - microide::workspace::ui::kHeaderHeight;
   const float in_x = layout.bottom_panel.x + 40.0f;
-  const float in_y = layout.bottom_panel.y + kWorkspaceBottomPanelHeaderHeight + 30.0f;
+  const float in_y = layout.bottom_panel.y + microide::workspace::ui::kHeaderHeight + 30.0f;
 
   Expect(SendMouseWheel(shell, in_x, in_y, -3),
          "wheel over the preview should be handled");
@@ -121,7 +121,7 @@ void TestKeyboardScrollsAndClampsPreview() {
   WorkspaceShellTestAccess::SetFocusPanel(shell);
 
   const auto layout = WorkspaceShellTestAccess::CurrentLayout(shell);
-  const float body_height = layout.bottom_panel.h - kWorkspaceBottomPanelHeaderHeight;
+  const float body_height = layout.bottom_panel.h - microide::workspace::ui::kHeaderHeight;
 
   Expect(SendKeyDown(shell, SDLK_DOWN, SDL_KMOD_NONE),
          "a focused preview should answer Down");
@@ -165,7 +165,7 @@ void TestHitRegionClickDispatchesCommand() {
   auto& state = WorkspaceShellTestAccess::CurrentProjectState(shell);
 
   const auto layout = WorkspaceShellTestAccess::CurrentLayout(shell);
-  const float body_y = layout.bottom_panel.y + kWorkspaceBottomPanelHeaderHeight;
+  const float body_y = layout.bottom_panel.y + microide::workspace::ui::kHeaderHeight;
   const float pad = kPluginSurfacePreviewPadding;
 
   state.panel.surface_scroll_y = 1490;

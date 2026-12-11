@@ -15,14 +15,14 @@ namespace microide::workspace {
 using namespace detail;
 
 SDL_FRect SidebarDockLineRect(const SDL_FRect& dock) {
-  return SDL_FRect{dock.x, dock.y, dock.w, std::min(dock.h, LiveDockService::kFoldedHeight)};
+  return SDL_FRect{dock.x, dock.y, dock.w, std::min(dock.h, ui::kHeaderHeight)};
 }
 
 ScrollableListLayout SidebarDockList(const SDL_FRect& dock, const std::shared_ptr<const ScrollableListWrap>& wrap,
                                      int scroll_row) {
   ScrollableListLayout list = ComputeScrollableListLayout(
-      dock, dock.y + LiveDockService::kFoldedHeight, wrap != nullptr ? wrap->lines.size() : 0, scroll_row,
-      kSidebarInset, LiveDockService::kRowHeight, LiveDockService::kRowHeight - 2.0f);
+      dock, dock.y + ui::kHeaderHeight, wrap != nullptr ? wrap->lines.size() : 0, scroll_row,
+      kSidebarInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
   list.wrap = wrap;
   return list;
 }
@@ -46,10 +46,10 @@ std::shared_ptr<const ScrollableListWrap> WrapSidebarDockRows(
   };
   const auto list_at = [&](std::size_t lines) {
     const float height = std::min(
-        LiveDockService::kFoldedHeight + static_cast<float>(lines) * LiveDockService::kRowHeight, max_height);
-    return ComputeScrollableListLayout(SDL_FRect{0.0f, 0.0f, dock_width, height}, LiveDockService::kFoldedHeight,
-                                       lines, 0, kSidebarInset, LiveDockService::kRowHeight,
-                                       LiveDockService::kRowHeight - 2.0f);
+        ui::kHeaderHeight + static_cast<float>(lines) * ui::kRowHeight, max_height);
+    return ComputeScrollableListLayout(SDL_FRect{0.0f, 0.0f, dock_width, height}, ui::kHeaderHeight,
+                                       lines, 0, kSidebarInset, ui::kRowHeight,
+                                       ui::kRowHeight - 2.0f);
   };
   std::shared_ptr<const ScrollableListWrap> wrap = wrap_at(list_at(0).row_width);
   if (const ScrollableListLayout scrolled = list_at(wrap->lines.size()); scrolled.max_scroll > 0) {

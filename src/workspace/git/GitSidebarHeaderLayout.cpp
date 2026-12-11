@@ -9,7 +9,7 @@ namespace microide::workspace::git_sidebar_header {
 
 ChangesHeader LayOutChangesHeader(const SDL_FRect& sidebar_rect, bool repository) {
   ChangesHeader header;
-  header.bottom = sidebar_rect.y + kWorkspaceHeaderHeight + ui::kGapS;
+  header.bottom = sidebar_rect.y + ui::kHeaderHeight + ui::kGapS;
   if (!repository || sidebar_rect.w <= 0.0f || sidebar_rect.h <= 0.0f) {
     return header;
   }

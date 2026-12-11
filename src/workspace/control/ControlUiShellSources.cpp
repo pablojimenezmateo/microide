@@ -1,4 +1,5 @@
 #include "workspace/services/LiveDockService.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/render/SidebarDockPaint.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -516,7 +517,7 @@ void WorkspaceShell::ControlUiPanel(const WorkspaceLayout& layout, ControlUiElem
     return;
   }
   const SDL_FRect header =
-      MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w, kWorkspaceBottomPanelHeaderHeight);
+      BottomPanelHeaderRect(layout);
   const LayoutMode mode = layout_mode_service_.CurrentMode();
   const auto& panel_tabs = tab_strip_service_.ComputeVisibleBottomPanelTabs(
       context_.current_project_state, header, mode,

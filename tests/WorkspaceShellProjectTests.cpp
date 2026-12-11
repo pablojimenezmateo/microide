@@ -6,6 +6,7 @@
 #include "util/PerformanceCounters.h"
 #include "util/TextFileIO.h"
 #include "util/Waker.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/lsp/WorkspaceLspManager.h"
 #include "workspace/ProjectRootPresence.h"
@@ -3028,7 +3029,7 @@ void TestWorkspaceShellTheHostListGoesBackToTheLastPlace() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show host"), "the Host list opens");
   const SDL_FRect back = WorkspaceShellTestAccess::PanelHeaderBackRect(shell);
   const SDL_FRect sidebar = WorkspaceShellTestAccess::CurrentLayout(shell).sidebar;
-  Expect(back.w > 0.0f && back.x <= sidebar.x + 12.0f && back.y + back.h <= sidebar.y + workspace::kWorkspaceHeaderHeight,
+  Expect(back.w > 0.0f && back.x <= sidebar.x + 12.0f && back.y + back.h <= sidebar.y + microide::workspace::ui::kHeaderHeight,
          "the Host list leads its title row with a back glyph");
   const util::JsonValue ui = WorkspaceShellTestAccess::ControlQuery(shell, "ui");
   Expect(util::SerializeJson(ui).find("button:toolbar/sidebar-back") != std::string::npos,
@@ -3061,7 +3062,7 @@ void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
   const SDL_FRect collapse = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::TreeCollapseAll);
   const SDL_FRect more = WorkspaceShellTestAccess::PanelHeaderOverflowRect(shell);
   const auto on_title_row = [&](const SDL_FRect& rect) {
-    return rect.w > 0.0f && rect.y >= sidebar.y && rect.y + rect.h <= sidebar.y + workspace::kWorkspaceHeaderHeight;
+    return rect.w > 0.0f && rect.y >= sidebar.y && rect.y + rect.h <= sidebar.y + microide::workspace::ui::kHeaderHeight;
   };
   Expect(on_title_row(collapse) && on_title_row(more), "Files puts Collapse and ⋯ on the title row");
   Expect(collapse.x + collapse.w <= more.x && more.x + more.w <= sidebar.x + sidebar.w,
@@ -3085,7 +3086,7 @@ void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
   Expect(WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::PanelHeaderOverflow) ==
              std::vector<std::string>{"Refresh", "Fetch", "Pull", "Push"},
          "Changes' ⋯ holds Refresh, Fetch, Pull and Push");
-  Expect(WorkspaceShellTestAccess::GitChangesHeaderRects(shell).bottom >= sidebar.y + workspace::kWorkspaceHeaderHeight,
+  Expect(WorkspaceShellTestAccess::GitChangesHeaderRects(shell).bottom >= sidebar.y + microide::workspace::ui::kHeaderHeight,
          "the panel's own rows start below the title row");
 }
 

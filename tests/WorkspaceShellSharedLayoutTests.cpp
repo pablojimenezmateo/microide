@@ -6,7 +6,10 @@
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/render/OverviewRuler.h"
+#include "util/WindowPresentation.h"
 #include "workspace/EditorBodyDrop.h"
+#include "workspace/PanelHeader.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceInteractionState.h"
@@ -89,7 +92,7 @@ using microide::workspace::VisibleLineRangeLayout;
 
 void TestWorkspaceSharedLayoutHelpers() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 300.0f, 180.0f);
-  Expect(layout.menu_bar.h == 25.0f, "layout should preserve menu bar height");
+  Expect(layout.menu_bar.h == microide::workspace::ui::kHeaderHeight, "the menu bar is a bar");
   Expect(layout.sidebar_rail.w + layout.sidebar.w == 300.0f, "layout should preserve visible sidebar width");
   Expect(layout.sidebar_rail.x == 0.0f && layout.sidebar_rail.w == microide::workspace::ui::kRailWidth &&
              layout.sidebar.x == layout.sidebar_rail.x + layout.sidebar_rail.w &&
@@ -99,7 +102,7 @@ void TestWorkspaceSharedLayoutHelpers() {
   Expect(hidden.sidebar_rail.w == 0.0f && hidden.sidebar_rail.h == 0.0f && hidden.sidebar.w == 0.0f,
          "a hidden sidebar hides its rail too");
   Expect(layout.bottom_panel.h == 180.0f, "layout should preserve visible bottom panel height");
-  Expect(layout.editor_surface.y == layout.editor_area.y + 27.0f,
+  Expect(layout.editor_surface.y == layout.editor_area.y + microide::workspace::ui::kHeaderHeight + 1.0f,
          "editor surface should sit below the breadcrumb and divider");
 
   Expect(ClampSidebarWidth(180.0f, 800.0f) == 180.0f,
@@ -1798,25 +1801,69 @@ void TestWorkspaceSharedRightPaneLayout() {
 }
 
 void TestWorkspaceSharedProjectTabStripVisibility() {
+  namespace ui = microide::workspace::ui;
   const auto shown = ComputeLayout(1280.0f, 720.0f, true, true, 300.0f, 180.0f);
-  Expect(shown.project_tab_strip.h == 32.0f, "project tab strip reserves 32px when visible");
-  Expect(shown.tab_strip.y == 25.0f + 32.0f,
+  Expect(shown.project_tab_strip.h == ui::kTabStripHeight, "the project tab strip is a tab strip when visible");
+  Expect(shown.tab_strip.y == ui::kHeaderHeight + ui::kTabStripHeight,
          "editor tab strip sits below the menu bar and the project tab strip");
 
   const auto hidden = ComputeLayout(1280.0f, 720.0f, true, true, 300.0f, 180.0f,
                                     microide::workspace::LayoutModeInputs{}, false, false, 0.0f,
                                     false);
   Expect(hidden.project_tab_strip.h == 0.0f, "hidden project tab strip has zero height");
-  Expect(hidden.project_tab_strip.y == 25.0f,
+  Expect(hidden.project_tab_strip.y == ui::kHeaderHeight,
          "hidden strip keeps its y at the menu-bar bottom so hit-tests reject naturally");
-  Expect(hidden.tab_strip.y == 25.0f,
+  Expect(hidden.tab_strip.y == ui::kHeaderHeight,
          "editor tab strip moves up to the menu bar when the project strip is hidden");
-  Expect(std::abs((shown.content.y - hidden.content.y) - 32.0f) < 0.001f,
+  Expect(std::abs((shown.content.y - hidden.content.y) - ui::kTabStripHeight) < 0.001f,
          "hiding the strip lifts the content region up by the strip height");
-  Expect(hidden.content.h == shown.content.h + 32.0f,
+  Expect(hidden.content.h == shown.content.h + ui::kTabStripHeight,
          "content gains the reclaimed strip height");
   Expect(hidden.tab_strip.h == shown.tab_strip.h,
          "the editor tab strip height is unaffected by hiding the project strip");
+}
+
+void TestEveryStripTakesItsHeightFromItsToken() {
+  namespace ui = microide::workspace::ui;
+  namespace workspace = microide::workspace;
+  for (const float ui_scale : {1.0f, 2.0f}) {
+    const microide::util::WindowPresentation window =
+        microide::util::ComputeWindowPresentation(2560, 1440, 1.0f, ui_scale);
+    const workspace::WorkspaceLayout layout = ComputeLayout(workspace::WorkspaceLayoutInputs{
+        .window_width = static_cast<float>(window.logical_width),
+        .window_height = static_cast<float>(window.logical_height),
+        .sidebar_visible = true,
+        .bottom_panel_visible = true,
+        .sidebar_width = 300.0f,
+        .bottom_panel_height = 180.0f,
+        .reserve_status_bar = true,
+        .project_tab_strip_visible = true,
+        .sidebar_dock_height = ui::kHeaderHeight,
+    });
+    Expect(layout.menu_bar.h == ui::kHeaderHeight && layout.breadcrumb.h == ui::kHeaderHeight,
+           "the menu bar and the breadcrumb are bars");
+    Expect(layout.project_tab_strip.h == ui::kTabStripHeight && layout.tab_strip.h == ui::kTabStripHeight,
+           "both tab strips are one height");
+    Expect(layout.status_bar.h == ui::kControlHeight, "the status bar is a control tall");
+    Expect(layout.sidebar_dock.h == ui::kHeaderHeight, "the folded dock line is a bar");
+    Expect(workspace::BottomPanelHeaderRect(layout).h == ui::kHeaderHeight &&
+               workspace::BottomPanelContentRect(layout).y == layout.bottom_panel.y + ui::kHeaderHeight,
+           "the bottom panel header is a bar and its content starts under it");
+    Expect(workspace::LayOutPanelHeader(workspace::SidebarMode::Tree, layout.sidebar, false, false).row.h ==
+               ui::kHeaderHeight - workspace::kWorkspaceDividerThickness,
+           "a panel header is a bar, its last pixel the divider");
+    Expect(workspace::SidebarListTop(layout.sidebar) == layout.sidebar.y + ui::kHeaderHeight + workspace::kSidebarListTopGap,
+           "a sidebar list starts under the header bar");
+    Expect(workspace::ComputeEditorBannerStripRect(layout.editor_surface).h == ui::kHeaderHeight, "a banner is a bar");
+    Expect(workspace::ComputeFindWidgetRect(layout.editor_surface, false).h == ui::kHeaderHeight &&
+               workspace::ComputeFindWidgetRect(layout.editor_surface, true).h == 2.0f * ui::kHeaderHeight,
+           "each find row is a bar");
+    const workspace::FindWidgetLayout find = workspace::ComputeFindWidgetLayout(layout.editor_surface, true, 3);
+    Expect(find.search_field.h == ui::kControlHeight && find.replace_field.h == ui::kControlHeight &&
+               find.close_button.h == ui::kControlHeight &&
+               find.search_field.y - find.widget.y == find.widget.y + ui::kHeaderHeight - find.search_field.y - find.search_field.h,
+           "a find row holds control-height controls centred in it");
+  }
 }
 
 void TestFindWidgetStaysInsideAShortOrNarrowArea() {
@@ -2055,6 +2102,7 @@ void RegisterWorkspaceShellSharedLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShared/RightPaneLayout", TestWorkspaceSharedRightPaneLayout);
   AddTest(tests, "WorkspaceShared/ProjectTabStripVisibility",
           TestWorkspaceSharedProjectTabStripVisibility);
+  AddTest(tests, "WorkspaceShared/EveryStripTakesItsHeightFromItsToken", TestEveryStripTakesItsHeightFromItsToken);
 }
 
 }

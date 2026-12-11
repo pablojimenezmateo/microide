@@ -260,7 +260,7 @@ void PaintSidebarPanelBase(SDL_Renderer* renderer, const WorkspaceLayout& layout
            SDL_FRect{layout.sidebar.x + layout.sidebar.w, layout.sidebar.y, kWorkspaceDividerThickness,
                      layout.sidebar.h + layout.sidebar_dock.h},
            divider_lit ? theme.accent : theme.border);
-  const SDL_FRect header{layout.sidebar.x, layout.sidebar.y, layout.sidebar.w, kWorkspaceHeaderHeight};
+  const SDL_FRect header{layout.sidebar.x, layout.sidebar.y, layout.sidebar.w, ui::kHeaderHeight};
   FillRect(renderer, header, theme.chrome_background);
   FillRect(renderer,
            SDL_FRect{header.x, header.y + header.h - kWorkspaceDividerThickness, header.w, kWorkspaceDividerThickness},

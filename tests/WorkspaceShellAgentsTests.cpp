@@ -8,6 +8,7 @@
 #include "WorkspaceShellEventHelpers.h"
 #include "util/JsonValue.h"
 #include "workspace/TerminalAttention.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/render/SidebarDockPaint.h"
 #include "workspace/services/LiveDockService.h"
@@ -134,7 +135,7 @@ void TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou() {
   const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(f.shell);
   workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
   Expect(dock.present && !WorkspaceShellTestAccess::LiveDockExpanded(f.shell) &&
-             layout.sidebar_dock.h == workspace::LiveDockService::kFoldedHeight &&
+             layout.sidebar_dock.h == microide::workspace::ui::kHeaderHeight &&
              layout.sidebar.y + layout.sidebar.h == layout.sidebar_dock.y,
          "one working agent shows a folded one-line dock under the panel");
   Expect(dock.folded_text == "1 working" && !dock.attention, "the folded line counts the working agent: " +
@@ -161,9 +162,9 @@ void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
   const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
   Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell) && dock.rows != nullptr && dock.rows->size() == 3,
          "the expanded dock holds the roster: the project and its two agents");
-  Expect(dock.line_count >= 3 && layout.sidebar_dock.h == workspace::LiveDockService::kFoldedHeight +
+  Expect(dock.line_count >= 3 && layout.sidebar_dock.h == microide::workspace::ui::kHeaderHeight +
                                                              static_cast<float>(dock.line_count) *
-                                                                 workspace::LiveDockService::kRowHeight,
+                                                                 microide::workspace::ui::kRowHeight,
          "the dock is as tall as its line and its wrapped rows: " + std::to_string(layout.sidebar_dock.h));
 
   WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, 200);
@@ -243,7 +244,7 @@ void TestCompactModeShowsTheDockAsARailBadge() {
   diff = PaintAndDiffWithFullRepaint(f.shell, canvas, kCompactWidth, kHeight, redraw);
   Expect(diff.count == 0, "opening the dock from the rail repaints the panel: " + DescribePixelDiff(diff));
   layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
-  Expect(layout.sidebar.w > 0.0f && layout.sidebar_dock.h > workspace::LiveDockService::kFoldedHeight &&
+  Expect(layout.sidebar.w > 0.0f && layout.sidebar_dock.h > microide::workspace::ui::kHeaderHeight &&
              WorkspaceShellTestAccess::LiveDockExpanded(f.shell) && WorkspaceShellTestAccess::FocusIsSidebar(f.shell),
          "clicking the item opens the floating panel with the dock expanded");
 }

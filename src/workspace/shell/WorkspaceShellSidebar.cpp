@@ -141,7 +141,7 @@ ScrollableListLayout WorkspaceShell::ComputeGitSidebarListLayout(const SDL_FRect
 
 ScrollableListLayout WorkspaceShell::ComputeTreeSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                   std::size_t line_count) const {
-  return ComputeScrollableListLayout(sidebar_rect, sidebar_rect.y + kWorkspaceHeaderHeight + ui::kGapS,
+  return ComputeScrollableListLayout(sidebar_rect, sidebar_rect.y + ui::kHeaderHeight + ui::kGapS,
                                      line_count, context_.current_project_state.sidebar.scroll_row, kSidebarInset,
                                      ui::kRowHeight, ui::kRowHeight - 2.0f);
 }

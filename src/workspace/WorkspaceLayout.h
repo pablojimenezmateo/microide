@@ -289,7 +289,6 @@ struct EditorSplitRoom {
 EditorSplitRoom EditorSplitRoomAt(const EditorSplitTree& split, std::size_t leaf, const SDL_FRect& area);
 float EditorSplitDividerShare(const EditorSplitDividerRect& divider, float pointer);
 
-inline constexpr float kWorkspaceHeaderHeight = 26.0f;
 inline constexpr float kWorkspaceDividerThickness = 1.0f;
 inline constexpr float kWorkspaceResizeHandleThickness = 6.0f;
 inline constexpr float kWorkspaceScrollbarThickness = 10.0f;
@@ -303,10 +302,8 @@ inline constexpr float kWorkspaceDefaultEditorSplitFraction = 0.5f;
 inline constexpr float kWorkspaceDefaultCompareDividerFraction = 0.5f;
 inline constexpr float kWorkspaceDefaultMergeLeftDividerFraction = 1.0f / 3.0f;
 inline constexpr float kWorkspaceDefaultMergeRightDividerFraction = 2.0f / 3.0f;
-inline constexpr float kWorkspaceBottomPanelHeaderHeight = 28.0f;
 inline constexpr float kWorkspaceOverlayMaxHeight = 360.0f;
 inline constexpr float kWorkspaceEditorSplitDividerThickness = 6.0f;
-inline constexpr float kWorkspaceSidebarRowHeight = 20.0f;
 inline constexpr float kWorkspaceSidebarTreeIndentWidth = 14.0f;
 inline constexpr float kWorkspaceSidebarTreeChevronSlotWidth = 12.0f;
 
@@ -323,7 +320,6 @@ inline constexpr float kWorkspaceTabCloseButtonRightInset = 6.0f;
 inline constexpr float kWorkspaceMenuPopupSeparatorHeight = 8.0f;
 inline constexpr float kWorkspaceMenuPopupItemHeight = 22.0f;
 inline constexpr float kWorkspaceDiffScrollbarReserve = 12.0f;
-inline constexpr float kWorkspaceStatusBarHeight = 22.0f;
 inline constexpr float kWorkspaceMenuOverflowChevronWidth = 28.0f;
 inline constexpr float kWorkspaceTabCloseHitInflate = 3.0f;
 inline constexpr float kWorkspaceResizeHandleCursorInflate = 1.0f;
@@ -331,7 +327,6 @@ inline constexpr float kWorkspaceScrollbarHitInflate = 4.0f;
 inline constexpr float kWorkspaceWindowControlButtonHitInflate = 2.0f;
 inline constexpr float kWorkspaceLayoutCompactBreakpointDefault = 720.0f;
 inline constexpr float kWorkspaceLayoutCompactHysteresis = 12.0f;
-inline constexpr float kWorkspaceEditorBannerHeight = 30.0f;
 
 enum class EditorBannerAction {
   Compare,
@@ -451,6 +446,7 @@ std::optional<std::size_t> MenuOverflowPopupRowAt(const SDL_FRect& popup,
                                                   std::size_t item_count,
                                                   float x,
                                                   float y);
+SDL_FRect BottomPanelHeaderRect(const WorkspaceLayout& layout);
 SDL_FRect BottomPanelContentRect(const WorkspaceLayout& layout);
 SDL_FRect ComputeDirtyPromptRect(const SDL_FRect& full);
 std::array<SDL_FRect, 3> ComputeDirtyPromptButtonRects(const SDL_FRect& dialog);

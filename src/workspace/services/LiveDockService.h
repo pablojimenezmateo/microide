@@ -12,9 +12,6 @@ struct WorkspaceContext;
 
 class LiveDockService {
  public:
-  static constexpr float kFoldedHeight = ui::kHeaderHeight;
-  static constexpr float kRowHeight = ui::kRowHeight;
-
   explicit LiveDockService(WorkspaceContext& context) : context_(context) {}
 
   static std::string FoldedText(std::uint32_t needs_you, std::uint32_t working, std::string_view host,

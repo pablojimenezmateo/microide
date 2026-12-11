@@ -1,4 +1,5 @@
 #include "render/SurfacePrimitives.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/services/LiveDockService.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/services/SidebarService.h"
@@ -737,8 +738,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
                                    ChromePainter painter) { pass.ChromeUnit(rect, key, painter); };
   if (panel_vm.content != PanelContentKind::None) {
     const SDL_FRect panel_header =
-        MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
-                 kWorkspaceBottomPanelHeaderHeight);
+        BottomPanelHeaderRect(layout);
     const auto measure = [this](std::string_view text) {
       return text_renderer_.MeasureWidth(text);
     };
@@ -785,7 +785,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
   if (panel_vm.content == PanelContentKind::PluginSurface &&
       panel_vm.plugin_surface != nullptr) {
     const float body_height =
-        std::max(0.0f, layout.bottom_panel.h - kWorkspaceBottomPanelHeaderHeight);
+        std::max(0.0f, layout.bottom_panel.h - ui::kHeaderHeight);
     int& surface_scroll = project_state.panel.surface_scroll_y;
     surface_scroll = std::clamp(
         surface_scroll, 0,
@@ -2122,7 +2122,7 @@ void WorkspaceShell::PrepareBottomPanelHeaderSurface(FramePrepPass& pass) {
     }
   }
   const SDL_FRect panel_header =
-      MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w, kWorkspaceBottomPanelHeaderHeight);
+      BottomPanelHeaderRect(layout);
   PrepareBottomPanelHeaderFrame(
       frame_state_, BottomPanelHeaderInputs{
                         .renderer = renderer,
@@ -2998,9 +2998,7 @@ void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayo
 
   if (frame_state_.frame_base.bottom_panel_visible) {
     DrawFilledRect(renderer, layout.bottom_panel, theme_.surface_background);
-    const SDL_FRect panel_header = MakeRect(layout.bottom_panel.x, layout.bottom_panel.y,
-                                            layout.bottom_panel.w,
-                                            kWorkspaceBottomPanelHeaderHeight);
+    const SDL_FRect panel_header = BottomPanelHeaderRect(layout);
     DrawFilledRect(renderer, panel_header, theme_.chrome_background);
     DrawFilledRect(renderer,
                    MakeRect(panel_header.x,

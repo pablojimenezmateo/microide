@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string_view>
 
+#include "workspace/UiMetrics.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
@@ -54,7 +55,7 @@ TooltipHit SidebarRailTooltip(const SidebarRailLayout& rail,
 
 TooltipHit BottomPanelHeaderTooltip(const TabStripService& tab_strips, LayoutMode mode, const SDL_FRect& panel,
                                     bool maximized, float x, float y) {
-  const SDL_FRect header = MakeRect(panel.x, panel.y, panel.w, kWorkspaceBottomPanelHeaderHeight);
+  const SDL_FRect header = MakeRect(panel.x, panel.y, panel.w, ui::kHeaderHeight);
   if (!Contains(header, x, y)) {
     return {};
   }

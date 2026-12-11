@@ -1,5 +1,6 @@
 #include <memory>
 
+#include "workspace/UiMetrics.h"
 #include "workspace/coordinators/WorkspaceTabMouseCoordinator.h"
 
 #include <algorithm>
@@ -207,8 +208,7 @@ bool TabMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     return false;
   }
 
-  const SDL_FRect panel_header = MakeRect(layout.bottom_panel.x, layout.bottom_panel.y,
-                                          layout.bottom_panel.w, kWorkspaceBottomPanelHeaderHeight);
+  const SDL_FRect panel_header = BottomPanelHeaderRect(layout);
   if (!Contains(panel_header, event.button.x, event.button.y)) {
     return false;
   }
@@ -354,8 +354,7 @@ bool TabMouseCoordinator::HandleWheel(const SDL_Event& event,
   if (operations_.bottom_panel_visible() && operations_.scroll_bottom_panel_tab_strip &&
       operations_.compute_bottom_panel_tab_overflow_controls) {
     const SDL_FRect panel_header =
-        MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
-                 kWorkspaceBottomPanelHeaderHeight);
+        BottomPanelHeaderRect(layout);
     if (Contains(panel_header, event.wheel.mouse_x, event.wheel.mouse_y)) {
       return step_while_hidden(
           [&]() {

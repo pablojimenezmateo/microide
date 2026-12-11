@@ -1,4 +1,5 @@
 #include "workspace/render/NotificationToastPaint.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/ProjectSearchPanelLayout.h"
@@ -410,8 +411,7 @@ bool WorkspaceShell::MotionHover(const SDL_Event& event, const WorkspaceLayout& 
         }
         if (BottomPanelVisible()) {
           const SDL_FRect panel_header =
-              MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
-                       kWorkspaceBottomPanelHeaderHeight);
+              BottomPanelHeaderRect(layout);
           if (Contains(panel_header, x, y)) {
             return close_of(tab_strip_service_.ComputeVisibleBottomPanelTabs(
                 context_.current_project_state, panel_header, layout_mode_service_.CurrentMode(),

@@ -51,7 +51,7 @@ std::span<const ToolbarItem> ItemsFor(SidebarMode mode, bool can_collapse_tree) 
 PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool can_collapse_tree, bool detail) {
   PanelHeader header;
   header.row = SDL_FRect{sidebar.x + kSidebarInset, sidebar.y, std::max(0.0f, sidebar.w - 2.0f * kSidebarInset),
-                         std::clamp(kWorkspaceHeaderHeight - kWorkspaceDividerThickness, 0.0f, sidebar.h)};
+                         std::clamp(ui::kHeaderHeight - kWorkspaceDividerThickness, 0.0f, sidebar.h)};
   header.title = header.row;
   if (header.row.w <= 0.0f || header.row.h <= 0.0f) {
     return header;

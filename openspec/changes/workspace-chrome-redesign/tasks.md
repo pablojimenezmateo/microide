@@ -59,7 +59,7 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 
 - [x] 4A.1 Bring `UiMetrics.h` to the D12 table: add `kTabStripHeight` (32) and delete `kBannerHeight`. Move what phases 3 and 4 declared for themselves onto tokens: `LiveDockService::kFoldedHeight` becomes `kHeaderHeight`, `GitSidebarHeaderLayout`'s `kInset` becomes `kGapL`, and `SidebarRailPaint`'s `kGlyphSize` and `kPluginTileSize` become expressions of tokens or stay as counted single-owner constants. Verify with the layout tests and a grep that the deleted names are gone.
 - [x] 4A.2 Add the size ratchet rule (name suggestion: `CheckChromeSizeConstantsRatchetDown`): float declarations in `src/workspace` outside `UiMetrics.h` whose name ends in Height, Width, Size, Inset, Padding, Gap, Margin, Thickness or Slot and whose value is a numeric literal; an expression of tokens is free. Record today's count as the cap. Verify that a fixture with `constexpr float kFooHeight = 23.0f;` fails, that `constexpr float kBand = ui::kRowHeight + ui::kGapM;` passes, that `kPi` is not counted, and that the missing-target guard fires (`tools/check-invariants-bite.sh`).
-- [ ] 4A.3 Snap every strip height to its token:
+- [x] 4A.3 Snap every strip height to its token:
   - menu bar, sidebar and workspace headers, breadcrumb, bottom panel header, find row, banner and folded dock line: `kHeaderHeight`;
   - editor and project tab strips: `kTabStripHeight`;
   - status bar: `kControlHeight`.

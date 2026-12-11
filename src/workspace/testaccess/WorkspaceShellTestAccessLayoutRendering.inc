@@ -536,8 +536,7 @@
   }
   static SDL_FRect BottomPanelHeaderRect(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
-    return MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
-                    kWorkspaceBottomPanelHeaderHeight);
+    return workspace::BottomPanelHeaderRect(layout);
   }
   static std::optional<SDL_FRect> WindowControlButtonRect(
       WorkspaceShell& shell,

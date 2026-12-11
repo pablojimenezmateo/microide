@@ -1,4 +1,5 @@
 #include "workspace/services/LiveDockService.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/ProjectRootPresence.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -469,8 +470,7 @@ std::optional<SDL_FRect> WorkspaceShell::TabStripRectForKind(TabDragKind kind,
       return layout->tab_strip;
     }
     case TabDragKind::Terminal:
-      return MakeRect(layout->bottom_panel.x, layout->bottom_panel.y, layout->bottom_panel.w,
-                      kWorkspaceBottomPanelHeaderHeight);
+      return BottomPanelHeaderRect(*layout);
     case TabDragKind::None:
       break;
   }

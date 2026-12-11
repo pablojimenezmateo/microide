@@ -5,6 +5,7 @@
 
 #include "editor/WelcomeView.h"
 #include "util/Fnv1a.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/services/AgentStatusService.h"
@@ -134,9 +135,9 @@ float LiveDockService::RequestedHeight(const WorkspaceContext& context) {
     return 0.0f;
   }
   if (!Expanded(context)) {
-    return kFoldedHeight;
+    return ui::kHeaderHeight;
   }
-  return kFoldedHeight + static_cast<float>(context.live_dock.line_count) * kRowHeight;
+  return ui::kHeaderHeight + static_cast<float>(context.live_dock.line_count) * ui::kRowHeight;
 }
 
 }

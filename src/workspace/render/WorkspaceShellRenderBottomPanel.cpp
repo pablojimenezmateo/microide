@@ -1,4 +1,5 @@
 #include "render/SurfacePrimitives.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <algorithm>
@@ -90,8 +91,7 @@ void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelH
   const render::Theme& theme = *inputs.theme;
   if (panel.content != PanelContentKind::None && inputs.layout->bottom_panel.h > 0.0f) {
     header.visible = true;
-    header.header = MakeRect(inputs.layout->bottom_panel.x, inputs.layout->bottom_panel.y,
-                             inputs.layout->bottom_panel.w, kWorkspaceBottomPanelHeaderHeight);
+    header.header = BottomPanelHeaderRect(*inputs.layout);
     const StripTabPalette palette = PanelTabPalette(theme);
     const std::uint64_t palette_key = PaintFingerprint()
                                           .Add(palette.active_fill)

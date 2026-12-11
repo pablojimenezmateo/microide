@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "util/PerformanceTrace.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/EditorBodyDrop.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/render/TabStripAnimation.h"
@@ -181,8 +182,7 @@ TabMouseCoordinator::DragStrip TabMouseCoordinator::ResolveBottomPanelDragStrip(
   if (!operations_.bottom_panel_visible()) {
     return d;
   }
-  const SDL_FRect panel_header = MakeRect(layout.bottom_panel.x, layout.bottom_panel.y,
-                                          layout.bottom_panel.w, kWorkspaceBottomPanelHeaderHeight);
+  const SDL_FRect panel_header = BottomPanelHeaderRect(layout);
   d.strip = panel_header;
   d.tabs = &operations_.compute_visible_bottom_panel_tabs(panel_header);
   d.scroll = operations_.scroll_bottom_panel_tab_strip;

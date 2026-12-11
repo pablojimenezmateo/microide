@@ -12,16 +12,11 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr float kMenuBarHeight = 25.0f;
-constexpr float kProjectTabStripHeight = 32.0f;
-constexpr float kTabStripHeight = 34.0f;
-constexpr float kHeaderHeight = kWorkspaceHeaderHeight;
 constexpr float kDivider = kWorkspaceDividerThickness;
 constexpr float kResizeHandleThickness = kWorkspaceResizeHandleThickness;
 constexpr float kScrollbarThickness = kWorkspaceScrollbarThickness;
 constexpr float kScrollbarInset = kWorkspaceScrollbarInset;
 constexpr float kScrollbarMinThumbLength = kWorkspaceScrollbarMinThumbLength;
-constexpr float kBottomPanelHeaderHeight = kWorkspaceBottomPanelHeaderHeight;
 constexpr float kOverlayMinWidth = 520.0f;
 constexpr float kOverlayMaxWidth = 840.0f;
 constexpr float kOverlayMinHeight = 220.0f;
@@ -60,8 +55,8 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   const bool project_tab_strip_visible = inputs.project_tab_strip_visible;
   const bool panel_maximized = bottom_panel_visible && inputs.bottom_panel_maximized;
   const LayoutMode layout_mode = ResolveLayoutMode(window_width, layout_mode_inputs);
-  const float chrome_top = kMenuBarHeight + (project_tab_strip_visible ? kProjectTabStripHeight : 0.0f);
-  const float status_bar_height = reserve_status_bar ? kWorkspaceStatusBarHeight : 0.0f;
+  const float chrome_top = ui::kHeaderHeight + (project_tab_strip_visible ? ui::kTabStripHeight : 0.0f);
+  const float status_bar_height = reserve_status_bar ? ui::kControlHeight : 0.0f;
   const float resolved_bottom_panel_height =
       panel_maximized         ? std::max(0.0f, window_height - chrome_top - status_bar_height)
       : bottom_panel_visible
@@ -83,20 +78,20 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   layout.layout_mode = layout_mode;
   layout.panel_maximized = panel_maximized;
   layout.full = MakeRect(0.0f, 0.0f, window_width, window_height);
-  layout.menu_bar = MakeRect(0.0f, 0.0f, window_width, kMenuBarHeight);
+  layout.menu_bar = MakeRect(0.0f, 0.0f, window_width, ui::kHeaderHeight);
   const float project_tab_strip_height =
-      project_tab_strip_visible ? kProjectTabStripHeight : 0.0f;
+      project_tab_strip_visible ? ui::kTabStripHeight : 0.0f;
   layout.project_tab_strip =
-      MakeRect(0.0f, kMenuBarHeight, window_width, project_tab_strip_height);
+      MakeRect(0.0f, ui::kHeaderHeight, window_width, project_tab_strip_height);
   const float editor_area_x = resolved_sidebar_width + (sidebar_visible ? kDivider : 0.0f);
   const float right_pane_reserve =
       resolved_right_pane_width + (right_pane_effective_visible ? kDivider : 0.0f);
   const float editor_area_width =
       std::max(0.0f, window_width - editor_area_x - right_pane_reserve);
-  const float tab_strip_height = panel_maximized ? 0.0f : kTabStripHeight;
-  layout.tab_strip = MakeRect(editor_area_x, kMenuBarHeight + project_tab_strip_height,
+  const float tab_strip_height = panel_maximized ? 0.0f : ui::kTabStripHeight;
+  layout.tab_strip = MakeRect(editor_area_x, ui::kHeaderHeight + project_tab_strip_height,
                               editor_area_width, tab_strip_height);
-  const float content_top = kMenuBarHeight + project_tab_strip_height + tab_strip_height;
+  const float content_top = ui::kHeaderHeight + project_tab_strip_height + tab_strip_height;
   const float content_bottom_reserved = resolved_bottom_panel_height + status_bar_height;
   layout.bottom_panel = MakeRect(editor_area_x, window_height - content_bottom_reserved, editor_area_width,
                                  resolved_bottom_panel_height);
@@ -107,7 +102,7 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
   layout.content =
       MakeRect(0.0f, content_top, window_width,
                std::max(0.0f, window_height - content_top - content_bottom_reserved));
-  const float sidebar_top = kMenuBarHeight + project_tab_strip_height;
+  const float sidebar_top = ui::kHeaderHeight + project_tab_strip_height;
   const float side_pane_bottom = window_height - status_bar_height;
   const float side_pane_height = std::max(0.0f, side_pane_bottom - sidebar_top);
   const float rail_width = std::min(ui::kRailWidth, resolved_sidebar_width);
@@ -132,10 +127,10 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
                      resolved_right_pane_width, side_pane_height)
           : MakeRect(0.0f, 0.0f, 0.0f, 0.0f);
   layout.breadcrumb =
-      MakeRect(layout.editor_area.x, layout.editor_area.y, layout.editor_area.w, kHeaderHeight);
+      MakeRect(layout.editor_area.x, layout.editor_area.y, layout.editor_area.w, ui::kHeaderHeight);
   layout.editor_surface =
-      MakeRect(layout.editor_area.x, layout.editor_area.y + kHeaderHeight + kDivider,
-               layout.editor_area.w, layout.editor_area.h - kHeaderHeight - kDivider);
+      MakeRect(layout.editor_area.x, layout.editor_area.y + ui::kHeaderHeight + kDivider,
+               layout.editor_area.w, layout.editor_area.h - ui::kHeaderHeight - kDivider);
   if (panel_maximized) {
     layout.breadcrumb.h = 0.0f;
     layout.editor_surface = MakeRect(layout.editor_area.x, layout.editor_area.y,
@@ -160,7 +155,7 @@ EditorGroupRects ChromeForRegion(const WorkspaceLayout& layout, const SDL_FRect&
         MakeRect(region.x, bc.y, region.w, bc.h),
         MakeRect(region.x, es.y, region.w, std::max(0.0f, region.h - band))};
   }
-  const float strip_h = std::min(kTabStripHeight, region.h);
+  const float strip_h = std::min(ui::kTabStripHeight, region.h);
   return EditorGroupRects{
       MakeRect(region.x, region.y, region.w, strip_h),
       MakeRect(0.0f, 0.0f, 0.0f, 0.0f),
@@ -463,15 +458,15 @@ float ClampRightPaneWidth(float width, float window_width, float sidebar_width, 
 
 float ClampBottomPanelHeight(float height, float window_height, float editor_area_min_height) {
   const float content_height =
-      std::max(0.0f, window_height - kMenuBarHeight - kProjectTabStripHeight - kTabStripHeight);
-  const float viable_min_height = kBottomPanelHeaderHeight + kScrollbarThickness + 14.0f;
+      std::max(0.0f, window_height - ui::kHeaderHeight - ui::kTabStripHeight - ui::kTabStripHeight);
+  const float viable_min_height = ui::kHeaderHeight + kScrollbarThickness + 14.0f;
   const float min_height = std::min(viable_min_height, content_height);
   const float max_height = std::max(min_height, content_height - editor_area_min_height);
   return std::clamp(height, min_height, max_height);
 }
 
 int BottomPanelVisibleRowsForHeight(float panel_height, float line_height) {
-  const float available_height = panel_height - kBottomPanelHeaderHeight - 18.0f;
+  const float available_height = panel_height - ui::kHeaderHeight - 18.0f;
   if (line_height <= 0.0f) {
     return 1;
   }
@@ -678,10 +673,15 @@ LayoutMode ResolveLayoutMode(float window_width, const LayoutModeInputs& inputs)
   return window_width <= lower ? LayoutMode::Compact : LayoutMode::Regular;
 }
 
+SDL_FRect BottomPanelHeaderRect(const WorkspaceLayout& layout) {
+  return MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
+                  std::min(ui::kHeaderHeight, layout.bottom_panel.h));
+}
+
 SDL_FRect BottomPanelContentRect(const WorkspaceLayout& layout) {
-  return MakeRect(layout.bottom_panel.x, layout.bottom_panel.y + kBottomPanelHeaderHeight,
+  return MakeRect(layout.bottom_panel.x, layout.bottom_panel.y + ui::kHeaderHeight,
                   layout.bottom_panel.w,
-                  std::max(0.0f, layout.bottom_panel.h - kBottomPanelHeaderHeight));
+                  std::max(0.0f, layout.bottom_panel.h - ui::kHeaderHeight));
 }
 
 SDL_FRect ComputeDirtyPromptRect(const SDL_FRect& full) {
@@ -723,10 +723,10 @@ std::array<SDL_FRect, 3> ComputeDirtyPromptButtonRects(const SDL_FRect& dialog) 
 }
 
 SDL_FRect ComputeEditorBannerStripRect(const SDL_FRect& editor_surface) {
-  if (editor_surface.h < kWorkspaceEditorBannerHeight) {
+  if (editor_surface.h < ui::kHeaderHeight) {
     return MakeRect(editor_surface.x, editor_surface.y, 0.0f, 0.0f);
   }
-  return MakeRect(editor_surface.x, editor_surface.y, editor_surface.w, kWorkspaceEditorBannerHeight);
+  return MakeRect(editor_surface.x, editor_surface.y, editor_surface.w, ui::kHeaderHeight);
 }
 
 EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
@@ -1266,8 +1266,7 @@ SDL_FRect ComputeSettingsOverlaySurfaceRect(const SDL_FRect& editor_area, const 
 namespace {
 constexpr float kFindWidgetMargin = 12.0f;
 constexpr float kFindWidgetPad = 8.0f;
-constexpr float kFindWidgetRowHeight = 24.0f;
-constexpr float kFindWidgetRowGap = 6.0f;
+constexpr float kFindWidgetControlInset = (ui::kHeaderHeight - ui::kControlHeight) / 2.0f;
 constexpr float kFindWidgetButton = 22.0f;
 constexpr float kFindWidgetButtonGap = 4.0f;
 constexpr float kFindWidgetCountWidth = 56.0f;
@@ -1290,8 +1289,7 @@ SDL_FRect ComputeFindWidgetRect(const SDL_FRect& editor_area,
       std::max(kFindWidgetMinWidth, editor_area.w - 2.0f * kFindWidgetMargin);
   const float width = std::min({kFindWidgetMaxWidth, available, std::max(0.0f, editor_area.w)});
   const float rows = replace_mode ? 2.0f : 1.0f;
-  const float height = 2.0f * kFindWidgetPad + rows * kFindWidgetRowHeight +
-                       (rows - 1.0f) * kFindWidgetRowGap;
+  const float height = rows * ui::kHeaderHeight;
   const float x =
       std::max(editor_area.x, editor_area.x + editor_area.w - width - kFindWidgetMargin);
   const SDL_FRect limit = bounds.value_or(editor_area);
@@ -1324,21 +1322,21 @@ FindWidgetLayout ComputeFindWidgetLayout(const SDL_FRect& editor_area,
   layout.widget = r;
 
   const float field_x = r.x + kFindWidgetPad;
-  const float row1_y = r.y + kFindWidgetPad;
+  const float row1_y = r.y + kFindWidgetControlInset;
   layout.close_button =
       MakeRect(r.x + r.w - kFindWidgetPad - kFindWidgetButton, row1_y, kFindWidgetButton,
-               kFindWidgetRowHeight);
+               ui::kControlHeight);
   layout.next_button = MakeRect(layout.close_button.x - kFindWidgetButtonGap - kFindWidgetButton,
-                                row1_y, kFindWidgetButton, kFindWidgetRowHeight);
+                                row1_y, kFindWidgetButton, ui::kControlHeight);
   layout.prev_button = MakeRect(layout.next_button.x - kFindWidgetButtonGap - kFindWidgetButton,
-                                row1_y, kFindWidgetButton, kFindWidgetRowHeight);
+                                row1_y, kFindWidgetButton, ui::kControlHeight);
   const float count_x = layout.prev_button.x - kFindWidgetButtonGap - kFindWidgetCountWidth;
-  layout.count_rect = MakeRect(count_x, row1_y, kFindWidgetCountWidth, kFindWidgetRowHeight);
+  layout.count_rect = MakeRect(count_x, row1_y, kFindWidgetCountWidth, ui::kControlHeight);
   float toggles_x = count_x;
   for (std::size_t index = layout.toggle_count; index-- > 0;) {
     toggles_x -= kFindWidgetButtonGap + kFindWidgetButton;
     layout.toggle_buttons[index] =
-        MakeRect(toggles_x, row1_y, kFindWidgetButton, kFindWidgetRowHeight);
+        MakeRect(toggles_x, row1_y, kFindWidgetButton, ui::kControlHeight);
   }
   float row_start = r.x + r.w - kFindWidgetPad;
   const auto keep = [&](SDL_FRect& control) {
@@ -1357,18 +1355,18 @@ FindWidgetLayout ComputeFindWidgetLayout(const SDL_FRect& editor_area,
   }
   const auto field_rect = [field_x](float y, float right) {
     const float width = right - kFindWidgetButtonGap - field_x;
-    return width > 0.0f ? MakeRect(field_x, y, width, kFindWidgetRowHeight) : SDL_FRect{};
+    return width > 0.0f ? MakeRect(field_x, y, width, ui::kControlHeight) : SDL_FRect{};
   };
   layout.search_field = field_rect(row1_y, row_start);
 
   if (replace_mode) {
-    const float row2_y = row1_y + kFindWidgetRowHeight + kFindWidgetRowGap;
+    const float row2_y = row1_y + ui::kHeaderHeight;
     layout.replace_all_button =
         MakeRect(r.x + r.w - kFindWidgetPad - kFindWidgetReplaceAllWidth, row2_y,
-                 kFindWidgetReplaceAllWidth, kFindWidgetRowHeight);
+                 kFindWidgetReplaceAllWidth, ui::kControlHeight);
     layout.replace_button =
         MakeRect(layout.replace_all_button.x - kFindWidgetButtonGap - kFindWidgetReplaceButtonWidth,
-                 row2_y, kFindWidgetReplaceButtonWidth, kFindWidgetRowHeight);
+                 row2_y, kFindWidgetReplaceButtonWidth, ui::kControlHeight);
     row_start = r.x + r.w - kFindWidgetPad;
     keep(layout.replace_all_button);
     keep(layout.replace_button);
