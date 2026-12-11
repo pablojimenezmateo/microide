@@ -492,6 +492,7 @@ ScrollableListLayout ComputeScrollableListLayout(const SDL_FRect& container,
                                                  bool fractional_visible_units = false);
 int RevealedScrollRow(int scroll_row, int visible_rows, int selected_index);
 int RevealScrollableListIndex(const ScrollableListLayout& layout, int selected_index);
+int ScrollableListIndexAtTop(const ScrollableListLayout& layout, int index);
 std::optional<int> ScrollableListIndexAtY(const ScrollableListLayout& layout, float y);
 SDL_FRect ScrollableListRowRect(const ScrollableListLayout& layout, int visible_row);
 std::optional<std::size_t> ScrollableListItemAtY(const ScrollableListLayout& layout, float y,

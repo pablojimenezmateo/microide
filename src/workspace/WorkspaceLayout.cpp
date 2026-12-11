@@ -973,6 +973,13 @@ int RevealScrollableListIndex(const ScrollableListLayout& layout, int selected_i
                     layout.max_scroll);
 }
 
+int ScrollableListIndexAtTop(const ScrollableListLayout& layout, int index) {
+  const bool wrapped = layout.wrap != nullptr && index >= 0 &&
+                       static_cast<std::size_t>(index) < layout.wrap->item_first_line.size();
+  const int first = wrapped ? static_cast<int>(layout.wrap->item_first_line[static_cast<std::size_t>(index)]) : index;
+  return std::clamp(first, 0, layout.max_scroll);
+}
+
 namespace {
 
 std::size_t WrappedItemOfLine(const ScrollableListWrap& wrap, std::size_t line) {

@@ -451,8 +451,15 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
       }
     }
     label = [&lines](std::size_t index) { return lines[index].label; };
-    shown = [&lines](std::size_t index) {
-      return lines[index].display_label.empty() ? lines[index].label : lines[index].display_label;
+    shown = [&lines, &entries = state.sidebar.git.entries](std::size_t index) {
+      const GitSidebarLine& line = lines[index];
+      std::string text = line.display_label.empty() ? line.label : line.display_label;
+      const bool entry = line.kind == GitSidebarLine::Kind::Entry && line.entry_index >= 0 &&
+                         static_cast<std::size_t>(line.entry_index) < entries.size();
+      if (entry && !entries[static_cast<std::size_t>(line.entry_index)].host_detail.empty()) {
+        text += "  " + entries[static_cast<std::size_t>(line.entry_index)].host_detail;
+      }
+      return text;
     };
     clickable = [&lines](std::size_t index) {
       return lines[index].kind == GitSidebarLine::Kind::Directory ||

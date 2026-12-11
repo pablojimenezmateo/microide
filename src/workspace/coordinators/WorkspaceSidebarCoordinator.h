@@ -161,6 +161,11 @@ class SidebarCoordinator {
   void ReportGitMessage(NotificationService::Tone tone, std::string message) const;
   SidebarMode ActiveSidebarMode() const;
   void RecomputePluginSidebarPlaceholder();
+  void ScrollGitSectionToTop(GitSidebarEntry::Section section);
+  std::optional<int> SelectedGitLineOnScreen();
+  void KeepSelectedGitLineOnScreen(std::optional<int> row);
+  std::optional<ScrollableListLayout> SidebarListLayout(
+      std::size_t count, const std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)>& compute_layout);
   void RevealListSelection(
       std::size_t count, std::size_t selected_index,
       const std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)>& compute_layout);

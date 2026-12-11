@@ -126,6 +126,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -927,8 +928,37 @@ class Suite:
                     f"{reply} after {dt:.1f}s tab={tab}")
         app.check("S")
 
+    def git_row_in_section(self, section: str, name: str) -> dict | None:
+        """The row `name` under the `section` header of Changes, wheeling the list
+        up until it shows: the same name can be a row of another section (a file
+        changed on the host is also an unstaged change), and the list keeps the
+        scroll of the last section shown."""
+        header = re.compile(r"^row:git/(Staged|Unstaged|Untracked|Outgoing|Conflicts|Host Conflicts|Changed on Host) \(")
+        for _ in range(40):
+            rows = self.app.elements("row", prefix="row:git/")
+            current = None
+            for row in rows:
+                match = header.match(row["name"])
+                if match:
+                    current = match.group(1)
+                elif current == section and row["name"] == f"row:git/{name}":
+                    return row
+            if not rows:
+                return None
+            self.app.wheel(*self.app.center(rows[0]), -10); self.app.settle(0.1)
+        return None
+
     def conflict_rows(self) -> list[dict]:
-        return self.app.elements("row", prefix="row:conflicts/")
+        rows = self.app.elements("row", prefix="row:git/")
+        start = next((i for i, r in enumerate(rows) if r["name"].startswith("row:git/Host Conflicts")), None)
+        if start is None:
+            return []
+        section = []
+        for r in rows[start + 1:]:
+            if r["name"].startswith("row:git/Changed on Host"):
+                break
+            section.append(r)
+        return section
 
     def run_blocked_save(self) -> None:
         """U: a save the host refuses for the path itself is blocked, not unsent: a
@@ -965,8 +995,9 @@ class Suite:
     def run_many_conflicts(self) -> None:
         """Q: two offline saves meet two host edits on reconnect. One counted row
         with Keep All Local / Take All Remote / Manage… and no row per file; Manage…
-        opens the Conflicts view, where Enter ticks a file and Keep Local settles the
-        ticked one; remote-resolve-all remote settles what is left."""
+        opens Changes with its Host Conflicts section at the top, where Enter ticks a
+        file and Keep Local settles the ticked one; remote-resolve-all remote settles
+        what is left."""
         app, host, tok = self.app, self.host, self.token
         second = f"qa/conflict-{tok}.txt"
         host.ssh(f"mkdir -p {host.root}/qa && echo base > {host.root}/{second}")
@@ -991,31 +1022,32 @@ class Suite:
                     f"counted={[(c['message'], labels) for c in counted]} per_file={len(per_file)}")
         app.screenshot("Q-counted-row")
         # Manage…: the view. Its rows are driven as a user would, with the keyboard.
-        reply = app.send("remote-conflicts"); app.settle(0.5)
+        reply = app.send("remote-conflicts")
+        rows, _ = wait_for(lambda: (lambda r: r if len(r) == 6 else None)(self.conflict_rows()), 15, 0.3)
+        rows = rows or self.conflict_rows()
         view = app.ui()["sidebar"]
-        rows = self.conflict_rows()
         names = [r["name"] for r in rows]
         self.record("Q.manage-opens-the-view",
-                    bool(reply.get("ok")) and view.get("view") == "conflicts" and len(rows) == 6
-                    and names[:4] == ["row:conflicts/Select all", "row:conflicts/Keep Local",
-                                      "row:conflicts/Take Remote", "row:conflicts/Merge"]
-                    and names[4] == f"row:conflicts/[ ] {EDIT_FILE}" and names[5] == f"row:conflicts/[ ] {second}",
+                    bool(reply.get("ok")) and view.get("view") == "git" and len(rows) == 6
+                    and names[:4] == ["row:git/Select all", "row:git/Keep Local",
+                                      "row:git/Take Remote", "row:git/Merge"]
+                    and names[4] == f"row:git/[ ] {EDIT_FILE}" and names[5] == f"row:git/[ ] {second}",
                     f"reply={reply} sidebar={view} rows={names}")
         app.screenshot("Q-view")
         app.send("focus", "sidebar"); app.settle(0.2)
-        target = f"row:conflicts/[ ] {EDIT_FILE}"
+        target = f"row:git/[ ] {EDIT_FILE}"
         for _ in range(8):
             if any(r.get("selected") and r["name"] == target for r in self.conflict_rows()):
                 break
             app.key("Down"); app.settle(0.1)
         app.key("Return"); app.settle(0.3)
         rows = self.conflict_rows()
-        ticked = any(r["name"] == f"row:conflicts/[x] {EDIT_FILE}" for r in rows)
-        count = next((r for r in rows if r["name"].startswith("row:conflicts/Select all")), {})
+        ticked = any(r["name"] == f"row:git/[x] {EDIT_FILE}" for r in rows)
+        count = next((r for r in rows if r["name"].startswith("row:git/Select all")), {})
         self.record("Q.enter-ticks-a-file", ticked and "1 of 2 selected" in count.get("label", ""),
                     f"rows={[(r['name'], r.get('label')) for r in rows]}")
         for _ in range(8):
-            if any(r.get("selected") and r["name"] == "row:conflicts/Keep Local" for r in self.conflict_rows()):
+            if any(r.get("selected") and r["name"] == "row:git/Keep Local" for r in self.conflict_rows()):
                 break
             app.key("Up"); app.settle(0.1)
         app.key("Return")
@@ -1025,7 +1057,9 @@ class Suite:
         self.record("Q.keep-local-settles-the-ticked-file",
                     bool(ok) and bool(left) and f"HOST-Q-{tok}" not in content,
                     f"{dt:.1f}s conflicts={self.remote().get('conflicts')} head={content.splitlines()[:2]}")
-        rows = self.conflict_rows()
+        app.send("remote-conflicts")
+        rows, _ = wait_for(lambda: (lambda r: r if len(r) == 5 else None)(self.conflict_rows()), 15, 0.3)
+        rows = rows or self.conflict_rows()
         per_file = [n for n in self.notifs() if n["key"].startswith("remote.conflict.")]
         counted = [n for n in self.notifs() if n["key"].startswith("remote.conflicts.")]
         self.record("Q.one-left-gets-its-own-row",
@@ -1711,8 +1745,7 @@ class Suite:
             self.type_line(f"QA-GIT-{tok}"); app.send("save")
             self.host_has(f"QA-GIT-{tok}")
             app.send("sidebar-show", "git"); app.send("git-refresh"); app.settle(1.5)
-            row, dt = wait_for(lambda: next((e for e in app.elements("row", prefix="row:git/")
-                                            if e["name"].endswith("/" + EDIT_FILE)), None), 20, 0.5)
+            row, dt = wait_for(lambda: self.git_row_in_section("Unstaged", EDIT_FILE), 20, 0.5)
             self.record("K.change-listed", row is not None, f"{dt:.1f}s rows={[e['name'] for e in app.elements('row', prefix='row:git/')][:6]}")
             if row is not None:
                 # Stage from the row's menu: bare letters in the list navigate by
@@ -1738,6 +1771,11 @@ class Suite:
                 app.send("type", f"qa remote commit {tok}")
                 if confirm is not None:
                     app.click(*app.center(confirm))
+                # An untracked file the earlier groups left on the host (Q's second
+                # conflict file) asks before committing without it.
+                anyway = app.wait_for("button:prompt/Commit Anyway", 3.0)
+                if anyway is not None:
+                    app.click(*app.center(anyway))
                 head, dt = wait_for(lambda: (lambda o: o if f"qa remote commit {tok}" in o else None)(
                     host.ssh(f"cd {host.root} && git log --oneline -1")), 30, 0.5)
                 self.record("K.commit-on-host", head is not None, f"{dt:.1f}s head={head!r}")

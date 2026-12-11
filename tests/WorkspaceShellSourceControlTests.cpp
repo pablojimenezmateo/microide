@@ -8,6 +8,7 @@
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
+#include <iterator>
 #include <chrono>
 #include <filesystem>
 #include <optional>
@@ -280,6 +281,61 @@ void TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry() {
          "the discard context-menu action should be handled");
   Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
          "the discard context-menu action should open a confirmation prompt");
+}
+
+void TestWorkspaceShellGitRefreshKeepsTheSelectedRowInPlace() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const auto name = [](char prefix, int i) {
+    return std::string(1, prefix) + (i < 10 ? "0" : "") + std::to_string(i) + ".txt";
+  };
+  for (int i = 0; i < 40; ++i) {
+    WriteFile(root / name('a', i), "a\n");
+    WriteFile(root / name('z', i), "z\n");
+  }
+  InitializeGitRepo(root);
+  CommitAll(root, "anchor fixture", "anchor fixture");
+  for (int i = 0; i < 40; ++i) {
+    WriteFile(root / name('z', i), "changed\n");
+  }
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 40), "forty changed files are listed");
+  const auto entry_of = [&](const std::string& file) {
+    const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(shell);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (entries[i].relative_path == file) {
+        return i;
+      }
+    }
+    return entries.size();
+  };
+  const auto row_on_screen = [&](const std::string& file) {
+    const std::vector<std::string> labels = WorkspaceShellTestAccess::GitSidebarLineLabels(shell);
+    const auto line = std::ranges::find(labels, file);
+    return line == labels.end() ? -1
+                                : static_cast<int>(std::distance(labels.begin(), line)) -
+                                      WorkspaceShellTestAccess::SidebarScrollRow(shell);
+  };
+  const std::string target = name('z', 30);
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(shell, entry_of(target));
+  WorkspaceShellTestAccess::SetSidebarScrollRow(shell, WorkspaceShellTestAccess::SidebarScrollRow(shell) + 6);
+  const int before = row_on_screen(target);
+  Expect(before >= 0 && WorkspaceShellTestAccess::SidebarScrollRow(shell) > 0,
+         "the selected row is on screen in a scrolled list: row " + std::to_string(before));
+
+  for (int i = 0; i < 12; ++i) {
+    WriteFile(root / name('a', i), "changed\n");
+  }
+  WorkspaceShellTestAccess::RefreshGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 52), "twelve more changes land above it");
+  Expect(WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell) == entry_of(target), "the selection is kept");
+  Expect(row_on_screen(target) == before,
+         "the selected row stays where it was on screen: " + std::to_string(before) + " -> " +
+             std::to_string(row_on_screen(target)));
 }
 
 void TestWorkspaceShellOpeningGitSidebarEntryAlsoInvalidatesSidebarSelection() {
@@ -1835,6 +1891,7 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellGitSidebarFolderCollapseRepaintsTheRowsBelow);
   AddTest(tests, "WorkspaceShell/GitSidebarLeftClickDoesNotFireActions",
           TestWorkspaceShellGitSidebarLeftClickDoesNotFireActions);
+  AddTest(tests, "WorkspaceShell/GitRefreshKeepsTheSelectedRowInPlace", TestWorkspaceShellGitRefreshKeepsTheSelectedRowInPlace);
   AddTest(tests, "WorkspaceShell/GitSidebarContextMenuActionsActOnSelectedEntry",
           TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry);
   AddTest(tests, "WorkspaceShell/OpeningGitSidebarEntryAlsoInvalidatesSidebarSelection",

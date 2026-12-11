@@ -1077,12 +1077,24 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
     Expect(own_rows() == 0, "and no row per file: " + std::to_string(own_rows()));
   }
 
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1000, 260);
+  WorkspaceShellTestAccess::SetSidebarScrollRow(shell, 1000);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-conflicts"), "Manage… is accepted");
   using Section = workspace::GitSidebarEntry::Section;
   const auto rows = [&]() { return WorkspaceShellTestAccess::HostSectionRows(shell, Section::HostConflicts); };
   Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "git" &&
              WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell) == rows().front().entry_index,
          "Changes opens at its Host Conflicts section");
+  {
+    const std::vector<std::string> labels = WorkspaceShellTestAccess::GitSidebarLineLabels(shell);
+    const auto header = std::ranges::find_if(
+        labels, [](const std::string& label) { return label.starts_with("Host Conflicts"); });
+    Expect(header != labels.end() &&
+               WorkspaceShellTestAccess::SidebarScrollRow(shell) == std::distance(labels.begin(), header),
+           "the section's header is the first row shown, so its files are on screen: scroll " +
+               std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(shell)) + " header " +
+               std::to_string(std::distance(labels.begin(), header)) + " of " + std::to_string(labels.size()));
+  }
   const auto row_ids = [&]() {
     std::string ids;
     for (const auto& item : rows()) {
