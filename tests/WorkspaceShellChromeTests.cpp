@@ -963,7 +963,7 @@ void TestWorkspaceShellCommandTextInputReturnsPartialCommandInvalidation() {
   asked.Merge(shell.ConsumePendingRenderInvalidation());
   Expect(!asked.full && (asked.frame || !asked.rects.empty()),
          "command palette typing should stay on the partial (overlay) redraw path");
-  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == text,
+  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == ">" + text,
          "command palette typing should append to the palette query");
 }
 
@@ -978,7 +978,7 @@ void TestWorkspaceShellCommandPasteShortcutUsesSharedTextInputPath() {
 
   Expect(SendKeyDown(shell, SDLK_V, SDL_KMOD_CTRL),
          "Ctrl+V should be handled by the command palette query");
-  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == "palette",
+  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == ">palette",
          "Ctrl+V should route clipboard text through the shared command text-input path");
 }
 
@@ -2826,8 +2826,8 @@ void TestWorkspaceShellAStackedModalRedimsTheWindow() {
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
 
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "goto"), "goto should run");
-  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "goto should open its prompt");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "save-as"), "save-as should run");
+  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "save-as should open its prompt");
   microide::workspace::RenderInvalidation dialog_only;
   const SDL_FRect dialog = microide::workspace::ComputePromptSurfaceRect(
       WorkspaceShellTestAccess::CurrentLayout(shell).full);
@@ -3106,17 +3106,17 @@ void TestWorkspaceShellAPromptOverSettingsOwnsThePointer() {
     Expect(diff.identical(), std::string(what) + " should paint what a full repaint paints; " +
                                  DescribePixelDiff(diff));
   };
-  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::Goto, {}),
-         "Go to Line should run from the menu");
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::SaveAs, {}),
+         "Save As should run from the menu");
   {
     const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight,
                                                   shell.ConsumePendingRenderInvalidation(), pin_caret);
-    Expect(diff.identical(), "opening Go to Line over Settings should paint what a full repaint "
+    Expect(diff.identical(), "opening Save As over Settings should paint what a full repaint "
                              "paints; " + DescribePixelDiff(diff));
   }
   Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell) &&
              WorkspaceShellTestAccess::SettingsOverlayVisible(shell),
-         "Go to Line should open over Settings");
+         "Save As should open over Settings");
   const float x = row.x + 20.0f;
   const float y = row.y + row.h / 2.0f;
   SDL_Surface* before = SDL_DuplicateSurface(canvas.surface());

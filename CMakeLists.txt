@@ -1473,6 +1473,7 @@ add_executable(microide_tests
   tests/MarkdownRunsTests.cpp
   tests/PickerLayoutTests.cpp
   tests/PopupFrameTests.cpp
+  tests/QuickOpenPrefixTests.cpp
   tests/WorkspaceStatusBarTests.cpp
   tests/WorkspaceShellSharedCoreTests.cpp
   tests/WorkspaceShellSharedLayoutTests.cpp

@@ -46,10 +46,11 @@ class QuickPickService {
 
   static QuickPickState LaunchConfigs(std::span<const LaunchConfig> configs);
   static QuickPickState ColorThemes(std::span<const std::string> names, std::string_view active);
-  static QuickPickState DocumentSymbolsLoading(QuickPickState::View view);
+  static QuickPickState DocumentSymbolsLoading(QuickPickState::View view, std::string_view query);
   static std::vector<QuickPickItem> DocumentSymbolItems(
       std::span<const plugin::PluginHost::DocumentSymbolNode> symbols);
-  static QuickPickState WorkspaceSymbols(std::string query);
+  static QuickPickState WorkspaceSymbols(std::string_view query);
+  static QuickPickState GoToLine(QuickPickState::View view, std::size_t line_count, std::string_view spec);
   static QuickPickState RecentEditors(const EditorGroup& group, const std::filesystem::path& root, bool back);
   static QuickPickState CommandChoices(std::string title, std::string noun, std::vector<QuickPickItem> items);
   static QuickPickState LanguageModes(std::span<const std::string> languages, std::string_view chosen,

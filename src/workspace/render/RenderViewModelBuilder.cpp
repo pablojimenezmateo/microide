@@ -1,6 +1,7 @@
 #include "workspace/render/RenderViewModelBuilder.h"
 
 #include "workspace/PickerLayout.h"
+#include "workspace/state/QuickOpenMode.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/debug/DebugPaneRegistry.h"
@@ -901,13 +902,19 @@ class ListOverlayBuilder {
     out_.query_field = picker.input;
     const float text_width = std::max(1.0f, picker.input.w - 2.0f * kPickerQueryTextInset);
     query_ref_ = QueryFieldText(tr_, blob_, current_surface_ == surface, query, text_width);
-    if (query.text().empty()) {
+    const std::optional<QuickOpenMode> mode = ShownQuickOpenMode(overlay_);
+    const std::string_view typed = query.text();
+    const std::string_view prefix =
+        typed.substr(0, typed.size() - (mode.has_value() ? QueryAfterQuickOpenPrefix(typed, *mode) : typed).size());
+    if (prefix.size() == typed.size()) {
+      out_.query_placeholder_offset = prefix.empty() ? 0.0f : tr_.MeasureWidth(prefix);
       composed.assign(mode_name);
       if (!context_label.empty()) {
         AppendHintSegment(composed, context_label);
       }
       AppendHintSegment(composed, kPickerKeyHints);
-      placeholder_ref_ = AddTruncatedLabel(tr_, blob_, composed, text_width, false);
+      placeholder_ref_ = AddTruncatedLabel(tr_, blob_, composed,
+                                           std::max(1.0f, text_width - out_.query_placeholder_offset), false);
     }
     if (total_rows_ == 0) {
       empty_ref_ = AddTruncatedLabel(tr_, blob_, empty_label, card_inner, empty_label_stable);
@@ -944,7 +951,7 @@ class ListOverlayBuilder {
     const CommandPaletteState& palette = overlay_.workflow.command_palette;
     std::string& scratch = ComposeScratch();
     scratch = FormatEmptyState("matching commands");
-    FillPickerChrome(palette.title.empty() ? std::string_view("Commands") : palette.title,
+    FillPickerChrome(palette.title,
                      std::string_view{}, palette.query, TextInputSurface::CommandPalette,
                      palette.summary_line, {}, scratch, false);
     EmitTwoColumnRows([&](std::size_t i) -> std::pair<std::string_view, std::string_view> {
@@ -1074,6 +1081,7 @@ void RenderViewModelBuilder::BuildOverlaySurfaceInto(OverlaySurfaceViewModel& ou
   out.query_field = {};
   out.query_display_text = {};
   out.query_placeholder = {};
+  out.query_placeholder_offset = 0.0f;
   out.count_rect = {};
   out.count_text = {};
   out.error_line = {};

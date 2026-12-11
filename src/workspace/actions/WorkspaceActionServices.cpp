@@ -869,7 +869,7 @@ bool WorkspaceActionContext::ChangeLanguageMode(const std::string& language, std
 }
 
 void WorkspaceActionContext::OpenWorkspaceSymbolPicker(std::string query) {
-  services_.quick_pick.Open(QuickPickService::WorkspaceSymbols(std::move(query)));
+  services_.quick_pick.Open(QuickPickService::WorkspaceSymbols(query));
 }
 
 bool WorkspaceActionContext::ShowCallHierarchy(bool incoming, std::string* error_message) {

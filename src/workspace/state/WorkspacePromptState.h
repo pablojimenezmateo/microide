@@ -69,7 +69,6 @@ struct PromptSurfaceState {
     AddWatchExpression,
     EditWatchExpression,
     EvaluateReplInput,
-    GoToLine,
     RenameSymbol,
     ConfirmRenameSave,
     SaveAs,

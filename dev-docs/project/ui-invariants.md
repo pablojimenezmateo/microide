@@ -53,6 +53,15 @@ mode and its keys. `LayoutPicker` and `LayoutOverlayList` are read by the view-m
 builder, the caret and the click hit-test, so a field cannot be painted off its own hit
 target.
 
+The first character of the query is the mode (`state/QuickOpenMode.h`): `>` commands,
+none files, `@` symbols in the file, `#` workspace symbols, `:` a line. The prefix stays
+in the input and each mode's matcher reads the text after it. Only a user edit (typing,
+Backspace, a paste) switches: when the edited query's first character names another
+mode, that mode opens with the text. Backspace on a bare prefix therefore returns to
+files. An opener seeds its prefix (Ctrl+Shift+P `>`, Ctrl+G `:`, Ctrl+Shift+O `@`)
+without switching. Go to Line is the picker's line mode, not a prompt; leaving it by
+Escape or by another mode restores the caret and the scroll it previewed over.
+
 Do not reintroduce a per-mode overlay rect.
 
 ### A group's active tab is hydrated, or its pane paints the Welcome screen

@@ -202,8 +202,8 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteEdit(ActionId id,
           BuildLineNavigationRequest(args, id == ActionId::Jump);
       if (!request.has_value()) {
         if (id == ActionId::Goto && args.empty()) {
-          context_.OpenGoToLinePrompt();
-          return DispatchResult::Handled;
+          return context_.OpenGoToLinePicker({}) ? DispatchResult::Handled
+                                                 : reject("Go to Line needs an open editor");
         }
         return reject(id == ActionId::Goto ? kGotoExpects
                                            : "jump expects a signed line[:col], such as +3 or -2:1");

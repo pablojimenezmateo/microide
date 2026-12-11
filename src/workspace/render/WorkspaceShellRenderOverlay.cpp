@@ -48,8 +48,10 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
     if (!overlay_vm.query_display_text.empty()) {
       DrawSingleLineTextTail(text_renderer_, renderer, text_x, text_y, text_width,
                              theme_.text_secondary, overlay_vm.query_display_text);
-    } else if (!overlay_vm.query_placeholder.empty()) {
-      DrawSingleLineTextTail(text_renderer_, renderer, text_x, text_y, text_width,
+    }
+    if (!overlay_vm.query_placeholder.empty()) {
+      const float offset = overlay_vm.query_placeholder_offset;
+      DrawSingleLineTextTail(text_renderer_, renderer, text_x + offset, text_y, std::max(1.0f, text_width - offset),
                              theme_.text_disabled, overlay_vm.query_placeholder);
     }
   }

@@ -1845,9 +1845,9 @@ void TestThePromptsCaretGoesWhenTheWindowLosesTheFocus() {
   FlowFixture fixture("main.txt", "alpha\n");
   workspace::RenderInvalidation full;
   full.full = true;
-  TestAccess::OpenPromptSurfaceForTest(fixture.shell, workspace::PromptSurfaceState::Action::GoToLine,
+  TestAccess::OpenPromptSurfaceForTest(fixture.shell, workspace::PromptSurfaceState::Action::AddWatchExpression,
                                        workspace::PromptSurfaceState::Kind::TextInput, fixture.root, "");
-  fixture.ExpectFresh(full, "the goto-line prompt");
+  fixture.ExpectFresh(full, "the add-watch prompt");
   Expect(TestAccess::CurrentTextInputSurface(fixture.shell) == workspace::TextInputSurface::PromptInput,
          "the prompt holds the keyboard");
   SDL_Event lost{};
@@ -5885,7 +5885,7 @@ void TestPaletteAsksForTheArgumentsACommandNeeds() {
 
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_G, SDL_KMOD_CTRL)});
   ui = TestAccess::ControlUi(fixture.shell);
-  Expect(ui["prompt"].IsObject() && ui["prompt"]["title"].AsString() == "Go to Line",
+  Expect(ui["overlay"]["kind"].IsString() && ui["overlay"]["kind"].AsString() == "go-to-line",
          "Ctrl+G should still open Go to Line");
 }
 
@@ -6213,15 +6213,15 @@ void TestQuickOpenPrefixesAndLineSuffix() {
          "at line 12, got " + std::to_string(TestAccess::ActiveEditor(fixture.shell).cursor_line() + 1));
 
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_P, ctrl), TextInputEvent(">sort")});
-  Expect(ui()["overlay"]["mode"].AsString() == "command-palette" && ui()["overlay"]["query"].AsString() == "sort",
-         "> should switch to the command palette with 'sort', got " + ui()["overlay"]["mode"].AsString() +
+  Expect(ui()["overlay"]["mode"].AsString() == "command-palette" && ui()["overlay"]["query"].AsString() == ">sort",
+         "> should switch to the command palette with '>sort', got " + ui()["overlay"]["mode"].AsString() +
              " '" + ui()["overlay"]["query"].AsString() + "'");
   Expect(ui()["overlay"]["count"].AsInt() > 0, "and list the sort commands");
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE, SDL_KMOD_NONE)});
 
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_P, ctrl), TextInputEvent(":3")});
-  Expect(ui()["prompt"]["input"].AsString() == "3", "':' should open Go to Line with '3', got '" +
-                                                        ui()["prompt"]["input"].AsString() + "'");
+  Expect(ui()["overlay"]["kind"].AsString() == "go-to-line" && ui()["overlay"]["query"].AsString() == ":3",
+         "':' should open Go to Line with ':3', got '" + ui()["overlay"]["query"].AsString() + "'");
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN, SDL_KMOD_NONE)});
   Expect(TestAccess::ActiveEditor(fixture.shell).cursor_line() == 2, "and Enter should go to line 3");
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_P, ctrl)});
@@ -7247,9 +7247,10 @@ void TestAPromptCaretBlinkAtScaleThreeLeavesNoColumn() {
          "the canvas should take a 3x presentation");
   shell.SetWindowPresentationState(WorkspaceShell::WindowPresentationState{
       .logical_width = kWidth, .logical_height = kHeight, .scale_x = kScale, .scale_y = kScale});
-  (void)DispatchEvents(shell, {KeyDownEvent(SDLK_G, SDL_KMOD_CTRL)});
+  TestAccess::OpenPromptSurfaceForTest(shell, workspace::PromptSurfaceState::Action::AddWatchExpression,
+                                       workspace::PromptSurfaceState::Kind::TextInput, root, "");
   Expect(TestAccess::CurrentTextInputSurface(shell) == workspace::TextInputSurface::PromptInput,
-         "Ctrl+G should open the Go to Line prompt");
+         "the add-watch prompt holds the keyboard");
   const Uint64 interval = TestAccess::CaretBlinkIntervalMs(shell);
   const auto phase = [&](bool lit) {
     TestAccess::SetCaretBlinkEpochMs(shell, lit ? SDL_GetTicks() : SDL_GetTicks() - interval - 50);

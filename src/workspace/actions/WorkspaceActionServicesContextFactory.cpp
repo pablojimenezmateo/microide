@@ -170,12 +170,20 @@ void WorkspaceActionContext::OpenCommandPalette(std::string seed) {
   util::InvokeIfSet(operations_.open_command_palette, std::move(seed));
 }
 
-void WorkspaceActionContext::OpenGoToLinePrompt() {
-  if (operations_.open_prompt_surface) {
-    operations_.open_prompt_surface(PromptSurfaceState::Action::GoToLine,
-                                    PromptSurfaceState::Kind::TextInput,
-                                    std::filesystem::path{}, std::string{});
+bool WorkspaceActionContext::OpenGoToLinePicker(std::string_view spec) {
+  const editor::TextViewport* viewport = ActiveNavigableViewport();
+  if (viewport == nullptr) {
+    return false;
   }
+  services_.quick_pick.Open(QuickPickService::GoToLine(
+      QuickPickState::View{
+          .path = viewport->path(),
+          .line = viewport->cursor_line(),
+          .column = viewport->cursor_column(),
+          .scroll = viewport->scroll_line(),
+      },
+      viewport->lines().size(), spec));
+  return true;
 }
 
 void WorkspaceActionContext::OpenCommandArgumentsPrompt(std::string_view command_name, std::string prefill) {
@@ -786,14 +794,14 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 if (viewport == nullptr || viewport->path().empty()) {
                   return;
                 }
-                QuickPickState picker = QuickPickService::DocumentSymbolsLoading(QuickPickState::View{
-                    .path = viewport->path(),
-                    .line = viewport->cursor_line(),
-                    .column = viewport->cursor_column(),
-                    .scroll = viewport->scroll_line(),
-                });
-                picker.query.SetText(std::move(query));
-                quick_pick_service_.Open(std::move(picker));
+                quick_pick_service_.Open(QuickPickService::DocumentSymbolsLoading(
+                    QuickPickState::View{
+                        .path = viewport->path(),
+                        .line = viewport->cursor_line(),
+                        .column = viewport->cursor_column(),
+                        .scroll = viewport->scroll_line(),
+                    },
+                    query));
                 QueryDocumentSymbols(*viewport, "picker", [this](const std::filesystem::path& path, const std::string&,
                                                        std::vector<plugin::PluginHost::DocumentSymbolNode> symbols) {
                   const QuickPickState& pick = context_.current_project_state.overlay.workflow.quick_pick;

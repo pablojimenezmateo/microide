@@ -13,6 +13,7 @@
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/WorkspaceTextSearch.h"
+#include "workspace/state/QuickOpenMode.h"
 
 namespace microide::workspace {
 
@@ -41,7 +42,9 @@ bool CommandLineCoordinator::RejectAction(ActionSource source, std::string feedb
 }
 
 void CommandLineCoordinator::CompleteInput(editor::SingleLineEditor& input) {
-  const ParsedCommandLine parsed = ParseCommandLine(input.text());
+  const std::string_view body = QueryAfterQuickOpenPrefix(input.text(), QuickOpenMode::Commands);
+  const std::size_t body_start = input.text().size() - body.size();
+  const ParsedCommandLine parsed = ParseCommandLine(body);
   if (parsed.dangling_escape) {
     SetFeedback("Command completion stopped at a trailing escape");
     return;
@@ -57,7 +60,7 @@ void CommandLineCoordinator::CompleteInput(editor::SingleLineEditor& input) {
       starts_new_token || parsed.tokens.empty() ? std::string{} : parsed.tokens.back().text;
   const std::size_t replace_start = starts_new_token || parsed.tokens.empty()
                                         ? input.text().size()
-                                        : parsed.tokens.back().start;
+                                        : body_start + parsed.tokens.back().start;
   std::filesystem::path completion_root = state_.root;
   if (completion_root.empty()) {
     std::error_code cwd_ec;

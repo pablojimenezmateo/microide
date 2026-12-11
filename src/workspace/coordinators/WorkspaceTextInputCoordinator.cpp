@@ -118,6 +118,10 @@ void TextInputCoordinator::RequestSurfaceRedraw(TextInputSurface surface) {
   }
 }
 
+bool TextInputCoordinator::SwitchQuickOpenMode(std::string_view query) {
+  return operations_.switch_quick_open_mode && operations_.switch_quick_open_mode(query);
+}
+
 editor::SingleLineEditor* TextInputCoordinator::ActiveSingleLineTextState() {
   switch (operations_.current_text_input_surface()) {
     case TextInputSurface::PromptInput:
@@ -178,6 +182,9 @@ void TextInputCoordinator::RequestSingleLineTextRedraw(TextInputSurface surface,
       }
       break;
     case TextInputSurface::QuickPick:
+      if (text_changed && SwitchQuickOpenMode(state_.overlay.workflow.quick_pick.query.text())) {
+        break;
+      }
       if (text_changed) {
         services_.quick_pick.Refilter();
       } else {
@@ -185,6 +192,9 @@ void TextInputCoordinator::RequestSingleLineTextRedraw(TextInputSurface surface,
       }
       break;
     case TextInputSurface::CommandPalette:
+      if (text_changed && SwitchQuickOpenMode(state_.overlay.workflow.command_palette.query.text())) {
+        break;
+      }
       if (text_changed) {
         operations_.refresh_command_palette();
       } else {
@@ -209,8 +219,7 @@ void TextInputCoordinator::RequestSingleLineTextRedraw(TextInputSurface surface,
       operations_.request_frame();
       break;
     case TextInputSurface::FileFinder:
-      if (text_changed && operations_.switch_quick_open_mode &&
-          operations_.switch_quick_open_mode(state_.file_finder.query())) {
+      if (text_changed && SwitchQuickOpenMode(state_.file_finder.query())) {
         break;
       }
       if (text_changed) {

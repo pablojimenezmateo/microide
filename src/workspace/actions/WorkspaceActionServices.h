@@ -465,7 +465,7 @@ class WorkspaceActionContext {
   void OpenColorThemePicker();
   void OpenDocumentSymbolPicker(std::string query);
   void OpenCommandPalette(std::string seed = {});
-  void OpenGoToLinePrompt();
+  [[nodiscard]] bool OpenGoToLinePicker(std::string_view spec);
   void OpenCommandArgumentsPrompt(std::string_view command_name, std::string prefill = {});
   bool OpenArgumentPicker(ActionId id);
   bool OpenOptionalArgumentPicker(ActionId id);

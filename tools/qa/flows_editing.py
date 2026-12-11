@@ -370,14 +370,14 @@ def flow_goto_line(app: q.App) -> None:
     open_file(app, "src/scheduler.cpp")
     app.key("ctrl+g")
     step(app, "ctrl+g", 0.25)
-    ui = app.ui()
-    app.expect(ui.get("modal") == "prompt" and (ui.get("prompt") or {}).get("kind") == "input",
-               f"ctrl+g opens a line prompt (modal {ui.get('modal')})")
+    overlay = app.ui()["overlay"]
+    app.expect(overlay.get("kind") == "go-to-line" and overlay.get("query") == ":",
+               f"ctrl+g opens the picker in line mode ({overlay})")
     app.type("20")
     app.key("Return")
     step(app, "20 Enter", 0.25)
     app.expect(app.cursors()[0][0] == 20, f"go to line 20 puts the caret there ({app.cursors()})")
-    app.expect(app.ui().get("modal") is None, "the prompt closes")
+    app.expect(not app.ui()["overlay"]["visible"], "the picker closes")
     app.key("ctrl+g")
     app.type("5:9")
     app.key("Return")

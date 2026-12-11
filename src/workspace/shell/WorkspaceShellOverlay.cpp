@@ -1,6 +1,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/PickerLayout.h"
+#include "workspace/state/QuickOpenMode.h"
 
 #include <algorithm>
 #include <span>
@@ -337,7 +338,7 @@ bool WorkspaceShell::ActivateOverlaySelection() {
 
 void WorkspaceShell::OpenCommandPalette(std::string seed) {
   CommandPaletteState& palette = context_.current_project_state.overlay.workflow.command_palette;
-  palette.query.SetText(seed);
+  palette.query.SetText(WithQuickOpenPrefix(QuickOpenMode::Commands, seed));
   palette.items.clear();
 
   const std::span<const ActionSpec> specs = WorkspaceCommandSpecs();
@@ -380,12 +381,9 @@ void WorkspaceShell::OpenCommandPalette(std::string seed) {
 
 namespace {
 std::string_view PaletteQueryText(const CommandPaletteState& palette) {
-  std::string_view text = palette.query.text();
-  if (text.starts_with('>')) {
+  std::string_view text = QueryAfterQuickOpenPrefix(palette.query.text(), QuickOpenMode::Commands);
+  while (!text.empty() && text.front() == ' ') {
     text.remove_prefix(1);
-    while (!text.empty() && text.front() == ' ') {
-      text.remove_prefix(1);
-    }
   }
   return text;
 }

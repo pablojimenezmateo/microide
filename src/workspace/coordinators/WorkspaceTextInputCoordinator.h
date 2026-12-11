@@ -97,6 +97,7 @@ class TextInputCoordinator {
   editor::SingleLineEditor* ActiveSingleLineTextState();
   const editor::SingleLineEditor* ActiveSingleLineTextState() const;
   void RequestSingleLineTextRedraw(TextInputSurface surface, bool text_changed);
+  bool SwitchQuickOpenMode(std::string_view query);
 
   ProjectWorkspaceState& state_;
   PromptState& prompts_;

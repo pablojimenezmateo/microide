@@ -154,6 +154,7 @@ struct OverlaySurfaceViewModel {
   SDL_FRect query_field{};
   std::string_view query_display_text;
   std::string_view query_placeholder;
+  float query_placeholder_offset = 0.0f;
   SDL_FRect count_rect{};
   std::string_view count_text;
   std::string_view error_line;

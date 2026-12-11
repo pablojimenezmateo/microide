@@ -922,8 +922,8 @@ inline void AddFindWidget(PaintFingerprint& key, const OverlayFindWidgetViewMode
 inline std::uint64_t FingerprintOfOverlayCard(const OverlaySurfaceViewModel& vm) {
   const auto& [visible, mode, scroll_row, current_surface, buffer_search_query_text, caret_anchored, overlay_rect,
                list_layout, total_rows, selected_row, title, has_query_field, query_surface, query_field,
-               query_display_text, query_placeholder, count_rect, count_text, error_line, error_at_title_row,
-               empty_label, rows, find_widget, label_storage] = vm;
+               query_display_text, query_placeholder, query_placeholder_offset, count_rect, count_text, error_line,
+               error_at_title_row, empty_label, rows, find_widget, label_storage] = vm;
   (void)rows;
   (void)label_storage;
   PaintFingerprint key;
@@ -931,7 +931,7 @@ inline std::uint64_t FingerprintOfOverlayCard(const OverlaySurfaceViewModel& vm)
   key.Add(caret_anchored).Add(overlay_rect).Add(list_layout.list_rect).Add(list_layout.row_height);
   key.Add(list_layout.row_step).Add(list_layout.visible_units).Add(total_rows).Add(selected_row);
   key.Add(title).Add(has_query_field).Add(query_surface).Add(query_field).Add(query_display_text);
-  key.Add(query_placeholder).Add(count_rect).Add(count_text);
+  key.Add(query_placeholder).Add(query_placeholder_offset).Add(count_rect).Add(count_text);
   key.Add(error_line).Add(error_at_title_row).Add(empty_label);
   AddFindWidget(key, find_widget);
   return key.value();

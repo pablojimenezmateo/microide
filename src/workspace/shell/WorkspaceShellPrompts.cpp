@@ -233,8 +233,6 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
       return "Edit Watch";
     case PromptSurfaceState::Action::EvaluateReplInput:
       return "Debug Console";
-    case PromptSurfaceState::Action::GoToLine:
-      return "Go to Line";
     case PromptSurfaceState::Action::RemoteFolder:
       return "Open Folder on Host";
     case PromptSurfaceState::Action::RenameSymbol:
@@ -298,8 +296,6 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
       return "Edit this watch expression (empty removes it).";
     case PromptSurfaceState::Action::EvaluateReplInput:
       return "Evaluate in the active session; the result prints to the console.";
-    case PromptSurfaceState::Action::GoToLine:
-      return "Enter a line[:column] to jump to.";
     case PromptSurfaceState::Action::RemoteFolder:
       return context_.prompts.surface.completions.empty()
                  ? "Enter [user@]host[:port]:/path — the folder opens from a local mirror."
@@ -371,8 +367,6 @@ std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() cons
       return {"Save", "Cancel"};
     case PromptSurfaceState::Action::EvaluateReplInput:
       return {"Evaluate", "Close"};
-    case PromptSurfaceState::Action::GoToLine:
-      return {"Go", "Cancel"};
     case PromptSurfaceState::Action::RemoteFolder:
       return {"Open", "Cancel"};
     case PromptSurfaceState::Action::RenameSymbol:
@@ -441,7 +435,6 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       case Action::AddWatchExpression:
       case Action::EditWatchExpression:
       case Action::EvaluateReplInput:
-      case Action::GoToLine:
       case Action::RenameSymbol:
       case Action::SaveAs:
       case Action::ConfirmProjectReplaceAll:
@@ -584,15 +577,6 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       context_.prompts.surface.action == PromptSurfaceState::Action::ReviewComment) {
     MakeCompareReviewService().CommitCommentPrompt();
     MakePromptSurfaceService().DismissPromptSurface(true);
-    return;
-  }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::GoToLine) {
-    const std::string spec = context_.prompts.surface.input.text();
-    MakePromptSurfaceService().DismissPromptSurface(true);
-    if (!spec.empty()) {
-      ActionCoordinator(MakeActionContext()).Execute(ActionId::Goto, {spec}, ActionSource::Shortcut);
-    }
     return;
   }
   if (context_.prompts.surface_visible &&

@@ -79,7 +79,6 @@ void TestPromptSurfacePaintsEveryAction() {
       {Action::AddWatchExpression, Kind::TextInput},
       {Action::EditWatchExpression, Kind::TextInput},
       {Action::EvaluateReplInput, Kind::TextInput},
-      {Action::GoToLine, Kind::TextInput},
       {Action::RenameSymbol, Kind::TextInput},
       {Action::ConfirmRenameSave, Kind::Confirm},
   };

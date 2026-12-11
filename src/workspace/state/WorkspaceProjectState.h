@@ -283,6 +283,7 @@ enum class QuickPickKind : std::uint8_t {
   LanguageMode,
   RecentEditor,
   RunCommand,
+  GoToLine,
 };
 
 struct QuickPickItem {
@@ -312,6 +313,7 @@ struct QuickPickState {
     std::size_t scroll = 0;
   };
   std::optional<View> revert_view;
+  std::size_t line_count = 0;
   bool loading = false;
   bool server_filtered = false;
 };
@@ -395,7 +397,7 @@ struct CommandPaletteItem {
 };
 
 struct CommandPaletteState {
-  std::string title = "Commands";
+  std::string title = "Run a command";
   std::string summary_line;
   editor::SingleLineEditor query;
   std::vector<CommandPaletteItem> items;
@@ -434,6 +436,11 @@ struct OverlayState {
   std::optional<SDL_FRect> caret_anchor;
   FocusTarget opened_from = FocusTarget::Editor;
 };
+
+inline bool APickerPreviewsInTheEditor(const OverlayState& overlay) {
+  return overlay.visible && overlay.mode == OverlayMode::QuickPick &&
+         overlay.workflow.quick_pick.revert_view.has_value();
+}
 
 struct OutputPanelState {
   std::string channel_id = "plugins.log";

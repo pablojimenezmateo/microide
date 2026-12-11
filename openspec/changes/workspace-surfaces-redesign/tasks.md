@@ -78,7 +78,7 @@
 ## 4. Picker
 
 - [x] 4.1 Add a pure `PickerLayout`: header row with the input and the count, and no mode chip (the placeholder names the mode); up to 12 rows; window anchoring with `clamp(560, 0.5w, 760)` width. Verify with layout tests with the panel at 0 % and 50 %: same rect.
-- [ ] 4.2 Prefix modes (`>`, none, `@`, `#`, `:`) as a query rewrite over `CommandPalette`, `FileFinder` and `QuickPick` (DocumentSymbol, WorkspaceSymbol) and go-to-line; Backspace on an empty prefixed query returns to files. Verify with shell tests for every transition and the control-channel `overlay` query.
+- [x] 4.2 Prefix modes (`>`, none, `@`, `#`, `:`) as a query rewrite over `CommandPalette`, `FileFinder` and `QuickPick` (DocumentSymbol, WorkspaceSymbol) and go-to-line; Backspace on an empty prefixed query returns to files. Verify with shell tests for every transition and the control-channel `overlay` query.
 - [ ] 4.3 Row anatomy and highlight spans for visible rows only, in a reused buffer, with recents first on an empty query. Verify with a perf-tests scenario: open picker, type 5 characters; allocations bounded and zero while settled.
 
 ## 5. Settings, shortcuts, About

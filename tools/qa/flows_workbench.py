@@ -80,7 +80,8 @@ def flow_command_palette(app: q.App) -> None:
     app.type("go to line")
     app.key("Return")
     step(app, "Go to Line from the palette", 0.3)
-    app.expect(app.ui().get("modal") == "prompt", "Go to Line opens its prompt from the palette")
+    app.expect(app.ui()["overlay"].get("kind") == "go-to-line",
+               f"Go to Line opens the line picker from the palette ({app.ui()['overlay']})")
     app.type("7")
     app.key("Return")
     step(app, "7 Enter", 0.3)

@@ -479,30 +479,6 @@ void TestWorkspaceShellBannerActionCommandPressesTheActiveTabsBanner() {
   Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(), "the buffer is clean after the save");
 }
 
-void TestWorkspaceShellGoToLinePromptNavigatesActiveEditor() {
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path root = temp_dir.path() / "project";
-  const std::filesystem::path source = root / "main.cpp";
-  WriteFile(source, "l1\nl2\nl3\nl4\nl5\n");
-
-  WorkspaceShell shell;
-  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
-         "fixture project should open");
-  WorkspaceShellTestAccess::OpenFile(shell, source);
-
-  Expect(SendKeyDown(shell, SDLK_G, SDL_KMOD_CTRL), "Ctrl+G should be handled");
-  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
-         "Ctrl+G should open the Go to Line modal");
-
-  WorkspaceShellTestAccess::SetPromptSurfaceInput(shell, "4");
-  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
-
-  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
-         "confirming Go to Line should dismiss the modal");
-  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).cursor_line() == 3,
-         "Go to Line 4 should move the caret to zero-based line 3");
-}
-
 void TestWorkspaceShellPromptCancelButtonDoesNotExecuteAction() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -514,17 +490,18 @@ void TestWorkspaceShellPromptCancelButtonDoesNotExecuteAction() {
          "fixture project should open");
   WorkspaceShellTestAccess::OpenFile(shell, source);
 
-  Expect(SendKeyDown(shell, SDLK_G, SDL_KMOD_CTRL), "Ctrl+G should be handled");
-  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
-         "Ctrl+G should open the Go to Line modal");
-  WorkspaceShellTestAccess::SetPromptSurfaceInput(shell, "4");
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::SaveAs, {}),
+         "Save As should run");
+  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "Save As should open its prompt");
+  WorkspaceShellTestAccess::SetPromptSurfaceInput(shell, "copy.cpp");
 
   WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 1);
 
   Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
          "cancelling should dismiss the modal");
-  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).cursor_line() == 0,
-         "cancelling Go to Line must NOT move the caret (the action must not execute)");
+  Expect(!std::filesystem::exists(root / "copy.cpp") &&
+             WorkspaceShellTestAccess::ActiveEditor(shell).path() == source,
+         "cancelling Save As must NOT save (the action must not execute)");
 }
 
 void TestWorkspaceShellRenamePromptRetargetsDiagnostics() {
@@ -1723,8 +1700,6 @@ void RegisterWorkspaceShellPromptTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRenamePromptSavesDirtyTabs);
   AddTest(tests, "WorkspaceShell/TreeClipboardCopiesAndMoves", TestWorkspaceShellTreeClipboardCopiesAndMoves);
   AddTest(tests, "WorkspaceShell/ARefusedTreePasteToastsOnce", TestWorkspaceShellARefusedTreePasteToastsOnce);
-  AddTest(tests, "WorkspaceShell/GoToLinePromptNavigatesActiveEditor",
-          TestWorkspaceShellGoToLinePromptNavigatesActiveEditor);
   AddTest(tests, "WorkspaceShell/PromptCancelButtonDoesNotExecuteAction",
           TestWorkspaceShellPromptCancelButtonDoesNotExecuteAction);
   AddTest(tests, "WorkspaceShell/RenamePromptMouseClickPositionsCaret",

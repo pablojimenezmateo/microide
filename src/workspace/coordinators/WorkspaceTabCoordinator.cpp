@@ -638,6 +638,9 @@ void TabCoordinator::RememberClosedEditor(const TabEntry& tab) {
 }
 
 void TabCoordinator::ObserveNavigationLocation() {
+  if (APickerPreviewsInTheEditor(state_.overlay)) {
+    return;
+  }
   const EditorGroup& group = state_.focused_group();
   if (group.active_tab_index >= group.open_tabs.size()) {
     return;

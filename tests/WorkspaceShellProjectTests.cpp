@@ -290,7 +290,7 @@ void TestWorkspaceShellProjectOpenMenuFallsBackToTypedPathWhenNativePickerFails(
          "failed picker launch should not leave the picker marked active");
   Expect(WorkspaceShellTestAccess::CommandPaletteOpen(shell),
          "menu open-project should fall back to the prefilled command palette");
-  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == "project-open ",
+  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == ">project-open ",
          "menu fallback should prefill the typed open-project command");
 }
 
@@ -300,9 +300,9 @@ void TestWorkspaceShellValueCommandsFromTheMenuSeedTheCommandPalette() {
     std::string_view seed;
   };
   const std::array<Case, 3> cases{{
-      {WorkspaceShell::ActionId::TabSize, "tab-size "},
-      {WorkspaceShell::ActionId::IndentWidth, "indent-width "},
-      {WorkspaceShell::ActionId::UiScale, "ui-scale "},
+      {WorkspaceShell::ActionId::TabSize, ">tab-size "},
+      {WorkspaceShell::ActionId::IndentWidth, ">indent-width "},
+      {WorkspaceShell::ActionId::UiScale, ">ui-scale "},
   }};
   for (const Case& test_case : cases) {
     WorkspaceShell shell;
@@ -2239,7 +2239,7 @@ void TestWorkspaceShellCommandPaletteTabCompletion() {
          "text input should populate the palette query before completion");
   Expect(SendKeyDown(shell, SDLK_TAB, SDL_KMOD_NONE),
          "tab should trigger command completion");
-  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == "soft-tabs ",
+  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == ">soft-tabs ",
          "tab completion should expand the unique built-in command name");
   Expect(WorkspaceShellTestAccess::CommandFeedbackText(shell) == "Completed soft-tabs",
          "tab completion should report the completed command name");
@@ -2259,7 +2259,7 @@ void TestWorkspaceShellCommandPaletteTabCompletion() {
          "completion fixture should allow typing a second command prefix");
   Expect(SendKeyDown(shell, SDLK_TAB, SDL_KMOD_NONE),
          "tab should complete the wrap command");
-  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == "wrap ",
+  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == ">wrap ",
          "tab completion should expand the wrap command name");
   Expect(WorkspaceShellTestAccess::CommandFeedbackText(shell) == "Completed wrap",
          "tab completion should report the wrap command completion");
@@ -2310,15 +2310,16 @@ void TestWorkspaceShellCommandPaletteHomeEndEditsQuery() {
          "typing should populate the palette query");
   Expect(SendKeyDown(shell, SDLK_HOME, SDL_KMOD_NONE),
          "Home should be consumed by the palette query field");
+  Expect(SendKeyDown(shell, SDLK_RIGHT, SDL_KMOD_NONE), "Right steps over the > prefix");
   Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "x"),
          "typing after Home should insert at the caret");
-  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == "xwrap",
+  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == ">xwrap",
          "Home should move the caret to the start of the query, not jump the list");
   Expect(SendKeyDown(shell, SDLK_END, SDL_KMOD_NONE),
          "End should be consumed by the palette query field");
   Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "y"),
          "typing after End should append");
-  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == "xwrapy",
+  Expect(WorkspaceShellTestAccess::CommandPaletteQuery(shell) == ">xwrapy",
          "End should move the caret to the end of the query");
 }
 
@@ -2414,12 +2415,13 @@ void TestWorkspaceShellVsCodeAlignedShortcutsDispatch() {
          "opening a file should focus the editor");
 
   Expect(SendKeyDown(shell, SDLK_G, SDL_KMOD_CTRL), "Ctrl+G should be handled");
-  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
-         "Ctrl+G should open the Go to Line modal");
+  Expect(WorkspaceShellTestAccess::OverlayVisible(shell) &&
+             WorkspaceShellTestAccess::ActiveOverlayMode(shell) == WorkspaceShell::OverlayMode::QuickPick,
+         "Ctrl+G should open the Go to Line picker");
   Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE),
-         "Escape should dismiss the Go to Line modal");
-  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
-         "Escape should close the modal");
+         "Escape should dismiss the Go to Line picker");
+  Expect(!WorkspaceShellTestAccess::OverlayVisible(shell),
+         "Escape should close the picker");
 
   Expect(SendKeyDown(shell, SDLK_P, SDL_KMOD_CTRL), "Ctrl+P should be handled");
   Expect(WorkspaceShellTestAccess::OverlayModeIsFileFinder(shell),

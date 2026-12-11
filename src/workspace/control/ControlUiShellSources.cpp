@@ -63,6 +63,7 @@ const char* QuickPickKindName(QuickPickKind kind) {
     case QuickPickKind::LanguageMode: return "language-mode";
     case QuickPickKind::RecentEditor: return "recent-editor";
     case QuickPickKind::RunCommand: return "command-choices";
+    case QuickPickKind::GoToLine: return "go-to-line";
     case QuickPickKind::LaunchConfig: return "launch-config";
   }
   return "launch-config";

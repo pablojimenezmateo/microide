@@ -18,6 +18,7 @@
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/services/TerminalPanelService.h"
+#include "workspace/state/QuickOpenMode.h"
 #include "util/StringUtil.h"
 
 namespace microide::workspace {
@@ -313,26 +314,35 @@ TextInputCoordinator& WorkspaceShell::MakeTextInputCoordinator() {
           .reset_overlay_scroll = [this]() { ResetOverlayScroll(); },
           .switch_quick_open_mode =
               [this](std::string_view query) {
-                const bool to_commands = query.starts_with('>');
-                const editor::TextViewport* viewport = ActiveEditorViewport();
-                const bool to_line = query.starts_with(':') && viewport != nullptr;
-                const bool to_symbol = query.starts_with('@') && viewport != nullptr && !viewport->path().empty();
-                if (!to_commands && !to_line && !to_symbol) {
+                const std::optional<QuickOpenMode> shown = ShownQuickOpenMode(context_.current_project_state.overlay);
+                const QuickOpenMode wanted = QuickOpenModeOfQuery(query);
+                if (!shown.has_value() || wanted == *shown) {
                   return false;
                 }
-                std::string rest(query.substr(1));
-                context_.current_project_state.file_finder.SetQuery("");
-                if (to_commands) {
-                  OpenCommandPalette(std::move(rest));
-                } else if (to_symbol) {
-                  (void)ActionCoordinator(MakeActionContext())
-                      .Execute(ActionId::GoToSymbolInEditor, {std::move(rest)}, ActionSource::Shortcut);
-                } else {
-                  DismissOverlay(false);
-                  OpenPromptSurface(PromptSurfaceState::Action::GoToLine, PromptSurfaceState::Kind::TextInput,
-                                    std::filesystem::path{}, std::move(rest));
+                std::string rest(QueryAfterQuickOpenPrefix(query, wanted));
+                WorkspaceActionContext& actions = MakeActionContext();
+                switch (wanted) {
+                  case QuickOpenMode::Files:
+                    actions.ShowFileFinderWithQuery(std::move(rest));
+                    return true;
+                  case QuickOpenMode::Commands:
+                    OpenCommandPalette(std::move(rest));
+                    return true;
+                  case QuickOpenMode::DocumentSymbol: {
+                    const editor::TextViewport* viewport = ActiveEditorViewport();
+                    if (viewport == nullptr || viewport->path().empty()) {
+                      return false;
+                    }
+                    actions.OpenDocumentSymbolPicker(std::move(rest));
+                    return true;
+                  }
+                  case QuickOpenMode::WorkspaceSymbol:
+                    actions.OpenWorkspaceSymbolPicker(std::move(rest));
+                    return true;
+                  case QuickOpenMode::Line:
+                    return actions.OpenGoToLinePicker(rest);
                 }
-                return true;
+                return false;
               },
           .settings_query_editor =
               [this]() -> editor::SingleLineEditor* {

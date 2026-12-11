@@ -7,6 +7,8 @@
 #include "util/PathMatch.h"
 #include "util/StringUtil.h"
 #include "workspace/WorkspaceUiText.h"
+#include "workspace/actions/WorkspaceActionRequests.h"
+#include "workspace/state/QuickOpenMode.h"
 #include "workspace/debug/LaunchConfig.h"
 #include "util/InvokeIfSet.h"
 
@@ -30,6 +32,47 @@ void QuickPickService::Open(QuickPickState picker) {
   util::InvokeIfSet(operations_.show_overlay);
 }
 
+namespace {
+
+std::string_view FilterText(const QuickPickState& picker) {
+  const std::optional<QuickOpenMode> mode = QuickOpenModeOfKind(picker.kind);
+  return mode.has_value() ? QueryAfterQuickOpenPrefix(picker.query.text(), *mode) : picker.query.text();
+}
+
+std::optional<QuickPickItem> LineItem(const QuickPickState& picker) {
+  if (picker.line_count == 0 || !picker.revert_view.has_value()) {
+    return std::nullopt;
+  }
+  const std::string spec(FilterText(picker));
+  std::size_t line = picker.revert_view->line;
+  std::size_t column = picker.revert_view->column;
+  bool column_given = false;
+  if (!spec.empty()) {
+    const std::optional<LineNavigationRequest> request = BuildLineNavigationRequest({spec}, false);
+    if (!request.has_value() || request->requested_line <= 0) {
+      return std::nullopt;
+    }
+    line = std::min(static_cast<std::size_t>(request->requested_line), picker.line_count) - 1;
+    column_given = request->column > 0;
+    column = column_given ? request->column - 1 : 0;
+  }
+  std::string label = "Line " + std::to_string(line + 1) + " of " + std::to_string(picker.line_count);
+  if (column_given) {
+    label += ", column " + std::to_string(column + 1);
+  }
+  return QuickPickItem{
+      .index = 0,
+      .value = spec,
+      .line = line,
+      .column = column,
+      .primary_label = std::move(label),
+      .secondary_label = spec.empty() ? "current" : "",
+      .search_text = {},
+  };
+}
+
+}
+
 void QuickPickService::Refilter() {
   if (state_ == nullptr) {
     return;
@@ -40,12 +83,23 @@ void QuickPickService::Refilter() {
   if (picker.server_filtered) {
     picker.loading = true;
     if (operations_.requery) {
-      operations_.requery(picker.kind, picker.query.text());
+      operations_.requery(picker.kind, std::string(FilterText(picker)));
     }
     ShowItemsAsTheyAre();
     return;
   }
-  const std::string query = util::ToLowerAscii(picker.query.text());
+  if (picker.kind == QuickPickKind::GoToLine) {
+    if (std::optional<QuickPickItem> item = LineItem(picker); item.has_value()) {
+      picker.matches.push_back(std::move(*item));
+    }
+    picker.summary_line.clear();
+    util::InvokeIfSet(operations_.list_changed);
+    if (!FilterText(picker).empty()) {
+      Preview();
+    }
+    return;
+  }
+  const std::string query = util::ToLowerAscii(FilterText(picker));
   const auto rank_of = [&](const std::string& text) {
     const std::size_t at = text.find(query);
     if (at == std::string::npos) {
@@ -86,6 +140,7 @@ void QuickPickService::Preview() {
       }
       break;
     case QuickPickKind::DocumentSymbol:
+    case QuickPickKind::GoToLine:
       if (operations_.reveal && state_->revert_view.has_value()) {
         operations_.reveal(state_->revert_view->path, item.line, item.column);
       }
@@ -131,6 +186,14 @@ void QuickPickService::Accept() {
       break;
     case QuickPickKind::RunCommand:
       util::InvokeIfSet(operations_.run_command_line, item.value);
+      break;
+    case QuickPickKind::GoToLine:
+      if (view.has_value()) {
+        util::InvokeIfSet(operations_.restore_view, *view);
+      }
+      if (!item.value.empty()) {
+        util::InvokeIfSet(operations_.run_command_line, "goto " + item.value);
+      }
       break;
   }
 }
@@ -236,23 +299,36 @@ QuickPickState QuickPickService::ColorThemes(std::span<const std::string> names,
   return picker;
 }
 
-QuickPickState QuickPickService::DocumentSymbolsLoading(QuickPickState::View view) {
+QuickPickState QuickPickService::DocumentSymbolsLoading(QuickPickState::View view, std::string_view query) {
   QuickPickState picker;
   picker.kind = QuickPickKind::DocumentSymbol;
   picker.title = "Go to Symbol in Editor";
   picker.noun = "symbols";
   picker.loading = true;
   picker.revert_view = std::move(view);
+  picker.query.SetText(WithQuickOpenPrefix(QuickOpenMode::DocumentSymbol, query));
   return picker;
 }
 
-QuickPickState QuickPickService::WorkspaceSymbols(std::string query) {
+QuickPickState QuickPickService::WorkspaceSymbols(std::string_view query) {
   QuickPickState picker;
   picker.kind = QuickPickKind::WorkspaceSymbol;
   picker.title = "Search Workspace Symbols";
   picker.noun = "symbols";
   picker.server_filtered = true;
-  picker.query.SetText(std::move(query));
+  picker.query.SetText(WithQuickOpenPrefix(QuickOpenMode::WorkspaceSymbol, query));
+  return picker;
+}
+
+QuickPickState QuickPickService::GoToLine(QuickPickState::View view, std::size_t line_count,
+                                          std::string_view spec) {
+  QuickPickState picker;
+  picker.kind = QuickPickKind::GoToLine;
+  picker.title = "Go to line";
+  picker.noun = "lines";
+  picker.revert_view = std::move(view);
+  picker.line_count = line_count;
+  picker.query.SetText(WithQuickOpenPrefix(QuickOpenMode::Line, spec));
   return picker;
 }
 

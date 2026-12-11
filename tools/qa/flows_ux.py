@@ -342,8 +342,8 @@ def flow_quick_open(app: q.App) -> None:
     app.type(">sort lines")
     step(app, "type >sort lines", 0.3)
     overlay = app.ui()["overlay"]
-    app.expect(overlay.get("mode") == "command-palette" and overlay.get("query") == "sort lines",
-               f"> switches to commands, keeping the rest ({overlay})")
+    app.expect(overlay.get("mode") == "command-palette" and overlay.get("query") == ">sort lines",
+               f"> switches to commands, keeping the prefix and the rest ({overlay})")
     app.expect(overlay.get("count", 0) >= 2, f"the sort commands are listed ({overlay.get('count')})")
     dismiss(app)
 
@@ -351,8 +351,9 @@ def flow_quick_open(app: q.App) -> None:
     step(app, "ctrl+p", 0.3)
     app.type(":7")
     step(app, "type :7", 0.3)
-    prompt = app.ui().get("prompt") or {}
-    app.expect(prompt.get("input") == "7", f": switches to Go to Line with 7 ({prompt})")
+    overlay = app.ui()["overlay"]
+    app.expect(overlay.get("kind") == "go-to-line" and overlay.get("query") == ":7",
+               f": switches to Go to Line with :7 ({overlay})")
     app.key("Return")
     step(app, "Enter", 0.3)
     app.expect(app.cursors()[:1] == [(7, 1)], f"Go to Line lands on 7 ({app.cursors()})")

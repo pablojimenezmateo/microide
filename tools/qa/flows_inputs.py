@@ -136,12 +136,12 @@ def flow_native_dialogs(app: q.App) -> None:
     app.wait_until(lambda: app.ui()["overlay"]["visible"], 5.0, "the command palette as the fallback")
     step(app, "Open Folder… with no dialog program", 0.3)
     query = app.ui()["overlay"].get("query") or ""
-    app.expect(query.startswith("project-open"), f"the palette is seeded with the verb ({query!r})")
+    app.expect(query.startswith(">project-open"), f"the palette is seeded with the verb ({query!r})")
     app.key("Escape")
     _menu_row(app, "File", "Open File…")
     app.wait_until(lambda: app.ui()["overlay"]["visible"], 5.0, "the command palette as the fallback")
     query = app.ui()["overlay"].get("query") or ""
-    app.expect(query.startswith("open"), f"Open File… seeds the palette with its verb ({query!r})")
+    app.expect(query.startswith(">open"), f"Open File… seeds the palette with its verb ({query!r})")
     app.key("Escape")
     step(app, "dismiss the palette", 0.2)
 

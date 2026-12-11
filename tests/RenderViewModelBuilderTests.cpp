@@ -208,7 +208,7 @@ void TestBuildOverlaySurfaceOwnsPickerRowsAndChrome() {
              vm.query_surface == microide::workspace::TextInputSurface::CommandPalette,
          "palette VM should carry its query surface");
   Expect(vm.query_display_text.empty(), "an empty query prints no prefix of its own");
-  Expect(vm.query_placeholder.starts_with("Commands") &&
+  Expect(vm.query_placeholder.starts_with("Run a command") &&
              vm.query_placeholder.find("Esc") != std::string_view::npos,
          "the placeholder names the mode and its keys, got \"" + std::string(vm.query_placeholder) + "\"");
   Expect(vm.count_text == "2 of 2", "the header shows the state-owned count");

@@ -153,6 +153,7 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests);
 void RegisterMarkdownRunsTests(std::vector<TestCase>& tests);
 void RegisterPickerLayoutTests(std::vector<TestCase>& tests);
 void RegisterPopupFrameTests(std::vector<TestCase>& tests);
+void RegisterQuickOpenPrefixTests(std::vector<TestCase>& tests);
 void RegisterContributionRegistryTests(std::vector<TestCase>& tests);
 void RegisterPhase4Tests(std::vector<TestCase>& tests);
 void RegisterPhase5Tests(std::vector<TestCase>& tests);
@@ -317,6 +318,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterMarkdownRunsTests(tests);
   RegisterPickerLayoutTests(tests);
   RegisterPopupFrameTests(tests);
+  RegisterQuickOpenPrefixTests(tests);
   RegisterWorkspaceShellChromeTests(tests);
   RegisterWorkspaceShellEditorBlameTests(tests);
   RegisterWorkspaceShellPluginTests(tests);
