@@ -10,6 +10,7 @@
 namespace microide::workspace {
 
 std::string ToolbarTooltipText(ActionId action, std::span<const ResolvedKeybinding> bindings);
+std::string ActionChord(ActionId action, std::span<const ResolvedKeybinding> bindings);
 
 std::string SidebarViewTooltipText(std::string_view label,
                                    std::string_view view_id,

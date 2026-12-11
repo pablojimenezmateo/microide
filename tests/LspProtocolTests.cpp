@@ -202,77 +202,26 @@ void TestLspProtocolParseCapsBoundHostileArrays() {
 }
 
 void TestLspProtocolParsesHoverContents() {
-  Expect(codec::ParseHoverContents(
-             Json(R"({"contents":{"kind":"markdown","value":"### foo\ndocs"}})")) ==
-             "foo\ndocs",
-         "MarkupContent markdown is extracted as text");
-  Expect(codec::ParseHoverContents(
-             Json(R"({"contents":{"kind":"plaintext","value":"### foo `x`"}})")) == "### foo `x`",
-         "plaintext MarkupContent is left alone");
-  Expect(codec::ParseHoverContents(
-             Json(R"({"contents":{"language":"cpp","value":"int foo"}})")) == "int foo",
-         "MarkedString object value is extracted");
+  Expect(codec::ParseHoverContents(Json(R"({"contents":{"kind":"markdown","value":"### foo\ndocs"}})")) ==
+             "### foo\ndocs",
+         "MarkupContent markdown is passed on as markdown, for the popup to render once");
+  const std::string plain = codec::ParseHoverContents(Json(R"({"contents":{"kind":"plaintext","value":"### foo `x`\nb"}})"));
+  Expect(plain == "\\#\\#\\# foo \\`x\\`  \nb",
+         "plaintext MarkupContent is escaped, so the renderer shows it as written: [" + plain + "]");
+  Expect(codec::ParseHoverContents(Json(R"({"contents":{"language":"cpp","value":"int foo"}})")) ==
+             "```cpp\nint foo\n```",
+         "a MarkedString object is a fence in its language");
   Expect(codec::ParseHoverContents(Json(R"({"contents":"just text"})")) == "just text",
-         "bare MarkedString string is returned verbatim");
-  Expect(codec::ParseHoverContents(
-             Json(R"({"contents":["one",{"language":"cpp","value":"two"},""]})")) ==
-             "one\n\ntwo",
-         "MarkedString array joins non-empty blocks");
-  Expect(codec::ParseHoverContents(Json(
-             R"({"contents":{"kind":"markdown","value":"```cpp\nint foo(int x)\n```\nReturns x."}})")) ==
-             "int foo(int x)\nReturns x.",
-         "markdown code fences are stripped, their content kept: [" +
-             codec::ParseHoverContents(Json(
-                 R"({"contents":{"kind":"markdown","value":"```cpp\nint foo(int x)\n```\nReturns x."}})")) +
-             "]");
-  Expect(codec::ParseHoverContents(Json(R"({"contents":["```\na\n```",{"language":"cpp","value":"b"}]})")) ==
-             "a\n\nb",
-         "fences are stripped inside a MarkedString array too");
+         "a bare MarkedString string is markdown already");
+  Expect(codec::ParseHoverContents(Json(R"({"contents":["one",{"language":"cpp","value":"two"},"",{"language":"c","value":""}]})")) ==
+             "one\n\n```cpp\ntwo\n```",
+         "a MarkedString array joins its non-empty blocks");
   Expect(codec::StripMarkdownFences("plain") == "plain" && codec::StripMarkdownFences("") == "" &&
              codec::StripMarkdownFences("~~~py\nx = 1\n~~~") == "x = 1" &&
              codec::StripMarkdownFences("  ```\n  code\n  ```\ntail") == "  code\ntail",
          "the fence stripper handles tildes, indented fences and text without fences");
   Expect(codec::ParseHoverContents(Json("{}")).empty(), "missing contents yields empty");
-  Expect(codec::ParseHoverContents(Json(R"({"contents":[]})")).empty(),
-         "empty contents array yields empty");
-}
-
-void TestLspProtocolHoverMarkdownBecomesText() {
-  const std::string clangd =
-      "### field `queue_`  \nprovided by `\"scheduler.hpp\"`  \n\n---\nType: `std::vector<Task>`  "
-      "\n\n---\n```cpp\n// In Scheduler\nprivate: std::vector<Task> queue_\n```";
-  const std::string text = codec::HoverMarkdownToText(codec::StripMarkdownFences(clangd));
-  Expect(text ==
-             "field queue_\nprovided by \"scheduler.hpp\"\n\nType: std::vector<Task>\n\n"
-             "// In Scheduler\nprivate: std::vector<Task> queue_",
-         "clangd's hover should lose its markers and keep its lines: [" + text + "]");
-  Expect(codec::HoverMarkdownToText("**bold** and __strong__, a\\_b, `code`") ==
-             "bold and strong, a_b, code",
-         "emphasis, escapes and inline code should become text: [" +
-             codec::HoverMarkdownToText("**bold** and __strong__, a\\_b, `code`") + "]");
-  Expect(codec::HoverMarkdownToText("#hashtag stays\n####### seven") ==
-             "#hashtag stays\n####### seven",
-         "only a real heading (1-6 '#' and a space) loses its marker");
-}
-
-void TestLspProtocolHoverMarkdownKeepsCodeVerbatim() {
-  const std::string fenced = "```python\ndef f(*args, **kwargs): __init__\n```\nCalls **it**.";
-  Expect(codec::HoverMarkdownToText(fenced) == "def f(*args, **kwargs): __init__\nCalls it.",
-         "a fenced block keeps its text verbatim: [" + codec::HoverMarkdownToText(fenced) + "]");
-  Expect(codec::HoverMarkdownToText("`` int Util.Twice(int value) ``") == "int Util.Twice(int value)",
-         "a padded code span loses one space each side: [" +
-             codec::HoverMarkdownToText("`` int Util.Twice(int value) ``") + "]");
-  Expect(codec::HoverMarkdownToText("`a__b__c` and `` `x` `` and **bold**") == "a__b__c and `x` and bold",
-         "a code span's content is literal, backticks inside a longer run included: [" +
-             codec::HoverMarkdownToText("`a__b__c` and `` `x` `` and **bold**") + "]");
-  Expect(codec::HoverMarkdownToText("a lone ` stays") == "a lone ` stays",
-         "an unmatched backtick is literal text");
-  Expect(codec::HoverMarkdownToText("\n```typescript\nimport twice\n```\n") == "import twice",
-         "tsserver's leading blank line goes: [" +
-             codec::HoverMarkdownToText("\n```typescript\nimport twice\n```\n") + "]");
-  const std::string parsed = codec::ParseHoverContents(
-      Json(R"({"contents":{"kind":"markdown","value":"```python\ndef g(**kw): ...\n```"}})"));
-  Expect(parsed == "def g(**kw): ...", "a markdown hover keeps its fenced code: [" + parsed + "]");
+  Expect(codec::ParseHoverContents(Json(R"({"contents":[]})")).empty(), "empty contents array yields empty");
 }
 
 void TestLspProtocolHoverContentsAreBounded() {
@@ -702,8 +651,6 @@ void RegisterLspProtocolTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspProtocol/ParsesPrepareRename", TestLspProtocolParsesPrepareRename);
   AddTest(tests, "LspProtocol/ParsesTextEdits", TestLspProtocolParsesTextEdits);
   AddTest(tests, "LspProtocol/ParsesHoverContents", TestLspProtocolParsesHoverContents);
-  AddTest(tests, "LspProtocol/HoverMarkdownKeepsCodeVerbatim", TestLspProtocolHoverMarkdownKeepsCodeVerbatim);
-  AddTest(tests, "LspProtocol/HoverMarkdownBecomesText", TestLspProtocolHoverMarkdownBecomesText);
   AddTest(tests, "LspProtocol/HoverContentsAreBounded", TestLspProtocolHoverContentsAreBounded);
   AddTest(tests, "LspProtocol/ClampsOutOfRangePositions",
           TestLspProtocolClampsOutOfRangePositions);

@@ -151,6 +151,7 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceStatusBarTests(std::vector<TestCase>& tests);
 void RegisterNotificationServiceTests(std::vector<TestCase>& tests);
 void RegisterMarkdownRunsTests(std::vector<TestCase>& tests);
+void RegisterHoverPresentationTests(std::vector<TestCase>& tests);
 void RegisterPickerLayoutTests(std::vector<TestCase>& tests);
 void RegisterPopupFrameTests(std::vector<TestCase>& tests);
 void RegisterQuickOpenPrefixTests(std::vector<TestCase>& tests);
@@ -316,6 +317,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterWorkspaceStatusBarTests(tests);
   RegisterNotificationServiceTests(tests);
   RegisterMarkdownRunsTests(tests);
+  RegisterHoverPresentationTests(tests);
   RegisterPickerLayoutTests(tests);
   RegisterPopupFrameTests(tests);
   RegisterQuickOpenPrefixTests(tests);

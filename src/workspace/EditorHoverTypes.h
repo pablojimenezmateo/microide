@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -11,6 +12,13 @@
 #include "workspace/PopupFrame.h"
 
 namespace microide::workspace {
+
+struct HoverPresentation;
+
+struct HoverAnswer {
+  plugin::PluginHost::HoverResult text;
+  std::shared_ptr<const HoverPresentation> markdown;
+};
 
 struct DebugHoverValue {
   std::string value;
@@ -32,13 +40,14 @@ struct EditorHoverTarget {
   std::optional<editor::PublishedDiagnostic> diagnostic;
   std::optional<plugin::PluginHost::HoverResult> plugin_hover;
   std::optional<DebugHoverValue> debug_value;
+  std::shared_ptr<const HoverPresentation> markdown;
 
   bool operator==(const EditorHoverTarget& other) const {
     return kind == other.kind && anchor_rect.x == other.anchor_rect.x &&
            anchor_rect.y == other.anchor_rect.y && anchor_rect.w == other.anchor_rect.w &&
            anchor_rect.h == other.anchor_rect.h &&
            blame_line_index == other.blame_line_index && diagnostic == other.diagnostic &&
-           plugin_hover == other.plugin_hover && debug_value == other.debug_value;
+           plugin_hover == other.plugin_hover && debug_value == other.debug_value && markdown == other.markdown;
   }
 };
 
@@ -51,6 +60,7 @@ struct EditorHoverPopupLayout {
   std::optional<plugin::PluginHost::HoverResult> plugin_hover;
   std::optional<DebugHoverValue> debug_value;
   std::optional<SDL_FRect> primary_action_rect;
+  std::shared_ptr<const HoverPresentation> markdown;
 };
 
 }

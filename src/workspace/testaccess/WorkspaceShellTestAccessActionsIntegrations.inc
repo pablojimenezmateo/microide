@@ -20,8 +20,7 @@
     shell.plugin_hover_cache_.line = line;
     shell.plugin_hover_cache_.column = column;
     shell.plugin_hover_cache_.state = WorkspaceShell::PluginHoverCache::State::Pending;
-    shell.plugin_hover_cache_.result.title.clear();
-    shell.plugin_hover_cache_.result.content.clear();
+    shell.plugin_hover_cache_.result = {};
     ++shell.plugin_hover_cache_.generation;
     shell.KickOffLspHover(path, line, column);
   }
@@ -29,7 +28,7 @@
     return shell.plugin_hover_cache_.line;
   }
   static std::string HoverCacheContentForTesting(const WorkspaceShell& shell) {
-    return shell.plugin_hover_cache_.result.content;
+    return shell.plugin_hover_cache_.result.text.content;
   }
   static std::string ResolveLspHoverForTesting(WorkspaceShell& shell,
                                                const std::filesystem::path& path, std::size_t line,

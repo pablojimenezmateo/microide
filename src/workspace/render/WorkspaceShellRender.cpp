@@ -83,8 +83,8 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
       util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::EditorSurface");
       RenderActiveWorkspaceSurface(renderer, layout, prepared_frame_draw_editor_caret_);
     }
-    PaintCard(renderer, frame_state_.editor_hover_card, frame_state_.editor_hover_card_extent, theme_, text_renderer_);
-    PaintCard(renderer, frame_state_.signature_card, frame_state_.signature_card_extent, theme_, text_renderer_);
+    PaintCard(renderer, frame_state_.editor_hover_card, frame_state_.editor_hover_card_extent, theme_, text_renderer_, editor_text_renderer_);
+    PaintCard(renderer, frame_state_.signature_card, frame_state_.signature_card_extent, theme_, text_renderer_, editor_text_renderer_);
   }
   if (!skip_window_chrome) {
     const render::PaintPassScope pass = pass_scope(PaintPass::WindowChrome, "window-chrome");
@@ -112,7 +112,7 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::TooltipAndMenus");
-    PaintCard(renderer, frame_state_.tooltip_card, frame_state_.tooltip_card_extent, theme_, text_renderer_);
+    PaintCard(renderer, frame_state_.tooltip_card, frame_state_.tooltip_card_extent, theme_, text_renderer_, editor_text_renderer_);
     RenderMenuPopups(renderer, layout);
   }
   {
@@ -127,8 +127,8 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::TextInputAndNotifications");
     PaintPromptDialog(renderer, layout.full, frame_state_.prompt_dialog, theme_, text_renderer_);
-    PaintCard(renderer, frame_state_.text_input_marks, frame_state_.text_input_marks.rect, theme_, text_renderer_);
-    PaintCard(renderer, frame_state_.text_input_caret, frame_state_.text_input_caret.rect, theme_, text_renderer_);
+    PaintCard(renderer, frame_state_.text_input_marks, frame_state_.text_input_marks.rect, theme_, text_renderer_, editor_text_renderer_);
+    PaintCard(renderer, frame_state_.text_input_caret, frame_state_.text_input_caret.rect, theme_, text_renderer_, editor_text_renderer_);
     PaintDirtyPromptDialog(renderer, layout.full, frame_state_.dirty_prompt_dialog, theme_, text_renderer_);
     PaintNotificationToasts(renderer, frame_state_, theme_, text_renderer_);
   }

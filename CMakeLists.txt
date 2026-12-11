@@ -794,6 +794,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/PickerLayout.cpp
   src/workspace/PopupFrame.cpp
   src/workspace/render/TextInputVisual.cpp
+  src/workspace/render/MarkdownHoverCard.cpp
   src/workspace/render/OverviewRuler.cpp
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp
   src/workspace/WorkspaceOutputChannels.cpp
@@ -876,6 +877,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/lsp/LspPositionEncoding.cpp
   src/workspace/lsp/LspProtocol.cpp
   src/workspace/lsp/MarkdownRuns.cpp
+  src/workspace/lsp/HoverPresentation.cpp
   src/workspace/lsp/LspService.cpp
   src/workspace/lsp/LspWorkspaceEditOps.cpp
   src/workspace/lsp/WorkspaceLspClient.cpp
@@ -1471,6 +1473,7 @@ add_executable(microide_tests
   tests/WorkspaceShellSourceControlTests.cpp
   tests/NotificationServiceTests.cpp
   tests/MarkdownRunsTests.cpp
+  tests/HoverPresentationTests.cpp
   tests/PickerLayoutTests.cpp
   tests/PopupFrameTests.cpp
   tests/QuickOpenPrefixTests.cpp

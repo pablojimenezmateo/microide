@@ -31,6 +31,11 @@ std::string LabelWithChord(std::string_view label, const ResolvedKeybinding* bin
 
 }
 
+std::string ActionChord(ActionId action, std::span<const ResolvedKeybinding> bindings) {
+  const ResolvedKeybinding* binding = BindingFor(action, {}, bindings);
+  return binding != nullptr ? FormatBindingKeys(*binding) : std::string{};
+}
+
 std::string ToolbarTooltipText(ActionId action, std::span<const ResolvedKeybinding> bindings) {
   const ActionSpec* spec = FindWorkspaceActionSpec(action);
   return LabelWithChord(spec != nullptr ? spec->label : std::string_view{}, BindingFor(action, {}, bindings));

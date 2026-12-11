@@ -17,12 +17,15 @@
 
 namespace microide::workspace {
 
+enum class CardFont : std::uint8_t { Ui, Code };
+
 struct CardTextPaint {
   float x = 0.0f;
   float y = 0.0f;
   SDL_Color color{};
   std::string text;
   bool on_card = true;
+  CardFont font = CardFont::Ui;
 };
 
 struct CardFillPaint {
@@ -71,6 +74,9 @@ struct CardPaint {
   }
   void Text(float x, float y, SDL_Color color, std::string_view text) {
     texts.push_back(CardTextPaint{.x = x, .y = y, .color = color, .text = std::string(text), .on_card = true});
+  }
+  void CodeText(float x, float y, SDL_Color color, std::string_view text) {
+    texts.push_back(CardTextPaint{.x = x, .y = y, .color = color, .text = std::string(text), .font = CardFont::Code});
   }
   void TextOver(float x, float y, SDL_Color color, std::string_view text) {
     texts.push_back(CardTextPaint{.x = x, .y = y, .color = color, .text = std::string(text), .on_card = false});
@@ -128,6 +134,6 @@ struct CardPaint {
 std::uint64_t FingerprintOf(const CardPaint& card);
 
 void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const SDL_FRect& extent, const render::Theme& theme,
-               const render::TextRenderer& text_renderer);
+               const render::TextRenderer& text_renderer, const render::TextRenderer& code_renderer);
 
 }

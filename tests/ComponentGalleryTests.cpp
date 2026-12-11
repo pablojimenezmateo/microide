@@ -18,6 +18,9 @@
 #include "workspace/EmptyStateRow.h"
 #include "workspace/render/EditorBannerPaint.h"
 #include "workspace/render/EmptyStateRowPaint.h"
+#include "workspace/render/HoverCardPaint.h"
+#include "workspace/render/MarkdownHoverCard.h"
+#include "workspace/lsp/HoverPresentation.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/render/PromptDialogPaint.h"
 #include "workspace/render/SidebarListPaint.h"
@@ -531,6 +534,42 @@ GallerySection BannerSection() {
                      std::nullopt, true),
           BannerCell("error", Kind::OpenFailed, "Could not read main.cpp: permission denied.", std::nullopt, false),
           BannerCell("warning, read-only", Kind::ReadOnly, "main.cpp is read-only.", std::nullopt, false),
+          BannerCell("error, the host is down", Kind::HostDisconnected,
+                     "dev@box is disconnected: Connection refused. Edits stay in the mirror.", std::nullopt, false),
+          BannerCell("error, the server would not install", Kind::HostInstallFailed,
+                     "dev@box: the server could not be installed.", 1, false),
+      }};
+}
+
+GalleryCell HoverCardCell(std::string name, std::string markdown) {
+  return GalleryCell{
+      .name = std::move(name),
+      .width = 460.0f,
+      .height = 140.0f,
+      .paint = [markdown = std::move(markdown)](const GalleryContext& context, const SDL_FRect& cell) {
+        workspace::MarkdownRenderer renderer;
+        workspace::HoverPresentation hover;
+        workspace::PresentHover(renderer, markdown, "F12", hover);
+        const workspace::HoverCardFonts fonts{.ui = context.text, .code = context.text};
+        const SDL_FPoint size = workspace::MeasureMarkdownHoverCard(hover, fonts, cell.w);
+        const SDL_FRect card{cell.x, cell.y, std::min(cell.w, std::ceil(size.x)), std::min(cell.h, std::ceil(size.y))};
+        workspace::CardPaint paint;
+        workspace::LayOutMarkdownHoverCard(hover, fonts, context.theme, card, paint);
+        workspace::PaintCard(context.renderer, paint, card, context.theme, context.text, context.text);
+      }};
+}
+
+GallerySection HoverCardSection() {
+  return GallerySection{
+      .title = "Editor popup: hover, the declaration first, prose, a dim footer",
+      .cells = {
+          HoverCardCell("a type from a header",
+                        "### struct `Task`  \nprovided by `\"scheduler.hpp\"`  \n\n---\nA unit of work the "
+                        "scheduler runs once.\n\n---\n```cpp\nstruct Task {}\n```"),
+          HoverCardCell("a function with parameters",
+                        "### function `printf`  \nprovided by `<cstdio>`  \n\n---\n\xe2\x86\x92 `int`  \n"
+                        "Parameters:  \n- `const char *__restrict __format`\n\n---\n```cpp\nextern int "
+                        "printf(const char *__restrict __format, ...)\n```"),
       }};
 }
 
@@ -607,6 +646,7 @@ std::vector<GallerySection> GallerySections(const Theme& theme) {
       }});
   sections.push_back(EmptyStateSection());
   sections.push_back(BannerSection());
+  sections.push_back(HoverCardSection());
   sections.push_back(PromptSection());
   return sections;
 }

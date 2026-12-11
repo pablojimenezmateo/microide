@@ -211,7 +211,7 @@ std::optional<EditorHoverTarget> WorkspaceShell::PluginHoverTargetForLine(
 
   const std::size_t query_line = document_line + 1;
   const std::size_t query_column = text_column + 1;
-  plugin::PluginHost::HoverResult hover;
+  HoverAnswer hover;
   const bool retry_no_answer = plugin_hover_cache_.state == PluginHoverCache::State::Failed &&
                                SDL_GetTicks() - plugin_hover_cache_.failed_at_ms >= kNoHoverRetryMs;
   if (plugin_hover_cache_.Matches(path, query_line, query_column) && !retry_no_answer) {
@@ -230,8 +230,7 @@ std::optional<EditorHoverTarget> WorkspaceShell::PluginHoverTargetForLine(
     plugin_hover_cache_.line = query_line;
     plugin_hover_cache_.column = query_column;
     plugin_hover_cache_.state = PluginHoverCache::State::Kickoff;
-    plugin_hover_cache_.result.title.clear();
-    plugin_hover_cache_.result.content.clear();
+    plugin_hover_cache_.result = {};
     ++plugin_hover_cache_.generation;
     return std::nullopt;
   }
@@ -254,7 +253,8 @@ std::optional<EditorHoverTarget> WorkspaceShell::PluginHoverTargetForLine(
       .anchor_rect = anchor_rect,
       .blame_line_index = 0,
       .diagnostic = std::nullopt,
-      .plugin_hover = std::move(hover),
+      .plugin_hover = std::move(hover.text),
+      .markdown = std::move(hover.markdown),
   };
 }
 

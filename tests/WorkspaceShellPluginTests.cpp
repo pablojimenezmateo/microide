@@ -1986,6 +1986,86 @@ return ide.plugin({
          "LSP hover fallback should populate the hover cache from the server contents");
 }
 
+void TestWorkspaceShellLspHoverLeadsWithTheDeclarationAndEndsWithItsSource() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project = temp_dir.path() / "proj";
+  const std::filesystem::path py_file = project / "main.py";
+  WriteFile(py_file, "Task = 1\n");
+  WritePluginInit(
+      plugins_root, "pylsp",
+      R"(local ide = require("microide")
+return ide.plugin({
+  id = "pylsp",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "pylsp.server", language_id = "python", command = { "py-lsp-server" } })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project, false, false), "the project opens");
+  auto stub = std::make_unique<workspace::LspClient>();
+  stub->EnableTestStubMode();
+  stub->SetTestHoverHandler([](std::string, workspace::LspClient::HoverCallback cb) {
+    cb(util::ParseJson(
+        R"({"contents":{"kind":"markdown","value":"### struct `Task`  \nprovided by `\"scheduler.hpp\"`  \n\n---\nA unit of work the scheduler runs once.\n\n---\n```cpp\nstruct Task {}\n```"}})"));
+  });
+  Expect(WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientIntoExistingForTesting(
+             "python", std::move(stub)),
+         "a stub server answers hovers");
+  WorkspaceShellTestAccess::OpenFile(shell, py_file);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+
+  const auto metrics = WorkspaceShellTestAccess::ActiveEditorMetrics(shell);
+  const float x = metrics.text_x + WorkspaceShellTestAccess::TextCharWidth(shell) * 1.5f;
+  const float y = metrics.first_line_y + metrics.line_height * 0.5f;
+  for (int attempt = 0; attempt < 4 && !WorkspaceShellTestAccess::ActiveEditorHoverPopupRect(shell); ++attempt) {
+    Expect(SendMouseMotion(shell, x, y, 0), "hovering Task is handled");
+    WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  }
+  const workspace::CardPaint card = WorkspaceShellTestAccess::ActiveEditorHoverCard(shell);
+  Expect(card.shown && !card.texts.empty(), "the hover opens a card");
+  if (card.texts.empty()) {
+    return;
+  }
+  std::string header;
+  std::vector<std::string> prose;
+  for (const workspace::CardTextPaint& text : card.texts) {
+    if (text.font == workspace::CardFont::Code) {
+      Expect(prose.empty(), "the code header comes first");
+      header += text.text;
+    } else {
+      prose.push_back(text.text);
+    }
+  }
+  std::string seen;
+  for (const workspace::CardTextPaint& text : card.texts) {
+    seen += "[" + std::to_string(static_cast<int>(text.font)) + "]" + text.text + "|";
+  }
+  Expect(header == "struct Task {}", "the header line is the declaration, in the code font: " + seen);
+  Expect(prose.size() == 2 && prose[0] == "A unit of work the scheduler runs once.",
+         "the doc sentence follows, with no struct Task title row");
+  Expect(!prose.empty() && prose.back() == "scheduler.hpp \xc2\xb7 F12 definition",
+         "the dim footer names the source and the next key: '" + (prose.empty() ? std::string() : prose.back()) + "'");
+  Expect(card.texts.back().color.r == WorkspaceShellTestAccess::PaintTheme(shell).text_muted.r &&
+             card.texts.back().color.g == WorkspaceShellTestAccess::PaintTheme(shell).text_muted.g,
+         "in the muted ink");
+  const auto rect = WorkspaceShellTestAccess::ActiveEditorHoverPopupRect(shell);
+  Expect(rect.has_value() && rect->w <= 60.0f * WorkspaceShellTestAccess::TextCharWidth(shell) + 1.0f,
+         "inside the sixty-column frame");
+  for (const workspace::CardTextPaint& text : card.texts) {
+    Expect(rect.has_value() && text.x >= rect->x && text.y >= rect->y && text.y < rect->y + rect->h,
+           "every line is laid out inside the card");
+  }
+}
+
 void TestWorkspaceShellHoverSupersededCompletionIsDropped() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -7515,6 +7595,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellOutlineSidebarFromLspFallback);
   AddTest(tests, "WorkspaceShell/OutlineCapsLargeLspResult",
           TestWorkspaceShellOutlineCapsLargeLspResult);
+  AddTest(tests, "WorkspaceShell/LspHoverLeadsWithTheDeclarationAndEndsWithItsSource",
+          TestWorkspaceShellLspHoverLeadsWithTheDeclarationAndEndsWithItsSource);
   AddTest(tests, "WorkspaceShell/HoverFromLspFallback", TestWorkspaceShellHoverFromLspFallback);
   AddTest(tests, "WorkspaceShell/HoverSupersededCompletionIsDropped",
           TestWorkspaceShellHoverSupersededCompletionIsDropped);

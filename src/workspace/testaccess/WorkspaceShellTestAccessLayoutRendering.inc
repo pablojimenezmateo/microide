@@ -451,6 +451,13 @@
     const auto popup = shell.ActiveEditorHoverPopupLayout();
     return popup.has_value() ? std::make_optional(popup->rect) : std::nullopt;
   }
+  static CardPaint ActiveEditorHoverCard(WorkspaceShell& shell) {
+    CardPaint card;
+    if (const auto popup = shell.ActiveEditorHoverPopupLayout(); popup.has_value()) {
+      shell.LayOutEditorHoverCard(*popup, card);
+    }
+    return card;
+  }
   static std::optional<std::string> ActiveEditorDiagnosticHoverMessage(WorkspaceShell& shell) {
     const auto popup = shell.ActiveEditorHoverPopupLayout();
     return popup.has_value() && popup->diagnostic.has_value()

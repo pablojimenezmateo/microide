@@ -22,6 +22,7 @@ enum class MarkdownStyle : std::uint8_t {
 
 enum class MarkdownLineKind : std::uint8_t {
   Prose,
+  Heading,
   Code,
   Break,
 };
@@ -56,6 +57,8 @@ struct MarkdownText {
   void Clear();
 };
 
+std::string EscapeMarkdown(std::string_view plain);
+
 class MarkdownRenderer {
  public:
   void Render(std::string_view markdown, MarkdownText& out);
@@ -83,6 +86,7 @@ class MarkdownRenderer {
   MarkdownText* out_ = nullptr;
   std::string paragraph_;
   MarkdownStyle paragraph_style_ = MarkdownStyle::Text;
+  MarkdownLineKind paragraph_kind_ = MarkdownLineKind::Prose;
   bool break_pending_ = false;
   std::vector<std::uint32_t> matches_;
   std::vector<std::uint32_t> open_brackets_;

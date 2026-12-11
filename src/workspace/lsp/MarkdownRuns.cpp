@@ -26,6 +26,7 @@ bool IsAsciiPunctuation(char c) {
          (c >= '{' && c <= '~');
 }
 
+
 bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
 bool IsAlnum(char c) {
@@ -325,6 +326,25 @@ void MarkdownText::Clear() {
   lines.clear();
 }
 
+std::string EscapeMarkdown(std::string_view plain) {
+  std::string out;
+  out.reserve(plain.size() + plain.size() / 4);
+  for (const char c : plain) {
+    if (c == '\r') {
+      continue;
+    }
+    if (c == '\n') {
+      out += "  \n";
+      continue;
+    }
+    if (IsAsciiPunctuation(c)) {
+      out += '\\';
+    }
+    out += c;
+  }
+  return out;
+}
+
 void MarkdownRenderer::Render(std::string_view markdown, MarkdownText& out) {
   out.Clear();
   if (out.text.capacity() < markdown.size()) {
@@ -373,6 +393,7 @@ void MarkdownRenderer::RenderBlocks(std::string_view markdown) {
     if (!paragraph_.empty() && paragraph_style_ == MarkdownStyle::Text &&
         !StartsListItem(paragraph_) && IsSetextUnderline(line)) {
       paragraph_style_ = MarkdownStyle::Strong;
+      paragraph_kind_ = MarkdownLineKind::Heading;
       FlushParagraph();
       continue;
     }
@@ -385,6 +406,7 @@ void MarkdownRenderer::RenderBlocks(std::string_view markdown) {
       FlushParagraph();
       paragraph_.assign(*heading);
       paragraph_style_ = MarkdownStyle::Strong;
+      paragraph_kind_ = MarkdownLineKind::Heading;
       FlushParagraph();
       continue;
     }
@@ -409,12 +431,13 @@ void MarkdownRenderer::RenderBlocks(std::string_view markdown) {
 }
 
 void MarkdownRenderer::FlushParagraph() {
+  const MarkdownLineKind kind = std::exchange(paragraph_kind_, MarkdownLineKind::Prose);
   if (paragraph_.empty()) {
     paragraph_style_ = MarkdownStyle::Text;
     return;
   }
   MatchDelimiters();
-  BeginLine(MarkdownLineKind::Prose);
+  BeginLine(kind);
   RenderInline(paragraph_, paragraph_style_, 0);
   EndLine();
   paragraph_.clear();

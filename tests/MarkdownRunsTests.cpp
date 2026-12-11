@@ -209,6 +209,10 @@ void TestBlocks() {
          "paragraphs join, blank lines and rules break once, headings and items start lines");
   Expect(out.runs[out.lines[2].first_run].style == MarkdownStyle::Strong, "an ATX heading is strong");
   Expect(out.runs[out.lines[6].first_run].style == MarkdownStyle::Strong, "a setext heading is strong");
+  Expect(out.lines[2].kind == MarkdownLineKind::Heading && out.lines[6].kind == MarkdownLineKind::Heading,
+         "and both are heading lines, so a popup can drop a title row");
+  Expect(out.lines[0].kind == MarkdownLineKind::Prose && out.lines[3].kind == MarkdownLineKind::Prose,
+         "while paragraphs and items stay prose");
   Expect(Render("\n\n").lines.empty() && Render("").lines.empty(), "nothing renders nothing");
   Expect(Render("a\n\n").lines.size() == 1, "no trailing break");
 }

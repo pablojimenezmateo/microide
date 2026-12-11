@@ -15,7 +15,6 @@ std::vector<LspClient::Location> ParseLocations(const util::JsonValue& result);
 LspClient::Diagnostic ParseDiagnostic(const util::JsonValue& value);
 std::vector<LspClient::Diagnostic> ParseDiagnostics(const util::JsonValue& array);
 std::string StripMarkdownFences(std::string text);
-std::string HoverMarkdownToText(std::string_view markdown);
 
 std::vector<LspClient::TextEdit> ParseTextEdits(const util::JsonValue& result,
                                                 std::size_t max_edits = 200000);

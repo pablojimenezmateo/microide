@@ -3,8 +3,14 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include "workspace/render/HoverCardLimits.h"
+#include "workspace/render/MarkdownHoverCard.h"
+#include "workspace/lsp/HoverPresentation.h"
+#include "workspace/ToolbarTooltip.h"
 
 #include <algorithm>
+#include <cmath>
+#include <memory>
+#include <span>
 #include <array>
 #include <optional>
 #include <string>
@@ -38,17 +44,19 @@ void TruncateHoverText(std::string& text) {
   }
 }
 
-constexpr float kEditorHoverPopupPadding = ui::kGapL;
 constexpr float kEditorHoverPopupGap = ui::kGapM;
 constexpr float kEditorHoverPopupMinWidth = 280.0f;
 constexpr float kEditorHoverPopupHoverMargin = ui::kGapS;
-constexpr float kEditorHoverPopupLineGap = ui::kGapXs;
-constexpr float kEditorHoverPopupSectionGap = ui::kGapM;
 constexpr std::size_t kEditorHoverPopupMaxSummaryLines = 4;
 constexpr std::size_t kEditorHoverPopupMaxDiagnosticLines = 10;
 constexpr float kEditorHoverPopupPrimaryActionHitPaddingX = ui::kGapL;
 constexpr float kEditorHoverPopupPrimaryActionHitPaddingY = 6.0f;
 constexpr std::string_view kQuickFixShortcutHint = "Ctrl+.";
+
+MarkdownRenderer& HoverMarkdownRenderer() {
+  static thread_local MarkdownRenderer renderer;
+  return renderer;
+}
 
 SDL_FRect HoverPopupHoverZoneRect(const SDL_FRect& anchor_rect, const SDL_FRect& popup_rect) {
   const float left = std::min(anchor_rect.x, popup_rect.x) - kEditorHoverPopupHoverMargin;
@@ -149,6 +157,20 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
       return std::nullopt;
     }
     const plugin::PluginHost::HoverResult& hover = *active_editor_hover_target_->plugin_hover;
+    if (const auto& markdown = active_editor_hover_target_->markdown; markdown != nullptr) {
+      const SDL_FPoint size =
+          MeasureMarkdownHoverCard(*markdown, HoverCardFonts{.ui = text_renderer_, .code = editor_text_renderer_},
+                                   max_card_width);
+      return EditorHoverPopupLayout{
+          .kind = EditorHoverTarget::Kind::Plugin,
+          .anchor_rect = active_editor_hover_target_->anchor_rect,
+          .rect = PlacePopup(active_editor_hover_target_->anchor_rect, std::ceil(size.x), std::ceil(size.y),
+                             layout.editor_surface, PopupSide::Above)
+                      .rect,
+          .plugin_hover = hover,
+          .markdown = markdown,
+      };
+    }
     return EditorHoverPopupLayout{
         .kind = EditorHoverTarget::Kind::Plugin,
         .anchor_rect = active_editor_hover_target_->anchor_rect,
@@ -427,6 +449,9 @@ void WorkspaceShell::LayOutEditorHoverCard(const EditorHoverPopupLayout& popup, 
         card.Lines(text_renderer_, text_x, &text_y, theme_.text_primary, summary_lines, kEditorHoverPopupLineGap);
       }
     }
+  } else if (popup.kind == EditorHoverTarget::Kind::Plugin && popup.markdown != nullptr) {
+    LayOutMarkdownHoverCard(*popup.markdown, HoverCardFonts{.ui = text_renderer_, .code = editor_text_renderer_},
+                            theme_, popup.rect, card);
   } else if (popup.kind == EditorHoverTarget::Kind::Plugin && popup.plugin_hover.has_value()) {
     LayOutTwoBlockHoverCard(card, MakeRect(text_x, text_y, text_width, 0.0f), popup.plugin_hover->title,
                             popup.plugin_hover->content, kEditorHoverPopupMaxPluginTitleLines,
@@ -587,7 +612,7 @@ void WorkspaceShell::KickOffPluginHover(const std::filesystem::path& path, std::
           TruncateHoverText(result.title);
           TruncateHoverText(result.content);
           plugin_hover_cache_.state = PluginHoverCache::State::Resolved;
-          plugin_hover_cache_.result = std::move(result);
+          plugin_hover_cache_.result = HoverAnswer{.text = std::move(result)};
           QueueEditorHoverRefresh();
           RequestPreparedFrame();
           return;
@@ -641,10 +666,13 @@ void WorkspaceShell::KickOffLspHover(const std::filesystem::path& path, std::siz
           plugin_hover_cache_.state = PluginHoverCache::State::Failed;
           plugin_hover_cache_.failed_at_ms = SDL_GetTicks();
         } else {
-          plugin::PluginHost::HoverResult hover;
-          hover.content = std::move(content);
-          TruncateHoverText(hover.content);
-          plugin_hover_cache_.result = std::move(hover);
+          TruncateHoverText(content);
+          auto markdown = std::make_shared<HoverPresentation>();
+          PresentHover(HoverMarkdownRenderer(), content, ActionChord(ActionId::GoToDefinition, ResolvedKeybindings()),
+                       *markdown);
+          plugin::PluginHost::HoverResult text;
+          text.content = markdown->PlainText();
+          plugin_hover_cache_.result = HoverAnswer{.text = std::move(text), .markdown = std::move(markdown)};
           plugin_hover_cache_.state = PluginHoverCache::State::Resolved;
         }
         QueueEditorHoverRefresh();

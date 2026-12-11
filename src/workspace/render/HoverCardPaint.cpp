@@ -19,8 +19,8 @@ std::uint64_t FingerprintOf(const CardPaint& card) {
     key.Add(fill_rect).Add(color).Add(hairline);
   }
   for (const CardTextPaint& text : texts) {
-    const auto& [x, y, color, string, on_card] = text;
-    key.Add(x).Add(y).Add(color).Add(std::string_view(string)).Add(on_card);
+    const auto& [x, y, color, string, on_card, font] = text;
+    key.Add(x).Add(y).Add(color).Add(std::string_view(string)).Add(on_card).Add(font);
   }
   key.Add(button.has_value());
   if (button.has_value()) {
@@ -31,7 +31,7 @@ std::uint64_t FingerprintOf(const CardPaint& card) {
 }
 
 void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const SDL_FRect& extent, const render::Theme& theme,
-               const render::TextRenderer& text_renderer) {
+               const render::TextRenderer& text_renderer, const render::TextRenderer& code_renderer) {
   if (!card.shown) {
     return;
   }
@@ -48,10 +48,11 @@ void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const SDL_FRect& e
   }
   const SDL_Color background = render::CardBackground(theme, card.style);
   for (const CardTextPaint& text : card.texts) {
+    const render::TextRenderer& font = text.font == CardFont::Code ? code_renderer : text_renderer;
     if (text.on_card) {
-      text_renderer.DrawStringOn(renderer, text.x, text.y, text.color, background, text.text);
+      font.DrawStringOn(renderer, text.x, text.y, text.color, background, text.text);
     } else {
-      text_renderer.DrawString(renderer, text.x, text.y, text.color, text.text);
+      font.DrawString(renderer, text.x, text.y, text.color, text.text);
     }
   }
   if (card.button.has_value()) {
