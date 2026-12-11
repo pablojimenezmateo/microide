@@ -218,6 +218,7 @@ struct SidebarState {
   bool visible = true;
   std::string view_id{kDefaultSidebarViewId};
   std::string prev_view_id;
+  std::string last_place;
   bool temporary = false;
   float width = kWorkspaceDefaultSidebarWidth;
   int scroll_row = 0;
@@ -233,6 +234,10 @@ struct SidebarState {
   };
   std::optional<TreeClipboard> tree_clipboard;
 };
+
+inline bool SidebarShowsDetail(const SidebarState& sidebar) {
+  return sidebar.visible && IsRetiredSidebarViewId(sidebar.view_id);
+}
 
 inline bool HostViewShown(const SidebarState& sidebar) {
   return sidebar.visible && sidebar.view_id == "host";

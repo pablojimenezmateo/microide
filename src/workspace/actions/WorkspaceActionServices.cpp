@@ -277,6 +277,13 @@ bool WorkspaceActionContext::CollapseTree() {
   return true;
 }
 
+std::optional<std::string> WorkspaceActionContext::SidebarBackPlace() const {
+  if (!SidebarShowsDetail(state_.sidebar)) {
+    return std::nullopt;
+  }
+  return state_.sidebar.last_place.empty() ? std::string(kDefaultSidebarViewId) : state_.sidebar.last_place;
+}
+
 bool WorkspaceActionContext::ToggleLiveDock() {
   return operations_.toggle_live_dock && operations_.toggle_live_dock();
 }

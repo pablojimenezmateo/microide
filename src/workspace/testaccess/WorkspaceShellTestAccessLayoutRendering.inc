@@ -183,6 +183,9 @@
     }
     return SDL_FRect{};
   }
+  static SDL_FRect PanelHeaderBackRect(WorkspaceShell& shell) {
+    return shell.SidebarPanelHeader(CurrentLayout(shell)).back;
+  }
   static SDL_FRect PanelHeaderOverflowRect(WorkspaceShell& shell) {
     return shell.SidebarPanelHeader(CurrentLayout(shell)).toolbar.overflow_button;
   }

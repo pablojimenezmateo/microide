@@ -64,6 +64,9 @@ void SidebarCoordinator::ShowMode(SidebarMode mode, bool temporary) {
 
   if (mode != SidebarMode::Plugin) {
     if (const SidebarViewSpec* view = FindBuiltinSidebarView(mode); view != nullptr) {
+      if (IsRetiredSidebarViewId(view->id) && !IsRetiredSidebarViewId(state_.sidebar.view_id)) {
+        state_.sidebar.last_place = state_.sidebar.view_id;
+      }
       state_.sidebar.view_id = std::string(view->id);
     }
   }

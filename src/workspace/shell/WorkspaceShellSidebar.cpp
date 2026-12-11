@@ -202,7 +202,8 @@ PanelHeader WorkspaceShell::SidebarPanelHeader(const WorkspaceLayout& layout) co
   if (!state.sidebar.visible) {
     return PanelHeader{};
   }
-  return LayOutPanelHeader(ActiveSidebarMode(), layout.sidebar, state.directory_tree.CanCollapseAll());
+  return LayOutPanelHeader(ActiveSidebarMode(), layout.sidebar, state.directory_tree.CanCollapseAll(),
+                           SidebarShowsDetail(state.sidebar));
 }
 
 std::optional<SDL_FRect> WorkspaceShell::SidebarDockControlAt(const WorkspaceLayout& layout, float x, float y) const {

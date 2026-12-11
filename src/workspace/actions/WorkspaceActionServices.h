@@ -295,6 +295,7 @@ class WorkspaceActionContext {
   bool CollapseTree();
   bool StageAllGitChanges();
   bool ToggleLiveDock();
+  std::optional<std::string> SidebarBackPlace() const;
   bool DiscardAllGitChanges();
   void ReloadCleanOpenBuffersFromDisk();
   void RequestGitRefresh();

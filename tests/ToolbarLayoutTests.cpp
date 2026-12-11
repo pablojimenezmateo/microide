@@ -222,25 +222,33 @@ void TestAPanelHeaderShortensItsTitleToItsToolbar() {
   using workspace::LayOutPanelHeader;
   using workspace::SidebarMode;
   const SDL_FRect sidebar{40.0f, 25.0f, 260.0f, 600.0f};
-  const workspace::PanelHeader files = LayOutPanelHeader(SidebarMode::Tree, sidebar, true);
+  const workspace::PanelHeader files = LayOutPanelHeader(SidebarMode::Tree, sidebar, true, false);
   Expect(files.toolbar.placed.size() == 1 && files.toolbar.overflow.size() == 1 &&
              files.HitTest(files.toolbar.placed[0].rect.x + 1.0f, files.toolbar.placed[0].rect.y + 1.0f) ==
                  ActionId::TreeCollapseAll,
          "Files shows Collapse and keeps Refresh in ⋯");
   Expect(files.title.x == files.row.x && files.title.x + files.title.w < files.toolbar.placed[0].rect.x,
          "the title ends before the toolbar");
-  const workspace::PanelHeader nothing_to_collapse = LayOutPanelHeader(SidebarMode::Tree, sidebar, false);
+  const workspace::PanelHeader nothing_to_collapse = LayOutPanelHeader(SidebarMode::Tree, sidebar, false, false);
   const SDL_FRect collapse = nothing_to_collapse.toolbar.placed[0].rect;
   Expect(!nothing_to_collapse.HitTest(collapse.x + 1.0f, collapse.y + 1.0f).has_value() &&
              !nothing_to_collapse.ControlAt(collapse.x + 1.0f, collapse.y + 1.0f).has_value(),
          "a disabled Collapse answers no command and no hover");
-  const workspace::PanelHeader changes = LayOutPanelHeader(SidebarMode::Git, sidebar, false);
+  const workspace::PanelHeader changes = LayOutPanelHeader(SidebarMode::Git, sidebar, false, false);
   Expect(changes.toolbar.placed.size() == 1 && changes.toolbar.overflow.size() == 4,
          "Changes shows Sync and keeps Refresh, Fetch, Pull and Push in ⋯");
-  const workspace::PanelHeader outline = LayOutPanelHeader(SidebarMode::Outline, sidebar, false);
+  const workspace::PanelHeader outline = LayOutPanelHeader(SidebarMode::Outline, sidebar, false, false);
   Expect(outline.items.empty() && outline.title.w == outline.row.w, "a place with no actions keeps the whole row");
-  const workspace::PanelHeader hidden = LayOutPanelHeader(SidebarMode::Tree, SDL_FRect{}, true);
+  const workspace::PanelHeader hidden = LayOutPanelHeader(SidebarMode::Tree, SDL_FRect{}, true, false);
   Expect(hidden.toolbar.placed.empty() && hidden.toolbar.overflow_button.w == 0.0f, "no panel, no toolbar");
+  Expect(files.back.w == 0.0f && !files.HitTest(files.row.x + 1.0f, files.row.y + files.row.h * 0.5f).has_value(),
+         "a place has no back glyph");
+  const workspace::PanelHeader host = LayOutPanelHeader(SidebarMode::Host, sidebar, false, true);
+  Expect(host.back.x == host.row.x && host.back.w > 0.0f && host.title.x >= host.back.x + host.back.w &&
+             host.title.x + host.title.w == host.row.x + host.row.w &&
+             host.HitTest(host.back.x + 1.0f, host.back.y + 1.0f) == ActionId::SidebarBack &&
+             host.ControlAt(host.back.x + 1.0f, host.back.y + 1.0f).has_value(),
+         "a detail leads with a back glyph and its title follows it");
 }
 
 }

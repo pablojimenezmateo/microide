@@ -348,6 +348,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
       ActionSpec{ActionId::SidebarToggle, "sidebar-toggle", "sidebar-toggle [tool]",
                  "Toggle Sidebar", "Ctrl+B", true},
       ActionSpec{ActionId::DockToggle, "dock-toggle", "dock-toggle", "View: Toggle Live Dock", ""},
+      ActionSpec{ActionId::SidebarBack, "sidebar-back", "sidebar-back", "View: Back to the Last Panel", ""},
       ActionSpec{ActionId::SidebarWidth, "sidebar-width", "sidebar-width <n>", "Sidebar Width",
                  ""},
       ActionSpec{ActionId::SoftTabs, "soft-tabs", "soft-tabs [on|off]", "Soft Tabs", ""},

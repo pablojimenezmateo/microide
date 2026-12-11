@@ -71,6 +71,17 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       return DispatchResult::Handled;
     }
+    case ActionId::SidebarBack: {
+      const std::optional<std::string> place = context_.SidebarBackPlace();
+      if (!place.has_value()) {
+        return reject("No panel to go back to");
+      }
+      const SidebarViewRequest request = context_.ParseSidebarViewRequest({*place});
+      if (!request.view.has_value() || !context_.ShowSidebarView(*request.view, request.root, request.query)) {
+        return reject("No panel to go back to");
+      }
+      return DispatchResult::Handled;
+    }
     case ActionId::DockToggle:
       if (!context_.ToggleLiveDock()) {
         return reject("Nothing to show in the live dock");

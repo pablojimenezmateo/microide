@@ -397,6 +397,17 @@ inline void DrawArrowGlyph(SDL_Renderer* renderer,
   }
 }
 
+inline void DrawBackGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const float cx = std::floor(rect.x + rect.w * 0.5f);
+  const float cy = std::floor(rect.y + rect.h * 0.5f);
+  render::RenderClipStableLine(renderer, cx + 2.0f, cy - 4.0f, cx - 2.0f, cy);
+  render::RenderClipStableLine(renderer, cx + 2.0f, cy + 4.0f, cx - 2.0f, cy);
+}
+
 inline void DrawGlyphDot(SDL_Renderer* renderer, float cx, float cy, SDL_Color color);
 
 inline void DrawArcStroke(SDL_Renderer* renderer, float cx, float cy, float radius,

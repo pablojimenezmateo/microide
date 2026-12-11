@@ -926,6 +926,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `sidebar-show [tool]`
 - `sidebar-toggle [tool]`
 - `dock-toggle`
+- `sidebar-back`
 - `sidebar-width <n>`
 - `soft-tabs [on|off]`
 - `wrap [on|off]`

@@ -371,6 +371,8 @@ bool ActionAvailability::IsEnabled(ActionId id) const {
       return !context_.current_project_state.root.empty();
     case ActionId::DockToggle:
       return LiveDockService::Present(context_);
+    case ActionId::SidebarBack:
+      return SidebarShowsDetail(context_.current_project_state.sidebar);
     case ActionId::GitStageAll:
       return CanStageAllGitEntries(context_.current_project_state.sidebar.git);
     case ActionId::GitDiscardAll:

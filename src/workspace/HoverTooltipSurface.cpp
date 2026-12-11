@@ -99,6 +99,9 @@ TooltipHit PanelHeaderTooltip(const PanelHeader& header,
   if (header.toolbar.OverflowButtonContains(x, y)) {
     return Hit("More Actions", header.toolbar.overflow_button);
   }
+  if (Contains(header.back, x, y)) {
+    return Hit(ToolbarTooltipText(ActionId::SidebarBack, bindings), header.back);
+  }
   const std::optional<std::size_t> item = header.toolbar.ItemAt(x, y);
   if (!item.has_value()) {
     return {};

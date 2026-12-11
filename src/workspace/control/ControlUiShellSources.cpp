@@ -411,6 +411,9 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
   if (header.toolbar.overflow_button.w > 0.0f) {
     AddControlUiElement(out, kButton, "toolbar/more", header.toolbar.overflow_button);
   }
+  if (header.back.w > 0.0f) {
+    AddControlUiElement(out, kButton, "toolbar/sidebar-back", header.back, "Back");
+  }
   ScrollableListLayout list;
   std::size_t count = 0;
   std::size_t selected = 0;

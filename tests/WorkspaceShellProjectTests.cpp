@@ -3013,6 +3013,37 @@ void TestWorkspaceShellTreeCollapseButtonCollapsesAllOpenDirectories() {
          "collapsing all should keep selection on the nearest still-visible ancestor");
 }
 
+void TestWorkspaceShellTheHostListGoesBackToTheLastPlace() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  std::filesystem::create_directories(root);
+  WriteFile(root / "a.txt", "a\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 900, 720);
+
+  Expect(WorkspaceShellTestAccess::PanelHeaderBackRect(shell).w == 0.0f, "Files is a place, with no back glyph");
+  Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-back"), "and nothing to go back from");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show search"), "Search opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show host"), "the Host list opens");
+  const SDL_FRect back = WorkspaceShellTestAccess::PanelHeaderBackRect(shell);
+  const SDL_FRect sidebar = WorkspaceShellTestAccess::CurrentLayout(shell).sidebar;
+  Expect(back.w > 0.0f && back.x <= sidebar.x + 12.0f && back.y + back.h <= sidebar.y + workspace::kWorkspaceHeaderHeight,
+         "the Host list leads its title row with a back glyph");
+  const util::JsonValue ui = WorkspaceShellTestAccess::ControlQuery(shell, "ui");
+  Expect(util::SerializeJson(ui).find("button:toolbar/sidebar-back") != std::string::npos,
+         "the control channel names it");
+  Expect(SendMouseDown(shell, back.x + back.w * 0.5f, back.y + back.h * 0.5f, SDL_BUTTON_LEFT) &&
+             WorkspaceShellTestAccess::SidebarViewId(shell) == "search",
+         "the back glyph returns to Search, the last place");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show host") &&
+             WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show host"),
+         "the Host list opens again, twice");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-back") &&
+             WorkspaceShellTestAccess::SidebarViewId(shell) == "search",
+         "sidebar-back goes to the same place");
+}
+
 void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -8713,6 +8744,7 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTabSwitchSelectsActiveTreePath);
   AddTest(tests, "WorkspaceShell/TreeCollapseButtonCollapsesAllOpenDirectories",
           TestWorkspaceShellTreeCollapseButtonCollapsesAllOpenDirectories);
+  AddTest(tests, "WorkspaceShell/TheHostListGoesBackToTheLastPlace", TestWorkspaceShellTheHostListGoesBackToTheLastPlace);
   AddTest(tests, "WorkspaceShell/PanelHeadersHoldTheirActionsOnTheTitleRow",
           TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow);
   AddTest(tests, "WorkspaceShell/TabSizeSettingAppliesImmediately",

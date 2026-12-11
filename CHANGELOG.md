@@ -50,6 +50,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
   the host's activity only while it is expanded and shown, so a folded
   dock costs the host nothing. Folded or expanded is kept per project. With nothing
   to report there is no dock and the panel keeps the full height.
+- **The Host list is a panel detail.** It has no rail item and opens only
+  on request: from the dock's summary row, `Remote: Show Status` or
+  `sidebar-show host`. Its header reads "HOST · <host>" behind a ‹ glyph
+  that returns to the last rail place; `sidebar-back` does the same.
 - **The Changes header is a branch chip and one commit row.** The branch
   chip shows the branch with its behind and ahead counts. Below it is the
   commit message field and one Commit button. Clicking the field opens the

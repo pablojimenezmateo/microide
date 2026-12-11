@@ -22,6 +22,7 @@ enum class ToolbarItemKind : std::uint8_t {
 
 enum class ToolbarGlyph : std::uint8_t {
   None,
+  Back,
   ChevronUp,
   ChevronDown,
   Check,

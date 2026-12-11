@@ -48,13 +48,20 @@ std::span<const ToolbarItem> ItemsFor(SidebarMode mode, bool can_collapse_tree) 
 
 }
 
-PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool can_collapse_tree) {
+PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool can_collapse_tree, bool detail) {
   PanelHeader header;
   header.row = SDL_FRect{sidebar.x + kSidebarInset, sidebar.y, std::max(0.0f, sidebar.w - 2.0f * kSidebarInset),
                          std::clamp(kWorkspaceHeaderHeight - kWorkspaceDividerThickness, 0.0f, sidebar.h)};
   header.title = header.row;
   if (header.row.w <= 0.0f || header.row.h <= 0.0f) {
     return header;
+  }
+  if (detail && header.row.w > ui::kGlyphButtonWidth + ui::kGapS) {
+    const float height = std::min(ui::kControlHeight, header.row.h);
+    header.back = SDL_FRect{header.row.x, header.row.y + (header.row.h - height) * 0.5f, ui::kGlyphButtonWidth, height};
+    const float shift = ui::kGlyphButtonWidth + ui::kGapS;
+    header.title.x += shift;
+    header.title.w -= shift;
   }
   header.items = ItemsFor(mode, can_collapse_tree);
   if (header.items.empty()) {
@@ -69,12 +76,22 @@ PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool c
     left = std::min(left, header.toolbar.overflow_button.x);
   }
   if (left < header.row.x + header.row.w) {
-    header.title.w = std::max(0.0f, left - ui::kGapM - header.row.x);
+    header.title.w = std::max(0.0f, left - ui::kGapM - header.title.x);
   }
   return header;
 }
 
+std::optional<ActionId> PanelHeader::HitTest(float x, float y) const {
+  if (Contains(back, x, y)) {
+    return ActionId::SidebarBack;
+  }
+  return toolbar.HitTest(items, x, y);
+}
+
 std::optional<SDL_FRect> PanelHeader::ControlAt(float x, float y) const {
+  if (Contains(back, x, y)) {
+    return back;
+  }
   if (toolbar.OverflowButtonContains(x, y)) {
     return toolbar.overflow_button;
   }

@@ -2298,6 +2298,8 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
           .header = &header,
           .header_menu_open = context_.menu_state.menu_bar_open &&
                               context_.menu_state.active_menu_id == MenuId::PanelHeaderOverflow,
+          .title_detail = HostViewShown(sidebar_vm.project_state->sidebar) ? std::string_view(context_.live_dock.host)
+                                                                           : std::string_view{},
           .active_view_id = sidebar_vm.project_state->sidebar.view_id,
           .badges =
               RailBadgeCounts{

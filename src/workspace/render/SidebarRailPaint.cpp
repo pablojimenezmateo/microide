@@ -184,12 +184,23 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
       paint.title_rect = inputs.header->title;
       PrepareToolbarPaint(paint.header_buttons, inputs.header->toolbar, inputs.header->items, inputs.pointer_over,
                           inputs.header_menu_open);
-    }
-    for (const char c : rail.title) {
-      if (paint.title.size() == paint.title.capacity()) {
-        break;
+      if (const SDL_FRect& back = inputs.header->back; back.w > 0.0f && paint.header_buttons.size() < kMaxToolbarButtons) {
+        paint.header_buttons.push_back(
+            ToolbarButtonPaint{.rect = back, .glyph = ToolbarGlyph::Back, .hovered = inputs.pointer_over(back)});
       }
-      paint.title.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+    }
+    const auto append_title = [&paint](std::string_view text) {
+      for (const char c : text) {
+        if (paint.title.size() == paint.title.capacity()) {
+          return;
+        }
+        paint.title.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+      }
+    };
+    append_title(rail.title);
+    if (!inputs.title_detail.empty()) {
+      append_title(" \xc2\xb7 ");
+      append_title(inputs.title_detail);
     }
 
     const render::Theme& theme = *inputs.theme;

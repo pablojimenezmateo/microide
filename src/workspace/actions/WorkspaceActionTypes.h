@@ -104,6 +104,7 @@ enum class ActionId {
   GitStageToggleEntry,
   GitStageAll,
   DockToggle,
+  SidebarBack,
   GitDiscardAll,
   GitDiscardEntry,
   GitAcceptCurrent,

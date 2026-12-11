@@ -40,6 +40,7 @@ struct SidebarRailInputs {
   const SidebarRailLayout* rail = nullptr;
   const PanelHeader* header = nullptr;
   bool header_menu_open = false;
+  std::string_view title_detail;
   std::string_view active_view_id;
   RailBadgeCounts badges;
   bool overflow_menu_open = false;
