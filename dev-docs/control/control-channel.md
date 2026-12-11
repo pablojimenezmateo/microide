@@ -281,7 +281,7 @@ every terminal pane, in every project tab, that holds OSC 7501 program status re
 `{serial, project, terminal, pane, remote, needsYou, records:[{id, state, seen, needsYou}]}`
 (`serial` is what `agents-focus <serial>` takes; `project` indexes the `projects` query).
 Each element is `{name, kind, rect:[x,y,w,h], label?, enabled?, active?,
-selected?}` in layout units -- the coordinates the app's mouse paths test, which are window coordinates only at `ui.scale` 1 on a 1x display. `window.scale` is `[x, y]` window coordinates per layout unit (ui.scale and the display's pixel density): a driver multiplies a rect, or any geometry field below, by it before pointing (tools/qa's App does it in one place). Names, by kind:
+selected?}` in layout units -- the coordinates the app's mouse paths test, which are window coordinates only at `ui.scale` 1 on a 1x display. `window.scale` is `[x, y]` window coordinates per layout unit (ui.scale and the display's pixel density): a driver multiplies a rect, or any geometry field below, by it before pointing (tools/qa's App does it in one place). An element is listed only where a click on it reaches it: in Compact mode, a tab, panel or editor control under the open floating sidebar panel is left out until the panel closes. Names, by kind:
 
 | name | element |
 |------|---------|

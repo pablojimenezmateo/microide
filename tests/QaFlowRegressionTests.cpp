@@ -36,6 +36,7 @@
 #include "util/JsonValue.h"
 #include "workspace/HoverTextWrap.h"
 #include "workspace/ProjectSearchPanelLayout.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/git/BranchReviewStateBridge.h"
 #include "workspace/git/CompareTabLoad.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
@@ -352,9 +353,9 @@ void TestATerminalTitleRepaintsItsTab() {
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]0;qa-title\x07title-set");
   workspace::RenderInvalidation body;
   body.rects.push_back(SDL_FRect{static_cast<float>(panel[0].AsInt()),
-                                 static_cast<float>(panel[1].AsInt()) + workspace::kWorkspaceBottomPanelHeaderHeight,
+                                 static_cast<float>(panel[1].AsInt()) + microide::workspace::ui::kHeaderHeight,
                                  static_cast<float>(panel[2].AsInt()),
-                                 static_cast<float>(panel[3].AsInt()) - workspace::kWorkspaceBottomPanelHeaderHeight});
+                                 static_cast<float>(panel[3].AsInt()) - microide::workspace::ui::kHeaderHeight});
   fixture.ExpectFresh(body, "the shell setting its title");
 }
 
@@ -11071,11 +11072,17 @@ void TestTheCompactSidebarPanelFloatsOverTheEditorColumn() {
     Expect(layout.sidebar.w == 0.0f && TestAccess::FocusIsEditor(fixture.shell), what);
   };
 
+  Expect(fixture.ElementRect("tab:0/a.txt").has_value() && fixture.ElementRect("button:close-tab/0/a.txt").has_value(),
+         "with the panel closed the ui query lists the tab and its close button");
   const workspace::WorkspaceLayout open = open_from_the_rail("opening the panel from the rail");
   Expect(open.sidebar.w > 0.0f && TestAccess::FocusIsSidebar(fixture.shell), "Files on the rail opens the panel");
   Expect(open.editor_surface.x == closed.editor_surface.x && open.editor_surface.w == closed.editor_surface.w &&
              open.sidebar.x + open.sidebar.w > open.editor_surface.x,
          "the panel lies over an editor column that did not move");
+
+  Expect(!fixture.ElementRect("tab:0/a.txt").has_value() && !fixture.ElementRect("button:close-tab/0/a.txt").has_value() &&
+             fixture.ElementRect("sidebar-view:tree").has_value(),
+         "the ui query lists no tab the panel covers: a click on its rect would land on the panel");
 
   const float inside_x = open.sidebar.x + open.sidebar.w - 12.0f;
   const float inside_y = open.sidebar.y + open.sidebar.h - 12.0f;

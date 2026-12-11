@@ -1,6 +1,9 @@
 #include "workspace/control/ControlUiQuery.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -48,6 +51,15 @@ util::JsonValue AgentsJson(const WorkspaceContext& context) {
     panes.push_back(util::JsonValue(std::move(entry)));
   }
   return util::JsonValue(std::move(panes));
+}
+
+bool FloatsOverTheWorkbench(const ControlUiElement& element) {
+  return element.kind == control_ui_kind::kNotification || element.name.starts_with("notification/");
+}
+
+bool PaintedUnderTheFloatingSidebar(const ControlUiQuery::Operations& operations,
+                                    const ControlUiQuery::ElementSource* source) {
+  return source == &operations.tabs || source == &operations.panel || source == &operations.buttons;
 }
 
 util::JsonValue OptionalStringJson(const std::string& text) {
@@ -245,13 +257,24 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
   object["surfaces"] = util::JsonValue(std::move(surfaces));
 
   ControlUiElements elements;
+  const std::optional<SDL_FRect> floating_sidebar = FloatingSidebarPanelRect(*layout);
   for (const ElementSource* source : {&operations.menus, &operations.tabs, &operations.sidebar,
                                       &operations.fields, &operations.panel,
                                       &operations.status_bar, &operations.buttons,
                                       &operations.debug, &operations.overlay,
                                       &operations.dialogs}) {
-    if (*source) {
-      (*source)(*layout, elements);
+    if (!*source) {
+      continue;
+    }
+    const auto first = static_cast<std::ptrdiff_t>(elements.size());
+    (*source)(*layout, elements);
+    if (floating_sidebar.has_value() && PaintedUnderTheFloatingSidebar(operations, source)) {
+      elements.erase(std::remove_if(elements.begin() + first, elements.end(),
+                                    [&](const ControlUiElement& element) {
+                                      return !FloatsOverTheWorkbench(element) &&
+                                             SDL_HasRectIntersectionFloat(&element.rect, &*floating_sidebar);
+                                    }),
+                     elements.end());
     }
   }
   if (HasArea(layout->sidebar)) {
