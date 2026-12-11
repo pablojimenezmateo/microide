@@ -3,7 +3,7 @@
 ### Requirement: Header actions follow one pattern
 The headers of the Files panel, the Changes panel, the compare review and the merge view SHALL:
 - show at most one filled primary text button;
-- show every other action as a glyph button or a toggle;
+- show every other action as a glyph button, a plain text action or a toggle, never as a bordered box (`ui-design-system`);
 - show per-row actions only on the hovered or selected row;
 - put a destructive action (discard) behind a confirmation or the ⋯ menu, never as one click in a header.
 
@@ -34,8 +34,8 @@ A toolbar's layout SHALL be computed by one pure function from the available rec
 - **THEN** the click resolves to the mark-resolved `ActionId` through the layout's hit test
 
 ### Requirement: Nothing is painted over code
-Hunk actions in compare and review (mark reviewed, comment) SHALL be drawn in a gutter strip beside the hovered or caret hunk, not over the code text.
+Hunk actions in compare and review (mark reviewed, comment) SHALL be drawn as glyph buttons over the line-number gutter of the first row of the hovered or caret hunk, in place of that row's line numbers, not over the code text. No column SHALL be reserved for them: the code area's position and width SHALL be the same whether or not a hunk shows its actions.
 
 #### Scenario: Hovering a hunk
 - **WHEN** the pointer is over an added hunk in a review
-- **THEN** the mark-reviewed and comment glyphs appear in the gutter at the hunk's first line and no code character is covered
+- **THEN** the mark-reviewed and comment glyphs appear in the gutter at the hunk's first line, no code character is covered, and the code does not shift

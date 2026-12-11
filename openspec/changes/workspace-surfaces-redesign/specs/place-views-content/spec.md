@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Empty is one line, never an error
-A view with nothing to show SHALL render one `EmptyStateRow`: a sentence in the normal text tone naming what is empty, plus at most one action. It SHALL NOT use the error tone and SHALL NOT repeat itself. A view SHALL hide toolbar actions that cannot work in its current state. Plugin views whose provider returns no rows SHALL get the same row with the provider's wording.
+A view with nothing to show SHALL render one `EmptyStateRow`: a sentence in the normal text tone naming what is empty, plus at most one plain text action. It SHALL NOT use the error tone and SHALL NOT repeat itself. A view SHALL hide toolbar actions that cannot work in its current state. Plugin views whose provider returns no rows SHALL get the same row with the provider's wording.
 
 #### Scenario: A folder that is not a repository
 - **WHEN** the Changes place opens in a folder that is not a git repository
@@ -19,7 +19,7 @@ The Problems place SHALL group diagnostics under a file row (name, dim directory
 - **THEN** one `scheduler.cpp` group row with count 2 is followed by the error row and the warning row, each with its glyph and position
 
 ### Requirement: Outline is a tree that follows the caret
-The Outline place SHALL show the document symbol hierarchy as a tree, with the one-letter kind column used by completion, and SHALL select the symbol that contains the caret. The selection SHALL be recomputed only when the caret line changes.
+The Outline place SHALL show the document symbol hierarchy as a tree, with the dim, unboxed one-letter kind column used by completion, and SHALL select the symbol that contains the caret. The selection SHALL be recomputed only when the caret line changes.
 
 #### Scenario: Caret inside a method
 - **WHEN** the caret is inside `Scheduler::run`

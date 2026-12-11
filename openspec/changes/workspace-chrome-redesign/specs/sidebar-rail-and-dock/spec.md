@@ -47,7 +47,7 @@ The Changes item SHALL show a badge with the working-tree change count plus conf
 ### Requirement: The live dock shows what is happening
 The sidebar SHALL end in a live dock when, and only when, a program status record exists in any open project or the current project's host is connected.
 
-Folded, it SHALL be one 30 px line; expanded, it SHALL show the Agents roster (`program-status-agents`) and, for a connected host, the host's rows. The expanded dock SHALL take at most 40 % of the sidebar's height and scroll inside. Folded or expanded SHALL persist per project, and clicking the dock's header line SHALL toggle it.
+Folded, it SHALL be one `kHeaderHeight` line; expanded, it SHALL show the Agents roster (`program-status-agents`) and, for a connected host, the host's rows. The expanded dock SHALL take at most 40 % of the sidebar's height and scroll inside. Folded or expanded SHALL persist per project, and clicking the dock's header line SHALL toggle it.
 
 #### Scenario: Folded line
 - **WHEN** the dock is folded with one record working and a connected host
@@ -63,7 +63,7 @@ Folded, it SHALL be one 30 px line; expanded, it SHALL show the Agents roster (`
 
 #### Scenario: An agent blocks while the dock is folded
 - **WHEN** a terminal reports `blocked` while the dock is folded
-- **THEN** the folded line reads "1 need you" in the attention tone and the dock does not expand by itself
+- **THEN** the folded line reads "1 need you" beside an accent dot and the dock does not expand by itself
 
 ### Requirement: A folded dock costs no host traffic
 A folded dock SHALL show no meters and SHALL NOT subscribe to host activity. The dock SHALL subscribe while expanded with a connected host, and unsubscribe when folded, hidden or disconnected.

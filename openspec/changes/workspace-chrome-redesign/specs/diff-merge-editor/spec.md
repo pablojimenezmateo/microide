@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Merge Resolver Provides Required Actions
-For text conflicts, merge tabs SHALL support accept current, accept incoming, accept both current first, accept both incoming first, edit result manually, reset result hunk, jump to next unresolved conflict, mark file resolved, reopen result file, show raw conflict markers, and copy branch-side snippet. The previous and next conflict actions SHALL move among unresolved conflicts, wrapping, while any remain, and among all conflicts once none remain. The merge header SHALL show these as one line: the conflict position and counts, previous and next glyphs, Base and Resolved toggles, a ⋯ menu holding Open Result File, and Save as the one filled button.
+For text conflicts, merge tabs SHALL support accept current, accept incoming, accept both current first, accept both incoming first, edit result manually, reset result hunk, jump to next unresolved conflict, mark file resolved, reopen result file, show raw conflict markers, and copy branch-side snippet. The previous and next conflict actions SHALL move among unresolved conflicts, wrapping, while any remain, and among all conflicts once none remain. The merge header SHALL show these as one line: the conflict position and counts, previous and next glyphs, Base and Resolved text toggles that show their on state as a neutral fill, an overflow glyph whose menu holds Open Result File, and Save as the one filled button.
 
 #### Scenario: Accept both current first
 - **WHEN** a text conflict is selected and the user accepts both with current first
@@ -15,8 +15,27 @@ For text conflicts, merge tabs SHALL support accept current, accept incoming, ac
 - **WHEN** conflicts 1 and 3 of 3 are unresolved, conflict 1 is selected and the user activates Next
 - **THEN** conflict 3 is selected, and Next again selects conflict 1
 
+### Requirement: Diff Review Navigation And Copy Actions
+Compare tabs SHALL support next/previous changed file, next/previous hunk, open working-tree file at corresponding line, copy file path, copy hunk as patch, and copy file patch actions where the underlying target supports them. In a review, the next and previous hunk actions SHALL move among hunks that are not reviewed, wrapping, while any remain, and among all hunks once none remain, by the same rule as the merge header's arrows. The review header SHALL be one line: the path and sides, the position as "Change N of M" with the reviewed count, previous and next glyphs, and a Reviewed text toggle.
+
+#### Scenario: Open corresponding line
+- **WHEN** the user invokes open-file on a visible added line in a working-tree compare
+- **THEN** MicroIDE SHALL open the working-tree file at the corresponding new-side line
+
+#### Scenario: Copy hunk as patch
+- **WHEN** a hunk is selected and the user invokes copy-hunk
+- **THEN** MicroIDE SHALL place a patch for that hunk on the clipboard using repository-relative paths
+
+#### Scenario: Next skips reviewed changes
+- **WHEN** changes 1 and 3 of 3 are not reviewed, change 1 is selected and the user activates Next
+- **THEN** change 3 is selected, the header reads "Change 3 of 3", and Next again selects change 1
+
+#### Scenario: Everything is reviewed
+- **WHEN** all three changes are reviewed and change 1 is selected
+- **THEN** Next selects change 2
+
 ### Requirement: Merge Result State Is Visible
-Merge tabs SHALL show file path, selected conflict index, total conflict count, remaining unresolved conflict count, and remaining conflicted file count when known, as "Conflict N of M · K unresolved · F files". An invalid result SHALL say that conflict markers remain. A stale result SHALL show a banner naming its cause: when the Git index's conflict state changed, "Git's conflict state for this file changed" with Reload; when the result file changed on disk after the merge opened, "The merge result changed on disk after this merge opened" with Reload and Keep mine. Reload SHALL reopen the resolver from the current index and disk. Keep mine SHALL accept the in-app result as authoritative, so the next save overwrites the file on disk. Both SHALL be `ActionId`s (`merge-reload`, `merge-keep-mine`).
+Merge tabs SHALL show file path, selected conflict index, total conflict count, remaining unresolved conflict count, and remaining conflicted file count when known, as "Conflict N of M · K unresolved · F files". An invalid result SHALL say that conflict markers remain. A stale result SHALL show a banner naming its cause: when the Git index's conflict state changed, "Git's conflict state for this file changed" with Reload; when the result file changed on disk after the merge opened, "The merge result changed on disk after this merge opened" with Reload and Keep my edits. Reload SHALL reopen the resolver from the current index and disk. Keep my edits SHALL accept the in-app result as authoritative, so the next save overwrites the file on disk. Both SHALL be `ActionId`s (`merge-reload`, `merge-keep-my-edits`) and SHALL be drawn as plain text actions.
 
 #### Scenario: Result edited manually
 - **WHEN** the user edits the result pane manually
@@ -24,7 +43,7 @@ Merge tabs SHALL show file path, selected conflict index, total conflict count, 
 
 #### Scenario: Result changed outside microide
 - **WHEN** another program writes the merge result file while the merge tab is open
-- **THEN** the banner shows the on-disk cause with Reload and Keep mine, Keep mine clears the banner, and the next save writes the in-app result
+- **THEN** the banner shows the on-disk cause with Reload and Keep my edits, Keep my edits clears the banner, and the next save writes the in-app result
 
 ### Requirement: Mark Resolved Is Validated
 Before a merge file is marked resolved, MicroIDE SHALL verify that the result is saved, conflict markers are absent unless explicitly overridden, expected result file existence matches the conflict decision, external modifications have not invalidated the open result, the Git index still represents the same conflict generation, and line endings are preserved or intentionally normalized.

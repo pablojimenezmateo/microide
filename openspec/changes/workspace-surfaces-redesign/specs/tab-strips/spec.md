@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Editor tabs mark dirty with a dot
-An editor tab SHALL show the close glyph when it is active or hovered. Otherwise it SHALL show a dirty-dot glyph when the document is unsaved, and nothing when it is saved. A tab label SHALL NOT carry a `*` prefix. The active tab SHALL carry a 2 px accent top edge, and an unfocused group's active tab SHALL use the dim text colour.
+An editor tab whose document is unsaved SHALL show the neutral dirty dot in its close slot, and the close glyph in its place while the tab is hovered. A saved tab SHALL show the close glyph when it is active or hovered, and nothing otherwise. A tab label SHALL NOT carry a `*` prefix. The active tab SHALL carry the accent bar on its top edge, and an unfocused group's active tab SHALL use the dim text colour.
 
 #### Scenario: Typing in a background tab's document does not shift labels
 - **WHEN** a document open in an inactive tab becomes dirty
 - **THEN** the tab label text is unchanged and a dot replaces the empty close slot
+
+#### Scenario: The active tab is unsaved
+- **WHEN** the active tab's document is unsaved and the pointer is elsewhere
+- **THEN** its close slot shows the dirty dot, and hovering the tab turns the dot into the close glyph
 
 ### Requirement: Overflowed tabs are one list
 When a group's tabs do not fit, the strip SHALL scroll to keep the active tab visible and SHALL show one trailing button reading the number of hidden tabs, which opens a list of them. The leading and trailing counters SHALL be removed.
@@ -15,11 +19,15 @@ When a group's tabs do not fit, the strip SHALL scroll to keep the active tab vi
 - **THEN** one button at the end of the strip reads `5` with a chevron, and choosing a row activates that tab
 
 ### Requirement: Terminal tabs are titled by what runs in them
-A terminal tab's title SHALL be, in priority order: the user's explicit name, the title set by the program (OSC 0 or 2), the foreground process name when it is not the shell, and the working folder's basename. Title changes SHALL be coalesced to one per frame. A terminal tab SHALL show only two marks: an accent dot when output arrived while the tab was in the background, and an error-tone prompt glyph with the exit code when the last command failed and shell integration reported it.
+A terminal tab's title SHALL be, in priority order: the user's explicit name, the title set by the program (OSC 0 or 2), and the working folder's basename. Title changes SHALL be coalesced to one per frame. A terminal tab SHALL show only two marks: an accent dot when output arrived while the tab was in the background, and an error-tone prompt glyph with the exit code when the last command failed and shell integration reported it.
 
 #### Scenario: Three shells are distinguishable
-- **WHEN** one terminal holds an idle shell in `taskflow`, a second runs `python3` and a third runs `htop`
-- **THEN** the tabs read `taskflow`, `python3` and `htop`
+- **WHEN** one terminal holds a shell in `taskflow`, a second holds a shell in `docs`, and a third runs `htop`, which sets its title
+- **THEN** the tabs read `taskflow`, `docs` and `htop`
+
+#### Scenario: A program that sets no title
+- **WHEN** a shell in `taskflow` runs a program that never sets a terminal title
+- **THEN** the tab keeps reading `taskflow`, and the host looks up no foreground process to rename it
 
 ### Requirement: Output channels open on request, after a divider
 Output channel tabs SHALL sit after a divider in the panel strip, with a list glyph, and SHALL open only when the user asks (a Details action, Show Output, the palette). Writing to a channel SHALL NOT open or focus its tab.

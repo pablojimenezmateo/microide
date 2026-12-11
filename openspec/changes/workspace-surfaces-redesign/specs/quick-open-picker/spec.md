@@ -5,18 +5,18 @@ The command palette, Go to File, Go to Symbol in Editor, Go to Workspace Symbol 
 
 #### Scenario: Typing a prefix switches mode
 - **WHEN** Go to File is open and the user types `>`
-- **THEN** the picker shows commands, the mode chip reads `Commands`, and the query text after the prefix filters the command list
+- **THEN** the picker shows commands, and the query text after the prefix filters the command list
 
 #### Scenario: Backspace leaves a mode
 - **WHEN** the picker is in symbol mode with the query `@` and the user presses Backspace
 - **THEN** the picker returns to file mode with an empty query
 
 ### Requirement: The picker header is one row
-The picker SHALL show a single header row containing the mode chip, the query input and the result count. It SHALL NOT show a title row or a key-hint row. The key hints SHALL be the input placeholder when the query is empty, and SHALL also be the tooltip of the mode chip. The file finder SHALL NOT print a `>` before the query.
+The picker SHALL show a single header row containing the query input and the result count. It SHALL NOT show a title row, a key-hint row or a mode chip: the prefix character shows the mode, and the placeholder of an empty query SHALL name the mode and its key hints. The file finder SHALL NOT print a `>` before the query.
 
 #### Scenario: Palette header
 - **WHEN** the command palette opens
-- **THEN** exactly one row sits above the results, reading the `Commands` chip, the empty input with its placeholder, and the command count
+- **THEN** exactly one row sits above the results, holding the input with `>` and a placeholder that names the command mode, and the command count
 
 ### Requirement: The picker anchors to the window and fits its rows
 The picker SHALL anchor below the menu bar, centred in the window content rect, independent of the editor area and of the bottom panel. Its width SHALL be `clamp(560, 0.5 × window width, 760)` layout units, and its height SHALL fit its rows up to 12, scrolling beyond that.

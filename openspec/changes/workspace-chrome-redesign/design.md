@@ -7,7 +7,11 @@ The design was settled with the user on 2026-12-10. Every board referenced below
 - Merge header: "Merge header".
 - Separators: "Text separators".
 
-The canvas is a visual reference. These specs are the contract.
+- Design system: "Design system" (D12).
+
+The canvas is a visual reference. These specs are the contract. A review with the user on 2026-12-11 settled the points where the boards disagree with each other or with the app's minimalism; D12 records them, and they override the boards:
+- A board that shows a bordered text button, a mark typed as a character (`◆ ✓ × ↑ ⌄`), `ns / fn / var` kinds, "1/1" or "Keep mine" is superseded on that detail.
+- The folded dock shows no CPU figure (D3).
 
 Current state:
 - **Sidebar views.** `SidebarMode` has 11 values and the mode row has `kSidebarModeRowTabs = 4` (Agents, Project, Search, Git) plus a ⋯ menu. Contextual views (Host, Changed on Host, Conflicts) appear on their own.
@@ -33,6 +37,7 @@ Constraints:
 - One toolbar mechanism keyed by `ActionId`, with overflow you can test without SDL.
 - Merge stale state you can act on, and merge navigation that skips resolved conflicts.
 - Separators with one meaning each, enforced by lint.
+- One look across the app: one set of sizes, one meaning per mark, two text action styles, all enforced by rules that ratchet.
 
 **Non-Goals:**
 - No settings overlay redesign, command palette or Go to File changes, Git menu pruning, terminal tab titles or welcome buttons. These are audited on the canvas and are separate changes.
@@ -74,7 +79,7 @@ A `LiveDockService` owns the per-project folded/expanded state and the dock's vi
 
 **When the dock exists.** It is present only when at least one program status record exists in any open project, or the current project's host is connected. Otherwise its height is 0 and it commits no units.
 
-**Folded.** One line: "N need you", or "N working" when nothing needs the user, plus the host's name and connection state. The canvas mock shows a CPU figure folded; that is corrected here. A folded line never shows meters, because meters need an activity subscription, and `remote-host-activity` requires no requests while nothing shows them.
+**Folded.** One line of `kHeaderHeight`: "N need you" beside the accent dot, or "N working" when nothing needs the user, plus the host's name and connection state. The canvas mock shows a CPU figure folded; that is corrected here. A folded line never shows meters, because meters need an activity subscription, and `remote-host-activity` requires no requests while nothing shows them.
 
 **Expanded:**
 - The Agents roster: the existing row model, sort and wrapping, and its activation behaviour.
@@ -138,6 +143,14 @@ Collapse state persists per project. Sizes come from collapse state only, with n
 
 Storage is a fixed-capacity `util::InlineVector`, so no allocation. It runs only when the surface's layout inputs change.
 
+**How each kind is drawn** (D12):
+- Primary: filled, at most one per surface.
+- Text: a plain text action, no border.
+- Toggle: text or glyph, with a neutral filled background when on.
+- Glyph: a `kGlyphButtonWidth` × `kGlyphButtonHeight` button.
+
+A pick-one control (User | Project in the next change) marks its chosen segment with the accent bar instead.
+
 **Tooltips:**
 - The text is the command label from `WorkspaceCommandRegistry` plus the bound chord from the keybinding registry, joined with `JoinHintSegments`, so tooltips match menus.
 - They use the existing hover tooltip surface.
@@ -145,22 +158,28 @@ Storage is a fixed-capacity `util::InlineVector`, so no allocation. It runs only
 
 **Migration order:** the merge header first (removes label-string hit-testing), then the review header, the Source Control header and the Files header.
 
-**Hunk actions** (mark reviewed, comment) move into a 48 px gutter strip shown on the hovered or caret hunk. They no longer paint over code.
+**Hunk actions** (mark reviewed, comment) are two glyph buttons drawn over the line-number gutter of the hunk's first row while that hunk is hovered or holds the caret. That row's line numbers are not drawn while the glyphs show. No column is reserved, so code never shifts and never loses width, and nothing paints over code.
+- **Alternative rejected:** a reserved 48 px strip beside the gutter. It costs code width in every review for two buttons that show on one row at a time.
 
 A new lint, `CheckHeaderActionsUseToolbarLayout`, forbids hand-placed header buttons in the migrated surfaces. It uses `RequireRuleTarget` and fixtures both ways.
 
 ### D9 Merge navigation and the stale banner
-**Navigation.** `MoveMergeSelection(±1)` moves to the previous or next unresolved conflict while `remaining > 0`, wrapping. With none left, it walks every conflict. "Jump to next unresolved" remains an `ActionId` (Alt+] keeps working) but loses its header button.
+**Navigation.** One rule for merge and review: Next and Previous go to the nearest item that still needs the user, wrapping, while any remain; once none remain they walk every item. An item already handled is revisited by clicking it.
+- Merge: `MoveMergeSelection(±1)` moves among unresolved conflicts while `remaining > 0`. "Jump to next unresolved" remains an `ActionId` (Alt+] keeps working) but loses its header button.
+- Review: `MoveCompareSelection(±1)` moves among unreviewed changes while any remain.
+- **Alternative rejected:** merge skips and review walks everything. The two headers look the same, so their arrows must behave the same.
 
 **The banner.** It is shown only in the Stale state, one per cause:
 - **`index_stale`:** "Git's conflict state for this file changed." with **Reload**, which reopens the resolver from the index (the existing open path for that file).
 - **`external_result_stale`:** "The merge result changed on disk after this merge opened." with:
   - **Reload:** discard the in-app result and load the disk file into the result, re-scanning conflicts;
-  - **Keep mine:** clear `external_result_stale` and re-baseline `disk_result_tick` and `persisted_output_baseline` to the current disk contents, so the next save overwrites.
+  - **Keep my edits:** clear `external_result_stale` and re-baseline `disk_result_tick` and `persisted_output_baseline` to the current disk contents, so the next save overwrites.
 
-The banner paints through the existing editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`) as a new `MergeStale` kind, not through a merge-specific paint. `workspace-surfaces-redesign` D8 builds on that strip.
+The label is "Keep my edits", not "Keep mine": in a merge, "mine" reads as the Local side, and "my edits" can only mean the buffer. The file external-change banner takes the same label in `workspace-surfaces-redesign`.
 
-New `ActionId`s: `merge-reload` and `merge-keep-mine`. The validation messages that said "refresh the resolver" name the banner's action instead.
+The banner paints through the existing editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`) as a new `MergeStale` kind, not through a merge-specific paint. Its actions are plain text actions; a banner never holds a filled button (D12). `workspace-surfaces-redesign` D8 builds on that strip.
+
+New `ActionId`s: `merge-reload` and `merge-keep-my-edits`. The validation messages that said "refresh the resolver" name the banner's action instead.
 
 **Status line:** "Conflict 1 of 1 · 1 unresolved · 1 file". The result state word appears only for invalid ("conflict markers remain"). Dirty shows on the tab like any editor, and stale shows as the banner.
 
@@ -179,22 +198,61 @@ New primitives go in `WorkspaceShellRenderPrimitives.h`, in the existing style: 
 - **New:** outline, problems, settings, watch (eye), breakpoint (octagon), collapse, discard, comment, sync, up/down chevrons.
 - **Reused:** folder, search, branch, check, prompt, ellipsis, plus and the debug step glyphs.
 
-### D12 Size tokens start here
-This change creates `src/workspace/UiMetrics.h`, the one home for UI sizes. Its constants are in layout units and scaled like everything else:
+### D12 The design system
+The screenshot pass showed one root cause behind most findings: each surface chose its own sizes and drew its own controls. This decision was first split across two changes (tokens here, lints and catalog in `workspace-surfaces-redesign`). The 2026-12-11 review moved all of it here, before phase 5, because the split had already let drift in: the rail, dock and Changes header landed with their own constants (`LiveDockService::kFoldedHeight = 30`, `SidebarRailPaint`'s `kGlyphSize` and `kPluginTileSize`, `GitSidebarHeaderLayout`'s `kInset = 10`) although they were meant to read only tokens.
 
-| token | value |
-| --- | --- |
-| `kRowHeight` | 20 |
-| `kHeaderHeight` | 28 |
-| `kControlHeight` | 22 |
-| `kGlyphButton` | 24 × 22 |
-| `kBannerHeight` | 30 |
-| `kRailWidth` | 40 |
-| `kRailItemHeight` | 38 |
-| `kGapXs` / `kGapS` / `kGapM` / `kGapL` | 2 / 4 / 6 / 10 |
-| `kAccentBar` | 2 |
+**Tokens.** `src/workspace/UiMetrics.h` is the one home for UI sizes, in layout units and scaled like everything else:
 
-The rail, dock, `ToolbarLayout`, debug sections and merge header read only these tokens. The duplicate row heights they replace (`kSidebarModeRowHeight`, `kDebugPaneModeRowHeight`) are deleted. `workspace-surfaces-redesign` completes the system: catalog, lints and gallery (its D0).
+| token | value | used by |
+| --- | --- | --- |
+| `kRowHeight` | 20 | every list row |
+| `kControlHeight` | 22 | inputs, text actions, glyph buttons, the status bar |
+| `kHeaderHeight` | 28 | the menu bar, panel headers, the breadcrumb, the find row, banners, the folded dock line |
+| `kTabStripHeight` | 32 | the editor and project tab strips |
+| `kGlyphButtonWidth` × `kGlyphButtonHeight` | 24 × 22 | glyph buttons |
+| `kRailWidth` / `kRailItemHeight` | 40 / 38 | the rail |
+| `kGapXs` / `kGapS` / `kGapM` / `kGapL` | 2 / 4 / 6 / 10 | every gap, padding and inset |
+| `kAccentBar` | 2 | the selected mark |
+
+`kBannerHeight` is deleted: a banner is a bar.
+
+**Everything snaps now.** The code has seven strip heights today: menu bar 25, sidebar header and breadcrumb 26, bottom panel header 28, find row 24, banner and folded dock line 30, project tabs 32, editor tabs 34. Its spacing constants use 6 (22 times), 8 (21), 12 (15), 10 (13), 4 (7) and 16 (5). All of them move in this change:
+- Each strip takes its token from the table. The status bar stays at 22 and reads `kControlHeight`. The editor column loses 3 px of height in total.
+- Each 8 and 12 becomes 6 or 10, and each 16 becomes 10 or a sum of tokens. `kGapL` is the one content inset: text starts 10 from the left edge of every panel.
+- A size with a single owner that no token names (a meter's height, the scrollbar thickness) stays a named constant in its layout unit and counts against the ratchet.
+- **Alternative rejected:** snapping only heights now and letting spacing follow surface by surface. The user chose one visible change and one media regeneration over a long period with two rhythms on screen.
+- **Alternative rejected:** adding 8 and 12 as tokens. That keeps two near-identical insets (10 and 12) legal.
+
+**Tones.** One helper maps a tone (info, warning, error, accent, muted) to its foreground and background from `render::Theme` roles. Banners, toasts and the status bar use it. Colours were already disciplined (about 50 theme roles, 3 literals left); an `SDL_Color` literal cap holds at today's count.
+
+**Marks are drawn, not typed.** The app has no image icons in chrome and keeps it that way. A mark that is not part of a sentence is a glyph primitive (D11), never a font character: a typed mark depends on the user's `editor.font_family` and never matches the 1 px strokes. Running text may hold letters, digits, `·`, `›`, `→` and `…` only. Known offenders to fix here: the banner's dismiss control is the letter "x" drawn as text (`WorkspaceShellRenderFrame.cpp`) while tabs use `DrawCloseGlyph`; the branch chip types `↑` and `↓`.
+
+**Letters** stand in for a glyph in three ways only:
+- one dim, unboxed letter for a symbol's kind (completion, Outline);
+- a boxed tile for a thing the user named (a project, a plugin view);
+- `Aa`, `ab` and `.*` in find, which show what they match.
+
+**Bar and dot.**
+- The 2 px accent bar means "the selected one" and nothing else: the active rail item, the active tab, the chosen segment of a pick-one control.
+- A neutral dot means unsaved or modified.
+- An accent dot means something wants attention: unseen output, a program that needs the user.
+
+**Two text action styles.** One filled primary per surface, in its header or prompt. Everything else is a plain text action: banners, toasts, empty states, the welcome page, prompts. There are no bordered boxes and no destructive style; a destructive action is a text action ending in "…" that asks first. An on/off toggle shows "on" as a neutral fill. Today's bordered buttons (`ButtonTone::{Neutral, Accent, Destructive}`) ratchet to zero and are then deleted.
+- **Alternative rejected:** keeping a bordered secondary style for banners and dialogs. Bordered text boxes are the habit this redesign set out to remove.
+
+**Positions read "N of M"** everywhere: "Conflict 1 of 3", "Change 2 of 5", "3 of 11". Never "1/3".
+
+**Catalog.** `guidelines/ui-shell.md` documents this vocabulary and each component with its states, tokens and owner (spec `ui-design-system`). `workspace-surfaces-redesign` adds the components it introduces.
+
+**Enforcement.** Four rules, each with fixtures both ways and a `RequireRuleTarget` guard:
+- **Sizes.** Count float declarations in `src/workspace` outside `UiMetrics.h` whose name ends in a size word (Height, Width, Size, Inset, Padding, Gap, Margin, Thickness, Slot) and whose value is a numeric literal. An expression of tokens is free. The cap is the count left after the migration and only goes down. A plain `constexpr float k…` count was rejected: it matches 289 declarations today including `kPi` and ratios, and it misses a `const float` or a name without the `k`.
+- **Colour literals.** The `SDL_Color` literal cap.
+- **Bordered buttons.** The count of call sites that draw one; down to zero, then the style is deleted.
+- **Typed marks.** No mark character (`◆ ◐ ● ○ ◌ ✓ ✕ × ■ ▸ ▾ ⌄ ⌃ ‹ ↑ ↓ ⋯ ⇅`) in a `src/workspace` string literal. Exempt: `control/` protocol text, the operating-system window title, tests and fixtures.
+
+**Gallery.** A test in `microide_tests` renders every catalogued component and every glyph in every state at 1.0, 1.5 and 2.0 under the draw recorder, from fixed fixture data. It fails on a draw outside its element and writes one contact sheet per scale into the lane's log directory (`SDL_SaveBMP` on the `SoftwareCanvas`, as `tests/support/RetainedRedraw.h` does). The user approves the glyph sheet once before any header in phases 5 to 7 replaces a label with a glyph.
+- **Alternative rejected:** a hidden `ui-gallery` command and tab in the product. It needs a README bullet and a man page entry for something meant to be hidden, and the real surfaces are already captured at 2.0 by the `qa-scale` pass in `workspace-surfaces-redesign`.
+- **Alternative rejected:** a retained widget toolkit. The shell's paint model (derived damage units, prepared snapshots) is the right one. What was missing was shared layout helpers and names, not an object tree.
 
 ## Risks / Trade-offs
 
@@ -205,6 +263,9 @@ The rail, dock, `ToolbarLayout`, debug sections and merge header read only these
 - **Pending changes overlap** (`host-view-meters`, `panel-maximize-keeps-chrome`) → archive both first; this change's MODIFIED blocks are written against their text.
 - **Plugin letter tiles can collide** (two plugins starting with "T") → the tooltip carries the full label, and order is user-controlled through view policies. That is acceptable for the expected handful of plugins.
 - **Dock height steals sidebar rows** → cap at 40 %, scroll inside, fold to one line.
+- **Snapping every height and spacing moves every surface at once** → it is its own phase (4A) with nothing else in it: tokens first, then heights, then spacing, each a commit that ends green on `tests` and `qa`. Tests and QA flows that pin pixel geometry are rewritten against tokens, not new literals. `docs/media` is regenerated once, at the end of the phase.
+- **Glyph-only headers depend on glyphs the user can tell apart** → the gallery's contact sheet is approved before phases 5 to 7 switch a label to a glyph. A glyph that fails the review keeps its text label until it is redrawn.
+- **Removing bordered buttons touches surfaces the next change rewrites** → only the surfaces this change owns are converted here. The rest ratchet down as `workspace-surfaces-redesign` reaches them, and the rule stops new ones meanwhile.
 
 ## Migration Plan
 
@@ -213,14 +274,18 @@ Land in phases, each green on `tools/run-checks.sh tests`, with `qa` after any p
 2. Glyph primitives (D11) and `ToolbarLayout` (D8), with unit tests.
 3. Rail and panel (D2, D5, D6).
 4. Live dock and Host list (D3, D4).
-5. Debug pane sections (D7).
-6. Merge header and banner (D9), then the review, Source Control and Files headers (D8).
-7. Separators and lint (D10).
-8. Docs, README and man page, media regeneration, spec archive.
+5. The design system (D12, task phase 4A): tokens and the snap, the tone helper, the four rules, the catalog, the gallery and the glyph sign-off. It lands before any further surface so that phases 5 to 7 are built under the rules.
+6. Debug pane sections (D7).
+7. Merge header and banner (D9), then the review, Source Control and Files headers (D8).
+8. Separators and lint (D10).
+9. Docs, README and man page, media regeneration, spec archive.
 
 Rollback is a revert per phase. No persisted format changes, so older builds read newer state (unknown sidebar ids fall back to their default).
 
 ## Open Questions
 
-- Should Outline and Tests rail items hide when no provider serves the current language or project, or always show with an empty state? The default proposed here is always show, which is simpler and keeps positions stable.
-- Should the rail's badge for Changes count only working-tree changes, or include outgoing commits? Proposed: working-tree plus conflicts; outgoing shows in the section only.
+None. Both earlier questions were settled with the user on 2026-12-11, as implemented:
+- Outline and Tests always show on the rail, with an empty state when nothing serves the file. Rail positions never move.
+- The Changes badge counts working-tree changes plus conflicts. Outgoing commits show in their section only.
+
+Also confirmed then: Compact mode stands as specified (the rail stays, the panel is an overlay, the dock is a rail badge), and Regular mode gets no rail-only state; Ctrl+B is the one fold.

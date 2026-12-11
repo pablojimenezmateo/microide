@@ -19,7 +19,7 @@ MicroIDE SHALL expose a host-owned Settings view reachable from the menu bar (He
 
 ### Requirement: Overlay Lists All Settings With Type-Aware Editors
 
-The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_host)` under its category (built-in categories, then plugins), with a category list showing each category's count of matching rows. A header toggle SHALL select the write scope (User or Project) for the whole view; rows SHALL NOT carry a per-row scope button. Each entry SHALL render its name, a one-line description, and a type-aware editor: toggle for `Bool`, integer stepper for `Int`, numeric stepper for `Float`, dropdown for `Enum`, and single-line text input for `String`. A row whose effective value differs from its default SHALL show an accent bar and a reset glyph. A Modified only filter SHALL list just those rows.
+The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_host)` under its category (built-in categories, then plugins), with a category list showing each category's count of matching rows. A header pick-one control SHALL select the write scope (User or Project) for the whole view, its chosen segment marked with the accent bar; rows SHALL NOT carry a per-row scope button. Each entry SHALL render its name, a one-line description, and a type-aware editor: toggle for `Bool`, integer stepper for `Int`, numeric stepper for `Float`, dropdown for `Enum`, and single-line text input for `String`. A row whose effective value differs from its default SHALL show a neutral dot and a reset glyph, and SHALL NOT show the accent bar. A Modified only filter SHALL list just those rows.
 
 #### Scenario: Built-in setting renders with the right editor
 - **WHEN** a built-in setting of type `Bool` is rendered
@@ -31,7 +31,7 @@ The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_hos
 
 #### Scenario: Reset to default
 - **WHEN** the user activates a modified row's reset glyph
-- **THEN** the view SHALL restore the spec's default value in the selected scope, persist it, and remove the row's accent bar and reset glyph
+- **THEN** the view SHALL restore the spec's default value in the selected scope, persist it, and remove the row's dot and reset glyph
 
 #### Scenario: Modified only
 - **WHEN** the user turns on Modified only

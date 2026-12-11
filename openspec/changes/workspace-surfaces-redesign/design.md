@@ -36,27 +36,24 @@ The constraints are the same as in change 1:
 
 ## Decisions
 
-### D0 The design system
-The pass showed one root cause behind most findings: each surface chose its own sizes and drew its own controls. There are 165 size constants in `src/workspace`, the same 20 px row is declared five times, and there are three button styles. Colours were already disciplined (about 50 `render::Theme` roles, 3 literals left). This change makes sizes and components equally disciplined:
+### D0 The design system is change 1's
+The design system was first split across the two changes. A review with the user on 2026-12-11 moved all of it into change 1 (its D12 and spec `ui-design-system`), so it lands before any more surfaces are built. By the time this change starts, the tokens, the snap of every height and spacing, the tone helper, the four ratcheting rules and the test gallery exist.
 
-- **Tokens.** `UiMetrics.h` is created by change 1 (its D12). Here it gains the popup width (60 columns), picker width bounds and toast width, and every remaining chrome size constant migrates into it. A ratchet rule caps the count of size constants outside it at today's number and only goes down.
-- **Tones.** One helper maps a tone to its foreground, background and border from theme roles. Banners, toasts, the find no-match state and the status bar use it. An `SDL_Color` literal cap holds at today's count.
-- **Catalog.** The components (see spec `ui-design-system`) are documented in `guidelines/ui-shell.md` with their anatomy, states and tokens. The board "Design system" on the canvas is the visual version.
-- **Enforcement.** Lints added here:
-  - the size-constant ratchet;
-  - the colour-literal cap;
-  - banners only through the strip;
-  - empty rows only through `EmptyStateRow`, in sidebar and panel views.
+What that means for every decision below:
+- **Sizes** come from `UiMetrics.h`. This change adds only the tokens its own surfaces need: the popup's maximum width (60 columns), the picker's width bounds and the toast width.
+- **Marks** are glyph primitives, never typed characters. Letters stand in for a glyph in three ways only: a dim unboxed kind letter, a boxed tile for a named thing, and `Aa`, `ab`, `.*` in find.
+- **The accent bar** means selected. **A neutral dot** means unsaved or modified. **An accent dot** means "wants attention".
+- **Text actions** come in two styles: one filled primary per surface, and plain text actions. Nothing is a bordered box. On/off toggles show a neutral fill; a pick-one control shows the accent bar on its chosen segment.
+- **Positions** read "N of M".
+- **Catalog and gallery.** Each component this change introduces (empty-state row, toast, popup frame, picker, field, tab, menu, status segment) gets a catalog entry in `guidelines/ui-shell.md` and fixtures in the test gallery, in the task that introduces it. New glyphs go on the contact sheet and are approved by the user before a surface shows them without a label.
+- **Two rules are added here**, each with fixtures both ways and a `RequireRuleTarget` guard: banners only through the strip, and empty rows only through `EmptyStateRow` in sidebar and panel views.
 
-  Each lint has fixtures both ways and a `RequireRuleTarget` guard.
-- **Gallery.** `ui-gallery` opens a tab that renders every component in every state from fixed fixture data, with no services behind it. It is the place to see a component change, and the `qa` and `qa-scale` lanes capture it. It costs nothing unless it is opened.
-
-Rejected: a retained widget toolkit. The shell's paint model (derived damage units, prepared snapshots) is the right one. What was missing was shared layout helpers and names, not an object tree.
+The canvas boards for this change predate that review. Where a board shows a bordered text button, a typed mark, a mode chip, a `ui-gallery` tab, "Keep mine" or a process-named terminal tab, these decisions hold instead.
 
 ### D1 One picker over the existing overlay modes
-`OverlayMode::{CommandPalette, FileFinder, QuickPick}` keep their data sources, matchers and workers. What they share is a `PickerLayout` (pure: header row, row rects, scroll) and one paint.
+`OverlayMode::{CommandPalette, FileFinder, QuickPick}` keep their data sources, matchers and workers. What they share is a `PickerLayout` (pure: a header row of input and count, row rects, scroll) and one paint.
 
-- The mode chip is derived from the overlay mode and the `QuickPickKind`.
+- There is no mode chip. The prefix character in the input shows the mode, and the empty input's placeholder names it ("Go to file", "Run a command") from the overlay mode and the `QuickPickKind`.
 - The prefix switch is a query rewrite on the existing input: `>` moves to CommandPalette, `@` to QuickPick DocumentSymbol, `#` to WorkspaceSymbol, `:` to go-to-line. Backspace on an empty query returns to files.
 - The box is anchored to the window content rect, below the menu bar, not to the editor area. Width is `clamp(560, 0.5 * window, 760)`, and the height fits up to 12 rows.
 - Match highlight spans are computed for the **visible** rows only, once per query change, into a reused buffer.
@@ -67,7 +64,7 @@ Settings becomes a tab kind in the focused editor group, the same way compare an
 
 - `SettingsOverlayService` is renamed `SettingsViewService`. It keeps the catalog, the filter and the edit logic, and it owns the view's scroll state.
 - `ComputeSettingsOverlaySurfaceRect` is deleted.
-- A User | Project segmented toggle sets the write scope for the whole view. Each row shows the effective value. A row whose value differs from the default gets the 2 px accent bar and a reset glyph.
+- A User | Project pick-one control sets the write scope for the whole view; the chosen segment carries the accent bar. Each row shows the effective value. A row whose value differs from the default gets a neutral dot and a reset glyph. It does not get the accent bar, which means selected.
 - The filter matches id, label and description, as today. Categories show the count of matching rows. "Modified only" is a filter flag.
 - The row view model is built on open and on input, never per frame. The existing allocation-bounded requirement carries over unchanged.
 - Rejected: a larger overlay. A modal cannot stay open while you try a value in the editor behind it.
@@ -76,8 +73,8 @@ Settings becomes a tab kind in the focused editor group, the same way compare an
 `LayoutHelpAboutOverlay` splits in two:
 
 - The **Keyboard Shortcuts** tab has one row per binding (command label, chord, when-context), built from the key registry and the command registry. A view's single-key bindings (Changes, Search) become rows with the view named in When.
-- **Record keys** captures the next chord and filters to it. It is the same capture the keybinding editor would need, built once here.
-- **About** is a small centred dialog: version, build date, SDL version, video driver, scale, and a Copy version info button.
+- The filter matches the command label, the chord text ("ctrl+k") and the when-context. A record-keys capture was cut on 2026-12-11: it was justified by a keybinding editor that does not exist.
+- **About** shows on the existing prompt surface, the one confirmations use: version, build date, SDL version, video driver, scale, and a Copy version info text action. No dialog component is added; the catalog lists the surface as "prompt".
 
 ### D4 Editor popup frame
 All popups share one frame: a 1 px border, no title row, a maximum width of 60 columns, anchored below their target and flipped above when there is no room.
@@ -107,6 +104,10 @@ Each menu and context-menu item declares a **context predicate** (does it ever a
 
 A false context hides the item. A false enabled greys it, and `ActionAvailability::DisabledReason` becomes its tooltip, not label text. Separators collapse when a group empties.
 
+**The debugger switch.** While `debug.enabled` is off, every debug item's context is false, so the Debug menu shows exactly one item: Enable Debugger. Nothing else turns the switch on. Start Debugging does not, because a stray F5 would then add the breakpoint gutter, the debug commands and hover-to-inspect for good by writing a user setting behind the user's back.
+
+**Reveal in File Manager** has a false context in a remote project, so it is hidden there.
+
 The menu is built when it opens, so nothing runs per frame. This reverses remote-projects §7.4, which measured greyed reasons into the popup width so the width would not move. With hiding, the width follows the visible items, and the menu is rebuilt only on open, so the jump that rule prevented does not happen while a menu is open.
 
 The palette lists every command regardless of context. A command that cannot run shows its reason as dim detail and refuses with that reason.
@@ -115,7 +116,8 @@ The palette lists every command regardless of context. A command that cannot run
 - `GitOperationService` stops calling `show_output_panel` on failure. The toast carries a `Details` action (the existing `ActionId::ShowOutput` with the channel id as its argument).
 - The same rule applies to every service that auto-revealed an output channel. A sweep finds them through the `show_output_panel` callback name.
 - Info toasts expire after 4 s. Warnings and errors are sticky until dismissed or cleared by key, as today.
-- History: `NotificationService` keeps the last 50 dismissed rows in a ring (`util::InlineVector`-backed, with bounded strings). `Notifications` in the palette shows them as a picker list.
+- A toast's actions are plain text actions; a toast holds no filled button.
+- There is no notification history. It was cut on 2026-12-11: errors already stay until dismissed, and Details opens the raw output.
 
 ### D8 Banners
 `EditorBannerState::Kind` gains two kinds:
@@ -123,7 +125,9 @@ The palette lists every command regardless of context. A command that cannot run
 - `HostDisconnected`: project-scoped, drawn across the editor column above the editor groups. Actions are Reconnect and Copy ssh command.
 - `MergeStale`: tab-scoped, used by change 1's D9 banner, which should paint through this strip rather than its own.
 
-`EditorBannerAction` gains `Reconnect`, `CopySshCommand` and `KeepMine`; the external-change banner's `Keep` label becomes "Keep mine". The banner strip keeps its 30 px height and button layout (`ComputeEditorBannerButtonRects`, up to four buttons), and its paint is a derived unit fingerprinted by kind, path and reason.
+`EditorBannerAction` gains `Reconnect`, `CopySshCommand` and `KeepMyEdits`; the external-change banner's `Keep` label becomes "Keep my edits", the same words as the merge banner.
+
+The strip is a bar (`kHeaderHeight`) holding a sentence and at most three plain text actions (`kMaxEditorBannerButtons` goes from 4 to 3). It never holds a filled or boxed button. The external-change banner drops `Overwrite` and offers Compare, Reload and Keep my edits: Keep my edits re-baselines so the next save overwrites, which is what Overwrite did in one step. The read-only banner keeps Save As… and its own overwrite, which nothing else covers. The paint is a derived unit fingerprinted by kind, path and reason.
 
 A connection failure no longer posts a sticky toast or opens a panel tab, and the welcome page no longer prints the error.
 
@@ -149,7 +153,7 @@ Each view's toolbar items get a state predicate, so Stage All, Discard All and S
 - **Editor tabs:** the close glyph shows on the active and hovered tab. Otherwise a dirty dot (a new `DrawDirtyDotGlyph`) shows on dirty tabs. The label never carries "*". The window title uses "•", as it does now.
 - **Overflow:** one trailing "N ⌄" button opens a list of the hidden tabs, which replaces the leading and trailing counters.
 - **Terminal titles:**
-  - Priority: an explicit rename, then the OSC 0/2 title when the program set one, then the foreground process name when it is not the shell, then the folder basename.
+  - Priority: an explicit rename, then the OSC 0/2 title when the program set one, then the folder basename. Naming a tab after its foreground process was cut on 2026-12-11: local terminals have no such lookup, and adding one means polling `/proc`.
   - Title changes are coalesced to one per frame, and the tab label damages only its own unit.
   - The marks are the accent dot (unseen output on a background tab) and an error-tone prompt glyph with the exit code (failed last command, when shell integration reports it). Today's unexplained "■" is removed.
 - **Output channels** sit after a divider in the panel strip, with the list glyph. They open only on request.
@@ -159,7 +163,7 @@ Each view's toolbar items get a state predicate, so Stage All, Discard All and S
 One `FindWidgetLayout`, built on `ToolbarLayout` from change 1:
 
 - a disclosure chevron for replace;
-- a field with the case, whole-word, regex and in-selection glyph toggles inside its right edge;
+- a field with four on/off toggles inside its right edge: `Aa` (case), `ab` (whole word) and `.*` (regex) as letters, which show what they match, and in selection as a glyph;
 - the count ("3 of 11", or "No results" in the error tone with the field border in the error tone);
 - Previous, Next and Close.
 
@@ -180,10 +184,10 @@ The replace row adds a field plus Replace and Replace all glyph buttons. Termina
   - The title is centred and has no dirty marker.
   - Status bar drop order: language, indent/encoding/line ending, host state text (the glyph stays). Branch, problems and Ln/Col always stay.
 - **Scale:** glyph primitives take the scale and draw strokes of `max(1, round(scale))` device pixels, snapped by `SnapToDevicePixels`. Dots scale with them. Separators and borders stay one device pixel.
-- **Verification:** every board of both changes gets a `qa-scale` capture at 2.0 with the redraw verifier on.
+- **Verification:** the `qa-scale` lane keeps its suite and monkey at 1.25 and 1.75, where rounding bugs show, and gains one pass at 2.0 that captures only the surfaces of both changes, with the redraw verifier on. The test gallery (change 1) covers every component and glyph at 1.0, 1.5 and 2.0.
 
 ### D15 Glyphs
-New primitives in `WorkspaceShellRenderPrimitives.h`, in the change-1 style: bolt (code action), error (filled square), warn (triangle, shared with problems), dirty dot, host, chevrons left/right, case, whole word, regex, in selection, replace, replace all, keyboard, reset (shared with discard).
+New primitives in `WorkspaceShellRenderPrimitives.h`, in the change-1 style: bolt (code action), error (filled square), warn (triangle, shared with problems), dirty dot, host, chevrons left/right, in selection, replace, replace all, keyboard, reset (shared with discard). Case, whole word and regex are not glyphs; they stay the letters `Aa`, `ab` and `.*`. Each new glyph goes on the gallery's contact sheet for the user's approval.
 
 ## Risks / Trade-offs
 
@@ -197,7 +201,7 @@ New primitives in `WorkspaceShellRenderPrimitives.h`, in the change-1 style: bol
 ## Migration Plan
 
 1. Archive `workspace-chrome-redesign` after it lands (it in turn archives its prerequisites).
-2. Design system: tokens, tone helper, glyphs, `EmptyStateRow`, the gallery and the lints (pure, no user-visible change except the hidden gallery).
+2. Primitives: glyphs and their sign-off, the scale rule, `EmptyStateRow` and its rule (pure, no user-visible change).
 3. Status bar defaults, then notifications once, then banners: the cheap, high-visibility fixes.
 4. Editor popups and empty answers.
 5. Picker.
@@ -212,4 +216,3 @@ Each step is independently shippable and ends green on `tests`, `qa`, `qa-scale`
 ## Open Questions
 
 - Should the file finder search hidden and ignored files on a second prefix (for example `!`)? The current proposal keeps today's index scope.
-- Should notification history persist across restarts? The proposal keeps it in memory only.

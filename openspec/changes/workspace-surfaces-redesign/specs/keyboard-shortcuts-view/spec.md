@@ -7,16 +7,16 @@
 - **WHEN** the user filters the tab for `stage`
 - **THEN** one row reads `Git: Stage File` with the key `s` and the context `Changes view focused`, rather than a sentence that lists every Changes key
 
-### Requirement: Shortcuts can be filtered by pressing them
-The tab SHALL offer a Record keys toggle. While it is on, the next chord the user presses SHALL become the filter and SHALL NOT run its command.
+### Requirement: Shortcuts can be filtered by chord text
+The filter SHALL match a chord written as text, so the user can find what a chord does without a key-capture mode. The tab SHALL NOT have a record-keys toggle.
 
 #### Scenario: Finding what a chord does
-- **WHEN** Record keys is on and the user presses Ctrl+K
+- **WHEN** the user types `ctrl+k` in the filter
 - **THEN** the tab lists the bindings that start with Ctrl+K and no command runs
 
-### Requirement: About is a small dialog
-`about` SHALL open a small dialog that shows the version, build date, SDL version, video driver and UI scale, with a Copy version info button and a Close button. It SHALL NOT share a surface with the shortcuts list. The Help menu SHALL list Keyboard Shortcuts and About as separate items.
+### Requirement: About uses the prompt surface
+`about` SHALL show the version, build date, SDL version, video driver and UI scale on the existing prompt surface, with a Copy version info text action. It SHALL NOT add a dialog component and SHALL NOT share a surface with the shortcuts list. The Help menu SHALL list Keyboard Shortcuts and About as separate items.
 
 #### Scenario: Copying version info
-- **WHEN** the user presses Copy version info
+- **WHEN** the user activates Copy version info
 - **THEN** the clipboard holds the version, build date, SDL version, video driver and scale as one line each

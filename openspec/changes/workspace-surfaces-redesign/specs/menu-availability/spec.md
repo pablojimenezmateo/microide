@@ -15,12 +15,16 @@ Every menu-bar and context-menu item SHALL declare a context predicate (whether 
 - **WHEN** the pointer rests on a greyed Save All with nothing unsaved
 - **THEN** the tooltip says why it cannot run, and the label reads only `Save All`
 
-### Requirement: The Debug menu follows the session
-The Debug menu SHALL NOT contain an Enable Debugger item. Start Debugging SHALL enable the debugger when it is disabled. With no session, the menu SHALL list Start Debugging, Select Launch Configuration…, Toggle Breakpoint, New Function Breakpoint… and Show Debug Pane. With a session, the menu SHALL list the step commands in the order of the debug pane toolbar.
+### Requirement: The Debug menu follows the switch and the session
+While `debug.enabled` is false, the Debug menu SHALL show exactly one item, Enable Debugger, and no other command SHALL turn the switch on. With the debugger enabled and no session, the menu SHALL list Start Debugging, Select Launch Configuration…, Toggle Breakpoint, New Function Breakpoint… and Show Debug Pane. With a session, the menu SHALL list the step commands in the order of the debug pane toolbar.
 
-#### Scenario: Starting with the debugger disabled
-- **WHEN** `debug.enabled` is false and the user chooses Start Debugging
-- **THEN** the debugger is enabled and the session starts, with no prior toggle
+#### Scenario: The debugger is switched off
+- **WHEN** `debug.enabled` is false and the Debug menu opens
+- **THEN** it shows Enable Debugger and nothing else
+
+#### Scenario: Start Debugging does not flip the switch
+- **WHEN** `debug.enabled` is false and the user runs Start Debugging from the palette
+- **THEN** it refuses with its reason and `debug.enabled` stays false
 
 ### Requirement: The palette keeps every command
 The command palette SHALL list every command regardless of context. A command that cannot run SHALL show its reason as dim detail and SHALL refuse with that reason when chosen.
@@ -38,7 +42,7 @@ A context menu SHALL list first the actions that apply to the thing under the po
 
 #### Scenario: Tree folder menu
 - **WHEN** the context menu opens on a folder in Files
-- **THEN** it offers New File…, New Folder…, Find in Folder…, Open Terminal Here, Rename…, Delete…, Copy Path, Copy Relative Path and Reveal in File Manager
+- **THEN** it offers New File…, New Folder…, Find in Folder…, Open Terminal Here, Rename…, Delete…, Copy Path, Copy Relative Path and, in a local project only, Reveal in File Manager
 
 #### Scenario: Tab menu
 - **WHEN** the context menu opens on a tab
