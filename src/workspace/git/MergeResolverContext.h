@@ -25,7 +25,6 @@ struct MergeResolverStatus {
   std::size_t remaining_conflicts = 0;
   std::size_t remaining_files = 0;
   MergeResultState result_state = MergeResultState::Saved;
-  std::string_view result_state_label;
   std::string_view progress_label;
 };
 

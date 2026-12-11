@@ -5,6 +5,7 @@
 #include "compare/MergeModel.h"
 #include "util/GitConflictMarkers.h"
 #include "util/TextFileIO.h"
+#include "workspace/git/MergeResolverContext.h"
 #include "workspace/git/MergeResultValidation.h"
 #include "workspace/coordinators/WorkspaceCompareInteractionCoordinator.h"
 
@@ -671,7 +672,46 @@ void TestMergeResultStateFollowsTheResultsContent() {
   Expect(state() == MergeResultState::Stale, "a stale index outranks the rest");
 }
 
+void TestMergeStatusNamesTheConflictTheUnresolvedCountAndTheFiles() {
+  const std::string conflicted = "one\n<<<<<<< ours\nmine\n=======\ntheirs\n>>>>>>> in\ntwo\n";
+  MergeTabState merge_tab;
+  merge_tab.file_conflict.text_hunks_available = true;
+  merge_tab.result_viewport.LoadContent("one\ntwo\n", {}, merge_tab.result_line_ending);
+  std::string buffer;
+  const auto status = [&](std::size_t remaining_files) {
+    return std::string(
+        microide::workspace::BuildMergeResolverStatus(buffer, merge_tab, remaining_files).progress_label);
+  };
+  Expect(status(1) == "No merge conflicts", "a merge with no conflict says so, not '" + status(1) + "'");
+
+  merge_tab.conflicts.resize(1);
+  Expect(status(1) == "Conflict 1 of 1 \u00b7 1 unresolved \u00b7 1 file",
+         "one conflict in one file reads as the spec says, not '" + status(1) + "'");
+
+  merge_tab.conflicts.resize(3);
+  merge_tab.conflicts[1].resolved = true;
+  merge_tab.selected_hunk = 2;
+  Expect(status(4) == "Conflict 3 of 3 \u00b7 2 unresolved \u00b7 4 files",
+         "the counts follow the selection and the resolved conflicts, not '" + status(4) + "'");
+  Expect(status(0) == "Conflict 3 of 3 \u00b7 2 unresolved",
+         "an unknown file count is left out, not '" + status(0) + "'");
+
+  merge_tab.result_viewport.SetDirty(true);
+  Expect(status(0) == "Conflict 3 of 3 \u00b7 2 unresolved", "a dirty result adds no word, not '" + status(0) + "'");
+
+  merge_tab.result_viewport.LoadContent(conflicted, {}, merge_tab.result_line_ending);
+  merge_tab.result_viewport.SetDirty(false);
+  Expect(status(0) == "Conflict 3 of 3 \u00b7 2 unresolved \u00b7 conflict markers remain",
+         "an invalid result says that conflict markers remain, not '" + status(0) + "'");
+
+  merge_tab.index_stale = true;
+  Expect(status(0) == "Conflict 3 of 3 \u00b7 2 unresolved \u00b7 stale",
+         "a stale result says so, not '" + status(0) + "'");
+}
+
 void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "MergeConflict/StatusNamesTheConflictTheUnresolvedCountAndTheFiles",
+          TestMergeStatusNamesTheConflictTheUnresolvedCountAndTheFiles);
   AddTest(tests, "MergeConflict/IdenticalRewriteDoesNotBlockMarkResolved",
           TestIdenticalRewriteDoesNotBlockMarkResolved);
   AddTest(tests, "MergeConflict/RealExternalEditStillBlocksMarkResolved",

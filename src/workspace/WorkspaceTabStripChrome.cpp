@@ -123,12 +123,12 @@ WorkspaceTabStripChrome::RefreshProjectStripSources() const {
     std::string secondary_title;
     std::optional<editor::WelcomeStageState> remote_state;
     if (const project::ProjectId::Remote* remote = id.remote(); remote != nullptr) {
-      secondary_title = std::string(kHintSeparator) + remote->host;
+      secondary_title = std::string(kFactSeparator) + remote->host;
       remote_state = project != nullptr ? editor::WorstRemoteStage(project->remote_status)
                                         : editor::WelcomeStageState::Active;
     }
     if (project != nullptr && project->root_missing) {
-      secondary_title = std::string(kHintSeparator) + "folder missing";
+      secondary_title = std::string(kFactSeparator) + "folder missing";
     }
     sources.display_titles.push_back(operations_.project_tab_display_title(i));
     sources.tooltip_labels.push_back(operations_.project_tab_tooltip_label(i));

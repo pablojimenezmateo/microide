@@ -325,12 +325,12 @@ RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& r
 
   const std::filesystem::path shared = repo_root / "src/workspace/WorkspaceUiText.h";
   const std::string shared_text = ReadRuleTarget(result, shared);
-  if (shared_text.find("kHintSeparator") == std::string::npos ||
+  if (shared_text.find("kFactSeparator") == std::string::npos ||
       shared_text.find("void AppendHintSegment(") == std::string::npos) {
     result.violations.push_back(Violation{
         .path = shared,
         .line = 1,
-        .message = "rule target moved — WorkspaceUiText.h no longer defines kHintSeparator and "
+        .message = "rule target moved — WorkspaceUiText.h no longer defines kFactSeparator and "
                    "AppendHintSegment; re-anchor CheckHintSegmentsUseTheSharedSeparator",
     });
     return result;
@@ -345,7 +345,7 @@ RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& r
             .path = path,
             .line = LineNumberAt(text, literal_start),
             .message = "this literal joins fields on \"  |  \" inline — a composed "
-                       "key-hint line uses kHintSeparator (\" · \"); write the separator "
+                       "key-hint line uses kFactSeparator (\" · \"); write the separator "
                        "as a bare literal if these really are unrelated fields",
         });
       }

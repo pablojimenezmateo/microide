@@ -4,6 +4,7 @@
 #include "util/StringUtil.h"
 #include "project/GitRepositoryState.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/WorkspaceUiText.h"
 
 #include <optional>
 
@@ -55,6 +56,13 @@ std::string PaneLabel(std::string_view role, std::string_view ref_context) {
   return std::string(role) + " (" + std::string(ref_context) + ")";
 }
 
+std::string_view ResultStateNote(MergeResultState state, const compare::MergeFileConflictMetadata& metadata) {
+  if (state == MergeResultState::Invalid && metadata.text_hunks_available) {
+    return "conflict markers remain";
+  }
+  return state == MergeResultState::Stale ? std::string_view("stale") : std::string_view();
+}
+
 }
 
 MergeResolverLabels BuildMergeResolverLabels(const std::filesystem::path& project_root,
@@ -84,24 +92,6 @@ MergeResolverStatus BuildMergeResolverStatus(std::string& label_buffer,
   status.remaining_files = remaining_conflicted_files;
   status.result_state = ComputeMergeResultState(merge_tab, merge_tab.file_conflict);
 
-  switch (status.result_state) {
-    case MergeResultState::Dirty:
-      status.result_state_label = "dirty";
-      break;
-    case MergeResultState::Saved:
-      status.result_state_label = "saved";
-      break;
-    case MergeResultState::Invalid:
-      status.result_state_label = "invalid";
-      break;
-    case MergeResultState::Resolved:
-      status.result_state_label = "resolved";
-      break;
-    case MergeResultState::Stale:
-      status.result_state_label = "stale";
-      break;
-  }
-
   std::string& label = label_buffer;
   label.clear();
   if (status.total_conflicts == 0) {
@@ -110,16 +100,17 @@ MergeResolverStatus BuildMergeResolverStatus(std::string& label_buffer,
   }
   label += "Conflict ";
   util::AppendUnsigned(label, status.selected_conflict_index);
-  label += '/';
+  label += " of ";
   util::AppendUnsigned(label, status.total_conflicts);
-  label += " | remaining ";
+  label += kFactSeparator;
   util::AppendUnsigned(label, status.remaining_conflicts);
+  label += " unresolved";
   if (remaining_conflicted_files > 0) {
-    label += " | files ";
+    label += kFactSeparator;
     util::AppendUnsigned(label, remaining_conflicted_files);
+    label += remaining_conflicted_files == 1 ? " file" : " files";
   }
-  label += " | ";
-  label += status.result_state_label;
+  AppendHintSegment(label, ResultStateNote(status.result_state, merge_tab.file_conflict));
   status.progress_label = label;
   return status;
 }

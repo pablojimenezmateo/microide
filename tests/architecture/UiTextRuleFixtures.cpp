@@ -199,7 +199,7 @@ void RunHintSeparatorRuleFixtures() {
   std::filesystem::create_directories(root / "src/workspace/git");
 
   WriteFile(root / "src/workspace/WorkspaceUiText.h",
-            "inline constexpr std::string_view kHintSeparator = \" \\u00b7 \";\n"
+            "inline constexpr std::string_view kFactSeparator = \" \\u00b7 \";\n"
             "void AppendHintSegment(std::string& line, std::string_view s);\n");
 
   const std::filesystem::path probe = root / "src/workspace/git/GitSidebarCommandCenter.cpp";

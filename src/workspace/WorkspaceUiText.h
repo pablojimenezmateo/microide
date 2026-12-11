@@ -45,14 +45,16 @@ inline std::string HomeAbbreviatedPath(const std::filesystem::path& path, std::s
   return "~" + text.substr(home.size());
 }
 
-inline constexpr std::string_view kHintSeparator = " · ";
+inline constexpr std::string_view kFactSeparator = " · ";
+inline constexpr std::string_view kHierarchySeparator = " › ";
+inline constexpr std::string_view kDirectionArrow = " → ";
 
 inline void AppendHintSegment(std::string& line, std::string_view segment) {
   if (segment.empty()) {
     return;
   }
   if (!line.empty()) {
-    line += kHintSeparator;
+    line += kFactSeparator;
   }
   line.append(segment.data(), segment.size());
 }

@@ -196,7 +196,7 @@ Hints are per-surface, not copied: Help/About is read-only, so it says
 
 ### Key hints join through the shared separator
 `AppendHintSegment` / `JoinHintSegments` in `workspace/WorkspaceUiText.h`, separator
-`kHintSeparator` (`" · "`). Do not re-declare `AppendHintSegment` in a TU — two files
+`kFactSeparator` (`" · "`). Do not re-declare `AppendHintSegment` in a TU — two files
 independently grew byte-identical private copies joining on `"  |  "`, which is how
 the git sidebar and the compare review header ended up spelled differently from every
 other hint in the app.
