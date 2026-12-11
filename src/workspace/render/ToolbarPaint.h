@@ -1,0 +1,43 @@
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string_view>
+
+#include "render/TextRenderer.h"
+#include "render/Theme.h"
+#include "util/InlineVector.h"
+#include "workspace/ToolbarLayout.h"
+
+namespace microide::workspace {
+
+struct ToolbarButtonPaint {
+  SDL_FRect rect{};
+  ToolbarGlyph glyph = ToolbarGlyph::None;
+  ToolbarItemKind kind = ToolbarItemKind::Glyph;
+  std::string_view label;
+  bool enabled = true;
+  bool hovered = false;
+  bool active = false;
+};
+
+inline constexpr std::size_t kMaxToolbarButtons = kMaxToolbarItems + 1;
+
+void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons>& paint,
+                         const ToolbarLayout& layout,
+                         std::span<const ToolbarItem> items,
+                         const std::function<bool(const SDL_FRect&)>& pointer_over,
+                         bool overflow_menu_open);
+
+std::uint64_t ToolbarButtonFingerprint(const ToolbarButtonPaint& button, std::uint64_t style);
+
+void PaintToolbarButton(SDL_Renderer* renderer,
+                        const ToolbarButtonPaint& button,
+                        const render::Theme& theme,
+                        const render::TextRenderer& text_renderer);
+
+}

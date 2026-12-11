@@ -3002,7 +3002,7 @@ void TestWorkspaceShellTreeCollapseButtonCollapsesAllOpenDirectories() {
 
   Expect(tree_contains_path(source),
          "opening a nested file should expand its ancestors before collapsing all");
-  const SDL_FRect button_rect = WorkspaceShellTestAccess::TreeSidebarCollapseButtonRect(shell);
+  const SDL_FRect button_rect = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::TreeCollapseAll);
   Expect(SendMouseDown(
              shell, button_rect.x + button_rect.w * 0.5f, button_rect.y + button_rect.h * 0.5f,
              SDL_BUTTON_LEFT),
@@ -3013,7 +3013,7 @@ void TestWorkspaceShellTreeCollapseButtonCollapsesAllOpenDirectories() {
          "collapsing all should keep selection on the nearest still-visible ancestor");
 }
 
-void TestWorkspaceShellTreeHeaderCompactsBeforeButtonsOverlap() {
+void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path nested_dir = root / "src" / "nested";
@@ -3027,28 +3027,35 @@ void TestWorkspaceShellTreeHeaderCompactsBeforeButtonsOverlap() {
   WorkspaceShellTestAccess::OpenFile(shell, source);
 
   const SDL_FRect sidebar = WorkspaceShellTestAccess::CurrentLayout(shell).sidebar;
-  const SDL_FRect collapse_rect = WorkspaceShellTestAccess::TreeSidebarCollapseButtonRect(shell);
-  const SDL_FRect refresh_rect = WorkspaceShellTestAccess::TreeSidebarRefreshButtonRect(shell);
+  const SDL_FRect collapse = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::TreeCollapseAll);
+  const SDL_FRect more = WorkspaceShellTestAccess::PanelHeaderOverflowRect(shell);
+  const auto on_title_row = [&](const SDL_FRect& rect) {
+    return rect.w > 0.0f && rect.y >= sidebar.y && rect.y + rect.h <= sidebar.y + workspace::kWorkspaceHeaderHeight;
+  };
+  Expect(on_title_row(collapse) && on_title_row(more), "Files puts Collapse and ⋯ on the title row");
+  Expect(collapse.x + collapse.w <= more.x && more.x + more.w <= sidebar.x + sidebar.w,
+         "Collapse sits left of ⋯, inside the panel");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "tree-collapse-all"), "tree-collapse-all runs");
+  Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "tree-collapse-all"),
+         "with every folder collapsed there is nothing left to collapse");
 
-  Expect(collapse_rect.w > 0.0f && refresh_rect.w > 0.0f,
-         "compact tree-header fixture should still expose all header controls");
-  Expect(sidebar.y + workspace::kWorkspaceHeaderHeight <= collapse_rect.y,
-         "project sidebar actions should render on a dedicated row below the panel title");
-  Expect(collapse_rect.x + collapse_rect.w <= refresh_rect.x,
-         "collapse and refresh controls should remain non-overlapping in compact header mode");
-  Expect(std::abs(collapse_rect.y - refresh_rect.y) < 0.1f,
-         "project sidebar action buttons should share the same action-row baseline");
+  Expect(SendMouseDown(shell, more.x + more.w * 0.5f, more.y + more.h * 0.5f, SDL_BUTTON_LEFT), "⋯ is taken");
+  Expect(WorkspaceShellTestAccess::ActiveMenuId(shell) == WorkspaceShell::MenuId::PanelHeaderOverflow &&
+             WorkspaceShellTestAccess::VisiblePopupMenuLabels(shell, WorkspaceShell::MenuId::PanelHeaderOverflow) ==
+                 std::vector<std::string>{"Refresh"},
+         "⋯ opens a menu holding Refresh");
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE), "Escape closes the menu");
 
   WorkspaceShellTestAccess::ShowGitSidebar(shell);
-  const std::array<SDL_FRect, 3> git_action_rects =
-      WorkspaceShellTestAccess::GitSidebarTopActionRects(shell);
-  Expect(std::abs(git_action_rects[0].y - collapse_rect.y) < 0.1f,
-         "project and source-control sidebars should align action rows for cohesion");
-
-  Expect(SendMouseDown(
-             shell, collapse_rect.x + collapse_rect.w * 0.5f, collapse_rect.y + collapse_rect.h * 0.5f,
-             SDL_BUTTON_LEFT),
-         "compact collapse button should remain clickable after header compaction");
+  const SDL_FRect sync = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::GitSync);
+  const SDL_FRect git_more = WorkspaceShellTestAccess::PanelHeaderOverflowRect(shell);
+  Expect(on_title_row(sync) && on_title_row(git_more) && std::abs(git_more.x - more.x) < 0.1f,
+         "Changes puts Sync and ⋯ on the title row, ⋯ where Files has it");
+  Expect(WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::PanelHeaderOverflow) ==
+             std::vector<std::string>{"Refresh", "Fetch", "Pull", "Push"},
+         "Changes' ⋯ holds Refresh, Fetch, Pull and Push");
+  const SDL_FRect stage_all = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell)[0];
+  Expect(stage_all.y >= sidebar.y + workspace::kWorkspaceHeaderHeight, "the panel's own rows start below the title row");
 }
 
 void TestWorkspaceShellTabSizeSettingAppliesImmediately() {
@@ -8706,8 +8713,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTabSwitchSelectsActiveTreePath);
   AddTest(tests, "WorkspaceShell/TreeCollapseButtonCollapsesAllOpenDirectories",
           TestWorkspaceShellTreeCollapseButtonCollapsesAllOpenDirectories);
-  AddTest(tests, "WorkspaceShell/TreeHeaderCompactsBeforeButtonsOverlap",
-          TestWorkspaceShellTreeHeaderCompactsBeforeButtonsOverlap);
+  AddTest(tests, "WorkspaceShell/PanelHeadersHoldTheirActionsOnTheTitleRow",
+          TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow);
   AddTest(tests, "WorkspaceShell/TabSizeSettingAppliesImmediately",
           TestWorkspaceShellTabSizeSettingAppliesImmediately);
   AddTest(tests, "WorkspaceShell/TabSizeSettingStaysVisibleAfterRestart",

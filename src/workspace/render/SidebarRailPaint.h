@@ -7,6 +7,7 @@
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "workspace/PanelHeader.h"
 #include "workspace/SidebarRail.h"
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/PreparedFrameState.h"
@@ -37,7 +38,8 @@ struct SidebarRailInputs {
   SDL_Renderer* renderer = nullptr;
   bool visible = false;
   const SidebarRailLayout* rail = nullptr;
-  SDL_FRect title_rect{};
+  const PanelHeader* header = nullptr;
+  bool header_menu_open = false;
   std::string_view active_view_id;
   RailBadgeCounts badges;
   bool overflow_menu_open = false;

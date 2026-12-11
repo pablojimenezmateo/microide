@@ -38,6 +38,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   (changed files, errors, failed tests; red while a conflict is open), read
   from totals kept as the data changes, never recounted per frame. The panel
   beside it is titled by the view it shows. "Project" now reads Files and "Source Control" reads Changes.
+- **The Files and Changes headers carry their actions on the title row.**
+  Files has a Collapse glyph, and Changes a Sync glyph. Their other
+  commands (Refresh, and Fetch, Pull and Push on Changes) are in a ⋯ menu.
+  Each glyph's tooltip is its command and shortcut. `tree-collapse-all` is
+  a command. The branch button counts the commits ahead and behind.
 - **Files is the default sidebar place.** Agents and Host leave the rail.
   `sidebar-show agents`, `host`, `host-changes` and `conflicts` still work.
   A session saved on one of those views restores on Files.

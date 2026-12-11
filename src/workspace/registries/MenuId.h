@@ -13,6 +13,7 @@ enum class MenuId {
   Git,
   Remote,
   SidebarMode,
+  PanelHeaderOverflow,
   GitOutgoingBase,
   EditorContext,
   EditorTabContext,
@@ -27,7 +28,7 @@ enum class MenuId {
 inline constexpr std::size_t kMenuIdCount = static_cast<std::size_t>(MenuId::ProjectTabContext) + 1;
 
 constexpr bool IsMenuBarTopLevelMenu(MenuId id) {
-  return id != MenuId::SidebarMode && id != MenuId::GitOutgoingBase &&
+  return id != MenuId::SidebarMode && id != MenuId::PanelHeaderOverflow && id != MenuId::GitOutgoingBase &&
          id != MenuId::EditorContext && id != MenuId::EditorTabContext &&
          id != MenuId::TerminalContext && id != MenuId::TerminalTabContext &&
          id != MenuId::ProjectTabContext && id != MenuId::None;

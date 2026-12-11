@@ -200,7 +200,7 @@ void TestUiQueryNamesTheWorkspaceChrome() {
   for (const std::string_view name :
        {"menu:File", "menu:Edit", "menu:Help", "tab:0/alpha.cpp", "tab:0/beta.cpp",
         "sidebar-view:tree", "sidebar-view:search", "row:tree/alpha.cpp", "row:tree/src",
-        "button:sidebar/Collapse", "status:line-column", "divider:sidebar"}) {
+        "button:toolbar/tree-collapse-all", "status:line-column", "divider:sidebar"}) {
     ExpectElement(ui, name);
   }
   const auto beta = Find(ui, "tab:0/beta.cpp");

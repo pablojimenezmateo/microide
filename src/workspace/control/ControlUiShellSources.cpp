@@ -376,7 +376,7 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     } else if (item.kind == RailItemKind::Settings) {
       AddControlUiElement(out, kButton, "sidebar/settings", item.rect);
     } else {
-      AddControlUiElement(out, kSidebarView, item.view_id, item.rect, std::string(item.view_id));
+      AddControlUiElement(out, kSidebarView, item.view_id, item.rect, std::string(item.label));
       out.back().active = item.view_id == state.sidebar.view_id;
     }
   }
@@ -384,10 +384,16 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     return;
   }
   const SidebarMode mode = ActiveSidebarMode();
-  if (mode == SidebarMode::Tree) {
-    AddControlUiElement(out, kButton, "sidebar/Collapse", TreeSidebarCollapseButtonRect(layout.sidebar));
-    out.back().enabled = state.directory_tree.CanCollapseAll();
-    AddControlUiElement(out, kButton, "sidebar/Refresh", TreeSidebarRefreshButtonRect(layout.sidebar));
+  const PanelHeader header = SidebarPanelHeader(layout);
+  for (const PlacedToolbarItem& placed : header.toolbar.placed) {
+    const ToolbarItem& item = header.items[placed.item];
+    const ActionSpec* spec = FindWorkspaceActionSpec(item.action);
+    AddControlUiElement(out, kButton, "toolbar/" + std::string(spec != nullptr ? spec->command_name : item.label),
+                        placed.rect, std::string(item.label));
+    out.back().enabled = item.enabled;
+  }
+  if (header.toolbar.overflow_button.w > 0.0f) {
+    AddControlUiElement(out, kButton, "toolbar/more", header.toolbar.overflow_button);
   }
   ScrollableListLayout list;
   std::size_t count = 0;
@@ -949,10 +955,8 @@ void WorkspaceShell::ControlUiFields(const WorkspaceLayout& layout, ControlUiEle
   AddControlUiElement(out, kButton, "git/discard-all", git_sidebar_header::DiscardAllButtonRect(sidebar),
                       "Discard All");
   out.back().enabled = CanDiscardAllGitSidebarEntries();
-  AddControlUiElement(out, kButton, "git/refresh", git_sidebar_header::RefreshButtonRect(sidebar), "Refresh");
   AddControlUiElement(out, kButton, "git/branch", git_sidebar_header::BranchButtonRect(sidebar),
                       git_vm.branch_button_label);
-  AddControlUiElement(out, kButton, "git/sync", git_sidebar_header::SyncButtonRect(sidebar), git_vm.sync_button_label);
   if (const auto outgoing_base = GitSidebarOutgoingBaseButtonRect(sidebar); outgoing_base.has_value()) {
     AddControlUiElement(out, kButton, "git/outgoing-base", *outgoing_base);
   }

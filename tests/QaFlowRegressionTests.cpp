@@ -5814,9 +5814,9 @@ void TestGitCommitButtonHoverRepaints() {
     std::string sync_label;
     for (const util::JsonValue& entry : ui["elements"].AsArray()) {
       if (entry["name"].AsString() == "button:git/commit") commit_label = entry["label"].AsString();
-      if (entry["name"].AsString() == "button:git/sync") sync_label = entry["label"].AsString();
+      if (entry["name"].AsString() == "button:toolbar/git-sync") sync_label = entry["label"].AsString();
     }
-    Expect(commit_label == "Commit" && sync_label.starts_with("Sync"),
+    Expect(commit_label == "Commit" && sync_label == "Sync",
            "the git buttons should carry their labels, got '" + commit_label + "' and '" + sync_label + "'");
   }
   const auto redraw =

@@ -648,6 +648,7 @@
   void ShowGitSidebar();
   void ShowTestsSidebar();
   SidebarRailLayout SidebarRail(const WorkspaceLayout& layout) const;
+  PanelHeader SidebarPanelHeader(const WorkspaceLayout& layout) const;
   void RefreshProjectFiles();
   void RefreshGitSidebar();
   void ConsumeGitSidebarRefresh();
@@ -699,8 +700,6 @@
                         const editor::EditorViewMetrics& metrics, std::size_t scroll_line,
                         const editor::EditorViewModel& view_model);
   bool RefreshTestsSidebarState();
-  SDL_FRect TreeSidebarCollapseButtonRect(const SDL_FRect& sidebar_rect) const;
-  SDL_FRect TreeSidebarRefreshButtonRect(const SDL_FRect& sidebar_rect) const;
   bool CanOpenGitCommitButton() const;
   std::optional<SDL_FRect> GitSidebarOutgoingBaseButtonRect(const SDL_FRect& sidebar_rect) const;
   std::vector<std::string> GitSidebarSummaryLines() const;
@@ -1250,6 +1249,7 @@
   };
   mutable std::vector<SidebarModeMenuEntry> sidebar_mode_menu_entries_;
   mutable std::vector<MenuItemSpec> sidebar_mode_menu_items_;
+  mutable util::InlineVector<MenuItemSpec, kMaxToolbarItems> panel_header_menu_items_;
   struct DynamicMenuEntryStorage {
     std::string label;
     std::string accelerator;

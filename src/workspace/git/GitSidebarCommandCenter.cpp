@@ -430,18 +430,12 @@ std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry,
   return "Discard changes for " + path_label + "?";
 }
 
-std::string BuildGitSyncButtonTooltip(const GitSidebarState& git_state) {
+std::string BuildGitUpstreamSummary(const GitSidebarState& git_state) {
   if (git_state.upstream_label.empty()) {
     return "No upstream branch \u2014 publish this branch first";
   }
-  std::string tooltip = "Pull then push (";
-  tooltip += std::to_string(git_state.behind);
-  tooltip += " behind, ";
-  tooltip += std::to_string(git_state.ahead);
-  tooltip += " ahead of ";
-  tooltip += git_state.upstream_label;
-  tooltip += ')';
-  return tooltip;
+  return std::to_string(git_state.behind) + " behind, " + std::to_string(git_state.ahead) + " ahead of " +
+         git_state.upstream_label;
 }
 
 GitSidebarViewModel BuildGitSidebarViewModel(
@@ -454,18 +448,11 @@ GitSidebarViewModel BuildGitSidebarViewModel(
   view_model.refreshing = git_state.refreshing;
   view_model.branch_button_label =
       git_state.branch_label.empty() ? std::string("Branch\u2026") : git_state.branch_label;
-  view_model.sync_button_label = "Sync";
-  if (git_state.behind > 0 || git_state.ahead > 0) {
-    view_model.sync_button_label += ' ';
-    if (git_state.behind > 0) {
-      view_model.sync_button_label += std::to_string(git_state.behind) + "\u2193";
-    }
-    if (git_state.ahead > 0) {
-      if (git_state.behind > 0) {
-        view_model.sync_button_label += ' ';
-      }
-      view_model.sync_button_label += std::to_string(git_state.ahead) + "\u2191";
-    }
+  if (git_state.behind > 0) {
+    view_model.branch_button_label += ' ' + std::to_string(git_state.behind) + "\u2193";
+  }
+  if (git_state.ahead > 0) {
+    view_model.branch_button_label += ' ' + std::to_string(git_state.ahead) + "\u2191";
   }
   view_model.stale_banner = BuildGitStaleBanner(git_state.snapshot_stale, git_state.refreshing);
   view_model.error_banner =

@@ -38,28 +38,15 @@ SDL_FRect ActionSlotRect(const SDL_FRect& row_rect,
 }
 
 SDL_FRect StageAllButtonRect(const SDL_FRect& sidebar_rect) {
-  return ActionSlotRect(ActionRowRect(sidebar_rect, 0), 0, 3);
+  return ActionSlotRect(ActionRowRect(sidebar_rect, 0), 0, 2);
 }
 
 SDL_FRect DiscardAllButtonRect(const SDL_FRect& sidebar_rect) {
-  return ActionSlotRect(ActionRowRect(sidebar_rect, 0), 1, 3);
-}
-
-SDL_FRect RefreshButtonRect(const SDL_FRect& sidebar_rect) {
-  return ActionSlotRect(ActionRowRect(sidebar_rect, 0), 2, 3);
+  return ActionSlotRect(ActionRowRect(sidebar_rect, 0), 1, 2);
 }
 
 SDL_FRect BranchButtonRect(const SDL_FRect& sidebar_rect) {
-  const SDL_FRect row = ActionRowRect(sidebar_rect, 1);
-  const SDL_FRect third = ActionSlotRect(row, 0, 3);
-  if (third.w <= 0.0f) {
-    return kEmpty;
-  }
-  return MakeRect(row.x, row.y, third.w * 2.0f + kActionGap, row.h);
-}
-
-SDL_FRect SyncButtonRect(const SDL_FRect& sidebar_rect) {
-  return ActionSlotRect(ActionRowRect(sidebar_rect, 1), 2, 3);
+  return ActionRowRect(sidebar_rect, 1);
 }
 
 SDL_FRect CommitButtonRect(const SDL_FRect& sidebar_rect) {

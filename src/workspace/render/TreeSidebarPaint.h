@@ -22,9 +22,6 @@ struct TreeSidebarInputs {
   std::span<const project::TreeEntry> entries;
   std::size_t selected_index = 0;
   ScrollableListLayout list;
-  SDL_FRect collapse_button{};
-  SDL_FRect refresh_button{};
-  bool can_collapse_all = false;
   const std::vector<std::optional<WorkspaceFileIconRegistry::Icon>>* icons = nullptr;
   bool scrollbar_active = false;
   const render::Theme* theme = nullptr;

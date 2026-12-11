@@ -8,6 +8,7 @@
 #include "workspace/ProjectSearchPanelLayout.h"
 #include "workspace/SidebarRail.h"
 #include "workspace/ToolbarTooltip.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/services/StatusBarService.h"
@@ -91,18 +92,25 @@ TooltipHit StatusBarTooltip(const StatusBarViewModel& status_vm, const render::T
   return found;
 }
 
+TooltipHit PanelHeaderTooltip(const PanelHeader& header,
+                              std::span<const ResolvedKeybinding> bindings,
+                              float x,
+                              float y) {
+  if (header.toolbar.OverflowButtonContains(x, y)) {
+    return Hit("More Actions", header.toolbar.overflow_button);
+  }
+  const std::optional<std::size_t> item = header.toolbar.ItemAt(x, y);
+  if (!item.has_value()) {
+    return {};
+  }
+  return Hit(ToolbarTooltipText(header.items[*item].action, bindings), *header.toolbar.RectOf(*item));
+}
+
 TooltipHit GitSidebarHeaderTooltip(const SDL_FRect& sidebar, const GitSidebarState& git, float x,
                                    float y) {
-  if (const SDL_FRect refresh = git_sidebar_header::RefreshButtonRect(sidebar);
-      Contains(refresh, x, y)) {
-    return Hit(git.refreshing ? "Refreshing repository snapshot" : "Refresh", refresh);
-  }
-  if (const SDL_FRect sync = git_sidebar_header::SyncButtonRect(sidebar); Contains(sync, x, y)) {
-    return TooltipHit{.text = BuildGitSyncButtonTooltip(git), .anchor = sync};
-  }
   if (const SDL_FRect branch = git_sidebar_header::BranchButtonRect(sidebar);
       Contains(branch, x, y)) {
-    return Hit("Checkout branch", branch);
+    return TooltipHit{.text = JoinHintSegments({"Checkout branch", BuildGitUpstreamSummary(git)}), .anchor = branch};
   }
   if (const SDL_FRect stage_all = git_sidebar_header::StageAllButtonRect(sidebar);
       Contains(stage_all, x, y)) {
@@ -231,6 +239,7 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
   if (!found && context_.current_project_state.sidebar.visible &&
       Contains(layout.sidebar, x, y)) {
     const SidebarMode mode = ActiveSidebarMode();
+    found = PanelHeaderTooltip(SidebarPanelHeader(layout), ResolvedKeybindings(), x, y);
     if (!found && mode == SidebarMode::Git) {
       found = GitSidebarHeaderTooltip(layout.sidebar, context_.current_project_state.sidebar.git, x, y);
     }

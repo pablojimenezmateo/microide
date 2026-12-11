@@ -110,13 +110,7 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
               },
           .open_selected_plugin_sidebar_item = [this]() { return OpenSelectedPluginSidebarItem(); },
           .toggle_plugin_sidebar_item = [this]() { return ToggleSelectedPluginSidebarItem(); },
-          .can_collapse_tree =
-              [this]() { return context_.current_project_state.directory_tree.CanCollapseAll(); },
-          .tree_sidebar_collapse_button_rect =
-              [this](const SDL_FRect& rect) { return TreeSidebarCollapseButtonRect(rect); },
-          .collapse_all_tree = [this]() { context_.current_project_state.directory_tree.CollapseAll(); },
-          .tree_sidebar_refresh_button_rect =
-              [this](const SDL_FRect& rect) { return TreeSidebarRefreshButtonRect(rect); },
+          .panel_header = [this](const WorkspaceLayout& layout) { return SidebarPanelHeader(layout); },
           .compute_tree_sidebar_list_layout =
               [this](const SDL_FRect& rect, std::size_t count) {
                 return ComputeTreeSidebarListLayout(rect, count);

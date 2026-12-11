@@ -472,14 +472,6 @@
   static const project::ProjectSearchOptions& ProjectSearchOptions(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.overlay.workflow.project_search.options;
   }
-  static SDL_FRect TreeSidebarCollapseButtonRect(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    return shell.TreeSidebarCollapseButtonRect(layout.sidebar);
-  }
-  static SDL_FRect TreeSidebarRefreshButtonRect(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    return shell.TreeSidebarRefreshButtonRect(layout.sidebar);
-  }
   static std::string StatusBarSegmentText(const WorkspaceShell& shell,
                                           StatusBarSegmentId id) {
     return shell.status_bar_service_.Segment(id).text;

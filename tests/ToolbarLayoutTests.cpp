@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include "workspace/PanelHeader.h"
 #include "workspace/ToolbarLayout.h"
 #include "workspace/ToolbarTooltip.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
@@ -217,9 +218,35 @@ void TestARailTooltipIsTheViewLabelAndTheChordThatOpensIt() {
          "an unbound plugin view shows its label alone");
 }
 
+void TestAPanelHeaderShortensItsTitleToItsToolbar() {
+  using workspace::LayOutPanelHeader;
+  using workspace::SidebarMode;
+  const SDL_FRect sidebar{40.0f, 25.0f, 260.0f, 600.0f};
+  const workspace::PanelHeader files = LayOutPanelHeader(SidebarMode::Tree, sidebar, true);
+  Expect(files.toolbar.placed.size() == 1 && files.toolbar.overflow.size() == 1 &&
+             files.HitTest(files.toolbar.placed[0].rect.x + 1.0f, files.toolbar.placed[0].rect.y + 1.0f) ==
+                 ActionId::TreeCollapseAll,
+         "Files shows Collapse and keeps Refresh in ⋯");
+  Expect(files.title.x == files.row.x && files.title.x + files.title.w < files.toolbar.placed[0].rect.x,
+         "the title ends before the toolbar");
+  const workspace::PanelHeader nothing_to_collapse = LayOutPanelHeader(SidebarMode::Tree, sidebar, false);
+  const SDL_FRect collapse = nothing_to_collapse.toolbar.placed[0].rect;
+  Expect(!nothing_to_collapse.HitTest(collapse.x + 1.0f, collapse.y + 1.0f).has_value() &&
+             !nothing_to_collapse.ControlAt(collapse.x + 1.0f, collapse.y + 1.0f).has_value(),
+         "a disabled Collapse answers no command and no hover");
+  const workspace::PanelHeader changes = LayOutPanelHeader(SidebarMode::Git, sidebar, false);
+  Expect(changes.toolbar.placed.size() == 1 && changes.toolbar.overflow.size() == 4,
+         "Changes shows Sync and keeps Refresh, Fetch, Pull and Push in ⋯");
+  const workspace::PanelHeader outline = LayOutPanelHeader(SidebarMode::Outline, sidebar, false);
+  Expect(outline.items.empty() && outline.title.w == outline.row.w, "a place with no actions keeps the whole row");
+  const workspace::PanelHeader hidden = LayOutPanelHeader(SidebarMode::Tree, SDL_FRect{}, true);
+  Expect(hidden.toolbar.placed.empty() && hidden.toolbar.overflow_button.w == 0.0f, "no panel, no toolbar");
+}
+
 }
 
 void RegisterToolbarLayoutTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "ToolbarLayout/APanelHeaderShortensItsTitleToItsToolbar", TestAPanelHeaderShortensItsTitleToItsToolbar);
   AddTest(tests, "ToolbarLayout/EverythingFitsRightAligned", TestEverythingFitsRightAligned);
   AddTest(tests, "ToolbarLayout/ARailTooltipIsTheViewLabelAndTheChordThatOpensIt",
           TestARailTooltipIsTheViewLabelAndTheChordThatOpensIt);

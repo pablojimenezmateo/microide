@@ -265,6 +265,17 @@ void WorkspaceActionContext::RefreshProjectFiles() {
   services_.sidebar.RefreshProjectFiles();
 }
 
+bool WorkspaceActionContext::CollapseTree() {
+  project::DirectoryTree& tree = state_.directory_tree;
+  if (!tree.CanCollapseAll()) {
+    return false;
+  }
+  tree.CollapseAll();
+  services_.sidebar.RevealSelectedTreeLine();
+  util::InvokeIfSet(operations_.request_frame);
+  return true;
+}
+
 void WorkspaceActionContext::ReloadCleanOpenBuffersFromDisk() {
   operations_.reload_clean_open_buffers_from_disk();
 }

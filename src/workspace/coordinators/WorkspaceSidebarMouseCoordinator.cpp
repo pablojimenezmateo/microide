@@ -50,6 +50,9 @@ bool SidebarMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   }
 
   state_.surface.focus = FocusTarget::Sidebar;
+  if (HandlePanelHeaderButtonDown(event, layout)) {
+    return true;
+  }
   const float local_y = event.button.y - SidebarListTop(layout.sidebar);
   const SidebarMode sidebar_mode = operations_.active_sidebar_mode();
 
@@ -69,6 +72,26 @@ bool SidebarMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     return HandlePluginButtonDown(event, layout, local_y);
   }
   return HandleTreeButtonDown(event, layout, local_y);
+}
+
+bool SidebarMouseCoordinator::HandlePanelHeaderButtonDown(const SDL_Event& event, const WorkspaceLayout& layout) {
+  if (event.button.button != SDL_BUTTON_LEFT) {
+    return false;
+  }
+  const PanelHeader header = operations_.panel_header(layout);
+  const float x = event.button.x;
+  const float y = event.button.y;
+  if (!Contains(header.row, x, y)) {
+    return false;
+  }
+  if (header.toolbar.OverflowButtonContains(x, y)) {
+    services_.menus.OpenAnchoredMenu(MenuId::PanelHeaderOverflow, header.toolbar.overflow_button);
+    return true;
+  }
+  if (const std::optional<ActionId> action = header.HitTest(x, y); action.has_value()) {
+    return operations_.execute_action(*action, {}, ActionSource::Shortcut);
+  }
+  return header.toolbar.ItemAt(x, y).has_value();
 }
 
 bool SidebarMouseCoordinator::HandleSearchButtonDown(const SDL_Event& event,
@@ -246,14 +269,8 @@ bool SidebarMouseCoordinator::HandleGitButtonDown(const SDL_Event& event,
       services_.sidebar.OpenDiscardAllGitPrompt();
       return true;
     }
-    if (Contains(git_sidebar_header::RefreshButtonRect(layout.sidebar), px, py)) {
-      return operations_.execute_action(ActionId::GitRefresh, {}, ActionSource::Shortcut);
-    }
     if (Contains(git_sidebar_header::BranchButtonRect(layout.sidebar), px, py)) {
       return operations_.execute_action(ActionId::GitSwitchBranch, {}, ActionSource::Shortcut);
-    }
-    if (Contains(git_sidebar_header::SyncButtonRect(layout.sidebar), px, py)) {
-      return operations_.execute_action(ActionId::GitSync, {}, ActionSource::Shortcut);
     }
     if (operations_.can_open_git_commit_button() &&
         Contains(git_sidebar_header::CommitButtonRect(layout.sidebar), px, py)) {
@@ -413,20 +430,6 @@ bool SidebarMouseCoordinator::HandlePluginButtonDown(const SDL_Event& event,
 bool SidebarMouseCoordinator::HandleTreeButtonDown(const SDL_Event& event,
                                                    const WorkspaceLayout& layout,
                                                    float local_y) {
-  if (event.button.button == SDL_BUTTON_LEFT && operations_.can_collapse_tree() &&
-      Contains(operations_.tree_sidebar_collapse_button_rect(layout.sidebar), event.button.x,
-               event.button.y)) {
-    operations_.collapse_all_tree();
-    services_.sidebar.RevealSelectedTreeLine();
-    return true;
-  }
-
-  if (event.button.button == SDL_BUTTON_LEFT &&
-      Contains(operations_.tree_sidebar_refresh_button_rect(layout.sidebar), event.button.x,
-               event.button.y)) {
-    return operations_.execute_action(ActionId::TreeRefresh, {}, ActionSource::Shortcut);
-  }
-
   if (local_y < 0.0f) {
     if (event.button.button == SDL_BUTTON_RIGHT) {
       services_.menus.OpenTreeContextMenu(TreeContextTargetKind::Background, {}, PointerAnchor(event));

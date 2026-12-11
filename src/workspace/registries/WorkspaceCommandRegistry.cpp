@@ -384,6 +384,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
       ActionSpec{ActionId::TestsRun, "tests-run", "tests-run [test-id...]", "Run Tests", ""},
       ActionSpec{ActionId::Tree, "tree", "tree [root]", "Show Tree", ""},
       ActionSpec{ActionId::TreeRefresh, "tree-refresh", "tree-refresh", "Refresh Tree", ""},
+      ActionSpec{ActionId::TreeCollapseAll, "tree-collapse-all", "tree-collapse-all", "Collapse Folders", ""},
       ActionSpec{ActionId::UiScale, "ui-scale", "ui-scale [n|up|down|reset]", "UI Scale", ""},
       ActionSpec{ActionId::ToggleLayoutMode, "layout-mode-toggle", "layout-mode-toggle",
                  "Toggle Layout Mode", ""},

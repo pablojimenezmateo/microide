@@ -173,6 +173,7 @@ enum class ActionId {
   TestsRun,
   Tree,
   TreeRefresh,
+  TreeCollapseAll,
   UiScale,
   ToggleLayoutMode,
   ToggleStatusBar,

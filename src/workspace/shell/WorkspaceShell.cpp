@@ -151,6 +151,17 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
     return sidebar_mode_menu_items_;
   }
 
+  if (id == MenuId::PanelHeaderOverflow) {
+    const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
+    const PanelHeader header = layout.has_value() ? SidebarPanelHeader(*layout) : PanelHeader{};
+    panel_header_menu_items_.clear();
+    for (const std::uint8_t index : header.toolbar.overflow) {
+      const ToolbarItem& item = header.items[index];
+      panel_header_menu_items_.push_back(MenuItemSpec{.action = item.action, .label = item.label});
+    }
+    return {panel_header_menu_items_.data(), panel_header_menu_items_.size()};
+  }
+
   if (id == MenuId::GitOutgoingBase) {
     static const auto kItems = std::to_array<MenuItemSpec>({
         MenuItemSpec{

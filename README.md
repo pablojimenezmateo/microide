@@ -948,6 +948,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `tests-run [test-id...]`
 - `tree [root]`
 - `tree-refresh`
+- `tree-collapse-all`
 - `ui-scale [n|up|down|reset]`
 - `layout-mode-toggle`
 - `status-bar-toggle`

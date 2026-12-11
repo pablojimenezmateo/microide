@@ -479,6 +479,9 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverSidebar(
   }
   if (context_.current_project_state.sidebar.visible && Contains(layout.sidebar, x, y)) {
     const SidebarMode sidebar_mode = ActiveSidebarMode();
+    if (const PanelHeader header = SidebarPanelHeader(layout); Contains(header.row, x, y)) {
+      return header.ControlAt(x, y).has_value() ? CursorKind::Pointer : CursorKind::Default;
+    }
     if (sidebar_mode == SidebarMode::Search) {
       for (const auto& field : project_search_panel::SidebarSearchFieldRects(
                layout.sidebar,
@@ -511,11 +514,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverSidebar(
           CanDiscardAllGitSidebarEntries()) {
         return CursorKind::Pointer;
       }
-      if (Contains(git_sidebar_header::BranchButtonRect(layout.sidebar), x, y) ||
-          Contains(git_sidebar_header::SyncButtonRect(layout.sidebar), x, y)) {
-        return CursorKind::Pointer;
-      }
-      if (Contains(git_sidebar_header::RefreshButtonRect(layout.sidebar), x, y)) {
+      if (Contains(git_sidebar_header::BranchButtonRect(layout.sidebar), x, y)) {
         return CursorKind::Pointer;
       }
       if (const auto button_rect = GitSidebarOutgoingBaseButtonRect(layout.sidebar);
@@ -570,15 +569,6 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverSidebar(
       return ScrollableListItemAt(ComputePluginSidebarListLayout(layout.sidebar, count), x, y, count).has_value()
                  ? CursorKind::Pointer
                  : CursorKind::Default;
-    }
-
-    if (Contains(TreeSidebarCollapseButtonRect(layout.sidebar), x, y) &&
-        context_.current_project_state.directory_tree.CanCollapseAll()) {
-      return CursorKind::Pointer;
-    }
-
-    if (Contains(TreeSidebarRefreshButtonRect(layout.sidebar), x, y)) {
-      return CursorKind::Pointer;
     }
 
     const auto& entries = context_.current_project_state.directory_tree.entries();
@@ -1229,6 +1219,9 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
         return kNothingHovered;
       };
       const SDL_FRect sidebar = layout.sidebar;
+      if (const PanelHeader header = SidebarPanelHeader(layout); Contains(header.row, x, y)) {
+        return header.ControlAt(x, y);
+      }
       std::optional<SDL_FRect> button;
       switch (ActiveSidebarMode()) {
         case SidebarMode::Search:
@@ -1247,20 +1240,12 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverSidebar(const W
               {if_enabled(CanStageAllGitSidebarEntries(), git_sidebar_header::StageAllButtonRect(sidebar)),
                if_enabled(CanDiscardAllGitSidebarEntries(),
                           git_sidebar_header::DiscardAllButtonRect(sidebar)),
-               git_sidebar_header::BranchButtonRect(sidebar), git_sidebar_header::SyncButtonRect(sidebar),
-               git_sidebar_header::RefreshButtonRect(sidebar),
+               git_sidebar_header::BranchButtonRect(sidebar),
                if_enabled(CanOpenGitCommitButton(), git_sidebar_header::CommitButtonRect(sidebar)),
                if_enabled(workflow.open, workflow.commit_button_rect),
                GitSidebarOutgoingBaseButtonRect(sidebar)});
           break;
         }
-        case SidebarMode::Tree:
-          button = first_containing(
-              {context_.current_project_state.directory_tree.CanCollapseAll()
-                   ? std::optional<SDL_FRect>(TreeSidebarCollapseButtonRect(sidebar))
-                   : std::nullopt,
-               TreeSidebarRefreshButtonRect(sidebar)});
-          break;
         default:
           break;
       }

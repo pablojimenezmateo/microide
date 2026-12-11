@@ -77,11 +77,10 @@ struct GitSidebarViewModel {
   std::string commit_blocked_reason;
   bool refreshing = false;
   std::string branch_button_label;
-  std::string sync_button_label;
   std::vector<GitSidebarSectionViewModel> sections;
 };
 
-std::string BuildGitSyncButtonTooltip(const GitSidebarState& git_state);
+std::string BuildGitUpstreamSummary(const GitSidebarState& git_state);
 
 GitSidebarEntry::Section ClassifyGitSidebarSection(bool conflicted,
                                                    bool staged,

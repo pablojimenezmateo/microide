@@ -18,6 +18,7 @@
 #include "render/DevicePixelSnap.h"
 #include "terminal/TerminalCell.h"
 #include "workspace/render/DerivedDamage.h"
+#include "workspace/render/ToolbarPaint.h"
 #include "workspace/render/HoverCardPaint.h"
 #include "workspace/render/OverviewRuler.h"
 #include "workspace/render/RowKeyVerification.h"
@@ -179,12 +180,6 @@ struct SidebarRailItemPaint {
   bool active = false;
   std::uint32_t badge = 0;
   StatusTone badge_tone = StatusTone::Default;
-};
-struct TreeSidebarButtonPaint {
-  SDL_FRect rect{};
-  std::string_view label;
-  bool enabled = false;
-  bool hovered = false;
 };
 struct SearchSidebarFieldPaint {
   SDL_FRect rect{};
@@ -710,11 +705,11 @@ struct PreparedFrameState {
     SDL_FRect divider{};
     SDL_FRect title_rect{};
     util::InlineVector<char, 48> title;
+    util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> header_buttons;
   };
   SidebarRailPaint sidebar_rail;
   struct TreeSidebarPaint {
     bool visible = false;
-    std::array<TreeSidebarButtonPaint, 2> buttons{};
     std::vector<TreeSidebarRowPaint> rows;
     std::optional<PanelScrollbarPaint> scrollbar;
   };

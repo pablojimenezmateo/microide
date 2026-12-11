@@ -180,7 +180,11 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
       });
     }
     paint.divider = rail.divider;
-    paint.title_rect = inputs.title_rect;
+    if (inputs.header != nullptr) {
+      paint.title_rect = inputs.header->title;
+      PrepareToolbarPaint(paint.header_buttons, inputs.header->toolbar, inputs.header->items, inputs.pointer_over,
+                          inputs.header_menu_open);
+    }
     for (const char c : rail.title) {
       if (paint.title.size() == paint.title.capacity()) {
         break;
@@ -198,6 +202,7 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
                                     .Add(theme.text_primary)
                                     .Add(theme.text_secondary)
                                     .Add(theme.text_muted)
+                                    .Add(theme.text_disabled)
                                     .Add(theme.chrome_text_secondary)
                                     .Add(theme.diagnostic_error)
                                     .Add(theme.diagnostic_warning)
@@ -223,6 +228,9 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
     unit(paint.divider, PaintFingerprint().Add(style).Add(paint.divider).value());
     unit(paint.title_rect,
          PaintFingerprint().Add(style).Add(paint.title_rect).Add(std::string_view(paint.title.data(), paint.title.size())).value());
+    for (const ToolbarButtonPaint& button : paint.header_buttons) {
+      unit(button.rect, ToolbarButtonFingerprint(button, style));
+    }
   }
   frame.derived_damage.Commit(DerivedSurface::SidebarRail, inputs.damage);
 }
@@ -251,6 +259,9 @@ void PaintSidebarRail(SDL_Renderer* renderer, const PreparedFrameState& frame, c
     const float y =
         paint.title_rect.y + std::floor(std::max(0.0f, paint.title_rect.h - text_renderer.LineHeight()) * 0.5f);
     DrawText(text_renderer, renderer, paint.title_rect.x, y, theme.chrome_text_secondary, title);
+  }
+  for (const ToolbarButtonPaint& button : paint.header_buttons) {
+    PaintToolbarButton(renderer, button, theme, text_renderer);
   }
 }
 

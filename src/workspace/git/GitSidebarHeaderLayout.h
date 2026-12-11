@@ -22,9 +22,7 @@ SDL_FRect ActionSlotRect(const SDL_FRect& row_rect, std::size_t index, std::size
 
 SDL_FRect StageAllButtonRect(const SDL_FRect& sidebar_rect);
 SDL_FRect DiscardAllButtonRect(const SDL_FRect& sidebar_rect);
-SDL_FRect RefreshButtonRect(const SDL_FRect& sidebar_rect);
 SDL_FRect BranchButtonRect(const SDL_FRect& sidebar_rect);
-SDL_FRect SyncButtonRect(const SDL_FRect& sidebar_rect);
 
 SDL_FRect CommitButtonRect(const SDL_FRect& sidebar_rect);
 

@@ -29,20 +29,7 @@ namespace {
 
 
 constexpr float kGitSidebarListGap = 8.0f;
-constexpr float kTreeSidebarActionRowTop = 34.0f;
-constexpr float kTreeSidebarActionButtonHeight = 18.0f;
-constexpr float kTreeSidebarListGap = 8.0f;
 constexpr float kGitSidebarHeaderMenuButtonSize = 16.0f;
-constexpr float kSidebarHeaderCompactButtonSize = 18.0f;
-
-bool UseCompactTreeHeader(float sidebar_width,
-                          float mode_min_width,
-                          float collapse_width,
-                          float refresh_width) {
-  const float minimum_required_width = 10.0f + mode_min_width + 6.0f + collapse_width + 6.0f +
-                                       refresh_width + 10.0f;
-  return sidebar_width < minimum_required_width;
-}
 
 }
 
@@ -135,9 +122,7 @@ ScrollableListLayout WorkspaceShell::ComputeGitSidebarListLayout(const SDL_FRect
 
 ScrollableListLayout WorkspaceShell::ComputeTreeSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                   std::size_t line_count) const {
-  return ComputeScrollableListLayout(sidebar_rect,
-                                     sidebar_rect.y + kTreeSidebarActionRowTop +
-                                         kTreeSidebarActionButtonHeight + kTreeSidebarListGap,
+  return ComputeScrollableListLayout(sidebar_rect, sidebar_rect.y + kWorkspaceHeaderHeight + ui::kGapS,
                                      line_count, context_.current_project_state.sidebar.scroll_row, kSidebarInset,
                                      ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
@@ -193,45 +178,12 @@ ScrollableListLayout WorkspaceShell::ComputePluginSidebarListLayout(const SDL_FR
   return layout;
 }
 
-SDL_FRect WorkspaceShell::TreeSidebarCollapseButtonRect(const SDL_FRect& sidebar_rect) const {
-  if (sidebar_rect.w <= 0.0f || sidebar_rect.h <= 0.0f) {
-    return MakeRect(0.0f, 0.0f, 0.0f, 0.0f);
+PanelHeader WorkspaceShell::SidebarPanelHeader(const WorkspaceLayout& layout) const {
+  const ProjectWorkspaceState& state = context_.current_project_state;
+  if (!state.sidebar.visible) {
+    return PanelHeader{};
   }
-
-  const float refresh_width = std::max(72.0f, text_renderer_.MeasureWidth("Refresh") + 18.0f);
-  const float collapse_width = std::max(76.0f, text_renderer_.MeasureWidth("Collapse") + 18.0f);
-  const bool compact_header =
-      UseCompactTreeHeader(sidebar_rect.w, 0.0f, collapse_width, refresh_width);
-  const float action_row_y = sidebar_rect.y + kTreeSidebarActionRowTop;
-  const float action_row_x = sidebar_rect.x + kSidebarInset;
-  if (compact_header) {
-    return MakeRect(action_row_x, action_row_y,
-                    kSidebarHeaderCompactButtonSize, kSidebarHeaderCompactButtonSize);
-  }
-
-  return MakeRect(action_row_x, action_row_y, collapse_width,
-                  kTreeSidebarActionButtonHeight);
-}
-
-SDL_FRect WorkspaceShell::TreeSidebarRefreshButtonRect(const SDL_FRect& sidebar_rect) const {
-  if (sidebar_rect.w <= 0.0f || sidebar_rect.h <= 0.0f) {
-    return MakeRect(0.0f, 0.0f, 0.0f, 0.0f);
-  }
-
-  const float button_width = std::max(72.0f, text_renderer_.MeasureWidth("Refresh") + 18.0f);
-  const float collapse_width = std::max(76.0f, text_renderer_.MeasureWidth("Collapse") + 18.0f);
-  const bool compact_header =
-      UseCompactTreeHeader(sidebar_rect.w, 0.0f, collapse_width, button_width);
-  const float action_row_y = sidebar_rect.y + kTreeSidebarActionRowTop;
-  const float action_row_x = sidebar_rect.x + kSidebarInset;
-  if (compact_header) {
-    return MakeRect(action_row_x + kSidebarHeaderCompactButtonSize + 6.0f, action_row_y,
-                    kSidebarHeaderCompactButtonSize,
-                    kSidebarHeaderCompactButtonSize);
-  }
-
-  return MakeRect(action_row_x + collapse_width + 6.0f, action_row_y,
-                  button_width, kTreeSidebarActionButtonHeight);
+  return LayOutPanelHeader(ActiveSidebarMode(), layout.sidebar, state.directory_tree.CanCollapseAll());
 }
 
 SidebarRailLayout WorkspaceShell::SidebarRail(const WorkspaceLayout& layout) const {

@@ -2274,15 +2274,16 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
   WorkspaceLayout& layout = pass.layout;
   PrepareGitPanelSurface(pass);
   const SidebarRailLayout rail = sidebar_vm.visible ? SidebarRail(layout) : SidebarRailLayout{};
+  const PanelHeader header = sidebar_vm.visible ? SidebarPanelHeader(layout) : PanelHeader{};
   PrepareSidebarRailFrame(
       frame_state_,
       SidebarRailInputs{
           .renderer = renderer,
           .visible = sidebar_vm.visible,
           .rail = &rail,
-          .title_rect = MakeRect(layout.sidebar.x + kSidebarInset, layout.sidebar.y,
-                                 std::max(0.0f, layout.sidebar.w - 2.0f * kSidebarInset),
-                                 std::min(layout.sidebar.h, kWorkspaceHeaderHeight - kWorkspaceDividerThickness)),
+          .header = &header,
+          .header_menu_open = context_.menu_state.menu_bar_open &&
+                              context_.menu_state.active_menu_id == MenuId::PanelHeaderOverflow,
           .active_view_id = sidebar_vm.project_state->sidebar.view_id,
           .badges =
               RailBadgeCounts{
@@ -2376,9 +2377,6 @@ void WorkspaceShell::PrepareTreeSidebarSurface(FramePrepPass& pass) {
     inputs.entries = entries;
     inputs.selected_index = project_state.directory_tree.selected_index();
     inputs.list = ComputeTreeSidebarListLayout(layout.sidebar, entries.size());
-    inputs.collapse_button = TreeSidebarCollapseButtonRect(layout.sidebar);
-    inputs.refresh_button = TreeSidebarRefreshButtonRect(layout.sidebar);
-    inputs.can_collapse_all = project_state.directory_tree.CanCollapseAll();
     inputs.scrollbar_active = context_.interaction_state.drag_target == DragTarget::SidebarScrollbar;
     auto& icon_cache = project_state.file_icon_cache;
     if (!file_icon_registry_.has_entries() && !SettingFlagEnabled(GetSettingValue("sidebar.file_icons"))) {

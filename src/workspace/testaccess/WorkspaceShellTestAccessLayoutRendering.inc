@@ -157,19 +157,26 @@
                                                      std::size_t max_lines) {
     return shell.WrapEditorHoverPopupText(text, max_width, max_lines);
   }
-  static std::array<SDL_FRect, 3> GitSidebarTopActionRects(WorkspaceShell& shell) {
+  static std::array<SDL_FRect, 2> GitSidebarTopActionRects(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     return {git_sidebar_header::StageAllButtonRect(layout.sidebar),
-            git_sidebar_header::DiscardAllButtonRect(layout.sidebar),
-            git_sidebar_header::RefreshButtonRect(layout.sidebar)};
+            git_sidebar_header::DiscardAllButtonRect(layout.sidebar)};
   }
   static SDL_FRect GitSidebarBranchButtonRect(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     return git_sidebar_header::BranchButtonRect(layout.sidebar);
   }
-  static SDL_FRect GitSidebarSyncButtonRect(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    return git_sidebar_header::SyncButtonRect(layout.sidebar);
+  static SDL_FRect PanelHeaderItemRect(WorkspaceShell& shell, ActionId action) {
+    const PanelHeader header = shell.SidebarPanelHeader(CurrentLayout(shell));
+    for (const PlacedToolbarItem& placed : header.toolbar.placed) {
+      if (header.items[placed.item].action == action) {
+        return placed.rect;
+      }
+    }
+    return SDL_FRect{};
+  }
+  static SDL_FRect PanelHeaderOverflowRect(WorkspaceShell& shell) {
+    return shell.SidebarPanelHeader(CurrentLayout(shell)).toolbar.overflow_button;
   }
   static std::optional<SDL_FRect> GitSidebarOutgoingBaseButtonRect(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);

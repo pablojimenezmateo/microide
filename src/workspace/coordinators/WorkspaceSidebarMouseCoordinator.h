@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "workspace/git/GitSidebarCommandCenter.h"
+#include "workspace/PanelHeader.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
 #include "workspace/state/WorkspaceMenuState.h"
@@ -65,10 +66,7 @@ class SidebarMouseCoordinator {
         compute_plugin_sidebar_list_layout;
     std::function<bool()> open_selected_plugin_sidebar_item;
     std::function<bool()> toggle_plugin_sidebar_item;
-    std::function<bool()> can_collapse_tree;
-    std::function<SDL_FRect(const SDL_FRect&)> tree_sidebar_collapse_button_rect;
-    std::function<void()> collapse_all_tree;
-    std::function<SDL_FRect(const SDL_FRect&)> tree_sidebar_refresh_button_rect;
+    std::function<PanelHeader(const WorkspaceLayout&)> panel_header;
     std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)> compute_tree_sidebar_list_layout;
     std::function<EditorGroupRectsLayout(const WorkspaceLayout&)> compute_editor_group_rects;
     std::function<EditorSplitRoom(std::size_t group, const SDL_FRect& area)> editor_split_room;
@@ -97,6 +95,7 @@ class SidebarMouseCoordinator {
                    int vertical_ticks);
 
  private:
+  bool HandlePanelHeaderButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleSearchButtonDown(const SDL_Event& event,
                               const WorkspaceLayout& layout,
                               float local_y);

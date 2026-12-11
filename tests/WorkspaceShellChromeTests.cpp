@@ -558,7 +558,7 @@ void TestWorkspaceShellTreeSidebarHeaderHoverReturnsButtonOnlyInvalidation() {
   WorkspaceShellTestAccess::OpenFile(shell, source);
 
   const SDL_FRect mode_rect = WorkspaceShellTestAccess::SidebarModeButtonRect(shell);
-  const SDL_FRect collapse_rect = WorkspaceShellTestAccess::TreeSidebarCollapseButtonRect(shell);
+  const SDL_FRect collapse_rect = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, ActionId::TreeCollapseAll);
   Expect(mode_rect.w > 0.0f && collapse_rect.w > 0.0f,
          "tree hover fixture should expose sidebar mode and collapse buttons");
 
@@ -630,23 +630,22 @@ void TestWorkspaceShellGitSidebarHeaderHoverReturnsButtonOnlyInvalidation() {
          "git header hover fixture should expose one changed row");
 
   const auto top_action_rects = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell);
-  Expect(top_action_rects[0].w > 0.0f && top_action_rects[2].w > 0.0f,
-         "git hover fixture should expose the stage-all and refresh buttons");
+  const SDL_FRect sync = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, ActionId::GitSync);
+  Expect(top_action_rects[0].w > 0.0f && sync.w > 0.0f,
+         "git hover fixture should expose the stage-all button and the Sync glyph");
 
   Expect(SendMouseMotion(shell, top_action_rects[0].x + top_action_rects[0].w * 0.5f,
                          top_action_rects[0].y + top_action_rects[0].h * 0.5f, 0),
          "priming the git stage-all hover should be handled");
 
-  const HoverRepaint hover = PaintThenMovePointer(shell, top_action_rects[2].x + top_action_rects[2].w * 0.5f,
-                                                  top_action_rects[2].y + top_action_rects[2].h * 0.5f);
+  const HoverRepaint hover = PaintThenMovePointer(shell, sync.x + sync.w * 0.5f, sync.y + sync.h * 0.5f);
   Expect(hover.handled && hover.owes_frame, "switching git header hover should be handled and owe a frame");
   Expect(!hover.damage.full && !hover.damage.rects.empty(), "git header hover should stay on a partial redraw path");
   Expect(DamagedArea(hover.damage) < 0.05f * 1280.0f * 720.0f,
          "git header hover should only repaint the affected controls");
   Expect(AnyRectCovers(hover.damage.rects, top_action_rects[0]),
          "git header hover should redraw the previously hovered control");
-  Expect(AnyRectCovers(hover.damage.rects, top_action_rects[2]),
-         "git header hover should redraw the newly hovered control");
+  Expect(AnyRectCovers(hover.damage.rects, sync), "git header hover should redraw the newly hovered control");
   const auto arrived_tooltip = WorkspaceShellTestAccess::HoveredTooltipRect(shell);
   Expect(arrived_tooltip.has_value(), "hovering git Refresh should resolve a tooltip");
   Expect(AnyRectCovers(hover.damage.rects, *arrived_tooltip),
@@ -670,13 +669,17 @@ void TestWorkspaceShellGitSidebarHeaderButtonsHaveTooltips() {
   Expect(WaitForGitSidebarEntryCount(shell, 1),
          "git tooltip fixture should expose one changed row");
 
-  const SDL_FRect sync = WorkspaceShellTestAccess::GitSidebarSyncButtonRect(shell);
-  Expect(sync.w > 0.0f, "git tooltip fixture should expose the Sync button");
+  const SDL_FRect sync = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, ActionId::GitSync);
+  Expect(sync.w > 0.0f, "git tooltip fixture should expose the Sync glyph");
   Expect(SendMouseMotion(shell, sync.x + sync.w * 0.5f, sync.y + sync.h * 0.5f, 0),
-         "hovering the git Sync button should be handled");
-  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell).find("upstream") !=
-             std::string::npos,
-         "hovering Sync with no upstream should say so");
+         "hovering the git Sync glyph should be handled");
+  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Git: Sync (Pull then Push)",
+         "the Sync glyph's tooltip is its command label: " + WorkspaceShellTestAccess::HoveredTooltipLabel(shell));
+  const SDL_FRect branch = WorkspaceShellTestAccess::GitSidebarBranchButtonRect(shell);
+  Expect(SendMouseMotion(shell, branch.x + branch.w * 0.5f, branch.y + branch.h * 0.5f, 0),
+         "hovering the branch button should be handled");
+  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell).find("upstream") != std::string::npos,
+         "the branch button says there is no upstream: " + WorkspaceShellTestAccess::HoveredTooltipLabel(shell));
 
   const auto top_action_rects = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell);
   Expect(SendMouseMotion(shell, top_action_rects[0].x + top_action_rects[0].w * 0.5f,
@@ -1580,11 +1583,9 @@ void TestWorkspaceShellGitSidebarTooltipUsesSharedCompactCard() {
   WorkspaceShellTestAccess::ShowGitSidebar(shell);
   (void)SettleGitSidebarRefresh(shell);
 
-  const auto top_action_rects = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell);
-  (void)SendMouseMotion(
-      shell, top_action_rects[2].x + top_action_rects[2].w * 0.5f,
-      top_action_rects[2].y + top_action_rects[2].h * 0.5f, 0);
-  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Refresh",
+  const SDL_FRect sync = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, ActionId::GitSync);
+  (void)SendMouseMotion(shell, sync.x + sync.w * 0.5f, sync.y + sync.h * 0.5f, 0);
+  Expect(WorkspaceShellTestAccess::HoveredTooltipLabel(shell) == "Git: Sync (Pull then Push)",
          "git tooltip fixture should expose the compact action tooltip");
 
   const auto tooltip_rect = WorkspaceShellTestAccess::HoveredTooltipRect(shell);

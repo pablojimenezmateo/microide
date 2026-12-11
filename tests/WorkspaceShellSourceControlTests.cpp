@@ -969,15 +969,14 @@ void TestGitSidebarHeaderRowsThatDoNotFitAreLeftOut() {
     return rect.w <= 0.0f || rect.y + rect.h <= short_sidebar.y + short_sidebar.h;
   };
   for (const auto& [name, rect] : {std::pair{"Stage All", header::StageAllButtonRect(short_sidebar)},
-                                   std::pair{"Refresh", header::RefreshButtonRect(short_sidebar)},
+                                   std::pair{"Discard All", header::DiscardAllButtonRect(short_sidebar)},
                                    std::pair{"branch", header::BranchButtonRect(short_sidebar)},
-                                   std::pair{"Sync", header::SyncButtonRect(short_sidebar)},
                                    std::pair{"Commit", header::CommitButtonRect(short_sidebar)}}) {
     Expect(inside(rect), std::string(name) + " should end inside the sidebar or not be laid out");
   }
   Expect(header::StageAllButtonRect(short_sidebar).w > 0.0f, "the first row fits and is laid out");
   const SDL_FRect tall_sidebar{0.0f, 25.0f, 120.0f, 400.0f};
-  Expect(header::SyncButtonRect(tall_sidebar).w > 0.0f, "a sidebar with room lays the second row out");
+  Expect(header::BranchButtonRect(tall_sidebar).w > 0.0f, "a sidebar with room lays the second row out");
 }
 
 void TestWorkspaceShellCommitButtonStaysInsideAShortSidebar() {
@@ -1487,13 +1486,12 @@ void TestWorkspaceShellGitSidebarBranchRowIsClickable() {
 
   const auto top_row = WorkspaceShellTestAccess::GitSidebarTopActionRects(shell);
   const SDL_FRect branch_rect = WorkspaceShellTestAccess::GitSidebarBranchButtonRect(shell);
-  const SDL_FRect sync_rect = WorkspaceShellTestAccess::GitSidebarSyncButtonRect(shell);
-  Expect(branch_rect.w > 0.0f && sync_rect.w > 0.0f, "both branch-row buttons should be laid out");
+  const SDL_FRect sync_rect = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::GitSync);
+  Expect(branch_rect.w > 0.0f && sync_rect.w > 0.0f, "the branch button and the Sync glyph should be laid out");
   Expect(branch_rect.y > top_row[0].y + top_row[0].h - 1.0f,
          "the branch row must sit below the working-tree action row, not overlap it");
-  Expect(!RectsIntersect(branch_rect, sync_rect),
-         "the branch and sync buttons must not overlap each other");
-  Expect(sync_rect.x > branch_rect.x, "sync should sit to the right of the branch button");
+  Expect(!RectsIntersect(branch_rect, sync_rect) && sync_rect.y + sync_rect.h <= top_row[0].y,
+         "Sync sits on the title row, above the panel's rows");
 
   Expect(SendMouseDown(shell, branch_rect.x + branch_rect.w * 0.5f,
                        branch_rect.y + branch_rect.h * 0.5f, SDL_BUTTON_LEFT),

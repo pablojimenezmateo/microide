@@ -17,11 +17,6 @@ using namespace detail;
 
 namespace {
 
-std::uint64_t ButtonKey(const TreeSidebarButtonPaint& button, std::uint64_t style) {
-  return MixRowKey(MixRowKeyText(MixRowKeyRect(style, button.rect), button.label),
-                   (button.enabled ? 1u : 0u) | (button.hovered ? 2u : 0u));
-}
-
 std::uint64_t RowKey(const TreeSidebarRowPaint& row, std::uint64_t style) {
   std::uint64_t key = MixRowKeyText(MixRowKeyRect(style, row.rect), row.label);
   key = MixRowKey(key, RowKeyFloatBits(row.indent));
@@ -84,21 +79,12 @@ void PaintTreeRow(SDL_Renderer* renderer, const TreeSidebarRowPaint& row, const 
 void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs& inputs) {
   PreparedFrameState::TreeSidebarPaint& tree = frame.tree_sidebar;
   tree.visible = false;
-  tree.buttons = {};
   tree.rows.clear();
   tree.scrollbar.reset();
   std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::SidebarTree);
   if (inputs.visible) {
     tree.visible = true;
     const render::Theme& theme = *inputs.theme;
-    const bool compact = inputs.collapse_button.w <= 24.0f || inputs.refresh_button.w <= 24.0f;
-    const auto button = [&](const SDL_FRect& rect, std::string_view label, bool enabled) {
-      return TreeSidebarButtonPaint{
-          .rect = rect, .label = label, .enabled = enabled, .hovered = enabled && inputs.pointer_over(rect)};
-    };
-    tree.buttons[0] = button(inputs.collapse_button, compact ? "C" : "Collapse", inputs.can_collapse_all);
-    tree.buttons[1] = button(inputs.refresh_button, compact ? "R" : "Refresh", true);
-
     const ScrollableListLayout& list = inputs.list;
     for (int visible = 0; visible < list.visible_rows; ++visible) {
       const int index = list.scroll_row + visible;
@@ -152,9 +138,6 @@ void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs&
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect), .fingerprint = fingerprint});
     };
-    for (const TreeSidebarButtonPaint& painted : tree.buttons) {
-      unit(painted.rect, ButtonKey(painted, style));
-    }
     unit(tree.scrollbar.has_value() ? tree.scrollbar->track : SDL_FRect{},
          tree.scrollbar.has_value() ? ScrollbarKey(*tree.scrollbar, style) : 0);
     for (const TreeSidebarRowPaint& row : tree.rows) {
@@ -169,14 +152,6 @@ void PaintTreeSidebar(SDL_Renderer* renderer, const PreparedFrameState& frame, c
   const PreparedFrameState::TreeSidebarPaint& tree = frame.tree_sidebar;
   if (!tree.visible) {
     return;
-  }
-  for (const TreeSidebarButtonPaint& button : tree.buttons) {
-    if (button.rect.w <= 0.0f || button.rect.h <= 0.0f) {
-      continue;
-    }
-    const render::PaintElement element(renderer, button.rect, "tree-button");
-    DrawButtonCentered(text_renderer, renderer, theme, button.rect, button.label, ButtonTone::Neutral,
-                       ButtonVisualState{.enabled = button.enabled, .hovered = button.hovered, .active = false});
   }
   for (const TreeSidebarRowPaint& row : tree.rows) {
     const render::PaintElement element(renderer, row.rect, "tree-row");

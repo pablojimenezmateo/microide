@@ -71,6 +71,11 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       return DispatchResult::Handled;
     }
+    case ActionId::TreeCollapseAll:
+      if (!context_.CollapseTree()) {
+        return reject("No open folders to collapse");
+      }
+      return DispatchResult::Handled;
     case ActionId::TreeRefresh:
     case ActionId::GitRefresh:
       if (!context_.HasProjectRoot()) {

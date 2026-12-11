@@ -375,17 +375,11 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
            GitPanelTone::Neutral);
     action(git_sidebar_header::DiscardAllButtonRect(sidebar), "Discard All", inputs.discard_all_enabled,
            GitPanelTone::Destructive);
-    action(git_sidebar_header::RefreshButtonRect(sidebar), "Refresh", true, GitPanelTone::Neutral);
 
     const SDL_FRect branch_rect = git_sidebar_header::BranchButtonRect(sidebar);
-    const SDL_FRect sync_rect = git_sidebar_header::SyncButtonRect(sidebar);
     head.buttons.push_back(GitPanelButtonPaint{.rect = branch_rect,
                                                .label = git.branch_button_label,
                                                .hovered = inputs.pointer_over(branch_rect),
-                                               .ellipsize = true});
-    head.buttons.push_back(GitPanelButtonPaint{.rect = sync_rect,
-                                               .label = git.sync_button_label,
-                                               .hovered = inputs.pointer_over(sync_rect),
                                                .ellipsize = true});
 
     const SDL_FRect action_row = git_sidebar_header::ActionRowRect(sidebar, 1);
