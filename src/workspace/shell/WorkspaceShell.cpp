@@ -7,6 +7,7 @@
 
 #include "util/PathMatch.h"
 #include "workspace/SettingFlags.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/lsp/LspFeatureFlags.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
@@ -458,9 +459,9 @@ void WorkspaceShell::NormalizeSidebarViewSelection() {
 
 std::vector<WorkspaceShell::VisibleStatusItem> WorkspaceShell::ComputeVisibleStatusItems(
     const SDL_FRect& breadcrumb) const {
-  static constexpr float kItemPadding = 8.0f;
-  static constexpr float kItemGap = 6.0f;
-  static constexpr float kInset = 12.0f;
+  static constexpr float kItemPadding = ui::kGapM;
+  static constexpr float kItemGap = ui::kGapM;
+  static constexpr float kInset = ui::kGapL;
   static constexpr float kIconSlot = 16.0f;
   static constexpr float kProgressSlot = 34.0f;
   std::vector<VisibleStatusItem> visible;

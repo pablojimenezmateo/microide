@@ -5,6 +5,7 @@
 #include <array>
 #include <string_view>
 
+#include "workspace/UiMetrics.h"
 #include "workspace/state/WorkspaceProjectState.h"
 #include "workspace/state/WorkspaceTextInputState.h"
 
@@ -13,7 +14,7 @@ namespace microide::workspace::project_search_panel {
 inline constexpr std::string_view kModeButtonLabel = ".*";
 inline constexpr std::string_view kHiddenButtonLabel = "Hidden";
 
-inline constexpr float kInset = 10.0f;
+inline constexpr float kInset = ui::kGapL;
 inline constexpr float kButtonTop = 34.0f;
 inline constexpr float kButtonHeight = 18.0f;
 inline constexpr float kFieldHeight = 20.0f;

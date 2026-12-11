@@ -1,4 +1,5 @@
 #include "workspace/render/HoverCardPaint.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include "workspace/render/HoverCardLimits.h"
@@ -36,16 +37,16 @@ void TruncateHoverText(std::string& text) {
   }
 }
 
-constexpr float kEditorHoverPopupPadding = 12.0f;
-constexpr float kEditorHoverPopupGap = 6.0f;
+constexpr float kEditorHoverPopupPadding = ui::kGapL;
+constexpr float kEditorHoverPopupGap = ui::kGapM;
 constexpr float kEditorHoverPopupMinWidth = 280.0f;
 constexpr float kEditorHoverPopupMaxWidth = 640.0f;
-constexpr float kEditorHoverPopupHoverMargin = 4.0f;
-constexpr float kEditorHoverPopupLineGap = 2.0f;
-constexpr float kEditorHoverPopupSectionGap = 8.0f;
+constexpr float kEditorHoverPopupHoverMargin = ui::kGapS;
+constexpr float kEditorHoverPopupLineGap = ui::kGapXs;
+constexpr float kEditorHoverPopupSectionGap = ui::kGapM;
 constexpr std::size_t kEditorHoverPopupMaxSummaryLines = 4;
 constexpr std::size_t kEditorHoverPopupMaxDiagnosticLines = 10;
-constexpr float kEditorHoverPopupPrimaryActionHitPaddingX = 12.0f;
+constexpr float kEditorHoverPopupPrimaryActionHitPaddingX = ui::kGapL;
 constexpr float kEditorHoverPopupPrimaryActionHitPaddingY = 6.0f;
 constexpr std::string_view kQuickFixShortcutHint = "Ctrl+.";
 

@@ -12,6 +12,7 @@
 #include "editor/EditorViewModel.h"
 #include "editor/PluginDecorationStore.h"
 #include "editor/WelcomeView.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/debug/DebugViewModel.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
@@ -128,7 +129,7 @@ struct OverlayFindWidgetViewModel {
   std::string_view count_text;
 };
 
-inline constexpr float kOverlayInset = 18.0f;
+inline constexpr float kOverlayInset = kWorkspaceOverlayFieldInset + ui::kGapM;
 
 struct OverlaySurfaceViewModel {
   bool visible = false;
@@ -280,8 +281,8 @@ template <typename TextRendererT, typename Visit>
 void ForEachStatusBarSegmentRect(const StatusBarViewModel& vm,
                                  const TextRendererT& text_renderer,
                                  Visit&& visit) {
-  constexpr float kStatusPadding = 12.0f;
-  constexpr float kStatusGap = 14.0f;
+  constexpr float kStatusPadding = ui::kGapL;
+  constexpr float kStatusGap = ui::kGapL;
   const float left_edge = vm.rect.x + kStatusPadding;
   const float right_edge = vm.rect.x + vm.rect.w - kStatusPadding;
 

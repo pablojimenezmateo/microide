@@ -7,6 +7,8 @@
 
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
+#include "workspace/SidebarMetrics.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/SearchSidebarPaint.h"
 #include "workspace/render/SingleLineViewMetrics.h"
@@ -39,6 +41,7 @@ std::uint64_t ScrollbarKey(const PanelScrollbarPaint& bar, std::uint64_t style) 
 }
 
 constexpr float kFieldTextTop = 3.0f;
+constexpr float kMatchTextInset = kSidebarRowLabelInset + ui::kGapM;
 
 std::size_t DecimalDigits(std::size_t value) {
   std::size_t digits = 1;
@@ -86,16 +89,16 @@ void PaintRow(SDL_Renderer* renderer, const SearchSidebarRowPaint& row, const re
               const render::TextRenderer& tr) {
   const SDL_FRect& rect = row.rect;
   if (row.file) {
-    DrawVCenteredTextOn(tr, renderer, rect, 4.0f, theme.text_primary, theme.surface_background,
-                        tr.TruncateToWidthEphemeralView(row.text, rect.w - 8.0f));
+    DrawVCenteredTextOn(tr, renderer, rect, kSidebarRowLabelInset, theme.text_primary, theme.surface_background,
+                        tr.TruncateToWidthEphemeralView(row.text, rect.w - 2.0f * kSidebarRowLabelInset));
     return;
   }
   const bool emphasized = row.selected || row.hovered;
   DrawSelectableRowBackground(renderer, theme, rect, theme.surface_background, emphasized, row.selected);
   if (row.match_length > 0) {
     const float char_width = std::max(1.0f, tr.CharWidth());
-    const float text_x = rect.x + 6.0f;
-    const float text_right = rect.x + rect.w - 6.0f;
+    const float text_x = rect.x + kMatchTextInset;
+    const float text_right = rect.x + rect.w - kSidebarRowLabelInset;
     const float highlight_x = text_x + static_cast<float>(row.match_start) * char_width;
     const float highlight_w = static_cast<float>(row.match_length) * char_width;
     if (highlight_x < text_right && highlight_w > 0.0f) {
@@ -104,9 +107,9 @@ void PaintRow(SDL_Renderer* renderer, const SearchSidebarRowPaint& row, const re
                theme.search_match);
     }
   }
-  DrawVCenteredTextOn(tr, renderer, rect, 6.0f, emphasized ? theme.text_primary : theme.text_secondary,
+  DrawVCenteredTextOn(tr, renderer, rect, kMatchTextInset, emphasized ? theme.text_primary : theme.text_secondary,
                       emphasized ? theme.row_highlight : theme.surface_background,
-                      tr.TruncateToWidthEphemeralView(row.text, rect.w - 12.0f));
+                      tr.TruncateToWidthEphemeralView(row.text, rect.w - kMatchTextInset - kSidebarRowLabelInset));
 }
 
 }

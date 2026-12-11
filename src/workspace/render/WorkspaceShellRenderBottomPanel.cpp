@@ -179,7 +179,7 @@ void PaintBottomPanelHeader(SDL_Renderer* renderer, const PreparedFrameState& fr
   DrawTabStripTabs(text_renderer, renderer, theme, header.strip, header.header, kPanelTabStyle, palette, "panel-tab");
   if (!header.label.empty()) {
     const render::PaintElement element(renderer, header.header, "panel-label");
-    constexpr float kLabelInset = 12.0f;
+    constexpr float kLabelInset = ui::kGapL;
     DrawVCenteredTextOn(text_renderer, renderer, header.header, kLabelInset, theme.chrome_text,
                         theme.chrome_background,
                         text_renderer.TruncateToWidthEphemeralView(header.label, header.header.w - 2.0f * kLabelInset));

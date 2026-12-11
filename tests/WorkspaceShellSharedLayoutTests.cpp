@@ -1898,7 +1898,7 @@ void TestFindWidgetStaysInsideAShortOrNarrowArea() {
   }
   const SDL_FRect roomy{100.0f, 50.0f, 900.0f, 600.0f};
   const auto fw = ComputeFindWidgetLayout(roomy, false, 2);
-  Expect(fw.widget.y == 62.0f, "a roomy area keeps the widget's top margin");
+  Expect(fw.widget.y == roomy.y + microide::workspace::ui::kGapL, "a roomy area keeps the widget's top margin");
   const SDL_FRect narrow{40.0f, 50.0f, 200.0f, 400.0f};
   const auto narrow_fw = ComputeFindWidgetLayout(narrow, false, 2);
   Expect(inside(narrow_fw.widget, narrow) && narrow_fw.close_button.x >= narrow.x,

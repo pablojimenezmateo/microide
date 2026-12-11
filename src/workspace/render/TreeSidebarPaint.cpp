@@ -8,6 +8,7 @@
 #include "editor/GutterIconRegistry.h"
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/TreeSidebarPaint.h"
 
@@ -42,15 +43,15 @@ void PaintTreeRow(SDL_Renderer* renderer, const TreeSidebarRowPaint& row, const 
   DrawSelectableRowBackground(renderer, theme, rect, theme.surface_background, emphasized, row.selected);
 
   const float right = rect.x + rect.w;
-  const float tree_x = rect.x + 6.0f + row.indent;
-  const float label_x = tree_x + kWorkspaceSidebarTreeChevronSlotWidth + 4.0f;
+  const float tree_x = rect.x + SidebarRowMarkOffset(row.indent);
+  const float label_x = SidebarRowLabelAfterMark(tree_x);
   const char git_marker = GitMarker(row.git_status);
   const bool has_git_marker = git_marker != ' ';
   const std::string_view git_marker_text = has_git_marker ? std::string_view(&git_marker, 1) : std::string_view{};
   const float marker_width = has_git_marker ? tr.MeasureWidth(git_marker_text) : 0.0f;
-  const float marker_x = right - marker_width - 8.0f;
-  const float label_width =
-      has_git_marker ? std::max(0.0f, marker_x - label_x - 8.0f) : std::max(0.0f, right - label_x - 8.0f);
+  const float marker_x = right - marker_width - kSidebarRowLabelInset;
+  const float label_width = has_git_marker ? std::max(0.0f, marker_x - label_x - kSidebarRowLabelInset)
+                                           : std::max(0.0f, right - label_x - kSidebarRowLabelInset);
 
   if (label_x <= right) {
     if (row.is_directory) {

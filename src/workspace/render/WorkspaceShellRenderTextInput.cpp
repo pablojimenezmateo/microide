@@ -1,4 +1,5 @@
 #include "workspace/render/HoverCardPaint.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include "workspace/ProjectSearchPanelLayout.h"
@@ -197,11 +198,10 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
         return std::nullopt;
       }
       const SDL_FRect overlay = overlay_vm.overlay_rect;
-      const float inset = 18.0f;
+      const float inset = kOverlayInset;
       const float text_x = overlay.x + inset;
       const auto overlay_field_text_y = [&](float row_y) {
-        const SDL_FRect field =
-            MakeRect(overlay.x + 12.0f, row_y - 4.0f, std::max(0.0f, overlay.w - 24.0f), 18.0f);
+        const SDL_FRect field = OverlayFieldRect(overlay, row_y);
         return field.y + std::floor((field.h - line_height) * 0.5f);
       };
       const float text_y = overlay_field_text_y(overlay_vm.query_row_y);

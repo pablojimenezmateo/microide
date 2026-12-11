@@ -20,12 +20,12 @@ namespace {
 
 constexpr float kDebugPaneModeRowTop = 4.0f;
 constexpr float kDebugPaneHeaderBandHeight = kDebugPaneModeRowTop + ui::kRowHeight + ui::kGapM;
-constexpr float kDebugPaneInset = 10.0f;
+constexpr float kDebugPaneInset = ui::kGapL;
 constexpr float kDebugPaneModeIconSlot = 16.0f;
-constexpr float kDebugPaneModeIconLabelGap = 5.0f;
-constexpr float kDebugPaneModeLabelPadding = 10.0f;
-constexpr float kDebugPaneTextInset = 12.0f;
-constexpr float kDebugPaneTextTopInset = 8.0f;
+constexpr float kDebugPaneModeIconLabelGap = ui::kGapS;
+constexpr float kDebugPaneModeLabelPadding = ui::kGapL;
+constexpr float kDebugPaneTextInset = ui::kGapL;
+constexpr float kDebugPaneTextTopInset = ui::kGapM;
 constexpr float kDebugPaneScrollbarTextReserve = 16.0f;
 
 SDL_FRect DebugPaneContentRect(const SDL_FRect& pane) {

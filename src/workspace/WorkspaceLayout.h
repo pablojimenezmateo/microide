@@ -18,6 +18,7 @@
 #include "util/InlineVector.h"
 #include "workspace/EditorSplitTree.h"
 #include "workspace/RectsEqual.h"
+#include "workspace/UiMetrics.h"
 
 namespace microide::workspace {
 
@@ -292,7 +293,7 @@ float EditorSplitDividerShare(const EditorSplitDividerRect& divider, float point
 inline constexpr float kWorkspaceDividerThickness = 1.0f;
 inline constexpr float kWorkspaceResizeHandleThickness = 6.0f;
 inline constexpr float kWorkspaceScrollbarThickness = 10.0f;
-inline constexpr float kWorkspaceScrollbarInset = 2.0f;
+inline constexpr float kWorkspaceScrollbarInset = ui::kGapXs;
 inline constexpr float kWorkspaceScrollbarMinThumbLength = 24.0f;
 inline constexpr float kWorkspaceMaxRightPaneWidth = 520.0f;
 inline constexpr float kWorkspaceDefaultSidebarWidth = 288.0f;
@@ -304,19 +305,10 @@ inline constexpr float kWorkspaceDefaultMergeLeftDividerFraction = 1.0f / 3.0f;
 inline constexpr float kWorkspaceDefaultMergeRightDividerFraction = 2.0f / 3.0f;
 inline constexpr float kWorkspaceOverlayMaxHeight = 360.0f;
 inline constexpr float kWorkspaceEditorSplitDividerThickness = 6.0f;
-inline constexpr float kWorkspaceSidebarTreeIndentWidth = 14.0f;
-inline constexpr float kWorkspaceSidebarTreeChevronSlotWidth = 12.0f;
-
-inline constexpr float SidebarRowLabelOffset(int depth, bool marked) {
-  return marked ? 6.0f + static_cast<float>(depth) * kWorkspaceSidebarTreeIndentWidth +
-                      kWorkspaceSidebarTreeChevronSlotWidth + 4.0f
-                : 6.0f;
-}
-inline constexpr float kWorkspaceSidebarHorizontalInset = 10.0f;
-inline constexpr float kWorkspaceWindowControlButtonGap = 4.0f;
-inline constexpr float kWorkspaceWindowControlButtonRightInset = 8.0f;
+inline constexpr float kWorkspaceWindowControlButtonGap = ui::kGapS;
+inline constexpr float kWorkspaceWindowControlButtonRightInset = ui::kGapM;
 inline constexpr float kWorkspaceTabCloseButtonSize = 14.0f;
-inline constexpr float kWorkspaceTabCloseButtonRightInset = 6.0f;
+inline constexpr float kWorkspaceTabCloseButtonRightInset = ui::kGapM;
 inline constexpr float kWorkspaceMenuPopupSeparatorHeight = 8.0f;
 inline constexpr float kWorkspaceMenuPopupItemHeight = 22.0f;
 inline constexpr float kWorkspaceDiffScrollbarReserve = 12.0f;
@@ -446,6 +438,8 @@ std::optional<std::size_t> MenuOverflowPopupRowAt(const SDL_FRect& popup,
                                                   std::size_t item_count,
                                                   float x,
                                                   float y);
+inline constexpr float kWorkspaceOverlayFieldInset = ui::kGapL;
+SDL_FRect OverlayFieldRect(const SDL_FRect& overlay, float text_y);
 SDL_FRect BottomPanelHeaderRect(const WorkspaceLayout& layout);
 SDL_FRect BottomPanelContentRect(const WorkspaceLayout& layout);
 SDL_FRect ComputeDirtyPromptRect(const SDL_FRect& full);

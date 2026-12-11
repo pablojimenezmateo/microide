@@ -25,13 +25,13 @@ constexpr float kDirtyPromptWidth = 460.0f;
 constexpr float kDirtyPromptHeight = 176.0f;
 constexpr float kDirtyPromptButtonWidth = 96.0f;
 constexpr float kDirtyPromptButtonHeight = 28.0f;
-constexpr float kDirtyPromptButtonGap = 10.0f;
+constexpr float kDirtyPromptButtonGap = ui::kGapL;
 constexpr float kPromptSurfaceWidth = 520.0f;
 constexpr float kPromptSurfaceHeight = 216.0f;
 constexpr float kPromptSurfaceInputHeight = 24.0f;
 constexpr float kPromptSurfaceButtonWidth = 108.0f;
 constexpr float kPromptSurfaceButtonHeight = 28.0f;
-constexpr float kPromptSurfaceButtonGap = 10.0f;
+constexpr float kPromptSurfaceButtonGap = ui::kGapL;
 constexpr float kEditorSplitDividerThickness = kWorkspaceEditorSplitDividerThickness;
 
 }
@@ -673,6 +673,12 @@ LayoutMode ResolveLayoutMode(float window_width, const LayoutModeInputs& inputs)
   return window_width <= lower ? LayoutMode::Compact : LayoutMode::Regular;
 }
 
+SDL_FRect OverlayFieldRect(const SDL_FRect& overlay, float text_y) {
+  constexpr float kFieldHeight = 18.0f;
+  return MakeRect(overlay.x + kWorkspaceOverlayFieldInset, text_y - ui::kGapS,
+                  std::max(0.0f, overlay.w - 2.0f * kWorkspaceOverlayFieldInset), kFieldHeight);
+}
+
 SDL_FRect BottomPanelHeaderRect(const WorkspaceLayout& layout) {
   return MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w,
                   std::min(ui::kHeaderHeight, layout.bottom_panel.h));
@@ -693,7 +699,7 @@ SDL_FRect ComputeDirtyPromptRect(const SDL_FRect& full) {
 
 namespace {
 
-constexpr float kDialogFooterPadding = 16.0f;
+constexpr float kDialogFooterPadding = ui::kGapL + ui::kGapM;
 
 template <typename Emit>
 void LayOutDialogFooter(const SDL_FRect& dialog, int count, float width, float height, float gap,
@@ -732,8 +738,8 @@ SDL_FRect ComputeEditorBannerStripRect(const SDL_FRect& editor_surface) {
 EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
                                                         std::span<const EditorBannerButton> buttons) {
   constexpr float kButtonHeight = 20.0f;
-  constexpr float kButtonGap = 6.0f;
-  constexpr float kEdgePad = 8.0f;
+  constexpr float kButtonGap = ui::kGapM;
+  constexpr float kEdgePad = ui::kGapL;
   constexpr float kDismissSize = 18.0f;
   const float y = strip.y + (strip.h - kButtonHeight) * 0.5f;
 
@@ -1241,7 +1247,7 @@ SDL_FRect ComputeOverlaySurfaceRectImpl(const SDL_FRect& editor_area,
       std::min(overlay_width, std::max(params.min_width, editor_area.w - 56.0f));
   const float final_height =
       std::min(overlay_height, std::max(params.min_height, editor_area.h - 48.0f));
-  constexpr float kWindowMargin = 8.0f;
+  constexpr float kWindowMargin = ui::kGapM;
   const float max_width = std::max(0.0f, bounds.w - 2.0f * kWindowMargin);
   const float max_height = std::max(0.0f, bounds.h - 2.0f * kWindowMargin);
   const float width = std::min(final_width, max_width);
@@ -1264,22 +1270,22 @@ SDL_FRect ComputeSettingsOverlaySurfaceRect(const SDL_FRect& editor_area, const 
 }
 
 namespace {
-constexpr float kFindWidgetMargin = 12.0f;
-constexpr float kFindWidgetPad = 8.0f;
+constexpr float kFindWidgetMargin = ui::kGapL;
+constexpr float kFindWidgetPad = ui::kGapM;
 constexpr float kFindWidgetControlInset = (ui::kHeaderHeight - ui::kControlHeight) / 2.0f;
 constexpr float kFindWidgetButton = 22.0f;
-constexpr float kFindWidgetButtonGap = 4.0f;
+constexpr float kFindWidgetButtonGap = ui::kGapS;
 constexpr float kFindWidgetCountWidth = 56.0f;
 constexpr float kFindWidgetReplaceButtonWidth = 70.0f;
 constexpr float kFindWidgetReplaceAllWidth = 40.0f;
 constexpr float kFindWidgetMinWidth = 280.0f;
 constexpr float kFindWidgetMaxWidth = 460.0f;
 
-constexpr float kDebugToolbarMargin = 12.0f;
-constexpr float kDebugToolbarPad = 6.0f;
+constexpr float kDebugToolbarMargin = ui::kGapL;
+constexpr float kDebugToolbarPad = ui::kGapM;
 constexpr float kDebugToolbarButton = 26.0f;
-constexpr float kDebugToolbarButtonGap = 4.0f;
-constexpr float kDebugToolbarStackGap = 8.0f;
+constexpr float kDebugToolbarButtonGap = ui::kGapS;
+constexpr float kDebugToolbarStackGap = ui::kGapM;
 }
 
 SDL_FRect ComputeFindWidgetRect(const SDL_FRect& editor_area,

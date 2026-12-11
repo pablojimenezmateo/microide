@@ -6,13 +6,14 @@
 #include <optional>
 #include <span>
 
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/registries/WorkspaceMenuRegistry.h"
 
 namespace microide::workspace {
 
-inline constexpr float kPopupInset = 6.0f;
-inline constexpr float kPopupColumnGap = 8.0f;
+inline constexpr float kPopupInset = ui::kGapM;
+inline constexpr float kPopupColumnGap = ui::kGapL;
 
 inline float PopupRowHeight(const MenuItemSpec& item) {
   return item.separator ? kWorkspaceMenuPopupSeparatorHeight : kWorkspaceMenuPopupItemHeight;

@@ -33,7 +33,7 @@ namespace microide::workspace {
 namespace {
 
 
-constexpr float kGitSidebarListGap = 8.0f;
+constexpr float kGitSidebarListGap = ui::kGapM;
 constexpr float kGitSidebarHeaderMenuButtonSize = 16.0f;
 
 }
@@ -128,21 +128,21 @@ ScrollableListLayout WorkspaceShell::ComputeProjectSearchSidebarListLayout(
     std::size_t line_count) const {
   return ComputeScrollableListLayout(sidebar_rect, sidebar_rect.y + project_search_panel::ResultsTop(
                                          ProjectSearchScopeExpanded()),
-                                     line_count, context_.current_project_state.sidebar.scroll_row, kSidebarInset,
+                                     line_count, context_.current_project_state.sidebar.scroll_row, kSidebarRowInset,
                                      ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
 
 ScrollableListLayout WorkspaceShell::ComputeGitSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                  std::size_t line_count) const {
   return ComputeScrollableListLayout(sidebar_rect, GitSidebarListTop(sidebar_rect), line_count,
-                                     context_.current_project_state.sidebar.scroll_row, kSidebarInset, ui::kRowHeight,
+                                     context_.current_project_state.sidebar.scroll_row, kSidebarRowInset, ui::kRowHeight,
                                      ui::kRowHeight - 2.0f, 0.0f, 0.0f, true);
 }
 
 ScrollableListLayout WorkspaceShell::ComputeTreeSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                   std::size_t line_count) const {
   return ComputeScrollableListLayout(sidebar_rect, sidebar_rect.y + ui::kHeaderHeight + ui::kGapS,
-                                     line_count, context_.current_project_state.sidebar.scroll_row, kSidebarInset,
+                                     line_count, context_.current_project_state.sidebar.scroll_row, kSidebarRowInset,
                                      ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
 
@@ -151,20 +151,20 @@ ScrollableListLayout WorkspaceShell::ComputeProblemsSidebarListLayout(
     std::size_t line_count) const {
   return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect),
                                      line_count, context_.current_project_state.sidebar.scroll_row,
-                                     kSidebarInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
+                                     kSidebarRowInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
 
 ScrollableListLayout WorkspaceShell::ComputeTestsSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                    std::size_t line_count) const {
   return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect),
                                      line_count, context_.current_project_state.sidebar.scroll_row,
-                                     kSidebarInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
+                                     kSidebarRowInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
 }
 
 ScrollableListLayout WorkspaceShell::ComputePluginSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                     std::size_t item_count) const {
   return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect), item_count,
-                                     context_.current_project_state.sidebar.scroll_row, kSidebarInset, ui::kRowHeight,
+                                     context_.current_project_state.sidebar.scroll_row, kSidebarRowInset, ui::kRowHeight,
                                      ui::kRowHeight - 2.0f);
 }
 

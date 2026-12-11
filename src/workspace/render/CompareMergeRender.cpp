@@ -7,6 +7,7 @@
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace {
@@ -14,7 +15,7 @@ namespace microide::workspace {
 namespace {
 
 constexpr float kCompareButtonHeight = 16.0f;
-constexpr float kCompareButtonHorizontalPadding = 12.0f;
+constexpr float kCompareButtonHorizontalPadding = ui::kGapL;
 
 }
 

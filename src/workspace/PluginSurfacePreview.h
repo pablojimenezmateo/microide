@@ -5,10 +5,11 @@
 #include <cmath>
 
 #include "editor/PluginSurfaceStore.h"
+#include "workspace/UiMetrics.h"
 
 namespace microide::workspace {
 
-inline constexpr float kPluginSurfacePreviewPadding = 8.0f;
+inline constexpr float kPluginSurfacePreviewPadding = ui::kGapL;
 
 inline float PluginSurfacePreviewContentHeight(const editor::SurfaceContent& content) {
   return content.intrinsic_height + 2.0f * kPluginSurfacePreviewPadding;

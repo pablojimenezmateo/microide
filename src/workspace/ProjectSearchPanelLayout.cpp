@@ -2,12 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include "workspace/UiMetrics.h"
 
 namespace microide::workspace::project_search_panel {
 
 namespace {
 
-constexpr float kButtonGap = 4.0f;
+constexpr float kButtonGap = ui::kGapS;
 constexpr float kModeShare = 0.24f;
 constexpr float kCaseShare = 0.30f;
 constexpr float kHiddenShare = 0.28f;

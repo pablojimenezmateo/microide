@@ -12,13 +12,14 @@
 #include <utility>
 
 #include "workspace/MergeWrapRows.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace {
 
 namespace {
 
-constexpr float kMergeToolbarRowGap = 6.0f;
+constexpr float kMergeToolbarRowGap = ui::kGapM;
 }
 
 bool WorkspaceShell::ActiveTabIsMerge() const {

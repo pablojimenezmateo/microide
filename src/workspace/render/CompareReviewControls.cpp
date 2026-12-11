@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "render/TextRenderer.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CompareMergeRender.h"
@@ -13,7 +14,7 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr float kEdgeInset = 6.0f;
+constexpr float kEdgeInset = ui::kGapM;
 
 SDL_FRect LineBand(float x, float line_y, float width, float line_height) {
   return MakeRect(x, line_y - 1.0f, width, line_height);

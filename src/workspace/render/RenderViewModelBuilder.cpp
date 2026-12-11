@@ -1,5 +1,6 @@
 #include "workspace/render/RenderViewModelBuilder.h"
 
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/debug/DebugPaneRegistry.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
@@ -1845,19 +1846,19 @@ StatusBarViewModel RenderViewModelBuilder::BuildStatusBar(const WorkspaceLayout&
 
 namespace {
 
-constexpr float kSettingsPad = 12.0f;
+constexpr float kSettingsPad = ui::kGapL;
 constexpr float kSettingsHeaderH = 38.0f;
 constexpr float kSettingsFilterH = 26.0f;
-constexpr float kSettingsFilterTextInset = 8.0f;
+constexpr float kSettingsFilterTextInset = ui::kGapM;
 constexpr float kSettingsCatRowH = 28.0f;
 constexpr float kSettingsRowPadTop = 6.0f;
-constexpr float kSettingsRowPadBottom = 8.0f;
-constexpr float kSettingsScrollbarMargin = 14.0f;
-constexpr float kSettingsHelpPadX = 18.0f;
-constexpr float kSettingsHelpPadRight = 16.0f;
-constexpr float kSettingsHelpPadY = 10.0f;
-constexpr float kSettingsHelpColumnGap = 16.0f;
-constexpr float kSettingsHelpEntryGap = 6.0f;
+constexpr float kSettingsRowPadBottom = ui::kGapM;
+constexpr float kSettingsScrollbarMargin = ui::kGapL + ui::kGapS;
+constexpr float kSettingsHelpPadX = ui::kGapL;
+constexpr float kSettingsHelpPadRight = ui::kGapL;
+constexpr float kSettingsHelpPadY = ui::kGapL;
+constexpr float kSettingsHelpColumnGap = ui::kGapL;
+constexpr float kSettingsHelpEntryGap = ui::kGapM;
 constexpr float kSettingsFooterH = 24.0f;
 constexpr float kSettingsBtnW = 24.0f;
 constexpr float kSettingsBtnH = 22.0f;
@@ -1890,7 +1891,7 @@ std::string_view SettingsSubsectionLabel(std::string_view group) {
   }
   return group.substr(arrow + std::string_view(" → ").size());
 }
-constexpr float kSettingsControlGap = 6.0f;
+constexpr float kSettingsControlGap = ui::kGapM;
 constexpr float kSettingsMinLabelW = 48.0f;
 
 void LayoutHelpAboutOverlay(SettingsOverlayViewModel& vm, const SettingsOverlayService& service,
@@ -2323,7 +2324,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const int choose_file_index = family_count;
     constexpr int kMaxVisibleFamilies = SettingsOverlayService::kPickerVisibleFamilies;
     constexpr float kPickerRowH = 22.0f;
-    constexpr float kPickerPad = 3.0f;
+    constexpr float kPickerPad = ui::kGapXs;
 
     const int start =
         std::clamp(service.PickerScroll(), 0, std::max(0, family_count - kMaxVisibleFamilies));

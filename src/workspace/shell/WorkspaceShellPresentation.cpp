@@ -1,4 +1,5 @@
 #include "workspace/state/WorkspaceAgentState.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -147,9 +148,9 @@ std::string WorkspaceShell::ProjectTabTooltipLabel(std::size_t index) const {
 SDL_FRect WorkspaceShell::ComputeCaretAnchoredOverlayRect(const SDL_FRect& editor_area,
                                                           const SDL_FRect& caret_anchor) const {
   constexpr float kRowStep = 22.0f;
-  constexpr float kListBottomPadding = 16.0f;
+  constexpr float kListBottomPadding = ui::kGapL;
   constexpr float kMaxVisibleRows = 9.0f;
-  constexpr float kMargin = 4.0f;
+  constexpr float kMargin = ui::kGapS;
 
   const int rows = std::clamp(static_cast<int>(OverlayItemCount()), 1,
                               static_cast<int>(kMaxVisibleRows));
@@ -178,7 +179,7 @@ SDL_FRect WorkspaceShell::ComputeCaretAnchoredOverlayRect(const SDL_FRect& edito
 
 SDL_FRect WorkspaceShell::ComputeCenteredMenuOverlayRect(const SDL_FRect& editor_area) const {
   constexpr float kRowStep = 22.0f;
-  constexpr float kListBottomPadding = 16.0f;
+  constexpr float kListBottomPadding = ui::kGapL;
   constexpr float kMaxVisibleRows = 9.0f;
   constexpr float kVerticalFrac = 0.30f;
 

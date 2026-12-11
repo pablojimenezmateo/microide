@@ -1,10 +1,12 @@
 #pragma once
 
+#include "workspace/UiMetrics.h"
+
 namespace microide::workspace {
 
 inline constexpr float kMergeToolbarButtonHeight = 22.0f;
-inline constexpr float kMergeToolbarButtonGap = 8.0f;
-inline constexpr float kMergeToolbarEdgeInset = 8.0f;
-inline constexpr float kMergeHeaderRowGap = 6.0f;
+inline constexpr float kMergeToolbarButtonGap = ui::kGapM;
+inline constexpr float kMergeToolbarEdgeInset = ui::kGapL;
+inline constexpr float kMergeHeaderRowGap = ui::kGapM;
 
 }

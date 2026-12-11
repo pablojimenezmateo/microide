@@ -96,6 +96,25 @@ ends. Not decided, because each remedy costs speed, which ranks first:
 Measure both on the huge-diff scenario before choosing; the `status` query's
 `heap.free` is the figure to bring down.
 
+### TD-2026-12-11-464 — spacing written as a bare number in an expression is not on the token grid yet.
+
+The design-system pass (openspec `workspace-chrome-redesign`, task 4A.4) moved every
+named spacing constant in `src/workspace` onto the four gap tokens of
+`workspace/UiMetrics.h`, and `CheckChromeSizeConstantsRatchetDown` counts the named
+literal sizes that are left. It does not see a size written inline: about 150
+expressions such as `rect.w - 8.0f` or `x + 12.0f` remain, most of them in
+`render/WorkspaceShellRenderSettingsOverlay.cpp`, `render/WorkspaceShellHoverPopup.cpp`,
+`render/WorkspaceShellRenderPrimitives.h`, `services/TabStripService.cpp` and the
+compare and merge render units.
+
+Find them with
+`grep -rnE "[-+*] *(8|12|14|16|18)\.0f\b" src/workspace`. Each is a judgment (a gap
+becomes `kGapM` or `kGapL`; a glyph's own extent is not a gap and stays), so they
+were not swept mechanically. The surfaces that `workspace-surfaces-redesign`
+rebuilds (settings, hover cards, tabs, pickers, dialogs) take theirs with them; what
+is left after that change is this entry's work, together with a rule that counts a
+bare off-grid literal in a layout or render unit.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

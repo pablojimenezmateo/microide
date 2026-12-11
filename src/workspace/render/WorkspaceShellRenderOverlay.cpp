@@ -33,7 +33,7 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
     DrawTitledCardFrame(renderer, theme_, overlay, 32.0f, CardStyle::Overlay);
   }
   const auto overlay_field_rect = [&](float text_y) {
-    return MakeRect(overlay.x + 12.0f, text_y - 4.0f, std::max(0.0f, overlay.w - 24.0f), 18.0f);
+    return OverlayFieldRect(overlay, text_y);
   };
   const auto overlay_field_text_y = [&](float row_y) {
     const SDL_FRect field = overlay_field_rect(row_y);

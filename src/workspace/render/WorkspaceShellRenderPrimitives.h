@@ -8,6 +8,7 @@
 #include "render/SurfacePrimitives.h"
 #include "util/StringUtil.h"
 #include "workspace/StatusTone.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/render/TabStripAnimation.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -1220,7 +1221,7 @@ inline void DrawTabStripOverflowButton(const render::TextRenderer& text_renderer
     const std::string_view count_text(count_buffer.data(),
                                       static_cast<std::size_t>(conv.ptr - count_buffer.data()));
     const float count_x = rect.x + 15.0f;
-    const float count_right_padding = 2.0f;
+    const float count_right_padding = ui::kGapXs;
     const SDL_FRect count_rect{count_x, rect.y,
                                std::max(0.0f, rect.x + rect.w - count_x - count_right_padding),
                                rect.h};
@@ -1330,7 +1331,7 @@ inline void DrawMenuRow(const render::TextRenderer& text_renderer,
   }
 }
 
-inline constexpr float kPathDragGhostPaddingPx = 8.0f;
+inline constexpr float kPathDragGhostPaddingPx = ui::kGapM;
 inline SDL_FRect PathDragGhostRect(const PathDragState& drag, const render::TextRenderer& text_renderer) {
   const float height = text_renderer.LineHeight() + 6.0f;
   const float width = std::min(280.0f, text_renderer.MeasureWidth(drag.label) + 2.0f * kPathDragGhostPaddingPx);

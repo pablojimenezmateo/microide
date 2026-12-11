@@ -7,6 +7,7 @@
 
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/git/CommitWorkflowLayout.h"
 #include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/render/GitSidebarPaint.h"
@@ -262,14 +263,14 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
 void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const render::Theme& theme,
                  const render::TextRenderer& tr) {
   const SDL_FRect& rect = row.rect;
-  const float tree_x = rect.x + 6.0f + row.indent;
-  const float label_x = tree_x + kWorkspaceSidebarTreeChevronSlotWidth + 4.0f;
+  const float tree_x = rect.x + SidebarRowMarkOffset(row.indent);
+  const float label_x = SidebarRowLabelAfterMark(tree_x);
   const float right = rect.x + rect.w;
   switch (row.kind) {
     case GitSidebarLine::Kind::Header: {
       FillRect(renderer, rect, theme.surface_raised);
       FillRect(renderer, MakeRect(rect.x, rect.y, rect.w, 1.0f), theme.border);
-      float label_width = rect.w - 8.0f;
+      float label_width = rect.w - kSidebarRowLabelInset;
       if (row.base_button.w > 0.0f) {
         const SDL_FRect& button = row.base_button;
         const bool lit = row.base_menu_open || row.base_button_hovered;
@@ -280,7 +281,7 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
                                               : theme.border);
         DrawChevron(renderer, std::floor(button.x + (button.w - 8.0f) * 0.5f), std::floor(button.y + button.h * 0.5f),
                     true, lit ? theme.text_primary : theme.text_muted);
-        label_width = std::max(0.0f, button.x - rect.x - 8.0f);
+        label_width = std::max(0.0f, button.x - rect.x - kSidebarRowLabelInset);
       }
       if (row.stage_all.w > 0.0f) {
         const auto glyph = [&](const SDL_FRect& button, bool enabled, bool hovered, auto draw) {
@@ -291,9 +292,9 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
         };
         glyph(row.stage_all, row.stage_all_enabled, row.stage_all_hovered, DrawPlusGlyph);
         glyph(row.discard_all, row.discard_all_enabled, row.discard_all_hovered, DrawDiscardGlyph);
-        label_width = std::max(0.0f, row.stage_all.x - rect.x - 8.0f);
+        label_width = std::max(0.0f, row.stage_all.x - rect.x - kSidebarRowLabelInset);
       }
-      DrawVCenteredTextOn(tr, renderer, rect, 8.0f, theme.text_secondary, theme.surface_raised,
+      DrawVCenteredTextOn(tr, renderer, rect, kSidebarRowLabelInset, theme.text_secondary, theme.surface_raised,
                           tr.TruncateToWidthEphemeralView(row.label, label_width));
       return;
     }
@@ -303,7 +304,7 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
         return;
       }
       DrawChevron(renderer, tree_x, rect.y + rect.h * 0.5f, row.expanded, theme.text_muted);
-      const float label_width = std::max(0.0f, right - label_x - 8.0f);
+      const float label_width = std::max(0.0f, right - label_x - kSidebarRowLabelInset);
       DrawVCenteredTextOn(tr, renderer, MakeRect(label_x, rect.y, label_width, rect.h), 0.0f, theme.text_primary,
                           row.hovered ? theme.row_highlight : theme.surface_background,
                           tr.TruncateToWidthEphemeralView(row.label, label_width));
@@ -324,15 +325,15 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
         }
         name_x += kBadgeSlot;
       }
-      DrawPrimarySecondaryRowText(tr, renderer, rect, name_x, right - 8.0f,
+      DrawPrimarySecondaryRowText(tr, renderer, rect, name_x, right - kSidebarRowLabelInset,
                                   emphasized ? theme.text_primary : theme.text_secondary,
                                   emphasized ? theme.text_secondary : theme.text_muted, background, row.label,
                                   row.detail, row.detail.empty() ? 1.0f : 0.62f);
       return;
     }
     case GitSidebarLine::Kind::Empty:
-      DrawVCenteredTextOn(tr, renderer, rect, 4.0f, theme.text_disabled, theme.surface_background,
-                          tr.TruncateToWidthEphemeralView(row.label, rect.w - 8.0f));
+      DrawVCenteredTextOn(tr, renderer, rect, kSidebarRowLabelInset, theme.text_disabled, theme.surface_background,
+                          tr.TruncateToWidthEphemeralView(row.label, rect.w - 2.0f * kSidebarRowLabelInset));
       return;
   }
 }

@@ -3098,8 +3098,8 @@ void WorkspaceShell::PaintEditorAreaChrome(SDL_Renderer* renderer, const Workspa
 
     const EditorBannerButtonLayout& buttons = banner.buttons;
     const float message_right = buttons.controls_left();
-    const SDL_FRect message_rect = MakeRect(strip.x + 12.0f, strip.y,
-                                            std::max(0.0f, message_right - strip.x - 20.0f), strip.h);
+    const SDL_FRect message_rect = MakeRect(strip.x + ui::kGapL, strip.y,
+                                            std::max(0.0f, message_right - strip.x - 2.0f * ui::kGapL), strip.h);
     DrawVCenteredTextOn(text_renderer_, renderer, message_rect, 0.0f, theme_.text_secondary,
                         theme_.chrome_background, TruncateLabelView(banner.message, message_rect.w));
 

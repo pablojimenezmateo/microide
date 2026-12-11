@@ -7,6 +7,10 @@
 #include "util/TextFileIO.h"
 #include "util/Waker.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/git/GitSidebarHeaderLayout.h"
+#include "workspace/ProjectSearchPanelLayout.h"
+#include "workspace/SidebarMetrics.h"
+#include "render/DrawRecorder.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/lsp/WorkspaceLspManager.h"
 #include "workspace/ProjectRootPresence.h"
@@ -3088,6 +3092,96 @@ void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
          "Changes' ⋯ holds Refresh, Fetch, Pull and Push");
   Expect(WorkspaceShellTestAccess::GitChangesHeaderRects(shell).bottom >= sidebar.y + microide::workspace::ui::kHeaderHeight,
          "the panel's own rows start below the title row");
+}
+
+void TestWorkspaceShellPanelTextStartsAtTheContentInset() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  namespace ui = microide::workspace::ui;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "src" / "main.cpp";
+  std::filesystem::create_directories(source.parent_path());
+  WriteFile(source, "int main() {}\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1200, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "debug.enabled", "true"),
+         "the debug pane needs the debugger on");
+  WorkspaceShellTestAccess::SetDebugPaneVisible(shell, true);
+  WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+  SoftwareCanvas canvas{1200, 720};
+
+  struct Text {
+    float x = 0.0f;
+    std::string what;
+  };
+  const auto texts_in = [&](const SDL_FRect& panel) {
+    std::vector<microide::render::RecordedDraw> draws;
+    {
+      const microide::render::DrawRecorder recorder(draws, true);
+      WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+    }
+    std::vector<Text> texts;
+    for (const microide::render::RecordedDraw& draw : draws) {
+      const bool is_text = draw.extent.h == 1.0f && !draw.what.starts_with("fill at ") &&
+                           !draw.what.starts_with("outline at ") && !draw.what.starts_with("shape at ");
+      if (is_text && draw.extent.x >= panel.x && draw.extent.x < panel.x + panel.w && draw.extent.y >= panel.y &&
+          draw.extent.y < panel.y + panel.h) {
+        texts.push_back(Text{draw.extent.x, draw.what});
+      }
+    }
+    return texts;
+  };
+  const auto expect_starts_at_the_inset = [&](const SDL_FRect& panel, const std::string& name) {
+    const std::vector<Text> texts = texts_in(panel);
+    Expect(!texts.empty(), name + " draws text");
+    const auto leftmost = std::min_element(texts.begin(), texts.end(), [](const Text& a, const Text& b) { return a.x < b.x; });
+    if (leftmost != texts.end()) {
+      Expect(leftmost->x == panel.x + ui::kGapL,
+             name + ": the leftmost text starts kGapL from the panel's edge, got " +
+                 std::to_string(leftmost->x - panel.x) + " for " + leftmost->what);
+    }
+    return texts;
+  };
+  const auto expect_x = [](const std::vector<Text>& texts, std::string_view text, float expected,
+                           const std::string& message) {
+    const std::string prefix = std::string(text) + " at ";
+    const auto found = std::find_if(texts.begin(), texts.end(),
+                                    [&](const Text& candidate) { return candidate.what.starts_with(prefix); });
+    Expect(found != texts.end(), message + ": no text \"" + std::string(text) + "\" was drawn");
+    if (found != texts.end()) {
+      Expect(found->x == expected,
+             message + ": expected x " + std::to_string(expected) + ", got " + std::to_string(found->x));
+    }
+  };
+
+  const microide::workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(shell);
+  const SDL_FRect sidebar = layout.sidebar;
+  const float mark_column = sidebar.x + ui::kGapL;
+
+  WorkspaceShellTestAccess::ShowTreeSidebar(shell);
+  const std::vector<Text> files = expect_starts_at_the_inset(sidebar, "Files");
+  expect_x(files, "FILES", mark_column, "the Files title starts at the inset");
+  expect_x(files, "project", microide::workspace::SidebarRowLabelAfterMark(mark_column),
+           "the root folder's chevron is the first column and its name follows the chevron slot");
+
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  const std::vector<Text> changes = expect_starts_at_the_inset(sidebar, "Changes");
+  expect_x(changes, "CHANGES", mark_column, "the Changes title starts at the inset");
+  Expect(microide::workspace::git_sidebar_header::LayOutChangesHeader(sidebar, true).message_field.x == mark_column,
+         "and so does its message field");
+
+  WorkspaceShellTestAccess::ShowSearchSidebar(shell, "main");
+  const std::vector<Text> search = expect_starts_at_the_inset(sidebar, "Search");
+  expect_x(search, "SEARCH", mark_column, "the Search title starts at the inset");
+  Expect(microide::workspace::project_search_panel::QueryRect(sidebar).x == mark_column, "and so does its query field");
+
+  Expect(layout.right_pane.w > 0.0f, "the debug pane is shown");
+  (void)expect_starts_at_the_inset(layout.right_pane, "the debug pane");
 }
 
 void TestWorkspaceShellTabSizeSettingAppliesImmediately() {
@@ -8748,6 +8842,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/TheHostListGoesBackToTheLastPlace", TestWorkspaceShellTheHostListGoesBackToTheLastPlace);
   AddTest(tests, "WorkspaceShell/PanelHeadersHoldTheirActionsOnTheTitleRow",
           TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow);
+  AddTest(tests, "WorkspaceShell/PanelTextStartsAtTheContentInset",
+          TestWorkspaceShellPanelTextStartsAtTheContentInset);
   AddTest(tests, "WorkspaceShell/TabSizeSettingAppliesImmediately",
           TestWorkspaceShellTabSizeSettingAppliesImmediately);
   AddTest(tests, "WorkspaceShell/TabSizeSettingStaysVisibleAfterRestart",

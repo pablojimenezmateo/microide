@@ -12,15 +12,14 @@
 #include "editor/SingleLineEditor.h"
 #include "util/PerformanceTrace.h"
 #include "util/StringUtil.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace {
 
 namespace {
 
-constexpr float kSingleLineInputTextPadX = 6.0f;
-constexpr float kOverlayFieldOuterPad = 12.0f;
-constexpr float kOverlayFieldHeight = 18.0f;
+constexpr float kSingleLineInputTextPadX = ui::kGapM;
 
 void PlaceCaret(editor::SingleLineEditor& state, std::size_t byte_offset, bool extend) {
   const std::size_t clamped = std::min(byte_offset, state.text().size());
@@ -149,11 +148,7 @@ std::optional<WorkspaceShell::SingleLineInputHit> WorkspaceShell::FindSingleLine
     if (!Contains(overlay, x, y)) {
       return std::nullopt;
     }
-    const auto overlay_field_rect = [&](float text_y) {
-      return MakeRect(overlay.x + kOverlayFieldOuterPad, text_y - 4.0f,
-                      std::max(0.0f, overlay.w - 2.0f * kOverlayFieldOuterPad),
-                      kOverlayFieldHeight);
-    };
+    const auto overlay_field_rect = [&](float text_y) { return OverlayFieldRect(overlay, text_y); };
 
     auto& state = context_.current_project_state;
     const float query_row_offset = OverlayQueryRowOffset(state.overlay.mode);
@@ -402,11 +397,7 @@ bool WorkspaceShell::HandleSingleLineInputDrag(const SDL_Event& event,
     case TextInputSurface::SidebarSearchExclude:
     case TextInputSurface::TerminalFind: {
       const SDL_FRect overlay = ComputeOverlayRect(layout.overlay_anchor);
-      const auto overlay_field_rect = [&](float text_y) {
-        return MakeRect(overlay.x + kOverlayFieldOuterPad, text_y - 4.0f,
-                        std::max(0.0f, overlay.w - 2.0f * kOverlayFieldOuterPad),
-                        kOverlayFieldHeight);
-      };
+      const auto overlay_field_rect = [&](float text_y) { return OverlayFieldRect(overlay, text_y); };
       auto& proj = context_.current_project_state;
       const float query_row_offset = OverlayQueryRowOffset(proj.overlay.mode);
       switch (surface) {

@@ -65,7 +65,7 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
   - status bar: `kControlHeight`.
 
   Delete the constants they replace and lower the cap. Verify with `WorkspaceLayout` tests that assert each strip's height from its token at scales 1.0 and 2.0, and with the `qa` and `qa-scale` lanes.
-- [ ] 4A.4 Snap every spacing constant in `src/workspace` to 2, 4, 6 or 10: each 8 and 12 becomes 6 or 10, each 16 becomes 10 or a sum of tokens, and every panel's text starts `kGapL` from its left edge. Lower the cap to what remains (single-owner sizes only). Verify with a test that the first text column of Files, Changes, Search and the debug pane starts at `kGapL`, and with the `qa`, `qa-scale` and `perf-tests` lanes.
+- [x] 4A.4 Snap every spacing constant in `src/workspace` to 2, 4, 6 or 10: each 8 and 12 becomes 6 or 10, each 16 becomes 10 or a sum of tokens, and every panel's text starts `kGapL` from its left edge. Lower the cap to what remains (single-owner sizes only). Verify with a test that the first text column of Files, Changes, Search and the debug pane starts at `kGapL`, and with the `qa`, `qa-scale` and `perf-tests` lanes.
 - [ ] 4A.5 Add the tone helper (tone → foreground and background from `render::Theme` roles) and use it in the banner strip, the dock's attention tone and the rail badges. Add the `SDL_Color` literal cap rule. Verify with unit tests under the default and light schemes and fixtures both ways for the rule.
 - [ ] 4A.6 Marks are drawn, not typed:
   - the banner's dismiss control draws `DrawCloseGlyph` instead of the letter "x";

@@ -8,20 +8,22 @@
 #include <string_view>
 #include <utility>
 
+#include "workspace/UiMetrics.h"
+
 namespace microide::workspace {
 
 template <typename Items, typename IsLeft>
 std::pair<float, float> BreadcrumbTextSpan(const SDL_FRect& band, const Items& status_items, IsLeft&& is_left) {
-  float start = band.x + 12.0f;
-  float end = band.x + band.w - 12.0f;
+  float start = band.x + ui::kGapL;
+  float end = band.x + band.w - ui::kGapL;
   for (const auto& item : status_items) {
     if (item.rect.x + item.rect.w <= band.x || item.rect.x >= band.x + band.w) {
       continue;
     }
     if (is_left(item)) {
-      start = std::max(start, item.rect.x + item.rect.w + 8.0f);
+      start = std::max(start, item.rect.x + item.rect.w + ui::kGapM);
     } else {
-      end = std::min(end, item.rect.x - 8.0f);
+      end = std::min(end, item.rect.x - ui::kGapM);
     }
   }
   return {start, std::max(start, end)};

@@ -22,7 +22,7 @@ ScrollableListLayout SidebarDockList(const SDL_FRect& dock, const std::shared_pt
                                      int scroll_row) {
   ScrollableListLayout list = ComputeScrollableListLayout(
       dock, dock.y + ui::kHeaderHeight, wrap != nullptr ? wrap->lines.size() : 0, scroll_row,
-      kSidebarInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
+      kSidebarRowInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
   list.wrap = wrap;
   return list;
 }
@@ -48,7 +48,7 @@ std::shared_ptr<const ScrollableListWrap> WrapSidebarDockRows(
     const float height = std::min(
         ui::kHeaderHeight + static_cast<float>(lines) * ui::kRowHeight, max_height);
     return ComputeScrollableListLayout(SDL_FRect{0.0f, 0.0f, dock_width, height}, ui::kHeaderHeight,
-                                       lines, 0, kSidebarInset, ui::kRowHeight,
+                                       lines, 0, kSidebarRowInset, ui::kRowHeight,
                                        ui::kRowHeight - 2.0f);
   };
   std::shared_ptr<const ScrollableListWrap> wrap = wrap_at(list_at(0).row_width);
@@ -119,7 +119,7 @@ void PaintSidebarDock(SDL_Renderer* renderer, const PreparedFrameState& frame, c
     FillRect(renderer, SDL_FRect{dock.line.x, dock.line.y, dock.line.w, 1.0f}, theme.border);
     const float chevron_x = dock.line.x + kSidebarInset;
     DrawChevron(renderer, chevron_x, dock.line.y + dock.line.h * 0.5f, dock.expanded, theme.text_muted);
-    const float text_x = chevron_x + kWorkspaceSidebarTreeChevronSlotWidth + ui::kGapS;
+    const float text_x = SidebarRowLabelAfterMark(chevron_x);
     const float text_width = std::max(0.0f, dock.line.x + dock.line.w - kSidebarInset - text_x);
     DrawVCenteredTextOn(text_renderer, renderer, SDL_FRect{text_x, dock.line.y, text_width, dock.line.h}, 0.0f,
                         dock.attention ? theme.diagnostic_warning : theme.text_secondary, background,

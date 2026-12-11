@@ -7,6 +7,7 @@
 #include <string>
 
 #include "workspace/RectsEqual.h"
+#include "workspace/UiMetrics.h"
 
 namespace microide::workspace {
 
@@ -19,8 +20,8 @@ inline SDL_FRect PlaceTooltipCard(const SDL_FRect& anchor,
                                   float width,
                                   float height,
                                   const SDL_FRect& bounds) {
-  constexpr float kMargin = 8.0f;
-  constexpr float kGap = 6.0f;
+  constexpr float kMargin = ui::kGapM;
+  constexpr float kGap = ui::kGapM;
   const float min_x = bounds.x + kMargin;
   const float max_x = std::max(min_x, bounds.x + bounds.w - width - kMargin);
   const float x = std::clamp(anchor.x + anchor.w * 0.5f - width * 0.5f, min_x, max_x);

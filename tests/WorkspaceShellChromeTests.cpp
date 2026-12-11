@@ -3127,7 +3127,7 @@ void TestWorkspaceShellSettingsFilterTextStaysInItsBar() {
   const auto [bar, text_width] = WorkspaceShellTestAccess::SettingsOverlayFilterRectAndTextWidth(shell);
   Expect(bar.w > 0.0f, "the filter bar should be laid out");
   Expect(text_width > bar.w / 2.0f, "the query should fill the bar");
-  Expect(text_width <= bar.w - 16.0f + 0.5f,
+  Expect(text_width <= bar.w - 2.0f * microide::workspace::ui::kGapM + 0.5f,
          "the shown query must fit inside the bar's insets, not run past it");
 }
 

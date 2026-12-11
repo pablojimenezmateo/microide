@@ -3,12 +3,13 @@
 #include <cstddef>
 
 #include <SDL3/SDL.h>
+#include "workspace/UiMetrics.h"
 
 namespace microide::workspace {
 
 inline constexpr int kCommitWorkflowBodyRows = 4;
 
-inline constexpr float kCommitWorkflowFieldInset = 10.0f;
+inline constexpr float kCommitWorkflowFieldInset = ui::kGapL;
 
 inline constexpr float kCommitWorkflowCheckLineHeight = 14.0f;
 
@@ -24,10 +25,10 @@ struct CommitWorkflowLayout {
 inline CommitWorkflowLayout ComputeCommitWorkflowLayout(float top, float field_x, float field_w,
                                                         float line_height, int body_rows,
                                                         std::size_t check_count, bool has_status) {
-  constexpr float kStagedToLabelGap = 12.0f;
-  constexpr float kLabelToFieldGap = 5.0f;
-  constexpr float kFieldToChecksGap = 12.0f;
-  constexpr float kFieldVerticalPadding = 8.0f;
+  constexpr float kStagedToLabelGap = ui::kGapL;
+  constexpr float kLabelToFieldGap = ui::kGapS;
+  constexpr float kFieldToChecksGap = ui::kGapL;
+  constexpr float kFieldVerticalPadding = ui::kGapM;
 
   CommitWorkflowLayout layout;
   float y = top;

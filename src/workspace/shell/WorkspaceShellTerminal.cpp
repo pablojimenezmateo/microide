@@ -1,4 +1,5 @@
 #include "workspace/services/TerminalPanelService.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/coordinators/SelectionAutoscroll.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -21,8 +22,8 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr float kBottomPanelTextInset = 12.0f;
-constexpr float kBottomPanelTextTopInset = 8.0f;
+constexpr float kBottomPanelTextInset = ui::kGapL;
+constexpr float kBottomPanelTextTopInset = ui::kGapM;
 constexpr float kBottomPanelScrollbarTextReserve = 16.0f;
 
 

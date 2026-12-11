@@ -7,6 +7,7 @@
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
 #include "workspace/SidebarMetrics.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/SidebarListPaint.h"
 
@@ -16,7 +17,7 @@ using namespace detail;
 
 namespace {
 
-constexpr float kRowTextRightPadding = 6.0f;
+constexpr float kRowTextRightPadding = ui::kGapM;
 
 SDL_Color MeterFillColor(const render::Theme& theme, SidebarRowMeter::Level level) {
   switch (level) {
@@ -192,7 +193,8 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
       painted.emphasized = painted.selected || inputs.pointer_over(painted.rect);
       painted.label_x = painted.rect.x + SidebarListRowLabelOffset(item);
       if (item.depth > 0 || item.collapsible || item.status != SidebarRowStatus::None) {
-        painted.tree_x = painted.rect.x + 6.0f + static_cast<float>(item.depth) * kWorkspaceSidebarTreeIndentWidth;
+        painted.tree_x =
+            painted.rect.x + SidebarRowMarkOffset(static_cast<float>(item.depth) * kWorkspaceSidebarTreeIndentWidth);
         painted.chevron = item.collapsible;
         painted.collapsed = item.collapsed;
       }
@@ -313,7 +315,7 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
     }
     const RowTextGap gap = DrawTrailingRowText(text_renderer, renderer, row.rect, row.label_x, right_edge,
                                                primary_color, secondary_color, background, primary, secondary);
-    constexpr float kMeterMargin = 8.0f;
+    constexpr float kMeterMargin = ui::kGapM;
     constexpr float kMeterMinWidth = 24.0f;
     constexpr float kMeterHeight = 6.0f;
     if (const float width = gap.right - gap.left - kMeterMargin * 2.0f;

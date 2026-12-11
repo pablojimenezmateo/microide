@@ -5,23 +5,24 @@
 #include <algorithm>
 #include <cstddef>
 
+#include "workspace/UiMetrics.h"
 #include "workspace/services/NotificationService.h"
 
 namespace microide::workspace {
 
-inline constexpr float kNotificationToastMargin = 12.0f;
-inline constexpr float kNotificationToastPadding = 10.0f;
-inline constexpr float kNotificationToastGap = 8.0f;
+inline constexpr float kNotificationToastMargin = ui::kGapL;
+inline constexpr float kNotificationToastPadding = ui::kGapL;
+inline constexpr float kNotificationToastGap = ui::kGapM;
 inline constexpr float kNotificationToastAccentWidth = 3.0f;
 inline constexpr float kNotificationToastMinTextWidth = 240.0f;
 inline constexpr float kNotificationToastMaxTextWidth = 640.0f;
 inline constexpr float kNotificationToastProgressHeight = 3.0f;
 inline constexpr std::size_t kNotificationMaxMessageLines = 3;
 
-inline constexpr float kNotificationButtonPadX = 10.0f;
-inline constexpr float kNotificationButtonPadY = 3.0f;
-inline constexpr float kNotificationButtonGap = 6.0f;
-inline constexpr float kNotificationButtonRowGap = 6.0f;
+inline constexpr float kNotificationButtonPadX = ui::kGapL;
+inline constexpr float kNotificationButtonPadY = ui::kGapXs;
+inline constexpr float kNotificationButtonGap = ui::kGapM;
+inline constexpr float kNotificationButtonRowGap = ui::kGapM;
 
 struct NotificationToastLayout {
   SDL_FRect rect{};

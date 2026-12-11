@@ -154,7 +154,7 @@ void TabStripService::EnsureActiveProjectVisible(ProjectCatalogState& catalog,
   }
 
   const float start_x = kTabStripOverflowReserve;
-  const float gap = 1.0f;
+  const float gap = kWorkspaceDividerThickness;
   const float max_tab_x = std::max(start_x + 120.0f, strip_width - 12.0f - kTabStripOverflowReserve);
   catalog.tab_scroll_index = static_cast<int>(EnsureVisibleStripIndex(
       widths, start_x, gap, max_tab_x,
@@ -174,7 +174,7 @@ std::vector<VisibleStripTab> TabStripService::ComputeVisibleProjectTabs(
 
   const float tab_y = project_tab_strip.y + 2.0f;
   const float tab_height = std::max(0.0f, project_tab_strip.h - 2.0f);
-  const float gap = 1.0f;
+  const float gap = kWorkspaceDividerThickness;
   const auto build_tabs = [&](float start_x, float right_overflow_reserve) {
     const float max_tab_x = std::max(start_x + 120.0f,
                                      project_tab_strip.x + project_tab_strip.w - 12.0f -
@@ -266,7 +266,7 @@ void TabStripService::EnsureActiveEditorTabVisible(EditorGroup& group,
                              tooltip_label, dirty_fingerprint);
 
   const float start_x = 12.0f + OverflowStripReserveForHiddenCount(1);
-  const float gap = 1.0f;
+  const float gap = kWorkspaceDividerThickness;
   const float max_tab_x = std::max(start_x + 120.0f, strip_width - OverflowStripReserveForHiddenCount(1));
   std::size_t first_visible = EnsureVisibleStripIndex(
       geometry.widths, start_x, gap, max_tab_x,
@@ -343,7 +343,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleEditorTabs(
 
   const float tab_y = tab_strip.y + 2.0f;
   const float tab_height = std::max(0.0f, tab_strip.h - 2.0f);
-  const float gap = 1.0f;
+  const float gap = kWorkspaceDividerThickness;
   std::vector<VisibleStripTab>& tabs = visible_cache.tabs;
   const auto build_tabs = [&](float start_x, float right_overflow_reserve) {
     const float max_tab_x =
@@ -711,7 +711,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
 
   const float tab_y = panel_header.y + 2.0f;
   const float tab_height = std::max(0.0f, panel_header.h - 2.0f);
-  const float gap = 1.0f;
+  const float gap = kWorkspaceDividerThickness;
   const SDL_FRect new_tab_rect = BottomPanelTerminalNewTabRect(layout_mode, panel_header);
   const float strip_right = std::max(panel_header.x, new_tab_rect.x - 8.0f);
   const std::size_t scroll_index = static_cast<std::size_t>(
@@ -798,7 +798,7 @@ std::vector<VisibleStripTab> TabStripService::ComputeVisibleTerminalTabs(
 
   const float tab_y = panel_header.y + 2.0f;
   const float tab_height = std::max(0.0f, panel_header.h - 2.0f);
-  const float gap = 1.0f;
+  const float gap = kWorkspaceDividerThickness;
   const float start_x = panel_header.x;
   const SDL_FRect new_tab_rect = BottomPanelTerminalNewTabRect(layout_mode, panel_header);
   const float max_tab_x = std::max(start_x, new_tab_rect.x - 8.0f);

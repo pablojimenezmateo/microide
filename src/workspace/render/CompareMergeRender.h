@@ -10,6 +10,7 @@
 
 #include "compare/CompareModel.h"
 #include "editor/DecoratedTextGridRenderer.h"
+#include "workspace/UiMetrics.h"
 
 namespace microide::render {
 struct Theme;
@@ -22,7 +23,7 @@ std::string_view FormatLineNumber(std::size_t value, std::array<char, 20>& scrat
 
 float CompareButtonWidth(const render::TextRenderer& text_renderer, std::string_view label);
 SDL_FRect CompareButtonInRow(float x, const SDL_FRect& row_rect, float width, float label_height);
-inline constexpr float kCompareButtonGap = 6.0f;
+inline constexpr float kCompareButtonGap = ui::kGapM;
 
 struct CompareButtonRowPlacer {
   const render::TextRenderer& text_renderer;
