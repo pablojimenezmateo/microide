@@ -358,7 +358,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSpec{MenuId::Remote, "Remote", kRemoteItems},
       MenuSpec{MenuId::SidebarMode, "Sidebar Mode", {}},
       MenuSpec{MenuId::PanelHeaderOverflow, "More Actions", {}},
-      MenuSpec{MenuId::MergeHeaderOverflow, "More Merge Actions", {}},
+      MenuSpec{MenuId::TabHeaderOverflow, "More Actions", {}},
       MenuSpec{MenuId::GitOutgoingBase, "Outgoing Base", {}},
       MenuSpec{MenuId::Terminal, "Terminal", kTerminalItems},
       MenuSpec{MenuId::Debug, "Debug", kDebugItems},

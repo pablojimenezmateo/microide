@@ -147,6 +147,14 @@ std::optional<SDL_FRect> ToolbarLayout::ControlAt(std::span<const ToolbarItem> i
   return std::nullopt;
 }
 
+float ToolbarLayout::LeftEdge(float empty_edge) const {
+  float left = empty_edge;
+  for (const PlacedToolbarItem& entry : placed) {
+    left = std::min(left, entry.rect.x);
+  }
+  return overflow_button.w > 0.0f ? std::min(left, overflow_button.x) : left;
+}
+
 std::optional<SDL_FRect> ToolbarLayout::RectOf(std::size_t item) const {
   for (const PlacedToolbarItem& entry : placed) {
     if (entry.item == item) {

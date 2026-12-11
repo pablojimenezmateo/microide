@@ -45,9 +45,6 @@ enum class CompareHoverKind {
   HunkComment,
   NoteEdit,
   NoteDelete,
-  HeaderPreviousChange,
-  HeaderNextChange,
-  HeaderToggleFileReviewed,
 };
 
 struct CompareHoverState {

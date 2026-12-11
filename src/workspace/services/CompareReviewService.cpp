@@ -201,15 +201,6 @@ bool CompareReviewService::RunControl(CompareTabState& compare_tab, const Compar
     case CompareHoverKind::NoteDelete:
       DeleteComment(compare_tab, hit.hunk);
       return true;
-    case CompareHoverKind::HeaderPreviousChange:
-    case CompareHoverKind::HeaderNextChange:
-      if (operations_.jump_compare_hunk) {
-        operations_.jump_compare_hunk(hit.kind == CompareHoverKind::HeaderNextChange ? 1 : -1);
-      }
-      return true;
-    case CompareHoverKind::HeaderToggleFileReviewed:
-      SetFileReviewed(compare_tab, !CompareFileFullyReviewed(compare_tab));
-      return true;
     case CompareHoverKind::CollapsedContextPreviousAction:
     case CompareHoverKind::CollapsedContextAllAction:
     case CompareHoverKind::CollapsedContextNextAction:
@@ -314,7 +305,6 @@ CompareReviewService& WorkspaceShell::MakeCompareReviewService() {
               [this](PromptSurfaceService::ReviewCommentPrompt prompt) {
                 MakePromptSurfaceService().OpenReviewCommentPrompt(std::move(prompt));
               },
-          .jump_compare_hunk = [this](int delta) { JumpCompareHunk(delta); },
       });
   return *glue_->compare_review_service;
 }

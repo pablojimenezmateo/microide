@@ -1,20 +1,20 @@
 #include "workspace/render/CompareReviewControls.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <limits>
 
 #include "render/TextRenderer.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CompareMergeRender.h"
 
 namespace microide::workspace {
 
 namespace {
-
-constexpr float kEdgeInset = ui::kGapM;
 
 SDL_FRect LineBand(float x, float line_y, float width, float line_height) {
   return MakeRect(x, line_y - 1.0f, width, line_height);
@@ -28,10 +28,6 @@ std::optional<int> VisibleRowAt(const CompareControlGeometry& geometry, float y)
   return static_cast<int>(offset / geometry.line_height);
 }
 
-float RightTextEnd(const CompareControlGeometry& geometry) {
-  return geometry.right_x + geometry.gutter_width + geometry.right_width;
-}
-
 }
 
 std::string_view CompareHunkToggleLabel(compare::BranchReviewMarkerStatus status) {
@@ -39,20 +35,34 @@ std::string_view CompareHunkToggleLabel(compare::BranchReviewMarkerStatus status
                                                                : std::string_view("Mark Reviewed");
 }
 
-std::string_view CompareHunkBadgeLabel(compare::BranchReviewMarkerStatus status) {
-  switch (status) {
-    case compare::BranchReviewMarkerStatus::Reviewed:
-      return "Reviewed";
-    case compare::BranchReviewMarkerStatus::ChangedSinceReviewed:
-      return "Changed since review";
-    case compare::BranchReviewMarkerStatus::Unreviewed:
-      break;
+std::string_view CompareHeaderPosition(const CompareTabState& compare_tab,
+                                       std::array<char, kComparePositionBytes>& buffer) {
+  char* out = buffer.data();
+  char* const end = buffer.data() + buffer.size();
+  const auto append = [&](std::string_view text) {
+    const std::size_t count = std::min<std::size_t>(text.size(), static_cast<std::size_t>(end - out));
+    out = std::copy_n(text.data(), count, out);
+  };
+  const auto append_number = [&](std::size_t value) { out = std::to_chars(out, end, value).ptr; };
+  const std::size_t total = compare_tab.model.hunks.size();
+  const int selected = CompareTabSelectedHunkIndex(compare_tab);
+  if (total == 0) {
+    append("No changes");
+  } else if (selected < 0) {
+    append_number(total);
+    append(total == 1 ? " change" : " changes");
+  } else {
+    append("Change ");
+    append_number(static_cast<std::size_t>(selected) + 1);
+    append(" of ");
+    append_number(total);
   }
-  return {};
-}
-
-std::string_view CompareFileReviewedLabel(bool file_reviewed) {
-  return file_reviewed ? std::string_view("Unmark File") : std::string_view("Mark File Reviewed");
+  if (total > 0 && CompareTabTakesReviewMarks(compare_tab)) {
+    append(kFactSeparator);
+    append_number(compare_tab.review_reviewed_hunk_count);
+    append(" reviewed");
+  }
+  return std::string_view(buffer.data(), static_cast<std::size_t>(out - buffer.data()));
 }
 
 bool CompareFileFullyReviewed(const CompareTabState& compare_tab) {
@@ -159,37 +169,27 @@ int CompareHunkOfPresentationRow(const CompareTabState& compare_tab, std::size_t
   return compare_tab.model.rows[row->model_row_index].hunk;
 }
 
-CompareHeaderButtonRects BuildCompareHeaderButtonRects(const render::TextRenderer& text_renderer,
-                                                       const CompareControlGeometry& geometry,
-                                                       const CompareTabState& compare_tab) {
-  const float reserve = geometry.show_vertical ? kWorkspaceDiffScrollbarReserve : 0.0f;
-  const float right = geometry.surface.x + std::max(0.0f, geometry.surface.w - reserve) - kEdgeInset;
-  CompareButtonRowPlacer placer{
-      .text_renderer = text_renderer,
-      .row_rect = LineBand(geometry.surface.x, geometry.review_summary_y, geometry.surface.w, geometry.line_height),
-      .right = right,
-      .left_limit = geometry.surface.x + 8.0f +
-                    std::min(text_renderer.MeasureWidth(compare_tab.review_header.summary_line) + 14.0f,
-                             std::max(0.0f, right - geometry.surface.x) * 0.5f),
-  };
-  CompareHeaderButtonRects rects;
-  if (!compare_tab.model.hunks.empty()) {
-    rects.next = placer.Place(kCompareNextChangeLabel);
-    rects.previous = rects.next.has_value() ? placer.Place(kComparePreviousChangeLabel) : std::nullopt;
-    if (!rects.previous.has_value()) {
-      rects.next.reset();
-      placer.right = right;
-    }
+CompareHeaderText LayOutCompareHeaderText(const render::TextRenderer& text_renderer,
+                                          const SDL_FRect& status,
+                                          const CompareTabState& compare_tab,
+                                          std::array<char, kComparePositionBytes>& position_buffer) {
+  CompareHeaderText text{.summary = compare_tab.review_header.summary_line,
+                         .position = CompareHeaderPosition(compare_tab, position_buffer)};
+  text.text_y = status.y + std::floor((status.h - text_renderer.LineHeight()) * 0.5f);
+  const float position_width = std::min(text_renderer.MeasureWidth(text.position), status.w);
+  float summary_width = 0.0f;
+  if (!text.summary.empty()) {
+    const float room = std::max(0.0f, status.w - position_width - text_renderer.MeasureWidth(kFactSeparator));
+    summary_width = room > 0.0f ? std::min(text_renderer.MeasureWidth(text.summary), room) +
+                                      text_renderer.MeasureWidth(kFactSeparator)
+                                : 0.0f;
   }
-  if (CompareTabTakesReviewMarks(compare_tab) && rects.previous.has_value()) {
-    rects.file_reviewed = placer.Place(CompareFileReviewedLabel(CompareFileFullyReviewed(compare_tab)));
-  }
-  rects.text_right_edge = std::max(geometry.surface.x, placer.right + kCompareButtonGap - 10.0f);
-  return rects;
+  text.summary_rect = SDL_FRect{status.x, status.y, summary_width, status.h};
+  text.position_rect = SDL_FRect{status.x + summary_width, status.y, position_width, status.h};
+  return text;
 }
 
-CompareHunkReviewRects BuildCompareHunkReviewRects(const render::TextRenderer& text_renderer,
-                                                   const CompareControlGeometry& geometry,
+CompareHunkReviewRects BuildCompareHunkReviewRects(const CompareControlGeometry& geometry,
                                                    const CompareTabState& compare_tab,
                                                    int hunk,
                                                    int visible_row) {
@@ -197,28 +197,21 @@ CompareHunkReviewRects BuildCompareHunkReviewRects(const render::TextRenderer& t
   if (hunk < 0 || !CompareTabTakesReviewMarks(compare_tab)) {
     return rects;
   }
-  const compare::BranchReviewMarkerStatus status = CompareHunkReviewStatus(compare_tab, hunk);
   const bool buttons = CompareHunkShowsReviewButtons(compare_tab, hunk);
-  const bool has_note = CompareHunkHasNote(compare_tab, hunk);
+  const bool marked = CompareHunkReviewStatus(compare_tab, hunk) != compare::BranchReviewMarkerStatus::Unreviewed;
   const float line_y = geometry.rows_y + static_cast<float>(visible_row) * geometry.line_height;
-  CompareButtonRowPlacer placer{
-      .text_renderer = text_renderer,
-      .row_rect = LineBand(geometry.right_x, line_y, geometry.gutter_width + geometry.right_width, geometry.line_height),
-      .right = RightTextEnd(geometry) - kEdgeInset,
-      .left_limit = geometry.right_x + geometry.gutter_width,
-  };
-  if (buttons) {
-    const std::string_view toggle_label = CompareHunkToggleLabel(status);
-    const bool both_fit = placer.right - CompareButtonWidth(text_renderer, kCompareHunkCommentLabel) -
-                              kCompareButtonGap - CompareButtonWidth(text_renderer, toggle_label) >=
-                          placer.left_limit;
-    if (!has_note && both_fit) {
-      rects.comment = placer.Place(kCompareHunkCommentLabel);
+  const auto slot = [&](int index) -> std::optional<SDL_FRect> {
+    const float left = static_cast<float>(index) * ui::kGlyphButtonWidth;
+    if (left + ui::kGlyphButtonWidth > geometry.gutter_width) {
+      return std::nullopt;
     }
-    rects.toggle = placer.Place(toggle_label);
+    return LineBand(geometry.right_x + left, line_y, ui::kGlyphButtonWidth, geometry.line_height);
+  };
+  if (buttons || marked) {
+    rects.toggle = slot(0);
   }
-  if (const std::string_view badge = CompareHunkBadgeLabel(status); !badge.empty()) {
-    rects.badge = placer.Place(badge);
+  if (buttons && !CompareHunkHasNote(compare_tab, hunk)) {
+    rects.comment = slot(1);
   }
   return rects;
 }
@@ -272,15 +265,6 @@ std::optional<CompareControlHit> CompareControlAt(const render::TextRenderer& te
     return std::nullopt;
   }
   if (y < geometry.rows_y) {
-    const CompareHeaderButtonRects header = BuildCompareHeaderButtonRects(text_renderer, geometry, compare_tab);
-    for (const auto& [rect, kind] :
-         {std::pair{header.previous, CompareHoverKind::HeaderPreviousChange},
-          std::pair{header.next, CompareHoverKind::HeaderNextChange},
-          std::pair{header.file_reviewed, CompareHoverKind::HeaderToggleFileReviewed}}) {
-      if (rect.has_value() && Contains(*rect, x, y)) {
-        return CompareControlHit{.kind = kind, .presentation_row = 0, .hunk = -1};
-      }
-    }
     return std::nullopt;
   }
   const std::optional<int> visible_row = VisibleRowAt(geometry, y);
@@ -289,29 +273,28 @@ std::optional<CompareControlHit> CompareControlAt(const render::TextRenderer& te
   if (!row.has_value()) {
     return std::nullopt;
   }
-  const auto hit = [&](CompareHoverKind kind, int hunk) {
-    return CompareControlHit{.kind = kind, .presentation_row = row->presentation_row, .hunk = hunk};
+  const auto hit = [&](CompareHoverKind kind, int hunk, const SDL_FRect& rect) {
+    return CompareControlHit{.kind = kind, .presentation_row = row->presentation_row, .hunk = hunk, .rect = rect};
   };
   if (row->note) {
     const CompareNoteActionRects rects = BuildCompareNoteActionRects(text_renderer, geometry, *visible_row);
     if (Contains(rects.edit, x, y)) {
-      return hit(CompareHoverKind::NoteEdit, row->row->hunk_index);
+      return hit(CompareHoverKind::NoteEdit, row->row->hunk_index, rects.edit);
     }
     if (Contains(rects.remove, x, y)) {
-      return hit(CompareHoverKind::NoteDelete, row->row->hunk_index);
+      return hit(CompareHoverKind::NoteDelete, row->row->hunk_index, rects.remove);
     }
     return std::nullopt;
   }
   if (row->controls_hunk < 0) {
     return std::nullopt;
   }
-  const CompareHunkReviewRects rects =
-      BuildCompareHunkReviewRects(text_renderer, geometry, compare_tab, row->controls_hunk, *visible_row);
+  const CompareHunkReviewRects rects = BuildCompareHunkReviewRects(geometry, compare_tab, row->controls_hunk, *visible_row);
   if (rects.toggle.has_value() && Contains(*rects.toggle, x, y)) {
-    return hit(CompareHoverKind::HunkToggleReviewed, row->controls_hunk);
+    return hit(CompareHoverKind::HunkToggleReviewed, row->controls_hunk, *rects.toggle);
   }
   if (rects.comment.has_value() && Contains(*rects.comment, x, y)) {
-    return hit(CompareHoverKind::HunkComment, row->controls_hunk);
+    return hit(CompareHoverKind::HunkComment, row->controls_hunk, *rects.comment);
   }
   return std::nullopt;
 }

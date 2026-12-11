@@ -68,13 +68,7 @@ PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool c
     return header;
   }
   header.toolbar = LayoutToolbar(header.row, header.items);
-  float left = header.row.x + header.row.w;
-  for (const PlacedToolbarItem& placed : header.toolbar.placed) {
-    left = std::min(left, placed.rect.x);
-  }
-  if (header.toolbar.overflow_button.w > 0.0f) {
-    left = std::min(left, header.toolbar.overflow_button.x);
-  }
+  const float left = header.toolbar.LeftEdge(header.row.x + header.row.w);
   if (left < header.row.x + header.row.w) {
     header.title.w = std::max(0.0f, left - ui::kGapM - header.title.x);
   }

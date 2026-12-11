@@ -6,6 +6,7 @@
 #include "support/GitSidebarWait.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -283,8 +284,9 @@ void TestHunkButtonsMarkAndUnmarkAChange() {
   scene.Click("compare/hunk-0/toggle-reviewed", "marking the change reviewed");
   Expect(workspace::CompareHunkReviewStatus(scene.Tab(), 0) == BranchReviewMarkerStatus::Reviewed,
          "the change is marked reviewed");
-  Expect(scene.Tab().review_header.summary_line.find("2 changes, 1 reviewed") != std::string::npos,
-         "the header counts it: " + scene.Tab().review_header.summary_line);
+  std::array<char, workspace::kComparePositionBytes> position_buffer{};
+  const std::string position(workspace::CompareHeaderPosition(scene.Tab(), position_buffer));
+  Expect(position == "Change 1 of 2 \u00b7 1 reviewed", "the header counts it: " + position);
   Expect(TestAccess::IsActionEnabled(scene.fixture.shell, WorkspaceShell::ActionId::UnmarkBranchHunkReviewed),
          "and the palette can take it back");
 
@@ -308,15 +310,40 @@ void TestHunkButtonsMarkAndUnmarkAChange() {
   SDL_Event leave{};
   leave.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
   scene.fixture.ExpectFresh(DispatchEvents(scene.fixture.shell, {leave}), "the pointer leaving the window");
-  Expect(!scene.Button("compare/hunk-1/toggle-reviewed").has_value(),
-         "leaving the window takes the hovered change's buttons away");
+  Expect(!scene.Button("compare/hunk-1/comment").has_value() && scene.Button("compare/hunk-1/toggle-reviewed"),
+         "leaving the window takes the hovered change's Comment away; its check stays, since it is reviewed");
   scene.fixture.ExpectFresh(
       DispatchEvents(scene.fixture.shell, {MouseMotionEvent(row->x + 40.0f, row->y + row->h / 2.0f)}),
       "the pointer back over the second change");
   scene.fixture.ExpectFresh(DispatchEvents(scene.fixture.shell, {MouseMotionEvent(4.0f, 4.0f)}),
                             "the pointer leaving the diff");
-  Expect(!scene.Button("compare/hunk-1/toggle-reviewed").has_value(),
-         "off the change its buttons go; its badge stays (it is painted, not a control)");
+  Expect(!scene.Button("compare/hunk-1/comment").has_value() && scene.Button("compare/hunk-1/toggle-reviewed"),
+         "off the change its Comment goes and its check, showing the mark, stays");
+}
+
+void TestHunkGlyphsSitInTheGutterAndNeverMoveTheCode() {
+  ReviewScene scene;
+  const workspace::CompareSurfaceLayout before = TestAccess::ActiveCompareSurfaceLayout(scene.fixture.shell);
+  const std::optional<SDL_FRect> row = scene.HunkRow(1);
+  Expect(row.has_value() && !scene.Button("compare/hunk-1/toggle-reviewed").has_value(),
+         "the second change shows no glyphs before the pointer reaches it");
+  if (!row.has_value()) {
+    return;
+  }
+  scene.fixture.ExpectFresh(
+      DispatchEvents(scene.fixture.shell, {MouseMotionEvent(row->x + 40.0f, row->y + row->h / 2.0f)}),
+      "the pointer over the second change");
+  const workspace::CompareSurfaceLayout after = TestAccess::ActiveCompareSurfaceLayout(scene.fixture.shell);
+  const float text_x = after.right_x + after.gutter_width;
+  Expect(before.right_x == after.right_x && before.gutter_width == after.gutter_width &&
+             before.right_width == after.right_width,
+         "hovering a change moves and narrows no code");
+  for (const std::string_view name : {"compare/hunk-1/toggle-reviewed", "compare/hunk-1/comment"}) {
+    const std::optional<SDL_FRect> glyph = scene.Button(name);
+    Expect(glyph.has_value() && glyph->x >= after.right_x && glyph->x + glyph->w <= text_x + 0.5f &&
+               glyph->w == workspace::ui::kGlyphButtonWidth,
+           std::string(name) + " is a glyph button inside the line-number gutter");
+  }
 }
 
 void TestCommentsShowUnderTheirChange() {
@@ -356,18 +383,17 @@ void TestCommentPromptPinsItsChange() {
 void TestHeaderStepsChangesAndMarksTheFile() {
   ReviewScene scene;
   Expect(workspace::CompareTabSelectedHunkIndex(scene.Tab()) == 0, "the review opens on its first change");
-  scene.Click("compare/next-change", "Next Change");
+  scene.Click("compare/diff-next-change", "Next Change");
   Expect(workspace::CompareTabSelectedHunkIndex(scene.Tab()) == 1, "Next Change selects the second");
-  scene.Click("compare/previous-change", "Previous Change");
+  scene.Click("compare/diff-previous-change", "Previous Change");
   Expect(workspace::CompareTabSelectedHunkIndex(scene.Tab()) == 0, "Previous Change goes back");
 
-  scene.Click("compare/file-reviewed", "Mark File Reviewed");
+  scene.Click("compare/mark-branch-file-reviewed", "Reviewed");
   Expect(scene.Tab().review_reviewed_hunk_count == 2 && workspace::CompareFileFullyReviewed(scene.Tab()),
          "every change is marked");
-  Expect(scene.fixture.ElementRect("button:compare/file-reviewed").has_value() &&
-             workspace::CompareFileReviewedLabel(true) == "Unmark File",
-         "the button now unmarks");
-  scene.Click("compare/file-reviewed", "Unmark File");
+  Expect(scene.fixture.ElementRect("button:compare/unmark-branch-file-reviewed").has_value(),
+         "the toggle is on, and now unmarks");
+  scene.Click("compare/unmark-branch-file-reviewed", "Reviewed again");
   Expect(scene.Tab().review_reviewed_hunk_count == 0, "Unmark File takes every mark back");
 }
 
@@ -384,8 +410,8 @@ void TestAStagingDiffStepsButTakesNoMarks() {
   fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the staging diff");
   TestAccess::FlushPendingFileReads(fixture.shell);
   fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the loaded staging diff");
-  Expect(fixture.ElementRect("button:compare/next-change").has_value(), "it steps through its changes");
-  Expect(!fixture.ElementRect("button:compare/file-reviewed").has_value() &&
+  Expect(fixture.ElementRect("button:compare/diff-next-change").has_value(), "it steps through its changes");
+  Expect(!fixture.ElementRect("button:compare/mark-branch-file-reviewed").has_value() &&
              !fixture.ElementRect("button:compare/hunk-0/toggle-reviewed").has_value(),
          "and has no review controls");
 }
@@ -400,7 +426,7 @@ void TestCommentsAreHandedOverFromTheGitMenuAndTheGitView() {
   });
   scene.Click("compare/hunk-0/comment", "commenting on the first change");
   scene.TypeComment("first", "the first comment");
-  scene.Click("compare/next-change", "to the second change");
+  scene.Click("compare/diff-next-change", "to the second change");
   scene.Click("compare/hunk-1/comment", "commenting on the second change");
   scene.TypeComment("second", "the second comment");
 
@@ -472,12 +498,12 @@ struct ThreeChangeReview {
   int Selected() { return workspace::CompareTabSelectedHunkIndex(scene.Tab()); }
 
   int Next() {
-    scene.Click("compare/next-change", "Next Change");
+    scene.Click("compare/diff-next-change", "Next Change");
     return Selected();
   }
 
   int Previous() {
-    scene.Click("compare/previous-change", "Previous Change");
+    scene.Click("compare/diff-previous-change", "Previous Change");
     return Selected();
   }
 
@@ -500,7 +526,7 @@ void TestNextSkipsReviewedChanges() {
 
 void TestNextWalksEveryChangeOnceAllAreReviewed() {
   ThreeChangeReview review;
-  review.scene.Click("compare/file-reviewed", "Mark File Reviewed");
+  review.scene.Click("compare/mark-branch-file-reviewed", "Reviewed");
   Expect(workspace::CompareFileFullyReviewed(review.scene.Tab()), "every change is reviewed");
   Expect(review.Next() == 1, "Next selects the second change");
   Expect(review.Next() == 2, "then the third");
@@ -607,9 +633,9 @@ void TestANarrowDiffKeepsTheMarkAndTheProgress() {
   Expect(!comment.has_value() || (toggle.has_value() && comment->x > toggle->x),
          "Comment shows only beside it");
   const workspace::CompareSurfaceLayout layout = TestAccess::ActiveCompareSurfaceLayout(scene.fixture.shell);
-  const std::optional<SDL_FRect> leftmost = scene.Button("compare/file-reviewed").has_value()
-                                                ? scene.Button("compare/file-reviewed")
-                                                : scene.Button("compare/previous-change");
+  const std::optional<SDL_FRect> leftmost = scene.Button("compare/mark-branch-file-reviewed").has_value()
+                                                ? scene.Button("compare/mark-branch-file-reviewed")
+                                                : scene.Button("compare/diff-previous-change");
   if (leftmost.has_value()) {
     const float pane_width = layout.right_x + layout.gutter_width + layout.right_width - layout.left_x;
     Expect(leftmost->x - layout.left_x >= pane_width * 0.4f, "the header's buttons leave the summary its room");
@@ -649,6 +675,8 @@ void TestStatusBarCountsTheWorktrees() {
 }
 
 void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "ReviewControls/HunkGlyphsSitInTheGutterAndNeverMoveTheCode",
+          TestHunkGlyphsSitInTheGutterAndNeverMoveTheCode);
   AddTest(tests, "ReviewControls/ReviewButtonsAreListedOnlyWhereTheDiffIsShown",
           TestReviewButtonsAreListedOnlyWhereTheDiffIsShown);
   AddTest(tests, "ReviewControls/AResultLandingWhileAFrameIsPreparedClosesThePickerItTakesFocusFrom",

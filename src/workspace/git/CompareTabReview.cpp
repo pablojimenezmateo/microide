@@ -296,14 +296,6 @@ void RefreshCompareReviewHeader(CompareTabState& compare_tab) {
     summary += "  ·  ";
     summary += CompareReviewHeaderStagingLabel(compare_tab.staging_view);
   }
-  summary += "  ·  ";
-  AppendUnsigned(summary, compare_tab.model.hunks.size());
-  summary += compare_tab.model.hunks.size() == 1 ? " change" : " changes";
-  if (CompareTabTakesReviewMarks(compare_tab) && !compare_tab.model.hunks.empty()) {
-    summary += ", ";
-    AppendUnsigned(summary, compare_tab.review_reviewed_hunk_count);
-    summary += " reviewed";
-  }
   switch (compare_tab.semantic_file.file_kind) {
     case compare::CompareSemanticFileKind::Binary:
       summary += "  ·  binary";

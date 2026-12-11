@@ -321,11 +321,26 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     const SDL_FRect view_surface = ActiveTabSurface(layout);
     if (const CompareTabState* compare_tab = ActiveCompareTab();
         compare_tab != nullptr && Contains(view_surface, x, y)) {
-      if (const std::optional<CompareClippedNote> note = CompareClippedNoteAt(
-              editor_text_renderer_,
-              MakeCompareControlGeometry(view_surface, ComputeCompareSurfaceLayout(view_surface, *compare_tab)),
-              *compare_tab, x, y)) {
-        found = Hit(note->text, note->block);
+      const CompareHeader header = ComputeCompareHeader(view_surface, *compare_tab);
+      found = ToolbarTooltip(header.toolbar, header.Items(), ResolvedKeybindings(), x, y);
+      const CompareControlGeometry geometry =
+          MakeCompareControlGeometry(view_surface, ComputeCompareSurfaceLayout(view_surface, *compare_tab));
+      if (const std::optional<CompareControlHit> hit =
+              found ? std::nullopt : CompareControlAt(editor_text_renderer_, geometry, *compare_tab, x, y);
+          hit.has_value() &&
+          (hit->kind == CompareHoverKind::HunkToggleReviewed || hit->kind == CompareHoverKind::HunkComment)) {
+        const bool reviewed =
+            CompareHunkReviewStatus(*compare_tab, hit->hunk) == compare::BranchReviewMarkerStatus::Reviewed;
+        const ActionId action = hit->kind == CompareHoverKind::HunkComment ? ActionId::EditBranchReviewNote
+                                : reviewed ? ActionId::UnmarkBranchHunkReviewed
+                                           : ActionId::MarkBranchHunkReviewed;
+        found = Hit(ToolbarTooltipText(action, ResolvedKeybindings()), hit->rect);
+      }
+      if (!found) {
+        if (const std::optional<CompareClippedNote> note =
+                CompareClippedNoteAt(editor_text_renderer_, geometry, *compare_tab, x, y)) {
+          found = Hit(note->text, note->block);
+        }
       }
     }
   }

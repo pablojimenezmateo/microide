@@ -22,7 +22,6 @@ class CompareReviewService {
     std::function<void()> persist;
     std::function<void()> request_frame;
     std::function<void(PromptSurfaceService::ReviewCommentPrompt)> open_comment_prompt;
-    std::function<void(int)> jump_compare_hunk;
   };
 
   CompareReviewService(ProjectWorkspaceState& state, const PromptState& prompts, Operations operations);

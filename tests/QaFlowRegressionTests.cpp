@@ -1,8 +1,10 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "TerminalSessionTestAccess.h"
+#include "workspace/render/CompareReviewControls.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -4979,7 +4981,7 @@ void TestTheDebugToolbarCoversNoOtherControl() {
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files " + left.string() + " " + right.string()),
          "the compare opens");
   TestAccess::NoteLayoutInputsChanged(fixture.shell);
-  Expect(fixture.ElementRect("button:compare/previous-change").has_value(), "the compare shows its header buttons");
+  Expect(fixture.ElementRect("button:compare/diff-previous-change").has_value(), "the compare shows its header buttons");
   Expect(covered("a compare in the focused pane, the debug pane closed") == 0,
          "no toolbar floats over a compare, where it is not painted");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "the debug pane should open");
@@ -6595,10 +6597,11 @@ void TestCompareHeaderRepaintsWhenAnEditChangesIt() {
   compare.right_viewport.MoveCursorTo(19, 7);
   shell.Render(canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
-  const std::string before = compare.review_header.summary_line;
+  std::array<char, workspace::kComparePositionBytes> buffer{};
+  const std::string before(workspace::CompareHeaderPosition(compare, buffer));
   const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, FlowFixture::kWidth, FlowFixture::kHeight,
                                                 DispatchEvents(shell, {TextInputEvent("X")}), PinCaretOf(shell));
-  Expect(TestAccess::ActiveCompare(shell).review_header.summary_line != before,
+  Expect(std::string(workspace::CompareHeaderPosition(TestAccess::ActiveCompare(shell), buffer)) != before,
          "the edit should add a hunk to the header");
   Expect(diff.identical(), "the header should repaint with its new hunk count; " + DescribePixelDiff(diff));
 }
@@ -8681,8 +8684,9 @@ void TestACompareTabsActionsRepaintTheirRows() {
   fixture.ExpectFresh(click(pane.y + 200.0f), "a click into the working side");
   Expect(compare.right_view_active, "the click activated the working side");
   damage = DamageInPane(fixture, click(pane.y + 290.0f));
-  Expect(!damage.full && damage.share > 0.0f && damage.share < 0.25f,
-         "a click in the active working side repaints the rows its caret left and took: " +
+  Expect(!damage.full && damage.share > 0.0f && damage.share < 0.27f,
+         "a click in the active working side repaints the rows its caret left and took, and the header's "
+         "Change N of M: " +
              std::to_string(damage.share) + " of the pane");
   fixture.ExpectFresh(click(pane.y + 326.0f), "a third click there");
 

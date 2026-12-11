@@ -1,7 +1,7 @@
 #include "TestSupport.h"
 
 #include "render/TextRenderer.h"
-#include "workspace/MergeHeader.h"
+#include "workspace/TabHeader.h"
 #include "workspace/PanelHeader.h"
 #include "workspace/ToolbarLayout.h"
 #include "workspace/ToolbarTooltip.h"

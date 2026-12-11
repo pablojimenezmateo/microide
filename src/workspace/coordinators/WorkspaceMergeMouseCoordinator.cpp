@@ -100,7 +100,7 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
       return true;
     }
     if (header.toolbar.OverflowButtonContains(event.button.x, event.button.y)) {
-      services_.menus.OpenAnchoredMenu(MenuId::MergeHeaderOverflow, header.toolbar.overflow_button);
+      services_.menus.OpenAnchoredMenu(MenuId::TabHeaderOverflow, header.toolbar.overflow_button);
       return true;
     }
     if (const std::optional<ActionId> action = header.HitTest(event.button.x, event.button.y); action.has_value()) {

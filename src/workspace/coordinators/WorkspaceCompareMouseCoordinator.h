@@ -9,8 +9,14 @@
 
 namespace microide::workspace {
 
+class MenuCoordinator;
+
 class CompareMouseCoordinator {
  public:
+  struct Services {
+    MenuCoordinator& menus;
+  };
+
   struct Operations {
     std::function<workspace::CompareSurfaceLayout(const SDL_FRect&, const CompareTabState&)>
         compute_compare_surface_layout;
@@ -34,10 +40,13 @@ class CompareMouseCoordinator {
                                                    const CompareTabState&, float, float)>
         compare_control_at;
     std::function<bool(CompareTabState&, const CompareControlHit&)> run_compare_control;
+    std::function<CompareHeader(const SDL_FRect&, const CompareTabState&)> compare_header;
+    std::function<bool(ActionId, const std::vector<std::string>&, ActionSource)> execute_action;
   };
 
   CompareMouseCoordinator(ProjectWorkspaceState& state,
                           InteractionState& interaction_state,
+                          Services services,
                           Operations operations);
 
   bool HandleButtonDown(const SDL_Event& event, const SDL_FRect& surface);
@@ -61,6 +70,7 @@ class CompareMouseCoordinator {
 
   ProjectWorkspaceState& state_;
   InteractionState& interaction_state_;
+  Services services_;
   Operations operations_;
 };
 

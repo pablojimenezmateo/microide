@@ -3,6 +3,8 @@
 #include "workspace/coordinators/WorkspaceCompareMouseCoordinator.h"
 
 #include "workspace/coordinators/SelectionAutoscroll.h"
+#include "workspace/coordinators/WorkspaceMenuCoordinator.h"
+#include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/SelectionGranularity.h"
 
 #include "workspace/render/CompareMergeRender.h"
@@ -28,9 +30,11 @@ constexpr float kCompareScrollbarReserve = 12.0f;
 
 CompareMouseCoordinator::CompareMouseCoordinator(ProjectWorkspaceState& state,
                                                  InteractionState& interaction_state,
+                                                 Services services,
                                                  Operations operations)
     : state_(state),
       interaction_state_(interaction_state),
+      services_(services),
       operations_(std::move(operations)) {}
 
 CompareTabState* CompareMouseCoordinator::ActiveCompareTab() const {
@@ -55,6 +59,20 @@ bool CompareMouseCoordinator::HandleButtonDown(const SDL_Event& event,
 
   const auto [surface_layout, scroll_layout] = ClampScrollToLayout(surface, *compare_tab);
   operations_.sync_compare_viewport_scroll(*compare_tab);
+  if (const CompareHeader header = operations_.compare_header(surface, *compare_tab);
+      Contains(header.row, event.button.x, event.button.y)) {
+    if (event.button.button != SDL_BUTTON_LEFT) {
+      return true;
+    }
+    if (header.toolbar.OverflowButtonContains(event.button.x, event.button.y)) {
+      services_.menus.OpenAnchoredMenu(MenuId::TabHeaderOverflow, header.toolbar.overflow_button);
+      return true;
+    }
+    if (const std::optional<ActionId> action = header.HitTest(event.button.x, event.button.y); action.has_value()) {
+      operations_.execute_action(*action, {}, ActionSource::Menu);
+    }
+    return true;
+  }
   const SDL_FRect divider_rect = CompareDividerHitRect(surface, surface_layout);
 
   if (Contains(divider_rect, event.button.x, event.button.y)) {
@@ -409,6 +427,7 @@ CompareMouseCoordinator& WorkspaceShell::MakeCompareMouseCoordinator() {
   glue_->compare_mouse_coordinator = std::make_unique<CompareMouseCoordinator>(
       context_.current_project_state,
       context_.interaction_state,
+      CompareMouseCoordinator::Services{.menus = MakeMenuCoordinator()},
       CompareMouseCoordinator::Operations{
           .compute_compare_surface_layout =
               [this](const SDL_FRect& rect, const CompareTabState& compare_tab) {
@@ -463,6 +482,14 @@ CompareMouseCoordinator& WorkspaceShell::MakeCompareMouseCoordinator() {
           .run_compare_control =
               [this](CompareTabState& compare_tab, const CompareControlHit& hit) {
                 return MakeCompareReviewService().RunControl(compare_tab, hit);
+              },
+          .compare_header =
+              [this](const SDL_FRect& rect, const CompareTabState& compare_tab) {
+                return ComputeCompareHeader(rect, compare_tab);
+              },
+          .execute_action =
+              [this](ActionId id, const std::vector<std::string>& args, ActionSource source) {
+                return ActionCoordinator(MakeActionContext()).Execute(id, args, source);
               },
       });
   return *glue_->compare_mouse_coordinator;

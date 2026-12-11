@@ -42,7 +42,7 @@
 #include "workspace/EditorHoverTypes.h"
 #include "workspace/EditorPreferenceSettings.h"
 #include "workspace/HoverTooltip.h"
-#include "workspace/MergeHeader.h"
+#include "workspace/TabHeader.h"
 #include "workspace/PanelHeader.h"
 #include "workspace/SidebarRail.h"
 #include "workspace/ProjectReplaceOutcome.h"

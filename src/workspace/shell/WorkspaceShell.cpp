@@ -152,18 +152,28 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
     return sidebar_mode_menu_items_;
   }
 
-  if (id == MenuId::PanelHeaderOverflow || id == MenuId::MergeHeaderOverflow) {
+  if (id == MenuId::PanelHeaderOverflow || id == MenuId::TabHeaderOverflow) {
     const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
-    const MergeTabState* merge = id == MenuId::MergeHeaderOverflow && ActiveTabIsMerge() ? ActiveMergeTab() : nullptr;
-    const PanelHeader panel = id == MenuId::PanelHeaderOverflow && layout.has_value() ? SidebarPanelHeader(*layout)
-                                                                                      : PanelHeader{};
-    const MergeHeader merge_header =
-        merge != nullptr && layout.has_value() ? ComputeMergeHeader(ActiveTabSurface(*layout), *merge) : MergeHeader{};
-    const ToolbarLayout& toolbar = merge != nullptr ? merge_header.toolbar : panel.toolbar;
-    const std::span<const ToolbarItem> items = merge != nullptr ? merge_header.Items() : panel.items;
-    toolbar_overflow_menu_items_.clear();
-    for (const std::uint8_t index : toolbar.overflow) {
-      toolbar_overflow_menu_items_.push_back(MenuItemSpec{.action = items[index].action, .label = items[index].label});
+    const bool tab_header = id == MenuId::TabHeaderOverflow && layout.has_value();
+    const MergeTabState* merge = tab_header && ActiveTabIsMerge() ? ActiveMergeTab() : nullptr;
+    const CompareTabState* compare = tab_header && ActiveTabIsCompare() ? ActiveCompareTab() : nullptr;
+    const auto fill = [&](const ToolbarLayout& toolbar, std::span<const ToolbarItem> items) {
+      toolbar_overflow_menu_items_.clear();
+      for (const std::uint8_t index : toolbar.overflow) {
+        toolbar_overflow_menu_items_.push_back(
+            MenuItemSpec{.action = items[index].action, .label = items[index].label});
+      }
+    };
+    if (merge != nullptr) {
+      const MergeHeader header = ComputeMergeHeader(ActiveTabSurface(*layout), *merge);
+      fill(header.toolbar, header.Items());
+    } else if (compare != nullptr) {
+      const CompareHeader header = ComputeCompareHeader(ActiveTabSurface(*layout), *compare);
+      fill(header.toolbar, header.Items());
+    } else {
+      const PanelHeader header =
+          id == MenuId::PanelHeaderOverflow && layout.has_value() ? SidebarPanelHeader(*layout) : PanelHeader{};
+      fill(header.toolbar, header.items);
     }
     return {toolbar_overflow_menu_items_.data(), toolbar_overflow_menu_items_.size()};
   }

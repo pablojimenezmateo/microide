@@ -595,8 +595,6 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
     AddControlUiScrollbar(out, "compare/h", *compare_scroll.horizontal_scrollbar);
   }
   const CompareControlGeometry controls = MakeCompareControlGeometry(surface_rect, surface);
-  const CompareHeaderButtonRects header =
-      BuildCompareHeaderButtonRects(text_renderer, controls, compare_tab);
   const auto add_button_on_surface = [&](const std::optional<SDL_FRect>& rect, std::string name,
                                          std::string value = {}) {
     SDL_FRect shown{};
@@ -604,9 +602,6 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
       AddControlUiElement(out, kButton, std::move(name), shown, std::move(value));
     }
   };
-  add_button_on_surface(header.previous, "compare/previous-change");
-  add_button_on_surface(header.next, "compare/next-change");
-  add_button_on_surface(header.file_reviewed, "compare/file-reviewed");
   for (int row = 0; row < surface.visible_rows; ++row) {
     const std::optional<CompareControlRow> control_row = CompareControlRowAt(compare_tab, row);
     if (!control_row.has_value()) {
@@ -629,8 +624,7 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
     if (hunk < 0) {
       continue;
     }
-    const CompareHunkReviewRects hunk_controls =
-        BuildCompareHunkReviewRects(text_renderer, controls, compare_tab, hunk, row);
+    const CompareHunkReviewRects hunk_controls = BuildCompareHunkReviewRects(controls, compare_tab, hunk, row);
     const std::string prefix = "compare/hunk-" + std::to_string(hunk) + "/";
     add_button_on_surface(hunk_controls.toggle, prefix + "toggle-reviewed",
                           std::string(CompareHunkToggleLabel(CompareHunkReviewStatus(compare_tab, hunk))));
@@ -772,6 +766,8 @@ void WorkspaceShell::ControlUiButtons(const WorkspaceLayout& layout, ControlUiEl
   if (CompareTabState* compare_tab = ActiveTabIsCompare() ? ActiveCompareTab() : nullptr;
       compare_tab != nullptr && UiRectHasArea(ActiveTabSurface(layout))) {
     const SDL_FRect surface_rect = ActiveTabSurface(layout);
+    const CompareHeader header = ComputeCompareHeader(surface_rect, *compare_tab);
+    AddToolbarControlUiElements(out, "compare/", header.toolbar, header.Items());
     AppendCompareControls(out, editor_text_renderer_, *compare_tab, surface_rect,
                           ComputeCompareSurfaceLayout(surface_rect, *compare_tab));
   }

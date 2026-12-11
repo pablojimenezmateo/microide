@@ -1195,7 +1195,7 @@ void TestWorkspaceShellCompareClickTogglesEditablePaneFocus() {
   const auto surface = WorkspaceShellTestAccess::ActiveCompareSurfaceLayout(shell);
   const float row_y = surface.rows_y + surface.line_height * 0.5f;
   const float left_x = surface.left_x + 24.0f;
-  const float right_x = surface.right_x + 24.0f;
+  const float right_x = surface.right_x + surface.gutter_width + 4.0f;
 
   Expect(compare.right_view_active,
          "compare click fixture should start with the editable pane active");
@@ -1645,7 +1645,7 @@ void TestWorkspaceShellReadOnlyCompareRightPaneSupportsSelectAllAndCopy() {
 
   const auto surface = WorkspaceShellTestAccess::ActiveCompareSurfaceLayout(shell);
   const float row_y = surface.rows_y + surface.line_height * 0.5f;
-  const float right_x = surface.right_x + 24.0f;
+  const float right_x = surface.right_x + surface.gutter_width + 4.0f;
   Expect(SendMouseDown(shell, right_x, row_y, SDL_BUTTON_LEFT),
          "clicking the read-only compare right pane should be handled");
   Expect(WorkspaceShellTestAccess::ActiveCompare(shell).right_view_active,
@@ -1691,7 +1691,7 @@ void TestWorkspaceShellReadOnlyCompareShortcutCopyUsesNavigableViewport() {
 
   const auto surface = WorkspaceShellTestAccess::ActiveCompareSurfaceLayout(shell);
   const float row_y = surface.rows_y + surface.line_height * 0.5f;
-  const float right_x = surface.right_x + 24.0f;
+  const float right_x = surface.right_x + surface.gutter_width + 4.0f;
   Expect(SendMouseDown(shell, right_x, row_y, SDL_BUTTON_LEFT),
          "clicking the read-only compare right pane should be handled");
 
@@ -1741,7 +1741,7 @@ void TestWorkspaceShellCompareWheelScrollsRows() {
          "compare wheel fixture should overflow the viewport");
 
   const int before_scroll = compare.scroll_row;
-  const float wheel_x = surface.right_x + 24.0f;
+  const float wheel_x = surface.right_x + surface.gutter_width + 4.0f;
   const float wheel_y = surface.rows_y + surface.line_height * 0.5f;
   WorkspaceShellTestAccess::SetFocusPanel(shell);
   Expect(SendMouseWheel(shell, wheel_x, wheel_y, -1),
@@ -1779,7 +1779,7 @@ void TestWorkspaceShellCompareWheelScrollsColumns() {
          "compare horizontal wheel fixture should overflow horizontally");
 
   const std::size_t before_scroll = compare.horizontal_scroll;
-  const float wheel_x = surface.right_x + 24.0f;
+  const float wheel_x = surface.right_x + surface.gutter_width + 4.0f;
   const float wheel_y = surface.rows_y + surface.line_height * 0.5f;
   Expect(SendMouseWheel(shell, wheel_x, wheel_y, 0, -1),
          "horizontal scrolling the compare surface should be handled");
@@ -1813,7 +1813,7 @@ void TestWorkspaceShellCompareWheelScrollsLeftDominatedColumns() {
          "compare left-dominated fixture should overflow horizontally via the left pane");
 
   const std::size_t before_scroll = compare.horizontal_scroll;
-  const float wheel_x = surface.right_x + 24.0f;
+  const float wheel_x = surface.right_x + surface.gutter_width + 4.0f;
   const float wheel_y = surface.rows_y + surface.line_height * 0.5f;
   Expect(SendMouseWheel(shell, wheel_x, wheel_y, 0, -1),
          "horizontal scrolling a left-dominated compare should be handled");
@@ -3467,7 +3467,7 @@ void TestWorkspaceShellCompareDragAutoscrollsAndKeepsGranularity() {
   const auto layout = WorkspaceShellTestAccess::CurrentLayout(shell);
   const auto surface = WorkspaceShellTestAccess::ActiveCompareSurfaceLayout(shell);
   const float row_y = surface.rows_y + surface.line_height * 0.5f;
-  const float right_x = surface.right_x + 24.0f;
+  const float right_x = surface.right_x + surface.gutter_width + 4.0f;
 
   Expect(SendMouseDown(shell, right_x, row_y, SDL_BUTTON_LEFT, 1),
          "the first click should be handled");

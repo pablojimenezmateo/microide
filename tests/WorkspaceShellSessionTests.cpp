@@ -3950,8 +3950,8 @@ void TestWorkspaceShellMergeToolbarButtonsNavigateConflicts() {
          "clicking Resolved with conflicts open refuses and says why");
   const SDL_FRect more = WorkspaceShellTestAccess::ActiveMergeHeader(shell).toolbar.overflow_button;
   Expect(SendMouseDown(shell, more.x + more.w * 0.5f, more.y + more.h * 0.5f, SDL_BUTTON_LEFT) &&
-             WorkspaceShellTestAccess::ActiveMenuId(shell) == WorkspaceShell::MenuId::MergeHeaderOverflow &&
-             WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::MergeHeaderOverflow) ==
+             WorkspaceShellTestAccess::ActiveMenuId(shell) == WorkspaceShell::MenuId::TabHeaderOverflow &&
+             WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::TabHeaderOverflow) ==
                  std::vector<std::string>{"Open Result File"},
          "the header's More button opens a menu holding Open Result File");
 }

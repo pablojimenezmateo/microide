@@ -559,6 +559,7 @@
                                                          float x,
                                                          float y) const;
   MergeHeader ComputeMergeHeader(const SDL_FRect& rect, const MergeTabState& merge_tab) const;
+  CompareHeader ComputeCompareHeader(const SDL_FRect& rect, const CompareTabState& compare_tab) const;
   void RevealActiveMergeSelection();
   bool OpenComparePickerForPath(const std::filesystem::path& path,
                                 std::string_view commit_spec = {});

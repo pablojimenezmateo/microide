@@ -160,6 +160,7 @@ A pick-one control (User | Project in the next change) marks its chosen segment 
 
 **Hunk actions** (mark reviewed, comment) are two glyph buttons drawn over the line-number gutter of the hunk's first row while that hunk is hovered or holds the caret. That row's line numbers are not drawn while the glyphs show. No column is reserved, so code never shifts and never loses width, and nothing paints over code.
 - **Alternative rejected:** a reserved 48 px strip beside the gutter. It costs code width in every review for two buttons that show on one row at a time.
+- **As built (6.4):** a tab that takes review marks keeps its line-number gutter at least two glyph widths (`kCompareHunkActionsWidth`), so both glyphs fit over it; the width is fixed for the tab, so hovering moves nothing. A marked hunk keeps its check glyph in place of the first row's line number after the pointer leaves: the glyph is the mark, which replaces the old text badge. The comment glyph shows only on hover or caret, and only while the hunk has no comment. The header row is one `ToolbarLayout` row (`TabHeader`, shared with the merge header): summary, then `Change N of M` and the reviewed count, then the previous/next glyphs and the Reviewed toggle, with ⋯ for what does not fit. Its damage units are the summary, the position and each button, so a selection step repaints the position and not the whole header.
 
 A new lint, `CheckHeaderActionsUseToolbarLayout`, forbids hand-placed header buttons in the migrated surfaces. It uses `RequireRuleTarget` and fixtures both ways.
 

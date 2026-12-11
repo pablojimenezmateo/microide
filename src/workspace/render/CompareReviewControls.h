@@ -2,11 +2,13 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <string_view>
 
 #include "compare/BranchReviewStateTypes.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/state/WorkspaceTabState.h"
 
 namespace microide::render {
@@ -17,7 +19,6 @@ namespace microide::workspace {
 
 struct CompareControlGeometry {
   SDL_FRect surface{};
-  float review_summary_y = 0.0f;
   float rows_y = 0.0f;
   float line_height = 14.0f;
   float right_x = 0.0f;
@@ -30,7 +31,6 @@ template <typename SurfaceLayout>
 CompareControlGeometry MakeCompareControlGeometry(const SDL_FRect& surface, const SurfaceLayout& layout) {
   return CompareControlGeometry{
       .surface = surface,
-      .review_summary_y = layout.review_summary_y,
       .rows_y = layout.rows_y,
       .line_height = layout.line_height,
       .right_x = layout.right_x,
@@ -40,16 +40,27 @@ CompareControlGeometry MakeCompareControlGeometry(const SDL_FRect& surface, cons
   };
 }
 
-inline constexpr std::string_view kComparePreviousChangeLabel = "Previous Change";
-inline constexpr std::string_view kCompareNextChangeLabel = "Next Change";
-inline constexpr std::string_view kCompareHunkCommentLabel = "Comment";
 inline constexpr std::string_view kCompareNoteEditLabel = "Edit";
 inline constexpr std::string_view kCompareNoteDeleteLabel = "Delete";
 std::string_view CompareNoteCaption(const CompareTabState& compare_tab, int note_hunk);
 
 std::string_view CompareHunkToggleLabel(compare::BranchReviewMarkerStatus status);
-std::string_view CompareHunkBadgeLabel(compare::BranchReviewMarkerStatus status);
-std::string_view CompareFileReviewedLabel(bool file_reviewed);
+
+inline constexpr std::size_t kComparePositionBytes = 64;
+std::string_view CompareHeaderPosition(const CompareTabState& compare_tab,
+                                       std::array<char, kComparePositionBytes>& buffer);
+
+struct CompareHeaderText {
+  std::string_view summary;
+  std::string_view position;
+  SDL_FRect summary_rect{};
+  SDL_FRect position_rect{};
+  float text_y = 0.0f;
+};
+CompareHeaderText LayOutCompareHeaderText(const render::TextRenderer& text_renderer,
+                                          const SDL_FRect& status,
+                                          const CompareTabState& compare_tab,
+                                          std::array<char, kComparePositionBytes>& position_buffer);
 
 bool CompareFileFullyReviewed(const CompareTabState& compare_tab);
 compare::BranchReviewMarkerStatus CompareHunkReviewStatus(const CompareTabState& compare_tab, int hunk);
@@ -57,29 +68,15 @@ bool CompareHunkHasNote(const CompareTabState& compare_tab, int hunk);
 bool CompareHunkShowsReviewButtons(const CompareTabState& compare_tab, int hunk);
 int CompareHunkStartingAt(const CompareTabState& compare_tab, std::size_t presentation_row);
 int CompareHunkControlsOnRow(const CompareTabState& compare_tab, const DiffWrapRow& wrap, int visible_row);
-constexpr bool IsCompareHeaderControl(CompareHoverKind kind) {
-  return kind == CompareHoverKind::HeaderPreviousChange || kind == CompareHoverKind::HeaderNextChange ||
-         kind == CompareHoverKind::HeaderToggleFileReviewed;
-}
 int CompareHunkOfPresentationRow(const CompareTabState& compare_tab, std::size_t presentation_row);
 
-struct CompareHeaderButtonRects {
-  std::optional<SDL_FRect> file_reviewed;
-  std::optional<SDL_FRect> previous;
-  std::optional<SDL_FRect> next;
-  float text_right_edge = 0.0f;
-};
-CompareHeaderButtonRects BuildCompareHeaderButtonRects(const render::TextRenderer& text_renderer,
-                                                       const CompareControlGeometry& geometry,
-                                                       const CompareTabState& compare_tab);
+inline constexpr float kCompareHunkActionsWidth = 2.0f * ui::kGlyphButtonWidth;
 
 struct CompareHunkReviewRects {
-  std::optional<SDL_FRect> badge;
   std::optional<SDL_FRect> toggle;
   std::optional<SDL_FRect> comment;
 };
-CompareHunkReviewRects BuildCompareHunkReviewRects(const render::TextRenderer& text_renderer,
-                                                   const CompareControlGeometry& geometry,
+CompareHunkReviewRects BuildCompareHunkReviewRects(const CompareControlGeometry& geometry,
                                                    const CompareTabState& compare_tab,
                                                    int hunk,
                                                    int visible_row);
@@ -106,9 +103,10 @@ std::optional<CompareClippedNote> CompareClippedNoteAt(const render::TextRendere
                                                        float y);
 
 struct CompareControlHit {
-  CompareHoverKind kind = CompareHoverKind::HeaderNextChange;
+  CompareHoverKind kind = CompareHoverKind::HunkToggleReviewed;
   std::size_t presentation_row = 0;
   int hunk = -1;
+  SDL_FRect rect{};
 };
 struct CompareControlRow {
   std::size_t presentation_row = 0;

@@ -851,7 +851,8 @@ WorkspaceShell::CursorKind WorkspaceShell::CursorKindOverCompare(float x, float 
   if (Contains(divider_rect, x, y)) {
     return CursorKind::EwResize;
   }
-  if (CompareControlAt(editor_text_renderer_, MakeCompareControlGeometry(view_surface, surface_layout), *compare_tab, x,
+  if (ComputeCompareHeader(view_surface, *compare_tab).ControlAt(x, y).has_value() ||
+      CompareControlAt(editor_text_renderer_, MakeCompareControlGeometry(view_surface, surface_layout), *compare_tab, x,
                        y)
           .has_value()) {
     return CursorKind::Pointer;
@@ -1164,13 +1165,17 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverChrome(const Wo
     for (std::size_t gi = 0; gi < group_rects.groups.size() && gi < state.editor_groups.size(); ++gi) {
       const SDL_FRect& surface = group_rects.groups[gi].editor_surface;
       const EditorGroup& group = state.editor_groups[gi];
-      if (!Contains(surface, x, y) || !group.has_active_tab() ||
-          group.active_tab().kind != TabEntry::Kind::Merge || !group.active_tab().merge.has_value()) {
+      if (!Contains(surface, x, y) || !group.has_active_tab()) {
         continue;
       }
-      const MergeTabState& merge_tab = *group.active_tab().merge;
-      if (const std::optional<SDL_FRect> control = ComputeMergeHeader(surface, merge_tab).ControlAt(x, y);
-          control.has_value()) {
+      const TabEntry& tab = group.active_tab();
+      const std::optional<SDL_FRect> control =
+          tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()
+              ? ComputeMergeHeader(surface, *tab.merge).ControlAt(x, y)
+          : tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()
+              ? ComputeCompareHeader(surface, *tab.compare).ControlAt(x, y)
+              : std::nullopt;
+      if (control.has_value()) {
         return control;
       }
     }

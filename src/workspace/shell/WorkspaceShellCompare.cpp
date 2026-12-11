@@ -19,6 +19,8 @@
 #include "workspace/state/SurfaceTokenWindow.h"
 #include "workspace/git/CompareTabLoad.h"
 #include "workspace/git/CompareTabReview.h"
+#include "workspace/render/CompareReviewControls.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/render/CompareVisibleLayoutCache.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/WorkspaceTextSearch.h"
@@ -196,6 +198,14 @@ const WorkspaceShell::CompareTabState* WorkspaceShell::ActiveCompareTab() const 
   return context_.current_project_state.focused_group().active_compare();
 }
 
+CompareHeader WorkspaceShell::ComputeCompareHeader(const SDL_FRect& rect, const CompareTabState& compare_tab) const {
+  return LayOutCompareHeader(rect,
+                             CompareHeaderState{.has_changes = !compare_tab.model.hunks.empty(),
+                                                .takes_review_marks = CompareTabTakesReviewMarks(compare_tab),
+                                                .file_reviewed = CompareFileFullyReviewed(compare_tab)},
+                             editor_text_renderer_);
+}
+
 workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(const SDL_FRect& rect,
                                                                             const CompareTabState& compare_tab) const {
   const std::size_t gutter_max_line = std::max<std::size_t>(
@@ -207,14 +217,13 @@ workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(cons
     const auto [line_count_end, _] = std::to_chars(
         line_count_buf.data(), line_count_buf.data() + line_count_buf.size(), gutter_max_line);
     layout.gutter_width = std::max(
-        28.0f,
+        CompareTabTakesReviewMarks(compare_tab) ? kCompareHunkActionsWidth : 28.0f,
         editor_text_renderer_.MeasureWidth(std::string_view{
             line_count_buf.data(),
             static_cast<std::size_t>(line_count_end - line_count_buf.data())}) +
             12.0f);
     layout.divider_width = std::max(1.0f, std::ceil(editor_text_renderer_.CharWidth()));
-    layout.review_summary_y = rect.y + 4.0f;
-    layout.header_y = layout.review_summary_y + layout.line_height;
+    layout.header_y = rect.y + std::min(ui::kHeaderHeight, std::max(0.0f, rect.h));
     layout.rows_y = layout.header_y + layout.line_height + 6.0f;
 
     const float reserved_width =

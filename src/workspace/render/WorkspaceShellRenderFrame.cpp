@@ -16,6 +16,7 @@
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CompareRowUnits.h"
 #include "workspace/render/CompareReviewControls.h"
+#include "workspace/render/ToolbarPaint.h"
 #include "workspace/render/EditorBannerPaint.h"
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/GitSidebarPaint.h"
@@ -1001,7 +1002,7 @@ struct WorkspaceShell::EditorPanesPass {
   bool line_numbers = false;
   DragTarget drag = DragTarget::None;
   SDL_FPoint pointer{};
-  bool merge_menu_open = false;
+  bool tab_header_menu_open = false;
   std::array<bool, kMaxEditorGroups> committed{};
   std::array<std::array<DerivedDamage::Unit, 2>, kMaxEditorGroups> diff_bars{};
 
@@ -1015,7 +1016,7 @@ struct WorkspaceShell::EditorPanesPass {
     paint.horizontal_bar_dragged = focused && drag == horizontal;
     paint.left_divider_dragged = focused && drag == DragTarget::MergeLeftDivider;
     paint.right_divider_dragged = focused && drag == DragTarget::MergeRightDivider;
-    paint.header_menu_open = focused && merge_menu_open;
+    paint.header_menu_open = focused && tab_header_menu_open;
     paint.pointer = Contains(area, pointer.x, pointer.y) ? std::optional<SDL_FPoint>(pointer) : std::nullopt;
     paint.blame.reset();
     paint.diagnostics = {};
@@ -1124,8 +1125,8 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
       .line_numbers = setting("editor.line_numbers", true),
       .drag = context_.interaction_state.drag_target,
       .pointer = SDL_FPoint{last_mouse_x_, last_mouse_y_},
-      .merge_menu_open =
-          context_.menu_state.menu_bar_open && context_.menu_state.active_menu_id == MenuId::MergeHeaderOverflow,
+      .tab_header_menu_open =
+          context_.menu_state.menu_bar_open && context_.menu_state.active_menu_id == MenuId::TabHeaderOverflow,
   };
   for (const EditorPaneLayout& pane : panes) {
     const std::size_t gi = pane.group_index;
@@ -1286,19 +1287,28 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
       .Add(compare_surface.show_vertical)
       .Add(compare_surface.show_horizontal);
   {
-    PaintFingerprint header;
-    header.Add(surface_key.value())
-        .Add(std::string_view(compare.review_header.summary_line))
-        .Add(std::string_view(compare.left_label))
-        .Add(std::string_view(compare.right_label))
-        .Add(compare.model.hunks.empty())
-        .Add(CompareTabTakesReviewMarks(compare))
-        .Add(CompareFileFullyReviewed(compare))
-        .Add(compare.hover_state.has_value() && IsCompareHeaderControl(compare.hover_state->kind)
-                 ? static_cast<int>(compare.hover_state->kind)
-                 : -1);
+    PaintFingerprint band;
+    band.Add(surface_key.value()).Add(std::string_view(compare.left_label)).Add(std::string_view(compare.right_label));
     units.push_back(
-        {SDL_FRect{area.x, area.y, area.w, std::max(0.0f, compare_surface.rows_y - 1.0f - area.y)}, header.value()});
+        {SDL_FRect{area.x, area.y, area.w, std::max(0.0f, compare_surface.rows_y - 1.0f - area.y)}, band.value()});
+    const CompareHeader compare_header = ComputeCompareHeader(area, compare);
+    std::array<char, kComparePositionBytes> position_buffer{};
+    const CompareHeaderText header_text =
+        LayOutCompareHeaderText(editor_text_renderer_, compare_header.status, compare, position_buffer);
+    units.push_back({header_text.summary_rect,
+                     PaintFingerprint().Add(surface_key.value()).Add(header_text.summary).value()});
+    units.push_back({header_text.position_rect,
+                     PaintFingerprint().Add(surface_key.value()).Add(header_text.position).value()});
+    util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> header_buttons;
+    PrepareToolbarPaint(
+        header_buttons, compare_header.toolbar, compare_header.Items(),
+        [&](const SDL_FRect& button) {
+          return diff_paint.pointer.has_value() && Contains(button, diff_paint.pointer->x, diff_paint.pointer->y);
+        },
+        diff_paint.header_menu_open);
+    for (const ToolbarButtonPaint& button : header_buttons) {
+      units.push_back({button.rect, ToolbarButtonFingerprint(button, surface_key.value())});
+    }
   }
   if (compare.right_editable && !compare.right_viewport.path().empty() && !compare.right_viewport.dirty()) {
     if (const auto* published = project_state.diagnostics_store.FindByPathKey(compare.right_viewport.path_key())) {

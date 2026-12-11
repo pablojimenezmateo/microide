@@ -27,6 +27,8 @@
 #include "workspace/render/CompareRowUnits.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/render/PreparedFrameState.h"
+#include "workspace/render/ToolbarPaint.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/render/OverviewRuler.h"
 #include "workspace/render/CompareVisibleLayoutCache.h"
 #include "workspace/WorkspaceLayout.h"
@@ -237,43 +239,57 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter,
 }
 
 void PaintCompareHeader(const CompareControlPainter& control_painter,
-                        const SDL_FRect& rect, const CompareSurfaceLayout& surface,
-                        const CompareControlGeometry& control_geometry) {
+                        const CompareHeader& header,
+                        const DiffSurfacePaint& paint) {
   SDL_Renderer* const renderer = control_painter.renderer;
   const render::Theme& theme = control_painter.theme;
   render::TextRenderer& text = control_painter.text;
-  const CompareTabState* const compare_tab = &control_painter.compare_tab;
-  const CompareHeaderButtonRects header = BuildCompareHeaderButtonRects(text, control_geometry, *compare_tab);
-  constexpr std::string_view kShortcutHint = "Ctrl+E  keyboard-shortcuts";
-  const float summary_x = rect.x + 8.0f;
-  const float summary_full = text.MeasureWidth(compare_tab->review_header.summary_line);
-  const float hint_width = text.MeasureWidth(kShortcutHint);
-  const float hint_x = header.text_right_edge - hint_width;
-  const bool show_hint = hint_x - 14.0f >= summary_x + summary_full;
-  const float summary_width = std::max(0.0f, (show_hint ? hint_x - 14.0f : header.text_right_edge) - summary_x);
-  if (!compare_tab->review_header.summary_line.empty()) {
-    text.DrawString(renderer, summary_x, surface.review_summary_y, theme.text_primary,
-                    text.TruncateToWidthEphemeralView(compare_tab->review_header.summary_line, summary_width));
+  const CompareTabState& compare_tab = control_painter.compare_tab;
+  util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> buttons;
+  PrepareToolbarPaint(
+      buttons, header.toolbar, header.Items(),
+      [&](const SDL_FRect& button) {
+        return paint.pointer.has_value() && Contains(button, paint.pointer->x, paint.pointer->y);
+      },
+      paint.header_menu_open);
+  for (const ToolbarButtonPaint& button : buttons) {
+    PaintToolbarButton(renderer, button, theme, text);
   }
-  if (show_hint) {
-    text.DrawString(renderer, hint_x, surface.review_summary_y, theme.text_muted, kShortcutHint);
+  std::array<char, kComparePositionBytes> position_buffer{};
+  const CompareHeaderText line = LayOutCompareHeaderText(text, header.status, compare_tab, position_buffer);
+  const float separator_width = text.MeasureWidth(kFactSeparator);
+  if (line.summary_rect.w > separator_width) {
+    text.DrawString(renderer, line.summary_rect.x, line.text_y, theme.text_primary,
+                    text.TruncateToWidthEphemeralView(line.summary, line.summary_rect.w - separator_width));
+    text.DrawString(renderer, line.position_rect.x - separator_width, line.text_y, theme.text_muted, kFactSeparator);
   }
-  if (header.previous.has_value()) {
-    control_painter.DrawButton(*header.previous, kComparePreviousChangeLabel,
-                               control_painter.Hovered(CompareHoverKind::HeaderPreviousChange, 0, -1));
-  }
-  if (header.next.has_value()) {
-    control_painter.DrawButton(*header.next, kCompareNextChangeLabel,
-                               control_painter.Hovered(CompareHoverKind::HeaderNextChange, 0, -1));
-  }
-  if (header.file_reviewed.has_value()) {
-    const bool file_reviewed = CompareFileFullyReviewed(*compare_tab);
-    control_painter.DrawButton(*header.file_reviewed, CompareFileReviewedLabel(file_reviewed),
-                               control_painter.Hovered(CompareHoverKind::HeaderToggleFileReviewed, 0, -1),
-                               file_reviewed);
-  }
+  text.DrawString(renderer, line.position_rect.x, line.text_y, theme.text_secondary,
+                  text.TruncateToWidthEphemeralView(line.position, line.position_rect.w));
 }
 
+void PaintCompareHunkControls(const CompareControlPainter& control_painter,
+                              const CompareHunkReviewRects& controls,
+                              std::size_t presentation_index,
+                              int hunk) {
+  const compare::BranchReviewMarkerStatus status = CompareHunkReviewStatus(control_painter.compare_tab, hunk);
+  if (controls.toggle.has_value()) {
+    PaintToolbarButton(control_painter.renderer,
+                       ToolbarButtonPaint{.rect = *controls.toggle,
+                                          .glyph = ToolbarGlyph::Check,
+                                          .hovered = control_painter.Hovered(CompareHoverKind::HunkToggleReviewed,
+                                                                             presentation_index, hunk),
+                                          .active = status == compare::BranchReviewMarkerStatus::Reviewed},
+                       control_painter.theme, control_painter.text);
+  }
+  if (controls.comment.has_value()) {
+    PaintToolbarButton(
+        control_painter.renderer,
+        ToolbarButtonPaint{.rect = *controls.comment,
+                           .glyph = ToolbarGlyph::Comment,
+                           .hovered = control_painter.Hovered(CompareHoverKind::HunkComment, presentation_index, hunk)},
+        control_painter.theme, control_painter.text);
+  }
+}
 }
 
 void EnsureCompareOverviewMarkers(const render::Theme& theme,
@@ -385,6 +401,7 @@ struct WorkspaceShell::CompareSidePaint {
   std::size_t row_start = 0;
   std::size_t row_end = 0;
   DiffSideStyle style{};
+  bool line_number_hidden = false;
 };
 
 void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
@@ -451,7 +468,7 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
   const CompareControlGeometry control_geometry = MakeCompareControlGeometry(rect, surface);
   const CompareControlPainter control_painter{
       .renderer = renderer, .theme = theme_, .text = editor_text_renderer_, .compare_tab = *compare_tab};
-  PaintCompareHeader(control_painter, rect, surface, control_geometry);
+  PaintCompareHeader(control_painter, ComputeCompareHeader(rect, *compare_tab), paint);
   editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, surface.header_y,
                             theme_.text_secondary,
                             TruncateLabelView(compare_tab->left_label, surface.left_width - 8.0f));
@@ -600,6 +617,10 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
                                                 .row_start = left_row_start,
                                                 .row_end = left_row_end,
                                                 .style = left_style});
+    const int hunk_controls_hunk = CompareHunkControlsOnRow(*compare_tab, wrap_row, row);
+    const CompareHunkReviewRects hunk_controls =
+        hunk_controls_hunk >= 0 ? BuildCompareHunkReviewRects(control_geometry, *compare_tab, hunk_controls_hunk, row)
+                                : CompareHunkReviewRects{};
     PaintCompareRightSide(rows, CompareSidePaint{.row = row,
                                                  .y = y,
                                                  .selected = selected,
@@ -612,41 +633,14 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
                                                  .row_background = right_row_background,
                                                  .row_start = right_row_start,
                                                  .row_end = right_row_end,
-                                                 .style = right_style});
+                                                 .style = right_style,
+                                                 .line_number_hidden = hunk_controls.toggle.has_value() ||
+                                                                       hunk_controls.comment.has_value()});
     if (wrap_row.first) {
       draw_text(divider_x, surface.divider_width, marker_color, std::string_view(&marker, 1));
     }
-    {
-      if (const int hunk = CompareHunkControlsOnRow(*compare_tab, wrap_row, row); hunk >= 0) {
-        const CompareHunkReviewRects controls =
-            BuildCompareHunkReviewRects(editor_text_renderer_, control_geometry, *compare_tab, hunk, row);
-        for (const std::optional<SDL_FRect>& leftmost : {controls.badge, controls.toggle, controls.comment}) {
-          if (leftmost.has_value()) {
-            const float right_end = surface.right_x + surface.gutter_width + surface.right_width;
-            DrawFilledRect(renderer, MakeRect(leftmost->x - 4.0f, y - 1.0f, right_end - leftmost->x + 4.0f,
-                                              surface.line_height),
-                           right_row_background);
-            break;
-          }
-        }
-        if (controls.badge.has_value()) {
-          const compare::BranchReviewMarkerStatus status = CompareHunkReviewStatus(*compare_tab, hunk);
-          const SDL_Color tone =
-              status == compare::BranchReviewMarkerStatus::Reviewed ? theme_.diff_added : theme_.diff_modified;
-          const SDL_Color fill = render::BlendColors(theme_.editor_background, tone, 0.22f);
-          control_painter.DrawLabelBox(*controls.badge, CompareHunkBadgeLabel(status), fill, fill,
-                                       theme_.text_secondary);
-        }
-        if (controls.toggle.has_value()) {
-          control_painter.DrawButton(
-              *controls.toggle, CompareHunkToggleLabel(CompareHunkReviewStatus(*compare_tab, hunk)),
-              control_painter.Hovered(CompareHoverKind::HunkToggleReviewed, presentation_index, hunk));
-        }
-        if (controls.comment.has_value()) {
-          control_painter.DrawButton(*controls.comment, kCompareHunkCommentLabel,
-                                     control_painter.Hovered(CompareHoverKind::HunkComment, presentation_index, hunk));
-        }
-      }
+    if (hunk_controls_hunk >= 0) {
+      PaintCompareHunkControls(control_painter, hunk_controls, presentation_index, hunk_controls_hunk);
     }
   }
   }
@@ -911,14 +905,14 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
     editor::DecoratedTextRow& right_row = compare_right_scratch_row_;
     editor::BuildDecoratedRow(right_row, right_input);
     kDecoratedRowRenderer.RenderRow(renderer, editor_text_renderer_, right_row);
-    if (!right_diagnostics.empty() && wrap_row.first) {
+    if (!right_diagnostics.empty() && wrap_row.first && !side.line_number_hidden) {
       if (const auto severity = editor::HighestDiagnosticSeverityForLine(right_diagnostics, right_line_index);
           severity.has_value()) {
         editor::DrawDiagnosticGutterMarker(renderer, theme_, surface.right_x, y, surface.gutter_width,
                                            surface.line_height, *severity);
       }
     }
-    if (right_plugin_decorations != nullptr && wrap_row.first) {
+    if (right_plugin_decorations != nullptr && wrap_row.first && !side.line_number_hidden) {
       const std::span<const editor::GutterMarkDecoration> marks =
           right_plugin_decorations->GutterMarksForLine(static_cast<std::uint32_t>(right_line_index));
       if (!marks.empty()) {
@@ -926,7 +920,7 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
                                          surface.gutter_width, surface.line_height);
       }
     }
-    if (wrap_row.first) {
+    if (wrap_row.first && !side.line_number_hidden) {
       draw_text(surface.right_x + kDiffGutterNumberInset, surface.gutter_width - 4.0f - kDiffGutterNumberInset,
                 selected ? theme_.current_line_number : theme_.line_number,
                 FormatLineNumber(static_cast<std::size_t>(compare_row.right_line), line_number_buf));

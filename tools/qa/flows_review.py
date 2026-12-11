@@ -198,7 +198,7 @@ def flow_review_controls(app: q.App) -> None:
     app.wait_until(lambda: _diff_tab(app).get("reviewedHunks") == 1, 3.0, "the click to mark the change")
     app.expect(app.element("button:compare/hunk-0/toggle-reviewed").get("label") == "Unmark",
                "a marked change offers Unmark")
-    app.click_named("button:compare/next-change")
+    app.click_named("button:compare/diff-next-change")
     app.wait_for("button:compare/hunk-1/comment", 3.0)
     step(app, "next change", 0.3)
 
@@ -215,10 +215,10 @@ def flow_review_controls(app: q.App) -> None:
     app.click_named("button:compare/note-1/delete")
     app.wait_until(lambda: _diff_tab(app).get("notedHunks") == 0, 3.0, "Delete to remove the comment")
 
-    app.click_named("button:compare/file-reviewed")
-    app.wait_until(lambda: _diff_tab(app).get("reviewedHunks") == 2, 3.0, "Mark File Reviewed to mark both")
-    app.click_named("button:compare/file-reviewed")
-    app.wait_until(lambda: _diff_tab(app).get("reviewedHunks") == 0, 3.0, "Unmark File to take them back")
+    app.click_named("button:compare/mark-branch-file-reviewed")
+    app.wait_until(lambda: _diff_tab(app).get("reviewedHunks") == 2, 3.0, "the Reviewed toggle to mark both")
+    app.click_named("button:compare/unmark-branch-file-reviewed")
+    app.wait_until(lambda: _diff_tab(app).get("reviewedHunks") == 0, 3.0, "the Reviewed toggle to take them back")
     step(app, "file unmarked", 0.3)
 
     assert app.project is not None
