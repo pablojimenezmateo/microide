@@ -64,12 +64,13 @@ bool ParseOutputContextSnippet(std::string_view text,
   if (!(text.starts_with(" > ") || text.starts_with("   "))) {
     return false;
   }
-  const std::size_t divider = text.find("| ");
+  const std::size_t divider = text.find(kContextSnippetGutterRule);
   if (divider == std::string_view::npos) {
     return false;
   }
-  *prefix = text.substr(0, divider + 2);
-  *code = divider + 2 < text.size() ? text.substr(divider + 2) : std::string_view{};
+  const std::size_t code_start = divider + kContextSnippetGutterRule.size();
+  *prefix = text.substr(0, code_start);
+  *code = text.substr(code_start);
   return true;
 }
 

@@ -5600,7 +5600,7 @@ void TestWorkspaceShellProblemsSidebarOpensSelectedDiagnostic() {
              "Unexpected beta token",
          "problems sidebar should normalize the diagnostic message into the primary label");
   Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().detail_label ==
-             "src/main.txt:2:2 | diagnostics",
+             "src/main.txt:2:2 \u00b7 diagnostics",
          "problems sidebar should expose the project-relative location and owner");
 
   Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
@@ -5717,7 +5717,7 @@ void TestWorkspaceShellProblemsSidebarPersistsAcrossProjectSwitches() {
                  "Alpha issue",
          "switching back should restore the first project's problems entries");
   Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().detail_label ==
-             "README.md:1:1 | lint-a",
+             "README.md:1:1 \u00b7 lint-a",
          "restored problems should preserve their location metadata");
 }
 

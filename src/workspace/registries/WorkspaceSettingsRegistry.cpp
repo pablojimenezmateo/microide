@@ -700,7 +700,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
           .description = "Follow directory symlinks whose target is outside the project root when "
                          "building the file tree and search index. Off by default: an opened project "
                          "is untrusted, and a symlink pointing at the whole filesystem (e.g. "
-                         "'link -> /') would otherwise make the walk index the host filesystem — a "
+                         "'link → /') would otherwise make the walk index the host filesystem — a "
                          "resource-exhaustion and information-disclosure risk. Enable for monorepos "
                          "or projects that reach shared code through external symlinks.",
           .type = SettingType::Bool,

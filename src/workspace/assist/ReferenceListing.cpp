@@ -6,6 +6,7 @@
 
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
+#include "workspace/WorkspaceOutputChannels.h"
 #include "workspace/WorkspacePathUtils.h"
 
 namespace microide::workspace::reference_listing {
@@ -107,7 +108,8 @@ void AppendEntry(const Entry& entry, const std::filesystem::path& root, const Fi
   for (std::size_t i = 0; i < row_count; ++i) {
     std::string row = rows[i].number == target_line ? " > " : "   ";
     row += std::to_string(rows[i].number);
-    row += " | ";
+    row += ' ';
+    row += kContextSnippetGutterRule;
     row += rows[i].text;
     out.push_back(std::move(row));
   }

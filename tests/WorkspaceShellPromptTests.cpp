@@ -554,7 +554,7 @@ void TestWorkspaceShellRenamePromptRetargetsDiagnostics() {
   WorkspaceShellTestAccess::ShowProblemsSidebar(shell);
   Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1 &&
              WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().detail_label ==
-                 "notes.txt:1:1 | linter",
+                 "notes.txt:1:1 \u00b7 linter",
          "rename diagnostics fixture should expose the original problems entry");
 
   WorkspaceShellTestAccess::PrepareRenamePrompt(shell, source, "renamed.txt");
@@ -572,7 +572,7 @@ void TestWorkspaceShellRenamePromptRetargetsDiagnostics() {
          "rename diagnostics flow should retarget diagnostics to the new path");
   Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1 &&
              WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().detail_label ==
-                 "renamed.txt:1:1 | linter",
+                 "renamed.txt:1:1 \u00b7 linter",
          "rename diagnostics flow should refresh the Problems sidebar entry");
 }
 

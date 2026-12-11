@@ -355,7 +355,7 @@ bool SidebarCoordinator::RefreshProblems() {
                          std::to_string(diagnostic.range.start.line + 1) + ":" +
                          std::to_string(diagnostic.range.start.column + 1);
     if (!diagnostic.owner.empty()) {
-      entry.detail_label += " | " + diagnostic.owner;
+      entry.detail_label.append(kFactSeparator).append(diagnostic.owner);
     }
     state_.sidebar.problems.entries.push_back(std::move(entry));
   }

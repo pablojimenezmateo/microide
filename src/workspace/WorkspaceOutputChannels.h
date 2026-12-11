@@ -12,6 +12,8 @@
 
 namespace microide::workspace {
 
+inline constexpr std::string_view kContextSnippetGutterRule = "| ";
+
 class WorkspaceOutputChannels {
  public:
   struct ChannelInfo {
