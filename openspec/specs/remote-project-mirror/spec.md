@@ -64,11 +64,11 @@ A watch delta or manifest that would delete more than `remote.mass_delete_thresh
 - **THEN** the mirror keeps its files and the prompt offers Apply and Disconnect
 
 ### Requirement: Changed on Host lists what the host changed
-The sidebar SHALL offer a Changed on Host view (`remote-changes`) listing the files the host changed since the user last cleared it, each comparable against the version the mirror held before, and `remote-clear-changes` SHALL empty it. The "N files changed on host" row's Show button SHALL open it.
+The Changes panel SHALL show, for a remote project, a Changed on Host section listing the files the host changed since the user last cleared it, each comparable against the version the mirror held before, and `remote-clear-changes` SHALL empty it. `remote-changes` and the "N files changed on host" row's Show button SHALL open Changes with that section selected.
 
 #### Scenario: Agents rewrite files while the user works
 - **WHEN** host processes change 40 files over a minute
-- **THEN** one row reports the count (replaced in place as it grows), Show opens the view with the 40 paths, and opening one compares the before and after
+- **THEN** one row reports the count (replaced in place as it grows), Show opens Changes at the Changed on Host section with the 40 paths, and opening one compares the before and after
 
 ### Requirement: The mirror keeps the versions the host replaced
 The mirror SHALL record, per path, each content the host replaced or deleted after the first sync, newest first with the time it was replaced, bounded to 16 versions per path and 2,000 paths, and SHALL persist that index with the mirror (`meta/history`) so it survives Clear, a reconnect and a restart. The index SHALL name versions only: their bytes are the object store's, and a version whose bytes the store no longer holds SHALL NOT be offered. `Remote: File History…` (`remote-file-history [version]`) SHALL list the active file's versions as a pick, and a chosen version SHALL open read-only against the file as it is now, or alone when the host deleted the file. The index SHALL be decoded as untrusted: a truncated or forged file yields the records before the damage.

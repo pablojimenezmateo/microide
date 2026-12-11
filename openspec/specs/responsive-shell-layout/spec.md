@@ -6,6 +6,7 @@ Layout mode selection, menu overflow, pointer target sizing, and compact chrome 
 keyboard-first functionality while keeping layout recomputation discrete and measurable.
 
 ## Requirements
+
 ### Requirement: Discrete Layout Modes Replace Fluid Reflow
 
 The shell SHALL select between exactly two layout modes — `Regular` and `Compact` — once per layout pass, based on a width breakpoint plus a user override, and SHALL NOT animate or interpolate chrome positions between modes. Discrete modes are required to keep frame-time predictable on the speed/CPU budget defined by `product-vision`.
@@ -73,6 +74,10 @@ Every interactive shell affordance SHALL expose a pointer hit area of at least 2
 #### Scenario: Sidebar controls remain reachable in compact mode
 - **WHEN** `LayoutMode` is `Compact` and a host-owned sidebar surface is visible
 - **THEN** sidebar controls SHALL remain reachable without requiring text labels, and compact rendering SHALL preserve minimum interaction targets and tooltips
+
+#### Scenario: Rail, panel and dock in compact mode
+- **WHEN** `LayoutMode` is `Compact` and the sidebar is shown
+- **THEN** the rail stays at its width, the panel opens as an overlay over the editor column when a place is selected and closes on Escape or when the editor takes focus, and the live dock is shown as a badge on the rail with the count of records that need the user
 
 ### Requirement: Layout Mode Is Persisted And Observable
 The user's last `ui.layout_mode` value SHALL be persisted through `PersistenceService`, observable to the `LayoutModeService`, and exposed through state-oriented controls in the View menu, Settings overlay, and any status-surface mode affordances.

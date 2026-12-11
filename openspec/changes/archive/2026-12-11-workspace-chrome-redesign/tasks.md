@@ -82,7 +82,7 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 - [x] 4A.8 Document the vocabulary and the catalog in `guidelines/ui-shell.md` (tokens, marks and letters, bar and dot, the two text styles, "N of M", each component with its states, tokens and owner). Add the four rules to `CLAUDE.md` § Hard Architectural Invariants and to `dev-docs/project/architecture-invariants.md` with the reason for each. Verify with the doc-sync tests.
 - [x] 4A.9 Add the component gallery test to `microide_tests`: every catalogued component and every glyph primitive in every state, at 1.0, 1.5 and 2.0, under the draw recorder, from fixed fixture data. It fails on a draw outside its element and writes one contact sheet per scale into `$MICROIDE_LOG_DIR`. Verify that an injected overrun in one glyph fails it, and that `tools/run-checks.sh tests` leaves the three sheets.
 - [x] 4A.10 Glyph sign-off: give the user the 1.0 and 2.0 contact sheets and get their approval of every glyph that phases 5 to 7 will show without a label. Redraw what they reject and repeat. Record the approval date in `design.md` D12. Phases 5 to 7 do not replace a label with an unapproved glyph.
-- [ ] 4A.11 Regenerate `docs/media` with `tools/capture-media.sh`, then run `tools/run-checks.sh tests`, `qa`, `qa-scale`, `perf-tests` and `clang-build` from a private log dir and verify all are green.
+- [x] 4A.11 Regenerate `docs/media` with `tools/capture-media.sh`, then run `tools/run-checks.sh tests`, `qa`, `qa-scale`, `perf-tests` and `clang-build` from a private log dir and verify all are green.
 
 ## 5. Debug pane sections
 
@@ -124,4 +124,4 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 
 - [x] 8.1 New commands (`merge-reload`, `merge-keep-my-edits`, and any dock toggle) get README bullets and a regenerated man page after rebuilding the binary. Verify the doc-sync tests pass.
 - [x] 8.2 Update `dev-docs/project/active-work.md`, `dev-docs/project/implementation-guide.md`, `guidelines/ui-shell.md` and `dev-docs/project/architecture-invariants.md`. Regenerate `docs/media` with `tools/capture-media.sh`.
-- [ ] 8.3 Run `tools/run-checks.sh tests`, `qa`, `qa-scale`, `perf-tests`, `asan` and `clang-build` from a private log dir and verify all are green. Run `openspec validate workspace-chrome-redesign --strict`.
+- [x] 8.3 Run `tools/run-checks.sh tests`, `qa`, `qa-scale`, `perf-tests`, `asan` and `clang-build` from a private log dir and verify all are green. Run `openspec validate workspace-chrome-redesign --strict`.

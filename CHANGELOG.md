@@ -10,6 +10,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A terminal alert in an unfocused window posts its own notification.**
+  A bell, an OSC 9 / 777 notification or an agent waiting for you posts a
+  desktop notification titled with the project and the terminal, with the
+  program's text ("Rang the bell" for a bare bell). The window no longer
+  flashes, so GNOME's "“Untitled — microide — microide” is ready" notice is
+  gone.
+
 - **A host terminal from an older server no longer freezes the window.** 3.0.0
   changed what a host terminal sends without changing the protocol version, so
   it kept using a host server from before that change, read every terminal
@@ -115,7 +122,37 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **The Agents view follows you into the agent's project.** Clicking an agent
   of another project shows the Agents view there at the same width, even when
   that project's sidebar was hidden.
-
+- **The merge header is one row.** "Conflict N of M · K unresolved · F
+  files" on the left. On the right: previous and next glyphs, Base and
+  Resolved toggles, ⋯ (Open Result File, and whatever the width cannot
+  show), then Save. Each control is a command you can bind:
+  `merge-previous-conflict`, `merge-next-conflict`,
+  `merge-next-unresolved`, `merge-toggle-base`, `merge-mark-resolved`,
+  `merge-open-result`.
+- **Next and previous skip what is done.** In a merge they move among the
+  unresolved conflicts while any remain, and in a review among the changes
+  not yet reviewed. Both wrap, and once everything is done they step
+  through all of them.
+- **A stale merge says why, in the banner strip.** When the index changed
+  under the merge, Reload reopens the resolver. When another program wrote
+  the result file, Reload takes what is on disk, and Keep My Edits keeps the
+  merge as you left it (`merge-reload`, `merge-keep-my-edits`).
+- **The compare and review header is one row.** The summary, "Change N of
+  M · K reviewed", previous and next glyphs, and a Reviewed toggle for the
+  whole file. A change's Mark Reviewed and Comment are a check glyph and a
+  comment glyph over the line numbers of its first row, never over code.
+  The check stays to show the mark, and the code no longer shifts when the
+  pointer reaches a change.
+- **The debug pane stacks its sections.** Call Stack, Variables, Watch and
+  Breakpoints show together. Watch and Breakpoints start collapsed with
+  their counts, Watch with an eye and Breakpoints with an octagon, and what
+  is collapsed is kept per project. While the pane is open the step toolbar
+  sits in its header, with the reason the program paused under it.
+- **One look for every button and separator.** A surface has at most one
+  filled button; other actions are plain text, and a toggle shows "on" as a
+  shaded background. Bordered boxes are gone from the headers and banners.
+  Marks are drawn rather than typed, so they match the font at any scale.
+  Facts are joined by " · ", path levels by "›", and a direction by "→".
 ## [3.0.1] - 2026-12-09
 
 A day of fixes from the continuous soak on v3.0.0: stale and needless paint in

@@ -6,6 +6,7 @@ must communicate persistent state, click intent, and message semantics accuratel
 sidebar headers use cohesive structure so commands remain predictable across panels.
 
 ## Requirements
+
 ### Requirement: Persistent Shell Controls Use State-Oriented Labels
 Host-owned persistent controls in menus, status surfaces, and settings entry points SHALL use state-oriented labels that communicate current mode or condition, not only an action verb.
 
@@ -40,12 +41,12 @@ Shell copy labels such as `Tip`, `Note`, and `Warning` SHALL be reserved for mes
 - **THEN** the UI SHALL label that text as `Tip`
 
 ### Requirement: Comparable Sidebar Headers Use Cohesive Row Structure
-Host-owned sidebars that share the same interaction model (primary selector/title plus global actions) SHALL use the same row composition pattern so controls are predictable across panels.
+Host-owned sidebar panels SHALL use one header composition: the panel's title on the left of a single header row and its actions as glyph buttons on the right of that row, following the toolbar action pattern (`toolbar-action-pattern`), with ranked overflow into ⋯.
 
 #### Scenario: Project and Source Control header alignment
-- **WHEN** both Project and Source Control sidebars are rendered in the same layout mode
-- **THEN** each panel SHALL place the primary selector/title on the first row and place action buttons on a dedicated second row, with consistent spacing and alignment rules
+- **WHEN** the Files and Changes panels are rendered in the same layout mode
+- **THEN** each places its title and its glyph actions on one header row with the same height, spacing and glyph size
 
 #### Scenario: Actions remain discoverable after row split
-- **WHEN** Project panel actions are moved from a single row to the second actions row
-- **THEN** all existing actions SHALL remain visible and reachable without additional clicks, and button ordering SHALL remain stable
+- **WHEN** a panel's header cannot fit all its actions
+- **THEN** the actions that do not fit are listed in ⋯ in a stable order and every action stays reachable with one more click
