@@ -23,6 +23,7 @@
 #include "workspace/render/SettingsCardPaint.h"
 #include "workspace/render/TabStripPaint.h"
 #include "workspace/render/SidebarDockPaint.h"
+#include "workspace/services/RemoteHostService.h"
 #include "workspace/render/SidebarRailPaint.h"
 #include "workspace/SidebarMetrics.h"
 #include "workspace/render/TreeSidebarPaint.h"
@@ -507,7 +508,15 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
     if ((rows_changed || follow.has_value()) && agents.ViewShown()) {
       MakeSidebarService().RefreshHostView(follow.value_or(std::string{}));
     }
-    (void)LiveDockService(context_).Refresh();
+    LiveDockService dock(context_);
+    (void)dock.Refresh();
+    if (const std::string_view wanted = LiveDockService::WantedHost(context_);
+        wanted != context_.live_dock.subscribed_host && glue_->remote_host_service != nullptr) {
+      context_.live_dock.subscribed_host.assign(wanted);
+      glue_->remote_host_service->SetDockHost(context_.live_dock.subscribed_host);
+      RefreshDockHostRows();
+      (void)dock.Refresh();
+    }
   }
   SDL_Window* render_window = SDL_GetRenderWindow(renderer);
   {

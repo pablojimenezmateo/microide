@@ -302,6 +302,10 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
             if (HostViewShown(context_.current_project_state.sidebar)) {
               MakeSidebarService().RefreshHostView();
             }
+            if (!context_.live_dock.subscribed_host.empty()) {
+              RefreshDockHostRows();
+              RequestPreparedFrame();
+            }
           },
       .git_status_pushed =
           [this](const std::filesystem::path& root) {

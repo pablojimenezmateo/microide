@@ -42,13 +42,13 @@ Every phase ends green on `tools/run-checks.sh tests`, run from a private `MICRO
 ## 4. Live dock and Host list
 
 - [x] 4.1 Add a `LiveDockService` that owns presence, folded or expanded per project (persisted), the 40 % cap and the view model. Presence follows any status record, or a connected host for the current project. Verify with service tests: absent, folded, expanded, and persisted across a restart.
-- [ ] 4.2 Dock paint as a derived surface:
+- [x] 4.2 Dock paint as a derived surface:
   - folded line with the needs-you or working count and the host's connection state, never meters;
   - expanded roster from the existing Agents row model;
   - host row, meters (the `MeterRow` model and colours) and summary row.
 
   Verify with redraw tests and `ASettledFrameDerivesNoDamage` with the dock expanded and an unchanged record.
-- [ ] 4.3 Subscribe to host activity only while expanded with a connected host, or while the Host list is open. Verify with the fake host's request log: no activity traffic for 60 s folded, and subscribe and unsubscribe on toggle.
+- [x] 4.3 Subscribe to host activity only while expanded with a connected host, or while the Host list is open. Verify with the fake host's request log: no activity traffic for 60 s folded, and subscribe and unsubscribe on toggle.
 - [ ] 4.4 Host list as a panel detail with a back glyph to the last place. It opens from the summary row, `Remote: Show Status` and `sidebar-show host`, and reuses `RemoteHostActivityRows` and its actions. Verify with the existing Host view tests retargeted, plus a back-navigation test.
 - [ ] 4.5 Agents follow into another project with the dock expanded (the retargeted `AgentsFocus` test from `panel-maximize-keeps-chrome`); `agents-focus` with the dock folded leaves the target sidebar as it was. Verify both scenarios.
 - [ ] 4.6 Compact mode: the rail stays; the panel opens as an overlay and closes on Escape or when the editor takes focus; the dock shows as a rail badge. Verify with layout-mode tests and `qa-scale`.

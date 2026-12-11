@@ -44,7 +44,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   "N working", and the host with its state. Clicking the line, or
   `dock-toggle`, expands it to the Agents roster, up to 40% of the column.
   A click on an agent brings its terminal forward; a click on a project
-  folds its agents. Folded or expanded is kept per project. With nothing
+  folds its agents. With a connected host, the expanded dock also lists
+  the host, its CPU, memory and disk meters, and a summary row ("server ·
+  N terminals · M processes") that opens the Host view. It subscribes to
+  the host's activity only while it is expanded and shown, so a folded
+  dock costs the host nothing. Folded or expanded is kept per project. With nothing
   to report there is no dock and the panel keeps the full height.
 - **The Changes header is a branch chip and one commit row.** The branch
   chip shows the branch with its behind and ahead counts. Below it is the

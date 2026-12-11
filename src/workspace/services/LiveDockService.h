@@ -23,6 +23,7 @@ class LiveDockService {
   static bool Present(const WorkspaceContext& context);
   static bool Expanded(const WorkspaceContext& context);
   static float RequestedHeight(const WorkspaceContext& context);
+  static std::string_view WantedHost(const WorkspaceContext& context);
 
   bool Refresh();
   void Invalidate();

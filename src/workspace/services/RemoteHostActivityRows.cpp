@@ -69,6 +69,21 @@ std::vector<MeterRow> HostMeters(const remote::ServerStatus& status) {
   return meters;
 }
 
+template <typename Row>
+void AppendMeterRows(const remote::ServerStatus& status, Row&& row) {
+  const std::vector<MeterRow> meters = HostMeters(status);
+  std::size_t label_columns = 0;
+  std::size_t value_columns = 0;
+  for (const MeterRow& meter : meters) {
+    label_columns = std::max(label_columns, remote::DisplayColumns(meter.label));
+    value_columns = std::max(value_columns, remote::DisplayColumns(meter.value));
+  }
+  for (const MeterRow& meter : meters) {
+    row(meter.id, 1, remote::PadRight(meter.label, label_columns), remote::PadLeft(meter.value, value_columns))
+        .meter = meter.meter;
+  }
+}
+
 std::string WithState(std::string label, std::string_view state) {
   if (!state.empty()) {
     label.append(remote::kFieldSeparator).append(state);
@@ -119,6 +134,35 @@ std::optional<HostRowId> ParseLocalHostRowId(std::string_view id);
 
 }
 
+std::vector<Item> BuildDockHostRows(std::string_view host, std::string_view connection_state,
+                                    const remote::ServerStatus* status) {
+  std::vector<Item> rows;
+  rows.push_back(Item{.label = std::string(host),
+                      .detail = std::string(connection_state),
+                      .id = std::string(kDockHostRowId),
+                      .detail_trailing = true});
+  if (status == nullptr) {
+    return rows;
+  }
+  AppendMeterRows(*status, [&rows](std::string id, int depth, std::string label, std::string detail) -> Item& {
+    return rows.emplace_back(Item{.label = std::move(label),
+                                  .detail = std::move(detail),
+                                  .id = "dock:" + std::move(id),
+                                  .depth = depth,
+                                  .detail_trailing = true});
+  });
+  std::string summary = "server";
+  if (status->terminals.has_value()) {
+    summary.append(remote::kFieldSeparator).append(remote::FormatCount(status->terminals->size(), "terminal", "terminals"));
+  }
+  if (status->processes.has_value()) {
+    summary.append(remote::kFieldSeparator)
+        .append(remote::FormatCount(status->processes->size(), "process", "processes"));
+  }
+  rows.push_back(Item{.label = std::move(summary), .id = std::string(kDockSummaryRowId), .depth = 1});
+  return rows;
+}
+
 std::vector<Item> BuildHostActivityRows(const HostActivityInput& input) {
   std::vector<Item> rows;
   const remote::ServerStatus* status = input.status;
@@ -152,17 +196,7 @@ std::vector<Item> BuildHostActivityRows(const HostActivityInput& input) {
   }
   if (host_open) {
     if (status != nullptr) {
-      const std::vector<MeterRow> meters = HostMeters(*status);
-      std::size_t label_columns = 0;
-      std::size_t value_columns = 0;
-      for (const MeterRow& meter : meters) {
-        label_columns = std::max(label_columns, remote::DisplayColumns(meter.label));
-        value_columns = std::max(value_columns, remote::DisplayColumns(meter.value));
-      }
-      for (const MeterRow& meter : meters) {
-        row(meter.id, 1, remote::PadRight(meter.label, label_columns), remote::PadLeft(meter.value, value_columns))
-            .meter = meter.meter;
-      }
+      AppendMeterRows(*status, row);
     }
     const std::string release = status != nullptr && !status->release.empty() ? status->release : input.server_release;
     std::string label = "Server" + (release.empty() ? std::string() : " " + release);

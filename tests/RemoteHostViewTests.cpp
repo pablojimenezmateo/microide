@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "RemoteServerTestSupport.h"
 #include "TestSupportSdl.h"
+#include "support/SoftwareCanvas.h"
 
 #include "platform/UnixSocket.h"
 #include "project/remote/RemoteProtocol.h"
@@ -119,6 +120,61 @@ std::optional<double> CpuOf(const Item& row) {
     --start;
   }
   return std::stod(row.detail.substr(start, percent - start)) * 10.0;
+}
+
+void TestTheDockShowsTheHostAndSubscribesOnlyWhileExpanded() {
+  EnsureDummySdlVideoInitialized();
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "dock";
+  WriteFile(host_root / "a.txt", "a\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  SoftwareCanvas canvas(1280, 720);
+  PointAtFakeHost(shell, host);
+  const std::string target = "dev@fake-dock-" + std::to_string(::getpid());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  const auto frame = [&] {
+    Pump(shell);
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+    return true;
+  };
+  const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(shell);
+  Expect(PumpUntil(shell, [&] { return frame() && dock.present && dock.host_connected; }),
+         "a connected host brings the dock in, folded: " + dock.folded_text);
+  Expect(dock.folded_text == target + " connected" && !WorkspaceShellTestAccess::LiveDockExpanded(shell) &&
+             WorkspaceShellTestAccess::SidebarViewId(shell) == "tree",
+         "its line names the host and its state, and the panel stays on Files: " + dock.folded_text);
+  auto observer = ConnectRaw(host, host_root);
+  const auto subscribers = [&] {
+    std::string error;
+    const std::optional<remote::ServerStatus> status = observer->Status(&error);
+    return status.has_value() ? static_cast<int>(status->activity_subscribers) : -1;
+  };
+  for (int i = 0; i < 20; ++i) {
+    (void)frame();
+  }
+  Expect(subscribers() == 0, "a folded dock subscribes to nothing");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "dock-toggle"), "the dock expands");
+  const auto has_row = [&](std::string_view id) {
+    return dock.rows != nullptr &&
+           std::any_of(dock.rows->begin(), dock.rows->end(), [&](const Item& row) { return row.id == id; });
+  };
+  Expect(PumpUntil(shell, [&] { return frame() && has_row("dock:memory") && has_row(workspace::kDockSummaryRowId); }),
+         "expanded, it lists the host, its meters and the server's summary");
+  Expect(subscribers() == 1, "an expanded dock with a connected host subscribes");
+  const Item& host_row = dock.rows->front();
+  Expect(host_row.id == workspace::kDockHostRowId && host_row.label == target && host_row.detail == "connected",
+         "the host row leads");
+  const auto summary = std::find_if(dock.rows->begin(), dock.rows->end(),
+                                    [](const Item& row) { return row.id == workspace::kDockSummaryRowId; });
+  Expect(summary->label.rfind("server \xc2\xb7 ", 0) == 0 && summary->label.find("terminal") != std::string::npos,
+         "the summary counts the server's terminals and processes: " + summary->label);
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "dock-toggle"), "the dock folds");
+  (void)frame();
+  Expect(PumpUntil(shell, [&] { return frame() && subscribers() == 0; }), "folding unsubscribes");
 }
 
 void TestHostViewShowsAndEndsWhatTheHostRuns() {
@@ -464,6 +520,8 @@ void TestTheHostServiceWakesTheLoopWhenEverItWasMade() {
 
 void RegisterRemoteHostViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostView/ShowsAndEndsWhatTheHostRuns", TestHostViewShowsAndEndsWhatTheHostRuns);
+  AddTest(tests, "RemoteHostView/TheDockShowsTheHostAndSubscribesOnlyWhileExpanded",
+          TestTheDockShowsTheHostAndSubscribesOnlyWhileExpanded);
   AddTest(tests, "RemoteHostView/RowsFromAnOlderServer", TestHostRowsFromAnOlderServer);
   AddTest(tests, "RemoteHostView/RowsCarryFiguresInColumns", TestHostRowsCarryFiguresInColumns);
   AddTest(tests, "RemoteHostView/ListsEveryOpenHost", TestHostViewListsEveryOpenHost);

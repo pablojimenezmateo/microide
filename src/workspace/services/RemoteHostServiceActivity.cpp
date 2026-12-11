@@ -66,6 +66,31 @@ void RemoteHostService::SetHostViewVisible(bool visible, const std::filesystem::
   UpdateActivitySubscription();
 }
 
+void RemoteHostService::SetDockHost(std::string host) {
+  if (host == host_view_.dock_host) {
+    return;
+  }
+  host_view_.dock_host = std::move(host);
+  UpdateActivitySubscription();
+}
+
+std::vector<plugin::PluginHost::SidebarItem> RemoteHostService::DockHostRows() const {
+  const std::string& host = host_view_.dock_host;
+  if (host.empty()) {
+    return {};
+  }
+  std::string_view state;
+  for (const auto& [tree, entry] : projects_) {
+    (void)tree;
+    if (!entry.closed && entry.host == host) {
+      state = remote::RemoteHostSession::StateName(entry.status.state);
+      break;
+    }
+  }
+  const auto it = last_status_.find(host);
+  return BuildDockHostRows(host, state, it != last_status_.end() ? &it->second : nullptr);
+}
+
 std::vector<std::string> RemoteHostService::CollapsedHostGroups() const {
   return {host_view_.collapsed.begin(), host_view_.collapsed.end()};
 }
@@ -88,6 +113,11 @@ void RemoteHostService::UpdateActivitySubscription() {
       if (std::shared_ptr<remote::RemoteServerClient> client = ConnectedClient(host); client != nullptr) {
         wanted.emplace(std::move(host), std::move(client));
       }
+    }
+  }
+  if (!host_view_.dock_host.empty() && !wanted.contains(host_view_.dock_host)) {
+    if (std::shared_ptr<remote::RemoteServerClient> client = ConnectedClient(host_view_.dock_host); client != nullptr) {
+      wanted.emplace(host_view_.dock_host, std::move(client));
     }
   }
   for (auto it = host_view_.subscriptions.begin(); it != host_view_.subscriptions.end();) {

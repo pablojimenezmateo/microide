@@ -187,6 +187,8 @@ class RemoteHostService {
 
   bool ShowHost(std::string_view host);
   void SetHostViewVisible(bool visible, const std::filesystem::path& active_root);
+  void SetDockHost(std::string host);
+  std::vector<plugin::PluginHost::SidebarItem> DockHostRows() const;
   std::vector<std::string> CollapsedHostGroups() const;
   void RestoreCollapsedHostGroups(const std::vector<std::string>& ids);
   std::vector<plugin::PluginHost::SidebarItem> HostRows() const;
@@ -343,6 +345,7 @@ class RemoteHostService {
     std::uint64_t next_generation = 0;
     std::set<std::string, std::less<>> collapsed;
     std::vector<plugin::PluginHost::SidebarItem> rows;
+    std::string dock_host;
   };
   HostView host_view_;
   std::map<std::filesystem::path, util::ContentHash> merges_;

@@ -651,6 +651,7 @@
   PanelHeader SidebarPanelHeader(const WorkspaceLayout& layout) const;
   std::optional<SDL_FRect> SidebarDockControlAt(const WorkspaceLayout& layout, float x, float y) const;
   bool ClickSidebarDock(const WorkspaceLayout& layout, float x, float y);
+  void RefreshDockHostRows();
   void RefreshProjectFiles();
   void RefreshGitSidebar();
   void ConsumeGitSidebarRefresh();

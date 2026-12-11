@@ -18,6 +18,9 @@ struct LiveDockState {
   std::string host;
   std::string folded_text;
   std::shared_ptr<const std::vector<plugin::PluginHost::SidebarItem>> rows;
+  std::vector<plugin::PluginHost::SidebarItem> host_rows;
+  std::uint64_t host_revision = 0;
+  std::string subscribed_host;
   int scroll_row = 0;
 };
 

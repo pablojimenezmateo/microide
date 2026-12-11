@@ -37,6 +37,7 @@ std::uint64_t LiveDockService::Fingerprint() const {
   const ProjectWorkspaceState& current = context_.current_project_state;
   std::uint64_t hash = util::Fnv1aValue(util::kFnv1aOffsetBasis, context_.agent_status.revision);
   hash = util::Fnv1aValue(hash, current.remote_status_revision);
+  hash = util::Fnv1aValue(hash, context_.live_dock.host_revision);
   hash = util::Fnv1aValue(hash, HostConnected(current) ? 1u : 0u);
   return util::Fnv1aBytes(hash, current.id.Location());
 }
@@ -57,14 +58,26 @@ bool LiveDockService::Refresh() {
   dock.present = agents.records > 0 || dock.host_connected;
   dock.attention = agents.needs_you > 0;
   dock.folded_text = FoldedText(agents.needs_you, agents.working, dock.host, dock.host_connected);
-  dock.rows = agents.records > 0
-                  ? std::make_shared<const std::vector<plugin::PluginHost::SidebarItem>>(AgentStatusService(context_).Rows())
-                  : nullptr;
+  std::vector<plugin::PluginHost::SidebarItem> rows;
+  if (agents.records > 0) {
+    rows = AgentStatusService(context_).Rows();
+  }
+  if (dock.host_connected) {
+    rows.insert(rows.end(), dock.host_rows.begin(), dock.host_rows.end());
+  }
+  dock.rows = rows.empty() ? nullptr : std::make_shared<const std::vector<plugin::PluginHost::SidebarItem>>(std::move(rows));
   return true;
 }
 
 void LiveDockService::Invalidate() {
   context_.live_dock.fingerprint = 0;
+}
+
+std::string_view LiveDockService::WantedHost(const WorkspaceContext& context) {
+  const LiveDockState& dock = context.live_dock;
+  return Expanded(context) && dock.host_connected && context.current_project_state.sidebar.visible
+             ? std::string_view(dock.host)
+             : std::string_view{};
 }
 
 bool LiveDockService::Present(const WorkspaceContext& context) {

@@ -1,3 +1,5 @@
+#include "workspace/services/RemoteHostActivityRows.h"
+#include "workspace/services/RemoteHostService.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/render/SidebarDockPaint.h"
@@ -219,6 +221,13 @@ std::optional<SDL_FRect> WorkspaceShell::SidebarDockControlAt(const WorkspaceLay
   return index.has_value() ? std::optional<SDL_FRect>(ScrollableListItemRect(list, *index)) : std::nullopt;
 }
 
+void WorkspaceShell::RefreshDockHostRows() {
+  LiveDockState& dock = context_.live_dock;
+  dock.host_rows = glue_->remote_host_service != nullptr ? glue_->remote_host_service->DockHostRows()
+                                                         : std::vector<plugin::PluginHost::SidebarItem>{};
+  ++dock.host_revision;
+}
+
 bool WorkspaceShell::ClickSidebarDock(const WorkspaceLayout& layout, float x, float y) {
   if (Contains(SidebarDockLineRect(layout.sidebar_dock), x, y)) {
     return ActionCoordinator(MakeActionContext()).Execute(ActionId::DockToggle, {}, ActionSource::Shortcut);
@@ -239,6 +248,9 @@ bool WorkspaceShell::ClickSidebarDock(const WorkspaceLayout& layout, float x, fl
     LiveDockService(context_).Invalidate();
     RequestPreparedFrame();
     return true;
+  }
+  if (item.id == kDockSummaryRowId) {
+    return ActionCoordinator(MakeActionContext()).Execute(ActionId::SidebarShow, {"host"}, ActionSource::Shortcut);
   }
   const std::string_view target = AgentStatusService::RowTarget(item.id);
   return target.empty() ||
