@@ -22,7 +22,7 @@ import re
 from typing import Callable
 
 import microide_qa as q
-from flows_common import dismiss, open_file, step
+from flows_common import close_settings, dismiss, open_file, settings_tab_active, step
 
 # Settings the sweep leaves alone, and why: a value here changes what the harness
 # itself stands on, or spawns something.
@@ -253,7 +253,10 @@ def flow_settings_sweep(app: q.App) -> None:
                    f"the {row['id']} row shows its value ({element.get('label')!r} for {row['value']!r})")
     app.check("every row filtered")
     app.key("Escape")
-    step(app, "close Settings", 0.3)
+    step(app, "Escape in Settings", 0.3)
+    app.expect(settings_tab_active(app) and not app.field_text("field:settings/filter"),
+               f"Escape clears the filter and leaves the Settings tab open ({app.active_tab()})")
+    close_settings(app)
 
 
 def _row(app: q.App, setting: str) -> dict | None:
@@ -351,7 +354,7 @@ def flow_settings_controls(app: q.App) -> None:
             step(app, "Escape from an edit", 0.25)
             app.expect(_value(app, "project.files_exclude") == "**/build/**",
                        "Escape leaves the value as it was")
-            app.expect(app.ui().get("modal") == "settings", "Escape from the edit keeps Settings open")
+            app.expect(settings_tab_active(app), "Escape from the edit keeps Settings open")
             app.send("set-setting", "project.files_exclude", "")
 
     # The font picker: a list of families filtered by typing, Enter picks one.
@@ -403,8 +406,7 @@ def flow_settings_controls(app: q.App) -> None:
     app.expect(rows_after and rows_after[0] != rows_before[0], f"the wheel scrolls the rows ({rows_before[:1]} -> {rows_after[:1]})")
     app.expect(all(0 <= y <= app.ui()["window"]["height"] for _, y in rows_after),
                "every listed row is inside the window")
-    app.key("Escape")
-    step(app, "close Settings", 0.3)
+    close_settings(app)
     dismiss(app)
 
 

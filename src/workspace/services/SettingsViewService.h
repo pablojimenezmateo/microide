@@ -57,15 +57,15 @@ struct HelpAboutRow {
   std::string detail;
 };
 
-class SettingsOverlayService {
+class SettingsViewService {
  public:
   static constexpr int kPickerVisibleFamilies = 10;
 
   void OpenSettings();
   void OpenHelpAbout();
-  void Close();
+  void CloseHelp();
 
-  bool Visible() const { return visible_; }
+  bool HelpVisible() const { return help_visible_; }
   SettingsOverlayMode Mode() const { return mode_; }
   int ScrollRow() const { return scroll_row_; }
   void SetScrollRow(int row);
@@ -129,7 +129,7 @@ class SettingsOverlayService {
   bool RowMatchesQuery(std::string_view label, std::string_view detail) const;
   void ClampSelection();
 
-  bool visible_ = false;
+  bool help_visible_ = false;
   SettingsOverlayMode mode_ = SettingsOverlayMode::Settings;
   int scroll_row_ = 0;
   int category_scroll_row_ = 0;

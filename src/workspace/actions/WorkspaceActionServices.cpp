@@ -803,8 +803,8 @@ void WorkspaceActionContext::DismissOverlay() {
   operations_.dismiss_overlay();
 }
 
-void WorkspaceActionContext::OpenSettingsOverlay() {
-  operations_.open_settings_overlay();
+void WorkspaceActionContext::OpenSettingsTab() {
+  operations_.open_settings_tab();
 }
 
 void WorkspaceActionContext::OpenHelpAboutOverlay() {

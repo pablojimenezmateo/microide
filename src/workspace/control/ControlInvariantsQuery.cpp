@@ -78,6 +78,7 @@ WorkspaceInvariantReport CheckWorkspaceInvariants(const ProjectWorkspaceState& p
       violate("buffers", name + " is a second buffer of the file " + first->second.second + " holds");
     }
   };
+  std::size_t settings_tabs = 0;
   for (std::size_t g = 0; g < groups.size(); ++g) {
     const EditorGroup& group = groups[g];
     if (!group.open_tabs.empty() && group.active_tab_index >= group.open_tabs.size()) {
@@ -110,6 +111,11 @@ WorkspaceInvariantReport CheckWorkspaceInvariants(const ProjectWorkspaceState& p
         case TabEntry::Kind::Merge:
           if (!tab.merge.has_value()) {
             violate("tabs", TabName(g, t, tab) + " is a merge tab with no merge state");
+          }
+          continue;
+        case TabEntry::Kind::Settings:
+          if (++settings_tabs > 1) {
+            violate("tabs", TabName(g, t, tab) + " is a second Settings tab");
           }
           continue;
         case TabEntry::Kind::Editor:

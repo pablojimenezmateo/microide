@@ -7,6 +7,7 @@
 
 #include "workspace/KeycodeText.h"
 #include "workspace/ListSelection.h"
+#include "workspace/state/SettingsTab.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
@@ -19,7 +20,7 @@
 #include "util/InvokeIfSet.h"
 #include "workspace/actions/WorkspaceActionAvailability.h"
 #include "workspace/debug/DebugService.h"
-#include "workspace/services/SettingsOverlayService.h"
+#include "workspace/services/SettingsViewService.h"
 
 namespace microide::workspace {
 
@@ -103,7 +104,7 @@ bool KeyInputCoordinator::DispatchKeyDown(const SDL_KeyboardEvent& event, SDL_Ke
   if (menu_state_.overflow_popup_open) {
     return menu_surface_key(HandleMenuOverflowPopupKeyDown(event, modifiers));
   }
-  if (services_.settings_overlay.Visible()) {
+  if (services_.settings_view.HelpVisible()) {
     return HandleSettingsOverlayKeyDown(event, modifiers);
   }
   if (services_.text_input.CompositionConsumesKey(event.key, modifiers)) {
@@ -122,6 +123,9 @@ bool KeyInputCoordinator::DispatchKeyDown(const SDL_KeyboardEvent& event, SDL_Ke
 
   if (HandleNotificationFocusKeyDown(event, modifiers)) {
     return true;
+  }
+  if (!state_.overlay.visible && SettingsTabHasFocus(state_)) {
+    return HandleSettingsTabKeyDown(event, modifiers);
   }
 
   if (state_.surface.focus == FocusTarget::DebugPane &&
@@ -457,7 +461,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .menus = MakeMenuCoordinator(),
           .debug = debug_service_,
           .assist = assist_service_,
-          .settings_overlay = settings_overlay_service_,
+          .settings_view = settings_view_service_,
           .layout_mode = layout_mode_service_,
           .compare_merge = MakeCompareMergeService(),
           .text_input = MakeTextInputCoordinator(),
@@ -523,38 +527,44 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .active_editable_viewport = [this]() { return ActiveEditableViewport(); },
           .active_terminal_pane = [this]() { return ActiveTerminalPane(); },
           .dismiss_overlay = [this](bool focus_editor) { DismissOverlay(focus_editor); },
-          .close_settings_overlay = [this]() { CloseSettingsOverlay(); },
+          .close_help_overlay = [this]() { CloseHelpOverlay(); },
+          .clear_settings_filter =
+              [this]() {
+                settings_view_service_.QueryEditor().SetText("");
+                settings_view_service_.SyncQueryFromEditor();
+                RefreshSettingsOverlayCatalog();
+              },
           .settings_focused_pane =
-              [this]() { return static_cast<int>(settings_overlay_service_.FocusedPane()); },
+              [this]() { return static_cast<int>(settings_view_service_.FocusedPane()); },
           .settings_focus_pane =
               [this](int pane) {
-                settings_overlay_service_.SetFocusedPane(static_cast<SettingsPane>(pane));
+                settings_view_service_.SetFocusedPane(static_cast<SettingsPane>(pane));
                 InvalidateCursorKindFingerprint();
               },
           .settings_cycle_focus =
               [this](int delta) {
-                settings_overlay_service_.CycleFocusedPane(delta);
+                settings_view_service_.CycleFocusedPane(delta);
                 InvalidateCursorKindFingerprint();
               },
           .settings_move_category =
               [this](int delta) {
-                settings_overlay_service_.MoveCategory(delta);
+                settings_view_service_.MoveCategory(delta);
                 EnsureSettingsSelectionVisible();
               },
           .settings_move_row =
               [this](int delta) {
-                settings_overlay_service_.MoveRow(delta);
+                settings_view_service_.MoveRow(delta);
                 EnsureSettingsSelectionVisible();
               },
           .settings_pane_item_count =
               [this](int pane) -> std::size_t {
                 switch (static_cast<SettingsPane>(pane)) {
                   case SettingsPane::Categories:
-                    return settings_overlay_service_.Categories().size();
+                    return settings_view_service_.Categories().size();
                   case SettingsPane::Values:
-                    return settings_overlay_service_.Mode() == SettingsOverlayMode::Settings
-                               ? settings_overlay_service_.RowCountInSelectedCategory()
-                               : settings_overlay_service_.VisibleRowCount();
+                    return settings_view_service_.Mode() == SettingsOverlayMode::Settings
+                               ? settings_view_service_.RowCountInSelectedCategory()
+                               : settings_view_service_.VisibleRowCount();
                   default:
                     return 0;
                 }
@@ -562,7 +572,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .settings_scroll_rows = [this](int delta) { ScrollSettingsOverlayRows(delta); },
           .settings_step_selected =
               [this](int direction) {
-                if (const SettingsOverlayRow* row = settings_overlay_service_.SelectedSettingRow();
+                if (const SettingsOverlayRow* row = settings_view_service_.SelectedSettingRow();
                     row != nullptr) {
                   StepSetting(row->id, direction >= 0);
                   RefreshSettingsOverlayCatalog();
@@ -570,7 +580,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
               },
           .settings_toggle_or_activate_selected =
               [this]() {
-                if (const SettingsOverlayRow* row = settings_overlay_service_.SelectedSettingRow();
+                if (const SettingsOverlayRow* row = settings_view_service_.SelectedSettingRow();
                     row != nullptr) {
                   if (row->control_kind == SettingsControlKind::TextEdit) {
                     BeginSettingValueEdit(row->id);
@@ -582,7 +592,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
               },
           .settings_reset_selected =
               [this]() {
-                if (const SettingsOverlayRow* row = settings_overlay_service_.SelectedSettingRow();
+                if (const SettingsOverlayRow* row = settings_view_service_.SelectedSettingRow();
                     row != nullptr && row->resettable) {
                   ResetSettingValue(row->id);
                   RefreshSettingsOverlayCatalog();

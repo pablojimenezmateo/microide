@@ -867,7 +867,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/registries/WorkspaceSettingsRegistry.cpp
   src/workspace/persistence/SettingsStore.cpp
   src/workspace/services/SaveFormatterService.cpp
-  src/workspace/services/SettingsOverlayService.cpp
+  src/workspace/services/SettingsViewService.cpp
   src/workspace/registries/WorkspaceStatusRegistry.cpp
   src/workspace/registries/WorkspaceSidebarRegistry.cpp
   src/workspace/registries/WorkspaceThemeRegistry.cpp

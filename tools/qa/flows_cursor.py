@@ -15,7 +15,7 @@ here rather than in a bug report.
 from __future__ import annotations
 
 import microide_qa as q
-from flows_common import dismiss, open_file, step, write
+from flows_common import close_settings, dismiss, open_file, step, write
 
 # Element kinds a click acts on, held to the hand cursor.
 POINTER_KINDS = frozenset({
@@ -63,7 +63,7 @@ def _covered(ui: dict, elements: list[dict]):
     list overlay leaves only its own elements reachable, an open menu's popup
     covers what lies under its rows. A covered element rightly shows the arrow."""
     modal = ui.get("modal")
-    if modal in ("settings", "prompt", "unsaved-prompt"):
+    if modal in ("prompt", "unsaved-prompt"):
         own = ("prompt/", "setting/", "settings/")
         return lambda e: not (e["kind"] in ("setting", "settings-category", "overlay-row")
                               or e["name"].split(":", 1)[-1].startswith(own))
@@ -139,8 +139,7 @@ def flow_cursor_sweep(app: q.App) -> None:
     # Settings and Help.
     app.key("ctrl+comma")
     _visit(app, "settings", 0.4)
-    app.key("Escape")
-    step(app, "close settings", 0.2)
+    close_settings(app)
     app.send("about")
     _visit(app, "about", 0.4, expect_elements=False)  # a card with no controls
     app.key("Escape")

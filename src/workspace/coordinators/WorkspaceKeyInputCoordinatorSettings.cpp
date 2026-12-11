@@ -3,10 +3,20 @@
 #include <optional>
 
 #include "workspace/ListSelection.h"
-#include "workspace/services/SettingsOverlayService.h"
+#include "workspace/state/SettingsTab.h"
+#include "workspace/services/SettingsViewService.h"
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 
 namespace microide::workspace {
+
+bool KeyInputCoordinator::HandleSettingsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  const bool chord = (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0 ||
+                     (event.key >= SDLK_F1 && event.key <= SDLK_F12);
+  if (chord && HandleGlobalKeyDown(event, modifiers, false)) {
+    return true;
+  }
+  return HandleSettingsOverlayKeyDown(event, modifiers);
+}
 
 bool KeyInputCoordinator::HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& event,
                                                        SDL_Keymod modifiers) {
@@ -14,9 +24,9 @@ bool KeyInputCoordinator::HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& 
     EnsureRedraw([this]() { operations_.request_frame(); });
   };
 
-  if (services_.settings_overlay.EditingValue()) {
+  if (services_.settings_view.EditingValue()) {
     const bool picker =
-        services_.settings_overlay.EditingFonts();
+        services_.settings_view.EditingFonts();
     if (event.key == SDLK_RETURN || event.key == SDLK_KP_ENTER) {
       operations_.settings_commit_value_edit();
     } else if (event.key == SDLK_ESCAPE) {
@@ -26,7 +36,7 @@ bool KeyInputCoordinator::HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& 
     } else {
       services_.text_input.HandleSingleLineKeyDown(event, modifiers);
       if (picker) {
-        services_.settings_overlay.ResetPickerHighlight();
+        services_.settings_view.ResetPickerHighlight();
       }
     }
     overlay_redraw();
@@ -34,8 +44,12 @@ bool KeyInputCoordinator::HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& 
   }
 
   if (event.key == SDLK_ESCAPE) {
-    operations_.close_settings_overlay();
-    EnsureRedraw([this]() { operations_.request_frame(); });
+    if (services_.settings_view.HelpVisible()) {
+      operations_.close_help_overlay();
+    } else if (!services_.settings_view.Query().empty()) {
+      operations_.clear_settings_filter();
+    }
+    overlay_redraw();
     return true;
   }
 
@@ -43,7 +57,7 @@ bool KeyInputCoordinator::HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& 
   constexpr int kCategoryPane = 1;
   constexpr int kValuePane = 2;
 
-  if (services_.settings_overlay.Mode() != SettingsOverlayMode::Settings) {
+  if (services_.settings_view.Mode() != SettingsOverlayMode::Settings) {
     if (const auto delta =
             ListNavigationKeyDelta(event.key, operations_.settings_pane_item_count(kValuePane));
         delta.has_value()) {

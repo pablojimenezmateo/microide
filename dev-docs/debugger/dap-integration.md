@@ -92,7 +92,7 @@ Priorities, in order: **speed → correctness → low CPU/memory**.
 ## The "Enable debugger" toggle
 
 A boolean setting (working name `debug.enabled`) registered through
-`WorkspaceSettingsRegistry` / `SettingsOverlayService`, scoped per user (with the
+`WorkspaceSettingsRegistry` / `SettingsViewService`, scoped per user (with the
 option of a per-project override later). Semantics:
 
 - **OFF (default):** the editor is byte-for-byte today's behavior. No breakpoint

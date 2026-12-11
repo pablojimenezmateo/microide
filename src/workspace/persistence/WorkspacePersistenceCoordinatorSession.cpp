@@ -8,6 +8,7 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "util/JsonValue.h"
 #include "util/PathMatch.h"
@@ -20,6 +21,7 @@
 #include "workspace/persistence/WorkspacePersistenceFormat.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/WorkspaceTextSearch.h"
+#include "workspace/state/SettingsTab.h"
 #include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
@@ -438,6 +440,8 @@ std::optional<TabEntry> PersistenceCoordinator::RebuildTab(
     }
   } else if (persisted_tab.kind == "merge") {
     return RestoreMergeTab(persisted_tab, state.root);
+  } else if (persisted_tab.kind == TabKindName(TabEntry::Kind::Settings)) {
+    return MakeSettingsTab();
   }
 
   TabEntry::EditorTabState editor_state;
@@ -486,6 +490,7 @@ void PersistenceCoordinator::RestoreEditorGroups(
   ProjectWorkspaceState& state = CurrentProjectState();
   RestoredDirtyViews dirty_views;
   state.editor_groups.clear();
+  bool settings_restored = false;
   for (const PersistedEditorGroupState& persisted_group : persisted_session.groups) {
     if (state.editor_groups.size() >= kMaxEditorGroups) {
       break;
@@ -500,7 +505,7 @@ void PersistenceCoordinator::RestoreEditorGroups(
       }
       const bool should_eager_hydrate = is_active || persisted_tab.dirty_snapshot;
       std::optional<TabEntry> tab = RebuildTab(persisted_tab, should_eager_hydrate, dirty_views);
-      if (!tab.has_value()) {
+      if (!tab.has_value() || (tab->kind == TabEntry::Kind::Settings && std::exchange(settings_restored, true))) {
         continue;
       }
       if (is_active) {
@@ -699,6 +704,9 @@ void PersistenceCoordinator::SaveSessionState() {
             stood_in.push_back(side);
           }
         }
+      } else if (tab.kind == TabEntry::Kind::Settings) {
+        persisted_tab.emplace();
+        persisted_tab->kind = TabKindName(tab.kind);
       } else {
         persisted_tab = BuildPersistedEditorTabState(tab_index, tab);
         if (persisted_tab.has_value() && !persisted_tab->dirty_snapshot && !persisted_tab->path.empty()) {

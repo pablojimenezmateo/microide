@@ -111,7 +111,9 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
   const render::Theme& theme = p.theme;
   p.Fill(card.backdrop, theme.overlay_backdrop);
   p.Fill(vm.rect, theme.surface_background);
-  p.Outline(vm.rect, theme.border);
+  if (!vm.in_tab) {
+    p.Outline(vm.rect, theme.border);
+  }
   p.Fill(vm.header_rect, theme.chrome_background);
   p.FillHairline(MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
          theme.border);

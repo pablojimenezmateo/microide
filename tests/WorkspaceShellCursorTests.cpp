@@ -122,12 +122,12 @@ void TestWorkspaceShellSettingsOverlayCursorKind() {
   const float outside_x = layout.editor_surface.x + 4.0f;
   const float outside_y = layout.editor_surface.y + 4.0f;
 
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   WorkspaceShellTestAccess::UpdateMouseCursor(shell, outside_x, outside_y);
   Expect(WorkspaceShellTestAccess::CursorKindAtIsDefault(shell, outside_x, outside_y),
          "settings overlay should force the default cursor over the dimmed editor backdrop");
 
-  const SDL_FRect first_row = WorkspaceShellTestAccess::SettingsOverlayVisibleRowRect(shell, 0);
+  const SDL_FRect first_row = WorkspaceShellTestAccess::SettingsViewShownRowRect(shell, 0);
   Expect(first_row.w > 0.0f && first_row.h > 0.0f,
          "the settings overlay should expose at least one visible value row");
   const float row_x = first_row.x + first_row.w * 0.5f;

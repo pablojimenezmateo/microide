@@ -625,7 +625,7 @@ std::optional<MergeHoverState> ClassifyMergeHoverState(
     std::span<const MergeTrackedConflict> conflicts,
     float x,
     float y);
-SDL_FRect ComputeSettingsOverlaySurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds);
+SDL_FRect ComputeHelpAboutSurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds);
 
 inline constexpr std::size_t kFindWidgetMaxToggles = 4;
 

@@ -1136,11 +1136,12 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
     EditorGroup& group = project_state.editor_groups[gi];
     const bool diff_in_front = group.has_active_tab() && (group.active_tab().kind == TabEntry::Kind::Compare ||
                                                           group.active_tab().kind == TabEntry::Kind::Merge);
+    const bool settings_in_front = group.has_active_tab() && group.active_tab().kind == TabEntry::Kind::Settings;
     editor::TextViewport* viewport = GroupActiveViewport(group);
     const auto surface = static_cast<DerivedSurface>(static_cast<std::size_t>(DerivedSurface::EditorPane0) + gi);
     std::vector<DerivedDamage::Unit>& units = frame_state_.derived_damage.Begin(surface);
     pane_pass.committed[gi] = true;
-    const bool editor_in_front = !diff_in_front && viewport != nullptr;
+    const bool editor_in_front = !diff_in_front && !settings_in_front && viewport != nullptr;
     if (diff_in_front && group.active_tab().compare.has_value()) {
       PrepareCompareFrontPaneUnits(pass, pane_pass, gi, units);
     } else if (diff_in_front && group.active_tab().merge.has_value()) {
@@ -1190,7 +1191,9 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
     }
     for (const EditorPaneLayout& pane : panes) {
       const std::size_t gi = pane.group_index;
-      if (gi >= kMaxEditorGroups || shows_diff[gi] || !frame_state_.editor_pane_paint[gi].valid) {
+      if (gi >= kMaxEditorGroups || shows_diff[gi] || !frame_state_.editor_pane_paint[gi].valid ||
+          (gi < project_state.editor_groups.size() && project_state.editor_groups[gi].has_active_tab() &&
+           project_state.editor_groups[gi].active_tab().kind == TabEntry::Kind::Settings)) {
         continue;
       }
       dispatch.push_back(PreparedFrameState::EditorPassPane{.kind = PreparedFrameState::EditorPassPane::Kind::Editor,
@@ -1798,7 +1801,7 @@ void WorkspaceShell::PrepareWorkbenchChromeUnits(FramePrepPass& pass) {
                                   overlay.mode != OverlayMode::BufferReplace &&
                                   overlay.mode != OverlayMode::Completion;
     const std::uint8_t backdrops = static_cast<std::uint8_t>(
-        (overlay_backdrop ? 1u : 0u) | (settings_overlay_service_.Visible() ? 2u : 0u) |
+        (overlay_backdrop ? 1u : 0u) | (settings_view_service_.HelpVisible() ? 2u : 0u) |
         (context_.prompts.surface_visible ? 4u : 0u) | (context_.prompts.dirty_visible ? 8u : 0u));
     chrome_unit(CurrentWindowRect(), backdrops, ChromePainter::Always);
   }
@@ -1998,7 +2001,7 @@ void WorkspaceShell::ResolvePointerOccluder(FramePrepPass& pass) {
     modal = ComputeDirtyPromptRect(layout.full);
   } else if (context_.prompts.surface_visible) {
     modal = ComputePromptSurfaceRect(layout.full);
-  } else if (settings_overlay_service_.Visible()) {
+  } else if (settings_view_service_.HelpVisible()) {
     modal = layout.editor_area;
   }
   if (toast_under_pointer.has_value()) {
@@ -2670,14 +2673,16 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
   SDL_Renderer* const renderer = pass.renderer;
   WorkspaceLayout& layout = pass.layout;
   const DragTarget drag = context_.interaction_state.drag_target;
+  SettingsOverlayViewModel vm =
+      RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
+  const SDL_FRect backdrop = vm.in_tab ? SDL_FRect{} : layout.overlay_anchor;
   PrepareSettingsCardFrame(
       frame_state_, SettingsCardInputs{
                         .renderer = renderer,
                         .theme = &theme_,
                         .text_renderer = &text_renderer_,
-                        .vm = RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_overlay_service_,
-                                                                                    text_renderer_),
-                        .backdrop = layout.overlay_anchor,
+                        .vm = std::move(vm),
+                        .backdrop = backdrop,
                         .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
                         .scrollbar_dragged = drag == DragTarget::SettingsScrollbar,
                         .category_scrollbar_dragged = drag == DragTarget::SettingsCategoryScrollbar,

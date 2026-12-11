@@ -1119,7 +1119,7 @@ void TestWorkspaceShellSidebarRailListsThePlaces() {
          "Settings sits at the bottom of the rail");
   (void)SendMouseDown(shell, settings.x + 5.0f, settings.y + 5.0f, SDL_BUTTON_LEFT);
   (void)SendMouseUp(shell, settings.x + 5.0f, settings.y + 5.0f, SDL_BUTTON_LEFT);
-  Expect(WorkspaceShellTestAccess::SettingsOverlayVisible(shell), "the Settings item opens Settings");
+  Expect(WorkspaceShellTestAccess::SettingsViewShown(shell), "the Settings item opens Settings");
 }
 
 void TestWorkspaceShellAShortRailOpensItsOverflowAsAMenu() {
@@ -1391,9 +1391,9 @@ void TestWorkspaceShellSettingsAndHelpDimTheEditorBehindThem() {
     if (help_about) {
       WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);
     } else {
-      WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+      WorkspaceShellTestAccess::OpenSettingsTab(shell);
     }
-    Expect(WorkspaceShellTestAccess::SettingsOverlayVisible(shell),
+    Expect(WorkspaceShellTestAccess::SettingsViewShown(shell),
            "the fixture should open the settings/help surface");
     shell.Render(canvas.renderer(), 900, 600);
     const SDL_Color after = canvas.PixelAt(x, y);
@@ -2285,7 +2285,7 @@ void TestWorkspaceShellSettingsOverAFocusedTerminalHidesItsCaret() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "settings"), "the settings command runs");
   const auto open = PaintAndDiffWithFullRepaint(
       shell, canvas, kWidth, kHeight, shell.ConsumePendingRenderInvalidation(), pin_caret);
-  Expect(WorkspaceShellTestAccess::SettingsOverlayVisible(shell), "Settings opens over the terminal");
+  Expect(WorkspaceShellTestAccess::SettingsViewShown(shell), "Settings opens over the terminal");
   Expect(open.identical(), "opening Settings over a focused terminal should paint what a full "
                            "repaint paints; " + DescribePixelDiff(open));
   Expect(!WorkspaceShellTestAccess::ShouldBlinkCaret(shell),
@@ -2383,7 +2383,7 @@ void TestWorkspaceShellAModalReleasesAHoveredWindowControl() {
       pin_caret);
   Expect(hover.identical(), "hovering the maximize button should paint what a full repaint "
                             "paints; " + DescribePixelDiff(hover));
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   const auto modal = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight,
                                                  shell.ConsumePendingRenderInvalidation(), pin_caret);
   Expect(modal.identical(), "a modal opening should take the hover off the window control; " +
@@ -2709,7 +2709,7 @@ void TestWorkspaceShellClosingSettingsOverTheFindWidgetRepaintsItsArea() {
                                  DescribePixelDiff(diff));
   };
   step("opening the find widget", DispatchEvents(shell, {KeyDownEvent(SDLK_F, SDL_KMOD_CTRL)}));
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   step("opening Settings", shell.ConsumePendingRenderInvalidation());
   step("closing Settings", DispatchEvents(shell, {KeyDownEvent(SDLK_ESCAPE)}));
 }
@@ -3090,7 +3090,7 @@ void TestWorkspaceShellAPromptOverSettingsOwnsThePointer() {
          "the fixture should open its project");
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
@@ -3098,7 +3098,7 @@ void TestWorkspaceShellAPromptOverSettingsOwnsThePointer() {
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
 
-  const SDL_FRect row = WorkspaceShellTestAccess::SettingsOverlayVisibleRowRect(shell, 1);
+  const SDL_FRect row = WorkspaceShellTestAccess::SettingsViewShownRowRect(shell, 1);
   Expect(row.w > 0.0f, "Settings should show a second row");
   const auto step = [&](std::string_view what, std::initializer_list<SDL_Event> events) {
     const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight,
@@ -3106,17 +3106,17 @@ void TestWorkspaceShellAPromptOverSettingsOwnsThePointer() {
     Expect(diff.identical(), std::string(what) + " should paint what a full repaint paints; " +
                                  DescribePixelDiff(diff));
   };
-  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::SaveAs, {}),
-         "Save As should run from the menu");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open"),
+         "the remote-open prompt should open");
   {
     const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight,
                                                   shell.ConsumePendingRenderInvalidation(), pin_caret);
-    Expect(diff.identical(), "opening Save As over Settings should paint what a full repaint "
+    Expect(diff.identical(), "opening a prompt over Settings should paint what a full repaint "
                              "paints; " + DescribePixelDiff(diff));
   }
   Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell) &&
-             WorkspaceShellTestAccess::SettingsOverlayVisible(shell),
-         "Save As should open over Settings");
+             WorkspaceShellTestAccess::SettingsViewShown(shell),
+         "the prompt should open over Settings");
   const float x = row.x + 20.0f;
   const float y = row.y + row.h / 2.0f;
   SDL_Surface* before = SDL_DuplicateSurface(canvas.surface());
@@ -3142,7 +3142,7 @@ void TestWorkspaceShellSettingsFilterTextStaysInItsBar() {
          "the fixture should open its project");
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   const std::string long_query(400, 'x');
   (void)shell.HandleEvent(TextInputEvent(long_query.c_str()));
 
@@ -3806,11 +3806,11 @@ void TestWorkspaceShellSettingsRowsLiftOnHover() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   WorkspaceShellTestAccess::SetSettingsOverlayCategory(shell, 0);
   WorkspaceShellTestAccess::SetSettingsOverlaySelectedRow(shell, 0);
 
-  const SDL_FRect row = WorkspaceShellTestAccess::SettingsOverlayVisibleRowRect(shell, 1);
+  const SDL_FRect row = WorkspaceShellTestAccess::SettingsViewShownRowRect(shell, 1);
   Expect(row.w > 0.0f && row.h > 0.0f, "the settings fixture should expose a second value row");
   Expect(WorkspaceShellTestAccess::SettingsOverlaySelectedRowIndex(shell) == 0,
          "the settings fixture should keep the selection off the hovered row");
@@ -4581,7 +4581,7 @@ void TestWorkspaceShellSettingsFontRowRendersStoredValueWithoutDanglingView() {
   Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "editor.font_family",
                                                             "HeapFontName1234"),
          "the font-family String setting should accept an arbitrary value");
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   WorkspaceShellTestAccess::SetSettingsOverlayQueryAndRefresh(shell, "font family");
 
   SoftwareCanvas canvas(kCanvasWidth, kCanvasHeight);
@@ -5629,7 +5629,7 @@ void TestWorkspaceShellSettingsKeepSelectionVisibleScrollsToRow() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 560);
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   WorkspaceShellTestAccess::SetSettingsOverlayCategory(shell, 0);
 
   const std::size_t rows =

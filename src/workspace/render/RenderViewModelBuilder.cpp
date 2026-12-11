@@ -3,6 +3,7 @@
 #include "workspace/PickerLayout.h"
 #include "workspace/PickerMatchSpans.h"
 #include "workspace/state/QuickOpenMode.h"
+#include "workspace/state/SettingsTab.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/debug/DebugPaneRegistry.h"
@@ -2030,7 +2031,7 @@ std::string_view SettingsSubsectionLabel(std::string_view group) {
 constexpr float kSettingsControlGap = ui::kGapM;
 constexpr float kSettingsMinLabelW = 48.0f;
 
-void LayoutHelpAboutOverlay(SettingsOverlayViewModel& vm, const SettingsOverlayService& service,
+void LayoutHelpAboutOverlay(SettingsOverlayViewModel& vm, const SettingsViewService& service,
                             const render::TextRenderer& text_renderer) {
   vm.title = "Help / About";
   vm.filter_placeholder = "Type to filter commands and shortcuts…";
@@ -2116,7 +2117,7 @@ class SettingsControlPlacer {
 };
 
 SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const SettingsOverlayRow& row,
-                                                SettingsControlPlacer placer, const SettingsOverlayService& service,
+                                                SettingsControlPlacer placer, const SettingsViewService& service,
                                                 const render::TextRenderer& text_renderer) {
   rvm.reset_rect = {};
   rvm.scope_rect = {};
@@ -2189,12 +2190,18 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
 
 SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const WorkspaceLayout& layout,
-    const SettingsOverlayService& service,
+    const SettingsViewService& service,
     const render::TextRenderer& text_renderer) const {
   SettingsOverlayViewModel vm;
-  vm.visible = service.Visible();
-  vm.mode = service.Mode();
-  vm.rect = ComputeSettingsOverlaySurfaceRect(layout.overlay_anchor, layout.full);
+  const ProjectWorkspaceState& state = context_.current_project_state;
+  const bool help = service.HelpVisible();
+  const std::optional<std::size_t> tab_group = help ? std::nullopt : GroupShowingSettings(state);
+  vm.visible = help || tab_group.has_value();
+  vm.in_tab = tab_group.has_value();
+  vm.mode = help ? SettingsOverlayMode::HelpAbout : SettingsOverlayMode::Settings;
+  vm.rect = tab_group.has_value() ? FocusedGroupSurface(layout, state.editor_split, *tab_group)
+            : help                ? ComputeHelpAboutSurfaceRect(layout.overlay_anchor, layout.full)
+                                  : SDL_FRect{};
   vm.header_rect = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, kSettingsHeaderH);
   vm.scroll_row = service.ScrollRow();
   vm.focused_pane = service.FocusedPane();
@@ -2218,7 +2225,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
   }
   vm.footer_hint = vm.mode == SettingsOverlayMode::HelpAbout
                        ? "Up/Down scroll · Esc close"
-                       : "Tab pane · Up/Down move · Enter edit · Esc close";
+                       : "Tab pane · Up/Down move · Enter edit";
 
   vm.filter_rect = MakeRect(vm.rect.x + kSettingsPad, vm.rect.y + kSettingsHeaderH + 4.0f,
                             vm.rect.w - 2.0f * kSettingsPad, kSettingsFilterH);
@@ -2458,7 +2465,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const int family_count = static_cast<int>(filtered.size());
     const int highlight = service.PickerHighlight();
     const int choose_file_index = family_count;
-    constexpr int kMaxVisibleFamilies = SettingsOverlayService::kPickerVisibleFamilies;
+    constexpr int kMaxVisibleFamilies = SettingsViewService::kPickerVisibleFamilies;
     constexpr float kPickerRowH = 22.0f;
     constexpr float kPickerPad = ui::kGapXs;
 

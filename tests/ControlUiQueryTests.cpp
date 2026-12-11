@@ -294,9 +294,14 @@ void TestUiQueryHitsWhatItNames() {
 
 void TestUiQueryReportsTheModal() {
   UiFixture fixture;
-  TestAccess::OpenSettingsOverlay(fixture.shell);
-  Expect(TestAccess::ControlUi(fixture.shell)["modal"].AsString() == "settings",
-         "the ui query should report the Settings overlay as the modal");
+  TestAccess::OpenSettingsTab(fixture.shell);
+  const util::JsonValue with_settings = TestAccess::ControlUi(fixture.shell);
+  Expect(with_settings["modal"].AsString().empty(), "the Settings tab is not a modal");
+  bool filter_listed = false;
+  for (const util::JsonValue& element : with_settings["elements"].AsArray()) {
+    filter_listed = filter_listed || element["name"].AsString() == "field:settings/filter";
+  }
+  Expect(filter_listed, "the ui query lists the Settings tab's filter");
   TestAccess::OpenHelpAboutOverlay(fixture.shell);
   Expect(TestAccess::ControlUi(fixture.shell)["modal"].AsString() == "help",
          "the ui query should report Help/About as the modal");
@@ -893,7 +898,7 @@ void TestUiQueryNamesPromptButtons() {
 
 void TestUiQueryNamesSettingsRows() {
   UiFixture fixture;
-  TestAccess::OpenSettingsOverlay(fixture.shell);
+  TestAccess::OpenSettingsTab(fixture.shell);
   TestAccess::SetSettingsOverlayQueryAndRefresh(fixture.shell, "soft tabs");
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
   ExpectElement(ui, "field:settings/filter");
@@ -918,7 +923,7 @@ void TestUiQueryNamesSettingsRows() {
 
 void TestUiQueryNamesASettingsRowTallerThanThePane() {
   UiFixture fixture;
-  TestAccess::OpenSettingsOverlay(fixture.shell);
+  TestAccess::OpenSettingsTab(fixture.shell);
   TestAccess::SetSettingsOverlayQueryAndRefresh(fixture.shell, "project.files_exclude");
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
   std::optional<UiElement> row;

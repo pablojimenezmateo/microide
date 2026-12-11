@@ -10,8 +10,8 @@ import subprocess
 from typing import Callable
 
 import microide_qa as q
-from flows_common import (dismiss, expect_cursors, expect_text, git, messages, open_file, read,
-                          search_hit_names, step, terminal_tabs, tree_rows, write)
+from flows_common import (close_settings, dismiss, expect_cursors, expect_text, git, messages, open_file,
+                          read, search_hit_names, step, terminal_tabs, tree_rows, write)
 
 
 def _numbered(count: int, prefix: str = "line") -> str:
@@ -658,7 +658,7 @@ def flow_groups_keyboard(app: q.App) -> None:
 def flow_settings_keyboard(app: q.App) -> None:
     """Settings by keyboard: the filter, Space on the selected row toggles it and
     the editor follows, the row's reset button puts the default back, a category
-    jumps to its settings, Escape closes, and the next Ctrl+, opens unfiltered."""
+    jumps to its settings, Ctrl+W closes the tab, and the next Ctrl+, opens unfiltered."""
     open_file(app, "src/main.cpp")
     app.key("ctrl+comma")
     step(app, "ctrl+,", 0.4)
@@ -692,14 +692,13 @@ def flow_settings_keyboard(app: q.App) -> None:
         names = [r["name"] for r in app.elements("setting")]
         app.expect(bool(names) and names[0].startswith("setting:debug."),
                    f"a category scrolls its settings to the top ({names[:3]})")
-    app.key("Escape")
-    step(app, "Escape", 0.3)
-    app.expect(app.ui().get("modal") is None and app.ui()["focus"] == "editor",
-               f"Escape closes Settings back to the editor ({app.ui().get('modal')}, {app.ui()['focus']})")
+    close_settings(app)
+    app.expect((app.active_tab() or {}).get("title") == "main.cpp" and app.ui()["focus"] == "editor",
+               f"Ctrl+W closes Settings back to the file ({app.active_tab()}, {app.ui()['focus']})")
     app.key("ctrl+comma")
     step(app, "ctrl+, again", 0.4)
     app.expect(app.field_text("field:settings/filter") == "", "Settings reopens unfiltered")
-    dismiss(app)
+    close_settings(app)
 
 
 # ---- completion by keyboard ------------------------------------------------------------

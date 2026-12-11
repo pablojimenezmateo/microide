@@ -223,7 +223,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteGlobal(ActionId id,
                                                           : reject(error);
     }
     case ActionId::OpenSettings:
-      context_.OpenSettingsOverlay();
+      context_.OpenSettingsTab();
       return DispatchResult::Handled;
     case ActionId::OpenHelpAbout:
     case ActionId::OpenKeyboardShortcuts:

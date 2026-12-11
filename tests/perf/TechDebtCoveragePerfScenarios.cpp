@@ -31,7 +31,7 @@
 #include "util/PerformanceCounters.h"
 #include "util/TextFileIO.h"
 #include "workspace/assist/AssistProviderMerge.h"
-#include "workspace/services/SettingsOverlayService.h"
+#include "workspace/services/SettingsViewService.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/persistence/WorkspacePersistenceFormat.h"
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
@@ -133,7 +133,7 @@ void RunSettingsRowsRebuild(ScenarioContext& context) {
     project_settings.emplace_back("perf.plugin.setting_" + std::to_string(i), "project-override");
   }
 
-  workspace::SettingsOverlayService service;
+  workspace::SettingsViewService service;
   context.Measure("settings_overlay.rebuild", [&]() {
     for (int iter = 0; iter < 100; ++iter) {
       service.RebuildSettingsRows(settings, user_settings, project_settings);

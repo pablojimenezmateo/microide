@@ -15,7 +15,7 @@ import subprocess
 from typing import Callable
 
 import microide_qa as q
-from flows_common import dismiss, expect_cursors, expect_text, open_file, read, step
+from flows_common import close_settings, dismiss, expect_cursors, expect_text, open_file, read, step
 from flows_lsp_debug import _lsp_ready, _require, _state
 
 
@@ -153,7 +153,7 @@ def flow_settings_scopes(app: q.App) -> None:
     open_file(app, "notes/scope.txt", "plain\n")
     base = _tab_size(app)
     if not _settings_row(app, "editor.tab_size", "tab size"):
-        dismiss(app)
+        close_settings(app)
         return
     app.click_named("button:setting/editor.tab_size/increment")
     step(app, "increment tab size", 0.3)
@@ -162,8 +162,7 @@ def flow_settings_scopes(app: q.App) -> None:
     scope = app.element("button:setting/editor.tab_size/scope") if any(
         e["name"] == "button:setting/editor.tab_size/scope" for e in app.elements("button")) else None
     app.expect(scope is not None, "the row has a scope chip")
-    app.key("Escape")
-    step(app, "close Settings", 0.3)
+    close_settings(app)
     app.expect(_tab_size(app) == base + 1, f"the editor follows the override ({_tab_size(app)})")
 
     second = app.project.parent / "second"
@@ -182,8 +181,7 @@ def flow_settings_scopes(app: q.App) -> None:
     if scope is not None and _settings_row(app, "editor.tab_size", "tab size"):
         app.click_named("button:setting/editor.tab_size/scope")
         step(app, "click the scope chip", 0.3)
-        app.key("Escape")
-        step(app, "close Settings", 0.3)
+        close_settings(app)
         app.send("project-next")
         step(app, "the second project again", 0.5)
         app.expect(_tab_size(app) == base + 1,

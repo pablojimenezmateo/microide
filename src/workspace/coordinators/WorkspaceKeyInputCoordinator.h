@@ -28,7 +28,7 @@ class DebugService;
 class LayoutModeService;
 class MenuCoordinator;
 class QuickPickService;
-class SettingsOverlayService;
+class SettingsViewService;
 class SidebarCoordinator;
 class SystemClipboard;
 class TextInputCoordinator;
@@ -40,7 +40,7 @@ class KeyInputCoordinator {
     MenuCoordinator& menus;
     DebugService& debug;
     AssistService& assist;
-    SettingsOverlayService& settings_overlay;
+    SettingsViewService& settings_view;
     const LayoutModeService& layout_mode;
     CompareMergeService& compare_merge;
     TextInputCoordinator& text_input;
@@ -72,7 +72,8 @@ class KeyInputCoordinator {
     std::function<editor::TextViewport*()> active_editable_viewport;
     std::function<TerminalPaneState*()> active_terminal_pane;
     std::function<void(bool)> dismiss_overlay;
-    std::function<void()> close_settings_overlay;
+    std::function<void()> close_help_overlay;
+    std::function<void()> clear_settings_filter;
     std::function<int()> settings_focused_pane;
     std::function<void(int)> settings_focus_pane;
     std::function<void(int)> settings_cycle_focus;
@@ -192,6 +193,7 @@ class KeyInputCoordinator {
     }
   }
   bool HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  bool HandleSettingsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleSidebarKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleBottomPanelKeyDown(const SDL_KeyboardEvent& event);
   bool HandleCommitBodyKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);

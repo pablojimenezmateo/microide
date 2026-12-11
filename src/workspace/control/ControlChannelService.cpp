@@ -730,10 +730,7 @@ util::JsonValue ControlChannelService::BuildTabs() const {
       util::JsonObject tab_object;
       tab_object["group"] = util::JsonValue(static_cast<std::int64_t>(g));
       tab_object["index"] = util::JsonValue(static_cast<std::int64_t>(i));
-      const char* kind = tab.kind == TabEntry::Kind::Editor    ? "editor"
-                         : tab.kind == TabEntry::Kind::Compare ? "compare"
-                                                               : "merge";
-      tab_object["kind"] = util::JsonValue(std::string(kind));
+      tab_object["kind"] = util::JsonValue(std::string(TabKindName(tab.kind)));
       tab_object["path"] = util::JsonValue(tab.path.generic_string());
       tab_object["title"] = util::JsonValue(tab.title);
       tab_object["active"] = util::JsonValue(g == focused_group_index &&
@@ -750,10 +747,7 @@ util::JsonValue BuildEditorTabJson(std::size_t index, const TabEntry& tab, bool 
                                    bool is_active_in_focus) {
   util::JsonObject object;
   object["index"] = util::JsonValue(static_cast<std::int64_t>(index));
-  const char* kind = tab.kind == TabEntry::Kind::Editor    ? "editor"
-                     : tab.kind == TabEntry::Kind::Compare ? "compare"
-                                                           : "merge";
-  object["kind"] = util::JsonValue(std::string(kind));
+  object["kind"] = util::JsonValue(std::string(TabKindName(tab.kind)));
   object["path"] = util::JsonValue(tab.path.generic_string());
   object["title"] = util::JsonValue(tab.title);
   object["active"] = util::JsonValue(active);

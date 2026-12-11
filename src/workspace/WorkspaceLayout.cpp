@@ -1268,7 +1268,7 @@ SDL_FRect ComputeOverlaySurfaceRectImpl(const SDL_FRect& editor_area,
 }
 }
 
-SDL_FRect ComputeSettingsOverlaySurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds) {
+SDL_FRect ComputeHelpAboutSurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds) {
   return ComputeOverlaySurfaceRectImpl(editor_area, {0.72f, 0.66f, 0.14f, 420.0f, 220.0f}, bounds);
 }
 

@@ -16,7 +16,7 @@ MicroIDE SHALL expose a host-owned modal settings overlay reachable from the men
 
 #### Scenario: Overlay is host-owned
 - **WHEN** the source tree is searched for settings-overlay rendering
-- **THEN** the overlay rendering SHALL live in `src/workspace/WorkspaceShellRenderSettings*.cpp`, owned by `SettingsOverlayService`, and SHALL NOT be replaceable by a plugin
+- **THEN** the overlay rendering SHALL live in `src/workspace/WorkspaceShellRenderSettings*.cpp`, owned by `SettingsViewService`, and SHALL NOT be replaceable by a plugin
 
 ### Requirement: Overlay Lists All Settings With Type-Aware Editors
 

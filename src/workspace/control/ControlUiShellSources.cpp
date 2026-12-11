@@ -24,6 +24,7 @@
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/control/ControlUiQuery.h"
+#include "workspace/state/SettingsTab.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CodeLensLayout.h"
 #include "workspace/render/CompareMergeRender.h"
@@ -182,8 +183,8 @@ ControlUiQuery::Operations WorkspaceShell::MakeControlUiOperations() {
         if (context_.prompts.surface_visible) {
           return "prompt";
         }
-        if (settings_overlay_service_.Visible()) {
-          return settings_overlay_service_.Mode() == SettingsOverlayMode::HelpAbout ? "help" : "settings";
+        if (settings_view_service_.HelpVisible()) {
+          return "help";
         }
         return {};
       },
@@ -867,11 +868,12 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
     }
     return;
   }
-  if (!settings_overlay_service_.Visible() || settings_overlay_service_.Mode() != SettingsOverlayMode::Settings) {
+  if (settings_view_service_.HelpVisible() || context_.current_project_state.overlay.visible ||
+      !GroupShowingSettings(context_.current_project_state).has_value()) {
     return;
   }
   const SettingsOverlayViewModel vm =
-      RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_overlay_service_, text_renderer_);
+      RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
   AddControlUiElement(out, kField, "settings/filter", vm.filter_rect, std::string(vm.query));
   for (const SettingsCategoryViewModel& category : vm.categories) {
     if (!SettingsRowShownIn(vm.left_pane_rect, category.rect)) {

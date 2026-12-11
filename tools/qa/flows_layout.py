@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Callable
 
 import microide_qa as q
-from flows_common import dismiss, layout_sane, open_file, resize_window, step, write
+from flows_common import close_settings, dismiss, layout_sane, open_file, resize_window, step, write
 
 
 def _order(app: q.App) -> list[str]:
@@ -131,7 +131,7 @@ SURFACES: tuple[tuple[str, Callable[[q.App], None], Callable[[q.App], bool]], ..
      lambda a: (a.type("tab size"), a.settle(0.4), any(e["name"] == "setting:editor.tab_size"
                                                         for e in a.elements("setting")))[-1]),
     ("the keyboard shortcuts", lambda a: a.send("keyboard-shortcuts"),
-     lambda a: a.ui().get("modal") in ("help", "settings")),
+     lambda a: a.ui().get("modal") == "help"),
     ("the Edit menu", lambda a: a.click_named("menu:Edit"),
      lambda a: True),
     ("the editor's context menu", lambda a: a.click(*a.text_point(2, 3), button=3),
@@ -161,6 +161,7 @@ def flow_resize_overlays(app: q.App) -> None:
                                            f"modal {app.ui().get('modal')})")
         step(app, f"use {label}", 0.2)
         dismiss(app)
+        close_settings(app)
         _focus_not_stranded(app, f"after closing {label}")
     # A prompt: rename from the tree, through a resize, then cancelled.
     app.send("sidebar-show", "tree")

@@ -1,4 +1,5 @@
 #include "workspace/services/TerminalPanelService.h"
+#include "workspace/state/SettingsTab.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/WorkspacePathUtils.h"
@@ -62,19 +63,9 @@ WorkspaceShell::TextInputSurface WorkspaceShell::CurrentTextInputSurface() const
     return TextInputSurface::None;
   }
 
-  if (settings_overlay_service_.Visible()) {
-    if (settings_overlay_service_.Mode() == SettingsOverlayMode::HelpAbout) {
-      return settings_overlay_service_.FocusedPane() == SettingsPane::Filter
-                 ? TextInputSurface::SettingsQuery
-                 : TextInputSurface::None;
-    }
-    if (settings_overlay_service_.EditingValue()) {
-      return TextInputSurface::SettingsValueEdit;
-    }
-    if (settings_overlay_service_.FocusedPane() == SettingsPane::Filter) {
-      return TextInputSurface::SettingsQuery;
-    }
-    return TextInputSurface::None;
+  if (settings_view_service_.HelpVisible()) {
+    return settings_view_service_.FocusedPane() == SettingsPane::Filter ? TextInputSurface::SettingsQuery
+                                                                         : TextInputSurface::None;
   }
 
   if (context_.prompts.surface_visible) {
@@ -119,6 +110,14 @@ WorkspaceShell::TextInputSurface WorkspaceShell::CurrentTextInputSurface() const
       default:
         return TextInputSurface::FileFinder;
     }
+  }
+
+  if (SettingsTabHasFocus(context_.current_project_state)) {
+    if (settings_view_service_.EditingValue()) {
+      return TextInputSurface::SettingsValueEdit;
+    }
+    return settings_view_service_.FocusedPane() == SettingsPane::Filter ? TextInputSurface::SettingsQuery
+                                                                         : TextInputSurface::None;
   }
 
   if (context_.current_project_state.surface.focus == FocusTarget::Sidebar && context_.current_project_state.sidebar.visible &&

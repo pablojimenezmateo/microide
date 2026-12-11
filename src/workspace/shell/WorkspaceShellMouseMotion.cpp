@@ -1,3 +1,4 @@
+#include "workspace/state/SettingsTab.h"
 #include "workspace/render/NotificationToastPaint.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -79,9 +80,9 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
       context_.interaction_state.drag_target == DragTarget::SettingsCategoryScrollbar ||
       context_.interaction_state.drag_target == DragTarget::SettingsPickerScrollbar) {
     const DragTarget target = context_.interaction_state.drag_target;
-    if (settings_overlay_service_.Visible()) {
+    if (settings_view_service_.HelpVisible() || GroupShowingSettings(context_.current_project_state).has_value()) {
       const SettingsOverlayViewModel vm =
-          RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_overlay_service_,
+          RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_,
                                                                 text_renderer_);
       const std::optional<ScrollbarGeometry>* bar = &vm.scrollbar;
       int max_scroll = vm.max_scroll;
@@ -100,13 +101,13 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
             0, max_scroll);
         switch (target) {
           case DragTarget::SettingsCategoryScrollbar:
-            settings_overlay_service_.SetCategoryScrollRow(row);
+            settings_view_service_.SetCategoryScrollRow(row);
             break;
           case DragTarget::SettingsPickerScrollbar:
-            settings_overlay_service_.SetPickerScroll(row);
+            settings_view_service_.SetPickerScroll(row);
             break;
           default:
-            settings_overlay_service_.SetScrollRow(row);
+            settings_view_service_.SetScrollRow(row);
             break;
         }
       }
@@ -121,7 +122,7 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
     return true;
   }
 
-  if (settings_overlay_service_.Visible()) {
+  if (settings_view_service_.HelpVisible()) {
     UpdateMouseCursor(static_cast<float>(event.motion.x), static_cast<float>(event.motion.y), false);
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
@@ -138,6 +139,18 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
   }
   if (const auto decided = MotionOverOpenMenus(event, layout)) {
     return *decided;
+  }
+  if (const std::optional<std::size_t> settings_group = GroupShowingSettings(context_.current_project_state);
+      settings_group.has_value() && !context_.current_project_state.overlay.visible) {
+    const SDL_FRect pane = FocusedGroupSurface(layout, context_.current_project_state.editor_split, *settings_group);
+    const bool now_over = Contains(pane, static_cast<float>(event.motion.x), static_cast<float>(event.motion.y));
+    if (now_over || (previous_mouse_position_valid && Contains(pane, previous_mouse_x, previous_mouse_y))) {
+      RequestPreparedFrame();
+    }
+    if (now_over) {
+      UpdateMouseCursor(static_cast<float>(event.motion.x), static_cast<float>(event.motion.y), false);
+      return true;
+    }
   }
   return MotionHover(event, layout, mark, previous_mouse_position_valid, previous_mouse_x, previous_mouse_y);
 }
@@ -521,37 +534,36 @@ bool WorkspaceShell::HandleMouseWheel(const SDL_Event& event) {
 
   const WorkspaceLayout layout = *layout_state;
 
-  if (settings_overlay_service_.Visible()) {
-    if (vertical_ticks != 0) {
-      const SDL_FRect overlay_rect = ComputeSettingsOverlaySurfaceRect(layout.overlay_anchor, layout.full);
-      if (Contains(overlay_rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
-        const SettingsOverlayViewModel vm =
-            RenderViewModelBuilder(context_)
-                .BuildSettingsOverlay(layout, settings_overlay_service_, text_renderer_);
-        if (settings_overlay_service_.Mode() == SettingsOverlayMode::Settings) {
+  const bool help = settings_view_service_.HelpVisible();
+  if (help || (!context_.current_project_state.overlay.visible &&
+               GroupShowingSettings(context_.current_project_state).has_value())) {
+    const SettingsOverlayViewModel vm =
+        RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
+    const bool over_view = Contains(vm.rect, event.wheel.mouse_x, event.wheel.mouse_y);
+    if (help || over_view) {
+      if (vertical_ticks != 0 && over_view) {
+        if (vm.mode == SettingsOverlayMode::Settings) {
           if (vm.value_picker.visible &&
               Contains(vm.value_picker.rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
-            settings_overlay_service_.SetPickerScroll(settings_overlay_service_.PickerScroll() -
-                                                      vertical_ticks * kWheelScrollRows);
+            settings_view_service_.SetPickerScroll(settings_view_service_.PickerScroll() -
+                                                   vertical_ticks * kWheelScrollRows);
             EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
             return true;
           }
           if (Contains(vm.left_pane_rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
-            settings_overlay_service_.SetCategoryScrollRow(
-                std::clamp(settings_overlay_service_.CategoryScrollRow() -
-                               vertical_ticks * kWheelScrollRows,
-                           0, vm.category_max_scroll));
+            settings_view_service_.SetCategoryScrollRow(
+                std::clamp(settings_view_service_.CategoryScrollRow() - vertical_ticks * kWheelScrollRows, 0,
+                           vm.category_max_scroll));
             EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
             return true;
           }
         }
-        settings_overlay_service_.SetScrollRow(std::clamp(
-            settings_overlay_service_.ScrollRow() - vertical_ticks * kWheelScrollRows, 0,
-            vm.max_scroll));
+        settings_view_service_.SetScrollRow(
+            std::clamp(settings_view_service_.ScrollRow() - vertical_ticks * kWheelScrollRows, 0, vm.max_scroll));
       }
+      EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+      return true;
     }
-    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-    return true;
   }
 
   if (MakeChromeMouseCoordinator().HandleWheel(event, layout, vertical_ticks, horizontal_ticks)) {

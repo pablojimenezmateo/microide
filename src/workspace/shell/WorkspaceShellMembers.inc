@@ -1064,9 +1064,9 @@
   bool WriteSettingRespectingScope(std::string_view id, std::string value);
   void ToggleSettingScope(std::string_view id);
   void RefreshSettingsOverlayCatalog();
-  void OpenSettingsOverlay();
+  void OpenSettingsTab();
   void OpenHelpAboutOverlay();
-  void CloseSettingsOverlay();
+  void CloseHelpOverlay();
   void RenderSettingsOverlay(SDL_Renderer* renderer) const;
   bool HandleSettingsOverlayButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
   void StepSetting(std::string_view id, bool forward);
@@ -1322,7 +1322,7 @@
   NotificationService notification_service_;
   SaveFormatterService save_formatter_service_;
   project::FileIoServices file_io_;
-  SettingsOverlayService settings_overlay_service_;
+  SettingsViewService settings_view_service_;
   QuickPickService quick_pick_service_;
   TerminalFindService terminal_find_service_;
   bool HandleTerminalFindKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);

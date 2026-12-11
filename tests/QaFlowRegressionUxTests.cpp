@@ -656,7 +656,7 @@ void TestTheColourSchemeSettingOffersEveryScheme() {
   Expect(!TestAccess::SetSettingValue(fixture.shell, "editor.colorscheme", "no-such-scheme"),
          "a scheme that does not exist is refused");
   Expect(TestAccess::GetSettingValue(fixture.shell, "editor.colorscheme") == "light", "and changes nothing");
-  TestAccess::OpenSettingsOverlay(fixture.shell);
+  TestAccess::OpenSettingsTab(fixture.shell);
   std::set<std::string> seen;
   for (int i = 0; i < 64; ++i) {
     TestAccess::StepSetting(fixture.shell, "editor.colorscheme", true);

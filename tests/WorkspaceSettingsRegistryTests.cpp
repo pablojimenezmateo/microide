@@ -1,7 +1,7 @@
 #include "TestSupport.h"
 
 #include "plugin/PluginHost.h"
-#include "workspace/services/SettingsOverlayService.h"
+#include "workspace/services/SettingsViewService.h"
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
 #include "perf/AllocationCounter.h"
 
@@ -19,7 +19,7 @@ using microide::workspace::DefaultSettingValue;
 using microide::workspace::FindBuiltinSettingSpec;
 using microide::workspace::ParseSettingValue;
 using microide::workspace::SerializeSettingValue;
-using microide::workspace::SettingsOverlayService;
+using microide::workspace::SettingsViewService;
 using microide::workspace::SettingSpec;
 using microide::workspace::SettingType;
 
@@ -120,7 +120,7 @@ void TestSettingsCatalogLspToggles() {
 }
 
 void TestSettingsOverlayDerivesLspCategory() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                               {}, {});
@@ -219,7 +219,7 @@ void TestSettingsCatalogRejectsInvalidEnums() {
 }
 
 void TestSettingsOverlayFiltersAndPreservesScopes() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.SetQuery("layout");
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
@@ -256,7 +256,7 @@ void TestSettingsOverlayRebuildReusesRowStorage() {
     user.emplace_back("perf.plugin.setting_" + std::to_string(i), "user-override");
   }
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(settings, user, {});
   Expect(service.SettingsRows().size() == 200, "the unfiltered rebuild shows every row");
@@ -295,7 +295,7 @@ void TestSettingsOverlayRebuildReusesRowStorage() {
 void TestSettingsOverlayScopeSelectableRows() {
   const auto row_for = [](const std::vector<std::pair<std::string, std::string>>& user,
                           const std::vector<std::pair<std::string, std::string>>& project) {
-    SettingsOverlayService service;
+    SettingsViewService service;
     service.OpenSettings();
     service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                                 user, project);
@@ -320,7 +320,7 @@ void TestSettingsOverlayScopeSelectableRows() {
   Expect(overridden.value == "lf", "project override should win over the user default");
   Expect(overridden.scope_label == "Project", "a project override reads as Project");
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                               {}, {});
@@ -332,7 +332,7 @@ void TestSettingsOverlayScopeSelectableRows() {
 }
 
 void TestSettingsOverlayStringRowsAreTextEditable() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                               {}, {});
@@ -353,12 +353,12 @@ void TestSettingsOverlayStringRowsAreTextEditable() {
   Expect(!service.EditingValue(), "CancelValueEdit ends the session");
 
   service.BeginValueEdit("editor.font_family", "x");
-  service.Close();
-  Expect(!service.EditingValue(), "closing the overlay cancels any active edit");
+  service.OpenSettings();
+  Expect(!service.EditingValue(), "reopening the settings view cancels any active edit");
 }
 
 void TestSettingsOverlayFontPickerFiltersAndSelects() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   const std::vector<std::string> families = {"DejaVu Sans Mono", "Fira Code", "JetBrains Mono",
                                              "Noto Sans Mono"};
@@ -400,9 +400,9 @@ void TestSettingsOverlayFontPickerFiltersAndSelects() {
 }
 
 void TestSettingsOverlayFontPickerScrollWindow() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
-  const int total = SettingsOverlayService::kPickerVisibleFamilies + 6;
+  const int total = SettingsViewService::kPickerVisibleFamilies + 6;
   std::vector<std::string> families;
   for (int i = 0; i < total; ++i) {
     families.push_back("Family " + std::string(1, static_cast<char>('A' + i)));
@@ -410,7 +410,7 @@ void TestSettingsOverlayFontPickerScrollWindow() {
   service.BeginFontValueEdit("editor.font_family", families);
   Expect(service.PickerScroll() == 0, "picker opens scrolled to the top");
 
-  const int max_top = total - SettingsOverlayService::kPickerVisibleFamilies;
+  const int max_top = total - SettingsViewService::kPickerVisibleFamilies;
   service.SetPickerScroll(1000);
   Expect(service.PickerScroll() == max_top, "scroll clamps to the last full window");
   service.SetPickerScroll(-5);
@@ -424,7 +424,7 @@ void TestSettingsOverlayFontPickerScrollWindow() {
          "highlighting the last family scrolls it into view");
   Expect(service.PickerHighlight() >= service.PickerScroll() &&
              service.PickerHighlight() <
-                 service.PickerScroll() + SettingsOverlayService::kPickerVisibleFamilies,
+                 service.PickerScroll() + SettingsViewService::kPickerVisibleFamilies,
          "the highlighted family sits within the visible window");
 
   service.ValueEditor().SetText("Family");
@@ -433,7 +433,7 @@ void TestSettingsOverlayFontPickerScrollWindow() {
 }
 
 void TestSettingsOverlayGroupsEditorEssentialsToggles() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                               {}, {});
@@ -485,7 +485,7 @@ void TestSettingsCategoryLabelHelper() {
 }
 
 void TestSettingsOverlayDerivesCategories() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                               {}, {});
@@ -507,7 +507,7 @@ void TestSettingsOverlayDerivesCategories() {
 }
 
 void TestSettingsOverlayCategorySelectionResolvesRows() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                               {}, {});
@@ -530,7 +530,7 @@ void TestSettingsOverlayCategorySelectionResolvesRows() {
 }
 
 void TestSettingsOverlayFilterReclampsSelection() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                               {}, {});
@@ -558,7 +558,7 @@ void TestSettingsOverlayFilterReclampsSelection() {
 
 void TestSettingsOverlayRowControlMetadata() {
   using microide::workspace::SettingsControlKind;
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
   service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                               {}, {});
@@ -584,7 +584,7 @@ void TestSettingsOverlayRowControlMetadata() {
 
 void TestSettingsOverlayPaneCyclingWrapsAllPanes() {
   using microide::workspace::SettingsPane;
-  SettingsOverlayService service;
+  SettingsViewService service;
 
   service.SetFocusedPane(SettingsPane::Filter);
   service.CycleFocusedPane(1);

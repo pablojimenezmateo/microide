@@ -127,6 +127,8 @@ void WorkspaceShell::ApplyEditorPreferencesToAllTabs(bool refresh_language_contr
                                    settings);
           }
           break;
+        case TabEntry::Kind::Settings:
+          break;
       }
     }
   }

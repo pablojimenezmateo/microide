@@ -120,6 +120,7 @@ class TabCoordinator {
       const std::filesystem::path& normalized_target) const;
   void RefreshRealPathsOf(const std::filesystem::path& normalized_path);
   bool OpenUntitled();
+  bool OpenOrFocusSettings();
   const editor::TextViewport* FindOpenEditorViewOfPath(
       const std::filesystem::path& normalized_path) const;
   bool OpenEditorViewForPath(const std::filesystem::path& path, editor::TextViewport& view) const;

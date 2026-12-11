@@ -83,7 +83,7 @@
 
 ## 5. Settings, shortcuts, About
 
-- [ ] 5.1 Settings as an editor tab kind: rename `SettingsOverlayService` to `SettingsViewService` and delete `ComputeSettingsOverlaySurfaceRect`; `settings` opens or focuses the tab. Verify with shell tests (open, focus existing, Ctrl+W closes) and the `ui` query reporting the tab. Update `CheckOverlayDismissalIsCentralized` targets if the overlay path goes away (`RequireRuleTarget`).
+- [x] 5.1 Settings as an editor tab kind: rename `SettingsOverlayService` to `SettingsViewService` and delete `ComputeSettingsOverlaySurfaceRect`; `settings` opens or focuses the tab. Verify with shell tests (open, focus existing, Ctrl+W closes) and the `ui` query reporting the tab. Update `CheckOverlayDismissalIsCentralized` targets if the overlay path goes away (`RequireRuleTarget`).
 - [ ] 5.2 Settings rows:
   - User | Project pick-one control, the chosen segment marked with the accent bar;
   - name, description and control;

@@ -1,4 +1,4 @@
-#include "workspace/services/SettingsOverlayService.h"
+#include "workspace/services/SettingsViewService.h"
 
 #include <algorithm>
 #include <cctype>
@@ -63,8 +63,7 @@ std::string_view SettingsCategoryLabel(std::string_view group) {
   return arrow == std::string_view::npos ? group : group.substr(0, arrow);
 }
 
-void SettingsOverlayService::OpenSettings() {
-  visible_ = true;
+void SettingsViewService::OpenSettings() {
   mode_ = SettingsOverlayMode::Settings;
   scroll_row_ = 0;
   category_scroll_row_ = 0;
@@ -76,8 +75,8 @@ void SettingsOverlayService::OpenSettings() {
   CancelValueEdit();
 }
 
-void SettingsOverlayService::OpenHelpAbout() {
-  visible_ = true;
+void SettingsViewService::OpenHelpAbout() {
+  help_visible_ = true;
   mode_ = SettingsOverlayMode::HelpAbout;
   scroll_row_ = 0;
   focused_pane_ = SettingsPane::Filter;
@@ -86,14 +85,12 @@ void SettingsOverlayService::OpenHelpAbout() {
   CancelValueEdit();
 }
 
-void SettingsOverlayService::Close() {
-  visible_ = false;
-  scroll_row_ = 0;
-  category_scroll_row_ = 0;
-  CancelValueEdit();
+void SettingsViewService::CloseHelp() {
+  help_visible_ = false;
+  OpenSettings();
 }
 
-void SettingsOverlayService::BeginValueEdit(std::string row_id, const std::string& initial_text) {
+void SettingsViewService::BeginValueEdit(std::string row_id, const std::string& initial_text) {
   editing_value_ = true;
   editing_fonts_ = false;
   editing_row_id_ = std::move(row_id);
@@ -101,7 +98,7 @@ void SettingsOverlayService::BeginValueEdit(std::string row_id, const std::strin
   value_editor_.SelectAll();
 }
 
-void SettingsOverlayService::CancelValueEdit() {
+void SettingsViewService::CancelValueEdit() {
   editing_value_ = false;
   editing_fonts_ = false;
   editing_row_id_.clear();
@@ -111,9 +108,9 @@ void SettingsOverlayService::CancelValueEdit() {
   picker_highlight_ = -1;
 }
 
-std::string SettingsOverlayService::ValueEditText() const { return value_editor_.text(); }
+std::string SettingsViewService::ValueEditText() const { return value_editor_.text(); }
 
-void SettingsOverlayService::BeginFontValueEdit(std::string row_id,
+void SettingsViewService::BeginFontValueEdit(std::string row_id,
                                                 std::vector<std::string> families) {
   editing_value_ = true;
   editing_fonts_ = true;
@@ -129,7 +126,7 @@ void SettingsOverlayService::BeginFontValueEdit(std::string row_id,
   picker_scroll_ = 0;
 }
 
-const std::vector<std::string_view>& SettingsOverlayService::FilteredFontFamilies() const {
+const std::vector<std::string_view>& SettingsViewService::FilteredFontFamilies() const {
   const std::string query = value_editor_.text();
   if (filtered_font_cache_valid_ && filtered_font_cache_query_ == query) {
     return filtered_font_cache_;
@@ -146,15 +143,15 @@ const std::vector<std::string_view>& SettingsOverlayService::FilteredFontFamilie
   return filtered_font_cache_;
 }
 
-int SettingsOverlayService::PickerRowCount() const {
+int SettingsViewService::PickerRowCount() const {
   return static_cast<int>(FilteredFontFamilies().size()) + 1;
 }
 
-int SettingsOverlayService::PickerChooseFileIndex() const {
+int SettingsViewService::PickerChooseFileIndex() const {
   return static_cast<int>(FilteredFontFamilies().size());
 }
 
-void SettingsOverlayService::SetPickerHighlight(int index) {
+void SettingsViewService::SetPickerHighlight(int index) {
   const int family_count = static_cast<int>(FilteredFontFamilies().size());
   const int max_index = family_count;
   picker_highlight_ = std::clamp(index, -1, std::max(-1, max_index));
@@ -168,42 +165,42 @@ void SettingsOverlayService::SetPickerHighlight(int index) {
   SetPickerScroll(picker_scroll_);
 }
 
-void SettingsOverlayService::MovePickerHighlight(int delta) {
+void SettingsViewService::MovePickerHighlight(int delta) {
   SetPickerHighlight(picker_highlight_ + delta);
 }
 
-void SettingsOverlayService::ResetPickerHighlight() {
+void SettingsViewService::ResetPickerHighlight() {
   picker_highlight_ = -1;
   picker_scroll_ = 0;
 }
 
-void SettingsOverlayService::SetPickerScroll(int top) {
+void SettingsViewService::SetPickerScroll(int top) {
   const int family_count = static_cast<int>(FilteredFontFamilies().size());
   const int max_top = std::max(0, family_count - kPickerVisibleFamilies);
   picker_scroll_ = std::clamp(top, 0, max_top);
 }
 
-void SettingsOverlayService::SetScrollRow(int row) {
+void SettingsViewService::SetScrollRow(int row) {
   scroll_row_ = std::max(0, row);
 }
 
-void SettingsOverlayService::SetCategoryScrollRow(int row) {
+void SettingsViewService::SetCategoryScrollRow(int row) {
   category_scroll_row_ = std::max(0, row);
 }
 
-void SettingsOverlayService::SetQuery(std::string query) {
+void SettingsViewService::SetQuery(std::string query) {
   query_ = std::move(query);
   scroll_row_ = 0;
   category_scroll_row_ = 0;
 }
 
-void SettingsOverlayService::SyncQueryFromEditor() {
+void SettingsViewService::SyncQueryFromEditor() {
   query_ = query_editor_.text();
   scroll_row_ = 0;
   category_scroll_row_ = 0;
 }
 
-void SettingsOverlayService::RebuildSettingsRows(
+void SettingsViewService::RebuildSettingsRows(
     const std::vector<SettingInfo>& settings,
     const std::vector<std::pair<std::string, std::string>>& user_settings,
     const std::vector<std::pair<std::string, std::string>>& project_settings,
@@ -342,7 +339,7 @@ void SettingsOverlayService::RebuildSettingsRows(
   ClampSelection();
 }
 
-void SettingsOverlayService::RebuildHelpRows(std::vector<HelpAboutRow> rows) {
+void SettingsViewService::RebuildHelpRows(std::vector<HelpAboutRow> rows) {
   help_rows_total_ = rows.size();
   help_rows_.clear();
   help_rows_.reserve(rows.size());
@@ -353,7 +350,7 @@ void SettingsOverlayService::RebuildHelpRows(std::vector<HelpAboutRow> rows) {
   }
 }
 
-std::size_t SettingsOverlayService::VisibleRowCount() const {
+std::size_t SettingsViewService::VisibleRowCount() const {
   switch (mode_) {
     case SettingsOverlayMode::Settings:
       return settings_rows_.size();
@@ -363,7 +360,7 @@ std::size_t SettingsOverlayService::VisibleRowCount() const {
   return 0;
 }
 
-std::size_t SettingsOverlayService::TotalRowCount() const {
+std::size_t SettingsViewService::TotalRowCount() const {
   switch (mode_) {
     case SettingsOverlayMode::Settings:
       return settings_rows_total_;
@@ -373,7 +370,7 @@ std::size_t SettingsOverlayService::TotalRowCount() const {
   return 0;
 }
 
-bool SettingsOverlayService::RowMatchesQuery(std::string_view label, std::string_view detail) const {
+bool SettingsViewService::RowMatchesQuery(std::string_view label, std::string_view detail) const {
   if (query_.empty()) {
     return true;
   }
@@ -381,18 +378,18 @@ bool SettingsOverlayService::RowMatchesQuery(std::string_view label, std::string
          util::FindCaseInsensitiveAscii(detail, query_) != std::string_view::npos;
 }
 
-std::size_t SettingsOverlayService::RowCountInCategory(int category) const {
+std::size_t SettingsViewService::RowCountInCategory(int category) const {
   if (category < 0 || category >= static_cast<int>(category_row_indices_.size())) {
     return 0;
   }
   return category_row_indices_[static_cast<std::size_t>(category)].size();
 }
 
-std::size_t SettingsOverlayService::RowCountInSelectedCategory() const {
+std::size_t SettingsViewService::RowCountInSelectedCategory() const {
   return RowCountInCategory(selected_category_);
 }
 
-const SettingsOverlayRow* SettingsOverlayService::RowAtVisibleIndex(int category,
+const SettingsOverlayRow* SettingsViewService::RowAtVisibleIndex(int category,
                                                                     int row_in_category) const {
   if (category < 0 || category >= static_cast<int>(category_row_indices_.size()) ||
       row_in_category < 0) {
@@ -405,11 +402,11 @@ const SettingsOverlayRow* SettingsOverlayService::RowAtVisibleIndex(int category
   return &settings_rows_[static_cast<std::size_t>(indices[static_cast<std::size_t>(row_in_category)])];
 }
 
-const SettingsOverlayRow* SettingsOverlayService::SelectedSettingRow() const {
+const SettingsOverlayRow* SettingsViewService::SelectedSettingRow() const {
   return RowAtVisibleIndex(selected_category_, selected_row_);
 }
 
-void SettingsOverlayService::ClampSelection() {
+void SettingsViewService::ClampSelection() {
   if (categories_.empty()) {
     selected_category_ = 0;
     selected_row_ = 0;
@@ -427,7 +424,7 @@ void SettingsOverlayService::ClampSelection() {
   }
 }
 
-void SettingsOverlayService::SetSelectedCategory(int category) {
+void SettingsViewService::SetSelectedCategory(int category) {
   if (categories_.empty()) {
     selected_category_ = 0;
     selected_row_ = 0;
@@ -439,23 +436,23 @@ void SettingsOverlayService::SetSelectedCategory(int category) {
   scroll_row_ = 0;
 }
 
-void SettingsOverlayService::SetSelectedRow(int row) {
+void SettingsViewService::SetSelectedRow(int row) {
   const int count = static_cast<int>(RowCountInSelectedCategory());
   selected_row_ = count <= 0 ? 0 : std::clamp(row, 0, count - 1);
 }
 
-void SettingsOverlayService::MoveCategory(int delta) {
+void SettingsViewService::MoveCategory(int delta) {
   if (categories_.empty()) {
     return;
   }
   SetSelectedCategory(selected_category_ + delta);
 }
 
-void SettingsOverlayService::MoveRow(int delta) {
+void SettingsViewService::MoveRow(int delta) {
   SetSelectedRow(selected_row_ + delta);
 }
 
-void SettingsOverlayService::CycleFocusedPane(int delta) {
+void SettingsViewService::CycleFocusedPane(int delta) {
   constexpr int kPaneCount = static_cast<int>(SettingsPane::Count);
   int pane = static_cast<int>(focused_pane_) + delta;
   pane = ((pane % kPaneCount) + kPaneCount) % kPaneCount;

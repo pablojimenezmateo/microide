@@ -130,6 +130,7 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
     {
       Key key(style);
       key.Add(vm.rect)
+          .Add(vm.in_tab)
           .Add(static_cast<int>(vm.mode))
           .Add(vm.header_rect)
           .Add(vm.title)

@@ -29,7 +29,8 @@
 #include "util/StringUtil.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
-#include "workspace/services/SettingsOverlayService.h"
+#include "workspace/services/SettingsViewService.h"
+#include "workspace/state/SettingsTab.h"
 #include "workspace/services/StatusBarService.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/WorkspaceContext.h"
@@ -55,7 +56,7 @@ using microide::workspace::RecentsService;
 using microide::render::TextRenderer;
 using microide::workspace::RenderViewModelBuilder;
 using microide::workspace::SettingsOverlayRow;
-using microide::workspace::SettingsOverlayService;
+using microide::workspace::SettingsViewService;
 using microide::workspace::SettingsRowViewModel;
 using microide::workspace::StatusBarService;
 using microide::workspace::WorkspaceContext;
@@ -95,7 +96,7 @@ void TestBuilderConstructsAllSurfaceViewModels() {
   Expect(hover_targets_vm.diagnostics_store != nullptr,
          "BuildHoverTargets should reference the workspace diagnostics store");
 
-  SettingsOverlayService settings_service;
+  SettingsViewService settings_service;
   TextRenderer settings_text_renderer;
   const auto settings_vm =
       builder.BuildSettingsOverlay(layout, settings_service, settings_text_renderer);
@@ -1106,14 +1107,21 @@ void TestSidebarSurfaceResolvesPluginViews() {
 
 }
 
+void ShowSettingsTab(WorkspaceContext& context) {
+  microide::workspace::EditorGroup& group = context.current_project_state.focused_group();
+  group.open_tabs.push_back(microide::workspace::MakeSettingsTab());
+  group.active_tab_index = group.open_tabs.size() - 1;
+}
+
 void TestSettingsOverlayCheckboxAgreesWithTheToggle() {
   WorkspaceContext context;
   RenderViewModelBuilder builder(context);
   TextRenderer text_renderer;
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
+  ShowSettingsTab(context);
   const std::vector<std::pair<std::string, bool>> cases = {
       {"true", true}, {"yes", true}, {"", true},     {"no", false},
       {"Off", false}, {"0", false},  {"FALSE", false}};
@@ -1152,8 +1160,9 @@ void TestSettingsOverlayWrapsLongDescriptions() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
+  ShowSettingsTab(context);
   std::vector<SettingsOverlayRow> rows;
   SettingsOverlayRow short_row;
   short_row.id = "test.short";
@@ -1275,7 +1284,7 @@ void TestHelpAboutLabelColumnOnANarrowCardStaysWithinItsCap() {
   const auto layout = ComputeLayout(213.0f, 160.0f, false, false, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenHelpAbout();
   const std::vector<microide::workspace::HelpAboutRow> help_rows = {
       {"Command Palette…", "Ctrl+Shift+P"},
@@ -1298,7 +1307,7 @@ void TestSettingsOverlayFooterReportsCountsAndKeys() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenHelpAbout();
   const std::vector<microide::workspace::HelpAboutRow> help_rows = {
       {"Command Palette…", "Ctrl+Shift+P"},
@@ -1331,8 +1340,9 @@ void TestSettingsOverlayFooterReportsCountsAndKeys() {
   Expect(!empty.empty_label.empty(),
          "the zero-match message belongs in the list area, exactly once");
 
-  SettingsOverlayService settings;
+  SettingsViewService settings;
   settings.OpenSettings();
+  ShowSettingsTab(context);
   std::vector<SettingsOverlayRow> rows;
   for (int i = 0; i < 4; ++i) {
     SettingsOverlayRow row;
@@ -1358,8 +1368,9 @@ void TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
+  ShowSettingsTab(context);
   SettingsOverlayRow font_row;
   font_row.id = "editor.font_family";
   font_row.label = "Font Family";
@@ -1370,7 +1381,7 @@ void TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow() {
   service.RebuildSettingsRows({}, {}, {}, {font_row});
   service.SetSelectedCategory(0);
 
-  const int total = SettingsOverlayService::kPickerVisibleFamilies + 5;
+  const int total = SettingsViewService::kPickerVisibleFamilies + 5;
   std::vector<std::string> families;
   for (int i = 0; i < total; ++i) {
     families.push_back("Family " + std::string(1, static_cast<char>('A' + i)));
@@ -1382,7 +1393,7 @@ void TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow() {
   Expect(vm.value_picker.scrollbar.has_value(),
          "an overflowing family list should build a picker scrollbar");
   Expect(vm.value_picker.items.size() ==
-             static_cast<std::size_t>(SettingsOverlayService::kPickerVisibleFamilies) + 1,
+             static_cast<std::size_t>(SettingsViewService::kPickerVisibleFamilies) + 1,
          "the picker draws one window of families plus the Choose file… footer");
   Expect(vm.value_picker.items.front().text == "Family A",
          "at scroll 0 the window starts at the first family");
@@ -1398,8 +1409,9 @@ void TestSettingsOverlayFontPickerStaysInsideAShortOverlay() {
   WorkspaceContext context;
   RenderViewModelBuilder builder(context);
   TextRenderer text_renderer;
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
+  ShowSettingsTab(context);
   SettingsOverlayRow font_row;
   font_row.id = "editor.font_family";
   font_row.label = "Font Family";
@@ -1409,7 +1421,7 @@ void TestSettingsOverlayFontPickerStaysInsideAShortOverlay() {
   service.RebuildSettingsRows({}, {}, {}, {font_row});
   service.SetSelectedCategory(0);
   std::vector<std::string> families;
-  for (int i = 0; i < SettingsOverlayService::kPickerVisibleFamilies + 3; ++i) {
+  for (int i = 0; i < SettingsViewService::kPickerVisibleFamilies + 3; ++i) {
     families.push_back("Family " + std::to_string(i));
   }
   service.BeginFontValueEdit("editor.font_family", families);
@@ -1745,8 +1757,9 @@ void TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth() {
     RenderViewModelBuilder builder(context);
     TextRenderer text_renderer;
     const auto layout = ComputeLayout(window_w, 720.0f, true, true, 280.0f, 160.0f, LayoutModeInputs{}, true);
-    SettingsOverlayService service;
+    SettingsViewService service;
     service.OpenSettings();
+    ShowSettingsTab(context);
     std::vector<SettingsOverlayRow> rows;
     for (std::size_t index = 0; index < kinds.size(); ++index) {
       SettingsOverlayRow row;
@@ -1789,8 +1802,9 @@ void TestSettingsOverlayControlValueIsPrecomputed() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
+  ShowSettingsTab(context);
 
   SettingsOverlayRow empty_text_row;
   empty_text_row.id = "editor.font_family";
@@ -1836,8 +1850,9 @@ void TestSettingsOverlayCategoryRailScrolls() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
+  ShowSettingsTab(context);
   std::vector<SettingsOverlayRow> rows;
   constexpr int kCategoryCount = 40;
   for (int i = 0; i < kCategoryCount; ++i) {
@@ -1886,8 +1901,9 @@ void TestSettingsOverlaySectionHeaderAndSubsections() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
 
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
+  ShowSettingsTab(context);
   std::vector<SettingsOverlayRow> rows;
   SettingsOverlayRow master;
   master.id = "lsp.enabled";
@@ -1940,7 +1956,7 @@ void TestSettingsOverlaySectionHeaderAndSubsections() {
 }
 
 void TestSettingsOverlayQueryFilterIsCaseInsensitive() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
 
   std::vector<SettingsOverlayRow> rows;
@@ -1970,7 +1986,7 @@ void TestSettingsOverlayQueryFilterIsCaseInsensitive() {
 }
 
 void TestSettingsOverlayCategoryIndexIsRebuiltPerFilter() {
-  SettingsOverlayService service;
+  SettingsViewService service;
   service.OpenSettings();
 
   std::vector<SettingsOverlayRow> rows;

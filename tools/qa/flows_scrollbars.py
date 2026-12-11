@@ -13,7 +13,7 @@ import time
 from typing import Any, Callable
 
 import microide_qa as q
-from flows_common import dismiss, open_file, step, write
+from flows_common import close_settings, dismiss, open_file, step, write
 
 
 def _bar(app: q.App, name: str, timeout: float = 3.0) -> dict[str, Any] | None:
@@ -148,7 +148,7 @@ def flow_scrollbars(app: q.App) -> None:
         app.expect(first_setting() != top, f"the Settings thumb at the end scrolls the rows ({top} -> {first_setting()})")
         _drag_thumb(app, "settings", to_end=False)
         app.expect(first_setting() == top, f"and back at the start shows the first row ({first_setting()})")
-    dismiss(app)
+    close_settings(app)
     app.check("scrollbars")
 
 

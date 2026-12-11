@@ -353,6 +353,7 @@ struct TabEntry {
     Editor,
     Compare,
     Merge,
+    Settings,
   };
 
   using EditorTabState = workspace::EditorTabState;
@@ -368,6 +369,20 @@ struct TabEntry {
   std::optional<CompareTabState> compare;
   std::optional<MergeTabState> merge;
 };
+
+inline const char* TabKindName(TabEntry::Kind kind) {
+  switch (kind) {
+    case TabEntry::Kind::Editor:
+      return "editor";
+    case TabEntry::Kind::Compare:
+      return "compare";
+    case TabEntry::Kind::Merge:
+      return "merge";
+    case TabEntry::Kind::Settings:
+      return "settings";
+  }
+  return "editor";
+}
 
 inline std::optional<DeferredTabHandle> EditorTabViewState(const TabEntry& tab) {
   if (tab.kind != TabEntry::Kind::Editor) {

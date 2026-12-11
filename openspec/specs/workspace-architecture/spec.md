@@ -32,7 +32,7 @@ Workspace coordinators SHALL receive their dependencies as narrow service-interf
 
 ### Requirement: Service Boundaries For Workspace Subsystems
 
-The workspace SHALL expose a closed set of service interfaces that own their state and define the only mutation API for that state. The minimum service set SHALL include `EditorTabService`, `ProjectCatalogService`, `PromptSurfaceService`, `SidebarService`, `CompareMergeService`, `TerminalPanelService`, `PluginRuntimeService`, `PersistenceService`, `LayoutModeService`, `StatusBarService`, and `SettingsOverlayService`.
+The workspace SHALL expose a closed set of service interfaces that own their state and define the only mutation API for that state. The minimum service set SHALL include `EditorTabService`, `ProjectCatalogService`, `PromptSurfaceService`, `SidebarService`, `CompareMergeService`, `TerminalPanelService`, `PluginRuntimeService`, `PersistenceService`, `LayoutModeService`, `StatusBarService`, and `SettingsViewService`.
 
 #### Scenario: Editor tab mutation routes through EditorTabService
 - **WHEN** any caller opens, closes, splits, activates, or saves an editor tab
@@ -50,9 +50,9 @@ The workspace SHALL expose a closed set of service interfaces that own their sta
 - **WHEN** any caller updates a status-bar segment value (project label, branch, line/column, problems count, LSP state, encoding, indent display, language)
 - **THEN** it SHALL do so through `StatusBarService`, and the status-bar render TU SHALL read only the view model produced from that service
 
-#### Scenario: Settings overlay mutation routes through SettingsOverlayService
+#### Scenario: Settings overlay mutation routes through SettingsViewService
 - **WHEN** the settings overlay opens, filters, edits, or persists a setting
-- **THEN** it SHALL do so through `SettingsOverlayService`, which SHALL be the only consumer of the overlay's mutable state, and the new render TU SHALL consume only its view model
+- **THEN** it SHALL do so through `SettingsViewService`, which SHALL be the only consumer of the overlay's mutable state, and the new render TU SHALL consume only its view model
 
 ### Requirement: Render Functions Take View Models
 
@@ -176,7 +176,7 @@ Workspace divider minima SHALL be derived from the minimum viable content of the
 
 ### Requirement: New Workspace Coordinators Use Service Interfaces Only
 
-`LayoutModeService`, `StatusBarService`, and `SettingsOverlayService` SHALL be added without enlarging `WorkspaceShell`. The shell file-size invariants (`WorkspaceShell.h` ≤ 400 code lines, `WorkspaceShell.cpp` ≤ 600 code lines, and `WorkspaceShellMembers.inc` — the class's declaration surface — under its own ratcheting cap) SHALL continue to hold after this change. Coordinator constructors that touch the new services SHALL accept service-interface references only and SHALL NOT take `WorkspaceShell&`/`WorkspaceShell*`.
+`LayoutModeService`, `StatusBarService`, and `SettingsViewService` SHALL be added without enlarging `WorkspaceShell`. The shell file-size invariants (`WorkspaceShell.h` ≤ 400 code lines, `WorkspaceShell.cpp` ≤ 600 code lines, and `WorkspaceShellMembers.inc` — the class's declaration surface — under its own ratcheting cap) SHALL continue to hold after this change. Coordinator constructors that touch the new services SHALL accept service-interface references only and SHALL NOT take `WorkspaceShell&`/`WorkspaceShell*`.
 
 #### Scenario: Shell file-size invariants still hold
 - **WHEN** the source tree is built after the new services are added

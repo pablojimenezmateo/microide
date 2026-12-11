@@ -31,7 +31,7 @@ Workspace-specific rules:
   `WorkspaceShell.h` ≤ 400 code lines, `WorkspaceShell.cpp` ≤ 600 code lines, and
   `WorkspaceShellMembers.inc` — the class's real declaration surface, included inside the
   class body — under its own ratcheting cap.
-- `LayoutModeService`, `StatusBarService`, and `SettingsOverlayService` are host-owned shell
+- `LayoutModeService`, `StatusBarService`, and `SettingsViewService` are host-owned shell
   services. They expose narrow state snapshots and row models; render code consumes
   `RenderViewModelBuilder` output, and actions or mouse routing mutate the service rather than
   materializing product decisions in render TUs.

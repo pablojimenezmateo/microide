@@ -86,7 +86,7 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
   }
   const HoverPopupViewModel hover_popup_vm =
       RenderViewModelBuilder(context_).BuildHoverPopup(active_editor_hover_target_.has_value(),
-                                                       settings_overlay_service_.Visible());
+                                                       settings_view_service_.HelpVisible());
   if (!hover_popup_vm.visible || !hover_popup_vm.has_active_target ||
       !active_editor_hover_target_.has_value()) {
     return std::nullopt;

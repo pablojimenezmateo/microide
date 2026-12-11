@@ -4728,7 +4728,7 @@ void TestModalsOwnThePointer() {
                                  (from_command ? " (opened by keyboard-shortcuts)" : "") +
                                  " should close it, got " + modal().AsString());
   }
-  TestAccess::OpenSettingsOverlay(fixture.shell);
+  TestAccess::OpenSettingsTab(fixture.shell);
   const auto segment = fixture.ElementRect("status:line-column");
   Expect(segment.has_value(), "the status bar should show the caret position");
   if (segment) {
@@ -5475,13 +5475,14 @@ void TestASettingsRowValueClickRepaintsTheRows() {
 #endif
   for (const bool maximized : {false, true}) {
   FlowFixture fixture("main.c", "int main() { return 0; }\n");
-  if (maximized) {
-    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "panel-maximize"), "the panel should maximize");
-  }
-  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "settings"), "settings should open");
   workspace::RenderInvalidation full;
   full.full = true;
-  fixture.ExpectFresh(full, "the Settings overlay");
+  if (maximized) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "panel-maximize"), "the panel should maximize");
+    fixture.ExpectFresh(full, "the maximized panel");
+  }
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "settings"), "settings should open");
+  fixture.ExpectFresh(full, "the Settings tab");
   std::vector<std::string> rows;
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
   for (const util::JsonValue& entry : ui["elements"].AsArray()) {
@@ -10755,9 +10756,10 @@ void TestTheSettingsCardRepaintsWhatChangedFromAFrame() {
     wheel.wheel.integer_y = 1;
     fixture.ExpectFresh(DispatchEvents(fixture.shell, {wheel}), "the wheel back up");
   }
-  key(SDLK_ESCAPE, "Escape closing Settings");
+  key(SDLK_ESCAPE, "Escape in Settings");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_W, SDL_KMOD_CTRL)}), "Ctrl+W closing Settings");
   Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::SettingsCard) == 0,
-         "the closed card lays out nothing");
+         "the closed tab lays out nothing");
 
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "about"), "about should open Help");
   frame_only(fixture.shell.ConsumePendingRenderInvalidation(), "Help opening");

@@ -4813,11 +4813,11 @@ void TestWorkspaceShellSettingsOverlayRightClickDoesNotOpenEditorContextMenu() {
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::OpenFile(shell, source);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
 
-  Expect(WorkspaceShellTestAccess::SettingsOverlayVisible(shell),
+  Expect(WorkspaceShellTestAccess::SettingsViewShown(shell),
          "settings overlay fixture should open the overlay");
-  const SDL_FRect overlay_rect = WorkspaceShellTestAccess::SettingsOverlayRect(shell);
+  const SDL_FRect overlay_rect = WorkspaceShellTestAccess::SettingsViewRect(shell);
   Expect(SendMouseDown(shell, overlay_rect.x + overlay_rect.w * 0.5f,
                        overlay_rect.y + overlay_rect.h * 0.5f, SDL_BUTTON_RIGHT),
          "right click inside settings overlay should be handled");
@@ -5006,7 +5006,7 @@ void TestWorkspaceShellAltF8StepsDiagnostics() {
   Expect(viewport.cursor_line() == 2, "Shift+Alt+F8 steps back to line 2");
 }
 
-void TestWorkspaceShellSettingsOverlayTrapsKeyboardInput() {
+void TestWorkspaceShellTheSettingsTabTakesKeysAndClosesLikeATab() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = root / "main.cpp";
@@ -5019,30 +5019,60 @@ void TestWorkspaceShellSettingsOverlayTrapsKeyboardInput() {
 
   const std::size_t initial_line_count = WorkspaceShellTestAccess::ActiveEditor(shell).line_count();
   const std::size_t initial_cursor_line = WorkspaceShellTestAccess::ActiveEditor(shell).cursor_line();
-  const std::size_t initial_cursor_column =
-      WorkspaceShellTestAccess::ActiveEditor(shell).cursor_column();
+  const std::size_t initial_cursor_column = WorkspaceShellTestAccess::ActiveEditor(shell).cursor_column();
 
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
-  Expect(WorkspaceShellTestAccess::SettingsOverlayVisible(shell),
-         "settings overlay fixture should open the overlay");
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  const auto& group = WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group();
+  Expect(group.open_tabs.size() == 2 && group.active_tab().kind == workspace::TabEntry::Kind::Settings,
+         "Settings opens as a second tab beside the file, and is the active one");
 
-  Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
-         "Enter should be consumed by the settings overlay");
-  Expect(SendKeyDown(shell, SDLK_BACKSPACE, SDL_KMOD_NONE),
-         "Backspace should be consumed by the settings overlay");
-  Expect(SendKeyDown(shell, SDLK_DOWN, SDL_KMOD_NONE),
-         "Arrow keys should be consumed by the settings overlay");
+  Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "Enter is the Settings tab's");
+  Expect(SendKeyDown(shell, SDLK_BACKSPACE, SDL_KMOD_NONE), "Backspace is the Settings tab's");
+  Expect(SendKeyDown(shell, SDLK_DOWN, SDL_KMOD_NONE), "an arrow key is the Settings tab's");
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE), "Escape is the Settings tab's");
+  Expect(WorkspaceShellTestAccess::SettingsViewShown(shell), "Escape does not close a tab");
 
+  Expect(SendKeyDown(shell, SDLK_W, SDL_KMOD_CTRL), "Ctrl+W reaches the tab strip through Settings");
+  Expect(!WorkspaceShellTestAccess::SettingsViewShown(shell), "Ctrl+W closes the Settings tab");
+  Expect(WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group().open_tabs.size() == 1,
+         "the file's tab is left");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).line_count() == initial_line_count,
-         "keys typed while settings is open must not change the editor buffer");
+         "keys typed into Settings did not change the file");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).cursor_line() == initial_cursor_line &&
              WorkspaceShellTestAccess::ActiveEditor(shell).cursor_column() == initial_cursor_column,
-         "keys typed while settings is open must not move the editor cursor");
+         "keys typed into Settings did not move the file's cursor");
+}
 
-  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE),
-         "Escape should be consumed by the settings overlay");
-  Expect(!WorkspaceShellTestAccess::SettingsOverlayVisible(shell),
-         "Escape should close the settings overlay");
+void TestWorkspaceShellOpeningSettingsAgainFocusesItsTab() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "main.cpp";
+  WriteFile(source, "int main() { return 0; }\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, workspace::ActionId::SplitEditorRight, {}),
+         "the file splits to the right");
+  auto& state = WorkspaceShellTestAccess::CurrentProjectState(shell);
+  Expect(state.editor_groups.size() == 2 && state.clamped_focused_group_index() == 1,
+         "the new group has focus");
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  WorkspaceShellTestAccess::SetSettingsOverlayCategory(shell, 2);
+  state.focused_group_index = 0;
+
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  std::size_t settings_tabs = 0;
+  for (const auto& group : state.editor_groups) {
+    for (const auto& tab : group.open_tabs) {
+      settings_tabs += tab.kind == workspace::TabEntry::Kind::Settings ? 1 : 0;
+    }
+  }
+  Expect(settings_tabs == 1, "there is one Settings tab per project");
+  Expect(state.clamped_focused_group_index() == 1 &&
+             state.focused_group().active_tab().kind == workspace::TabEntry::Kind::Settings,
+         "opening Settings again focuses the group that holds it");
+  Expect(WorkspaceShellTestAccess::SettingsSelectedCategory(shell) == 2, "and keeps its place in it");
 }
 
 void TestWorkspaceShellSettingsPickerRowsBelowTheCardStillPick() {
@@ -5062,7 +5092,7 @@ void TestWorkspaceShellSettingsPickerRowsBelowTheCardStillPick() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   WorkspaceShellTestAccess::BeginSettingValueEdit(shell, "editor.font_family");
   Expect(WorkspaceShellTestAccess::SettingsEditingFonts(shell), "the font row's edit opens the picker");
   const workspace::SettingsOverlayViewModel live = WorkspaceShellTestAccess::BuildSettingsOverlayViewModel(shell);
@@ -5072,7 +5102,7 @@ void TestWorkspaceShellSettingsPickerRowsBelowTheCardStillPick() {
   Expect(SendMouseDown(shell, choose.rect.x + choose.rect.w * 0.5f, choose.rect.y + choose.rect.h * 0.5f,
                        SDL_BUTTON_LEFT),
          "a click on Choose file… is handled");
-  Expect(WorkspaceShellTestAccess::SettingsOverlayVisible(shell),
+  Expect(WorkspaceShellTestAccess::SettingsViewShown(shell),
          "the click picks (the native picker, disabled in tests) instead of closing Settings");
   Expect(!WorkspaceShellTestAccess::SettingsEditingFonts(shell), "and the picker edit is over");
 }
@@ -5080,11 +5110,11 @@ void TestWorkspaceShellSettingsPickerRowsBelowTheCardStillPick() {
 void TestWorkspaceShellSettingsOverlayWheelScrolls() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
-  Expect(WorkspaceShellTestAccess::SettingsOverlayVisible(shell),
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  Expect(WorkspaceShellTestAccess::SettingsViewShown(shell),
          "settings overlay fixture should open the overlay");
   WorkspaceShellTestAccess::SetSettingsOverlayCategory(shell, 0);
-  const SDL_FRect rect = WorkspaceShellTestAccess::SettingsOverlayRect(shell);
+  const SDL_FRect rect = WorkspaceShellTestAccess::SettingsViewRect(shell);
   const float wheel_x = rect.x + rect.w * 0.7f;
   const float wheel_y = rect.y + rect.h * 0.6f;
 
@@ -5103,7 +5133,7 @@ void TestWorkspaceShellSettingsOverlayWheelScrolls() {
 void TestWorkspaceShellSettingsClickOnTheHeaderMissesTheRowScrolledBeneathIt() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
   WorkspaceShellTestAccess::SetSettingsOverlayCategory(shell, 0);
   WorkspaceShellTestAccess::SetSettingsOverlaySelectedRow(shell, 0);
   WorkspaceShellTestAccess::SetSettingsOverlayScrollRow(shell, 2);
@@ -5303,10 +5333,10 @@ void TestWorkspaceShellDebugBreakpointsKeyboardNavigates() {
 void TestWorkspaceShellSettingsFontPickerScrollbarIsGrabbable() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenSettingsOverlay(shell);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
 
   std::vector<std::string> families;
-  for (int i = 0; i < microide::workspace::SettingsOverlayService::kPickerVisibleFamilies + 12;
+  for (int i = 0; i < microide::workspace::SettingsViewService::kPickerVisibleFamilies + 12;
        ++i) {
     families.push_back("Family " + std::to_string(i));
   }
@@ -8976,8 +9006,10 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellEscapeCancelsTheSelection);
   AddTest(tests, "WorkspaceShell/CtrlArrowsScrollAndCtrlLSelectsLines",
           TestWorkspaceShellCtrlArrowsScrollAndCtrlLSelectsLines);
-  AddTest(tests, "WorkspaceShell/SettingsOverlayTrapsKeyboardInput",
-          TestWorkspaceShellSettingsOverlayTrapsKeyboardInput);
+  AddTest(tests, "WorkspaceShell/TheSettingsTabTakesKeysAndClosesLikeATab",
+          TestWorkspaceShellTheSettingsTabTakesKeysAndClosesLikeATab);
+  AddTest(tests, "WorkspaceShell/OpeningSettingsAgainFocusesItsTab",
+          TestWorkspaceShellOpeningSettingsAgainFocusesItsTab);
   AddTest(tests, "WorkspaceShell/SettingsOverlayWheelScrolls",
           TestWorkspaceShellSettingsOverlayWheelScrolls);
   AddTest(tests, "WorkspaceShell/SettingsClickOnTheHeaderMissesTheRowScrolledBeneathIt",

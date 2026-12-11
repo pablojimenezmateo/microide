@@ -202,7 +202,7 @@ TooltipHit FindWidgetTooltip(const FindWidgetLayout& fw,
 
 std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout& layout) const {
   if (!last_mouse_position_valid_ || MenuSurfaceCapturingMouse() ||
-      settings_overlay_service_.Visible() || context_.prompts.surface_visible ||
+      settings_view_service_.HelpVisible() || context_.prompts.surface_visible ||
       context_.prompts.dirty_visible) {
     return std::nullopt;
   }

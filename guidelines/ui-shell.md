@@ -366,9 +366,12 @@ Diagnosing "text renders as blocks":
   overflow/compact chrome must keep every top-level menu reachable.
 - Small visual controls keep explicit hit pads: resize handles, scrollbars, tab closes, terminal
   new-tab controls, and menu overflow affordances must be easier to hit than their visual size.
-- The status bar and settings-style overlays are host-owned surfaces. Status-bar rows route to
-  actions through segment ids, while Settings and Help/About use the shared
-  settings-overlay service and view model rather than ad-hoc render or plugin-owned surfaces.
+- The status bar, the Settings tab and Help/About are host-owned surfaces. Status-bar rows route
+  to actions through segment ids, while Settings and Help/About use the shared
+  `SettingsViewService` and view model rather than ad-hoc render or plugin-owned surfaces.
+  Settings is an editor tab kind (one per project, opened or focused by `settings`, closed by
+  Ctrl+W, persisted with the session); it lays out in its group's pane, and Escape there
+  clears the filter rather than closing anything.
 - Status surfaces split by **time scale**, not by ownership: the footer status bar
   (`workspace-status-bar` spec, `WorkspaceShellRenderStatusBar.cpp`) is **static identity** —
   host-owned, closed enum, glanceable. It answers "where am I, what mode is this in, does a

@@ -1,5 +1,6 @@
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/state/SettingsTab.h"
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -18,7 +19,7 @@
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/PluginSurfacePreview.h"
-#include "workspace/services/SettingsOverlayService.h"
+#include "workspace/services/SettingsViewService.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/WorkspaceOutputReference.h"
 #include "util/StringUtil.h"
@@ -28,6 +29,36 @@
 namespace microide::workspace {
 
 namespace {
+
+CursorKind SettingsViewCursor(const SettingsOverlayViewModel& vm, float x, float y) {
+  if (vm.mode != SettingsOverlayMode::Settings) {
+    return CursorKind::Default;
+  }
+  if (vm.value_picker.visible) {
+    for (const SettingsPickerItemViewModel& item : vm.value_picker.items) {
+      if (Contains(item.rect, x, y)) {
+        return CursorKind::Pointer;
+      }
+    }
+    if (Contains(vm.value_picker.rect, x, y)) {
+      return CursorKind::Default;
+    }
+  }
+  if (Contains(vm.filter_rect, x, y)) {
+    return CursorKind::Text;
+  }
+  for (const SettingsCategoryViewModel& cat : vm.categories) {
+    if (Contains(cat.rect, x, y)) {
+      return CursorKind::Pointer;
+    }
+  }
+  for (const SettingsRowViewModel& row : vm.rows) {
+    if (Contains(row.row_rect, x, y)) {
+      return CursorKind::Pointer;
+    }
+  }
+  return CursorKind::Default;
+}
 
 constexpr float kWindowFrameHitThickness = 6.0f;
 
@@ -240,40 +271,17 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
     return CursorKind::Pointer;
   }
 
-  if (settings_overlay_service_.Visible()) {
+  if (settings_view_service_.HelpVisible() ||
+      (!context_.current_project_state.overlay.visible &&
+       GroupShowingSettings(context_.current_project_state).has_value())) {
     const SettingsOverlayViewModel vm =
-        RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_overlay_service_,
-                                                              text_renderer_);
-    if (!SettingsOverlayContains(vm, x, y)) {
+        RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
+    if (SettingsOverlayContains(vm, x, y)) {
+      return SettingsViewCursor(vm, x, y);
+    }
+    if (!vm.in_tab) {
       return CursorKind::Default;
     }
-    if (vm.mode != SettingsOverlayMode::Settings) {
-      return CursorKind::Default;
-    }
-    if (vm.value_picker.visible) {
-      for (const SettingsPickerItemViewModel& item : vm.value_picker.items) {
-        if (Contains(item.rect, x, y)) {
-          return CursorKind::Pointer;
-        }
-      }
-      if (Contains(vm.value_picker.rect, x, y)) {
-        return CursorKind::Default;
-      }
-    }
-    if (Contains(vm.filter_rect, x, y)) {
-      return CursorKind::Text;
-    }
-    for (const SettingsCategoryViewModel& cat : vm.categories) {
-      if (Contains(cat.rect, x, y)) {
-        return CursorKind::Pointer;
-      }
-    }
-    for (const SettingsRowViewModel& row : vm.rows) {
-      if (Contains(row.row_rect, x, y)) {
-        return CursorKind::Pointer;
-      }
-    }
-    return CursorKind::Default;
   }
 
   const auto row_cursor = [this](std::span<const MenuItemSpec> items,

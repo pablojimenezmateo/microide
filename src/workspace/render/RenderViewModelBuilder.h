@@ -22,7 +22,7 @@
 #include "workspace/services/TabStripService.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/WorkspaceLayout.h"
-#include "workspace/services/SettingsOverlayService.h"
+#include "workspace/services/SettingsViewService.h"
 #include "workspace/services/StatusBarService.h"
 #include "workspace/state/WorkspaceTabState.h"
 
@@ -510,6 +510,7 @@ struct SettingsPickerViewModel {
 
 struct SettingsOverlayViewModel {
   bool visible = false;
+  bool in_tab = false;
   SettingsOverlayMode mode = SettingsOverlayMode::Settings;
   SDL_FRect rect{};
   SDL_FRect header_rect{};
@@ -631,7 +632,7 @@ class RenderViewModelBuilder {
   const editor::WelcomeViewModel& BuildWelcomeView(const class RecentsService& recents) const;
   SettingsOverlayViewModel BuildSettingsOverlay(
       const WorkspaceLayout& layout,
-      const class SettingsOverlayService& service,
+      const class SettingsViewService& service,
       const render::TextRenderer& text_renderer) const;
 
   static void ResetStickyScrollCacheForTesting();

@@ -10,8 +10,8 @@ from __future__ import annotations
 from typing import Callable
 
 import microide_qa as q
-from flows_common import (active_title, dismiss, expect_text, git, layout_sane, open_file, read,
-                          resize_window, search_hit_names, step, titles, write)
+from flows_common import (active_title, close_settings, dismiss, expect_text, git, layout_sane, open_file,
+                          read, resize_window, search_hit_names, settings_tab_active, step, titles, write)
 
 
 def flow_quick_open(app: q.App) -> None:
@@ -391,7 +391,7 @@ def flow_settings(app: q.App) -> None:
     open_file(app, "src/main.cpp")
     app.key("ctrl+comma")
     step(app, "ctrl+,", 0.4)
-    app.expect(app.ui().get("modal") == "settings", "ctrl+, opens Settings")
+    app.expect(settings_tab_active(app), f"ctrl+, opens the Settings tab ({app.active_tab()})")
     app.type("word wrap")
     step(app, "filter word wrap", 0.4)
     app.expect(app.field_text("field:settings/filter") == "word wrap", "typing filters Settings")
@@ -428,9 +428,8 @@ def flow_settings(app: q.App) -> None:
                        f"the increment button steps the value ({value})")
         except q.QaFailure as failure:
             app.expect(False, f"no increment control on {name}: {failure}")
-    app.key("Escape")
-    step(app, "Escape Settings", 0.3)
-    app.expect(app.ui().get("modal") is None, "Escape closes Settings")
+    close_settings(app)
+    app.expect(not settings_tab_active(app), "Ctrl+W closes the Settings tab")
     app.send("focus", "editor")
     wrapped = app.buffer()["softWrap"]
     app.expect(wrapped == (after not in ("off", "false")),
@@ -587,7 +586,7 @@ def flow_help(app: q.App) -> None:
         app.expect(app.ui().get("modal") is None, "Escape closes it")
     app.send("keyboard-shortcuts")
     step(app, "keyboard-shortcuts", 0.4)
-    app.expect(app.ui().get("modal") in ("help", "settings"), "the shortcuts list opens")
+    app.expect(app.ui().get("modal") == "help", "the shortcuts list opens")
     # Not near a window edge: those few pixels are the borderless window's resize
     # grips, which SDL takes before the app sees the press.
     app.click(app.ui()["window"]["width"] * 0.08, app.ui()["window"]["height"] * 0.5)

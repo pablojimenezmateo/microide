@@ -84,7 +84,7 @@ def step(app: q.App, label: str, settle: float = 0.12) -> None:
 
 
 def dismiss(app: q.App) -> None:
-    """Escapes anything modal (menu, overlay, prompt, settings)."""
+    """Escapes anything modal (menu, overlay, prompt, Help)."""
     for _ in range(4):
         ui = app.ui()
         if not (ui["menu"]["open"] or ui["menu"]["contextMenu"] or ui["overlay"]["visible"]
@@ -92,6 +92,18 @@ def dismiss(app: q.App) -> None:
             return
         app.key("Escape")
         step(app, "escape", 0.15)
+
+
+def settings_tab_active(app: q.App) -> bool:
+    """Settings is an editor tab: the focused group's active tab is it."""
+    return (app.active_tab() or {}).get("kind") == "settings"
+
+
+def close_settings(app: q.App) -> None:
+    """Closes the Settings tab the way a user does, with Ctrl+W on it."""
+    if settings_tab_active(app):
+        app.key("ctrl+w")
+        step(app, "close settings", 0.2)
 
 
 # ---- shared readers ----------------------------------------------------------

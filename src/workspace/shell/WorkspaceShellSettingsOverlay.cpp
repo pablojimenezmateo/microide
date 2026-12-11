@@ -17,6 +17,8 @@
 #include "workspace/registries/WorkspaceKeybindingRegistry.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
+#include "workspace/services/EditorTabService.h"
+#include "workspace/state/SettingsTab.h"
 #include "util/Parse.h"
 
 #ifndef MICROIDE_VERSION
@@ -288,15 +290,15 @@ void WorkspaceShell::ApplyStartupSettingOverrides() {
 }
 
 void WorkspaceShell::RefreshSettingsOverlayCatalog() {
-  if (!settings_overlay_service_.Visible()) {
+  if (!settings_view_service_.HelpVisible() && !FindSettingsTab(context_.current_project_state).has_value()) {
     return;
   }
   MakePersistenceCoordinator().RefreshAvailableColorschemeNames();
-  settings_overlay_service_.RebuildSettingsRows(AllSettingInfos(plugin_runtime_.Host(), available_colorscheme_names_),
+  settings_view_service_.RebuildSettingsRows(AllSettingInfos(plugin_runtime_.Host(), available_colorscheme_names_),
                                                 context_.user_settings,
                                                 context_.current_project_state.settings,
                                                 BuildPluginToggleRows(plugin_runtime_.Host()));
-  settings_overlay_service_.RebuildHelpRows(BuildHelpRows(startup_options_, ResolvedKeybindings()));
+  settings_view_service_.RebuildHelpRows(BuildHelpRows(startup_options_, ResolvedKeybindings()));
 }
 
 void WorkspaceShell::TogglePluginEnabled(std::string_view plugin_id) {
@@ -519,44 +521,44 @@ const std::vector<std::string>& WorkspaceShell::CachedFontFamilies() {
 }
 
 void WorkspaceShell::BeginSettingValueEdit(std::string_view id) {
-  settings_overlay_service_.SetFocusedPane(SettingsPane::Values);
+  settings_view_service_.SetFocusedPane(SettingsPane::Values);
   const SettingSpec* spec = FindBuiltinSettingSpec(id);
   if (spec != nullptr && spec->suggests_fonts) {
-    settings_overlay_service_.BeginFontValueEdit(std::string(id), CachedFontFamilies());
+    settings_view_service_.BeginFontValueEdit(std::string(id), CachedFontFamilies());
   } else {
-    settings_overlay_service_.BeginValueEdit(std::string(id), GetSettingValue(id).value_or(""));
+    settings_view_service_.BeginValueEdit(std::string(id), GetSettingValue(id).value_or(""));
   }
   InvalidateCursorKindFingerprint();
   RequestPreparedFrame();
 }
 
 void WorkspaceShell::MoveSettingsFontPicker(int delta) {
-  if (!settings_overlay_service_.EditingFonts()) {
+  if (!settings_view_service_.EditingFonts()) {
     return;
   }
-  settings_overlay_service_.MovePickerHighlight(delta);
+  settings_view_service_.MovePickerHighlight(delta);
   InvalidateCursorKindFingerprint();
   RequestPreparedFrame();
 }
 
 void WorkspaceShell::ApplySettingsFontPickerIndex(int dropdown_index) {
-  if (!settings_overlay_service_.EditingFonts()) {
+  if (!settings_view_service_.EditingFonts()) {
     return;
   }
-  const std::string id = settings_overlay_service_.EditingRowId();
-  if (dropdown_index == settings_overlay_service_.PickerChooseFileIndex()) {
-    settings_overlay_service_.CancelValueEdit();
+  const std::string id = settings_view_service_.EditingRowId();
+  if (dropdown_index == settings_view_service_.PickerChooseFileIndex()) {
+    settings_view_service_.CancelValueEdit();
     OpenNativeFontFilePicker(id);
     InvalidateCursorKindFingerprint();
     RequestPreparedFrame();
     return;
   }
-  const auto& filtered = settings_overlay_service_.FilteredFontFamilies();
+  const auto& filtered = settings_view_service_.FilteredFontFamilies();
   if (dropdown_index < 0 || dropdown_index >= static_cast<int>(filtered.size())) {
     return;
   }
   const std::string value(filtered[dropdown_index]);
-  settings_overlay_service_.CancelValueEdit();
+  settings_view_service_.CancelValueEdit();
   WriteSettingRespectingScope(id, value);
   RefreshSettingsOverlayCatalog();
   InvalidateCursorKindFingerprint();
@@ -564,18 +566,18 @@ void WorkspaceShell::ApplySettingsFontPickerIndex(int dropdown_index) {
 }
 
 void WorkspaceShell::CommitSettingValueEdit() {
-  if (!settings_overlay_service_.EditingValue()) {
+  if (!settings_view_service_.EditingValue()) {
     return;
   }
-  const std::string id = settings_overlay_service_.EditingRowId();
-  if (settings_overlay_service_.EditingFonts()) {
-    const int highlight = settings_overlay_service_.PickerHighlight();
+  const std::string id = settings_view_service_.EditingRowId();
+  if (settings_view_service_.EditingFonts()) {
+    const int highlight = settings_view_service_.PickerHighlight();
     if (highlight >= 0) {
       ApplySettingsFontPickerIndex(highlight);
       return;
     }
-    const std::string typed = settings_overlay_service_.ValueEditText();
-    settings_overlay_service_.CancelValueEdit();
+    const std::string typed = settings_view_service_.ValueEditText();
+    settings_view_service_.CancelValueEdit();
     if (!typed.empty()) {
       WriteSettingRespectingScope(id, typed);
     }
@@ -584,8 +586,8 @@ void WorkspaceShell::CommitSettingValueEdit() {
     RequestPreparedFrame();
     return;
   }
-  const std::string value = settings_overlay_service_.ValueEditText();
-  settings_overlay_service_.CancelValueEdit();
+  const std::string value = settings_view_service_.ValueEditText();
+  settings_view_service_.CancelValueEdit();
   WriteSettingRespectingScope(id, value);
   RefreshSettingsOverlayCatalog();
   InvalidateCursorKindFingerprint();
@@ -593,10 +595,10 @@ void WorkspaceShell::CommitSettingValueEdit() {
 }
 
 void WorkspaceShell::CancelSettingValueEdit() {
-  if (!settings_overlay_service_.EditingValue()) {
+  if (!settings_view_service_.EditingValue()) {
     return;
   }
-  settings_overlay_service_.CancelValueEdit();
+  settings_view_service_.CancelValueEdit();
   InvalidateCursorKindFingerprint();
   RequestPreparedFrame();
 }
@@ -646,9 +648,9 @@ void WorkspaceShell::ScrollSettingsOverlayRows(int delta) {
     return;
   }
   const SettingsOverlayViewModel vm = RenderViewModelBuilder(context_).BuildSettingsOverlay(
-      *layout_state, settings_overlay_service_, text_renderer_);
-  settings_overlay_service_.SetScrollRow(
-      std::clamp(settings_overlay_service_.ScrollRow() + delta, 0, vm.max_scroll));
+      *layout_state, settings_view_service_, text_renderer_);
+  settings_view_service_.SetScrollRow(
+      std::clamp(settings_view_service_.ScrollRow() + delta, 0, vm.max_scroll));
 }
 
 void WorkspaceShell::EnsureSettingsSelectionVisible() {
@@ -658,23 +660,23 @@ void WorkspaceShell::EnsureSettingsSelectionVisible() {
   }
   {
     const SettingsOverlayViewModel vm = RenderViewModelBuilder(context_).BuildSettingsOverlay(
-        *layout_state, settings_overlay_service_, text_renderer_);
-    const int selected_category = settings_overlay_service_.SelectedCategory();
+        *layout_state, settings_view_service_, text_renderer_);
+    const int selected_category = settings_view_service_.SelectedCategory();
     int category_scroll = vm.category_scroll_row;
     if (selected_category < category_scroll) {
       category_scroll = selected_category;
     } else if (selected_category >= category_scroll + vm.category_visible_rows) {
       category_scroll = selected_category - vm.category_visible_rows + 1;
     }
-    settings_overlay_service_.SetCategoryScrollRow(
+    settings_view_service_.SetCategoryScrollRow(
         std::clamp(category_scroll, 0, vm.category_max_scroll));
   }
-  const int selected = settings_overlay_service_.SelectedRow();
-  if (selected < settings_overlay_service_.ScrollRow()) {
-    settings_overlay_service_.SetScrollRow(selected);
+  const int selected = settings_view_service_.SelectedRow();
+  if (selected < settings_view_service_.ScrollRow()) {
+    settings_view_service_.SetScrollRow(selected);
   }
   const SettingsOverlayViewModel vm = RenderViewModelBuilder(context_).BuildSettingsOverlay(
-      *layout_state, settings_overlay_service_, text_renderer_);
+      *layout_state, settings_view_service_, text_renderer_);
   std::size_t selected_index = vm.rows.size();
   for (std::size_t i = 0; i < vm.rows.size(); ++i) {
     if (vm.rows[i].row_in_category == selected) {
@@ -696,25 +698,30 @@ void WorkspaceShell::EnsureSettingsSelectionVisible() {
     target_scroll = i;
   }
   const int scroll = std::clamp(std::max(vm.scroll_row, target_scroll), 0, vm.max_scroll);
-  settings_overlay_service_.SetScrollRow(scroll);
+  settings_view_service_.SetScrollRow(scroll);
 }
 
-void WorkspaceShell::OpenSettingsOverlay() {
-  settings_overlay_service_.OpenSettings();
+void WorkspaceShell::OpenSettingsTab() {
+  if (!FindSettingsTab(context_.current_project_state).has_value()) {
+    settings_view_service_.OpenSettings();
+  }
+  if (!MakeEditorTabService().OpenOrFocusSettings()) {
+    return;
+  }
   RefreshSettingsOverlayCatalog();
   InvalidateCursorKindFingerprint();
   RequestPreparedFrame();
 }
 
 void WorkspaceShell::OpenHelpAboutOverlay() {
-  settings_overlay_service_.OpenHelpAbout();
+  settings_view_service_.OpenHelpAbout();
   RefreshSettingsOverlayCatalog();
   InvalidateCursorKindFingerprint();
   RequestPreparedFrame();
 }
 
-void WorkspaceShell::CloseSettingsOverlay() {
-  settings_overlay_service_.Close();
+void WorkspaceShell::CloseHelpOverlay() {
+  settings_view_service_.CloseHelp();
   if (context_.interaction_state.drag_target == DragTarget::SettingsScrollbar ||
       context_.interaction_state.drag_target == DragTarget::SettingsCategoryScrollbar ||
       context_.interaction_state.drag_target == DragTarget::SettingsPickerScrollbar) {
@@ -726,19 +733,29 @@ void WorkspaceShell::CloseSettingsOverlay() {
 
 bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
                                                      const WorkspaceLayout& layout) {
-  if (!settings_overlay_service_.Visible()) {
+  const bool help = settings_view_service_.HelpVisible();
+  const std::optional<std::size_t> tab_group =
+      help || context_.current_project_state.overlay.visible ? std::nullopt
+                                                             : GroupShowingSettings(context_.current_project_state);
+  if (!help && !tab_group.has_value()) {
     return false;
   }
 
   const SettingsOverlayViewModel vm =
-      RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_overlay_service_,
+      RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_,
                                                             text_renderer_);
   const float mx = event.button.x;
   const float my = event.button.y;
 
   if (!SettingsOverlayContains(vm, mx, my)) {
-    CloseSettingsOverlay();
+    if (!help) {
+      return false;
+    }
+    CloseHelpOverlay();
     return true;
+  }
+  if (tab_group.has_value()) {
+    (void)MakeEditorTabService().FocusEditorGroupAt(*tab_group);
   }
 
   const bool left = event.button.button == SDL_BUTTON_LEFT;
@@ -761,7 +778,7 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
         Contains(vm.value_picker.scrollbar->track, mx, my)) {
       begin_scrollbar_drag(*vm.value_picker.scrollbar, DragTarget::SettingsPickerScrollbar,
                            vm.value_picker.max_scroll,
-                           [this](int row) { settings_overlay_service_.SetPickerScroll(row); });
+                           [this](int row) { settings_view_service_.SetPickerScroll(row); });
       return true;
     }
     for (const SettingsPickerItemViewModel& item : vm.value_picker.items) {
@@ -777,7 +794,7 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
 
   if (left && vm.scrollbar.has_value() && Contains(vm.scrollbar->track, mx, my)) {
     begin_scrollbar_drag(*vm.scrollbar, DragTarget::SettingsScrollbar, vm.max_scroll,
-                         [this](int row) { settings_overlay_service_.SetScrollRow(row); });
+                         [this](int row) { settings_view_service_.SetScrollRow(row); });
     return true;
   }
 
@@ -785,7 +802,7 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
     return true;
   }
 
-  if (settings_overlay_service_.EditingValue()) {
+  if (settings_view_service_.EditingValue()) {
     bool click_in_editor = false;
     for (const SettingsRowViewModel& row : vm.rows) {
       if (row.control.editing && Contains(row.control.value_rect, mx, my)) {
@@ -794,12 +811,12 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
       }
     }
     if (!click_in_editor) {
-      settings_overlay_service_.CancelValueEdit();
+      settings_view_service_.CancelValueEdit();
     }
   }
 
   if (Contains(vm.filter_rect, mx, my)) {
-    settings_overlay_service_.SetFocusedPane(SettingsPane::Filter);
+    settings_view_service_.SetFocusedPane(SettingsPane::Filter);
     InvalidateCursorKindFingerprint();
     RequestPreparedFrame();
     return true;
@@ -809,15 +826,15 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
       Contains(vm.category_scrollbar->track, mx, my)) {
     begin_scrollbar_drag(
         *vm.category_scrollbar, DragTarget::SettingsCategoryScrollbar, vm.category_max_scroll,
-        [this](int row) { settings_overlay_service_.SetCategoryScrollRow(row); });
+        [this](int row) { settings_view_service_.SetCategoryScrollRow(row); });
     return true;
   }
 
   for (std::size_t i = 0; i < vm.categories.size(); ++i) {
     if (SettingsRowShownIn(vm.left_pane_rect, vm.categories[i].rect) &&
         Contains(vm.categories[i].rect, mx, my)) {
-      settings_overlay_service_.SetFocusedPane(SettingsPane::Categories);
-      settings_overlay_service_.SetSelectedCategory(static_cast<int>(i));
+      settings_view_service_.SetFocusedPane(SettingsPane::Categories);
+      settings_view_service_.SetSelectedCategory(static_cast<int>(i));
       RefreshSettingsOverlayCatalog();
       RequestPreparedFrame();
       return true;
@@ -829,8 +846,8 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
         !Contains(SettingsRowVisibleRect(vm.right_pane_rect, row.row_rect), mx, my)) {
       continue;
     }
-    settings_overlay_service_.SetFocusedPane(SettingsPane::Values);
-    settings_overlay_service_.SetSelectedRow(row.row_in_category);
+    settings_view_service_.SetFocusedPane(SettingsPane::Values);
+    settings_view_service_.SetSelectedRow(row.row_in_category);
 
     if (row.scope_rect.w > 0.0f && Contains(row.scope_rect, mx, my)) {
       ToggleSettingScope(row.id);

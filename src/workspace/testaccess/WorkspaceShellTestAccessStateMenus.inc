@@ -789,8 +789,9 @@
   static bool SoftWrapEnabled(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.editor_preferences.soft_wrap;
   }
-  static bool SettingsOverlayVisible(const WorkspaceShell& shell) {
-    return shell.settings_overlay_service_.Visible();
+  static bool SettingsViewShown(const WorkspaceShell& shell) {
+    return shell.settings_view_service_.HelpVisible() ||
+           GroupShowingSettings(shell.context_.current_project_state).has_value();
   }
   static bool SetSettingValue(WorkspaceShell& shell, std::string_view id, std::string value) {
     return shell.SetSettingValue(id, std::move(value));
@@ -830,12 +831,12 @@
     }
     return it->second;
   }
-  static void OpenSettingsOverlay(WorkspaceShell& shell) { shell.OpenSettingsOverlay(); }
+  static void OpenSettingsTab(WorkspaceShell& shell) { shell.OpenSettingsTab(); }
   static void BeginSettingValueEdit(WorkspaceShell& shell, std::string_view id) {
     shell.BeginSettingValueEdit(id);
   }
   static bool SettingsEditingFonts(const WorkspaceShell& shell) {
-    return shell.settings_overlay_service_.EditingFonts();
+    return shell.settings_view_service_.EditingFonts();
   }
   static SettingsOverlayViewModel BuildSettingsOverlayViewModel(WorkspaceShell& shell) {
     const auto layout = shell.CurrentWorkspaceLayout();
@@ -843,7 +844,7 @@
       return {};
     }
     return RenderViewModelBuilder(shell.context_)
-        .BuildSettingsOverlay(*layout, shell.settings_overlay_service_, shell.text_renderer_);
+        .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_);
   }
   static const editor::SingleLineEditor& PromptSurfaceInputEditor(const WorkspaceShell& shell) {
     return shell.context_.prompts.surface.input;
@@ -853,11 +854,13 @@
   }
   static void OpenHelpAboutOverlay(WorkspaceShell& shell) { shell.OpenHelpAboutOverlay(); }
   static std::vector<HelpAboutRow> HelpAboutRows(const WorkspaceShell& shell) {
-    return shell.settings_overlay_service_.HelpRows();
+    return shell.settings_view_service_.HelpRows();
   }
-  static SDL_FRect SettingsOverlayRect(WorkspaceShell& shell) {
+  static SDL_FRect SettingsViewRect(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
-    return ComputeSettingsOverlaySurfaceRect(layout.overlay_anchor, layout.full);
+    return RenderViewModelBuilder(shell.context_)
+        .BuildSettingsOverlay(layout, shell.settings_view_service_, shell.text_renderer_)
+        .rect;
   }
   static SDL_FRect ActiveOverlayRect(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
@@ -894,19 +897,22 @@
     return shell.ComputeOverlayRect(layout.overlay_anchor);
   }
   static int SettingsOverlayScrollRow(const WorkspaceShell& shell) {
-    return shell.settings_overlay_service_.ScrollRow();
+    return shell.settings_view_service_.ScrollRow();
+  }
+  static int SettingsSelectedCategory(const WorkspaceShell& shell) {
+    return shell.settings_view_service_.SelectedCategory();
   }
   static void SetSettingsOverlayCategory(WorkspaceShell& shell, int category) {
-    shell.settings_overlay_service_.SetSelectedCategory(category);
+    shell.settings_view_service_.SetSelectedCategory(category);
   }
   static void SetSettingsOverlaySelectedRow(WorkspaceShell& shell, int row) {
-    shell.settings_overlay_service_.SetSelectedRow(row);
+    shell.settings_view_service_.SetSelectedRow(row);
   }
   static void SetSettingsOverlayScrollRow(WorkspaceShell& shell, int row) {
-    shell.settings_overlay_service_.SetScrollRow(row);
+    shell.settings_view_service_.SetScrollRow(row);
   }
   static std::size_t SettingsOverlayRowCountInSelectedCategory(const WorkspaceShell& shell) {
-    return shell.settings_overlay_service_.RowCountInSelectedCategory();
+    return shell.settings_view_service_.RowCountInSelectedCategory();
   }
   static int SettingsOverlayMaxScroll(WorkspaceShell& shell) {
     const auto layout = shell.CurrentWorkspaceLayout();
@@ -914,7 +920,7 @@
       return 0;
     }
     return RenderViewModelBuilder(shell.context_)
-        .BuildSettingsOverlay(*layout, shell.settings_overlay_service_, shell.text_renderer_)
+        .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_)
         .max_scroll;
   }
   static std::optional<ScrollbarGeometry> SettingsOverlayScrollbar(WorkspaceShell& shell) {
@@ -923,7 +929,7 @@
       return std::nullopt;
     }
     return RenderViewModelBuilder(shell.context_)
-        .BuildSettingsOverlay(*layout, shell.settings_overlay_service_, shell.text_renderer_)
+        .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_)
         .scrollbar;
   }
   static void EnsureSettingsSelectionVisible(WorkspaceShell& shell) {
@@ -936,8 +942,8 @@
     }
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(shell.context_)
-            .BuildSettingsOverlay(*layout, shell.settings_overlay_service_, shell.text_renderer_);
-    const int selected = shell.settings_overlay_service_.SelectedRow();
+            .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_);
+    const int selected = shell.settings_view_service_.SelectedRow();
     const float pane_bottom = vm.right_pane_rect.y + vm.right_pane_rect.h;
     for (const SettingsRowViewModel& row : vm.rows) {
       if (row.row_in_category == selected) {
@@ -947,29 +953,29 @@
     }
     return false;
   }
-  static SDL_FRect SettingsOverlayVisibleRowRect(WorkspaceShell& shell, std::size_t index) {
+  static SDL_FRect SettingsViewShownRowRect(WorkspaceShell& shell, std::size_t index) {
     const auto layout = shell.CurrentWorkspaceLayout();
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(shell.context_)
-            .BuildSettingsOverlay(*layout, shell.settings_overlay_service_, shell.text_renderer_);
+            .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_);
     return index < vm.rows.size() ? vm.rows[index].row_rect : SDL_FRect{};
   }
   static std::pair<SDL_FRect, float> SettingsOverlayFilterRectAndTextWidth(WorkspaceShell& shell) {
     const auto layout = shell.CurrentWorkspaceLayout();
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(shell.context_)
-            .BuildSettingsOverlay(*layout, shell.settings_overlay_service_, shell.text_renderer_);
+            .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_);
     return {vm.filter_rect, shell.text_renderer_.MeasureWidth(vm.query_display())};
   }
   static int SettingsOverlaySelectedRowIndex(const WorkspaceShell& shell) {
-    return shell.settings_overlay_service_.SelectedRow();
+    return shell.settings_view_service_.SelectedRow();
   }
   static void BeginSettingsFontValueEdit(WorkspaceShell& shell, std::string row_id,
                                          std::vector<std::string> families) {
-    shell.settings_overlay_service_.BeginFontValueEdit(std::move(row_id), std::move(families));
+    shell.settings_view_service_.BeginFontValueEdit(std::move(row_id), std::move(families));
   }
   static int SettingsOverlayPickerScroll(const WorkspaceShell& shell) {
-    return shell.settings_overlay_service_.PickerScroll();
+    return shell.settings_view_service_.PickerScroll();
   }
   static std::optional<ScrollbarGeometry> SettingsOverlayPickerScrollbar(WorkspaceShell& shell) {
     const auto layout = shell.CurrentWorkspaceLayout();
@@ -977,11 +983,11 @@
       return std::nullopt;
     }
     return RenderViewModelBuilder(shell.context_)
-        .BuildSettingsOverlay(*layout, shell.settings_overlay_service_, shell.text_renderer_)
+        .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_)
         .value_picker.scrollbar;
   }
   static void SetSettingsOverlayQueryAndRefresh(WorkspaceShell& shell, std::string query) {
-    shell.settings_overlay_service_.SetQuery(std::move(query));
+    shell.settings_view_service_.SetQuery(std::move(query));
     shell.RefreshSettingsOverlayCatalog();
   }
   static void SetTransientDragTargetSidebarDivider(WorkspaceShell& shell) {

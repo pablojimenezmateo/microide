@@ -346,18 +346,18 @@ TextInputCoordinator& WorkspaceShell::MakeTextInputCoordinator() {
               },
           .settings_query_editor =
               [this]() -> editor::SingleLineEditor* {
-                return &settings_overlay_service_.QueryEditor();
+                return &settings_view_service_.QueryEditor();
               },
           .settings_value_editor =
               [this]() -> editor::SingleLineEditor* {
-                return &settings_overlay_service_.ValueEditor();
+                return &settings_view_service_.ValueEditor();
               },
           .terminal_find_query_editor =
               [this]() -> editor::SingleLineEditor* { return &terminal_find_service_.query(); },
           .refresh_terminal_find = [this]() { terminal_find_service_.Refresh(ActiveTerminalPane()); },
           .refresh_settings_overlay =
               [this]() {
-                settings_overlay_service_.SyncQueryFromEditor();
+                settings_view_service_.SyncQueryFromEditor();
                 RefreshSettingsOverlayCatalog();
                 RequestPreparedFrame();
               },

@@ -45,7 +45,7 @@ using microide::workspace::ComputeMergeResultActionButtonRects;
 using microide::workspace::ComputeMergeResultViewportRect;
 using microide::workspace::ComputeMergeSourceActionButtonRect;
 using microide::workspace::FindMergeTrackedConflictAtSourceLine;
-using microide::workspace::ComputeSettingsOverlaySurfaceRect;
+using microide::workspace::ComputeHelpAboutSurfaceRect;
 using microide::workspace::ComputePromptSurfaceButtonRects;
 using microide::workspace::ComputePromptSurfaceInputRect;
 using microide::workspace::ComputePromptSurfaceRect;
@@ -1551,13 +1551,13 @@ void TestWorkspaceSharedMergeSourceButtonUsesSourceScroll() {
 void TestWorkspaceSharedOverlayRectHelpers() {
   const SDL_FRect window = MakeRect(0.0f, 0.0f, 640.0f, 480.0f);
   const SDL_FRect narrow_editor = MakeRect(289.0f, 58.0f, 351.0f, 240.0f);
-  const SDL_FRect settings = ComputeSettingsOverlaySurfaceRect(narrow_editor, window);
+  const SDL_FRect settings = ComputeHelpAboutSurfaceRect(narrow_editor, window);
   Expect(settings.x >= window.x && settings.x + settings.w <= window.x + window.w,
          "the Settings card stays inside a narrow window (" + std::to_string(settings.x) + " + " +
              std::to_string(settings.w) + ")");
   Expect(settings.y >= window.y && settings.y + settings.h <= window.y + window.h,
          "and inside its height");
-  const SDL_FRect tiny = ComputeSettingsOverlaySurfaceRect(narrow_editor, MakeRect(0.0f, 0.0f, 360.0f, 200.0f));
+  const SDL_FRect tiny = ComputeHelpAboutSurfaceRect(narrow_editor, MakeRect(0.0f, 0.0f, 360.0f, 200.0f));
   Expect(tiny.w <= 360.0f && tiny.x >= 0.0f && tiny.x + tiny.w <= 360.0f,
          "a window narrower than the card's minimum shrinks the card to the window");
 }

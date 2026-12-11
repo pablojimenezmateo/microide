@@ -136,6 +136,33 @@ void TestWorkspaceShellTerminalLayoutRevivesAcrossSessions() {
          "terminal.restore_sessions off opens the default terminal only");
 }
 
+void TestWorkspaceShellTheSettingsTabComesBackWithTheSession() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "main.c", "int main;\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  std::filesystem::create_directories(home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+
+  {
+    WorkspaceShell shell;
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, true, false), "the project opens");
+    WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "main.c");
+    WorkspaceShellTestAccess::OpenSettingsTab(shell);
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+  }
+
+  WorkspaceShell restored;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(restored, root, true, false), "the project reopens");
+  const auto& group = WorkspaceShellTestAccess::CurrentProjectState(restored).focused_group();
+  Expect(group.open_tabs.size() == 2 && group.open_tabs[0].path == root / "main.c",
+         "the file's tab comes back first");
+  Expect(group.open_tabs[1].kind == workspace::TabEntry::Kind::Settings && group.active_tab_index == 1,
+         "and the Settings tab after it, still the active one");
+  Expect(WorkspaceShellTestAccess::SettingsViewShown(restored), "showing the settings view");
+}
+
 void TestWorkspaceShellProjectsQueryCountsEveryProjectsTerminalPanes() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path alpha = temp_dir.path() / "alpha";
@@ -4624,6 +4651,8 @@ void TestWorkspaceShellMoveTabToGroupHydratesSourceGroupNeighbor() {
 }
 
 void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/TheSettingsTabComesBackWithTheSession",
+          TestWorkspaceShellTheSettingsTabComesBackWithTheSession);
   AddTest(tests, "WorkspaceShell/MoveTabToGroupHydratesSourceGroupNeighbor",
           TestWorkspaceShellMoveTabToGroupHydratesSourceGroupNeighbor);
   AddTest(tests, "WorkspaceShell/ClosePromotesDeferredTabWithRestoredViewState",

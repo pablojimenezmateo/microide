@@ -35,7 +35,7 @@ vocabulary, not a parallel control path.
 
 - `set-setting <id> <value>` is a normal command (palette / socket / spec): it
   routes through the `SetSettingValue` chokepoint and **persists** like the
-  Settings overlay. Unknown id / invalid value rejects with `ok:false`.
+  Settings tab. Unknown id / invalid value rejects with `ok:false`.
   **Use `--set` instead for measurement work.** A persisted setting outlives the
   run that set it and quietly changes every launch after it — an A/B that left
   `project.files_exclude` set cost the next plain launch profile a whole extra
@@ -274,8 +274,10 @@ binding runs, as the `ui` action receipt names it), `chord` spelled as the menus
 overlay:{visible,mode}, menu:{open,menu,activeItem,submenu,contextMenu,overflow,rowsRun,lastRun},
 panel:{visible,content,maximized}, surfaces:{menuBar,projectTabStrip,tabStrip,
 breadcrumb,editorSurface,sidebarRail,sidebar,rightPane,bottomPanel,statusBar}, elements:[...]}`.
-`modal` names the surface that owns the keyboard and pointer (`settings`, `help`,
-`prompt`, `unsaved-prompt`) or is null. `textInput` names where typed text goes, and
+`modal` names the surface that owns the keyboard and pointer (`help`, `prompt`,
+`unsaved-prompt`) or is null. Settings is an editor tab, not a modal: it is
+`tab:<group>/Settings`, the `editor` and `tabs` queries give it kind `settings`, and
+its controls are listed only while it is the active tab of its group. `textInput` names where typed text goes, and
 `composing` says whether an input method's composition is in flight there. `agents` lists
 every terminal pane, in every project tab, that holds OSC 7501 program status records:
 `{serial, project, terminal, pane, remote, needsYou, records:[{id, state, seen, needsYou}]}`
