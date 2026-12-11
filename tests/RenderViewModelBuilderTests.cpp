@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include "workspace/WindowTitleText.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
 #include "workspace/SettingFlags.h"
 
@@ -11,7 +12,9 @@
 #include "editor/WelcomeView.h"
 
 #include <algorithm>
+#include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
+#include "render/Theme.h"
 #include "render/TextRenderer.h"
 #include "TestSupportSdl.h"
 #include "support/SoftwareCanvas.h"
@@ -2064,6 +2067,85 @@ void TestAGitPanelLaysOutNothingBelowItsSidebar() {
   }
 }
 
+void TestTheBranchChipDrawsItsCountsBesideArrowGlyphs() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(800, 400);
+  const render::Theme theme = render::MakeDefaultTheme();
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer());
+  const SDL_FRect sidebar{0.0f, 60.0f, 320.0f, 300.0f};
+  struct Painted {
+    SDL_FRect chip{};
+    std::vector<std::string> texts;
+    int arrow_strokes = 0;
+    bool typed_arrow = false;
+  };
+  const auto paint = [&](int behind, int ahead) {
+    auto presentation = std::make_shared<workspace::GitSidebarPresentation>();
+    presentation->view_model.branch_button_label = "main";
+    presentation->view_model.branch_behind = behind;
+    presentation->view_model.branch_ahead = ahead;
+    workspace::PreparedFrameState frame;
+    workspace::GitPanelInputs inputs;
+    inputs.renderer = canvas.renderer();
+    inputs.visible = true;
+    inputs.repository = true;
+    inputs.sidebar = sidebar;
+    inputs.presentation = presentation;
+    inputs.theme = &theme;
+    inputs.text_renderer = &text;
+    inputs.pointer_over = [](const SDL_FRect&) { return false; };
+    inputs.damage = [](const SDL_FRect&) {};
+    workspace::PrepareGitPanelFrame(frame, inputs);
+    Painted painted;
+    painted.chip = frame.git_panel.branch_chip.rect;
+    std::vector<render::RecordedDraw> draws;
+    {
+      const render::DrawRecorder recorder(draws, true);
+      workspace::PaintGitPanel(canvas.renderer(), frame, theme, text);
+    }
+    const SDL_FRect& chip = painted.chip;
+    for (const render::RecordedDraw& draw : draws) {
+      const bool inside = draw.extent.x >= chip.x && draw.extent.x + draw.extent.w <= chip.x + chip.w &&
+                          draw.extent.y >= chip.y && draw.extent.y + draw.extent.h <= chip.y + chip.h;
+      if (!inside) {
+        continue;
+      }
+      const bool is_rect = draw.what.starts_with("fill at ") || draw.what.starts_with("outline at ");
+      if (is_rect) {
+        painted.arrow_strokes += draw.what.starts_with("outline at ") && draw.extent.w == 4.0f &&
+                                 draw.extent.h == 5.0f;
+        continue;
+      }
+      painted.typed_arrow = painted.typed_arrow || draw.what.find("↑") != std::string::npos ||
+                            draw.what.find("↓") != std::string::npos;
+      painted.texts.push_back(draw.what.substr(0, draw.what.find(" at ")));
+    }
+    return painted;
+  };
+  const auto has = [](const Painted& painted, std::string_view text) {
+    return std::find(painted.texts.begin(), painted.texts.end(), text) != painted.texts.end();
+  };
+
+  const Painted diverged = paint(2, 3);
+  Expect(diverged.chip.w > 0.0f, "a repository's Changes header lays out the branch chip");
+  Expect(has(diverged, "main") && has(diverged, "2") && has(diverged, "3"),
+         "the chip draws the branch name and each count as its own text");
+  Expect(diverged.arrow_strokes == 4, "each count has an arrow glyph of two strokes beside it, drew " +
+                                          std::to_string(diverged.arrow_strokes) + " strokes");
+  Expect(!diverged.typed_arrow, "no arrow character is drawn as text");
+
+  const Painted level = paint(0, 0);
+  Expect(has(level, "main") && level.texts.size() == 1 && level.arrow_strokes == 0,
+         "a branch level with its upstream shows its name alone");
+
+  const Painted ahead_only = paint(0, 12);
+  Expect(has(ahead_only, "12") && ahead_only.arrow_strokes == 2, "a branch only ahead shows one count and one arrow");
+}
+
 void TestASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 120);
@@ -2204,6 +2286,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RenderViewModelBuilder/ASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole",
           TestASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole);
   AddTest(tests, "RenderViewModelBuilder/AGitPanelLaysOutNothingBelowItsSidebar", TestAGitPanelLaysOutNothingBelowItsSidebar);
+  AddTest(tests, "RenderViewModelBuilder/TheBranchChipDrawsItsCountsBesideArrowGlyphs",
+          TestTheBranchChipDrawsItsCountsBesideArrowGlyphs);
   AddTest(tests, "RenderViewModelBuilder/WindowTitleIsValidUtf8ForAnyFileName",
           TestWindowTitleIsValidUtf8ForAnyFileName);
   AddTest(tests, "RenderViewModelBuilder/AQuickPicksEmptyStateNamesWhatItLists",

@@ -38,10 +38,10 @@ std::vector<QuickPickItem> BuildWorktreePickItems(std::span<const project::GitWo
         AppendHintSegment(item.secondary_label, std::to_string(worktree.state->changed) + " changed");
       }
       if (worktree.state->ahead > 0) {
-        AppendHintSegment(item.secondary_label, std::to_string(worktree.state->ahead) + "\xe2\x86\x91");
+        AppendHintSegment(item.secondary_label, std::to_string(worktree.state->ahead) + " ahead");
       }
       if (worktree.state->behind > 0) {
-        AppendHintSegment(item.secondary_label, std::to_string(worktree.state->behind) + "\xe2\x86\x93");
+        AppendHintSegment(item.secondary_label, std::to_string(worktree.state->behind) + " behind");
       }
     }
     AppendHintSegment(item.secondary_label, path.parent_path().string());

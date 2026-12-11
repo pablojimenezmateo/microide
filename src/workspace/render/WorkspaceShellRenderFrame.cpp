@@ -29,6 +29,7 @@
 #include "workspace/SidebarMetrics.h"
 #include "workspace/render/TreeSidebarPaint.h"
 #include "workspace/render/HoverCardLimits.h"
+#include "workspace/WindowTitleText.h"
 #include "workspace/render/TonePaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
@@ -3118,7 +3119,8 @@ void WorkspaceShell::PaintEditorAreaChrome(SDL_Renderer* renderer, const Workspa
                          buttons.buttons[i].destructive ? ButtonTone::Destructive : ButtonTone::Neutral,
                          banner.hovered[i]);
     }
-    draw_banner_button(buttons.dismiss, "x", ButtonTone::Neutral, banner.dismiss_hovered);
+    DrawHoverableCloseGlyph(renderer, buttons.dismiss, banner.dismiss_hovered, theme_.text_secondary,
+                            theme_.text_primary);
   }
 
   if (area.focus_ring) {

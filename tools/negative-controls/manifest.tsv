@@ -23,3 +23,4 @@ editor-row-diagnostics-unkeyed.patch	microide_tests	build/microide/microide_test
 outline-draw-unrecorded.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckDrawPrimitivesConsultTheDrawRecorder
 size-literal-in-render-unit.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckChromeSizeConstantsRatchetDown
 color-literal-in-render-unit.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckChromeColorLiteralsRatchetDown
+typed-mark-in-presentation.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckMarksAreDrawnNotTyped

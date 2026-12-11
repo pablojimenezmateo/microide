@@ -7,6 +7,7 @@
 #include "support/SoftwareCanvas.h"
 
 #include "TerminalSessionTestAccess.h"
+#include "render/DrawRecorder.h"
 #include "render/Theme.h"
 #include "perf/AllocationCounter.h"
 #include "util/PerformanceCounters.h"
@@ -6172,6 +6173,29 @@ void TestWorkspaceShellBannerStripTakesItsToneFromItsKind() {
                std::to_string(tone.background.b));
     Expect(same(canvas.PixelAt(static_cast<int>(strip.x + ui::kGapL - 1.0f), mid_y), tone.background),
            "the tint fills the strip up to the message" + which);
+
+    const SDL_FRect dismiss = microide::workspace::ComputeEditorBannerButtonRects(
+                                  strip, microide::workspace::EditorBannerButtonsFor(entry.kind))
+                                  .dismiss;
+    std::vector<microide::render::RecordedDraw> draws;
+    {
+      const microide::render::DrawRecorder recorder(draws, true);
+      WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+    }
+    int strokes = 0;
+    bool typed = false;
+    for (const microide::render::RecordedDraw& draw : draws) {
+      const bool inside = draw.extent.x >= dismiss.x && draw.extent.x + draw.extent.w <= dismiss.x + dismiss.w &&
+                          draw.extent.y >= dismiss.y && draw.extent.y + draw.extent.h <= dismiss.y + dismiss.h;
+      if (!inside) {
+        continue;
+      }
+      strokes += draw.what.starts_with("outline at ") && draw.extent.w == 7.0f && draw.extent.h == 7.0f;
+      typed = typed || draw.what.starts_with("x at ");
+    }
+    Expect(dismiss.w > 0.0f && strokes == 2 && !typed,
+           "the dismiss control is the close glyph's two strokes, not the letter x" + which + ": " +
+               std::to_string(strokes) + " strokes");
   }
 }
 

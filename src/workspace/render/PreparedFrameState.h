@@ -100,7 +100,13 @@ struct GitPanelButtonPaint {
   GitPanelTone tone = GitPanelTone::Neutral;
   bool enabled = true;
   bool hovered = false;
-  bool ellipsize = false;
+};
+struct GitBranchChipPaint {
+  SDL_FRect rect{};
+  std::string_view label;
+  int behind = 0;
+  int ahead = 0;
+  bool hovered = false;
 };
 struct GitPanelTextPaint {
   SDL_FRect rect{};
@@ -789,6 +795,7 @@ struct PreparedFrameState {
   struct GitPanelPaint {
     bool visible = false;
     std::shared_ptr<const GitSidebarPresentation> presentation;
+    GitBranchChipPaint branch_chip;
     std::vector<GitPanelButtonPaint> buttons;
     std::vector<GitPanelTextPaint> lines;
     GitPanelFieldPaint subject;
@@ -1013,15 +1020,19 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelScrollbarPaint
   return PaintFingerprint().Add(track).Add(thumb).Add(active).Add(style).value();
 }
 
+inline std::uint64_t FingerprintOf(const GitBranchChipPaint& chip, std::uint64_t style) {
+  const auto& [rect, label, behind, ahead, hovered] = chip;
+  return PaintFingerprint().Add(rect).Add(label).Add(behind).Add(ahead).Add(hovered).Add(style).value();
+}
+
 inline std::uint64_t FingerprintOf(const GitPanelButtonPaint& button, std::uint64_t style) {
-  const auto& [rect, label, tone, enabled, hovered, ellipsize] = button;
+  const auto& [rect, label, tone, enabled, hovered] = button;
   return PaintFingerprint()
       .Add(rect)
       .Add(label)
       .Add(tone)
       .Add(enabled)
       .Add(hovered)
-      .Add(ellipsize)
       .Add(style)
       .value();
 }

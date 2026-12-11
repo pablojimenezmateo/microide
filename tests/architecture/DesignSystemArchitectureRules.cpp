@@ -125,6 +125,158 @@ RuleResult CheckChromeColorLiteralsRatchetDown(const std::filesystem::path& repo
 
 namespace {
 
+constexpr std::string_view kWindowTitleUnit = "src/workspace/WindowTitleText.h";
+
+struct Mark {
+  std::string_view utf8;
+  std::string_view name;
+};
+
+constexpr std::array<Mark, 18> kTypedMarks = {{
+    {"\u25c6", "U+25C6 black diamond"},
+    {"\u25d0", "U+25D0 half circle"},
+    {"\u25cf", "U+25CF black circle"},
+    {"\u25cb", "U+25CB white circle"},
+    {"\u25cc", "U+25CC dotted circle"},
+    {"\u2713", "U+2713 check mark"},
+    {"\u2715", "U+2715 multiplication x"},
+    {"\u00d7", "U+00D7 multiplication sign"},
+    {"\u25a0", "U+25A0 black square"},
+    {"\u25b8", "U+25B8 right triangle"},
+    {"\u25be", "U+25BE down triangle"},
+    {"\u2304", "U+2304 down arrowhead"},
+    {"\u2303", "U+2303 up arrowhead"},
+    {"\u2039", "U+2039 single left angle quote"},
+    {"\u2191", "U+2191 up arrow"},
+    {"\u2193", "U+2193 down arrow"},
+    {"\u22ef", "U+22EF midline ellipsis"},
+    {"\u21c5", "U+21C5 up down arrows"},
+}};
+
+int HexValue(char c) {
+  if (c >= '0' && c <= '9') {
+    return c - '0';
+  }
+  if (c >= 'a' && c <= 'f') {
+    return c - 'a' + 10;
+  }
+  if (c >= 'A' && c <= 'F') {
+    return c - 'A' + 10;
+  }
+  return -1;
+}
+
+void AppendUtf8(std::string& out, unsigned long code_point) {
+  if (code_point < 0x80) {
+    out.push_back(static_cast<char>(code_point));
+  } else if (code_point < 0x800) {
+    out.push_back(static_cast<char>(0xC0 | (code_point >> 6)));
+    out.push_back(static_cast<char>(0x80 | (code_point & 0x3F)));
+  } else if (code_point < 0x10000) {
+    out.push_back(static_cast<char>(0xE0 | (code_point >> 12)));
+    out.push_back(static_cast<char>(0x80 | ((code_point >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (code_point & 0x3F)));
+  } else {
+    out.push_back(static_cast<char>(0xF0 | (code_point >> 18)));
+    out.push_back(static_cast<char>(0x80 | ((code_point >> 12) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | ((code_point >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (code_point & 0x3F)));
+  }
+}
+
+std::string BytesOfLiteral(std::string_view literal) {
+  std::string bytes;
+  for (std::size_t i = 0; i < literal.size(); ++i) {
+    if (literal[i] != '\\' || i + 1 >= literal.size()) {
+      bytes.push_back(literal[i]);
+      continue;
+    }
+    const char kind = literal[i + 1];
+    const std::size_t max_digits = kind == 'x' ? 2 : kind == 'u' ? 4 : kind == 'U' ? 8 : 0;
+    unsigned long value = 0;
+    std::size_t digits = 0;
+    while (digits < max_digits && i + 2 + digits < literal.size() && HexValue(literal[i + 2 + digits]) >= 0) {
+      value = value * 16 + static_cast<unsigned long>(HexValue(literal[i + 2 + digits]));
+      ++digits;
+    }
+    if (digits == 0) {
+      bytes.push_back(literal[i]);
+      bytes.push_back(kind);
+      ++i;
+      continue;
+    }
+    if (kind == 'x') {
+      bytes.push_back(static_cast<char>(value));
+    } else {
+      AppendUtf8(bytes, value);
+    }
+    i += 1 + digits;
+  }
+  return bytes;
+}
+
+const Mark* TypedMarkIn(std::string_view literal) {
+  const std::string bytes = BytesOfLiteral(literal);
+  for (const Mark& mark : kTypedMarks) {
+    if (bytes.find(mark.utf8) != std::string::npos) {
+      return &mark;
+    }
+  }
+  return nullptr;
+}
+
+bool IsControlProtocolUnit(const std::filesystem::path& workspace_root, const std::filesystem::path& path) {
+  const std::filesystem::path relative = path.lexically_relative(workspace_root);
+  return !relative.empty() && *relative.begin() == "control";
+}
+
+}
+
+RuleResult CheckMarksAreDrawnNotTyped(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "a mark in workspace chrome is a drawn glyph, never a typed character";
+  result.hard_fail = true;
+  const std::filesystem::path title_unit = repo_root / kWindowTitleUnit;
+  const std::string title_text = ReadRuleTarget(result, title_unit);
+  if (title_text.empty()) {
+    return result;
+  }
+  bool title_holds_a_mark = false;
+  ForEachStringLiteral(title_text, [&](std::string_view literal, std::size_t) {
+    title_holds_a_mark = title_holds_a_mark || TypedMarkIn(literal) != nullptr;
+  });
+  if (!title_holds_a_mark) {
+    result.missing_targets.push_back(Violation{
+        .path = title_unit,
+        .line = 1,
+        .message = "the window title unit types no mark: either the title lost its unsaved dot and this exemption "
+                   "should go, or the rule no longer recognizes a typed mark",
+    });
+    return result;
+  }
+  const std::filesystem::path workspace_root = repo_root / "src/workspace";
+  for (const std::filesystem::path& path : SourceFilesUnder(workspace_root, kChromeSourceExtensions)) {
+    if (path == title_unit || IsControlProtocolUnit(workspace_root, path)) {
+      continue;
+    }
+    const std::string text = ReadText(path);
+    ForEachStringLiteral(text, [&](std::string_view literal, std::size_t literal_start) {
+      if (const Mark* mark = TypedMarkIn(literal)) {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = LineNumberAt(text, literal_start),
+            .message = "this literal types " + std::string(mark->name) +
+                       ": draw the mark with a glyph primitive (render/WorkspaceShellRenderPrimitives.h), or say it "
+                       "in words; running text holds letters, digits and the separators only",
+        });
+      }
+    });
+  }
+  return result;
+}
+
+namespace {
+
 constexpr std::string_view kTokenHeader = kSizeRatchet.home;
 
 void RunSizeRuleFixtures() {
@@ -198,11 +350,49 @@ void RunColorRuleFixtures() {
          "a theme source the pattern matches nothing in must report a missing target, not pass");
 }
 
+void RunMarkRuleFixtures() {
+  TemporaryDirectory fixture;
+  const std::filesystem::path& root = fixture.path();
+  std::filesystem::create_directories(root / "src/workspace/git");
+  std::filesystem::create_directories(root / "src/workspace/control");
+  const std::filesystem::path unit = root / "src/workspace/git/Probe.cpp";
+  WriteFile(unit, "void Label(std::string& label) { label += \"\xe2\x9c\x93 \"; }\n");
+  Expect(!CheckMarksAreDrawnNotTyped(root).missing_targets.empty(),
+         "a tree without the window title unit must report a missing target, not pass");
+
+  WriteFile(root / kWindowTitleUnit, "void Title(std::string& out) { out.append(\"\\u25CF \"); }\n");
+  const RuleResult typed = CheckMarksAreDrawnNotTyped(root);
+  Expect(typed.missing_targets.empty() && typed.violations.size() == 1 && typed.violations[0].path == unit &&
+             typed.violations[0].line == 1,
+         "a typed check mark in a presentation file fails naming the file and line; the title's dot is exempt");
+
+  WriteFile(unit,
+            "const char* a = \"\\u2191\";\n"
+            "const char* b = \"1\\xe2\\x86\\x93\";\n"
+            "const char* c = \"Terminal \xe2\x96\xb8 New\";\n"
+            "const char* d = \"\\U000022EF\";\n");
+  Expect(CheckMarksAreDrawnNotTyped(root).violations.size() == 4,
+         "a mark fails however it is spelled: a \\u escape, \\x bytes, the character itself, a \\U escape");
+
+  WriteFile(unit,
+            "const char* a = \"a \xc2\xb7 b \xe2\x80\xba c \xe2\x86\x92 d\xe2\x80\xa6 \xe2\x80\x94 e\";\n"
+            "const char* b = \"x\";\n"
+            "const char* c = \"\\\\u2191 is how the source spells it\";\n");
+  WriteFile(root / "src/workspace/control/Protocol.cpp", "const char* k = \"2\\u2193 1\\u2191\";\n");
+  Expect(CheckMarksAreDrawnNotTyped(root).violations.empty(),
+         "the separators, the ellipsis, a dash, a letter, an escaped backslash and control protocol text all pass");
+
+  WriteFile(root / kWindowTitleUnit, "void Title(std::string& out) { out.append(\"microide\"); }\n");
+  Expect(!CheckMarksAreDrawnNotTyped(root).missing_targets.empty(),
+         "a title unit that types no mark must report a missing target, not pass");
+}
+
 }
 
 void RunDesignSystemRuleFixtures() {
   RunSizeRuleFixtures();
   RunColorRuleFixtures();
+  RunMarkRuleFixtures();
 }
 
 }

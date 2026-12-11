@@ -783,7 +783,7 @@ class ListOverlayBuilder {
   }
 
  private:
-  static constexpr std::string_view kPickerHint = "↑↓ select · Enter choose · Esc cancel";
+  static constexpr std::string_view kPickerHint = "Up/Down select · Enter choose · Esc cancel";
 
   std::size_t TotalRows() const {
     switch (overlay_.mode) {
@@ -1510,7 +1510,7 @@ BottomPanelSurfaceViewModel RenderViewModelBuilder::BuildBottomPanelSurface() co
   }
   std::string_view empty_label;
   if (panel.content == PanelContentKind::Terminal) {
-    empty_label = "No terminal session — use + on the tab strip, or Terminal ▸ New Terminal.";
+    empty_label = "No terminal session — use + on the tab strip, or Terminal › New Terminal.";
   } else if (panel.content == PanelContentKind::Output) {
     empty_label = "No output yet — this channel fills in as tools run.";
   }
@@ -2082,8 +2082,8 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     }
   }
   vm.footer_hint = vm.mode == SettingsOverlayMode::HelpAbout
-                       ? "↑↓ scroll · Esc close"
-                       : "Tab pane · ↑↓ move · Enter edit · Esc close";
+                       ? "Up/Down scroll · Esc close"
+                       : "Tab pane · Up/Down move · Enter edit · Esc close";
 
   vm.filter_rect = MakeRect(vm.rect.x + kSettingsPad, vm.rect.y + kSettingsHeaderH + 4.0f,
                             vm.rect.w - 2.0f * kSettingsPad, kSettingsFilterH);

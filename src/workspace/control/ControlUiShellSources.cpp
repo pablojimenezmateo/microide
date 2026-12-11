@@ -972,7 +972,14 @@ void WorkspaceShell::ControlUiFields(const WorkspaceLayout& layout, ControlUiEle
                                    context_.current_project_state.branch_review)
           .view_model;
   const git_sidebar_header::ChangesHeader header = GitChangesHeader(sidebar);
-  AddControlUiElement(out, kButton, "git/branch", header.branch_chip, git_vm.branch_button_label);
+  std::string branch_label = git_vm.branch_button_label;
+  if (git_vm.branch_behind > 0) {
+    branch_label += ' ' + std::to_string(git_vm.branch_behind) + "\u2193";
+  }
+  if (git_vm.branch_ahead > 0) {
+    branch_label += ' ' + std::to_string(git_vm.branch_ahead) + "\u2191";
+  }
+  AddControlUiElement(out, kButton, "git/branch", header.branch_chip, std::move(branch_label));
   if (const auto section = GitSectionActionsOnScreen(sidebar); section.has_value()) {
     AddControlUiElement(out, kButton, "git/stage-all", section->actions.stage_all, "Stage All");
     out.back().enabled = CanStageAllGitEntries(context_.current_project_state.sidebar.git);

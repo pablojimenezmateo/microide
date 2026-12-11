@@ -20,6 +20,8 @@ std::size_t CountChromeColorLiterals(const std::filesystem::path& repo_root, std
 RuleResult CheckChromeColorLiteralsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
 RuleResult CheckChromeColorLiteralsRatchetDown(const std::filesystem::path& repo_root);
 
+RuleResult CheckMarksAreDrawnNotTyped(const std::filesystem::path& repo_root);
+
 void RunDesignSystemRuleFixtures();
 
 }

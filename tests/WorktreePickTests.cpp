@@ -137,9 +137,9 @@ void TestWorktreeStateCountsChangesAndReadsTheUpstream() {
   Expect(rows.size() == 3 && rows[0].secondary_label == "main \xc2\xb7 /src",
          "a clean tree level with its upstream adds nothing: " + (rows.empty() ? std::string() : rows[0].secondary_label));
   Expect(rows.size() == 3 &&
-             rows[1].secondary_label == "agent \xc2\xb7 4 changed \xc2\xb7 3\xe2\x86\x91 \xc2\xb7 1\xe2\x86\x93 \xc2\xb7 /src/wt",
+             rows[1].secondary_label == "agent \xc2\xb7 4 changed \xc2\xb7 3 ahead \xc2\xb7 1 behind \xc2\xb7 /src/wt",
          "a tree with work in it says how much: " + (rows.size() < 2 ? std::string() : rows[1].secondary_label));
-  Expect(rows.size() == 3 && rows[2].secondary_label == "old \xc2\xb7 2\xe2\x86\x93 \xc2\xb7 /src/wt",
+  Expect(rows.size() == 3 && rows[2].secondary_label == "old \xc2\xb7 2 behind \xc2\xb7 /src/wt",
          "a tree that is only behind: " + (rows.size() < 3 ? std::string() : rows[2].secondary_label));
 }
 

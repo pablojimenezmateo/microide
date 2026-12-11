@@ -338,8 +338,74 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
   }
 }
 
+constexpr float kChipCountGap = ui::kGapM;
+constexpr float kChipArrowWidth = ui::kGapM + ui::kGapXs;
+
+std::string_view ChipCountText(int value, std::array<char, 12>& buffer) {
+  const std::to_chars_result written = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+  return std::string_view(buffer.data(), static_cast<std::size_t>(written.ptr - buffer.data()));
+}
+
+void PaintBranchChip(SDL_Renderer* renderer, const GitBranchChipPaint& chip, const render::Theme& theme,
+                     const render::TextRenderer& tr) {
+  if (chip.rect.w <= 0.0f || chip.rect.h <= 0.0f) {
+    return;
+  }
+  const render::PaintElement element(renderer, chip.rect, "git-branch-chip");
+  const ButtonColors colors = ResolveButtonColors(
+      theme, ButtonTone::Neutral, ButtonVisualState{.enabled = true, .hovered = chip.hovered, .active = false});
+  FillRect(renderer, chip.rect, colors.fill);
+  OutlineRect(renderer, chip.rect, colors.border);
+
+  struct Count {
+    int value = 0;
+    bool up = false;
+    std::array<char, 12> digits{};
+    std::string_view text;
+    float width = 0.0f;
+  };
+  std::array<Count, 2> counts{Count{.value = chip.behind, .up = false}, Count{.value = chip.ahead, .up = true}};
+  const float room = std::max(0.0f, chip.rect.w - 2.0f * ui::kGapS);
+  float counts_width = 0.0f;
+  for (Count& count : counts) {
+    if (count.value <= 0) {
+      continue;
+    }
+    count.text = ChipCountText(count.value, count.digits);
+    count.width = tr.MeasureWidth(count.text);
+    counts_width += kChipCountGap + count.width + kChipArrowWidth;
+  }
+  const bool counts_fit = counts_width <= room;
+  if (!counts_fit) {
+    counts_width = 0.0f;
+  }
+  const std::string_view label = tr.TruncateToWidthEphemeralView(chip.label, room - counts_width);
+  const float label_width = tr.MeasureWidth(label);
+  float x = chip.rect.x + std::floor(std::max(0.0f, chip.rect.w - label_width - counts_width) * 0.5f);
+  DrawVCenteredTextOn(tr, renderer, MakeRect(x, chip.rect.y, label_width, chip.rect.h), 0.0f, colors.text,
+                      colors.fill, label);
+  if (!counts_fit) {
+    return;
+  }
+  x += label_width;
+  for (const Count& count : counts) {
+    if (count.text.empty()) {
+      continue;
+    }
+    x += kChipCountGap;
+    DrawVCenteredTextOn(tr, renderer, MakeRect(x, chip.rect.y, count.width, chip.rect.h), 0.0f, colors.text,
+                        colors.fill, count.text);
+    x += count.width;
+    DrawArrowGlyph(renderer, MakeRect(x, chip.rect.y, kChipArrowWidth, chip.rect.h), count.up, colors.text);
+    x += kChipArrowWidth;
+  }
+}
+
 void DropHeadBelow(PreparedFrameState::GitPanelPaint& head, float bottom) {
   const auto below = [bottom](const SDL_FRect& rect) { return rect.y >= bottom; };
+  if (below(head.branch_chip.rect)) {
+    head.branch_chip = GitBranchChipPaint{};
+  }
   std::erase_if(head.buttons, [&](const GitPanelButtonPaint& button) { return below(button.rect); });
   std::erase_if(head.lines, [&](const GitPanelTextPaint& line) { return below(line.rect); });
   for (GitPanelFieldPaint* field : {&head.subject, &head.body}) {
@@ -359,6 +425,7 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
   PreparedFrameState::GitPanelPaint& head = frame.git_panel;
   head.visible = false;
   head.presentation.reset();
+  head.branch_chip = GitBranchChipPaint{};
   head.buttons.clear();
   head.lines.clear();
   head.subject = GitPanelFieldPaint{};
@@ -383,10 +450,11 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
     const git_sidebar_header::ChangesHeader changes =
         git_sidebar_header::LayOutChangesHeader(sidebar, inputs.repository);
     if (changes.branch_chip.w > 0.0f) {
-      head.buttons.push_back(GitPanelButtonPaint{.rect = changes.branch_chip,
-                                                 .label = git.branch_button_label,
-                                                 .hovered = inputs.pointer_over(changes.branch_chip),
-                                                 .ellipsize = true});
+      head.branch_chip = GitBranchChipPaint{.rect = changes.branch_chip,
+                                            .label = git.branch_button_label,
+                                            .behind = git.branch_behind,
+                                            .ahead = git.branch_ahead,
+                                            .hovered = inputs.pointer_over(changes.branch_chip)};
     }
     if (changes.message_field.w > 0.0f) {
       LayOutMessageField(head, inputs, changes.message_field);
@@ -432,6 +500,7 @@ void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& input
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect), .fingerprint = fingerprint});
     };
+    unit(head.branch_chip.rect, FingerprintOf(head.branch_chip, style));
     for (const GitPanelButtonPaint& button : head.buttons) {
       unit(button.rect, FingerprintOf(button, style));
     }
@@ -458,15 +527,14 @@ void PaintGitPanel(SDL_Renderer* renderer, const PreparedFrameState& frame, cons
   if (!head.visible) {
     return;
   }
+  PaintBranchChip(renderer, head.branch_chip, theme, text_renderer);
   for (const GitPanelButtonPaint& button : head.buttons) {
     if (button.rect.w <= 0.0f || button.rect.h <= 0.0f) {
       continue;
     }
     const render::PaintElement element(renderer, button.rect, "git-button");
     DrawButtonCentered(
-        text_renderer, renderer, theme, button.rect,
-        button.ellipsize ? text_renderer.TruncateToWidthEphemeralView(button.label, std::max(0.0f, button.rect.w - 8.0f))
-                         : button.label,
+        text_renderer, renderer, theme, button.rect, button.label,
         button.tone == GitPanelTone::Accent        ? ButtonTone::Accent
         : button.tone == GitPanelTone::Destructive ? ButtonTone::Destructive
                                                    : ButtonTone::Neutral,

@@ -459,12 +459,8 @@ GitSidebarViewModel BuildGitSidebarViewModel(
   view_model.refreshing = git_state.refreshing;
   view_model.branch_button_label =
       git_state.branch_label.empty() ? std::string("Branch\u2026") : git_state.branch_label;
-  if (git_state.behind > 0) {
-    view_model.branch_button_label += ' ' + std::to_string(git_state.behind) + "\u2193";
-  }
-  if (git_state.ahead > 0) {
-    view_model.branch_button_label += ' ' + std::to_string(git_state.ahead) + "\u2191";
-  }
+  view_model.branch_behind = std::max(0, git_state.behind);
+  view_model.branch_ahead = std::max(0, git_state.ahead);
   view_model.stale_banner = BuildGitStaleBanner(git_state.snapshot_stale, git_state.refreshing);
   view_model.error_banner =
       git_state.error.empty() ? BuildGitRefreshErrorBanner(git_state.refresh_error)

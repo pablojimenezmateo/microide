@@ -76,6 +76,8 @@ struct GitSidebarViewModel {
   std::string commit_blocked_reason;
   bool refreshing = false;
   std::string branch_button_label;
+  int branch_behind = 0;
+  int branch_ahead = 0;
   std::vector<GitSidebarSectionViewModel> sections;
 };
 

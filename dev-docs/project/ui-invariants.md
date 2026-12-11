@@ -45,7 +45,7 @@ change that skips the present. Full reasoning: `dev-docs/platform/wayland-stale-
 ### One quick-open surface
 The file finder, project search, command palette, and the git commit/launch pickers
 share `ComputeQuickOpenOverlaySurfaceRect`, one header block (title, query field,
-result summary, `↑↓ select · Enter choose · Esc cancel` hint), and one set of row
+result summary, `Up/Down select · Enter choose · Esc cancel` hint), and one set of row
 offsets — `OverlayQueryRowOffset` / `OverlaySummaryRowOffset` / `OverlayListStartOffset`,
 read by both the view-model builder and the click hit-test so a field cannot be
 painted off its own hit target.
@@ -192,7 +192,7 @@ view is showing.
 Settings and Help/About carry the quick-open footer — `N of M` left, key hint right —
 and a zero-match query puts a line in the list area instead of leaving a blank card.
 Hints are per-surface, not copied: Help/About is read-only, so it says
-`↑↓ scroll · Esc close`, not the picker's `Enter choose`.
+`Up/Down scroll · Esc close`, not the picker's `Enter choose`.
 
 ### Key hints join through the shared separator
 `AppendHintSegment` / `JoinHintSegments` in `workspace/WorkspaceUiText.h`, separator

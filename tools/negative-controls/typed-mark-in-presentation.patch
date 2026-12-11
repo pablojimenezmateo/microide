@@ -1,0 +1,12 @@
+diff --git a/src/workspace/git/WorktreePick.cpp b/src/workspace/git/WorktreePick.cpp
+--- a/src/workspace/git/WorktreePick.cpp
++++ b/src/workspace/git/WorktreePick.cpp
+@@ -38,7 +38,7 @@ std::vector<QuickPickItem> BuildWorktreePickItems(std::span<const project::GitWo
+         AppendHintSegment(item.secondary_label, std::to_string(worktree.state->changed) + " changed");
+       }
+       if (worktree.state->ahead > 0) {
+-        AppendHintSegment(item.secondary_label, std::to_string(worktree.state->ahead) + " ahead");
++        AppendHintSegment(item.secondary_label, std::to_string(worktree.state->ahead) + "↑");
+       }
+       if (worktree.state->behind > 0) {
+         AppendHintSegment(item.secondary_label, std::to_string(worktree.state->behind) + " behind");
