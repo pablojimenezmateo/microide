@@ -136,8 +136,8 @@ void TestStatusBarSegmentsNeverOverlapOnANarrowBar() {
     return std::any_of(visited.begin(), visited.end(),
                        [&](const auto& entry) { return entry.first == id; });
   };
-  Expect(has(StatusBarSegmentId::LineColumn) && has(StatusBarSegmentId::Lsp),
-         "the right cluster keeps priority when the bar is too narrow for everything");
+  Expect(has(StatusBarSegmentId::LineColumn) && !has(StatusBarSegmentId::Lsp),
+         "line/column stays and the LSP state goes, in the documented drop order");
   Expect(!has(StatusBarSegmentId::Language),
          "a left segment with no room left is dropped, not drawn under the right cluster");
 
@@ -151,47 +151,140 @@ void TestStatusBarSegmentsNeverOverlapOnANarrowBar() {
   Expect(visited.size() == 5, "a wide bar must lay out every segment");
 }
 
-void TestStatusBarCompactDropOrder() {
+struct CompactBar {
   WorkspaceContext context;
   StatusBarService service;
-  SetSegment(service, StatusBarSegmentId::Remote, "microide");
-  SetSegment(service, StatusBarSegmentId::Branch, "main");
-  SetSegment(service, StatusBarSegmentId::Language, "C++");
-  SetSegment(service, StatusBarSegmentId::Indent, "Spaces: 2");
-  SetSegment(service, StatusBarSegmentId::Encoding, "UTF-8");
-  SetSegment(service, StatusBarSegmentId::LineColumn, "Ln 4, Col 2");
-  SetSegment(service, StatusBarSegmentId::Problems, "0 problems");
-  SetSegment(service, StatusBarSegmentId::Lsp, "LSP: Ready");
 
-  LayoutModeInputs inputs;
-  inputs.user_override = LayoutModeInputs::Override::Compact;
-  const auto layout = ComputeLayout(640.0f, 480.0f, true, false, 240.0f, 0.0f,
-                                    inputs, true);
-  const auto vm = RenderViewModelBuilder(context).BuildStatusBar(layout, service);
+  void Set(StatusBarSegmentId id, std::string text,
+           std::initializer_list<microide::workspace::StatusRun> runs = {}, bool dirty = false) {
+    StatusBarSegmentValue value{.text = std::move(text), .visible = true, .dirty = dirty};
+    for (const microide::workspace::StatusRun& run : runs) {
+      value.runs[value.run_count++] = run;
+    }
+    service.SetSegment(id, std::move(value));
+  }
 
-  Expect(vm.layout_mode == LayoutMode::Compact,
-         "compact status-bar fixture should resolve compact layout mode");
-  Expect(vm.left_segments.size() == 2,
-         "compact status bar should keep host and branch and drop lower-priority left segments");
-  Expect(vm.left_segments[0].text == "microide" && vm.left_segments[1].text == "main",
-         "compact status bar should preserve host and branch order");
-  const auto find_segment = [&](StatusBarSegmentId id,
-                                  const microide::workspace::StatusBarSegmentList& segments) {
-    return std::any_of(segments.begin(), segments.end(),
-                       [&](const auto& seg) { return seg.id == id; });
-  };
-  Expect(!find_segment(StatusBarSegmentId::Encoding, vm.left_segments),
-         "compact mode should drop the Encoding segment");
-  Expect(!find_segment(StatusBarSegmentId::Language, vm.left_segments),
-         "compact mode should drop the Language segment");
-  Expect(!find_segment(StatusBarSegmentId::Indent, vm.left_segments),
-         "compact mode should drop the Indent segment");
-  Expect(find_segment(StatusBarSegmentId::Problems, vm.right_segments),
-         "compact mode must keep Problems visible per spec");
-  Expect(find_segment(StatusBarSegmentId::Lsp, vm.right_segments),
-         "compact mode must keep LSP visible per spec");
-  Expect(find_segment(StatusBarSegmentId::LineColumn, vm.right_segments),
-         "compact mode must keep LineColumn visible per spec");
+  std::vector<std::pair<StatusBarSegmentId, std::string>> Laid(float window_width) {
+    LayoutModeInputs inputs;
+    inputs.user_override = LayoutModeInputs::Override::Compact;
+    const auto layout = ComputeLayout(window_width, 480.0f, true, false, 240.0f, 0.0f, inputs, true);
+    const auto vm = RenderViewModelBuilder(context).BuildStatusBar(layout, service);
+    Expect(vm.layout_mode == LayoutMode::Compact, "the fixture resolves compact layout mode");
+    std::vector<std::pair<StatusBarSegmentId, std::string>> laid;
+    std::vector<SDL_FRect> rects;
+    microide::workspace::ForEachStatusBarSegmentRect(
+        vm, FixedAdvanceMeasure{},
+        [&](const microide::workspace::StatusBarSegmentViewModel& segment, const SDL_FRect& rect) {
+          std::string text;
+          for (const auto& run : segment.runs) {
+            text += run.text;
+          }
+          laid.emplace_back(segment.id, std::move(text));
+          for (const SDL_FRect& other : rects) {
+            Expect(rect.x + rect.w <= other.x || other.x + other.w <= rect.x,
+                   "two status segments never overlap at " + std::to_string(window_width));
+          }
+          Expect(rect.x >= vm.rect.x && rect.x + rect.w <= vm.rect.x + vm.rect.w,
+                 "every segment lies inside the bar at " + std::to_string(window_width));
+          rects.push_back(rect);
+        });
+    return laid;
+  }
+};
+
+bool Laid(const std::vector<std::pair<StatusBarSegmentId, std::string>>& laid, StatusBarSegmentId id) {
+  return std::any_of(laid.begin(), laid.end(), [&](const auto& entry) { return entry.first == id; });
+}
+
+void FillCompactBar(CompactBar& bar, bool lsp_shown) {
+  using microide::workspace::StatusGlyph;
+  using microide::workspace::StatusRun;
+  bar.Set(StatusBarSegmentId::Remote, "build-box · Connecting",
+          {StatusRun{.glyph = StatusGlyph::Host, .text = "build-box · Connecting"}});
+  bar.Set(StatusBarSegmentId::Branch, "main, uncommitted changes",
+          {StatusRun{.glyph = StatusGlyph::Branch, .text = "main"}}, true);
+  bar.Set(StatusBarSegmentId::Language, "C++");
+  bar.Set(StatusBarSegmentId::Indent, "Tab Size: 8");
+  bar.Set(StatusBarSegmentId::Encoding, "UTF-8 with BOM");
+  bar.Set(StatusBarSegmentId::LineEnding, "CRLF");
+  bar.Set(StatusBarSegmentId::LineColumn, "Ln 1, Col 1");
+  bar.Set(StatusBarSegmentId::Problems, "3 errors, 12 warnings",
+          {StatusRun{.glyph = StatusGlyph::Error, .tone = StatusTone::Error, .text = "3"},
+           StatusRun{.glyph = StatusGlyph::Warning, .tone = StatusTone::Warning, .text = "12"}});
+  if (lsp_shown) {
+    bar.Set(StatusBarSegmentId::Lsp, "LSP: Starting…");
+  }
+}
+
+void TestStatusBarCompactDropOrder() {
+  constexpr float kBreakpoint = microide::workspace::kWorkspaceLayoutCompactBreakpointDefault;
+  CompactBar bar;
+  FillCompactBar(bar, true);
+  const auto at_breakpoint = bar.Laid(kBreakpoint);
+  for (const StatusBarSegmentId id : {StatusBarSegmentId::Remote, StatusBarSegmentId::Branch,
+                                      StatusBarSegmentId::LineColumn, StatusBarSegmentId::Problems,
+                                      StatusBarSegmentId::Lsp}) {
+    Expect(Laid(at_breakpoint, id), "at the compact breakpoint the bar keeps " +
+                                        std::string(microide::workspace::StatusBarSegmentName(id)));
+  }
+  Expect(!Laid(at_breakpoint, StatusBarSegmentId::Language), "and drops the language first");
+
+  for (const bool lsp_shown : {false, true}) {
+    CompactBar half;
+    FillCompactBar(half, lsp_shown);
+    const auto laid = half.Laid(kBreakpoint / 2.0f);
+    const std::string what = lsp_shown ? "at half the breakpoint, with an LSP state" : "at half the breakpoint";
+    for (const StatusBarSegmentId id :
+         {StatusBarSegmentId::Remote, StatusBarSegmentId::Branch, StatusBarSegmentId::LineColumn,
+          StatusBarSegmentId::Problems}) {
+      Expect(Laid(laid, id), what + " the bar keeps " + std::string(microide::workspace::StatusBarSegmentName(id)));
+    }
+    const auto host = std::find_if(laid.begin(), laid.end(),
+                                   [](const auto& entry) { return entry.first == StatusBarSegmentId::Remote; });
+    Expect(host != laid.end() && host->second.empty(), what + " the host keeps its glyph and drops its text");
+    for (const StatusBarSegmentId id : {StatusBarSegmentId::Language, StatusBarSegmentId::Indent,
+                                        StatusBarSegmentId::Encoding, StatusBarSegmentId::LineEnding}) {
+      Expect(!Laid(laid, id), what + " the file facts are dropped");
+    }
+    if (!lsp_shown) {
+      continue;
+    }
+    Expect(!Laid(laid, StatusBarSegmentId::Lsp),
+           "a shown LSP state is the last to go, after the host's text, when the kept four need the row");
+  }
+}
+
+void TestStatusBarCompactDropsInItsDocumentedOrder() {
+  CompactBar bar;
+  FillCompactBar(bar, true);
+  const StatusBarSegmentId order[] = {StatusBarSegmentId::Language, StatusBarSegmentId::Indent,
+                                      StatusBarSegmentId::Encoding, StatusBarSegmentId::LineEnding};
+  std::size_t dropped = 0;
+  bool host_text_gone = false;
+  bool lsp_gone = false;
+  for (float width = 1400.0f; width >= 360.0f; width -= 4.0f) {
+    const auto laid = bar.Laid(width);
+    std::size_t now_dropped = 0;
+    while (now_dropped < std::size(order) && !Laid(laid, order[now_dropped])) {
+      ++now_dropped;
+    }
+    for (std::size_t i = now_dropped; i < std::size(order); ++i) {
+      Expect(Laid(laid, order[i]), "at " + std::to_string(width) + " the drops are a prefix of the order");
+    }
+    Expect(now_dropped >= dropped, "narrowing never brings a dropped segment back");
+    dropped = now_dropped;
+    const auto host = std::find_if(laid.begin(), laid.end(),
+                                   [](const auto& entry) { return entry.first == StatusBarSegmentId::Remote; });
+    const bool host_text = host != laid.end() && !host->second.empty();
+    Expect(!host_text_gone || !host_text, "the host's text, once gone, stays gone while narrowing");
+    Expect(host_text || dropped == std::size(order), "the host's text goes only after the four file facts");
+    host_text_gone = !host_text;
+    const bool lsp = Laid(laid, StatusBarSegmentId::Lsp);
+    Expect(lsp || host_text_gone, "the LSP state goes only after the host's text");
+    Expect(!lsp_gone || !lsp, "and once gone stays gone");
+    lsp_gone = !lsp;
+  }
+  Expect(dropped == std::size(order) && host_text_gone, "the sweep reached every stage");
 }
 
 void TestStatusBarPropagatesSemanticTone() {
@@ -556,6 +649,8 @@ void RegisterWorkspaceStatusBarTests(std::vector<TestCase>& tests) {
           TestStatusBarNoOpsWhenNotReserved);
   AddTest(tests, "WorkspaceStatusBar/CompactDropOrder",
           TestStatusBarCompactDropOrder);
+  AddTest(tests, "WorkspaceStatusBar/CompactDropsInItsDocumentedOrder",
+          TestStatusBarCompactDropsInItsDocumentedOrder);
   AddTest(tests, "WorkspaceStatusBar/SegmentsNeverOverlapOnANarrowBar",
           TestStatusBarSegmentsNeverOverlapOnANarrowBar);
   AddTest(tests, "WorkspaceStatusBar/PropagatesSemanticTone",

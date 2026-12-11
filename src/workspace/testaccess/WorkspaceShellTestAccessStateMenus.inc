@@ -484,6 +484,9 @@
                                       StatusBarSegmentId id) {
     return shell.status_bar_service_.Segment(id).visible;
   }
+  static const StatusBarSegmentValue& StatusBarSegment(const WorkspaceShell& shell, StatusBarSegmentId id) {
+    return shell.status_bar_service_.Segment(id);
+  }
   static std::optional<SDL_FRect> StatusBarSegmentRect(WorkspaceShell& shell,
                                                        StatusBarSegmentId id) {
     const WorkspaceLayout layout = CurrentLayout(shell);

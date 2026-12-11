@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <memory>
 #include <algorithm>
 #include <cstdint>
@@ -296,7 +297,7 @@ StatusSegmentPlacement PlaceStatusSegment(const StatusBarSegmentViewModel& segme
     PlacedStatusRun& placed = placement.runs.emplace_back();
     if (run.glyph != StatusGlyph::None) {
       placed.glyph = SDL_FRect{x, row.y, kStatusGlyphSlot, row.h};
-      x += kStatusGlyphSlot + ui::kGapS;
+      x += kStatusGlyphSlot + (run.text.empty() ? 0.0f : ui::kGapS);
     }
     placed.text_x = x;
     x += text_renderer.MeasureWidth(run.text);
@@ -320,6 +321,22 @@ struct StatusBarViewModel {
   StatusBarSegmentList right_segments;
 };
 
+inline constexpr StatusBarSegmentId kStatusDropOrder[] = {
+    StatusBarSegmentId::Language, StatusBarSegmentId::Indent,   StatusBarSegmentId::Encoding,
+    StatusBarSegmentId::LineEnding, StatusBarSegmentId::Message, StatusBarSegmentId::Worktrees,
+    StatusBarSegmentId::StartupMode,
+};
+
+inline StatusBarSegmentViewModel GlyphsOnly(const StatusBarSegmentViewModel& segment) {
+  StatusBarSegmentViewModel glyphs = segment;
+  for (StatusRunView& run : glyphs.runs) {
+    if (run.glyph != StatusGlyph::None) {
+      run.text = {};
+    }
+  }
+  return glyphs;
+}
+
 template <typename TextRendererT, typename Visit>
 void ForEachStatusBarSegmentRect(const StatusBarViewModel& vm,
                                  const TextRendererT& text_renderer,
@@ -329,16 +346,58 @@ void ForEachStatusBarSegmentRect(const StatusBarViewModel& vm,
   const float left_edge = vm.rect.x + kStatusPadding;
   const float right_edge = vm.rect.x + vm.rect.w - kStatusPadding;
 
+  constexpr std::size_t kSegmentCount = static_cast<std::size_t>(StatusBarSegmentId::Count);
+  std::array<float, kSegmentCount> width{};
+  std::array<bool, kSegmentCount> shown{};
+  float host_glyph_width = 0.0f;
+  const auto slot = [](StatusBarSegmentId id) { return static_cast<std::size_t>(id); };
+  for (const StatusBarSegmentList* group : {&vm.left_segments, &vm.right_segments}) {
+    for (const StatusBarSegmentViewModel& segment : *group) {
+      width[slot(segment.id)] = PlaceStatusSegment(segment, vm.rect, text_renderer).width;
+      shown[slot(segment.id)] = true;
+      if (segment.id == StatusBarSegmentId::Remote) {
+        host_glyph_width = PlaceStatusSegment(GlyphsOnly(segment), vm.rect, text_renderer).width;
+      }
+    }
+  }
+  const auto needed = [&]() {
+    float total = 0.0f;
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < kSegmentCount; ++i) {
+      if (shown[i]) {
+        total += width[i];
+        ++count;
+      }
+    }
+    return total + kStatusGap * static_cast<float>(count > 0 ? count - 1 : 0);
+  };
+  for (const StatusBarSegmentId id : kStatusDropOrder) {
+    if (needed() <= right_edge - left_edge) {
+      break;
+    }
+    shown[slot(id)] = false;
+  }
+  const bool host_glyph_only = shown[slot(StatusBarSegmentId::Remote)] && needed() > right_edge - left_edge;
+  if (host_glyph_only) {
+    width[slot(StatusBarSegmentId::Remote)] = host_glyph_width;
+  }
+  if (needed() > right_edge - left_edge) {
+    shown[slot(StatusBarSegmentId::Lsp)] = false;
+  }
+
   std::size_t right_fit = 0;
   float right_start = right_edge;
   {
     float right_x = right_edge;
     for (std::size_t i = vm.right_segments.size(); i > 0; --i) {
-      const float width = PlaceStatusSegment(vm.right_segments[i - 1], vm.rect, text_renderer).width;
-      if (right_x - width < left_edge) {
+      const StatusBarSegmentId id = vm.right_segments[i - 1].id;
+      if (!shown[slot(id)]) {
+        continue;
+      }
+      if (right_x - width[slot(id)] < left_edge) {
         break;
       }
-      right_x -= width;
+      right_x -= width[slot(id)];
       right_start = right_x;
       ++right_fit;
       right_x -= kStatusGap;
@@ -348,21 +407,32 @@ void ForEachStatusBarSegmentRect(const StatusBarViewModel& vm,
 
   float left_x = left_edge;
   for (const StatusBarSegmentViewModel& segment : vm.left_segments) {
-    const float width = PlaceStatusSegment(segment, vm.rect, text_renderer).width;
-    if (left_x + width > left_limit) {
+    if (!shown[slot(segment.id)]) {
+      continue;
+    }
+    const float segment_width = width[slot(segment.id)];
+    if (left_x + segment_width > left_limit) {
       break;
     }
-    visit(segment, SDL_FRect{left_x, vm.rect.y, width, vm.rect.h});
-    left_x += width + kStatusGap;
+    const SDL_FRect rect{left_x, vm.rect.y, segment_width, vm.rect.h};
+    if (segment.id == StatusBarSegmentId::Remote && host_glyph_only) {
+      visit(GlyphsOnly(segment), rect);
+    } else {
+      visit(segment, rect);
+    }
+    left_x += segment_width + kStatusGap;
   }
   float right_x = right_edge;
-  const std::size_t right_count = vm.right_segments.size();
-  for (std::size_t i = right_count; i > right_count - right_fit; --i) {
+  std::size_t placed = 0;
+  for (std::size_t i = vm.right_segments.size(); i > 0 && placed < right_fit; --i) {
     const StatusBarSegmentViewModel& segment = vm.right_segments[i - 1];
-    const float width = PlaceStatusSegment(segment, vm.rect, text_renderer).width;
-    right_x -= width;
-    visit(segment, SDL_FRect{right_x, vm.rect.y, width, vm.rect.h});
+    if (!shown[slot(segment.id)]) {
+      continue;
+    }
+    right_x -= width[slot(segment.id)];
+    visit(segment, SDL_FRect{right_x, vm.rect.y, width[slot(segment.id)], vm.rect.h});
     right_x -= kStatusGap;
+    ++placed;
   }
 }
 

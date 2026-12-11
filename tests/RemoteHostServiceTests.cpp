@@ -82,6 +82,10 @@ void DisconnectAndWait(WorkspaceShell& shell, const std::string& target) {
            return "the link goes down: '" +
                   WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote) + "'";
          });
+  const auto& segment = WorkspaceShellTestAccess::StatusBarSegment(shell, StatusBarSegmentId::Remote);
+  Expect(segment.run_count == 1 && segment.runs[0].glyph == microide::workspace::StatusGlyph::Host &&
+             segment.runs[0].text == segment.text && segment.runs[0].tone == segment.tone,
+         "the host segment draws the host glyph before its state, in its tone");
 }
 
 void PointAtFakeHost(WorkspaceShell& shell, const FakeSshHost& host, bool needs_auth = false) {

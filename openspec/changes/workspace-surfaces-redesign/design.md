@@ -182,7 +182,7 @@ The replace row adds a field plus Replace and Replace all glyph buttons. Termina
 - **Compact:**
   - The menu bar collapses to a ⋯ glyph button at the left that opens the menu list.
   - The title is centred and has no dirty marker.
-  - Status bar drop order: language, indent/encoding/line ending, host state text (the glyph stays). Branch, problems and Ln/Col always stay.
+  - Status bar drop order, applied only while the row does not fit: language, indent, encoding, line ending, then a transient message, the worktree count and startup mode, then the host state text (the glyph stays), then a shown LSP state. Branch, problems and Ln/Col always stay. Placement (`ForEachStatusBarSegmentRect`) measures each segment once and drops in this order, so paint, hit-testing and the `ui` query agree; the LSP stage exists because at half the breakpoint the kept segments plus an LSP state measure 384 px against a 344 px row.
 - **Scale:** glyph primitives take the scale and draw strokes of `max(1, round(scale))` device pixels, snapped by `SnapToDevicePixels`. Dots scale with them. Separators and borders stay one device pixel.
 - **Verification:** the `qa-scale` lane keeps its suite and monkey at 1.25 and 1.75, where rounding bugs show, and gains one pass at 2.0 that captures only the surfaces of both changes, with the redraw verifier on. The test gallery (change 1) covers every component and glyph at 1.0, 1.5 and 2.0.
 

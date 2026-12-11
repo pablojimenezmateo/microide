@@ -28,7 +28,7 @@ In `Compact` mode the status bar SHALL keep the same vertical height but SHALL d
 
 #### Scenario: Compact-mode segment drop order
 - **WHEN** `LayoutMode` is `Compact` and the status bar's segments would not all fit horizontally
-- **THEN** the host SHALL drop segments in this order until the row fits: language, indent display, encoding, line ending, then the host segment's state text (keeping its glyph and tone) — and SHALL keep branch, problems, line/column and any shown LSP state visible at all sizes ≥ `ui.layout_compact_breakpoint_px / 2`
+- **THEN** the host SHALL drop segments in this order until the row fits: language, indent display, encoding, line ending, then a shown transient message, worktree count and startup mode, then the host segment's state text (keeping its glyph and tone), then a shown LSP state — and SHALL keep branch, problems and line/column visible at all sizes ≥ `ui.layout_compact_breakpoint_px / 2`; a shown LSP state SHALL stay visible at the breakpoint itself (at half of it the four kept segments plus `LSP: Starting…` need 384 px of the 344 px row)
 
 #### Scenario: Status bar never overlaps the bottom panel
 - **WHEN** the bottom panel is visible and the status bar is enabled

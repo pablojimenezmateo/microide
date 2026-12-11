@@ -41,7 +41,7 @@
 
   Verify with `StatusBarModelService` tests for a clean repo, a dirty repo, a non-repo folder (no `scm-unknown` and no `no-scm`), a CRLF file, a language without a server, and a starting server. Also check that the `ui` query omits hidden segments and keeps the names of shown ones.
 - [x] 2.2 Add a host-owned transient message slot on `StatusBarModelService`: text, tone, and 2 s expiry, scheduling only the expiry frame. Verify with a test that posting, replacing and expiring derive damage only for the slot's unit, and that a settled frame derives none.
-- [ ] 2.3 Rewrite the compact-mode drop order (spec: workspace-status-bar). Verify with layout tests at the compact breakpoint and at half of it.
+- [x] 2.3 Rewrite the compact-mode drop order (spec: workspace-status-bar). Verify with layout tests at the compact breakpoint and at half of it.
 - [x] 2.4 Notifications are said once:
   - `GitOperationService` stops calling `show_output_panel` on failure and adds `Details` (`ActionId::ShowOutput` with the channel id).
   - Sweep every other caller of `show_output_panel` and apply the same change.

@@ -2488,6 +2488,8 @@ void RemoteHostService::PublishStatusSegment() {
   value.tone = rank(state) >= 3 || blocked > 0 ? StatusTone::Error
                : rank(state) == 2              ? StatusTone::Warning
                                                : StatusTone::Default;
+  value.runs[0] = StatusRun{.glyph = StatusGlyph::Host, .tone = value.tone, .text = value.text};
+  value.run_count = 1;
   operations_.set_status_segment(std::move(value));
 }
 
