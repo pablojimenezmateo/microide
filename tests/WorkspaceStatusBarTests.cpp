@@ -238,6 +238,34 @@ struct ModelFixture {
   const StatusBarSegmentValue& Segment(StatusBarSegmentId id) const { return service.Segment(id); }
 };
 
+void TestATransientMessageLastsTwoSecondsAndANewerOneReplacesIt() {
+  using Model = microide::workspace::StatusBarModelService;
+  ModelFixture fixture;
+  fixture.Refresh();
+  Expect(!fixture.Segment(StatusBarSegmentId::Message).visible && !fixture.model.MessageDelayMs(0).has_value(),
+         "no message, no segment and no wake");
+  fixture.model.PostMessage("No references to Task", StatusTone::Info, 1000);
+  fixture.Refresh();
+  const StatusBarSegmentValue& message = fixture.Segment(StatusBarSegmentId::Message);
+  Expect(message.visible && message.text == "No references to Task" && message.tone == StatusTone::Info,
+         "a posted message shows in its tone: " + message.text);
+  Expect(fixture.model.MessageDelayMs(1000) == Model::kMessageLifetimeMs && Model::kMessageLifetimeMs == 2000,
+         "its one wake is 2 s out");
+  fixture.model.PostMessage("No code actions", StatusTone::Default, 2500);
+  fixture.Refresh();
+  Expect(fixture.Segment(StatusBarSegmentId::Message).text == "No code actions" &&
+             fixture.model.MessageDelayMs(2500) == Model::kMessageLifetimeMs,
+         "a newer message replaces it and restarts the 2 s");
+  Expect(!fixture.model.ExpireMessage(4499), "it holds until its expiry");
+  fixture.Refresh();
+  Expect(fixture.Segment(StatusBarSegmentId::Message).visible, "and stays shown until then");
+  Expect(fixture.model.ExpireMessage(4500), "it expires at 2 s");
+  fixture.Refresh();
+  Expect(!fixture.Segment(StatusBarSegmentId::Message).visible && !fixture.model.MessageDelayMs(4500).has_value(),
+         "an expired message leaves no segment and no wake");
+  Expect(!fixture.model.ExpireMessage(9000), "expiring nothing changes nothing");
+}
+
 editor::TextViewport ViewportWith(std::string_view content) {
   editor::TextViewport viewport;
   viewport.LoadContent(content, "/tmp/statusbar-model/main.cpp");
@@ -532,6 +560,8 @@ void RegisterWorkspaceStatusBarTests(std::vector<TestCase>& tests) {
           TestStatusBarSegmentsNeverOverlapOnANarrowBar);
   AddTest(tests, "WorkspaceStatusBar/PropagatesSemanticTone",
           TestStatusBarPropagatesSemanticTone);
+  AddTest(tests, "WorkspaceStatusBar/ATransientMessageLastsTwoSecondsAndANewerOneReplacesIt",
+          TestATransientMessageLastsTwoSecondsAndANewerOneReplacesIt);
 }
 
 }

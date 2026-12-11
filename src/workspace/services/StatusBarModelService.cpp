@@ -278,6 +278,32 @@ void StatusBarModelService::Refresh(StatusBarService& status_bar_service,
     lsp.visible = true;
   }
   status_bar_service.SetSegment(StatusBarSegmentId::Lsp, lsp);
+
+  status_bar_service.SetSegment(StatusBarSegmentId::Message,
+                                StatusBarService::StatusBarSegmentUpdate{.text = message_.text,
+                                                                         .visible = !message_.text.empty(),
+                                                                         .tone = message_.tone});
+}
+
+void StatusBarModelService::PostMessage(std::string_view text, StatusTone tone, std::uint64_t now_ms) {
+  message_.text.assign(text);
+  message_.tone = tone;
+  message_.expiry_ms = now_ms + kMessageLifetimeMs;
+}
+
+bool StatusBarModelService::ExpireMessage(std::uint64_t now_ms) {
+  if (message_.text.empty() || now_ms < message_.expiry_ms) {
+    return false;
+  }
+  message_.text.clear();
+  return true;
+}
+
+std::optional<std::uint64_t> StatusBarModelService::MessageDelayMs(std::uint64_t now_ms) const {
+  if (message_.text.empty()) {
+    return std::nullopt;
+  }
+  return message_.expiry_ms <= now_ms ? 0 : message_.expiry_ms - now_ms;
 }
 
 std::string ProblemsSegmentText(std::size_t errors, std::size_t warnings) {

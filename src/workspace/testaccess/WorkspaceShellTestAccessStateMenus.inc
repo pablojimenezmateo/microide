@@ -503,6 +503,10 @@
     (void)shell.status_bar_service_.SetSegment(id, std::move(value));
   }
   static void RefreshStatusBar(WorkspaceShell& shell) { shell.RefreshStatusBar(); }
+  static void PostStatusMessage(WorkspaceShell& shell, std::string_view text, StatusTone tone, std::uint64_t posted_ms) {
+    shell.status_bar_model_service_.PostMessage(text, tone, posted_ms);
+    shell.RequestPreparedFrame();
+  }
   static void SetStatusBarGitSnapshot(WorkspaceShell& shell,
                                       bool repo_available,
                                       std::string base_label,

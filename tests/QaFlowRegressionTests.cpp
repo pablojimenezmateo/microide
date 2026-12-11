@@ -3705,6 +3705,81 @@ void TestTheHoverCardFollowsARepublishedDiagnosticUnderAStillPointer() {
          "the card follows the diagnostic republished under a still pointer");
 }
 
+void TestATransientStatusMessageDamagesOnlyItsSlot() {
+  using workspace::StatusTone;
+  FlowFixture fixture("notes.txt", "notes\n");
+  const auto other_status_rects = [&]() {
+    std::vector<SDL_FRect> rects;
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+      const std::string& name = entry["name"].AsString();
+      if (name.starts_with("status:") && name != "status:message") {
+        const auto& r = entry["rect"].AsArray();
+        rects.push_back(SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                                  static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
+      }
+    }
+    return rects;
+  };
+  const auto expect_damage_inside = [&](const workspace::RenderInvalidation& asked, const std::string& what) {
+    const std::vector<SDL_FRect> others = other_status_rects();
+    const SDL_FRect bar = TestAccess::CurrentLayout(fixture.shell).status_bar;
+    fixture.PinCaret();
+    const workspace::RenderInvalidation damage =
+        FrameDamage(fixture.shell, fixture.canvas, fixture.width, fixture.height, asked);
+    Expect(!damage.full && !damage.rects.empty(), what + " repaints part of the window");
+    for (const SDL_FRect& rect : damage.rects) {
+      SDL_FRect inside{};
+      Expect(SDL_GetRectIntersectionFloat(&rect, &bar, &inside) && inside.w == rect.w && inside.h == rect.h,
+             what + " repaints inside the status bar");
+      Expect(!AnyRectIntersects(others, rect), what + " repaints no other status segment");
+    }
+    fixture.ExpectFresh(damage, what);
+  };
+  const auto settled = [&](const std::string& what) {
+    fixture.PinCaret();
+    const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, fixture.width,
+                                                             fixture.height, workspace::RenderInvalidation{});
+    Expect(!damage.full && damage.rects.empty(), what + ": a settled frame derives no damage");
+  };
+  const auto slot = [&]() { return fixture.ElementRect("status:message"); };
+
+  TestAccess::PostStatusMessage(fixture.shell, "No references to Task", StatusTone::Info, SDL_GetTicks());
+  TestAccess::RequestPreparedFrame(fixture.shell);
+  (void)fixture.shell.PrepareFrameOnce(fixture.canvas.renderer(), fixture.width, fixture.height);
+  const auto first = slot();
+  Expect(first.has_value(), "a posted message has a slot in the status bar");
+  if (!first.has_value()) {
+    return;
+  }
+  const auto line_column = fixture.ElementRect("status:line-column");
+  Expect(line_column.has_value() && line_column->x >= first->x + first->w,
+         "the message is the left-most of the right-aligned segments");
+  fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  settled("the message shown");
+
+  TestAccess::PostStatusMessage(fixture.shell, "No code actions available here", StatusTone::Default,
+                                SDL_GetTicks() - workspace::StatusBarModelService::kMessageLifetimeMs);
+  const workspace::RenderInvalidation replaced = fixture.shell.ConsumePendingRenderInvalidation();
+  (void)fixture.shell.PrepareFrameOnce(fixture.canvas.renderer(), fixture.width, fixture.height);
+  const auto second = slot();
+  Expect(second.has_value() && second->x + second->w == first->x + first->w,
+         "a newer message replaces it in the same slot, ending where it ended");
+  if (!second.has_value()) {
+    return;
+  }
+  TestAccess::RequestPreparedFrame(fixture.shell);
+  expect_damage_inside(replaced, "replacing the message");
+  settled("the newer message shown");
+
+  const workspace::WorkspaceShell::EventResult wake = fixture.shell.HandleScheduledWake();
+  Expect(wake.handled && !wake.redraw.full, "the expiry wake asks for a frame, not a full repaint");
+  expect_damage_inside(wake.redraw, "the message expiring");
+  Expect(!slot().has_value(), "an expired message leaves no slot");
+  settled("the message gone");
+}
+
 void TestTheUiQueryNamesOnlyTheStatusSegmentsThatShow() {
   FlowFixture fixture("plain.txt", "plain\n");
   const auto names_shown = [&](const std::string& what, std::initializer_list<std::string_view> shown,
@@ -11433,6 +11508,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AnOpenMenusRowsRepaintWhatChanged", TestAnOpenMenusRowsRepaintWhatChanged);
   AddTest(tests, "QaFlowRegression/AnOpenMenusRowsRepaintAtFractionalScales",
           TestAnOpenMenusRowsRepaintAtFractionalScales);
+  AddTest(tests, "QaFlowRegression/ATransientStatusMessageDamagesOnlyItsSlot",
+          TestATransientStatusMessageDamagesOnlyItsSlot);
   AddTest(tests, "QaFlowRegression/TheUiQueryNamesOnlyTheStatusSegmentsThatShow",
           TestTheUiQueryNamesOnlyTheStatusSegmentsThatShow);
   AddTest(tests, "QaFlowRegression/ATrackedLspRequestRepaintsItsRibbonItemNotTheWindow",

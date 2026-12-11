@@ -7,6 +7,7 @@
 #include <optional>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "editor/RuntimeSyntaxRegistry.h"
@@ -28,12 +29,25 @@ class StatusBarModelService {
     std::string_view startup_mode_tooltip;
   };
 
+  static constexpr std::uint64_t kMessageLifetimeMs = 2000;
+
   void Refresh(StatusBarService& status_bar_service,
                const Operations& operations,
                const ProjectWorkspaceState& project_state,
                const editor::TextViewport* active_viewport);
 
+  void PostMessage(std::string_view text, StatusTone tone, std::uint64_t now_ms);
+  [[nodiscard]] bool ExpireMessage(std::uint64_t now_ms);
+  std::optional<std::uint64_t> MessageDelayMs(std::uint64_t now_ms) const;
+
  private:
+  struct TransientMessage {
+    std::string text;
+    StatusTone tone = StatusTone::Default;
+    std::uint64_t expiry_ms = 0;
+  };
+  TransientMessage message_;
+
   struct HeadBranchCache {
     std::filesystem::path project_root;
     std::uint64_t marker_generation = 0;

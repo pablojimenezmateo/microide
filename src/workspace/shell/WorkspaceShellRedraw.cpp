@@ -506,6 +506,13 @@ std::optional<Uint32> WorkspaceShell::NextAnimationDelayMs() const {
       next_delay = change_delay_ms;
     }
   }
+  if (const auto message_delay = status_bar_model_service_.MessageDelayMs(SDL_GetTicks());
+      message_delay.has_value()) {
+    const Uint32 message_delay_ms = static_cast<Uint32>(*message_delay);
+    if (!next_delay.has_value() || message_delay_ms < *next_delay) {
+      next_delay = message_delay_ms;
+    }
+  }
   if (const auto toast_delay = notification_service_.NextExpiryDelayMs(SDL_GetTicks());
       toast_delay.has_value()) {
     const Uint32 toast_delay_ms = static_cast<Uint32>(*toast_delay);
@@ -705,7 +712,8 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
       RequestPreparedFrame();
     }
   }
-  if (notification_service_.ExpireDue(SDL_GetTicks())) {
+  const bool toast_expired = notification_service_.ExpireDue(SDL_GetTicks());
+  if (status_bar_model_service_.ExpireMessage(SDL_GetTicks()) || toast_expired) {
     return EventResult{.handled = true, .redraw = RenderInvalidation{.frame = true}};
   }
   if (plugin_runtime_.PendingPluginThreadActionCount() > 0 &&

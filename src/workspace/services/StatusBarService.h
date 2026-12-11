@@ -26,6 +26,7 @@ enum class StatusBarSegmentId : std::uint8_t {
   Lsp,
   LayoutMode,
   Remote,
+  Message,
   Count,
 };
 
@@ -43,6 +44,7 @@ constexpr std::string_view StatusBarSegmentName(StatusBarSegmentId id) {
     case StatusBarSegmentId::Lsp: return "lsp";
     case StatusBarSegmentId::LayoutMode: return "layout-mode";
     case StatusBarSegmentId::Remote: return "remote";
+    case StatusBarSegmentId::Message: return "message";
     case StatusBarSegmentId::Count: break;
   }
   return "unknown";
