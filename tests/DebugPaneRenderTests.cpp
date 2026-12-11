@@ -3,6 +3,11 @@
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 
+#include "render/TextRenderer.h"
+#include "render/Theme.h"
+#include "workspace/render/DebugPaneHeaderPaint.h"
+#include "workspace/render/WorkspaceShellRenderPrimitives.h"
+
 #include "workspace/debug/DapProtocol.h"
 #include "workspace/debug/DebugPaneSections.h"
 #include "workspace/debug/DebugVariablesModel.h"
@@ -436,9 +441,46 @@ void TestCollapsingAndExpandingDebugSectionsRepaintsWithNoDamageRequest() {
   }
 }
 
+using GlyphPaint = void (*)(SDL_Renderer*, const SDL_FRect&, SDL_Color);
+
+std::size_t GlyphSlotDifferences(DebugPaneMode mode, GlyphPaint expected) {
+  const render::Theme theme = render::MakeDefaultTheme();
+  const SDL_FRect header{0.0f, 0.0f, 240.0f, workspace::ui::kRowHeight};
+  const SDL_FRect slot = workspace::DebugSectionHeaderGlyphRect(header);
+  SoftwareCanvas painted(240, static_cast<int>(header.h));
+  SoftwareCanvas reference(240, static_cast<int>(header.h));
+  render::TextRenderer text;
+  text.EnsureInitialized(painted.renderer(), 1.0f, 1.0f);
+  workspace::PaintDebugSectionHeader(painted.renderer(), theme, text,
+                                     workspace::DebugSectionHeaderPaint{.rect = header, .mode = mode});
+  render::FillRect(reference.renderer(), slot, theme.surface_raised);
+  expected(reference.renderer(), slot, theme.text_secondary);
+  std::size_t differences = 0;
+  for (int y = static_cast<int>(slot.y) + 1; y < static_cast<int>(slot.y + slot.h); ++y) {
+    for (int x = static_cast<int>(slot.x); x < static_cast<int>(slot.x + slot.w); ++x) {
+      const SDL_Color a = painted.PixelAt(x, y);
+      const SDL_Color b = reference.PixelAt(x, y);
+      differences += a.r != b.r || a.g != b.g || a.b != b.b ? 1 : 0;
+    }
+  }
+  return differences;
+}
+
+void TestWatchAndBreakpointsHeadersDrawTheEyeAndTheOctagon() {
+  using namespace microide::workspace::detail;
+  Expect(GlyphSlotDifferences(DebugPaneMode::Watch, DrawWatchGlyph) == 0,
+         "the Watch section header draws the eye glyph");
+  Expect(GlyphSlotDifferences(DebugPaneMode::Breakpoints, DrawBreakpointGlyph) == 0,
+         "the Breakpoints section header draws the octagon glyph");
+  Expect(GlyphSlotDifferences(DebugPaneMode::Watch, DrawSearchGlyph) > 0,
+         "and the comparison tells the eye from the search glyph it replaced");
+}
+
 }
 
 void RegisterDebugPaneRenderTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "DebugPaneRender/WatchAndBreakpointsHeadersDrawTheEyeAndTheOctagon",
+          TestWatchAndBreakpointsHeadersDrawTheEyeAndTheOctagon);
   AddTest(tests, "DebugPaneRender/PaintsEverySurfaceWithContent",
           TestDebugPanePaintsEverySurfaceWithContent);
   AddTest(tests, "DebugPaneRender/PaintsEmptySurfaces", TestDebugPanePaintsEmptySurfaces);

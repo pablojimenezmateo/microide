@@ -8,6 +8,8 @@
 
 namespace microide::workspace {
 
+SDL_FRect DebugSectionHeaderGlyphRect(const SDL_FRect& header);
+
 void PaintDebugSectionHeader(SDL_Renderer* renderer, const render::Theme& theme,
                              const render::TextRenderer& text_renderer, const DebugSectionHeaderPaint& header);
 

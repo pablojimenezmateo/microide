@@ -37,10 +37,10 @@ void DrawModeGlyph(SDL_Renderer* renderer, DebugPaneMode mode, const SDL_FRect& 
       break;
     }
     case DebugPaneMode::Watch:
-      DrawSearchGlyph(renderer, icon, color);
+      DrawWatchGlyph(renderer, icon, color);
       break;
     case DebugPaneMode::Breakpoints:
-      DrawGlyphDot(renderer, cx, cy, color);
+      DrawBreakpointGlyph(renderer, icon, color);
       break;
   }
 }
@@ -86,6 +86,10 @@ void DrawFacts(SDL_Renderer* renderer, const render::TextRenderer& text_renderer
 
 }
 
+SDL_FRect DebugSectionHeaderGlyphRect(const SDL_FRect& header) {
+  return MakeRect(header.x + ui::kGapM + ui::kGapL + ui::kGapS, header.y, kSectionHeaderGlyphSlot, header.h);
+}
+
 void PaintDebugSectionHeader(SDL_Renderer* renderer, const render::Theme& theme,
                              const render::TextRenderer& text_renderer, const DebugSectionHeaderPaint& header) {
   const render::PaintElement element(renderer, header.rect, "debug-section-header");
@@ -93,12 +97,11 @@ void PaintDebugSectionHeader(SDL_Renderer* renderer, const render::Theme& theme,
   FillRect(renderer, header.rect, background);
   FillRect(renderer, MakeRect(header.rect.x, header.rect.y, header.rect.w, 1.0f), theme.border);
   const float center_y = header.rect.y + header.rect.h * 0.5f;
-  float x = header.rect.x + ui::kGapM;
-  DrawChevron(renderer, x, center_y, !header.collapsed, theme.text_muted);
-  x += ui::kGapL + ui::kGapS;
+  DrawChevron(renderer, header.rect.x + ui::kGapM, center_y, !header.collapsed, theme.text_muted);
   const SDL_Color foreground = header.focused ? theme.text_primary : theme.text_secondary;
-  DrawModeGlyph(renderer, header.mode, MakeRect(x, header.rect.y, kSectionHeaderGlyphSlot, header.rect.h), foreground);
-  x += kSectionHeaderGlyphSlot + ui::kGapS;
+  const SDL_FRect glyph = DebugSectionHeaderGlyphRect(header.rect);
+  DrawModeGlyph(renderer, header.mode, glyph, foreground);
+  float x = glyph.x + glyph.w + ui::kGapS;
   const std::string_view count(header.count.data(), header.count_length);
   const float count_width = count.empty() ? 0.0f : text_renderer.MeasureWidth(count) + ui::kGapL;
   const float right = header.rect.x + header.rect.w - ui::kGapL;

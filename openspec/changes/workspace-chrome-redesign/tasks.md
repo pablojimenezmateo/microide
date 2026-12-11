@@ -94,7 +94,7 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 
   The existing `DebugPaneMode` painters become section bodies. Verify with layout tests and a paused-session shell test that the stack and the variables show together.
 - [x] 5.2 The step toolbar goes into the pane header while the pane is open, with the paused reason from the DAP `stopped` event on the line under it; it floats in the focused editor pane only while the pane is closed. Update `CheckTabSurfacesLayOutInTheFocusedPane` and `dev-docs/project/architecture-invariants.md`. Verify with both scenarios in tests and the `qa` lane.
-- [ ] 5.3 Watch eye and Breakpoints octagon glyphs replace `DrawSearchGlyph` and the 2 px dot. Verify with a paint test.
+- [x] 5.3 Watch eye and Breakpoints octagon glyphs replace `DrawSearchGlyph` and the 2 px dot. Verify with a paint test.
 
 ## 6. Merge header and review header
 
