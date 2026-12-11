@@ -26,7 +26,7 @@
 
   Warn and reset reuse the problems and discard glyphs. Verify with a paint test per glyph that it stays inside its rect, and with `CheckDrawPrimitivesConsultTheDrawRecorder`.
 - [x] 1.2 Glyph primitives take the UI scale: strokes are `max(1, round(scale))` device px and dots are twice that, snapped with `SnapToDevicePixels`; borders and separators stay 1 device px. Verify with paint tests at 1.0, 1.5 and 2.0 that count stroke widths in a `SoftwareCanvas`, and with a `qa-scale` capture of the change-1 rail and dock.
-- [ ] 1.3 `EmptyStateRow` (sentence plus optional `ActionId` action, drawn as a plain text action) as a shared row type with its paint, in the default tone. Add the rule that empty rows in sidebar and panel views go only through it, with fixtures both ways and `RequireRuleTarget`. Verify with a unit test and a paint test that it never uses the error tone.
+- [x] 1.3 `EmptyStateRow` (sentence plus optional `ActionId` action, drawn as a plain text action) as a shared row type with its paint, in the default tone. Add the rule that empty rows in sidebar and panel views go only through it, with fixtures both ways and `RequireRuleTarget`. Verify with a unit test and a paint test that it never uses the error tone.
 
 - [ ] 1.4 Add to `UiMetrics.h` the tokens this change's surfaces need (the popup's maximum columns, the picker's width bounds, the toast width), each in the task that first uses it. Verify that the size ratchet's cap does not rise.
 

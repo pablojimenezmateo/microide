@@ -32,6 +32,21 @@ const std::regex& BorderedButtonPattern() {
   return pattern;
 }
 
+const std::regex& LegacyEmptyRowPattern() {
+  static const std::regex pattern(R"(\bDrawWrappedPlaceholderIn\s*\()");
+  return pattern;
+}
+
+bool InAnyUnit(const std::filesystem::path&) {
+  return true;
+}
+
+bool InASidebarOrPanelView(const std::filesystem::path& path) {
+  const std::string name = path.filename().string();
+  return name.find("Sidebar") != std::string::npos || name.find("Panel") != std::string::npos ||
+         name.find("DebugPane") != std::string::npos;
+}
+
 struct LiteralRatchet {
   std::string_view label;
   std::string_view home;
@@ -39,6 +54,7 @@ struct LiteralRatchet {
   std::string_view home_matches_nothing;
   std::string_view noun;
   std::string_view advice;
+  bool (*in_scope)(const std::filesystem::path&) = InAnyUnit;
 };
 
 constexpr LiteralRatchet kSizeRatchet{
@@ -72,12 +88,24 @@ constexpr LiteralRatchet kBorderedButtonRatchet{
               "header lays its actions out with ToolbarLayout",
 };
 
+constexpr LiteralRatchet kLegacyEmptyRowRatchet{
+    .label = "sidebar and panel views paint no more empty rows of their own than the cap",
+    .home = "src/workspace/render/WorkspaceShellRenderPrimitives.h",
+    .pattern = LegacyEmptyRowPattern,
+    .home_matches_nothing =
+        "the primitives header defines no wrapped placeholder; delete this rule with it, or re-anchor it",
+    .noun = "empty rows painted outside EmptyStateRow in sidebar and panel views",
+    .advice = "an empty view shows one EmptyStateRow (workspace/EmptyStateRow.h, render/EmptyStateRowPaint): a "
+              "sentence in the secondary tone and at most one plain text action, never an error tone",
+    .in_scope = InASidebarOrPanelView,
+};
+
 std::size_t CountLiterals(const LiteralRatchet& ratchet, const std::filesystem::path& repo_root,
                           std::vector<Violation>* where) {
   std::size_t count = 0;
   const std::filesystem::path home = repo_root / ratchet.home;
   for (const std::filesystem::path& path : SourceFilesUnder(repo_root / "src/workspace", kChromeSourceExtensions)) {
-    if (path == home) {
+    if (path == home || !ratchet.in_scope(path)) {
       continue;
     }
     count += CodeMaskedMatchCount(ReadText(path), ratchet.pattern(), where, path);
@@ -139,6 +167,18 @@ RuleResult CheckBorderedButtonsRatchetDownAtCap(const std::filesystem::path& rep
 
 RuleResult CheckBorderedButtonsRatchetDown(const std::filesystem::path& repo_root) {
   return CheckBorderedButtonsRatchetDownAtCap(repo_root, kMaxBorderedButtonSites);
+}
+
+std::size_t CountLegacyEmptyRowSites(const std::filesystem::path& repo_root, std::vector<Violation>* where) {
+  return CountLiterals(kLegacyEmptyRowRatchet, repo_root, where);
+}
+
+RuleResult CheckEmptyRowsGoThroughEmptyStateRowAtCap(const std::filesystem::path& repo_root, std::size_t cap) {
+  return CheckLiteralsAtCap(kLegacyEmptyRowRatchet, repo_root, cap);
+}
+
+RuleResult CheckEmptyRowsGoThroughEmptyStateRow(const std::filesystem::path& repo_root) {
+  return CheckEmptyRowsGoThroughEmptyStateRowAtCap(repo_root, kMaxLegacyEmptyRowSites);
 }
 
 std::size_t CountChromeColorLiterals(const std::filesystem::path& repo_root, std::vector<Violation>* where) {
@@ -525,6 +565,42 @@ void RunBorderedButtonRuleFixtures() {
          "a primitives header with no bordered button left must report a missing target, not pass");
 }
 
+void RunLegacyEmptyRowRuleFixtures() {
+  TemporaryDirectory fixture;
+  const std::filesystem::path& root = fixture.path();
+  std::filesystem::create_directories(root / "src/workspace/render");
+  const std::filesystem::path view = root / "src/workspace/render/ProbeSidebarPaint.cpp";
+  WriteFile(view, "void Paint() { DrawWrappedPlaceholderIn(text, renderer, box, ink, background, empty); }\n");
+  Expect(!CheckEmptyRowsGoThroughEmptyStateRowAtCap(root, 0).missing_targets.empty(),
+         "a tree without the primitives header must report a missing target, not pass");
+
+  WriteFile(root / kLegacyEmptyRowRatchet.home,
+            "inline std::size_t DrawWrappedPlaceholderIn(const render::TextRenderer& text_renderer) {}\n");
+  Expect(CheckEmptyRowsGoThroughEmptyStateRowAtCap(root, 0).violations.size() == 1,
+         "a wrapped placeholder in a sidebar view above the cap fails, and the definition in its header is free");
+  Expect(CheckEmptyRowsGoThroughEmptyStateRowAtCap(root, 1).violations.empty(), "a count at the cap passes");
+
+  WriteFile(root / "src/workspace/render/ProbeBottomPanelPaint.cpp",
+            "void Paint() { DrawWrappedPlaceholderIn(text, renderer, hint, ink, background, label); }\n");
+  WriteFile(root / "src/workspace/render/DebugPaneProbe.cpp",
+            "void Paint() { DrawWrappedPlaceholderIn(text, renderer, hint, ink, background, label); }\n");
+  Expect(CountLegacyEmptyRowSites(root, nullptr) == 3, "panel and debug pane views count as well as sidebars");
+
+  WriteFile(root / "src/workspace/render/PromptDialogPaint.cpp",
+            "void Paint() { DrawWrappedPlaceholderIn(text, renderer, box, ink, background, message); }\n");
+  WriteFile(view,
+            "void Paint() {\n"
+            "  PaintEmptyStateRow(renderer, theme, text, layout, row, hovered, background);\n"
+            "  const char* doc = \"DrawWrappedPlaceholderIn(\";\n"
+            "}\n");
+  Expect(CountLegacyEmptyRowSites(root, nullptr) == 2,
+         "a prompt's message is not a view's empty row, and EmptyStateRow or a string does not count");
+
+  WriteFile(root / kLegacyEmptyRowRatchet.home, "inline void DrawTextAction() {}\n");
+  Expect(!CheckEmptyRowsGoThroughEmptyStateRowAtCap(root, 100).missing_targets.empty(),
+         "a primitives header with no wrapped placeholder left must report a missing target, not pass");
+}
+
 void RunMarkRuleFixtures() {
   TemporaryDirectory fixture;
   const std::filesystem::path& root = fixture.path();
@@ -659,6 +735,7 @@ void RunDesignSystemRuleFixtures() {
   RunSizeRuleFixtures();
   RunColorRuleFixtures();
   RunBorderedButtonRuleFixtures();
+  RunLegacyEmptyRowRuleFixtures();
   RunMarkRuleFixtures();
   RunHeaderToolbarRuleFixtures();
 }

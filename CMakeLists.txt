@@ -785,6 +785,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/EditorSplitTree.cpp
   src/workspace/TerminalPaneLayout.cpp
   src/workspace/ToolbarLayout.cpp
+  src/workspace/EmptyStateRow.cpp
   src/workspace/TabHeader.cpp
   src/workspace/PanelHeader.cpp
   src/workspace/ToolbarTooltip.cpp
@@ -904,6 +905,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/SidebarRailPaint.cpp
   src/workspace/render/SidebarDockPaint.cpp
   src/workspace/render/ToolbarPaint.cpp
+  src/workspace/render/EmptyStateRowPaint.cpp
   src/workspace/render/MenuPopupPaint.cpp
   src/workspace/render/BottomPanelTerminalGridPaint.cpp
   src/workspace/render/SettingsCardPaint.cpp
@@ -1307,6 +1309,7 @@ add_executable(microide_tests
   tests/EditorSplitTreeTests.cpp
   tests/TerminalPaneLayoutTests.cpp
   tests/GlyphPrimitivesTests.cpp
+  tests/EmptyStateRowTests.cpp
   tests/ToolbarLayoutTests.cpp
   tests/SidebarRailTests.cpp
   tests/ComponentGalleryTests.cpp

@@ -66,6 +66,7 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckChromeSizeConstantsRatchetDown", CheckChromeSizeConstantsRatchetDown},
       {"CheckChromeColorLiteralsRatchetDown", CheckChromeColorLiteralsRatchetDown},
       {"CheckBorderedButtonsRatchetDown", CheckBorderedButtonsRatchetDown},
+      {"CheckEmptyRowsGoThroughEmptyStateRow", CheckEmptyRowsGoThroughEmptyStateRow},
       {"CheckMarksAreDrawnNotTyped", CheckMarksAreDrawnNotTyped},
       {"CheckHeaderActionsUseToolbarLayout", CheckHeaderActionsUseToolbarLayout},
       {"CheckRenderTuDoesNotMaterializeStrings", CheckRenderTuDoesNotMaterializeStrings},

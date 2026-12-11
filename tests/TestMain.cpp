@@ -48,6 +48,7 @@ void RegisterEditorNavigationHistoryTests(std::vector<TestCase>& tests);
 void RegisterSmartSelectTests(std::vector<TestCase>& tests);
 void RegisterTerminalPaneLayoutTests(std::vector<TestCase>& tests);
 void RegisterGlyphPrimitivesTests(std::vector<TestCase>& tests);
+void RegisterEmptyStateRowTests(std::vector<TestCase>& tests);
 void RegisterToolbarLayoutTests(std::vector<TestCase>& tests);
 void RegisterSidebarRailTests(std::vector<TestCase>& tests);
 void RegisterComponentGalleryTests(std::vector<TestCase>& tests);
@@ -234,6 +235,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterSmartSelectTests(tests);
   RegisterTerminalPaneLayoutTests(tests);
   RegisterGlyphPrimitivesTests(tests);
+  RegisterEmptyStateRowTests(tests);
   RegisterToolbarLayoutTests(tests);
   RegisterSidebarRailTests(tests);
   RegisterComponentGalleryTests(tests);

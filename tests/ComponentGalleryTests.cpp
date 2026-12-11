@@ -15,7 +15,9 @@
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
+#include "workspace/EmptyStateRow.h"
 #include "workspace/render/EditorBannerPaint.h"
+#include "workspace/render/EmptyStateRowPaint.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/render/PromptDialogPaint.h"
 #include "workspace/render/SidebarListPaint.h"
@@ -487,6 +489,35 @@ GalleryCell BannerCell(std::string name, workspace::EditorBannerState::Kind kind
       }};
 }
 
+GalleryCell EmptyStateCell(std::string name, float width, bool with_action, bool hovered) {
+  return GalleryCell{
+      .name = std::move(name),
+      .width = width,
+      .height = ui::kControlHeight,
+      .paint = [with_action, hovered](const GalleryContext& context, const SDL_FRect& cell) {
+        workspace::EmptyStateRow row{.sentence = "No tests discovered.",
+                                     .sentence_width = context.text.MeasureWidth("No tests discovered.")};
+        if (with_action) {
+          row.action = workspace::EmptyStateAction{.action = workspace::ActionId::ShowOutput,
+                                                   .label = "Discover Tests",
+                                                   .label_width = context.text.MeasureWidth("Discover Tests")};
+        }
+        workspace::PaintEmptyStateRow(context.renderer, context.theme, context.text,
+                                      workspace::LayOutEmptyStateRow(cell, row), row, hovered,
+                                      context.theme.surface_background);
+      }};
+}
+
+GallerySection EmptyStateSection() {
+  return GallerySection{.title = "Empty state row: a sentence in the secondary tone, at most one text action",
+                        .cells = {
+                            EmptyStateCell("sentence", 300.0f, false, false),
+                            EmptyStateCell("with an action", 300.0f, true, false),
+                            EmptyStateCell("action under the pointer", 300.0f, true, true),
+                            EmptyStateCell("too narrow for the action", 150.0f, true, false),
+                        }};
+}
+
 GallerySection BannerSection() {
   using Kind = workspace::EditorBannerState::Kind;
   return GallerySection{
@@ -574,6 +605,7 @@ std::vector<GallerySection> GallerySections(const Theme& theme) {
           RailCell("rail: a plugin view active, conflicts", "deploy",
                    workspace::RailBadgeCounts{.changes = 128, .conflicts = true, .errors = 12}, 0),
       }});
+  sections.push_back(EmptyStateSection());
   sections.push_back(BannerSection());
   sections.push_back(PromptSection());
   return sections;

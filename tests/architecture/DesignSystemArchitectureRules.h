@@ -26,6 +26,12 @@ std::size_t CountBorderedButtonSites(const std::filesystem::path& repo_root, std
 RuleResult CheckBorderedButtonsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
 RuleResult CheckBorderedButtonsRatchetDown(const std::filesystem::path& repo_root);
 
+inline constexpr std::size_t kMaxLegacyEmptyRowSites = 5;
+
+std::size_t CountLegacyEmptyRowSites(const std::filesystem::path& repo_root, std::vector<Violation>* where);
+RuleResult CheckEmptyRowsGoThroughEmptyStateRowAtCap(const std::filesystem::path& repo_root, std::size_t cap);
+RuleResult CheckEmptyRowsGoThroughEmptyStateRow(const std::filesystem::path& repo_root);
+
 RuleResult CheckMarksAreDrawnNotTyped(const std::filesystem::path& repo_root);
 
 RuleResult CheckHeaderActionsUseToolbarLayout(const std::filesystem::path& repo_root);
