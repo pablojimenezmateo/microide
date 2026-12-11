@@ -61,6 +61,24 @@ void TestLatestTestResultReturnsMostRecent() {
   Expect(controller.LatestTestResult("a") == nullptr, "Clear resets the latest-result index");
 }
 
+void TestFailedCountIsKeptAsResultsLand() {
+  TestController controller;
+  Expect(controller.FailedCount() == 0, "no results, no failures");
+  controller.RecordTestResult(TestResult{.test_id = "a", .state = TestResultState::Failed});
+  controller.RecordTestResult(TestResult{.test_id = "b", .state = TestResultState::Errored});
+  controller.RecordTestResult(TestResult{.test_id = "c", .state = TestResultState::Passed});
+  Expect(controller.FailedCount() == 2, "a failure and an error count");
+  controller.RecordTestResult(TestResult{.test_id = "a", .state = TestResultState::Failed});
+  Expect(controller.FailedCount() == 2, "a test failing again counts once");
+  controller.RecordTestResult(TestResult{.test_id = "a", .state = TestResultState::Passed});
+  controller.RecordTestResult(TestResult{.test_id = "c", .state = TestResultState::Failed});
+  Expect(controller.FailedCount() == 2, "a fixed test leaves the count and a newly failing one joins it");
+  controller.RecordTestResult(TestResult{.test_id = "b", .state = TestResultState::InProgress});
+  Expect(controller.FailedCount() == 1, "a rerun in progress is no longer a failure");
+  controller.Clear();
+  Expect(controller.FailedCount() == 0, "Clear resets the count");
+}
+
 void TestResultHistoryIsBoundedButLatestSurvives() {
   TestController controller;
   constexpr int kRuns = 25000;
@@ -89,6 +107,7 @@ void RegisterWorkspaceTestControllerTests(std::vector<TestCase>& tests) {
           TestResultsDoNotAliasAcrossCalls);
   AddTest(tests, "WorkspaceTestController/LatestTestResultReturnsMostRecent",
           TestLatestTestResultReturnsMostRecent);
+  AddTest(tests, "WorkspaceTestController/FailedCountIsKeptAsResultsLand", TestFailedCountIsKeptAsResultsLand);
   AddTest(tests, "WorkspaceTestController/ResultHistoryIsBoundedButLatestSurvives",
           TestResultHistoryIsBoundedButLatestSurvives);
 }

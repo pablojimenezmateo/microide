@@ -8,6 +8,7 @@
 
 #include "editor/TextViewport.h"
 #include "util/PathMatch.h"
+#include "util/PerformanceCounters.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/ProjectSearchLiveHits.h"
@@ -85,6 +86,7 @@ void ApplyGitRefreshSnapshot(GitSidebarState& git_state,
                              GitSidebarState::RefreshSnapshot&& snapshot,
                              const std::filesystem::path& project_root) {
   git_state.entries.clear();
+  git_state.conflict_count = 0;
   git_state.entries.reserve(snapshot.entries.size());
   const std::filesystem::path normalized_root =
       util::PathTextNeedsNormalizing(project_root.native()) ? project_root.lexically_normal()
@@ -118,8 +120,10 @@ void ApplyGitRefreshSnapshot(GitSidebarState& git_state,
         git_entry, snapshot.repo_available, git_state.supports_mutations);
     git_entry.supports_stage = availability.stage;
     git_entry.supports_discard = availability.discard;
+    git_state.conflict_count += git_entry.conflicted ? 1 : 0;
     git_state.entries.push_back(std::move(git_entry));
   }
+  util::AddPerformanceCounter(util::PerfCounterId::SidebarBadgeCountsKept);
   git_state.repo_available = snapshot.repo_available;
   git_state.branch_label = snapshot.branch_label;
   git_state.upstream_label = snapshot.upstream_label;
@@ -201,6 +205,7 @@ void SidebarCoordinator::RefreshGit() {
   if (project_root_.empty()) {
     state_.sidebar.git.selected_index = 0;
     state_.sidebar.git.entries.clear();
+    state_.sidebar.git.conflict_count = 0;
     return;
   }
 

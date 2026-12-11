@@ -49,6 +49,8 @@ class TestController {
 
   const TestResult* LatestTestResult(const std::string& test_id) const;
 
+  std::size_t FailedCount() const { return failed_count_; }
+
   void Clear();
 
  private:
@@ -58,6 +60,7 @@ class TestController {
   std::unordered_map<std::string, std::size_t> item_index_by_id_;
   std::deque<TestResult> results_;
   std::unordered_map<std::string, TestResult> latest_result_by_id_;
+  std::size_t failed_count_ = 0;
 };
 
 }

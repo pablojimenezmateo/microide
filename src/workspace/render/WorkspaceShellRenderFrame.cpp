@@ -2284,6 +2284,13 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
                                  std::max(0.0f, layout.sidebar.w - 2.0f * kSidebarInset),
                                  std::min(layout.sidebar.h, kWorkspaceHeaderHeight - kWorkspaceDividerThickness)),
           .active_view_id = sidebar_vm.project_state->sidebar.view_id,
+          .badges =
+              RailBadgeCounts{
+                  .changes = sidebar_vm.project_state->sidebar.git.entries.size(),
+                  .conflicts = sidebar_vm.project_state->sidebar.git.conflict_count > 0,
+                  .errors = sidebar_vm.project_state->diagnostics_store.ErrorCount(),
+                  .failed_tests = test_controller_.FailedCount(),
+              },
           .overflow_menu_open = context_.menu_state.menu_bar_open &&
                                 context_.menu_state.active_menu_id == MenuId::SidebarMode &&
                                 context_.menu_state.active_menu_anchor_rect.has_value(),

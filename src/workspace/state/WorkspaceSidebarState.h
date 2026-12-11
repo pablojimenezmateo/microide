@@ -143,6 +143,7 @@ struct GitSidebarState {
   };
 
   std::vector<GitSidebarEntry> entries;
+  std::size_t conflict_count = 0;
   std::string branch_label;
   std::string upstream_label;
   int ahead = 0;

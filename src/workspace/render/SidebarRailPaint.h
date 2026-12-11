@@ -26,12 +26,20 @@ constexpr DerivedSurface SidebarViewSurface(SidebarMode mode) {
                                         : DerivedSurface::Count;
 }
 
+struct RailBadgeCounts {
+  std::size_t changes = 0;
+  bool conflicts = false;
+  std::size_t errors = 0;
+  std::size_t failed_tests = 0;
+};
+
 struct SidebarRailInputs {
   SDL_Renderer* renderer = nullptr;
   bool visible = false;
   const SidebarRailLayout* rail = nullptr;
   SDL_FRect title_rect{};
   std::string_view active_view_id;
+  RailBadgeCounts badges;
   bool overflow_menu_open = false;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;

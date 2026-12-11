@@ -119,6 +119,31 @@ void DrawRailItem(SDL_Renderer* renderer, const render::Theme& theme, const rend
   }
 }
 
+struct Badge {
+  std::uint32_t value = 0;
+  StatusTone tone = StatusTone::Default;
+};
+
+std::uint32_t Clamped(std::size_t count) {
+  return static_cast<std::uint32_t>(std::min<std::size_t>(count, kBadgeCap + 1));
+}
+
+Badge BadgeFor(const RailItem& item, const RailBadgeCounts& counts) {
+  if (item.kind != RailItemKind::Place) {
+    return {};
+  }
+  switch (item.mode) {
+    case SidebarMode::Git:
+      return Badge{.value = Clamped(counts.changes), .tone = counts.conflicts ? StatusTone::Error : StatusTone::Default};
+    case SidebarMode::Problems:
+      return Badge{.value = Clamped(counts.errors), .tone = StatusTone::Error};
+    case SidebarMode::Tests:
+      return Badge{.value = Clamped(counts.failed_tests), .tone = StatusTone::Error};
+    default:
+      return {};
+  }
+}
+
 char TileLetter(std::string_view label) {
   for (const char c : label) {
     if (std::isalnum(static_cast<unsigned char>(c)) != 0) {
@@ -142,6 +167,7 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
       const bool active = item.kind == RailItemKind::Overflow
                               ? inputs.overflow_menu_open || !active_is_shown
                               : !item.view_id.empty() && item.view_id == inputs.active_view_id;
+      const Badge badge = BadgeFor(item, inputs.badges);
       paint.items.push_back(SidebarRailItemPaint{
           .rect = item.rect,
           .kind = item.kind,
@@ -149,6 +175,8 @@ void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs&
           .letter = item.kind == RailItemKind::Plugin ? TileLetter(item.label) : '\0',
           .hovered = inputs.pointer_over(item.rect),
           .active = active,
+          .badge = badge.value,
+          .badge_tone = badge.tone,
       });
     }
     paint.divider = rail.divider;

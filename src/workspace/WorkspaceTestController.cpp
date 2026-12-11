@@ -1,6 +1,16 @@
 #include "workspace/WorkspaceTestController.h"
 
+#include "util/PerformanceCounters.h"
+
 namespace microide::workspace {
+
+namespace {
+
+bool IsFailure(TestResultState state) {
+  return state == TestResultState::Failed || state == TestResultState::Errored;
+}
+
+}
 
 TestController::TestController() = default;
 
@@ -21,7 +31,11 @@ const TestItem* TestController::FindTestItem(const std::string& id) const {
 }
 
 void TestController::RecordTestResult(const TestResult& result) {
-  latest_result_by_id_[result.test_id] = result;
+  const auto [latest, inserted] = latest_result_by_id_.try_emplace(result.test_id, result);
+  const bool was_failing = !inserted && IsFailure(latest->second.state);
+  latest->second = result;
+  failed_count_ = failed_count_ - (was_failing ? 1 : 0) + (IsFailure(result.state) ? 1 : 0);
+  util::AddPerformanceCounter(util::PerfCounterId::SidebarBadgeCountsKept);
   results_.push_back(result);
   if (results_.size() > kMaxRetainedResults) {
     results_.pop_front();
@@ -48,6 +62,7 @@ void TestController::Clear() {
   item_index_by_id_.clear();
   results_.clear();
   latest_result_by_id_.clear();
+  failed_count_ = 0;
 }
 
 }

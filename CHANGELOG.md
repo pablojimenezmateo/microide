@@ -34,8 +34,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
   the places (Files, Search, Changes, Outline, Problems, Tests), then the
   plugin views as letter tiles, with Settings at the bottom; what does not fit
   a short window moves into a ⋯ menu, lowest rank first. Each item's tooltip
-  names the key that opens it. The panel beside it is titled by the view it
-  shows. "Project" now reads Files and "Source Control" reads Changes.
+  names the key that opens it. Changes, Problems and Tests carry a count
+  (changed files, errors, failed tests; red while a conflict is open), read
+  from totals kept as the data changes, never recounted per frame. The panel
+  beside it is titled by the view it shows. "Project" now reads Files and "Source Control" reads Changes.
 - **The sidebar and the debug pane run from the menu bar to the status bar.**
   The bottom panel always sits in the editor column, beside them, as a
   maximized panel already did, so opening the terminal no longer shortens the

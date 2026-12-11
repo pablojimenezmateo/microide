@@ -400,6 +400,7 @@ namespace microide::util {
   X(SubprocessOutputBytes, "subprocess.output_bytes")                                           \
   X(SubprocessTimeouts, "subprocess.timeouts")                                                  \
                     \
+  X(SidebarBadgeCountsKept, "sidebar.badge_counts_kept")                                       \
   X(GitCommandsRun, "git.commands_run")                                                         \
   X(GitCommandOutputBytes, "git.command_output_bytes")                                          \
   X(GitCommandFailures, "git.command_failures")                                                 \

@@ -522,6 +522,17 @@
   static SDL_FRect SearchSidebarStatusRect(const WorkspaceShell& shell) {
     return shell.frame_state_.search_sidebar.status_rect;
   }
+  static std::optional<SidebarRailItemPaint> PreparedRailItem(const WorkspaceShell& shell, SidebarMode mode) {
+    for (const SidebarRailItemPaint& item : shell.frame_state_.sidebar_rail.items) {
+      if (item.kind == RailItemKind::Place && item.mode == mode) {
+        return item;
+      }
+    }
+    return std::nullopt;
+  }
+  static void RecordTestResult(WorkspaceShell& shell, const TestResult& result) {
+    shell.test_controller_.RecordTestResult(result);
+  }
   static void ShowTestsSidebar(WorkspaceShell& shell) { shell.ShowTestsSidebar(); }
   static void ShowGitSidebar(WorkspaceShell& shell) { shell.ShowGitSidebar(); }
   static void MaybeRequestTreeGitBadgesAfterFirstPaint(WorkspaceShell& shell) {

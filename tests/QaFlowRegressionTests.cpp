@@ -24,6 +24,7 @@
 #include "render/ScopedRenderClip.h"
 #include "support/FlowFixture.h"
 #include "support/GitSidebarWait.h"
+#include "GitMergeConflictFixtures.h"
 #include "support/MockDapAdapter.h"
 #include "support/ProjectSearchWait.h"
 #include "support/RetainedRedraw.h"
@@ -43,6 +44,8 @@
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/RowKeyVerification.h"
 #include "workspace/render/SidebarRailPaint.h"
+#include "workspace/WorkspaceTestController.h"
+#include "util/PerformanceCounters.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 namespace microide::tests {
@@ -8906,6 +8909,79 @@ void TestTheSidebarRailRepaintsWhatChangedWithNoDamageRequest() {
   fixture.ExpectFresh(NothingAnnounced(), "and back to the tree");
 }
 
+void TestAConflictTurnsTheChangesBadgeToAnError() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  const GitMergeConflictFixture repo = CreateBothModifiedConflictRepo();
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTab(shell, repo.root, false, false), "the conflicted repo opens");
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  TestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the Changes view lists the conflicted file");
+  SoftwareCanvas canvas{1280, 720};
+  shell.Render(canvas.renderer(), 1280, 720);
+  const auto changes = TestAccess::PreparedRailItem(shell, workspace::SidebarMode::Git);
+  Expect(changes.has_value() && changes->badge == 1 && changes->badge_tone == workspace::StatusTone::Error,
+         "a conflict counts on the Changes badge and turns it to an error");
+}
+
+void TestARailBadgeReadsKeptCountsAndDamagesOnlyItsItem() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  using workspace::SidebarMode;
+  TreeFixture fixture;
+  const auto problems = TestAccess::PreparedRailItem(fixture.shell, SidebarMode::Problems);
+  Expect(problems.has_value() && problems->badge == 0, "no errors, no Problems badge");
+
+  std::vector<editor::Diagnostic> errors{editor::Diagnostic{
+      .range = editor::SelectionRange{.start = {.line = 0, .column = 0}, .end = {.line = 0, .column = 1}},
+      .severity = editor::DiagnosticSeverity::Error,
+      .message = "bad"}};
+  Expect(TestAccess::PublishDiagnostics(fixture.shell, "qa", fixture.root / "alpha" / "file0.cpp", std::move(errors)),
+         "an error lands on a file that is not open");
+  const SDL_FRect rail = TestAccess::CurrentLayout(fixture.shell).sidebar_rail;
+  const SDL_FRect item = TestAccess::SidebarModeTabRect(fixture.shell, "problems");
+  const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, TreeFixture::kWidth,
+                                                           TreeFixture::kHeight, NothingAnnounced());
+  const auto badged = TestAccess::PreparedRailItem(fixture.shell, SidebarMode::Problems);
+  Expect(badged.has_value() && badged->badge == 1 && badged->badge_tone == workspace::StatusTone::Error,
+         "the Problems item shows one error");
+  Expect(!damage.full, "a new error repaints no full frame");
+  bool touched_problems = false;
+  for (const SDL_FRect& rect : damage.rects) {
+    SDL_FRect inside{};
+    if (!SDL_GetRectIntersectionFloat(&rect, &rail, &inside)) {
+      continue;
+    }
+    SDL_FRect on_item{};
+    touched_problems = touched_problems || SDL_GetRectIntersectionFloat(&rect, &item, &on_item);
+    constexpr float kClipPadding = 8.0f;
+    Expect(inside.y >= item.y - kClipPadding && inside.y + inside.h <= item.y + item.h + kClipPadding,
+           "on the rail a new error damages only the Problems item, not " + RectText(inside));
+  }
+  Expect(touched_problems, "the Problems item is repainted");
+  fixture.Paint();
+
+  TestAccess::RecordTestResult(fixture.shell, workspace::TestResult{.test_id = "t", .state = workspace::TestResultState::Failed});
+  fixture.ExpectFresh(NothingAnnounced(), "a failed test lands");
+  const auto tests = TestAccess::PreparedRailItem(fixture.shell, SidebarMode::Tests);
+  Expect(tests.has_value() && tests->badge == 1, "the Tests item counts the failed test");
+
+  util::ResetPerformanceCounters();
+  const SDL_FRect search = TestAccess::SidebarModeTabRect(fixture.shell, "search");
+  for (int step = 0; step < 20; ++step) {
+    fixture.ExpectFresh(
+        DispatchEvents(fixture.shell, {MouseMotionEvent(search.x + 10.0f + static_cast<float>(step % 2) * 15.0f,
+                                                        step % 3 == 0 ? 400.0f : search.y + 10.0f)}),
+        "the pointer crossing the rail");
+  }
+  Expect(util::ReadPerformanceCounter(util::PerfCounterId::SidebarBadgeCountsKept) == 0,
+         "frames read the kept counts; no frame recounts them");
+}
+
 void TestADerivedSidebarViewCommitsItsSurfacesUnits() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -11034,6 +11110,9 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestTheMenuOverflowPopupsRowsRepaintRowByRow);
   AddTest(tests, "QaFlowRegression/ASubmenuAndAContextMenuRepaintRowByRow",
           TestASubmenuAndAContextMenuRepaintRowByRow);
+  AddTest(tests, "QaFlowRegression/AConflictTurnsTheChangesBadgeToAnError", TestAConflictTurnsTheChangesBadgeToAnError);
+  AddTest(tests, "QaFlowRegression/ARailBadgeReadsKeptCountsAndDamagesOnlyItsItem",
+          TestARailBadgeReadsKeptCountsAndDamagesOnlyItsItem);
   AddTest(tests, "QaFlowRegression/TheSidebarRailRepaintsWhatChangedWithNoDamageRequest",
           TestTheSidebarRailRepaintsWhatChangedWithNoDamageRequest);
   AddTest(tests, "QaFlowRegression/ADerivedSidebarViewCommitsItsSurfacesUnits",
