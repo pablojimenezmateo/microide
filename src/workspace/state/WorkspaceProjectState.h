@@ -455,8 +455,8 @@ struct DebugPaneState {
   std::array<bool, kDebugPaneSectionCount> collapsed{false, false, true, true};
   int breakpoints_selected_row = 0;
 
-  int ScrollRow(DebugPaneMode section) const { return scroll_rows[DebugPaneSectionIndex(section)]; }
-  bool Collapsed(DebugPaneMode section) const { return collapsed[DebugPaneSectionIndex(section)]; }
+  constexpr int ScrollRow(DebugPaneMode section) const { return scroll_rows[DebugPaneSectionIndex(section)]; }
+  constexpr bool Collapsed(DebugPaneMode section) const { return collapsed[DebugPaneSectionIndex(section)]; }
 };
 
 constexpr std::uint8_t DebugPaneCollapsedSectionBits(const DebugPaneState& pane) {
