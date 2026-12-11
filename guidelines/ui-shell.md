@@ -121,9 +121,9 @@ lacks adds a component here, with one owner and one paint, not a one-off.
 | glyph button | `ToolbarLayout` (`ToolbarItemKind::Glyph`), painted by `render/ToolbarPaint` | `kGlyphButtonWidth` x `kGlyphButtonHeight` | default, hover, toggled, disabled |
 | list row (chevron or status mark, label, detail, meter) | `render/SidebarListPaint` (`SidebarListRow`); the tree and Changes rows share its offsets (`SidebarMetrics.h`) | `kRowHeight`; `kSidebarRowInset`, `kSidebarRowLabelInset` | default, hover, selected, selected with focus, dimmed, a status colour |
 | section header | the list's paint (a collapsible `SidebarListRow`; Changes sections in `render/GitSidebarPaint`) | `kRowHeight` | collapsed, expanded, hover; a count; glyph actions at its right while hovered |
-| rail item and badge | `render/SidebarRailPaint` | `kRailWidth`, `kRailItemHeight`, `kAccentBar` | default, hover, active; a badge with a tone |
-| banner | the editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`, painted in `PaintEditorAreaChrome`) | `kHeaderHeight`, `kGapL` | a tone by kind (info, warning, error); up to `kMaxEditorBannerButtons` plain actions; a close glyph |
-| prompt | the prompt surface (`PromptSurfaceService`, `WorkspaceShellRenderPrompts.cpp`) | its own dialog sizes, counted by the size rule | one focused button; an input; an error line |
+| rail item and badge | `render/SidebarRailPaint` | `kRailWidth`, `kRailItemHeight`, `kAccentBar` | default, hover, active; a badge with a tone, in the item's top right corner so that a one-digit count clears the glyph |
+| banner | the editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`, `render/EditorBannerPaint`) | `kHeaderHeight`, `kControlHeight`, `kGapL` | a tone by kind (info, warning, error); up to `kMaxEditorBannerButtons` plain actions; a close glyph |
+| prompt | the prompt surface (`PromptSurfaceService`, `render/PromptDialogPaint`) | its own dialog sizes, counted by the size rule | one focused button; an input; an error line |
 | glyph | `render/WorkspaceShellRenderPrimitives.h` (`Draw*Glyph`) | 1 px strokes and 2 x 2 dots within 5 px of the rect's centre | the colour its caller passes |
 
 - A header's actions are `ToolbarLayout` items: the layout places them, moves what
@@ -131,10 +131,20 @@ lacks adds a component here, with one owner and one paint, not a one-off.
   paint, the pointer and the `ui` query agree on every rect.
 - The branch chip of the Changes header is a plain text action with its ahead and
   behind counts drawn as digits beside the arrow glyphs (`GitBranchChipPaint`).
-- The component gallery in `microide_tests` renders each of these in each state at
-  1.0, 1.5 and 2.0 and writes a contact sheet per scale into the lane's log
-  directory. A glyph replaces a text label only after the user has approved it on
-  that sheet.
+- The component gallery (`tests/ComponentGalleryTests.cpp`, filter
+  `ComponentGallery`) paints each of these in each state at 1.0, 1.5 and 2.0 with the
+  real paint functions and fixed data. It fails when a component draws outside its
+  element or draws nothing, when a glyph of this change's set (D11) leaves the box
+  5 px around its button's centre, and when `WorkspaceShellRenderPrimitives.h`
+  defines a `Draw*Glyph` the gallery does not show. With `MICROIDE_LOG_DIR` set
+  (every `tools/run-checks.sh` lane sets it) it writes
+  `microide-gallery-<scale>.bmp` there: one contact sheet per scale.
+- A new component or glyph is added to the gallery in the change that adds it. A
+  glyph replaces a text label only after the user has approved it on the sheet.
+- A component's paint is a free function of its prepared snapshot, the theme and
+  the text renderer (`PaintEditorBanner`, `PaintPromptDialog`, `PaintToolbarButton`,
+  `PaintSidebarList`, `PaintSidebarRail`): that is what lets the gallery, and any
+  test, paint it without a shell.
 
 ## Render-Path Rules
 

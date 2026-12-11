@@ -56,6 +56,9 @@ export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-pch_defines,time_macros}"
 # small tmpfs or logs must survive a reboot.
 LOG_DIR="${MICROIDE_LOG_DIR:-/tmp}"
 mkdir -p "$LOG_DIR"
+# The component gallery (tests/ComponentGalleryTests.cpp) writes its contact
+# sheets, microide-gallery-<scale>.bmp, into the directory this names.
+export MICROIDE_LOG_DIR="$LOG_DIR"
 
 # Configure-and-build a tree that another lane may be building at the same time:
 # `qa`, `qa-remote`, `qa-wayland` and `tests` all build `build/`, `asan` and

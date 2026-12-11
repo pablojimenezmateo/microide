@@ -142,6 +142,12 @@ red on otherwise-correct code.
 - `WorkspaceLspClient/DidOpenQueuedBeforeInitializeStillDeliversFullText` starts a Python LSP stub with a delayed `initialize` response. The test polls the marker file for up to five seconds and exits early if the client stops running; slow CI hosts may still need a rerun rather than weakening the assertion.
 - `TerminalSession/StopEscalatesToKillForStubbornChild` uses `fork()` and is skipped automatically when the host blocks process creation (common in Cursor agent sandboxes). Run terminal signal tests with full permissions on a normal Linux workstation.
 
+- The component gallery (`ComponentGallery` filter) paints every catalogued chrome
+  component and every glyph at 1.0, 1.5 and 2.0 and fails on a draw outside its
+  element. Run it with `MICROIDE_LOG_DIR=<dir>` to get the contact sheets
+  (`microide-gallery-<scale>.bmp`) and look at them after changing a component's
+  paint; see `guidelines/ui-shell.md` § Design system.
+
 ## Not Fooling Yourself
 
 A passing check is only evidence if the check could have failed. `dev-docs/project/validation-traps.md`

@@ -1306,6 +1306,7 @@ add_executable(microide_tests
   tests/GlyphPrimitivesTests.cpp
   tests/ToolbarLayoutTests.cpp
   tests/SidebarRailTests.cpp
+  tests/ComponentGalleryTests.cpp
   tests/RecentsServiceTests.cpp
   tests/GitServiceTests.cpp
   tests/GitRepositoryServiceTests.cpp
