@@ -147,7 +147,8 @@ WorkspaceLayoutInputs WorkspaceShell::CurrentLayoutInputs(float window_width,
       .editor_area_min_width = editor_area_min.width,
       .editor_area_min_height = editor_area_min.height,
       .sidebar_dock_height = LiveDockService::RequestedHeight(context_),
-      .compact_sidebar_panel_open = state.sidebar.visible && state.surface.focus == FocusTarget::Sidebar &&
+      .compact_sidebar_panel_open = state.sidebar.visible &&
+                                    FocusBeneathPrompts(context_.prompts, state.surface.focus) == FocusTarget::Sidebar &&
                                     ResolveLayoutMode(window_width, layout_mode) == LayoutMode::Compact,
   };
 }

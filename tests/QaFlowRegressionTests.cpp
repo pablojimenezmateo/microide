@@ -11136,7 +11136,77 @@ void TestTheCompactSidebarPanelFloatsOverTheEditorColumn() {
 
 }
 
+void TestAFloatingSidebarPanelKeepsThePointerFromTheTerminalUnderIt() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("a.txt", "one\ntwo\n", 600, 400);
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  auto& session = TestAccess::ActiveTerminalSession(fixture.shell);
+  TerminalSessionTestAccess::Reset(session, 8, 60);
+  TerminalSessionTestAccess::SetRunning(session, true);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1003h\x1b[?1006h");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the terminal panel under a Compact window");
+  fixture.ExpectFresh(fixture.Click(TestAccess::SidebarModeTabRect(fixture.shell, "search")),
+                      "opening the floating panel");
+  const workspace::WorkspaceLayout layout = TestAccess::CurrentLayout(fixture.shell);
+  Expect(layout.sidebar_floats && layout.sidebar.w > 0.0f && TestAccess::FocusIsSidebar(fixture.shell),
+         "the panel floats and the sidebar has focus");
+  const float x = layout.sidebar.x + layout.sidebar.w - 12.0f;
+  const float y = layout.bottom_panel.y + layout.bottom_panel.h - 12.0f;
+  Expect(workspace::OverFloatingSidebarPanel(layout, x, y) && workspace::Contains(layout.bottom_panel, x, y),
+         "the probe point is on the floating panel, over the terminal");
+
+  TerminalSessionTestAccess::ClearSentBytes(session);
+  (void)DispatchEvents(fixture.shell, {MouseMotionEvent(x, y)});
+  const std::string motion_report = TerminalSessionTestAccess::SentBytes(session);
+  TerminalSessionTestAccess::ClearSentBytes(session);
+  (void)DispatchEvents(fixture.shell, {MouseWheelEvent(x, y, -3.0f)});
+  const std::string wheel_report = TerminalSessionTestAccess::SentBytes(session);
+  TerminalSessionTestAccess::ClearSentBytes(session);
+  (void)DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y)});
+  const std::string press_report = TerminalSessionTestAccess::SentBytes(session);
+  TerminalSessionTestAccess::ClearSentBytes(session);
+  (void)DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
+  const std::string release_report = TerminalSessionTestAccess::SentBytes(session);
+  Expect(motion_report.empty() && wheel_report.empty() && press_report.empty() && release_report.empty(),
+         "nothing over the floating panel is reported to the program under it: motion [" + motion_report +
+             "] wheel [" + wheel_report + "] press [" + press_report + "] release [" + release_report + "]");
+  TerminalSessionTestAccess::ClearSentBytes(session);
+  (void)DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
+                                       MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
+  Expect(TerminalSessionTestAccess::SentBytes(session).empty(),
+         "a click on the floating panel is not reported to the program under it: [" +
+             TerminalSessionTestAccess::SentBytes(session) + "]");
+  Expect(TestAccess::FocusIsSidebar(fixture.shell) && TestAccess::CurrentLayout(fixture.shell).sidebar.w > 0.0f,
+         "and the panel stays open with the sidebar focused");
+}
+
+void TestAPromptOpenedFromTheFloatingPanelKeepsItOpen() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("a.txt", "one\ntwo\n", 600, 400);
+  fixture.ExpectFresh(fixture.Click(TestAccess::SidebarModeTabRect(fixture.shell, "tree")),
+                      "opening the floating panel");
+  Expect(TestAccess::CurrentLayout(fixture.shell).sidebar.w > 0.0f, "the panel is open");
+  TestAccess::PrepareRenamePrompt(fixture.shell, fixture.file, "b.txt");
+  Expect(TestAccess::PromptSurfaceVisible(fixture.shell), "the rename prompt is up");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "a prompt opening from the floating panel");
+  const float width_under_the_prompt = TestAccess::CurrentLayout(fixture.shell).sidebar.w;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)}), "Escape dismissing the prompt");
+  const float width_after_the_prompt = TestAccess::CurrentLayout(fixture.shell).sidebar.w;
+  Expect(TestAccess::FocusIsSidebar(fixture.shell) && width_after_the_prompt > 0.0f,
+         "dismissing the prompt returns to the open panel");
+  Expect(width_under_the_prompt > 0.0f, "the panel the prompt was opened from stays open under it");
+}
+
 void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "QaFlowRegression/AFloatingSidebarPanelKeepsThePointerFromTheTerminalUnderIt",
+          TestAFloatingSidebarPanelKeepsThePointerFromTheTerminalUnderIt);
+  AddTest(tests, "QaFlowRegression/APromptOpenedFromTheFloatingPanelKeepsItOpen",
+          TestAPromptOpenedFromTheFloatingPanelKeepsItOpen);
   AddTest(tests, "QaFlowRegression/ACompareEditRestartsItsSyntaxWalkAtTheEditedLine",
           TestACompareEditRestartsItsSyntaxWalkAtTheEditedLine);
   AddTest(tests, "QaFlowRegression/ACollapsedRunsRowsAreNotTokenized", TestACollapsedRunsRowsAreNotTokenized);

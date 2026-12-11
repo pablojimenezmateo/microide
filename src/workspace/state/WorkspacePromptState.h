@@ -109,4 +109,14 @@ struct PromptState {
   PromptSurfaceState surface;
 };
 
+inline FocusTarget FocusBeneathPrompts(const PromptState& prompts, FocusTarget focus) {
+  if (focus == FocusTarget::Overlay && prompts.dirty_visible) {
+    focus = prompts.dirty_previous_focus;
+  }
+  if (focus == FocusTarget::Overlay && prompts.surface_visible) {
+    focus = prompts.surface_previous_focus;
+  }
+  return focus;
+}
+
 }

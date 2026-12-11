@@ -886,7 +886,8 @@ WorkspaceShell::TerminalViewportPositionForPoint(int x, int y) const {
   }
   const WorkspaceLayout layout = *layout_state;
   const SDL_FRect panel_content = ActiveTerminalBodyRect(layout);
-  if (!Contains(panel_content, x, y)) {
+  if (!Contains(panel_content, x, y) ||
+      OverFloatingSidebarPanel(layout, static_cast<float>(x), static_cast<float>(y))) {
     return std::nullopt;
   }
 
