@@ -555,7 +555,9 @@ void PersistenceCoordinator::RestoreSessionLayout(
   }
   state.sidebar.scroll_row = std::max(0, persisted_session.sidebar_scroll_row);
   if (!persisted_session.sidebar_view_id.empty()) {
-    state.sidebar.view_id = persisted_session.sidebar_view_id;
+    state.sidebar.view_id = IsRetiredSidebarViewId(persisted_session.sidebar_view_id)
+                                ? std::string(kDefaultSidebarViewId)
+                                : persisted_session.sidebar_view_id;
   }
   state.panel.maximized = persisted_session.panel_maximized;
   state.terminal_layout_to_revive = std::move(persisted_session.terminal_layout);

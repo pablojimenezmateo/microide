@@ -47,7 +47,11 @@ enum class SidebarMode {
   Agents,
 };
 
-inline constexpr std::string_view kDefaultSidebarViewId = "agents";
+inline constexpr std::string_view kDefaultSidebarViewId = "tree";
+
+constexpr bool IsRetiredSidebarViewId(std::string_view id) {
+  return id == "agents" || id == "host" || id == "host-changes" || id == "conflicts";
+}
 
 constexpr bool UsesPluginItemSurface(SidebarMode mode) {
   return mode == SidebarMode::Plugin || mode == SidebarMode::Outline ||

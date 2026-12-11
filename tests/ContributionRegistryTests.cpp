@@ -1074,8 +1074,8 @@ void TestSidebarOrderedViewsNoPolicy() {
     const auto* spec = microide::workspace::FindBuiltinSidebarView(view.id);
     return spec == nullptr || !spec->contextual;
   });
-  Expect(ordered.size() == static_cast<std::size_t>(listed) && listed + 3 == static_cast<long>(all.size()),
-         "with no policies all views should appear, Changed on Host, Host and Conflicts on request only");
+  Expect(ordered.size() == static_cast<std::size_t>(listed) && listed + 4 == static_cast<long>(all.size()),
+         "with no policies all views should appear, Agents, Changed on Host, Host and Conflicts on request only");
 }
 
 void TestSidebarHideView() {

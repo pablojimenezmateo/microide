@@ -415,7 +415,9 @@ void WorkspaceShell::NormalizeSidebarViewSelection() {
       OrderedSidebarViews(plugin_runtime_.Host(),
                           context_.current_project_state.sidebar_policies);
   const auto contains_visible_view = [&](std::string_view id) {
-    return std::any_of(visible_views.begin(), visible_views.end(),
+    const SidebarViewSpec* builtin = FindBuiltinSidebarView(id);
+    return (builtin != nullptr && builtin->contextual) ||
+           std::any_of(visible_views.begin(), visible_views.end(),
                        [id](const SidebarViewInfo& view) { return view.id == id; });
   };
   const std::string fallback_view =

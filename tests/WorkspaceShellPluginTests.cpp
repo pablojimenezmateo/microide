@@ -4870,10 +4870,10 @@ return ide.plugin({
          "plugins-reload should succeed after removing the active sidebar contribution");
   Expect(WorkspaceShellTestAccess::SidebarVisible(shell),
          "removing the active plugin sidebar should keep the sidebar surface visible");
-  Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Agents,
-         "removing the active plugin sidebar should fall back to the default Agents view");
-  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "agents",
-         "removing the active plugin sidebar should reset the active sidebar id to agents");
+  Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Tree,
+         "removing the active plugin sidebar should fall back to the default Files view");
+  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "tree",
+         "removing the active plugin sidebar should reset the active sidebar id to tree");
   Expect(WorkspaceShellTestAccess::PluginSidebarItems(shell).empty(),
          "removing the active plugin sidebar should clear the stale plugin snapshot");
 }
@@ -5891,10 +5891,10 @@ return ide.plugin({
 
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_b, false, false),
          "plugin project-switch fixture should open the second project");
-  Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Agents,
-         "a fresh project should keep its default Agents sidebar");
-  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "agents",
-         "a fresh project should keep the default agents sidebar view id");
+  Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Tree,
+         "a fresh project should keep its default Files sidebar");
+  Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "tree",
+         "a fresh project should keep the default tree sidebar view id");
 
   Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false),
          "plugin project-switch fixture should switch back to the first project");
@@ -5906,9 +5906,9 @@ return ide.plugin({
                    "Alpha bookmark",
            "switching back should restore the first project's plugin sidebar items");
   } else {
-    Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Agents,
+    Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Tree,
            "switching back should keep a valid sidebar mode when plugin sidebars are not reactivated");
-    Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "agents",
+    Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "tree",
            "switching back without plugin sidebar reactivation should fall back to the default view");
   }
 }

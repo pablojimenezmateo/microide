@@ -345,6 +345,45 @@ void TestWorkspaceShellRestoreSessionPreservesBranchCompareState() {
 }
 
 
+void TestWorkspaceShellASavedRetiredSidebarViewRestoresAsFiles() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "notes.txt", "notes\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(home);
+  std::filesystem::create_directories(xdg_state_home);
+  std::filesystem::create_directories(xdg_config_home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+
+  const std::pair<std::string_view, std::string_view> retired_views[] = {
+      {"agents", "agents"}, {"host", "host"}, {"host-changes", "git"}, {"conflicts", "git"}};
+  for (const auto& [retired, opens] : retired_views) {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show " + std::string(retired)) &&
+               WorkspaceShellTestAccess::SidebarVisible(shell) && WorkspaceShellTestAccess::SidebarViewId(shell) == opens,
+           "sidebar-show " + std::string(retired) + " still resolves, to " + std::string(opens) + ": " +
+               WorkspaceShellTestAccess::SidebarViewId(shell));
+    WorkspaceShellTestAccess::CurrentProjectState(shell).sidebar.view_id = std::string(retired);
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+
+    WorkspaceShell restored;
+    WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+    Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
+    Expect(WorkspaceShellTestAccess::SidebarViewId(restored) == "tree" &&
+               WorkspaceShellTestAccess::SidebarMode(restored) == WorkspaceShell::SidebarMode::Tree,
+           "a session saved on " + std::string(retired) + " restores on Files: " +
+               WorkspaceShellTestAccess::SidebarViewId(restored));
+  }
+
+  WorkspaceShell fresh;
+  WorkspaceShellTestAccess::SetProjectRoot(fresh, temp_dir.path() / "never-saved");
+  Expect(WorkspaceShellTestAccess::SidebarViewId(fresh) == "tree", "a project with no session starts on Files");
+}
+
 void TestWorkspaceShellRestoreWorkspaceSessionAcrossProjects() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path repo_root = temp_dir.path() / "repo";
@@ -4454,6 +4493,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionSharesADirtyBufferAcrossPanes);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesNestedEditorSplitShape",
           TestWorkspaceShellRestoreSessionPreservesNestedEditorSplitShape);
+  AddTest(tests, "WorkspaceShell/ASavedRetiredSidebarViewRestoresAsFiles",
+          TestWorkspaceShellASavedRetiredSidebarViewRestoresAsFiles);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesBranchCompareState",
           TestWorkspaceShellRestoreSessionPreservesBranchCompareState);
   AddTest(tests, "WorkspaceShell/ARestoredDiffReadsNothingUntilShown", TestWorkspaceShellARestoredDiffReadsNothingUntilShown);
