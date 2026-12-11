@@ -92,9 +92,12 @@ inline int DevicePixelOf(float logical, float scale) {
   return static_cast<int>(std::floor(logical * scale + kSnapEdgeNoise));
 }
 
+inline constexpr float kDevicePixelOriginNudge = kSnapEdgeNoise / 2.0f;
+
 inline SDL_FRect LogicalRectOfDevicePixels(int x, int y, int w, int h, SDL_FPoint scale) {
-  return SDL_FRect{(static_cast<float>(x) + kSnapEdgeNoise) / scale.x, (static_cast<float>(y) + kSnapEdgeNoise) / scale.y,
-                   static_cast<float>(w) / scale.x, static_cast<float>(h) / scale.y};
+  return SDL_FRect{static_cast<float>(x) / scale.x + kDevicePixelOriginNudge,
+                   static_cast<float>(y) / scale.y + kDevicePixelOriginNudge, static_cast<float>(w) / scale.x,
+                   static_cast<float>(h) / scale.y};
 }
 
 inline int StrokeDevicePixels(float scale) {

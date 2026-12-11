@@ -244,6 +244,28 @@ void TestBordersAndHairlinesStayOneDevicePixel() {
   }
 }
 
+bool SnapsInside(const SDL_FRect& drawn, const SDL_FRect& element, SDL_FPoint scale) {
+  const SDL_Rect outer = render::SnapToDevicePixels(element, scale);
+  const SDL_Rect inner = render::SnapToDevicePixels(drawn, scale);
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w &&
+         inner.y + inner.h <= outer.y + outer.h;
+}
+
+void TestAHairlineSnapsInsideItsSlotAtEveryUiScale() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(64, 64);
+  for (const float scale : {0.5f, 0.75f, 0.9f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f}) {
+    Expect(SDL_SetRenderScale(canvas.renderer(), scale, scale), "the canvas should take its scale");
+    const SDL_FPoint device{scale, scale};
+    for (const SDL_FRect& slot : {SDL_FRect{289.0f, 1022.0f, 1631.0f, 1.0f}, SDL_FRect{13.0f, 20.0f, 1.0f, 30.0f},
+                                  SDL_FRect{0.0f, 0.0f, 3839.0f, 1.0f}, SDL_FRect{777.0f, 5.0f, 1.0f, 2159.0f}}) {
+      Expect(SnapsInside(render::HairlineOf(canvas.renderer(), slot), slot, device),
+             "a hairline snaps inside the element its slot is at " + std::to_string(scale) + " for a slot at " +
+                 std::to_string(slot.x) + "," + std::to_string(slot.y));
+    }
+  }
+}
+
 }
 
 void RegisterGlyphPrimitivesTests(std::vector<TestCase>& tests) {
@@ -255,6 +277,8 @@ void RegisterGlyphPrimitivesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "GlyphPrimitives/DiagonalStrokesHaveNoGapsAtFractionalScales",
           TestDiagonalStrokesHaveNoGapsAtFractionalScales);
   AddTest(tests, "GlyphPrimitives/BordersAndHairlinesStayOneDevicePixel", TestBordersAndHairlinesStayOneDevicePixel);
+  AddTest(tests, "GlyphPrimitives/AHairlineSnapsInsideItsSlotAtEveryUiScale",
+          TestAHairlineSnapsInsideItsSlotAtEveryUiScale);
 }
 
 }
