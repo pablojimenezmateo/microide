@@ -236,13 +236,15 @@ def flow_lsp_diagnostics(app: q.App) -> None:
         card.clear()
         card.update(hover)
         text = hover.get("text", "")
-        if hover.get("kind") == "diagnostic" and "viable" in text.lower() and "variable bad" in text:
+        if hover.get("kind") == "diagnostic" and "viable" in text.lower() and "int bad" in text:
             return True
         app.move(x + (next(nudge) % 2), y)
         return False
     app.wait_until(both, 20.0, "the squiggle's card to show the problem and the symbol")
     text = card.get("text", "")
-    app.expect(text.lower().find("viable") < text.find("variable bad"),
+    # The symbol leads with its declaration (D4): clangd's "### variable `bad`"
+    # title row is dropped, its code block is the header.
+    app.expect(text.lower().find("viable") < text.find("int bad"),
                f"the problem comes first, then the symbol ({card})")
     step(app, "problem and symbol in one card", 0.2)
     app.send("focus", "editor")

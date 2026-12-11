@@ -1535,12 +1535,12 @@ HoverPopupViewModel RenderViewModelBuilder::BuildHoverPopup(bool has_active_targ
       case OverlayMode::CommitPicker:
       case OverlayMode::QuickPick:
       case OverlayMode::CommandPalette:
+      case OverlayMode::Completion:
+      case OverlayMode::CodeActions:
         list_overlay = true;
         break;
       case OverlayMode::BufferSearch:
       case OverlayMode::BufferReplace:
-      case OverlayMode::Completion:
-      case OverlayMode::CodeActions:
         break;
     }
   }

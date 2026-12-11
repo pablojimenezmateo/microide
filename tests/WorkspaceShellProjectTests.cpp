@@ -4745,6 +4745,29 @@ void TestWorkspaceShellCodeActionPopupHangsUnderTheCaret() {
   Expect(taller.h > menu.h, "a longer action list should produce a taller menu");
 }
 
+void TestWorkspaceShellACaretPopupClosesTheHoverCard() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "main.cpp";
+  WriteFile(source, "#include <vector>\nint main() { return 0; }\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 12);
+  const SDL_FRect anchor{420.0f, 120.0f, 8.0f, 18.0f};
+  WorkspaceShellTestAccess::SetPluginHoverTargetForTest(shell, anchor, "Warning", "Included header vector is not used");
+  Expect(WorkspaceShellTestAccess::ActiveEditorHoverPopupRect(shell).has_value(),
+         "the diagnostic card is open over the include");
+  WorkspaceShellTestAccess::ShowOverlay(shell, WorkspaceShell::OverlayMode::CodeActions);
+  Expect(!WorkspaceShellTestAccess::ActiveEditorHoverPopupRect(shell).has_value(),
+         "opening the code actions closes the card, so the two never overlap and a click on an action is the action's");
+  WorkspaceShellTestAccess::SetPluginHoverTargetForTest(shell, anchor, "Warning", "Included header vector is not used");
+  (void)SendMouseMotion(shell, anchor.x + 2.0f, anchor.y + anchor.h * 0.5f, 0);
+  Expect(!WorkspaceShellTestAccess::ActiveEditorHoverPopupRect(shell).has_value(),
+         "while a caret popup is open, the pointer brings no card back");
+}
+
 void TestWorkspaceShellCompletionFlipsAboveTheCaretAtTheBottomEdge() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -8940,6 +8963,7 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAddCursorAtAllMatchesFromFindWidgetFocusesTheEditor);
   AddTest(tests, "WorkspaceShell/ShapingCapabilityTogglesGateExecutorCommandsAndIndentTab",
           TestWorkspaceShellShapingCapabilityTogglesGateExecutorCommandsAndIndentTab);
+  AddTest(tests, "WorkspaceShell/ACaretPopupClosesTheHoverCard", TestWorkspaceShellACaretPopupClosesTheHoverCard);
   AddTest(tests, "WorkspaceShell/CompletionFlipsAboveTheCaretAtTheBottomEdge",
           TestWorkspaceShellCompletionFlipsAboveTheCaretAtTheBottomEdge);
   AddTest(tests, "WorkspaceShell/CodeActionPopupHangsUnderTheCaret",

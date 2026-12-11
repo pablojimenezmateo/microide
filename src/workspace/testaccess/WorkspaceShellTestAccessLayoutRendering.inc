@@ -474,6 +474,7 @@
     const auto popup = shell.ActiveEditorBlamePopupLayout();
     return popup.has_value() ? std::make_optional(popup->rect) : std::nullopt;
   }
+  static void ShowOverlay(WorkspaceShell& shell, WorkspaceShell::OverlayMode mode) { shell.ShowOverlay(mode); }
   static void ClearEditorHoverTargetForTest(WorkspaceShell& shell) {
     shell.active_editor_hover_target_.reset();
   }
