@@ -15,8 +15,8 @@ std::uint64_t FingerprintOf(const CardPaint& card) {
   }
   key.Add(framed).Add(style).Add(rect).Add(fills.size()).Add(texts.size());
   for (const CardFillPaint& fill : fills) {
-    const auto& [fill_rect, color] = fill;
-    key.Add(fill_rect).Add(color);
+    const auto& [fill_rect, color, hairline] = fill;
+    key.Add(fill_rect).Add(color).Add(hairline);
   }
   for (const CardTextPaint& text : texts) {
     const auto& [x, y, color, string, on_card] = text;
@@ -40,7 +40,11 @@ void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const SDL_FRect& e
     render::DrawCardFrame(renderer, theme, card.rect, card.style);
   }
   for (const CardFillPaint& fill : card.fills) {
-    render::FillRect(renderer, fill.rect, fill.color);
+    if (fill.hairline) {
+      render::FillHairline(renderer, fill.rect, fill.color);
+    } else {
+      render::FillRect(renderer, fill.rect, fill.color);
+    }
   }
   const SDL_Color background = render::CardBackground(theme, card.style);
   for (const CardTextPaint& text : card.texts) {

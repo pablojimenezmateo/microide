@@ -450,11 +450,11 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
   const float divider_x = surface.center_x + std::min(1.0f, std::max(0.0f, surface.divider_width - 1.0f));
   std::size_t blame_index = 0;
 
-  DrawFilledRect(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f), theme_.border);
+  render::FillHairline(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f), theme_.border);
   const float divider_top = std::max(rect.y, surface.header_y - 1.0f);
   const float divider_height = std::max(0.0f, content_height - (divider_top - rect.y));
-  DrawFilledRect(renderer, MakeRect(surface.center_x, divider_top, 1.0f, divider_height), theme_.border);
-  DrawFilledRect(renderer, MakeRect(surface.right_x - 1.0f, divider_top, 1.0f, divider_height), theme_.border);
+  render::FillHairline(renderer, MakeRect(surface.center_x, divider_top, 1.0f, divider_height), theme_.border);
+  render::FillHairline(renderer, MakeRect(surface.right_x - 1.0f, divider_top, 1.0f, divider_height), theme_.border);
 
   const CompareControlGeometry control_geometry = MakeCompareControlGeometry(rect, surface);
   const CompareControlPainter control_painter{

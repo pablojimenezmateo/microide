@@ -131,7 +131,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
             : chrome_tab_palette;
     if (chrome.groups.size() > 1) {
       DrawFilledRect(renderer, group_tab_strip, theme_.chrome_background);
-      DrawFilledRect(renderer,
+      render::FillHairline(renderer,
                      MakeRect(group_tab_strip.x,
                               group_tab_strip.y + group_tab_strip.h - kWorkspaceDividerThickness,
                               group_tab_strip.w, kWorkspaceDividerThickness),

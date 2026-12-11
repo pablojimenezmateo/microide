@@ -117,7 +117,7 @@ void PaintSidebarDock(SDL_Renderer* renderer, const PreparedFrameState& frame, c
     const render::PaintElement element(renderer, dock.line, "sidebar-dock-line");
     const SDL_Color background = dock.line_hovered ? theme.row_highlight : theme.chrome_background;
     FillRect(renderer, dock.line, background);
-    FillRect(renderer, SDL_FRect{dock.line.x, dock.line.y, dock.line.w, 1.0f}, theme.border);
+    render::FillHairline(renderer, SDL_FRect{dock.line.x, dock.line.y, dock.line.w, 1.0f}, theme.border);
     const float chevron_x = dock.line.x + kSidebarInset;
     DrawChevron(renderer, chevron_x, dock.line.y + dock.line.h * 0.5f, dock.expanded, theme.text_muted);
     const float text_x = SidebarRowLabelAfterMark(chevron_x);

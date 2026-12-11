@@ -88,6 +88,19 @@ inline SDL_FPoint RendererDeviceScale(SDL_Renderer* renderer) {
   return device_pixel_snap_detail::DeviceScale(renderer);
 }
 
+inline int DevicePixelOf(float logical, float scale) {
+  return static_cast<int>(std::floor(logical * scale + kSnapEdgeNoise));
+}
+
+inline SDL_FRect LogicalRectOfDevicePixels(int x, int y, int w, int h, SDL_FPoint scale) {
+  return SDL_FRect{(static_cast<float>(x) + kSnapEdgeNoise) / scale.x, (static_cast<float>(y) + kSnapEdgeNoise) / scale.y,
+                   static_cast<float>(w) / scale.x, static_cast<float>(h) / scale.y};
+}
+
+inline int StrokeDevicePixels(float scale) {
+  return std::max(1, static_cast<int>(std::lround(scale)));
+}
+
 inline SDL_Rect SnapToDevicePixels(SDL_Renderer* renderer, const SDL_FRect& rect) {
   return SnapToDevicePixels(rect, device_pixel_snap_detail::DeviceScale(renderer));
 }

@@ -1,10 +1,12 @@
 #pragma once
 
+#include "render/DevicePixelSnap.h"
 #include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
 #include "render/Theme.h"
 
 #include <algorithm>
+#include <array>
 
 namespace microide::render {
 
@@ -37,6 +39,31 @@ inline void FillRect(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color co
   SDL_RenderFillRect(renderer, &rect);
 }
 
+struct HairlineRing {
+  std::array<SDL_FRect, 4> edges{};
+  int count = 0;
+};
+
+inline HairlineRing HairlineRingOf(SDL_Renderer* renderer, const SDL_FRect& rect) {
+  const SDL_FPoint scale = RendererDeviceScale(renderer);
+  const int left = DevicePixelOf(rect.x, scale.x);
+  const int top = DevicePixelOf(rect.y, scale.y);
+  const int width = std::max(1, DevicePixelOf(rect.x + rect.w, scale.x) - left);
+  const int height = std::max(1, DevicePixelOf(rect.y + rect.h, scale.y) - top);
+  HairlineRing ring;
+  ring.edges[ring.count++] = LogicalRectOfDevicePixels(left, top, width, 1, scale);
+  if (height > 1) {
+    ring.edges[ring.count++] = LogicalRectOfDevicePixels(left, top + height - 1, width, 1, scale);
+  }
+  if (height > 2) {
+    ring.edges[ring.count++] = LogicalRectOfDevicePixels(left, top + 1, 1, height - 2, scale);
+    if (width > 1) {
+      ring.edges[ring.count++] = LogicalRectOfDevicePixels(left + width - 1, top + 1, 1, height - 2, scale);
+    }
+  }
+  return ring;
+}
+
 inline void OutlineRect(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
@@ -47,7 +74,27 @@ inline void OutlineRect(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color
   }
   NotePaint(renderer, rect);
   SetDrawColor(renderer, color);
-  SDL_RenderRect(renderer, &rect);
+  const HairlineRing ring = HairlineRingOf(renderer, rect);
+  SDL_RenderFillRects(renderer, ring.edges.data(), ring.count);
+}
+
+inline SDL_FRect HairlineOf(SDL_Renderer* renderer, const SDL_FRect& slot) {
+  const SDL_FPoint scale = RendererDeviceScale(renderer);
+  const int left = DevicePixelOf(slot.x, scale.x);
+  const int top = DevicePixelOf(slot.y, scale.y);
+  if (slot.w >= slot.h) {
+    const int length = std::max(1, DevicePixelOf(slot.x + slot.w, scale.x) - left);
+    return LogicalRectOfDevicePixels(left, top, length, 1, scale);
+  }
+  const int length = std::max(1, DevicePixelOf(slot.y + slot.h, scale.y) - top);
+  return LogicalRectOfDevicePixels(left, top, 1, length, scale);
+}
+
+inline void FillHairline(SDL_Renderer* renderer, const SDL_FRect& slot, SDL_Color color) {
+  if (renderer == nullptr || slot.w <= 0.0f || slot.h <= 0.0f) {
+    return;
+  }
+  FillRect(renderer, HairlineOf(renderer, slot), color);
 }
 
 inline void FillRectInDrawColor(SDL_Renderer* renderer, const SDL_FRect& rect) {
@@ -80,7 +127,8 @@ inline void OutlineRectInDrawColor(SDL_Renderer* renderer, const SDL_FRect& rect
     return;
   }
   NotePaint(renderer, rect);
-  SDL_RenderRect(renderer, &rect);
+  const HairlineRing ring = HairlineRingOf(renderer, rect);
+  SDL_RenderFillRects(renderer, ring.edges.data(), ring.count);
 }
 
 template <typename PointOf>
@@ -165,9 +213,7 @@ inline SDL_FRect DrawTitledCardFrame(SDL_Renderer* renderer,
   DrawCardFrame(renderer, theme, rect, style);
   const SDL_FRect header = SDL_FRect{rect.x, rect.y, rect.w, std::max(0.0f, header_height)};
   FillRect(renderer, header, theme.chrome_background);
-  FillRect(renderer,
-           SDL_FRect{header.x, header.y + header.h - 1.0f, header.w, 1.0f},
-           theme.border);
+  FillHairline(renderer, SDL_FRect{header.x, header.y + header.h - 1.0f, header.w, 1.0f}, theme.border);
   return header;
 }
 

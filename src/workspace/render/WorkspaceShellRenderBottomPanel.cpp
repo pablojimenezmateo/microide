@@ -216,7 +216,7 @@ void PaintBottomPanelHeader(SDL_Renderer* renderer, const PreparedFrameState& fr
   }
   {
     const render::PaintElement element(renderer, header.divider, "panel-divider");
-    FillRect(renderer, header.divider, header.divider_active ? theme.accent : theme.border);
+    render::FillHairline(renderer, header.divider, header.divider_active ? theme.accent : theme.border);
   }
 }
 

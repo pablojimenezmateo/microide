@@ -2977,14 +2977,14 @@ void WorkspaceShell::EnsureClipFrameAndOverlayViewModels(const WorkspaceLayout& 
 void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayout& layout) const {
   DrawFilledRect(renderer, layout.full, theme_.window_background);
   DrawFilledRect(renderer, layout.menu_bar, theme_.chrome_background);
-  DrawFilledRect(renderer,
+  render::FillHairline(renderer,
                  MakeRect(layout.menu_bar.x,
                           layout.menu_bar.y + layout.menu_bar.h - kWorkspaceDividerThickness,
                           layout.menu_bar.w, kWorkspaceDividerThickness),
                  theme_.border);
   if (layout.project_tab_strip.h > 0.0f) {
     DrawFilledRect(renderer, layout.project_tab_strip, theme_.chrome_background);
-    DrawFilledRect(renderer,
+    render::FillHairline(renderer,
                    MakeRect(layout.project_tab_strip.x,
                             layout.project_tab_strip.y + layout.project_tab_strip.h -
                                 kWorkspaceDividerThickness,
@@ -2994,13 +2994,13 @@ void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayo
   const SDL_FRect tab_strip_band =
       MakeRect(layout.full.x, layout.tab_strip.y, layout.full.w, layout.tab_strip.h);
   DrawFilledRect(renderer, tab_strip_band, theme_.chrome_background);
-  DrawFilledRect(renderer,
+  render::FillHairline(renderer,
                  MakeRect(tab_strip_band.x,
                           tab_strip_band.y + tab_strip_band.h - kWorkspaceDividerThickness,
                           tab_strip_band.w, kWorkspaceDividerThickness),
                  theme_.border);
   DrawFilledRect(renderer, layout.breadcrumb, theme_.chrome_background);
-  DrawFilledRect(renderer,
+  render::FillHairline(renderer,
                  MakeRect(layout.breadcrumb.x,
                           layout.breadcrumb.y + layout.breadcrumb.h - kWorkspaceDividerThickness,
                           layout.breadcrumb.w, kWorkspaceDividerThickness),
@@ -3009,14 +3009,14 @@ void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayo
   if (frame_state_.frame_base.sidebar_visible) {
     DrawFilledRect(renderer, layout.sidebar_rail, theme_.chrome_background);
     if (layout.sidebar_floats) {
-      DrawFilledRect(renderer, SidebarRailEdge(layout), theme_.border);
+      render::FillHairline(renderer, SidebarRailEdge(layout), theme_.border);
     } else {
       PaintSidebarPanelBase(renderer, layout, theme_, frame_state_.frame_base.sidebar_divider_lit);
     }
   }
 
   if (layout.right_pane.w > 0.0f && layout.right_pane.h > 0.0f) {
-    DrawFilledRect(renderer,
+    render::FillHairline(renderer,
                    MakeRect(layout.right_pane.x - kWorkspaceDividerThickness, layout.right_pane.y,
                             kWorkspaceDividerThickness, layout.right_pane.h),
                    theme_.border);
@@ -3026,7 +3026,7 @@ void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayo
     DrawFilledRect(renderer, layout.bottom_panel, theme_.surface_background);
     const SDL_FRect panel_header = BottomPanelHeaderRect(layout);
     DrawFilledRect(renderer, panel_header, theme_.chrome_background);
-    DrawFilledRect(renderer,
+    render::FillHairline(renderer,
                    MakeRect(panel_header.x,
                             panel_header.y + panel_header.h - kWorkspaceDividerThickness,
                             panel_header.w, kWorkspaceDividerThickness),

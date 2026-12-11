@@ -99,6 +99,7 @@ struct SettingsPainter {
   const render::Theme& theme;
 
   void Fill(const SDL_FRect& rect, SDL_Color color) const { render::FillRect(renderer, rect, color); }
+  void FillHairline(const SDL_FRect& slot, SDL_Color color) const { render::FillHairline(renderer, slot, color); }
   void Outline(const SDL_FRect& rect, SDL_Color color) const { render::OutlineRect(renderer, rect, color); }
   std::string_view Truncate(std::string_view label, float width) const {
     return text.TruncateToWidthEphemeralView(label, width);
@@ -112,7 +113,7 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
   p.Fill(vm.rect, theme.surface_background);
   p.Outline(vm.rect, theme.border);
   p.Fill(vm.header_rect, theme.chrome_background);
-  p.Fill(MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
+  p.FillHairline(MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
          theme.border);
   p.text.DrawStringOn(p.renderer, vm.header_rect.x + 14.0f, vm.header_rect.y + 11.0f, theme.accent,
                       theme.chrome_background, vm.title);
@@ -131,7 +132,7 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
                                  vm.filter_rect.y + vm.filter_rect.h - 4.0f);
   }
   p.Fill(vm.footer_rect, theme.chrome_background);
-  p.Fill(MakeRect(vm.footer_rect.x, vm.footer_rect.y, vm.footer_rect.w, 1.0f), theme.border);
+  p.FillHairline(MakeRect(vm.footer_rect.x, vm.footer_rect.y, vm.footer_rect.w, 1.0f), theme.border);
   const float footer_y = vm.footer_rect.y + 5.0f;
   p.text.DrawStringOn(p.renderer, vm.footer_rect.x + 14.0f, footer_y, theme.text_muted, theme.chrome_background,
                       vm.footer_summary);
@@ -145,7 +146,7 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
 void PaintSettingsCategories(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
   const SettingsOverlayViewModel& vm = card.vm;
   const render::Theme& theme = p.theme;
-  p.Fill(MakeRect(vm.right_pane_rect.x - 1.0f, vm.left_pane_rect.y, 1.0f, vm.left_pane_rect.h), theme.border);
+  p.FillHairline(MakeRect(vm.right_pane_rect.x - 1.0f, vm.left_pane_rect.y, 1.0f, vm.left_pane_rect.h), theme.border);
   const bool pane_focused = vm.focused_pane == SettingsPane::Categories;
   for (std::size_t index = 0; index < vm.categories.size(); ++index) {
     const SettingsCategoryViewModel& cat = vm.categories[index];
@@ -187,7 +188,7 @@ void PaintSettingsSectionHeader(const SettingsPainter& p, const SettingsOverlayV
     p.text.DrawStringOn(p.renderer, header_x, vm.section_header_rect.y + 6.0f + line_height, theme.text_muted,
                         theme.surface_background, p.Truncate(vm.section_subtitle, vm.section_header_rect.w - 24.0f));
   }
-  p.Fill(MakeRect(vm.section_header_rect.x, vm.section_header_rect.y + vm.section_header_rect.h - 1.0f,
+  p.FillHairline(MakeRect(vm.section_header_rect.x, vm.section_header_rect.y + vm.section_header_rect.h - 1.0f,
                   vm.section_header_rect.w, 1.0f),
          theme.border);
 }
@@ -346,7 +347,7 @@ void PaintSettingsPicker(const SettingsPainter& p, const PreparedFrameState::Set
       p.Fill(item.rect, background);
     }
     if (item.is_choose_file) {
-      p.Fill(MakeRect(item.rect.x, item.rect.y, item.rect.w, 1.0f), theme.border);
+      p.FillHairline(MakeRect(item.rect.x, item.rect.y, item.rect.w, 1.0f), theme.border);
     }
     const SDL_Color foreground = item.is_choose_file ? theme.accent : theme.text_primary;
     p.text.DrawStringOn(p.renderer, item.rect.x + 8.0f, item.rect.y + (item.rect.h - line_height) * 0.5f, foreground,

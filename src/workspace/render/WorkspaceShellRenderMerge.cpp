@@ -265,12 +265,12 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
     }
   }
 
-  DrawFilledRect(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f),
+  render::FillHairline(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f),
                  theme_.border);
-  DrawFilledRect(renderer,
+  render::FillHairline(renderer,
                  MakeRect(surface.center_x - surface.divider_width * 0.5f, rect.y, 1.0f, content_height),
                  paint.left_divider_dragged ? theme_.accent : theme_.border);
-  DrawFilledRect(renderer,
+  render::FillHairline(renderer,
                  MakeRect(surface.right_x - surface.divider_width * 0.5f, rect.y, 1.0f, content_height),
                  paint.right_divider_dragged ? theme_.accent : theme_.border);
 

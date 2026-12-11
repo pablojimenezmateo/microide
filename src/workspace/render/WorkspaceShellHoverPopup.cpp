@@ -465,7 +465,7 @@ void WorkspaceShell::LayOutEditorHoverCard(const EditorHoverPopupLayout& popup, 
       text_y += text_renderer_.LineHeight();
     }
     if (popup.plugin_hover.has_value()) {
-      card.Fill(MakeRect(popup.rect.x + 1.0f, std::floor(text_y + kEditorHoverPopupSectionGap * 0.5f),
+      card.FillHairline(MakeRect(popup.rect.x + 1.0f, std::floor(text_y + kEditorHoverPopupSectionGap * 0.5f),
                          popup.rect.w - 2.0f, 1.0f),
                 theme_.border);
       text_y += kEditorHoverPopupSectionGap;

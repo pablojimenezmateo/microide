@@ -65,7 +65,7 @@ void PaintMenuPopups(SDL_Renderer* renderer, const PreparedFrameState& frame, co
     for (const MenuRowPaint& row : popup.rows) {
       const render::PaintElement element(renderer, row.rect, "menu-row");
       if (row.separator) {
-        FillRect(renderer,
+        render::FillHairline(renderer,
                  MakeRect(row.rect.x + 8.0f, row.rect.y + row.rect.h * 0.5f, std::max(0.0f, row.rect.w - 16.0f), 1.0f),
                  theme.border);
         continue;

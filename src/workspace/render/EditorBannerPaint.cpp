@@ -22,7 +22,7 @@ void PaintEditorBanner(SDL_Renderer* renderer, const PreparedFrameState::EditorA
   const render::PaintElement element(renderer, strip, "editor-banner");
   const ToneColors tone = ToneOn(theme, banner.tone, theme.chrome_background, theme.text_secondary);
   FillRect(renderer, strip, tone.background);
-  FillRect(renderer,
+  render::FillHairline(renderer,
                  MakeRect(strip.x, strip.y + strip.h - kWorkspaceDividerThickness, strip.w, kWorkspaceDividerThickness),
                  theme.border);
 

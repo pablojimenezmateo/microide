@@ -12,6 +12,43 @@
 
 namespace microide::render {
 
+template <typename Visit>
+inline void ForEachLinePixel(int x1, int y1, int x2, int y2, Visit&& visit) {
+  const int dx = std::abs(x2 - x1);
+  const int dy = std::abs(y2 - y1);
+  const bool x_major = dx >= dy;
+  const int count = (x_major ? dx : dy) + 1;
+  int d = x_major ? 2 * dy - dx : 2 * dx - dy;
+  const int dinc1 = x_major ? dy * 2 : dx * 2;
+  const int dinc2 = x_major ? (dy - dx) * 2 : (dx - dy) * 2;
+  int xinc1 = x_major ? 1 : 0;
+  int xinc2 = 1;
+  int yinc1 = x_major ? 0 : 1;
+  int yinc2 = 1;
+  if (x1 > x2) {
+    xinc1 = -xinc1;
+    xinc2 = -xinc2;
+  }
+  if (y1 > y2) {
+    yinc1 = -yinc1;
+    yinc2 = -yinc2;
+  }
+  int x = x1;
+  int y = y1;
+  for (int i = 0; i < count; ++i) {
+    visit(x, y);
+    if (d < 0) {
+      d += dinc1;
+      x += xinc1;
+      y += yinc1;
+    } else {
+      d += dinc2;
+      x += xinc2;
+      y += yinc2;
+    }
+  }
+}
+
 inline void RenderClipStableLine(SDL_Renderer* renderer, float x1, float y1, float x2, float y2) {
   if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
     recorder->RectInDrawColor(renderer, DrawRecorder::Op::Line, SDL_FRect{std::min(x1, x2), std::min(y1, y2),
@@ -29,49 +66,16 @@ inline void RenderClipStableLine(SDL_Renderer* renderer, float x1, float y1, flo
     SDL_RenderLine(renderer, x1, y1, x2, y2);
     return;
   }
-  const int ix1 = static_cast<int>(x1);
-  const int iy1 = static_cast<int>(y1);
-  const int ix2 = static_cast<int>(x2);
-  const int iy2 = static_cast<int>(y2);
-  const int dx = std::abs(ix2 - ix1);
-  const int dy = std::abs(iy2 - iy1);
-  const bool x_major = dx >= dy;
-  const int count = (x_major ? dx : dy) + 1;
-  int d = x_major ? 2 * dy - dx : 2 * dx - dy;
-  const int dinc1 = x_major ? dy * 2 : dx * 2;
-  const int dinc2 = x_major ? (dy - dx) * 2 : (dx - dy) * 2;
-  int xinc1 = x_major ? 1 : 0;
-  int xinc2 = 1;
-  int yinc1 = x_major ? 0 : 1;
-  int yinc2 = 1;
-  if (ix1 > ix2) {
-    xinc1 = -xinc1;
-    xinc2 = -xinc2;
-  }
-  if (iy1 > iy2) {
-    yinc1 = -yinc1;
-    yinc2 = -yinc2;
-  }
   std::array<SDL_FPoint, 64> batch{};
   std::size_t used = 0;
-  int x = ix1;
-  int y = iy1;
-  for (int i = 0; i < count; ++i) {
-    batch[used++] = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
-    if (used == batch.size()) {
-      SDL_RenderPoints(renderer, batch.data(), static_cast<int>(used));
-      used = 0;
-    }
-    if (d < 0) {
-      d += dinc1;
-      x += xinc1;
-      y += yinc1;
-    } else {
-      d += dinc2;
-      x += xinc2;
-      y += yinc2;
-    }
-  }
+  ForEachLinePixel(static_cast<int>(x1), static_cast<int>(y1), static_cast<int>(x2), static_cast<int>(y2),
+                   [&](int x, int y) {
+                     batch[used++] = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
+                     if (used == batch.size()) {
+                       SDL_RenderPoints(renderer, batch.data(), static_cast<int>(used));
+                       used = 0;
+                     }
+                   });
   if (used > 0) {
     SDL_RenderPoints(renderer, batch.data(), static_cast<int>(used));
   }

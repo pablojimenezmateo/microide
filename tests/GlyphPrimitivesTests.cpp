@@ -4,6 +4,7 @@
 #include "support/SoftwareCanvas.h"
 
 #include "render/DrawRecorder.h"
+#include "render/SurfacePrimitives.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <SDL3/SDL.h>
@@ -145,6 +146,104 @@ void TestGlyphsAreDistinct() {
   }
 }
 
+constexpr std::array<float, 5> kScales{1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
+constexpr int kScaledCanvasSize = 96;
+constexpr SDL_FRect kScaledGlyphRect{8.0f, 8.0f, 24.0f, 22.0f};
+
+int ExpectedStroke(float scale) {
+  return std::max(1, static_cast<int>(std::lround(scale)));
+}
+
+int InkRunAt(const SoftwareCanvas& canvas, int fixed, bool along_column) {
+  int run = 0;
+  for (int i = 0; i < kScaledCanvasSize; ++i) {
+    const SDL_Color pixel = along_column ? canvas.PixelAt(fixed, i) : canvas.PixelAt(i, fixed);
+    run += IsInk(pixel) ? 1 : 0;
+  }
+  return run;
+}
+
+void PrepareScaledCanvas(const SoftwareCanvas& canvas, float scale) {
+  SDL_SetRenderScale(canvas.renderer(), 1.0f, 1.0f);
+  ClearCanvas(canvas);
+  SDL_SetRenderScale(canvas.renderer(), scale, scale);
+}
+
+int DevicePixel(float logical, float scale) {
+  return static_cast<int>(std::floor(logical * scale));
+}
+
+void TestGlyphStrokesAreRoundedScaleDevicePixels() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(kScaledCanvasSize, kScaledCanvasSize);
+  const float cx = std::floor(kScaledGlyphRect.x + kScaledGlyphRect.w * 0.5f);
+  const float cy = std::floor(kScaledGlyphRect.y + kScaledGlyphRect.h * 0.5f);
+  for (const float scale : kScales) {
+    const std::string at = " at " + std::to_string(scale);
+    PrepareScaledCanvas(canvas, scale);
+    workspace::detail::DrawPlusGlyph(canvas.renderer(), kScaledGlyphRect, kInk);
+    Expect(InkRunAt(canvas, DevicePixel(cx - 3.0f, scale), true) == ExpectedStroke(scale),
+           "the plus's horizontal stroke is round(scale) device px" + at);
+    Expect(InkRunAt(canvas, DevicePixel(cy - 3.0f, scale), false) == ExpectedStroke(scale),
+           "the plus's vertical stroke is round(scale) device px" + at);
+
+    PrepareScaledCanvas(canvas, scale);
+    workspace::detail::DrawCollapseGlyph(canvas.renderer(), kScaledGlyphRect, kInk);
+    Expect(InkRunAt(canvas, DevicePixel(cy - 2.0f, scale), false) == 2 * ExpectedStroke(scale),
+           "an outlined glyph's two sides are each round(scale) device px" + at);
+
+    PrepareScaledCanvas(canvas, scale);
+    workspace::detail::DrawCloseGlyph(canvas.renderer(), kScaledGlyphRect, kInk);
+    Expect(InkRunAt(canvas, DevicePixel(cy - 3.0f, scale), false) >= 2 * ExpectedStroke(scale),
+           "a diagonal stroke is at least round(scale) device px across" + at);
+
+    PrepareScaledCanvas(canvas, scale);
+    workspace::detail::DrawGlyphDot(canvas.renderer(), cx, cy, kInk);
+    Expect(InkRunAt(canvas, DevicePixel(cx - 1.0f, scale), true) == 2 * ExpectedStroke(scale) &&
+               InkRunAt(canvas, DevicePixel(cy - 1.0f, scale), false) == 2 * ExpectedStroke(scale),
+           "a dot is twice the stroke on each side" + at);
+  }
+}
+
+void TestDiagonalStrokesHaveNoGapsAtFractionalScales() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(kScaledCanvasSize, kScaledCanvasSize);
+  for (const float scale : kScales) {
+    PrepareScaledCanvas(canvas, scale);
+    workspace::detail::DrawCloseGlyph(canvas.renderer(), kScaledGlyphRect, kInk);
+    int first = -1;
+    int last = -1;
+    for (int y = 0; y < kScaledCanvasSize; ++y) {
+      if (InkRunAt(canvas, y, false) > 0) {
+        first = first < 0 ? y : first;
+        last = y;
+      }
+    }
+    for (int y = first; y <= last; ++y) {
+      Expect(InkRunAt(canvas, y, false) > 0,
+             "the close glyph's diagonals have ink on every device row at " + std::to_string(scale));
+    }
+  }
+}
+
+void TestBordersAndHairlinesStayOneDevicePixel() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(kScaledCanvasSize, kScaledCanvasSize);
+  for (const float scale : kScales) {
+    const std::string at = " at " + std::to_string(scale);
+    PrepareScaledCanvas(canvas, scale);
+    render::OutlineRect(canvas.renderer(), SDL_FRect{5.0f, 7.0f, 30.0f, 20.0f}, kInk);
+    Expect(InkRunAt(canvas, DevicePixel(20.0f, scale), true) == 2, "a border's top and bottom are 1 device px" + at);
+    Expect(InkRunAt(canvas, DevicePixel(15.0f, scale), false) == 2, "a border's left and right are 1 device px" + at);
+
+    PrepareScaledCanvas(canvas, scale);
+    render::FillHairline(canvas.renderer(), SDL_FRect{4.0f, 11.0f, 40.0f, 1.0f}, kInk);
+    render::FillHairline(canvas.renderer(), SDL_FRect{13.0f, 20.0f, 1.0f, 30.0f}, kInk);
+    Expect(InkRunAt(canvas, DevicePixel(30.0f, scale), true) == 1, "a horizontal separator is 1 device px" + at);
+    Expect(InkRunAt(canvas, DevicePixel(40.0f, scale), false) == 1, "a vertical separator is 1 device px" + at);
+  }
+}
+
 }
 
 void RegisterGlyphPrimitivesTests(std::vector<TestCase>& tests) {
@@ -152,6 +251,10 @@ void RegisterGlyphPrimitivesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "GlyphPrimitives/EachGlyphRecordsInsteadOfDrawingUnderARecorder",
           TestEachGlyphRecordsInsteadOfDrawingUnderARecorder);
   AddTest(tests, "GlyphPrimitives/GlyphsAreDistinct", TestGlyphsAreDistinct);
+  AddTest(tests, "GlyphPrimitives/GlyphStrokesAreRoundedScaleDevicePixels", TestGlyphStrokesAreRoundedScaleDevicePixels);
+  AddTest(tests, "GlyphPrimitives/DiagonalStrokesHaveNoGapsAtFractionalScales",
+          TestDiagonalStrokesHaveNoGapsAtFractionalScales);
+  AddTest(tests, "GlyphPrimitives/BordersAndHairlinesStayOneDevicePixel", TestBordersAndHairlinesStayOneDevicePixel);
 }
 
 }

@@ -269,7 +269,7 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
   switch (row.kind) {
     case GitSidebarLine::Kind::Header: {
       FillRect(renderer, rect, theme.surface_raised);
-      FillRect(renderer, MakeRect(rect.x, rect.y, rect.w, 1.0f), theme.border);
+      render::FillHairline(renderer, MakeRect(rect.x, rect.y, rect.w, 1.0f), theme.border);
       float label_width = rect.w - kSidebarRowLabelInset;
       if (row.base_button.w > 0.0f) {
         const SDL_FRect& button = row.base_button;

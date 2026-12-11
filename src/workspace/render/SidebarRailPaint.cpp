@@ -249,13 +249,13 @@ void PaintSidebarPanelBase(SDL_Renderer* renderer, const WorkspaceLayout& layout
                            bool divider_lit) {
   FillRect(renderer, layout.sidebar, theme.surface_background);
   FillRect(renderer, layout.sidebar_dock, theme.surface_background);
-  FillRect(renderer,
+  render::FillHairline(renderer,
            SDL_FRect{layout.sidebar.x + layout.sidebar.w, layout.sidebar.y, kWorkspaceDividerThickness,
                      layout.sidebar.h + layout.sidebar_dock.h},
            divider_lit ? theme.accent : theme.border);
   const SDL_FRect header{layout.sidebar.x, layout.sidebar.y, layout.sidebar.w, ui::kHeaderHeight};
   FillRect(renderer, header, theme.chrome_background);
-  FillRect(renderer,
+  render::FillHairline(renderer,
            SDL_FRect{header.x, header.y + header.h - kWorkspaceDividerThickness, header.w, kWorkspaceDividerThickness},
            theme.border);
 }
@@ -275,7 +275,7 @@ void PaintSidebarRail(SDL_Renderer* renderer, const PreparedFrameState& frame, c
   }
   if (paint.divider.w > 0.0f && paint.divider.h > 0.0f) {
     const render::PaintElement element(renderer, paint.divider, "sidebar-rail-divider");
-    FillRect(renderer, paint.divider, theme.border);
+    render::FillHairline(renderer, paint.divider, theme.border);
   }
   if (paint.title_rect.w > 0.0f && paint.title_rect.h > 0.0f && !paint.title.empty()) {
     const render::PaintElement element(renderer, paint.title_rect, "sidebar-title");

@@ -95,7 +95,7 @@ void PaintDebugSectionHeader(SDL_Renderer* renderer, const render::Theme& theme,
   const render::PaintElement element(renderer, header.rect, "debug-section-header");
   const SDL_Color background = header.hovered ? theme.row_highlight : theme.surface_raised;
   FillRect(renderer, header.rect, background);
-  FillRect(renderer, MakeRect(header.rect.x, header.rect.y, header.rect.w, 1.0f), theme.border);
+  render::FillHairline(renderer, MakeRect(header.rect.x, header.rect.y, header.rect.w, 1.0f), theme.border);
   const float center_y = header.rect.y + header.rect.h * 0.5f;
   DrawChevron(renderer, header.rect.x + ui::kGapM, center_y, !header.collapsed, theme.text_muted);
   const SDL_Color foreground = header.focused ? theme.text_primary : theme.text_secondary;

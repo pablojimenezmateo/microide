@@ -77,7 +77,7 @@ icon colours are most of them).
 
 - A mark that is not part of a sentence is a glyph primitive from
   `render/WorkspaceShellRenderPrimitives.h`, never a font character: a typed mark
-  depends on the user's editor font and never matches the 1 px strokes. Running text
+  depends on the user's editor font and never matches the drawn strokes. Running text
   holds letters, digits, `·` (`kFactSeparator`), `›` (`kHierarchySeparator`), `→`
   (`kDirectionArrow`) and `…` only. `CheckMarksAreDrawnNotTyped` rejects the mark
   characters in any `src/workspace` string literal; `control/` protocol text and the
@@ -92,6 +92,22 @@ icon colours are most of them).
 - A neutral dot means unsaved or modified. An accent dot means something wants the
   user: unseen output, a program waiting for input.
 - A position reads "N of M" ("Conflict 1 of 3", "Change 2 of 5"), never "1/3".
+
+### Display scale: strokes and hairlines
+
+A glyph draws through `render::GlyphPen` (`src/render/GlyphPen.h`), which maps every
+layout coordinate to a device pixel (`DevicePixelOf`) and paints device-exact rects.
+A stroke is `max(1, round(scale))` device pixels (`StrokeDevicePixels`), so 1.5 and
+1.75 draw 2 px strokes instead of SDL's 1 px, and a dot is twice a stroke. A filled
+area (the play triangle, the breakpoint, the error square) scales as an area.
+
+A border or separator is one device pixel at every scale: `render::OutlineRect`
+draws a one-device-pixel ring, and a separator is `render::FillHairline` on its
+1-unit slot. A border-coloured `FillRect` of one unit would turn into a 2 px bar at
+2.0, which reads as a different element. A drag handle (the 6-unit split and terminal
+dividers) is not a hairline. `GlyphPrimitives/*ScaleDevicePixels`,
+`*NoGapsAtFractionalScales` and `BordersAndHairlinesStayOneDevicePixel` count the
+device pixels at 1.0, 1.25, 1.5, 1.75 and 2.0.
 
 ### Text actions
 
@@ -124,7 +140,7 @@ lacks adds a component here, with one owner and one paint, not a one-off.
 | rail item and badge | `render/SidebarRailPaint` | `kRailWidth`, `kRailItemHeight`, `kAccentBar` | default, hover, active; a badge with a tone, in the item's top right corner so that a one-digit count clears the glyph |
 | banner | the editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`, `render/EditorBannerPaint`) | `kHeaderHeight`, `kControlHeight`, `kGapL` | a tone by kind (info, warning, error); up to `kMaxEditorBannerButtons` plain actions; a close glyph |
 | prompt | the prompt surface (`PromptSurfaceService`, `render/PromptDialogPaint`) | its own dialog sizes, counted by the size rule | one focused button; an input; an error line |
-| glyph | `render/WorkspaceShellRenderPrimitives.h` (`Draw*Glyph`; one `DrawChevronGlyph` for the four directions) | 1 px strokes, 2 x 2 dots and small fills (error, dirty dot, bolt, breakpoint) within 5 px of the rect's centre; the keyboard is 13 px wide and fits its glyph button | the colour its caller passes |
+| glyph | `render/WorkspaceShellRenderPrimitives.h` (`Draw*Glyph`; one `DrawChevronGlyph` for the four directions) | strokes of `max(1, round(scale))` device px, dots of twice that and small fills (error, dirty dot, bolt, breakpoint) within 5 units of the rect's centre; the keyboard is 13 units wide and fits its glyph button | the colour its caller passes |
 
 - A header's actions are `ToolbarLayout` items: the layout places them, moves what
   does not fit into the overflow menu in rank order, and answers the hit test, so the

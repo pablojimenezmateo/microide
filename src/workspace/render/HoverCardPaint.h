@@ -28,6 +28,7 @@ struct CardTextPaint {
 struct CardFillPaint {
   SDL_FRect rect{};
   SDL_Color color{};
+  bool hairline = false;
 };
 
 struct CardButtonPaint {
@@ -65,6 +66,9 @@ struct CardPaint {
     rect = covers;
   }
   void Fill(const SDL_FRect& fill, SDL_Color color) { fills.push_back(CardFillPaint{fill, color}); }
+  void FillHairline(const SDL_FRect& slot, SDL_Color color) {
+    fills.push_back(CardFillPaint{.rect = slot, .color = color, .hairline = true});
+  }
   void Text(float x, float y, SDL_Color color, std::string_view text) {
     texts.push_back(CardTextPaint{.x = x, .y = y, .color = color, .text = std::string(text), .on_card = true});
   }
