@@ -1135,6 +1135,7 @@ void RunAllRuleFixtures() {
   RunMissingRuleTargetFixtures();
   RunPerfCounterProducerRuleFixtures();
   RunEditorGroupsSplitTreeRuleFixtures();
+  RunOutputRevealRuleFixtures();
   RunViewportFiletypeMemoRuleFixtures();
   RunPerfHarnessIsolationOrderRuleFixtures();
   RunPerfMeasureBodyRuleFixtures();

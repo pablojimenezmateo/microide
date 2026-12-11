@@ -29,6 +29,11 @@ struct NotificationAction {
   bool operator==(const NotificationAction&) const = default;
 };
 
+inline NotificationAction DetailsAction(std::string_view output_channel_id) {
+  return NotificationAction{
+      .label = "Details", .id = ActionId::ShowOutput, .args = {std::string(output_channel_id)}};
+}
+
 class NotificationService {
  public:
   enum class Tone { Info, Warning, Error };

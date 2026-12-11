@@ -95,11 +95,9 @@ void GitOperationService::Publish(const std::uint64_t generation,
   in_flight_.store(false, std::memory_order_release);
   const bool in_front = !callbacks_.is_in_front || callbacks_.is_in_front(repository_root);
 
-  if (!report.output.empty() && callbacks_.append_output != nullptr) {
+  const bool wrote_output = !report.output.empty() && callbacks_.append_output != nullptr;
+  if (wrote_output) {
     callbacks_.append_output(kOutputChannelId, kOutputChannelLabel, report.output);
-    if (!report.success() && in_front && callbacks_.show_output_panel != nullptr) {
-      callbacks_.show_output_panel(kOutputChannelId);
-    }
   }
 
   if (callbacks_.notify != nullptr) {
@@ -111,7 +109,12 @@ void GitOperationService::Publish(const std::uint64_t generation,
     if (!in_front && callbacks_.project_label) {
       message += " in " + callbacks_.project_label(repository_root);
     }
-    callbacks_.notify(ToneFor(report.outcome), std::move(message));
+    NotificationService::Request request{.tone = ToneFor(report.outcome),
+                                         .message = std::move(message)};
+    if (wrote_output && !report.success()) {
+      request.actions.push_back(DetailsAction(kOutputChannelId));
+    }
+    callbacks_.notify(std::move(request));
   }
 
   if (!in_front) {

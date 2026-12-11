@@ -1,0 +1,11 @@
+diff --git a/src/workspace/shell/WorkspaceShellCommitWorkflow.cpp b/src/workspace/shell/WorkspaceShellCommitWorkflow.cpp
+--- a/src/workspace/shell/WorkspaceShellCommitWorkflow.cpp
++++ b/src/workspace/shell/WorkspaceShellCommitWorkflow.cpp
+@@ -160,6 +160,7 @@
+           [this](const std::string_view channel_id, const std::string_view label,
+                  const std::string line) {
+             output_channels_.AppendLine(channel_id, label, line);
++            context_.current_project_state.panel.content = PanelContentKind::Output;
+           },
+       .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
+       .request_frame = [this]() { RequestPreparedFrame(); },

@@ -39,6 +39,7 @@ RuleResult CheckNoExecutorPostThenFutureGetInWorkspace(const std::filesystem::pa
 RuleResult CheckNoSynchronousSubprocessInWorkspace(const std::filesystem::path& repo_root);
 RuleResult CheckNoDirectGitRepositoryInWorkspace(const std::filesystem::path& repo_root);
 RuleResult CheckOverlayDismissalIsCentralized(const std::filesystem::path& repo_root);
+RuleResult CheckOnlyUserActionsRevealOutput(const std::filesystem::path& repo_root);
 RuleResult CheckRenderTuDoesNotMaterializeStrings(const std::filesystem::path& repo_root);
 RuleResult CheckRenderTuDoesNotCallToStringOrFormat(const std::filesystem::path& repo_root);
 RuleResult CheckTextViewportNoFullDocCopy(const std::filesystem::path& repo_root);

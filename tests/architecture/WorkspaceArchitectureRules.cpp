@@ -56,6 +56,7 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckNoSynchronousSubprocessInWorkspace", CheckNoSynchronousSubprocessInWorkspace},
       {"CheckNoDirectGitRepositoryInWorkspace", CheckNoDirectGitRepositoryInWorkspace},
       {"CheckOverlayDismissalIsCentralized", CheckOverlayDismissalIsCentralized},
+      {"CheckOnlyUserActionsRevealOutput", CheckOnlyUserActionsRevealOutput},
       {"CheckEditorGroupsMutateWithTheSplitTree", CheckEditorGroupsMutateWithTheSplitTree},
       {"CheckReactivationDoesNotReloadPlugins", CheckReactivationDoesNotReloadPlugins},
       {"CheckNoFallbackEditorViewportSymbols", CheckNoFallbackEditorViewportSymbols},

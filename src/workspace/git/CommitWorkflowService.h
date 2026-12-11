@@ -26,9 +26,8 @@ class CommitWorkflowService {
     std::function<void()> request_git_refresh;
     std::function<void(std::string_view channel_id, std::string_view label, std::string line)>
         append_output;
-    std::function<void(std::string_view)> show_output_panel;
     std::function<void(std::string_view)> set_command_feedback;
-    std::function<void(NotificationService::Tone, std::string)> notify;
+    std::function<void(NotificationService::Request)> notify;
     std::function<void()> persist_commit_draft;
     std::function<void(CommitWorkflowState& state)> clear_persisted_commit_draft;
     std::function<std::optional<PersistedCommitDraftState>()> load_persisted_commit_draft;

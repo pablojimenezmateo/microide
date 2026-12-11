@@ -31,6 +31,19 @@ void TestNotificationServiceExpiresAfterDuration() {
          "an empty service should report no scheduled wake");
 }
 
+void TestNotificationServiceInfoWithoutActionsExpiresAfterFourSeconds() {
+  NotificationService service;
+  service.Show(NotificationService::Tone::Info, "Pushed to remote", 0);
+  Expect(!service.ExpireDue(3999), "an info row is still there just before 4 s");
+  Expect(service.ExpireDue(4000), "an info row without actions dismisses itself after 4 s");
+
+  service.Show({.tone = NotificationService::Tone::Error,
+                .message = "Push failed",
+                .actions = {microide::workspace::DetailsAction("git.operation")}},
+               0);
+  Expect(!service.ExpireDue(4000), "a row with Details outlives the 4 s info timeout");
+}
+
 void TestNotificationServiceRemembersRecentPostings() {
   microide::workspace::NotificationService service;
   using Tone = microide::workspace::NotificationService::Tone;
@@ -438,6 +451,8 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotificationService/RemembersRecentPostings", TestNotificationServiceRemembersRecentPostings);
   AddTest(tests, "NotificationService/ShowReportsPaintedChanges",
           TestNotificationServiceShowReportsPaintedChanges);
+  AddTest(tests, "NotificationService/InfoWithoutActionsExpiresAfterFourSeconds",
+          TestNotificationServiceInfoWithoutActionsExpiresAfterFourSeconds);
   AddTest(tests, "NotificationService/ExpiresAfterDuration",
           TestNotificationServiceExpiresAfterDuration);
   AddTest(tests, "NotificationService/DelayClampsToZeroWhenDue",

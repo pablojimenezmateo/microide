@@ -24,6 +24,7 @@ void RunQueuedModifiersRuleFixtures();
 void RunMissingRuleTargetFixtures();
 void RunPerfCounterProducerRuleFixtures();
 void RunEditorGroupsSplitTreeRuleFixtures();
+void RunOutputRevealRuleFixtures();
 void RunViewportFiletypeMemoRuleFixtures();
 
 void RunPerfHarnessIsolationOrderRuleFixtures();

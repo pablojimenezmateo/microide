@@ -10,6 +10,8 @@
 namespace microide::workspace {
 namespace {
 
+constexpr std::string_view kHookOutputChannelId = "git.commit";
+
 void SetBodyText(editor::TextViewport& viewport, std::string_view text) {
   viewport.LoadContent(text);
 }
@@ -178,7 +180,7 @@ void CommitWorkflowService::ReportRefusal(std::string message) const {
     callbacks_.set_command_feedback(message);
   }
   if (callbacks_.notify != nullptr) {
-    callbacks_.notify(NotificationService::Tone::Warning, std::move(message));
+    callbacks_.notify({.tone = NotificationService::Tone::Warning, .message = std::move(message)});
   }
 }
 
@@ -352,13 +354,9 @@ void CommitWorkflowService::PublishResult(CommitWorkflowState& state,
   state.last_hook_output = result.hook_output;
   state.status_message = ResultFeedback(result);
 
-  if (!result.hook_output.empty()) {
-    if (callbacks_.append_output != nullptr) {
-      callbacks_.append_output("git.commit", "Git Commit", result.hook_output);
-    }
-    if (in_front && callbacks_.show_output_panel != nullptr) {
-      callbacks_.show_output_panel("git.commit");
-    }
+  const bool wrote_hook_output = !result.hook_output.empty() && callbacks_.append_output != nullptr;
+  if (wrote_hook_output) {
+    callbacks_.append_output(kHookOutputChannelId, "Git Commit", result.hook_output);
   }
 
   if (result.category == project::CommitOperationResultCategory::Success) {
@@ -385,10 +383,15 @@ void CommitWorkflowService::PublishResult(CommitWorkflowState& state,
     callbacks_.set_command_feedback(state.status_message);
   }
   if (callbacks_.notify != nullptr) {
-    callbacks_.notify(ResultTone(result.category),
-                      in_front || !callbacks_.project_label
-                          ? state.status_message
-                          : state.status_message + " in " + callbacks_.project_label(project_root));
+    NotificationService::Request request{
+        .tone = ResultTone(result.category),
+        .message = in_front || !callbacks_.project_label
+                       ? state.status_message
+                       : state.status_message + " in " + callbacks_.project_label(project_root)};
+    if (wrote_hook_output) {
+      request.actions.push_back(DetailsAction(kHookOutputChannelId));
+    }
+    callbacks_.notify(std::move(request));
   }
 }
 
@@ -425,7 +428,7 @@ void CommitWorkflowService::NoteGitRefreshOutcome(CommitWorkflowState& state,
     callbacks_.set_command_feedback(message);
   }
   if (callbacks_.notify != nullptr) {
-    callbacks_.notify(ResultTone(result.category), std::move(message));
+    callbacks_.notify({.tone = ResultTone(result.category), .message = std::move(message)});
   }
 }
 

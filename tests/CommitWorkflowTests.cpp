@@ -783,6 +783,63 @@ void TestCommitOnAStaleSnapshotWaitsForTheRefresh() {
   Expect(confirmations == 1, "a commit waits for one refresh, not every refresh after");
 }
 
+void TestFailedCommitHookIsSaidOnceWithDetails() {
+  using microide::project::ProjectBackgroundExecutor;
+  using microide::workspace::ActionId;
+  using microide::workspace::CommitWorkflowService;
+  using microide::workspace::CommitWorkflowState;
+  using microide::workspace::GitRepositoryService;
+  using microide::workspace::GitSidebarRefreshScope;
+  using microide::workspace::NotificationService;
+  using microide::workspace::OutgoingBaseChoice;
+
+  TemporaryDirectory temp_dir;
+  const auto repo = temp_dir.path() / "repo";
+  const auto hooks = temp_dir.path() / "hooks";
+  WriteFile(repo / "seed.txt", "seed\n");
+  InitializeGitRepo(repo);
+  CommitAll(repo, "base", "base");
+  WriteFile(hooks / "pre-commit", "#!/bin/sh\necho 'lint: seed.txt is not formatted' >&2\nexit 1\n");
+  std::filesystem::permissions(hooks / "pre-commit", std::filesystem::perms::owner_all);
+  RequireGitCommandSuccess(repo, {"config", "core.hooksPath", hooks.string()}, "point at the hook");
+  WriteFile(repo / "seed.txt", "seed\nmore\n");
+  RequireGitCommandSuccess(repo, {"add", "seed.txt"}, "stage a change to commit");
+
+  ProjectBackgroundExecutor executor;
+  GitRepositoryService git_service(executor);
+  git_service.RunRefreshSynchronouslyForTesting(repo, Local(), GitSidebarRefreshScope::Full,
+                                                OutgoingBaseChoice{}, false);
+
+  CommitWorkflowService service(executor, git_service);
+  std::vector<std::string> written_channels;
+  std::vector<NotificationService::Request> posted;
+  service.SetCallbacks(CommitWorkflowService::Callbacks{
+      .append_output = [&](std::string_view channel_id, std::string_view,
+                           std::string) { written_channels.emplace_back(channel_id); },
+      .notify = [&](NotificationService::Request request) { posted.push_back(std::move(request)); },
+  });
+  CommitWorkflowState state;
+  service.Open(state);
+  state.subject.SetText("Add more");
+
+  Expect(service.RequestCommit(state, CommitOperationKind::Create), "the commit should dispatch");
+  for (int i = 0; i < 2000 && service.PendingCompletionCount() == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  service.DrainCompletions();
+
+  Expect(written_channels == std::vector<std::string>{"git.commit"},
+         "the hook's output goes to the Git Commit channel");
+  Expect(posted.size() == 1, "a failed commit is said once");
+  Expect(!posted.empty() && posted.front().tone != NotificationService::Tone::Info,
+         "a failed commit is not plain info");
+  Expect(!posted.empty() && posted.front().actions.size() == 1 &&
+             posted.front().actions[0].label == "Details" &&
+             posted.front().actions[0].id == ActionId::ShowOutput &&
+             posted.front().actions[0].args == std::vector<std::string>{"git.commit"},
+         "the toast carries Details, which opens the hook's output");
+}
+
 }
 
 void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
@@ -811,6 +868,8 @@ void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
   AddTest(tests, "CommitWorkflow/StagedDiffConflictMarkerDetection",
           TestStagedDiffConflictMarkerDetection);
   AddTest(tests, "CommitWorkflow/ClassifyHookFailure", TestClassifyHookFailure);
+  AddTest(tests, "CommitWorkflow/FailedCommitHookIsSaidOnceWithDetails",
+          TestFailedCommitHookIsSaidOnceWithDetails);
   AddTest(tests, "CommitWorkflow/PrecomputedSummaryMatchesRecompute",
           TestRunCommitPreChecksPrecomputedSummaryMatchesRecompute);
   AddTest(tests, "CommitWorkflow/ExecuteCommitInTempRepo", TestExecuteCommitInTempRepo);

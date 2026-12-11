@@ -322,6 +322,54 @@ RuleResult CheckOverlayDismissalIsCentralized(const std::filesystem::path& repo_
   return result;
 }
 
+RuleResult CheckOnlyUserActionsRevealOutput(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "only a user action opens an output channel; a service's toast offers Details";
+  result.hard_fail = true;
+  const std::regex reveal_callback(R"(\bshow_output_panel\b)");
+  const std::regex output_reveal(R"(\bcontent\s*=\s*(?:\w+::)*PanelContentKind::Output\b)");
+  const std::array<std::string_view, 3> reveal_owner_files = {
+      "src/workspace/actions/WorkspaceActionServicesContextFactory.cpp",
+      "src/workspace/WorkspaceTabStripChrome.cpp",
+      "src/workspace/shell/WorkspaceShellLsp.cpp",
+  };
+  for (const std::string_view file : reveal_owner_files) {
+    (void)RequireRuleTarget(result, repo_root / file);
+  }
+  const std::filesystem::path workspace = repo_root / "src/workspace";
+  if (!RequireRuleTarget(result, workspace)) {
+    return result;
+  }
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(workspace)) {
+    if (!entry.is_regular_file()) {
+      continue;
+    }
+    const std::filesystem::path extension = entry.path().extension();
+    if (extension != ".cpp" && extension != ".h" && extension != ".inc") {
+      continue;
+    }
+    const std::filesystem::path relative = entry.path().lexically_relative(repo_root);
+    if (relative.parent_path().filename() == "testaccess") {
+      continue;
+    }
+    const std::string text = ReadText(entry.path());
+    AppendCodeMaskRegexViolations(
+        result, entry.path(), text, reveal_callback,
+        "a service never opens the output panel: post the notification with "
+        "DetailsAction(channel id) and let the user open it");
+    const std::string relative_text = relative.generic_string();
+    if (std::find(reveal_owner_files.begin(), reveal_owner_files.end(), relative_text) !=
+        reveal_owner_files.end()) {
+      continue;
+    }
+    AppendCodeMaskRegexViolations(
+        result, entry.path(), text, output_reveal,
+        "only a user action switches the panel to an output channel; a service posts "
+        "DetailsAction(channel id) on its notification instead");
+  }
+  return result;
+}
+
 RuleResult CheckEditorGroupsMutateWithTheSplitTree(const std::filesystem::path& repo_root) {
   RuleResult result;
   result.label = "editor group mutations must carry the split tree with them";

@@ -24,21 +24,11 @@ void WorkspaceShell::InitializeCommitWorkflowService() {
                  const std::string line) {
             output_channels_.AppendLine(channel_id, label, line);
           },
-      .show_output_panel =
-          [this](const std::string_view channel_id) {
-            EnsureOutputChannelTabOpen(channel_id);
-            context_.current_project_state.panel.content = PanelContentKind::Output;
-            context_.current_project_state.panel.output.channel_id = std::string(channel_id);
-            context_.current_project_state.surface.focus = FocusTarget::Panel;
-          },
       .set_command_feedback =
           [this](const std::string_view feedback) {
             context_.current_project_state.panel.feedback.text = std::string(feedback);
           },
-      .notify =
-          [this](NotificationService::Tone tone, std::string message) {
-            Notify(tone, std::move(message));
-          },
+      .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
       .persist_commit_draft = [this]() { MakePersistenceCoordinator().SaveConfigState(); },
       .clear_persisted_commit_draft =
           [this](CommitWorkflowState& draft) {
@@ -171,14 +161,7 @@ void WorkspaceShell::InitializeGitOperationService() {
                  const std::string line) {
             output_channels_.AppendLine(channel_id, label, line);
           },
-      .show_output_panel =
-          [this](const std::string_view channel_id) {
-            EnsureOutputChannelTabOpen(channel_id);
-            context_.current_project_state.panel.content = PanelContentKind::Output;
-            context_.current_project_state.panel.output.channel_id = std::string(channel_id);
-          },
-      .notify = [this](NotificationService::Tone tone,
-                       std::string message) { Notify(tone, std::move(message)); },
+      .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
       .request_frame = [this]() { RequestPreparedFrame(); },
       .is_in_front = ProjectInFront{context_},
       .project_label = ProjectLabelOf{context_},

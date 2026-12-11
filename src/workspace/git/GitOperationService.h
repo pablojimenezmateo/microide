@@ -23,8 +23,7 @@ class GitOperationService {
     std::function<void()> reload_open_buffers;
     std::function<void(std::string_view channel_id, std::string_view label, std::string line)>
         append_output;
-    std::function<void(std::string_view)> show_output_panel;
-    std::function<void(NotificationService::Tone, std::string)> notify;
+    std::function<void(NotificationService::Request)> notify;
     std::function<void()> request_frame;
     std::function<bool(const std::filesystem::path& repository_root)> is_in_front;
     std::function<std::string(const std::filesystem::path& repository_root)> project_label;

@@ -1,0 +1,13 @@
+diff --git a/src/workspace/git/GitOperationService.cpp b/src/workspace/git/GitOperationService.cpp
+--- a/src/workspace/git/GitOperationService.cpp
++++ b/src/workspace/git/GitOperationService.cpp
+@@ -111,9 +111,6 @@
+     }
+     NotificationService::Request request{.tone = ToneFor(report.outcome),
+                                          .message = std::move(message)};
+-    if (wrote_output && !report.success()) {
+-      request.actions.push_back(DetailsAction(kOutputChannelId));
+-    }
+     callbacks_.notify(std::move(request));
+   }
+ 

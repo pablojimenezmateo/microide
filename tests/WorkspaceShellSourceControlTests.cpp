@@ -1483,6 +1483,49 @@ void TestWorkspaceShellGitOperationFailuresAreReported() {
          "a failure notification should not be posted as plain info");
 }
 
+void TestWorkspaceShellFailedPushIsSaidOnceWithDetails() {
+  using microide::workspace::ActionId;
+  using microide::workspace::NotificationService;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "a.txt", "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "initial", "push without a remote");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 0), "the fixture repo should be clean");
+  const WorkspaceShell::PanelContentKind panel_before = WorkspaceShellTestAccess::PanelContent(shell);
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::GitPush, {}),
+         "a push with no remote should still dispatch");
+  Expect(SettleGitOperation(shell), "the failing push should complete");
+
+  const auto* output = WorkspaceShellTestAccess::OutputChannelEntries(shell, "git.operation");
+  Expect(output != nullptr && !output->empty(), "the push should write git's answer to its channel");
+  Expect(WorkspaceShellTestAccess::PanelContent(shell) == panel_before,
+         "a failed push must not switch the panel to its output");
+  const auto& open_tabs = WorkspaceShellTestAccess::OutputChannelTabOrder(shell);
+  Expect(std::find(open_tabs.begin(), open_tabs.end(), "git.operation") == open_tabs.end(),
+         "a failed push must not open the Git output tab");
+
+  const auto& notifications = WorkspaceShellTestAccess::ActiveNotifications(shell);
+  Expect(notifications.size() == 1, "a failed push is said once");
+  const NotificationService::Notification& toast = notifications.front();
+  Expect(toast.tone != NotificationService::Tone::Info, "a failed push is not plain info");
+  Expect(toast.actions.size() == 1 && toast.actions[0].label == "Details" &&
+             toast.actions[0].id == ActionId::ShowOutput &&
+             toast.actions[0].args == std::vector<std::string>{"git.operation"},
+         "the failure toast carries Details, which opens the Git channel");
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::ShowOutput,
+                                                 toast.actions[0].args),
+         "Details runs show-output");
+  Expect(WorkspaceShellTestAccess::PanelContent(shell) == WorkspaceShell::PanelContentKind::Output,
+         "Details opens the output only when asked");
+}
+
 void TestWorkspaceShellGitStashActionsRoundTrip() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -1772,6 +1815,8 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellGitBranchActionsSwitchHead);
   AddTest(tests, "WorkspaceShell/GitOperationFailuresAreReported",
           TestWorkspaceShellGitOperationFailuresAreReported);
+  AddTest(tests, "WorkspaceShell/FailedPushIsSaidOnceWithDetails",
+          TestWorkspaceShellFailedPushIsSaidOnceWithDetails);
   AddTest(tests, "WorkspaceShell/CommitReportsFailedFollowUpRefresh",
           TestWorkspaceShellCommitReportsFailedFollowUpRefresh);
   AddTest(tests, "WorkspaceShell/GitStashActionsRoundTrip",
