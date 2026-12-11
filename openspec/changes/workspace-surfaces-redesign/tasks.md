@@ -59,7 +59,7 @@
 
 ## 3. Editor popups
 
-- [ ] 3.1 Add a markdown-to-runs renderer for server text: code spans, fences highlighted with the editor tokenizer, emphasis, links as text, and unescaping. It runs once per response. Verify with unit tests including `\_\_THROW` → `__THROW`, nested fences and a 64 KiB document, all under the allocation counter.
+- [x] 3.1 Add a markdown-to-runs renderer for server text: code spans, fences highlighted with the editor tokenizer, emphasis, links as text, and unescaping. It runs once per response. Verify with unit tests including `\_\_THROW` → `__THROW`, nested fences and a 64 KiB document, all under the allocation counter.
 - [ ] 3.2 Shared popup frame: no title row, 60-column maximum, below the target or flipped above. Verify with layout tests for the flip at the bottom edge and the right edge.
 - [ ] 3.3 Hover layout: signature line, prose, dim footer (source · next key). Verify with a shell test against a stub LSP hover response, and a paint test.
 - [ ] 3.4 Completion:

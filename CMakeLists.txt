@@ -872,6 +872,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/lsp/LspFileWatchRegistry.cpp
   src/workspace/lsp/LspPositionEncoding.cpp
   src/workspace/lsp/LspProtocol.cpp
+  src/workspace/lsp/MarkdownRuns.cpp
   src/workspace/lsp/LspService.cpp
   src/workspace/lsp/LspWorkspaceEditOps.cpp
   src/workspace/lsp/WorkspaceLspClient.cpp
@@ -1466,6 +1467,7 @@ add_executable(microide_tests
   tests/WorkspaceShellSessionTests.cpp
   tests/WorkspaceShellSourceControlTests.cpp
   tests/NotificationServiceTests.cpp
+  tests/MarkdownRunsTests.cpp
   tests/WorkspaceStatusBarTests.cpp
   tests/WorkspaceShellSharedCoreTests.cpp
   tests/WorkspaceShellSharedLayoutTests.cpp
