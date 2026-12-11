@@ -92,6 +92,20 @@ The current SDL shell already includes:
 - repo-owned Lua dogfood plugins for ESLint diagnostics, formatting, and language-server workflows, exercising the same narrow host APIs exposed to user plugins
 - shared shell render primitives for cards, tooltips, text fields, buttons, list rows, strip tabs,
   and common chrome glyphs across prompts, overlays, sidebar, panel, and editor-empty states
+- shell chrome from one design system (`guidelines/ui-shell.md` § Design system): size tokens in
+  `UiMetrics.h`, tones through `render/TonePaint.h`, marks drawn as glyph primitives, and a component
+  gallery test that paints every component and glyph at 1.0, 1.5 and 2.0
+- a rail of places (Files, Search, Changes, Outline, Problems, Tests, then plugin views as letter
+  tiles, Settings at the foot) with badges read from kept counts, one panel beside it, and a live
+  dock of program and host activity (`LiveDockService`) folded or expanded per project; the bottom
+  panel always spans the editor column only
+- every header's actions laid out by the pure `ToolbarLayout` (items keyed by `ActionId`, ranked;
+  what does not fit goes into a ⋯ menu): the Files and Changes panel headers (`PanelHeader`), and
+  the merge and compare/review headers, which share `TabHeader`; a click, a tooltip, the pointer
+  cursor and the control channel's `ui` query read the same rects
+- review marks on one header row ("Change N of M · K reviewed", previous/next glyphs, a Reviewed
+  toggle) and per-hunk check and comment glyphs over the line-number gutter, never over code
+- the debug pane as stacked collapsible sections, with the step toolbar in its header while open
 - an optional `SDL3_ttf` backend with a debug-text fallback
 
 Current implementation status and active priorities are tracked in `dev-docs/project/active-work.md`.

@@ -396,6 +396,22 @@ stays the fast, fixed-seed gate. Around it: the data-loss oracle and fault injec
 (W4, W5), assert-armed and cache-invariant builds (W2, W3), scale and sequence
 fuzzing (W7, W8), and lints plus an audit that every check still bites (W6, W9, W10).
 
+### 9. Workspace chrome redesign: closing
+
+OpenSpec change `workspace-chrome-redesign`. Most of it is on `main`: one panel
+rule, the rail of places and the live dock, the design system (`UiMetrics.h`
+tokens, tones, drawn marks, two text-action styles, the component gallery), the
+debug pane sections, and one `ToolbarLayout` for the panel, merge and
+compare/review headers. Each of these is held by a lint or a ratchet that
+`CLAUDE.md` names. Still open:
+- the user's sign-off on the glyph contact sheets (task 4A.10);
+- the Watch eye and Breakpoints octagon glyphs, after that sign-off (5.3);
+- the closing lanes and the archive (8.3).
+The bordered-button ratchet (`kMaxBorderedButtonSites`) keeps falling as the
+surfaces left on the old style move to the two text-action styles. When it
+reaches zero, `ButtonTone`, `DrawButtonCentered` and the rule are deleted
+together.
+
 ## Deferred Or Out Of Scope
 
 Not current work unless deliberately promoted into its own phase.

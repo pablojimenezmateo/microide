@@ -123,5 +123,5 @@ Added on 2026-12-11. One commit per task; each ends green on `tests` and `qa`. T
 ## 8. Docs, media and checks
 
 - [x] 8.1 New commands (`merge-reload`, `merge-keep-my-edits`, and any dock toggle) get README bullets and a regenerated man page after rebuilding the binary. Verify the doc-sync tests pass.
-- [ ] 8.2 Update `dev-docs/project/active-work.md`, `dev-docs/project/implementation-guide.md`, `guidelines/ui-shell.md` and `dev-docs/project/architecture-invariants.md`. Regenerate `docs/media` with `tools/capture-media.sh`.
+- [x] 8.2 Update `dev-docs/project/active-work.md`, `dev-docs/project/implementation-guide.md`, `guidelines/ui-shell.md` and `dev-docs/project/architecture-invariants.md`. Regenerate `docs/media` with `tools/capture-media.sh`.
 - [ ] 8.3 Run `tools/run-checks.sh tests`, `qa`, `qa-scale`, `perf-tests`, `asan` and `clang-build` from a private log dir and verify all are green. Run `openspec validate workspace-chrome-redesign --strict`.

@@ -128,7 +128,15 @@ lacks adds a component here, with one owner and one paint, not a one-off.
 
 - A header's actions are `ToolbarLayout` items: the layout places them, moves what
   does not fit into the overflow menu in rank order, and answers the hit test, so the
-  paint, the pointer and the `ui` query agree on every rect.
+  paint, the pointer and the `ui` query agree on every rect. The merge and compare
+  headers are a `TabHeader` (`TabHeader.h`: a row, the status text left of the
+  controls, and the items), the Files and Changes headers a `PanelHeader`; their
+  paint is `PaintToolbar`. `CheckHeaderActionsUseToolbarLayout` fails a header that
+  keeps a rect for an action of its own or paints a button by hand.
+- A review's hunk actions (mark reviewed, comment) are glyph buttons over the
+  line-number gutter of the hunk's first row, never over code. A tab that takes
+  review marks keeps that gutter at least two glyph widths, so hovering moves
+  nothing; a marked hunk keeps its check in place of the line number.
 - The branch chip of the Changes header is a plain text action with its ahead and
   behind counts drawn as digits beside the arrow glyphs (`GitBranchChipPaint`).
 - The component gallery (`tests/ComponentGalleryTests.cpp`, filter
