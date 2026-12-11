@@ -91,8 +91,11 @@ def flow_commands_args(app: q.App) -> None:
     _run(app, "sidebar-show git", lambda: app.ui()["sidebar"]["view"] == "git", "the git view")
     _run(app, "sidebar-toggle search", lambda: app.ui()["sidebar"]["view"] == "search", "the search view")
     _run(app, "sidebar-show tree", lambda: app.ui()["sidebar"]["view"] == "tree", "the tree")
-    before = app.ui()["surfaces"]["sidebar"][2]
-    _run(app, "sidebar-width 340", lambda: abs(app.ui()["surfaces"]["sidebar"][2] - 340) <= 2, "a 340 wide sidebar")
+    def side_width() -> float:
+        surfaces = app.ui()["surfaces"]
+        return surfaces["sidebarRail"][2] + surfaces["sidebar"][2]
+    before = side_width()
+    _run(app, "sidebar-width 340", lambda: abs(side_width() - 340) <= 2, "a 340 wide sidebar, rail and panel")
     _run(app, f"sidebar-width {int(before)}", None, "")
     projects = len(app.elements("project-tab"))
     _run(app, "files src", lambda: app.ui()["overlay"]["visible"] and app.ui()["overlay"].get("mode") == "file-finder"

@@ -23,10 +23,13 @@ def _contributions(app: q.App) -> dict[str, object]:
     step(app, "Help menu", 0.3)
     menu_rows = [e["label"] for e in app.elements("menu-item") if e.get("label", "").startswith("QA API Ping")]
     dismiss(app)
-    app.click_named("button:sidebar/more")
-    step(app, "the sidebar's more views", 0.3)
-    views = sorted(e.get("label", "") for e in app.elements("menu-item") if "QA" in e.get("label", ""))
-    dismiss(app)
+    views = [e.get("label", "") for e in app.elements("sidebar-view") if "QA" in e.get("label", "")]
+    if any(e["name"] == "button:sidebar/more" for e in app.elements("button")):
+        app.click_named("button:sidebar/more")
+        step(app, "the sidebar's more views", 0.3)
+        views += [e.get("label", "") for e in app.elements("menu-item") if "QA" in e.get("label", "")]
+        dismiss(app)
+    views.sort()
     return {
         "keybindings": sorted(k.get("chord", "") for k in app.keybindings()
                               if k.get("plugin") and k.get("command") == "qa.api.ping"),
