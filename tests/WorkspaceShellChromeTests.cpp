@@ -3641,9 +3641,9 @@ void TestWorkspaceShellProjectTabTooltipDismissRetainedRedrawMatchesFullRender()
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
-#if defined(__SANITIZE_THREAD__)
-  return;
-#endif
+  if (IsThreadSanitizerBuild()) {
+    return;
+  }
   EnsureDummySdlVideoInitialized();
 
   TemporaryDirectory temp_dir;

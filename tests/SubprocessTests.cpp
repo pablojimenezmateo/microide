@@ -939,15 +939,7 @@ bool ParentHandlerRanInChild(ForkFn fork_fn, int* child_status) {
 
 void TestAForkedChildRunsNoHandlerOfTheParents() {
   int status = 0;
-  bool under_tsan = false;
-#if defined(__SANITIZE_THREAD__)
-  under_tsan = true;
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-  under_tsan = true;
-#endif
-#endif
-  if (!under_tsan) {
+  if (!IsThreadSanitizerBuild()) {
     Expect(ParentHandlerRanInChild([] { return ::fork(); }, &status),
            "a plain fork runs the parent's handler in the child (the defect this guards)");
   }

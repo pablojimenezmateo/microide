@@ -54,6 +54,20 @@ constexpr int kWaitTimeoutScale = 1;
 
 bool IsSanitizerBuild() { return kWaitTimeoutScale != 1; }
 
+bool IsThreadSanitizerBuild() {
+#if defined(__SANITIZE_THREAD__)
+  return true;
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+  return true;
+#else
+  return false;
+#endif
+#else
+  return false;
+#endif
+}
+
 bool MachineIsOversubscribed() {
   double load = 0.0;
   const unsigned threads = std::max(1u, std::thread::hardware_concurrency());

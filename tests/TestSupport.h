@@ -31,6 +31,7 @@ void Expect(bool condition, Describe&& describe) {
 }
 
 bool IsSanitizerBuild();
+bool IsThreadSanitizerBuild();
 
 bool MachineIsOversubscribed();
 

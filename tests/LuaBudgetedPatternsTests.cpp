@@ -98,7 +98,8 @@ void TestBudgetedPatternsMatchStockLua() {
   std::mt19937 rng(20261210);
   int mismatches = 0;
   std::string first_mismatch;
-  for (int i = 0; i < 20000; ++i) {
+  const int rounds = IsThreadSanitizerBuild() ? 1500 : 20000;
+  for (int i = 0; i < rounds; ++i) {
     std::string pattern;
     for (int k = static_cast<int>(rng() % 6); k > 0; --k) {
       pattern += atoms[rng() % atoms.size()];

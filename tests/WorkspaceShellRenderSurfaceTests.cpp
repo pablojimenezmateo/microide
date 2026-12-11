@@ -263,7 +263,8 @@ void TestMergeColumnsPaintAtOneRowPastTheEnd() {
   WriteFile(root / "current.cpp", lines("2"));
   std::size_t mismatched_heights = 0;
   std::string first_mismatch;
-  for (int height = 300; height <= 900; height += 2) {
+  const int height_step = IsThreadSanitizerBuild() ? 22 : 2;
+  for (int height = 300; height <= 900; height += height_step) {
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
     WorkspaceShellTestAccess::SetWindowSize(shell, kWindowWidth, height);
