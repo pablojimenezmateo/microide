@@ -156,10 +156,10 @@ void WorkspaceShell::RenderFindWidget(SDL_Renderer* renderer, const OverlayFindW
     OutlineRect(renderer, rect, colors.border);
     switch (icon) {
       case Icon::Prev:
-        DrawArrowGlyph(renderer, rect, true, colors.text);
+        DrawChevronGlyph(renderer, rect, GlyphDirection::Up, colors.text);
         break;
       case Icon::Next:
-        DrawArrowGlyph(renderer, rect, false, colors.text);
+        DrawChevronGlyph(renderer, rect, GlyphDirection::Down, colors.text);
         break;
       case Icon::Close:
         DrawCloseGlyph(renderer, rect, colors.text);

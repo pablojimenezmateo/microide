@@ -124,7 +124,7 @@ lacks adds a component here, with one owner and one paint, not a one-off.
 | rail item and badge | `render/SidebarRailPaint` | `kRailWidth`, `kRailItemHeight`, `kAccentBar` | default, hover, active; a badge with a tone, in the item's top right corner so that a one-digit count clears the glyph |
 | banner | the editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`, `render/EditorBannerPaint`) | `kHeaderHeight`, `kControlHeight`, `kGapL` | a tone by kind (info, warning, error); up to `kMaxEditorBannerButtons` plain actions; a close glyph |
 | prompt | the prompt surface (`PromptSurfaceService`, `render/PromptDialogPaint`) | its own dialog sizes, counted by the size rule | one focused button; an input; an error line |
-| glyph | `render/WorkspaceShellRenderPrimitives.h` (`Draw*Glyph`) | 1 px strokes and 2 x 2 dots within 5 px of the rect's centre | the colour its caller passes |
+| glyph | `render/WorkspaceShellRenderPrimitives.h` (`Draw*Glyph`; one `DrawChevronGlyph` for the four directions) | 1 px strokes, 2 x 2 dots and small fills (error, dirty dot, bolt, breakpoint) within 5 px of the rect's centre; the keyboard is 13 px wide and fits its glyph button | the colour its caller passes |
 
 - A header's actions are `ToolbarLayout` items: the layout places them, moves what
   does not fit into the overflow menu in rank order, and answers the hit test, so the

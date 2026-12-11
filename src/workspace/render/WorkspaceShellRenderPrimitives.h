@@ -18,6 +18,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -443,37 +444,6 @@ inline void DrawCloseGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Co
   render::RenderClipStableLine(renderer, cx + 3.0f, cy - 3.0f, cx - 3.0f, cy + 3.0f);
 }
 
-inline void DrawArrowGlyph(SDL_Renderer* renderer,
-                           const SDL_FRect& rect,
-                           bool up,
-                           SDL_Color color) {
-  if (renderer == nullptr) {
-    return;
-  }
-
-  render::SetDrawColor(renderer, color);
-  const float cx = std::floor(rect.x + rect.w * 0.5f);
-  const float cy = std::floor(rect.y + rect.h * 0.5f);
-  if (up) {
-    render::RenderClipStableLine(renderer, cx - 3.0f, cy + 2.0f, cx, cy - 2.0f);
-    render::RenderClipStableLine(renderer, cx + 3.0f, cy + 2.0f, cx, cy - 2.0f);
-  } else {
-    render::RenderClipStableLine(renderer, cx - 3.0f, cy - 2.0f, cx, cy + 2.0f);
-    render::RenderClipStableLine(renderer, cx + 3.0f, cy - 2.0f, cx, cy + 2.0f);
-  }
-}
-
-inline void DrawBackGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
-  if (renderer == nullptr) {
-    return;
-  }
-  render::SetDrawColor(renderer, color);
-  const float cx = std::floor(rect.x + rect.w * 0.5f);
-  const float cy = std::floor(rect.y + rect.h * 0.5f);
-  render::RenderClipStableLine(renderer, cx + 2.0f, cy - 4.0f, cx - 2.0f, cy);
-  render::RenderClipStableLine(renderer, cx + 2.0f, cy + 4.0f, cx - 2.0f, cy);
-}
-
 inline void DrawGlyphDot(SDL_Renderer* renderer, float cx, float cy, SDL_Color color);
 
 inline void DrawArcStroke(SDL_Renderer* renderer, float cx, float cy, float radius,
@@ -758,6 +728,137 @@ inline GlyphCenter CenterOfGlyph(const SDL_FRect& rect) {
 
 inline void FillGlyphSpan(SDL_Renderer* renderer, float left, float right, float y) {
   render::FillRectInDrawColor(renderer, SDL_FRect{left, y, right - left + 1.0f, 1.0f});
+}
+
+enum class GlyphDirection : std::uint8_t {
+  Up,
+  Down,
+  Left,
+  Right,
+};
+
+inline void DrawChevronGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, GlyphDirection direction,
+                             SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  if (direction == GlyphDirection::Up || direction == GlyphDirection::Down) {
+    const float toward = direction == GlyphDirection::Up ? -2.0f : 2.0f;
+    render::RenderClipStableLine(renderer, c.x - 3.0f, c.y - toward, c.x, c.y + toward);
+    render::RenderClipStableLine(renderer, c.x + 3.0f, c.y - toward, c.x, c.y + toward);
+    return;
+  }
+  const float toward = direction == GlyphDirection::Left ? -2.0f : 2.0f;
+  render::RenderClipStableLine(renderer, c.x - toward, c.y - 4.0f, c.x + toward, c.y);
+  render::RenderClipStableLine(renderer, c.x - toward, c.y + 4.0f, c.x + toward, c.y);
+}
+
+inline void DrawBoltGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  constexpr std::array<std::array<float, 2>, 11> kSpans{{
+      {1.0f, 3.0f},
+      {0.0f, 2.0f},
+      {-1.0f, 1.0f},
+      {-2.0f, 0.0f},
+      {-3.0f, 3.0f},
+      {0.0f, 2.0f},
+      {-1.0f, 1.0f},
+      {-1.0f, 0.0f},
+      {-2.0f, -1.0f},
+      {-2.0f, -2.0f},
+      {-3.0f, -3.0f},
+  }};
+  float y = c.y - 5.0f;
+  for (const std::array<float, 2>& span : kSpans) {
+    FillGlyphSpan(renderer, c.x + span[0], c.x + span[1], y);
+    y += 1.0f;
+  }
+}
+
+inline void DrawErrorGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  render::FillRectInDrawColor(renderer, SDL_FRect{c.x - 4.0f, c.y - 4.0f, 8.0f, 8.0f});
+}
+
+inline void DrawDirtyDotGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  render::FillRectInDrawColor(renderer, SDL_FRect{c.x - 3.0f, c.y - 3.0f, 6.0f, 6.0f});
+}
+
+inline void DrawHostGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  render::OutlineRectInDrawColor(renderer, SDL_FRect{c.x - 5.0f, c.y - 5.0f, 11.0f, 8.0f});
+  render::RenderClipStableLine(renderer, c.x, c.y + 3.0f, c.x, c.y + 5.0f);
+  FillGlyphSpan(renderer, c.x - 2.0f, c.x + 2.0f, c.y + 5.0f);
+}
+
+inline void DrawInSelectionGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  FillGlyphSpan(renderer, c.x - 5.0f, c.x + 4.0f, c.y - 4.0f);
+  FillGlyphSpan(renderer, c.x - 5.0f, c.x + 4.0f, c.y + 4.0f);
+  render::FillRectInDrawColor(renderer, SDL_FRect{c.x - 3.0f, c.y - 1.0f, 7.0f, 2.0f});
+}
+
+inline void DrawReplaceGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  FillGlyphSpan(renderer, c.x - 5.0f, c.x + 3.0f, c.y - 3.0f);
+  render::RenderClipStableLine(renderer, c.x + 1.0f, c.y - 5.0f, c.x + 3.0f, c.y - 3.0f);
+  render::RenderClipStableLine(renderer, c.x + 3.0f, c.y - 3.0f, c.x + 1.0f, c.y - 1.0f);
+  FillGlyphSpan(renderer, c.x - 3.0f, c.x + 5.0f, c.y + 3.0f);
+  render::RenderClipStableLine(renderer, c.x - 1.0f, c.y + 1.0f, c.x - 3.0f, c.y + 3.0f);
+  render::RenderClipStableLine(renderer, c.x - 3.0f, c.y + 3.0f, c.x - 1.0f, c.y + 5.0f);
+}
+
+inline void DrawReplaceAllGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  FillGlyphSpan(renderer, c.x - 5.0f, c.x + 4.0f, c.y - 4.0f);
+  FillGlyphSpan(renderer, c.x - 5.0f, c.x + 4.0f, c.y);
+  FillGlyphSpan(renderer, c.x - 5.0f, c.x + 4.0f, c.y + 4.0f);
+  render::RenderClipStableLine(renderer, c.x + 2.0f, c.y + 2.0f, c.x + 4.0f, c.y + 4.0f);
+  render::RenderClipStableLine(renderer, c.x + 4.0f, c.y + 4.0f, c.x + 2.0f, c.y + 6.0f);
+}
+
+inline void DrawKeyboardGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::SetDrawColor(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  render::OutlineRectInDrawColor(renderer, SDL_FRect{c.x - 6.0f, c.y - 4.0f, 13.0f, 9.0f});
+  for (float key = -4.0f; key <= 4.0f; key += 2.0f) {
+    FillGlyphSpan(renderer, c.x + key, c.x + key, c.y - 2.0f);
+  }
+  FillGlyphSpan(renderer, c.x - 3.0f, c.x + 3.0f, c.y + 2.0f);
 }
 
 inline void DrawOutlineGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {

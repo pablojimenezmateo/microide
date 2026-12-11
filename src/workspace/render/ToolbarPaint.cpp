@@ -13,13 +13,13 @@ namespace {
 void DrawToolbarGlyph(SDL_Renderer* renderer, ToolbarGlyph glyph, const SDL_FRect& rect, SDL_Color color) {
   switch (glyph) {
     case ToolbarGlyph::Back:
-      DrawBackGlyph(renderer, rect, color);
+      DrawChevronGlyph(renderer, rect, GlyphDirection::Left, color);
       break;
     case ToolbarGlyph::ChevronUp:
-      DrawArrowGlyph(renderer, rect, true, color);
+      DrawChevronGlyph(renderer, rect, GlyphDirection::Up, color);
       break;
     case ToolbarGlyph::ChevronDown:
-      DrawArrowGlyph(renderer, rect, false, color);
+      DrawChevronGlyph(renderer, rect, GlyphDirection::Down, color);
       break;
     case ToolbarGlyph::Check:
       DrawCheckGlyph(renderer, rect, color);

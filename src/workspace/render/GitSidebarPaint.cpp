@@ -394,8 +394,8 @@ void PaintBranchChip(SDL_Renderer* renderer, const GitBranchChipPaint& chip, con
     DrawVCenteredTextOn(tr, renderer, MakeRect(x, chip.rect.y, count.width, chip.rect.h), 0.0f,
                         theme.text_secondary, fill, count.text);
     x += count.width;
-    DrawArrowGlyph(renderer, MakeRect(x, chip.rect.y, kChipArrowWidth, chip.rect.h), count.up,
-                   theme.text_secondary);
+    DrawChevronGlyph(renderer, MakeRect(x, chip.rect.y, kChipArrowWidth, chip.rect.h),
+                     count.up ? GlyphDirection::Up : GlyphDirection::Down, theme.text_secondary);
     x += kChipArrowWidth;
   }
 }

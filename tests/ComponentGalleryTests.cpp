@@ -128,9 +128,9 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
   const auto plain = [](void (*draw)(SDL_Renderer*, const SDL_FRect&, SDL_Color)) {
     return [draw](SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) { draw(renderer, rect, color); };
   };
-  const auto arrow = [](bool up) {
-    return [up](SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
-      DrawArrowGlyph(renderer, rect, up, color);
+  const auto chevron = [](GlyphDirection direction) {
+    return [direction](SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+      DrawChevronGlyph(renderer, rect, direction, color);
     };
   };
   const auto window_control = [](Control id, bool expanded) {
@@ -150,9 +150,10 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
          const SDL_FRect close = workspace::MakeRect(rect.x + rect.w - 18.0f, rect.y + 2.0f, 18.0f, 18.0f);
          DrawStripTabCloseGlyph(renderer, rect, close, false, color, hover);
        }},
-      {"Arrow", "Arrow up", arrow(true)},
-      {"Arrow", "Arrow down", arrow(false)},
-      {"Back", "Back", plain(DrawBackGlyph)},
+      {"Chevron", "Chevron up", chevron(GlyphDirection::Up)},
+      {"Chevron", "Chevron down", chevron(GlyphDirection::Down)},
+      {"Chevron", "Chevron left, back", chevron(GlyphDirection::Left)},
+      {"Chevron", "Chevron right", chevron(GlyphDirection::Right)},
       {"Play", "Play", plain(DrawPlayGlyph)},
       {"Pause", "Pause", plain(DrawPauseGlyph)},
       {"Stop", "Stop", plain(DrawStopGlyph)},
@@ -178,6 +179,14 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
       {"Discard", "Discard", plain(DrawDiscardGlyph)},
       {"Comment", "Comment", plain(DrawCommentGlyph)},
       {"Sync", "Sync", plain(DrawSyncGlyph)},
+      {"Bolt", "Bolt, code action", plain(DrawBoltGlyph)},
+      {"Error", "Error", plain(DrawErrorGlyph)},
+      {"DirtyDot", "Dirty dot", plain(DrawDirtyDotGlyph)},
+      {"Host", "Host", plain(DrawHostGlyph)},
+      {"InSelection", "In selection", plain(DrawInSelectionGlyph)},
+      {"Replace", "Replace", plain(DrawReplaceGlyph)},
+      {"ReplaceAll", "Replace all", plain(DrawReplaceAllGlyph)},
+      {"Keyboard", "Keyboard", plain(DrawKeyboardGlyph), GlyphBox::Button},
       {"WindowControl", "Minimize", window_control(Control::Minimize, false), GlyphBox::Button},
       {"WindowControl", "Maximize", window_control(Control::Maximize, false), GlyphBox::Button},
       {"WindowControl", "Restore", window_control(Control::Maximize, true), GlyphBox::Button},

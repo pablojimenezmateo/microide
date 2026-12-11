@@ -24,15 +24,14 @@ struct NamedGlyph {
   GlyphPainter paint;
 };
 
-void DrawChevronUpGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
-  workspace::detail::DrawArrowGlyph(renderer, rect, true, color);
+using workspace::detail::GlyphDirection;
+
+template <GlyphDirection kDirection>
+void DrawChevronToward(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  workspace::detail::DrawChevronGlyph(renderer, rect, kDirection, color);
 }
 
-void DrawChevronDownGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
-  workspace::detail::DrawArrowGlyph(renderer, rect, false, color);
-}
-
-constexpr std::array<NamedGlyph, 11> kGlyphs{{
+constexpr std::array<NamedGlyph, 22> kGlyphs{{
     {"outline", workspace::detail::DrawOutlineGlyph},
     {"problems", workspace::detail::DrawProblemsGlyph},
     {"settings", workspace::detail::DrawSettingsGlyph},
@@ -42,8 +41,19 @@ constexpr std::array<NamedGlyph, 11> kGlyphs{{
     {"discard", workspace::detail::DrawDiscardGlyph},
     {"comment", workspace::detail::DrawCommentGlyph},
     {"sync", workspace::detail::DrawSyncGlyph},
-    {"chevron up", DrawChevronUpGlyph},
-    {"chevron down", DrawChevronDownGlyph},
+    {"chevron up", DrawChevronToward<GlyphDirection::Up>},
+    {"chevron down", DrawChevronToward<GlyphDirection::Down>},
+    {"chevron left", DrawChevronToward<GlyphDirection::Left>},
+    {"chevron right", DrawChevronToward<GlyphDirection::Right>},
+    {"bolt", workspace::detail::DrawBoltGlyph},
+    {"error", workspace::detail::DrawErrorGlyph},
+    {"dirty dot", workspace::detail::DrawDirtyDotGlyph},
+    {"host", workspace::detail::DrawHostGlyph},
+    {"in selection", workspace::detail::DrawInSelectionGlyph},
+    {"replace", workspace::detail::DrawReplaceGlyph},
+    {"replace all", workspace::detail::DrawReplaceAllGlyph},
+    {"keyboard", workspace::detail::DrawKeyboardGlyph},
+    {"close", workspace::detail::DrawCloseGlyph},
 }};
 
 constexpr int kCanvasSize = 48;

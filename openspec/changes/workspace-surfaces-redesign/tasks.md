@@ -16,7 +16,7 @@
 
 ## 1. Primitives
 
-- [ ] 1.1 Glyphs in `WorkspaceShellRenderPrimitives.h`, in the change-1 style:
+- [x] 1.1 Glyphs in `WorkspaceShellRenderPrimitives.h`, in the change-1 style:
   - bolt, error, dirty dot, host;
   - chevrons left/right;
   - in selection;
