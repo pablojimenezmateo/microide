@@ -2252,14 +2252,15 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
   const float content_top = vm.filter_rect.y + vm.filter_rect.h + 8.0f;
   const float content_bottom = vm.footer_rect.y - kSettingsPad;
   const float content_height = std::max(0.0f, content_bottom - content_top);
-  const float left_w = std::clamp(vm.rect.w * 0.26f, 150.0f, 240.0f);
+  const float left_w = std::min(std::max(0.0f, vm.rect.w), std::clamp(vm.rect.w * 0.26f, 150.0f, 240.0f));
+  const float right_w = std::max(0.0f, vm.rect.w - left_w);
   vm.left_pane_rect = MakeRect(vm.rect.x, content_top, left_w, content_height);
 
   const float section_line_height = text_renderer.LineHeight();
   const float section_header_h =
       kSettingsRowPadTop + 2.0f * section_line_height + kSettingsRowPadBottom;
   vm.section_header_rect =
-      MakeRect(vm.rect.x + left_w, content_top, vm.rect.w - left_w, section_header_h);
+      MakeRect(vm.rect.x + left_w, content_top, right_w, section_header_h);
   if (service.SelectedCategory() >= 0 &&
       service.SelectedCategory() < static_cast<int>(service.Categories().size())) {
     vm.section_title =
@@ -2267,7 +2268,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     vm.section_subtitle = SettingsSectionSubtitle(vm.section_title);
   }
   vm.right_pane_rect = MakeRect(vm.rect.x + left_w, content_top + section_header_h,
-                                vm.rect.w - left_w,
+                                right_w,
                                 std::max(0.0f, content_height - section_header_h));
 
   const std::vector<std::string>& categories = service.Categories();
@@ -2305,12 +2306,12 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     }
     cat_rows.push_back(row);
   }
-  const int total = static_cast<int>(cat_rows.size());
-
   const float line_height = text_renderer.LineHeight();
   const float head_band = kSettingsRowPadTop + 2.0f * line_height + kSettingsRowPadBottom;
   const float row_w = vm.right_pane_rect.w - kSettingsScrollbarMargin;
   const float content_right = vm.right_pane_rect.x + row_w - kSettingsPad;
+  const bool rows_fit = content_right - (vm.right_pane_rect.x + kSettingsPad) >= kSettingsMinLabelW;
+  const int total = rows_fit ? static_cast<int>(cat_rows.size()) : 0;
 
   vm.rows.reserve(static_cast<std::size_t>(total));
   std::vector<float> heights;

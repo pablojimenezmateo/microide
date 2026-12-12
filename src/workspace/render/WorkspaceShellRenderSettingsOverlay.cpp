@@ -73,16 +73,17 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
   p.FillHairline(MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
          theme.border);
   p.text.DrawStringOn(p.renderer, vm.header_rect.x + 14.0f, vm.header_rect.y + 11.0f, theme.accent,
-                      theme.chrome_background, vm.title);
+                      theme.chrome_background, p.Truncate(vm.title, std::max(0.0f, vm.header_rect.w - 2.0f * 14.0f)));
   const bool focused = vm.focused_pane == SettingsPane::Filter;
   p.Fill(vm.filter_rect, theme.editor_background);
   p.Outline(vm.filter_rect, focused ? theme.accent : theme.border);
   const float filter_x = vm.filter_rect.x + 8.0f;
   const float filter_y = vm.filter_rect.y + 5.0f;
+  const float filter_text_w = std::max(0.0f, vm.filter_rect.x + vm.filter_rect.w - 8.0f - filter_x);
   const std::string_view shown = vm.query_empty ? vm.filter_placeholder : vm.query_display();
   p.text.DrawStringOn(p.renderer, filter_x, filter_y, vm.query_empty ? theme.text_disabled : theme.text_primary,
-                      theme.editor_background, shown);
-  if (focused) {
+                      theme.editor_background, p.Truncate(shown, filter_text_w));
+  if (focused && vm.query_caret_x <= filter_text_w) {
     const float caret_x = filter_x + vm.query_caret_x;
     render::SetDrawColor(p.renderer, theme.accent);
     render::RenderClipStableLine(p.renderer, caret_x, vm.filter_rect.y + 4.0f, caret_x,
@@ -93,7 +94,7 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
   p.FillHairline(MakeRect(vm.footer_rect.x, vm.footer_rect.y, vm.footer_rect.w, 1.0f), theme.border);
   const float footer_y = vm.footer_rect.y + 5.0f;
   p.text.DrawStringOn(p.renderer, vm.footer_rect.x + 14.0f, footer_y, theme.text_muted, theme.chrome_background,
-                      vm.footer_summary);
+                      p.Truncate(vm.footer_summary, std::max(0.0f, vm.footer_rect.w - 2.0f * 14.0f)));
   const float hint_w = p.text.MeasureWidth(vm.footer_hint);
   const float hint_x = vm.footer_rect.x + vm.footer_rect.w - 14.0f - hint_w;
   if (hint_x > vm.footer_rect.x + 14.0f + p.text.MeasureWidth(vm.footer_summary) + 12.0f) {
@@ -242,7 +243,7 @@ void PaintSettingsRow(const SettingsPainter& p, const SettingsOverlayViewModel& 
   }
   const float control_left = SettingsControlLeft(row);
   const float text_x = row.row_rect.x + 12.0f;
-  const float text_width = std::max(40.0f, row.label_right - 8.0f - text_x);
+  const float text_width = std::max(0.0f, row.label_right - 8.0f - text_x);
   p.text.DrawStringOn(p.renderer, text_x, row.row_rect.y + 6.0f, theme.text_primary, background,
                       p.Truncate(row.label, text_width));
   p.text.DrawStringOn(p.renderer, text_x, row.row_rect.y + 6.0f + line_height, theme.text_muted, background,

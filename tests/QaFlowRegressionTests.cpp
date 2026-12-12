@@ -10839,6 +10839,44 @@ void TestANarrowSettingsTabFitsItsEmptyLine() {
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_BACKSPACE)}), "the filter shortened");
 }
 
+void TestASettingsTabNarrowerThanItsCategoriesDrawsInsideItself() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "one\ntwo\n", 760, 600);
+  fixture.WhileTheWindowIsRoomy([&] {
+    for (int split = 0; split < 4; ++split) {
+      Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "the editor splits");
+    }
+  });
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "focus-group 2"), "the second group, a quarter wide, is focused");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "settings"), "Settings opens in it");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a Settings tab in a quarter of the editor");
+  const SDL_FRect card = TestAccess::SettingsViewRect(fixture.shell);
+  Expect(card.w > 0.0f && card.w < 150.0f,
+         "the Settings card is narrower than its categories column: " + std::to_string(card.w));
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& element : ui["elements"].AsArray()) {
+    if (!element["name"].AsString().starts_with("setting:")) {
+      continue;
+    }
+    const auto& r = element["rect"].AsArray();
+    Expect(r[0].AsInt() >= static_cast<int>(card.x) &&
+               r[0].AsInt() + r[2].AsInt() <= static_cast<int>(std::ceil(card.x + card.w)),
+           element["name"].AsString() + " lies inside the card");
+  }
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(card.x + card.w * 0.5f, card.y + 200.0f)}),
+                      "the pointer over the narrow card");
+  for (const char* text : {"t", "a", "b"}) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent(text)}),
+                        std::string("the filter typed in a narrow card: ") + text);
+  }
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "tab-to-group 4"), "Settings moves into the narrowest group");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a Settings tab narrower than its title");
+  const SDL_FRect narrowest = TestAccess::SettingsViewRect(fixture.shell);
+  Expect(narrowest.w > 0.0f && narrowest.w < 60.0f, "the card fills the narrowest group: " + std::to_string(narrowest.w));
+}
+
 void TestTheSettingsCardRepaintsWhatChangedFromAFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -11705,6 +11743,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AnEditorTabsCloseSlotFollowsItsState", TestAnEditorTabsCloseSlotFollowsItsState);
   AddTest(tests, "QaFlowRegression/DirtyingABackgroundTabDamagesOnlyThatTab",
           TestDirtyingABackgroundTabDamagesOnlyThatTab);
+  AddTest(tests, "QaFlowRegression/ASettingsTabNarrowerThanItsCategoriesDrawsInsideItself",
+          TestASettingsTabNarrowerThanItsCategoriesDrawsInsideItself);
   AddTest(tests, "QaFlowRegression/ANarrowSettingsTabFitsItsEmptyLine", TestANarrowSettingsTabFitsItsEmptyLine);
   AddTest(tests, "QaFlowRegression/TheSettingsCardRepaintsWhatChangedFromAFrame",
           TestTheSettingsCardRepaintsWhatChangedFromAFrame);
