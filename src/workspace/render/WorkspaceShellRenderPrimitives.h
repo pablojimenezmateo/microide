@@ -1346,7 +1346,7 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
   if (text_fits && list_glyph) {
     DrawListGlyph(renderer, MakeRect(rect.x + text_left_padding, rect.y, kStripTabGlyphCell, rect.h),
                   active ? palette.active_glyph : palette.inactive_glyph);
-    text_left_padding += kStripTabGlyphCell;
+    text_left_padding += kStripTabLeadingGlyphAdvance;
   }
   const float label_width =
       text_fits ? std::max(0.0f, rect.w - text_left_padding - style.close_right_reserve - marks_width) : 0.0f;

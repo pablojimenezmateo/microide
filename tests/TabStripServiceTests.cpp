@@ -192,6 +192,27 @@ void TestBottomPanelTabsCacheInvalidatesOnOpenIdChange() {
   Expect(after[1].output_channel_id == "test", "the newly opened channel appears");
 }
 
+void TestAPanelTabLeavesItsLabelTheRoomItIsPaintedIn() {
+  TabStripService service;
+  ProjectWorkspaceState state;
+  state.panel.content = PanelContentKind::Output;
+  state.panel.output.channel_id = "build";
+  state.panel.output.open_channel_ids = {"build", "test", "lint"};
+  const std::vector<ChannelInfo> channels = {{"build", "Build"}, {"test", "Test Results"}, {"lint", "taskflow"}};
+  const SDL_FRect header{0.0f, 700.0f, 1200.0f, 26.0f};
+  const auto measure = [](std::string_view text) { return static_cast<float>(text.size()) * 8.0f; };
+  const auto& tabs = service.ComputeVisibleBottomPanelTabs(state, header, microide::workspace::LayoutMode::Regular,
+                                                           measure, channels);
+  Expect(tabs.size() == 3, "the three output tabs are laid out");
+  for (const auto& tab : tabs) {
+    const float room = tab.rect.w - microide::workspace::kPanelTabTextInset -
+                       microide::workspace::kStripTabLeadingGlyphAdvance - microide::workspace::kPanelTabCloseReserve;
+    Expect(room >= measure(tab.display_title),
+           "'" + tab.display_title + "' is painted whole: " + std::to_string(room) + " of " +
+               std::to_string(measure(tab.display_title)) + " px");
+  }
+}
+
 void TestBottomPanelVisibleTabsAreMemoized() {
   TabStripService service;
   ProjectWorkspaceState state;
@@ -448,6 +469,8 @@ void RegisterTabStripServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TabStripService/NoEditorTabLiesUnderAnOverflowChip", TestNoEditorTabLiesUnderAnOverflowChip);
   AddTest(tests, "TabStripService/NoPanelTabLiesUnderAnOverflowChip", TestNoPanelTabLiesUnderAnOverflowChip);
   AddTest(tests, "TabStripService/ScrollingATabStripRequestsItsRepaint", TestScrollingATabStripRequestsItsRepaint);
+  AddTest(tests, "TabStripService/APanelTabLeavesItsLabelTheRoomItIsPaintedIn",
+          TestAPanelTabLeavesItsLabelTheRoomItIsPaintedIn);
   AddTest(tests, "TabStripService/BottomPanelVisibleTabsAreMemoized",
           TestBottomPanelVisibleTabsAreMemoized);
   AddTest(tests, "TabStripService/BottomPanelVisibleTabsMissOnGeometryEpoch",

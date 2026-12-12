@@ -44,6 +44,10 @@ struct VisibleStripTab {
 inline constexpr float kStripTabAttentionDotCell = ui::kGapL + ui::kGapS;
 inline constexpr float kStripTabGlyphCell = ui::kGapL + ui::kGapXs;
 inline constexpr float kStripGroupDividerCell = ui::kGapL;
+inline constexpr float kStripTabLeadingGlyphAdvance = kStripTabGlyphCell + ui::kGapS;
+inline constexpr float kPanelTabTextInset = 2.0f * ui::kGapS;
+inline constexpr float kPanelTabCloseReserve =
+    kWorkspaceTabCloseButtonSize + kWorkspaceTabCloseButtonRightInset + 2.0f * ui::kGapL;
 
 using ExitCodeTextBuffer = std::array<char, 12>;
 

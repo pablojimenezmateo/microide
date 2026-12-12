@@ -511,7 +511,7 @@ float TerminalTabWidth(const std::function<float(std::string_view)>& measure_wid
                        bool attention, int failed_exit_code) {
   ExitCodeTextBuffer buffer;
   const std::string_view code = failed_exit_code > 0 ? ExitCodeText(failed_exit_code, buffer) : std::string_view{};
-  return std::clamp(measure_width(label) + 38.0f, 84.0f, 220.0f) +
+  return std::clamp(measure_width(label) + kPanelTabTextInset + kPanelTabCloseReserve, 84.0f, 220.0f) +
          StripTabMarksWidth(attention, code.empty() ? 0.0f : measure_width(code));
 }
 
@@ -692,7 +692,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
     const bool output = tabs[i].kind == BottomPanelTabKind::Output;
     widths.push_back(
         TerminalTabWidth(measure_width, display_titles.back(), tabs[i].attention, tabs[i].failed_exit_code) +
-        (output ? kStripTabGlyphCell : 0.0f) + (i == first_output ? kStripGroupDividerCell : 0.0f));
+        (output ? kStripTabLeadingGlyphAdvance : 0.0f) + (i == first_output ? kStripGroupDividerCell : 0.0f));
 
     if (state.panel.content == PanelContentKind::Terminal &&
         tabs[i].kind == BottomPanelTabKind::Terminal &&

@@ -75,8 +75,8 @@ StripTabPalette PanelTabPalette(const render::Theme& theme) {
 }
 
 constexpr StripTabStyle kPanelTabStyle{
-    .text_left_padding = 8.0f,
-    .close_right_reserve = 40.0f,
+    .text_left_padding = kPanelTabTextInset,
+    .close_right_reserve = kPanelTabCloseReserve,
     .accent_edge = StripAccentEdge::Top,
 };
 
