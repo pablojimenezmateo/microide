@@ -71,7 +71,7 @@ void MenuCoordinator::OpenMenu(MenuId id, std::optional<SDL_FRect> anchor_rect) 
     return;
   }
   CloseTreeContextMenu();
-  menu_state_.menu_context = operations_.menu_context();
+  CaptureMenuContext(menu_state_, operations_.menu_context());
   menu_state_.menu_bar_open = true;
   menu_state_.active_menu_id = id;
   menu_state_.active_menu_item_index = FirstEnabledMenuItemIndex(id);
@@ -219,7 +219,7 @@ void MenuCoordinator::OpenTreeContextMenu(TreeContextTargetKind target,
                                           std::size_t line) {
   OweMenuFrame();
   CloseMenuBar();
-  menu_state_.menu_context = operations_.menu_context();
+  CaptureMenuContext(menu_state_, operations_.menu_context());
   menu_state_.tree_context_menu.open = true;
   menu_state_.tree_context_menu.target = target;
   menu_state_.tree_context_menu.items.clear();

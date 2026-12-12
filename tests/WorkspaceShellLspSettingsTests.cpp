@@ -191,6 +191,37 @@ void TestLspServerRetirementRoutesThroughHostPool() {
 
 }
 
+void TestAnOpenMenuKeepsTheItemsItOpenedWith() {
+  TemporaryDirectory temp;
+  const std::filesystem::path project = temp.path() / "proj";
+  const std::filesystem::path file = project / "main.py";
+  WriteFile(file, "value = 1\n");
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project, false, false), "fixture project should open");
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  auto stub = std::make_unique<workspace::LspClient>();
+  stub->EnableTestStubMode();
+  WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientForTesting("python", std::move(stub));
+
+  const auto go = [&]() { return WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::Go); };
+  WorkspaceShellTestAccess::OpenMenuBarMenuForTest(shell, WorkspaceShell::MenuId::Go);
+  const std::vector<std::string> opened_with = go();
+  Expect(LabelsContain(opened_with, "Go to Definition"), "the Go menu opens with Go to Definition");
+
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "lsp.goto_definition.enabled", "false"),
+         "goto-definition toggle should write");
+  Expect(go() == opened_with, "an open menu is the list it was built with when it opened");
+
+  WorkspaceShellTestAccess::OpenMenuBarMenuForTest(shell, WorkspaceShell::MenuId::Go);
+  Expect(!LabelsContain(go(), "Go to Definition"), "the next opening builds the list again");
+
+  WorkspaceShellTestAccess::OpenMenuBarMenuForTest(shell, WorkspaceShell::MenuId::None);
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "lsp.goto_definition.enabled", "true"),
+         "goto-definition toggle should write back");
+  Expect(LabelsContain(go(), "Go to Definition"), "and a menu that is not open is always read fresh");
+}
+
 void RegisterWorkspaceShellLspSettingsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShellLspSettings/ServerRetirementRoutesThroughHostPool",
           TestLspServerRetirementRoutesThroughHostPool);
@@ -200,6 +231,8 @@ void RegisterWorkspaceShellLspSettingsTests(std::vector<TestCase>& tests) {
           TestLspMenuItemsHideWhenDisabled);
   AddTest(tests, "WorkspaceShellLspSettings/MenuReadDoesNotStartLspServer",
           TestMenuReadDoesNotStartLspServer);
+  AddTest(tests, "WorkspaceShellLspSettings/AnOpenMenuKeepsTheItemsItOpenedWith",
+          TestAnOpenMenuKeepsTheItemsItOpenedWith);
 }
 
 }

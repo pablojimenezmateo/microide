@@ -39,14 +39,6 @@
 
 namespace microide::workspace {
 
-namespace {
-
-std::size_t MenuSlotIndex(WorkspaceShell::MenuId id) {
-  return static_cast<std::size_t>(id);
-}
-
-}
-
 void WorkspaceShell::InvalidateEditorBlamePath(const std::filesystem::path& path) {
   if (context_.current_project_state.root.empty() || path.empty()) {
     return;
@@ -242,6 +234,12 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
   if (menu == nullptr) {
     return {};
   }
+  ResolvedMenu& resolved = resolved_menus_[static_cast<std::size_t>(id)];
+  const bool open = MenuIsOpen(context_.menu_state, id);
+  if (open && resolved.opening == context_.menu_state.opening) {
+    return resolved.shown;
+  }
+  resolved.opening = open ? context_.menu_state.opening : 0;
 
   const auto contributed = ContributedMenuItems(id, plugin_runtime_.Host());
 
@@ -280,8 +278,8 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
     }
   };
 
-  auto& entries = dynamic_menu_entries_[MenuSlotIndex(id)];
-  auto& items = dynamic_menu_items_[MenuSlotIndex(id)];
+  auto& entries = resolved.contributed;
+  auto& items = resolved.items;
   entries.clear();
   items.clear();
   entries.reserve(contributed.size());
@@ -303,7 +301,7 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
     push_item(item);
   }
   if (contributed.empty() && !any_hidden) {
-    return menu->items;
+    return resolved.shown = menu->items;
   }
   for (const auto& contributed_item : contributed) {
     if (contributed_item.separator_before) {
@@ -320,7 +318,7 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
       });
     }
 
-    entries.push_back(DynamicMenuEntryStorage{
+    entries.push_back(ResolvedMenu::ContributedText{
         .label = contributed_item.label,
         .accelerator = contributed_item.accelerator,
         .command_name = contributed_item.action,
@@ -344,7 +342,7 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
     items.pop_back();
   }
 
-  return items;
+  return resolved.shown = items;
 }
 
 bool WorkspaceShell::ExecuteCustomMenuItem(MenuId id, std::size_t item_index) {

@@ -106,4 +106,16 @@ std::vector<ContributedMenuItemView> ContributedMenuItems(
     MenuId menu_id,
     const plugin::PluginHost& plugin_host);
 
+struct ResolvedMenu {
+  struct ContributedText {
+    std::string label;
+    std::string accelerator;
+    std::string command_name;
+  };
+  std::vector<ContributedText> contributed;
+  std::vector<MenuItemSpec> items;
+  std::span<const MenuItemSpec> shown;
+  std::uint64_t opening = 0;
+};
+
 }

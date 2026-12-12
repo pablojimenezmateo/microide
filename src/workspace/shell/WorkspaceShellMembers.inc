@@ -1181,14 +1181,7 @@
   mutable std::vector<SidebarModeMenuEntry> sidebar_mode_menu_entries_;
   mutable std::vector<MenuItemSpec> sidebar_mode_menu_items_;
   mutable util::InlineVector<MenuItemSpec, kMaxToolbarItems> toolbar_overflow_menu_items_;
-  struct DynamicMenuEntryStorage {
-    std::string label;
-    std::string accelerator;
-    std::string command_name;
-  };
-  static constexpr std::size_t kMenuSlotCount = kMenuIdCount;
-  mutable std::array<std::vector<DynamicMenuEntryStorage>, kMenuSlotCount> dynamic_menu_entries_;
-  mutable std::array<std::vector<MenuItemSpec>, kMenuSlotCount> dynamic_menu_items_;
+  mutable std::array<ResolvedMenu, kMenuIdCount> resolved_menus_;
   mutable ResolvedKeybindingCache resolved_keybindings_;
   mutable StatusItemCache status_item_cache_;
   WorkspaceProjectSearchRuntime project_search_runtime_;
