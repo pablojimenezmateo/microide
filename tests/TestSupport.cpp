@@ -155,7 +155,8 @@ std::chrono::nanoseconds CpuTimingWindow::Elapsed() const {
 }
 
 bool CpuTimingWindow::Within(std::chrono::nanoseconds measured, std::chrono::milliseconds budget) const {
-  return measured <= budget * kWaitTimeoutScale;
+  constexpr int kThreadSanitizerCpuScale = 15;
+  return measured <= budget * (IsThreadSanitizerBuild() ? kThreadSanitizerCpuScale : kWaitTimeoutScale);
 }
 
 std::string CpuTimingWindow::Describe() const {
