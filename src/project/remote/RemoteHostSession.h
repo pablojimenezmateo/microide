@@ -92,6 +92,7 @@ class RemoteHostSession {
     State state = State::Disconnected;
     std::string message;
     std::string error;
+    bool install_failed = false;
   };
   using Listener = std::function<void(const Status&)>;
 
@@ -133,7 +134,7 @@ class RemoteHostSession {
                                                   std::string* error);
   bool Install(std::string* error);
   std::string HostArchitecture();
-  void Report(State state, std::string message, std::string error = {});
+  void Report(State state, std::string message, std::string error = {}, bool install_failed = false);
   bool WaitFor(std::chrono::milliseconds delay);
 
   std::vector<std::string> SshArgv(bool batch) const;

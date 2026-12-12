@@ -406,8 +406,11 @@ RemoteHostSession::Status RemoteHostSession::status() const {
   return status_;
 }
 
-void RemoteHostSession::Report(State state, std::string message, std::string error) {
-  Status status{.state = state, .message = std::move(message), .error = std::move(error)};
+void RemoteHostSession::Report(State state, std::string message, std::string error, bool install_failed) {
+  Status status{.state = state,
+                .message = std::move(message),
+                .error = std::move(error),
+                .install_failed = install_failed};
   {
     std::lock_guard lock(mutex_);
     status_ = status;
@@ -675,12 +678,13 @@ bool RemoteHostSession::Attempt(bool reconnecting) {
     if (!config_.install || !config_.server_binary) {
       Report(State::Disconnected, {},
              (incompatible ? error : "no microide-server on " + config_.target.Display()) +
-                 "; install it with: " + InstallCommandText());
+                 "; install it with: " + InstallCommandText(),
+             true);
       return false;
     }
     Report(State::Installing, "installing the server on " + config_.target.Display());
     if (!Install(&error)) {
-      Report(State::Disconnected, {}, error);
+      Report(State::Disconnected, {}, error, true);
       return false;
     }
     Report(State::StartingServer, "starting the server on " + config_.target.Display());

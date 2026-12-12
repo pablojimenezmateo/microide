@@ -578,6 +578,21 @@ void TestAFailedInstallOffersTheInstallCommand() {
   RemoveFakeMaster(target);
 }
 
+void TestAHostNamedInstallIsNotAnInstallFailure() {
+  using Kind = workspace::EditorBannerState::Kind;
+  editor::WelcomeRemoteStatus status;
+  status.host = "install-box";
+  status.link_down = true;
+  status.link_error = "ssh: connect to host install-box port 22: Connection refused";
+  Expect(workspace::HostBannerKind(status) == std::optional(Kind::HostDisconnected),
+         "the banner's kind comes from what failed, not from a word in the error");
+  status.install_failed = true;
+  Expect(workspace::HostBannerKind(status) == std::optional(Kind::HostInstallFailed),
+         "a failed install is the install banner");
+  status.link_down = false;
+  Expect(!workspace::HostBannerKind(status).has_value(), "and a link that is up has no banner");
+}
+
 void TestARefusedConnectionIsOneBannerAndRecoveryClearsIt() {
   using Kind = workspace::EditorBannerState::Kind;
   EnsureDummySdlVideoInitialized();
@@ -2489,6 +2504,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestAClosedProjectDoesNotAnswerForItsHost);
   AddTest(tests, "RemoteHostService/ARefusedConnectionIsOneBannerAndRecoveryClearsIt",
           TestARefusedConnectionIsOneBannerAndRecoveryClearsIt);
+  AddTest(tests, "RemoteHostService/AHostNamedInstallIsNotAnInstallFailure",
+          TestAHostNamedInstallIsNotAnInstallFailure);
   AddTest(tests, "RemoteHostService/ASignInIsReachedFromTheHostSegment", TestASignInIsReachedFromTheHostSegment);
   AddTest(tests, "RemoteHostService/AFailedInstallOffersTheInstallCommand",
           TestAFailedInstallOffersTheInstallCommand);

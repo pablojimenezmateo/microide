@@ -609,6 +609,7 @@ editor::WelcomeRemoteStatus RemoteHostService::StatusBlock(std::string_view host
       block.retry = true;
       block.link_down = state.state == State::Offline || !state.error.empty();
       block.link_error = state.error;
+      block.install_failed = block.link_down && state.install_failed;
       return block;
     case State::StartingServer:
     case State::Installing:

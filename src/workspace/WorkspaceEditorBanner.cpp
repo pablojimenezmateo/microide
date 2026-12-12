@@ -66,8 +66,7 @@ std::optional<EditorBannerState::Kind> HostBannerKind(const editor::WelcomeRemot
   if (!status.link_down) {
     return std::nullopt;
   }
-  return status.link_error.find("install") != std::string::npos ? EditorBannerState::Kind::HostInstallFailed
-                                                                 : EditorBannerState::Kind::HostDisconnected;
+  return status.install_failed ? EditorBannerState::Kind::HostInstallFailed : EditorBannerState::Kind::HostDisconnected;
 }
 
 StatusTone EditorBannerTone(EditorBannerState::Kind kind) {
