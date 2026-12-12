@@ -3,17 +3,20 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/WorkspaceOutputChannels.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
 namespace microide::workspace {
@@ -28,12 +31,28 @@ struct VisibleStripTab {
   std::string badge_text;
   SDL_Color badge_color{};
   bool show_badge = false;
-  bool activity_dot = false;
-  bool bell_mark = false;
+  bool attention = false;
+  int failed_exit_code = 0;
   bool dimmed = false;
   std::string secondary_title;
   std::optional<editor::WelcomeStageState> remote_state;
 };
+
+inline constexpr float kStripTabAttentionDotCell = ui::kGapL + ui::kGapS;
+inline constexpr float kStripTabPromptGlyphCell = ui::kGapL + ui::kGapXs;
+
+using ExitCodeTextBuffer = std::array<char, 12>;
+
+inline std::string_view ExitCodeText(int code, ExitCodeTextBuffer& buffer) {
+  const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), code);
+  return error == std::errc{} ? std::string_view(buffer.data(), static_cast<std::size_t>(end - buffer.data()))
+                              : std::string_view{};
+}
+
+constexpr float StripTabMarksWidth(bool attention, float exit_code_text_width) {
+  return (attention ? kStripTabAttentionDotCell : 0.0f) +
+         (exit_code_text_width > 0.0f ? ui::kGapS + kStripTabPromptGlyphCell + exit_code_text_width : 0.0f);
+}
 
 inline const VisibleStripTab* DraggedStripTab(const std::vector<VisibleStripTab>& tabs, std::size_t source_index) {
   for (const VisibleStripTab& tab : tabs) {
@@ -67,8 +86,8 @@ struct BottomPanelTabModel {
   std::string surface_id;
   std::string label;
   std::string tooltip_label;
-  bool activity = false;
-  bool bell = false;
+  bool attention = false;
+  int failed_exit_code = 0;
   bool detached = false;
 };
 

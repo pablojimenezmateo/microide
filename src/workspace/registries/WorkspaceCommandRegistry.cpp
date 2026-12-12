@@ -185,6 +185,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "Git: Accept Remote", ""},
       ActionSpec{ActionId::TerminalFind, "terminal-find", "terminal-find [query]",
                  "Terminal: Find in Scrollback", ""},
+      ActionSpec{ActionId::TerminalRename, "terminal-rename", "terminal-rename [name]", "Terminal: Rename Tab", ""},
       ActionSpec{ActionId::MarkBranchFileReviewed, "mark-branch-file-reviewed",
                  "mark-branch-file-reviewed", "Mark Branch File Reviewed", ""},
       ActionSpec{ActionId::UnmarkBranchFileReviewed, "unmark-branch-file-reviewed",

@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,6 +25,19 @@
 namespace microide::terminal {
 
 namespace {
+
+int CommandFinishedExitCode(std::string_view payload) {
+  const std::size_t start = payload.find(';');
+  if (start == std::string_view::npos) {
+    return 0;
+  }
+  std::string_view code = payload.substr(start + 1);
+  code = code.substr(0, code.find(';'));
+  const std::optional<std::int64_t> parsed = util::ParseInt64(code);
+  return parsed.has_value() && *parsed > 0 && *parsed <= std::numeric_limits<std::int32_t>::max()
+             ? static_cast<int>(*parsed)
+             : 0;
+}
 
 std::string FormatOscRgbReply(util::Rgba8 color) {
   static constexpr char kHex[] = "0123456789abcdef";
@@ -122,8 +137,7 @@ void TerminalSession::HandleOscSequenceLocked(std::string_view sequence) {
   const std::string_view payload = body.substr(separator + 1);
 
   if (command == "0" || command == "1" || command == "2") {
-    const std::string title = SanitizeOscTitle(payload);
-    launch_label_ = title.empty() ? default_launch_label_ : title;
+    program_title_ = SanitizeOscTitle(payload);
     return;
   }
 
@@ -137,6 +151,8 @@ void TerminalSession::HandleOscSequenceLocked(std::string_view sequence) {
   if (command == "133") {
     if (payload == "A" || payload.starts_with("A;")) {
       program_status_.DropTransient();
+    } else if (payload == "D" || payload.starts_with("D;")) {
+      failed_exit_code_ = CommandFinishedExitCode(payload);
     }
     return;
   }

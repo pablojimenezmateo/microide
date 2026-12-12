@@ -56,7 +56,7 @@ the moment the editor takes focus or an editor overlay opens
 (`SyncPanelMaximizedWithFocus`); the sidebar and the debug pane taking focus do
 not, and closing either hands the keyboard to the panel rather than to the editor
 it covers (`FocusAfterSidePaneCloses`). Frame prep also clears the active tab's
-activity dot (`NoteActiveTabShown`). Contract:
+attention dot (`NoteActiveTabShown`). Contract:
 `openspec/specs/bottom-panel-maximize/spec.md`.
 
 **Across sessions** the panel is revived, as VS Code revives terminals: the
@@ -165,14 +165,30 @@ Real per-column tab stops: HTS (`ESC H`), TBC (`CSI g`), CHT (`CSI I`), CBT
   cursor path; the output path pays nothing. Host terminals share it (the
   mirror is the same screen).
 
+### Tab titles
+
+A terminal tab reads, in order: the name given with `terminal-rename [name]`
+(per tab, not persisted; with no name it clears), the program's OSC 0/2
+title, the command the terminal was started with, and the working folder's
+basename (OSC 7 if reported, else the start folder). The host looks up no
+foreground process. `TerminalSession::Title()` holds the last three and
+`TerminalTabState::Title()` puts the rename first; the strip reads it once a
+prepared frame, so several title changes between frames paint once, and each
+panel tab is its own damage unit. A tab carries two marks at most: the accent
+dot (unseen output, a bell, or a program that needs you) and, while the last
+command failed, the error-tone prompt glyph with its exit code.
+
 ### OSC
 
-- 0/1/2 window title.
+- 0/1/2 window title: the program's title, empty to drop it.
 - 7 working directory (`file://host/path`, percent-decoded), exposed via
   `reported_working_directory()`.
+- 133 shell integration: `A` (a new prompt) drops transient program status, and
+  `D;<code>` records a failed last command; `D;0` or `D` with no code clears it
+  (`failed_exit_code()`). A host terminal's server sends the code in the frame.
 - 52 clipboard (read/write).
 - 10/11/12 and 4 color queries are answered with `rgb:` replies (so background
-  light/dark detection works); 8/9/104/110–112/133 are accepted and ignored.
+  light/dark detection works); 8/9/104/110–112 are accepted and ignored.
 
 ### Keyboard
 

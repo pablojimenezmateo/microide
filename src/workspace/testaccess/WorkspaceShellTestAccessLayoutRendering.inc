@@ -562,7 +562,7 @@
     for (const BottomPanelTabModel& tab : shell.tab_strip_service_.BuildBottomPanelTabs(
              shell.context_.current_project_state, shell.output_channels_.Channels())) {
       if (tab.kind == BottomPanelTabKind::Terminal) {
-        marks.push_back(tab.bell);
+        marks.push_back(tab.attention);
       }
     }
     return marks;

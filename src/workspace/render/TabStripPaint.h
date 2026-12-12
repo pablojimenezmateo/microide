@@ -76,8 +76,8 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
         .hovered = hovered,
         .close_hovered = at_rest && pointer_over(close_rect),
         .dimmed = tab.dimmed,
-        .activity_dot = tab.activity_dot,
-        .bell_mark = tab.bell_mark,
+        .attention = tab.attention,
+        .failed_exit_code = tab.failed_exit_code,
         .close_slot = close_slot_of(tab, hovered),
     });
   }

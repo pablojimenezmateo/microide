@@ -84,7 +84,8 @@ class TerminalSession {
                          std::size_t max_matches,
                          TerminalSearchScratch& scratch,
                          std::vector<TerminalSearchMatch>& out) const;
-  std::string LaunchLabel() const;
+  std::string Title() const;
+  int failed_exit_code() const;
   std::size_t rows() const;
   std::size_t columns() const;
   std::size_t cursor_row() const;
@@ -253,7 +254,7 @@ class TerminalSession {
   void ResetEmulationStateLocked();
   void ResetTerminalModesLocked();
   void ReseedForStartLocked(const std::filesystem::path& working_directory,
-                            std::string launch_label);
+                            std::string launch_command);
   bool ReserveWakeChannel(util::WakeChannel& channel) const;
   void PushWakeEvent() const;
 
@@ -264,8 +265,9 @@ class TerminalSession {
   TerminalScreenState alternate_screen_;
   std::shared_ptr<platform::TerminalBackend> backend_;
   std::filesystem::path working_directory_;
-  std::string default_launch_label_;
-  std::string launch_label_;
+  std::string launch_command_;
+  std::string program_title_;
+  int failed_exit_code_ = 0;
   TerminalStyle current_style_;
   std::string pen_link_uri_;
   TerminalColor pen_underline_color_;

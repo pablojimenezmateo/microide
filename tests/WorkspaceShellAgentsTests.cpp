@@ -379,7 +379,7 @@ void TestClickingAnAgentBringsItsProjectAndPaneForward() {
   Expect(f.Outline() == "alpha [1 needs you]\n  agent [has a question]\n",
          "beta's dock lists alpha's waiting agent:\n" + f.Outline());
   const std::optional<WorkspaceShell::VisibleStripTab> alpha_tab = WorkspaceShellTestAccess::VisibleProjectTab(f.shell, 0);
-  Expect(alpha_tab.has_value() && alpha_tab->bell_mark, "alpha's project tab carries the needs-you mark");
+  Expect(alpha_tab.has_value() && alpha_tab->attention, "alpha's project tab carries the attention dot");
   Expect(WorkspaceShellTestAccess::ProjectTabTooltipLabel(f.shell, 0).find("needs you") != std::string::npos,
          "and its tooltip says why");
 

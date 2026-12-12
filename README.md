@@ -132,8 +132,12 @@ for what is actually measured, and what is not.
 - `` Ctrl+` `` toggles the terminal (show + focus, or hide when it already has the keyboard),
   `` Ctrl+Shift+` `` opens one, `Ctrl+J` hides/shows the panel, `Ctrl+PageUp` / `Ctrl+PageDown`
   walk the terminal tabs while one is focused
-- An **activity dot** on a tab whose terminal printed while it was not on screen (an agent
-  finishing in another tab, or behind a hidden panel); it clears when the tab is shown
+- **Tab titles** follow what runs: a name you give (`terminal-rename [name]`), else the
+  program's title, else the folder the shell is in
+- An **attention dot** on a tab whose terminal printed, rang or needs you while it was not on
+  screen (an agent finishing in another tab, or behind a hidden panel); it clears when the tab
+  is shown. A tab whose last command failed shows the exit code beside a red prompt glyph, when
+  the shell reports it (shell integration, OSC 133)
 - **Alerts that reach you in another window**: a bell, or a program's notification (OSC 9 / 777,
   an agent's "needs your input"), that arrives while the window is unfocused flags the window with
   the desktop until you come back, and a notification is also posted as a desktop notification
@@ -145,7 +149,7 @@ for what is actually measured, and what is not.
   remote, marked as the project tabs are), the ones waiting on you first, with nested sub-tasks
   under them; long titles and messages wrap instead of being cut off. Clicking a
   row brings its project and terminal forward (`agents-focus`); a result you have looked at dims.
-  Project and terminal tabs carry the needs-you mark, and entering blocked, done or error while
+  Project and terminal tabs carry the attention dot, and entering blocked, done or error while
   the window is unfocused posts a desktop notification
 - **Paste a screenshot**: with an image and no text on the clipboard, paste saves the image and
   types its path, as dropping the file does — on a host terminal the image is sent to the host first
@@ -833,6 +837,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `git-accept-local [path]`
 - `git-accept-remote [path]`
 - `terminal-find [query]`
+- `terminal-rename [name]`
 - `mark-branch-file-reviewed`
 - `unmark-branch-file-reviewed`
 - `mark-branch-hunk-reviewed`

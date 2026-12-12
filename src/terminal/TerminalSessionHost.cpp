@@ -66,8 +66,7 @@ bool TerminalSession::StartOnHost(const HostTerminalSource& source,
   const bool ready = source.Ready();
   {
     std::scoped_lock lock(mutex_);
-    ReseedForStartLocked(working_directory,
-                         command.empty() ? std::string("shell") : std::string(command));
+    ReseedForStartLocked(working_directory, std::string(command));
     request.rows = rows_;
     request.columns = columns_;
     request.scrollback_lines = max_scrollback_lines_;
@@ -483,10 +482,13 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
       pending_bell_ = true;
     }
     if (frame.title) {
-      launch_label_ = frame.title->empty() ? default_launch_label_ : std::move(*frame.title);
+      program_title_ = std::move(*frame.title);
     }
     if (frame.working_directory) {
       reported_working_directory_ = std::move(*frame.working_directory);
+    }
+    if (frame.exit_code) {
+      failed_exit_code_ = static_cast<int>(*frame.exit_code);
     }
     if (frame.clipboard) {
       pending_clipboard_text_ = std::move(*frame.clipboard);
@@ -800,7 +802,8 @@ void TerminalSession::CaptureForHost(std::uint64_t from, std::size_t max_lines_b
       cursor_row_ >= screen_row ? cursor_row_ - screen_row : 0, header.rows - 1));
   header.cursor_column =
       static_cast<std::uint32_t>(std::min<std::size_t>(cursor_column_, header.columns - 1));
-  header.title = launch_label_;
+  header.title = program_title_;
+  header.exit_code = static_cast<std::uint32_t>(failed_exit_code_);
   header.working_directory = reported_working_directory_.string();
   header.clipboard = std::move(pending_clipboard_text_);
   pending_clipboard_text_.reset();

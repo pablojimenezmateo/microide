@@ -117,6 +117,7 @@ void TestHostFrameRoundTripsEveryField() {
   frame.screen_lines = {styled};
   frame.title = "vim";
   frame.working_directory = "/home/u/project";
+  frame.exit_code = 127;
   frame.clipboard = std::string("clip\0board", 10);
   frame.notification = terminal::TerminalHostNotification{.title = "agent", .body = "done"};
   frame.screen_lines[0].cells[1].extra = 7;
@@ -146,7 +147,7 @@ void TestHostFrameRoundTripsEveryField() {
   Expect(back->screen_keep == frame.screen_keep && back->screen_lines.size() == 1,
          "the keep bits round-trip");
   Expect(back->title == frame.title && back->working_directory == frame.working_directory &&
-             back->clipboard == frame.clipboard,
+             back->exit_code == frame.exit_code && back->clipboard == frame.clipboard,
          "the outward signals round-trip");
   Expect(back->notification.has_value() && back->notification->title == "agent" &&
              back->notification->body == "done",

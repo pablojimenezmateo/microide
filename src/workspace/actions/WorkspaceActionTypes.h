@@ -99,6 +99,7 @@ enum class ActionId {
   GitUnstageSelectedRanges,
   GitRevertSelectedRanges,
   TerminalFind,
+  TerminalRename,
   GitOpenChanges,
   GitOpenFileEntry,
   GitStageToggleEntry,

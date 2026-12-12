@@ -28,8 +28,9 @@ struct TerminalSessionTestAccess {
 
     session.lines_ = {microide::terminal::TerminalLine{}};
     session.working_directory_.clear();
-    session.default_launch_label_.clear();
-    session.launch_label_.clear();
+    session.launch_command_.clear();
+    session.program_title_.clear();
+    session.failed_exit_code_ = 0;
     session.wake_channel_ = 0;
     session.wake_event_pending_ = false;
     session.backend_.reset();
@@ -81,10 +82,9 @@ struct TerminalSessionTestAccess {
     session.EmitProcessExitMarkerLocked();
   }
 
-  static void SetLaunchLabel(microide::terminal::TerminalSession& session, std::string_view label) {
+  static void SetLaunchCommand(microide::terminal::TerminalSession& session, std::string_view command) {
     std::scoped_lock lock(session.mutex_);
-    session.default_launch_label_ = std::string(label);
-    session.launch_label_ = session.default_launch_label_;
+    session.launch_command_ = std::string(command);
   }
 
   static void MarkOutputArrived(microide::terminal::TerminalSession& session) {

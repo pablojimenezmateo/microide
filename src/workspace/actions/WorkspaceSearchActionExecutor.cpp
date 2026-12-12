@@ -148,6 +148,11 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSearch(
         return reject("No terminal to search");
       }
       return DispatchResult::Handled;
+    case ActionId::TerminalRename:
+      if (!context_.terminal_panel().RenameActiveTerminalTab(JoinCommandArguments(args, 0))) {
+        return reject("No terminal to rename");
+      }
+      return DispatchResult::Handled;
     case ActionId::Files: {
       if (source == ActionSource::Shortcut && context_.OverlayVisible()) {
         context_.DismissOverlay();

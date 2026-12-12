@@ -540,10 +540,11 @@ void TerminalSession::ResetTerminalModesLocked() {
 }
 
 void TerminalSession::ReseedForStartLocked(const std::filesystem::path& working_directory,
-                                           std::string launch_label) {
+                                           std::string launch_command) {
   working_directory_ = working_directory;
-  default_launch_label_ = std::move(launch_label);
-  launch_label_ = default_launch_label_;
+  launch_command_ = std::move(launch_command);
+  program_title_.clear();
+  failed_exit_code_ = 0;
   lines_ = {TerminalLine{}};
   rows_ = 24;
   columns_ = 80;

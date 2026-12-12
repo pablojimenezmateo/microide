@@ -345,7 +345,7 @@ void TestATerminalTitleRepaintsItsTab() {
   TestAccess::EnsureTerminalTab(fixture.shell);
   auto& session = TestAccess::ActiveTerminalSession(fixture.shell);
   TerminalSessionTestAccess::Reset(session, 8, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(session, "bash");
+  TerminalSessionTestAccess::SetLaunchCommand(session, "bash");
   TestAccess::NoteLayoutInputsChanged(fixture.shell);
   fixture.PinCaret();
   fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
@@ -7450,7 +7450,7 @@ void TestLeavingAPanelTabMidSlideLeavesNoHover() {
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
   for (const util::JsonValue& entry : ui["elements"].AsArray()) {
     if (entry["kind"].AsString() == "panel-tab" &&
-        entry["name"].AsString().rfind("panel-tab:bash", 0) == 0) {
+        entry["name"].AsString().rfind("panel-tab:" + fixture.root.filename().string(), 0) == 0) {
       const auto& r = entry["rect"].AsArray();
       tabs.push_back(SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
                                static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
@@ -7499,7 +7499,7 @@ void TestADragAcrossPanelTabsLeavesNoHoveredCloseButton() {
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
   for (const util::JsonValue& entry : ui["elements"].AsArray()) {
     if (entry["kind"].AsString() == "panel-tab" &&
-        entry["name"].AsString().rfind("panel-tab:bash", 0) == 0) {
+        entry["name"].AsString().rfind("panel-tab:" + fixture.root.filename().string(), 0) == 0) {
       const auto& r = entry["rect"].AsArray();
       tabs.push_back(SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
                                static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
@@ -7555,7 +7555,7 @@ void TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip() {
   std::vector<SDL_FRect> tabs;
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
   for (const util::JsonValue& entry : ui["elements"].AsArray()) {
-    if (entry["kind"].AsString() == "panel-tab" && entry["name"].AsString().rfind("panel-tab:bash", 0) == 0) {
+    if (entry["kind"].AsString() == "panel-tab" && entry["name"].AsString().rfind("panel-tab:" + fixture.root.filename().string(), 0) == 0) {
       const auto& r = entry["rect"].AsArray();
       tabs.push_back(SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
                                static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
@@ -10253,7 +10253,7 @@ void TestThePanelHeaderPaintsTheTitlesItPrepared() {
   TestAccess::EnsureTerminalTab(fixture.shell);
   auto& session = TestAccess::ActiveTerminalSession(fixture.shell);
   TerminalSessionTestAccess::Reset(session, 4, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(session, "bash");
+  TerminalSessionTestAccess::SetLaunchCommand(session, "bash");
   TestAccess::NoteLayoutInputsChanged(fixture.shell);
   const workspace::RenderInvalidation full{.full = true};
   fixture.ExpectFresh(full, "a terminal titled bash");
@@ -10264,7 +10264,7 @@ void TestThePanelHeaderPaintsTheTitlesItPrepared() {
   fixture.PinCaret();
   const auto token = fixture.shell.PrepareFrameOnce(fixture.canvas.renderer(), fixture.width, fixture.height);
   (void)fixture.shell.ConsumePendingRenderInvalidation();
-  TerminalSessionTestAccess::SetLaunchLabel(session, "a title a good deal longer than bash was");
+  TerminalSessionTestAccess::SetLaunchCommand(session, "a title a good deal longer than bash was");
   (void)TestAccess::ControlUi(fixture.shell);
   fixture.shell.RenderClip(token, fixture.canvas.renderer(), fixture.width, fixture.height);
   SDL_FlushRenderer(fixture.canvas.renderer());
@@ -10273,6 +10273,60 @@ void TestThePanelHeaderPaintsTheTitlesItPrepared() {
   Expect(diff.identical(), "a frame paints the titles it prepared; " + DescribePixelDiff(diff));
   (void)fixture.shell.ConsumePendingRenderInvalidation();
   fixture.ExpectFresh(NothingAnnounced(), "the next frame, with the new title");
+}
+
+void TestATerminalTitleChangeRepaintsOnlyItsTab() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("titles.txt", "text\n");
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  TerminalSessionTestAccess::Reset(TestAccess::ActiveTerminalSession(fixture.shell), 4, 80);
+  TerminalSessionTestAccess::SetLaunchCommand(TestAccess::ActiveTerminalSession(fixture.shell), "first");
+  TestAccess::AddTerminalTab(fixture.shell);
+  auto& second = TestAccess::ActiveTerminalSession(fixture.shell);
+  TerminalSessionTestAccess::Reset(second, 4, 80);
+  TerminalSessionTestAccess::SetLaunchCommand(second, "second");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "two terminal tabs");
+  const SDL_FRect first_tab = TestAccess::TerminalTabRect(fixture.shell, 0);
+  const SDL_FRect header = TestAccess::TerminalTabRect(fixture.shell, 1);
+  const auto repaints_only_the_second_tab = [&](const std::string& what) {
+    TestAccess::RequestPreparedFrame(fixture.shell);
+    fixture.PinCaret();
+    const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, fixture.width,
+                                                             fixture.height, workspace::RenderInvalidation{});
+    Expect(!damage.full && !damage.rects.empty(), what + " repaints part of the window");
+    for (const SDL_FRect& rect : damage.rects) {
+      Expect(rect.x >= header.x && rect.y >= header.y && rect.y + rect.h <= header.y + header.h &&
+                 !SDL_HasRectIntersectionFloat(&rect, &first_tab),
+             what + " repaints the second tab alone, not " + std::to_string(rect.x) + "," +
+                 std::to_string(rect.y) + " " + std::to_string(rect.w) + "x" + std::to_string(rect.h));
+    }
+    fixture.ExpectFresh(damage, what);
+  };
+  const auto titles = [&]() { return TestAccess::TerminalTitles(fixture.shell); };
+
+  TerminalSessionTestAccess::AppendOutput(second, "\x1b]2;a\x07\x1b]2;bb\x07\x1b]2;htop\x07");
+  Expect(titles() == std::vector<std::string>{"first", "htop"}, "the program's last title names the tab");
+  repaints_only_the_second_tab("three titles set between two frames");
+
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "terminal-rename  build "), "terminal-rename runs");
+  TerminalSessionTestAccess::AppendOutput(second, "\x1b]2;vim\x07");
+  Expect(titles() == std::vector<std::string>{"first", "build"}, "an explicit name outranks the program's title");
+  repaints_only_the_second_tab("a rename");
+
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "terminal-rename"), "terminal-rename with no name runs");
+  Expect(titles() == std::vector<std::string>{"first", "vim"}, "clearing the name shows the program's title again");
+  repaints_only_the_second_tab("clearing the rename");
+
+  const float plain_width = TestAccess::TerminalTabRect(fixture.shell, 1).w;
+  TerminalSessionTestAccess::AppendOutput(second, "\x1b]133;D;127\x07");
+  repaints_only_the_second_tab("a failed command's exit code");
+  Expect(TestAccess::TerminalTabRect(fixture.shell, 1).w > plain_width, "the tab makes room for the exit code");
+  TerminalSessionTestAccess::AppendOutput(second, "\x1b]133;D;0\x07");
+  repaints_only_the_second_tab("the next command succeeding");
+  Expect(TestAccess::TerminalTabRect(fixture.shell, 1).w == plain_width, "and gives it back once one succeeds");
 }
 
 void TestTheTabStripsPaintTheTabsTheyPrepared() {
@@ -11847,6 +11901,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAMenuRowTooNarrowForItsShortcutDrawsInsideItsRow);
   AddTest(tests, "QaFlowRegression/ThePanelHeaderPaintsTheTitlesItPrepared",
           TestThePanelHeaderPaintsTheTitlesItPrepared);
+  AddTest(tests, "QaFlowRegression/ATerminalTitleChangeRepaintsOnlyItsTab", TestATerminalTitleChangeRepaintsOnlyItsTab);
   AddTest(tests, "QaFlowRegression/APointerLeavingASettingsRowForAToastUnlightsIt",
           TestAPointerLeavingASettingsRowForAToastUnlightsIt);
   AddTest(tests, "QaFlowRegression/HiddenTabsAreOneTrailingButton", TestHiddenTabsAreOneTrailingButton);

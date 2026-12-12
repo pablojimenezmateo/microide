@@ -77,6 +77,7 @@ struct TerminalHostFrame {
 
   std::optional<std::string> title;
   std::optional<std::string> working_directory;
+  std::optional<std::uint32_t> exit_code;
   std::optional<std::string> clipboard;
   std::optional<TerminalHostNotification> notification;
   std::optional<std::string> open_url;

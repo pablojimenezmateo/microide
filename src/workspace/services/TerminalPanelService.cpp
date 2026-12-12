@@ -10,6 +10,7 @@
 #include "terminal/TerminalSession.h"
 #include "workspace/TabReorder.h"
 #include "workspace/WorkspaceFileDrop.h"
+#include "util/StringUtil.h"
 
 namespace microide::workspace {
 
@@ -404,6 +405,15 @@ bool TerminalPanelService::ActivateTerminalTab(std::size_t index) {
   ShowTerminalContent(true);
   operations_.note_layout_inputs_changed();
   NotePanelVisibilityChanged(was_visible);
+  return true;
+}
+
+bool TerminalPanelService::RenameActiveTerminalTab(std::string name) {
+  TerminalTabState* tab = state_.active_terminal_tab();
+  if (tab == nullptr) {
+    return false;
+  }
+  tab->name = util::TrimAsciiWhitespace(name);
   return true;
 }
 

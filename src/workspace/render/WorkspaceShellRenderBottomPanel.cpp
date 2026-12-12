@@ -102,7 +102,7 @@ void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelH
                                           .Add(palette.active_glyph)
                                           .Add(palette.inactive_glyph)
                                           .Add(theme.accent)
-                                          .Add(theme.diagnostic_warning)
+                                          .Add(theme.diagnostic_error)
                                           .Add(theme.chrome_text)
                                           .Add(theme.chrome_text_secondary)
                                           .Add(theme.text_primary)

@@ -496,7 +496,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
         const std::optional<AgentStatusAlert> agent = AgentStatusService::CacheProgramStatus(*pane);
         program_status_changed = program_status_changed || pane->program_status_generation != program_status_before;
         if (bell || notification.has_value() || agent.has_value()) {
-          const std::string terminal_label = pane->session.LaunchLabel();
+          const std::string terminal_label = pane->session.Title();
           const bool in_front = &tabs == &front_tabs;
           const std::string front_label = in_front ? context_.current_project_state.id.Label() : std::string();
           TerminalAlertOutcome alert = DecideTerminalAlert(TerminalAlert{

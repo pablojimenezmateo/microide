@@ -621,8 +621,8 @@ struct PreparedFrameState {
     bool hovered = false;
     bool close_hovered = false;
     bool dimmed = false;
-    bool activity_dot = false;
-    bool bell_mark = false;
+    bool attention = false;
+    int failed_exit_code = 0;
     TabCloseSlot close_slot = TabCloseSlot::Close;
   };
   struct PanelButtonPaint {
@@ -867,7 +867,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::StatusBarSegmentPai
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab, std::uint64_t palette) {
   const auto& [rect, close_rect, title, badge_text, badge_color, secondary_title, remote_state, show_badge, active,
-               hovered, close_hovered, dimmed, activity_dot, bell_mark, close_slot] = tab;
+               hovered, close_hovered, dimmed, attention, failed_exit_code, close_slot] = tab;
   return PaintFingerprint()
       .Add(rect)
       .Add(close_rect)
@@ -882,8 +882,8 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab,
       .Add(hovered)
       .Add(close_hovered)
       .Add(dimmed)
-      .Add(activity_dot)
-      .Add(bell_mark)
+      .Add(attention)
+      .Add(failed_exit_code)
       .Add(close_slot)
       .Add(palette)
       .value();

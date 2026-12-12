@@ -118,7 +118,7 @@ void TestHostTerminalRunsTheShellOnTheHost() {
   Expect(WaitForText(session, "HOST-42 " + host.string()), [&] { return std::string("the shell runs on the host, in the host's tree:\n" + ScreenText(session)); });
 
   TypeLine(session, "printf '\\033]7;file://localhost%s\\a\\033]0;from-host\\a' \"$PWD\"");
-  Expect(WaitUntil([&] { return session.LaunchLabel() == "from-host"; }, std::chrono::seconds(10)), [&] { return std::string("OSC 0 from the host becomes the label; got '" + session.LaunchLabel() + "'"); });
+  Expect(WaitUntil([&] { return session.Title() == "from-host"; }, std::chrono::seconds(10)), [&] { return std::string("OSC 0 from the host becomes the label; got '" + session.Title() + "'"); });
   Expect(WaitUntil([&] { return session.reported_working_directory() == mirror; },
                    std::chrono::seconds(10)), [&] { return std::string("OSC 7 names the host's directory and arrives as the mirror's: " +
              session.reported_working_directory().string()); });

@@ -1194,7 +1194,7 @@ util::JsonValue ControlChannelService::BuildTerminals() const {
       util::JsonObject pane_object;
       pane_object["pane"] = util::JsonValue(static_cast<std::int64_t>(p));
       pane_object["active"] = util::JsonValue(p == tab->active_pane);
-      pane_object["label"] = util::JsonValue(pane->session.LaunchLabel());
+      pane_object["label"] = util::JsonValue(pane->session.Title());
       pane_object["labelPrefix"] = util::JsonValue(TerminalPaneLabelPrefix(state, *pane));
       pane_object["running"] = util::JsonValue(pane->session.running());
       pane_object["pending"] = util::JsonValue(pane->session.host_pending());

@@ -23,7 +23,6 @@ struct TerminalStartResult {
   bool started = false;
   bool running = false;
   int child_process_id = -1;
-  std::string launch_label;
   std::string initial_output;
 };
 

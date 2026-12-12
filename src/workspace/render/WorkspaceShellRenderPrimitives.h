@@ -13,6 +13,8 @@
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 #include "workspace/render/TabStripAnimation.h"
+#include "workspace/render/TonePaint.h"
+#include "workspace/services/TabStripService.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include <algorithm>
@@ -970,14 +972,6 @@ inline void DrawStripTabCloseGlyph(SDL_Renderer* renderer, const SDL_FRect& tab,
   }
 }
 
-inline void DrawStripTabActivityMark(SDL_Renderer* renderer, const SDL_FRect& tab, const SDL_FRect& close, bool bell,
-                                     SDL_Color color) {
-  const float dot = bell ? 8.0f : 6.0f;
-  const SDL_FRect mark = MakeRect(close.x - dot - 6.0f, std::floor(tab.y + (tab.h - dot) * 0.5f), dot, dot);
-  if (mark.x >= tab.x && mark.x + mark.w <= tab.x + tab.w && mark.y >= tab.y && mark.y + mark.h <= tab.y + tab.h) {
-    FillRect(renderer, mark, color);
-  }
-}
 
 inline void DrawWindowControlGlyph(SDL_Renderer* renderer,
                                    const SDL_FRect& rect,
@@ -1246,6 +1240,49 @@ inline StripTabRemoteMark RemoteMarkOf(const VisibleStripTab& tab) {
   return StripTabRemoteMark{.secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed};
 }
 
+inline SDL_Color StripTabBackground(const StripTabPalette& palette, bool active, bool hovered) {
+  if (active) {
+    return palette.active_fill;
+  }
+  return (hovered && palette.hover_fill.a != 0) ? palette.hover_fill : palette.inactive_fill;
+}
+
+inline float StripTabMarksWidthOf(const render::TextRenderer& text_renderer, bool attention, int failed_exit_code) {
+  ExitCodeTextBuffer buffer;
+  const std::string_view code = failed_exit_code > 0 ? ExitCodeText(failed_exit_code, buffer) : std::string_view{};
+  return StripTabMarksWidth(attention, code.empty() ? 0.0f : text_renderer.MeasureWidth(code));
+}
+
+inline void DrawStripTabMarks(const render::TextRenderer& text_renderer, SDL_Renderer* renderer,
+                              const render::Theme& theme, const SDL_FRect& tab, const SDL_FRect& close,
+                              SDL_Color background, bool attention, int failed_exit_code) {
+  if (!StripTabCloseGlyphFits(tab, close)) {
+    return;
+  }
+  float right = close.x;
+  if (attention) {
+    const SDL_FRect cell = MakeRect(right - kStripTabAttentionDotCell, tab.y, kStripTabAttentionDotCell, tab.h);
+    if (cell.x < tab.x) {
+      return;
+    }
+    DrawDirtyDotGlyph(renderer, cell, theme.accent);
+    right = cell.x;
+  }
+  ExitCodeTextBuffer buffer;
+  const std::string_view code = failed_exit_code > 0 ? ExitCodeText(failed_exit_code, buffer) : std::string_view{};
+  if (code.empty() || tab.h < text_renderer.LineHeight()) {
+    return;
+  }
+  const float text_x = right - text_renderer.MeasureWidth(code);
+  const SDL_FRect glyph = MakeRect(text_x - kStripTabPromptGlyphCell, tab.y, kStripTabPromptGlyphCell, tab.h);
+  if (glyph.x < tab.x) {
+    return;
+  }
+  const SDL_Color error = ToneForeground(theme, StatusTone::Error, theme.text_primary);
+  DrawPromptGlyph(renderer, glyph, error);
+  DrawVCenteredTextOn(text_renderer, renderer, tab, text_x - tab.x, error, background, code);
+}
+
 inline void DrawStripTab(const render::TextRenderer& text_renderer,
                          SDL_Renderer* renderer,
                          const render::Theme& theme,
@@ -1258,10 +1295,9 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
                          const StripTabStyle& style,
                          const StripTabPalette& palette,
                          bool hovered = false,
-                         const StripTabRemoteMark& remote = {}) {
-  const SDL_Color inactive_background =
-      (hovered && palette.hover_fill.a != 0) ? palette.hover_fill : palette.inactive_fill;
-  const SDL_Color background = active ? palette.active_fill : inactive_background;
+                         const StripTabRemoteMark& remote = {},
+                         float marks_width = 0.0f) {
+  const SDL_Color background = StripTabBackground(palette, active, hovered);
   FillRect(renderer, rect, background);
   constexpr float kAccentThickness = 2.0f;
   const bool accent_on_top = active && style.accent_edge == StripAccentEdge::Top;
@@ -1295,7 +1331,7 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
     text_left_padding += style.badge_size + style.badge_gap;
   }
   const float label_width =
-      text_fits ? std::max(0.0f, rect.w - text_left_padding - style.close_right_reserve) : 0.0f;
+      text_fits ? std::max(0.0f, rect.w - text_left_padding - style.close_right_reserve - marks_width) : 0.0f;
   const std::string_view title = text_renderer.TruncateToWidthEphemeralView(label, label_width);
   DrawVCenteredTextOn(text_renderer, renderer, rect, text_left_padding,
                       remote.dimmed ? theme.chrome_text_secondary
@@ -1396,7 +1432,8 @@ inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
     DrawStripTab(text_renderer, renderer, theme, tab.rect, tab.title, tab.badge_text, tab.badge_color, tab.show_badge,
                  tab.active, style, palette, tab.hovered,
                  StripTabRemoteMark{
-                     .secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed});
+                     .secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed},
+                 StripTabMarksWidthOf(text_renderer, tab.attention, tab.failed_exit_code));
     switch (tab.close_slot) {
       case TabCloseSlot::Close:
         DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,
@@ -1411,10 +1448,8 @@ inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
       case TabCloseSlot::Empty:
         break;
     }
-    if (tab.bell_mark || tab.activity_dot) {
-      DrawStripTabActivityMark(renderer, tab.rect, tab.close_rect, tab.bell_mark,
-                               tab.bell_mark ? theme.diagnostic_warning : theme.accent);
-    }
+    DrawStripTabMarks(text_renderer, renderer, theme, tab.rect, tab.close_rect,
+                      StripTabBackground(palette, tab.active, tab.hovered), tab.attention, tab.failed_exit_code);
   }
   DrawTabStripOverflowButton(text_renderer, renderer, theme, strip.overflow.rect, strip.overflow.hidden,
                              strip.overflow.hovered);

@@ -581,6 +581,7 @@ struct TerminalTabState {
   bool has_unseen_output = false;
   bool has_unseen_bell = false;
   std::uint64_t layout_revision = 0;
+  std::string name;
 
   TerminalPaneState* active() {
     return active_pane < panes.size() ? panes[active_pane].get() : nullptr;
@@ -590,6 +591,13 @@ struct TerminalTabState {
   }
   std::size_t pane_count() const { return panes.size(); }
   bool full() const { return panes.size() >= kMaxTerminalPanes; }
+  std::string Title() const {
+    if (!name.empty()) {
+      return name;
+    }
+    const TerminalPaneState* pane = active();
+    return pane != nullptr ? pane->session.Title() : std::string();
+  }
 
   bool InsertPane(std::size_t index, std::unique_ptr<TerminalPaneState> pane) {
     if (full() || pane == nullptr) {

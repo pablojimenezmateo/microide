@@ -148,8 +148,8 @@ void TabStripService::BuildVisibleStripTabsInto(
     tab.badge_text.clear();
     tab.badge_color = SDL_Color{};
     tab.show_badge = false;
-    tab.activity_dot = false;
-    tab.bell_mark = false;
+    tab.attention = false;
+    tab.failed_exit_code = 0;
   }
 }
 
@@ -222,8 +222,7 @@ std::vector<VisibleStripTab> TabStripService::ComputeVisibleProjectTabs(
       tab.show_badge = badge_styles[tab.index].show_badge;
       tab.secondary_title = badge_styles[tab.index].secondary_title;
       tab.remote_state = badge_styles[tab.index].remote_state;
-      tab.bell_mark = badge_styles[tab.index].needs_you;
-      tab.activity_dot = badge_styles[tab.index].unseen_activity;
+      tab.attention = badge_styles[tab.index].needs_you || badge_styles[tab.index].unseen_activity;
     }
   }
   return tabs;
@@ -483,9 +482,9 @@ std::string TerminalLabelPrefix(const ProjectWorkspaceState& state, const Termin
   return std::string(host) + " \xc2\xb7 ";
 }
 
-std::string TerminalTabLabel(const ProjectWorkspaceState& state, const TerminalPaneState& pane,
-                             bool mixed) {
-  std::string label = pane.session.LaunchLabel();
+std::string TerminalTabLabel(const ProjectWorkspaceState& state, const TerminalTabState& tab,
+                             const TerminalPaneState& pane, bool mixed) {
+  std::string label = tab.Title();
   if (label.empty()) {
     label = "Terminal";
   }
@@ -494,6 +493,18 @@ std::string TerminalTabLabel(const ProjectWorkspaceState& state, const TerminalP
     label += kDetachedSuffix;
   }
   return label;
+}
+
+bool TerminalTabMarksAttention(const TerminalTabState& tab) {
+  return tab.has_unseen_output || TerminalTabWantsAttention(tab);
+}
+
+float TerminalTabWidth(const std::function<float(std::string_view)>& measure_width, std::string_view label,
+                       bool attention, int failed_exit_code) {
+  ExitCodeTextBuffer buffer;
+  const std::string_view code = failed_exit_code > 0 ? ExitCodeText(failed_exit_code, buffer) : std::string_view{};
+  return std::clamp(measure_width(label) + 38.0f, 84.0f, 220.0f) +
+         StripTabMarksWidth(attention, code.empty() ? 0.0f : measure_width(code));
 }
 
 }
@@ -514,13 +525,13 @@ std::uint64_t TabStripService::ComputeBottomPanelTabsFingerprint(
     }
     hash = HashMix(hash, std::uint64_t{1});
     const TerminalPaneState* pane = terminal_tab->active();
-    hash = HashMix(hash, pane != nullptr ? std::string_view{pane->session.LaunchLabel()}
-                                         : std::string_view{});
+    hash = HashMix(hash, std::string_view{terminal_tab->Title()});
+    hash = HashMix(hash, pane != nullptr ? static_cast<std::uint64_t>(pane->session.failed_exit_code())
+                                         : std::uint64_t{0});
     hash = HashMix(hash, pane != nullptr ? std::string_view{pane->label_prefix} : std::string_view{});
     hash = HashMix(hash, pane != nullptr && pane->session.is_host_terminal() ? std::uint64_t{1}
                                                                             : std::uint64_t{0});
-    hash = HashMix(hash, terminal_tab->has_unseen_output ? std::uint64_t{1} : std::uint64_t{0});
-    hash = HashMix(hash, TerminalTabWantsAttention(*terminal_tab) ? std::uint64_t{1} : std::uint64_t{0});
+    hash = HashMix(hash, TerminalTabMarksAttention(*terminal_tab) ? std::uint64_t{1} : std::uint64_t{0});
     hash = HashMix(hash, pane != nullptr && pane->session.host_link_down() ? std::uint64_t{1} : std::uint64_t{0});
   }
   hash = HashMix(hash, static_cast<std::uint64_t>(state.panel.content));
@@ -566,7 +577,7 @@ const std::vector<BottomPanelTabModel>& TabStripService::BuildBottomPanelTabs(
       continue;
     }
 
-    std::string label = TerminalTabLabel(state, *pane, mixed);
+    std::string label = TerminalTabLabel(state, *terminal_tab, *pane, mixed);
     const bool detached = pane->session.host_link_down();
     tabs.push_back(BottomPanelTabModel{
         .kind = BottomPanelTabKind::Terminal,
@@ -574,8 +585,8 @@ const std::vector<BottomPanelTabModel>& TabStripService::BuildBottomPanelTabs(
         .output_channel_id = {},
         .label = label,
         .tooltip_label = label,
-        .activity = terminal_tab->has_unseen_output,
-        .bell = TerminalTabWantsAttention(*terminal_tab),
+        .attention = TerminalTabMarksAttention(*terminal_tab),
+        .failed_exit_code = pane->session.failed_exit_code(),
         .detached = detached,
     });
   }
@@ -669,7 +680,8 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
     model_indices.push_back(i);
     display_titles.push_back(tabs[i].label);
     tooltip_labels.push_back(tabs[i].tooltip_label);
-    widths.push_back(std::clamp(measure_width(display_titles.back()) + 38.0f, 84.0f, 220.0f));
+    widths.push_back(
+        TerminalTabWidth(measure_width, display_titles.back(), tabs[i].attention, tabs[i].failed_exit_code));
 
     if (state.panel.content == PanelContentKind::Terminal &&
         tabs[i].kind == BottomPanelTabKind::Terminal &&
@@ -711,8 +723,8 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
         return ComputeBottomPanelTabOverflowControls(state, panel_header, layout_mode, laid_out, channels);
       });
   for (VisibleStripTab& tab : visible) {
-    tab.activity_dot = tab.index < tabs.size() && tabs[tab.index].activity;
-    tab.bell_mark = tab.index < tabs.size() && tabs[tab.index].bell;
+    tab.attention = tab.index < tabs.size() && tabs[tab.index].attention;
+    tab.failed_exit_code = tab.index < tabs.size() ? tabs[tab.index].failed_exit_code : 0;
     tab.dimmed = tab.index < tabs.size() && tabs[tab.index].detached;
   }
   cache.model_fingerprint = bottom_panel_tabs_cache_.fingerprint;
@@ -750,11 +762,12 @@ std::vector<VisibleStripTab> TabStripService::ComputeVisibleTerminalTabs(
       continue;
     }
 
-    std::string label = TerminalTabLabel(state, *pane, mixed);
+    std::string label = TerminalTabLabel(state, *terminal_tab, *pane, mixed);
     terminal_indices.push_back(i);
     display_titles.push_back(label);
     tooltip_labels.push_back(std::move(label));
-    widths.push_back(std::clamp(measure_width(display_titles.back()) + 38.0f, 84.0f, 220.0f));
+    widths.push_back(TerminalTabWidth(measure_width, display_titles.back(), TerminalTabMarksAttention(*terminal_tab),
+                                      pane->session.failed_exit_code()));
   }
 
   const float tab_y = panel_header.y + 2.0f;

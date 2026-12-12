@@ -15,6 +15,7 @@ void TerminalHostFrameBuilder::Reset() {
   program_status_generation_ = 0;
   title_.clear();
   working_directory_.clear();
+  exit_code_ = 0;
 }
 
 void TerminalHostFrameBuilder::Resume(std::uint64_t screen_top, bool alternate) {
@@ -32,7 +33,8 @@ bool TerminalHostFrameBuilder::UpToDate(const TerminalSession::HostCapture& capt
   return !reset_ && capture.generation == generation_ && !capture.header.clipboard &&
          !capture.header.notification && capture.program_status_generation == program_status_generation_ &&
          capture.header.title.value_or(std::string()) == title_ &&
-         capture.header.working_directory.value_or(std::string()) == working_directory_;
+         capture.header.working_directory.value_or(std::string()) == working_directory_ &&
+         capture.header.exit_code.value_or(0) == exit_code_;
 }
 
 std::size_t TerminalHostFrameBuilder::Build(const TerminalSession::HostCapture& capture,
@@ -163,6 +165,12 @@ std::size_t TerminalHostFrameBuilder::Build(const TerminalSession::HostCapture& 
   if (cwd != working_directory_) {
     working_directory_ = cwd;
     frame.working_directory = cwd;
+  }
+  const std::uint32_t exit_code = header.exit_code.value_or(0);
+  frame.exit_code.reset();
+  if (exit_code != exit_code_) {
+    exit_code_ = exit_code;
+    frame.exit_code = exit_code;
   }
   return sent_bytes;
 }

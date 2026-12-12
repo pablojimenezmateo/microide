@@ -227,12 +227,11 @@
     }
     return roots;
   }
-  static std::vector<std::string> TerminalLaunchLabels(WorkspaceShell& shell) {
+  static std::vector<std::string> TerminalTitles(WorkspaceShell& shell) {
     std::vector<std::string> labels;
     labels.reserve(shell.context_.current_project_state.terminal_tabs.size());
     for (const auto& terminal_tab : shell.context_.current_project_state.terminal_tabs) {
-      const auto* pane = terminal_tab == nullptr ? nullptr : terminal_tab->active();
-      labels.push_back(pane == nullptr ? std::string{} : pane->session.LaunchLabel());
+      labels.push_back(terminal_tab == nullptr ? std::string{} : terminal_tab->Title());
     }
     return labels;
   }

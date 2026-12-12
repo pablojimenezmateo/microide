@@ -1413,7 +1413,7 @@ void TestWorkspaceShellProjectOpenShowsDefaultTerminalPanel() {
          "auto-terminal visibility fixture should open the project");
   Expect(WorkspaceShellTestAccess::PanelContent(shell) == WorkspaceShell::PanelContentKind::Terminal,
          "opening a project should surface the terminal panel");
-  Expect(WorkspaceShellTestAccess::TerminalLaunchLabels(shell).size() == 1,
+  Expect(WorkspaceShellTestAccess::TerminalTitles(shell).size() == 1,
          "opening a project should prepare one default terminal tab");
 }
 
@@ -1426,14 +1426,14 @@ void TestWorkspaceShellTermCommandRequestsBottomPanelRedraw() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
          "term redraw fixture should open the project");
   (void)shell.ConsumePendingRenderInvalidation();
-  const std::size_t tab_count_before = WorkspaceShellTestAccess::TerminalLaunchLabels(shell).size();
+  const std::size_t tab_count_before = WorkspaceShellTestAccess::TerminalTitles(shell).size();
 
   Expect(ExecuteCommand(shell, "term"),
          "term command should execute");
   (void)shell.ConsumePendingRenderInvalidation();
   Expect(WorkspaceShellTestAccess::PanelContent(shell) == WorkspaceShell::PanelContentKind::Terminal,
          "term command should keep the terminal panel visible");
-  Expect(WorkspaceShellTestAccess::TerminalLaunchLabels(shell).size() == tab_count_before + 1,
+  Expect(WorkspaceShellTestAccess::TerminalTitles(shell).size() == tab_count_before + 1,
          "term command should open exactly one additional terminal tab");
 }
 

@@ -96,7 +96,6 @@ class PosixTerminalBackend final : public TerminalBackend {
           .started = false,
           .running = false,
           .child_process_id = -1,
-          .launch_label = request.command.empty() ? "terminal unavailable" : request.command,
           .initial_output = "failed to allocate PTY for terminal session.",
       };
     };
@@ -116,7 +115,6 @@ class PosixTerminalBackend final : public TerminalBackend {
 
     const std::string program =
         request.shell.empty() ? DefaultShellPath() : request.shell.front();
-    const std::string shell_name = ShellProgramName(program);
     std::vector<std::string> argv_storage = BuildTerminalArgv(request.shell, request.command);
     std::vector<char*> argv_pointers;
     argv_pointers.reserve(argv_storage.size() + 1);
@@ -156,7 +154,6 @@ class PosixTerminalBackend final : public TerminalBackend {
           .started = false,
           .running = false,
           .child_process_id = -1,
-          .launch_label = request.command.empty() ? shell_name : request.command,
           .initial_output = "failed to fork terminal session.",
       };
     }
@@ -195,7 +192,6 @@ class PosixTerminalBackend final : public TerminalBackend {
           .started = false,
           .running = false,
           .child_process_id = -1,
-          .launch_label = request.command.empty() ? shell_name : request.command,
           .initial_output = "failed to allocate terminal wake pipe.",
       };
     }
@@ -215,7 +211,6 @@ class PosixTerminalBackend final : public TerminalBackend {
         .started = true,
         .running = true,
         .child_process_id = static_cast<int>(child_pid),
-        .launch_label = request.command.empty() ? shell_name : request.command,
         .initial_output = {},
     };
   }

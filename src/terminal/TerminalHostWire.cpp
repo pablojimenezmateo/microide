@@ -1,6 +1,7 @@
 #include "terminal/TerminalHostWire.h"
 
 #include <algorithm>
+#include <limits>
 
 #include "util/ByteCodec.h"
 
@@ -25,6 +26,7 @@ constexpr std::uint8_t kHasUnderlineColors = 1u << 6;
 constexpr std::uint8_t kHasEdit = 1u << 7;
 
 constexpr std::uint8_t kHasProgramStatus = 1u << 0;
+constexpr std::uint8_t kHasExitCode = 1u << 1;
 
 void PutProgramStatus(std::string& out, const std::vector<ProgramStatusRecord>& records) {
   PutVarint(out, records.size());
@@ -293,9 +295,13 @@ void EncodeTerminalHostFrame(std::string& out, const TerminalHostFrame& frame) {
     PutVarint(out, edit->line);
     PutBytes(out, edit->text);
   }
-  out.push_back(static_cast<char>(frame.program_status ? kHasProgramStatus : 0));
+  out.push_back(static_cast<char>((frame.program_status ? kHasProgramStatus : 0) |
+                                  (frame.exit_code ? kHasExitCode : 0)));
   if (frame.program_status) {
     PutProgramStatus(out, *frame.program_status);
+  }
+  if (frame.exit_code) {
+    PutVarint(out, *frame.exit_code);
   }
 }
 
@@ -435,7 +441,7 @@ std::optional<TerminalHostFrame> DecodeTerminalHostFrame(std::string_view bytes)
     frame.edit = std::move(edit);
   }
   const std::uint64_t more = in.Le(1);
-  if ((more & ~static_cast<std::uint64_t>(kHasProgramStatus)) != 0) {
+  if ((more & ~static_cast<std::uint64_t>(kHasProgramStatus | kHasExitCode)) != 0) {
     return std::nullopt;
   }
   if ((more & kHasProgramStatus) != 0) {
@@ -443,6 +449,13 @@ std::optional<TerminalHostFrame> DecodeTerminalHostFrame(std::string_view bytes)
     if (!frame.program_status) {
       return std::nullopt;
     }
+  }
+  if ((more & kHasExitCode) != 0) {
+    const std::uint64_t exit_code = in.Varint();
+    if (in.failed() || exit_code > static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max())) {
+      return std::nullopt;
+    }
+    frame.exit_code = static_cast<std::uint32_t>(exit_code);
   }
   if (in.failed() || !in.at_end()) {
     return std::nullopt;

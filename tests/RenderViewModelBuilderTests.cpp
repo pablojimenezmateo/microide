@@ -1494,8 +1494,11 @@ void TestAShortStripTabDrawsNothingOutsideItself() {
                      true, active, style, palette, hovered,
                      StripTabRemoteMark{.secondary_label = "host", .state = editor::WelcomeStageState::Done});
         DrawStripTabCloseGlyph(canvas.renderer(), rect, close_rect, hovered, theme.text_secondary, theme.text_primary);
-        for (const bool bell : {false, true}) {
-          DrawStripTabActivityMark(canvas.renderer(), rect, close_rect, bell, theme.accent);
+        for (const bool attention : {false, true}) {
+          for (const int failed_exit_code : {0, 1, 127, 65535}) {
+            DrawStripTabMarks(text_renderer, canvas.renderer(), theme, rect, close_rect, theme.surface_raised,
+                              attention, failed_exit_code);
+          }
         }
       }
     }

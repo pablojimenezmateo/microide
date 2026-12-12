@@ -130,11 +130,11 @@ void TestWorkspaceShellTerminalTabsReflectOscTitles() {
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
   auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
   TerminalSessionTestAccess::Reset(session, 24, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(session, "bash");
+  TerminalSessionTestAccess::SetLaunchCommand(session, "bash");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;server logs\x07");
 
-  Expect(WorkspaceShellTestAccess::TerminalLaunchLabels(shell) ==
+  Expect(WorkspaceShellTestAccess::TerminalTitles(shell) ==
              std::vector<std::string>{"server logs"},
          "workspace terminal tabs should reflect OSC title updates from the terminal");
 }
@@ -1105,15 +1105,15 @@ void TestWorkspaceShellTerminalTabsDragReorderToStart() {
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::AddTerminalTab(shell);
   TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 24, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(WorkspaceShellTestAccess::ActiveTerminalSession(shell),
+  TerminalSessionTestAccess::SetLaunchCommand(WorkspaceShellTestAccess::ActiveTerminalSession(shell),
                                             "one");
   WorkspaceShellTestAccess::AddTerminalTab(shell);
   TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 24, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(WorkspaceShellTestAccess::ActiveTerminalSession(shell),
+  TerminalSessionTestAccess::SetLaunchCommand(WorkspaceShellTestAccess::ActiveTerminalSession(shell),
                                             "two");
   WorkspaceShellTestAccess::AddTerminalTab(shell);
   TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 24, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(WorkspaceShellTestAccess::ActiveTerminalSession(shell),
+  TerminalSessionTestAccess::SetLaunchCommand(WorkspaceShellTestAccess::ActiveTerminalSession(shell),
                                             "three");
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
 
@@ -1131,7 +1131,7 @@ void TestWorkspaceShellTerminalTabsDragReorderToStart() {
   Expect(SendMouseUp(shell, drop_x, drop_y, SDL_BUTTON_LEFT),
          "releasing a dragged terminal tab should be handled");
 
-  Expect(WorkspaceShellTestAccess::TerminalLaunchLabels(shell) ==
+  Expect(WorkspaceShellTestAccess::TerminalTitles(shell) ==
              std::vector<std::string>{"three", "one", "two"},
          "dragging a terminal tab to the start should reorder the terminal strip");
   Expect(WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell) == 0,
@@ -1150,7 +1150,7 @@ void TestWorkspaceShellTerminalTabsOverflowReachableViaHeaderWheel() {
     TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 24, 80);
     std::string launch_label = "terminal-session-";
     launch_label += std::to_string(i);
-    TerminalSessionTestAccess::SetLaunchLabel(
+    TerminalSessionTestAccess::SetLaunchCommand(
         WorkspaceShellTestAccess::ActiveTerminalSession(shell), std::move(launch_label));
   }
   WorkspaceShellTestAccess::SetWindowSize(shell, 520, 600);
@@ -3172,8 +3172,8 @@ void TestWorkspaceShellTerminalNotificationToastsFromABackgroundProject() {
   Expect(!toast.empty(), "a background project's terminal notification toasts at once");
   Expect(toast.find("alpha") != std::string::npos, "and names the project it came from: " + toast);
   const auto alpha_tab = WorkspaceShellTestAccess::VisibleProjectTab(shell, 0);
-  Expect(alpha_tab.has_value() && alpha_tab->activity_dot && !alpha_tab->bell_mark,
-         "alpha's project tab is marked with the activity dot by its close button");
+  Expect(alpha_tab.has_value() && alpha_tab->attention,
+         "alpha's project tab is marked with the attention dot by its close button");
   Expect(WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0) == "alpha",
          "not with a glyph in its name, where it read as a second ' · ' before a remote host: " +
              WorkspaceShellTestAccess::ProjectTabDisplayTitle(shell, 0));
@@ -3181,11 +3181,11 @@ void TestWorkspaceShellTerminalNotificationToastsFromABackgroundProject() {
              std::string::npos,
          "and its tooltip says why");
   const auto beta_tab = WorkspaceShellTestAccess::VisibleProjectTab(shell, 1);
-  Expect(beta_tab.has_value() && !beta_tab->activity_dot, "the front project is not");
+  Expect(beta_tab.has_value() && !beta_tab->attention, "the front project is not");
 
   Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to alpha");
   const auto alpha_in_front = WorkspaceShellTestAccess::VisibleProjectTab(shell, 0);
-  Expect(alpha_in_front.has_value() && !alpha_in_front->activity_dot,
+  Expect(alpha_in_front.has_value() && !alpha_in_front->attention,
          "in front, its terminal tab carries the mark instead");
   Expect(WorkspaceShellTestAccess::TerminalTabHasUnseenBell(shell, 0),
          "its terminal tab carries the mark back to the front");

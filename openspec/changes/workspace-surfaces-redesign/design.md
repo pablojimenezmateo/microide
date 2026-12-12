@@ -154,7 +154,7 @@ Each view's toolbar items get a state predicate, so Stage All, Discard All and S
 - **Editor tabs:** the close glyph shows on the active and hovered tab. Otherwise a dirty dot (a new `DrawDirtyDotGlyph`) shows on dirty tabs. The label never carries "*". The window title uses "•", as it does now.
 - **Overflow:** one trailing "N ⌄" button opens a list of the hidden tabs, which replaces the leading and trailing counters.
 - **Terminal titles:**
-  - Priority: an explicit rename, then the OSC 0/2 title when the program set one, then the folder basename. Naming a tab after its foreground process was cut on 2026-12-11: local terminals have no such lookup, and adding one means polling `/proc`.
+  - Priority: an explicit rename (`terminal-rename [name]`), then the OSC 0/2 title when the program set one, then the command the terminal was started with (when it was started with one), then the folder basename. The launch command is known at start, so it needs no lookup; a task terminal named after its folder would read worse. Naming a tab after its foreground process was cut on 2026-12-11: local terminals have no such lookup, and adding one means polling `/proc`.
   - Title changes are coalesced to one per frame, and the tab label damages only its own unit.
   - The marks are the accent dot (unseen output on a background tab) and an error-tone prompt glyph with the exit code (failed last command, when shell integration reports it). Today's unexplained "■" is removed.
 - **Output channels** sit after a divider in the panel strip, with the list glyph. They open only on request.

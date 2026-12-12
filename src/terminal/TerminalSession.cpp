@@ -52,7 +52,6 @@ bool g_use_placeholder_terminals_for_testing = false;
 
 using platform::DefaultShellPath;
 using platform::RequestTerminalChildShutdown;
-using platform::ShellProgramName;
 
 }
 
@@ -97,11 +96,7 @@ bool TerminalSession::StartArgv(const platform::ProcessLauncher& launcher,
   }
   {
     std::scoped_lock lock(mutex_);
-    ReseedForStartLocked(
-        working_directory,
-        command.empty()
-            ? ShellProgramName(shell_argv.empty() ? DefaultShellPath() : shell_argv.front())
-            : std::string(command));
+    ReseedForStartLocked(working_directory, std::string(command));
   }
 
   std::shared_ptr<platform::TerminalBackend> backend = platform::CreateTerminalBackend();
@@ -165,8 +160,6 @@ bool TerminalSession::StartArgv(const platform::ProcessLauncher& launcher,
 
   {
     std::scoped_lock lock(mutex_);
-    default_launch_label_ = result.launch_label.empty() ? default_launch_label_ : result.launch_label;
-    launch_label_ = default_launch_label_;
     child_pid_ = result.child_process_id;
     running_ = result.running;
     if (!result.initial_output.empty()) {
@@ -183,9 +176,7 @@ bool TerminalSession::StartPlaceholderForTesting(const std::filesystem::path& wo
   Stop();
   {
     std::scoped_lock lock(mutex_);
-    ReseedForStartLocked(working_directory, command.empty()
-                                                ? ShellProgramName(DefaultShellPath())
-                                                : std::string(command));
+    ReseedForStartLocked(working_directory, std::string(command));
     backend_.reset();
     test_sent_bytes_.clear();
     running_ = true;
@@ -213,8 +204,9 @@ void TerminalSession::Stop() {
   }
 
   std::scoped_lock lock(mutex_);
-  default_launch_label_.clear();
-  launch_label_.clear();
+  launch_command_.clear();
+  program_title_.clear();
+  failed_exit_code_ = 0;
   ResetEmulationStateLocked();
   if (lines_.empty()) {
     lines_.push_back(TerminalLine{});
@@ -462,9 +454,25 @@ bool TerminalSession::SnapshotLineRangeIfChanged(std::size_t start_row,
   return true;
 }
 
-std::string TerminalSession::LaunchLabel() const {
+std::string TerminalSession::Title() const {
   std::scoped_lock lock(mutex_);
-  return launch_label_;
+  if (!program_title_.empty()) {
+    return program_title_;
+  }
+  if (!launch_command_.empty()) {
+    return launch_command_;
+  }
+  std::filesystem::path folder =
+      reported_working_directory_.empty() ? working_directory_ : reported_working_directory_;
+  if (!folder.has_filename() && folder.has_relative_path()) {
+    folder = folder.parent_path();
+  }
+  return folder.has_filename() ? folder.filename().string() : folder.string();
+}
+
+int TerminalSession::failed_exit_code() const {
+  std::scoped_lock lock(mutex_);
+  return failed_exit_code_;
 }
 
 std::size_t TerminalSession::rows() const {

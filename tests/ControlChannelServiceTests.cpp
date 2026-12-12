@@ -90,8 +90,8 @@ void TestAgentQueriesOverSocket() {
   auto& right = state.terminal_tabs[0]->panes[1]->session;
   TerminalSessionTestAccess::Reset(left, 8, 40);
   TerminalSessionTestAccess::Reset(right, 8, 40);
-  TerminalSessionTestAccess::SetLaunchLabel(left, "agent");
-  TerminalSessionTestAccess::SetLaunchLabel(right, "build");
+  TerminalSessionTestAccess::SetLaunchCommand(left, "agent");
+  TerminalSessionTestAccess::SetLaunchCommand(right, "build");
   TerminalSessionTestAccess::AppendOutput(left, "first\r\nsecond\r\nthird\r\n\x1b[6 q");
   TerminalSessionTestAccess::AppendOutput(right, "compiling\r\ndone\r\n");
   TerminalSessionTestAccess::SetRunning(left, true);

@@ -599,36 +599,36 @@ void TestTerminalSessionDecstbmHomesToTheMarginUnderOriginMode() {
   ExpectLineText(lines, 1, "Z", "the homed write should land on the top margin row");
 }
 
-void TestTerminalSessionOscTitleBellUpdatesLaunchLabel() {
+void TestTerminalSessionOscTitleBellUpdatesTitle() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(session, "bash");
+  TerminalSessionTestAccess::SetLaunchCommand(session, "bash");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;repo shell\x07");
 
-  Expect(session.LaunchLabel() == "repo shell",
+  Expect(session.Title() == "repo shell",
          "OSC title sequences terminated by BEL should update the terminal label");
 }
 
-void TestTerminalSessionOscTitleStUpdatesLaunchLabel() {
+void TestTerminalSessionOscTitleStUpdatesTitle() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(session, "bash");
+  TerminalSessionTestAccess::SetLaunchCommand(session, "bash");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]0;git status\x1b\\");
 
-  Expect(session.LaunchLabel() == "git status",
+  Expect(session.Title() == "git status",
          "OSC title sequences terminated by ST should update the terminal label");
 }
 
-void TestTerminalSessionEmptyOscTitleRestoresLaunchLabel() {
+void TestTerminalSessionEmptyOscTitleRestoresTheLaunchTitle() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(session, "bash");
+  TerminalSessionTestAccess::SetLaunchCommand(session, "bash");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;temporary\x07\x1b]2;\x07");
 
-  Expect(session.LaunchLabel() == "bash",
+  Expect(session.Title() == "bash",
          "empty OSC titles should restore the default launch label");
 }
 
@@ -785,6 +785,49 @@ void TestTerminalSessionAttachesCombiningMarksToBaseCell() {
          "the base glyph and its combining mark should share one cell");
   Expect(lines[0].cells[1].ascii_character() == 'X',
          "the next glyph should follow the combined base cell directly");
+}
+
+void TestTerminalSessionAShellIsTitledByItsFolderUntilAProgramNamesIt() {
+  microide::terminal::TerminalSession session;
+  Expect(session.StartPlaceholderForTesting("/work/taskflow", ""), "the placeholder shell starts");
+  Expect(session.Title() == "taskflow", "a shell that set no title reads its start folder (" + session.Title() + ")");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]7;file:///work/docs/\x07");
+  Expect(session.Title() == "docs", "the folder the shell reports replaces the start folder (" + session.Title() + ")");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;htop\x07");
+  Expect(session.Title() == "htop", "a program's OSC 2 title names the tab (" + session.Title() + ")");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]0;\x07");
+  Expect(session.Title() == "docs", "an empty OSC title falls back to the folder (" + session.Title() + ")");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]7;file:///\x07");
+  Expect(session.Title() == "/", "the root folder reads as itself (" + session.Title() + ")");
+  session.Stop();
+}
+
+void TestTerminalSessionShellIntegrationReportsAFailedCommand() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  Expect(session.failed_exit_code() == 0, "a fresh shell has no failed command");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]133;D;2\x07");
+  Expect(session.failed_exit_code() == 2, "OSC 133;D with a code records the failure");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]133;A\x07\x1b]133;C\x07");
+  Expect(session.failed_exit_code() == 2, "the next prompt and command keep the mark until they finish");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]133;D;0\x07");
+  Expect(session.failed_exit_code() == 0, "a command that succeeds clears it");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]133;D;130;aid=7\x1b\\");
+  Expect(session.failed_exit_code() == 130, "the code ends at the next field");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]133;D\x07");
+  Expect(session.failed_exit_code() == 0, "a D without a code clears it");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]133;D;-1\x07\x1b]133;D;x\x07");
+  Expect(session.failed_exit_code() == 0, "a code that is not a positive number reports no failure");
 }
 
 void TestTerminalSessionReportsWorkingDirectoryAndColors() {
@@ -1638,13 +1681,13 @@ void TestTerminalSessionResizeTrimScrollbackClampsSavedCursor() {
 void TestTerminalSessionIncompleteOscChunkAcrossAppendCalls() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 80);
-  TerminalSessionTestAccess::SetLaunchLabel(session, "bash");
+  TerminalSessionTestAccess::SetLaunchCommand(session, "bash");
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;partial");
-  Expect(session.LaunchLabel() == "bash",
+  Expect(session.Title() == "bash",
          "incomplete OSC title chunks should not update the launch label yet");
   TerminalSessionTestAccess::AppendOutput(session, " title\x07");
-  Expect(session.LaunchLabel() == "partial title",
+  Expect(session.Title() == "partial title",
          "completed OSC title chunks should apply once the terminator arrives");
 }
 
@@ -3167,12 +3210,16 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionCombiningMarkAttachesToAWideBaseGlyph);
   AddTest(tests, "TerminalSession/DecstbmHomesToTheMarginUnderOriginMode",
           TestTerminalSessionDecstbmHomesToTheMarginUnderOriginMode);
-  AddTest(tests, "TerminalSession/OscTitleBellUpdatesLaunchLabel",
-          TestTerminalSessionOscTitleBellUpdatesLaunchLabel);
-  AddTest(tests, "TerminalSession/OscTitleStUpdatesLaunchLabel",
-          TestTerminalSessionOscTitleStUpdatesLaunchLabel);
-  AddTest(tests, "TerminalSession/EmptyOscTitleRestoresLaunchLabel",
-          TestTerminalSessionEmptyOscTitleRestoresLaunchLabel);
+  AddTest(tests, "TerminalSession/AShellIsTitledByItsFolderUntilAProgramNamesIt",
+          TestTerminalSessionAShellIsTitledByItsFolderUntilAProgramNamesIt);
+  AddTest(tests, "TerminalSession/ShellIntegrationReportsAFailedCommand",
+          TestTerminalSessionShellIntegrationReportsAFailedCommand);
+  AddTest(tests, "TerminalSession/OscTitleBellUpdatesTitle",
+          TestTerminalSessionOscTitleBellUpdatesTitle);
+  AddTest(tests, "TerminalSession/OscTitleStUpdatesTitle",
+          TestTerminalSessionOscTitleStUpdatesTitle);
+  AddTest(tests, "TerminalSession/EmptyOscTitleRestoresTheLaunchTitle",
+          TestTerminalSessionEmptyOscTitleRestoresTheLaunchTitle);
   AddTest(tests, "TerminalSession/Osc52ClipboardBellQueuesClipboardText",
           TestTerminalSessionOsc52ClipboardBellQueuesClipboardText);
   AddTest(tests, "TerminalSession/BellIsConsumedOnceAndNotFromAnOscTerminator",

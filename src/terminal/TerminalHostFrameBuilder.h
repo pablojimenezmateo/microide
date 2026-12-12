@@ -38,6 +38,7 @@ class TerminalHostFrameBuilder {
   std::uint64_t generation_ = 0;
   std::string title_;
   std::string working_directory_;
+  std::uint32_t exit_code_ = 0;
   std::uint64_t program_status_generation_ = 0;
 };
 
