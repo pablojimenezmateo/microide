@@ -853,7 +853,9 @@ void RunProblemsView2000Diagnostics(ScenarioContext& context) {
 
   int generation = 0;
   context.Measure("problems.republish_one_file_and_frame", [&] {
-    publish(generation % kFiles, ++generation % 2);
+    const int file = generation % kFiles;
+    ++generation;
+    publish(file, generation % 2);
     context.PumpFrames(1);
   });
 
