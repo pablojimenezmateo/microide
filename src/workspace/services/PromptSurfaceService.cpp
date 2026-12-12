@@ -191,6 +191,7 @@ void PromptSurfaceService::OpenPromptSurface(PromptSurfaceState::Action action,
   prompts_.surface.action = action;
   prompts_.surface.path = path.lexically_normal();
   prompts_.surface.target_line = 0;
+  prompts_.surface.in_place_anchor.reset();
   prompts_.surface.input.SetText(std::move(input));
   prompts_.surface.detail.clear();
   prompts_.surface.provider_id.clear();

@@ -12,28 +12,54 @@ namespace microide::workspace {
 
 using namespace detail;
 
+namespace {
+
+void PaintInPlacePrompt(SDL_Renderer* renderer, const PreparedFrameState::PromptDialogPaint& prompt,
+                        const render::Theme& theme, const render::TextRenderer& text_renderer) {
+  const PromptSurfaceGeometry& geometry = prompt.geometry;
+  const render::PaintElement element(renderer, geometry.dialog, "prompt");
+  const SDL_FRect& input = geometry.input;
+  DrawTextFieldFrame(renderer, theme, input, true);
+  const float text_y = input.y + std::floor((input.h - text_renderer.LineHeight()) * 0.5f);
+  DrawSingleLineTextTail(text_renderer, renderer, input.x + ui::kGapM, text_y,
+                         std::max(1.0f, input.w - 2.0f * ui::kGapM), theme.surface_text, prompt.input_text);
+  if (geometry.reach.has_value()) {
+    const SDL_FRect& reach = *geometry.reach;
+    FillRect(renderer, reach, theme.overlay_background);
+    OutlineRect(renderer, reach, theme.border);
+    DrawVCenteredTextOn(text_renderer, renderer, reach, ui::kGapM, theme.text_muted, theme.overlay_background,
+                        text_renderer.TruncateToWidthEphemeralView(prompt.detail, reach.w - 2.0f * ui::kGapM));
+  }
+}
+
+}
+
 void PaintPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
                        const PreparedFrameState::PromptDialogPaint& prompt, const render::Theme& theme,
                        const render::TextRenderer& text_renderer) {
   if (!prompt.shown) {
     return;
   }
+  if (prompt.geometry.in_place) {
+    PaintInPlacePrompt(renderer, prompt, theme, text_renderer);
+    return;
+  }
 
   FillRect(renderer, full, theme.overlay_backdrop);
 
-  const SDL_FRect dialog = ComputePromptSurfaceRect(full);
+  const SDL_FRect dialog = prompt.geometry.dialog;
   const render::PaintElement element(renderer, dialog, "prompt");
   const SDL_FRect header = DrawTitledCardFrame(renderer, theme, dialog, 32.0f, CardStyle::Overlay);
   const SDL_FRect message_rect =
       MakeRect(dialog.x + 16.0f, dialog.y + 50.0f, dialog.w - 32.0f, 36.0f);
-  const auto buttons = ComputePromptSurfaceButtonRects(dialog, prompt.laid_out_buttons);
+  const std::vector<SDL_FRect>& buttons = prompt.geometry.buttons;
   DrawVCenteredTextOn(text_renderer, renderer, header, 16.0f, theme.chrome_text,
                       theme.chrome_background,
                       text_renderer.TruncateToWidthEphemeralView(prompt.title, header.w - 32.0f));
   const std::string_view detail = prompt.detail;
   const float line_height = text_renderer.LineHeight();
   const float content_bottom =
-      (prompt.text_input ? ComputePromptSurfaceInputRect(dialog).y : buttons.front().y) -
+      (prompt.text_input ? prompt.geometry.input.y : buttons.front().y) -
       6.0f;
   const float room = std::max(line_height, content_bottom - message_rect.y -
                                                (detail.empty() ? 0.0f : line_height + 4.0f));
@@ -48,7 +74,7 @@ void PaintPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
   }
 
   if (prompt.text_input) {
-    const SDL_FRect input_rect = ComputePromptSurfaceInputRect(dialog);
+    const SDL_FRect input_rect = prompt.geometry.input;
     DrawTextFieldFrame(renderer, theme, input_rect, true);
     DrawSingleLineTextTail(text_renderer, renderer, input_rect.x + 6.0f, input_rect.y + 4.0f,
                            std::max(1.0f, input_rect.w - 12.0f), theme.surface_text, prompt.input_text);

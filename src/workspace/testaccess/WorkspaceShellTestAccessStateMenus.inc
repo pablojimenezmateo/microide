@@ -141,9 +141,7 @@
   }
   static std::size_t PromptSurfaceButtonRectCount(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
-    return ComputePromptSurfaceButtonRects(ComputePromptSurfaceRect(layout.full),
-                                           shell.context_.prompts.surface.button_count)
-        .size();
+    return shell.PromptGeometry(layout).buttons.size();
   }
   static void SetPromptSurfaceSelectedButton(WorkspaceShell& shell, int button) {
     shell.context_.prompts.surface.selected_button = button;
@@ -164,10 +162,10 @@
   static bool PromptSurfaceVisible(const WorkspaceShell& shell) {
     return shell.context_.prompts.surface_visible;
   }
-  static SDL_FRect PromptSurfaceInputRect(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    return ComputePromptSurfaceInputRect(ComputePromptSurfaceRect(layout.full));
+  static PromptSurfaceGeometry PromptGeometry(WorkspaceShell& shell) {
+    return shell.PromptGeometry(CurrentLayout(shell));
   }
+  static SDL_FRect PromptSurfaceInputRect(WorkspaceShell& shell) { return PromptGeometry(shell).input; }
   static const std::string& PromptSurfaceInput(const WorkspaceShell& shell) {
     return shell.context_.prompts.surface.input.text();
   }

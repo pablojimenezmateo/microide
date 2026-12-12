@@ -134,8 +134,7 @@ std::optional<WorkspaceShell::SingleLineInputHit> WorkspaceShell::FindSingleLine
   }
   if (context_.prompts.surface_visible) {
     if (context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput) {
-      const SDL_FRect dialog = ComputePromptSurfaceRect(layout.full);
-      const SDL_FRect input_rect = ComputePromptSurfaceInputRect(dialog);
+      const SDL_FRect input_rect = PromptGeometry(layout).input;
       if (Contains(input_rect, x, y)) {
         return FilledHit(TextInputSurface::PromptInput, input_rect, "",
                          &context_.prompts.surface.input);
@@ -377,9 +376,7 @@ bool WorkspaceShell::HandleSingleLineInputDrag(const SDL_Event& event,
     case TextInputSurface::PromptInput: {
       if (context_.prompts.surface_visible &&
           context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput) {
-        const SDL_FRect dialog = ComputePromptSurfaceRect(layout.full);
-        hit = FilledHit(surface, ComputePromptSurfaceInputRect(dialog), "",
-                        &context_.prompts.surface.input);
+        hit = FilledHit(surface, PromptGeometry(layout).input, "", &context_.prompts.surface.input);
       }
       break;
     }

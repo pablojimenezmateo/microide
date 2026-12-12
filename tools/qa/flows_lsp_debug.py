@@ -253,15 +253,38 @@ def flow_lsp_diagnostics(app: q.App) -> None:
 
 
 def flow_lsp_rename(app: q.App) -> None:
-    """F2 renames a local everywhere it is used."""
+    """F2 opens an input over the symbol, prefilled and selected, with a line
+    saying how far the rename reaches; Escape cancels, typing replaces the name
+    and Return renames it everywhere it is used."""
     if not _require(app, "clangd") or not _lsp_ready(app):
         return
     app.click_text(17, 10)  # `ran`
+    before = app.text()
     app.key("F2")
     step(app, "F2", 0.5)
     prompt = app.ui().get("prompt") or {}
-    app.expect(prompt.get("kind") == "input", f"F2 asks for the new name ({prompt})")
-    app.key("ctrl+a")
+    app.expect(prompt.get("kind") == "input" and prompt.get("input") == "ran",
+               f"F2 asks for the new name, starting from the old one ({prompt})")
+    line = before.split("\n")[16]
+    start = line.find("ran")
+    pane = app.pane()
+    row = next(r for r in pane["rows"] if r["line"] == 17)
+    symbol_x = pane["textX"] + (start - pane["scrollColumn"]) * pane["charWidth"]
+    x, y, w, h = app.element("field:prompt")["rect"]
+    app.expect(y <= row["y"] + 1 and y + h >= row["y"] + pane["lineHeight"] - 1,
+               f"the input sits on the symbol's line ({x, y, w, h} over row y {row['y']})")
+    app.expect(abs(x + 6 - symbol_x) <= 1.5 and x + w >= symbol_x + 3 * pane["charWidth"],
+               f"the input covers `ran` ({x, y, w, h}, the symbol at x {symbol_x})")
+    app.wait_until(lambda: "reference" in ((app.ui().get("prompt") or {}).get("detail") or ""), 10.0,
+                   "the reach line from the references")
+    detail = (app.ui().get("prompt") or {}).get("detail")
+    app.expect(any(e["name"] == "status:prompt/reach" for e in app.elements("status")),
+               f"the reach line is on screen ({detail!r})")
+    app.key("Escape")
+    step(app, "Escape", 0.3)
+    app.expect(app.ui().get("prompt") is None and app.text() == before, "Escape cancels and changes nothing")
+    app.key("F2")
+    step(app, "F2 again", 0.5)
     app.type("count")
     app.key("Return")
     app.wait_until(lambda: "++count" in app.text() and "int count = 0" in app.text(), 10.0,

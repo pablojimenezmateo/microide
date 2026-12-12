@@ -111,7 +111,7 @@ class WorkspaceActionContext {
     std::function<bool(std::string*)> find_lsp_references;
     std::function<bool(bool, std::string*)> show_call_hierarchy;
     std::function<bool(const std::string& language, std::string* error)> change_language_mode;
-    std::function<void(std::string)> refine_rename_prompt;
+    std::function<void(std::string seed, editor::SelectionRange symbol)> refine_rename_prompt;
     std::function<bool(std::string*)> discover_tests_for_active_buffer;
     std::function<bool(const std::vector<std::string>&, std::string*)> run_tests;
     std::function<bool(std::string*)> run_all_discovered_tests;

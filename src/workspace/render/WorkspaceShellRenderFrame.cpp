@@ -2003,7 +2003,7 @@ void WorkspaceShell::ResolvePointerOccluder(FramePrepPass& pass) {
   if (context_.prompts.dirty_visible) {
     modal = ComputeDirtyPromptRect(layout.full);
   } else if (context_.prompts.surface_visible) {
-    modal = ComputePromptSurfaceRect(layout.full);
+    modal = PromptGeometry(layout).dialog;
   } else if (settings_view_service_.HelpVisible()) {
     modal = layout.editor_area;
   }
@@ -2808,8 +2808,8 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
       std::optional<SDL_FRect> prompt_rect;
       if (context_.prompts.surface_visible) {
         const PromptSurfaceState& surface = context_.prompts.surface;
-        const SDL_FRect dialog = ComputePromptSurfaceRect(layout.full);
-        prompt_rect = dialog;
+        prompt.geometry = PromptGeometry(layout);
+        prompt_rect = prompt.geometry.dialog;
         prompt.shown = true;
         prompt.title = PromptSurfaceTitle();
         prompt.message = PromptSurfaceMessage();
@@ -2823,9 +2823,8 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
                                   : std::string(surface.input.text());
         }
         prompt.selected = surface.selected_button;
-        prompt.laid_out_buttons = surface.button_count;
         const auto labels = PromptSurfaceActionLabels();
-        const auto rects = ComputePromptSurfaceButtonRects(dialog, surface.button_count);
+        const std::vector<SDL_FRect>& rects = prompt.geometry.buttons;
         prompt.button_count = std::min({rects.size(), labels.size(), prompt.labels.size()});
         for (std::size_t i = 0; i < prompt.button_count; ++i) {
           prompt.labels[i] = labels[i];

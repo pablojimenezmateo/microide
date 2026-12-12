@@ -135,10 +135,13 @@ std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, co
     return true;
   }
 
+  const std::optional<PromptSurfaceGeometry> prompt =
+      context_.prompts.surface_visible ? std::optional(PromptGeometry(layout)) : std::nullopt;
+  if (prompt.has_value() && prompt->in_place && !Contains(prompt->dialog, event.button.x, event.button.y)) {
+    DismissPromptSurface(true);
+  }
   if (context_.prompts.surface_visible) {
-    const SDL_FRect dialog = ComputePromptSurfaceRect(*window_rect);
-    const auto buttons =
-        ComputePromptSurfaceButtonRects(dialog, context_.prompts.surface.button_count);
+    const std::vector<SDL_FRect>& buttons = prompt->buttons;
     for (std::size_t i = 0; i < buttons.size(); ++i) {
       if (Contains(buttons[i], event.button.x, event.button.y)) {
         context_.prompts.surface.selected_button = static_cast<int>(i);

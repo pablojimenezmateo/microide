@@ -15,6 +15,7 @@
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/render/TextInputVisual.h"
 
 namespace microide::workspace {
 
@@ -323,10 +324,30 @@ std::string_view WorkspaceShell::PromptSurfaceDetail() const {
   switch (context_.prompts.surface.action) {
     case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
     case PromptSurfaceState::Action::OpenExternalUrl:
+    case PromptSurfaceState::Action::RenameSymbol:
       return context_.prompts.surface.detail;
     default:
       return {};
   }
+}
+
+PromptSurfaceGeometry WorkspaceShell::PromptGeometry(const WorkspaceLayout& layout) const {
+  const PromptSurfaceState& surface = context_.prompts.surface;
+  if (surface.in_place_anchor.has_value()) {
+    const editor::TextViewport* viewport = ActiveEditableViewport();
+    const std::optional<SDL_FRect> caret = ActiveEditorCaretRect(layout);
+    const SDL_FRect pane = ActiveTabSurface(layout);
+    if (viewport != nullptr && caret.has_value() && caret->y >= pane.y && caret->y + caret->h <= pane.y + pane.h) {
+      const float char_width = editor_text_renderer_.CharWidth();
+      const SDL_FRect start = CaretRectAt(*caret, *viewport, surface.in_place_anchor->start, char_width);
+      const SDL_FRect end = CaretRectAt(*caret, *viewport, surface.in_place_anchor->end, char_width);
+      const SDL_FRect symbol = MakeRect(start.x, caret->y, std::max(0.0f, end.x - start.x), caret->h);
+      return InPlacePromptGeometry(symbol, text_renderer_.MeasureWidth(surface.input.text()),
+                                   surface.detail.empty() ? 0.0f : text_renderer_.MeasureWidth(surface.detail),
+                                   pane);
+    }
+  }
+  return CenteredPromptGeometry(layout.full, surface.button_count);
 }
 
 std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() const {

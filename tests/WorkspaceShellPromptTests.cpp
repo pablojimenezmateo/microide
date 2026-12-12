@@ -1629,9 +1629,7 @@ void TestWorkspaceShellPromptFieldSelectsByDragAndShiftClick() {
   WorkspaceShellTestAccess::OpenPromptSurfaceForTest(shell, workspace::PromptSurfaceState::Action::RenamePath,
                                                      workspace::PromptSurfaceState::Kind::TextInput, root / "a.txt",
                                                      "Rename", "drag me");
-  const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(shell);
-  const SDL_FRect field =
-      workspace::ComputePromptSurfaceInputRect(workspace::ComputePromptSurfaceRect(layout.full));
+  const SDL_FRect field = WorkspaceShellTestAccess::PromptSurfaceInputRect(shell);
   const float y = field.y + field.h * 0.5f;
   const float left = field.x + 2.0f;
   const float right = field.x + field.w - 2.0f;

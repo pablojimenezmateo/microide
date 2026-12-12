@@ -28,11 +28,12 @@ TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const
 
 SDL_FRect CaretRectAt(SDL_FRect caret, const editor::TextViewport& viewport, const editor::TextPosition& at,
                       float char_width) {
-  if (at.line != viewport.cursor_line() || at.column > viewport.cursor_column()) {
+  if (at.line != viewport.cursor_line()) {
     return caret;
   }
-  const std::size_t columns_back = viewport.cursor_visual_column() - viewport.VisualColumnAt(at.line, at.column);
-  caret.x -= static_cast<float>(columns_back) * char_width;
+  const double columns = static_cast<double>(viewport.VisualColumnAt(at.line, at.column)) -
+                         static_cast<double>(viewport.cursor_visual_column());
+  caret.x += static_cast<float>(columns) * char_width;
   return caret;
 }
 

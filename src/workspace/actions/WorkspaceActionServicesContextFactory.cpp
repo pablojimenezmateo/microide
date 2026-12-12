@@ -201,10 +201,10 @@ void WorkspaceActionContext::OpenRenameSymbolPrompt() {
   if (!operations_.open_prompt_surface) {
     return;
   }
-  std::string seed = services_.assist.refactor().SymbolAtCursor();
+  CaretSymbol symbol = services_.assist.refactor().SymbolAtCursor();
   operations_.open_prompt_surface(PromptSurfaceState::Action::RenameSymbol,
-                                  PromptSurfaceState::Kind::TextInput, std::filesystem::path{}, seed);
-  util::InvokeIfSet(operations_.refine_rename_prompt, std::move(seed));
+                                  PromptSurfaceState::Kind::TextInput, std::filesystem::path{}, symbol.name);
+  util::InvokeIfSet(operations_.refine_rename_prompt, std::move(symbol.name), symbol.range);
 }
 
 void WorkspaceActionContext::EditBreakpointModifierFromMenu(ActionId id) {
@@ -489,13 +489,17 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 return true;
               },
           .refine_rename_prompt =
-              [this](std::string original_seed) {
+              [this](std::string original_seed, editor::SelectionRange symbol) {
+                context_.prompts.surface.in_place_anchor = symbol;
+                context_.prompts.surface.input.SelectAll();
+                const auto rename_prompt_open = [this] {
+                  return context_.prompts.surface_visible &&
+                         context_.prompts.surface.action == PromptSurfaceState::Action::RenameSymbol;
+                };
                 assist_service_.refactor().PrepareRenameForCursor(
-                    [this, original_seed = std::move(original_seed)](
+                    [this, rename_prompt_open, original_seed = std::move(original_seed)](
                         bool can_rename, std::string placeholder) {
-                      if (!context_.prompts.surface_visible ||
-                          context_.prompts.surface.action !=
-                              PromptSurfaceState::Action::RenameSymbol) {
+                      if (!rename_prompt_open()) {
                         return;
                       }
                       if (!can_rename) {
@@ -511,6 +515,13 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                         context_.prompts.surface.input.SelectAll();
                         RequestPreparedFrame();
                       }
+                    },
+                    [this, rename_prompt_open](RenameReach reach) {
+                      if (!rename_prompt_open()) {
+                        return;
+                      }
+                      context_.prompts.surface.detail = RenameReachText(reach);
+                      RequestPreparedFrame();
                     });
               },
           .discover_tests_for_active_buffer =

@@ -112,8 +112,7 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
                                theme_.text_primary, theme_.row_highlight);
     }
     case TextInputSurface::PromptInput: {
-      const SDL_FRect dialog = ComputePromptSurfaceRect(layout.full);
-      const SDL_FRect input_rect = ComputePromptSurfaceInputRect(dialog);
+      const SDL_FRect input_rect = PromptGeometry(layout).input;
       const float text_x = input_rect.x + 6.0f;
       const float text_y =
           input_rect.y + std::floor((input_rect.h - text_renderer_.LineHeight()) * 0.5f);

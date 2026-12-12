@@ -8,16 +8,8 @@
   using MenuSpec = workspace::MenuSpec;
   using SidebarMode = workspace::SidebarMode;
   using GitSidebarEntry = workspace::GitSidebarEntry;
-  using GitSidebarActionId = workspace::GitSidebarActionId;
   using GitSidebarLine = workspace::GitSidebarLine;
   using ProblemsSidebarEntry = workspace::ProblemsSidebarEntry;
-  using TestsSidebarEntry = workspace::TestsSidebarEntry;
-  using GitSidebarState = workspace::GitSidebarState;
-  using ProblemsSidebarState = workspace::ProblemsSidebarState;
-  using TestsSidebarState = workspace::TestsSidebarState;
-  using PluginSidebarState = workspace::PluginSidebarState;
-  using SidebarState = workspace::SidebarState;
-  using DirtyPathResolution = workspace::DirtyPathResolution;
   using OverlayMode = workspace::OverlayMode;
   using CompletionSessionState = workspace::CompletionSessionState;
   using CodeActionSessionState = workspace::CodeActionSessionState;
@@ -160,40 +152,16 @@
  private:
   class Bootstrapper;
   using FocusTarget = workspace::FocusTarget;
-  using BufferSearchField = workspace::BufferSearchField;
-  using EditorSplitOrientation = workspace::EditorSplitOrientation;
-  using ProjectSearchEditField = workspace::ProjectSearchEditField;
   using CompareTabState = workspace::CompareTabState;
-  using MergeTrackedConflict = workspace::MergeTrackedConflict;
   using MergeHoverState = workspace::MergeHoverState;
   using MergeTabState = workspace::MergeTabState;
   using TabEntry = workspace::TabEntry;
   using TerminalSelectionPoint = workspace::TerminalSelectionPoint;
   using TerminalPaneState = workspace::TerminalPaneState;
-  using EditorPreferences = workspace::EditorPreferences;
-  using ProjectSurfaceState = workspace::ProjectSurfaceState;
-  using BufferSearchState = workspace::BufferSearchState;
-  using ProjectSearchState = workspace::ProjectSearchState;
-  using ComparePickerState = workspace::ComparePickerState;
-  using OverlayWorkflowState = workspace::OverlayWorkflowState;
-  using OverlayState = workspace::OverlayState;
-  using PanelState = workspace::PanelState;
-  using OutputPanelState = workspace::OutputPanelState;
   using ProjectWorkspaceState = workspace::ProjectWorkspaceState;
-  using ProjectCatalogState = workspace::ProjectCatalogState;
-  using WorkspaceContext = workspace::WorkspaceContext;
   using DragTarget = workspace::DragTarget;
-  using TabDragKind = workspace::TabDragKind;
-  using InteractionState = workspace::InteractionState;
-  using TabDragState = workspace::TabDragState;
-  using TreeContextMenuState = workspace::TreeContextMenuState;
-  using MenuSurfaceState = workspace::MenuSurfaceState;
-  using DirtyPromptState = workspace::DirtyPromptState;
   using PromptSurfaceState = workspace::PromptSurfaceState;
-  using PromptState = workspace::PromptState;
   using TextInputSurface = workspace::TextInputSurface;
-  using TextCompositionState = workspace::TextCompositionState;
-  using TextInputState = workspace::TextInputState;
 
   using CursorKind = workspace::CursorKind;
 
@@ -219,7 +187,6 @@
   using VisibleStripTab = workspace::VisibleStripTab;
   using TabStripOverflowControls = workspace::TabStripOverflowControls;
 
-  using VisibleMenuBarItem = workspace::VisibleMenuBarItem;
 
   struct VisibleWindowControlButton {
     WindowControlButtonId id = WindowControlButtonId::Minimize;
@@ -246,8 +213,6 @@
 
   using EditorPaneLayouts = util::InlineVector<EditorPaneLayout, kMaxEditorGroups>;
 
-  using BottomPanelTabKind = workspace::BottomPanelTabKind;
-  using BottomPanelTabModel = workspace::BottomPanelTabModel;
 
  private:
 
@@ -493,6 +458,7 @@
   std::string PromptSurfaceMessage() const;
   std::string_view PromptSurfaceDetail() const;
   std::array<std::string_view, 2> PromptSurfaceActionLabels() const;
+  PromptSurfaceGeometry PromptGeometry(const WorkspaceLayout& layout) const;
   std::filesystem::path TreeMutationBasePath(ActionSource source) const;
   bool HasDirtyEditorTabsForPath(const std::filesystem::path& path,
                                  std::string* blocking_label = nullptr) const;

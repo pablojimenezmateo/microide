@@ -453,10 +453,16 @@ SDL_FRect ComputeEditorBannerStripRect(const SDL_FRect& editor_surface);
 EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
                                                         std::span<const EditorBannerButton> buttons,
                                                         bool dismissible = true);
-SDL_FRect ComputePromptSurfaceRect(const SDL_FRect& full);
-std::vector<SDL_FRect> ComputePromptSurfaceButtonRects(const SDL_FRect& dialog,
-                                                       int button_count = 2);
-SDL_FRect ComputePromptSurfaceInputRect(const SDL_FRect& dialog);
+struct PromptSurfaceGeometry {
+  SDL_FRect dialog{};
+  SDL_FRect input{};
+  std::optional<SDL_FRect> reach;
+  std::vector<SDL_FRect> buttons;
+  bool in_place = false;
+};
+PromptSurfaceGeometry CenteredPromptGeometry(const SDL_FRect& full, int button_count);
+PromptSurfaceGeometry InPlacePromptGeometry(const SDL_FRect& symbol, float input_text_width, float reach_text_width,
+                                            const SDL_FRect& bounds);
 TextGridInteractionLayout ComputeTextGridInteractionLayout(
     const SDL_FRect& rect,
     float text_x,

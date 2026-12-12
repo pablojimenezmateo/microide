@@ -225,26 +225,26 @@ WorkspaceShell::CursorKind WorkspaceShell::CursorKindForPosition(float x, float 
     return CursorKind::Default;
   }
 
-  if (context_.prompts.surface_visible) {
-    const SDL_FRect dialog = ComputePromptSurfaceRect(*window_rect);
-    for (const SDL_FRect& button :
-         ComputePromptSurfaceButtonRects(dialog, context_.prompts.surface.button_count)) {
-      if (Contains(button, x, y)) {
-        return CursorKind::Pointer;
-      }
-    }
-    if (context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput &&
-        Contains(ComputePromptSurfaceInputRect(dialog), x, y)) {
-      return CursorKind::Text;
-    }
-    return CursorKind::Default;
-  }
-
   const auto layout_state = CurrentWorkspaceLayout();
   if (!layout_state.has_value()) {
     return CursorKind::Default;
   }
   const WorkspaceLayout layout = *layout_state;
+
+  if (context_.prompts.surface_visible) {
+    const PromptSurfaceGeometry prompt = PromptGeometry(layout);
+    for (const SDL_FRect& button : prompt.buttons) {
+      if (Contains(button, x, y)) {
+        return CursorKind::Pointer;
+      }
+    }
+    if (context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput && Contains(prompt.input, x, y)) {
+      return CursorKind::Text;
+    }
+    if (!prompt.in_place) {
+      return CursorKind::Default;
+    }
+  }
 
   if (const auto kind = CursorKindOverModalsAndMenus(x, y, layout)) {
     return *kind;

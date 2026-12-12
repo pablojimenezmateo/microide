@@ -5133,8 +5133,7 @@ void TestAPromptsChangesRepaintItFromAFrame() {
   auto& prompt = TestAccess::CurrentPromptSurface(fixture.shell);
   prompt.input.SetText("renamed-notes.txt");
   fixture.ExpectFresh(frame, "the prompt's input text changed with only a frame owed");
-  const SDL_FRect dialog = workspace::ComputePromptSurfaceRect(TestAccess::CurrentLayout(fixture.shell).full);
-  const std::vector<SDL_FRect> buttons = workspace::ComputePromptSurfaceButtonRects(dialog, prompt.button_count);
+  const std::vector<SDL_FRect> buttons = TestAccess::PromptGeometry(fixture.shell).buttons;
   Expect(buttons.size() == 2, "the prompt has two buttons");
   if (buttons.size() != 2) {
     return;

@@ -855,11 +855,14 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
   }
   if (context_.prompts.surface_visible) {
     const PromptSurfaceState& prompt = context_.prompts.surface;
-    const SDL_FRect dialog = ComputePromptSurfaceRect(layout.full);
+    const PromptSurfaceGeometry geometry = PromptGeometry(layout);
     if (prompt.kind == PromptSurfaceState::Kind::TextInput) {
-      AddControlUiElement(out, kField, "prompt", ComputePromptSurfaceInputRect(dialog), prompt.input.text());
+      AddControlUiElement(out, kField, "prompt", geometry.input, prompt.input.text());
     }
-    const auto buttons = ComputePromptSurfaceButtonRects(dialog, prompt.button_count);
+    if (geometry.reach.has_value()) {
+      AddControlUiElement(out, kStatus, "prompt/reach", *geometry.reach, prompt.detail);
+    }
+    const std::vector<SDL_FRect>& buttons = geometry.buttons;
     const auto labels = PromptSurfaceActionLabels();
     for (std::size_t i = 0; i < buttons.size() && i < labels.size(); ++i) {
       const std::string label(labels[i]);

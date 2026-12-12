@@ -46,9 +46,8 @@ using microide::workspace::ComputeMergeResultViewportRect;
 using microide::workspace::ComputeMergeSourceActionButtonRect;
 using microide::workspace::FindMergeTrackedConflictAtSourceLine;
 using microide::workspace::ComputeHelpAboutSurfaceRect;
-using microide::workspace::ComputePromptSurfaceButtonRects;
-using microide::workspace::ComputePromptSurfaceInputRect;
-using microide::workspace::ComputePromptSurfaceRect;
+using microide::workspace::CenteredPromptGeometry;
+using microide::workspace::PromptSurfaceGeometry;
 using microide::workspace::ComputeScrollSurfaceLayout;
 using microide::workspace::ComputeScrollableListLayout;
 using microide::workspace::ComputeScrollbarThumb;
@@ -474,22 +473,23 @@ void TestWorkspaceSharedPromptGeometry() {
              dirty_buttons[0].y == 344.0f,
          "dirty prompt button rects should align to the shared footer button layout");
 
-  const SDL_FRect prompt_surface = ComputePromptSurfaceRect(full);
+  const PromptSurfaceGeometry prompt_geometry = CenteredPromptGeometry(full, 2);
+  const SDL_FRect prompt_surface = prompt_geometry.dialog;
   Expect(prompt_surface.x == 140.0f && prompt_surface.y == 192.0f &&
              prompt_surface.w == 520.0f && prompt_surface.h == 216.0f,
          "prompt surface rect should stay centered while preserving the shared surface size");
 
-  const auto prompt_buttons = ComputePromptSurfaceButtonRects(prompt_surface);
+  const std::vector<SDL_FRect>& prompt_buttons = prompt_geometry.buttons;
   Expect(prompt_buttons[0].x == 418.0f && prompt_buttons[1].x == 536.0f &&
              prompt_buttons[0].y == 364.0f,
          "prompt surface button rects should align to the shared footer button layout");
 
-  const SDL_FRect input_rect = ComputePromptSurfaceInputRect(prompt_surface);
+  const SDL_FRect input_rect = prompt_geometry.input;
   Expect(input_rect.x == 156.0f && input_rect.y == 290.0f && input_rect.w == 488.0f &&
              input_rect.h == 24.0f,
          "prompt surface input rect should align to the shared text-input slot");
 
-  const SDL_FRect compact_prompt = ComputePromptSurfaceRect(MakeRect(0.0f, 0.0f, 300.0f, 200.0f));
+  const SDL_FRect compact_prompt = CenteredPromptGeometry(MakeRect(0.0f, 0.0f, 300.0f, 200.0f), 2).dialog;
   Expect(compact_prompt.x == 16.0f && compact_prompt.y == 16.0f && compact_prompt.w == 268.0f &&
              compact_prompt.h == 168.0f,
          "prompt surface rect should clamp to the compact fallback when the window is small");
@@ -2053,9 +2053,10 @@ void TestDialogFooterButtonsStayInsideANarrowDialog() {
       Expect(inside(button, dirty), "a dirty prompt button should stay inside its dialog at width " +
                                         std::to_string(static_cast<int>(width)));
     }
-    const SDL_FRect surface = ComputePromptSurfaceRect(full);
     for (int count = 1; count <= 3; ++count) {
-      for (const SDL_FRect& button : ComputePromptSurfaceButtonRects(surface, count)) {
+      const PromptSurfaceGeometry geometry = CenteredPromptGeometry(full, count);
+      const SDL_FRect& surface = geometry.dialog;
+      for (const SDL_FRect& button : geometry.buttons) {
         Expect(inside(button, surface), "a prompt button should stay inside its surface at width " +
                                             std::to_string(static_cast<int>(width)) + " with " +
                                             std::to_string(count) + " buttons");

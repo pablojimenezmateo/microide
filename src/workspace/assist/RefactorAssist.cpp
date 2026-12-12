@@ -6,6 +6,7 @@
 
 #include "util/StringUtil.h"
 #include "workspace/FileUri.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/lsp/LspViewportPositions.h"
 #include "workspace/lsp/LspWorkspaceEditOps.h"
 #include "workspace/services/WorkspaceEditService.h"
@@ -19,18 +20,33 @@ void LogLsp(const AssistHost& host, const char* message) {
   host.output().AppendLine("lsp.log", "LSP Log", message);
 }
 
+std::string CountOf(std::size_t count, std::string_view one, std::string_view many) {
+  std::string text = std::to_string(count);
+  text += ' ';
+  text += count == 1 ? one : many;
+  return text;
 }
 
-std::string RefactorAssist::SymbolAtCursor() const {
+}
+
+std::string RenameReachText(RenameReach reach) {
+  std::string text = CountOf(reach.references, "reference", "references");
+  AppendHintSegment(text, CountOf(reach.files, "file", "files"));
+  return text;
+}
+
+CaretSymbol RefactorAssist::SymbolAtCursor() const {
   editor::TextViewport* viewport = host_.ops().active_editable_viewport();
   if (viewport == nullptr) {
     return {};
   }
-  const std::string_view line = LspLineView(*viewport, viewport->cursor_line());
+  const std::size_t line_index = viewport->cursor_line();
+  const std::string_view line = LspLineView(*viewport, line_index);
   const std::size_t caret = std::min(viewport->cursor_column(), line.size());
   const std::size_t begin = util::Utf8IdentifierRunStart(line, caret);
   const std::size_t end = util::Utf8IdentifierRunEnd(line, caret);
-  return std::string(line.substr(begin, end - begin));
+  return CaretSymbol{.name = std::string(line.substr(begin, end - begin)),
+                     .range = {.start = {.line = line_index, .column = begin}, .end = {.line = line_index, .column = end}}};
 }
 
 bool RefactorAssist::RenameSymbol(const std::string& new_name, std::string* error_message) {
@@ -103,8 +119,9 @@ void RefactorAssist::ApplyRenameResult(const std::filesystem::path& request_path
   host_.edits().ApplyRename(new_name, workspace_edits, resource_ops);
 }
 
-void RefactorAssist::PrepareRenameForCursor(std::function<void(bool, std::string)> callback) {
-  if (!callback) {
+void RefactorAssist::PrepareRenameForCursor(std::function<void(bool, std::string)> prepared,
+                                            std::function<void(RenameReach)> reached) {
+  if (!prepared) {
     return;
   }
   const AssistHost::Operations& ops = host_.ops();
@@ -123,15 +140,38 @@ void RefactorAssist::PrepareRenameForCursor(std::function<void(bool, std::string
   ops.ensure_lsp_document_open(*viewport, *client, viewport->language_id());
   client->RequestPrepareRenameAsync(
       FileUriForPath(request_path), position,
-      [this, request_path, callback = std::move(callback)](
-          LspResult<LspClient::PrepareRename> result) {
+      [this, client, request_path, position, prepared = std::move(prepared), reached = std::move(reached)](
+          LspResult<LspClient::PrepareRename> result) mutable {
         if (host_.IsStale(request_path)) {
           return;
         }
         if (!result.has_value()) {
           return;
         }
-        callback(result->can_rename, result->placeholder);
+        prepared(result->can_rename, result->placeholder);
+        if (result->can_rename && reached) {
+          RequestRenameReach(*client, request_path, position, std::move(reached));
+        }
+      });
+}
+
+void RefactorAssist::RequestRenameReach(LspClient& client, const std::filesystem::path& request_path,
+                                        LspClient::Position position, std::function<void(RenameReach)> reached) {
+  client.RequestFindReferencesAsync(
+      FileUriForPath(request_path), position, true,
+      [this, request_path, reached = std::move(reached)](LspResult<std::vector<LspClient::Location>> locations) {
+        if (host_.IsStale(request_path) || !locations.has_value() || locations->empty()) {
+          return;
+        }
+        std::vector<std::string_view> uris;
+        uris.reserve(locations->size());
+        for (const LspClient::Location& location : *locations) {
+          uris.push_back(location.uri);
+        }
+        std::ranges::sort(uris);
+        const auto [unique_end, end] = std::ranges::unique(uris);
+        reached(RenameReach{.references = locations->size(),
+                            .files = static_cast<std::size_t>(unique_end - uris.begin())});
       });
 }
 

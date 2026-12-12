@@ -2829,8 +2829,7 @@ void TestWorkspaceShellAStackedModalRedimsTheWindow() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "save-as"), "save-as should run");
   Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "save-as should open its prompt");
   microide::workspace::RenderInvalidation dialog_only;
-  const SDL_FRect dialog = microide::workspace::ComputePromptSurfaceRect(
-      WorkspaceShellTestAccess::CurrentLayout(shell).full);
+  const SDL_FRect dialog = WorkspaceShellTestAccess::PromptGeometry(shell).dialog;
   dialog_only.rects.push_back(dialog);
   (void)shell.ConsumePendingRenderInvalidation();
   const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, dialog_only, pin_caret);

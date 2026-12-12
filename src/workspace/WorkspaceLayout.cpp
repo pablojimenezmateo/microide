@@ -773,25 +773,38 @@ EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
   return layout;
 }
 
-SDL_FRect ComputePromptSurfaceRect(const SDL_FRect& full) {
+PromptSurfaceGeometry CenteredPromptGeometry(const SDL_FRect& full, int button_count) {
+  PromptSurfaceGeometry geometry;
   const float width = std::min(kPromptSurfaceWidth, full.w - 32.0f);
   const float height = std::min(kPromptSurfaceHeight, full.h - 32.0f);
-  return MakeRect(full.x + std::floor((full.w - width) * 0.5f),
-                  full.y + std::floor((full.h - height) * 0.5f), width, height);
-}
-
-std::vector<SDL_FRect> ComputePromptSurfaceButtonRects(const SDL_FRect& dialog, int button_count) {
+  geometry.dialog = MakeRect(full.x + std::floor((full.w - width) * 0.5f),
+                             full.y + std::floor((full.h - height) * 0.5f), width, height);
+  geometry.input =
+      MakeRect(geometry.dialog.x + 16.0f, geometry.dialog.y + 98.0f, geometry.dialog.w - 32.0f, kPromptSurfaceInputHeight);
   const int resolved_count = std::max(1, button_count);
-  std::vector<SDL_FRect> rects;
-  rects.reserve(static_cast<std::size_t>(resolved_count));
-  LayOutDialogFooter(dialog, resolved_count, kPromptSurfaceButtonWidth, kPromptSurfaceButtonHeight,
-                     kPromptSurfaceButtonGap, [&](const SDL_FRect& rect) { rects.push_back(rect); });
-  return rects;
+  geometry.buttons.reserve(static_cast<std::size_t>(resolved_count));
+  LayOutDialogFooter(geometry.dialog, resolved_count, kPromptSurfaceButtonWidth, kPromptSurfaceButtonHeight,
+                     kPromptSurfaceButtonGap, [&](const SDL_FRect& rect) { geometry.buttons.push_back(rect); });
+  return geometry;
 }
 
-SDL_FRect ComputePromptSurfaceInputRect(const SDL_FRect& dialog) {
-  return MakeRect(dialog.x + 16.0f, dialog.y + 98.0f, dialog.w - 32.0f,
-                  kPromptSurfaceInputHeight);
+PromptSurfaceGeometry InPlacePromptGeometry(const SDL_FRect& symbol, float input_text_width, float reach_text_width,
+                                            const SDL_FRect& bounds) {
+  PromptSurfaceGeometry geometry;
+  geometry.in_place = true;
+  const float width = std::min(
+      bounds.w, std::ceil(std::max({symbol.w, input_text_width, reach_text_width, ui::kPickerMinWidth * 0.25f}) +
+                          2.0f * ui::kGapM));
+  const float x = std::clamp(symbol.x - ui::kGapM, bounds.x, std::max(bounds.x, bounds.x + bounds.w - width));
+  geometry.input = MakeRect(x, symbol.y, width, symbol.h);
+  geometry.dialog = geometry.input;
+  if (reach_text_width > 0.0f) {
+    const bool room_below = symbol.y + 2.0f * symbol.h <= bounds.y + bounds.h;
+    const SDL_FRect reach = MakeRect(x, room_below ? symbol.y + symbol.h : symbol.y - symbol.h, width, symbol.h);
+    geometry.reach = reach;
+    geometry.dialog = MakeRect(x, std::min(reach.y, symbol.y), width, 2.0f * symbol.h);
+  }
+  return geometry;
 }
 
 TextGridInteractionLayout ComputeTextGridInteractionLayout(const SDL_FRect& rect,

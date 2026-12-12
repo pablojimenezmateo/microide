@@ -624,7 +624,17 @@ GalleryCell PromptCell(std::string name, bool dirty, workspace::PreparedFrameSta
                          workspace::PaintDirtyPromptDialog(context.renderer, cell, prompt, context.theme,
                                                            context.text);
                        } else {
-                         workspace::PaintPromptDialog(context.renderer, cell, prompt, context.theme, context.text);
+                         workspace::PreparedFrameState::PromptDialogPaint placed = prompt;
+                         if (placed.geometry.in_place) {
+                           placed.geometry = workspace::InPlacePromptGeometry(
+                               SDL_FRect{cell.x + 60.0f, cell.y + 20.0f, 32.0f, 18.0f},
+                               context.text.MeasureWidth(placed.input_text), context.text.MeasureWidth(placed.detail),
+                               cell);
+                         } else {
+                           placed.geometry =
+                               workspace::CenteredPromptGeometry(cell, static_cast<int>(placed.button_count));
+                         }
+                         workspace::PaintPromptDialog(context.renderer, cell, placed, context.theme, context.text);
                        }
                      }};
 }
@@ -636,7 +646,6 @@ GallerySection PromptSection() {
   confirm.title = "Delete File";
   confirm.message = "Delete notes.md? This cannot be undone from the editor.";
   confirm.detail = "docs/notes.md";
-  confirm.laid_out_buttons = 2;
   confirm.button_count = 2;
   confirm.labels = {"Delete", "Cancel"};
   confirm.selected = 1;
@@ -648,7 +657,6 @@ GallerySection PromptSection() {
   input.message = "Enter the new name.";
   input.text_input = true;
   input.input_text = "WorkspaceShellRenderPrompts.cpp";
-  input.laid_out_buttons = 2;
   input.button_count = 2;
   input.labels = {"Rename", "Cancel"};
   input.selected = 0;
@@ -657,17 +665,24 @@ GallerySection PromptSection() {
   dirty.shown = true;
   dirty.title = "Unsaved Changes";
   dirty.message = "main.cpp has unsaved changes.";
-  dirty.laid_out_buttons = 3;
   dirty.button_count = 3;
   dirty.labels = {"Save", "Discard", "Cancel"};
   dirty.selected = 0;
   dirty.hovered[2] = true;
 
-  return GallerySection{.title = "Prompt: a confirmation, an input, unsaved changes",
+  Prompt rename;
+  rename.shown = true;
+  rename.text_input = true;
+  rename.input_text = "Job";
+  rename.detail = "7 references \u00b7 2 files";
+  rename.geometry.in_place = true;
+
+  return GallerySection{.title = "Prompt: a confirmation, an input, unsaved changes, a rename in place",
                         .cells = {
                             PromptCell("confirmation", false, std::move(confirm)),
                             PromptCell("input", false, std::move(input)),
                             PromptCell("unsaved changes", true, std::move(dirty)),
+                            PromptCell("rename in place, with its reach", false, std::move(rename)),
                         }};
 }
 

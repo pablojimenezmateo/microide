@@ -3411,6 +3411,87 @@ return ide.plugin({
          "the language server's signature must win over the plugin's for a served language");
 }
 
+void TestWorkspaceShellRenameEditsInPlace() {
+  WithMarkdownCompletionServer(
+      "struct Task {};\nTask make();\n", 0, 8,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [&](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        client->SetTestPrepareRenameHandler(
+            [](std::string, workspace::LspClient::Position, workspace::LspClient::PrepareRenameCallback cb) {
+              workspace::LspClient::PrepareRename result;
+              result.can_rename = true;
+              cb(std::move(result));
+            });
+        client->SetTestReferencesHandler(
+            [](std::string uri, workspace::LspClient::Position, workspace::LspClient::LocationCallback cb) {
+              std::vector<workspace::LspClient::Location> locations;
+              for (int i = 0; i < 7; ++i) {
+                locations.push_back({.uri = i < 5 ? uri : uri + ".other", .range = {}});
+              }
+              cb(std::move(locations));
+            });
+        client->SetTestRenameHandler(
+            [](std::string uri, std::string new_name, workspace::LspClient::RenameCallback cb) {
+              workspace::LspClient::WorkspaceEdit edit;
+              edit.changes[uri] = {{workspace::LspClient::Range{{0, 7}, {0, 11}}, new_name},
+                                   {workspace::LspClient::Range{{1, 0}, {1, 4}}, new_name}};
+              cb(std::move(edit));
+            });
+        constexpr int kWidth = 1000;
+        constexpr int kHeight = 400;
+        EnsureDummySdlVideoInitialized();
+        WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+        SoftwareCanvas canvas(kWidth, kHeight);
+        shell.Render(canvas.renderer(), kWidth, kHeight);
+        const std::optional<SDL_FRect> caret = WorkspaceShellTestAccess::EditorCaretRect(shell);
+        Expect(caret.has_value(), "the caret is on screen");
+        if (!caret.has_value()) {
+          return;
+        }
+        const float char_width = WorkspaceShellTestAccess::TextCharWidth(shell);
+        const SDL_FRect symbol{caret->x - char_width, caret->y, 4.0f * char_width, caret->h};
+
+        Expect(SendKeyDown(shell, SDLK_F2, SDL_KMOD_NONE), "F2 opens the rename");
+        Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "the rename input is up");
+        const editor::SingleLineEditor& input = WorkspaceShellTestAccess::PromptSurfaceInputEditor(shell);
+        Expect(input.text() == "Task" && input.SelectedText() == "Task", "the input holds Task, selected");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        shell.Render(canvas.renderer(), kWidth, kHeight);
+        const workspace::PromptSurfaceGeometry geometry = WorkspaceShellTestAccess::PromptGeometry(shell);
+        Expect(geometry.in_place && geometry.buttons.empty(), "no centred dialog: the input is in place");
+        Expect(geometry.input.y == symbol.y && geometry.input.h == symbol.h,
+               "the input sits on the symbol's row, its height");
+        Expect(std::fabs(geometry.input.x + workspace::ui::kGapM - symbol.x) <= 1.0f &&
+                   geometry.input.x + geometry.input.w >= symbol.x + symbol.w,
+               "the input covers the symbol, its text where the symbol's starts");
+        Expect(WorkspaceShellTestAccess::CurrentPromptSurface(shell).detail == "7 references \u00b7 2 files",
+               "the reach line counts the references and their files");
+        Expect(geometry.reach.has_value() && geometry.reach->y == geometry.input.y + geometry.input.h,
+               "the reach line sits under the input");
+
+        Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE), "Escape is handled");
+        Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell) && editor.lines()[0] == "struct Task {};",
+               "Escape cancels and changes nothing");
+
+        Expect(SendKeyDown(shell, SDLK_F2, SDL_KMOD_NONE), "F2 opens the rename again");
+        (void)shell.HandleEvent(TextInputEvent("Job"));
+        Expect(WorkspaceShellTestAccess::PromptSurfaceInput(shell) == "Job", "typing replaces the selected name");
+        Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "Enter is handled");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "Enter closes the input");
+        Expect(editor.lines()[0] == "struct Job {};" && editor.lines()[1] == "Job make();",
+               "Enter applies the rename");
+      });
+}
+
 void TestWorkspaceShellAFixMarksItsLineWithoutAsking() {
   WithMarkdownCompletionServer(
       "alpha\nbeta\nprinf(1);\ndelta\n", 0, 0,
@@ -7887,6 +7968,7 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCompletionDownEnterAcceptsTheSecondRow);
   AddTest(tests, "WorkspaceShell/AnOpenCompletionListAddsNoFrameAllocation",
           TestWorkspaceShellAnOpenCompletionListAddsNoFrameAllocation);
+  AddTest(tests, "WorkspaceShell/RenameEditsInPlace", TestWorkspaceShellRenameEditsInPlace);
   AddTest(tests, "WorkspaceShell/AFixMarksItsLineWithoutAsking", TestWorkspaceShellAFixMarksItsLineWithoutAsking);
   AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",
           TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine);

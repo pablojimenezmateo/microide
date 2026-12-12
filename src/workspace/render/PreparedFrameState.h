@@ -519,11 +519,11 @@ struct PreparedFrameState {
     std::string detail;
     bool text_input = false;
     std::string input_text;
-    int laid_out_buttons = 0;
     std::size_t button_count = 0;
     std::array<std::string_view, 4> labels{};
     std::array<bool, 4> hovered{};
     int selected = -1;
+    PromptSurfaceGeometry geometry;
   };
   PromptDialogPaint prompt_dialog;
   PromptDialogPaint dirty_prompt_dialog;
@@ -955,17 +955,24 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::DebugToolbarPaint& 
 }
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::PromptDialogPaint& dialog) {
-  const auto& [shown, title, message, detail, text_input, input_text, laid_out_buttons, button_count, labels, hovered,
-               selected] = dialog;
+  const auto& [shown, title, message, detail, text_input, input_text, button_count, labels, hovered,
+               selected, geometry] = dialog;
   PaintFingerprint key;
   key.Add(shown);
   if (!shown) {
     return key.value();
   }
   key.Add(std::string_view(title)).Add(std::string_view(message)).Add(std::string_view(detail));
-  key.Add(text_input).Add(std::string_view(input_text)).Add(laid_out_buttons).Add(button_count).Add(selected);
+  key.Add(text_input).Add(std::string_view(input_text)).Add(button_count).Add(selected);
   for (std::size_t i = 0; i < labels.size(); ++i) {
     key.Add(labels[i]).Add(hovered[i]);
+  }
+  key.Add(geometry.dialog).Add(geometry.input).Add(geometry.reach.has_value()).Add(geometry.in_place);
+  if (geometry.reach.has_value()) {
+    key.Add(*geometry.reach);
+  }
+  for (const SDL_FRect& button : geometry.buttons) {
+    key.Add(button);
   }
   return key.value();
 }

@@ -9,6 +9,7 @@
 
 #include "compare/BranchReviewStateTypes.h"
 #include "compare/CompareReviewTypes.h"
+#include "editor/EditTypes.h"
 #include "editor/SingleLineEditor.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
@@ -83,6 +84,7 @@ struct PromptSurfaceState {
   Action action = Action::CreateFile;
   std::filesystem::path path;
   std::size_t target_line = 0;
+  std::optional<editor::SelectionRange> in_place_anchor;
   editor::SingleLineEditor input;
   std::string detail;
   std::string command_name;
