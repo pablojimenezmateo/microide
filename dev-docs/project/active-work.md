@@ -1,5 +1,17 @@
 # MicroIDE Active Work
 
+Reviewed 2026-12-12 (the two redesigns: `workspace-chrome-redesign` and
+`workspace-surfaces-redesign` are implemented on `main` and unreleased; see
+`CHANGELOG.md` § Unreleased, `openspec/changes/archive/`, and the design system
+in `guidelines/ui-shell.md`. An audit of both against their specs closed with:
+the status bar's sides in the spec's order, toasts and every remaining button
+unboxed with the bordered style deleted (`CheckNoBorderedButtons`), `Add Remote…`
+on a push with no remote, the host segment leading to the sign-in terminal, an
+install failure reported by the session, and every component of the catalog on
+the gallery sheet. Open from that audit: full-window software repaints are
+5–37% slower than before the redesigns with the Files tree as the default
+sidebar, measured in `build/perf-ab`; not yet chased).
+
 QA coverage follow-up (2026-10-23): twelve added scenarios cover selection and
 replacement transactions, tab/group close and save lifecycles, path identity and
 file formats through restart, scoped project replacement, query recovery and
@@ -414,11 +426,12 @@ Not current work unless deliberately promoted into its own phase.
 - **Cloud and collaboration features.**
 - **AI/LLM runtime surfaces.** Retired from product scope; the
   authentication-provider and secret-storage surfaces went with them.
-- **Settings overlay follow-ups.** Section subtitles are a static table keyed by
+- **Settings tab follow-ups.** Section subtitles are a static table keyed by
   category label, so a plugin-contributed category renders a title with no
   subtitle; there is no per-category collapse/expand; the section header band is
-  fixed. Shipped scope is the scrollable category rail, fixed section header, and
-  subsection sub-headers.
+  fixed. Shipped scope is the Settings editor tab: the scrollable category list
+  with counts, the User | Project control, the Modified filter, the fixed
+  section header, and subsection sub-headers.
 - **Multi-window.** Single-window is a product decision
   (`openspec/specs/product-vision/spec.md`), not a gap.
 

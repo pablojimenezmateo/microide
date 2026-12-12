@@ -1,7 +1,12 @@
 # sidebar-rail-and-dock Specification
 
 ## Purpose
-TBD - created by archiving change workspace-chrome-redesign. Update Purpose after archive.
+The left edge of the window is a rail of places, one panel beside it, and a live
+dock under the panel. This spec fixes what the rail lists and how it overflows,
+where its badges get their counts, what the dock shows folded and expanded, the
+geometry of the side panes against the menu bar, the panel and the status bar,
+and the rule that none of it costs a frame or a host round trip while nothing
+changes.
 
 ## Requirements
 

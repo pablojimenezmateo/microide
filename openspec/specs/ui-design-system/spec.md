@@ -1,7 +1,11 @@
 # ui-design-system Specification
 
 ## Purpose
-TBD - created by archiving change workspace-chrome-redesign. Update Purpose after archive.
+One vocabulary for every host-drawn surface: size tokens, theme roles and tones,
+drawn marks, the meaning of the accent bar and of a dot, the two text action
+styles, toggles and pick-one controls, "N of M" positions, and the catalog and
+gallery every component is listed and painted in. This spec holds those rules
+and the architecture checks that keep a surface from inventing its own.
 
 ## Requirements
 

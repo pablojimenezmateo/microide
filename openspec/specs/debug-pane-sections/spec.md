@@ -1,7 +1,10 @@
 # debug-pane-sections Specification
 
 ## Purpose
-TBD - created by archiving change workspace-chrome-redesign. Update Purpose after archive.
+The debug pane shows a paused program at a glance. This spec fixes how its
+sections (Call Stack, Variables, Watch, Breakpoints) stack and collapse, where
+the step toolbar sits while the pane is open, and which glyphs the debugger
+draws so that no two of its actions look alike.
 
 ## Requirements
 

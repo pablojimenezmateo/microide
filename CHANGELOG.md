@@ -10,6 +10,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A Settings or Keyboard Shortcuts tab's path row reads its title.** It
+  read "Welcome".
+- **A host named after a word in an error is not an install failure.** The
+  welcome page and the banner decided "install failed" by finding "install"
+  in the error text; the connection now reports it.
 - **A terminal alert in an unfocused window posts its own notification.**
   A bell, an OSC 9 / 777 notification or an agent waiting for you posts a
   desktop notification titled with the project and the terminal, with the
@@ -153,6 +158,78 @@ project (see [README](README.md)); versions track meaningful shipped work.
   shaded background. Bordered boxes are gone from the headers and banners.
   Marks are drawn rather than typed, so they match the font at any scale.
   Facts are joined by " · ", path levels by "›", and a direction by "→".
+  The compare rows, a merge conflict's actions and the floating debug
+  toolbar follow the same rule: no surface draws a bordered button.
+- **One quick-open picker.** The palette, Go to File, Go to Symbol and Go
+  to Line share one layout. The first character picks the mode: `>`
+  commands, none for files, `@` symbols in the file, `#` workspace symbols,
+  `:` a line. The header is one row, the field and the count; an empty
+  field's placeholder names the mode. The picker is anchored to the window,
+  so an open terminal no longer squeezes it, and it is as tall as its rows.
+  A row shows the matched characters in the accent, a file's folder after
+  its name, and a command's key at the right.
+- **Settings is an editor tab.** One User | Project control replaces the
+  scope button on every row. A row is the name, a one-line description and
+  the control; a modified row carries a dot and offers reset. Categories
+  show their counts and there is a Modified filter.
+- **Keyboard Shortcuts is a table tab** (Command, Keys, When) with a filter
+  that also matches chord text. About opens as a prompt. Help lists them as
+  separate items.
+- **Editor popups.** Hover shows a highlighted signature, the prose and a
+  dim footer naming its source; markdown is rendered, never printed raw.
+  Completion has a one-letter kind column and a detail line and opens at
+  the start of the word. Signature help sits above the caret line with the
+  active parameter underlined. A bolt in the gutter marks a line whose
+  diagnostic came with a fix. Rename is an input over the word.
+- **An empty answer is a status message.** No completions, no code actions
+  and no references say so in the status bar for two seconds; a results tab
+  opens only when there are results.
+- **Menus hide what can never apply and grey what does not apply now**, with
+  the reason in the tooltip instead of after the label. A local project's
+  Remote menu and a switched-off debugger's Debug menu (one item, Enable
+  Debugger) are short. A context menu leads with what the thing under the
+  pointer can do: the language actions in the editor, Find in Folder, Open
+  Terminal Here and Reveal in File Manager on a folder, Close on a tab.
+- **A failure is said once.** One toast with at most two plain text
+  actions, the last being Details, which opens the output channel; an
+  output channel no longer opens by itself. A push with no remote offers
+  Add Remote… (`git-add-remote <url> [name]`, also in the Git menu).
+- **Every lasting state uses the banner strip**: a disconnected host across
+  the editor column, a stale merge in its tab, a file changed on disk
+  ("Keep my edits"). A banner is a sentence and at most three plain text
+  actions.
+- **The status bar shows what differs from the default.** The host (remote
+  projects) and the branch with a dirty dot on the left; on the right the
+  problem counts with their glyphs, the position, the language, then the
+  indentation, encoding and line ending only when they are not the
+  defaults, and the language server only while it is not ready. Compact
+  windows keep the branch, the problems and the position.
+- **Remote: the connection is one status segment.** It shows the host and
+  its state and opens the Remote menu. Connecting, installing and
+  reconnecting no longer post toasts beside it; a lost connection adds the
+  banner; and while the host waits for a sign-in the segment brings the ssh
+  sign-in terminal forward (`remote-sign-in [host]`).
+- **Empty views say what is empty** in one line of the normal tone with at
+  most one action, never in red, and hide the header actions that cannot
+  work. A folder that is not a repository offers Initialize Repository; an empty
+  search says "No matches" once.
+- **Tabs.** An editor tab shows its close glyph when active or under the
+  pointer and a dot when unsaved; the "*" prefix is gone, and one "N" list
+  holds the tabs that do not fit. A terminal tab is titled by its name, else
+  the program's title, else its folder, and marks only unseen output and a
+  failed last command. Output channels sit after a divider and open only
+  when asked.
+- **The find widget** keeps its toggles inside the field (`Aa`, `ab`, `.*`
+  and an in-selection glyph), counts "3 of 11", turns its border and count
+  to the error tone on no results, and discloses Replace. The terminal uses
+  the same widget.
+- **Problems group by file**, worst first, with a severity glyph, the
+  message on up to two lines and `line:col`. **Outline is a tree** that
+  follows the caret.
+- **Welcome** lists its actions as links with their keys, the folder with
+  its path, branch and host, and recent files only when there are any.
+- **Sharp at 2x.** Glyph strokes are `max(1, round(scale))` device pixels
+  and hairlines stay one device pixel.
 ## [3.0.1] - 2026-12-09
 
 A day of fixes from the continuous soak on v3.0.0: stale and needless paint in

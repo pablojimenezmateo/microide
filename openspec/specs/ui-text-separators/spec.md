@@ -1,7 +1,10 @@
 # ui-text-separators Specification
 
 ## Purpose
-TBD - created by archiving change workspace-chrome-redesign. Update Purpose after archive.
+User-visible text joins its parts with three separators, each with one meaning:
+" · " between facts, "›" between the levels of a path, and "→" for a direction.
+This spec fixes those meanings, forbids reading a joined label back apart, and
+names the lint that fails a literal join.
 
 ## Requirements
 

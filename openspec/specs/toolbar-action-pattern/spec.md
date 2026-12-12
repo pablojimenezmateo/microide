@@ -1,7 +1,11 @@
 # toolbar-action-pattern Specification
 
 ## Purpose
-TBD - created by archiving change workspace-chrome-redesign. Update Purpose after archive.
+Every tab and panel header places its actions the same way. This spec fixes the
+pattern (one filled primary at most, glyph buttons, plain text actions and
+toggles), how a row that does not fit overflows by rank into a menu, that the
+layout, the hit test and the `ui` query read the same rects by command, and
+that a review's or a merge's actions are never painted over code.
 
 ## Requirements
 
