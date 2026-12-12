@@ -264,4 +264,12 @@ inline bool PathEqualsOrWithinNormalized(const std::filesystem::path& candidate,
   return PathEqualsOrWithin(NormalizedPathView(candidate, scratch), root);
 }
 
+inline std::string_view PathLeafView(std::string_view path) {
+  while (path.size() > 1 && path.back() == '/') {
+    path.remove_suffix(1);
+  }
+  const std::size_t slash = path.rfind('/');
+  return slash == std::string_view::npos || path.size() == 1 ? path : path.substr(slash + 1);
+}
+
 }

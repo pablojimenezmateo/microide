@@ -803,7 +803,15 @@ void TestTerminalSessionAShellIsTitledByItsFolderUntilAProgramNamesIt() {
 
   TerminalSessionTestAccess::AppendOutput(session, "\x1b]7;file:///\x07");
   Expect(session.Title() == "/", "the root folder reads as itself (" + session.Title() + ")");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]7;file:///work/a%20b//\x07");
+  Expect(session.Title() == "a b", "trailing slashes do not hide the folder's name (" + session.Title() + ")");
   session.Stop();
+
+  microide::terminal::TerminalSession relative;
+  Expect(relative.StartPlaceholderForTesting("build", ""), "a placeholder shell starts in a relative folder");
+  Expect(relative.Title() == "build", "a folder with no parent reads as itself (" + relative.Title() + ")");
+  relative.Stop();
 }
 
 void TestTerminalSessionShellIntegrationReportsAFailedCommand() {

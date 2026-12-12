@@ -13,6 +13,7 @@
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
 #include "util/Waker.h"
+#include "util/PathMatch.h"
 #include "util/StringUtil.h"
 
 #include <algorithm>
@@ -462,12 +463,8 @@ std::string TerminalSession::Title() const {
   if (!launch_command_.empty()) {
     return launch_command_;
   }
-  std::filesystem::path folder =
-      reported_working_directory_.empty() ? working_directory_ : reported_working_directory_;
-  if (!folder.has_filename() && folder.has_relative_path()) {
-    folder = folder.parent_path();
-  }
-  return folder.has_filename() ? folder.filename().string() : folder.string();
+  return std::string(util::PathLeafView(
+      (reported_working_directory_.empty() ? working_directory_ : reported_working_directory_).native()));
 }
 
 int TerminalSession::failed_exit_code() const {
