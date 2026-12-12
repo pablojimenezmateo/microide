@@ -2,6 +2,7 @@
 
 #include "workspace/PopupFrame.h"
 
+#include <string>
 #include <vector>
 
 namespace microide::tests {
@@ -11,6 +12,7 @@ using microide::workspace::CaretListPopupRect;
 using microide::workspace::kPopupAnchorGap;
 using microide::workspace::kPopupEdgeMargin;
 using microide::workspace::PlacePopup;
+using microide::workspace::PlacePopupClearOfAnchor;
 using microide::workspace::PopupMaxWidth;
 using microide::workspace::PopupSide;
 
@@ -62,6 +64,27 @@ void TestNoRoomEitherSideTakesTheRoomierOneAndStaysInside() {
          "and the popup stays inside the bounds");
 }
 
+void TestAPopupClearOfItsAnchorNeverCoversIt() {
+  const SDL_FRect tight{100.0f, 50.0f, 800.0f, 200.0f};
+  for (const float line_y : {60.0f, 120.0f, 220.0f}) {
+    const SDL_FRect anchor{300.0f, line_y, 2.0f, 18.0f};
+    for (const PopupSide preferred : {PopupSide::Above, PopupSide::Below}) {
+      const auto placed = PlacePopupClearOfAnchor(anchor, 300.0f, 400.0f, tight, preferred);
+      const SDL_FRect& r = placed.rect;
+      Expect(r.y + r.h <= anchor.y || r.y >= anchor.y + anchor.h,
+             "a popup taller than either side is cut to the side's room, never over the line at y=" +
+                 std::to_string(line_y));
+      Expect(r.y >= tight.y + kPopupEdgeMargin && r.y + r.h <= tight.y + tight.h - kPopupEdgeMargin,
+             "and stays inside the bounds");
+    }
+  }
+  const auto roomy = PlacePopupClearOfAnchor(SDL_FRect{300.0f, 400.0f, 2.0f, 18.0f}, 300.0f, 120.0f, kBounds,
+                                             PopupSide::Above);
+  Expect(roomy.side == PopupSide::Above && roomy.rect.h == 120.0f &&
+             roomy.rect.y + roomy.rect.h == 400.0f - kPopupAnchorGap,
+         "with room, it is the plain placement");
+}
+
 void TestAPopupIsAtMostSixtyColumnsWide() {
   Expect(PopupMaxWidth(8.0f, kBounds) == 480.0f, "sixty 8 px columns are 480 px");
   Expect(PopupMaxWidth(20.0f, kBounds) == kBounds.w - 2.0f * kPopupEdgeMargin, "and never wider than the bounds");
@@ -74,6 +97,7 @@ void TestAPopupIsAtMostSixtyColumnsWide() {
 
 void RegisterPopupFrameTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PopupFrame/APopupHangsBelowItsTarget", TestAPopupHangsBelowItsTarget);
+  AddTest(tests, "PopupFrame/APopupClearOfItsAnchorNeverCoversIt", TestAPopupClearOfItsAnchorNeverCoversIt);
   AddTest(tests, "PopupFrame/APopupFlipsAboveAtTheBottomEdge", TestAPopupFlipsAboveAtTheBottomEdge);
   AddTest(tests, "PopupFrame/APopupPreferringAboveFlipsBelowAtTheTopEdge",
           TestAPopupPreferringAboveFlipsBelowAtTheTopEdge);

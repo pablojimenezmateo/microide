@@ -38,6 +38,8 @@ def flow_signature_help(app: q.App) -> None:
     step(app, "type the first argument", 0.3)
     detail = popup()["signatureHelpDetail"] or ""
     app.expect("priority" in detail, f"the second parameter is the active one ({detail!r})")
+    active = popup()["signatureHelpActive"] or ""
+    app.expect("priority" in active, f"and it is the one drawn bold in the signature ({active!r})")
     app.type(" 1, 2)")
     app.wait_until(lambda: not popup()["signatureHelp"], 8.0, "parameter hints to close on `)`")
     step(app, "close the call", 0.3)

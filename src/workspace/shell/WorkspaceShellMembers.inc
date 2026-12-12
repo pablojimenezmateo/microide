@@ -257,15 +257,6 @@
     SDL_FRect copy_sha_rect{};
   };
 
-  struct SignatureHelpPopup {
-    std::string signature;
-    std::string documentation;
-    std::filesystem::path path;
-    std::size_t cursor_line = 0;
-    std::size_t cursor_column = 0;
-  };
-  void LayOutSignatureHelpCard(const SignatureHelpPopup& popup, const SDL_FRect& rect, CardPaint& card) const;
-
   struct PendingHoverEval {
     int frame_id = 0;
     std::string expression;
@@ -786,7 +777,7 @@
                                std::size_t max_content_lines) const;
   void LayOutEditorHoverCard(const EditorHoverPopupLayout& popup, CardPaint& card) const;
   void UpdateEditorHover(float x, float y);
-  void ShowSignatureHelpPopup(std::string signature, std::string documentation);
+  void ShowSignatureHelpPopup(SignatureHelpView view);
   void MaybeExpireSignatureHelp();
   std::optional<EditorBlamePopupLayout> ActiveEditorBlamePopupLayout() const;
   bool PointerOver(const SDL_FRect& rect) const;

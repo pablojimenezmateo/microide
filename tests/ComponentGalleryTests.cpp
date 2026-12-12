@@ -20,6 +20,8 @@
 #include "workspace/render/EmptyStateRowPaint.h"
 #include "workspace/render/HoverCardPaint.h"
 #include "workspace/render/MarkdownHoverCard.h"
+#include "workspace/render/SignatureHelpCard.h"
+#include "workspace/assist/SignatureHelpView.h"
 #include "workspace/lsp/HoverPresentation.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/render/PromptDialogPaint.h"
@@ -573,6 +575,44 @@ GallerySection HoverCardSection() {
       }};
 }
 
+GalleryCell SignatureHelpCell(std::string name, workspace::SignatureHelpView view) {
+  return GalleryCell{
+      .name = std::move(name),
+      .width = 460.0f,
+      .height = 100.0f,
+      .paint = [view = std::move(view)](const GalleryContext& context, const SDL_FRect& cell) {
+        const workspace::HoverCardFonts fonts{.ui = context.text, .code = context.text};
+        const SDL_FPoint size = workspace::MeasureSignatureHelpCard(view, fonts, cell.w);
+        const SDL_FRect card{cell.x, cell.y, std::min(cell.w, std::ceil(size.x)), std::min(cell.h, std::ceil(size.y))};
+        workspace::CardPaint paint;
+        workspace::LayOutSignatureHelpCard(view, fonts, context.theme, card, paint);
+        workspace::PaintCard(context.renderer, paint, card, context.theme, context.text, context.text);
+      }};
+}
+
+workspace::SignatureHelpView SignatureView(std::string label, std::string_view active, std::string position,
+                                           std::string documentation) {
+  workspace::SignatureHelpView view{.label = std::move(label), .position = std::move(position),
+                                    .documentation = std::move(documentation)};
+  view.active_begin = view.label.find(active);
+  view.active_end = view.active_begin + active.size();
+  return view;
+}
+
+GallerySection SignatureHelpSection() {
+  return GallerySection{
+      .title = "Editor popup: signature help, the active parameter bold and underlined",
+      .cells = {
+          SignatureHelpCell("one signature", SignatureView("void add(std::string name, int priority, int cost)",
+                                                           "int priority", "", "int priority \u2014 runs first when high")),
+          SignatureHelpCell("the second of two, a long doc clamped to two lines",
+                            SignatureView("int printf(const char *format, ...)", "const char *format", "2 of 2",
+                                          "Writes the formatted text to standard output. Returns the number of "
+                                          "characters written, or a negative value on an error. See also fprintf "
+                                          "and snprintf.")),
+      }};
+}
+
 GalleryCell PromptCell(std::string name, bool dirty, workspace::PreparedFrameState::PromptDialogPaint prompt) {
   return GalleryCell{.name = std::move(name),
                      .width = 480.0f,
@@ -647,6 +687,7 @@ std::vector<GallerySection> GallerySections(const Theme& theme) {
   sections.push_back(EmptyStateSection());
   sections.push_back(BannerSection());
   sections.push_back(HoverCardSection());
+  sections.push_back(SignatureHelpSection());
   sections.push_back(PromptSection());
   return sections;
 }

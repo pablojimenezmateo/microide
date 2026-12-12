@@ -1268,11 +1268,14 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
                                                  ? editor_blame_overlay_service_.VisibleLine(hover->blame_line_index)
                                                  : nullptr);
   }
-  popups["signatureHelp"] = active_signature_help_.has_value() ? util::JsonValue(active_signature_help_->signature)
-                                                               : util::JsonValue(nullptr);
-  popups["signatureHelpDetail"] = active_signature_help_.has_value()
-                                      ? util::JsonValue(active_signature_help_->documentation)
-                                      : util::JsonValue(nullptr);
+  const SignatureHelpView* signature = active_signature_help_.has_value() ? &active_signature_help_->view : nullptr;
+  popups["signatureHelp"] = signature != nullptr ? util::JsonValue(signature->label) : util::JsonValue(nullptr);
+  popups["signatureHelpDetail"] =
+      signature != nullptr ? util::JsonValue(signature->documentation) : util::JsonValue(nullptr);
+  popups["signatureHelpActive"] =
+      signature != nullptr ? util::JsonValue(std::string(signature->active_parameter())) : util::JsonValue(nullptr);
+  popups["signatureHelpPosition"] =
+      signature != nullptr ? util::JsonValue(signature->position) : util::JsonValue(nullptr);
   root["popups"] = util::JsonValue(std::move(popups));
 
   root["actions"] = ActionReceiptJson(MakeActionContext().LastActionReceipt());

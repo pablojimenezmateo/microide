@@ -1,5 +1,6 @@
 #include "workspace/render/HoverCardPaint.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/assist/AssistHost.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include "workspace/render/HoverCardLimits.h"
@@ -695,21 +696,23 @@ std::optional<WorkspaceShell::EditorBlamePopupLayout> WorkspaceShell::ActiveEdit
   };
 }
 
-void WorkspaceShell::ShowSignatureHelpPopup(std::string signature, std::string documentation) {
+void WorkspaceShell::ShowSignatureHelpPopup(SignatureHelpView view) {
   const editor::TextViewport* viewport = ActiveEditableViewport();
-  if (viewport == nullptr || viewport->path().empty() || signature.empty()) {
+  if (viewport == nullptr || viewport->path().empty() || view.empty()) {
     if (active_signature_help_.has_value()) {
       active_signature_help_.reset();
       RequestPreparedFrame();
     }
     return;
   }
+  const std::size_t line = viewport->cursor_line();
+  const std::size_t column = viewport->cursor_column();
   active_signature_help_ = SignatureHelpPopup{
-      .signature = std::move(signature),
-      .documentation = std::move(documentation),
+      .view = std::move(view),
       .path = viewport->path(),
-      .cursor_line = viewport->cursor_line(),
-      .cursor_column = viewport->cursor_column(),
+      .cursor_line = line,
+      .cursor_column = column,
+      .open_paren = editor::TextPosition{line, OpenParenColumn(assist::LineViewAt(*viewport, line), column)},
   };
   RequestPreparedFrame();
 }
@@ -729,23 +732,5 @@ void WorkspaceShell::MaybeExpireSignatureHelp() {
   }
 }
 
-void WorkspaceShell::LayOutSignatureHelpCard(const SignatureHelpPopup& popup, const SDL_FRect& rect,
-                                             CardPaint& card) const {
-  card.Open(rect, CardStyle::Overlay);
-  const float text_x = rect.x + kEditorHoverPopupPadding;
-  const float text_width = std::max(0.0f, rect.w - kEditorHoverPopupPadding * 2.0f);
-  float text_y = rect.y + kEditorHoverPopupPadding;
-  const auto signature_lines =
-      WrapEditorHoverPopupText(popup.signature, text_width, kEditorHoverPopupMaxPluginTitleLines);
-  const auto doc_lines = popup.documentation.empty()
-                             ? std::vector<std::string>{}
-                             : WrapEditorHoverPopupText(popup.documentation, text_width,
-                                                        kEditorHoverPopupMaxPluginContentLines);
-  card.Lines(text_renderer_, text_x, &text_y, theme_.text_primary, signature_lines, kEditorHoverPopupLineGap);
-  if (!signature_lines.empty() && !doc_lines.empty()) {
-    text_y += kEditorHoverPopupSectionGap;
-  }
-  card.Lines(text_renderer_, text_x, &text_y, theme_.text_secondary, doc_lines, kEditorHoverPopupLineGap);
-}
 
 }

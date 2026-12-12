@@ -17,6 +17,7 @@ class TextRenderer;
 
 namespace microide::editor {
 class TextViewport;
+struct TextPosition;
 }
 
 namespace microide::workspace {
@@ -55,5 +56,7 @@ inline TextInputVisual CaretTextInputVisual(const TextGridInteractionLayout& gri
 TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const editor::TextViewport& viewport,
                                   const SDL_FRect& pane, bool line_numbers, SDL_Color foreground,
                                   SDL_Color background);
+SDL_FRect CaretRectAt(SDL_FRect caret, const editor::TextViewport& viewport, const editor::TextPosition& at,
+                      float char_width);
 
 }

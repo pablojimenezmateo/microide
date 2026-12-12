@@ -13,8 +13,6 @@ namespace microide::workspace {
 
 namespace {
 
-using LoweredSignature = std::pair<std::string, std::string>;
-
 std::string ComposeSignatureDocumentation(std::string_view parameter_label,
                                           std::string_view parameter_documentation,
                                           std::string_view signature_documentation) {
@@ -39,34 +37,56 @@ std::size_t ActiveIndex(int index, std::size_t count) {
                                                                 : 0;
 }
 
-template <typename Signature>
-LoweredSignature LowerSignature(const Signature& signature, int active_parameter) {
-  if (active_parameter >= 0 &&
-      static_cast<std::size_t>(active_parameter) < signature.parameters.size()) {
+template <typename Parameters>
+void LocateActiveParameter(SignatureHelpView& view, const Parameters& parameters, std::size_t active) {
+  const std::size_t paren = view.label.find('(');
+  std::size_t from = paren == std::string::npos ? 0 : paren + 1;
+  for (std::size_t i = 0; i <= active; ++i) {
+    const std::string& name = parameters[i].label;
+    const std::size_t at = name.empty() ? std::string::npos : view.label.find(name, from);
+    if (at == std::string::npos) {
+      return;
+    }
+    from = at + name.size();
+    if (i == active) {
+      view.active_begin = at;
+      view.active_end = from;
+    }
+  }
+}
+
+template <typename Signatures>
+std::optional<SignatureHelpView> LowerSignature(const Signatures& signatures, int active_signature,
+                                                int fallback_active_parameter) {
+  if (signatures.empty()) {
+    return std::nullopt;
+  }
+  const std::size_t index = ActiveIndex(active_signature, signatures.size());
+  const auto& signature = signatures[index];
+  SignatureHelpView view;
+  view.label = signature.label;
+  if (signatures.size() > 1) {
+    view.position = std::to_string(index + 1) + " of " + std::to_string(signatures.size());
+  }
+  const int active_parameter =
+      signature.active_parameter >= 0 ? signature.active_parameter : fallback_active_parameter;
+  if (active_parameter >= 0 && static_cast<std::size_t>(active_parameter) < signature.parameters.size()) {
     const auto& parameter = signature.parameters[static_cast<std::size_t>(active_parameter)];
-    return {signature.label, ComposeSignatureDocumentation(parameter.label, parameter.documentation,
-                                                           signature.documentation)};
+    LocateActiveParameter(view, signature.parameters, static_cast<std::size_t>(active_parameter));
+    view.documentation =
+        ComposeSignatureDocumentation(parameter.label, parameter.documentation, signature.documentation);
+  } else {
+    view.documentation = ComposeSignatureDocumentation({}, {}, signature.documentation);
   }
-  return {signature.label, ComposeSignatureDocumentation({}, {}, signature.documentation)};
+  return view;
 }
 
-std::optional<LoweredSignature> LowerPluginSignature(
-    const plugin::PluginHost::SignatureHelpResult& result) {
-  if (result.signatures.empty()) {
-    return std::nullopt;
-  }
-  const auto& signature =
-      result.signatures[ActiveIndex(result.active_signature, result.signatures.size())];
-  return LowerSignature(signature, signature.active_parameter);
+std::optional<SignatureHelpView> LowerPluginSignature(const plugin::PluginHost::SignatureHelpResult& result) {
+  return LowerSignature(result.signatures, result.active_signature, -1);
 }
 
-std::optional<LoweredSignature> LowerLspSignature(const LspClient::SignatureHelp& help) {
-  if (help.signatures.empty()) {
-    return std::nullopt;
-  }
-  const auto& signature = help.signatures[ActiveIndex(help.active_signature, help.signatures.size())];
-  return LowerSignature(signature, signature.active_parameter >= 0 ? signature.active_parameter
-                                                                   : help.active_parameter);
+std::optional<SignatureHelpView> LowerLspSignature(const LspClient::SignatureHelp& help) {
+  return LowerSignature(help.signatures, help.active_signature, help.active_parameter);
 }
 
 }
@@ -110,7 +130,7 @@ void SignatureHelpAssist::AfterTyping(std::string_view typed) {
     return;
   }
   if (showing && typed.front() == ')' && ops.lsp_client_for_viewport(*viewport, nullptr) == nullptr) {
-    port_.show_signature_help({}, {});
+    port_.show_signature_help({});
     return;
   }
   if (showing && port_.anchor_signature_help_at_caret) {
@@ -145,8 +165,7 @@ void SignatureHelpAssist::Request(editor::TextViewport& viewport, bool close_whe
           if (help.has_value()) {
             if (auto lowered = LowerLspSignature(*help)) {
               merge->lsp_has = true;
-              merge->lsp_signature = std::move(lowered->first);
-              merge->lsp_documentation = std::move(lowered->second);
+              merge->lsp = std::move(*lowered);
             }
           }
           Resolve(merge, request_path);
@@ -163,8 +182,7 @@ void SignatureHelpAssist::Request(editor::TextViewport& viewport, bool close_whe
         if (resolved) {
           if (auto lowered = LowerPluginSignature(result)) {
             merge->plugin_has = true;
-            merge->plugin_signature = std::move(lowered->first);
-            merge->plugin_documentation = std::move(lowered->second);
+            merge->plugin = std::move(*lowered);
           }
         }
         Resolve(merge, request_path);
@@ -195,14 +213,14 @@ void SignatureHelpAssist::Resolve(const std::shared_ptr<Merge>& merge,
       return;
     case assist_merge::NavChoice::None:
       if (merge->close_when_empty) {
-        show({}, {});
+        show({});
       }
       return;
     case assist_merge::NavChoice::UsePlugin:
-      show(merge->plugin_signature, merge->plugin_documentation);
+      show(std::move(merge->plugin));
       return;
     case assist_merge::NavChoice::UseLsp:
-      show(merge->lsp_signature, merge->lsp_documentation);
+      show(std::move(merge->lsp));
       return;
   }
 }

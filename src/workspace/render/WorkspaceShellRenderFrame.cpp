@@ -1,5 +1,8 @@
 #include "render/SurfacePrimitives.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/PopupFrame.h"
+#include "workspace/render/SignatureHelpCard.h"
+#include "workspace/render/TextInputVisual.h"
 #include "workspace/services/LiveDockService.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/services/SidebarService.h"
@@ -2845,12 +2848,17 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
     CardPaint& signature_card = frame_state_.signature_card;
     signature_card.Clear();
     if (active_signature_help_.has_value() && !MenuSurfaceCapturingMouse()) {
-      if (const std::optional<SDL_FRect> caret = ActiveEditorCaretRect(layout); caret.has_value()) {
-        signature_rect = ComputeTwoBlockHoverCardRect(
-            active_signature_help_->signature, active_signature_help_->documentation,
-            kEditorHoverPopupMaxPluginTitleLines, kEditorHoverPopupMaxPluginContentLines, *caret,
-            layout.editor_surface, PopupSide::Above);
-        LayOutSignatureHelpCard(*active_signature_help_, *signature_rect, signature_card);
+      const editor::TextViewport* viewport = ActiveEditableViewport();
+      if (const std::optional<SDL_FRect> caret = ActiveEditorCaretRect(layout); caret.has_value() && viewport != nullptr) {
+        const HoverCardFonts fonts{.ui = text_renderer_, .code = editor_text_renderer_};
+        const SDL_FRect anchor =
+            CaretRectAt(*caret, *viewport, active_signature_help_->open_paren, editor_text_renderer_.CharWidth());
+        const SDL_FPoint size = MeasureSignatureHelpCard(
+            active_signature_help_->view, fonts, PopupMaxWidth(editor_text_renderer_.CharWidth(), layout.editor_surface));
+        signature_rect = PlacePopupClearOfAnchor(anchor, std::ceil(size.x), std::ceil(size.y), layout.editor_surface,
+                                                 PopupSide::Above)
+                             .rect;
+        LayOutSignatureHelpCard(active_signature_help_->view, fonts, theme_, *signature_rect, signature_card);
       }
     }
     frame_state_.signature_card_extent = signature_rect.value_or(SDL_FRect{});

@@ -1704,9 +1704,9 @@ return ide.plugin({
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "signature-help"),
          "signature-help command should resolve the plugin provider");
   const auto popup = WorkspaceShellTestAccess::SignatureHelpPopup(shell);
-  Expect(popup.has_value() && popup->signature == "greet(name: string)",
+  Expect(popup.has_value() && popup->view.label == "greet(name: string)",
          "signature popup should carry the active signature label");
-  Expect(popup.has_value() && popup->documentation.find("Greets the given name.") !=
+  Expect(popup.has_value() && popup->view.documentation.find("Greets the given name.") !=
                                   std::string::npos,
          "signature popup documentation block should include the signature docs");
 
@@ -3406,8 +3406,82 @@ return ide.plugin({
 
   const auto popup = WorkspaceShellTestAccess::SignatureHelpPopup(shell);
   Expect(popup.has_value(), "a signature-help popup should be shown");
-  Expect(popup->signature == "lsp_sig(x)",
+  Expect(popup->view.label == "lsp_sig(x)",
          "the language server's signature must win over the plugin's for a served language");
+}
+
+void TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine() {
+  std::string content;
+  for (int i = 0; i < 200; ++i) {
+    content += "  f(1, \n";
+  }
+  WithMarkdownCompletionServer(
+      content, 0, 7,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [&](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        client->SetTestSignatureHelpHandler(
+            [](std::string, workspace::LspClient::Position, workspace::LspClient::SignatureHelpCallback cb) {
+              workspace::LspClient::SignatureHelp help;
+              for (const char* label : {"f(int a)", "f(int a, int b)"}) {
+                workspace::LspClient::SignatureInformation info;
+                info.label = label;
+                info.documentation = "One.\nTwo.\nThree.\nFour.\nFive.";
+                info.parameters.push_back({.label = "int a", .documentation = {}});
+                info.parameters.push_back({.label = "int b", .documentation = {}});
+                help.signatures.push_back(std::move(info));
+              }
+              help.active_signature = 1;
+              help.active_parameter = 1;
+              cb(std::move(help));
+            });
+        constexpr int kWidth = 1280;
+        constexpr int kHeight = 400;
+        EnsureDummySdlVideoInitialized();
+        WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+        SoftwareCanvas canvas(kWidth, kHeight);
+        shell.Render(canvas.renderer(), kWidth, kHeight);
+        const std::size_t last_visible = WorkspaceShellTestAccess::ActiveEditorMetrics(shell).visible_rows - 1;
+        for (const std::size_t line : {std::size_t{0}, last_visible / 2, last_visible}) {
+          editor.MoveCursorTo(line, 7);
+          Expect(WorkspaceShellTestAccess::ShowSignatureHelp(shell), "signature help should dispatch");
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+          shell.Render(canvas.renderer(), kWidth, kHeight);
+          const std::string where = "caret on line " + std::to_string(line);
+          const workspace::CardPaint& card = WorkspaceShellTestAccess::SignatureCard(shell);
+          const std::optional<SDL_FRect> caret = WorkspaceShellTestAccess::EditorCaretRect(shell);
+          Expect(card.shown && caret.has_value(), where + ": the hints are up");
+          if (!card.shown || !caret.has_value()) {
+            continue;
+          }
+          Expect(card.rect.y + card.rect.h <= caret->y || card.rect.y >= caret->y + caret->h,
+                 where + ": the card never covers the caret line");
+          const float paren_x = caret->x - 4.0f * WorkspaceShellTestAccess::TextCharWidth(shell);
+          Expect(std::fabs(card.rect.x - std::floor(paren_x)) <= 1.0f,
+                 where + ": the card's left edge is at the opening parenthesis");
+          bool bold_b = false;
+          bool underline = false;
+          bool position = false;
+          std::size_t prose = 0;
+          for (const workspace::CardTextPaint& text : card.texts) {
+            bold_b = bold_b || (text.font == workspace::CardFont::CodeBold && text.text == "int b");
+            position = position || text.text == "2 of 2";
+            prose += text.font == workspace::CardFont::Ui && text.text != "2 of 2" ? 1 : 0;
+          }
+          for (const workspace::CardFillPaint& fill : card.fills) {
+            underline = underline || fill.hairline;
+          }
+          Expect(bold_b && underline, where + ": the active parameter is bold and underlined");
+          Expect(position, where + ": two signatures read 2 of 2");
+          Expect(prose <= 2, where + ": the doc is clamped to two lines, got " + std::to_string(prose));
+        }
+      });
 }
 
 void TestWorkspaceShellSignatureHelpFollowsTheCallBeingTyped() {
@@ -3452,17 +3526,18 @@ void TestWorkspaceShellSignatureHelpFollowsTheCallBeingTyped() {
                "a word character asks for no signature");
         type("(");
         auto popup = WorkspaceShellTestAccess::SignatureHelpPopup(shell);
-        Expect(requests == 1 && popup.has_value() && popup->signature == "f(a, b)" &&
-                   popup->documentation == "a",
+        Expect(requests == 1 && popup.has_value() && popup->view.label == "f(a, b)" &&
+                   popup->view.documentation == "a" && popup->view.active_parameter() == "a",
                "the trigger character opens the hints on the first parameter");
         type("1");
         popup = WorkspaceShellTestAccess::SignatureHelpPopup(shell);
-        Expect(requests == 2 && popup.has_value() && popup->documentation == "a",
+        Expect(requests == 2 && popup.has_value() && popup->view.documentation == "a",
                "typing an argument keeps the hints up and re-asks");
         type(",");
         popup = WorkspaceShellTestAccess::SignatureHelpPopup(shell);
-        Expect(popup.has_value() && popup->documentation == "b",
-               "a comma moves the active parameter to the second");
+        Expect(popup.has_value() && popup->view.documentation == "b" && popup->view.active_parameter() == "b" &&
+                   popup->view.active_begin == 5,
+               "a comma moves the active parameter to the second, found after the first");
         type(")");
         Expect(!WorkspaceShellTestAccess::SignatureHelpPopup(shell).has_value(),
                "the server's empty answer after `)` closes the hints");
@@ -3709,7 +3784,7 @@ return ide.plugin({
   type("g");
   type("(");
   const auto popup = WorkspaceShellTestAccess::SignatureHelpPopup(shell);
-  Expect(popup.has_value() && popup->signature == "plugin_sig(a)",
+  Expect(popup.has_value() && popup->view.label == "plugin_sig(a)",
          "the provider's default trigger `(` opens its hints");
   type("x");
   Expect(WorkspaceShellTestAccess::SignatureHelpPopup(shell).has_value(),
@@ -7753,6 +7828,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCompletionDownEnterAcceptsTheSecondRow);
   AddTest(tests, "WorkspaceShell/AnOpenCompletionListAddsNoFrameAllocation",
           TestWorkspaceShellAnOpenCompletionListAddsNoFrameAllocation);
+  AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",
+          TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine);
   AddTest(tests, "WorkspaceShell/CompletionAnchorsAtTheWordStart", TestWorkspaceShellCompletionAnchorsAtTheWordStart);
   AddTest(tests, "WorkspaceShell/CompletionClickAcceptsTheClickedRow",
           TestWorkspaceShellCompletionClickAcceptsTheClickedRow);

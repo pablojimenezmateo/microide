@@ -35,6 +35,24 @@ PopupPlacement PlacePopup(const SDL_FRect& anchor, float width, float height, co
   };
 }
 
+PopupPlacement PlacePopupClearOfAnchor(const SDL_FRect& anchor, float width, float height, const SDL_FRect& bounds,
+                                      PopupSide preferred) {
+  PopupPlacement placed = PlacePopup(anchor, width, height, bounds, preferred);
+  SDL_FRect& rect = placed.rect;
+  if (placed.side == PopupSide::Below) {
+    const float top = std::ceil(anchor.y + anchor.h + kPopupAnchorGap);
+    const float bottom = std::min(rect.y + rect.h, bounds.y + bounds.h - kPopupEdgeMargin);
+    rect.y = std::max(rect.y, top);
+    rect.h = std::max(0.0f, std::floor(bottom - rect.y));
+  } else {
+    const float bottom = std::floor(anchor.y - kPopupAnchorGap);
+    const float top = std::max(rect.y, bounds.y + kPopupEdgeMargin);
+    rect.y = std::ceil(top);
+    rect.h = std::max(0.0f, std::floor(std::min(rect.y + rect.h, bottom) - rect.y));
+  }
+  return placed;
+}
+
 SDL_FRect CaretListPopupRect(const SDL_FRect& caret, std::size_t row_count, float list_top, float footer_height,
                              float column_width, const SDL_FRect& bounds) {
   const float rows = static_cast<float>(std::clamp<std::size_t>(row_count, 1, kPopupMaxListRows));

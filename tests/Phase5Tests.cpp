@@ -633,14 +633,14 @@ void TestPhase5SignatureHelpDropsSupersededResponse() {
   captured[0](make_help("OLD_SIG"));
   {
     const auto popup = WorkspaceShellTestAccess::SignatureHelpPopup(shell);
-    Expect(!popup.has_value() || popup->signature != "OLD_SIG",
+    Expect(!popup.has_value() || popup->view.label != "OLD_SIG",
            "a superseded signature-help response must not open its popup");
   }
 
   captured[1](make_help("NEW_SIG"));
   {
     const auto popup = WorkspaceShellTestAccess::SignatureHelpPopup(shell);
-    Expect(popup.has_value() && popup->signature == "NEW_SIG",
+    Expect(popup.has_value() && popup->view.label == "NEW_SIG",
            "the current signature-help response opens its popup");
   }
 }

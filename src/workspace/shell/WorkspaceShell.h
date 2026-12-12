@@ -40,6 +40,7 @@
 #include "terminal/TerminalSession.h"
 #include "workspace/CompareInput.h"
 #include "workspace/EditorHoverTypes.h"
+#include "workspace/assist/SignatureHelpView.h"
 #include "workspace/EditorPreferenceSettings.h"
 #include "workspace/HoverTooltip.h"
 #include "workspace/TabHeader.h"

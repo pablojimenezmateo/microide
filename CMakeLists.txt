@@ -796,6 +796,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/PopupFrame.cpp
   src/workspace/render/TextInputVisual.cpp
   src/workspace/render/MarkdownHoverCard.cpp
+  src/workspace/render/SignatureHelpCard.cpp
   src/workspace/render/OverviewRuler.cpp
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp
   src/workspace/WorkspaceOutputChannels.cpp

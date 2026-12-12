@@ -597,11 +597,15 @@
   static bool ShowSignatureHelp(WorkspaceShell& shell) {
     return shell.assist_service_.signature_help().Show(nullptr);
   }
-  static std::optional<WorkspaceShell::SignatureHelpPopup> SignatureHelpPopup(
+  static std::optional<workspace::SignatureHelpPopup> SignatureHelpPopup(
       const WorkspaceShell& shell) {
     return shell.active_signature_help_;
   }
   static void ExpireSignatureHelp(WorkspaceShell& shell) { shell.MaybeExpireSignatureHelp(); }
+  static const CardPaint& SignatureCard(const WorkspaceShell& shell) { return shell.frame_state_.signature_card; }
+  static std::optional<SDL_FRect> EditorCaretRect(WorkspaceShell& shell) {
+    return shell.ActiveEditorCaretRect(CurrentLayout(shell));
+  }
   static bool ApplySelectedCompletion(WorkspaceShell& shell) {
     return shell.assist_service_.completion().ApplySelectedCompletion();
   }

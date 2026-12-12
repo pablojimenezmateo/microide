@@ -1000,9 +1000,7 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
           .signature_help =
               {
                   .show_signature_help =
-                      [shell](std::string signature, std::string documentation) {
-                        shell->ShowSignatureHelpPopup(std::move(signature), std::move(documentation));
-                      },
+                      [shell](SignatureHelpView view) { shell->ShowSignatureHelpPopup(std::move(view)); },
                   .signature_help_showing = [shell]() { return shell->active_signature_help_.has_value(); },
                   .anchor_signature_help_at_caret =
                       [shell]() {

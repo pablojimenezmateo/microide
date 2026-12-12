@@ -17,7 +17,7 @@
 
 namespace microide::workspace {
 
-enum class CardFont : std::uint8_t { Ui, Code };
+enum class CardFont : std::uint8_t { Ui, Code, CodeBold };
 
 struct CardTextPaint {
   float x = 0.0f;
@@ -75,8 +75,8 @@ struct CardPaint {
   void Text(float x, float y, SDL_Color color, std::string_view text) {
     texts.push_back(CardTextPaint{.x = x, .y = y, .color = color, .text = std::string(text), .on_card = true});
   }
-  void CodeText(float x, float y, SDL_Color color, std::string_view text) {
-    texts.push_back(CardTextPaint{.x = x, .y = y, .color = color, .text = std::string(text), .font = CardFont::Code});
+  void CodeText(float x, float y, SDL_Color color, std::string_view text, CardFont font = CardFont::Code) {
+    texts.push_back(CardTextPaint{.x = x, .y = y, .color = color, .text = std::string(text), .font = font});
   }
   void TextOver(float x, float y, SDL_Color color, std::string_view text) {
     texts.push_back(CardTextPaint{.x = x, .y = y, .color = color, .text = std::string(text), .on_card = false});

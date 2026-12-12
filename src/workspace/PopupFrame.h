@@ -25,6 +25,8 @@ struct PopupPlacement {
 float PopupMaxWidth(float column_width, const SDL_FRect& bounds);
 PopupPlacement PlacePopup(const SDL_FRect& anchor, float width, float height, const SDL_FRect& bounds,
                           PopupSide preferred = PopupSide::Below);
+PopupPlacement PlacePopupClearOfAnchor(const SDL_FRect& anchor, float width, float height, const SDL_FRect& bounds,
+                                      PopupSide preferred);
 SDL_FRect CaretListPopupRect(const SDL_FRect& caret, std::size_t row_count, float list_top, float footer_height,
                              float column_width, const SDL_FRect& bounds);
 

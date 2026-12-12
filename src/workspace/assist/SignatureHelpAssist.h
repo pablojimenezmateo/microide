@@ -11,13 +11,14 @@
 
 #include "workspace/assist/AssistHost.h"
 #include "workspace/assist/AssistProviderMerge.h"
+#include "workspace/assist/SignatureHelpView.h"
 
 namespace microide::workspace {
 
 class SignatureHelpAssist {
  public:
   struct Port {
-    std::function<void(std::string, std::string)> show_signature_help;
+    std::function<void(SignatureHelpView)> show_signature_help;
     std::function<bool()> signature_help_showing;
     std::function<void()> anchor_signature_help_at_caret;
   };
@@ -32,11 +33,9 @@ class SignatureHelpAssist {
   struct Merge {
     assist_merge::TwoSourceState sources;
     bool lsp_has = false;
-    std::string lsp_signature;
-    std::string lsp_documentation;
+    SignatureHelpView lsp;
     bool plugin_has = false;
-    std::string plugin_signature;
-    std::string plugin_documentation;
+    SignatureHelpView plugin;
     bool acted = false;
     bool close_when_empty = false;
     std::uint64_t generation = 0;
