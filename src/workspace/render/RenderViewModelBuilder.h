@@ -451,8 +451,24 @@ void ForEachStatusBarSegmentRect(const StatusBarViewModel& vm,
 
 struct SettingsCategoryViewModel {
   std::string_view label;
+  std::string count_text;
   SDL_FRect rect{};
   bool selected = false;
+};
+
+inline constexpr std::string_view kSettingsModifiedOnlyLabel = "Modified only";
+
+struct SettingsViewPlacement {
+  bool visible = false;
+  bool in_tab = false;
+  SDL_FRect rect{};
+};
+
+struct SettingsScopeSegmentViewModel {
+  SettingScope scope = SettingScope::User;
+  std::string_view label;
+  SDL_FRect rect{};
+  bool chosen = false;
 };
 
 struct SettingsControlViewModel {
@@ -474,22 +490,16 @@ struct SettingsRowViewModel {
   std::string_view id;
   std::string_view label;
   std::string_view description;
-  std::vector<std::string_view> description_lines;
-  float scope_label_x = -1.0f;
   float label_right = 0.0f;
-  std::string_view scope_label;
   std::string_view group_subheader;
   SettingsControlViewModel control;
   SDL_FRect row_rect{};
+  SDL_FRect dot_rect{};
   SDL_FRect reset_rect{};
-  SDL_FRect scope_rect{};
-  std::string_view scope_text;
-  std::string_view scope_help;
-  bool scope_is_project = false;
   int row_in_category = 0;
   float advance_height = 0.0f;
   bool selected = false;
-  bool resettable = false;
+  bool modified = false;
 };
 
 struct SettingsPickerItemViewModel {
@@ -526,6 +536,9 @@ struct SettingsOverlayViewModel {
   int category_visible_rows = 0;
   std::optional<ScrollbarGeometry> category_scrollbar;
   SettingsPane focused_pane = SettingsPane::Filter;
+  std::array<SettingsScopeSegmentViewModel, 2> scope_segments{};
+  SDL_FRect modified_only_rect{};
+  bool modified_only = false;
   std::string_view title;
   std::string_view query;
   std::string_view query_display() const {
@@ -630,6 +643,7 @@ class RenderViewModelBuilder {
                                             const SDL_FRect& status_bar,
                                             const render::TextRenderer& text_renderer) const;
   const editor::WelcomeViewModel& BuildWelcomeView(const class RecentsService& recents) const;
+  SettingsViewPlacement PlaceSettingsView(const WorkspaceLayout& layout, const SettingsViewService& service) const;
   SettingsOverlayViewModel BuildSettingsOverlay(
       const WorkspaceLayout& layout,
       const class SettingsViewService& service,

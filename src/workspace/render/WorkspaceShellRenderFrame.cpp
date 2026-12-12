@@ -2676,16 +2676,22 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
   SDL_Renderer* const renderer = pass.renderer;
   WorkspaceLayout& layout = pass.layout;
   const DragTarget drag = context_.interaction_state.drag_target;
-  SettingsOverlayViewModel vm =
-      RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
-  const SDL_FRect backdrop = vm.in_tab ? SDL_FRect{} : layout.overlay_anchor;
+  const RenderViewModelBuilder builder(context_);
+  const SettingsViewPlacement placement = builder.PlaceSettingsView(layout, settings_view_service_);
+  PreparedFrameState::SettingsCardPaint& card = frame_state_.settings_card;
+  const std::uint64_t vm_key =
+      SettingsViewModelKey(settings_view_service_, placement, text_renderer_.MetricsGeneration());
+  if (!card.vm_built || card.vm_key != vm_key) {
+    card.vm = builder.BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
+    card.vm_key = vm_key;
+    card.vm_built = true;
+  }
   PrepareSettingsCardFrame(
       frame_state_, SettingsCardInputs{
                         .renderer = renderer,
                         .theme = &theme_,
                         .text_renderer = &text_renderer_,
-                        .vm = std::move(vm),
-                        .backdrop = backdrop,
+                        .backdrop = placement.in_tab ? SDL_FRect{} : layout.overlay_anchor,
                         .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
                         .scrollbar_dragged = drag == DragTarget::SettingsScrollbar,
                         .category_scrollbar_dragged = drag == DragTarget::SettingsCategoryScrollbar,

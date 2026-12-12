@@ -1013,13 +1013,13 @@
   bool SetSettingAsUserDefault(std::string_view id, std::string value, bool persist = true);
   bool WriteSettingValue(std::string_view id, std::string value, bool as_user_default,
                          bool persist);
-  bool ResetSettingValue(std::string_view id);
   bool ResetSettingInScope(std::string_view id, SettingScope scope);
   void ApplyCanonicalPreferenceSideEffects(std::string_view id);
   bool LineNumbersEnabled() const;
-  bool SettingWritesToUserDefault(std::string_view id) const;
-  bool WriteSettingRespectingScope(std::string_view id, std::string value);
-  void ToggleSettingScope(std::string_view id);
+  bool WriteSettingInViewScope(std::string_view id, std::string value);
+  bool ResetSettingToDefault(std::string_view id);
+  void SetSettingsWriteScope(SettingScope scope);
+  void ToggleSettingsModifiedOnly();
   void RefreshSettingsOverlayCatalog();
   void OpenSettingsTab();
   void OpenHelpAboutOverlay();

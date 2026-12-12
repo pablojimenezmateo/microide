@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,17 +39,12 @@ struct SettingsOverlayRow {
   std::string value;
   std::string value_display;
   std::string description;
-  std::string detail;
-  std::string scope_label;
   std::string group;
   SettingType type = SettingType::String;
   SettingScope scope = SettingScope::Project;
   SettingsControlKind control_kind = SettingsControlKind::None;
-  bool resettable = false;
+  bool modified = false;
   bool editable = false;
-  bool scope_selectable = false;
-  bool project_override = false;
-  bool has_user_default = false;
   bool suggests_fonts = false;
 };
 
@@ -66,6 +62,19 @@ class SettingsViewService {
   void CloseHelp();
 
   bool HelpVisible() const { return help_visible_; }
+  std::uint64_t Generation() const { return generation_; }
+  bool CatalogBuiltFrom(std::uint64_t inputs) const { return catalog_valid_ && catalog_inputs_ == inputs; }
+  void NoteCatalogBuiltFrom(std::uint64_t inputs) {
+    catalog_valid_ = true;
+    catalog_inputs_ = inputs;
+  }
+  SettingScope WriteScope() const { return write_scope_; }
+  void SetWriteScope(SettingScope scope);
+  bool ModifiedOnly() const { return modified_only_; }
+  void SetModifiedOnly(bool modified_only);
+  SettingScope WriteScopeFor(SettingScope setting_scope) const {
+    return setting_scope == SettingScope::User ? SettingScope::User : write_scope_;
+  }
   SettingsOverlayMode Mode() const { return mode_; }
   int ScrollRow() const { return scroll_row_; }
   void SetScrollRow(int row);
@@ -117,7 +126,10 @@ class SettingsViewService {
   void MoveCategory(int delta);
   void MoveRow(int delta);
   SettingsPane FocusedPane() const { return focused_pane_; }
-  void SetFocusedPane(SettingsPane pane) { focused_pane_ = pane; }
+  void SetFocusedPane(SettingsPane pane) {
+    ++generation_;
+    focused_pane_ = pane;
+  }
   void CycleFocusedPane(int delta);
 
   std::size_t RowCountInSelectedCategory() const;
@@ -126,10 +138,19 @@ class SettingsViewService {
   const SettingsOverlayRow* SelectedSettingRow() const;
 
  private:
-  bool RowMatchesQuery(std::string_view label, std::string_view detail) const;
+  bool RowMatchesQuery(std::string_view label, std::string_view detail,
+                       std::string_view description = {}) const;
   void ClampSelection();
 
+  std::uint64_t generation_ = 0;
+  std::uint64_t catalog_inputs_ = 0;
+  bool catalog_valid_ = false;
   bool help_visible_ = false;
+  SettingScope write_scope_ = SettingScope::Project;
+  bool modified_only_ = false;
+  std::string default_scratch_;
+  std::string default_display_scratch_;
+  std::string value_display_scratch_;
   SettingsOverlayMode mode_ = SettingsOverlayMode::Settings;
   int scroll_row_ = 0;
   int category_scroll_row_ = 0;

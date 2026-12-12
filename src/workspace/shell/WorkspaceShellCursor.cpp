@@ -47,6 +47,14 @@ CursorKind SettingsViewCursor(const SettingsOverlayViewModel& vm, float x, float
   if (Contains(vm.filter_rect, x, y)) {
     return CursorKind::Text;
   }
+  if (Contains(vm.modified_only_rect, x, y)) {
+    return CursorKind::Pointer;
+  }
+  for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
+    if (Contains(segment.rect, x, y)) {
+      return CursorKind::Pointer;
+    }
+  }
   for (const SettingsCategoryViewModel& cat : vm.categories) {
     if (Contains(cat.rect, x, y)) {
       return CursorKind::Pointer;

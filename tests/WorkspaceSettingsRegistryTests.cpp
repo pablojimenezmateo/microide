@@ -218,7 +218,7 @@ void TestSettingsCatalogRejectsInvalidEnums() {
   }
 }
 
-void TestSettingsOverlayFiltersAndPreservesScopes() {
+void TestSettingsFilterMatchesDescriptionsAndMarksModified() {
   SettingsViewService service;
   service.SetQuery("layout");
   service.OpenSettings();
@@ -231,10 +231,44 @@ void TestSettingsOverlayFiltersAndPreservesScopes() {
                                [](const auto& row) { return row.id == "ui.layout_mode"; });
   Expect(it != service.SettingsRows().end(),
          "settings overlay filter should match setting ids and labels");
-  Expect(it->value == "compact" && it->resettable,
-         "settings overlay rows should surface stored values and reset affordance state");
-  Expect(it->detail.find("User") != std::string::npos,
-         "settings overlay rows should preserve scope labels");
+  Expect(it->value == "compact" && it->modified, "a stored value other than the default reads as modified");
+
+  service.SetQuery("ending style");
+  service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}), {}, {});
+  Expect(service.SettingsRows().size() == 1 && service.SettingsRows()[0].id == "editor.line_endings",
+         "the filter matches a word that only the description holds");
+  Expect(!service.SettingsRows()[0].modified, "a setting at its default is not modified");
+}
+
+void TestSettingsModifiedOnlyCountsWhatItShows() {
+  SettingsViewService service;
+  service.OpenSettings();
+  const auto infos = microide::workspace::AllSettingInfos(microide::plugin::PluginHost{});
+  const std::vector<std::pair<std::string, std::string>> user = {{"ui.layout_mode", "compact"},
+                                                                 {"editor.line_endings", "auto"}};
+  const std::vector<std::pair<std::string, std::string>> project = {{"editor.line_endings", "crlf"}};
+  service.RebuildSettingsRows(infos, user, project);
+  const std::size_t everything = service.SettingsRows().size();
+  service.SetModifiedOnly(true);
+  service.RebuildSettingsRows(infos, user, project);
+  std::vector<std::string> ids;
+  for (const auto& row : service.SettingsRows()) {
+    ids.push_back(row.id);
+  }
+  std::sort(ids.begin(), ids.end());
+  Expect(ids == std::vector<std::string>{"editor.line_endings", "ui.layout_mode"},
+         "Modified only keeps the two rows away from their default, kept " + std::to_string(ids.size()) + " of " +
+             std::to_string(everything));
+  std::size_t counted = 0;
+  for (std::size_t category = 0; category < service.Categories().size(); ++category) {
+    counted += service.RowCountInCategory(static_cast<int>(category));
+  }
+  Expect(counted == ids.size(), "the category counts add up to the rows shown");
+
+  service.SetWriteScope(microide::workspace::SettingScope::User);
+  service.RebuildSettingsRows(infos, user, project);
+  Expect(service.SettingsRows().size() == 1 && service.SettingsRows()[0].id == "ui.layout_mode",
+         "in the User view the line endings read the user layer, which holds the default");
 }
 
 void TestSettingsOverlayRebuildReusesRowStorage() {
@@ -285,50 +319,41 @@ void TestSettingsOverlayRebuildReusesRowStorage() {
   Expect(service.SettingsRows().size() == 200, "clearing the query restores every row");
   Expect(service.SettingsRows()[0].id == "perf.plugin.setting_0" &&
              service.SettingsRows()[0].value == "user-override" &&
-             service.SettingsRows()[0].resettable,
+             service.SettingsRows()[0].modified,
          "an overridden row reads its override after storage reuse");
   Expect(service.SettingsRows()[1].id == "perf.plugin.setting_1" &&
-             service.SettingsRows()[1].value == "default" && !service.SettingsRows()[1].resettable,
+             service.SettingsRows()[1].value == "default" && !service.SettingsRows()[1].modified,
          "a row with no override does not inherit the previous occupant's value");
 }
 
-void TestSettingsOverlayScopeSelectableRows() {
-  const auto row_for = [](const std::vector<std::pair<std::string, std::string>>& user,
+void TestSettingsRowsShowTheViewScopesValue() {
+  const auto row_for = [](microide::workspace::SettingScope scope, std::string_view id,
+                          const std::vector<std::pair<std::string, std::string>>& user,
                           const std::vector<std::pair<std::string, std::string>>& project) {
     SettingsViewService service;
     service.OpenSettings();
+    service.SetWriteScope(scope);
     service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
                                 user, project);
     const auto it = std::find_if(service.SettingsRows().begin(), service.SettingsRows().end(),
-                                 [](const auto& row) { return row.id == "editor.line_endings"; });
-    Expect(it != service.SettingsRows().end(), "line_endings row should be present");
+                                 [id](const auto& row) { return row.id == id; });
+    Expect(it != service.SettingsRows().end(), std::string(id) + " row should be present");
     return *it;
   };
+  using microide::workspace::SettingScope;
+  const std::vector<std::pair<std::string, std::string>> user = {{"editor.line_endings", "crlf"}};
+  const std::vector<std::pair<std::string, std::string>> project = {{"editor.line_endings", "lf"}};
 
-  const auto defaulted = row_for({{"editor.line_endings", "crlf"}}, {});
-  Expect(defaulted.scope_selectable, "project-scoped built-in should be scope-selectable");
-  Expect(defaulted.has_user_default && !defaulted.project_override,
-         "user default present, project override absent");
-  Expect(defaulted.value == "crlf", "effective value should surface the user-level default");
-  Expect(defaulted.scope_label == "Default", "no project override reads as Default");
-  Expect(defaulted.resettable, "an active user default is resettable");
-
-  const auto overridden =
-      row_for({{"editor.line_endings", "crlf"}}, {{"editor.line_endings", "lf"}});
-  Expect(overridden.project_override && overridden.has_user_default,
-         "both layers hold a value");
-  Expect(overridden.value == "lf", "project override should win over the user default");
-  Expect(overridden.scope_label == "Project", "a project override reads as Project");
-
-  SettingsViewService service;
-  service.OpenSettings();
-  service.RebuildSettingsRows(microide::workspace::AllSettingInfos(microide::plugin::PluginHost{}),
-                              {}, {});
-  const auto status_it =
-      std::find_if(service.SettingsRows().begin(), service.SettingsRows().end(),
-                   [](const auto& row) { return row.id == "ui.show_status_bar"; });
-  Expect(status_it != service.SettingsRows().end(), "status-bar row present");
-  Expect(!status_it->scope_selectable, "user-scoped settings are not scope-selectable");
+  Expect(row_for(SettingScope::Project, "editor.line_endings", user, project).value == "lf",
+         "the Project view shows the project's value");
+  Expect(row_for(SettingScope::User, "editor.line_endings", user, project).value == "crlf",
+         "the User view shows the user default under a project override");
+  Expect(row_for(SettingScope::Project, "editor.line_endings", user, {}).value == "crlf",
+         "the Project view falls back to the user default");
+  Expect(row_for(SettingScope::Project, "ui.layout_mode", {{"ui.layout_mode", "compact"}},
+                 {{"ui.layout_mode", "regular"}})
+                 .value == "compact",
+         "a user-scoped setting reads the user layer in either view");
 }
 
 void TestSettingsOverlayStringRowsAreTextEditable() {
@@ -628,12 +653,12 @@ void RegisterWorkspaceSettingsRegistryTests(std::vector<TestCase>& tests) {
           TestSettingsIntValuesClampAtStoreTime);
   AddTest(tests, "WorkspaceSettingsRegistry/RejectsInvalidEnums",
           TestSettingsCatalogRejectsInvalidEnums);
-  AddTest(tests, "WorkspaceSettingsOverlay/FiltersAndPreservesScopes",
-          TestSettingsOverlayFiltersAndPreservesScopes);
+  AddTest(tests, "WorkspaceSettingsOverlay/FilterMatchesDescriptionsAndMarksModified",
+          TestSettingsFilterMatchesDescriptionsAndMarksModified);
+  AddTest(tests, "WorkspaceSettingsOverlay/ModifiedOnlyCountsWhatItShows", TestSettingsModifiedOnlyCountsWhatItShows);
   AddTest(tests, "WorkspaceSettingsOverlay/RebuildReusesRowStorage",
           TestSettingsOverlayRebuildReusesRowStorage);
-  AddTest(tests, "WorkspaceSettingsOverlay/ScopeSelectableRows",
-          TestSettingsOverlayScopeSelectableRows);
+  AddTest(tests, "WorkspaceSettingsOverlay/RowsShowTheViewScopesValue", TestSettingsRowsShowTheViewScopesValue);
   AddTest(tests, "WorkspaceSettingsOverlay/StringRowsAreTextEditable",
           TestSettingsOverlayStringRowsAreTextEditable);
   AddTest(tests, "WorkspaceSettingsOverlay/FontPickerFiltersAndSelects",

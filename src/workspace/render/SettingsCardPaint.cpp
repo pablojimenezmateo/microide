@@ -61,15 +61,12 @@ std::uint64_t RowKey(const SettingsRowViewModel& row, std::uint64_t style, bool 
       .Add(hovered)
       .Add(row.selected && pane_focused)
       .Add(row.label)
-      .Add(row.scope_label_x)
+      .Add(row.description)
       .Add(row.label_right)
-      .Add(row.scope_label)
       .Add(row.group_subheader)
-      .Add(row.resettable)
+      .Add(row.modified)
+      .Add(row.dot_rect)
       .Add(row.reset_rect)
-      .Add(row.scope_rect)
-      .Add(row.scope_text)
-      .Add(row.scope_is_project)
       .Add(static_cast<int>(control.kind))
       .Add(control.checkbox_on)
       .Add(control.display_value)
@@ -81,26 +78,42 @@ std::uint64_t RowKey(const SettingsRowViewModel& row, std::uint64_t style, bool 
       .Add(control.dec_rect)
       .Add(control.inc_rect)
       .Add(control.value_rect);
-  key.Add(static_cast<std::uint64_t>(row.description_lines.size()));
-  for (const std::string_view line : row.description_lines) {
-    key.Add(line);
-  }
   return key.value();
 }
 
+void AddEditorState(Key& key, const editor::SingleLineEditor& editor) {
+  key.Add(std::string_view(editor.text()))
+      .Add(static_cast<std::uint64_t>(editor.caret()))
+      .Add(editor.selection_anchor().has_value())
+      .Add(static_cast<std::uint64_t>(editor.selection_anchor().value_or(0)));
+}
+
+}
+
+std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const SettingsViewPlacement& placement,
+                                   std::uint64_t metrics_generation) {
+  Key key(kCardSeed);
+  AddEditorState(key, service.QueryEditor());
+  AddEditorState(key, service.ValueEditor());
+  return key
+      .Add(service.Generation())
+      .Add(placement.visible)
+      .Add(placement.in_tab)
+      .Add(placement.rect)
+      .Add(metrics_generation)
+      .value();
 }
 
 void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inputs) {
   PreparedFrameState::SettingsCardPaint& card = frame.settings_card;
-  card.vm = std::move(inputs.vm);
   card.backdrop = inputs.backdrop;
   card.hovered_category = -1;
   card.hovered_row = -1;
+  card.hovered_scope = -1;
+  card.modified_only_hovered = false;
   card.scrollbar_active = inputs.scrollbar_dragged;
   card.category_scrollbar_active = inputs.category_scrollbar_dragged;
   card.picker_scrollbar_active = inputs.picker_scrollbar_dragged;
-  card.tooltip_visible = false;
-  card.tooltip_lines.clear();
   const SettingsOverlayViewModel& vm = card.vm;
   std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::SettingsCard);
   if (vm.visible) {
@@ -114,6 +127,7 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
                                     .Add(theme.border)
                                     .Add(theme.accent)
                                     .Add(theme.text_primary)
+                                    .Add(theme.text_secondary)
                                     .Add(theme.text_muted)
                                     .Add(theme.text_disabled)
                                     .Add(theme.selection_strong)
@@ -124,7 +138,8 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect), .fingerprint = fingerprint});
     };
-    const bool settings = vm.mode == SettingsOverlayMode::Settings && vm.empty_label.empty();
+    const bool header = vm.mode == SettingsOverlayMode::Settings;
+    const bool settings = header && vm.empty_label.empty();
 
     unit(card.backdrop, style);
     {
@@ -167,33 +182,24 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
       unit(vm.rect, key.value());
     }
 
-    {
-      SDL_FRect tooltip_rect{};
-      std::uint64_t tooltip_key = 0;
-      if (settings) {
-        for (const SettingsRowViewModel& row : vm.rows) {
-          if (!SettingsRowShownIn(vm.right_pane_rect, row.row_rect) || row.scope_rect.w <= 0.0f ||
-              row.scope_help.empty() || !inputs.pointer_over(row.scope_rect)) {
-            continue;
-          }
-          WrappedTooltipLayout tooltip =
-              BuildWrappedTooltipLayout(text, row.scope_help, std::max(240.0f, vm.rect.w * 0.45f));
-          const float below_y = row.scope_rect.y + row.scope_rect.h + 6.0f;
-          const float above_y = row.scope_rect.y - 6.0f - tooltip.rect.h;
-          const float y = (below_y + tooltip.rect.h <= vm.rect.y + vm.rect.h - 6.0f || above_y < vm.rect.y)
-                              ? below_y
-                              : above_y;
-          const float min_x = vm.rect.x + 6.0f;
-          const float x = std::clamp(row.scope_rect.x, min_x,
-                                     std::max(min_x, vm.rect.x + vm.rect.w - tooltip.rect.w - 6.0f));
-          card.tooltip_visible = true;
-          card.tooltip_rect = MakeRect(x, y, tooltip.rect.w, tooltip.rect.h);
-          card.tooltip_lines = std::move(tooltip.lines);
-          tooltip_rect = MakeRect(x - 1.0f, y - 1.0f, tooltip.rect.w + 2.0f, tooltip.rect.h + 2.0f);
-          tooltip_key = Key(style).Add(card.tooltip_rect).Add(row.scope_help).value();
-        }
+    for (std::size_t index = 0; index < vm.scope_segments.size(); ++index) {
+      const SettingsScopeSegmentViewModel& segment = vm.scope_segments[index];
+      const bool hovered = header && !segment.chosen && inputs.pointer_over(segment.rect);
+      if (hovered) {
+        card.hovered_scope = static_cast<int>(index);
       }
-      unit(tooltip_rect, tooltip_key);
+      unit(header ? segment.rect : SDL_FRect{},
+           header ? Key(style).Add(segment.rect).Add(segment.label).Add(segment.chosen).Add(hovered).value() : 0);
+    }
+    {
+      card.modified_only_hovered = header && inputs.pointer_over(vm.modified_only_rect);
+      unit(header ? vm.modified_only_rect : SDL_FRect{},
+           header ? Key(style)
+                          .Add(vm.modified_only_rect)
+                          .Add(vm.modified_only)
+                          .Add(card.modified_only_hovered)
+                          .value()
+                    : 0);
     }
 
     if (settings && vm.value_picker.visible) {
@@ -222,6 +228,7 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
         unit(category.rect, Key(style)
                                 .Add(category.rect)
                                 .Add(category.label)
+                                .Add(std::string_view(category.count_text))
                                 .Add(category.selected)
                                 .Add(hovered)
                                 .Add(category.selected && rail_focused)

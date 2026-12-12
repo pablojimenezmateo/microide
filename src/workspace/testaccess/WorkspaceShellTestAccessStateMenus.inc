@@ -785,8 +785,31 @@
   static bool SetSettingValue(WorkspaceShell& shell, std::string_view id, std::string value) {
     return shell.SetSettingValue(id, std::move(value));
   }
-  static void ToggleSettingScope(WorkspaceShell& shell, std::string_view id) {
-    shell.ToggleSettingScope(id);
+  static void SetSettingsWriteScope(WorkspaceShell& shell, SettingScope scope) {
+    shell.SetSettingsWriteScope(scope);
+  }
+  static bool WriteSettingInViewScope(WorkspaceShell& shell, std::string_view id, std::string value) {
+    return shell.WriteSettingInViewScope(id, std::move(value));
+  }
+  static bool ResetSettingToDefault(WorkspaceShell& shell, std::string_view id) {
+    return shell.ResetSettingToDefault(id);
+  }
+  static std::optional<std::string> StoredSettingValue(const WorkspaceShell& shell, std::string_view id,
+                                                       SettingScope scope) {
+    const std::string* stored = scope == SettingScope::User ? shell.settings_store_.FindInUserLayer(id)
+                                                            : shell.settings_store_.FindInProjectLayer(id);
+    return stored != nullptr ? std::optional<std::string>(*stored) : std::nullopt;
+  }
+  static SettingScope SettingsWriteScopeShown(const WorkspaceShell& shell) {
+    for (const SettingsScopeSegmentViewModel& segment : shell.frame_state_.settings_card.vm.scope_segments) {
+      if (segment.chosen) {
+        return segment.scope;
+      }
+    }
+    return SettingScope::Project;
+  }
+  static const void* SettingsCardRowsData(const WorkspaceShell& shell) {
+    return shell.frame_state_.settings_card.vm.rows.data();
   }
   static bool SetSettingValueTransient(WorkspaceShell& shell, std::string_view id,
                                        std::string value) {
@@ -948,6 +971,18 @@
         RenderViewModelBuilder(shell.context_)
             .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_);
     return index < vm.rows.size() ? vm.rows[index].row_rect : SDL_FRect{};
+  }
+  static std::vector<SDL_FRect> SettingsHeaderControlRects(WorkspaceShell& shell) {
+    const auto layout = shell.CurrentWorkspaceLayout();
+    const SettingsOverlayViewModel vm =
+        RenderViewModelBuilder(shell.context_)
+            .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_);
+    std::vector<SDL_FRect> rects;
+    for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
+      rects.push_back(segment.rect);
+    }
+    rects.push_back(vm.modified_only_rect);
+    return rects;
   }
   static std::pair<SDL_FRect, float> SettingsOverlayFilterRectAndTextWidth(WorkspaceShell& shell) {
     const auto layout = shell.CurrentWorkspaceLayout();

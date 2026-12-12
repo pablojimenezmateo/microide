@@ -593,8 +593,8 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .settings_reset_selected =
               [this]() {
                 if (const SettingsOverlayRow* row = settings_view_service_.SelectedSettingRow();
-                    row != nullptr && row->resettable) {
-                  ResetSettingValue(row->id);
+                    row != nullptr && row->modified) {
+                  ResetSettingToDefault(row->id);
                   RefreshSettingsOverlayCatalog();
                 }
               },

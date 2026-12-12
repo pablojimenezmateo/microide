@@ -877,12 +877,24 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
   const SettingsOverlayViewModel vm =
       RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
   AddControlUiElement(out, kField, "settings/filter", vm.filter_rect, std::string(vm.query));
+  for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
+    if (segment.rect.w > 0.0f) {
+      AddControlUiElement(out, kButton, "settings/scope/" + std::string(segment.label), segment.rect,
+                          std::string(segment.label));
+      out.back().active = segment.chosen;
+    }
+  }
+  if (vm.modified_only_rect.w > 0.0f) {
+    AddControlUiElement(out, kButton, "settings/modified-only", vm.modified_only_rect,
+                        std::string(kSettingsModifiedOnlyLabel));
+    out.back().active = vm.modified_only;
+  }
   for (const SettingsCategoryViewModel& category : vm.categories) {
     if (!SettingsRowShownIn(vm.left_pane_rect, category.rect)) {
       continue;
     }
     const std::string label(category.label);
-    AddControlUiElement(out, kSettingsCategory, label, category.rect, label);
+    AddControlUiElement(out, kSettingsCategory, label, category.rect, label + " " + category.count_text);
     out.back().selected = category.selected;
   }
   const auto has_area = [](const SDL_FRect& rect) { return rect.w > 0.0f && rect.h > 0.0f; };
@@ -905,10 +917,9 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
     add_control("decrement", row.control.dec_rect);
     add_control("increment", row.control.inc_rect);
     add_control("value", row.control.value_rect);
-    if (row.resettable) {
+    if (row.modified) {
       add_control("reset", row.reset_rect);
     }
-    add_control("scope", row.scope_rect);
   }
   if (vm.scrollbar.has_value()) {
     AddControlUiScrollbar(out, "settings", *vm.scrollbar);

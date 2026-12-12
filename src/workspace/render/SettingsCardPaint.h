@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstdint>
 #include <functional>
 
 #include "render/TextRenderer.h"
@@ -15,7 +16,6 @@ struct SettingsCardInputs {
   SDL_Renderer* renderer = nullptr;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;
-  SettingsOverlayViewModel vm;
   SDL_FRect backdrop{};
   std::function<bool(const SDL_FRect&)> pointer_over;
   bool scrollbar_dragged = false;
@@ -24,6 +24,8 @@ struct SettingsCardInputs {
   std::function<void(const SDL_FRect&)> damage;
 };
 
+std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const SettingsViewPlacement& placement,
+                                   std::uint64_t metrics_generation);
 void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inputs);
 
 }

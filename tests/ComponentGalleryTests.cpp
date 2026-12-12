@@ -266,6 +266,30 @@ GallerySection TextActionSection() {
                         }};
 }
 
+GalleryCell PickOneCell(std::string name, bool chosen, bool hovered) {
+  return GalleryCell{.name = std::move(name),
+                     .width = 80.0f,
+                     .height = ui::kControlHeight,
+                     .paint = [chosen, hovered](const GalleryContext& context, const SDL_FRect& cell) {
+                       const std::string_view label = "Project";
+                       const SDL_FRect rect{cell.x, cell.y,
+                                            std::min(cell.w, context.text.MeasureWidth(label) + 2.0f * ui::kGapL),
+                                            cell.h};
+                       workspace::detail::DrawPickOneSegment(
+                           context.text, context.renderer, context.theme, rect, label,
+                           workspace::detail::TextActionState{.hovered = hovered, .on = chosen});
+                     }};
+}
+
+GallerySection PickOneSection() {
+  return GallerySection{.title = "Pick-one segments: the chosen one carries the accent bar",
+                        .cells = {
+                            PickOneCell("segment", false, false),
+                            PickOneCell("segment, hover", false, true),
+                            PickOneCell("segment, chosen", true, false),
+                        }};
+}
+
 GallerySection GlyphButtonSection() {
   using Glyph = workspace::ToolbarGlyph;
   const std::pair<Glyph, const char*> glyphs[] = {
@@ -689,6 +713,7 @@ GallerySection PromptSection() {
 std::vector<GallerySection> GallerySections(const Theme& theme) {
   std::vector<GallerySection> sections;
   sections.push_back(TextActionSection());
+  sections.push_back(PickOneSection());
   sections.push_back(GlyphButtonSection());
   sections.push_back(GlyphSection(theme));
   sections.push_back(GallerySection{

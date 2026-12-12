@@ -134,6 +134,7 @@ lacks adds a component here, with one owner and one paint, not a one-off.
 | component | owner | tokens | states |
 | --- | --- | --- | --- |
 | text action: primary, plain, toggle | `ToolbarLayout` (`ToolbarItemKind::{Primary, Text, Toggle}`), painted by `render/ToolbarPaint` | `kControlHeight`; width is the label plus `2 * kGapL` | default, hover, disabled; a toggle also on |
+| pick-one segment | `DrawPickOneSegment` (`render/WorkspaceShellRenderPrimitives.h`); the Settings header's User / Project | `kControlHeight`; width is the label plus `2 * kGapL`; `kAccentBar` under the chosen segment | default, hover, chosen; the chosen label in `text_primary`, the others in `text_secondary` |
 | glyph button | `ToolbarLayout` (`ToolbarItemKind::Glyph`), painted by `render/ToolbarPaint` | `kGlyphButtonWidth` x `kGlyphButtonHeight` | default, hover, toggled, disabled |
 | list row (chevron or status mark, label, detail, meter) | `render/SidebarListPaint` (`SidebarListRow`); the tree and Changes rows share its offsets (`SidebarMetrics.h`) | `kRowHeight`; `kSidebarRowInset`, `kSidebarRowLabelInset` | default, hover, selected, selected with focus, dimmed, a status colour |
 | section header | the list's paint (a collapsible `SidebarListRow`; Changes sections in `render/GitSidebarPaint`) | `kRowHeight` | collapsed, expanded, hover; a count; glyph actions at its right while hovered |
@@ -380,7 +381,13 @@ Diagnosing "text renders as blocks":
   `SettingsViewService` and view model rather than ad-hoc render or plugin-owned surfaces.
   Settings is an editor tab kind (one per project, opened or focused by `settings`, closed by
   Ctrl+W, persisted with the session); it lays out in its group's pane, and Escape there
-  clears the filter rather than closing anything.
+  clears the filter rather than closing anything. Its header picks the scope the view
+  shows and writes (User or Project; a user-scoped setting always reads and writes the
+  user layer) and holds a Modified only toggle. A row is its name, a one-line
+  description and its control; a row whose shown value differs from the default has a
+  neutral dot and a reset glyph, and reset brings the shown scope back to the default.
+  A category shows how many rows it holds under the filter. The view model is rebuilt
+  only when the service's generation, the placement or the text metrics change.
 - Status surfaces split by **time scale**, not by ownership: the footer status bar
   (`workspace-status-bar` spec, `WorkspaceShellRenderStatusBar.cpp`) is **static identity** —
   host-owned, closed enum, glanceable. It answers "where am I, what mode is this in, does a

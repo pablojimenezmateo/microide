@@ -146,22 +146,23 @@ def _settings_row(app: q.App, setting: str, query: str) -> bool:
 
 
 def flow_settings_scopes(app: q.App) -> None:
-    """A project override stays in its project; the scope chip makes it the user
-    default, which the other project follows; both survive a restart (VS Code's
-    user and workspace settings)."""
+    """A value set in the Project view stays in its project; one set in the User
+    view is the user default, which the other project follows; both survive a
+    restart (VS Code's user and workspace settings)."""
     assert app.project is not None
     open_file(app, "notes/scope.txt", "plain\n")
     base = _tab_size(app)
     if not _settings_row(app, "editor.tab_size", "tab size"):
         close_settings(app)
         return
+    app.expect(app.element("button:settings/scope/Project").get("active") is True,
+               "Settings writes to the project unless told otherwise")
     app.click_named("button:setting/editor.tab_size/increment")
     step(app, "increment tab size", 0.3)
     app.expect(app.element("setting:editor.tab_size").get("label") == str(base + 1),
                f"the stepper raises the tab size ({app.element('setting:editor.tab_size').get('label')})")
-    scope = app.element("button:setting/editor.tab_size/scope") if any(
-        e["name"] == "button:setting/editor.tab_size/scope" for e in app.elements("button")) else None
-    app.expect(scope is not None, "the row has a scope chip")
+    app.expect(any(e["name"] == "button:setting/editor.tab_size/reset" for e in app.elements("button")),
+               "the changed row offers its reset")
     close_settings(app)
     app.expect(_tab_size(app) == base + 1, f"the editor follows the override ({_tab_size(app)})")
 
@@ -178,9 +179,16 @@ def flow_settings_scopes(app: q.App) -> None:
 
     app.send("project-prev")
     step(app, "back to the first project", 0.5)
-    if scope is not None and _settings_row(app, "editor.tab_size", "tab size"):
-        app.click_named("button:setting/editor.tab_size/scope")
-        step(app, "click the scope chip", 0.3)
+    if _settings_row(app, "editor.tab_size", "tab size"):
+        app.click_named("button:settings/scope/User")
+        step(app, "show the User scope", 0.3)
+        app.expect(app.element("setting:editor.tab_size").get("label") == str(base),
+                   f"the User view shows the user default under the project's override "
+                   f"({app.element('setting:editor.tab_size').get('label')}, want {base})")
+        app.click_named("button:setting/editor.tab_size/increment")
+        step(app, "raise the user default", 0.3)
+        app.click_named("button:settings/scope/Project")
+        step(app, "back to the Project scope", 0.3)
         close_settings(app)
         app.send("project-next")
         step(app, "the second project again", 0.5)

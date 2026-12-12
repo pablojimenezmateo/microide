@@ -135,6 +135,15 @@ void TestWorkspaceShellSettingsOverlayCursorKind() {
   WorkspaceShellTestAccess::UpdateMouseCursor(shell, row_x, row_y);
   Expect(WorkspaceShellTestAccess::CursorKindAtIsPointer(shell, row_x, row_y),
          "settings rows should expose a pointer cursor");
+
+  for (const SDL_FRect& control : WorkspaceShellTestAccess::SettingsHeaderControlRects(shell)) {
+    Expect(control.w > 0.0f, "the scope segments and Modified only are laid out at 1280 wide");
+    const float x = control.x + control.w * 0.5f;
+    const float y = control.y + control.h * 0.5f;
+    WorkspaceShellTestAccess::UpdateMouseCursor(shell, x, y);
+    Expect(WorkspaceShellTestAccess::CursorKindAtIsPointer(shell, x, y),
+           "the Settings header's scope segments and Modified only show a pointer");
+  }
 }
 
 void TestWorkspaceShellResizeCursorFallsBackOutsideVisibleSeams() {

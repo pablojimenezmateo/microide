@@ -222,7 +222,7 @@ void WorkspaceShell::ConsumePendingFontFileDialogResult() {
     return;
   }
 
-  WriteSettingRespectingScope(pending.target_setting_id, pending.selected_path.string());
+  WriteSettingInViewScope(pending.target_setting_id, pending.selected_path.string());
   RefreshSettingsOverlayCatalog();
   RequestPreparedFrame();
 }

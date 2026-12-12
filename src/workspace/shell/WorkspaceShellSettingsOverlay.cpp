@@ -8,6 +8,7 @@
 #include <limits>
 #include <unordered_map>
 
+#include "util/Fnv1a.h"
 #include "workspace/WorkspaceStartupOptions.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/render/RenderViewModelBuilder.h"
@@ -37,6 +38,37 @@ bool IsCanonicalPreferenceId(std::string_view id) {
          id == "editor.colorscheme";
 }
 
+std::uint64_t MixCatalogText(std::uint64_t hash, std::string_view text) {
+  return util::Fnv1aValue(util::Fnv1aBytes(hash, text), text.size());
+}
+
+std::uint64_t SettingsCatalogInputs(const WorkspaceContext& context, std::size_t plugin_reloads) {
+  std::uint64_t hash = util::Fnv1aValue(util::kFnv1aOffsetBasis, plugin_reloads);
+  for (const auto* layer : {&context.user_settings, &context.current_project_state.settings}) {
+    hash = util::Fnv1aValue(hash, layer->size());
+    for (const auto& [id, value] : *layer) {
+      hash = MixCatalogText(MixCatalogText(hash, id), value);
+    }
+  }
+  for (const auto* ids : {&context.disabled_plugin_ids, &context.disabled_keybinding_ids}) {
+    hash = util::Fnv1aValue(hash, ids->size());
+    for (const std::string& id : *ids) {
+      hash = MixCatalogText(hash, id);
+    }
+  }
+  return hash;
+}
+
+std::optional<std::string> ValueInViewScope(const SettingsStore& store, const SettingsViewService& view,
+                                            std::optional<SettingScope> scope, std::string_view id,
+                                            std::optional<std::string> effective) {
+  if (scope.has_value() && view.WriteScopeFor(*scope) == SettingScope::User) {
+    const std::string* user = store.FindInUserLayer(id);
+    return user != nullptr ? std::optional<std::string>(*user) : std::nullopt;
+  }
+  return effective;
+}
+
 std::vector<SettingsOverlayRow> BuildPluginToggleRows(const plugin::PluginHost& host) {
   std::vector<SettingsOverlayRow> rows;
   const std::vector<plugin::PluginHost::LoadedPlugin> plugins = host.LoadedPlugins();
@@ -46,13 +78,10 @@ std::vector<SettingsOverlayRow> BuildPluginToggleRows(const plugin::PluginHost& 
     row.label = "No plugins installed";
     row.value_display = "—";
     row.description = "Install plugins into ~/.config/microide/plugins/<plugin-id>/init.lua.";
-    row.detail = "User / plugin";
-    row.scope_label = "User";
     row.group = "Plugins";
     row.type = SettingType::String;
     row.scope = SettingScope::User;
     row.control_kind = SettingsControlKind::None;
-    row.resettable = false;
     row.editable = false;
     rows.push_back(std::move(row));
     return rows;
@@ -64,13 +93,10 @@ std::vector<SettingsOverlayRow> BuildPluginToggleRows(const plugin::PluginHost& 
     row.value = plugin.enabled ? "true" : "false";
     row.value_display = row.value;
     row.description = plugin.enabled ? "Plugin is enabled." : "Plugin is disabled.";
-    row.detail = "User / plugin";
-    row.scope_label = "User";
     row.group = "Plugins";
     row.type = SettingType::Bool;
     row.scope = SettingScope::User;
     row.control_kind = SettingsControlKind::Checkbox;
-    row.resettable = false;
     row.editable = true;
     rows.push_back(std::move(row));
   }
@@ -293,6 +319,11 @@ void WorkspaceShell::RefreshSettingsOverlayCatalog() {
   if (!settings_view_service_.HelpVisible() && !FindSettingsTab(context_.current_project_state).has_value()) {
     return;
   }
+  const std::uint64_t inputs = SettingsCatalogInputs(context_, reload_plugins_invocation_count_);
+  if (settings_view_service_.CatalogBuiltFrom(inputs)) {
+    return;
+  }
+  settings_view_service_.NoteCatalogBuiltFrom(inputs);
   MakePersistenceCoordinator().RefreshAvailableColorschemeNames();
   settings_view_service_.RebuildSettingsRows(AllSettingInfos(plugin_runtime_.Host(), available_colorscheme_names_),
                                                 context_.user_settings,
@@ -428,14 +459,6 @@ void WorkspaceShell::ApplyLiveSettings() {
   lsp_service_.ReconcileFeatureSettings();
 }
 
-bool WorkspaceShell::ResetSettingValue(std::string_view id) {
-  const auto info = FindSettingInfo(id, plugin_runtime_.Host());
-  if (!info.has_value()) {
-    return false;
-  }
-  return ResetSettingInScope(id, info->scope);
-}
-
 bool WorkspaceShell::ResetSettingInScope(std::string_view id, SettingScope scope) {
   if (scope == SettingScope::User) {
     settings_store_.ResetUser(id);
@@ -477,39 +500,40 @@ bool WorkspaceShell::LineNumbersEnabled() const {
   return SettingFlagEnabled(GetSettingValue("editor.line_numbers"), true);
 }
 
-bool WorkspaceShell::SettingWritesToUserDefault(std::string_view id) const {
-  const SettingSpec* spec = FindBuiltinSettingSpec(id);
-  if (spec == nullptr || spec->scope != SettingScope::Project) {
-    return false;
-  }
-  const bool project_override = settings_store_.FindInProjectLayer(id) != nullptr;
-  const bool user_default = settings_store_.FindInUserLayer(id) != nullptr;
-  return !project_override && user_default;
-}
-
-bool WorkspaceShell::WriteSettingRespectingScope(std::string_view id, std::string value) {
-  if (SettingWritesToUserDefault(id)) {
+bool WorkspaceShell::WriteSettingInViewScope(std::string_view id, std::string value) {
+  const std::optional<SettingScope> scope = FindSettingScope(id, plugin_runtime_.Host());
+  if (scope.has_value() && settings_view_service_.WriteScopeFor(*scope) == SettingScope::User) {
     return SetSettingAsUserDefault(id, std::move(value));
   }
   return SetSettingValue(id, std::move(value));
 }
 
-void WorkspaceShell::ToggleSettingScope(std::string_view id) {
-  const SettingSpec* spec = FindBuiltinSettingSpec(id);
-  if (spec == nullptr || spec->scope != SettingScope::Project) {
-    return;
+bool WorkspaceShell::ResetSettingToDefault(std::string_view id) {
+  const auto info = FindSettingInfo(id, plugin_runtime_.Host());
+  if (!info.has_value()) {
+    return false;
   }
-  const std::string current =
-      GetSettingValue(id).value_or(SerializeSettingValue(DefaultSettingValue(*spec)));
-  const bool project_override = settings_store_.FindInProjectLayer(id) != nullptr;
-  const bool user_default = settings_store_.FindInUserLayer(id) != nullptr;
-  const bool target_project = project_override || !user_default;
-  if (target_project) {
-    SetSettingAsUserDefault(id, current);
-    ResetSettingInScope(id, SettingScope::Project);
-  } else {
-    SetSettingValue(id, current);
+  if (settings_view_service_.WriteScopeFor(info->scope) == SettingScope::User) {
+    return ResetSettingInScope(id, SettingScope::User);
   }
+  std::string default_value = SerializeSettingValue(info->default_value);
+  const std::string* user = settings_store_.FindInUserLayer(id);
+  if (user == nullptr || *user == default_value) {
+    return ResetSettingInScope(id, SettingScope::Project);
+  }
+  return SetSettingValue(id, std::move(default_value));
+}
+
+void WorkspaceShell::SetSettingsWriteScope(SettingScope scope) {
+  settings_view_service_.SetWriteScope(scope);
+  RefreshSettingsOverlayCatalog();
+  RequestPreparedFrame();
+}
+
+void WorkspaceShell::ToggleSettingsModifiedOnly() {
+  settings_view_service_.SetModifiedOnly(!settings_view_service_.ModifiedOnly());
+  RefreshSettingsOverlayCatalog();
+  RequestPreparedFrame();
 }
 
 const std::vector<std::string>& WorkspaceShell::CachedFontFamilies() {
@@ -559,7 +583,7 @@ void WorkspaceShell::ApplySettingsFontPickerIndex(int dropdown_index) {
   }
   const std::string value(filtered[dropdown_index]);
   settings_view_service_.CancelValueEdit();
-  WriteSettingRespectingScope(id, value);
+  WriteSettingInViewScope(id, value);
   RefreshSettingsOverlayCatalog();
   InvalidateCursorKindFingerprint();
   RequestPreparedFrame();
@@ -579,7 +603,7 @@ void WorkspaceShell::CommitSettingValueEdit() {
     const std::string typed = settings_view_service_.ValueEditText();
     settings_view_service_.CancelValueEdit();
     if (!typed.empty()) {
-      WriteSettingRespectingScope(id, typed);
+      WriteSettingInViewScope(id, typed);
     }
     RefreshSettingsOverlayCatalog();
     InvalidateCursorKindFingerprint();
@@ -588,7 +612,7 @@ void WorkspaceShell::CommitSettingValueEdit() {
   }
   const std::string value = settings_view_service_.ValueEditText();
   settings_view_service_.CancelValueEdit();
-  WriteSettingRespectingScope(id, value);
+  WriteSettingInViewScope(id, value);
   RefreshSettingsOverlayCatalog();
   InvalidateCursorKindFingerprint();
   RequestPreparedFrame();
@@ -610,10 +634,14 @@ void WorkspaceShell::StepSetting(std::string_view id, bool forward) {
   }
   const SettingStepDirection direction =
       forward ? SettingStepDirection::Forward : SettingStepDirection::Backward;
+  const auto viewed_value = [&] {
+    return ValueInViewScope(settings_store_, settings_view_service_, FindSettingScope(id, plugin_runtime_.Host()),
+                            id, GetSettingValue(id));
+  };
   if (const SettingSpec* spec = FindBuiltinSettingSpec(id); spec != nullptr) {
     const std::string current =
-        GetSettingValue(id).value_or(SerializeSettingValue(DefaultSettingValue(*spec)));
-    WriteSettingRespectingScope(id, NextSettingValue(*spec, current, direction, available_colorscheme_names_));
+        viewed_value().value_or(SerializeSettingValue(DefaultSettingValue(*spec)));
+    WriteSettingInViewScope(id, NextSettingValue(*spec, current, direction, available_colorscheme_names_));
     return;
   }
   const auto info = FindSettingInfo(id, plugin_runtime_.Host());
@@ -621,10 +649,10 @@ void WorkspaceShell::StepSetting(std::string_view id, bool forward) {
     return;
   }
   const std::string current =
-      GetSettingValue(id).value_or(SerializeSettingValue(info->default_value));
+      viewed_value().value_or(SerializeSettingValue(info->default_value));
   if (info->type == SettingType::Bool) {
     const bool on = SettingFlagEnabled(std::optional<std::string>(current));
-    SetSettingValue(id, on ? "false" : "true");
+    WriteSettingInViewScope(id, on ? "false" : "true");
     return;
   }
   if (info->type == SettingType::Enum && !info->enum_values.empty()) {
@@ -638,7 +666,7 @@ void WorkspaceShell::StepSetting(std::string_view id, bool forward) {
     }
     const std::size_t next = forward ? (index + 1) % values.size()
                                      : (index + values.size() - 1) % values.size();
-    SetSettingValue(id, values[next]);
+    WriteSettingInViewScope(id, values[next]);
   }
 }
 
@@ -821,6 +849,16 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
     RequestPreparedFrame();
     return true;
   }
+  for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
+    if (left && Contains(segment.rect, mx, my)) {
+      SetSettingsWriteScope(segment.scope);
+      return true;
+    }
+  }
+  if (left && Contains(vm.modified_only_rect, mx, my)) {
+    ToggleSettingsModifiedOnly();
+    return true;
+  }
 
   if (left && vm.category_scrollbar.has_value() &&
       Contains(vm.category_scrollbar->track, mx, my)) {
@@ -849,15 +887,8 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
     settings_view_service_.SetFocusedPane(SettingsPane::Values);
     settings_view_service_.SetSelectedRow(row.row_in_category);
 
-    if (row.scope_rect.w > 0.0f && Contains(row.scope_rect, mx, my)) {
-      ToggleSettingScope(row.id);
-    } else if (row.resettable && Contains(row.reset_rect, mx, my)) {
-      if (row.scope_rect.w > 0.0f) {
-        ResetSettingInScope(row.id, row.scope_is_project ? SettingScope::Project
-                                                         : SettingScope::User);
-      } else {
-        ResetSettingValue(row.id);
-      }
+    if (row.modified && Contains(row.reset_rect, mx, my)) {
+      ResetSettingToDefault(row.id);
     } else if (Contains(row.control.checkbox_rect, mx, my)) {
       StepSetting(row.id, true);
     } else if (Contains(row.control.dec_rect, mx, my)) {

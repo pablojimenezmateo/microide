@@ -1153,7 +1153,7 @@ void TestSettingsOverlayCheckboxAgreesWithTheToggle() {
   Expect(checked == cases.size(), "every Bool row is built");
 }
 
-void TestSettingsOverlayWrapsLongDescriptions() {
+void TestSettingsRowDescriptionIsOneLine() {
   WorkspaceContext context;
   RenderViewModelBuilder builder(context);
   TextRenderer text_renderer;
@@ -1195,24 +1195,14 @@ void TestSettingsOverlayWrapsLongDescriptions() {
   }
   Expect(short_vm != nullptr && long_vm != nullptr,
          "both the short and long rows should appear in the view model");
-  Expect(long_vm->description_lines.size() > 1,
-         "a long description should word-wrap to multiple visible lines");
-  Expect(short_vm->description_lines.size() == 1,
-         "a short description should occupy a single line");
-  Expect(long_vm->row_rect.h > short_vm->row_rect.h,
-         "the wrapped row should be taller than a single-line row");
+  Expect(long_vm->description == long_row.description, "the row carries its whole description to fit at paint");
+  Expect(long_vm->row_rect.h == short_vm->row_rect.h,
+         "a long description stays on one line, so its row is as tall as a short one");
 
   const SettingsRowViewModel& first = vm.rows.front();
   const SettingsRowViewModel& second = vm.rows[1];
   Expect(second.row_rect.y >= first.row_rect.y + first.row_rect.h - 0.5f,
          "consecutive rows must not overlap under variable-height stacking");
-
-  for (std::string_view line : long_vm->description_lines) {
-    const bool inside = line.data() >= long_vm->description.data() &&
-                        line.data() + line.size() <=
-                            long_vm->description.data() + long_vm->description.size();
-    Expect(inside, "each wrapped line must be a view into the row description");
-  }
 }
 
 void TestBottomPanelCarriesEmptyStateHints() {
@@ -1769,8 +1759,7 @@ void TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth() {
       row.value = "4";
       row.value_display = "4";
       row.control_kind = kinds[index];
-      row.resettable = true;
-      row.scope_selectable = true;
+      row.modified = true;
       rows.push_back(std::move(row));
     }
     service.RebuildSettingsRows({}, {}, {}, rows);
@@ -1782,13 +1771,14 @@ void TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth() {
                                 "-wide window (row " + std::to_string(row.row_rect.w) + " wide)";
       const auto& control = row.control;
       const std::vector<SDL_FRect> parts = {control.checkbox_rect, control.dec_rect, control.value_rect,
-                                            control.inc_rect, row.reset_rect, row.scope_rect};
+                                            control.inc_rect, row.reset_rect, row.dot_rect};
       for (const SDL_FRect& part : parts) {
         Expect(inside(row.row_rect, part), "every control of " + where + " lies inside its row");
       }
-      Expect(apart(row.reset_rect, row.scope_rect) && apart(row.reset_rect, control.value_rect) &&
-                 apart(row.scope_rect, control.value_rect) && apart(row.scope_rect, control.dec_rect) &&
-                 apart(row.reset_rect, control.dec_rect) && apart(row.reset_rect, control.checkbox_rect),
+      Expect(row.reset_rect.w > 0.0f && row.dot_rect.w > 0.0f, "a modified row " + where + " shows its dot and reset");
+      Expect(apart(row.reset_rect, control.value_rect) && apart(row.reset_rect, control.dec_rect) &&
+                 apart(row.reset_rect, control.checkbox_rect) && apart(row.dot_rect, control.value_rect) &&
+                 apart(row.dot_rect, row.reset_rect),
              "the controls of " + where + " do not overlap");
       Expect(row.label_right > row.row_rect.x + 12.0f, "the label of " + where + " keeps some width");
     }
@@ -2426,8 +2416,7 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestSettingsOverlayCheckboxAgreesWithTheToggle);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth",
           TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth);
-  AddTest(tests, "RenderViewModelBuilder/SettingsOverlayWrapsLongDescriptions",
-          TestSettingsOverlayWrapsLongDescriptions);
+  AddTest(tests, "RenderViewModelBuilder/SettingsRowDescriptionIsOneLine", TestSettingsRowDescriptionIsOneLine);
   AddTest(tests, "RenderViewModelBuilder/PrefersSemanticOccurrencesOverWordScan",
           TestBuilderPrefersSemanticOccurrencesOverWordScan);
   AddTest(tests, "RenderViewModelBuilder/OccurrencesFollowAReloadedDocument",

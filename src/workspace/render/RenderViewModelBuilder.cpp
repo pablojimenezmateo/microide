@@ -2001,8 +2001,6 @@ constexpr float kSettingsBtnW = 24.0f;
 constexpr float kSettingsBtnH = 22.0f;
 constexpr float kSettingsValueSlotW = 100.0f;
 constexpr float kSettingsSegW = 132.0f;
-constexpr float kSettingsResetW = 22.0f;
-constexpr float kSettingsScopeW = 68.0f;
 constexpr float kSettingsTextEditW = 180.0f;
 constexpr float kSettingsCheckBox = 18.0f;
 
@@ -2029,6 +2027,7 @@ std::string_view SettingsSubsectionLabel(std::string_view group) {
   return group.substr(arrow + std::string_view(" → ").size());
 }
 constexpr float kSettingsControlGap = ui::kGapM;
+constexpr float kSettingsTitleInset = ui::kGapL + 2.0f * ui::kGapXs;
 constexpr float kSettingsMinLabelW = 48.0f;
 
 void LayoutHelpAboutOverlay(SettingsOverlayViewModel& vm, const SettingsViewService& service,
@@ -2120,7 +2119,6 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
                                                 SettingsControlPlacer placer, const SettingsViewService& service,
                                                 const render::TextRenderer& text_renderer) {
   rvm.reset_rect = {};
-  rvm.scope_rect = {};
   SettingsControlViewModel& control = rvm.control;
   control = {};
   control.kind = row.control_kind;
@@ -2170,22 +2168,28 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
     }
   }
 
-  if (row.resettable) {
-    rvm.reset_rect = placer.Place(kSettingsResetW, kSettingsBtnH);
-  }
-  if (row.scope_selectable) {
-    const bool target_project = row.project_override || !row.has_user_default;
-    rvm.scope_is_project = target_project;
-    rvm.scope_text = target_project ? "Project" : "Default";
-    rvm.scope_help = target_project ? "Saved for this project only, overriding your user default. "
-                                      "Click to make it your user-wide default instead."
-                                    : "Following your user-wide default. "
-                                      "Click to override it for this project only.";
-    rvm.scope_rect = placer.Place(kSettingsScopeW, kSettingsBtnH);
+  if (row.modified) {
+    rvm.reset_rect = placer.Place(ui::kGlyphButtonWidth, ui::kGlyphButtonHeight);
   }
   return placer;
 }
 
+}
+
+SettingsViewPlacement RenderViewModelBuilder::PlaceSettingsView(const WorkspaceLayout& layout,
+                                                               const SettingsViewService& service) const {
+  if (service.HelpVisible()) {
+    return SettingsViewPlacement{.visible = true,
+                                 .in_tab = false,
+                                 .rect = ComputeHelpAboutSurfaceRect(layout.overlay_anchor, layout.full)};
+  }
+  const ProjectWorkspaceState& state = context_.current_project_state;
+  const std::optional<std::size_t> tab_group = GroupShowingSettings(state);
+  if (!tab_group.has_value()) {
+    return {};
+  }
+  return SettingsViewPlacement{
+      .visible = true, .in_tab = true, .rect = FocusedGroupSurface(layout, state.editor_split, *tab_group)};
 }
 
 SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
@@ -2193,15 +2197,11 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const SettingsViewService& service,
     const render::TextRenderer& text_renderer) const {
   SettingsOverlayViewModel vm;
-  const ProjectWorkspaceState& state = context_.current_project_state;
-  const bool help = service.HelpVisible();
-  const std::optional<std::size_t> tab_group = help ? std::nullopt : GroupShowingSettings(state);
-  vm.visible = help || tab_group.has_value();
-  vm.in_tab = tab_group.has_value();
-  vm.mode = help ? SettingsOverlayMode::HelpAbout : SettingsOverlayMode::Settings;
-  vm.rect = tab_group.has_value() ? FocusedGroupSurface(layout, state.editor_split, *tab_group)
-            : help                ? ComputeHelpAboutSurfaceRect(layout.overlay_anchor, layout.full)
-                                  : SDL_FRect{};
+  const SettingsViewPlacement placement = PlaceSettingsView(layout, service);
+  vm.visible = placement.visible;
+  vm.in_tab = placement.in_tab;
+  vm.mode = service.HelpVisible() ? SettingsOverlayMode::HelpAbout : SettingsOverlayMode::Settings;
+  vm.rect = placement.rect;
   vm.header_rect = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, kSettingsHeaderH);
   vm.scroll_row = service.ScrollRow();
   vm.focused_pane = service.FocusedPane();
@@ -2229,6 +2229,16 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
 
   vm.filter_rect = MakeRect(vm.rect.x + kSettingsPad, vm.rect.y + kSettingsHeaderH + 4.0f,
                             vm.rect.w - 2.0f * kSettingsPad, kSettingsFilterH);
+  if (vm.mode == SettingsOverlayMode::Settings) {
+    vm.modified_only = service.ModifiedOnly();
+    const float toggle_w = text_renderer.MeasureWidth(kSettingsModifiedOnlyLabel) + 2.0f * ui::kGapL;
+    if (vm.filter_rect.w - toggle_w - ui::kGapM >= toggle_w) {
+      vm.filter_rect.w -= toggle_w + ui::kGapM;
+      vm.modified_only_rect = MakeRect(vm.filter_rect.x + vm.filter_rect.w + ui::kGapM,
+                                       vm.filter_rect.y + (vm.filter_rect.h - ui::kControlHeight) * 0.5f, toggle_w,
+                                       ui::kControlHeight);
+    }
+  }
   if (!vm.query_empty) {
     const editor::SingleLineEditor& editor = service.QueryEditor();
     const float available = std::max(0.0f, vm.filter_rect.w - 2.0f * kSettingsFilterTextInset);
@@ -2252,6 +2262,28 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
 
   vm.title = "Settings";
   vm.filter_placeholder = "Type to filter settings…";
+  {
+    constexpr std::array<std::pair<SettingScope, std::string_view>, 2> kScopes{
+        {{SettingScope::User, "User"}, {SettingScope::Project, "Project"}}};
+    float right = vm.header_rect.x + vm.header_rect.w - kSettingsPad;
+    for (std::size_t i = kScopes.size(); i-- > 0;) {
+      const float w = text_renderer.MeasureWidth(kScopes[i].second) + 2.0f * ui::kGapL;
+      right -= w;
+      vm.scope_segments[i] = SettingsScopeSegmentViewModel{
+          .scope = kScopes[i].first,
+          .label = kScopes[i].second,
+          .rect = MakeRect(right, vm.header_rect.y + (vm.header_rect.h - ui::kControlHeight) * 0.5f, w,
+                           ui::kControlHeight),
+          .chosen = service.WriteScope() == kScopes[i].first,
+      };
+    }
+    const float title_right = vm.header_rect.x + kSettingsTitleInset + text_renderer.MeasureWidth(vm.title);
+    if (right < title_right + ui::kGapL) {
+      for (SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
+        segment.rect = {};
+      }
+    }
+  }
 
   const float content_top = vm.filter_rect.y + vm.filter_rect.h + 8.0f;
   const float content_bottom = vm.footer_rect.y - kSettingsPad;
@@ -2291,7 +2323,8 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
                             category_scroll_offset,
                         vm.left_pane_rect.w, kSettingsCatRowH);
     cat.selected = static_cast<int>(i) == service.SelectedCategory();
-    vm.categories.push_back(cat);
+    cat.count_text = std::to_string(service.RowCountInCategory(static_cast<int>(i)));
+    vm.categories.push_back(std::move(cat));
   }
   if (vm.category_max_scroll > 0) {
     vm.category_scrollbar = MakeVerticalScrollbarGeometry(
@@ -2312,10 +2345,6 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
 
   const float line_height = text_renderer.LineHeight();
   const float head_band = kSettingsRowPadTop + 2.0f * line_height + kSettingsRowPadBottom;
-  const auto row_height_for = [&](std::size_t desc_lines) {
-    const float n = static_cast<float>(std::max<std::size_t>(1, desc_lines));
-    return kSettingsRowPadTop + line_height + n * line_height + kSettingsRowPadBottom;
-  };
   const float row_w = vm.right_pane_rect.w - kSettingsScrollbarMargin;
   const float content_right = vm.right_pane_rect.x + row_w - kSettingsPad;
 
@@ -2330,10 +2359,9 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     rvm.id = row.id;
     rvm.label = row.label;
     rvm.description = row.description;
-    rvm.scope_label = row.scope_label;
     rvm.row_in_category = i;
     rvm.selected = i == service.SelectedRow();
-    rvm.resettable = row.resettable;
+    rvm.modified = row.modified;
 
     const std::string_view subsection = SettingsSubsectionLabel(row.group);
     const bool new_subsection = !subsection.empty() && subsection != prev_subsection;
@@ -2345,55 +2373,17 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const float head_top = natural_y + subheader_h;
 
     rvm.row_rect = MakeRect(vm.right_pane_rect.x, head_top, row_w, head_band);
+    if (rvm.modified) {
+      rvm.dot_rect = MakeRect(rvm.row_rect.x, head_top + kSettingsRowPadTop, kSettingsPad, line_height);
+    }
     const float text_x = rvm.row_rect.x + kSettingsPad;
     const SettingsControlPlacer beside_label = LayoutSettingsRowControls(
         rvm, row, SettingsControlPlacer(head_top, head_band, text_x + kSettingsMinLabelW, content_right), service,
         text_renderer);
     const bool controls_below = !beside_label.fits_one_band();
-    const float text_left = controls_below ? content_right : beside_label.leftmost();
-    rvm.label_right = text_left;
-    const float full_description_width = std::max(40.0f, text_left - 8.0f - text_x);
-    float first_line_width = full_description_width;
-    if (!rvm.scope_label.empty()) {
-      const float scope_w = text_renderer.MeasureWidth(rvm.scope_label);
-      const float scope_x = text_left - 8.0f - scope_w;
-      if (scope_x > text_x + 40.0f) {
-        rvm.scope_label_x = scope_x;
-        first_line_width = std::max(40.0f, scope_x - 8.0f - text_x);
-      }
-    }
-    if (!rvm.description.empty()) {
-      if (first_line_width >= full_description_width - 0.5f) {
-        text_renderer.ForEachWrappedLine(
-            rvm.description, full_description_width,
-            [&](std::string_view wrapped) { rvm.description_lines.push_back(wrapped); });
-      } else {
-        std::string_view remainder = rvm.description;
-        bool first_emitted = false;
-        text_renderer.ForEachWrappedLine(
-            rvm.description, first_line_width, [&](std::string_view wrapped) {
-              if (first_emitted) {
-                return;
-              }
-              first_emitted = true;
-              rvm.description_lines.push_back(wrapped);
-              const std::size_t consumed =
-                  static_cast<std::size_t>(wrapped.data() - rvm.description.data()) +
-                  wrapped.size();
-              remainder = rvm.description.substr(std::min(consumed, rvm.description.size()));
-            });
-        while (!remainder.empty() && remainder.front() == ' ') {
-          remainder.remove_prefix(1);
-        }
-        if (!remainder.empty()) {
-          text_renderer.ForEachWrappedLine(
-              remainder, full_description_width,
-              [&](std::string_view wrapped) { rvm.description_lines.push_back(wrapped); });
-        }
-      }
-    }
+    rvm.label_right = controls_below ? content_right : beside_label.leftmost();
 
-    float row_h = row_height_for(rvm.description_lines.size());
+    float row_h = head_band;
     if (controls_below) {
       const float band_top = head_top + row_h - kSettingsRowPadBottom + kSettingsControlGap;
       const SettingsControlPlacer below_text = LayoutSettingsRowControls(
@@ -2430,7 +2420,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     if (scroll_offset != 0.0f) {
       rvm.row_rect.y -= scroll_offset;
       rvm.reset_rect.y -= scroll_offset;
-      rvm.scope_rect.y -= scroll_offset;
+      rvm.dot_rect.y -= scroll_offset;
       rvm.control.checkbox_rect.y -= scroll_offset;
       rvm.control.dec_rect.y -= scroll_offset;
       rvm.control.inc_rect.y -= scroll_offset;

@@ -64,6 +64,8 @@ std::string_view SettingsCategoryLabel(std::string_view group) {
 }
 
 void SettingsViewService::OpenSettings() {
+  ++generation_;
+  catalog_valid_ = false;
   mode_ = SettingsOverlayMode::Settings;
   scroll_row_ = 0;
   category_scroll_row_ = 0;
@@ -76,6 +78,8 @@ void SettingsViewService::OpenSettings() {
 }
 
 void SettingsViewService::OpenHelpAbout() {
+  ++generation_;
+  catalog_valid_ = false;
   help_visible_ = true;
   mode_ = SettingsOverlayMode::HelpAbout;
   scroll_row_ = 0;
@@ -86,11 +90,13 @@ void SettingsViewService::OpenHelpAbout() {
 }
 
 void SettingsViewService::CloseHelp() {
+  ++generation_;
   help_visible_ = false;
   OpenSettings();
 }
 
 void SettingsViewService::BeginValueEdit(std::string row_id, const std::string& initial_text) {
+  ++generation_;
   editing_value_ = true;
   editing_fonts_ = false;
   editing_row_id_ = std::move(row_id);
@@ -99,6 +105,7 @@ void SettingsViewService::BeginValueEdit(std::string row_id, const std::string& 
 }
 
 void SettingsViewService::CancelValueEdit() {
+  ++generation_;
   editing_value_ = false;
   editing_fonts_ = false;
   editing_row_id_.clear();
@@ -112,6 +119,7 @@ std::string SettingsViewService::ValueEditText() const { return value_editor_.te
 
 void SettingsViewService::BeginFontValueEdit(std::string row_id,
                                                 std::vector<std::string> families) {
+  ++generation_;
   editing_value_ = true;
   editing_fonts_ = true;
   editing_row_id_ = std::move(row_id);
@@ -152,6 +160,7 @@ int SettingsViewService::PickerChooseFileIndex() const {
 }
 
 void SettingsViewService::SetPickerHighlight(int index) {
+  ++generation_;
   const int family_count = static_cast<int>(FilteredFontFamilies().size());
   const int max_index = family_count;
   picker_highlight_ = std::clamp(index, -1, std::max(-1, max_index));
@@ -166,35 +175,44 @@ void SettingsViewService::SetPickerHighlight(int index) {
 }
 
 void SettingsViewService::MovePickerHighlight(int delta) {
+  ++generation_;
   SetPickerHighlight(picker_highlight_ + delta);
 }
 
 void SettingsViewService::ResetPickerHighlight() {
+  ++generation_;
   picker_highlight_ = -1;
   picker_scroll_ = 0;
 }
 
 void SettingsViewService::SetPickerScroll(int top) {
+  ++generation_;
   const int family_count = static_cast<int>(FilteredFontFamilies().size());
   const int max_top = std::max(0, family_count - kPickerVisibleFamilies);
   picker_scroll_ = std::clamp(top, 0, max_top);
 }
 
 void SettingsViewService::SetScrollRow(int row) {
+  ++generation_;
   scroll_row_ = std::max(0, row);
 }
 
 void SettingsViewService::SetCategoryScrollRow(int row) {
+  ++generation_;
   category_scroll_row_ = std::max(0, row);
 }
 
 void SettingsViewService::SetQuery(std::string query) {
+  ++generation_;
+  catalog_valid_ = false;
   query_ = std::move(query);
   scroll_row_ = 0;
   category_scroll_row_ = 0;
 }
 
 void SettingsViewService::SyncQueryFromEditor() {
+  ++generation_;
+  catalog_valid_ = false;
   query_ = query_editor_.text();
   scroll_row_ = 0;
   category_scroll_row_ = 0;
@@ -205,6 +223,7 @@ void SettingsViewService::RebuildSettingsRows(
     const std::vector<std::pair<std::string, std::string>>& user_settings,
     const std::vector<std::pair<std::string, std::string>>& project_settings,
     const std::vector<SettingsOverlayRow>& extra_rows) {
+  ++generation_;
   settings_rows_total_ = settings.size() + extra_rows.size();
   const auto layer_key = [](const std::pair<std::string, std::string>& entry) {
     return std::string_view(entry.first);
@@ -223,47 +242,38 @@ void SettingsViewService::RebuildSettingsRows(
     return settings_rows_[out++];
   };
   for (const SettingInfo& setting : settings) {
-    if (!RowMatchesQuery(setting.label, setting.id)) {
+    if (!RowMatchesQuery(setting.label, setting.id, setting.description)) {
       continue;
     }
     const std::string* user_stored =
         LookupSortedIndex<const std::string*>(user_layer_index_, setting.id, nullptr);
     const std::string* project_stored =
         LookupSortedIndex<const std::string*>(project_layer_index_, setting.id, nullptr);
-    const bool scope_selectable =
-        setting.plugin_id.empty() && setting.scope == SettingScope::Project;
-    const std::string* active_stored =
-        setting.scope == SettingScope::User ? user_stored
-                                            : (project_stored != nullptr ? project_stored
-                                                                         : user_stored);
+    const std::string* shown_stored =
+        WriteScopeFor(setting.scope) == SettingScope::User || project_stored == nullptr ? user_stored
+                                                                                      : project_stored;
+    SerializeSettingValueInto(setting.default_value, &default_scratch_);
+    const bool is_float = setting.type == SettingType::Float;
+    if (is_float) {
+      CompactFloatInto(default_scratch_, &default_display_scratch_);
+    }
+    const std::string& default_display = is_float ? default_display_scratch_ : default_scratch_;
+    const std::string& value = shown_stored != nullptr ? *shown_stored : default_scratch_;
+    std::string_view display = value;
+    if (is_float) {
+      CompactFloatInto(value, &value_display_scratch_);
+      display = value_display_scratch_;
+    }
+    const bool modified = display != default_display;
+    if (modified_only_ && !modified) {
+      continue;
+    }
     SettingsOverlayRow& row = next_row();
     row.id.assign(setting.id);
     row.label.assign(setting.label);
-    if (active_stored != nullptr) {
-      row.value.assign(*active_stored);
-    } else {
-      SerializeSettingValueInto(setting.default_value, &row.value);
-    }
-    if (setting.type == SettingType::Float) {
-      CompactFloatInto(row.value, &row.value_display);
-    } else {
-      row.value_display.assign(row.value);
-    }
+    row.value.assign(value);
+    row.value_display.assign(display);
     row.description.assign(setting.description);
-    row.scope_selectable = scope_selectable;
-    row.project_override = project_stored != nullptr;
-    row.has_user_default = user_stored != nullptr;
-    if (setting.scope == SettingScope::User) {
-      row.scope_label.assign("User");
-    } else {
-      row.scope_label.assign(project_stored != nullptr ? "Project" : "Default");
-    }
-    row.detail.assign(setting.scope == SettingScope::User ? "User / " : "Project / ");
-    if (setting.plugin_id.empty()) {
-      row.detail.append("built-in");
-    } else {
-      row.detail.append("plugin:").append(setting.plugin_id);
-    }
     row.group.assign(setting.group);
     row.type = setting.type;
     row.scope = setting.scope;
@@ -284,12 +294,12 @@ void SettingsViewService::RebuildSettingsRows(
         row.control_kind = SettingsControlKind::TextEdit;
         break;
     }
-    row.resettable = active_stored != nullptr;
+    row.modified = modified;
     row.editable = true;
   }
 
   for (const SettingsOverlayRow& extra : extra_rows) {
-    if (RowMatchesQuery(extra.label, extra.id)) {
+    if (RowMatchesQuery(extra.label, extra.id, extra.description) && (!modified_only_ || extra.modified)) {
       next_row() = extra;
     }
   }
@@ -340,6 +350,7 @@ void SettingsViewService::RebuildSettingsRows(
 }
 
 void SettingsViewService::RebuildHelpRows(std::vector<HelpAboutRow> rows) {
+  ++generation_;
   help_rows_total_ = rows.size();
   help_rows_.clear();
   help_rows_.reserve(rows.size());
@@ -370,12 +381,28 @@ std::size_t SettingsViewService::TotalRowCount() const {
   return 0;
 }
 
-bool SettingsViewService::RowMatchesQuery(std::string_view label, std::string_view detail) const {
+bool SettingsViewService::RowMatchesQuery(std::string_view label, std::string_view detail,
+                                          std::string_view description) const {
   if (query_.empty()) {
     return true;
   }
   return util::FindCaseInsensitiveAscii(label, query_) != std::string_view::npos ||
-         util::FindCaseInsensitiveAscii(detail, query_) != std::string_view::npos;
+         util::FindCaseInsensitiveAscii(detail, query_) != std::string_view::npos ||
+         util::FindCaseInsensitiveAscii(description, query_) != std::string_view::npos;
+}
+
+void SettingsViewService::SetWriteScope(SettingScope scope) {
+  ++generation_;
+  catalog_valid_ = false;
+  write_scope_ = scope;
+}
+
+void SettingsViewService::SetModifiedOnly(bool modified_only) {
+  ++generation_;
+  catalog_valid_ = false;
+  modified_only_ = modified_only;
+  scroll_row_ = 0;
+  category_scroll_row_ = 0;
 }
 
 std::size_t SettingsViewService::RowCountInCategory(int category) const {
@@ -425,6 +452,7 @@ void SettingsViewService::ClampSelection() {
 }
 
 void SettingsViewService::SetSelectedCategory(int category) {
+  ++generation_;
   if (categories_.empty()) {
     selected_category_ = 0;
     selected_row_ = 0;
@@ -437,11 +465,13 @@ void SettingsViewService::SetSelectedCategory(int category) {
 }
 
 void SettingsViewService::SetSelectedRow(int row) {
+  ++generation_;
   const int count = static_cast<int>(RowCountInSelectedCategory());
   selected_row_ = count <= 0 ? 0 : std::clamp(row, 0, count - 1);
 }
 
 void SettingsViewService::MoveCategory(int delta) {
+  ++generation_;
   if (categories_.empty()) {
     return;
   }
@@ -449,10 +479,12 @@ void SettingsViewService::MoveCategory(int delta) {
 }
 
 void SettingsViewService::MoveRow(int delta) {
+  ++generation_;
   SetSelectedRow(selected_row_ + delta);
 }
 
 void SettingsViewService::CycleFocusedPane(int delta) {
+  ++generation_;
   constexpr int kPaneCount = static_cast<int>(SettingsPane::Count);
   int pane = static_cast<int>(focused_pane_) + delta;
   pane = ((pane % kPaneCount) + kPaneCount) % kPaneCount;

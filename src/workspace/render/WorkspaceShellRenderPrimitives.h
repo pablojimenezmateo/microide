@@ -221,6 +221,26 @@ inline void DrawTextToggle(const render::TextRenderer& text_renderer,
                   label);
 }
 
+inline void DrawPickOneSegment(const render::TextRenderer& text_renderer,
+                               SDL_Renderer* renderer,
+                               const render::Theme& theme,
+                               const SDL_FRect& rect,
+                               std::string_view label,
+                               const TextActionState& state) {
+  if (rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  FillUnboxedAction(renderer, theme, rect, TextActionState{.enabled = state.enabled, .hovered = state.hovered});
+  DrawActionLabel(text_renderer, renderer, rect,
+                  !state.enabled                ? theme.text_disabled
+                  : (state.on || state.hovered) ? theme.text_primary
+                                                : theme.text_secondary,
+                  label);
+  if (state.on) {
+    FillRect(renderer, SDL_FRect{rect.x, rect.y + rect.h - ui::kAccentBar, rect.w, ui::kAccentBar}, theme.accent);
+  }
+}
+
 inline void DrawSelectableRowBackground(SDL_Renderer* renderer,
                                         const render::Theme& theme,
                                         const SDL_FRect& rect,

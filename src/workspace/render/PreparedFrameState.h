@@ -693,15 +693,16 @@ struct PreparedFrameState {
 
   struct SettingsCardPaint {
     SettingsOverlayViewModel vm;
+    std::uint64_t vm_key = 0;
+    bool vm_built = false;
     SDL_FRect backdrop{};
     int hovered_category = -1;
     int hovered_row = -1;
+    int hovered_scope = -1;
+    bool modified_only_hovered = false;
     bool scrollbar_active = false;
     bool category_scrollbar_active = false;
     bool picker_scrollbar_active = false;
-    bool tooltip_visible = false;
-    SDL_FRect tooltip_rect{};
-    std::vector<std::string> tooltip_lines;
   };
   SettingsCardPaint settings_card;
 

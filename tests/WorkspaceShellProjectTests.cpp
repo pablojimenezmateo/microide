@@ -3,6 +3,7 @@
 #include "support/ProjectReloadWait.h"
 #include "TestSupportSdl.h"
 
+#include "perf/AllocationCounter.h"
 #include "util/PerformanceCounters.h"
 #include "util/TextFileIO.h"
 #include "util/Waker.h"
@@ -5075,6 +5076,90 @@ void TestWorkspaceShellOpeningSettingsAgainFocusesItsTab() {
   Expect(WorkspaceShellTestAccess::SettingsSelectedCategory(shell) == 2, "and keeps its place in it");
 }
 
+void TestWorkspaceShellSettingsWriteAndResetInTheChosenScope() {
+  using workspace::SettingScope;
+  TemporaryDirectory temp_dir;
+  ScopedAppHomes homes(temp_dir.path() / "state", temp_dir.path() / "config");
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "main.cpp", "int main() { return 0; }\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  const std::string id = "editor.tab_size";
+  const std::string fallback =
+      workspace::SerializeSettingValue(workspace::DefaultSettingValue(*workspace::FindBuiltinSettingSpec(id)));
+  const std::string user_value = fallback == "7" ? "6" : "7";
+  const std::string project_value = fallback == "5" ? "3" : "5";
+  const auto stored = [&](SettingScope scope) { return WorkspaceShellTestAccess::StoredSettingValue(shell, id, scope); };
+
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, SettingScope::User);
+  Expect(WorkspaceShellTestAccess::WriteSettingInViewScope(shell, id, user_value), "the User view writes");
+  Expect(stored(SettingScope::User) == user_value && !stored(SettingScope::Project).has_value(),
+         "the User view writes the user layer and leaves the project alone");
+
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, SettingScope::Project);
+  Expect(WorkspaceShellTestAccess::WriteSettingInViewScope(shell, id, project_value), "the Project view writes");
+  Expect(stored(SettingScope::Project) == project_value && stored(SettingScope::User) == user_value,
+         "the Project view writes the project layer over the user default");
+
+  Expect(WorkspaceShellTestAccess::ResetSettingToDefault(shell, id), "the Project view resets");
+  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, id).value_or(fallback) == fallback,
+         "reset in the Project view brings the project back to the default, not to the user's value");
+  Expect(stored(SettingScope::User) == user_value, "and keeps the user default");
+
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, SettingScope::User);
+  Expect(WorkspaceShellTestAccess::ResetSettingToDefault(shell, id), "the User view resets");
+  Expect(!stored(SettingScope::User).has_value(), "reset in the User view clears the user default");
+
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, SettingScope::Project);
+  Expect(WorkspaceShellTestAccess::ResetSettingToDefault(shell, id), "the Project view resets again");
+  Expect(!stored(SettingScope::Project).has_value(),
+         "with no user default left, reset clears the project's entry instead of storing the default");
+}
+
+void TestWorkspaceShellASettledSettingsFrameReusesItsViewModel() {
+  TemporaryDirectory temp_dir;
+  ScopedAppHomes homes(temp_dir.path() / "state", temp_dir.path() / "config");
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "main.cpp", "int main() { return 0; }\n");
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  const auto render = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  const auto settled_frame_allocations = [&] {
+    render();
+    render();
+#if MICROIDE_PERF_HARNESS_BUILD
+    const microide::tests::perf::AllocationSnapshot before = microide::tests::perf::Allocations::Snapshot();
+    render();
+    return microide::tests::perf::Allocations::DeltaSince(before).allocations;
+#else
+    render();
+    return std::int64_t{0};
+#endif
+  };
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "main.cpp");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const std::int64_t without_settings = settled_frame_allocations();
+
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  Expect(WorkspaceShellTestAccess::SettingsViewShown(shell), "the Settings tab opens");
+  render();
+  const void* built = WorkspaceShellTestAccess::SettingsCardRowsData(shell);
+  Expect(built != nullptr, "the Settings tab builds its rows");
+  const std::int64_t with_settings = settled_frame_allocations();
+  Expect(with_settings <= without_settings,
+         "a settled frame over the Settings tab allocates nothing of its own (" + std::to_string(with_settings) +
+             " allocations, " + std::to_string(without_settings) + " without it)");
+  Expect(WorkspaceShellTestAccess::SettingsCardRowsData(shell) == built,
+         "a frame with nothing changed reuses the Settings view model instead of rebuilding it");
+
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, workspace::SettingScope::User);
+  render();
+  Expect(WorkspaceShellTestAccess::SettingsWriteScopeShown(shell) == workspace::SettingScope::User,
+         "changing the scope rebuilds the view, which shows the User segment chosen");
+}
+
 void TestWorkspaceShellSettingsPickerRowsBelowTheCardStillPick() {
   workspace::SettingsOverlayViewModel vm;
   vm.rect = SDL_FRect{100.0f, 100.0f, 600.0f, 300.0f};
@@ -9010,6 +9095,10 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTheSettingsTabTakesKeysAndClosesLikeATab);
   AddTest(tests, "WorkspaceShell/OpeningSettingsAgainFocusesItsTab",
           TestWorkspaceShellOpeningSettingsAgainFocusesItsTab);
+  AddTest(tests, "WorkspaceShell/SettingsWriteAndResetInTheChosenScope",
+          TestWorkspaceShellSettingsWriteAndResetInTheChosenScope);
+  AddTest(tests, "WorkspaceShell/ASettledSettingsFrameReusesItsViewModel",
+          TestWorkspaceShellASettledSettingsFrameReusesItsViewModel);
   AddTest(tests, "WorkspaceShell/SettingsOverlayWheelScrolls",
           TestWorkspaceShellSettingsOverlayWheelScrolls);
   AddTest(tests, "WorkspaceShell/SettingsClickOnTheHeaderMissesTheRowScrolledBeneathIt",

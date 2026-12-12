@@ -31,20 +31,6 @@ void DrawStepperArrow(SDL_Renderer* renderer, const SDL_FRect& rect, bool left, 
   }
 }
 
-void DrawResetGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
-  if (renderer == nullptr) {
-    return;
-  }
-  render::SetDrawColor(renderer, color);
-  const float cx = std::floor(rect.x + rect.w * 0.5f);
-  const float cy = std::floor(rect.y + rect.h * 0.5f);
-  render::RenderClipStableLine(renderer, cx - 3.0f, cy - 3.0f, cx + 3.0f, cy - 3.0f);
-  render::RenderClipStableLine(renderer, cx + 3.0f, cy - 3.0f, cx + 3.0f, cy + 3.0f);
-  render::RenderClipStableLine(renderer, cx + 3.0f, cy + 3.0f, cx - 2.0f, cy + 3.0f);
-  render::RenderClipStableLine(renderer, cx - 3.0f, cy - 3.0f, cx - 1.0f, cy - 5.0f);
-  render::RenderClipStableLine(renderer, cx - 3.0f, cy - 3.0f, cx, cy - 1.0f);
-}
-
 void DrawFocusRing(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr) {
     return;
@@ -106,6 +92,19 @@ struct SettingsPainter {
   }
 };
 
+void PaintSettingsHeaderControls(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
+  const SettingsOverlayViewModel& vm = card.vm;
+  for (std::size_t index = 0; index < vm.scope_segments.size(); ++index) {
+    const SettingsScopeSegmentViewModel& segment = vm.scope_segments[index];
+    const render::PaintElement element(p.renderer, segment.rect, "settings-scope");
+    DrawPickOneSegment(p.text, p.renderer, p.theme, segment.rect, segment.label,
+                       TextActionState{.hovered = static_cast<int>(index) == card.hovered_scope, .on = segment.chosen});
+  }
+  const render::PaintElement element(p.renderer, vm.modified_only_rect, "settings-modified-only");
+  DrawTextToggle(p.text, p.renderer, p.theme, vm.modified_only_rect, kSettingsModifiedOnlyLabel,
+                 TextActionState{.hovered = card.modified_only_hovered, .on = vm.modified_only});
+}
+
 void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
   const SettingsOverlayViewModel& vm = card.vm;
   const render::Theme& theme = p.theme;
@@ -132,6 +131,9 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
     render::SetDrawColor(p.renderer, theme.accent);
     render::RenderClipStableLine(p.renderer, caret_x, vm.filter_rect.y + 4.0f, caret_x,
                                  vm.filter_rect.y + vm.filter_rect.h - 4.0f);
+  }
+  if (vm.mode == SettingsOverlayMode::Settings) {
+    PaintSettingsHeaderControls(p, card);
   }
   p.Fill(vm.footer_rect, theme.chrome_background);
   p.FillHairline(MakeRect(vm.footer_rect.x, vm.footer_rect.y, vm.footer_rect.w, 1.0f), theme.border);
@@ -166,9 +168,12 @@ void PaintSettingsCategories(const SettingsPainter& p, const PreparedFrameState:
         DrawFocusRing(p.renderer, cat.rect, theme.accent);
       }
     }
+    const float count_w = p.text.MeasureWidth(cat.count_text);
+    const float count_x = cat.rect.x + cat.rect.w - ui::kGapL - count_w;
+    p.text.DrawStringOn(p.renderer, count_x, cat.rect.y + 7.0f, theme.text_muted, background, cat.count_text);
     p.text.DrawStringOn(p.renderer, cat.rect.x + 12.0f, cat.rect.y + 7.0f,
                         cat.selected ? theme.text_primary : theme.text_muted, background,
-                        p.Truncate(cat.label, cat.rect.w - 24.0f));
+                        p.Truncate(cat.label, count_x - ui::kGapM - cat.rect.x - 12.0f));
   }
   if (vm.category_scrollbar.has_value()) {
     DrawScrollbar(p.renderer, theme, vm.category_scrollbar->track, vm.category_scrollbar->thumb,
@@ -286,25 +291,11 @@ void PaintSettingsRow(const SettingsPainter& p, const SettingsOverlayViewModel& 
   const float text_width = std::max(40.0f, row.label_right - 8.0f - text_x);
   p.text.DrawStringOn(p.renderer, text_x, row.row_rect.y + 6.0f, theme.text_primary, background,
                       p.Truncate(row.label, text_width));
-  const float desc_top = row.row_rect.y + 6.0f + line_height;
-  if (row.scope_label_x >= 0.0f && !row.scope_label.empty()) {
-    p.text.DrawStringOn(p.renderer, row.scope_label_x, desc_top, theme.text_disabled, background, row.scope_label);
-  }
-  float desc_y = desc_top;
-  for (std::string_view desc_line : row.description_lines) {
-    p.text.DrawStringOn(p.renderer, text_x, desc_y, theme.text_muted, background, desc_line);
-    desc_y += line_height;
-  }
-  if (row.resettable) {
-    p.Outline(row.reset_rect, theme.border);
-    DrawResetGlyph(p.renderer, row.reset_rect, theme.text_muted);
-  }
-  if (row.scope_rect.w > 0.0f) {
-    const SDL_Color scope_color = row.scope_is_project ? theme.accent : theme.text_muted;
-    p.Fill(row.scope_rect, theme.chrome_background);
-    p.Outline(row.scope_rect, theme.border);
-    DrawCenteredTextOn(p.text, p.renderer, row.scope_rect, scope_color, theme.chrome_background,
-                       p.Truncate(row.scope_text, row.scope_rect.w - 8.0f));
+  p.text.DrawStringOn(p.renderer, text_x, row.row_rect.y + 6.0f + line_height, theme.text_muted, background,
+                      p.Truncate(row.description, text_width));
+  if (row.modified) {
+    DrawDirtyDotGlyph(p.renderer, row.dot_rect, theme.text_muted);
+    DrawDiscardGlyph(p.renderer, row.reset_rect, theme.text_muted);
   }
   PaintSettingsControl(p, row, control_left, background);
 }
@@ -384,12 +375,6 @@ void WorkspaceShell::RenderSettingsOverlay(SDL_Renderer* renderer) const {
   PaintSettingsRows(painter, card);
   if (vm.scrollbar.has_value()) {
     DrawScrollbar(renderer, theme_, vm.scrollbar->track, vm.scrollbar->thumb, card.scrollbar_active);
-  }
-  if (card.tooltip_visible) {
-    const SDL_FRect& tip = card.tooltip_rect;
-    const render::PaintElement element(renderer, MakeRect(tip.x - 1.0f, tip.y - 1.0f, tip.w + 2.0f, tip.h + 2.0f),
-                                       "settings-tooltip");
-    DrawWrappedTooltip(text_renderer_, renderer, theme_, card.tooltip_rect, card.tooltip_lines);
   }
   PaintSettingsPicker(painter, card);
 }

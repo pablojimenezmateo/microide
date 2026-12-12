@@ -5912,9 +5912,9 @@ void TestUserDefaultReachesAProjectOpenedForTheFirstTime() {
   WorkspaceShell shell;
   Expect(TestAccess::OpenProjectTab(shell, first, true, false), "the first project should open");
   const std::size_t base = TestAccess::EditorTabSize(shell);
-  Expect(TestAccess::SetSettingValue(shell, "editor.tab_size", std::to_string(base + 1)),
-         "the tab size should take a project override");
-  TestAccess::ToggleSettingScope(shell, "editor.tab_size");
+  TestAccess::SetSettingsWriteScope(shell, workspace::SettingScope::User);
+  Expect(TestAccess::WriteSettingInViewScope(shell, "editor.tab_size", std::to_string(base + 1)),
+         "the tab size should take a user default");
   Expect(TestAccess::EditorTabSize(shell) == base + 1, "the first project keeps the value");
 
   Expect(TestAccess::OpenProjectTab(shell, second, true, false), "the second project should open");
@@ -5937,9 +5937,9 @@ void TestUserDefaultReachesAnOpenProjectOnSwitch() {
   Expect(TestAccess::OpenProjectTab(shell, second, true, false), "the second project should open");
   const std::size_t base = TestAccess::EditorTabSize(shell);
   Expect(TestAccess::SwitchProject(shell, 0), "switch back to the first project");
-  Expect(TestAccess::SetSettingValue(shell, "editor.tab_size", std::to_string(base + 1)),
-         "the tab size should take a project override");
-  TestAccess::ToggleSettingScope(shell, "editor.tab_size");
+  TestAccess::SetSettingsWriteScope(shell, workspace::SettingScope::User);
+  Expect(TestAccess::WriteSettingInViewScope(shell, "editor.tab_size", std::to_string(base + 1)),
+         "the tab size should take a user default");
 
   Expect(TestAccess::SwitchProject(shell, 1), "switch to the second project");
   Expect(TestAccess::EditorTabSize(shell) == base + 1,
