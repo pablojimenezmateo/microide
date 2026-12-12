@@ -323,6 +323,7 @@ void WorkspaceShell::ControlUiTabs(const WorkspaceLayout& layout, ControlUiEleme
     for (const VisibleStripTab& tab : project_tabs) {
       AddControlUiElement(out, kProjectTab, tab.display_title, tab.rect, tab.display_title);
       out.back().active = tab.active;
+      out.back().dirty = tab.dirty;
     }
     AddOverflowChips(out, "project-tabs",
                      tab_strip_chrome_.ComputeProjectTabOverflowControls(layout.project_tab_strip, project_tabs));

@@ -223,6 +223,7 @@ std::vector<VisibleStripTab> TabStripService::ComputeVisibleProjectTabs(
       tab.secondary_title = badge_styles[tab.index].secondary_title;
       tab.remote_state = badge_styles[tab.index].remote_state;
       tab.attention = badge_styles[tab.index].needs_you || badge_styles[tab.index].unseen_activity;
+      tab.dirty = badge_styles[tab.index].dirty;
     }
   }
   return tabs;

@@ -1884,7 +1884,9 @@ void WorkspaceShell::PrepareWindowChromeUnits(FramePrepPass& pass) {
       const std::vector<VisibleStripTab>& visible = tab_strip_chrome_.ComputeVisibleProjectTabs(layout.project_tab_strip);
       strip.shown = true;
       SettleTabStripTabs(strip, visible, slide, project_drag ? std::optional<std::size_t>(drag.source_index) : std::nullopt,
-                         slide.empty() && !drag.dragging, pointer_over);
+                         slide.empty() && !drag.dragging, pointer_over, [](const VisibleStripTab& tab, bool hovered) {
+                           return StripTabCloseSlot(tab.dirty, true, hovered);
+                         });
       SettleTabStripOverflow(strip, tab_strip_chrome_.ComputeProjectTabOverflowControls(layout.project_tab_strip, visible),
                              pointer_over);
       if (project_drag) {
@@ -1967,7 +1969,7 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
             editor_drag && drag.source_group_index == gi ? std::optional<std::size_t>(drag.source_index) : std::nullopt,
             still, pointer_over, [&open_tabs](const VisibleStripTab& tab, bool hovered) {
               const bool dirty = tab.index < open_tabs.size() && TabCoordinator::TabStateIsDirty(open_tabs[tab.index]);
-              return EditorTabCloseSlot(dirty, tab.active, hovered);
+              return StripTabCloseSlot(dirty, tab.active, hovered);
             });
         SettleTabStripOverflow(strip_paint, overflow, pointer_over);
         if (!strip_paint.placeholder && editor_drag && gi == drag.target_group_index) {

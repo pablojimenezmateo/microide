@@ -27,14 +27,14 @@ struct CloseSlotAlwaysCloses {
   TabCloseSlot operator()(const VisibleStripTab&, bool) const { return TabCloseSlot::Close; }
 };
 
-constexpr TabCloseSlot EditorTabCloseSlot(bool dirty, bool active, bool hovered) {
+constexpr TabCloseSlot StripTabCloseSlot(bool dirty, bool closes_at_rest, bool hovered) {
   if (hovered) {
     return TabCloseSlot::Close;
   }
   if (dirty) {
     return TabCloseSlot::DirtyDot;
   }
-  return active ? TabCloseSlot::Close : TabCloseSlot::Empty;
+  return closes_at_rest ? TabCloseSlot::Close : TabCloseSlot::Empty;
 }
 
 template <typename PointerOver, typename CloseSlotOf = CloseSlotAlwaysCloses>

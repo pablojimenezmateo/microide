@@ -512,6 +512,13 @@
     shell.ShowSearchSidebar(std::move(query), temporary);
   }
   static void ShowTreeSidebar(WorkspaceShell& shell) { shell.ShowTreeSidebar(); }
+  static std::vector<TabCloseSlot> PreparedProjectTabCloseSlots(const WorkspaceShell& shell) {
+    std::vector<TabCloseSlot> slots;
+    for (const PreparedFrameState::PanelTabPaint& tab : shell.frame_state_.project_strip.tabs) {
+      slots.push_back(tab.close_slot);
+    }
+    return slots;
+  }
   static std::size_t DerivedUnitCount(const WorkspaceShell& shell, DerivedSurface surface) {
     return shell.frame_state_.derived_damage.LaidOutUnitCount(surface);
   }

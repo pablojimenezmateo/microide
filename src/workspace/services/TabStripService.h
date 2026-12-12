@@ -38,6 +38,7 @@ struct VisibleStripTab {
   std::optional<editor::WelcomeStageState> remote_state;
   bool list_glyph = false;
   SDL_FRect group_divider{};
+  bool dirty = false;
 };
 
 inline constexpr float kStripTabAttentionDotCell = ui::kGapL + ui::kGapS;
@@ -102,6 +103,7 @@ struct ProjectTabBadgeStyle {
   std::optional<editor::WelcomeStageState> remote_state;
   bool needs_you = false;
   bool unseen_activity = false;
+  bool dirty = false;
 };
 
 class TabStripService {

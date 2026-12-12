@@ -144,6 +144,7 @@ WorkspaceTabStripChrome::RefreshProjectStripSources() const {
         .needs_you = project != nullptr && TerminalTabsNeedYou(project->terminal_tabs),
         .unseen_activity =
             !is_active_project && project != nullptr && TerminalPanelService::HasUnseenTerminalActivity(*project),
+        .dirty = TabCoordinator::ProjectHasDirtyTab(context_->project_catalog, context_->current_project_state, i),
     });
   }
   ++sources.version;

@@ -10964,14 +10964,65 @@ void TestChoosingAHiddenTabFromTheListActivatesIt() {
 }
 
 void TestAnEditorTabsCloseSlotFollowsItsState() {
-  using workspace::EditorTabCloseSlot;
+  using workspace::StripTabCloseSlot;
   using workspace::TabCloseSlot;
-  Expect(EditorTabCloseSlot(false, false, false) == TabCloseSlot::Empty, "a saved background tab shows nothing");
-  Expect(EditorTabCloseSlot(false, true, false) == TabCloseSlot::Close, "a saved active tab shows its close glyph");
-  Expect(EditorTabCloseSlot(false, false, true) == TabCloseSlot::Close, "a hovered tab shows its close glyph");
-  Expect(EditorTabCloseSlot(true, false, false) == TabCloseSlot::DirtyDot, "an unsaved background tab shows the dot");
-  Expect(EditorTabCloseSlot(true, true, false) == TabCloseSlot::DirtyDot, "an unsaved active tab shows the dot");
-  Expect(EditorTabCloseSlot(true, true, true) == TabCloseSlot::Close, "hovering turns the dot into the close glyph");
+  Expect(StripTabCloseSlot(false, false, false) == TabCloseSlot::Empty, "a saved background tab shows nothing");
+  Expect(StripTabCloseSlot(false, true, false) == TabCloseSlot::Close, "a saved active tab shows its close glyph");
+  Expect(StripTabCloseSlot(false, false, true) == TabCloseSlot::Close, "a hovered tab shows its close glyph");
+  Expect(StripTabCloseSlot(true, false, false) == TabCloseSlot::DirtyDot, "an unsaved background tab shows the dot");
+  Expect(StripTabCloseSlot(true, true, false) == TabCloseSlot::DirtyDot, "an unsaved active tab shows the dot");
+  Expect(StripTabCloseSlot(true, true, true) == TabCloseSlot::Close, "hovering turns the dot into the close glyph");
+}
+
+void TestAProjectTabMarksUnsavedWorkWithTheDirtyDot() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("a.txt", "alpha\n");
+  const std::filesystem::path other = fixture.root.parent_path() / "other-project";
+  WriteFile(other / "o.txt", "other\n");
+  Expect(TestAccess::OpenProjectTab(fixture.shell, other, false, false), "a second project opens");
+  Expect(TestAccess::SwitchProject(fixture.shell, 0), "the first project comes back to the front");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "two project tabs");
+  const auto project_tab = [&](std::size_t index) {
+    const std::optional<workspace::WorkspaceShell::VisibleStripTab> tab =
+        TestAccess::VisibleProjectTab(fixture.shell, index);
+    Expect(tab.has_value(), "the project tab is shown");
+    return tab.value_or(workspace::WorkspaceShell::VisibleStripTab{});
+  };
+  const auto reported_dirty = [&](const std::string& title) {
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    for (const util::JsonValue& element : ui["elements"].AsArray()) {
+      if (element["kind"].AsString() == "project-tab" && element["label"].AsString() == title) {
+        return std::optional<bool>(element["dirty"].AsBool());
+      }
+    }
+    return std::optional<bool>();
+  };
+  const std::string title = project_tab(0).display_title;
+  Expect(!project_tab(0).dirty && reported_dirty(title) == false, "a project with nothing unsaved has no dot");
+
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("x")}), "typing into the project's file");
+  Expect(project_tab(0).dirty && project_tab(0).display_title == title,
+         "the project tab marks unsaved work with the dot, its title unchanged: " + project_tab(0).display_title);
+  Expect(reported_dirty(title) == true, "the ui query reports the project tab unsaved");
+  const auto close_slot = [&]() {
+    const std::vector<workspace::TabCloseSlot> slots = TestAccess::PreparedProjectTabCloseSlots(fixture.shell);
+    return slots.empty() ? std::optional<workspace::TabCloseSlot>() : std::optional(slots.front());
+  };
+  Expect(close_slot() == workspace::TabCloseSlot::DirtyDot, "the unsaved project's tab paints the dot in its close slot");
+
+  Expect(TestAccess::SwitchProject(fixture.shell, 1), "the other project comes to the front");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the unsaved project going to the back");
+  Expect(project_tab(0).dirty, "the background project keeps its dot");
+
+  Expect(TestAccess::SwitchProject(fixture.shell, 0), "the unsaved project comes back");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the unsaved project at the front again");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "save"), "save runs");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "saving the file");
+  Expect(!project_tab(0).dirty && reported_dirty(title) == false, "saving takes the dot away");
+  Expect(close_slot() == workspace::TabCloseSlot::Close, "and the saved project's tab paints its close glyph again");
 }
 
 void TestDirtyingABackgroundTabDamagesOnlyThatTab() {
@@ -11953,6 +12004,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/ChoosingAHiddenTabFromTheListActivatesIt",
           TestChoosingAHiddenTabFromTheListActivatesIt);
   AddTest(tests, "QaFlowRegression/AnEditorTabsCloseSlotFollowsItsState", TestAnEditorTabsCloseSlotFollowsItsState);
+  AddTest(tests, "QaFlowRegression/AProjectTabMarksUnsavedWorkWithTheDirtyDot",
+          TestAProjectTabMarksUnsavedWorkWithTheDirtyDot);
   AddTest(tests, "QaFlowRegression/DirtyingABackgroundTabDamagesOnlyThatTab",
           TestDirtyingABackgroundTabDamagesOnlyThatTab);
   AddTest(tests, "QaFlowRegression/ASettingsTabNarrowerThanItsCategoriesDrawsInsideItself",

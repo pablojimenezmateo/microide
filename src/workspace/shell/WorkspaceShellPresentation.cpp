@@ -127,8 +127,7 @@ std::string WorkspaceShell::ProjectTabDisplayTitle(std::size_t index) const {
     return {};
   }
   const project::ProjectId& id = context_.ProjectCatalogId(index);
-  const std::string label = id.empty() ? "Welcome" : id.Label();
-  return HasDirtyEditorTabForProject(index) ? "*" + label : label;
+  return id.empty() ? "Welcome" : id.Label();
 }
 
 std::string WorkspaceShell::ProjectTabTooltipLabel(std::size_t index) const {
