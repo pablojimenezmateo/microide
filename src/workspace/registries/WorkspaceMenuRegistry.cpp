@@ -188,6 +188,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::Tab, {}, "Ctrl+N"),
       MenuItem(ActionId::Open, {}, "Ctrl+O"),
       MenuItem(ActionId::ProjectOpen, {}, "Ctrl+K Ctrl+O"),
+      MenuItem(ActionId::QuickNote, {}, "Ctrl+Shift+B"),
       MenuSeparator(),
       MenuItem(ActionId::Save),
       MenuItem(ActionId::SaveAs, {}, "Ctrl+Shift+S"),

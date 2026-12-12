@@ -24,6 +24,7 @@
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/services/EditorTabService.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/services/QuickPickService.h"
 #include "workspace/services/ShortcutsViewService.h"
@@ -73,7 +74,8 @@ struct ActionContextTestServices {
             .menus = menu_coordinator,
             .clipboard = clipboard,
             .plugins = plugin_runtime,
-            .tab_strips = tab_strips};
+            .tab_strips = tab_strips,
+            .notes = notes};
   }
 
   workspace::WorkspaceTabStripChrome tab_strips;
@@ -96,6 +98,7 @@ struct ActionContextTestServices {
   workspace::ShortcutsViewService shortcuts_view;
   workspace::TerminalPanelService terminal_panel;
   project::FileWriteService file_writes;
+  workspace::NotesService notes{file_writes, {}};
   workspace::EditorTabService editor_tabs;
   workspace::TextInputCoordinator text_input;
   workspace::QuickPickService quick_pick;

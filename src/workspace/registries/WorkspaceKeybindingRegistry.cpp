@@ -357,6 +357,17 @@ std::span<const KeybindingSpec> BuiltinKeybindingSpecs() {
           .command_name = {},
       },
       KeybindingSpec{
+          .id = "quick-note",
+          .action = ActionId::QuickNote,
+          .key = SDLK_B,
+          .modifiers = SDL_KMOD_CTRL | SDL_KMOD_SHIFT,
+          .context = KeybindingContext::Global,
+          .args = {},
+          .arg_count = 0,
+          .command_name = {},
+          .skips_terminal = true,
+      },
+      KeybindingSpec{
           .id = "reopen-closed-editor",
           .action = ActionId::ReopenClosedEditor,
           .key = SDLK_T,

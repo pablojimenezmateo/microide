@@ -1,6 +1,7 @@
 #include "TestRunner.h"
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
+#include "TerminalSessionTestAccess.h"
 
 #include "support/ProjectSearchWait.h"
 #include "project/FileWriteService.h"
@@ -445,6 +446,65 @@ void TestANoteIsNotWrittenWhileItsRenameIsInFlight() {
          "the next tick writes it under the new name");
 }
 
+bool PressQuickNoteChord(WorkspaceShell& shell) {
+  const bool handled = Access::HandleKeyDown(shell, SDLK_B, SDL_KMOD_CTRL | SDL_KMOD_SHIFT);
+  Access::SettleFileWrites(shell);
+  return handled;
+}
+
+void ExpectCaretAtTheEnd(WorkspaceShell& shell, const std::string& what) {
+  const auto& view = Access::ActiveEditor(shell);
+  Expect(Access::FocusIsEditor(shell), what + ": the editor has the keyboard");
+  Expect(view.cursor_line() + 1 == view.lines().size() && view.cursor_column() == view.lines().back().size(),
+         what + ": the caret is after the last character");
+}
+
+void TestTheQuickNoteChordCreatesTheProjectsQuickNote() {
+  ShellFixture fixture;
+  const notes::Scope scope = fixture.ProjectScope();
+  const std::filesystem::path quick = NotePathIn(*fixture.shell, scope, notes::kQuickNoteName);
+  Expect(PressQuickNoteChord(*fixture.shell), "Ctrl+Shift+B is handled");
+  Expect(std::filesystem::is_regular_file(quick) && ReadFile(quick).empty(), "the project's quick note is created empty");
+  Expect(fixture.ActiveTab().path == quick, "and open");
+  ExpectCaretAtTheEnd(*fixture.shell, "first use");
+  Access::ActiveEditor(*fixture.shell).InsertText("todo");
+  Access::MaybeAutosaveDirtyTabs(*fixture.shell, false);
+  fixture.Settle();
+  Expect(ReadFile(quick) == "todo", "typing goes into it");
+}
+
+void TestTheQuickNoteChordFocusesAnOpenQuickNote() {
+  ShellFixture fixture;
+  const notes::Scope scope = fixture.ProjectScope();
+  const std::filesystem::path quick = NotePathIn(*fixture.shell, scope, notes::kQuickNoteName);
+  WriteFile(quick, "first\nsecond");
+  Expect(PressQuickNoteChord(*fixture.shell), "the chord opens the existing quick note");
+  Expect(ReadFile(quick) == "first\nsecond", "without touching its text");
+  Expect(Access::OpenFileInNewTab(*fixture.shell, fixture.root / "main.c"), "a source file comes to the front");
+  const std::size_t tabs = Access::CurrentProjectState(*fixture.shell).focused_group().open_tabs.size();
+  Expect(PressQuickNoteChord(*fixture.shell), "the chord again");
+  const auto& open = Access::CurrentProjectState(*fixture.shell).focused_group().open_tabs;
+  Expect(open.size() == tabs && fixture.ActiveTab().path == quick, "focuses the open tab and opens no second one");
+  Expect(std::ranges::count_if(open, [&quick](const workspace::TabEntry& tab) { return tab.path == quick; }) == 1,
+         "one tab holds the quick note");
+  ExpectCaretAtTheEnd(*fixture.shell, "already open");
+}
+
+void TestTheQuickNoteChordReachesPastATerminal() {
+  ShellFixture fixture;
+  const std::filesystem::path quick = NotePathIn(*fixture.shell, fixture.ProjectScope(), notes::kQuickNoteName);
+  WriteFile(quick, "kept");
+  Access::EnsureTerminalTab(*fixture.shell);
+  auto& session = Access::ActiveTerminalSession(*fixture.shell);
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  Access::SetFocusPanel(*fixture.shell);
+  TerminalSessionTestAccess::ClearSentBytes(session);
+  Expect(PressQuickNoteChord(*fixture.shell), "the chord is handled with a terminal focused");
+  Expect(TerminalSessionTestAccess::SentBytes(session).empty(), "the terminal program receives no key");
+  Expect(fixture.ActiveTab().path == quick, "the quick note opens");
+  ExpectCaretAtTheEnd(*fixture.shell, "from a terminal");
+}
+
 void TestDeleteMovesTheNoteToTheTrashAndClosesItsTab() {
   ShellFixture fixture;
   const notes::Scope scope = fixture.ProjectScope();
@@ -706,6 +766,10 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesShell/ANoteTabComesBackWithTheSession", TestANoteTabComesBackWithTheSession);
   AddTest(tests, "NotesShell/RenameStraightAfterTypingKeepsTheText", TestRenameStraightAfterTypingKeepsTheText);
   AddTest(tests, "NotesShell/ANoteIsNotWrittenWhileItsRenameIsInFlight", TestANoteIsNotWrittenWhileItsRenameIsInFlight);
+  AddTest(tests, "NotesShell/TheQuickNoteChordCreatesTheProjectsQuickNote",
+          TestTheQuickNoteChordCreatesTheProjectsQuickNote);
+  AddTest(tests, "NotesShell/TheQuickNoteChordFocusesAnOpenQuickNote", TestTheQuickNoteChordFocusesAnOpenQuickNote);
+  AddTest(tests, "NotesShell/TheQuickNoteChordReachesPastATerminal", TestTheQuickNoteChordReachesPastATerminal);
   AddTest(tests, "NotesShell/DeleteMovesTheNoteToTheTrashAndClosesItsTab",
           TestDeleteMovesTheNoteToTheTrashAndClosesItsTab);
   AddTest(tests, "NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles);

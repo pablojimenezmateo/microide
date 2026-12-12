@@ -348,6 +348,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
       ActionSpec{ActionId::SetSetting, "set-setting", "set-setting <id> <value>", "Set Setting",
                  ""},
       ActionSpec{ActionId::Quit, "quit", "quit", "Quit", "Ctrl+Q"},
+      ActionSpec{ActionId::QuickNote, "quick-note", "quick-note", "Quick Note", "Ctrl+Shift+B"},
       ActionSpec{ActionId::RenamePath, "", "", "Rename…", ""},
       ActionSpec{ActionId::Reopen, "reopen", "reopen", "Reload from Disk", ""},
       ActionSpec{ActionId::RevertFile, "revert-file", "revert-file", "Revert File", ""},

@@ -14,6 +14,7 @@
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/TerminalPanelService.h"
 
 namespace microide::workspace {
@@ -73,6 +74,11 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
         return DispatchResult::Handled;
       }
       context_.ToggleSidebar();
+      return DispatchResult::Handled;
+    }
+    case ActionId::QuickNote: {
+      NotesService& notes = context_.notes();
+      notes.OpenQuickNote(notes.DefaultScope());
       return DispatchResult::Handled;
     }
     case ActionId::SidebarShow: {

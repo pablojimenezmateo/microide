@@ -157,6 +157,7 @@ enum class ActionId {
   SidebarHide,
   SidebarShow,
   SidebarToggle,
+  QuickNote,
   SidebarWidth,
   SoftTabs,
   Wrap,

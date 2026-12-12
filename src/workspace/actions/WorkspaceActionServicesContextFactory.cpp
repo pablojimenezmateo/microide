@@ -339,6 +339,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .clipboard = clipboard_,
           .plugins = plugin_runtime_,
           .tab_strips = tab_strip_chrome_,
+          .notes = MakeNotesService(),
       },
       WorkspaceActionContext::Operations{
           .reject_action =
