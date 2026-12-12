@@ -2944,11 +2944,11 @@ class App:
                 shown_label = shown_label[:-len(" · detached")]
             return shown_label == label or (shown_label.endswith("…") and label.startswith(shown_label[:-1]))
         out: list[tuple[str, str]] = []
-        # A strip that overflows shows some of its tabs and an "<N"/"N>" chip for
+        # A strip that overflows shows some of its tabs and one "N" button listing
         # the rest: a terminal scrolled out of it is named by no shown tab, by
         # design (the monkey's fifteen terminals). Only an unscrolled strip owes a
         # tab to every terminal; the highlight check below holds either way.
-        scrolled = any(e.get("name", "").startswith("button:panel-tabs/more-") for e in ui.get("elements", []))
+        scrolled = any(e.get("name", "") == "button:panel-tabs/more" for e in ui.get("elements", []))
         # In Compact mode the sidebar panel floats over the workbench, and the
         # `ui` query lists no control it covers (b20f6c5c4): a tab under it is
         # named by no listed tab either (qa-scale, ui.scale 1.75, the Tests

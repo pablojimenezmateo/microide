@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "workspace/registries/WorkspaceMenuRegistry.h"
 #include "workspace/services/TabStripService.h"
 #include "workspace/WorkspaceOutputChannels.h"
 #include "workspace/state/WorkspaceProjectState.h"
@@ -69,6 +70,7 @@ class WorkspaceTabStripChrome {
       const SDL_FRect& tab_strip,
       const std::vector<VisibleStripTab>& visible_tabs) const;
 
+  const std::vector<VisibleStripTab>& ComputeVisibleBottomPanelTabs(const SDL_FRect& panel_header) const;
   TabStripOverflowControls ComputeBottomPanelTabOverflowControls(
       const SDL_FRect& panel_header,
       const std::vector<VisibleStripTab>& visible_tabs) const;
@@ -81,7 +83,21 @@ class WorkspaceTabStripChrome {
   bool ActivateBottomPanelTab(std::size_t model_index);
   bool CloseBottomPanelTab(std::size_t model_index);
 
+  std::span<const MenuItemSpec> HiddenProjectTabMenuItems(const std::vector<VisibleStripTab>& visible) const;
+  std::span<const MenuItemSpec> HiddenEditorTabMenuItems(std::size_t group_index,
+                                                         const std::vector<VisibleStripTab>& visible) const;
+  std::span<const MenuItemSpec> HiddenBottomPanelTabMenuItems(const std::vector<VisibleStripTab>& visible) const;
+
  private:
+  struct HiddenTabRow {
+    std::string label;
+    std::string number;
+  };
+
+  template <typename TitleOf>
+  std::span<const MenuItemSpec> HiddenTabMenuItems(ActionId action, const std::vector<VisibleStripTab>& visible,
+                                                   std::size_t total, const TitleOf& title_of) const;
+
   struct ProjectStripSourceCache {
     std::uint64_t fingerprint = 0;
     std::uint64_t version = 0;
@@ -106,6 +122,8 @@ class WorkspaceTabStripChrome {
 
   mutable ProjectStripSourceCache project_strip_sources_;
   mutable VisibleProjectTabsCache visible_project_tabs_cache_;
+  mutable std::vector<HiddenTabRow> hidden_tab_rows_;
+  mutable std::vector<MenuItemSpec> hidden_tab_menu_items_;
 
   WorkspaceContext* context_ = nullptr;
   TabStripService* tab_strip_service_ = nullptr;

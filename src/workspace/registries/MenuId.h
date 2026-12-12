@@ -24,16 +24,23 @@ enum class MenuId {
   TerminalContext,
   TerminalTabContext,
   ProjectTabContext,
+  ProjectTabOverflow,
+  EditorTabOverflow,
+  PanelTabOverflow,
 };
 
-inline constexpr std::size_t kMenuIdCount = static_cast<std::size_t>(MenuId::ProjectTabContext) + 1;
+inline constexpr std::size_t kMenuIdCount = static_cast<std::size_t>(MenuId::PanelTabOverflow) + 1;
+
+constexpr bool IsHiddenTabsMenu(MenuId id) {
+  return id == MenuId::ProjectTabOverflow || id == MenuId::EditorTabOverflow || id == MenuId::PanelTabOverflow;
+}
 
 constexpr bool IsMenuBarTopLevelMenu(MenuId id) {
   return id != MenuId::SidebarMode && id != MenuId::PanelHeaderOverflow && id != MenuId::TabHeaderOverflow &&
          id != MenuId::GitOutgoingBase &&
          id != MenuId::EditorContext && id != MenuId::EditorTabContext &&
          id != MenuId::TerminalContext && id != MenuId::TerminalTabContext &&
-         id != MenuId::ProjectTabContext && id != MenuId::None;
+         id != MenuId::ProjectTabContext && !IsHiddenTabsMenu(id) && id != MenuId::None;
 }
 
 }

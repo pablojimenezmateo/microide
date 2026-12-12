@@ -18,8 +18,7 @@ inline void ResetTabStripPaint(PreparedFrameState::TabStripPaint& strip) {
   strip.placeholder = false;
   strip.tabs.clear();
   strip.text.clear();
-  strip.overflow_left = {};
-  strip.overflow_right = {};
+  strip.overflow = {};
   strip.dragging = false;
   strip.drag_tabs.clear();
 }
@@ -87,10 +86,8 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
 template <typename PointerOver>
 void SettleTabStripOverflow(PreparedFrameState::TabStripPaint& strip, const TabStripOverflowControls& overflow,
                             PointerOver&& pointer_over) {
-  strip.overflow_left = PreparedFrameState::PanelButtonPaint{
-      .rect = overflow.left_button, .hovered = pointer_over(overflow.left_button), .hidden = overflow.hidden_left};
-  strip.overflow_right = PreparedFrameState::PanelButtonPaint{
-      .rect = overflow.right_button, .hovered = pointer_over(overflow.right_button), .hidden = overflow.hidden_right};
+  strip.overflow = PreparedFrameState::PanelButtonPaint{
+      .rect = overflow.button, .hovered = pointer_over(overflow.button), .hidden = overflow.hidden()};
 }
 
 inline void SettleTabStripDrag(PreparedFrameState::TabStripPaint& strip, const std::vector<VisibleStripTab>& source_tabs,

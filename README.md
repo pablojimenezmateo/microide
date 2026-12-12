@@ -873,6 +873,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `project-next`
 - `project-open [path]`
 - `project-prev`
+- `project-switch <n>`
 - `project-search [query]`
 - `project-replace [query]`
 - `search-refresh`
@@ -960,6 +961,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `term-toggle`
 - `panel-toggle`
 - `panel-maximize`
+- `panel-tab <n>`
 - `tests-discover`
 - `tests-run [test-id...]`
 - `tree [root]`

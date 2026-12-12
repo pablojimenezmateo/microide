@@ -635,8 +635,7 @@ struct PreparedFrameState {
     bool placeholder = false;
     std::vector<PanelTabPaint> tabs;
     std::string text;
-    PanelButtonPaint overflow_left;
-    PanelButtonPaint overflow_right;
+    PanelButtonPaint overflow;
     bool dragging = false;
     std::vector<VisibleStripTab> drag_tabs;
     SDL_FRect drag_tabs_strip{};
@@ -1000,12 +999,12 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelButtonPaint& b
 }
 
 inline std::uint64_t FingerprintOfStripChrome(const PreparedFrameState::TabStripPaint& strip, std::uint64_t palette) {
-  const auto& [shown, placeholder, tabs, text, overflow_left, overflow_right, dragging, drag_tabs, drag_tabs_strip,
+  const auto& [shown, placeholder, tabs, text, overflow, dragging, drag_tabs, drag_tabs_strip,
                drag_source, drag_pointer_x, drag_grab_offset_x] = strip;
   (void)text;
   PaintFingerprint key;
   key.Add(shown).Add(placeholder).Add(tabs.size());
-  key.Add(FingerprintOf(overflow_left, palette)).Add(FingerprintOf(overflow_right, palette)).Add(dragging);
+  key.Add(FingerprintOf(overflow, palette)).Add(dragging);
   if (dragging) {
     key.Add(drag_tabs_strip).Add(drag_source).Add(drag_pointer_x).Add(drag_grab_offset_x);
     if (const VisibleStripTab* ghost = DraggedStripTab(drag_tabs, drag_source); ghost != nullptr) {

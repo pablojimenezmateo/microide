@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "util/Parse.h"
 #include "workspace/actions/WorkspaceActionRequests.h"
 
 namespace microide::workspace {
@@ -84,6 +85,14 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteProject(
           (static_cast<int>(context_.ActiveProjectIndex()) + request.delta + project_count) %
           project_count;
       context_.SwitchProject(static_cast<std::size_t>(next_index), true);
+      return DispatchResult::Handled;
+    }
+    case ActionId::ProjectSwitch: {
+      const std::optional<int> number = util::ParseInt(args.empty() ? std::string_view{} : std::string_view(args[0]));
+      if (!number.has_value() || *number < 1 || static_cast<std::size_t>(*number) > context_.ProjectCount()) {
+        return reject("usage: project-switch <n>, 1 to " + std::to_string(context_.ProjectCount()));
+      }
+      context_.SwitchProject(static_cast<std::size_t>(*number - 1), true);
       return DispatchResult::Handled;
     }
     default:

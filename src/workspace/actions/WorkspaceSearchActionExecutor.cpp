@@ -6,7 +6,9 @@
 #include <utility>
 #include <vector>
 
+#include "util/Parse.h"
 #include "workspace/actions/WorkspaceActionRequests.h"
+#include "workspace/WorkspaceTabStripChrome.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/services/AgentStatusService.h"
@@ -130,6 +132,17 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSearch(
       }
       context_.terminal_panel().TogglePanelMaximized();
       return DispatchResult::Handled;
+    case ActionId::PanelTabSelect: {
+      if (!context_.HasProjectRoot()) {
+        return reject("No active project");
+      }
+      const std::optional<int> number = util::ParseInt(args.empty() ? std::string_view{} : std::string_view(args[0]));
+      if (!number.has_value() || *number < 1 ||
+          !context_.tab_strips().ActivateBottomPanelTab(static_cast<std::size_t>(*number - 1))) {
+        return reject("usage: panel-tab <n>, a tab of the panel strip");
+      }
+      return DispatchResult::Handled;
+    }
     case ActionId::TerminalFind:
       if (!context_.OpenTerminalFind(JoinCommandArguments(args, 0))) {
         return reject("No terminal to search");

@@ -5568,7 +5568,7 @@ void TestEditorTabOverflowButtonExpandsForDoubleDigitHiddenCount() {
       WorkspaceShellTestAccess::EditorTabOverflowControls(small_shell);
   Expect(small_overflow.hidden_right > 0 && small_overflow.hidden_right < 10,
          "single-digit fixture should hide fewer than 10 tabs to the right");
-  Expect(std::fabs(small_overflow.right_button.w - 28.0f) <= 0.01f,
+  Expect(std::fabs(small_overflow.button.w - 32.0f) <= 0.01f,
          "single-digit hidden count should keep the default overflow button width");
 
   WorkspaceShell large_shell;
@@ -5584,7 +5584,7 @@ void TestEditorTabOverflowButtonExpandsForDoubleDigitHiddenCount() {
       WorkspaceShellTestAccess::EditorTabOverflowControls(large_shell);
   Expect(large_overflow.hidden_right > 9,
          "double-digit fixture should hide at least 10 tabs to the right");
-  Expect(large_overflow.right_button.w > 28.0f,
+  Expect(large_overflow.button.w > 32.0f,
          "double-digit hidden count should widen the overflow button");
 }
 

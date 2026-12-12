@@ -280,6 +280,13 @@ TabStripOverflowControls WorkspaceTabStripChrome::ComputeTabOverflowControlsForG
                                                               state.editor_groups[group_index]);
 }
 
+const std::vector<VisibleStripTab>& WorkspaceTabStripChrome::ComputeVisibleBottomPanelTabs(
+    const SDL_FRect& panel_header) const {
+  return tab_strip_service_->ComputeVisibleBottomPanelTabs(context_->current_project_state, panel_header,
+                                                           layout_mode_service_->CurrentMode(), operations_.measure_width,
+                                                           output_channels_->Channels());
+}
+
 TabStripOverflowControls WorkspaceTabStripChrome::ComputeBottomPanelTabOverflowControls(
     const SDL_FRect& panel_header,
     const std::vector<VisibleStripTab>& visible_tabs) const {
@@ -385,6 +392,61 @@ bool WorkspaceTabStripChrome::CloseBottomPanelTab(std::size_t model_index) {
 
   operations_.request_bottom_panel_frame();
   return true;
+}
+
+template <typename TitleOf>
+std::span<const MenuItemSpec> WorkspaceTabStripChrome::HiddenTabMenuItems(ActionId action,
+                                                                         const std::vector<VisibleStripTab>& visible,
+                                                                         std::size_t total,
+                                                                         const TitleOf& title_of) const {
+  hidden_tab_rows_.clear();
+  hidden_tab_menu_items_.clear();
+  if (visible.empty()) {
+    return {};
+  }
+  const auto hide = [&](std::size_t index) {
+    hidden_tab_rows_.push_back(HiddenTabRow{.label = title_of(index), .number = std::to_string(index + 1)});
+  };
+  for (std::size_t index = 0; index < std::min(visible.front().index, total); ++index) {
+    hide(index);
+  }
+  for (std::size_t index = visible.back().index + 1; index < total; ++index) {
+    hide(index);
+  }
+  hidden_tab_menu_items_.reserve(hidden_tab_rows_.size());
+  for (const HiddenTabRow& row : hidden_tab_rows_) {
+    hidden_tab_menu_items_.push_back(MenuItemSpec{
+        .action = action,
+        .label = row.label,
+        .args = std::array<std::string_view, 2>{row.number, {}},
+        .arg_count = 1,
+    });
+  }
+  return hidden_tab_menu_items_;
+}
+
+std::span<const MenuItemSpec> WorkspaceTabStripChrome::HiddenProjectTabMenuItems(
+    const std::vector<VisibleStripTab>& visible) const {
+  const ProjectStripSourceCache& sources = RefreshProjectStripSources();
+  return HiddenTabMenuItems(ActionId::ProjectSwitch, visible, sources.display_titles.size(),
+                            [&](std::size_t index) { return sources.display_titles[index]; });
+}
+
+std::span<const MenuItemSpec> WorkspaceTabStripChrome::HiddenEditorTabMenuItems(
+    std::size_t group_index, const std::vector<VisibleStripTab>& visible) const {
+  const std::vector<EditorGroup>& groups = context_->current_project_state.editor_groups;
+  const std::size_t total = group_index < groups.size() ? groups[group_index].open_tabs.size() : 0;
+  return HiddenTabMenuItems(ActionId::TabSwitch, visible, total, [&](std::size_t index) {
+    return operations_.editor_tab_display_title(group_index, index);
+  });
+}
+
+std::span<const MenuItemSpec> WorkspaceTabStripChrome::HiddenBottomPanelTabMenuItems(
+    const std::vector<VisibleStripTab>& visible) const {
+  const std::vector<BottomPanelTabModel>& tabs =
+      tab_strip_service_->BuildBottomPanelTabs(context_->current_project_state, output_channels_->Channels());
+  return HiddenTabMenuItems(ActionId::PanelTabSelect, visible, tabs.size(),
+                            [&](std::size_t index) { return tabs[index].label; });
 }
 
 }

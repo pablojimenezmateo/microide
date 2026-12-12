@@ -472,6 +472,9 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSpec{MenuId::TerminalContext, "Terminal", kTerminalContextItems},
       MenuSpec{MenuId::TerminalTabContext, "Terminal", kTerminalTabContextItems},
       MenuSpec{MenuId::ProjectTabContext, "Project", kProjectTabContextItems},
+      MenuSpec{MenuId::ProjectTabOverflow, "Hidden Projects", {}},
+      MenuSpec{MenuId::EditorTabOverflow, "Hidden Tabs", {}},
+      MenuSpec{MenuId::PanelTabOverflow, "Hidden Tabs", {}},
   });
   static_assert(std::tuple_size_v<decltype(kMenus)> <= kMaxMenuBarItems,
                 "raise kMaxMenuBarItems: the menu-bar layout's inline storage is sized from it");

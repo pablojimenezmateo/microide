@@ -338,6 +338,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .menus = MakeMenuCoordinator(),
           .clipboard = clipboard_,
           .plugins = plugin_runtime_,
+          .tab_strips = tab_strip_chrome_,
       },
       WorkspaceActionContext::Operations{
           .reject_action =

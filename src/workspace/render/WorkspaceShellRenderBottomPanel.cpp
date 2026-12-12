@@ -139,8 +139,7 @@ void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelH
       slot = PreparedFrameState::PanelButtonPaint{.rect = rect, .hovered = inputs.pointer_over(rect), .hidden = hidden};
       button_unit(slot);
     };
-    button_unit(strip.overflow_left);
-    button_unit(strip.overflow_right);
+    button_unit(strip.overflow);
     button(header.new_terminal, inputs.new_terminal_rect, 0);
     header.maximized = inputs.layout->panel_maximized;
     button(header.maximize, inputs.maximize_rect, header.maximized ? 1 : 0);

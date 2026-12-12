@@ -69,11 +69,8 @@ constexpr float kWindowFrameHitThickness = 6.0f;
 
 std::optional<SDL_FRect> OverflowChipAt(const TabStripOverflowControls& overflow, float x,
                                         float y) {
-  if (overflow.hidden_left > 0 && Contains(overflow.left_button, x, y)) {
-    return overflow.left_button;
-  }
-  if (overflow.hidden_right > 0 && Contains(overflow.right_button, x, y)) {
-    return overflow.right_button;
+  if (overflow.ButtonContains(x, y)) {
+    return overflow.button;
   }
   return std::nullopt;
 }
@@ -440,10 +437,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverChrome(f
         tab_strip_chrome_.ComputeVisibleProjectTabs(layout.project_tab_strip);
     const auto project_overflow =
         tab_strip_chrome_.ComputeProjectTabOverflowControls(layout.project_tab_strip, project_tabs);
-    if ((project_overflow.hidden_left > 0 &&
-         Contains(project_overflow.left_button, x, y)) ||
-        (project_overflow.hidden_right > 0 &&
-         Contains(project_overflow.right_button, x, y))) {
+    if (project_overflow.ButtonContains(x, y)) {
       return CursorKind::Pointer;
     }
     for (const VisibleStripTab& tab : project_tabs) {
@@ -474,8 +468,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverChrome(f
       const auto& tabs = tab_strip_chrome_.ComputeVisibleTabsForGroup(gi, group_tab_strip);
       const auto tab_overflow =
           tab_strip_chrome_.ComputeTabOverflowControlsForGroup(gi, group_tab_strip, tabs);
-      if ((tab_overflow.hidden_left > 0 && Contains(tab_overflow.left_button, x, y)) ||
-          (tab_overflow.hidden_right > 0 && Contains(tab_overflow.right_button, x, y))) {
+      if (tab_overflow.ButtonContains(x, y)) {
         return CursorKind::Pointer;
       }
       for (const VisibleStripTab& tab : tabs) {

@@ -1098,6 +1098,42 @@ void TestWorkspaceShellProjectNextAndPrevCommandsCycleProjects() {
          "project-next should activate the next project tab");
 }
 
+void TestWorkspaceShellProjectSwitchCommandActivatesTheNthProject() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root_a = temp_dir.path() / "alpha-project";
+  const std::filesystem::path root_b = temp_dir.path() / "beta-project";
+  WriteFile(root_a / "README.md", "alpha\n");
+  WriteFile(root_b / "README.md", "beta\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root_a, false, false), "first project should open");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root_b, false, false), "second project should open");
+  Expect(RunCommandLine(shell, "project-switch 1"), "project-switch 1 should run");
+  Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == root_a.lexically_normal(),
+         "project-switch 1 activates the first project tab");
+  for (const char* line : {"project-switch 3", "project-switch 0", "project-switch", "project-switch beta"}) {
+    Expect(!RunCommandLine(shell, line), std::string(line) + " names no project and is refused");
+  }
+  Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == root_a.lexically_normal(), "a refused switch changes nothing");
+}
+
+void TestWorkspaceShellPanelTabCommandShowsTheNthPanelTab() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "README.md", "panel\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  WorkspaceShellTestAccess::AddTerminalTab(shell);
+  Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == 2, "the fixture holds two terminals");
+  Expect(RunCommandLine(shell, "panel-tab 1"), "panel-tab 1 should run");
+  Expect(WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell) == 0, "panel-tab 1 shows the first terminal");
+  Expect(RunCommandLine(shell, "panel-tab 2"), "panel-tab 2 should run");
+  Expect(WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell) == 1, "panel-tab 2 shows the second terminal");
+  for (const char* line : {"panel-tab 9", "panel-tab 0", "panel-tab"}) {
+    Expect(!RunCommandLine(shell, line), std::string(line) + " names no panel tab and is refused");
+  }
+}
+
 void TestWorkspaceShellAProjectLeftUnderAPromptGetsItsFocusBack() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root_a = temp_dir.path() / "alpha-project";
@@ -8982,6 +9018,10 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellOpenCommandRequiresPath);
   AddTest(tests, "WorkspaceShell/ProjectNextAndPrevCommandsCycleProjects",
           TestWorkspaceShellProjectNextAndPrevCommandsCycleProjects);
+  AddTest(tests, "WorkspaceShell/ProjectSwitchCommandActivatesTheNthProject",
+          TestWorkspaceShellProjectSwitchCommandActivatesTheNthProject);
+  AddTest(tests, "WorkspaceShell/PanelTabCommandShowsTheNthPanelTab",
+          TestWorkspaceShellPanelTabCommandShowsTheNthPanelTab);
   AddTest(tests, "WorkspaceShell/AProjectLeftUnderAPromptGetsItsFocusBack",
           TestWorkspaceShellAProjectLeftUnderAPromptGetsItsFocusBack);
   AddTest(tests, "WorkspaceShell/ProjectSwitchPreservesProjectScopedCommandState",

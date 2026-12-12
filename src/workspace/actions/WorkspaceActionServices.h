@@ -42,6 +42,7 @@ class DebugPaneService;
 class MenuCoordinator;
 class SystemClipboard;
 class WorkspacePluginRuntime;
+class WorkspaceTabStripChrome;
 class RemoteHostService;
 
 enum class GitSidebarActionId;
@@ -204,6 +205,7 @@ class WorkspaceActionContext {
     MenuCoordinator& menus;
     SystemClipboard& clipboard;
     WorkspacePluginRuntime& plugins;
+    WorkspaceTabStripChrome& tab_strips;
   };
 
   WorkspaceActionContext(ProjectCatalogState& project_catalog,
@@ -215,6 +217,7 @@ class WorkspaceActionContext {
   AssistService& assist() { return services_.assist; }
   DebugService& debug() { return services_.debug; }
   TerminalPanelService& terminal_panel() { return services_.terminal_panel; }
+  WorkspaceTabStripChrome& tab_strips() { return services_.tab_strips; }
   EditorTabService& editor_tabs() { return services_.editor_tabs; }
 
   void PrepareForAction(ActionSource source);

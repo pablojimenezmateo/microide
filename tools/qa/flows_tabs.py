@@ -400,6 +400,34 @@ def flow_tab_recent_editors(app: q.App) -> None:
     app.expect(app.ui().get("focus") == "editor", f"Shift+F6 brings focus back ({app.ui().get('focus')})")
 
 
+def flow_tab_hidden_list(app: q.App) -> None:
+    """Tabs that do not fit leave one trailing button reading how many are out of
+    view; it opens their list, and choosing a row brings that tab into view
+    active. The strip keeps no leading or trailing counters."""
+    names = [f"a-file-with-a-long-name-{index}.txt" for index in range(14)]
+    for name in names:
+        open_file(app, f"hidden/{name}", f"{name}\n")
+    step(app, "fourteen tabs open", 0.2)
+    shown = app.elements("tab", prefix="tab:0/")
+    total = len(titles(app, 0))
+    button = app.wait_for("button:tabs/0/more", 3.0)
+    if not app.expect(button is not None, "the overflowing strip shows its hidden-tabs button"):
+        return
+    app.expect(button.get("label") == str(total - len(shown)),
+               f"the button reads the hidden count ({button.get('label')}, {len(shown)} of {total} shown)")
+    app.expect(not any(e["name"].startswith("button:tabs/0/more-") for e in app.ui().get("elements", [])),
+               "no leading or trailing counter is left")
+    app.click(*app.center(button))
+    row = app.wait_for(f"menu-item:Hidden Tabs/{names[0]}", 3.0)
+    if not app.expect(row is not None, f"the list offers {names[0]}, scrolled out of view"):
+        dismiss(app)
+        return
+    app.click(*app.center(row))
+    app.wait_until(lambda: active_title(app) == names[0], 3.0, f"choosing the row to activate {names[0]}")
+    app.expect(any(e["name"] == f"tab:0/{names[0]}" for e in app.elements("tab", prefix="tab:0/")),
+               f"{names[0]} is in view after choosing it")
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "tab-context-menu": flow_tab_context_menu,
     "tab-open-twice": flow_tab_open_twice,
@@ -408,4 +436,5 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "tab-view-identity": flow_tab_view_identity,
     "tab-inactive-close": flow_tab_inactive_close,
     "tab-shared-close": flow_tab_shared_close,
+    "tab-hidden-list": flow_tab_hidden_list,
 }

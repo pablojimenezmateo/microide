@@ -21,20 +21,12 @@ namespace microide::workspace {
 
 constexpr float kTabDragStartDistance = 6.0f;
 
-static bool ClickTabStripOverflow(const WorkspaceShell::TabStripOverflowControls& overflow,
-                                  float x, float y, const std::function<bool(int)>& scroll) {
-  int direction = 0;
-  if (overflow.hidden_left > 0 && Contains(overflow.left_button, x, y)) {
-    direction = -1;
-  } else if (overflow.hidden_right > 0 && Contains(overflow.right_button, x, y)) {
-    direction = +1;
-  }
-  if (direction == 0) {
+static bool ClickTabStripOverflow(const WorkspaceShell::TabStripOverflowControls& overflow, float x, float y,
+                                  MenuCoordinator& menus, MenuId hidden_tabs) {
+  if (!overflow.ButtonContains(x, y)) {
     return false;
   }
-  if (scroll) {
-    scroll(direction);
-  }
+  menus.OpenAnchoredMenu(hidden_tabs, overflow.button);
   return true;
 }
 
@@ -100,7 +92,7 @@ bool TabMouseCoordinator::HandleButtonDown(const SDL_Event& event,
         ClickTabStripOverflow(
             operations_.compute_project_tab_overflow_controls(layout.project_tab_strip, visible_project_tabs),
             static_cast<float>(event.button.x), static_cast<float>(event.button.y),
-            operations_.scroll_project_tab_strip)) {
+            services_.menus, MenuId::ProjectTabOverflow)) {
       return true;
     }
     if (const TabHit hit = HitStripTab(visible_project_tabs, event.button.x, event.button.y);
@@ -163,7 +155,7 @@ bool TabMouseCoordinator::HandleButtonDown(const SDL_Event& event,
         ClickTabStripOverflow(
             operations_.compute_tab_overflow_controls(group_strip, visible_tabs),
             static_cast<float>(event.button.x), static_cast<float>(event.button.y),
-            operations_.scroll_editor_tab_strip)) {
+            services_.menus, MenuId::EditorTabOverflow)) {
       return true;
     }
     if (const TabHit hit = HitStripTab(visible_tabs, event.button.x, event.button.y); hit.hit) {
@@ -231,7 +223,7 @@ bool TabMouseCoordinator::HandleButtonDown(const SDL_Event& event,
       ClickTabStripOverflow(
           operations_.compute_bottom_panel_tab_overflow_controls(panel_header, bottom_panel_tabs),
           static_cast<float>(event.button.x), static_cast<float>(event.button.y),
-          operations_.scroll_bottom_panel_tab_strip)) {
+          services_.menus, MenuId::PanelTabOverflow)) {
     return true;
   }
 

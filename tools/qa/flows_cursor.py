@@ -187,14 +187,14 @@ def flow_cursor_sweep(app: q.App) -> None:
     _visit(app, "unsaved prompt")
     dismiss(app)
 
-    # More tabs than the strip holds: its overflow chips. By opening tabs, not by
-    # narrowing the window -- a Wayland compositor owns the window's size.
+    # More tabs than the strip holds: its hidden-tabs button. By opening tabs, not
+    # by narrowing the window -- a Wayland compositor owns the window's size.
     for i in range(24):
         open_file(app, f"notes/a-rather-long-file-name-{i:02}.txt", "x\n")
     _visit(app, "overflowing tab strip")
-    chips = [e["name"] for e in app.elements("button") if "/more-" in e["name"]]
-    app.expect(any(n.startswith("button:tabs/") for n in chips),
-               f"an overflowing strip shows the editor strip's overflow chip ({chips})")
+    buttons = [e["name"] for e in app.elements("button") if e["name"].endswith("/more")]
+    app.expect(any(n.startswith("button:tabs/") for n in buttons),
+               f"an overflowing strip shows the editor strip's hidden-tabs button ({buttons})")
 
 
 # A stand-in for a TUI that owns the mouse (Claude Code's fullscreen mode): any-

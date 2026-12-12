@@ -45,10 +45,12 @@ inline const VisibleStripTab* DraggedStripTab(const std::vector<VisibleStripTab>
 }
 
 struct TabStripOverflowControls {
-  SDL_FRect left_button{};
-  SDL_FRect right_button{};
+  SDL_FRect button{};
   std::size_t hidden_left = 0;
   std::size_t hidden_right = 0;
+
+  std::size_t hidden() const { return hidden_left + hidden_right; }
+  bool ButtonContains(float x, float y) const { return hidden() > 0 && Contains(button, x, y); }
 };
 
 enum class BottomPanelTabKind {

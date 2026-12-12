@@ -1321,7 +1321,6 @@ inline void DrawTabStripOverflowButton(const render::TextRenderer& text_renderer
                                        SDL_Renderer* renderer,
                                        const render::Theme& theme,
                                        const SDL_FRect& rect,
-                                       bool point_right,
                                        std::size_t hidden_count,
                                        bool hovered) {
   if (rect.w <= 0.0f || rect.h <= 0.0f) {
@@ -1331,29 +1330,16 @@ inline void DrawTabStripOverflowButton(const render::TextRenderer& text_renderer
   const SDL_Color background = hovered ? theme.row_highlight : theme.surface_raised;
   const SDL_Color foreground = hovered ? theme.text_primary : theme.text_secondary;
   FillRect(renderer, rect, background);
-  OutlineRect(renderer, rect, theme.border);
-
-  const float cx = rect.x + 9.0f;
-  const float cy = rect.y + rect.h * 0.5f;
-  const float arm = std::max(3.0f, rect.h * 0.22f);
-  if (2.0f * arm + 2.0f <= rect.h && cx + arm + 1.0f <= rect.x + rect.w) {
-    render::GlyphPen pen(renderer, foreground);
-    const float toward = point_right ? arm * 0.5f : -arm * 0.5f;
-    pen.Line(cx - toward, cy - arm, cx + toward, cy);
-    pen.Line(cx + toward, cy, cx - toward, cy + arm);
+  const float chevron_w = 2.0f * ui::kGapS + ui::kGapXs;
+  const SDL_FRect chevron{rect.x + rect.w - chevron_w, rect.y, chevron_w, rect.h};
+  if (chevron.x > rect.x && rect.h >= 2.0f * ui::kGapS) {
+    DrawChevronGlyph(renderer, chevron, GlyphDirection::Down, foreground);
   }
-
   if (hidden_count > 0 && rect.h >= text_renderer.LineHeight()) {
     std::array<char, 24> count_buffer{};
-    const auto conv = std::to_chars(count_buffer.data(),
-                                    count_buffer.data() + count_buffer.size(), hidden_count);
-    const std::string_view count_text(count_buffer.data(),
-                                      static_cast<std::size_t>(conv.ptr - count_buffer.data()));
-    const float count_x = rect.x + 15.0f;
-    const float count_right_padding = ui::kGapXs;
-    const SDL_FRect count_rect{count_x, rect.y,
-                               std::max(0.0f, rect.x + rect.w - count_x - count_right_padding),
-                               rect.h};
+    const auto conv = std::to_chars(count_buffer.data(), count_buffer.data() + count_buffer.size(), hidden_count);
+    const std::string_view count_text(count_buffer.data(), static_cast<std::size_t>(conv.ptr - count_buffer.data()));
+    const SDL_FRect count_rect{rect.x + ui::kGapS, rect.y, std::max(0.0f, chevron.x - rect.x - ui::kGapS), rect.h};
     DrawVCenteredTextOn(text_renderer, renderer, count_rect, 0.0f, foreground, background,
                         text_renderer.TruncateToWidthEphemeralView(count_text, count_rect.w));
   }
@@ -1430,10 +1416,8 @@ inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
                                tab.bell_mark ? theme.diagnostic_warning : theme.accent);
     }
   }
-  DrawTabStripOverflowButton(text_renderer, renderer, theme, strip.overflow_left.rect, false,
-                             strip.overflow_left.hidden, strip.overflow_left.hovered);
-  DrawTabStripOverflowButton(text_renderer, renderer, theme, strip.overflow_right.rect, true,
-                             strip.overflow_right.hidden, strip.overflow_right.hovered);
+  DrawTabStripOverflowButton(text_renderer, renderer, theme, strip.overflow.rect, strip.overflow.hidden,
+                             strip.overflow.hovered);
 }
 
 inline void DrawMenuRow(const render::TextRenderer& text_renderer,

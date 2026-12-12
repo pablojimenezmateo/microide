@@ -881,14 +881,14 @@ void TestThePointerLeavingATabOverflowChipRepaintsIt() {
   fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
   (void)fixture.shell.ConsumePendingRenderInvalidation();
   const auto overflow = TestAccess::EditorTabOverflowControls(fixture.shell);
-  Expect(overflow.hidden_left > 0, "the last tab active hides tabs on the strip's left");
-  if (overflow.hidden_left == 0) {
+  Expect(overflow.hidden() > 0, "the last tab active hides tabs on the strip's left");
+  if (overflow.hidden() == 0) {
     return;
   }
-  const SDL_FRect chip = overflow.left_button;
+  const SDL_FRect chip = overflow.button;
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(chip.x + chip.w / 2.0f,
                                                                       chip.y + chip.h / 2.0f)}),
-                      "the pointer moving onto the overflow chip");
+                      "the pointer moving onto the hidden-tabs button");
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(chip.x + chip.w / 2.0f,
                                                                       chip.y + chip.h + 200.0f)}),
                       "the pointer leaving it for the editor");
@@ -4451,17 +4451,17 @@ void TestClickingAnUnfocusedGroupsOverflowChipRepaintsItsStrip() {
   std::optional<SDL_FRect> chip;
   const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
   for (const util::JsonValue& entry : ui["elements"].AsArray()) {
-    if (entry["name"].AsString() == "button:tabs/0/more-left") {
+    if (entry["name"].AsString() == "button:tabs/0/more") {
       const auto& r = entry["rect"].AsArray();
       chip = SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
                        static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())};
     }
   }
-  Expect(chip.has_value(), "the left group's strip shows a <N chip (the fixture's precondition)");
+  Expect(chip.has_value(), "the left group's strip shows its hidden-tabs button (the fixture's precondition)");
   if (!chip) {
     return;
   }
-  fixture.ExpectFresh(fixture.Click(*chip), "a click on the unfocused group's <N chip");
+  fixture.ExpectFresh(fixture.Click(*chip), "a click on the unfocused group's hidden-tabs button");
 }
 
 void TestATabTooltipNamesTheTabUnderThePointerInASplit() {
@@ -10758,6 +10758,115 @@ void TestAPointerLeavingASettingsRowForAToastUnlightsIt() {
   unlit_by_toast("setting");
 }
 
+std::string HiddenTabsTestName(std::size_t index) {
+  return "a-file-with-a-long-name-" + std::to_string(index) + ".txt";
+}
+
+void OpenHiddenTabsFixtureTabs(FlowFixture& fixture, std::size_t count) {
+  for (std::size_t index = 1; index < count; ++index) {
+    const std::filesystem::path file = fixture.root / HiddenTabsTestName(index);
+    WriteFile(file, "tab\n");
+    TestAccess::OpenFile(fixture.shell, file);
+  }
+}
+
+struct EditorStripQuery {
+  std::vector<std::pair<std::string, SDL_FRect>> tabs;
+  std::optional<SDL_FRect> more;
+  std::string more_label;
+  bool any_other_more = false;
+  std::string active;
+};
+
+EditorStripQuery QueryEditorStrip(FlowFixture& fixture) {
+  EditorStripQuery query;
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& element : ui["elements"].AsArray()) {
+    const std::string& name = element["name"].AsString();
+    const auto& r = element["rect"].AsArray();
+    const SDL_FRect rect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                         static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())};
+    if (name.starts_with("tab:0/")) {
+      query.tabs.emplace_back(element["label"].AsString(), rect);
+      if (element["active"].AsBool()) {
+        query.active = element["label"].AsString();
+      }
+    } else if (name == "button:tabs/0/more") {
+      query.more = rect;
+      query.more_label = element["label"].AsString();
+    } else if (name.starts_with("button:tabs/0/more")) {
+      query.any_other_more = true;
+    }
+  }
+  return query;
+}
+
+void TestHiddenTabsAreOneTrailingButton() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  for (const std::size_t count : {std::size_t{3}, std::size_t{10}, std::size_t{30}}) {
+    FlowFixture fixture(HiddenTabsTestName(0), "tab\n");
+    OpenHiddenTabsFixtureTabs(fixture, count);
+    fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, std::to_string(count) + " tabs open");
+    const EditorStripQuery strip = QueryEditorStrip(fixture);
+    const std::string what = std::to_string(count) + " tabs: ";
+    Expect(!strip.any_other_more, what + "no leading or trailing counters are left");
+    Expect(strip.active == HiddenTabsTestName(count - 1), what + "the active, last opened, tab is in view");
+    if (count == 3) {
+      Expect(strip.tabs.size() == 3 && !strip.more.has_value(), what + "every tab shows and there is no button");
+      continue;
+    }
+    Expect(strip.more.has_value(), what + "a button lists the hidden tabs");
+    if (!strip.more) {
+      continue;
+    }
+    Expect(strip.more_label == std::to_string(count - strip.tabs.size()), what + "the button reads the hidden count");
+    for (const auto& [title, rect] : strip.tabs) {
+      Expect(rect.x + rect.w <= strip.more->x, what + "the button trails every shown tab, " + title);
+    }
+  }
+}
+
+void TestChoosingAHiddenTabFromTheListActivatesIt() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture(HiddenTabsTestName(0), "tab\n");
+  OpenHiddenTabsFixtureTabs(fixture, 10);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "ten tabs, the first ones hidden");
+  const EditorStripQuery before = QueryEditorStrip(fixture);
+  Expect(before.more.has_value(), "the strip shows its hidden-tabs button");
+  if (!before.more) {
+    return;
+  }
+  fixture.ExpectFresh(fixture.Click(*before.more), "a click opens the list of hidden tabs");
+  Expect(TestAccess::ActiveMenuId(fixture.shell) == workspace::WorkspaceShell::MenuId::EditorTabOverflow,
+         "the hidden-tabs list is the open menu");
+  std::optional<SDL_FRect> row;
+  std::size_t rows = 0;
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& element : ui["elements"].AsArray()) {
+    if (!element["name"].AsString().starts_with("menu-item:")) {
+      continue;
+    }
+    ++rows;
+    if (element["label"].AsString() == HiddenTabsTestName(0)) {
+      const auto& r = element["rect"].AsArray();
+      row = SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                      static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())};
+    }
+  }
+  Expect(std::to_string(rows) == before.more_label, "the list holds one row per hidden tab");
+  Expect(row.has_value(), "the first tab, scrolled out of view, is a row");
+  if (!row) {
+    return;
+  }
+  fixture.ExpectFresh(fixture.Click(*row), "choosing the row");
+  const EditorStripQuery after = QueryEditorStrip(fixture);
+  Expect(after.active == HiddenTabsTestName(0), "choosing a row activates that tab and scrolls it into view");
+}
+
 void TestAnEditorTabsCloseSlotFollowsItsState() {
   using workspace::EditorTabCloseSlot;
   using workspace::TabCloseSlot;
@@ -11740,6 +11849,9 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestThePanelHeaderPaintsTheTitlesItPrepared);
   AddTest(tests, "QaFlowRegression/APointerLeavingASettingsRowForAToastUnlightsIt",
           TestAPointerLeavingASettingsRowForAToastUnlightsIt);
+  AddTest(tests, "QaFlowRegression/HiddenTabsAreOneTrailingButton", TestHiddenTabsAreOneTrailingButton);
+  AddTest(tests, "QaFlowRegression/ChoosingAHiddenTabFromTheListActivatesIt",
+          TestChoosingAHiddenTabFromTheListActivatesIt);
   AddTest(tests, "QaFlowRegression/AnEditorTabsCloseSlotFollowsItsState", TestAnEditorTabsCloseSlotFollowsItsState);
   AddTest(tests, "QaFlowRegression/DirtyingABackgroundTabDamagesOnlyThatTab",
           TestDirtyingABackgroundTabDamagesOnlyThatTab);

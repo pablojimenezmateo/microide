@@ -93,11 +93,9 @@ util::JsonValue LogSurfaceRowsJson(util::JsonObject& out, const PanelLayout& pan
 
 void AddOverflowChips(ControlUiElements& out, const std::string& strip,
                       const TabStripOverflowControls& overflow) {
-  if (overflow.hidden_left > 0) {
-    AddControlUiElement(out, control_ui_kind::kButton, strip + "/more-left", overflow.left_button);
-  }
-  if (overflow.hidden_right > 0) {
-    AddControlUiElement(out, control_ui_kind::kButton, strip + "/more-right", overflow.right_button);
+  if (overflow.hidden() > 0) {
+    AddControlUiElement(out, control_ui_kind::kButton, strip + "/more", overflow.button,
+                        std::to_string(overflow.hidden()));
   }
 }
 
@@ -524,9 +522,7 @@ void WorkspaceShell::ControlUiPanel(const WorkspaceLayout& layout, ControlUiElem
   const SDL_FRect header =
       BottomPanelHeaderRect(layout);
   const LayoutMode mode = layout_mode_service_.CurrentMode();
-  const auto& panel_tabs = tab_strip_service_.ComputeVisibleBottomPanelTabs(
-      context_.current_project_state, header, mode,
-      [this](std::string_view text) { return text_renderer_.MeasureWidth(text); }, output_channels_.Channels());
+  const auto& panel_tabs = tab_strip_chrome_.ComputeVisibleBottomPanelTabs(header);
   for (const VisibleStripTab& tab : panel_tabs) {
     AddControlUiElement(out, kPanelTab, tab.display_title, tab.rect, tab.display_title);
     out.back().active = tab.active;
@@ -534,9 +530,7 @@ void WorkspaceShell::ControlUiPanel(const WorkspaceLayout& layout, ControlUiElem
       AddControlUiElement(out, kButton, "close-panel-tab/" + tab.display_title, tab.close_rect);
     }
   }
-  AddOverflowChips(out, "panel-tabs",
-                   tab_strip_service_.ComputeBottomPanelTabOverflowControls(
-                       context_.current_project_state, header, mode, panel_tabs, output_channels_.Channels()));
+  AddOverflowChips(out, "panel-tabs", tab_strip_chrome_.ComputeBottomPanelTabOverflowControls(header, panel_tabs));
   const FindWidgetLayout fw = terminal_find_service_.visible()
                                   ? ComputeTerminalFindWidgetLayout(ActiveTerminalBodyRect(layout), layout)
                                   : FindWidgetLayout{};

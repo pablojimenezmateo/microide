@@ -459,6 +459,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::TerminalToggle:
     case ActionId::PanelToggle:
     case ActionId::PanelToggleMaximized:
+    case ActionId::PanelTabSelect:
       return project();
     case ActionId::DockToggle:
       return Unless(LiveDockService::Present(context_), reason::kNoDock);
@@ -657,6 +658,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
       return reason::kRuns;
     case ActionId::ProjectNext:
     case ActionId::ProjectPrev:
+    case ActionId::ProjectSwitch:
       return first({project(), Unless(context_.project_catalog.entries.size() > 1, reason::kOneProject)});
     case ActionId::TabMove:
     case ActionId::TabSwitch:

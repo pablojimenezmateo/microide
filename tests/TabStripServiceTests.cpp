@@ -48,8 +48,7 @@ void TestNoEditorTabLiesUnderAnOverflowChip() {
       const auto& tabs = service.ComputeVisibleEditorTabs(group, 0, strip, measure, title, title, 0);
       const auto overflow = service.ComputeEditorTabOverflowControls(strip, tabs, group);
       for (const auto& tab : tabs) {
-        for (const auto& [chip, hidden] : {std::pair{overflow.left_button, overflow.hidden_left},
-                                          std::pair{overflow.right_button, overflow.hidden_right}}) {
+        for (const auto& [chip, hidden] : {std::pair{overflow.button, overflow.hidden()}}) {
           if (hidden == 0) {
             continue;
           }
@@ -92,8 +91,7 @@ void TestNoPanelTabLiesUnderAnOverflowChip() {
       const auto overflow = service.ComputeBottomPanelTabOverflowControls(
           state, header, microide::workspace::LayoutMode::Regular, tabs, channels);
       for (const auto& tab : tabs) {
-        for (const auto& [chip, hidden] : {std::pair{overflow.left_button, overflow.hidden_left},
-                                          std::pair{overflow.right_button, overflow.hidden_right}}) {
+        for (const auto& [chip, hidden] : {std::pair{overflow.button, overflow.hidden()}}) {
           if (hidden == 0) {
             continue;
           }
@@ -400,11 +398,10 @@ void TestEditorStripContentsStayInsideAShortStrip() {
     }
     const auto overflow = service.ComputeEditorTabOverflowControls(strip, tabs, group);
     Expect(overflow.hidden_left > 0, "the fixture scrolls tabs off the left");
-    Expect(!below(overflow.left_button, strip) && !below(overflow.right_button, strip),
-           "the overflow chips stay inside a " + std::to_string(height) + " px strip");
+    Expect(!below(overflow.button, strip), "the overflow button stays inside a " + std::to_string(height) + " px strip");
     if (height >= 34.0f) {
-      Expect(overflow.left_button.y == strip.y + 4.0f && overflow.left_button.h == strip.h - 8.0f,
-             "a full-height strip keeps the chips' old geometry");
+      Expect(overflow.button.y == strip.y + 4.0f && overflow.button.h == strip.h - 8.0f,
+             "a full-height strip keeps the button's geometry");
     }
   }
 }
@@ -436,8 +433,7 @@ void TestEditorStripContentsStayInsideANarrowStrip() {
                    ", strip at " + std::to_string(strip.x + strip.w) + ")");
       }
       const auto overflow = service.ComputeEditorTabOverflowControls(strip, tabs, group);
-      Expect(!past(overflow.left_button, strip) && !past(overflow.right_button, strip),
-             "the overflow chips stay inside a " + std::to_string(width) + " px wide strip");
+      Expect(!past(overflow.button, strip), "the overflow button stays inside a " + std::to_string(width) + " px wide strip");
     }
   }
 }

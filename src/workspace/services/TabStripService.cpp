@@ -10,6 +10,7 @@
 
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/WorkspaceProjectPresentation.h"
+#include "workspace/UiMetrics.h"
 #include "util/Fnv1a.h"
 #include "util/StringUtil.h"
 
@@ -21,9 +22,11 @@ constexpr float kProjectTabBadgeWidth = 24.0f;
 constexpr float kTabStripOverflowReserve = 32.0f;
 
 float OverflowButtonWidthForHiddenCount(std::size_t hidden_count) {
-  const float button_w = kTabStripOverflowReserve - 4.0f;
-  const float count_padding_bonus = 12.0f;
-  return button_w + (hidden_count > 9 ? count_padding_bonus : 0.0f);
+  float button_w = kTabStripOverflowReserve;
+  for (std::size_t rest = hidden_count / 10; rest > 0; rest /= 10) {
+    button_w += ui::kGapS + ui::kGapXs;
+  }
+  return button_w;
 }
 
 float OverflowStripReserveForHiddenCount(std::size_t hidden_count) {
@@ -46,14 +49,37 @@ void CutVisibleTabsAt(std::vector<VisibleStripTab>& tabs, float end) {
 }
 
 template <typename OverflowOf>
-void CutVisibleTabsAtRightChip(std::vector<VisibleStripTab>& tabs, float gap, const OverflowOf& overflow_of) {
+void CutVisibleTabsAtOverflowButton(std::vector<VisibleStripTab>& tabs, float gap, const OverflowOf& overflow_of) {
   for (int pass = 0; pass < 2 && !tabs.empty(); ++pass) {
     const TabStripOverflowControls overflow = overflow_of(tabs);
-    if (overflow.hidden_right == 0) {
+    if (overflow.hidden() == 0) {
       return;
     }
-    CutVisibleTabsAt(tabs, overflow.right_button.x - gap);
+    CutVisibleTabsAt(tabs, overflow.button.x - gap);
   }
+}
+
+template <typename Build, typename OverflowOf>
+void LayOutBeforeOverflowButton(std::vector<VisibleStripTab>& tabs, std::size_t total, float strip_right, float gap,
+                                const Build& build, const OverflowOf& overflow_of) {
+  build(0.0f);
+  const bool all_shown = !tabs.empty() && tabs.front().index == 0 && tabs.back().index + 1 == total;
+  if (!all_shown) {
+    float reserve = OverflowStripReserveForHiddenCount(1);
+    for (int pass = 0; pass < 3; ++pass) {
+      build(reserve);
+      if (tabs.empty()) {
+        break;
+      }
+      const float next_reserve = OverflowStripReserveForHiddenCount(overflow_of(tabs).hidden());
+      if (next_reserve == reserve) {
+        break;
+      }
+      reserve = next_reserve;
+    }
+  }
+  CutVisibleTabsAt(tabs, strip_right);
+  CutVisibleTabsAtOverflowButton(tabs, gap, overflow_of);
 }
 
 constexpr std::uint64_t kFnvOffset = util::kFnv1aOffsetBasis;
@@ -153,11 +179,10 @@ void TabStripService::EnsureActiveProjectVisible(ProjectCatalogState& catalog,
     return;
   }
 
-  const float start_x = kTabStripOverflowReserve;
   const float gap = kWorkspaceDividerThickness;
-  const float max_tab_x = std::max(start_x + 120.0f, strip_width - 12.0f - kTabStripOverflowReserve);
+  const float max_tab_x = std::max(120.0f, strip_width - 12.0f - OverflowStripReserveForHiddenCount(1));
   catalog.tab_scroll_index = static_cast<int>(EnsureVisibleStripIndex(
-      widths, start_x, gap, max_tab_x,
+      widths, 0.0f, gap, max_tab_x,
       static_cast<std::size_t>(std::max(0, catalog.tab_scroll_index)), catalog.active_index));
 }
 
@@ -175,29 +200,21 @@ std::vector<VisibleStripTab> TabStripService::ComputeVisibleProjectTabs(
   const float tab_y = project_tab_strip.y + 2.0f;
   const float tab_height = std::max(0.0f, project_tab_strip.h - 2.0f);
   const float gap = kWorkspaceDividerThickness;
-  const auto build_tabs = [&](float start_x, float right_overflow_reserve) {
-    const float max_tab_x = std::max(start_x + 120.0f,
-                                     project_tab_strip.x + project_tab_strip.w - 12.0f -
-                                         right_overflow_reserve);
-    return BuildVisibleStripTabs(
-        widths, start_x, gap, max_tab_x,
-        static_cast<std::size_t>(std::clamp(catalog.tab_scroll_index, 0,
-                                            std::max(0, static_cast<int>(catalog.entries.size()) - 1))),
-        tab_y, tab_height, {}, catalog.active_index, display_titles, tooltip_labels);
-  };
-
-  auto tabs = build_tabs(project_tab_strip.x + 12.0f + kTabStripOverflowReserve,
-                         kTabStripOverflowReserve);
-  const bool all_tabs_visible = !tabs.empty() && tabs.front().index == 0 &&
-                                tabs.back().index + 1 == catalog.entries.size();
-  if (all_tabs_visible) {
-    tabs = build_tabs(project_tab_strip.x, 0.0f);
-  } else {
-    CutVisibleTabsAt(tabs, project_tab_strip.x + project_tab_strip.w);
-    CutVisibleTabsAtRightChip(tabs, gap, [&](const std::vector<VisibleStripTab>& laid_out) {
-      return ComputeProjectTabOverflowControls(project_tab_strip, laid_out, catalog);
-    });
-  }
+  std::vector<VisibleStripTab> tabs;
+  LayOutBeforeOverflowButton(
+      tabs, catalog.entries.size(), project_tab_strip.x + project_tab_strip.w, gap,
+      [&](float right_overflow_reserve) {
+        const float max_tab_x = std::max(project_tab_strip.x + 120.0f,
+                                         project_tab_strip.x + project_tab_strip.w - 12.0f - right_overflow_reserve);
+        BuildVisibleStripTabsInto(
+            tabs, widths, project_tab_strip.x, gap, max_tab_x,
+            static_cast<std::size_t>(std::clamp(catalog.tab_scroll_index, 0,
+                                                std::max(0, static_cast<int>(catalog.entries.size()) - 1))),
+            tab_y, tab_height, {}, catalog.active_index, display_titles, tooltip_labels);
+      },
+      [&](const std::vector<VisibleStripTab>& laid_out) {
+        return ComputeProjectTabOverflowControls(project_tab_strip, laid_out, catalog);
+      });
   for (VisibleStripTab& tab : tabs) {
     if (tab.index < badge_styles.size()) {
       tab.badge_text = badge_styles[tab.index].text;
@@ -265,30 +282,24 @@ void TabStripService::EnsureActiveEditorTabVisible(EditorGroup& group,
   RefreshEditorGeometryCache(group, group_index, strip_width, measure_width, display_title,
                              tooltip_label, dirty_fingerprint);
 
-  const float start_x = 12.0f + OverflowStripReserveForHiddenCount(1);
   const float gap = kWorkspaceDividerThickness;
-  const float max_tab_x = std::max(start_x + 120.0f, strip_width - OverflowStripReserveForHiddenCount(1));
+  const float max_tab_x = std::max(120.0f, strip_width - OverflowStripReserveForHiddenCount(1));
   std::size_t first_visible = EnsureVisibleStripIndex(
-      geometry.widths, start_x, gap, max_tab_x,
+      geometry.widths, 0.0f, gap, max_tab_x,
       static_cast<std::size_t>(std::max(0, group.tab_scroll_index)), group.active_tab_index);
 
   const auto active_fits_from = [&](std::size_t candidate_first) {
-    const float candidate_start_x = candidate_first > 0 ? OverflowStripReserveForHiddenCount(1) : 0.0f;
     float candidate_right_reserve = OverflowStripReserveForHiddenCount(1);
     std::vector<StripSlotLayout>& visible = strip_slot_scratch_;
     for (int pass = 0; pass < 3; ++pass) {
-      const float candidate_max_x =
-          std::max(candidate_start_x + 120.0f, strip_width - candidate_right_reserve);
-      ComputeVisibleStripLayoutsInto(visible, geometry.widths, candidate_start_x, gap,
-                                     candidate_max_x, candidate_first);
+      const float candidate_max_x = std::max(120.0f, strip_width - candidate_right_reserve);
+      ComputeVisibleStripLayoutsInto(visible, geometry.widths, 0.0f, gap, candidate_max_x, candidate_first);
       if (visible.empty()) {
         return false;
       }
       const std::size_t last_visible = visible.back().index;
       const float next_right_reserve =
-          last_visible + 1 < group.open_tabs.size()
-              ? OverflowStripReserveForHiddenCount(group.open_tabs.size() - (last_visible + 1))
-              : 0.0f;
+          OverflowStripReserveForHiddenCount(candidate_first + (group.open_tabs.size() - (last_visible + 1)));
       if (next_right_reserve == candidate_right_reserve) {
         break;
       }
@@ -345,43 +356,19 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleEditorTabs(
   const float tab_height = std::max(0.0f, tab_strip.h - 2.0f);
   const float gap = kWorkspaceDividerThickness;
   std::vector<VisibleStripTab>& tabs = visible_cache.tabs;
-  const auto build_tabs = [&](float start_x, float right_overflow_reserve) {
-    const float max_tab_x =
-        std::max(start_x + 120.0f, tab_strip.x + tab_strip.w - right_overflow_reserve);
-    BuildVisibleStripTabsInto(
-        tabs, geometry.widths, start_x, gap, max_tab_x,
-        static_cast<std::size_t>(std::clamp(group.tab_scroll_index, 0,
-                                            std::max(0, static_cast<int>(group.open_tabs.size()) - 1))),
-        tab_y, tab_height, {}, group.active_tab_index, geometry.display_titles,
-        geometry.tooltip_labels);
-  };
-
-  float start_x = tab_strip.x + OverflowStripReserveForHiddenCount(1);
-  float right_overflow_reserve = OverflowStripReserveForHiddenCount(1);
-  for (int pass = 0; pass < 3; ++pass) {
-    build_tabs(start_x, right_overflow_reserve);
-    if (tabs.empty()) {
-      break;
-    }
-    const auto overflow = ComputeEditorTabOverflowControls(tab_strip, tabs, group);
-    const float next_start_x = tab_strip.x + OverflowStripReserveForHiddenCount(overflow.hidden_left);
-    const float next_right_overflow_reserve =
-        OverflowStripReserveForHiddenCount(overflow.hidden_right);
-    if (next_start_x == start_x && next_right_overflow_reserve == right_overflow_reserve) {
-      break;
-    }
-    start_x = next_start_x;
-    right_overflow_reserve = next_right_overflow_reserve;
-  }
-  const bool all_tabs_visible = !tabs.empty() && tabs.front().index == 0 &&
-                                tabs.back().index + 1 == group.open_tabs.size();
-  if (all_tabs_visible) {
-    build_tabs(tab_strip.x, 0.0f);
-  }
-  CutVisibleTabsAt(tabs, tab_strip.x + tab_strip.w);
-  CutVisibleTabsAtRightChip(tabs, gap, [&](const std::vector<VisibleStripTab>& laid_out) {
-    return ComputeEditorTabOverflowControls(tab_strip, laid_out, group);
-  });
+  LayOutBeforeOverflowButton(
+      tabs, group.open_tabs.size(), tab_strip.x + tab_strip.w, gap,
+      [&](float right_overflow_reserve) {
+        const float max_tab_x = std::max(tab_strip.x + 120.0f, tab_strip.x + tab_strip.w - right_overflow_reserve);
+        BuildVisibleStripTabsInto(
+            tabs, geometry.widths, tab_strip.x, gap, max_tab_x,
+            static_cast<std::size_t>(std::clamp(group.tab_scroll_index, 0,
+                                                std::max(0, static_cast<int>(group.open_tabs.size()) - 1))),
+            tab_y, tab_height, {}, group.active_tab_index, geometry.display_titles, geometry.tooltip_labels);
+      },
+      [&](const std::vector<VisibleStripTab>& laid_out) {
+        return ComputeEditorTabOverflowControls(tab_strip, laid_out, group);
+      });
 
   visible_cache.geometry_version = geometry.version;
   visible_cache.strip = tab_strip;
@@ -414,17 +401,13 @@ TabStripOverflowControls TabStripService::BuildOverflowControls(
   controls.hidden_left = first_visible;
   controls.hidden_right = last_visible + 1 < total_count ? total_count - (last_visible + 1) : 0;
 
-  const float left_button_w = OverflowButtonWidthForHiddenCount(controls.hidden_left);
-  const float right_button_w = OverflowButtonWidthForHiddenCount(controls.hidden_right);
+  if (controls.hidden() == 0) {
+    return controls;
+  }
+  const float button_w = OverflowButtonWidthForHiddenCount(controls.hidden());
   const float button_h = std::min(std::max(0.0f, strip.h), std::max(16.0f, strip.h - 8.0f));
   const float button_y = strip.y + std::floor((strip.h - button_h) * 0.5f);
-  if (controls.hidden_left > 0) {
-    controls.left_button = MakeRect(strip.x + 8.0f, button_y, left_button_w, button_h);
-  }
-  if (controls.hidden_right > 0) {
-    controls.right_button =
-        MakeRect(strip.x + strip.w - right_button_w - 8.0f, button_y, right_button_w, button_h);
-  }
+  controls.button = MakeRect(strip.x + strip.w - button_w - 8.0f, button_y, button_w, button_h);
   return controls;
 }
 
@@ -717,38 +700,16 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
   const std::size_t scroll_index = static_cast<std::size_t>(
       std::clamp(state.panel.tab_scroll_index, 0, std::max(0, static_cast<int>(tabs.size()) - 1)));
   std::vector<VisibleStripTab>& visible = cache.tabs;
-  const auto build_tabs = [&](float start_x, float right_overflow_reserve) {
-    const float max_tab_x = std::max(start_x, strip_right - right_overflow_reserve);
-    BuildVisibleStripTabsInto(visible, widths, start_x, gap, max_tab_x, scroll_index, tab_y,
-                              tab_height, model_indices, active_model_index, display_titles,
-                              tooltip_labels);
-  };
-  const auto overflow_of = [&](const std::vector<VisibleStripTab>& laid_out) {
-    return ComputeBottomPanelTabOverflowControls(state, panel_header, layout_mode, laid_out, channels);
-  };
-  float start_x = panel_header.x + OverflowStripReserveForHiddenCount(1);
-  float right_overflow_reserve = OverflowStripReserveForHiddenCount(1);
-  for (int pass = 0; pass < 3; ++pass) {
-    build_tabs(start_x, right_overflow_reserve);
-    if (visible.empty()) {
-      break;
-    }
-    const TabStripOverflowControls overflow = overflow_of(visible);
-    const float next_start_x = panel_header.x + OverflowStripReserveForHiddenCount(overflow.hidden_left);
-    const float next_right_overflow_reserve = OverflowStripReserveForHiddenCount(overflow.hidden_right);
-    if (next_start_x == start_x && next_right_overflow_reserve == right_overflow_reserve) {
-      break;
-    }
-    start_x = next_start_x;
-    right_overflow_reserve = next_right_overflow_reserve;
-  }
-  const bool all_tabs_visible = !visible.empty() && visible.front().index == 0 &&
-                                visible.back().index + 1 == tabs.size();
-  if (all_tabs_visible) {
-    build_tabs(panel_header.x, 0.0f);
-  } else {
-    CutVisibleTabsAtRightChip(visible, gap, overflow_of);
-  }
+  LayOutBeforeOverflowButton(
+      visible, tabs.size(), strip_right, gap,
+      [&](float right_overflow_reserve) {
+        const float max_tab_x = std::max(panel_header.x, strip_right - right_overflow_reserve);
+        BuildVisibleStripTabsInto(visible, widths, panel_header.x, gap, max_tab_x, scroll_index, tab_y, tab_height,
+                                  model_indices, active_model_index, display_titles, tooltip_labels);
+      },
+      [&](const std::vector<VisibleStripTab>& laid_out) {
+        return ComputeBottomPanelTabOverflowControls(state, panel_header, layout_mode, laid_out, channels);
+      });
   for (VisibleStripTab& tab : visible) {
     tab.activity_dot = tab.index < tabs.size() && tabs[tab.index].activity;
     tab.bell_mark = tab.index < tabs.size() && tabs[tab.index].bell;

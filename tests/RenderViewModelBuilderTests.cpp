@@ -1500,8 +1500,10 @@ void TestAShortStripTabDrawsNothingOutsideItself() {
       }
     }
     note("tab", height);
-    DrawTabStripOverflowButton(text_renderer, canvas.renderer(), theme, SDL_FRect{240.0f, 10.0f, 32.0f, height},
-                               true, 12, false);
+    for (const bool hovered : {false, true}) {
+      DrawTabStripOverflowButton(text_renderer, canvas.renderer(), theme, SDL_FRect{240.0f, 10.0f, 38.0f, height}, 12,
+                                 hovered);
+    }
     note("overflow", height);
   }
   render::SetPaintOverrunRecording(was);

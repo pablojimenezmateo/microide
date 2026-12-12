@@ -6,6 +6,7 @@
 #include "render/Theme.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/WorkspaceOutputChannels.h"
+#include "workspace/WorkspaceTabStripChrome.h"
 #include "workspace/WorkspacePluginRuntime.h"
 #include "workspace/actions/WorkspaceActionServices.h"
 #include "workspace/SystemClipboard.h"
@@ -71,9 +72,11 @@ struct ActionContextTestServices {
             .debug_pane = debug_pane,
             .menus = menu_coordinator,
             .clipboard = clipboard,
-            .plugins = plugin_runtime};
+            .plugins = plugin_runtime,
+            .tab_strips = tab_strips};
   }
 
+  workspace::WorkspaceTabStripChrome tab_strips;
   workspace::PromptState prompts;
   workspace::MenuSurfaceState menus;
   workspace::TextInputState text_input_state;

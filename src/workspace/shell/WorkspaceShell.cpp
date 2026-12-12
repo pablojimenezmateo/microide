@@ -152,6 +152,27 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
     return sidebar_mode_menu_items_;
   }
 
+  if (IsHiddenTabsMenu(id)) {
+    const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
+    if (!layout.has_value()) {
+      return {};
+    }
+    if (id == MenuId::ProjectTabOverflow) {
+      return tab_strip_chrome_.HiddenProjectTabMenuItems(
+          tab_strip_chrome_.ComputeVisibleProjectTabs(layout->project_tab_strip));
+    }
+    if (id == MenuId::EditorTabOverflow) {
+      const std::size_t group = context_.current_project_state.focused_group_index;
+      const EditorGroupRectsLayout groups = ComputeEditorGroupRectsForState(*layout);
+      return group < groups.groups.size()
+                 ? tab_strip_chrome_.HiddenEditorTabMenuItems(
+                       group, tab_strip_chrome_.ComputeVisibleTabsForGroup(group, groups.groups[group].tab_strip))
+                 : std::span<const MenuItemSpec>{};
+    }
+    return tab_strip_chrome_.HiddenBottomPanelTabMenuItems(
+        tab_strip_chrome_.ComputeVisibleBottomPanelTabs(BottomPanelHeaderRect(*layout)));
+  }
+
   if (id == MenuId::PanelHeaderOverflow || id == MenuId::TabHeaderOverflow) {
     const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
     const bool tab_header = id == MenuId::TabHeaderOverflow && layout.has_value();
