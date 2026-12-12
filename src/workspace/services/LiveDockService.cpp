@@ -40,7 +40,7 @@ std::uint64_t LiveDockService::Fingerprint() const {
   hash = util::Fnv1aValue(hash, current.remote_status_revision);
   hash = util::Fnv1aValue(hash, context_.live_dock.host_revision);
   hash = util::Fnv1aValue(hash, HostConnected(current) ? 1u : 0u);
-  return util::Fnv1aBytes(hash, current.id.Location());
+  return current.id.FoldIdentity(hash);
 }
 
 bool LiveDockService::Refresh() {

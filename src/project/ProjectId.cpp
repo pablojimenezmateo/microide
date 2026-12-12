@@ -5,6 +5,7 @@
 
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProject.h"
+#include "util/Fnv1a.h"
 #include "util/PathMatch.h"
 
 namespace microide::project {
@@ -37,6 +38,16 @@ std::string ProjectId::Location() const {
   }
   std::filesystem::path scratch;
   return util::NormalizedPathView(local()->root, scratch).string();
+}
+
+std::uint64_t ProjectId::FoldIdentity(std::uint64_t hash) const {
+  if (const Remote* remote_id = remote()) {
+    hash = util::Fnv1aByte(hash, 1u);
+    hash = util::Fnv1aBytes(hash, remote_id->host);
+    hash = util::Fnv1aByte(hash, 0u);
+    return util::Fnv1aBytes(hash, remote_id->host_root);
+  }
+  return util::Fnv1aBytes(util::Fnv1aByte(hash, 0u), local()->root.native());
 }
 
 std::filesystem::path ProjectId::IoRoot() const {

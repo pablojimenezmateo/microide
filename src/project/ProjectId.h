@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -31,6 +32,7 @@ struct ProjectId {
 
   [[nodiscard]] std::string Label() const;
   [[nodiscard]] std::string Location() const;
+  [[nodiscard]] std::uint64_t FoldIdentity(std::uint64_t hash) const;
   [[nodiscard]] std::filesystem::path IoRoot() const;
 
   friend bool operator==(const ProjectId&, const ProjectId&) = default;

@@ -90,12 +90,28 @@ void TestDistinctIdsNeverShareAnIoRoot() {
          "the tree's own path resolves remote, never to a second, local id");
 }
 
+
+void TestFoldIdentityTellsEveryIdApart() {
+  const auto fold = [](const ProjectId& id) { return id.FoldIdentity(7u); };
+  Expect(fold(ProjectId::ForLocal("/srv/app")) == fold(ProjectId::ForLocal("/srv/app")),
+         "the same id folds the same");
+  Expect(fold(ProjectId::ForLocal("/srv/app")) != fold(ProjectId::ForLocal("/srv/api")),
+         "another root folds differently");
+  Expect(fold(ProjectId::ForRemote("box", "/srv/app")) != fold(ProjectId::ForLocal("/srv/app")),
+         "a remote id never folds as the local one with its path");
+  Expect(fold(ProjectId::ForRemote("ab", "c")) != fold(ProjectId::ForRemote("a", "bc")),
+         "the host and its root are folded apart");
+  Expect(fold(ProjectId::ForRemote("box", "/srv/app")) == fold(ProjectId::ForRemote("box", "/srv/app")),
+         "the same remote id folds the same");
+}
+
 }
 
 void RegisterProjectIdTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ProjectId/LabelsAreTheLastNamedComponent", TestLabelsAreTheLastNamedComponent);
   AddTest(tests, "ProjectId/LocationIsThePathOrHostColonPath", TestLocationIsThePathOrHostColonPath);
   AddTest(tests, "ProjectId/IoRootRoundTrips", TestIoRootRoundTrips);
+  AddTest(tests, "ProjectId/FoldIdentityTellsEveryIdApart", TestFoldIdentityTellsEveryIdApart);
   AddTest(tests, "ProjectId/ACopiedMirrorIsLocal", TestACopiedMirrorIsLocal);
   AddTest(tests, "ProjectId/DistinctIdsNeverShareAnIoRoot", TestDistinctIdsNeverShareAnIoRoot);
 }

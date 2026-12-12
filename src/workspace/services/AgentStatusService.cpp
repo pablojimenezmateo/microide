@@ -302,7 +302,7 @@ std::uint64_t AgentStatusService::Fingerprint() const {
       continue;
     }
     hash = util::Fnv1aValue(hash, i);
-    hash = util::Fnv1aBytes(hash, state->id.Location());
+    hash = state->id.FoldIdentity(hash);
     hash = util::Fnv1aValue(hash, state->id.IsRemote()
                                       ? 1u + static_cast<std::uint64_t>(editor::WorstRemoteStage(state->remote_status))
                                       : 0u);
