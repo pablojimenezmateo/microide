@@ -8,7 +8,7 @@
 
 namespace microide::tests::architecture {
 
-inline constexpr std::size_t kMaxChromeSizeLiterals = 69;
+inline constexpr std::size_t kMaxChromeSizeLiterals = 65;
 
 std::size_t CountChromeSizeLiterals(const std::filesystem::path& repo_root, std::vector<Violation>* where);
 RuleResult CheckChromeSizeConstantsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
