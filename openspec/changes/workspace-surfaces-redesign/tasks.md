@@ -135,4 +135,4 @@
   - README and man page for every new command.
 
   Verify with the doc-sync tests.
-- [ ] 9.3 Regenerate `docs/media` with `tools/capture-media.sh`, then check each screenshot against the canvas boards.
+- [x] 9.3 Regenerate `docs/media` with `tools/capture-media.sh`, then check each screenshot against the canvas boards.
