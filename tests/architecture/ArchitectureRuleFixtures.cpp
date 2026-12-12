@@ -339,6 +339,18 @@ void RunRenderTuTextCompositionRuleFixtures() {
   Expect(clean.violations.empty() && clean.missing_targets.empty(),
          "the render-TU text rule must pass when composed text arrives as a view");
 
+  const std::filesystem::path paint_unit = root / "src/workspace/render/ProbePaint.cpp";
+  WriteFile(paint_unit, "void PaintProbe(){ Draw(FormatEmptyState(\"matches\")); }\n");
+  Expect(!CheckRenderTuDoesNotCallToStringOrFormat(root).violations.empty(),
+         "the render-TU text rule must cover a paint unit named *Paint.cpp, not only WorkspaceShellRender*");
+  WriteFile(paint_unit, "void PaintProbe(const std::string& e){ auto s = \"Error: \" + e; (void)s; }\n");
+  Expect(!CheckRenderTuDoesNotMaterializeSingleCharOrPrefixStrings(root).violations.empty(),
+         "literal+ident concat in a *Paint.cpp unit must be flagged");
+  WriteFile(paint_unit, "void PaintProbe(std::string_view e){ auto n = std::stoi(std::string(e)); (void)n; }\n");
+  Expect(!CheckNoStdStoInRenderOrBuilderTus(root).violations.empty(),
+         "a throwing parser in a *Paint.cpp unit must be flagged");
+  WriteFile(paint_unit, "void PaintProbe(std::string_view e){ Draw(e); }\n");
+
   WriteFile(sidebar, "void F(const std::string& e){ auto s = \"Error: \" + e; (void)s; }\n");
   Expect(!CheckRenderTuDoesNotMaterializeSingleCharOrPrefixStrings(root).violations.empty(),
          "literal+ident concat in a surface render TU must be flagged");

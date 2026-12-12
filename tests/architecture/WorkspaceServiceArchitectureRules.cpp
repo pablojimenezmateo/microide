@@ -45,7 +45,7 @@ RuleResult CheckRenderTuDoesNotCallToStringOrFormat(const std::filesystem::path&
       continue;
     }
     const std::string name = entry.path().filename().string();
-    if (name.starts_with("WorkspaceShellRender")) {
+    if (IsWorkspaceRenderUnitName(name)) {
       render_files.push_back(entry.path());
     }
   }
@@ -425,7 +425,7 @@ RuleResult CheckNoStdStoInRenderOrBuilderTus(const std::filesystem::path& repo_r
       continue;
     }
     const std::string name = entry.path().filename().string();
-    if (name.starts_with("WorkspaceShellRender") || name == "RenderViewModelBuilder.cpp" ||
+    if (IsWorkspaceRenderUnitName(name) || name == "RenderViewModelBuilder.cpp" ||
         name == "WorkspaceShellChrome.cpp" || name == "WorkspaceShellHoverPopup.cpp" ||
         name == "WorkspaceShellHoverTargets.cpp" || name == "DebugPaneRender.cpp") {
       targets.push_back(entry.path());
@@ -502,7 +502,7 @@ RuleResult CheckRenderTuDoesNotMaterializeSingleCharOrPrefixStrings(
       continue;
     }
     const std::string name = entry.path().filename().string();
-    if (name.starts_with("WorkspaceShellRender") || name == "WorkspaceShellHoverPopup.cpp" ||
+    if (IsWorkspaceRenderUnitName(name) || name == "WorkspaceShellHoverPopup.cpp" ||
         name == "WorkspaceShellHoverTargets.cpp" || name == "DebugPaneRender.cpp") {
       render_files.push_back(entry.path());
     }

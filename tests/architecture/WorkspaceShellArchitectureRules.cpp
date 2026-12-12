@@ -519,7 +519,7 @@ RuleResult CheckRenderSurfaceStateAccess(const std::filesystem::path& repo_root)
       continue;
     }
     const std::string name = entry.path().filename().string();
-    if (name.starts_with("WorkspaceShellRender")) {
+    if (IsWorkspaceRenderUnitName(name)) {
       render_files.push_back(entry.path());
     }
   }

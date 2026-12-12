@@ -218,8 +218,12 @@ The 2026-05-06 `codebase-cleanup-perf-and-debt` adds four further hard invariant
   `tools/`; this prevents accidental resurrection of the deleted importer path.
 - No `platform::RunSubprocess(...)` calls in `src/workspace/*.cpp`; workspace subprocess work must
   route through `ProjectBackgroundExecutor` to keep shell-thread latency predictable.
-- Render translation units (`WorkspaceShellRender*.cpp`) must not materialize new strings in hot
+- Render translation units (`WorkspaceShellRender*.cpp`, and every paint unit named `*Paint.cpp`:
+  the rules select both through `IsWorkspaceRenderUnitName`) must not materialize new strings in hot
   paths; string assembly belongs in `RenderViewModelBuilder` so per-frame rendering stays lean.
+  Until 2026-12-12 the rules matched the `WorkspaceShellRender` prefix alone, so the nineteen
+  `*Paint.cpp` units the redesigns moved paint into were outside them, and renaming a shell-free
+  render unit to its paint name would have dropped it from four rules without a word.
   This includes the compare/merge surface render TUs `WorkspaceShellRenderCompare.cpp` and
   `WorkspaceShellRenderMerge.cpp` — the `WorkspaceShellRender*` prefix is what places them under the
   lint set, so do not rename them back to `*CompareRender`/`*MergeRender`. They reuse scratch

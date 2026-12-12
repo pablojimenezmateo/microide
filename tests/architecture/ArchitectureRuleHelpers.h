@@ -56,6 +56,10 @@ RuleResult CheckShellFileSize(const std::filesystem::path& repo_root,
 
 bool RequireRuleTarget(RuleResult& result, const std::filesystem::path& path);
 
+inline bool IsWorkspaceRenderUnitName(std::string_view filename) {
+  return filename.starts_with("WorkspaceShellRender") || filename.ends_with("Paint.cpp");
+}
+
 std::string ReadRuleTarget(RuleResult& result, const std::filesystem::path& path);
 
 }
