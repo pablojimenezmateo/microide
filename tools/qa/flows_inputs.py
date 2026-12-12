@@ -850,10 +850,13 @@ def flow_terminal_links(app: q.App) -> None:
             app.click(*app.terminal_point(row, 3), clicks=2)
             step(app, "double-click a word", 0.2)
             app.click(*app.terminal_point(row, 3), button=2)
-            app.wait_until(lambda: output().rstrip().endswith("primaryword"), 3.0, "the middle-click paste at the prompt")
+            # The prompt carries the fixture's path: under a long one (the qa
+            # lane's output folder) the pasted word wraps onto the next row.
+            prompt_line = lambda: output().rstrip().replace("\n", "")
+            app.wait_until(lambda: prompt_line().endswith("primaryword"), 3.0, "the middle-click paste at the prompt")
             step(app, "middle-click paste", 0.3)
-            app.expect(output().rstrip().endswith("primaryword"),
-                       f"a middle-click pastes the selection at the prompt ({output().rstrip()[-40:]!r})")
+            app.expect(prompt_line().endswith("primaryword"),
+                       f"a middle-click pastes the selection at the prompt ({prompt_line()[-40:]!r})")
             app.key("ctrl+u")
 
     # Mouse reporting: the wheel goes to the program, not the scrollback.
