@@ -541,6 +541,7 @@ void LspService::PublishLspDiagnostics(ProjectWorkspaceState& state, std::string
         .range = LspRangeToEditorRange(file_viewport, diagnostic.range, encoding),
         .severity = DiagnosticSeverityFromLsp(diagnostic.severity),
         .message = std::move(diagnostic.message),
+        .has_fix = diagnostic.has_fix,
     });
   }
 

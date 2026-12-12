@@ -2973,7 +2973,8 @@ void TestEditorRowDamageFollowsEveryStateTransition() {
             squiggles.push_back(editor::Diagnostic{
                 .range = editor::SelectionRange{.start = at, .end = end},
                 .severity = rng() % 2 == 0 ? editor::DiagnosticSeverity::Error : editor::DiagnosticSeverity::Warning,
-                .message = "prop"});
+                .message = "prop",
+                .has_fix = rng() % 3 == 0});
           }
           (void)TestAccess::CurrentProjectState(fixture.shell)
               .diagnostics_store.ReplaceForOwnerFile("prop", viewport.path(), std::move(squiggles));

@@ -58,6 +58,7 @@ struct EditorRowRecord {
     text.runs.clear();
     text.underlines.clear();
     diagnostic_marker.reset();
+    fix_marker = false;
     plugin_mark.reset();
     breakpoint.reset();
     execution_marker = false;
@@ -77,6 +78,7 @@ struct EditorRowRecord {
   bool on_current_line = false;
   DecoratedTextRow text;
   std::optional<DiagnosticSeverity> diagnostic_marker;
+  bool fix_marker = false;
   std::optional<PluginMark> plugin_mark;
   std::optional<Breakpoint> breakpoint;
   bool execution_marker = false;

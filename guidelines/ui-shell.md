@@ -315,7 +315,10 @@ Then the row draws **syntax-colored text runs**, **diagnostic underlines**, and
 the combined decorations through the shared decorated-grid primitive.
 
 After the text pass for that row, the gutter paints host-owned chrome (diagnostic
-severity marker, **fold affordances** from `FoldGutterMark` / folding model state,
+severity marker, the **fix bolt** in the marker slot on a line where a held
+diagnostic starts that carries a fix (clangd attaches its fixes when the client
+declares `codeActionsInline`, so the bolt costs no request; a breakpoint, plugin
+mark or execution marker on the line takes the slot), **fold affordances** from `FoldGutterMark` / folding model state,
 line numbers, secondary carets, primary caret). **Sticky scroll** renders a
 host-owned band above the editor when fold state and the `editor.fold.sticky_scroll.enabled`
 setting agree; `RenderViewModelBuilder::BuildEditorSurface` populates

@@ -254,6 +254,7 @@ void TestARowRecordsFingerprintCoversEveryFieldItDraws() {
       {"the current line", Fingerprint::kGutter, [](Record& r) { r.on_current_line = true; }},
       {"the diagnostic marker", Fingerprint::kGutter, [](Record& r) { r.diagnostic_marker = editor::DiagnosticSeverity::Error; }},
       {"the diagnostic marker going", Fingerprint::kGutter, [](Record& r) { r.diagnostic_marker.reset(); }},
+      {"the fix marker", Fingerprint::kGutter, [](Record& r) { r.fix_marker = true; }},
       {"the plugin mark's shape", Fingerprint::kGutter, [](Record& r) { r.plugin_mark->shape = editor::GutterIconShape::Diamond; }},
       {"the plugin mark's color", Fingerprint::kGutter, [](Record& r) { r.plugin_mark->color.r = 1; }},
       {"the plugin mark going", Fingerprint::kGutter, [](Record& r) { r.plugin_mark.reset(); }},

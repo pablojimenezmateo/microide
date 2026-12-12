@@ -728,32 +728,6 @@ inline void DrawChevronGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, Glyp
   pen.Line(c.x - toward, c.y + 4.0f, c.x + toward, c.y);
 }
 
-inline void DrawBoltGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
-  if (renderer == nullptr) {
-    return;
-  }
-  render::GlyphPen pen(renderer, color);
-  const GlyphCenter c = CenterOfGlyph(rect);
-  constexpr std::array<std::array<float, 2>, 11> kSpans{{
-      {1.0f, 3.0f},
-      {0.0f, 2.0f},
-      {-1.0f, 1.0f},
-      {-2.0f, 0.0f},
-      {-3.0f, 3.0f},
-      {0.0f, 2.0f},
-      {-1.0f, 1.0f},
-      {-1.0f, 0.0f},
-      {-2.0f, -1.0f},
-      {-2.0f, -2.0f},
-      {-3.0f, -3.0f},
-  }};
-  float y = c.y - 5.0f;
-  for (const std::array<float, 2>& span : kSpans) {
-    pen.FillRow(c.x + span[0], c.x + span[1], y);
-    y += 1.0f;
-  }
-}
-
 inline void DrawErrorGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr) {
     return;

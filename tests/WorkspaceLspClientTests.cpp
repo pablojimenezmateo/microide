@@ -101,6 +101,8 @@ while True:
   const util::JsonValue& publish = (*capabilities)["textDocument"]["publishDiagnostics"];
   Expect(publish.IsObject(), "textDocument.publishDiagnostics should be declared");
   Expect(publish["versionSupport"].AsBool(), "with versionSupport: stale versions are dropped by version");
+  Expect(publish["codeActionsInline"].AsBool(),
+         "with codeActionsInline: a server attaches its fixes, so the gutter marks them without asking");
 }
 
 void TestWorkspaceLspClientSendsInvalidUtf8AsValidJson() {

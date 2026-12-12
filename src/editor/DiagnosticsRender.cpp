@@ -1,4 +1,6 @@
 #include "editor/DiagnosticsRender.h"
+#include "editor/GutterMetrics.h"
+#include "render/GutterGlyphs.h"
 #include "render/SurfacePrimitives.h"
 
 #include <algorithm>
@@ -175,6 +177,18 @@ bool AnyDiagnosticCoversLine(std::span<const PublishedDiagnostic> diagnostics,
     }
   }
   return false;
+}
+
+bool AnyFixStartsOnLine(std::span<const PublishedDiagnostic> diagnostics, std::size_t line_index) {
+  return std::ranges::any_of(diagnostics, [line_index](const PublishedDiagnostic& diagnostic) {
+    return diagnostic.has_fix && diagnostic.range.start.line == line_index;
+  });
+}
+
+void DrawFixGutterMarker(SDL_Renderer* renderer, const render::Theme& theme, float gutter_x, float y,
+                         float line_height) {
+  render::DrawBoltGlyph(renderer, SDL_FRect{gutter_x + kGutterMarkerInset, y, kGutterMarkerMaxExtent, line_height},
+                        theme.accent);
 }
 
 void AppendDiagnosticUnderlines(DecoratedTextRow& row,

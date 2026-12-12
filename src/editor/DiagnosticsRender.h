@@ -19,6 +19,7 @@ std::optional<DiagnosticSeverity> HighestDiagnosticSeverityForLine(
 
 bool AnyDiagnosticCoversLine(std::span<const PublishedDiagnostic> diagnostics,
                              std::size_t line_index);
+bool AnyFixStartsOnLine(std::span<const PublishedDiagnostic> diagnostics, std::size_t line_index);
 SDL_FRect DiagnosticGutterMarkerRect(float gutter_x,
                                      float y,
                                      float gutter_width,
@@ -30,6 +31,8 @@ void DrawDiagnosticGutterMarker(SDL_Renderer* renderer,
                                 float gutter_width,
                                 float line_height,
                                 DiagnosticSeverity severity);
+void DrawFixGutterMarker(SDL_Renderer* renderer, const render::Theme& theme, float gutter_x, float y,
+                         float line_height);
 
 std::optional<SDL_FRect> DiagnosticUnderlineRect(const render::TextRenderer& text_renderer,
                                                  float text_x,

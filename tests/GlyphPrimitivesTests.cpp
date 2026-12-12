@@ -3,6 +3,7 @@
 
 #include "support/SoftwareCanvas.h"
 
+#include "render/GutterGlyphs.h"
 #include "render/DrawRecorder.h"
 #include "render/SurfacePrimitives.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
@@ -46,7 +47,7 @@ constexpr std::array<NamedGlyph, 22> kGlyphs{{
     {"chevron down", DrawChevronToward<GlyphDirection::Down>},
     {"chevron left", DrawChevronToward<GlyphDirection::Left>},
     {"chevron right", DrawChevronToward<GlyphDirection::Right>},
-    {"bolt", workspace::detail::DrawBoltGlyph},
+    {"bolt", render::DrawBoltGlyph},
     {"error", workspace::detail::DrawErrorGlyph},
     {"dirty dot", workspace::detail::DrawDirtyDotGlyph},
     {"host", workspace::detail::DrawHostGlyph},

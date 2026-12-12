@@ -115,6 +115,7 @@ std::vector<PublishedDiagnostic> CollectPublishedDiagnostics(std::string_view ow
         .range = OrderedRange(diagnostic.range),
         .severity = diagnostic.severity,
         .message = std::move(diagnostic.message),
+        .has_fix = diagnostic.has_fix,
     });
   }
   return published;

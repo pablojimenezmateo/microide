@@ -131,6 +131,7 @@ class LspClient {
     std::string message;
     int severity = 1;
     std::string code;
+    bool has_fix = false;
   };
 
   struct CompletionItem {

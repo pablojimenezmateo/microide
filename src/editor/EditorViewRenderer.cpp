@@ -1065,6 +1065,7 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
           severity.has_value()) {
         record.diagnostic_marker = *severity;
       }
+      record.fix_marker = AnyFixStartsOnLine(diagnostics, line_index);
     }
     if (plugin_decorations != nullptr && IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
       const std::span<const GutterMarkDecoration> marks =

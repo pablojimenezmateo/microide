@@ -95,6 +95,7 @@ EditorRowRecordFingerprint FingerprintOf(const EditorRowRecord& record) {
   if (record.diagnostic_marker.has_value()) {
     gutter.Add(static_cast<std::uint64_t>(*record.diagnostic_marker));
   }
+  gutter.Add(record.fix_marker);
   gutter.Add(record.plugin_mark.has_value());
   if (record.plugin_mark.has_value()) {
     gutter.Add(static_cast<std::uint64_t>(record.plugin_mark->shape)).Add(record.plugin_mark->color);
@@ -184,6 +185,10 @@ void DrawEditorRowRecord(SDL_Renderer* renderer, const render::TextRenderer& tex
   if (record.diagnostic_marker.has_value()) {
     DrawDiagnosticGutterMarker(renderer, theme, record.gutter_x, y, record.gutter_width, record.line_height,
                                *record.diagnostic_marker);
+  }
+  if (record.fix_marker && !record.plugin_mark.has_value() && !record.breakpoint.has_value() &&
+      !record.execution_marker) {
+    DrawFixGutterMarker(renderer, theme, record.gutter_x, y, record.line_height);
   }
   if (record.plugin_mark.has_value()) {
     GutterIconRegistry::Draw(renderer, record.plugin_mark->shape, record.plugin_mark->color, record.gutter_x, y,

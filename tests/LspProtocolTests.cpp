@@ -67,6 +67,15 @@ void TestLspProtocolParsesDiagnosticSeverityDefault() {
       Json(R"({"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":2}},
                "message":"oops"})");
   Expect(codec::ParseDiagnostic(no_severity).severity == 1, "missing severity defaults to error");
+  Expect(!codec::ParseDiagnostic(no_severity).has_fix, "a diagnostic without codeActions has no fix");
+
+  const JsonValue with_fix = Json(R"({"range":{"start":{"line":22,"character":2},"end":{"line":22,"character":7}},
+      "message":"use of undeclared identifier 'prinf'; did you mean 'printf'?","severity":1,
+      "codeActions":[{"title":"change 'prinf' to 'printf'","kind":"quickfix","edit":{"changes":{}}}]})");
+  Expect(codec::ParseDiagnostic(with_fix).has_fix, "clangd's inline codeActions mark the diagnostic as fixable");
+  const JsonValue empty_fix = Json(R"({"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":2}},
+      "message":"m","codeActions":[]})");
+  Expect(!codec::ParseDiagnostic(empty_fix).has_fix, "an empty codeActions list is no fix");
 
   const JsonValue int_code =
       Json(R"({"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":2}},

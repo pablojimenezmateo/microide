@@ -3,6 +3,7 @@
 #include "perf/AllocationCounter.h"
 #include "workspace/render/RowKeyVerification.h"
 
+#include "editor/GutterMetrics.h"
 #include "editor/FoldingModel.h"
 #include "editor/PluginDecorationStore.h"
 #include "editor/RuntimeSyntaxRegistry.h"
@@ -3408,6 +3409,64 @@ return ide.plugin({
   Expect(popup.has_value(), "a signature-help popup should be shown");
   Expect(popup->view.label == "lsp_sig(x)",
          "the language server's signature must win over the plugin's for a served language");
+}
+
+void TestWorkspaceShellAFixMarksItsLineWithoutAsking() {
+  WithMarkdownCompletionServer(
+      "alpha\nbeta\nprinf(1);\ndelta\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [&](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        int code_action_requests = 0;
+        client->SetTestCodeActionHandler([&](std::string, workspace::LspClient::CodeActionCallback cb) {
+          ++code_action_requests;
+          cb(std::vector<workspace::LspClient::CodeAction>{});
+        });
+        constexpr int kWidth = 1000;
+        constexpr int kHeight = 400;
+        EnsureDummySdlVideoInitialized();
+        WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+        SoftwareCanvas canvas(kWidth, kHeight);
+        shell.Render(canvas.renderer(), kWidth, kHeight);
+        const auto diagnostic_on = [](int line, bool has_fix) {
+          workspace::LspClient::Diagnostic diagnostic;
+          diagnostic.range = {.start = {.line = line, .character = 0}, .end = {.line = line, .character = 5}};
+          diagnostic.message = has_fix ? "use of undeclared identifier 'prinf'; did you mean 'printf'?" : "unused";
+          diagnostic.has_fix = has_fix;
+          return diagnostic;
+        };
+        WorkspaceShellTestAccess::PublishLspDiagnostics(shell, editor.path(),
+                                                        {diagnostic_on(2, true), diagnostic_on(3, false)});
+        const SDL_Color accent = WorkspaceShellTestAccess::PaintTheme(shell).accent;
+        const auto bolt_pixels_on = [&](std::size_t line) {
+          editor.MoveCursorTo(line, 0);
+          shell.Render(canvas.renderer(), kWidth, kHeight);
+          const std::optional<SDL_FRect> caret = WorkspaceShellTestAccess::EditorCaretRect(shell);
+          const SDL_FRect pane = WorkspaceShellTestAccess::ActiveEditorPaneRect(shell);
+          int count = 0;
+          if (!caret.has_value()) {
+            return -1;
+          }
+          for (int y = static_cast<int>(caret->y); y < static_cast<int>(caret->y + caret->h); ++y) {
+            const int slot = static_cast<int>(pane.x + editor::kGutterMarkerInset);
+            for (int x = slot; x < slot + static_cast<int>(editor::kGutterMarkerMaxExtent); ++x) {
+              const SDL_Color pixel = canvas.PixelAt(x, y);
+              count += pixel.r == accent.r && pixel.g == accent.g && pixel.b == accent.b ? 1 : 0;
+            }
+          }
+          return count;
+        };
+        Expect(bolt_pixels_on(2) > 10, "the line whose diagnostic carries a fix shows the bolt");
+        Expect(bolt_pixels_on(3) == 0, "a diagnostic without a fix shows no bolt");
+        Expect(bolt_pixels_on(1) == 0, "a clean line shows no bolt");
+        Expect(code_action_requests == 0, "the bolt comes from the held diagnostics; no code action was asked for");
+      });
 }
 
 void TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine() {
@@ -7828,6 +7887,7 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCompletionDownEnterAcceptsTheSecondRow);
   AddTest(tests, "WorkspaceShell/AnOpenCompletionListAddsNoFrameAllocation",
           TestWorkspaceShellAnOpenCompletionListAddsNoFrameAllocation);
+  AddTest(tests, "WorkspaceShell/AFixMarksItsLineWithoutAsking", TestWorkspaceShellAFixMarksItsLineWithoutAsking);
   AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",
           TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine);
   AddTest(tests, "WorkspaceShell/CompletionAnchorsAtTheWordStart", TestWorkspaceShellCompletionAnchorsAtTheWordStart);

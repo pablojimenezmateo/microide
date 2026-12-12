@@ -4,6 +4,7 @@
 #include "architecture/ArchitectureFileScanner.h"
 #include "support/SoftwareCanvas.h"
 
+#include "render/GutterGlyphs.h"
 #include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
 #include "render/SurfacePrimitives.h"
@@ -186,7 +187,7 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
       {"Discard", "Discard", plain(DrawDiscardGlyph)},
       {"Comment", "Comment", plain(DrawCommentGlyph)},
       {"Sync", "Sync", plain(DrawSyncGlyph)},
-      {"Bolt", "Bolt, code action", plain(DrawBoltGlyph)},
+      {"Bolt", "Bolt, code action", plain(render::DrawBoltGlyph)},
       {"Error", "Error", plain(DrawErrorGlyph)},
       {"DirtyDot", "Dirty dot", plain(DrawDirtyDotGlyph)},
       {"Host", "Host", plain(DrawHostGlyph)},
@@ -216,13 +217,13 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
 }
 
 std::set<std::string> GlyphPrimitivesInTheHeader() {
-  const std::filesystem::path header =
-      architecture::RepoRoot() / "src/workspace/render/WorkspaceShellRenderPrimitives.h";
-  const std::string text = ReadFile(header);
   std::set<std::string> names;
   const std::regex definition(R"(\ninline void Draw(\w+)Glyph\()");
-  for (std::sregex_iterator match(text.begin(), text.end(), definition), end; match != end; ++match) {
-    names.insert((*match)[1].str());
+  for (const char* header : {"src/workspace/render/WorkspaceShellRenderPrimitives.h", "src/render/GutterGlyphs.h"}) {
+    const std::string text = ReadFile(architecture::RepoRoot() / header);
+    for (std::sregex_iterator match(text.begin(), text.end(), definition), end; match != end; ++match) {
+      names.insert((*match)[1].str());
+    }
   }
   return names;
 }

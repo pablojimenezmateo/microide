@@ -134,6 +134,7 @@ JsonObject TextDocumentClientCapabilities() {
   {
     JsonObject publish_diagnostics_caps;
     publish_diagnostics_caps["versionSupport"] = JsonValue(true);
+    publish_diagnostics_caps["codeActionsInline"] = JsonValue(true);
     text_document_caps["publishDiagnostics"] = JsonValue(std::move(publish_diagnostics_caps));
   }
   text_document_caps["inlayHint"] = JsonValue(StaticRegistration());

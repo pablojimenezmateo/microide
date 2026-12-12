@@ -27,13 +27,14 @@ struct Diagnostic {
   SelectionRange range;
   DiagnosticSeverity severity = DiagnosticSeverity::Error;
   std::string message;
+  bool has_fix = false;
 
   bool operator==(const Diagnostic& other) const {
     return range.start.line == other.range.start.line &&
            range.start.column == other.range.start.column &&
            range.end.line == other.range.end.line &&
            range.end.column == other.range.end.column && severity == other.severity &&
-           message == other.message;
+           message == other.message && has_fix == other.has_fix;
   }
 };
 
@@ -43,6 +44,7 @@ struct PublishedDiagnostic {
   SelectionRange range;
   DiagnosticSeverity severity = DiagnosticSeverity::Error;
   std::string message;
+  bool has_fix = false;
 
   bool operator==(const PublishedDiagnostic& other) const {
     return owner == other.owner && path == other.path &&
@@ -50,7 +52,7 @@ struct PublishedDiagnostic {
            range.start.column == other.range.start.column &&
            range.end.line == other.range.end.line &&
            range.end.column == other.range.end.column && severity == other.severity &&
-           message == other.message;
+           message == other.message && has_fix == other.has_fix;
   }
 };
 

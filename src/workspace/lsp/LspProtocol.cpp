@@ -76,6 +76,8 @@ LspClient::Diagnostic ParseDiagnostic(const JsonValue& value) {
   }
   const JsonValue& code = value["code"];
   diagnostic.code = code.IsInt() ? std::to_string(code.AsInt()) : code.AsString();
+  const JsonValue& code_actions = value["codeActions"];
+  diagnostic.has_fix = code_actions.IsArray() && !code_actions.AsArray().empty();
   return diagnostic;
 }
 
