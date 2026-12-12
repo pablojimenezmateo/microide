@@ -95,6 +95,7 @@ constexpr std::string_view kNoReviewComments = "no review comments";
 constexpr std::string_view kNoConflictSelected = "no conflict selected";
 constexpr std::string_view kSelectAChange = "select a change first";
 constexpr std::string_view kFilesAreOnTheHost = "the files are on the host";
+constexpr std::string_view kAlreadyARepository = "the folder is already a repository";
 constexpr std::string_view kNotForThisChange = "not for this change";
 }
 
@@ -614,6 +615,10 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::FocusPreviousPart:
     case ActionId::IndentWidth:
       return reason::kRuns;
+    case ActionId::GitInit:
+      return first({project(), Unless(!operations_.git_availability ||
+                                          operations_.git_availability() != project::GitAvailability::Repository,
+                                      reason::kAlreadyARepository)});
     case ActionId::FindInFolder:
     case ActionId::OpenTerminalHere:
       return tree_target({TreeContextTargetKind::Directory, TreeContextTargetKind::Root,

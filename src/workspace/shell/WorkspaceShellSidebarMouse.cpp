@@ -1,6 +1,7 @@
 #include <memory>
 
 #include "workspace/render/GitSidebarPaint.h"
+#include "workspace/render/SidebarListPaint.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/TerminalPanelService.h"
 
@@ -82,6 +83,8 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
                 }
                 return painted;
               },
+          .empty_state_action_at =
+              [this](SDL_FPoint point) { return SidebarEmptyStateActionAt(frame_state_, point); },
           .resolve_git_sidebar_entry =
               [this](const GitSidebarLine& line) {
                 return ResolvePaintedGitEntry(frame_state_, line, context_.current_project_state.sidebar.git);

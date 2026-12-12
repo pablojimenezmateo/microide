@@ -166,6 +166,47 @@
   static git_sidebar_header::ChangesHeader GitChangesHeaderRects(WorkspaceShell& shell) {
     return shell.GitChangesHeader(CurrentLayout(shell).sidebar);
   }
+  struct PaintedEmptyRow {
+    std::string sentence;
+    std::string action;
+    SDL_FRect action_rect{};
+  };
+  static std::vector<PaintedEmptyRow> PaintedEmptyRows(const WorkspaceShell& shell) {
+    std::vector<PaintedEmptyRow> rows;
+    const auto add = [&](std::string_view sentence, const std::optional<EmptyStateAction>& action,
+                         const EmptyStateRowLayout& layout) {
+      rows.push_back(PaintedEmptyRow{.sentence = std::string(sentence),
+                                     .action = action.has_value() && layout.action.has_value()
+                                                   ? std::string(action->label)
+                                                   : std::string(),
+                                     .action_rect = layout.action.value_or(SDL_FRect{})});
+    };
+    const PreparedFrameState& frame = shell.frame_state_;
+    if (frame.sidebar_list.visible && frame.sidebar_list.empty.shown) {
+      add(frame.sidebar_list.empty.sentence, frame.sidebar_list.empty.action, frame.sidebar_list.empty.layout);
+    }
+    if (frame.search_sidebar.visible && frame.search_sidebar.empty.shown) {
+      add(frame.search_sidebar.empty.sentence, frame.search_sidebar.empty.action, frame.search_sidebar.empty.layout);
+    }
+    if (frame.git_panel.visible) {
+      for (const auto& row : frame.git_panel.rows) {
+        if (row.kind == GitSidebarLine::Kind::Empty) {
+          add(row.label, row.empty_action, row.empty_layout);
+        }
+      }
+    }
+    return rows;
+  }
+  static std::string PaintedSearchStatus(const WorkspaceShell& shell) {
+    return std::string(shell.frame_state_.search_sidebar.status);
+  }
+  static std::vector<std::string> PaintedGitPanelLines(const WorkspaceShell& shell) {
+    std::vector<std::string> lines;
+    for (const auto& line : shell.frame_state_.git_panel.lines) {
+      lines.emplace_back(line.text);
+    }
+    return lines;
+  }
   static bool GitSectionActionsPainted(const WorkspaceShell& shell) {
     for (const auto& row : shell.frame_state_.git_panel.rows) {
       if (row.stage_all.w > 0.0f) {

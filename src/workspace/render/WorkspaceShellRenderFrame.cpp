@@ -2529,7 +2529,7 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
         return SidebarListRow{problems.entries[i].primary_label, problems.entries[i].detail_label};
       };
       if (problems.entries.empty()) {
-        inputs.placeholder = "No problems detected in this project.";
+        inputs.empty_sentence = "No problems in this project.";
       }
     } else if (mode == SidebarMode::Tests) {
       inputs.row_count = tests.entries.size();
@@ -2539,19 +2539,20 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
         return SidebarListRow{tests.entries[i].label, tests.entries[i].detail_label};
       };
       if (!tests.error.empty()) {
-        inputs.placeholder = tests.error;
-        inputs.placeholder_is_error = true;
+        inputs.empty_sentence = tests.error;
+        inputs.empty_offer = EmptyStateOffer{.action = ActionId::TestsDiscover, .label = "Discover Tests"};
+      } else if (tests.running) {
+        inputs.empty_sentence = tests.entries.empty() ? "Discovering tests\xE2\x80\xA6" : "";
       } else if (tests.entries.empty()) {
-        inputs.placeholder =
-            tests.running ? "Discovering tests\xE2\x80\xA6" : "No tests discovered \xE2\x80\x94 run Discover Tests.";
+        inputs.empty_sentence = "No tests discovered.";
+        inputs.empty_offer = EmptyStateOffer{.action = ActionId::TestsDiscover, .label = "Discover Tests"};
       }
     } else {
       inputs.row_count = plugin.items.size();
       inputs.selected_index = plugin.selected_index;
       inputs.list = ComputePluginSidebarListLayout(layout.sidebar, inputs.row_count);
       inputs.row_at = [&plugin](std::size_t i) { return PluginSidebarListRow(plugin.items[i]); };
-      inputs.placeholder = plugin.placeholder;
-      inputs.placeholder_is_error = plugin.placeholder_is_error;
+      inputs.empty_sentence = plugin.placeholder;
     }
     inputs.scrollbar_active = context_.interaction_state.drag_target == DragTarget::SidebarScrollbar;
   }
@@ -2633,7 +2634,6 @@ void WorkspaceShell::PrepareSearchSidebarSurface(FramePrepPass& pass) {
     project_state.sidebar.scroll_row = inputs.list.scroll_row;
     inputs.placeholder_rect = SidebarPlaceholderBox(sidebar, inputs.list);
     inputs.empty_text = sidebar_vm.project_search_empty_text;
-    inputs.empty_is_error = sidebar_vm.project_search_empty_is_error;
     inputs.scrollbar_active = context_.interaction_state.drag_target == DragTarget::SidebarScrollbar;
   }
   PrepareSearchSidebarFrame(frame_state_, inputs);

@@ -29,4 +29,11 @@ std::optional<ActionId> EmptyStateActionAt(const EmptyStateRowLayout& layout, co
   return row.action->action;
 }
 
+std::optional<ActionId> EmptyStateActionAt(const PreparedEmptyState& prepared, SDL_FPoint point) {
+  if (!prepared.shown) {
+    return std::nullopt;
+  }
+  return EmptyStateActionAt(prepared.layout, prepared.Row(), point);
+}
+
 }

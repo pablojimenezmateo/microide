@@ -9,6 +9,7 @@
 #include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/render/EditorRowUnits.h"
+#include "workspace/render/EmptyStateRowPaint.h"
 #include "workspace/render/SidebarListPaint.h"
 
 namespace microide::workspace {
@@ -141,7 +142,7 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
   list.rows.clear();
   list.lines.clear();
   list.text.clear();
-  list.placeholder_length = 0;
+  list.empty.shown = false;
   list.scrollbar.reset();
   if (inputs.visible) {
     list.visible = true;
@@ -156,21 +157,17 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
     const ScrollableListLayout& layout = inputs.list;
     const int scroll_row = layout.scroll_row;
     const auto [first_item, end_item] = ScrollableListVisibleItems(layout, inputs.row_count);
-    std::size_t bytes = inputs.placeholder.size();
+    std::size_t bytes = 0;
     for (std::size_t index = first_item; index < end_item; ++index) {
       const SidebarListRow item = inputs.row_at(index);
       bytes += item.primary.size() + item.secondary.size();
     }
     list.text.reserve(bytes);
-    list.placeholder_is_error = inputs.placeholder_is_error;
-    list.placeholder_box = inputs.placeholder.empty() ? SDL_FRect{} : SidebarPlaceholderBox(inputs.sidebar, layout);
-    list.placeholder_at = list.text.size();
-    list.text.append(inputs.placeholder);
-    list.placeholder_length = inputs.placeholder.size();
-    units.push_back(DerivedDamage::Unit{
-        .rect = render::SnapToDevicePixelsF(inputs.renderer, list.placeholder_box),
-        .fingerprint = MixRowKey(MixRowKeyText(MixRowKeyRect(style, list.placeholder_box), inputs.placeholder),
-                                 inputs.placeholder_is_error ? 3u : 2u)});
+    PrepareEmptyState(list.empty,
+                      inputs.empty_sentence.empty() ? SDL_FRect{} : SidebarPlaceholderBox(inputs.sidebar, layout),
+                      inputs.empty_sentence, inputs.empty_offer, *inputs.text_renderer, inputs.pointer_over);
+    units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, list.empty.layout.row),
+                                        .fingerprint = EmptyStateFingerprint(list.empty, style)});
     if (const auto geometry = MakeVerticalScrollbarGeometry(
             layout.list_rect, static_cast<float>(ScrollableListUnitCount(layout, inputs.row_count)), layout.visible_units,
             static_cast<float>(scroll_row));
@@ -264,6 +261,31 @@ void PaintSidebarList(SDL_Renderer* renderer, const PreparedFrameState& frame, c
   PaintSidebarListRows(renderer, frame.sidebar_list, theme, text_renderer);
 }
 
+std::optional<ActionId> SidebarEmptyStateActionAt(const PreparedFrameState& frame, SDL_FPoint point) {
+  if (frame.sidebar_list.visible) {
+    if (const auto action = EmptyStateActionAt(frame.sidebar_list.empty, point)) {
+      return action;
+    }
+  }
+  if (frame.search_sidebar.visible) {
+    if (const auto action = EmptyStateActionAt(frame.search_sidebar.empty, point)) {
+      return action;
+    }
+  }
+  if (frame.git_panel.visible) {
+    for (const GitPanelRowPaint& row : frame.git_panel.rows) {
+      if (row.kind != GitSidebarLine::Kind::Empty) {
+        continue;
+      }
+      if (const auto action =
+              EmptyStateActionAt(row.empty_layout, EmptyStateRow{row.label, row.label_width, row.empty_action}, point)) {
+        return action;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::SidebarListPaint& list,
                           const render::Theme& theme, const render::TextRenderer& text_renderer) {
   if (!list.visible) {
@@ -327,12 +349,7 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
                    MeterFillColor(theme, row.meter->level));
     }
   }
-  if (list.placeholder_length > 0) {
-    const render::PaintElement element(renderer, list.placeholder_box, "sidebar-list-placeholder");
-    DrawWrappedPlaceholderIn(text_renderer, renderer, list.placeholder_box,
-                             list.placeholder_is_error ? theme.diff_deleted : theme.text_muted,
-                             theme.surface_background, text.substr(list.placeholder_at, list.placeholder_length));
-  }
+  PaintPreparedEmptyState(renderer, theme, text_renderer, list.empty, theme.surface_background);
   if (list.scrollbar.has_value()) {
     const render::PaintElement element(renderer, list.scrollbar->track, "sidebar-list-scrollbar");
     DrawScrollbar(renderer, theme, list.scrollbar->track, list.scrollbar->thumb, list.scrollbar->active);

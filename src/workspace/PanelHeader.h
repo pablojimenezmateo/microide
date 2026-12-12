@@ -21,6 +21,7 @@ struct PanelHeader {
   std::optional<SDL_FRect> ControlAt(float x, float y) const;
 };
 
-PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool can_collapse_tree, bool detail);
+PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool can_collapse_tree, bool detail,
+                              bool repository);
 
 }

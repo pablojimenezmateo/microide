@@ -54,6 +54,7 @@ class GitOperationService {
              std::string message,
              bool include_untracked);
   bool StashPop(const std::filesystem::path& repository_root);
+  bool Init(const std::filesystem::path& folder);
   bool ResolveConflict(const std::filesystem::path& repository_root, std::string relative_path,
                        project::GitConflictSide side, std::function<void()> resolved = {});
 

@@ -460,7 +460,7 @@ workspace::SidebarRailLayout PaintGalleryRail(const GalleryContext& context, con
     active = view.id == active_view ? &view : active;
   }
   const workspace::PanelHeader header = workspace::LayOutPanelHeader(
-      active != nullptr ? active->mode : workspace::SidebarMode::Tree, panel, true, false);
+      active != nullptr ? active->mode : workspace::SidebarMode::Tree, panel, true, false, true);
   workspace::SidebarRailInputs inputs;
   inputs.renderer = context.renderer;
   inputs.visible = true;

@@ -3078,6 +3078,12 @@ void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
   Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE), "Escape closes the menu");
 
   WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  WorkspaceShellTestAccess::SetStatusBarGitSnapshot(shell, false, "", false);
+  Expect(WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::GitSync).w == 0.0f &&
+             WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::PanelHeaderOverflow) ==
+                 std::vector<std::string>{"Refresh"},
+         "outside a repository Changes offers no Sync, Fetch, Pull or Push");
+  WorkspaceShellTestAccess::SetStatusBarGitSnapshot(shell, true, "main", false);
   const SDL_FRect sync = WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::GitSync);
   const SDL_FRect git_more = WorkspaceShellTestAccess::PanelHeaderOverflowRect(shell);
   Expect(on_title_row(sync) && on_title_row(git_more) && std::abs(git_more.x - more.x) < 0.1f,

@@ -35,12 +35,16 @@ constexpr ToolbarItem kChangesItems[] = {
     MenuOnly(ActionId::GitPush, "Push"),
 };
 
-std::span<const ToolbarItem> ItemsFor(SidebarMode mode, bool can_collapse_tree) {
+constexpr ToolbarItem kChangesOutsideARepositoryItems[] = {
+    MenuOnly(ActionId::GitRefresh, "Refresh"),
+};
+
+std::span<const ToolbarItem> ItemsFor(SidebarMode mode, bool can_collapse_tree, bool repository) {
   switch (mode) {
     case SidebarMode::Tree:
       return kFilesItems[can_collapse_tree ? 1 : 0];
     case SidebarMode::Git:
-      return kChangesItems;
+      return repository ? std::span<const ToolbarItem>(kChangesItems) : kChangesOutsideARepositoryItems;
     default:
       return {};
   }
@@ -48,7 +52,8 @@ std::span<const ToolbarItem> ItemsFor(SidebarMode mode, bool can_collapse_tree) 
 
 }
 
-PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool can_collapse_tree, bool detail) {
+PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool can_collapse_tree, bool detail,
+                              bool repository) {
   PanelHeader header;
   header.row = SDL_FRect{sidebar.x + kSidebarInset, sidebar.y, std::max(0.0f, sidebar.w - 2.0f * kSidebarInset),
                          std::clamp(ui::kHeaderHeight - kWorkspaceDividerThickness, 0.0f, sidebar.h)};
@@ -63,7 +68,7 @@ PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool c
     header.title.x += shift;
     header.title.w -= shift;
   }
-  header.items = ItemsFor(mode, can_collapse_tree);
+  header.items = ItemsFor(mode, can_collapse_tree, repository);
   if (header.items.empty()) {
     return header;
   }

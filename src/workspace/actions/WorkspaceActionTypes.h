@@ -142,6 +142,7 @@ enum class ActionId {
   NavigateForward,
   RevealInFileManager,
   FindInFolder,
+  GitInit,
   OpenTerminalHere,
   RevealInFileTree,
   Save,

@@ -405,7 +405,6 @@ bool SidebarCoordinator::RefreshPlugin() {
   state_.sidebar.plugin.items.clear();
   state_.sidebar.plugin.error.clear();
   state_.sidebar.plugin.placeholder.clear();
-  state_.sidebar.plugin.placeholder_is_error = false;
   state_.sidebar.plugin.selected_index = 0;
   if (state_.sidebar.view_id.empty() || FindBuiltinSidebarView(state_.sidebar.view_id) != nullptr) {
     return false;
@@ -465,7 +464,6 @@ bool SidebarCoordinator::RefreshOutline() {
   state_.sidebar.plugin.items.clear();
   state_.sidebar.plugin.error.clear();
   state_.sidebar.plugin.placeholder.clear();
-  state_.sidebar.plugin.placeholder_is_error = false;
   state_.sidebar.plugin.selected_index = 0;
 
   editor::TextViewport* viewport =
@@ -549,17 +547,15 @@ void SidebarCoordinator::ApplyOutlineResult(
 void SidebarCoordinator::RecomputePluginSidebarPlaceholder() {
   PluginSidebarState& plugin = state_.sidebar.plugin;
   if (!plugin.error.empty()) {
-    plugin.placeholder_is_error = true;
     plugin.placeholder.assign("Error: ").append(plugin.error);
     return;
   }
-  plugin.placeholder_is_error = false;
   if (plugin.items.empty()) {
     const SidebarMode mode = ActiveSidebarMode();
-    plugin.placeholder = mode == SidebarMode::HostChanges ? std::string("Nothing changed on the host since you connected")
-                         : mode == SidebarMode::Host  ? std::string("Not connected to a host")
-                         : mode == SidebarMode::Conflicts ? std::string("No conflicts: the host and the mirror agree")
-                                                      : FormatEmptyState(mode == SidebarMode::Outline ? "symbols" : "items");
+    plugin.placeholder = mode == SidebarMode::HostChanges ? std::string("Nothing changed on the host since you connected.")
+                         : mode == SidebarMode::Host  ? std::string("Not connected to a host.")
+                         : mode == SidebarMode::Conflicts ? std::string("No conflicts: the host and the mirror agree.")
+                                                      : FormatEmptyState(mode == SidebarMode::Outline ? "symbols" : "items") + ".";
   } else {
     plugin.placeholder.clear();
   }

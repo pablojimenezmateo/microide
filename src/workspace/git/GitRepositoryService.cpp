@@ -170,7 +170,9 @@ GitSidebarState::RefreshSnapshot GitRepositoryService::BuildSidebarSnapshot(
   snapshot.behind = repository_state.branch.behind;
   snapshot.worktree_count = repository_state.worktree_count;
   snapshot.snapshot_stale = repository_state.stale;
-  snapshot.refresh_error = repository_state.refresh_error.detail;
+  snapshot.refresh_error = repository_state.refresh_error.category == project::GitRefreshErrorCategory::NotARepo
+                               ? std::string()
+                               : repository_state.refresh_error.detail;
   snapshot.base_ref = resolved_base.base_ref;
   snapshot.base_label = resolved_base.base_label;
 

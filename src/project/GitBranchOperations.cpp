@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "project/GitCommandUtil.h"
 #include "project/GitRepository.h"
 #include "util/StringUtil.h"
 
@@ -228,6 +229,24 @@ GitOperationReport PopGitStash(const std::filesystem::path& repository_root,
     report.detail = "No stash entries to pop";
   }
   return report;
+}
+
+GitOperationReport InitGitRepository(const std::filesystem::path& folder, const platform::ProcessLauncher& launcher) {
+  constexpr std::string_view kVerb = "init";
+  if (folder.empty()) {
+    return MakeReport(GitOperationOutcome::NotARepo, kVerb, {});
+  }
+  if (GitRepository(folder, launcher).IsValid()) {
+    GitOperationReport report = MakeReport(GitOperationOutcome::NothingToDo, kVerb, {});
+    report.detail = "Already a git repository";
+    return report;
+  }
+  const GitRepository::CommandResult result =
+      internal::ReadGitCommandOutput(launcher, folder, {"init"}, false, internal::kGitWriteTimeoutMs);
+  if (result.timed_out) {
+    return MakeReport(GitOperationOutcome::TimedOut, kVerb, result.output);
+  }
+  return MakeReport(ClassifyGitOperationFailure(result.exit_code, result.output), kVerb, result.output);
 }
 
 GitOperationReport ResolveGitConflictWithSide(const std::filesystem::path& repository_root,

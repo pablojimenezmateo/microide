@@ -819,6 +819,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `git-commits`
 - `git-create-branch <name> [start-point]`
 - `git-fetch`
+- `git-init`
 - `git-pull`
 - `git-push`
 - `git-publish-branch`

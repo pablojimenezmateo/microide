@@ -18,6 +18,7 @@
 #include "editor/EditorViewRenderer.h"
 #include "render/DevicePixelSnap.h"
 #include "terminal/TerminalCell.h"
+#include "workspace/EmptyStateRow.h"
 #include "workspace/render/DerivedDamage.h"
 #include "workspace/render/ToolbarPaint.h"
 #include "workspace/render/HoverCardPaint.h"
@@ -145,6 +146,10 @@ struct GitPanelRowPaint {
   bool discard_all_enabled = false;
   bool stage_all_hovered = false;
   bool discard_all_hovered = false;
+  float label_width = 0.0f;
+  EmptyStateRowLayout empty_layout{};
+  std::optional<EmptyStateAction> empty_action;
+  bool empty_action_hovered = false;
 };
 struct MenuRowPaint {
   SDL_FRect rect{};
@@ -783,10 +788,7 @@ struct PreparedFrameState {
     std::vector<SidebarListRowPaint> rows;
     std::vector<SidebarListLinePaint> lines;
     std::string text;
-    SDL_FRect placeholder_box{};
-    std::size_t placeholder_at = 0;
-    std::size_t placeholder_length = 0;
-    bool placeholder_is_error = false;
+    PreparedEmptyState empty;
     std::optional<PanelScrollbarPaint> scrollbar;
   };
   SidebarListPaint sidebar_list;
@@ -808,9 +810,7 @@ struct PreparedFrameState {
     SDL_FRect status_rect{};
     std::string_view status;
     std::vector<SearchSidebarRowPaint> rows;
-    SDL_FRect placeholder_rect{};
-    std::string_view placeholder;
-    bool placeholder_error = false;
+    PreparedEmptyState empty;
     std::optional<PanelScrollbarPaint> scrollbar;
     std::string text;
   };
@@ -1097,7 +1097,8 @@ inline std::uint64_t FingerprintOf(const GitPanelTextPaint& line, std::uint64_t 
 inline std::uint64_t FingerprintOf(const GitPanelRowPaint& row, std::uint64_t style) {
   const auto& [rect, kind, label, detail, indent, expanded, status, selected, hovered, base_button,
                base_button_hovered, base_menu_open, stage_all, discard_all, stage_all_enabled, discard_all_enabled,
-               stage_all_hovered, discard_all_hovered] = row;
+               stage_all_hovered, discard_all_hovered, label_width, empty_layout, empty_action,
+               empty_action_hovered] = row;
   return PaintFingerprint()
       .Add(rect)
       .Add(kind)
@@ -1117,6 +1118,12 @@ inline std::uint64_t FingerprintOf(const GitPanelRowPaint& row, std::uint64_t st
       .Add(discard_all_enabled)
       .Add(stage_all_hovered)
       .Add(discard_all_hovered)
+      .Add(label_width)
+      .Add(empty_layout.row)
+      .Add(empty_layout.sentence)
+      .Add(empty_layout.action.value_or(SDL_FRect{}))
+      .Add(empty_action.has_value() ? empty_action->label : std::string_view{})
+      .Add(empty_action_hovered)
       .Add(style)
       .value();
 }

@@ -164,6 +164,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
       ActionSpec{ActionId::GitCreateBranch, "git-create-branch",
                  "git-create-branch <name> [start-point]", "Git: Create Branch…", ""},
       ActionSpec{ActionId::GitFetch, "git-fetch", "git-fetch", "Git: Fetch", ""},
+      ActionSpec{ActionId::GitInit, "git-init", "git-init", "Git: Initialize Repository", ""},
       ActionSpec{ActionId::GitPull, "git-pull", "git-pull", "Git: Pull", ""},
       ActionSpec{ActionId::GitPush, "git-push", "git-push", "Git: Push", ""},
       ActionSpec{ActionId::GitPublishBranch, "git-publish-branch", "git-publish-branch",

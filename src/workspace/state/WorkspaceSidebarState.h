@@ -116,6 +116,7 @@ struct GitSidebarLine {
   bool expanded = false;
   int depth = 0;
   int entry_index = -1;
+  bool offers_init = false;
 };
 
 struct ProblemsSidebarEntry {
@@ -207,7 +208,6 @@ struct PluginSidebarState {
   std::string error;
   std::size_t selected_index = 0;
   std::string placeholder;
-  bool placeholder_is_error = false;
 };
 
 struct SidebarState;

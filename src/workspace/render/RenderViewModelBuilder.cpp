@@ -138,16 +138,12 @@ std::string ComposeProjectSearchStatusCore(const ProjectSearchState& ps) {
   if (ps.editing) {
     return JoinHintSegments({"Enter apply", "Esc cancel"});
   }
-  if (!ps.error.empty()) {
-    return "Search failed";
-  }
   if (ps.running) {
     return BuildCountStatus("Searching ", ps.results.size(), " matches") +
            BuildSearchProgressSuffix(ps.searched_files, ps.total_files);
   }
-  if (ps.results.empty()) {
-    return ps.query.text().empty() ? std::string("Type to search the project")
-                                   : FormatEmptyState("matches");
+  if (ps.results.empty() || !ps.error.empty()) {
+    return {};
   }
   if (ps.truncated) {
     return ps.total_matches > ps.results.size()
@@ -181,11 +177,9 @@ std::string_view CachedProjectSearchStatus(const ProjectSearchState& ps) {
 }
 
 struct ProjectSearchEmptyKey {
-  bool error_empty = true;
   bool running = false;
-  bool query_empty = true;
-  std::size_t error_size = 0;
-  bool operator==(const ProjectSearchEmptyKey&) const = default;
+  std::string error;
+  std::string query;
 };
 
 thread_local struct ProjectSearchEmptyCache {
@@ -195,27 +189,27 @@ thread_local struct ProjectSearchEmptyCache {
 } g_project_search_empty_cache;
 
 std::string_view CachedProjectSearchEmptyText(const ProjectSearchState& ps) {
-  const ProjectSearchEmptyKey key{
-      .error_empty = ps.error.empty(),
-      .running = ps.running,
-      .query_empty = ps.query.text().empty(),
-      .error_size = ps.error.size(),
-  };
   auto& cache = g_project_search_empty_cache;
-  if (!cache.valid || !(cache.key == key)) {
-    if (!ps.error.empty()) {
-      cache.text = "Error: ";
-      cache.text += ps.error;
-    } else if (ps.running) {
-      cache.text = "Searching…";
-    } else if (ps.query.text().empty()) {
-      cache.text.clear();
-    } else {
-      cache.text = FormatEmptyState("matches");
-    }
-    cache.key = key;
-    cache.valid = true;
+  if (cache.valid && cache.key.running == ps.running && cache.key.error == ps.error &&
+      cache.key.query == ps.query.text()) {
+    return cache.text;
   }
+  if (!ps.error.empty()) {
+    cache.text = "Search failed: ";
+    cache.text += ps.error;
+  } else if (ps.running) {
+    cache.text.clear();
+  } else if (ps.query.text().empty()) {
+    cache.text = "Type to search the project.";
+  } else {
+    cache.text = "No matches for \"";
+    cache.text += ps.query.text();
+    cache.text += "\".";
+  }
+  cache.key.running = ps.running;
+  cache.key.error = ps.error;
+  cache.key.query = ps.query.text();
+  cache.valid = true;
   return cache.text;
 }
 
@@ -1327,7 +1321,6 @@ SidebarSurfaceViewModel RenderViewModelBuilder::BuildSidebarSurface() const {
       .project_search_scope_expanded = project_search.scope_expanded,
       .project_search_status_text = project_search_status_text,
       .project_search_empty_text = project_search_empty_text,
-      .project_search_empty_is_error = !project_search.error.empty(),
       .git_presentation = std::move(git_presentation),
       .git_sidebar = git_sidebar,
       .git_sidebar_lines = git_sidebar_lines,

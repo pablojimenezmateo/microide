@@ -10,6 +10,7 @@
 #include "workspace/SidebarMetrics.h"
 #include "workspace/git/CommitWorkflowLayout.h"
 #include "workspace/git/GitSidebarHeaderLayout.h"
+#include "workspace/render/EmptyStateRowPaint.h"
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 
@@ -246,8 +247,20 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
         row.hovered = inputs.pointer_over(row.rect);
         break;
       }
-      case GitSidebarLine::Kind::Empty:
+      case GitSidebarLine::Kind::Empty: {
+        const render::TextRenderer& tr = *inputs.text_renderer;
+        row.label_width = tr.MeasureWidth(row.label);
+        if (line.offers_init) {
+          constexpr std::string_view kInitialize = "Initialize Repository";
+          row.empty_action = EmptyStateAction{
+              .action = ActionId::GitInit, .label = kInitialize, .label_width = tr.MeasureWidth(kInitialize)};
+        }
+        const SDL_FRect area{row.rect.x + kSidebarRowLabelInset, row.rect.y,
+                             std::max(0.0f, row.rect.w - 2.0f * kSidebarRowLabelInset), row.rect.h};
+        row.empty_layout = LayOutEmptyStateRow(area, EmptyStateRow{row.label, row.label_width, row.empty_action});
+        row.empty_action_hovered = row.empty_layout.action.has_value() && inputs.pointer_over(*row.empty_layout.action);
         break;
+      }
     }
     head.rows.push_back(row);
   }
@@ -332,8 +345,9 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
       return;
     }
     case GitSidebarLine::Kind::Empty:
-      DrawVCenteredTextOn(tr, renderer, rect, kSidebarRowLabelInset, theme.text_disabled, theme.surface_background,
-                          tr.TruncateToWidthEphemeralView(row.label, rect.w - 2.0f * kSidebarRowLabelInset));
+      PaintEmptyStateRow(renderer, theme, tr, row.empty_layout,
+                         EmptyStateRow{row.label, row.label_width, row.empty_action}, row.empty_action_hovered,
+                         theme.surface_background);
       return;
   }
 }

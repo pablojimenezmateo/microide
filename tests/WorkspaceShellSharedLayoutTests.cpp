@@ -1884,7 +1884,7 @@ void TestEveryStripTakesItsHeightFromItsToken() {
     Expect(workspace::BottomPanelHeaderRect(layout).h == ui::kHeaderHeight &&
                workspace::BottomPanelContentRect(layout).y == layout.bottom_panel.y + ui::kHeaderHeight,
            "the bottom panel header is a bar and its content starts under it");
-    Expect(workspace::LayOutPanelHeader(workspace::SidebarMode::Tree, layout.sidebar, false, false).row.h ==
+    Expect(workspace::LayOutPanelHeader(workspace::SidebarMode::Tree, layout.sidebar, false, false, true).row.h ==
                ui::kHeaderHeight - workspace::kWorkspaceDividerThickness,
            "a panel header is a bar, its last pixel the divider");
     Expect(workspace::SidebarListTop(layout.sidebar) == layout.sidebar.y + ui::kHeaderHeight + workspace::kSidebarListTopGap,

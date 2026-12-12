@@ -693,7 +693,7 @@ void TestWorkspaceShellGitSidebarHidesEmptySections() {
   Expect(!has_label(clean_labels, "Conflicts") && !has_label(clean_labels, "Staged") &&
              !has_label(clean_labels, "Unstaged") && !has_label(clean_labels, "Untracked"),
          "a clean tree should not stamp a header for a workflow group that is empty");
-  Expect(has_label(clean_labels, "No changes"),
+  Expect(has_label(clean_labels, "No changes."),
          "a clean tree should say so once instead of five times");
   Expect(has_label(clean_labels, "Outgoing"),
          "the outgoing group should survive a clean tree so its base button stays reachable");
@@ -710,7 +710,7 @@ void TestWorkspaceShellGitSidebarHidesEmptySections() {
   Expect(!has_label(dirty_labels, "Staged") && !has_label(dirty_labels, "Untracked") &&
              !has_label(dirty_labels, "Conflicts"),
          "the still-empty groups should stay hidden once another group fills up");
-  Expect(!has_label(dirty_labels, "No changes"),
+  Expect(!has_label(dirty_labels, "No changes."),
          "the clean-tree line should disappear as soon as there is a change to show");
 }
 
@@ -1858,7 +1858,50 @@ void TestWorkspaceShellUiActionRejectionNotifies() {
 
 }
 
+void TestWorkspaceShellAFolderOutsideGitSaysSoOnceAndOffersToInitialize() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "plain";
+  WriteFile(root / "notes.txt", "hello\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(SettleGitSidebarRefresh(shell), "the first refresh settles");
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(1280, 720);
+  const auto paint = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  paint();
+
+  const auto rows = WorkspaceShellTestAccess::PaintedEmptyRows(shell);
+  Expect(rows.size() == 1 && rows[0].sentence == "Not a git repository." && rows[0].action == "Initialize Repository",
+         "Changes says once that the folder is not a repository, and offers to make it one");
+  for (const std::string& line : WorkspaceShellTestAccess::PaintedGitPanelLines(shell)) {
+    Expect(line.find("failed") == std::string::npos, "no refresh failure is reported: " + line);
+  }
+  Expect(!WorkspaceShellTestAccess::GitSectionActionsPainted(shell) &&
+             WorkspaceShellTestAccess::PanelHeaderItemRect(shell, WorkspaceShell::ActionId::GitSync).w == 0.0f,
+         "no Stage All, Discard All or Sync outside a repository");
+
+  const SDL_FRect action = rows[0].action_rect;
+  Expect(SendMouseDown(shell, action.x + action.w * 0.5f, action.y + action.h * 0.5f, SDL_BUTTON_LEFT),
+         "Initialize Repository takes the click");
+  Expect(SettleGitOperation(shell), "git init finishes");
+  Expect(std::filesystem::is_directory(root / ".git"), "the folder is now a repository");
+  Expect(WaitUntil(
+             [&] {
+               (void)SettleGitSidebarRefresh(shell);
+               paint();
+               const auto after = WorkspaceShellTestAccess::PaintedEmptyRows(shell);
+               return !after.empty() && after[0].sentence != "Not a git repository.";
+             },
+             std::chrono::seconds(10), std::chrono::milliseconds(10)),
+         "Changes follows the new repository");
+}
+
 void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/AFolderOutsideGitSaysSoOnceAndOffersToInitialize",
+          TestWorkspaceShellAFolderOutsideGitSaysSoOnceAndOffersToInitialize);
   AddTest(tests, "WorkspaceShell/GitRefreshCommandAsksGitFromAnyView",
           TestWorkspaceShellGitRefreshCommandAsksGitFromAnyView);
   AddTest(tests, "WorkspaceShell/AcceptConflictSideResolvesWholeFiles",

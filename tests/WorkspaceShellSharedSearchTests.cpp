@@ -97,7 +97,7 @@ void TestWorkspaceSharedGitSidebarEmptyStates() {
       clean_state, std::filesystem::path{"/tmp/project"}, clean_branch_review));
   Expect(clean_lines.size() == 3,
          "a clean git sidebar should collapse to one line plus the outgoing group");
-  Expect(clean_lines[0].kind == GitSidebarLineKind::Empty && clean_lines[0].label == "No changes",
+  Expect(clean_lines[0].kind == GitSidebarLineKind::Empty && clean_lines[0].label == "No changes.",
          "git sidebar should describe a clean tree once instead of per empty section");
   Expect(clean_lines[1].kind == GitSidebarLineKind::Header &&
              clean_lines[1].label == "Outgoing (0)",
@@ -110,7 +110,7 @@ void TestWorkspaceSharedGitSidebarEmptyStates() {
   const BranchReviewStateService no_repo_branch_review;
   const auto no_repo_lines = BuildGitSidebarLines(BuildGitSidebarViewModel(
       no_repo_state, std::filesystem::path{"/tmp/project"}, no_repo_branch_review));
-  Expect(no_repo_lines.size() == 1 && no_repo_lines[0].label == "Not a git repository",
+  Expect(no_repo_lines.size() == 1 && no_repo_lines[0].label == "Not a git repository.",
          "git sidebar should distinguish non-repositories from clean repositories");
 }
 

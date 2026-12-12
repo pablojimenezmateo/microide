@@ -4316,6 +4316,43 @@ void TestWorkspaceShellAFolderMenuSearchesAndOpensATerminalInTheFolder() {
          "the new terminal starts in the folder: " + WorkspaceShellTestAccess::ActiveTerminalLaunchDirectory(shell).string());
 }
 
+void TestWorkspaceShellEveryEmptyViewSaysSoInOneRow() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "notes.txt";
+  WriteFile(source, "plain words\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(1280, 720);
+  const auto rows_after = [&](std::string_view command) {
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, std::string(command)), std::string(command) + " runs");
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+    return WorkspaceShellTestAccess::PaintedEmptyRows(shell);
+  };
+
+  const auto problems = rows_after("sidebar-show problems");
+  Expect(problems.size() == 1 && problems[0].sentence == "No problems in this project." && problems[0].action.empty(),
+         "Problems says once that there is nothing");
+  const auto tests = rows_after("sidebar-show tests");
+  Expect(tests.size() == 1 && (tests[0].sentence == "No tests discovered." || tests[0].sentence.starts_with("Discovering")),
+         "Tests says once that there is nothing: " + (tests.empty() ? std::string() : tests[0].sentence));
+  const auto outline = rows_after("sidebar-show outline");
+  Expect(outline.size() == 1 && outline[0].sentence == "No symbols.", "Outline says once that there is nothing");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "project-search zzznomatch"), "the search runs");
+  Expect(microide::tests::WaitForProjectSearchCompletion(shell, std::chrono::seconds(10)), "the search finishes");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const auto search = WorkspaceShellTestAccess::PaintedEmptyRows(shell);
+  Expect(search.size() == 1 && search[0].sentence == "No matches for \"zzznomatch\".",
+         "a search with no match says so once: " + (search.empty() ? std::string() : search[0].sentence));
+  Expect(WorkspaceShellTestAccess::PaintedSearchStatus(shell).find("No matches") == std::string::npos,
+         "the status line does not repeat it: " + WorkspaceShellTestAccess::PaintedSearchStatus(shell));
+}
+
 void TestWorkspaceShellTreeContextMenuHoverMatchesTheRowBuilder() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6496,6 +6533,7 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRevealInFileExplorerValidatesPathSynchronously);
   AddTest(tests, "WorkspaceShell/TreeContextMenuRevealsInFileManagerTheContainingDir",
           TestWorkspaceShellTreeContextMenuRevealsInFileManagerTheContainingDir);
+  AddTest(tests, "WorkspaceShell/EveryEmptyViewSaysSoInOneRow", TestWorkspaceShellEveryEmptyViewSaysSoInOneRow);
   AddTest(tests, "WorkspaceShell/AFolderMenuSearchesAndOpensATerminalInTheFolder",
           TestWorkspaceShellAFolderMenuSearchesAndOpensATerminalInTheFolder);
 #if MICROIDE_HAS_SDL3_TTF

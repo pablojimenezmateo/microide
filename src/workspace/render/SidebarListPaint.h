@@ -17,6 +17,7 @@
 #include "render/Theme.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/render/DerivedDamage.h"
+#include "workspace/render/EmptyStateRowPaint.h"
 #include "workspace/render/PreparedFrameState.h"
 
 namespace microide::workspace {
@@ -58,8 +59,8 @@ struct SidebarListInputs {
   std::size_t row_count = 0;
   std::size_t selected_index = 0;
   std::function<SidebarListRow(std::size_t)> row_at;
-  std::string_view placeholder;
-  bool placeholder_is_error = false;
+  std::string_view empty_sentence;
+  std::optional<EmptyStateOffer> empty_offer;
   bool scrollbar_active = false;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;
@@ -70,6 +71,8 @@ struct SidebarListInputs {
 void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::vector<DerivedDamage::Unit>& units,
                              const SidebarListInputs& inputs);
 void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs& inputs);
+
+std::optional<ActionId> SidebarEmptyStateActionAt(const PreparedFrameState& frame, SDL_FPoint point);
 
 void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::SidebarListPaint& list,
                           const render::Theme& theme, const render::TextRenderer& text_renderer);

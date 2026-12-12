@@ -67,6 +67,8 @@ GitOperationReport StashGitChanges(const std::filesystem::path& repository_root,
 GitOperationReport PopGitStash(const std::filesystem::path& repository_root,
                                const platform::ProcessLauncher& launcher);
 
+GitOperationReport InitGitRepository(const std::filesystem::path& folder, const platform::ProcessLauncher& launcher);
+
 enum class GitConflictSide { Current, Incoming };
 
 GitOperationReport ResolveGitConflictWithSide(const std::filesystem::path& repository_root,

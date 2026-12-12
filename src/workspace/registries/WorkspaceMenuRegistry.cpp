@@ -106,6 +106,8 @@ bool MenuItemInContext(const MenuItemSpec& item, const MenuContext& context) {
     case ActionId::CopyBranchReviewNotes:
     case ActionId::TerminalInsertBranchReviewNotes:
       return context.git != project::GitAvailability::NotARepository;
+    case ActionId::GitInit:
+      return context.git == project::GitAvailability::NotARepository;
     default:
       return true;
   }
@@ -306,6 +308,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
   static const auto kGitItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::SidebarShow, "Source Control Sidebar", "Ctrl+Shift+G",
                std::array<std::string_view, 2>{"git", {}}, 1, false),
+      MenuItem(ActionId::GitInit, "Initialize Repository"),
       MenuItem(ActionId::GitRefresh, "Refresh"),
       MenuSeparator(),
       MenuItem(ActionId::GitSwitchBranch, "Switch Branch…"),

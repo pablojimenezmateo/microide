@@ -55,6 +55,7 @@ class SidebarMouseCoordinator {
       std::optional<SDL_FRect> outgoing_base_button;
     };
     std::function<PaintedGitList()> painted_git_sidebar_list;
+    std::function<std::optional<ActionId>(SDL_FPoint)> empty_state_action_at;
     std::function<std::optional<std::size_t>(const GitSidebarLine&)> resolve_git_sidebar_entry;
     std::function<bool(const std::string&)> toggle_git_sidebar_directory_collapsed;
     std::function<bool(GitSidebarActionId, std::size_t)> dispatch_git_sidebar_action;

@@ -500,7 +500,8 @@ GitSidebarViewModel BuildGitSidebarViewModel(
     view_model.sections.push_back(GitSidebarSectionViewModel{
         .section = GitSidebarEntry::Section::Changed,
         .header_label = {},
-        .empty_label = git_state.repo_available ? "No changes" : "Not a git repository",
+        .empty_label = git_state.repo_available ? "No changes." : "Not a git repository.",
+        .offers_init = !git_state.repo_available,
         .show_header = false,
         .rows = {},
     });

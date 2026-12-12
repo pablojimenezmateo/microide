@@ -10,6 +10,7 @@
 #include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/render/EditorRowUnits.h"
+#include "workspace/render/EmptyStateRowPaint.h"
 #include "workspace/render/SearchSidebarPaint.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 
@@ -122,9 +123,7 @@ void PrepareSearchSidebarFrame(PreparedFrameState& frame, const SearchSidebarInp
   panel.status_rect = {};
   panel.status = {};
   panel.rows.clear();
-  panel.placeholder_rect = {};
-  panel.placeholder = {};
-  panel.placeholder_error = false;
+  panel.empty.shown = false;
   panel.scrollbar.reset();
   panel.text.clear();
   std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::SidebarSearch);
@@ -139,7 +138,7 @@ void PrepareSearchSidebarFrame(PreparedFrameState& frame, const SearchSidebarInp
             : 0;
     const bool empty = inputs.line_map.empty();
 
-    std::size_t text_size = inputs.status.size() + (empty ? inputs.empty_text.size() : 0);
+    std::size_t text_size = inputs.status.size();
     for (const SearchSidebarFieldInputs& field : inputs.fields) {
       text_size += field.text.size();
     }
@@ -214,11 +213,8 @@ void PrepareSearchSidebarFrame(PreparedFrameState& frame, const SearchSidebarInp
       }
       panel.rows.push_back(row);
     }
-    if (empty && !inputs.empty_text.empty()) {
-      panel.placeholder_rect = inputs.placeholder_rect;
-      panel.placeholder = own(inputs.empty_text);
-      panel.placeholder_error = inputs.empty_is_error;
-    }
+    PrepareEmptyState(panel.empty, empty ? inputs.placeholder_rect : SDL_FRect{}, empty ? inputs.empty_text : "",
+                      std::nullopt, *inputs.text_renderer, inputs.pointer_over);
     if (const auto geometry =
             MakeVerticalScrollbarGeometry(list.list_rect, static_cast<float>(inputs.line_map.size()),
                                           list.visible_units, static_cast<float>(list.scroll_row), false);
@@ -255,9 +251,7 @@ void PrepareSearchSidebarFrame(PreparedFrameState& frame, const SearchSidebarInp
     unit(panel.status_rect, MixRowKeyText(MixRowKeyRect(style, panel.status_rect), panel.status));
     unit(panel.scrollbar.has_value() ? panel.scrollbar->track : SDL_FRect{},
          panel.scrollbar.has_value() ? ScrollbarKey(*panel.scrollbar, style) : 0);
-    unit(panel.placeholder_rect,
-         MixRowKey(MixRowKeyText(MixRowKeyRect(style, panel.placeholder_rect), panel.placeholder),
-                   panel.placeholder_error ? 1u : 2u));
+    unit(panel.empty.layout.row, EmptyStateFingerprint(panel.empty, style));
     for (const SearchSidebarRowPaint& row : panel.rows) {
       unit(row.rect, RowKey(row, style));
     }
@@ -296,12 +290,7 @@ void PaintSearchSidebar(SDL_Renderer* renderer, const PreparedFrameState& frame,
     const render::PaintElement element(renderer, row.rect, "search-row");
     PaintRow(renderer, row, theme, text_renderer);
   }
-  if (!panel.placeholder.empty()) {
-    const render::PaintElement element(renderer, panel.placeholder_rect, "search-placeholder");
-    DrawWrappedPlaceholderIn(text_renderer, renderer, panel.placeholder_rect,
-                             panel.placeholder_error ? theme.diff_deleted : theme.text_muted, theme.surface_background,
-                             panel.placeholder);
-  }
+  PaintPreparedEmptyState(renderer, theme, text_renderer, panel.empty, theme.surface_background);
   if (panel.scrollbar.has_value()) {
     const render::PaintElement element(renderer, panel.scrollbar->track, "search-scrollbar");
     DrawScrollbar(renderer, theme, panel.scrollbar->track, panel.scrollbar->thumb, panel.scrollbar->active);

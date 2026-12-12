@@ -206,7 +206,6 @@ struct SidebarSurfaceViewModel {
   bool project_search_scope_expanded = false;
   std::string_view project_search_status_text;
   std::string_view project_search_empty_text;
-  bool project_search_empty_is_error = false;
   std::shared_ptr<const GitSidebarPresentation> git_presentation;
   const GitSidebarViewModel* git_sidebar = nullptr;
   const std::vector<GitSidebarLine>* git_sidebar_lines = nullptr;

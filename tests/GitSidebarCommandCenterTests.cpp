@@ -289,7 +289,7 @@ void TestHostSectionsFollowTheGitSectionsInTheHostsOrder() {
   git_state.entries.erase(git_state.entries.begin());
   const GitSidebarViewModel off_git =
       BuildGitSidebarViewModel(git_state, std::filesystem::path{"/mirror"}, branch_review);
-  Expect(off_git.sections.size() == 3 && off_git.sections[0].empty_label == "Not a git repository" &&
+  Expect(off_git.sections.size() == 3 && off_git.sections[0].empty_label == "Not a git repository." &&
              off_git.sections[1].section == Section::HostConflicts,
          "a mirror that is not a git repository still lists its host sections");
 }
@@ -522,7 +522,7 @@ void TestRefreshingDoesNotReplaceUnstagedEmptyLabel() {
   Expect(view_model.stale_banner.empty(),
          "refreshing should move snapshot activity off the summary banner");
   Expect(!view_model.sections.empty() && !view_model.sections[0].show_header &&
-             view_model.sections[0].empty_label == "No changes",
+             view_model.sections[0].empty_label == "No changes.",
          "refreshing should not replace the clean-tree empty-state label");
 }
 

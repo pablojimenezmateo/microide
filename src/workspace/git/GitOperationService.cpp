@@ -246,6 +246,11 @@ bool GitOperationService::StashPop(const std::filesystem::path& repository_root)
                   });
 }
 
+bool GitOperationService::Init(const std::filesystem::path& folder) {
+  return Dispatch(folder, "Initializing repository…", "Initialized a git repository",
+                  [folder, launcher = &ProjectLauncher()]() { return project::InitGitRepository(folder, *launcher); });
+}
+
 bool GitOperationService::ResolveConflict(const std::filesystem::path& repository_root,
                                           std::string relative_path,
                                           const project::GitConflictSide side,

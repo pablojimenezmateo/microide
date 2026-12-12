@@ -174,7 +174,7 @@ PanelHeader WorkspaceShell::SidebarPanelHeader(const WorkspaceLayout& layout) co
     return PanelHeader{};
   }
   return LayOutPanelHeader(ActiveSidebarMode(), layout.sidebar, state.directory_tree.CanCollapseAll(),
-                           SidebarShowsDetail(state.sidebar));
+                           SidebarShowsDetail(state.sidebar), state.sidebar.git.repo_available);
 }
 
 std::optional<SDL_FRect> WorkspaceShell::SidebarDockControlAt(const WorkspaceLayout& layout, float x, float y) const {

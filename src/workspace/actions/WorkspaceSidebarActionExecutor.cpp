@@ -173,7 +173,8 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
     case ActionId::GitPublishBranch:
     case ActionId::GitSync:
     case ActionId::GitStash:
-    case ActionId::GitStashPop: {
+    case ActionId::GitStashPop:
+    case ActionId::GitInit: {
       if (!context_.HasProjectRoot()) {
         return reject("No active project");
       }

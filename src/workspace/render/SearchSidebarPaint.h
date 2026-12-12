@@ -38,7 +38,6 @@ struct SearchSidebarInputs {
   ScrollableListLayout list;
   SDL_FRect placeholder_rect{};
   std::string_view empty_text;
-  bool empty_is_error = false;
   bool scrollbar_active = false;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;

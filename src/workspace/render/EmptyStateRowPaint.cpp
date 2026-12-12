@@ -1,6 +1,7 @@
 #include "workspace/render/EmptyStateRowPaint.h"
 
 #include "render/PaintElement.h"
+#include "workspace/render/DerivedDamage.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <algorithm>
@@ -24,6 +25,47 @@ void PaintEmptyStateRow(SDL_Renderer* renderer, const render::Theme& theme, cons
     DrawTextAction(text_renderer, renderer, theme, *layout.action, row.action->label,
                    TextActionState{.enabled = true, .hovered = action_hovered});
   }
+}
+
+void PrepareEmptyState(PreparedEmptyState& out, const SDL_FRect& area, std::string_view sentence,
+                       std::optional<EmptyStateOffer> offer, const render::TextRenderer& text_renderer,
+                       const std::function<bool(const SDL_FRect&)>& pointer_over) {
+  out.shown = !sentence.empty() && area.w > 0.0f && area.h > 0.0f;
+  if (!out.shown) {
+    out.sentence.clear();
+    out.action.reset();
+    out.action_hovered = false;
+    out.layout = {};
+    return;
+  }
+  out.sentence.assign(sentence);
+  out.sentence_width = text_renderer.MeasureWidth(sentence);
+  out.action.reset();
+  if (offer.has_value()) {
+    out.action = EmptyStateAction{
+        .action = offer->action, .label = offer->label, .label_width = text_renderer.MeasureWidth(offer->label)};
+  }
+  out.layout = LayOutEmptyStateRow(area, out.Row());
+  out.action_hovered = out.layout.action.has_value() && pointer_over && pointer_over(*out.layout.action);
+}
+
+std::uint64_t EmptyStateFingerprint(const PreparedEmptyState& prepared, std::uint64_t style) {
+  PaintFingerprint key;
+  key.Add(style).Add(prepared.shown).Add(prepared.layout.row).Add(prepared.layout.sentence).Add(prepared.sentence);
+  if (prepared.action.has_value() && prepared.layout.action.has_value()) {
+    key.Add(*prepared.layout.action).Add(prepared.action->label).Add(prepared.action_hovered);
+  }
+  return key.value();
+}
+
+void PaintPreparedEmptyState(SDL_Renderer* renderer, const render::Theme& theme,
+                             const render::TextRenderer& text_renderer, const PreparedEmptyState& prepared,
+                             SDL_Color background) {
+  if (!prepared.shown) {
+    return;
+  }
+  PaintEmptyStateRow(renderer, theme, text_renderer, prepared.layout, prepared.Row(), prepared.action_hovered,
+                     background);
 }
 
 }

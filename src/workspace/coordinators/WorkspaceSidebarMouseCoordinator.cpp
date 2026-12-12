@@ -53,6 +53,12 @@ bool SidebarMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   if (HandlePanelHeaderButtonDown(event, layout)) {
     return true;
   }
+  if (event.button.button == SDL_BUTTON_LEFT && operations_.empty_state_action_at) {
+    if (const auto action = operations_.empty_state_action_at(SDL_FPoint{event.button.x, event.button.y})) {
+      operations_.execute_action(*action, {}, ActionSource::Menu);
+      return true;
+    }
+  }
   const float local_y = event.button.y - SidebarListTop(layout.sidebar);
   const SidebarMode sidebar_mode = operations_.active_sidebar_mode();
 

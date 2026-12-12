@@ -221,6 +221,9 @@ std::string WorkspaceShell::DispatchGitOperationAction(const ActionId id,
     case ActionId::GitStashPop:
       dispatched = git_operation_service_.StashPop(root);
       break;
+    case ActionId::GitInit:
+      dispatched = git_operation_service_.Init(root);
+      break;
     case ActionId::GitAcceptCurrent:
     case ActionId::GitAcceptIncoming: {
       std::filesystem::path target;
