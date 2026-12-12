@@ -64,6 +64,7 @@ constexpr std::string_view kNothingToStage = "nothing to stage";
 constexpr std::string_view kNothingToDiscard = "nothing to discard";
 constexpr std::string_view kTreeCollapsed = "the tree is already collapsed";
 constexpr std::string_view kConnectToAHost = "connect to a host first";
+constexpr std::string_view kNoHostAwaitsSignIn = "no host is waiting for a sign-in";
 constexpr std::string_view kNoPortForwarded = "no port is forwarded";
 constexpr std::string_view kNotARemoteProject = "not a remote project";
 constexpr std::string_view kNoClosedRemoteProject = "no closed remote project";
@@ -486,6 +487,10 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::RemoteForwardPort: {
       const RemoteHostService* hosts = remote_hosts();
       return Unless(hosts != nullptr && hosts->HasOpenProject(), reason::kConnectToAHost);
+    }
+    case ActionId::RemoteSignIn: {
+      const RemoteHostService* hosts = remote_hosts();
+      return Unless(hosts != nullptr && hosts->AwaitsSignIn(), reason::kNoHostAwaitsSignIn);
     }
     case ActionId::RemoteUnforwardPort: {
       const RemoteHostService* hosts = remote_hosts();

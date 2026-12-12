@@ -99,7 +99,18 @@ void TerminalPanelService::OpenTerminal(std::string command, bool focus_terminal
 }
 
 bool TerminalPanelService::OpenTerminalOn(std::shared_ptr<const platform::ProcessLauncher> launcher,
-                                          std::string label_prefix, std::string command) {
+                                          std::string label_prefix, std::string command, TerminalReuse reuse) {
+  if (reuse == TerminalReuse::FocusRunning) {
+    for (std::size_t tab = 0; tab < state_.terminal_tabs.size(); ++tab) {
+      const auto& panes = state_.terminal_tabs[tab]->panes;
+      for (std::size_t pane = 0; pane < panes.size(); ++pane) {
+        if (panes[pane]->launch_command == command && panes[pane]->label_prefix == label_prefix &&
+            panes[pane]->session.running()) {
+          return FocusPane(tab, pane);
+        }
+      }
+    }
+  }
   const bool was_visible = PanelVisible();
   return PushTerminalTab(operations_.make_started_pane(std::move(command), std::move(launcher),
                                                        std::move(label_prefix), {}, {}),

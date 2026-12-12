@@ -768,6 +768,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `remote-end-process <host> <handle>`
 - `remote-disconnect [host]`
 - `remote-reconnect [host]`
+- `remote-sign-in [host]`
 - `remote-copy-command <host> <ssh|install|linger>`
 - `remote-changes [root]`
 - `remote-clear-changes [root]`

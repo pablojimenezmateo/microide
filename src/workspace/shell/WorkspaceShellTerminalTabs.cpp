@@ -145,10 +145,10 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
       .recents_revision = [this]() { return recents_service_.revision(); },
       .open_terminal =
           [this](std::shared_ptr<const platform::ProcessLauncher> launcher, std::string label_prefix,
-                 std::string command) {
+                 std::string command, TerminalReuse reuse) {
             return MakeTerminalPanelService().OpenTerminalOn(std::move(launcher),
                                                              std::move(label_prefix),
-                                                             std::move(command));
+                                                             std::move(command), reuse);
           },
       .setting = [this](std::string_view key) { return GetSettingValue(std::string(key)); },
       .set_status_segment =

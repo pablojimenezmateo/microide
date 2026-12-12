@@ -28,6 +28,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteRemote(ActionId id, 
     case ActionId::RemoteEndHostProcess:
     case ActionId::RemoteDisconnect:
     case ActionId::RemoteReconnect:
+    case ActionId::RemoteSignIn:
     case ActionId::RemoteRemoveMirror:
     case ActionId::RemoteCopyCommand:
     case ActionId::RemoteShowHostChanges:
@@ -199,6 +200,11 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteRemote(ActionId id, 
           }
           return DispatchResult::Handled;
         }
+        case ActionId::RemoteSignIn:
+          if (!hosts->ShowSignInTerminal(args.empty() ? std::string_view() : std::string_view(args[0]))) {
+            return reject("No host is waiting for a sign-in");
+          }
+          return DispatchResult::Handled;
         case ActionId::RemoteCopyCommand: {
           if (args.size() < 2) {
             return reject("usage: remote-copy-command <host> <ssh|install|linger>");

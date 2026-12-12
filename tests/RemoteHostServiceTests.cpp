@@ -660,6 +660,76 @@ void TestARefusedConnectionIsOneBannerAndRecoveryClearsIt() {
   RemoveFakeMaster(target);
 }
 
+void TestASignInIsReachedFromTheHostSegment() {
+  using workspace::ActionId;
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "signin";
+  WriteFile(host_root / "a.txt", "a\n");
+  const std::filesystem::path hold = host.dir.scratch() / "hold-sign-in";
+  WriteFile(hold, "");
+  std::string fake_ssh;
+  for (const std::string& word : host.SshArgv(true)) {
+    fake_ssh += (fake_ssh.empty() ? "" : " ") + word;
+  }
+  const std::filesystem::path held = host.dir.scratch() / "held-ssh";
+  WriteFile(held, "#!/bin/sh\ncase \" $* \" in\n*BatchMode=yes*) ;;\n*) while [ -e '" + hold.string() +
+                      "' ]; do sleep 0.02; done ;;\nesac\nexec " + fake_ssh + " \"$@\"\n");
+  std::filesystem::permissions(held, std::filesystem::perms::owner_all);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host, true);
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.ssh_command", held.string()),
+         "the sign-in waits for the test");
+  const std::string target = "dev@fake-signin-" + std::to_string(::getpid());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  const std::string key = "remote.project." + WorkspaceShellTestAccess::ProjectRoot(shell).string();
+  const auto segment = [&]() -> const workspace::StatusBarSegmentValue& {
+    return WorkspaceShellTestAccess::StatusBarSegment(shell, StatusBarSegmentId::Remote);
+  };
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return segment().command == "remote-sign-in";
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(5)),
+         [&] { return "a host that needs a sign-in makes its segment the way to the sign-in: '" + segment().text + "'"; });
+  Expect(segment().command_arg == target && segment().menu == workspace::MenuId::None &&
+             segment().tone == workspace::StatusTone::Warning,
+         "the segment names the host to sign in to, in the warning tone");
+  Expect(FindRow(shell, key) == nullptr, "no notification repeats the state: " + WhatTheShellSaid(shell));
+  Expect(WorkspaceShellTestAccess::IsActionEnabled(shell, ActionId::RemoteSignIn), "the command is available");
+
+  const std::size_t tabs = WorkspaceShellTestAccess::TerminalTabCount(shell);
+  const std::size_t sign_in = WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell);
+  Expect(tabs >= 2 && sign_in == tabs - 1, "the sign-in terminal opened once, beside the project's own");
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(shell, 0), "the user looks at another terminal");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, segment().command + " " + segment().command_arg),
+         "clicking the segment runs its command: " + WhatTheShellSaid(shell));
+  Expect(WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell) == sign_in &&
+             WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs,
+         "which focuses the sign-in terminal that is already there");
+
+  WorkspaceShellTestAccess::CloseTerminalTab(shell, sign_in);
+  Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs - 1, "the user closes the sign-in terminal");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-sign-in"), "and asks for it again");
+  Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs, "which opens a new one");
+
+  std::filesystem::remove(hold);
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return segment().menu == workspace::MenuId::Remote;
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(5)),
+         [&] {
+           return "signing in gives the segment its menu back: '" + segment().text + "' " + WhatTheShellSaid(shell);
+         });
+  Expect(segment().command.empty(), "and takes the sign-in command away");
+  Expect(!WorkspaceShellTestAccess::IsActionEnabled(shell, ActionId::RemoteSignIn),
+         "with no host waiting, the command is unavailable");
+  RemoveFakeMaster(target);
+}
+
 void RemoveFakeMaster(const std::string& target) {
   if (const char* runtime = std::getenv("XDG_RUNTIME_DIR"); runtime != nullptr) {
     const std::filesystem::path control = std::filesystem::path(runtime) / "microide-ssh" /
@@ -2419,6 +2489,7 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestAClosedProjectDoesNotAnswerForItsHost);
   AddTest(tests, "RemoteHostService/ARefusedConnectionIsOneBannerAndRecoveryClearsIt",
           TestARefusedConnectionIsOneBannerAndRecoveryClearsIt);
+  AddTest(tests, "RemoteHostService/ASignInIsReachedFromTheHostSegment", TestASignInIsReachedFromTheHostSegment);
   AddTest(tests, "RemoteHostService/AFailedInstallOffersTheInstallCommand",
           TestAFailedInstallOffersTheInstallCommand);
   AddTest(tests, "RemoteHostService/HostTerminalSettingsReachTheProjectLauncher",

@@ -23,6 +23,7 @@
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProtocol.h"
+#include "workspace/TerminalReuse.h"
 #include "workspace/persistence/RoamingSession.h"
 #include "terminal/TerminalHostChannel.h"
 #include "terminal/TerminalHostWire.h"
@@ -58,7 +59,7 @@ class RemoteHostService {
     std::function<const std::vector<project::ProjectId>&()> recent_projects;
     std::function<std::uint64_t()> recents_revision;
     std::function<bool(std::shared_ptr<const platform::ProcessLauncher> launcher,
-                       std::string label_prefix, std::string command)>
+                       std::string label_prefix, std::string command, TerminalReuse reuse)>
         open_terminal;
     std::function<std::optional<std::string>(std::string_view key)> setting;
     std::function<void(StatusBarSegmentValue)> set_status_segment;
@@ -167,6 +168,8 @@ class RemoteHostService {
   static std::optional<std::pair<project::remote::RemoteHostTarget, std::string>> ParseRemoteFolder(
       std::string_view spec, std::string* error);
   bool Reconnect(std::string_view host);
+  bool ShowSignInTerminal(std::string_view host);
+  bool AwaitsSignIn() const;
   void Disconnect(std::string_view host = {});
   void PersistMirrors();
   bool StopServer(std::string_view host);
@@ -225,6 +228,8 @@ class RemoteHostService {
   static bool HasMirrorOnDisk(const project::ProjectId& id);
 
  private:
+  bool ShowSignInTerminalFor(const project::remote::RemoteHostSession& session);
+
   struct Project {
     std::unique_ptr<project::remote::RemoteProject> project;
     std::string host;

@@ -2260,7 +2260,7 @@ One host-owned segment per remote project, through `StatusBarService`:
 | Syncing | `build-box · 1,204/4,258` | info |
 | Reconnecting | `build-box · reconnecting` | warning |
 | Offline | `build-box · offline · 3 unsent` | error |
-| NeedsAuth | `build-box · sign in` | warning |
+| NeedsAuth | `build-box · needs authentication` | warning |
 
 The segment leads with the drawn host glyph (`StatusGlyph::Host`, a `StatusRun`), not
 a typed arrow; the text after it is the host, or the count of connections when
@@ -2273,6 +2273,11 @@ query reports `menu: "Remote"` on `status:remote`. (Designed as the palette filt
 to `Remote:`, which is the same list behind a text box; built first as one verb,
 `remote-status`.) The tooltip is each project's `host:/path` with its unsent saves,
 then "Remote menu".
+
+While a host needs a sign-in the segment carries a command instead of the menu:
+`remote-sign-in <host>`, which focuses the ssh sign-in terminal that NeedsAuth
+opened if its ssh is still running, and opens a new one if the user closed it. The
+tooltip then ends "Show the sign-in terminal".
 
 The menu follows the project (`MenuItemInContext`, the `MenuContext` snapshotted when
 it opens; `guidelines/ui-shell.md`). In a local project it holds Open Folder on Host…
@@ -2354,15 +2359,18 @@ Through `NotificationService`, each with the one action that matters:
 | event | tone | action |
 | --- | --- | --- |
 | connected / reconnected, journal flushed (N pushes) | info | — |
-| link lost, working offline | warning | Reconnect |
 | `path` changed on host while you have local changes | warning | Compare |
 | host switched to branch `x`, resyncing N files | info | — |
-| installing or upgrading the server on the host (progress) | info, sticky | — |
 | server could not be installed (`remote.server_install` off, or the copy failed) | error | Copy install command |
 | host kills user processes at logout, or cannot keep a session (§ 6.12) | warning, sticky | Show |
 | a debug session was still running on reattach (§ 6.7) | warning | Stop / Leave running |
-| authentication required | warning | Open Terminal |
 | initial sync complete (only if it took over 5 s) | info | — |
+
+**The link's own state is not a notification.** Connecting, starting or installing
+the server, needing a sign-in and reconnecting read in the status-bar segment
+(§ 7.4), and a down link is the `HostDisconnected` banner; none of them also posts
+a row, so one state is said in one place. Reconnect stays on the Remote menu the
+segment opens.
 
 **Some of these must not expire, which the current service cannot express.**
 `NotificationService` auto-dismisses at `DurationMs() == 4000` and keeps at most
@@ -2372,7 +2380,7 @@ after four seconds leaves the user with an offline project and no visible reason
 and § 7.3's sync progress row expires in the middle of the sync it is reporting. So
 Groundwork G7's `Notification { key, tone, body, actions[], progress }` also carries
 a **lifetime** — timed as today, or sticky until dismissed or replaced by key. A
-row that reports a state (offline, syncing, authentication required) is sticky and
+row that reports a state (syncing, a held deletion, a failed sync) is sticky and
 is cleared by the state changing; a row that reports an event (connected, journal
 flushed) is timed. Sticky rows do not count against the four-row cap, which exists
 to stop toast stacking, not to hide the connection state.

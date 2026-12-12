@@ -48,6 +48,8 @@ std::size_t SettingSize(const std::optional<std::string>& value) {
   return parsed.has_value() && *parsed > 0 ? static_cast<std::size_t>(*parsed) : 0;
 }
 
+constexpr std::string_view kSignInTerminalLabelPrefix = "ssh \xc2\xb7 ";
+
 std::shared_ptr<const platform::ProcessLauncher> LocalLauncher() {
   return std::shared_ptr<const platform::ProcessLauncher>(&platform::LocalProcessLauncher(),
                                                           [](const platform::ProcessLauncher*) {});
@@ -335,21 +337,14 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
     case State::Connecting:
     case State::StartingServer:
     case State::Installing:
-      row(Tone::Info, status.message + "…");
+    case State::Reconnecting:
+      dismiss();
       break;
     case State::NeedsAuth:
-      row(Tone::Warning, "Authenticate to " + record.host + " in the terminal below");
-      if (!entry.auth_terminal_opened && operations_.open_terminal) {
-        entry.auth_terminal_opened = true;
-        (void)operations_.open_terminal(LocalLauncher(), "ssh · ", project.session().SshCommandText());
+      dismiss();
+      if (!entry.auth_terminal_opened) {
+        entry.auth_terminal_opened = ShowSignInTerminalFor(project.session());
       }
-      break;
-    case State::Reconnecting:
-      row(Tone::Warning,
-          "Reconnecting to " + record.host + "… (" + record.host_root +
-              " stays editable; saves are queued)",
-          {NotificationAction{.label = "Reconnect", .id = ActionId::RemoteReconnect,
-                              .args = {record.host}}});
       break;
     case State::Offline:
     case State::Disconnected:
@@ -1523,7 +1518,7 @@ bool RemoteHostService::ResolveMerged(const std::filesystem::path& path) {
 }
 
 bool RemoteHostService::OpenLocalTerminal() {
-  return operations_.open_terminal && operations_.open_terminal(LocalLauncher(), "local \xc2\xb7 ", {});
+  return operations_.open_terminal && operations_.open_terminal(LocalLauncher(), "local \xc2\xb7 ", {}, TerminalReuse::OpenNew);
 }
 
 void RemoteHostService::ProjectClosed(const std::filesystem::path& root) {
@@ -1547,6 +1542,29 @@ void RemoteHostService::ProjectClosed(const std::filesystem::path& root) {
     operations_.dismiss_notification("remote.project." + root.string());
     operations_.dismiss_notification("remote.terminals." + root.string());
   }
+}
+
+bool RemoteHostService::ShowSignInTerminalFor(const remote::RemoteHostSession& session) {
+  return operations_.open_terminal &&
+         operations_.open_terminal(LocalLauncher(), std::string(kSignInTerminalLabelPrefix), session.SshCommandText(),
+                                   TerminalReuse::FocusRunning);
+}
+
+bool RemoteHostService::ShowSignInTerminal(std::string_view host) {
+  for (auto& [tree, project] : projects_) {
+    (void)tree;
+    if (!project.closed && project.status.state == State::NeedsAuth && (host.empty() || project.host == host)) {
+      project.auth_terminal_opened = ShowSignInTerminalFor(project.project->session());
+      return project.auth_terminal_opened;
+    }
+  }
+  return false;
+}
+
+bool RemoteHostService::AwaitsSignIn() const {
+  return std::any_of(projects_.begin(), projects_.end(), [](const auto& entry) {
+    return !entry.second.closed && entry.second.status.state == State::NeedsAuth;
+  });
 }
 
 bool RemoteHostService::Reconnect(std::string_view host) {
@@ -2465,8 +2483,14 @@ void RemoteHostService::PublishStatusSegment() {
                (unsent > 0 && state != State::Ready ? " · " + std::to_string(unsent) + " unsent" : std::string()) +
                (blocked > 0 ? " · " + std::to_string(blocked) + " blocked" : std::string()) +
                (ports == 0 ? std::string() : " · " + std::to_string(ports) + (ports == 1 ? " port" : " ports"));
-  value.tooltip = tooltip + "Remote menu";
-  value.menu = MenuId::Remote;
+  if (state == State::NeedsAuth) {
+    value.tooltip = tooltip + "Show the sign-in terminal";
+    value.command = "remote-sign-in";
+    value.command_arg = worst->first;
+  } else {
+    value.tooltip = tooltip + "Remote menu";
+    value.menu = MenuId::Remote;
+  }
   value.tone = rank(state) >= 3 || blocked > 0 ? StatusTone::Error
                : rank(state) == 2              ? StatusTone::Warning
                                                : StatusTone::Default;

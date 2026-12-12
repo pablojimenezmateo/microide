@@ -29,6 +29,7 @@ enum class ActionId {
   RemoteRemoveMirror,
   RemoteDisconnect,
   RemoteReconnect,
+  RemoteSignIn,
   RemoteCopyCommand,
   RemoteShowHostChanges,
   RemoteClearHostChanges,

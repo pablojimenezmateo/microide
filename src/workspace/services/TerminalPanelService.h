@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include "workspace/TerminalReuse.h"
 #include "workspace/TerminalPaneLayout.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceProjectState.h"
@@ -57,8 +58,8 @@ class TerminalPanelService {
 
   void OpenTerminal(std::string command = {}, bool focus_terminal = true, bool log_feedback = false,
                     std::filesystem::path cwd = {});
-  bool OpenTerminalOn(std::shared_ptr<const platform::ProcessLauncher> launcher,
-                      std::string label_prefix, std::string command = {});
+  bool OpenTerminalOn(std::shared_ptr<const platform::ProcessLauncher> launcher, std::string label_prefix,
+                      std::string command = {}, TerminalReuse reuse = TerminalReuse::OpenNew);
   bool OpenTerminalAttached(terminal::HostIdentity identity);
   bool AdoptHostTerminal(ProjectWorkspaceState& state, terminal::HostIdentity identity);
   void OpenTerminalsForProjectInit();

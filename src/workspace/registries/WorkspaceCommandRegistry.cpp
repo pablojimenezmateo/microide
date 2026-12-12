@@ -56,6 +56,8 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "Remote: Disconnect", ""},
       ActionSpec{ActionId::RemoteReconnect, "remote-reconnect", "remote-reconnect [host]",
                  "Remote: Reconnect", ""},
+      ActionSpec{ActionId::RemoteSignIn, "remote-sign-in", "remote-sign-in [host]",
+                 "Remote: Show Sign-In Terminal", ""},
       ActionSpec{ActionId::RemoteCopyCommand, "remote-copy-command",
                  "remote-copy-command <host> <ssh|install|linger>", "Remote: Copy Command", ""},
       ActionSpec{ActionId::RemoteShowHostChanges, "remote-changes", "remote-changes [root]",
