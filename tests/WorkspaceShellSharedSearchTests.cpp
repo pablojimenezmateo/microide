@@ -230,6 +230,38 @@ void TestWorkspaceSharedLiteralReplaceIsLinearInTheText() {
   }
 }
 
+void TestWorkspaceSharedALongRunOfOneLetterIsSearchedInOnePass() {
+  const std::vector<std::string> lines = {std::string(300000, 'y'), ""};
+  workspace::BufferSearchOptions whole_word;
+  whole_word.whole_word = true;
+  workspace::BufferSearchOptions case_sensitive;
+  case_sensitive.case_sensitive = true;
+  struct Case {
+    std::string_view what;
+    std::string query;
+    workspace::BufferSearchOptions options;
+    std::size_t matches;
+  };
+  const Case cases[] = {
+      {"a near match, case-insensitive", std::string(150000, 'y') + "z", {}, 0},
+      {"a near match, case-sensitive", std::string(150000, 'y') + "z", case_sensitive, 0},
+      {"a whole-word query the run never lets stand alone", std::string(1000, 'y'), whole_word, 0},
+      {"the run itself, as a whole word", lines.front(), whole_word, 1},
+      {"one letter", "y", {}, 100000},
+  };
+  for (const Case& c : cases) {
+    const CpuTimingWindow timing;
+    bool truncated = false;
+    const auto matches = workspace::FindLiteralSearchMatches(lines, c.query, c.options, &truncated);
+    const auto elapsed = timing.Elapsed();
+    Expect(matches.size() == c.matches,
+           std::string(c.what) + ": " + std::to_string(matches.size()) + " matches, not " + std::to_string(c.matches));
+    Expect(timing.Within(elapsed, std::chrono::milliseconds(250)),
+           std::string(c.what) + " in a 300 KB line of one letter takes one pass, not one per position: " +
+               timing.Describe());
+  }
+}
+
 void TestWorkspaceSharedNextMatchScansALargeBufferInOnePass() {
   std::vector<std::string> lines;
   lines.reserve(60000);
@@ -794,6 +826,8 @@ void RegisterWorkspaceShellSharedSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceSharedNextMatchHopsAlongALongLineWithoutRefoldingIt);
   AddTest(tests, "WorkspaceSharedSearch/LiteralReplaceIsLinearInTheText",
           TestWorkspaceSharedLiteralReplaceIsLinearInTheText);
+  AddTest(tests, "WorkspaceSharedSearch/ALongRunOfOneLetterIsSearchedInOnePass",
+          TestWorkspaceSharedALongRunOfOneLetterIsSearchedInOnePass);
   AddTest(tests, "WorkspaceGitSidebarPresentation/LineHelpers",
           TestWorkspaceSharedGitSidebarLineHelpers);
   AddTest(tests, "WorkspaceGitSidebarPresentation/EmptyStates",

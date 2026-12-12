@@ -3,6 +3,7 @@
 #include "util/DisplayWidthTable.inc"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <cctype>
 #include <cstdint>
@@ -561,6 +562,12 @@ LiteralNeedle::LiteralNeedle(std::string_view needle, bool case_sensitive) {
     Utf8CaseFoldInto(needle, needle_);
     folds_text_ = true;
   }
+  if (needle_.size() <= kLiteralInlineNeedle) {
+    BuildLiteralBorder(needle_, std::span<std::uint32_t>(inline_border_.data(), needle_.size()));
+  } else {
+    heap_border_.resize(needle_.size());
+    BuildLiteralBorder(needle_, heap_border_);
+  }
 }
 
 std::string_view LiteralNeedle::Prepare(std::string_view text) {
@@ -572,7 +579,15 @@ std::string_view LiteralNeedle::Prepare(std::string_view text) {
 }
 
 std::size_t LiteralNeedle::Find(std::string_view prepared, std::size_t from) const {
-  return ascii_letters_fold_ ? FindCaseInsensitiveAscii(prepared, needle_, from) : prepared.find(needle_, from);
+  if (needle_.empty()) {
+    return from <= prepared.size() ? from : std::string_view::npos;
+  }
+  std::size_t found = std::string_view::npos;
+  ForEachMatch(prepared, from, [&found](std::size_t start) {
+    found = start;
+    return std::string_view::npos;
+  });
+  return found;
 }
 
 bool LiteralNeedle::MatchesAt(std::string_view text, std::size_t at) {
@@ -687,6 +702,22 @@ bool IsAllAsciiDigits(std::string_view text) {
                      [](unsigned char c) { return c >= '0' && c <= '9'; });
 }
 
+void BuildLiteralBorder(std::string_view needle, std::span<std::uint32_t> border) {
+  if (border.size() < needle.size() || needle.empty()) {
+    return;
+  }
+  border[0] = 0;
+  for (std::size_t i = 1, matched = 0; i < needle.size(); ++i) {
+    while (matched > 0 && needle[i] != needle[matched]) {
+      matched = border[matched - 1];
+    }
+    if (needle[i] == needle[matched]) {
+      ++matched;
+    }
+    border[i] = static_cast<std::uint32_t>(matched);
+  }
+}
+
 std::size_t FindCaseInsensitiveAscii(std::string_view haystack, std::string_view needle, std::size_t from) {
   if (from > haystack.size() || haystack.size() - from < needle.size()) {
     return std::string_view::npos;
@@ -694,35 +725,28 @@ std::size_t FindCaseInsensitiveAscii(std::string_view haystack, std::string_view
   if (needle.empty()) {
     return from;
   }
-  const char lower = ToLowerAsciiChar(needle.front());
-  const char upper = ToUpperAsciiChar(lower);
-  const std::size_t candidate_end = haystack.size() - needle.size() + 1;
-  const auto rest_matches = [&](std::size_t at) {
-    for (std::size_t k = 1; k < needle.size(); ++k) {
-      if (ToLowerAsciiChar(haystack[at + k]) != ToLowerAsciiChar(needle[k])) {
-        return false;
-      }
-    }
-    return true;
-  };
-  constexpr std::size_t kChunk = 256;
-  for (std::size_t begin = from; begin < candidate_end; begin += kChunk) {
-    const std::string_view chunk = haystack.substr(0, std::min(candidate_end, begin + kChunk));
-    std::size_t next_lower = chunk.find(lower, begin);
-    std::size_t next_upper = lower == upper ? std::string_view::npos : chunk.find(upper, begin);
-    while (next_lower != std::string_view::npos || next_upper != std::string_view::npos) {
-      const std::size_t at = std::min(next_lower, next_upper);
-      if (rest_matches(at)) {
-        return at;
-      }
-      if (at == next_lower) {
-        next_lower = chunk.find(lower, at + 1);
-      } else {
-        next_upper = chunk.find(upper, at + 1);
-      }
-    }
+  std::array<char, kLiteralInlineNeedle> inline_lowered{};
+  std::array<std::uint32_t, kLiteralInlineNeedle> inline_border{};
+  std::string heap_lowered;
+  std::vector<std::uint32_t> heap_border;
+  const bool fits = needle.size() <= kLiteralInlineNeedle;
+  if (!fits) {
+    heap_lowered.resize(needle.size());
+    heap_border.resize(needle.size());
   }
-  return std::string_view::npos;
+  const std::span<char> lowered = fits ? std::span<char>(inline_lowered.data(), needle.size())
+                                       : std::span<char>(heap_lowered.data(), needle.size());
+  const std::span<std::uint32_t> border = fits ? std::span<std::uint32_t>(inline_border.data(), needle.size())
+                                               : std::span<std::uint32_t>(heap_border);
+  std::transform(needle.begin(), needle.end(), lowered.begin(), ToLowerAsciiChar);
+  const std::string_view lowered_needle(lowered.data(), lowered.size());
+  BuildLiteralBorder(lowered_needle, border);
+  std::size_t found = std::string_view::npos;
+  ScanLiteral(haystack, from, lowered_needle, border, true, [&found](std::size_t start) {
+    found = start;
+    return std::string_view::npos;
+  });
+  return found;
 }
 
 std::vector<std::string_view> SplitAsciiWhitespace(std::string_view text) {

@@ -1,11 +1,15 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <optional>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "util/SaturatingMath.h"
@@ -160,6 +164,98 @@ void Utf8CaseFoldAppend(std::string_view text, std::string& out);
 std::string Utf8CaseFold(std::string_view text);
 bool Utf8QueryHasCaseVariation(std::string_view text);
 
+inline constexpr std::size_t kLiteralCandidateWindow = 256;
+inline constexpr std::size_t kLiteralInlineNeedle = 64;
+
+void BuildLiteralBorder(std::string_view needle, std::span<std::uint32_t> border);
+
+template <bool kFoldsAsciiLetters, typename OnMatch>
+void ScanLiteralFolding(std::string_view text, std::size_t from, std::string_view needle,
+                        std::span<const std::uint32_t> border, OnMatch&& on_match) {
+  constexpr std::size_t kNone = std::string_view::npos;
+  const std::size_t length = needle.size();
+  if (length == 0 || from > text.size() || border.size() < length) {
+    return;
+  }
+  const auto same = [](char text_byte, char needle_byte) {
+    if constexpr (kFoldsAsciiLetters) {
+      return ToLowerAsciiChar(text_byte) == needle_byte;
+    } else {
+      return text_byte == needle_byte;
+    }
+  };
+  struct FirstByte {
+    char byte;
+    std::size_t found = kNone;
+    std::size_t clear_until = 0;
+  };
+  FirstByte lower{.byte = needle.front()};
+  FirstByte upper{.byte = kFoldsAsciiLetters ? ToUpperAsciiChar(needle.front()) : needle.front()};
+  const bool two_cases = upper.byte != lower.byte;
+  const auto next_in = [text](FirstByte& first, std::size_t at, std::size_t end) {
+    if (first.found != std::string_view::npos && first.found >= at) {
+      return first.found < end ? first.found : std::string_view::npos;
+    }
+    const std::size_t begin = std::max(at, first.clear_until);
+    if (begin >= end) {
+      return std::string_view::npos;
+    }
+    first.found = text.substr(0, end).find(first.byte, begin);
+    if (first.found == std::string_view::npos) {
+      first.clear_until = end;
+    }
+    return first.found;
+  };
+  const auto next_candidate = [&](std::size_t at) {
+    for (std::size_t begin = at; begin < text.size();) {
+      const std::size_t end = std::min(text.size(), begin + kLiteralCandidateWindow);
+      const std::size_t found = std::min(next_in(lower, begin, end), two_cases ? next_in(upper, begin, end) : kNone);
+      if (found != kNone) {
+        return found;
+      }
+      begin = end;
+    }
+    return kNone;
+  };
+  std::size_t min_start = from;
+  std::size_t matched = 0;
+  std::size_t at = from;
+  while (at < text.size()) {
+    if (matched == 0) {
+      at = next_candidate(at);
+      if (at == kNone || text.size() - at < length) {
+        return;
+      }
+    }
+    while (matched > 0 && !same(text[at], needle[matched])) {
+      matched = border[matched - 1];
+    }
+    if (same(text[at], needle[matched])) {
+      ++matched;
+    }
+    ++at;
+    if (matched == length) {
+      matched = border[length - 1];
+      if (const std::size_t start = at - length; start >= min_start) {
+        min_start = on_match(start);
+        if (min_start == kNone) {
+          return;
+        }
+      }
+    }
+  }
+}
+
+template <typename OnMatch>
+void ScanLiteral(std::string_view text, std::size_t from, std::string_view needle,
+                 std::span<const std::uint32_t> border, bool folds_ascii_letters, OnMatch&& on_match) {
+  if (folds_ascii_letters) {
+    ScanLiteralFolding<true>(text, from, needle, border, std::forward<OnMatch>(on_match));
+  } else {
+    ScanLiteralFolding<false>(text, from, needle, border, std::forward<OnMatch>(on_match));
+  }
+}
+
 class LiteralNeedle {
  public:
   LiteralNeedle(std::string_view needle, bool case_sensitive);
@@ -169,8 +265,21 @@ class LiteralNeedle {
   [[nodiscard]] std::size_t Find(std::string_view prepared, std::size_t from) const;
   [[nodiscard]] bool MatchesAt(std::string_view text, std::size_t at);
 
+  template <typename OnMatch>
+  void ForEachMatch(std::string_view prepared, std::size_t from, OnMatch&& on_match) const {
+    ScanLiteral(prepared, from, needle_, border(), ascii_letters_fold_, std::forward<OnMatch>(on_match));
+  }
+
  private:
+  [[nodiscard]] std::span<const std::uint32_t> border() const {
+    return needle_.size() <= kLiteralInlineNeedle
+               ? std::span<const std::uint32_t>(inline_border_.data(), needle_.size())
+               : std::span<const std::uint32_t>(heap_border_);
+  }
+
   std::string needle_;
+  std::array<std::uint32_t, kLiteralInlineNeedle> inline_border_{};
+  std::vector<std::uint32_t> heap_border_;
   bool ascii_letters_fold_ = false;
   bool folds_text_ = false;
   std::string folded_text_;

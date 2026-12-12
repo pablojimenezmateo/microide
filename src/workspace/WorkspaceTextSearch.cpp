@@ -322,24 +322,23 @@ bool AppendLineLiteralMatches(std::size_t line_index,
                               BufferSearchOptions options,
                               std::vector<editor::SelectionRange>& matches) {
   const std::string_view haystack = needle.Prepare(line);
-  std::size_t offset = needle.Find(haystack, start_offset);
-  while (offset != std::string_view::npos) {
+  bool complete = true;
+  needle.ForEachMatch(haystack, start_offset, [&](std::size_t offset) -> std::size_t {
     if (options.whole_word && !util::SearchMatchStandsAlone(haystack, offset, offset + needle.size())) {
-      offset = needle.Find(haystack, offset + 1);
-      continue;
+      return offset + 1;
     }
     const editor::SelectionRange match{{line_index, offset}, {line_index, offset + needle.size()}};
     if (options.scope.has_value() && !editor::RangeContains(*options.scope, match)) {
-      offset = needle.Find(haystack, offset + 1);
-      continue;
+      return offset + 1;
     }
     if (matches.size() >= kMaxBufferSearchMatches) {
-      return false;
+      complete = false;
+      return std::string_view::npos;
     }
     matches.push_back(match);
-    offset = needle.Find(haystack, offset + needle.size());
-  }
-  return true;
+    return offset + needle.size();
+  });
+  return complete;
 }
 
 template <typename LineAt>

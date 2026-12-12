@@ -455,6 +455,43 @@ void TestStringUtilLiteralNeedleFindsWhatAFoldedSearchFinds() {
          "MatchesAt folds a non-ASCII needle's slice");
 }
 
+void TestStringUtilLiteralNeedleVisitsEveryMatchOnceFromWhereItIsTold() {
+  using microide::util::LiteralNeedle;
+  const auto visit = [](std::string_view text, std::string_view query, bool case_sensitive, std::size_t step) {
+    LiteralNeedle needle(query, case_sensitive);
+    std::vector<std::size_t> found;
+    needle.ForEachMatch(needle.Prepare(text), 0, [&](std::size_t start) {
+      found.push_back(start);
+      return step == 0 ? std::string_view::npos : start + step;
+    });
+    return found;
+  };
+  using Offsets = std::vector<std::size_t>;
+  Expect(visit("aaaaa", "aa", true, 1) == Offsets{0, 1, 2, 3}, "a next start one on visits every overlapping match");
+  Expect(visit("aaaaa", "aa", true, 2) == Offsets{0, 2}, "a next start past the match skips the ones it overlaps");
+  Expect(visit("aaaaa", "aa", true, 0) == Offsets{0}, "npos stops the scan");
+  Expect(visit("abaABAaba", "aba", false, 1) == Offsets{0, 3, 6}, "a folded needle visits every case of it");
+  Expect(visit("aabaabaab", "aab", true, 1) == Offsets{0, 3, 6}, "a mismatch falls back to the needle's border");
+  Expect(visit("xAx", "a", false, 1) == Offsets{1}, "an upper-case first letter is a candidate");
+  Expect(visit(std::string(600, 'b') + "A", "a", false, 1) == Offsets{600},
+         "a candidate past the first scan window is found");
+
+  using microide::util::FindCaseInsensitiveAscii;
+  const std::string long_needle = std::string(100, 'q') + "Z";
+  Expect(FindCaseInsensitiveAscii("xx" + std::string(100, 'Q') + "z", long_needle) == 2,
+         "a needle longer than the inline buffer is found");
+  Expect(FindCaseInsensitiveAscii("Brown fox", "FOX", 2) == 6 && FindCaseInsensitiveAscii("fox", "", 1) == 1,
+         "the label search folds its needle and keeps its edge cases");
+  const std::string run(300000, 'Y');
+  const std::string near_match = std::string(150000, 'y') + "z";
+  const CpuTimingWindow timing;
+  const std::size_t found = FindCaseInsensitiveAscii(run, near_match);
+  const auto elapsed = timing.Elapsed();
+  Expect(found == std::string_view::npos, "a near match is not a match");
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(250)),
+         "the label search takes one pass over a long run too: " + timing.Describe());
+}
+
 void TestStringUtilUnicodeCaseFold() {
   using microide::util::SimpleFoldCodepoint;
   using microide::util::Utf8CaseFold;
@@ -988,6 +1025,8 @@ void TestReplaceInvalidUtf8WithReplacementCharacter() {
 
 void RegisterStringUtilTests(std::vector<TestCase>& tests) {
   AddTest(tests, "StringUtil/LiteralNeedleFindsWhatAFoldedSearchFinds", TestStringUtilLiteralNeedleFindsWhatAFoldedSearchFinds);
+  AddTest(tests, "StringUtil/LiteralNeedleVisitsEveryMatchOnceFromWhereItIsTold",
+          TestStringUtilLiteralNeedleVisitsEveryMatchOnceFromWhereItIsTold);
   AddTest(tests, "StringUtil/ReplaceInvalidUtf8WithReplacementCharacter",
           TestReplaceInvalidUtf8WithReplacementCharacter);
   AddTest(tests, "StringUtil/ReplaceInvalidUtf8BytesKeepsColumns", TestReplaceInvalidUtf8BytesKeepsColumns);
