@@ -266,7 +266,8 @@ def flow_tab_view_identity(app: q.App) -> None:
     _focus_group(app, 0)
     expect_text(app, "Xpha beta\ngamma delta\nomega\n", "the other view sees the replacement")
     _focus_group(app, 1)
-    app.click_named("tab:1/*unrelated.txt")
+    app.expect(app.element("tab:1/unrelated.txt").get("dirty"), "the unrelated tab shows it holds unsaved text")
+    app.click_named("tab:1/unrelated.txt")
     step(app, "return to the unrelated dirty tab")
     expect_text(app, "unrelated\nkept", "the unrelated buffer keeps its own unsaved text")
     app.expect(app.buffer().get("dirty"), "saving shared.txt leaves unrelated.txt dirty")
@@ -282,7 +283,7 @@ def flow_tab_inactive_close(app: q.App) -> None:
     open_file(app, "inactive/clean.txt", "clean\n")
 
     def close_dirty() -> bool:
-        button = app.wait_for("button:close-tab/0/*dirty.txt", 2.0)
+        button = app.wait_for("button:close-tab/0/dirty.txt", 2.0)
         if not app.expect(button is not None, "the inactive dirty tab has a close button"):
             return False
         app.click(*app.center(button))
@@ -333,7 +334,7 @@ def flow_tab_shared_close(app: q.App) -> None:
     app.expect(not app.ui().get("prompt"), "another shared view retains the dirty buffer, so no prompt is needed")
     app.expect(len(_shared_tabs(app, "closing.txt")) == 1, "one dirty shared view remains")
     _focus_group(app, 0)
-    app.click_named("tab:0/*closing.txt")
+    app.click_named("tab:0/closing.txt")
     expect_text(app, "Xoriginal\n", "closing one view preserves the dirty text in its peer")
     app.expect(read(app, relative) == "original\n", "closing one view does not save shared text")
     app.key("ctrl+w")

@@ -1961,10 +1961,14 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
         const bool editor_drag = drag.dragging && drag.kind == TabDragKind::Editor;
         strip_paint.shown = true;
         strip_paint.placeholder = visible.empty();
+        const std::vector<TabEntry>& open_tabs = project_state.editor_groups[gi].open_tabs;
         SettleTabStripTabs(
             strip_paint, visible, slide,
             editor_drag && drag.source_group_index == gi ? std::optional<std::size_t>(drag.source_index) : std::nullopt,
-            still, pointer_over);
+            still, pointer_over, [&open_tabs](const VisibleStripTab& tab, bool hovered) {
+              const bool dirty = tab.index < open_tabs.size() && TabCoordinator::TabStateIsDirty(open_tabs[tab.index]);
+              return EditorTabCloseSlot(dirty, tab.active, hovered);
+            });
         SettleTabStripOverflow(strip_paint, overflow, pointer_over);
         if (!strip_paint.placeholder && editor_drag && gi == drag.target_group_index) {
           const bool cross_group = drag.source_group_index != gi;
@@ -1979,11 +1983,26 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
                              drag.grab_offset_x);
         }
       }
-      strip.Add(FingerprintOf(strip_paint, 0));
+      strip.Add(FingerprintOfStripChrome(strip_paint, 0));
       band.Add(gi == focused).Add(std::string_view(chrome.groups[gi].breadcrumb_label));
       band.Add(chrome.groups[gi].breadcrumb_text_x).Add(chrome.groups[gi].breadcrumb_text_right);
     }
     chrome_unit(present ? std::optional<SDL_FRect>(group_rects.groups[gi].tab_strip) : std::nullopt, strip.value(), ChromePainter::WindowChrome);
+    if (present) {
+      const SDL_FRect& strip_rect = group_rects.groups[gi].tab_strip;
+      for (const PreparedFrameState::PanelTabPaint& tab : strip_paint.tabs) {
+        SDL_FRect shown{};
+        if (SDL_GetRectIntersectionFloat(&tab.rect, &strip_rect, &shown)) {
+          chrome_unit(shown,
+                      PaintFingerprint()
+                          .Add(FingerprintOf(tab, 0))
+                          .Add(gi == focused)
+                          .Add(group_rects.groups.size())
+                          .value(),
+                      ChromePainter::WindowChrome);
+        }
+      }
+    }
     chrome_unit(present ? std::optional<SDL_FRect>(group_rects.groups[gi].breadcrumb) : std::nullopt, band.value(), ChromePainter::WindowChrome);
   }
 }

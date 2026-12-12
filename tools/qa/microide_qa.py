@@ -3013,7 +3013,7 @@ class App:
                 continue
             tabs = group.get("tabs", [])
 
-            def matches(label: str, tab: dict) -> bool:
+            def matches(element: dict, tab: dict) -> bool:
                 # The query names a diff or merge tab "compare: x" / "merge: x"; its
                 # strip label is the file's name.
                 # A comparison of two inputs is "compare: left  ↔  right" there, and
@@ -3021,7 +3021,7 @@ class App:
                 title = tab.get("title", "\0")
                 for kind_prefix in ("compare: ", "merge: "):
                     title = title.removeprefix(kind_prefix)
-                shown = label.lstrip("*")
+                shown = element.get("label", "")
                 if "↔" in title:
                     # ... or, with no file behind it (the clipboard against an
                     # untitled buffer), the comparison's own name. The file's name
@@ -3033,15 +3033,15 @@ class App:
                     named = right.startswith(name) or shown.startswith(right) or shown == title
                 else:
                     named = shown.startswith(title)
-                return label.startswith("*") == bool(tab.get("dirty")) and named
+                return bool(element.get("dirty")) == bool(tab.get("dirty")) and named
             for element in shown:
                 label = element.get("label", "")
-                if not any(matches(label, tab) for tab in tabs):
+                if not any(matches(element, tab) for tab in tabs):
                     out.append(("state", f"group {group.get('index')} shows a tab {label!r} it does not hold "
                                          f"({[('*' if t.get('dirty') else '') + t.get('title', '') for t in tabs]})"))
             active = next((t for t in tabs if t.get("active")), None)
             lit = next((e for e in shown if e.get("active")), None)
-            if active is not None and lit is not None and not matches(lit.get("label", ""), active):
+            if active is not None and lit is not None and not matches(lit, active):
                 out.append(("state", f"group {group.get('index')} highlights {lit.get('label')!r}; its active tab is "
                                      f"{('*' if active.get('dirty') else '') + active.get('title', '')!r}"))
         return out
@@ -3115,7 +3115,7 @@ class App:
         if focused is not None:
             active = next((e for e in ui.get("elements", []) if e.get("kind") == "tab" and e.get("active")
                            and e["name"].startswith(f"tab:{focused}/")), None)
-            if active is not None and active.get("label", "").startswith("*") != bool(buffer.get("dirty")):
+            if active is not None and bool(active.get("dirty")) != bool(buffer.get("dirty")):
                 out.append(("state", f"the active tab {active['label']!r} and its buffer disagree about unsaved "
                                      f"changes (dirty: {buffer.get('dirty')})"))
             # A file's tab is named after it (an untitled buffer has no path). A
@@ -3124,7 +3124,7 @@ class App:
             path = buffer.get("path") or ""
             if active is not None and path:
                 name = path.rsplit("/", 1)[-1]
-                if not active.get("label", "").lstrip("*").startswith(name):
+                if not active.get("label", "").startswith(name):
                     out.append(("state", f"the active tab is labelled {active['label']!r}; its buffer is {name!r}"))
         indent = (elements.get("status:indent") or {}).get("label")
         if indent and "tabSize" in buffer:

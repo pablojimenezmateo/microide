@@ -24,10 +24,24 @@ inline void ResetTabStripPaint(PreparedFrameState::TabStripPaint& strip) {
   strip.drag_tabs.clear();
 }
 
-template <typename PointerOver>
+struct CloseSlotAlwaysCloses {
+  TabCloseSlot operator()(const VisibleStripTab&, bool) const { return TabCloseSlot::Close; }
+};
+
+constexpr TabCloseSlot EditorTabCloseSlot(bool dirty, bool active, bool hovered) {
+  if (hovered) {
+    return TabCloseSlot::Close;
+  }
+  if (dirty) {
+    return TabCloseSlot::DirtyDot;
+  }
+  return active ? TabCloseSlot::Close : TabCloseSlot::Empty;
+}
+
+template <typename PointerOver, typename CloseSlotOf = CloseSlotAlwaysCloses>
 void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vector<VisibleStripTab>& visible,
                         std::span<const float> slide, std::optional<std::size_t> lifted, bool at_rest,
-                        PointerOver&& pointer_over) {
+                        PointerOver&& pointer_over, CloseSlotOf&& close_slot_of = CloseSlotOf{}) {
   strip.tabs.clear();
   strip.text.clear();
   std::size_t text_size = 0;
@@ -49,6 +63,7 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
     SDL_FRect close_rect = tab.close_rect;
     rect.x += dx;
     close_rect.x += dx;
+    const bool hovered = at_rest && pointer_over(rect);
     strip.tabs.push_back(PreparedFrameState::PanelTabPaint{
         .rect = rect,
         .close_rect = close_rect,
@@ -59,11 +74,12 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
         .remote_state = tab.remote_state,
         .show_badge = tab.show_badge,
         .active = tab.active,
-        .hovered = at_rest && pointer_over(rect),
+        .hovered = hovered,
         .close_hovered = at_rest && pointer_over(close_rect),
         .dimmed = tab.dimmed,
         .activity_dot = tab.activity_dot,
         .bell_mark = tab.bell_mark,
+        .close_slot = close_slot_of(tab, hovered),
     });
   }
 }

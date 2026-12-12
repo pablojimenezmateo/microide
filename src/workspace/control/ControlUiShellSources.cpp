@@ -23,6 +23,7 @@
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/coordinators/EditorPointerHit.h"
+#include "workspace/coordinators/WorkspaceTabCoordinator.h"
 #include "workspace/control/ControlUiQuery.h"
 #include "workspace/state/ToolTab.h"
 #include "workspace/git/CompareTabReview.h"
@@ -339,10 +340,15 @@ void WorkspaceShell::ControlUiTabs(const WorkspaceLayout& layout, ControlUiEleme
     }
     const std::string group = std::to_string(gi);
     const auto& group_tabs = tab_strip_chrome_.ComputeVisibleTabsForGroup(gi, strip);
+    const std::vector<TabEntry>* open_tabs = gi < context_.current_project_state.editor_groups.size()
+                                                 ? &context_.current_project_state.editor_groups[gi].open_tabs
+                                                 : nullptr;
     for (const VisibleStripTab& tab : group_tabs) {
       const std::string locator = group + "/" + tab.display_title;
       AddControlUiElement(out, kTab, locator, tab.rect, tab.display_title);
       out.back().active = tab.active;
+      out.back().dirty = open_tabs != nullptr && tab.index < open_tabs->size() &&
+                         TabCoordinator::TabStateIsDirty((*open_tabs)[tab.index]);
       if (UiRectHasArea(tab.close_rect)) {
         AddControlUiElement(out, kButton, "close-tab/" + locator, tab.close_rect);
       }

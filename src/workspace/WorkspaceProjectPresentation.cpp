@@ -128,13 +128,12 @@ std::string RemoteStatusSummary(const editor::WelcomeRemoteStatus& status) {
   return summary;
 }
 
-std::string BuildWorkspaceTabDisplayTitle(const std::filesystem::path& path,
-                                          std::string_view fallback_title, bool dirty) {
+std::string BuildWorkspaceTabDisplayTitle(const std::filesystem::path& path, std::string_view fallback_title) {
   std::string title = path.filename().string();
   if (title.empty()) {
     title = fallback_title.empty() ? "Untitled" : std::string(fallback_title);
   }
-  return dirty ? "*" + title : title;
+  return title;
 }
 
 std::string BuildWorkspaceTabTooltipLabel(const std::filesystem::path& project_root,
@@ -148,10 +147,9 @@ std::string BuildWorkspaceTabTooltipLabel(const std::filesystem::path& project_r
 
 WorkspaceTabTextModel BuildWorkspaceTabTextModel(const std::filesystem::path& project_root,
                                                  const std::filesystem::path& path,
-                                                 std::string_view fallback_title,
-                                                 bool dirty) {
+                                                 std::string_view fallback_title) {
   return WorkspaceTabTextModel{
-      .display_title = BuildWorkspaceTabDisplayTitle(path, fallback_title, dirty),
+      .display_title = BuildWorkspaceTabDisplayTitle(path, fallback_title),
       .tooltip_label = BuildWorkspaceTabTooltipLabel(project_root, path, fallback_title),
   };
 }

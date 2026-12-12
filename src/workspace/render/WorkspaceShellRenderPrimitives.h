@@ -1411,9 +1411,20 @@ inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
                  tab.active, style, palette, tab.hovered,
                  StripTabRemoteMark{
                      .secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed});
-    DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,
-                           tab.active ? palette.active_glyph : palette.inactive_glyph,
-                           tab.active ? palette.active_text : palette.inactive_close_hover);
+    switch (tab.close_slot) {
+      case TabCloseSlot::Close:
+        DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,
+                               tab.active ? palette.active_glyph : palette.inactive_glyph,
+                               tab.active ? palette.active_text : palette.inactive_close_hover);
+        break;
+      case TabCloseSlot::DirtyDot:
+        if (StripTabCloseGlyphFits(tab.rect, tab.close_rect)) {
+          DrawDirtyDotGlyph(renderer, tab.close_rect, tab.active ? palette.active_glyph : palette.inactive_glyph);
+        }
+        break;
+      case TabCloseSlot::Empty:
+        break;
+    }
     if (tab.bell_mark || tab.activity_dot) {
       DrawStripTabActivityMark(renderer, tab.rect, tab.close_rect, tab.bell_mark,
                                tab.bell_mark ? theme.diagnostic_warning : theme.accent);

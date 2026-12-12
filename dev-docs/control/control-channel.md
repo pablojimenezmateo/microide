@@ -295,7 +295,7 @@ selected?}` in layout units -- the coordinates the app's mouse paths test, which
 | `menu:<label>` | a menu-bar item (`menu:Edit`) |
 | `menu-item:<menu>/<label>` | a row of the open menu, submenu (`menu-item:Edit/Undo`), tree context menu (`menu-item:context/...`) or overflow popup (`menu-item:more/...`); separators are not elements |
 | `project-tab:<title>` | a project tab |
-| `tab:<group>/<title>` | an editor tab of split group `<group>` (0-based) |
+| `tab:<group>/<title>` | an editor tab of split group `<group>` (0-based); `dirty` (true, absent otherwise) while its document is unsaved -- the title never carries a mark |
 | `sidebar-view:<view id>` | a place or plugin view on the sidebar rail (`tree`, `search`, `git`, `outline`, `problems`, `tests`, then plugin views), its label (`Files`, `Changes`, a plugin view's title) as `label`; a view that does not fit is in `button:sidebar/more` |
 | `button:dock/line` | the live dock's line (its folded text as `label`, `active` while expanded); a click toggles it. `row:dock/<label>` is an expanded dock's roster row |
 | `row:<view id>/<label>` | a visible sidebar row (`row:tree/src`; `#<index>` when a row has no label) |

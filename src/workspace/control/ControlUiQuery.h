@@ -28,6 +28,7 @@ struct ControlUiElement {
   std::optional<bool> enabled;
   std::optional<bool> active;
   std::optional<bool> selected;
+  bool dirty = false;
   std::string command;
   std::string menu;
   std::optional<SDL_FRect> thumb;

@@ -692,8 +692,7 @@ std::string WorkspaceShell::TabDisplayTitle(std::size_t group_index, std::size_t
   if (tab == nullptr) {
     return {};
   }
-  std::string title = BuildWorkspaceTabDisplayTitle(TabLabelPath(*tab), TabLabelFallback(*tab),
-                                                    TabCoordinator::TabStateIsDirty(*tab));
+  std::string title = BuildWorkspaceTabDisplayTitle(TabLabelPath(*tab), TabLabelFallback(*tab));
   const std::filesystem::path& path = TabLabelPath(*tab);
   if (path.empty() || !path.has_parent_path()) {
     return title;

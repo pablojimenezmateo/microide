@@ -46,6 +46,7 @@
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/render/CompareRowUnits.h"
 #include "workspace/render/EditorRowUnits.h"
+#include "workspace/render/TabStripPaint.h"
 #include "workspace/render/RowKeyVerification.h"
 #include "workspace/render/SidebarRailPaint.h"
 #include "workspace/WorkspaceTestController.h"
@@ -10757,6 +10758,65 @@ void TestAPointerLeavingASettingsRowForAToastUnlightsIt() {
   unlit_by_toast("setting");
 }
 
+void TestAnEditorTabsCloseSlotFollowsItsState() {
+  using workspace::EditorTabCloseSlot;
+  using workspace::TabCloseSlot;
+  Expect(EditorTabCloseSlot(false, false, false) == TabCloseSlot::Empty, "a saved background tab shows nothing");
+  Expect(EditorTabCloseSlot(false, true, false) == TabCloseSlot::Close, "a saved active tab shows its close glyph");
+  Expect(EditorTabCloseSlot(false, false, true) == TabCloseSlot::Close, "a hovered tab shows its close glyph");
+  Expect(EditorTabCloseSlot(true, false, false) == TabCloseSlot::DirtyDot, "an unsaved background tab shows the dot");
+  Expect(EditorTabCloseSlot(true, true, false) == TabCloseSlot::DirtyDot, "an unsaved active tab shows the dot");
+  Expect(EditorTabCloseSlot(true, true, true) == TabCloseSlot::Close, "hovering turns the dot into the close glyph");
+}
+
+void TestDirtyingABackgroundTabDamagesOnlyThatTab() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("a.txt", "alpha\n");
+  const std::filesystem::path b = fixture.root / "b.txt";
+  WriteFile(b, "beta\n");
+  TestAccess::OpenFile(fixture.shell, b);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "the editor splits");
+  TestAccess::OpenFile(fixture.shell, fixture.file);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a.txt on the right, behind b.txt on the left");
+  const std::optional<SDL_FRect> background = fixture.ElementRect("tab:0/a.txt");
+  const std::optional<SDL_FRect> neighbour = fixture.ElementRect("tab:0/b.txt");
+  Expect(background.has_value() && neighbour.has_value(), "the left group shows both tabs");
+  if (!background || !neighbour) {
+    return;
+  }
+  const workspace::RenderInvalidation asked = DispatchEvents(fixture.shell, {TextInputEvent("x")});
+  fixture.PinCaret();
+  const workspace::RenderInvalidation damage =
+      FrameDamage(fixture.shell, fixture.canvas, fixture.width, fixture.height, asked);
+  Expect(!damage.full, "typing on the right damages rects, not the frame");
+  bool background_damaged = false;
+  for (const SDL_FRect& rect : damage.rects) {
+    SDL_FRect overlap{};
+    background_damaged = background_damaged || SDL_GetRectIntersectionFloat(&rect, &*background, &overlap);
+    Expect(!SDL_GetRectIntersectionFloat(&rect, &*neighbour, &overlap),
+           "the left group's other tab is not damaged by a.txt turning unsaved");
+  }
+  Expect(background_damaged, "the background a.txt tab is damaged to show its dot");
+  fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  bool reported_unsaved = false;
+  for (const util::JsonValue& element : ui["elements"].AsArray()) {
+    if (element["name"].AsString() == "tab:0/a.txt") {
+      reported_unsaved = element["dirty"].AsBool();
+    }
+  }
+  Expect(reported_unsaved, "the background tab keeps its label, with no unsaved mark in it, and reports it unsaved");
+  const std::optional<SDL_FRect> after = fixture.ElementRect("tab:0/a.txt");
+  Expect(after.has_value() && after->x == background->x && after->w == background->w, "and its rect does not move");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(background->x + background->w - 12.0f,
+                                                                      background->y + background->h * 0.5f)}),
+                      "hovering the unsaved tab turns its dot into the close glyph");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(4.0f, 4.0f)}), "and back to the dot");
+}
+
 void TestANarrowSettingsTabFitsItsEmptyLine() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -11642,6 +11702,9 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestThePanelHeaderPaintsTheTitlesItPrepared);
   AddTest(tests, "QaFlowRegression/APointerLeavingASettingsRowForAToastUnlightsIt",
           TestAPointerLeavingASettingsRowForAToastUnlightsIt);
+  AddTest(tests, "QaFlowRegression/AnEditorTabsCloseSlotFollowsItsState", TestAnEditorTabsCloseSlotFollowsItsState);
+  AddTest(tests, "QaFlowRegression/DirtyingABackgroundTabDamagesOnlyThatTab",
+          TestDirtyingABackgroundTabDamagesOnlyThatTab);
   AddTest(tests, "QaFlowRegression/ANarrowSettingsTabFitsItsEmptyLine", TestANarrowSettingsTabFitsItsEmptyLine);
   AddTest(tests, "QaFlowRegression/TheSettingsCardRepaintsWhatChangedFromAFrame",
           TestTheSettingsCardRepaintsWhatChangedFromAFrame);

@@ -28,15 +28,13 @@ SDL_Color ResolveProjectTabBadgeColor(const ProjectWorkspaceState& state,
 void HydrateProjectBaseColorFromConfig(ProjectWorkspaceState& state,
                                        const PersistenceService& persistence_service);
 std::string RemoteStatusSummary(const editor::WelcomeRemoteStatus& status);
-std::string BuildWorkspaceTabDisplayTitle(const std::filesystem::path& path,
-                                          std::string_view fallback_title, bool dirty);
+std::string BuildWorkspaceTabDisplayTitle(const std::filesystem::path& path, std::string_view fallback_title);
 std::string BuildWorkspaceTabTooltipLabel(const std::filesystem::path& project_root,
                                           const std::filesystem::path& path,
                                           std::string_view fallback_title);
 WorkspaceTabTextModel BuildWorkspaceTabTextModel(const std::filesystem::path& project_root,
                                                  const std::filesystem::path& path,
-                                                 std::string_view fallback_title,
-                                                 bool dirty);
+                                                 std::string_view fallback_title);
 std::string BuildEditorBreadcrumbLabel(const std::filesystem::path& project_root,
                                        const std::filesystem::path& path,
                                        bool placeholder);

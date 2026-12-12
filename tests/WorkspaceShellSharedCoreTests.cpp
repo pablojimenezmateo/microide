@@ -925,14 +925,12 @@ void TestWorkspaceSharedCollapseWhitespace() {
 
 void TestWorkspaceSharedChromeTextModel() {
   const std::filesystem::path root = "/tmp/project";
-  const auto dirty_tab =
-      BuildWorkspaceTabTextModel(root, root / "src" / "main.cpp", "fallback", true);
-  Expect(dirty_tab.display_title == "*main.cpp",
-         "tab text model should prefix dirty tab titles");
-  Expect(dirty_tab.tooltip_label == "src/main.cpp",
+  const auto file_tab = BuildWorkspaceTabTextModel(root, root / "src" / "main.cpp", "fallback");
+  Expect(file_tab.display_title == "main.cpp", "a tab title is the file's name, with no unsaved mark");
+  Expect(file_tab.tooltip_label == "src/main.cpp",
          "tab text model should shorten tooltips to project-relative paths");
 
-  const auto untitled_tab = BuildWorkspaceTabTextModel(root, {}, "scratch", false);
+  const auto untitled_tab = BuildWorkspaceTabTextModel(root, {}, "scratch");
   Expect(untitled_tab.display_title == "scratch",
          "tab text model should fall back to the provided title");
   Expect(untitled_tab.tooltip_label == "scratch",

@@ -327,6 +327,9 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
     if (element.active.has_value()) {
       entry["active"] = util::JsonValue(*element.active);
     }
+    if (element.dirty) {
+      entry["dirty"] = util::JsonValue(true);
+    }
     if (element.selected.has_value()) {
       entry["selected"] = util::JsonValue(*element.selected);
     }

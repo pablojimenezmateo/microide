@@ -308,6 +308,7 @@ struct DiffSurfacePaint {
 
 enum class PaintPass : std::uint8_t { Editor, WindowChrome, Sidebar, RightPane, BottomPanel, Count };
 enum class ChromePainter : std::uint8_t { Editor, WindowChrome, Sidebar, RightPane, BottomPanel, Always };
+enum class TabCloseSlot : std::uint8_t { Close, DirtyDot, Empty };
 static_assert(static_cast<int>(ChromePainter::Editor) == static_cast<int>(PaintPass::Editor) &&
                   static_cast<int>(ChromePainter::WindowChrome) == static_cast<int>(PaintPass::WindowChrome) &&
                   static_cast<int>(ChromePainter::Sidebar) == static_cast<int>(PaintPass::Sidebar) &&
@@ -622,6 +623,7 @@ struct PreparedFrameState {
     bool dimmed = false;
     bool activity_dot = false;
     bool bell_mark = false;
+    TabCloseSlot close_slot = TabCloseSlot::Close;
   };
   struct PanelButtonPaint {
     SDL_FRect rect{};
@@ -866,7 +868,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::StatusBarSegmentPai
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab, std::uint64_t palette) {
   const auto& [rect, close_rect, title, badge_text, badge_color, secondary_title, remote_state, show_badge, active,
-               hovered, close_hovered, dimmed, activity_dot, bell_mark] = tab;
+               hovered, close_hovered, dimmed, activity_dot, bell_mark, close_slot] = tab;
   return PaintFingerprint()
       .Add(rect)
       .Add(close_rect)
@@ -883,6 +885,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab,
       .Add(dimmed)
       .Add(activity_dot)
       .Add(bell_mark)
+      .Add(close_slot)
       .Add(palette)
       .value();
 }
@@ -996,15 +999,12 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelButtonPaint& b
   return PaintFingerprint().Add(rect).Add(hovered).Add(hidden).Add(palette).value();
 }
 
-inline std::uint64_t FingerprintOf(const PreparedFrameState::TabStripPaint& strip, std::uint64_t palette) {
+inline std::uint64_t FingerprintOfStripChrome(const PreparedFrameState::TabStripPaint& strip, std::uint64_t palette) {
   const auto& [shown, placeholder, tabs, text, overflow_left, overflow_right, dragging, drag_tabs, drag_tabs_strip,
                drag_source, drag_pointer_x, drag_grab_offset_x] = strip;
   (void)text;
   PaintFingerprint key;
   key.Add(shown).Add(placeholder).Add(tabs.size());
-  for (const PreparedFrameState::PanelTabPaint& tab : tabs) {
-    key.Add(FingerprintOf(tab, palette));
-  }
   key.Add(FingerprintOf(overflow_left, palette)).Add(FingerprintOf(overflow_right, palette)).Add(dragging);
   if (dragging) {
     key.Add(drag_tabs_strip).Add(drag_source).Add(drag_pointer_x).Add(drag_grab_offset_x);
@@ -1013,6 +1013,15 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::TabStripPaint& stri
       key.Add(ghost->badge_color).Add(ghost->show_badge).Add(ghost->remote_state.has_value());
       key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done));
     }
+  }
+  return key.value();
+}
+
+inline std::uint64_t FingerprintOf(const PreparedFrameState::TabStripPaint& strip, std::uint64_t palette) {
+  PaintFingerprint key;
+  key.Add(FingerprintOfStripChrome(strip, palette));
+  for (const PreparedFrameState::PanelTabPaint& tab : strip.tabs) {
+    key.Add(FingerprintOf(tab, palette));
   }
   return key.value();
 }
