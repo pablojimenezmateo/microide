@@ -1,5 +1,6 @@
 #include "workspace/lsp/LspService.h"
 
+#include "project/NotesLibrary.h"
 #include "workspace/lsp/LspWorkspaceEditOps.h"
 
 #include <algorithm>
@@ -426,7 +427,8 @@ std::size_t LspService::NotifyWatchedFileChanges(
 
 LspClient* LspService::LspClientForViewport(const editor::TextViewport& viewport,
                                             std::string* language_id) {
-  if (operations_.get_setting_value && !LspMasterEnabled(operations_.get_setting_value)) {
+  if (project::notes::IsInNotes(viewport.path()) ||
+      (operations_.get_setting_value && !LspMasterEnabled(operations_.get_setting_value))) {
     if (language_id != nullptr) {
       language_id->clear();
     }

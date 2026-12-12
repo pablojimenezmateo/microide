@@ -9,6 +9,7 @@
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
 #include "workspace/services/EditorTabService.h"
 #include "workspace/services/PromptSurfaceService.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/services/SidebarService.h"
 #include "workspace/shell/ShellGlueCache.h"
@@ -391,8 +392,11 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
           .open_commit_workflow = [this]() { return OpenCommitWorkflow(); },
           .host_view_rows =
               [this](SidebarMode mode) {
+                if (mode == SidebarMode::Notes) {
+                  return MakeNotesService().Rows();
+                }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
-                if (hosts == nullptr || mode == SidebarMode::Notes) {
+                if (hosts == nullptr) {
                   return std::vector<plugin::PluginHost::SidebarItem>{};
                 }
                 return mode == SidebarMode::Host        ? hosts->HostRows()
@@ -401,8 +405,11 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
               },
           .open_host_view_row =
               [this, run_row_command](SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
+                if (mode == SidebarMode::Notes) {
+                  return MakeNotesService().ActivateRow(item);
+                }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
-                if (hosts == nullptr || mode == SidebarMode::Notes) {
+                if (hosts == nullptr) {
                   return false;
                 }
                 if (mode == SidebarMode::HostChanges) {
@@ -421,6 +428,9 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
               },
           .toggle_host_view_row =
               [this](SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
+                if (mode == SidebarMode::Notes) {
+                  return MakeNotesService().ToggleRow(item);
+                }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
                 return mode == SidebarMode::Host && hosts != nullptr && hosts->ToggleHostGroup(item.id);
               },

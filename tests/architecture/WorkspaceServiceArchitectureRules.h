@@ -26,7 +26,9 @@ RuleResult CheckPaintedScrollbarsAreGrabbable(const std::filesystem::path& repo_
 RuleResult CheckWheelHandlersDoNotMoveFocus(const std::filesystem::path& repo_root);
 RuleResult CheckPointerHandlersReadQueuedModifiers(const std::filesystem::path& repo_root);
 RuleResult CheckDebugSubsystemThreadingBehindDapClient(const std::filesystem::path& repo_root);
+RuleResult CheckNotesFileOperationsGoThroughNotesService(const std::filesystem::path& repo_root);
 
 void RunDecoratedGridBatchesFillsRuleFixtures();
+void RunNotesFileOperationRuleFixtures();
 
 }

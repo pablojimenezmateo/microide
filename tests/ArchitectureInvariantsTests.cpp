@@ -64,7 +64,7 @@ void TestArchitectureFileSizes() {
   run_rule("CheckShellFileSize(WorkspaceShellMembers.inc)",
            [&](const std::filesystem::path& root) {
              return architecture::CheckShellFileSize(root, "src/workspace/shell/WorkspaceShellMembers.inc",
-                                                     1333);
+                                                     1328);
            });
 
   AssertRuleResultsPass(results);

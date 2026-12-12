@@ -30,3 +30,4 @@ header-hand-placed-button.patch	microide_tests	build/microide/microide_tests Arc
 failed-push-without-details.patch	microide_tests	build/microide/microide_tests WorkspaceShell/FailedPushIsSaidOnceWithDetails
 git-output-auto-revealed.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckOnlyUserActionsRevealOutput
 banner-painted-outside-the-strip.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckBannersPaintThroughTheBannerStrip
+notes-io-outside-the-service.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckNotesFileOperationsGoThroughNotesService

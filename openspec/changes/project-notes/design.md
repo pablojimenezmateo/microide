@@ -60,9 +60,13 @@ deterministic: the notes root and scope folders, the scope-of-path test, name
 validation, directory listing, attachment naming, link formatting, and the
 scan for `attachments/…` link destinations. `workspace/services/NotesService`
 owns the in-memory listing of the two shown scopes, dispatches every file
-operation through `ProjectBackgroundExecutor`, applies results on the shell
-thread through the guarded completion the off-thread buffer operations share,
-and produces the Notes place's rows.
+operation as a job on the editor's write queue (`FileWriteService`, the one the
+note's own saves use), applies results on the shell thread when that queue's
+completions drain, drops a result whose project is no longer current, and
+produces the Notes place's rows. The write queue is serial, so a rename or a
+delete runs after any write of the same note already queued; while one is in
+flight `MutationInFlight(path)` holds the note's autosave back, so no write
+lands at a name that has just been moved or trashed.
 
 *Alternative:* put listing and operations in `SidebarCoordinator`. Rejected:
 coordinators translate input, they do not own state, and quick note, paste and
@@ -168,13 +172,18 @@ itself.
 
 ### D8. Delete and rename
 
-Delete closes the note's tabs on the shell thread, then one executor job reads
-the scope's notes (the open ones from `TextViewport::SnapshotText()`, so
-unwritten text counts), collects the `attachments/…` destinations, and moves
-the note and the attachments only it links to through `MovePathToTrash`.
+Delete runs one job that reads the scope's notes (the open ones from
+`TextViewport::SnapshotText()`, so unwritten text counts), collects the
+`attachments/…` destinations, and moves the note and the attachments only it
+links to to the trash (`notes::TrashNote`, in the kernel library, so no
+workspace file trashes a path itself). Only when the trash succeeds are the
+note's tabs closed, without a prompt; when it fails the file and its tab both
+stay and one notification gives the reason.
 
-Rename writes any pending edits, renames with no-replace semantics off-thread,
-and re-points tabs with the existing `RenameTabsOnDocument`.
+Rename renames with no-replace semantics off-thread, behind any queued write
+of the note, then re-points open tabs through the existing external-rename
+reconciliation. Unwritten edits stay in the buffer and are written under the
+new name.
 
 ### D9. The filter
 

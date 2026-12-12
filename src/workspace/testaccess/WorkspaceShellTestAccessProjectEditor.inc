@@ -1118,11 +1118,11 @@
   static WorkspaceShell::OverlayMode ActiveOverlayMode(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.overlay.mode;
   }
-  static const WorkspaceShell::CompletionSessionState& CompletionSession(
+  static const CompletionSessionState& CompletionSession(
       const WorkspaceShell& shell) {
     return shell.context_.current_project_state.overlay.workflow.completion;
   }
-  static const WorkspaceShell::CodeActionSessionState& CodeActionSession(
+  static const CodeActionSessionState& CodeActionSession(
       const WorkspaceShell& shell) {
     return shell.context_.current_project_state.overlay.workflow.code_actions;
   }

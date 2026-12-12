@@ -11,12 +11,12 @@
 
 ## 2. Notes service: create, open, rename, delete
 
-- [ ] 2.1 Add `workspace/services/NotesService` with the in-memory listing of the shown scopes, loaded through `ProjectBackgroundExecutor` and applied by guarded completion; verify with a test that the shell thread performs no file call (fake executor) and that a completion for a switched-away project is dropped
-- [ ] 2.2 Implement create (exclusive create, folder made on first note) and open as an editor tab in the focused group; verify with `microide_tests` cases for a project note, a General note inside a project, and session restore of a note tab
-- [ ] 2.3 Implement rename (pending edits written first, no-replace rename, tabs re-pointed); verify with a test that renames straight after typing and checks the file's bytes and the tab title
-- [ ] 2.4 Implement delete to the trash with tabs closed without a prompt, and the failure path that keeps file and tab; verify with a test using a faked trash that succeeds and one that fails
-- [ ] 2.5 Gate the language server `didOpen` and the tab git mark on `ScopeOf`; verify with tests that opening a note sends no LSP message and makes no git call, and that Files, Quick Open and project search do not list a project note
-- [ ] 2.6 Add the architecture rule that notes file operations are reached only through `NotesService` (fixtures both ways, `RequireRuleTarget`); verify the negative fixture fails and `tools/check-invariants-bite.sh` records it
+- [x] 2.1 Add `workspace/services/NotesService` with the in-memory listing of the shown scopes, loaded through `ProjectBackgroundExecutor` and applied by guarded completion; verify with a test that the shell thread performs no file call (fake executor) and that a completion for a switched-away project is dropped
+- [x] 2.2 Implement create (exclusive create, folder made on first note) and open as an editor tab in the focused group; verify with `microide_tests` cases for a project note, a General note inside a project, and session restore of a note tab
+- [x] 2.3 Implement rename (pending edits written first, no-replace rename, tabs re-pointed); verify with a test that renames straight after typing and checks the file's bytes and the tab title
+- [x] 2.4 Implement delete to the trash with tabs closed without a prompt, and the failure path that keeps file and tab; verify with a test using a faked trash that succeeds and one that fails
+- [x] 2.5 Gate the language server `didOpen` and the tab git mark on `ScopeOf`; verify with tests that opening a note sends no LSP message and makes no git call, and that Files, Quick Open and project search do not list a project note
+- [x] 2.6 Add the architecture rule that notes file operations are reached only through `NotesService` (fixtures both ways, `RequireRuleTarget`); verify the negative fixture fails and `tools/check-invariants-bite.sh` records it
 
 ## 3. Notes save themselves
 

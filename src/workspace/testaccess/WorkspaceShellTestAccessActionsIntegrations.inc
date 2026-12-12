@@ -592,7 +592,7 @@
   static std::vector<std::string> GitSidebarSummaryLines(const WorkspaceShell& shell) {
     return shell.GitSidebarSummaryLines();
   }
-  static const std::vector<WorkspaceShell::ProblemsSidebarEntry>& ProblemsSidebarEntries(
+  static const std::vector<ProblemsSidebarEntry>& ProblemsSidebarEntries(
       const WorkspaceShell& shell) {
     return shell.context_.current_project_state.sidebar.problems.entries;
   }
@@ -785,6 +785,7 @@
     return pane->launcher != nullptr ? *pane->launcher : shell.context_.current_project_state.launcher();
   }
   static RemoteHostService& RemoteHosts(WorkspaceShell& shell) { return shell.MakeRemoteHostService(); }
+  static NotesService& Notes(WorkspaceShell& shell) { return shell.MakeNotesService(); }
   static void OpenTerminalViaService(WorkspaceShell& shell, std::string command = {}) {
     shell.MakeTerminalPanelService().OpenTerminal(std::move(command));
   }

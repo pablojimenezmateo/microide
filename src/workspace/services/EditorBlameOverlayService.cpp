@@ -1,5 +1,6 @@
 #include "workspace/services/EditorBlameOverlayService.h"
 
+#include "project/NotesLibrary.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -57,7 +58,7 @@ CaretLines CaretBlameLines(const editor::TextViewport& viewport) {
 bool BlameableBuffer(const std::filesystem::path& project_root,
                      const editor::TextViewport& viewport) {
   return !project_root.empty() && !viewport.is_placeholder() && !viewport.path().empty() &&
-         !viewport.dirty() &&
+         !viewport.dirty() && !project::notes::IsInNotes(viewport.path()) &&
          project::internal::AbsoluteToRelativePathRef(project_root, viewport.path()).has_value();
 }
 

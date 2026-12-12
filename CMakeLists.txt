@@ -805,6 +805,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp
   src/workspace/WorkspaceOutputChannels.cpp
   src/workspace/services/RemoteHostService.cpp
+  src/workspace/services/NotesService.cpp
   src/workspace/services/RemoteHostServiceActivity.cpp
   src/workspace/services/RemoteHostServiceTerminalEdit.cpp
   src/workspace/services/RemoteHostActivityRows.cpp
@@ -1331,6 +1332,7 @@ add_executable(microide_tests
   tests/EmptyStateRowTests.cpp
   tests/ProblemsGroupingTests.cpp
   tests/ToolbarLayoutTests.cpp
+  tests/NotesServiceTests.cpp
   tests/NotesScopeAllocationTests.cpp
   tests/SidebarRailTests.cpp
   tests/NotesSaveTests.cpp
@@ -1398,6 +1400,7 @@ add_executable(microide_tests
   tests/architecture/DesignSystemArchitectureRules.cpp
   tests/architecture/RemoteRuleFixtures.cpp
   tests/architecture/NotificationRuleFixtures.cpp
+  tests/architecture/NotesRuleFixtures.cpp
   tests/architecture/ArchitectureRuleHelpers.cpp
   tests/architecture/WorkspaceArchitectureRules.cpp
   tests/architecture/WorkspaceShellArchitectureRules.cpp
@@ -1551,6 +1554,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     tests/architecture/DesignSystemArchitectureRules.cpp
     tests/architecture/RemoteRuleFixtures.cpp
     tests/architecture/NotificationRuleFixtures.cpp
+    tests/architecture/NotesRuleFixtures.cpp
     tests/architecture/ArchitectureRuleHelpers.cpp
     tests/architecture/WorkspaceArchitectureRules.cpp
     tests/architecture/WorkspaceShellArchitectureRules.cpp
@@ -1961,6 +1965,8 @@ if(MICROIDE_FUZZ)
   # attachments/<name>, and must read back every link the formatter writes.
   add_executable(NotesAttachmentLinksFuzz
     src/platform/AppDirectories.cpp
+    src/platform/FsOps.cpp
+    src/platform/Trash.cpp
     src/project/NotesLibrary.cpp
     src/util/DurableFile.cpp
     tests/fuzz/NotesAttachmentLinksFuzz.cpp

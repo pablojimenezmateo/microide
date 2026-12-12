@@ -692,4 +692,42 @@ void RunDecoratedGridBatchesFillsRuleFixtures() {
          "the fill-batching rule must fail loudly when its file moves");
 }
 
+RuleResult CheckNotesFileOperationsGoThroughNotesService(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "notes file operations are reached only through NotesService";
+  result.hard_fail = true;
+  const std::filesystem::path service = repo_root / "src/workspace/services/NotesService.cpp";
+  const std::regex operation(R"(\b(?:CreateNoteExclusive|StoreAttachment|ListScope|TrashNote)\s*\()");
+  const std::string service_text = ReadRuleTarget(result, service);
+  if (!result.missing_targets.empty()) {
+    return result;
+  }
+  if (!CodeMaskedPatternAppears(service_text, operation)) {
+    result.violations.push_back(Violation{
+        .path = service,
+        .line = 1,
+        .message = "NotesService.cpp calls no notes file operation; this lint's anchor moved and it is now "
+                   "vacuous -- repoint it rather than leaving it green",
+    });
+  }
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
+    if (!entry.is_regular_file()) {
+      continue;
+    }
+    const std::string ext = entry.path().extension().string();
+    if (ext != ".h" && ext != ".cpp" && ext != ".inc") {
+      continue;
+    }
+    const std::filesystem::path normal = entry.path().lexically_normal();
+    if (normal == service.lexically_normal() || normal.parent_path().filename() == "testaccess") {
+      continue;
+    }
+    AppendCodeMaskRegexViolations(
+        result, entry.path(), ReadText(entry.path()), operation,
+        "a notes file operation outside NotesService: it runs on the shell thread or skips the service's "
+        "ordering with the note's own writes and its guarded completion; call NotesService instead");
+  }
+  return result;
+}
+
 }

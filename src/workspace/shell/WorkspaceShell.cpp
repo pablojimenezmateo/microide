@@ -78,7 +78,7 @@ WorkspaceShell::SidebarMode WorkspaceShell::ActiveSidebarMode() const {
                               plugin_runtime_.Host());
 }
 
-const WorkspaceShell::ActionSpec* WorkspaceShell::FindActionByCommand(std::string_view command_name) {
+const ActionSpec* WorkspaceShell::FindActionByCommand(std::string_view command_name) {
   return FindWorkspaceActionByCommand(command_name);
 }
 
@@ -116,7 +116,7 @@ const WorkspaceShell::MenuSpec* WorkspaceShell::FindMenuSpec(MenuId id) {
   return FindWorkspaceMenuSpec(id);
 }
 
-std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
+std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
   if (id == MenuId::SidebarMode) {
     const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
     const SidebarRailLayout rail = layout.has_value() ? SidebarRail(*layout) : SidebarRailLayout{};
@@ -575,7 +575,7 @@ const project::TreeEntry* WorkspaceShell::SelectedTreeEntry() const {
   return &entries[context_.current_project_state.directory_tree.selected_index()];
 }
 
-WorkspaceShell::TreeContextTargetKind WorkspaceShell::SelectedTreeTargetKind() const {
+TreeContextTargetKind WorkspaceShell::SelectedTreeTargetKind() const {
   const project::TreeEntry* entry = SelectedTreeEntry();
   if (entry == nullptr) {
     return TreeContextTargetKind::None;

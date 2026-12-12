@@ -9,6 +9,8 @@
 #include <system_error>
 #include <vector>
 
+#include "platform/Trash.h"
+
 namespace microide::project::notes {
 
 inline constexpr std::string_view kNoteExtension = ".md";
@@ -54,6 +56,8 @@ enum class AttachmentOrigin { Dropped, Pasted };
 bool IsImageAttachment(std::string_view stored_name);
 std::string FormatAttachmentLink(std::string_view stored_name, AttachmentOrigin origin);
 std::vector<std::string> CollectAttachmentLinks(std::string_view note_text);
+
+[[nodiscard]] platform::TrashOperationResult TrashNote(const std::filesystem::path& note_path);
 
 [[nodiscard]] bool CreateNoteExclusive(const std::filesystem::path& note_path, std::error_code* error = nullptr);
 

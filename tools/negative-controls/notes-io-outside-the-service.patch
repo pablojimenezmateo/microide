@@ -1,0 +1,16 @@
+diff --git a/src/workspace/shell/WorkspaceShellSidebar.cpp b/src/workspace/shell/WorkspaceShellSidebar.cpp
+index eb57cb73d..b07f7c6d8 100644
+--- a/src/workspace/shell/WorkspaceShellSidebar.cpp
++++ b/src/workspace/shell/WorkspaceShellSidebar.cpp
+@@ -313,7 +313,10 @@ NotesService& WorkspaceShell::MakeNotesService() {
+   glue_->notes_service = std::make_unique<NotesService>(
+       file_io_.writes,
+       NotesService::Operations{
+-          .project_root = [this]() { return context_.current_project_state.root; },
++          .project_root = [this]() {
++            (void)project::notes::ListScope(project::notes::NotesRoot());
++            return context_.current_project_state.root;
++          },
+           .project_label = [this]() { return context_.current_project_state.id.Label(); },
+           .open_note =
+               [this](const std::filesystem::path& note) {

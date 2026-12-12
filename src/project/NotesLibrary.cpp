@@ -536,6 +536,10 @@ std::vector<std::string> CollectAttachmentLinks(std::string_view note_text) {
   return names;
 }
 
+platform::TrashOperationResult TrashNote(const std::filesystem::path& note_path) {
+  return platform::MovePathToTrash(note_path);
+}
+
 bool CreateNoteExclusive(const std::filesystem::path& note_path, std::error_code* error) {
   std::error_code why;
   std::filesystem::create_directories(note_path.parent_path(), why);

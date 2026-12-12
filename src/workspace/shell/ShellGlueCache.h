@@ -21,6 +21,7 @@ class KeyInputCoordinator;
 class LifecycleCoordinator;
 class MenuCoordinator;
 class MergeMouseCoordinator;
+class NotesService;
 class PanelMouseCoordinator;
 class PersistenceCoordinator;
 class ProjectCatalogService;
@@ -52,6 +53,7 @@ struct ShellGlueCache {
   std::unique_ptr<PromptSurfaceService> prompt_surface_service;
   std::unique_ptr<TerminalPanelService> terminal_panel_service;
   std::unique_ptr<RemoteHostService> remote_host_service;
+  std::unique_ptr<NotesService> notes_service;
   std::unique_ptr<ProjectCatalogService> project_catalog_service;
   std::unique_ptr<DebugPaneService> debug_pane_service;
   std::unique_ptr<PersistenceCoordinator> persistence_coordinator;

@@ -1148,6 +1148,7 @@ void RunAllRuleFixtures() {
   RunPerfCounterProducerRuleFixtures();
   RunEditorGroupsSplitTreeRuleFixtures();
   RunOutputRevealRuleFixtures();
+  RunNotesFileOperationRuleFixtures();
   RunViewportFiletypeMemoRuleFixtures();
   RunPerfHarnessIsolationOrderRuleFixtures();
   RunPerfMeasureBodyRuleFixtures();

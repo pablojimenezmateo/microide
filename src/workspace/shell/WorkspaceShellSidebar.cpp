@@ -1,5 +1,7 @@
 #include "workspace/services/RemoteHostActivityRows.h"
 #include "workspace/services/RemoteHostService.h"
+#include "workspace/services/NotesService.h"
+#include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/render/SidebarDockPaint.h"
@@ -302,6 +304,52 @@ void WorkspaceShell::SetGitOutgoingBaseChoice(OutgoingBaseChoice choice) {
   MakePersistenceCoordinator().SaveSessionState();
   RequestGitSidebarRefresh(GitSidebarRefreshScope::Full);
   ConsumeGitSidebarRefresh();
+}
+
+NotesService& WorkspaceShell::MakeNotesService() {
+  if (glue_->notes_service != nullptr) {
+    return *glue_->notes_service;
+  }
+  glue_->notes_service = std::make_unique<NotesService>(
+      file_io_.writes,
+      NotesService::Operations{
+          .project_root = [this]() { return context_.current_project_state.root; },
+          .project_label = [this]() { return context_.current_project_state.id.Label(); },
+          .open_note =
+              [this](const std::filesystem::path& note) {
+                OpenFile(note);
+                context_.current_project_state.surface.focus = FocusTarget::Editor;
+              },
+          .place_caret_at_end =
+              [this](const std::filesystem::path& note) {
+                editor::TextViewport* viewport = ActiveEditorViewport();
+                if (viewport != nullptr && util::SameAsNormalizedPath(viewport->path(), note) &&
+                    viewport->line_count() > 0) {
+                  viewport->JumpCursorTo(viewport->line_count() - 1, std::numeric_limits<std::size_t>::max());
+                }
+              },
+          .follow_rename =
+              [this](const std::filesystem::path& from, const std::filesystem::path& to) {
+                EditorTabService& editor_tabs = MakeEditorTabService();
+                PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
+                MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalRename(from, to);
+              },
+          .close_deleted_note =
+              [this](const std::filesystem::path& note) {
+                EditorTabService& editor_tabs = MakeEditorTabService();
+                PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
+                MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(note);
+              },
+          .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
+          .listing_changed =
+              [this]() {
+                if (ActiveSidebarMode() == SidebarMode::Notes) {
+                  MakeSidebarService().RefreshHostView();
+                }
+                RequestPreparedFrame();
+              },
+      });
+  return *glue_->notes_service;
 }
 
 }

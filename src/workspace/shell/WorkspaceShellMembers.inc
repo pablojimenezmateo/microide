@@ -1,18 +1,12 @@
  public:
   using ActionId = workspace::ActionId;
   using ActionSource = workspace::ActionSource;
-  using ActionSpec = workspace::ActionSpec;
   using MenuId = workspace::MenuId;
-  using TreeContextTargetKind = workspace::TreeContextTargetKind;
-  using MenuItemSpec = workspace::MenuItemSpec;
   using MenuSpec = workspace::MenuSpec;
   using SidebarMode = workspace::SidebarMode;
   using GitSidebarEntry = workspace::GitSidebarEntry;
   using GitSidebarLine = workspace::GitSidebarLine;
-  using ProblemsSidebarEntry = workspace::ProblemsSidebarEntry;
   using OverlayMode = workspace::OverlayMode;
-  using CompletionSessionState = workspace::CompletionSessionState;
-  using CodeActionSessionState = workspace::CodeActionSessionState;
   using PanelContentKind = workspace::PanelContentKind;
 
   enum class WindowAction {
@@ -346,6 +340,7 @@
   DebugPaneMouseCoordinator& MakeDebugPaneMouseCoordinator();
   TerminalPanelService& MakeTerminalPanelService();
   RemoteHostService& MakeRemoteHostService();
+  NotesService& MakeNotesService();
   void ResetLifecycleStartupState();
   void RegisterLifecycleWakeEvents();
   void ConsumeHighlightPrefetchResults();

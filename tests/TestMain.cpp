@@ -51,6 +51,7 @@ void RegisterGlyphPrimitivesTests(std::vector<TestCase>& tests);
 void RegisterEmptyStateRowTests(std::vector<TestCase>& tests);
 void RegisterProblemsGroupingTests(std::vector<TestCase>& tests);
 void RegisterToolbarLayoutTests(std::vector<TestCase>& tests);
+void RegisterNotesServiceTests(std::vector<TestCase>& tests);
 void RegisterNotesScopeAllocationTests(std::vector<TestCase>& tests);
 void RegisterSidebarRailTests(std::vector<TestCase>& tests);
 void RegisterNotesSaveTests(std::vector<TestCase>& tests);
@@ -248,6 +249,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterEmptyStateRowTests(tests);
   RegisterProblemsGroupingTests(tests);
   RegisterToolbarLayoutTests(tests);
+  RegisterNotesServiceTests(tests);
   RegisterNotesScopeAllocationTests(tests);
   RegisterSidebarRailTests(tests);
   RegisterNotesSaveTests(tests);
