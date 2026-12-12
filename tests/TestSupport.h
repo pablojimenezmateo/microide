@@ -51,6 +51,17 @@ class TimingWindow {
   bool stall_known_ = false;
 };
 
+class CpuTimingWindow {
+ public:
+  CpuTimingWindow();
+  std::chrono::nanoseconds Elapsed() const;
+  bool Within(std::chrono::nanoseconds measured, std::chrono::milliseconds budget) const;
+  std::string Describe() const;
+
+ private:
+  std::chrono::nanoseconds start_{};
+};
+
 bool WaitUntil(const std::function<bool()>& predicate,
                std::chrono::milliseconds timeout = std::chrono::seconds(2),
                std::chrono::milliseconds poll_interval = std::chrono::milliseconds(5),

@@ -217,7 +217,7 @@ void TestWorkspaceSharedLiteralReplaceIsLinearInTheText() {
   }
   for (const bool case_sensitive : {true, false}) {
     std::string content = repeated;
-    const TimingWindow timing;
+    const CpuTimingWindow timing;
     const std::size_t replaced = ReplaceLiteralMatchesInText(content, "a", "xy", case_sensitive);
     const auto elapsed = timing.Elapsed();
     Expect(replaced == 400000 && content.size() == 1200000 && content.starts_with("xybxyb") &&
@@ -239,7 +239,7 @@ void TestWorkspaceSharedNextMatchScansALargeBufferInOnePass() {
   }
   for (const std::string_view needle : {std::string_view("zebra"), std::string_view("z\xC3\xA9" "bra")}) {
     for (const bool case_sensitive : {false, true}) {
-      const TimingWindow timing;
+      const CpuTimingWindow timing;
       std::size_t found = 0;
       for (int press = 0; press < 10; ++press) {
         found += microide::workspace::FindNextLiteralMatchAfterSeedWrapOnce(lines, 30000, 7, 10, needle, case_sensitive)
@@ -262,7 +262,7 @@ void TestWorkspaceSharedNextMatchHopsAlongALongLineWithoutRefoldingIt() {
     line += "Fox ";
   }
   const std::vector<std::string> lines = {line};
-  const TimingWindow timing;
+  const CpuTimingWindow timing;
   std::size_t seed = 0;
   std::size_t hops = 0;
   for (; hops < 5000; ++hops) {

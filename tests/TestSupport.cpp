@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <ctime>
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -135,6 +136,31 @@ std::string TimingWindow::Describe() const {
   const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Elapsed()).count();
   return "took " + std::to_string(ms) + " ms (" +
          std::to_string(static_cast<int>(StalledFraction() * 100.0)) + "% of it starved)";
+}
+
+namespace {
+
+std::chrono::nanoseconds ThreadCpuTime() {
+  timespec now{};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+  return std::chrono::seconds(now.tv_sec) + std::chrono::nanoseconds(now.tv_nsec);
+}
+
+}
+
+CpuTimingWindow::CpuTimingWindow() : start_(ThreadCpuTime()) {}
+
+std::chrono::nanoseconds CpuTimingWindow::Elapsed() const {
+  return ThreadCpuTime() - start_;
+}
+
+bool CpuTimingWindow::Within(std::chrono::nanoseconds measured, std::chrono::milliseconds budget) const {
+  return measured <= budget * kWaitTimeoutScale;
+}
+
+std::string CpuTimingWindow::Describe() const {
+  return "used " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(Elapsed()).count()) +
+         " ms of the thread's CPU";
 }
 
 bool WaitUntil(const std::function<bool()>& predicate,

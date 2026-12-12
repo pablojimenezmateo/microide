@@ -277,7 +277,7 @@ void TestTokenColumnsAlongALongLineConvertInOnePass() {
   }
   const TextViewport viewport = MakeViewport(line);
   const std::size_t units = ByteColumnToLspCharacter(line, line.size(), PositionEncoding::Utf16);
-  const TimingWindow timing;
+  const CpuTimingWindow timing;
   LspInboundColumns columns(&viewport, PositionEncoding::Utf16);
   std::size_t last = 0;
   std::size_t last_end_character = 0;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <fstream>
 #include <optional>
 #include <thread>
@@ -77,6 +78,21 @@ void TestWaitUntilSupportsValueReadPattern() {
   Expect(value.has_value() && *value == 42, "the awaited value should be readable after the wait");
 }
 
+void TestCpuTimingWindowCountsWorkNotWaiting() {
+  const CpuTimingWindow waiting;
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  Expect(waiting.Elapsed() < std::chrono::milliseconds(50),
+         "a thread asleep uses no CPU: " + waiting.Describe());
+  const CpuTimingWindow working;
+  volatile std::uint64_t spins = 0;
+  while (working.Elapsed() < std::chrono::milliseconds(100)) {
+    spins = spins + 1;
+  }
+  Expect(working.Elapsed() >= std::chrono::milliseconds(100), "busy work counts: " + working.Describe());
+  Expect(!working.Within(working.Elapsed(), std::chrono::milliseconds(10)) || IsSanitizerBuild(),
+         "a hundred ms of work is over a ten ms budget");
+}
+
 void TestTimingWindowSeesAStarvedStretch() {
   std::ifstream pressure("/proc/pressure/cpu");
   if (!pressure.good()) {
@@ -111,6 +127,7 @@ void RegisterTestSupportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TestSupport/WaitUntilRunsPumpEachIteration",
           TestWaitUntilRunsPumpEachIteration);
   AddTest(tests, "TestSupport/TimingWindowSeesAStarvedStretch", TestTimingWindowSeesAStarvedStretch);
+  AddTest(tests, "TestSupport/CpuTimingWindowCountsWorkNotWaiting", TestCpuTimingWindowCountsWorkNotWaiting);
   AddTest(tests, "TestSupport/WaitUntilSupportsValueReadPattern",
           TestWaitUntilSupportsValueReadPattern);
 }

@@ -519,7 +519,7 @@ while True:
                 "value": {"kind": "begin", "title": "Indexing", "message": "Indexed 42 files"},
             },
         })
-        time.sleep(0.1)
+    elif method == "textDocument/didOpen":
         write_message({
             "jsonrpc": "2.0",
             "method": "$/progress",
@@ -539,14 +539,16 @@ while True:
   Expect(started, "readiness snapshot fixture should start");
   Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Starting, 200),
          "readiness snapshot should report starting before initialize completes");
-  Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Indexing, 1000),
+  Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Indexing, 10000),
          "readiness snapshot should report indexing during work-done progress");
 
   const auto indexing_snapshot = client.GetReadinessSnapshot();
   Expect(indexing_snapshot.indexed_count == 42,
          "readiness snapshot should parse the indexed count from progress messages");
+  Expect(client.DidOpen("file:///tmp/a.py", "python", "x = 1\n"),
+         "the open that tells the fixture to end its progress is sent");
 
-  Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Ready, 1000),
+  Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Ready, 10000),
          "readiness snapshot should return to ready after progress ends");
   Expect(client.GetReadinessSnapshot().message.empty(),
          "a ready readiness snapshot should carry no extra message");
