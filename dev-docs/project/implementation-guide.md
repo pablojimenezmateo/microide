@@ -106,6 +106,33 @@ The current SDL shell already includes:
 - review marks on one header row ("Change N of M · K reviewed", previous/next glyphs, a Reviewed
   toggle) and per-hunk check and comment glyphs over the line-number gutter, never over code
 - the debug pane as stacked collapsible sections, with the step toolbar in its header while open
+- one picker for every quick-open mode (`PickerLayout`: a header row with the input and the count,
+  up to 12 rows, `clamp(560, 0.5w, 760)` wide, anchored to the window so the panels never move
+  it); the mode is the query's prefix (`>` commands, none files, `@` symbols in the file, `#`
+  workspace symbols, `:` line), Backspace on an empty prefixed query returns to files, an empty
+  query leads with recents, and only the visible rows build their match spans, in a reused buffer
+- Settings and Keyboard Shortcuts as editor tabs (`SettingsViewService`): one scope at a time
+  (User | Project), a neutral dot and reset glyph on a modified row, category counts and Modified
+  only; shortcuts filter by label, chord and when-context; About sits on the prompt surface with
+  Copy version info; an empty editor group shows the welcome page, text links only (START with
+  each command's chord, RECENT projects or files)
+- feedback said once and in one place: a toast never opens a panel (a service offers Details and
+  the user opens the output channel), an info toast without actions expires after 4 s, a short
+  result goes to the status bar's transient slot (2 s), an empty answer from completion, code
+  actions or references posts that message and opens nothing, and a condition about the editor
+  column is a banner across it (a changed file: Compare / Reload / Keep my edits; a lost host:
+  Reconnect / Copy ssh command), at most three actions, painted only through the banner strip
+- a status bar that shows only what is not the default: the host for a remote project, the branch
+  (with a dirty dot) only in a repository, problem counts as glyphs and absent at zero, indent,
+  encoding and line ending only when they differ, the LSP state only while the server is not
+  ready. When the row does not fit, one placement (`ForEachStatusBarSegmentRect`, shared by paint,
+  hit testing and the `ui` query) drops the file facts, then the transient facts, then the host's
+  text (its glyph stays), then a shown LSP state; branch, problems and Ln/Col always stay. In
+  compact mode the menu bar is a ⋯ button at its left and the title is centred without the dirty
+  marker
+- menus that show what applies: a row whose context does not hold is hidden, a disabled row is
+  dimmed and says why on hover, the palette lists every command and refuses one that cannot run
+  with its reason, and the Debug menu is only Enable Debugger while the debugger is off
 - an optional `SDL3_ttf` backend with a debug-text fallback
 
 Current implementation status and active priorities are tracked in `dev-docs/project/active-work.md`.

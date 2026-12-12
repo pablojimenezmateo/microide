@@ -143,6 +143,7 @@ Shell and coordinators
 - Overlays hide through `DismissOverlay` / `HideOverlay(state)`, never a bare `overlay.visible = false`. `CheckOverlayDismissalIsCentralized`
 - A coordinator calls the services it uses through a `Services` struct of references, not through one-line `Make*` hooks that only forward to a service; the count of such hooks ratchets DOWN (read the cap from the test). A hook stays only as a test seam a test actually fakes. `CheckFactoryHooksDoNotForwardToServices`
 - A hook that asks for a repaint is `request_frame`; no per-surface `request_*_redraw` names. `CheckRedrawHooksAreRequestFrame`
+- Only a user action opens an output channel: a service posts its toast with `DetailsAction(channel id)`, never a `show_output_panel` callback; the panel switches to output only in `ShowOutputChannel`. `CheckOnlyUserActionsRevealOutput`
 - Responsive shell surfaces (`LayoutModeService`, `StatusBarService`, `SettingsViewService`) stay host-owned and service-backed. Reviewer.
 
 Editor, tabs and panes
