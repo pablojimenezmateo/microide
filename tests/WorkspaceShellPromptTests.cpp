@@ -1219,6 +1219,29 @@ void TestWorkspaceShellBreadcrumbCacheInvalidatesOnTabSwitch() {
          "switching the active tab rebuilds the breadcrumb, not served stale");
 }
 
+void TestWorkspaceShellAToolTabsPathRowReadsItsTitle() {
+  using microide::workspace::ActionId;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "a" / "first.txt";
+  WriteFile(file, "one\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::OpenSettings, {}), "Settings opens as a tab");
+  Expect(WorkspaceShellTestAccess::BreadcrumbLabel(shell) == "Settings",
+         "the Settings tab's path row reads Settings, not the welcome page's: '" +
+             WorkspaceShellTestAccess::BreadcrumbLabel(shell) + "'");
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::OpenKeyboardShortcuts, {}),
+         "Keyboard Shortcuts opens as a tab");
+  Expect(WorkspaceShellTestAccess::BreadcrumbLabel(shell) == "Keyboard Shortcuts",
+         "moving from one tool tab to the other rebuilds the row: '" +
+             WorkspaceShellTestAccess::BreadcrumbLabel(shell) + "'");
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  Expect(WorkspaceShellTestAccess::BreadcrumbLabel(shell) == "a/first.txt", "and a file's row is its path again");
+}
+
 void TestWorkspaceShellRenamePromptMouseClickPositionsCaret() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1727,6 +1750,7 @@ void RegisterWorkspaceShellPromptTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellDeletePromptsForNonFocusedGroupDirtyTab);
   AddTest(tests, "WorkspaceShell/EditorBreadcrumbUsesRelativePathForLargeFixtures",
           TestWorkspaceShellEditorBreadcrumbUsesRelativePathForLargeFixtures);
+  AddTest(tests, "WorkspaceShell/AToolTabsPathRowReadsItsTitle", TestWorkspaceShellAToolTabsPathRowReadsItsTitle);
   AddTest(tests, "WorkspaceShell/BreadcrumbCacheInvalidatesOnTabSwitch",
           TestWorkspaceShellBreadcrumbCacheInvalidatesOnTabSwitch);
   AddTest(tests, "WorkspaceShell/DeletePromptDiscardsDirtyTabs",

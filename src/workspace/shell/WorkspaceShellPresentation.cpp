@@ -4,6 +4,7 @@
 #include "workspace/UiMetrics.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/state/ToolTab.h"
 
 #include <algorithm>
 #include <cmath>
@@ -63,6 +64,9 @@ const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const 
     path = &active->merge->output_path;
     left = active->merge->incoming_label;
     right = active->merge->current_label;
+  } else if (active != nullptr && IsToolTab(active->kind)) {
+    mode = 3;
+    left = active->title;
   } else {
     const editor::TextViewport* viewport = GroupActiveViewport(group);
     mode = 0;
@@ -85,6 +89,10 @@ const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const 
       break;
     case 2:
       cache.text = BuildMergeBreadcrumb(root, *path, left, right);
+      break;
+    case 3:
+      cache.text = BreadcrumbText{};
+      cache.text.label = left;
       break;
     default: {
       std::string label = context_.current_project_state.launcher().DisplayPathOf(*path);
