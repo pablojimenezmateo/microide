@@ -13,6 +13,7 @@ inline constexpr float kPopupEdgeMargin = ui::kGapS;
 inline constexpr std::size_t kPopupMaxListRows = 9;
 inline constexpr float kPopupListRowStep = ui::kControlHeight;
 inline constexpr float kPopupListMinWidth = 260.0f;
+inline constexpr float kPopupFooterHeight = ui::kControlHeight;
 
 enum class PopupSide { Below, Above };
 
@@ -24,7 +25,7 @@ struct PopupPlacement {
 float PopupMaxWidth(float column_width, const SDL_FRect& bounds);
 PopupPlacement PlacePopup(const SDL_FRect& anchor, float width, float height, const SDL_FRect& bounds,
                           PopupSide preferred = PopupSide::Below);
-SDL_FRect CaretListPopupRect(const SDL_FRect& caret, std::size_t row_count, float list_top, float column_width,
-                             const SDL_FRect& bounds);
+SDL_FRect CaretListPopupRect(const SDL_FRect& caret, std::size_t row_count, float list_top, float footer_height,
+                             float column_width, const SDL_FRect& bounds);
 
 }

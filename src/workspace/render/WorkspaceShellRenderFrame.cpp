@@ -2945,6 +2945,7 @@ void WorkspaceShell::PrepareOverlayUnits(const WorkspaceLayout& layout, bool ove
           row_key.Add(span.start).Add(span.length).Add(span.x);
         }
         unit(row_rect, row_key
+                           .Add(item.kind)
                            .Add(item.primary)
                            .Add(item.detail)
                            .Add(item.detail_offset)

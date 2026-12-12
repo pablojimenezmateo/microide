@@ -65,6 +65,39 @@ editor::SelectionRange ApplyCompletionAdditionalEdits(
   return insertion;
 }
 
+CompletionKind CompletionKindFromLsp(int kind) {
+  enum LspKind : int {
+    kMethod = 2, kFunction = 3, kConstructor = 4, kField = 5, kVariable = 6, kClass = 7, kInterface = 8,
+    kProperty = 10, kEnum = 13, kKeyword = 14, kSnippet = 15, kEnumMember = 20, kConstant = 21, kStruct = 22,
+    kTypeParameter = 25,
+  };
+  switch (kind) {
+    case kMethod:
+    case kConstructor:
+      return CompletionKind::Method;
+    case kFunction:
+      return CompletionKind::Function;
+    case kField:
+    case kVariable:
+    case kProperty:
+    case kEnumMember:
+    case kConstant:
+      return CompletionKind::Variable;
+    case kClass:
+    case kInterface:
+    case kEnum:
+    case kStruct:
+    case kTypeParameter:
+      return CompletionKind::Type;
+    case kKeyword:
+      return CompletionKind::Keyword;
+    case kSnippet:
+      return CompletionKind::Snippet;
+    default:
+      return CompletionKind::Other;
+  }
+}
+
 bool CompletionListUp(const OverlayState& overlay) {
   return overlay.visible && overlay.mode == OverlayMode::Completion;
 }
@@ -79,6 +112,7 @@ CompletionSessionState& CompletionAssist::ResetSession(const editor::TextViewpor
   session.selected_index = 0;
   session.replacement_range = assist::CompletionReplacementRange(viewport);
   session.request_column = viewport.cursor_column();
+  session.query.clear();
   session.is_incomplete = false;
   session.automatic = automatic;
   session.source = source;
@@ -232,6 +266,7 @@ bool CompletionAssist::RefilterCompletion(CompletionSessionState& session,
           ? std::optional<std::uint32_t>(session.visible[session.selected_index])
           : std::nullopt;
   const std::string_view word = line.substr(anchor.column, caret - anchor.column);
+  session.query.assign(word);
   editor::RankCompletionCandidates(
       session.items.size(), word,
       [&](std::size_t i) { return session.items[i].FilterText(); }, rank_scratch_,
@@ -279,6 +314,7 @@ std::vector<CompletionSessionItem> CompletionAssist::TransformPluginCompletions(
         .documentation = std::move(item.documentation),
         .insert_text = std::move(item.insert_text),
         .is_snippet = snippets_on && item.is_snippet,
+        .kind = item.is_snippet ? CompletionKind::Snippet : CompletionKind::Other,
     });
   }
   return result;
@@ -322,6 +358,7 @@ std::vector<CompletionSessionItem> CompletionAssist::TransformLspCompletions(
         .is_snippet = snippets_on && item.insert_text_format == 2,
         .replacement_range = item_range,
         .additional_edits = std::move(additional_edits),
+        .kind = CompletionKindFromLsp(item.kind),
     });
   }
   return result;
@@ -465,6 +502,7 @@ bool CompletionAssist::ShowInsertSnippetOverlay(std::string* error_message) {
         .documentation = {},
         .insert_text = sn.body,
         .is_snippet = true,
+        .kind = CompletionKind::Snippet,
     });
   }
   if (!RefilterCompletion(session, *viewport) || session.visible.empty()) {

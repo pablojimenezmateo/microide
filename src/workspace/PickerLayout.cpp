@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "workspace/PopupFrame.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
@@ -50,13 +51,23 @@ ScrollableListLayout LayoutPickerList(const SDL_FRect& card, std::size_t row_cou
                                      kPickerRowStep, kPickerRowHeight, kPickerListBottom, ui::kGapL - ui::kGapS);
 }
 
+float OverlayListFooterHeight(OverlayMode mode) {
+  return mode == OverlayMode::Completion ? kPopupFooterHeight : 0.0f;
+}
+
+SDL_FRect OverlayListFooterRect(OverlayMode mode, const SDL_FRect& overlay) {
+  const float height = OverlayListFooterHeight(mode);
+  return SDL_FRect{overlay.x, overlay.y + overlay.h - height, overlay.w, height};
+}
+
 ScrollableListLayout LayoutOverlayList(OverlayMode mode, const SDL_FRect& overlay, std::size_t row_count,
                                        int scroll_row) {
   if (OverlayIsQuickOpen(mode)) {
     return LayoutPickerList(overlay, row_count, scroll_row);
   }
   return ComputeScrollableListLayout(overlay, overlay.y + OverlayListStartOffset(mode), row_count, scroll_row,
-                                     18.0f, 22.0f, 18.0f, 16.0f, 8.0f);
+                                     18.0f, 22.0f, 18.0f, 16.0f + OverlayListFooterHeight(mode),
+                                     8.0f + OverlayListFooterHeight(mode));
 }
 
 }

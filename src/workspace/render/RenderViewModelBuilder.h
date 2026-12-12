@@ -117,6 +117,7 @@ struct OverlayMatchSpan {
 };
 
 struct OverlayListRowViewModel {
+  std::string_view kind;
   std::string_view primary;
   std::span<const OverlayMatchSpan> matches;
   std::string_view detail;
@@ -170,6 +171,9 @@ struct OverlaySurfaceViewModel {
   std::string_view error_line;
   bool error_at_title_row = false;
   std::string_view empty_label;
+  float kind_width = 0.0f;
+  SDL_FRect footer_rect{};
+  std::string_view footer;
 
   std::vector<OverlayListRowViewModel> rows;
   std::vector<OverlayMatchSpan> match_spans;

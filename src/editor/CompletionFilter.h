@@ -4,6 +4,7 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -13,6 +14,8 @@ namespace microide::editor {
 inline constexpr int kNoCompletionMatch = INT_MIN;
 
 int CompletionMatchScore(std::string_view candidate, std::string_view query);
+void ForEachCompletionMatch(std::string_view candidate, std::string_view query,
+                            const std::function<void(std::size_t)>& on_match);
 
 template <typename FilterTextOf>
 void RankCompletionCandidates(std::size_t count, std::string_view query,

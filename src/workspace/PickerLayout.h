@@ -33,6 +33,8 @@ SDL_FRect PickerAnchorRect(const WorkspaceLayout& layout);
 SDL_FRect PickerCardRect(const SDL_FRect& anchor, std::size_t row_count);
 PickerLayout LayoutPicker(const SDL_FRect& card, float count_width);
 ScrollableListLayout LayoutPickerList(const SDL_FRect& card, std::size_t row_count, int scroll_row);
+float OverlayListFooterHeight(OverlayMode mode);
+SDL_FRect OverlayListFooterRect(OverlayMode mode, const SDL_FRect& overlay);
 ScrollableListLayout LayoutOverlayList(OverlayMode mode, const SDL_FRect& overlay, std::size_t row_count,
                                        int scroll_row);
 

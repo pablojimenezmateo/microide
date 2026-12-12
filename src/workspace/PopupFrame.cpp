@@ -35,10 +35,10 @@ PopupPlacement PlacePopup(const SDL_FRect& anchor, float width, float height, co
   };
 }
 
-SDL_FRect CaretListPopupRect(const SDL_FRect& caret, std::size_t row_count, float list_top, float column_width,
-                             const SDL_FRect& bounds) {
+SDL_FRect CaretListPopupRect(const SDL_FRect& caret, std::size_t row_count, float list_top, float footer_height,
+                             float column_width, const SDL_FRect& bounds) {
   const float rows = static_cast<float>(std::clamp<std::size_t>(row_count, 1, kPopupMaxListRows));
-  const float height = list_top + ui::kGapL + rows * kPopupListRowStep + ui::kGapM;
+  const float height = list_top + ui::kGapL + rows * kPopupListRowStep + ui::kGapM + footer_height;
   const float width = std::min(PopupMaxWidth(column_width, bounds), std::max(kPopupListMinWidth, bounds.w * 0.42f));
   return PlacePopup(caret, width, height, bounds).rect;
 }

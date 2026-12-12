@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <iterator>
 
+#include "editor/CompletionFilter.h"
 #include "project/FuzzyMatch.h"
 #include "util/StringUtil.h"
 
@@ -75,6 +76,9 @@ void AppendPickerMatchSpans(std::string_view label, std::string_view folded_quer
       return;
     case PickerMatchRule::Substring:
       AppendSubstring(label, folded_query, out);
+      return;
+    case PickerMatchRule::Completion:
+      editor::ForEachCompletionMatch(label, folded_query, [&](std::size_t i) { AppendIndex(i, out, first); });
       return;
     case PickerMatchRule::EveryWord:
       for (std::size_t at = 0; at < folded_query.size();) {

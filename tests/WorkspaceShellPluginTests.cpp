@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "perf/AllocationCounter.h"
+#include "workspace/render/RowKeyVerification.h"
 
 #include "editor/FoldingModel.h"
 #include "editor/PluginDecorationStore.h"
@@ -2863,6 +2864,124 @@ void TestWorkspaceShellFindReferencesShowsTheResults() {
         }
         Expect(tab, "and its References tab should be the active one");
       });
+}
+
+float CompletionPopupXWithCaretAt(std::size_t caret_column, const std::vector<std::string>& typed) {
+  float popup_x = -1.0f;
+  WithMarkdownCompletionServer(
+      "x = al\n", 0, caret_column,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback cb) {
+        std::vector<workspace::LspClient::CompletionItem> items;
+        for (const char* label : {"alpha_one", "alpha_two", "alpine"}) {
+          items.push_back(PlainCompletionItem(label));
+        }
+        cb(workspace::LspClient::CompletionList{std::move(items), false});
+      },
+      [&](WorkspaceShell& shell, editor::TextViewport&) {
+        WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "completion"), "completion should run");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        const float opened_x = WorkspaceShellTestAccess::ActiveOverlayRect(shell).x;
+        for (const std::string& text : typed) {
+          (void)DispatchEvents(shell, {TextInputEvent(text.c_str())});
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+          Expect(WorkspaceShellTestAccess::OverlayVisible(shell), "the list stays open while the word grows");
+          Expect(WorkspaceShellTestAccess::ActiveOverlayRect(shell).x == opened_x,
+                 "typing within the word leaves the popup where it opened");
+        }
+        popup_x = opened_x;
+      });
+  return popup_x;
+}
+
+void TestWorkspaceShellAnOpenCompletionListAddsNoFrameAllocation() {
+  WithMarkdownCompletionServer(
+      "x = al\n", 0, 6,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback cb) {
+        std::vector<workspace::LspClient::CompletionItem> items;
+        for (int i = 0; i < 40; ++i) {
+          workspace::LspClient::CompletionItem item = PlainCompletionItem("alpha_" + std::to_string(i));
+          item.label += "(int value, const char *name)";
+          item.kind = 3;
+          item.detail = "int";
+          item.documentation = "Returns the value. Then more prose.";
+          items.push_back(std::move(item));
+        }
+        cb(workspace::LspClient::CompletionList{std::move(items), false});
+      },
+      [&](WorkspaceShell& shell, editor::TextViewport&) {
+        constexpr int kWidth = 1280;
+        constexpr int kHeight = 720;
+        EnsureDummySdlVideoInitialized();
+        WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+        SoftwareCanvas canvas(kWidth, kHeight);
+        const auto settled_frame_allocations = [&] {
+          const bool verifying = workspace::RowKeyVerificationEnabled();
+          workspace::SetRowKeyVerification(false);
+          for (int i = 0; i < 3; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+            shell.Render(canvas.renderer(), kWidth, kHeight);
+          }
+          const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
+          for (int i = 0; i < 3; ++i) {
+            shell.Render(canvas.renderer(), kWidth, kHeight);
+          }
+          const std::uint64_t made = perf::Allocations::DeltaSince(before).allocations;
+          workspace::SetRowKeyVerification(verifying);
+          return made;
+        };
+        shell.Render(canvas.renderer(), kWidth, kHeight);
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "completion"), "completion should run");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        (void)DispatchEvents(shell, {TextInputEvent("p")});
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        const workspace::OverlaySurfaceViewModel& vm = WorkspaceShellTestAccess::RebuildOverlayViewModel(shell);
+        Expect(vm.rows.size() >= 5 && !vm.rows.front().matches.empty() && !vm.footer.empty(),
+               "the list shows marked rows and a footer");
+        const perf::AllocationSnapshot rebuilding = perf::Allocations::Snapshot();
+        for (int i = 0; i < 3; ++i) {
+          (void)WorkspaceShellTestAccess::RebuildOverlayViewModel(shell);
+        }
+        const perf::AllocationDelta rebuilt = perf::Allocations::DeltaSince(rebuilding);
+        const std::uint64_t with_list = settled_frame_allocations();
+        (void)shell.ConsumePendingRenderInvalidation();
+        (void)shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
+        const workspace::RenderInvalidation again = shell.ConsumePendingRenderInvalidation();
+        std::string damaged;
+        for (const SDL_FRect& r : again.rects) {
+          damaged += " " + std::to_string(static_cast<int>(r.x)) + "," + std::to_string(static_cast<int>(r.y)) + " " +
+                     std::to_string(static_cast<int>(r.w)) + "x" + std::to_string(static_cast<int>(r.h));
+        }
+        Expect(!again.full && again.rects.empty(),
+               "a settled frame with the list open derives no damage:" + damaged + (again.full ? " (full)" : ""));
+        (void)DispatchEvents(shell, {KeyDownEvent(SDLK_ESCAPE)});
+        Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), "Escape closes the list");
+        const std::uint64_t without_list = settled_frame_allocations();
+#if MICROIDE_PERF_HARNESS_BUILD
+        Expect(rebuilt.allocations == 0, "rebuilding the open list's rows, marks and footer allocates nothing; made " +
+                                             std::to_string(rebuilt.allocations));
+        Expect(with_list == without_list, "an open completion list adds no allocation to a settled frame: " +
+                                              std::to_string(with_list) + " with it, " +
+                                              std::to_string(without_list) + " without");
+#else
+        (void)rebuilt;
+        (void)with_list;
+        (void)without_list;
+#endif
+      });
+}
+
+void TestWorkspaceShellCompletionAnchorsAtTheWordStart() {
+  const float at_word_start = CompletionPopupXWithCaretAt(4, {});
+  const float after_two_letters = CompletionPopupXWithCaretAt(6, {"p", "h"});
+  Expect(at_word_start > 0.0f && after_two_letters == at_word_start,
+         "the popup opens at the start of the word being completed, not at the caret: " +
+             std::to_string(at_word_start) + " vs " + std::to_string(after_two_letters));
 }
 
 void TestWorkspaceShellCompletionClickAcceptsTheClickedRow() {
@@ -7632,6 +7751,9 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellFindReferencesShowsTheResults);
   AddTest(tests, "WorkspaceShell/CompletionDownEnterAcceptsTheSecondRow",
           TestWorkspaceShellCompletionDownEnterAcceptsTheSecondRow);
+  AddTest(tests, "WorkspaceShell/AnOpenCompletionListAddsNoFrameAllocation",
+          TestWorkspaceShellAnOpenCompletionListAddsNoFrameAllocation);
+  AddTest(tests, "WorkspaceShell/CompletionAnchorsAtTheWordStart", TestWorkspaceShellCompletionAnchorsAtTheWordStart);
   AddTest(tests, "WorkspaceShell/CompletionClickAcceptsTheClickedRow",
           TestWorkspaceShellCompletionClickAcceptsTheClickedRow);
   AddTest(tests, "WorkspaceShell/ClickOutsideCompletionLandsInTheEditor",

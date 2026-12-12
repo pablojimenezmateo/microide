@@ -65,7 +65,7 @@ void TestNoRoomEitherSideTakesTheRoomierOneAndStaysInside() {
 void TestAPopupIsAtMostSixtyColumnsWide() {
   Expect(PopupMaxWidth(8.0f, kBounds) == 480.0f, "sixty 8 px columns are 480 px");
   Expect(PopupMaxWidth(20.0f, kBounds) == kBounds.w - 2.0f * kPopupEdgeMargin, "and never wider than the bounds");
-  const SDL_FRect list = CaretListPopupRect(SDL_FRect{200.0f, 100.0f, 2.0f, 18.0f}, 3, 8.0f, 8.0f,
+  const SDL_FRect list = CaretListPopupRect(SDL_FRect{200.0f, 100.0f, 2.0f, 18.0f}, 3, 8.0f, 0.0f, 8.0f,
                                             SDL_FRect{0.0f, 0.0f, 3000.0f, 900.0f});
   Expect(list.w <= 480.0f, "a caret list on a wide editor is capped at sixty columns");
 }

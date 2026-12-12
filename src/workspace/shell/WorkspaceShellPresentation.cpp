@@ -166,7 +166,8 @@ SDL_FRect WorkspaceShell::ComputeOverlayRect(const SDL_FRect& editor_area) const
   const OverlayState& overlay = context_.current_project_state.overlay;
   if (OverlayIsCaretPopup(overlay.mode)) {
     return CaretListPopupRect(overlay.caret_anchor.value_or(SDL_FRect{editor_area.x, editor_area.y, 0.0f, 0.0f}),
-                              OverlayItemCount(), OverlayListStartOffset(), editor_text_renderer_.CharWidth(),
+                              OverlayItemCount(), OverlayListStartOffset(), OverlayListFooterHeight(overlay.mode),
+                              editor_text_renderer_.CharWidth(),
                               editor_area);
   }
   if (overlay.mode == OverlayMode::BufferSearch || overlay.mode == OverlayMode::BufferReplace) {

@@ -22,6 +22,17 @@
 namespace microide::workspace {
 
 namespace {
+
+SDL_FRect AtWordStart(SDL_FRect caret, const editor::TextViewport& viewport, editor::TextPosition word_start,
+                      float char_width) {
+  if (word_start.line != viewport.cursor_line() || word_start.column > viewport.cursor_column()) {
+    return caret;
+  }
+  const std::size_t word_columns =
+      viewport.cursor_visual_column() - viewport.VisualColumnAt(word_start.line, word_start.column);
+  caret.x -= static_cast<float>(word_columns) * char_width;
+  return caret;
+}
 constexpr std::size_t kFileFinderRecentLimit = 8;
 }
 
@@ -44,7 +55,14 @@ void WorkspaceShell::ShowOverlay(OverlayMode mode) {
       ++editor_hover_target_generation_;
     }
     if (const auto layout = CurrentWorkspaceLayout(); layout.has_value()) {
-      context_.current_project_state.overlay.caret_anchor = ActiveEditorCaretRect(*layout);
+      std::optional<SDL_FRect> anchor = ActiveEditorCaretRect(*layout);
+      const editor::TextViewport* viewport = ActiveEditableViewport();
+      if (anchor.has_value() && viewport != nullptr && mode == OverlayMode::Completion) {
+        anchor = AtWordStart(*anchor, *viewport,
+                             context_.current_project_state.overlay.workflow.completion.replacement_range.start,
+                             editor_text_renderer_.CharWidth());
+      }
+      context_.current_project_state.overlay.caret_anchor = anchor;
     } else {
       context_.current_project_state.overlay.caret_anchor.reset();
     }

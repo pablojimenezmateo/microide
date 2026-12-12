@@ -323,6 +323,8 @@ struct CompletionAdditionalEdit {
   std::string new_text;
 };
 
+enum class CompletionKind : std::uint8_t { Other, Method, Function, Variable, Type, Keyword, Snippet };
+
 struct CompletionSessionItem {
   std::string label;
   std::string filter_text;
@@ -332,6 +334,7 @@ struct CompletionSessionItem {
   bool is_snippet = false;
   std::optional<editor::SelectionRange> replacement_range;
   std::vector<CompletionAdditionalEdit> additional_edits;
+  CompletionKind kind = CompletionKind::Other;
 
   std::string_view FilterText() const { return filter_text.empty() ? label : filter_text; }
 };
@@ -342,6 +345,7 @@ struct CompletionSessionState {
   std::size_t selected_index = 0;
   editor::SelectionRange replacement_range{};
   std::size_t request_column = 0;
+  std::string query;
   bool is_incomplete = false;
   bool automatic = false;
   std::string source;

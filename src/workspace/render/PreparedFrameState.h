@@ -923,7 +923,8 @@ inline std::uint64_t FingerprintOfOverlayCard(const OverlaySurfaceViewModel& vm)
   const auto& [visible, mode, scroll_row, current_surface, buffer_search_query_text, caret_anchored, overlay_rect,
                list_layout, total_rows, selected_row, title, has_query_field, query_surface, query_field,
                query_display_text, query_placeholder, query_placeholder_offset, count_rect, count_text, error_line,
-               error_at_title_row, empty_label, rows, match_spans, find_widget, label_storage] = vm;
+               error_at_title_row, empty_label, kind_width, footer_rect, footer, rows, match_spans, find_widget,
+               label_storage] = vm;
   (void)rows;
   (void)match_spans;
   (void)label_storage;
@@ -934,6 +935,7 @@ inline std::uint64_t FingerprintOfOverlayCard(const OverlaySurfaceViewModel& vm)
   key.Add(title).Add(has_query_field).Add(query_surface).Add(query_field).Add(query_display_text);
   key.Add(query_placeholder).Add(query_placeholder_offset).Add(count_rect).Add(count_text);
   key.Add(error_line).Add(error_at_title_row).Add(empty_label);
+  key.Add(kind_width).Add(footer_rect).Add(footer);
   AddFindWidget(key, find_widget);
   return key.value();
 }

@@ -270,15 +270,34 @@ void TestBuildOverlaySurfaceComposesCompletion() {
 
   auto& completion = context.current_project_state.overlay.workflow.completion;
   completion.items.push_back(microide::workspace::CompletionSessionItem{
-      .label = "push_back",
-      .detail = "void(T&&)",
+      .label = " push_back(const T &value)",
+      .detail = "void",
+      .documentation = "Adds an element to the end. Reallocates when full.\nSee also emplace_back.",
+      .kind = microide::workspace::CompletionKind::Method,
   });
-  completion.visible = {0};
+  completion.items.push_back(microide::workspace::CompletionSessionItem{.label = "pbuf"});
+  completion.visible = {0, 1};
+  completion.query = "pb";
   context.current_project_state.overlay.mode = microide::workspace::OverlayMode::Completion;
   builder.BuildOverlaySurfaceInto(vm, layout, layout.editor_area, text_renderer);
   Expect(vm.caret_anchored, "completion popup renders caret-anchored");
-  Expect(vm.rows.size() == 1 && vm.rows[0].primary == "push_back  void(T&&)",
-         "completion label+detail should be joined in the builder");
+  Expect(vm.rows.size() == 2, "two items show two rows");
+  if (vm.rows.size() != 2) {
+    return;
+  }
+  Expect(vm.rows[0].kind == "m" && vm.rows[1].kind == "\u00b7",
+         "a method reads m, an item with no kind a middle dot");
+  Expect(vm.rows[0].primary == "push_back", "the label drops its parameter list");
+  Expect(vm.rows[0].secondary == "void", "the detail is the right-aligned column");
+  Expect(vm.rows[0].matches.size() == 2 && vm.rows[0].matches[0].start == 0 &&
+             vm.rows[0].matches[0].length == 1 && vm.rows[0].matches[1].start == 5 &&
+             vm.rows[0].matches[1].length == 1,
+         "the marks are the characters the completion matcher scored: p and the b of back");
+  Expect(vm.footer == "push_back(const T &value) \u00b7 Adds an element to the end.",
+         "the footer is the selected item's signature and its first doc sentence, got " + std::string(vm.footer));
+  Expect(vm.kind_width > 0.0f && vm.footer_rect.h > 0.0f, "with a kind column and a footer row");
+  Expect(vm.footer_rect.y >= vm.list_layout.list_rect.y + vm.list_layout.list_rect.h,
+         "and the footer sits below the list");
   Expect(vm.error_line.empty(), "a completion popup carries no error line: an empty answer opens nothing");
 }
 

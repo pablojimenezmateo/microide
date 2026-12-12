@@ -177,6 +177,20 @@ void RegisterAssistServiceTests(std::vector<TestCase>& tests) {
                             "the score is the best alignment, not the first one found");
                    }});
 
+  tests.push_back({"CompletionFilter/MarksTheCharactersOfTheBestAlignment", [] {
+                     const auto marks = [](std::string_view candidate, std::string_view query) {
+                       std::vector<std::size_t> at;
+                       editor::ForEachCompletionMatch(candidate, query, [&](std::size_t i) { at.push_back(i); });
+                       return at;
+                     };
+                     Expect(marks("getString", "gs") == std::vector<std::size_t>{0, 3},
+                            "the g and the hump's S are the matched characters");
+                     Expect(marks("Vec_vector", "vector") == std::vector<std::size_t>{4, 5, 6, 7, 8, 9},
+                            "the marks follow the best-scoring start, the exact-case word");
+                     Expect(marks("index", "dx").empty(), "a candidate that does not match marks nothing");
+                     Expect(marks("anything", "").empty(), "the empty query marks nothing");
+                   }});
+
   tests.push_back({"CompletionFilter/RanksPrefixAndContiguityFirstAndIsStable", [] {
                      const std::vector<std::string> labels = {
                          "getSomethingElseString", "beta", "getString", "GetString", "gs_x",

@@ -683,6 +683,7 @@ OverlayLabelRef AddTruncatedLabel(const render::TextRenderer& tr, std::string& b
 }
 
 struct OverlayRowRef {
+  std::string_view kind;
   OverlayLabelRef primary;
   OverlayLabelRef detail;
   OverlayLabelRef secondary;
@@ -693,6 +694,7 @@ struct OverlayRowRef {
 };
 
 struct PickerRowText {
+  std::string_view kind;
   std::string_view primary;
   std::string_view detail;
   std::string_view secondary;
@@ -702,6 +704,41 @@ struct PickerRowMatch {
   PickerMatchRule rule = PickerMatchRule::None;
   std::string_view folded_query;
 };
+
+constexpr std::string_view kCompletionKindWidest = "m";
+
+std::string_view CompletionKindLetter(CompletionKind kind) {
+  switch (kind) {
+    case CompletionKind::Method:
+      return "m";
+    case CompletionKind::Function:
+      return "f";
+    case CompletionKind::Variable:
+      return "v";
+    case CompletionKind::Type:
+      return "t";
+    case CompletionKind::Keyword:
+      return "k";
+    case CompletionKind::Snippet:
+      return "s";
+    case CompletionKind::Other:
+      break;
+  }
+  return "\u00b7";
+}
+
+std::string_view CompletionLabelName(std::string_view label) {
+  const std::string_view trimmed = util::TrimAsciiWhitespaceView(label);
+  const std::size_t paren = trimmed.find('(');
+  return paren == std::string_view::npos || paren == 0 ? trimmed : trimmed.substr(0, paren);
+}
+
+std::string_view FirstSentence(std::string_view text) {
+  const std::string_view trimmed = util::TrimAsciiWhitespaceView(text);
+  const std::size_t newline = trimmed.find('\n');
+  const std::size_t period = trimmed.find(". ");
+  return util::TrimAsciiWhitespaceView(trimmed.substr(0, period < newline ? period + 1 : newline));
+}
 
 OverlayLabelRef QueryFieldText(const render::TextRenderer& tr, std::string& blob, bool focused,
                                const editor::SingleLineEditor& editor, float available_width) {
@@ -888,7 +925,8 @@ class ListOverlayBuilder {
         const std::string_view shown = row_ref.secondary.Resolve(blob_);
         row_ref.secondary_width = shown.empty() ? 0.0f : tr_.MeasureWidth(shown) + 12.0f;
       }
-      const float label_width = std::max(20.0f, row_width_ - 12.0f - row_ref.secondary_width);
+      row_ref.kind = text.kind;
+      const float label_width = std::max(20.0f, row_width_ - 12.0f - row_ref.secondary_width - out_.kind_width);
       row_ref.primary = AddTruncatedLabel(tr_, blob_, text.primary, label_width, true);
       const std::string_view shown = row_ref.primary.Resolve(blob_);
       AddMatchSpans(row_ref, text.primary, shown, match);
@@ -1033,19 +1071,23 @@ class ListOverlayBuilder {
 
   void Completion() {
     const CompletionSessionState& completion = overlay_.workflow.completion;
-    std::string& scratch = ComposeScratch();
-    ForVisible([&](std::size_t item_index) {
-      const CompletionSessionItem& item = completion.VisibleItem(item_index);
-      if (item.detail.empty()) {
-        EmitRow(item.label, true);
-        return;
-      }
-      scratch.clear();
-      scratch += item.label;
-      scratch += "  ";
-      scratch += item.detail;
-      EmitRow(scratch, false);
-    });
+    out_.kind_width = tr_.MeasureWidth(kCompletionKindWidest) + ui::kGapM;
+    EmitPickerRows([&](std::size_t i) {
+      const CompletionSessionItem& item = completion.VisibleItem(i);
+      return PickerRowText{.kind = CompletionKindLetter(item.kind),
+                           .primary = CompletionLabelName(item.label),
+                           .secondary = item.detail};
+    }, PickerRowMatch{.rule = PickerMatchRule::Completion, .folded_query = completion.query});
+    if (completion.visible.empty()) {
+      return;
+    }
+    const CompletionSessionItem& selected =
+        completion.VisibleItem(std::min(completion.selected_index, completion.visible.size() - 1));
+    std::string& footer = ComposeScratch();
+    footer.assign(util::TrimAsciiWhitespaceView(selected.label));
+    AppendHintSegment(footer, FirstSentence(selected.documentation));
+    out_.footer_rect = OverlayListFooterRect(overlay_.mode, overlay_rect_);
+    footer_ref_ = AddTruncatedLabel(tr_, blob_, footer, out_.footer_rect.w - 2.0f * kOverlayInset, false);
   }
 
   void CodeActions() {
@@ -1091,9 +1133,11 @@ class ListOverlayBuilder {
     out_.count_text = count_ref_.Resolve(blob_);
     out_.error_line = error_ref_.Resolve(blob_);
     out_.empty_label = empty_ref_.Resolve(blob_);
+    out_.footer = footer_ref_.Resolve(blob_);
     out_.rows.reserve(row_refs_.size());
     for (const OverlayRowRef& row_ref : row_refs_) {
       out_.rows.push_back(OverlayListRowViewModel{
+          .kind = row_ref.kind,
           .primary = row_ref.primary.Resolve(blob_),
           .matches = std::span<const OverlayMatchSpan>(out_.match_spans).subspan(row_ref.spans_begin,
                                                                                  row_ref.spans_count),
@@ -1140,6 +1184,7 @@ class ListOverlayBuilder {
   OverlayLabelRef count_ref_;
   OverlayLabelRef error_ref_;
   OverlayLabelRef empty_ref_;
+  OverlayLabelRef footer_ref_;
   static thread_local std::vector<OverlayRowRef> row_refs_;
 };
 
@@ -1175,6 +1220,9 @@ void RenderViewModelBuilder::BuildOverlaySurfaceInto(OverlaySurfaceViewModel& ou
   out.error_line = {};
   out.error_at_title_row = false;
   out.empty_label = {};
+  out.kind_width = 0.0f;
+  out.footer_rect = {};
+  out.footer = {};
   out.rows.clear();
   out.match_spans.clear();
   out.label_storage.clear();

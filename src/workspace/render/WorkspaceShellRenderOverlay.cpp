@@ -126,8 +126,14 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
                    item.secondary_width, row_rect.h),
           0.0f, theme_.text_muted, row_bg, item.secondary);
     }
-    const float primary_width = std::max(20.0f, row_rect.w - 12.0f - item.secondary_width);
-    const SDL_FRect label_rect = MakeRect(row_rect.x + 10.0f, row_rect.y, primary_width, row_rect.h);
+    if (!item.kind.empty()) {
+      DrawVCenteredTextOn(text_renderer_, renderer, MakeRect(row_rect.x + 10.0f, row_rect.y, overlay_vm.kind_width, row_rect.h),
+                          0.0f, theme_.text_muted, row_bg, item.kind);
+    }
+    const float primary_width =
+        std::max(20.0f, row_rect.w - 12.0f - item.secondary_width - overlay_vm.kind_width);
+    const SDL_FRect label_rect =
+        MakeRect(row_rect.x + 10.0f + overlay_vm.kind_width, row_rect.y, primary_width, row_rect.h);
     DrawMatchedLabel(text_renderer_, renderer, label_rect, emphasized ? theme_.text_primary : theme_.text_secondary,
                      theme_.accent, row_bg, item.primary, item.matches);
     if (!item.detail.empty()) {
@@ -136,6 +142,12 @@ void WorkspaceShell::RenderOverlaySurface(SDL_Renderer* renderer,
     }
   }
 
+  if (!overlay_vm.footer.empty()) {
+    const SDL_FRect footer = overlay_vm.footer_rect;
+    DrawFilledRect(renderer, MakeRect(footer.x + 1.0f, footer.y, footer.w - 2.0f, 1.0f), theme_.border);
+    DrawVCenteredTextOn(text_renderer_, renderer, footer, kOverlayInset, theme_.text_muted,
+                        theme_.overlay_background, overlay_vm.footer);
+  }
   if (const auto geometry = MakeVerticalScrollbarGeometry(
           list_layout.list_rect, static_cast<float>(overlay_vm.total_rows),
           list_layout.visible_units, static_cast<float>(overlay_vm.scroll_row));
