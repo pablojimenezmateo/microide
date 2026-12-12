@@ -24,6 +24,7 @@
 #include "util/StringUtil.h"
 
 #include "workspace/persistence/RecentsService.h"
+#include "workspace/render/KindLetter.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 #include "workspace/services/StatusBarService.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
@@ -701,28 +702,6 @@ struct PickerRowMatch {
   std::string_view folded_query;
 };
 
-constexpr std::string_view kCompletionKindWidest = "m";
-
-std::string_view CompletionKindLetter(CompletionKind kind) {
-  switch (kind) {
-    case CompletionKind::Method:
-      return "m";
-    case CompletionKind::Function:
-      return "f";
-    case CompletionKind::Variable:
-      return "v";
-    case CompletionKind::Type:
-      return "t";
-    case CompletionKind::Keyword:
-      return "k";
-    case CompletionKind::Snippet:
-      return "s";
-    case CompletionKind::Other:
-      break;
-  }
-  return "\u00b7";
-}
-
 std::string_view CompletionLabelName(std::string_view label) {
   const std::string_view trimmed = util::TrimAsciiWhitespaceView(label);
   const std::size_t paren = trimmed.find('(');
@@ -1067,7 +1046,7 @@ class ListOverlayBuilder {
 
   void Completion() {
     const CompletionSessionState& completion = overlay_.workflow.completion;
-    out_.kind_width = tr_.MeasureWidth(kCompletionKindWidest) + ui::kGapM;
+    out_.kind_width = tr_.MeasureWidth(kWidestKindLetter) + ui::kGapM;
     EmitPickerRows([&](std::size_t i) {
       const CompletionSessionItem& item = completion.VisibleItem(i);
       return PickerRowText{.kind = CompletionKindLetter(item.kind),

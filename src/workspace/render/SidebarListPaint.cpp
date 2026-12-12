@@ -11,6 +11,7 @@
 #include "workspace/UiMetrics.h"
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/EmptyStateRowPaint.h"
+#include "workspace/render/KindLetter.h"
 #include "workspace/render/SidebarListPaint.h"
 
 namespace microide::workspace {
@@ -75,14 +76,15 @@ SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item)
                         .dimmed = item.dimmed,
                         .remote_state = item.remote_state,
                         .trailing = item.detail_trailing,
-                        .meter = item.meter};
+                        .meter = item.meter,
+                        .kind_letter = SymbolKindLetter(item.kind)};
 }
 
 namespace {
 
 bool HasMarkSlot(const SidebarListRow& row) {
   return row.depth > 0 || row.collapsible || row.status != SidebarRowStatus::None ||
-         row.glyph != SidebarRowGlyph::None;
+         row.glyph != SidebarRowGlyph::None || !row.kind_letter.empty();
 }
 
 float TrailingReserve(std::string_view secondary, bool trailing, const render::TextRenderer& text_renderer) {
@@ -216,7 +218,7 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
     std::size_t bytes = 0;
     for (std::size_t index = first_item; index < end_item; ++index) {
       const SidebarListRow item = inputs.row_at(index);
-      bytes += item.primary.size() + item.secondary.size();
+      bytes += item.primary.size() + item.secondary.size() + item.kind_letter.size();
     }
     list.text.reserve(bytes);
     PrepareEmptyState(list.empty,
@@ -294,6 +296,10 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
       painted.meter = item.meter;
       painted.glyph = item.glyph;
       key = MixRowKey(key, static_cast<std::uint64_t>(painted.glyph));
+      painted.kind_at = list.text.size();
+      list.text.append(item.kind_letter);
+      painted.kind_length = item.kind_letter.size();
+      key = MixRowKeyText(key, item.kind_letter);
       key = MixRowKey(key, (painted.selected ? 1u : 0u) | (painted.emphasized ? 2u : 0u) |
                                (painted.chevron ? 4u : 0u) | (painted.collapsed ? 8u : 0u) |
                                (painted.dimmed ? 16u : 0u) | (painted.trailing ? 32u : 0u) |
@@ -361,6 +367,13 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
         DrawChevron(renderer, row.tree_x, lead.y + lead.h * 0.5f, !row.collapsed, theme.text_muted);
       } else if (row.glyph != SidebarRowGlyph::None) {
         DrawSidebarRowGlyph(renderer, theme, lead, row.tree_x, row.glyph);
+      } else if (row.kind_length > 0) {
+        const std::string_view letter = text.substr(row.kind_at, row.kind_length);
+        text_renderer.DrawStringOn(
+            renderer,
+            std::floor(row.tree_x + (kWorkspaceSidebarTreeChevronSlotWidth - text_renderer.MeasureWidth(letter)) * 0.5f),
+            lead.y + std::floor(std::max(0.0f, lead.h - text_renderer.LineHeight()) * 0.5f), theme.text_muted,
+            background, letter);
       } else if (const std::optional<SDL_Color> color = SidebarRowStatusColor(theme, row.status); color.has_value()) {
         DrawSidebarRowStatusMark(renderer, lead, row.tree_x, row.dimmed ? theme.text_disabled : *color,
                        row.status == SidebarRowStatus::Idle || row.dimmed);

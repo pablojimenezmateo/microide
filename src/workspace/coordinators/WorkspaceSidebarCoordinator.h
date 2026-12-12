@@ -21,6 +21,9 @@
 
 namespace microide::workspace {
 
+std::optional<std::size_t> OutlineItemContainingLine(const std::vector<plugin::PluginHost::SidebarItem>& items,
+                                                     std::size_t line);
+
 class SidebarCoordinator {
  public:
   struct Operations {
@@ -107,6 +110,7 @@ class SidebarCoordinator {
   bool RefreshTests();
   bool RefreshPlugin();
   bool RefreshOutline();
+  void FollowOutlineCaret();
   void RefreshHostView(std::string_view select_row = {});
   void RefreshHostSections();
   bool ShowGitSection(GitSidebarEntry::Section section);

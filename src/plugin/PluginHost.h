@@ -72,6 +72,8 @@ class PluginHost {
     };
     bool detail_trailing = false;
     std::optional<Meter> meter;
+    std::string kind;
+    std::size_t end_line = 0;
   };
 
   struct HoverResult {
@@ -295,6 +297,7 @@ class PluginHost {
     std::string kind;
     std::size_t line = 0;
     std::size_t column = 0;
+    std::size_t end_line = 0;
     std::vector<DocumentSymbolNode> children;
   };
 

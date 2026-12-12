@@ -586,6 +586,9 @@
   static std::size_t GitSidebarSelectedIndex(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.sidebar.git.selected_index;
   }
+  static std::size_t PluginSidebarSelectedIndex(const WorkspaceShell& shell) {
+    return shell.context_.current_project_state.sidebar.plugin.selected_index;
+  }
   static void SetPluginSidebarSelectedIndex(WorkspaceShell& shell, std::size_t index) {
     shell.context_.current_project_state.sidebar.plugin.selected_index = index;
   }

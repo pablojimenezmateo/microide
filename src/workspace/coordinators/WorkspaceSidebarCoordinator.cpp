@@ -501,6 +501,7 @@ void WorkspaceShell::OnFramePresented() {
   }
   lsp_service_.ConsumeDeferredBufferOpen();
   lsp_service_.MaybeRequestDocumentHighlights();
+  MakeSidebarService().FollowOutlineCaret();
 }
 
 void WorkspaceShell::RequestAutomaticGitSidebarRefresh() {

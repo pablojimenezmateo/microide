@@ -35,6 +35,7 @@ struct SidebarListRow {
   std::optional<SidebarRowMeter> meter;
   SidebarRowGlyph glyph = SidebarRowGlyph::None;
   std::size_t max_lines = 0;
+  std::string_view kind_letter;
 };
 
 SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item);

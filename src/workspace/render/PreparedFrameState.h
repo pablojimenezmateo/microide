@@ -783,6 +783,8 @@ struct PreparedFrameState {
     std::size_t primary_length = 0;
     std::size_t secondary_at = 0;
     std::size_t secondary_length = 0;
+    std::size_t kind_at = 0;
+    std::size_t kind_length = 0;
     std::size_t first_line = 0;
     std::size_t line_count = 0;
   };

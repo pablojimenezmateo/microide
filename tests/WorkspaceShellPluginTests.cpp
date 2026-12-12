@@ -1,6 +1,8 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "perf/AllocationCounter.h"
+#include "util/PerformanceCounters.h"
+#include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/RowKeyVerification.h"
 
 #include "editor/GutterMetrics.h"
@@ -1803,6 +1805,93 @@ return ide.plugin({
          "LSP outline should return to depth 0 after the child subtree");
   Expect(items[1].line == 2 && items[1].column == 9,
          "LSP outline row should carry 1-based line/column from the selection range");
+}
+
+void TestWorkspaceShellOutlineFollowsTheCaretOnlyWhenItsLineChanges() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project = temp_dir.path() / "proj";
+  const std::filesystem::path py_file = project / "main.py";
+  WriteFile(py_file, "class Scheduler:\n    def run(self):\n        pass\n\n    x = 1\n\ndef main():\n    pass\n");
+  WritePluginInit(
+      plugins_root, "pylsp",
+      R"(local ide = require("microide")
+return ide.plugin({
+  id = "pylsp",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "pylsp.server", language_id = "python", command = { "py-lsp-server" } })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project, false, false), "the fixture opens its project");
+  auto stub = std::make_unique<workspace::LspClient>();
+  workspace::LspClient* const stub_raw = stub.get();
+  stub_raw->EnableTestStubMode();
+  stub_raw->SetTestDocumentSymbolHandler([](std::string, workspace::LspClient::DocumentSymbolCallback cb) {
+    const auto symbol = [](std::string name, int kind, int first, int last) {
+      workspace::LspClient::DocumentSymbol out;
+      out.name = std::move(name);
+      out.kind = kind;
+      out.range.start = {first, 0};
+      out.range.end = {last, 0};
+      out.selection_range.start = {first, 4};
+      return out;
+    };
+    auto scheduler = symbol("Scheduler", 5, 0, 4);
+    scheduler.children.push_back(symbol("run", 6, 1, 2));
+    scheduler.children.push_back(symbol("x", 8, 4, 4));
+    cb(std::vector<workspace::LspClient::DocumentSymbol>{scheduler, symbol("main", 12, 6, 7)});
+  });
+  Expect(WorkspaceShellTestAccess::LspManagerForTesting(shell)
+             .InstallTestClientIntoExistingForTesting("python", std::move(stub)),
+         "the fixture attaches a stub python client");
+  WorkspaceShellTestAccess::OpenFile(shell, py_file);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show outline"), "the Outline shows");
+  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+
+  const auto& items = WorkspaceShellTestAccess::PluginSidebarItems(shell);
+  Expect(items.size() == 4, "the Outline lists four symbols");
+  if (items.size() != 4) {
+    return;
+  }
+  Expect(workspace::PluginSidebarListRow(items[0]).kind_letter == "t" &&
+             workspace::PluginSidebarListRow(items[1]).kind_letter == "m" &&
+             workspace::PluginSidebarListRow(items[2]).kind_letter == "v" &&
+             workspace::PluginSidebarListRow(items[3]).kind_letter == "f" && items[1].detail.empty(),
+         "each symbol carries the completion kind letter, not a kind word in its detail");
+
+  const auto selected_label = [&] {
+    const std::size_t index = WorkspaceShellTestAccess::PluginSidebarSelectedIndex(shell);
+    return index < items.size() ? items[index].label : std::string("<none>");
+  };
+  const auto caret_to = [&](std::size_t line, std::size_t column) {
+    WorkspaceShellTestAccess::ActiveEditor(shell).JumpCursorTo(line, column);
+    WorkspaceShellTestAccess::OnFramePresented(shell);
+  };
+  caret_to(2, 4);
+  Expect(selected_label() == "run", "the caret inside run selects run under Scheduler, not " + selected_label());
+
+  util::ResetPerformanceCounters();
+  caret_to(2, 6);
+  caret_to(2, 1);
+  WorkspaceShellTestAccess::OnFramePresented(shell);
+  Expect(util::ReadPerformanceCounter(util::PerfCounterId::OutlineCaretFollows) == 0,
+         "moves within the caret's line recompute nothing");
+
+  caret_to(3, 0);
+  Expect(selected_label() == "Scheduler" &&
+             util::ReadPerformanceCounter(util::PerfCounterId::OutlineCaretFollows) == 1,
+         "past run's end the caret is in Scheduler, found by one recompute: " + selected_label());
+  caret_to(7, 2);
+  Expect(selected_label() == "main", "the caret in main selects main, not " + selected_label());
 }
 
 void TestWorkspaceShellGoToSymbolInEditorPicksFromTheOutlineSymbols() {
@@ -7931,6 +8020,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellGoToSymbolInEditorPicksFromTheOutlineSymbols);
   AddTest(tests, "WorkspaceShell/OutlineSidebarFromLspFallback",
           TestWorkspaceShellOutlineSidebarFromLspFallback);
+  AddTest(tests, "WorkspaceShell/OutlineFollowsTheCaretOnlyWhenItsLineChanges",
+          TestWorkspaceShellOutlineFollowsTheCaretOnlyWhenItsLineChanges);
   AddTest(tests, "WorkspaceShell/OutlineCapsLargeLspResult",
           TestWorkspaceShellOutlineCapsLargeLspResult);
   AddTest(tests, "WorkspaceShell/LspHoverLeadsWithTheDeclarationAndEndsWithItsSource",

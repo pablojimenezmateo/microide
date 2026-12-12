@@ -122,6 +122,7 @@ plugin::PluginHost::DocumentSymbolNode AdaptLspDocumentSymbol(
   node.detail = symbol.detail;
   node.kind = std::string(LspSymbolKindName(symbol.kind));
   node.line = line + 1;
+  node.end_line = static_cast<std::size_t>(std::max(symbol.range.end.line, symbol.selection_range.start.line)) + 1;
   node.column =
       LspPositionToByteColumn(viewport, line, symbol.selection_range.start.character, encoding) + 1;
   node.children.reserve(std::min<std::size_t>(symbol.children.size(), budget));

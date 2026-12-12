@@ -214,6 +214,7 @@ struct PluginSidebarState {
   std::string error;
   std::size_t selected_index = 0;
   std::string placeholder;
+  std::size_t followed_caret_line = 0;
 };
 
 struct SidebarState;

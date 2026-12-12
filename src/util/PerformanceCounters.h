@@ -402,6 +402,7 @@ namespace microide::util {
                     \
   X(SidebarBadgeCountsKept, "sidebar.badge_counts_kept")                                       \
   X(SidebarListWraps, "sidebar.list_wraps")                                                     \
+  X(OutlineCaretFollows, "sidebar.outline_caret_follows")                                       \
   X(GitCommandsRun, "git.commands_run")                                                         \
   X(GitCommandOutputBytes, "git.command_output_bytes")                                          \
   X(GitCommandFailures, "git.command_failures")                                                 \

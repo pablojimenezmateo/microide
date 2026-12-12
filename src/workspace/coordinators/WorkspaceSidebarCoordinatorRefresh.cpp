@@ -71,14 +71,14 @@ void FlattenDocumentSymbols(const std::vector<plugin::PluginHost::DocumentSymbol
   for (const auto& node : nodes) {
     out->push_back(plugin::PluginHost::SidebarItem{
         .label = node.name,
-        .detail = node.detail.empty() ? node.kind : node.detail,
+        .detail = node.detail,
         .path = path,
         .line = node.line,
         .column = node.column,
         .id = node.name,
         .depth = depth,
-        .collapsible = false,
-        .collapsed = false,
+        .kind = node.kind,
+        .end_line = node.end_line,
     });
     FlattenDocumentSymbols(node.children, path, depth + 1, out);
   }
@@ -451,6 +451,7 @@ void SidebarCoordinator::ApplyPluginSidebarResult(
 }
 
 bool SidebarCoordinator::RefreshOutline() {
+  state_.sidebar.plugin.followed_caret_line = 0;
   state_.sidebar.plugin.items.clear();
   state_.sidebar.plugin.error.clear();
   state_.sidebar.plugin.placeholder.clear();
@@ -528,10 +529,48 @@ void SidebarCoordinator::ApplyOutlineResult(
   ClampSelectionToItemCount(state_.sidebar.plugin.items.size(),
                             &state_.sidebar.plugin.selected_index);
   RecomputePluginSidebarPlaceholder();
+  state_.sidebar.plugin.followed_caret_line = 0;
+  FollowOutlineCaret();
   RevealSelectedPluginLine();
   if (state_.sidebar.visible && ActiveSidebarMode() == SidebarMode::Outline) {
     operations_.request_frame();
   }
+}
+
+std::optional<std::size_t> OutlineItemContainingLine(const std::vector<plugin::PluginHost::SidebarItem>& items,
+                                                     std::size_t line) {
+  std::optional<std::size_t> innermost;
+  for (std::size_t index = 0; index < items.size(); ++index) {
+    const plugin::PluginHost::SidebarItem& item = items[index];
+    if (item.line != 0 && item.line <= line && (item.end_line == 0 || line <= item.end_line)) {
+      innermost = index;
+    }
+  }
+  return innermost;
+}
+
+void SidebarCoordinator::FollowOutlineCaret() {
+  PluginSidebarState& outline = state_.sidebar.plugin;
+  if (!state_.sidebar.visible || ActiveSidebarMode() != SidebarMode::Outline || outline.items.empty()) {
+    return;
+  }
+  const editor::TextViewport* viewport =
+      operations_.active_editor_viewport ? operations_.active_editor_viewport() : nullptr;
+  if (viewport == nullptr || viewport->path() != outline.items.front().path) {
+    return;
+  }
+  const std::size_t caret_line = viewport->cursor_line() + 1;
+  if (std::exchange(outline.followed_caret_line, caret_line) == caret_line) {
+    return;
+  }
+  util::AddPerformanceCounter(util::PerfCounterId::OutlineCaretFollows);
+  const std::optional<std::size_t> symbol = OutlineItemContainingLine(outline.items, caret_line);
+  if (!symbol.has_value() || *symbol == outline.selected_index) {
+    return;
+  }
+  outline.selected_index = *symbol;
+  RevealSelectedPluginLine();
+  operations_.request_frame();
 }
 
 void SidebarCoordinator::RecomputePluginSidebarPlaceholder() {

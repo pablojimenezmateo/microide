@@ -736,6 +736,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/WorkspaceShellRenderSettingsOverlay.cpp
   src/workspace/render/WorkspaceShellRenderTextInput.cpp
   src/workspace/render/SingleLineViewMetrics.cpp
+  src/workspace/render/KindLetter.cpp
   src/workspace/render/RenderViewModelBuilder.cpp
   src/workspace/render/TerminalRowPaint.cpp
   src/workspace/render/WorkspaceShellHoverPopup.cpp
