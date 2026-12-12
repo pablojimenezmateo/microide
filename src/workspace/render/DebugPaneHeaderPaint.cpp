@@ -119,7 +119,7 @@ void PaintDebugPaneHeader(SDL_Renderer* renderer, const render::Theme& theme, co
   if (toolbar.visible) {
     const render::PaintElement element(renderer, toolbar.layout.widget, "debug-pane-toolbar");
     FillRect(renderer, toolbar.layout.widget, theme.surface_background);
-    PaintDebugToolbarButtons(renderer, theme, toolbar, DebugToolbarStyle::PaneHeader);
+    PaintDebugToolbarButtons(renderer, theme, toolbar);
   }
   if (status.rect.h > 0.0f) {
     const render::PaintElement element(renderer, status.rect, "debug-pane-status");

@@ -34,24 +34,6 @@ using render::CardStyle;
 using render::DrawCardFrame;
 using render::DrawTitledCardFrame;
 
-enum class ButtonTone {
-  Neutral,
-  Accent,
-  Destructive,
-};
-
-struct ButtonVisualState {
-  bool enabled = true;
-  bool hovered = false;
-  bool active = false;
-};
-
-struct ButtonColors {
-  SDL_Color fill{};
-  SDL_Color border{};
-  SDL_Color text{};
-};
-
 struct TooltipLayout {
   SDL_FRect rect{};
   std::string text;
@@ -90,49 +72,6 @@ inline void OutlineRect(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color
   render::OutlineRect(renderer, rect, color);
 }
 
-inline ButtonColors ResolveButtonColors(const render::Theme& theme,
-                                        ButtonTone tone,
-                                        const ButtonVisualState& state) {
-  if (!state.enabled) {
-    return ButtonColors{
-        .fill = theme.surface_raised,
-        .border = theme.border,
-        .text = theme.text_muted,
-    };
-  }
-
-  if (state.active) {
-    if (tone == ButtonTone::Destructive) {
-      return ButtonColors{
-          .fill = render::BlendColors(theme.diff_deleted, theme.editor_background, 0.22f),
-          .border = theme.diff_deleted,
-          .text = theme.text_primary,
-      };
-    }
-    return ButtonColors{
-        .fill = theme.chrome_active,
-        .border = theme.accent,
-        .text = theme.chrome_active_text,
-    };
-  }
-
-  if (state.hovered) {
-    return ButtonColors{
-        .fill = theme.row_highlight,
-        .border = tone == ButtonTone::Destructive ? theme.diff_deleted : theme.accent,
-        .text = theme.text_primary,
-    };
-  }
-
-  return ButtonColors{
-      .fill = theme.surface_raised,
-      .border = theme.border,
-      .text = tone == ButtonTone::Destructive
-                  ? render::BlendColors(theme.diff_deleted, theme.text_secondary, 0.45f)
-                  : tone == ButtonTone::Accent ? theme.accent : theme.text_secondary,
-  };
-}
-
 inline void DrawActionLabel(const render::TextRenderer& text_renderer,
                             SDL_Renderer* renderer,
                             const SDL_FRect& rect,
@@ -146,22 +85,6 @@ inline void DrawActionLabel(const render::TextRenderer& text_renderer,
   const float x = rect.x + std::floor(std::max(0.0f, rect.w - text_renderer.MeasureWidth(fitted)) * 0.5f);
   const float y = rect.y + std::floor(std::max(0.0f, rect.h - line_height) * 0.5f);
   text_renderer.DrawString(renderer, x, y, ink, fitted);
-}
-
-inline void DrawButtonCentered(const render::TextRenderer& text_renderer,
-                               SDL_Renderer* renderer,
-                               const render::Theme& theme,
-                               const SDL_FRect& rect,
-                               std::string_view label,
-                               ButtonTone tone,
-                               const ButtonVisualState& state) {
-  if (rect.w <= 0.0f || rect.h <= 0.0f) {
-    return;
-  }
-  const ButtonColors colors = ResolveButtonColors(theme, tone, state);
-  FillRect(renderer, rect, colors.fill);
-  OutlineRect(renderer, rect, colors.border);
-  DrawActionLabel(text_renderer, renderer, rect, colors.text, label);
 }
 
 struct TextActionState {
@@ -1114,33 +1037,6 @@ inline void DrawVCenteredTextOn(const render::TextRenderer& text_renderer,
   const float y =
       rect.y + std::floor(std::max(0.0f, rect.h - text_renderer.LineHeight()) * 0.5f);
   DrawText(text_renderer, renderer, rect.x + left_padding, y, foreground, text);
-}
-
-template <typename DrawIcon>
-inline void DrawModeTab(const render::TextRenderer& text_renderer,
-                        SDL_Renderer* renderer,
-                        const render::Theme& theme,
-                        const SDL_FRect& rect,
-                        bool hovered,
-                        bool active,
-                        std::string_view label,
-                        DrawIcon&& draw_icon) {
-  const ButtonColors colors = ResolveButtonColors(
-      theme, ButtonTone::Neutral,
-      ButtonVisualState{.enabled = true, .hovered = hovered, .active = active});
-  FillRect(renderer, rect, colors.fill);
-  OutlineRect(renderer, rect, colors.border);
-  if (label.empty()) {
-    draw_icon(rect, colors.text);
-    return;
-  }
-  const SDL_FRect icon_rect = MakeRect(rect.x + 4.0f, rect.y, 16.0f, rect.h);
-  draw_icon(icon_rect, colors.text);
-  const float label_x = icon_rect.x + icon_rect.w + 1.0f;
-  DrawVCenteredTextOn(
-      text_renderer, renderer,
-      MakeRect(label_x, rect.y, std::max(0.0f, rect.x + rect.w - label_x - 4.0f), rect.h),
-      0.0f, colors.text, colors.fill, label);
 }
 
 inline void DrawCenteredTextOn(const render::TextRenderer& text_renderer,

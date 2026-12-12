@@ -77,16 +77,8 @@ constexpr LiteralRatchet kColorRatchet{
     .advice = "read a render::Theme role, or a tone through workspace/render/TonePaint.h",
 };
 
-constexpr LiteralRatchet kBorderedButtonRatchet{
-    .label = "workspace chrome draws no more bordered text buttons than the cap",
-    .home = "src/workspace/render/WorkspaceShellRenderPrimitives.h",
-    .pattern = BorderedButtonPattern,
-    .home_matches_nothing =
-        "the primitives header defines no bordered button; delete this rule with the style, or re-anchor it",
-    .noun = "bordered button sites outside the primitives header",
-    .advice = "a text action is DrawPrimaryAction (one per surface), DrawTextAction or DrawTextToggle, and a "
-              "header lays its actions out with ToolbarLayout",
-};
+constexpr std::string_view kTextActionHome = "src/workspace/render/WorkspaceShellRenderPrimitives.h";
+constexpr std::string_view kTextActionDefinition = "inline void DrawTextAction(";
 
 constexpr LiteralRatchet kLegacyEmptyRowRatchet{
     .label = "sidebar and panel views paint no more empty rows of their own than the cap",
@@ -157,16 +149,32 @@ RuleResult CheckChromeSizeConstantsRatchetDown(const std::filesystem::path& repo
   return CheckChromeSizeConstantsRatchetDownAtCap(repo_root, kMaxChromeSizeLiterals);
 }
 
-std::size_t CountBorderedButtonSites(const std::filesystem::path& repo_root, std::vector<Violation>* where) {
-  return CountLiterals(kBorderedButtonRatchet, repo_root, where);
-}
-
-RuleResult CheckBorderedButtonsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap) {
-  return CheckLiteralsAtCap(kBorderedButtonRatchet, repo_root, cap);
-}
-
-RuleResult CheckBorderedButtonsRatchetDown(const std::filesystem::path& repo_root) {
-  return CheckBorderedButtonsRatchetDownAtCap(repo_root, kMaxBorderedButtonSites);
+RuleResult CheckNoBorderedButtons(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "workspace chrome draws no bordered text button";
+  result.hard_fail = true;
+  const std::filesystem::path home = repo_root / kTextActionHome;
+  if (ReadRuleTarget(result, home).find(kTextActionDefinition) == std::string::npos) {
+    if (result.missing_targets.empty()) {
+      result.missing_targets.push_back(Violation{
+          .path = home,
+          .line = 1,
+          .message = "the primitives header no longer defines DrawTextAction, the style this rule sends a bordered "
+                     "button to; re-anchor the rule",
+      });
+    }
+    return result;
+  }
+  for (const std::filesystem::path& path : SourceFilesUnder(repo_root / "src/workspace", kChromeSourceExtensions)) {
+    std::vector<Violation> sites;
+    CodeMaskedMatchCount(ReadText(path), BorderedButtonPattern(), &sites, path);
+    for (Violation& site : sites) {
+      site.message = "a bordered text button: a text action is DrawPrimaryAction (one per surface), DrawTextAction "
+                     "or DrawTextToggle, and a header lays its actions out with ToolbarLayout";
+      result.violations.push_back(std::move(site));
+    }
+  }
+  return result;
 }
 
 std::size_t CountLegacyEmptyRowSites(const std::filesystem::path& repo_root, std::vector<Violation>* where) {
@@ -582,15 +590,13 @@ void RunBorderedButtonRuleFixtures() {
   const std::filesystem::path& root = fixture.path();
   std::filesystem::create_directories(root / "src/workspace/render");
   const std::filesystem::path unit = root / "src/workspace/render/Probe.cpp";
+  const std::filesystem::path home = root / kTextActionHome;
   WriteFile(unit, "void Paint() { DrawButtonCentered(text, renderer, theme, rect, label, tone, state); }\n");
-  Expect(!CheckBorderedButtonsRatchetDownAtCap(root, 0).missing_targets.empty(),
+  Expect(!CheckNoBorderedButtons(root).missing_targets.empty(),
          "a tree without the primitives header must report a missing target, not pass");
 
-  WriteFile(root / kBorderedButtonRatchet.home,
-            "inline void DrawButtonCentered(const render::TextRenderer& text_renderer) {}\n");
-  Expect(CheckBorderedButtonsRatchetDownAtCap(root, 0).violations.size() == 1,
-         "a bordered button in a render unit above the cap fails, and the definition in its header is free");
-  Expect(CheckBorderedButtonsRatchetDownAtCap(root, 1).violations.empty(), "a count at the cap passes");
+  WriteFile(home, "inline void DrawTextAction(const render::TextRenderer& text_renderer) {}\n");
+  Expect(CheckNoBorderedButtons(root).violations.size() == 1, "a bordered button in a render unit fails");
 
   WriteFile(unit,
             "void Paint() {\n"
@@ -600,7 +606,7 @@ void RunBorderedButtonRuleFixtures() {
             "  DrawButtonGlyph(renderer, rect);\n"
             "  const char* doc = \"DrawButtonCentered(\";\n"
             "}\n");
-  Expect(CountBorderedButtonSites(root, nullptr) == 0,
+  Expect(CheckNoBorderedButtons(root).violations.empty() && CheckNoBorderedButtons(root).missing_targets.empty(),
          "the two text action styles, a toggle, another name starting the same way and a string are not bordered "
          "buttons");
 
@@ -611,12 +617,19 @@ void RunBorderedButtonRuleFixtures() {
             "  painter.DrawButton(rect, label, hovered);\n"
             "  painter.DrawLabelBox(rect, label, fill, border, ink);\n"
             "}\n");
-  Expect(CountBorderedButtonSites(root, nullptr) == 4,
+  Expect(CheckNoBorderedButtons(root).violations.size() == 4,
          "the colour resolver, the mode tab, and the compare painter's button and label box all count");
 
-  WriteFile(root / kBorderedButtonRatchet.home, "inline void DrawTextAction() {}\n");
-  Expect(!CheckBorderedButtonsRatchetDownAtCap(root, 100).missing_targets.empty(),
-         "a primitives header with no bordered button left must report a missing target, not pass");
+  WriteFile(unit, "void Paint() {}\n");
+  WriteFile(home,
+            "inline void DrawTextAction(const render::TextRenderer& text_renderer) {}\n"
+            "inline void DrawButtonCentered(const render::TextRenderer& text_renderer) {}\n");
+  Expect(CheckNoBorderedButtons(root).violations.size() == 1,
+         "the primitives header is not exempt: the style defined again there fails");
+
+  WriteFile(home, "inline void DrawPrimaryAction() {}\n");
+  Expect(!CheckNoBorderedButtons(root).missing_targets.empty(),
+         "a primitives header without the text action must report a missing target, not pass");
 }
 
 void RunLegacyEmptyRowRuleFixtures() {
@@ -789,7 +802,7 @@ const std::vector<NamedRule>& DesignSystemArchitectureRuleList() {
   static const std::vector<NamedRule> rules = {
       {"CheckChromeSizeConstantsRatchetDown", CheckChromeSizeConstantsRatchetDown},
       {"CheckChromeColorLiteralsRatchetDown", CheckChromeColorLiteralsRatchetDown},
-      {"CheckBorderedButtonsRatchetDown", CheckBorderedButtonsRatchetDown},
+      {"CheckNoBorderedButtons", CheckNoBorderedButtons},
       {"CheckEmptyRowsGoThroughEmptyStateRow", CheckEmptyRowsGoThroughEmptyStateRow},
       {"CheckMarksAreDrawnNotTyped", CheckMarksAreDrawnNotTyped},
       {"CheckHeaderActionsUseToolbarLayout", CheckHeaderActionsUseToolbarLayout},

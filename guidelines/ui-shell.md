@@ -123,10 +123,11 @@ Two styles, and no bordered box:
 - There is no destructive style. A destructive action is a plain action whose label
   ends in "…" and that asks before it acts.
 
-`CheckBorderedButtonsRatchetDown` counts the sites that still draw the old bordered
-button; each goes with its surface, and at zero the style is deleted. What is left is
-the compare view's in-row controls (a note's Edit and Delete, a collapsed run's Show
-actions), the merge view's per-conflict buttons and the floating debug toolbar.
+The bordered button is deleted: `CheckNoBorderedButtons` fails any unit under
+`src/workspace` that draws one. An action shown over text (a merge conflict's Accept
+and Base / Remote / Local / Both, a compare row's Show all) is a plain text action on
+a neutral fill, and the debug toolbar's buttons are glyphs with a hover fill in the
+pane header and in the floating toolbar alike.
 
 ### Catalog
 

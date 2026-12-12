@@ -185,22 +185,15 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
   const std::size_t selected_hunk =
       merge_tab->conflicts.empty() ? 0 : std::min(merge_tab->selected_hunk, merge_tab->conflicts.size() - 1);
 
-  const auto draw_button = [&](const SDL_FRect& button_rect,
-                               std::string_view label,
-                               bool selected,
-                               bool primary = false) {
-    if (button_rect.w <= 0.0f || button_rect.h <= 0.0f) {
+  const auto draw_conflict_action = [&](const SDL_FRect& action_rect, std::string_view label, bool chosen) {
+    if (action_rect.w <= 0.0f || action_rect.h <= 0.0f) {
       return;
     }
-    const std::string_view display = TruncateLabelView(label, button_rect.w - 18.0f);
-    detail::DrawButtonCentered(editor_text_renderer_, renderer, theme_, button_rect, display,
-                               detail::ButtonTone::Neutral,
-                               detail::ButtonVisualState{
-                                   .enabled = primary,
-                                   .hovered = paint.pointer.has_value() && Contains(button_rect, paint.pointer->x,
-                                                                                    paint.pointer->y),
-                                   .active = selected,
-                               });
+    render::FillRect(renderer, action_rect, theme_.surface_raised);
+    detail::DrawTextAction(
+        editor_text_renderer_, renderer, theme_, action_rect, TruncateLabelView(label, action_rect.w - 18.0f),
+        detail::TextActionState{.hovered = chosen || (paint.pointer.has_value() &&
+                                                      Contains(action_rect, paint.pointer->x, paint.pointer->y))});
   };
   const std::span<const MergeTrackedConflict> visual_conflicts = MergeVisualConflicts(*merge_tab);
   const auto conflict_at_source_row =
@@ -497,8 +490,8 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
       merge_tab->hover_state->conflict_index < visual_conflicts.size()) {
     const auto& conflict = visual_conflicts[merge_tab->hover_state->conflict_index];
     if (conflict.valid) {
-      draw_button(source_button_rect(conflict, true), "Accept Remote",
-                  merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingAccept, true);
+      draw_conflict_action(source_button_rect(conflict, true), "Accept Remote",
+                           merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingAccept);
     }
   }
 
@@ -508,8 +501,8 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
       merge_tab->hover_state->conflict_index < visual_conflicts.size()) {
     const auto& conflict = visual_conflicts[merge_tab->hover_state->conflict_index];
     if (conflict.valid) {
-      draw_button(source_button_rect(conflict, false), "Accept Local",
-                  merge_tab->hover_state->kind == MergeHoverState::Kind::CurrentAccept, true);
+      draw_conflict_action(source_button_rect(conflict, false), "Accept Local",
+                           merge_tab->hover_state->kind == MergeHoverState::Kind::CurrentAccept);
     }
   }
 
@@ -520,22 +513,18 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
     const auto& conflict = visual_conflicts[merge_tab->hover_state->conflict_index];
     if (conflict.valid) {
       const auto action_rects = result_action_rects(conflict);
-      draw_button(action_rects[0], "Base",
-                  merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
-                      merge_tab->hover_state->preview_choice == compare::MergeChoice::Base,
-                  true);
-      draw_button(action_rects[1], "Remote",
-                  merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
-                      merge_tab->hover_state->preview_choice == compare::MergeChoice::Incoming,
-                  true);
-      draw_button(action_rects[2], "Local",
-                  merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
-                      merge_tab->hover_state->preview_choice == compare::MergeChoice::Current,
-                  true);
-      draw_button(action_rects[3], "Both",
-                  merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
-                      merge_tab->hover_state->preview_choice == compare::MergeChoice::Both,
-                  true);
+      draw_conflict_action(action_rects[0], "Base",
+                           merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
+                               merge_tab->hover_state->preview_choice == compare::MergeChoice::Base);
+      draw_conflict_action(action_rects[1], "Remote",
+                           merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
+                               merge_tab->hover_state->preview_choice == compare::MergeChoice::Incoming);
+      draw_conflict_action(action_rects[2], "Local",
+                           merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
+                               merge_tab->hover_state->preview_choice == compare::MergeChoice::Current);
+      draw_conflict_action(action_rects[3], "Both",
+                           merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
+                               merge_tab->hover_state->preview_choice == compare::MergeChoice::Both);
     }
   }
 }

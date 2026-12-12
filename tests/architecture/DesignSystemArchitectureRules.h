@@ -20,11 +20,8 @@ std::size_t CountChromeColorLiterals(const std::filesystem::path& repo_root, std
 RuleResult CheckChromeColorLiteralsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
 RuleResult CheckChromeColorLiteralsRatchetDown(const std::filesystem::path& repo_root);
 
-inline constexpr std::size_t kMaxBorderedButtonSites = 10;
 
-std::size_t CountBorderedButtonSites(const std::filesystem::path& repo_root, std::vector<Violation>* where);
-RuleResult CheckBorderedButtonsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
-RuleResult CheckBorderedButtonsRatchetDown(const std::filesystem::path& repo_root);
+RuleResult CheckNoBorderedButtons(const std::filesystem::path& repo_root);
 
 inline constexpr std::size_t kMaxLegacyEmptyRowSites = 3;
 

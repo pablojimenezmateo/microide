@@ -83,7 +83,7 @@ DebugToolbarPlacement WorkspaceShell::PlaceDebugToolbar(const WorkspaceLayout& l
 }
 
 void PaintDebugToolbarButtons(SDL_Renderer* renderer, const render::Theme& theme,
-                              const PreparedFrameState::DebugToolbarPaint& toolbar, DebugToolbarStyle style) {
+                              const PreparedFrameState::DebugToolbarPaint& toolbar) {
   const DebugToolbarLayout& tb = toolbar.layout;
   for (std::size_t i = 0; i < tb.button_count; ++i) {
     const DebugToolbarButton button = tb.kinds[i];
@@ -91,22 +91,11 @@ void PaintDebugToolbarButtons(SDL_Renderer* renderer, const render::Theme& theme
     const bool enabled = !IsStepButton(button) || toolbar.stopped;
     const bool hovered = enabled && toolbar.pointer_over[i];
 
-    ButtonTone tone = ButtonTone::Neutral;
-    if (button == DebugToolbarButton::ContinuePause) {
-      tone = ButtonTone::Accent;
-    } else if (button == DebugToolbarButton::Stop) {
-      tone = ButtonTone::Destructive;
-    }
-    const ButtonColors colors =
-        ResolveButtonColors(theme, tone, ButtonVisualState{.enabled = enabled, .hovered = hovered});
-    if (style == DebugToolbarStyle::Floating) {
-      FillRect(renderer, rect, colors.fill);
-      OutlineRect(renderer, rect, colors.border);
-    } else if (hovered) {
-      FillRect(renderer, rect, theme.row_highlight);
-    }
-
-    SDL_Color glyph = colors.text;
+    FillUnboxedAction(renderer, theme, rect, TextActionState{.enabled = enabled, .hovered = hovered});
+    SDL_Color glyph = !enabled                                       ? theme.text_muted
+                      : hovered                                      ? theme.text_primary
+                      : button == DebugToolbarButton::ContinuePause ? theme.accent
+                                                                     : theme.text_secondary;
     switch (button) {
       case DebugToolbarButton::ContinuePause:
         if (toolbar.stopped) {
@@ -156,7 +145,7 @@ void WorkspaceShell::RenderDebugToolbar(SDL_Renderer* renderer) const {
   }
   const render::PaintElement element(renderer, widget, "debug-toolbar");
   render::DrawCardFrame(renderer, theme_, widget, render::CardStyle::Overlay);
-  PaintDebugToolbarButtons(renderer, theme_, toolbar, DebugToolbarStyle::Floating);
+  PaintDebugToolbarButtons(renderer, theme_, toolbar);
 }
 
 bool WorkspaceShell::HandleDebugToolbarButtonDown(const SDL_Event& event, const DebugToolbarLayout& tb) {

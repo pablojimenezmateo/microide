@@ -140,19 +140,8 @@ struct CompareControlPainter {
   render::TextRenderer& text;
   const CompareTabState& compare_tab;
 
-  void DrawLabelBox(const SDL_FRect& box, std::string_view label, SDL_Color fill, SDL_Color border,
-                    SDL_Color text_color) const {
-    render::FillRect(renderer, box, fill);
-    render::OutlineRect(renderer, box, border);
-    text.DrawStringOn(renderer, box.x + std::max(0.0f, (box.w - text.MeasureWidth(label)) * 0.5f),
-                      box.y + std::max(0.0f, (box.h - text.LineHeight()) * 0.5f), text_color, fill, label);
-  }
-  void DrawButton(const SDL_FRect& button_rect, std::string_view label, bool hovered, bool emphasized = false) const {
-    const bool strong = hovered || emphasized;
-    DrawLabelBox(
-        button_rect, label,
-        strong ? theme.chrome_active : render::BlendColors(theme.surface_raised, theme.editor_background, 0.36f),
-        strong ? theme.text_secondary : theme.border, strong ? theme.text_primary : theme.text_muted);
+  void DrawRowAction(const SDL_FRect& rect, std::string_view label, bool hovered) const {
+    detail::DrawTextAction(text, renderer, theme, rect, label, detail::TextActionState{.hovered = hovered});
   }
   bool Hovered(CompareHoverKind kind, std::size_t presentation_row, int hunk) const {
     return compare_tab.hover_state.has_value() && compare_tab.hover_state->kind == kind &&
@@ -191,10 +180,10 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter,
           renderer, caption_x + caption_width, y, theme.text_primary, block_fill,
           text.TruncateToWidthEphemeralView(presentation_row->summary_text, text_limit - caption_x - caption_width));
     }
-    control_painter.DrawButton(
+    control_painter.DrawRowAction(
         note.edit, kCompareNoteEditLabel,
         control_painter.Hovered(CompareHoverKind::NoteEdit, presentation_index, presentation_row->hunk_index));
-    control_painter.DrawButton(
+    control_painter.DrawRowAction(
         note.remove, kCompareNoteDeleteLabel,
         control_painter.Hovered(CompareHoverKind::NoteDelete, presentation_index, presentation_row->hunk_index));
     return;
@@ -218,16 +207,16 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter,
     const float summary_x = block_rect.x + 8.0f;
     summary_width = std::max(0.0f, action_rects.text_right_edge - summary_x);
     if (action_rects.previous_rect.has_value()) {
-      control_painter.DrawButton(*action_rects.previous_rect, "Show previous 20",
-                                 hovered_action(CompareHoverKind::CollapsedContextPreviousAction), selected);
+      control_painter.DrawRowAction(*action_rects.previous_rect, "Show previous 20",
+                                    hovered_action(CompareHoverKind::CollapsedContextPreviousAction));
     }
     if (action_rects.all_rect.has_value()) {
-      control_painter.DrawButton(*action_rects.all_rect, "Show all",
-                                 hovered_action(CompareHoverKind::CollapsedContextAllAction), selected);
+      control_painter.DrawRowAction(*action_rects.all_rect, "Show all",
+                                    hovered_action(CompareHoverKind::CollapsedContextAllAction));
     }
     if (action_rects.next_rect.has_value()) {
-      control_painter.DrawButton(*action_rects.next_rect, "Show next 20",
-                                 hovered_action(CompareHoverKind::CollapsedContextNextAction), selected);
+      control_painter.DrawRowAction(*action_rects.next_rect, "Show next 20",
+                                    hovered_action(CompareHoverKind::CollapsedContextNextAction));
     }
     text.DrawString(renderer, summary_x, y, selected ? theme.text_primary : theme.text_secondary,
                     text.TruncateToWidthEphemeralView(summary, summary_width));
