@@ -317,7 +317,8 @@ void WorkspaceShell::RenderSettingsOverlay(SDL_Renderer* renderer) const {
   PaintSettingsFrame(painter, card);
   if (!vm.empty_label.empty()) {
     text_renderer_.DrawStringOn(renderer, vm.rect.x + 18.0f, vm.filter_rect.y + vm.filter_rect.h + 12.0f,
-                                theme_.text_muted, theme_.surface_background, vm.empty_label);
+                                theme_.text_muted, theme_.surface_background,
+                                painter.Truncate(vm.empty_label, std::max(0.0f, vm.rect.w - 2.0f * 18.0f)));
     return;
   }
   PaintSettingsCategories(painter, card);

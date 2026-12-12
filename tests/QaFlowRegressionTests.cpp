@@ -10757,6 +10757,28 @@ void TestAPointerLeavingASettingsRowForAToastUnlightsIt() {
   unlit_by_toast("setting");
 }
 
+void TestANarrowSettingsTabFitsItsEmptyLine() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "one\ntwo\n", 760, 600);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "the editor splits");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "and splits again");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "focus-group 1"), "the left group is focused");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "settings"), "Settings opens in the left group");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a Settings tab beside two groups");
+  {
+    const SDL_FRect card = TestAccess::SettingsViewRect(fixture.shell);
+    Expect(card.w > 0.0f && card.w < 230.0f, "the Settings card is narrower than its empty line: " + std::to_string(card.x) + "+" +
+                                                 std::to_string(card.w));
+  }
+  for (const char* text : {"z", "z", "q"}) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent(text)}),
+                        std::string("the filter typed until nothing matches: ") + text);
+  }
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_BACKSPACE)}), "the filter shortened");
+}
+
 void TestTheSettingsCardRepaintsWhatChangedFromAFrame() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -11620,6 +11642,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestThePanelHeaderPaintsTheTitlesItPrepared);
   AddTest(tests, "QaFlowRegression/APointerLeavingASettingsRowForAToastUnlightsIt",
           TestAPointerLeavingASettingsRowForAToastUnlightsIt);
+  AddTest(tests, "QaFlowRegression/ANarrowSettingsTabFitsItsEmptyLine", TestANarrowSettingsTabFitsItsEmptyLine);
   AddTest(tests, "QaFlowRegression/TheSettingsCardRepaintsWhatChangedFromAFrame",
           TestTheSettingsCardRepaintsWhatChangedFromAFrame);
   AddTest(tests, "QaFlowRegression/TheTabStripsPaintTheTabsTheyPrepared", TestTheTabStripsPaintTheTabsTheyPrepared);
