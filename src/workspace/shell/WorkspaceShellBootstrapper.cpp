@@ -434,9 +434,20 @@ WorkspaceEventDispatcher WorkspaceShell::Bootstrapper::BuildEventDispatcher() co
                         *pane, std::filesystem::path(dropped_path));
                   }
                 }
+                std::filesystem::path note_under_drop;
+                if (const auto layout = shell->CurrentWorkspaceLayout(); layout.has_value()) {
+                  for (const EditorPaneLayout& pane : shell->ComputeEditorPaneLayouts(*layout)) {
+                    const auto& groups = shell->context_.current_project_state.editor_groups;
+                    if (Contains(pane.rect, x, y) && pane.group_index < groups.size() &&
+                        groups[pane.group_index].has_active_tab() &&
+                        TabIsNote(groups[pane.group_index].active_tab())) {
+                      note_under_drop = groups[pane.group_index].active_tab().path;
+                    }
+                  }
+                }
                 const FileDropRequest request = ResolveFileDrop(
                     std::filesystem::path(dropped_path),
-                    !shell->context_.current_project_state.root.empty());
+                    !shell->context_.current_project_state.root.empty(), note_under_drop);
                 return ApplyFileDrop(
                     request,
                     FileDropOperations{

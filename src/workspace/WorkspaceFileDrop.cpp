@@ -5,7 +5,8 @@
 
 namespace microide::workspace {
 
-FileDropRequest ResolveFileDrop(const std::filesystem::path& dropped, bool has_project_root) {
+FileDropRequest ResolveFileDrop(const std::filesystem::path& dropped, bool has_project_root,
+                                const std::filesystem::path& note_under_drop) {
   if (dropped.empty()) {
     return {};
   }
@@ -14,6 +15,17 @@ FileDropRequest ResolveFileDrop(const std::filesystem::path& dropped, bool has_p
   const std::filesystem::path path = std::filesystem::absolute(dropped, ec).lexically_normal();
   if (ec) {
     return {};
+  }
+
+  if (!note_under_drop.empty()) {
+    if (!std::filesystem::is_regular_file(path, ec) || ec) {
+      return {};
+    }
+    return FileDropRequest{
+        .action = FileDropAction::AttachToNote,
+        .file_path = path,
+        .note_path = note_under_drop,
+    };
   }
 
   if (std::filesystem::is_directory(path, ec) && !ec) {
@@ -69,6 +81,8 @@ bool ApplyFileDrop(const FileDropRequest& request, const FileDropOperations& ope
       }
       operations.open_file(request.file_path);
       return true;
+    case FileDropAction::AttachToNote:
+      return operations.attach_to_note && operations.attach_to_note(request.file_path, request.note_path);
   }
   return false;
 }

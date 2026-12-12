@@ -83,6 +83,60 @@ void TestDroppedPathThatDoesNotExistIsIgnored() {
   Expect(empty.action == FileDropAction::None, "an empty path should be ignored");
 }
 
+void TestAFileDroppedOnANoteResolvesToAnAttachment() {
+  TemporaryDirectory temp;
+  const std::filesystem::path note = temp.path() / "notes" / "general" / "plan.md";
+  const std::filesystem::path image = temp.path() / "elsewhere" / "diagram.png";
+  const std::filesystem::path pdf = temp.path() / "elsewhere" / "spec.pdf";
+  WriteFile(image, "png");
+  WriteFile(pdf, "pdf");
+  for (const std::filesystem::path& dropped : {image, pdf}) {
+    const FileDropRequest request = ResolveFileDrop(dropped, true, note);
+    Expect(request.action == FileDropAction::AttachToNote, "a file dropped on a note attaches: " + dropped.string());
+    Expect(request.file_path == dropped.lexically_normal() && request.note_path == note,
+           "naming the dropped file and the note");
+    Expect(request.project_root.empty(), "and opening no project");
+  }
+  const FileDropRequest no_project = ResolveFileDrop(image, false, note);
+  Expect(no_project.action == FileDropAction::AttachToNote, "a note open with no project still attaches");
+
+  const FileDropRequest on_source = ResolveFileDrop(image, true);
+  Expect(on_source.action == FileDropAction::OpenFile && on_source.note_path.empty(),
+         "the same file dropped on a source file's pane opens as before");
+}
+
+void TestAFolderDroppedOnANoteDoesNothing() {
+  TemporaryDirectory temp;
+  const std::filesystem::path folder = temp.path() / "repo";
+  std::filesystem::create_directories(folder);
+  const FileDropRequest request = ResolveFileDrop(folder, true, temp.path() / "notes" / "general" / "plan.md");
+  Expect(request.action == FileDropAction::None && request.project_root.empty(),
+         "a folder dropped on a note opens no project and attaches nothing");
+  const FileDropRequest missing = ResolveFileDrop(temp.path() / "nope.png", true, temp.path() / "plan.md");
+  Expect(missing.action == FileDropAction::None, "a missing file dropped on a note does nothing");
+}
+
+void TestApplyingAnAttachmentDropCallsOnlyTheAttach() {
+  std::filesystem::path attached_source;
+  std::filesystem::path attached_note;
+  bool opened = false;
+  const FileDropOperations operations{
+      .open_project = [&](const std::filesystem::path&) { return opened = true; },
+      .open_file = [&](const std::filesystem::path&) { opened = true; },
+      .attach_to_note =
+          [&](const std::filesystem::path& source, const std::filesystem::path& note) {
+            attached_source = source;
+            attached_note = note;
+            return true;
+          },
+  };
+  const FileDropRequest request{.action = FileDropAction::AttachToNote, .file_path = "/x/a.png", .note_path = "/n/plan.md"};
+  Expect(ApplyFileDrop(request, operations), "the attachment drop is applied");
+  Expect(attached_source == "/x/a.png" && attached_note == "/n/plan.md" && !opened,
+         "through the attach operation alone");
+  Expect(!ApplyFileDrop(request, FileDropOperations{}), "with no attach operation the drop is refused");
+}
+
 void TestDroppedDanglingSymlinkIsIgnored() {
   TemporaryDirectory temp;
   const std::filesystem::path link = temp.path() / "dangling";
@@ -171,6 +225,11 @@ void RegisterWorkspaceFileDropTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceFileDrop/TerminalDropTextQuotesOnlyWhatAShellWouldSplit",
           TestTerminalDropTextQuotesOnlyWhatAShellWouldSplit);
   AddTest(tests, "WorkspaceFileDrop/DirectoryOpensAsProject", TestDroppedDirectoryOpensAsProject);
+  AddTest(tests, "WorkspaceFileDrop/AFileDroppedOnANoteResolvesToAnAttachment",
+          TestAFileDroppedOnANoteResolvesToAnAttachment);
+  AddTest(tests, "WorkspaceFileDrop/AFolderDroppedOnANoteDoesNothing", TestAFolderDroppedOnANoteDoesNothing);
+  AddTest(tests, "WorkspaceFileDrop/ApplyingAnAttachmentDropCallsOnlyTheAttach",
+          TestApplyingAnAttachmentDropCallsOnlyTheAttach);
   AddTest(tests, "WorkspaceFileDrop/FileWithProjectOpensATab",
           TestDroppedFileWithProjectOpenOpensATab);
   AddTest(tests, "WorkspaceFileDrop/FileOutsideProjectStillOpensATab",
