@@ -119,7 +119,17 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
               },
           .notify_save_failed =
               [this](const std::filesystem::path& path, std::string_view reason) {
-                Notify(NotificationService::Tone::Error, TabCoordinator::SaveFailureMessage(path, reason));
+                Notify(NotificationService::Request{
+                    .tone = NotificationService::Tone::Error,
+                    .key = project::notes::IsInNotes(path) ? TabCoordinator::NoteWriteFailureKey(path) : std::string(),
+                    .message = TabCoordinator::SaveFailureMessage(path, reason),
+                });
+              },
+          .note_write_recovered =
+              [this](const std::filesystem::path& path) {
+                if (notification_service_.DismissKey(TabCoordinator::NoteWriteFailureKey(path))) {
+                  RequestPreparedFrame();
+                }
               },
           .begin_async_file_read =
               [this](const std::filesystem::path& path) {
@@ -426,24 +436,25 @@ void WorkspaceShell::ShareLoadedBufferWithWaitingTabs(const std::filesystem::pat
   }
 }
 
+namespace {
+
+bool AnyModifiedNote(const ProjectWorkspaceState& project) {
+  return std::ranges::any_of(project.editor_groups, [](const EditorGroup& group) {
+    return std::ranges::any_of(group.open_tabs,
+                               [](const TabEntry& tab) { return TabEntryIsDirty(tab) && TabIsNote(tab); });
+  });
+}
+
+}
+
 void WorkspaceShell::MaybeAutosaveDirtyTabs(bool on_focus_change) {
   const std::string mode = GetSettingValue("editor.autosave").value_or("off");
-  const bool trigger =
+  const bool saves_every_tab =
       on_focus_change ? (mode == "on_focus_change") : (mode == "after_delay");
-  if (!trigger) {
-    return;
-  }
-  std::vector<const void*> saved_documents;
-  for (const GroupTabRef& ref : MakeEditorTabService().DirtyGroupTabs()) {
-    const TabEntry& tab = context_.current_project_state.editor_groups[ref.group_index].open_tabs[ref.tab_index];
-    if (const editor::TextViewport* view = LoadedBufferViewOf(tab); view != nullptr) {
-      if (std::find(saved_documents.begin(), saved_documents.end(), view->document_identity()) !=
-          saved_documents.end()) {
-        continue;
-      }
-      saved_documents.push_back(view->document_identity());
-    }
-    SaveGroupTab(ref.group_index, ref.tab_index, SaveMode::Autosave);
+  if (saves_every_tab) {
+    MakeEditorTabService().SaveModifiedTabs(SaveMode::Autosave, [](const TabEntry&) { return true; });
+  } else if (!on_focus_change) {
+    MakeEditorTabService().WriteModifiedNotes();
   }
 }
 
@@ -453,12 +464,13 @@ Uint64 WorkspaceShell::AutosaveDelayMs() const {
 }
 
 void WorkspaceShell::MaybeArmAutosaveTimer() {
-  if (GetSettingValue("editor.autosave").value_or("off") != "after_delay") {
-    autosave_armed_ = false;
+  const bool saves_every_tab = GetSettingValue("editor.autosave").value_or("off") == "after_delay";
+  const editor::TextViewport* viewport = ActiveEditableViewport();
+  if (!saves_every_tab && (viewport == nullptr || !project::notes::IsInNotes(viewport->path()))) {
+    autosave_armed_ = autosave_armed_ && AnyModifiedNote(context_.current_project_state);
     autosave_last_viewport_ = nullptr;
     return;
   }
-  const editor::TextViewport* viewport = ActiveEditableViewport();
   if (viewport == nullptr || viewport->path().empty()) {
     return;
   }
@@ -473,7 +485,7 @@ void WorkspaceShell::MaybeArmAutosaveTimer() {
   }
   autosave_last_content_revision_ = revision;
   autosave_edit_epoch_ms_ = SDL_GetTicks();
-  autosave_armed_ = !MakeEditorTabService().DirtyGroupTabs().empty();
+  autosave_armed_ = saves_every_tab ? !MakeEditorTabService().ModifiedGroupTabs().empty() : AnyModifiedNote(context_.current_project_state);
 }
 
 void WorkspaceShell::MaybeArmSessionFlushTimer() {

@@ -54,6 +54,7 @@ class TabCoordinator {
     std::function<void(std::uint64_t stable_id)> tab_closed;
     std::function<void(const std::filesystem::path&)> request_external_change_banner;
     std::function<void(const std::filesystem::path&, std::string_view reason)> notify_save_failed;
+    std::function<void(const std::filesystem::path&)> note_write_recovered;
     std::function<std::uint64_t(const std::filesystem::path&)> begin_async_file_read;
     std::function<void(std::uint64_t)> cancel_async_file_read;
     std::function<void(std::uint64_t tab_id, bool saved)> settle_save;
@@ -69,6 +70,7 @@ class TabCoordinator {
   void FinishAsyncSave(std::uint64_t tab_id, const editor::TextViewport::PreparedSave& prepared,
                        editor::TextViewport::WrittenSave written);
   [[nodiscard]] std::vector<std::string> TakeLandedSaveFailures() { return std::exchange(landed_save_failures_, {}); }
+  static std::string NoteWriteFailureKey(const std::filesystem::path& path);
   static std::string SaveFailureMessage(const std::filesystem::path& path, std::string_view reason);
   bool SaveGroupTab(std::size_t group_index, std::size_t index,
                     SaveMode mode);
@@ -83,6 +85,9 @@ class TabCoordinator {
                                  const ProjectWorkspaceState& current_project,
                                  std::size_t project_index);
   std::vector<GroupTabRef> DirtyGroupTabs() const;
+  std::vector<GroupTabRef> ModifiedGroupTabs() const;
+  void SaveModifiedTabs(SaveMode mode, bool (*selects)(const TabEntry&));
+  void WriteModifiedNotes();
   std::vector<GroupTabRef> DirtyGroupTabsForProject(std::size_t project_index) const;
   bool ActiveTabIsEditor() const;
   TabEntry::EditorTabState* ActiveEditorTab();
@@ -178,7 +183,6 @@ class TabCoordinator {
   bool ReopenActive();
   void RetryFailedOpen(const std::filesystem::path& path);
 
-  static bool TabStateIsDirty(const TabEntry& tab);
 
  private:
   bool RestoreEditorTab(TabEntry::EditorTabState& editor_state);

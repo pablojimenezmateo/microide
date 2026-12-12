@@ -346,7 +346,7 @@ void WorkspaceShell::ControlUiTabs(const WorkspaceLayout& layout, ControlUiEleme
       AddControlUiElement(out, kTab, locator, tab.rect, tab.display_title);
       out.back().active = tab.active;
       out.back().dirty = open_tabs != nullptr && tab.index < open_tabs->size() &&
-                         TabCoordinator::TabStateIsDirty((*open_tabs)[tab.index]);
+                         TabCountsAsUnsaved((*open_tabs)[tab.index]);
       if (UiRectHasArea(tab.close_rect)) {
         AddControlUiElement(out, kButton, "close-tab/" + locator, tab.close_rect);
       }

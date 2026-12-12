@@ -13,6 +13,7 @@
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
 #include "workspace/services/EditorTabService.h"
+#include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/WorkspaceFoldingRefresh.h"
 #include "workspace/WorkspaceIndentDetectApply.h"
@@ -367,6 +368,16 @@ void WorkspaceShell::RequestCloseTabs(std::vector<std::size_t> indices) {
     return;
   }
 
+  std::vector<std::uint64_t> notes_to_write;
+  std::erase_if(indices, [&](std::size_t index) {
+    TabEntry& tab = context_.current_project_state.focused_group().open_tabs[index];
+    if (!TabEntryIsDirty(tab) || !TabIsNote(tab) || TabCountsAsUnsaved(tab)) {
+      return false;
+    }
+    notes_to_write.push_back(EnsureTabStableId(tab));
+    return true;
+  });
+
   std::vector<std::size_t> dirty_indices;
   dirty_indices.reserve(indices.size());
   for (std::size_t index : indices) {
@@ -381,11 +392,21 @@ void WorkspaceShell::RequestCloseTabs(std::vector<std::size_t> indices) {
     } else {
       MakePromptSurfaceService().ShowDirtyPromptForTabs(std::move(indices), std::move(dirty_indices));
     }
+  } else {
+    for (std::size_t i = indices.size(); i > 0; --i) {
+      CloseTab(indices[i - 1]);
+    }
+  }
+  if (notes_to_write.empty()) {
     return;
   }
-
-  for (std::size_t i = indices.size(); i > 0; --i) {
-    CloseTab(indices[i - 1]);
+  DirtyPromptCoordinator dirty_prompts = MakeDirtyPromptCoordinator(MakeEditorTabService(), MakePromptSurfaceService());
+  for (const std::uint64_t id : notes_to_write) {
+    const std::vector<TabEntry>& open = context_.current_project_state.focused_group().open_tabs;
+    const auto at = std::find_if(open.begin(), open.end(), [id](const TabEntry& tab) { return tab.stable_id == id; });
+    if (at != open.end()) {
+      (void)dirty_prompts.SaveThenClose(static_cast<std::size_t>(at - open.begin()));
+    }
   }
 }
 

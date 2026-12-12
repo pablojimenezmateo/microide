@@ -1333,6 +1333,7 @@ add_executable(microide_tests
   tests/ToolbarLayoutTests.cpp
   tests/NotesScopeAllocationTests.cpp
   tests/SidebarRailTests.cpp
+  tests/NotesSaveTests.cpp
   tests/ComponentGalleryTests.cpp
   tests/MergeStaleBannerTests.cpp
   tests/RecentsServiceTests.cpp

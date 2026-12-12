@@ -20,7 +20,7 @@ std::uint64_t EditorTabsLabelFingerprint(
   std::uint64_t fingerprint = microide::util::kFnv1aOffsetBasis;
   for (const auto& tab : group.open_tabs) {
     fingerprint = microide::util::Fnv1aByte(
-        fingerprint, microide::workspace::TabCoordinator::TabStateIsDirty(tab) ? 1u : 0u);
+        fingerprint, microide::workspace::TabCountsAsUnsaved(tab) ? 1u : 0u);
     fingerprint = microide::util::Fnv1aBytes(fingerprint, tab.title);
     fingerprint = microide::util::Fnv1aByte(fingerprint, 0u);
   }

@@ -115,7 +115,7 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
   bool any_match = false;
   for (const EditorGroup& group : state_.editor_groups) {
     for (const TabEntry& tab : group.open_tabs) {
-      if ((matches(tab) || matches_compare(tab)) && !(clean_only && TabStateIsDirty(tab))) {
+      if ((matches(tab) || matches_compare(tab)) && !(clean_only && TabEntryIsDirty(tab))) {
         any_match = true;
         break;
       }
@@ -173,7 +173,7 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
     const bool is_focused_group = g == focused_index;
     for (std::size_t i = 0; i < group.open_tabs.size(); ++i) {
       TabEntry& tab = group.open_tabs[i];
-      if (matches_compare(tab) && !(clean_only && TabStateIsDirty(tab))) {
+      if (matches_compare(tab) && !(clean_only && TabEntryIsDirty(tab))) {
         if (tab.compare->right_viewport.HoldsSameFileContentAs(reopened_view)) {
           tab.compare->right_viewport.AdoptDiskBaselineOf(reopened_view);
           continue;
@@ -182,7 +182,7 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
         reloaded_any = true;
         continue;
       }
-      if (!matches(tab) || (clean_only && TabStateIsDirty(tab))) {
+      if (!matches(tab) || (clean_only && TabEntryIsDirty(tab))) {
         continue;
       }
       auto& editor_state = *tab.editor_state;

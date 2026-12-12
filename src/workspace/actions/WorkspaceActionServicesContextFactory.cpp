@@ -940,7 +940,7 @@ SaveAllOutcome WorkspaceShell::ActionContextSaveAllDirtyTabs() {
   std::lock_guard<std::mutex> lock(save_tab_mutex_);
   auto& tabs = MakeEditorTabService();
   std::vector<const editor::TextViewport*> saved_views;
-  for (const GroupTabRef& ref : tabs.DirtyGroupTabs()) {
+  for (const GroupTabRef& ref : tabs.ModifiedGroupTabs()) {
     const TabEntry& tab = context_.current_project_state.editor_groups[ref.group_index].open_tabs[ref.tab_index];
     const editor::TextViewport* view =
         tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value() && !tab.editor_state->content_pending()

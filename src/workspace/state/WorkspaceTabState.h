@@ -13,6 +13,7 @@
 #include "compare/BranchReviewStateTypes.h"
 #include "platform/ProcessLauncher.h"
 #include "project/GitCompareService.h"
+#include "project/NotesLibrary.h"
 #include "compare/CompareModel.h"
 #include "compare/ComparePresentationModel.h"
 #include "compare/CompareReviewTypes.h"
@@ -461,6 +462,21 @@ inline bool TabEntryIsDirty(const TabEntry& tab) {
     return false;
   }
   return tab.editor_state->viewport.dirty();
+}
+
+[[nodiscard]] inline bool TabIsNote(const TabEntry& tab) {
+  return tab.kind == TabEntry::Kind::Editor && project::notes::IsInNotes(tab.path);
+}
+
+[[nodiscard]] inline bool TabAutosavesRegardlessOfSetting(const TabEntry& tab) {
+  return TabIsNote(tab);
+}
+
+[[nodiscard]] inline bool TabCountsAsUnsaved(const TabEntry& tab) {
+  if (!TabEntryIsDirty(tab)) {
+    return false;
+  }
+  return !TabIsNote(tab) || tab.editor_state->viewport.last_write_failed();
 }
 
 [[nodiscard]] inline const editor::TextViewport* UnsavedCompareSide(const TabEntry& tab) {

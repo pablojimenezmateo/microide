@@ -554,7 +554,7 @@ void TabCoordinator::ReloadVirtualDocumentTabs(const std::filesystem::path& virt
     for (std::size_t i = 0; i < group.open_tabs.size(); ++i) {
       auto& tab = group.open_tabs[i];
       if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value() ||
-          TabStateIsDirty(tab)) {
+          TabEntryIsDirty(tab)) {
         continue;
       }
       if (operations_.editor_view_path(*tab.editor_state) != virtual_path) {

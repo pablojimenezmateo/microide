@@ -21,6 +21,14 @@ editor::TextViewport::SaveTransforms SaveTransformsFor(SaveMode mode) {
                                     : editor::TextViewport::SaveTransforms::Apply;
 }
 
+editor::TextViewport::SaveTransforms SaveTransformsFor(const TabEntry& tab, SaveMode mode) {
+  return TabIsNote(tab) ? editor::TextViewport::SaveTransforms::Skip : SaveTransformsFor(mode);
+}
+
+SaveMode PreparationModeFor(const TabEntry& tab, SaveMode mode) {
+  return TabIsNote(tab) ? SaveMode::SkipTransforms : mode;
+}
+
 }
 
 bool TabCoordinator::Save(std::size_t index, SaveMode mode) {
@@ -115,11 +123,15 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
     return false;
   }
   if (!RefuseIfReadOnly(normalized_path, true)) {
+    if (TabIsNote(group.open_tabs[index])) {
+      candidate->NoteWriteRefused();
+    }
     return false;
   }
   if (operations_.prepare_editor_view_for_save) {
     const SavePreparation prepared =
-        operations_.prepare_editor_view_for_save(candidate->path(), *candidate, nullptr, mode);
+        operations_.prepare_editor_view_for_save(candidate->path(), *candidate, nullptr,
+                                                 PreparationModeFor(group.open_tabs[index], mode));
     if (!prepared.ok()) {
       return false;
     }
@@ -137,7 +149,8 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
     return BeginAsyncSave(group.open_tabs[index], editor_state->viewport, mode);
   }
   file_writes_.Flush();
-  if (std::error_code why; !candidate->Save(state_.write_gate(), &why, SaveTransformsFor(mode))) {
+  if (std::error_code why;
+      !candidate->Save(state_.write_gate(), &why, SaveTransformsFor(group.open_tabs[index], mode))) {
     if (operations_.notify_save_failed) {
       operations_.notify_save_failed(candidate->path(), util::DescribeWriteError(why));
     }
@@ -146,6 +159,10 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
   operations_.request_frame();
   AfterFileSaved(normalized_path);
   return true;
+}
+
+std::string TabCoordinator::NoteWriteFailureKey(const std::filesystem::path& path) {
+  return "note.write-failed:" + path.lexically_normal().generic_string();
 }
 
 std::string TabCoordinator::SaveFailureMessage(const std::filesystem::path& path, std::string_view reason) {
@@ -161,7 +178,7 @@ bool TabCoordinator::BeginAsyncSave(TabEntry& tab, editor::TextViewport& viewpor
   std::optional<StartedSave>& writing = *SaveWritingOf(tab);
   const StartedSave started{
       .content_revision = viewport.content_revision(),
-      .transforms = SaveTransformsFor(mode),
+      .transforms = SaveTransformsFor(tab, mode),
       .path = viewport.path(),
   };
   if (viewport.save_in_flight() && writing == started) {
@@ -189,11 +206,6 @@ bool TabCoordinator::BeginAsyncSave(TabEntry& tab, editor::TextViewport& viewpor
 void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextViewport::PreparedSave& prepared,
                                      editor::TextViewport::WrittenSave written) {
   const bool wrote = written.result.ok;
-  if (!wrote) {
-    const std::string reason = util::DescribeWriteError(written.result.error);
-    landed_save_failures_.push_back(SaveFailureMessage(prepared.path, reason));
-    util::InvokeIfSet(operations_.notify_save_failed, prepared.path, reason);
-  }
   editor::TextViewport* viewport = nullptr;
   MergeTabState* merge_tab = nullptr;
   for (EditorGroup& group : state_.editor_groups) {
@@ -211,6 +223,15 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
       }
     }
   }
+  if (!wrote) {
+    const std::string reason = util::DescribeWriteError(written.result.error);
+    landed_save_failures_.push_back(SaveFailureMessage(prepared.path, reason));
+    const bool note_already_failed =
+        viewport != nullptr && viewport->last_write_failed() && project::notes::IsInNotes(prepared.path);
+    if (!note_already_failed) {
+      util::InvokeIfSet(operations_.notify_save_failed, prepared.path, reason);
+    }
+  }
   if (merge_tab != nullptr && wrote) {
     RebaselineMergeResult(*merge_tab, editor::TextViewport::SavedText(prepared, written));
   }
@@ -218,7 +239,11 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
   if (viewport != nullptr) {
     viewport->NoteSaveLanded();
     const util::FileSignature signature = written.result.signature;
+    const bool recovers_a_note = wrote && viewport->last_write_failed() && project::notes::IsInNotes(prepared.path);
     applied = viewport->ApplyWrittenSave(prepared, std::move(written));
+    if (recovers_a_note) {
+      util::InvokeIfSet(operations_.note_write_recovered, prepared.path);
+    }
     operations_.request_frame();
     if (applied) {
       const std::filesystem::path normalized_path = prepared.path.lexically_normal();

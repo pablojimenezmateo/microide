@@ -378,7 +378,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::SaveAll:
       for (const EditorGroup& group : state.editor_groups) {
         for (const TabEntry& tab : group.open_tabs) {
-          if (TabCoordinator::TabStateIsDirty(tab)) {
+          if (TabCountsAsUnsaved(tab)) {
             return reason::kRuns;
           }
         }

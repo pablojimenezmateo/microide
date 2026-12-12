@@ -20,10 +20,10 @@
 
 ## 3. Notes save themselves
 
-- [ ] 3.1 Add `AutosavesRegardlessOfSetting` and `CountsAsUnsaved` and route autosave arming, `MaybeAutosaveDirtyTabs`, the tab close slot, the project tab dot, the `ui` query's `dirty`, the dirty prompts, project close and quit through them; verify with a test per site that a dirty note is not unsaved work and a dirty project file still is
-- [ ] 3.2 Write dirty notes with `SaveMode::Autosave` before tab close, project switch, project close and quit, waiting through the save-continuation queue without a prompt; verify with tests for each of the four with `editor.autosave` set to `off`
-- [ ] 3.3 Add the per-document failed-write mark and its one notification; verify with a test where the write gate fails: one toast, dirty dot shown, close asks, and a later successful write clears all three
-- [ ] 3.4 Extend the tab strip property test and the redraw comparison so a note's close slot follows every transition (typed, written, write failed, written again); verify `ASettledFrameDerivesNoDamage` and the row-damage property tests pass
+- [x] 3.1 Add `AutosavesRegardlessOfSetting` and `CountsAsUnsaved` and route autosave arming, `MaybeAutosaveDirtyTabs`, the tab close slot, the project tab dot, the `ui` query's `dirty`, the dirty prompts, project close and quit through them; verify with a test per site that a dirty note is not unsaved work and a dirty project file still is
+- [x] 3.2 Write dirty notes with `SaveMode::Autosave` before tab close, project switch, project close and quit, waiting through the save-continuation queue without a prompt; verify with tests for each of the four with `editor.autosave` set to `off`
+- [x] 3.3 Add the per-document failed-write mark and its one notification; verify with a test where the write gate fails: one toast, dirty dot shown, close asks, and a later successful write clears all three
+- [x] 3.4 Extend the tab strip property test and the redraw comparison so a note's close slot follows every transition (typed, written, write failed, written again); verify `ASettledFrameDerivesNoDamage` and the row-damage property tests pass
 
 ## 4. Notes place
 

@@ -830,7 +830,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
   {
     const EditorGroup& group = project_state.focused_group();
     const TabEntry* tab = group.has_active_tab() ? &group.active_tab() : nullptr;
-    const bool dirty = tab != nullptr && TabCoordinator::TabStateIsDirty(*tab);
+    const bool dirty = tab != nullptr && TabCountsAsUnsaved(*tab);
     std::uint64_t inputs = util::Fnv1aByte(util::kFnv1aOffsetBasis, dirty ? 1u : 0u);
     inputs = util::Fnv1aBytes(inputs, tab != nullptr ? std::string_view(tab->title) : "");
     inputs = util::Fnv1aByte(inputs, 0u);
@@ -1969,7 +1969,7 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
             strip_paint, visible, slide,
             editor_drag && drag.source_group_index == gi ? std::optional<std::size_t>(drag.source_index) : std::nullopt,
             still, pointer_over, [&open_tabs](const VisibleStripTab& tab, bool hovered) {
-              const bool dirty = tab.index < open_tabs.size() && TabCoordinator::TabStateIsDirty(open_tabs[tab.index]);
+              const bool dirty = tab.index < open_tabs.size() && TabCountsAsUnsaved(open_tabs[tab.index]);
               return StripTabCloseSlot(dirty, tab.active, hovered);
             });
         SettleTabStripOverflow(strip_paint, overflow, pointer_over);

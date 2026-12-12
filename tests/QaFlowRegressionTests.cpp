@@ -26,6 +26,8 @@
 #include "app/DirtyRegionPolicy.h"
 #include "render/ScopedRenderClip.h"
 #include "support/FlowFixture.h"
+#include "project/FileWriteGate.h"
+#include "project/NotesLibrary.h"
 #include "support/GitSidebarWait.h"
 #include "GitMergeConflictFixtures.h"
 #include "support/MockDapAdapter.h"
@@ -3436,6 +3438,69 @@ void TestChromeDamageFollowsEveryStateTransition() {
       walk.ExpectDerivedDamageAlone(step, op);
     }
   }
+}
+
+class NoteWriteGate final : public project::FileWriteGate {
+ public:
+  bool fail = false;
+  Result WriteText(const std::filesystem::path& path, std::string_view text, Signature signature,
+                   util::WriteTarget target) override {
+    if (fail) {
+      return Result{.ok = false, .error = std::make_error_code(std::errc::read_only_file_system)};
+    }
+    return project::LocalFileWriteGate().WriteText(path, text, signature, target);
+  }
+  TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
+    return project::LocalFileWriteGate().ApplyTreeOps(ops);
+  }
+  void DisposeStaged(std::span<const std::filesystem::path> staged) override {
+    project::LocalFileWriteGate().DisposeStaged(staged);
+  }
+};
+
+void TestANoteTabsCloseSlotFollowsEveryWriteTransition() {
+  TemporaryDirectory data;
+  const ScopedEnvVar data_home("XDG_DATA_HOME", data.path().string());
+  const std::filesystem::path note =
+      project::notes::NotePath(project::notes::ScopeFolder(project::notes::NotesRoot(), project::notes::Scope{}), "plan");
+  WriteFile(note, "first\n");
+  NoteWriteGate gate;
+  FlowFixture fixture("main.cpp", "int main;\n");
+  TestAccess::SetProjectWriteGate(fixture.shell, gate);
+  Expect(TestAccess::SetSettingValue(fixture.shell, "editor.autosave", "off"), "autosave is off");
+  Expect(TestAccess::OpenFileInNewTab(fixture.shell, note), "the note opens beside the source file");
+  editor::TextViewport& note_view = TestAccess::ActiveEditor(fixture.shell);
+  TestAccess::ActivateTab(fixture.shell, 0);
+  DamageWalk walk(fixture, 0);
+  int step = 0;
+  const auto note_slot = [&] {
+    const std::vector<workspace::TabCloseSlot> slots = TestAccess::PreparedEditorTabCloseSlots(fixture.shell, 0);
+    Expect(slots.size() == 2, "both tabs are prepared");
+    return slots.size() == 2 ? slots[1] : workspace::TabCloseSlot::Close;
+  };
+  const auto write_notes = [&] {
+    TestAccess::MaybeAutosaveDirtyTabs(fixture.shell, false);
+    TestAccess::SettleFileWrites(fixture.shell);
+  };
+
+  walk.ExpectDerivedDamageAlone(step++, "the note in a background tab");
+  Expect(note_slot() == workspace::TabCloseSlot::Empty, "a saved background tab shows nothing");
+  note_view.InsertText("typed ");
+  walk.ExpectDerivedDamageAlone(step++, "typed");
+  Expect(note_slot() == workspace::TabCloseSlot::Empty, "a note with unwritten edits still shows nothing");
+  write_notes();
+  walk.ExpectDerivedDamageAlone(step++, "written");
+  Expect(note_slot() == workspace::TabCloseSlot::Empty && ReadFile(note) == "typed first\n", "written, nothing shown");
+  gate.fail = true;
+  note_view.InsertText("again ");
+  write_notes();
+  walk.ExpectDerivedDamageAlone(step++, "write failed");
+  Expect(note_slot() == workspace::TabCloseSlot::DirtyDot, "a failed write shows the dirty dot");
+  gate.fail = false;
+  write_notes();
+  walk.ExpectDerivedDamageAlone(step++, "written again");
+  Expect(note_slot() == workspace::TabCloseSlot::Empty && ReadFile(note) == "typed again first\n",
+         "the next write lands and takes the dot away");
 }
 
 void TestAKeystrokeDamagesItsRowNotTheScrollbarOrThePane() {
@@ -12287,6 +12352,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount",
           TestTheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount);
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
+  AddTest(tests, "QaFlowRegression/ANoteTabsCloseSlotFollowsEveryWriteTransition",
+          TestANoteTabsCloseSlotFollowsEveryWriteTransition);
   AddTest(tests, "QaFlowRegression/EditorEditsPaintWhatAFullFramePaintsAtEveryScale",
           TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale);
   AddTest(tests, "QaFlowRegression/AnEditUnderAPlainFindDamagesOnlyItsRow", TestAnEditUnderAPlainFindDamagesOnlyItsRow);

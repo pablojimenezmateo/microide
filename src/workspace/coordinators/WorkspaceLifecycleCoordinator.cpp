@@ -23,6 +23,7 @@
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/ProjectInFront.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/services/EditorTabService.h"
 #include "util/InvokeIfSet.h"
 #include "workspace/WorkspacePluginRuntime.h"
 #include "workspace/persistence/RecentsService.h"
@@ -389,6 +390,7 @@ void WorkspaceShell::Shutdown() {
 }
 
 void WorkspaceShell::RequestQuit(bool forced) {
+  MakeEditorTabService().WriteModifiedNotes();
   SettleTabIoBeforeTeardown(save_formatter_service_, file_io_);
   if (forced && context_.prompts.dirty_visible) {
     DismissDirtyPrompt(false);

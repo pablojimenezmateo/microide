@@ -1187,7 +1187,7 @@ void TestWorkspaceShellAShortRailOpensItsOverflowAsAMenu() {
   (void)SendMouseDown(shell, more.x + 5.0f, more.y + 5.0f, SDL_BUTTON_LEFT);
   (void)SendMouseUp(shell, more.x + 5.0f, more.y + 5.0f, SDL_BUTTON_LEFT);
   const std::vector<std::string> labels = WorkspaceShellTestAccess::SidebarModeMenuLabels(shell);
-  Expect(!labels.empty() && labels.back() == "Tests", "⋯ lists the places that did not fit, lowest rank last");
+  Expect(!labels.empty() && labels.back() == "Notes", "⋯ lists the places that did not fit, lowest rank last");
   Expect(std::find(labels.begin(), labels.end(), "Files") == labels.end(), "a shown place is not in ⋯");
 }
 

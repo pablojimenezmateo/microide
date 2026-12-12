@@ -519,6 +519,13 @@
     }
     return slots;
   }
+  static std::vector<TabCloseSlot> PreparedEditorTabCloseSlots(const WorkspaceShell& shell, std::size_t group) {
+    std::vector<TabCloseSlot> slots;
+    for (const PreparedFrameState::PanelTabPaint& tab : shell.frame_state_.editor_strips[group].tabs) {
+      slots.push_back(tab.close_slot);
+    }
+    return slots;
+  }
   static std::size_t DerivedUnitCount(const WorkspaceShell& shell, DerivedSurface surface) {
     return shell.frame_state_.derived_damage.LaidOutUnitCount(surface);
   }

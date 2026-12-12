@@ -751,7 +751,7 @@ util::JsonValue BuildEditorTabJson(std::size_t index, const TabEntry& tab, bool 
   object["path"] = util::JsonValue(tab.path.generic_string());
   object["title"] = util::JsonValue(tab.title);
   object["active"] = util::JsonValue(active);
-  object["dirty"] = util::JsonValue(TabEntryIsDirty(tab));
+  object["dirty"] = util::JsonValue(TabCountsAsUnsaved(tab));
   if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
     const CompareTabState& compare = *tab.compare;
     object["loading"] = util::JsonValue(compare.load_pending);

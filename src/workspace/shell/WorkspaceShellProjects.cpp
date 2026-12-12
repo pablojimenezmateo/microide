@@ -2,6 +2,7 @@
 
 #include "workspace/ProjectRootPresence.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/services/EditorTabService.h"
 
 #include "workspace/services/TerminalPanelService.h"
 
@@ -177,6 +178,7 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
   if (ModalOverlayOpen(context_.current_project_state)) {
     DismissOverlay();
   }
+  MakeEditorTabService().WriteModifiedNotes();
   SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_);
   const project::ProjectId id = project::ResolveProjectId(normalized_root);
   const bool opened =
@@ -191,6 +193,7 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
 
 bool WorkspaceShell::SwitchProject(std::size_t index, bool log_feedback) {
   (void) log_feedback;
+  MakeEditorTabService().WriteModifiedNotes();
   SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_);
   if (index >= context_.project_catalog.entries.size()) {
     return false;
@@ -225,6 +228,10 @@ bool WorkspaceShell::MoveActiveProjectTo(std::size_t index) {
 void WorkspaceShell::RequestCloseProject(std::size_t index) {
   if (index >= context_.project_catalog.entries.size()) {
     return;
+  }
+  if (HasActiveProjectCatalogEntry() && index == context_.project_catalog.active_index) {
+    MakeEditorTabService().WriteModifiedNotes();
+    file_io_.writes.Flush();
   }
   if (HasDirtyEditorTabForProject(index)) {
     ShowDirtyPromptForProject(index);
