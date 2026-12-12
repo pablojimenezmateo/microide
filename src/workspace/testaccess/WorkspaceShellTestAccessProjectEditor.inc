@@ -600,9 +600,9 @@
       std::function<bool(const std::filesystem::path&)> opener) {
     shell.file_manager_opener_ = std::move(opener);
   }
-  static bool RevealPathInFileExplorer(WorkspaceShell& shell,
+  static bool RevealPathInFileManager(WorkspaceShell& shell,
                                        const std::filesystem::path& directory) {
-    return shell.RevealPathInFileExplorer(directory);
+    return shell.RevealPathInFileManager(directory);
   }
   static void SetProjectOpenDialogLauncher(
       WorkspaceShell& shell,

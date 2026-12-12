@@ -948,7 +948,7 @@
       std::size_t first_row = 0) const;
   std::optional<TerminalSelectionPoint> TerminalViewportPositionForPoint(int x, int y) const;
   bool OpenExternalUrl(std::string_view url);
-  bool RevealPathInFileExplorer(const std::filesystem::path& directory);
+  bool RevealPathInFileManager(const std::filesystem::path& directory);
   void ResizeTerminalToPanel(const WorkspaceLayout& layout);
   bool OpenFileInNewTab(const std::filesystem::path& path);
   bool SplitEditorGroup(EditorSplitOrientation orientation);

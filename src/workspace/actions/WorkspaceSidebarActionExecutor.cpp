@@ -10,7 +10,10 @@
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/actions/WorkspaceActionRequests.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "project/GlobMatch.h"
+#include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
+#include "workspace/services/TerminalPanelService.h"
 
 namespace microide::workspace {
 
@@ -19,8 +22,41 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
                                                                     ActionSource source,
                                                                     std::string* rejection_feedback) {
   const auto reject = RejectInto(rejection_feedback);
+  const auto folder_argument = [&]() -> std::filesystem::path {
+    if (!args.empty()) {
+      return NormalizeCommandPath(context_.ProjectRoot(), JoinCommandArguments(args, 0));
+    }
+    return context_.TreeMutationBasePath(source);
+  };
 
   switch (id) {
+    case ActionId::FindInFolder: {
+      if (!context_.HasProjectRoot()) {
+        return reject("No active project");
+      }
+      const std::filesystem::path folder = folder_argument();
+      if (folder.empty() || !PathEqualsOrWithin(folder, context_.ProjectRoot())) {
+        return reject("find-in-folder: pick a folder of the project");
+      }
+      const std::filesystem::path relative = folder.lexically_relative(context_.ProjectRoot());
+      context_.ScopeProjectSearchTo(relative.empty() || relative == "."
+                                        ? std::string()
+                                        : project::EscapeGlobLiteral(relative.generic_string()) + "/**");
+      context_.ShowProjectSearchSidebar({});
+      context_.BeginProjectSearchEdit(ProjectSearchEditField::Query);
+      return DispatchResult::Handled;
+    }
+    case ActionId::OpenTerminalHere: {
+      if (!context_.HasProjectRoot()) {
+        return reject("No active project");
+      }
+      std::filesystem::path folder = folder_argument();
+      if (folder.empty() || !PathEqualsOrWithin(folder, context_.ProjectRoot())) {
+        return reject("terminal-here: pick a folder of the project");
+      }
+      context_.terminal_panel().OpenTerminal({}, true, false, std::move(folder));
+      return DispatchResult::Handled;
+    }
     case ActionId::SidebarToggle: {
       const SidebarViewRequest request = context_.ParseSidebarViewRequest(args);
       if (request.view.has_value()) {
@@ -266,23 +302,28 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       context_.WriteClipboardText(clipboard_text);
       return DispatchResult::Handled;
     }
-    case ActionId::ShowInFileExplorer: {
-      if (source != ActionSource::ContextMenu) {
-        return DispatchResult::Unhandled;
-      }
+    case ActionId::RevealInFileManager: {
       if (!context_.HasProjectRoot()) {
         return reject("No active project");
       }
-      const std::filesystem::path path = context_.ResolveTreeActionPath(source);
+      if (context_.IsRemoteProject()) {
+        return reject("the files are on the host");
+      }
+      std::filesystem::path path = !args.empty() ? NormalizeCommandPath(context_.ProjectRoot(),
+                                                                         JoinCommandArguments(args, 0))
+                                                 : context_.ResolveTreeActionPath(source);
       if (path.empty()) {
-        return DispatchResult::Unhandled;
+        path = context_.ActiveTabPath();
+      }
+      if (path.empty()) {
+        return reject("reveal-in-file-manager: no file or folder here");
       }
       std::filesystem::path containing = path.parent_path();
       if (containing.empty()) {
         containing = path;
       }
-      if (!context_.RevealPathInFileExplorer(containing)) {
-        return reject("Unable to open file explorer");
+      if (!context_.RevealPathInFileManager(containing)) {
+        return reject("Unable to open the file manager");
       }
       return DispatchResult::Handled;
     }

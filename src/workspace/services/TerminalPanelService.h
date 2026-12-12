@@ -55,7 +55,8 @@ class TerminalPanelService {
   void SyncPrimarySelectionWithTerminalSelection();
   bool SelectAll();
 
-  void OpenTerminal(std::string command = {}, bool focus_terminal = true, bool log_feedback = false);
+  void OpenTerminal(std::string command = {}, bool focus_terminal = true, bool log_feedback = false,
+                    std::filesystem::path cwd = {});
   bool OpenTerminalOn(std::shared_ptr<const platform::ProcessLauncher> launcher,
                       std::string label_prefix, std::string command = {});
   bool OpenTerminalAttached(terminal::HostIdentity identity);

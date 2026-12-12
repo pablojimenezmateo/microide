@@ -440,6 +440,9 @@
         layout.sidebar,
         shell.context_.current_project_state.overlay.workflow.project_search.scope_expanded);
   }
+  static std::string ProjectSearchIncludeGlobs(const WorkspaceShell& shell) {
+    return shell.context_.current_project_state.overlay.workflow.project_search.include_globs.text();
+  }
   static bool ProjectSearchScopeExpanded(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.overlay.workflow.project_search.scope_expanded;
   }

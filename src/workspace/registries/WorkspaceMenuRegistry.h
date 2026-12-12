@@ -70,6 +70,9 @@ struct MenuContext {
   bool host_connected = false;
   bool debugger_enabled = false;
   bool debug_session = false;
+  bool compare_selection = false;
+  bool tabs_to_the_left = false;
+  bool tabs_to_the_right = false;
   project::GitAvailability git = project::GitAvailability::Unknown;
 };
 

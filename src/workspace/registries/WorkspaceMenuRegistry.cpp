@@ -66,6 +66,14 @@ bool MenuItemInContext(const MenuItemSpec& item, const MenuContext& context) {
     case ActionId::DebugBreakpointEditLogMessage:
     case ActionId::DebugBreakpointClearCondition:
       return context.debugger_enabled;
+    case ActionId::RevealInFileManager:
+      return !context.remote_project;
+    case ActionId::CompareWithSelected:
+      return context.compare_selection;
+    case ActionId::CloseTabsToLeft:
+      return context.tabs_to_the_left;
+    case ActionId::CloseTabsToRight:
+      return context.tabs_to_the_right;
     case ActionId::RemoteReconnect:
       return context.remote_project && !context.host_connected;
     case ActionId::RemoteDisconnect:
@@ -234,23 +242,19 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::CodeActions),
   });
   static const auto kEditorContextItems = std::to_array<MenuItemSpec>({
-      MenuItem(ActionId::Undo),
-      MenuItem(ActionId::Redo),
-      MenuSeparator(),
-      MenuItem(ActionId::CutSelection),
-      MenuItem(ActionId::CopySelection),
-      MenuItem(ActionId::CopySelectionWithContext),
-      MenuItem(ActionId::CopyReference),
-      MenuItem(ActionId::TerminalInsertReference),
-      MenuItem(ActionId::PasteClipboard),
-      MenuItem(ActionId::SelectAll),
-      MenuSeparator(),
-      MenuItem(ActionId::Completion),
-      MenuItem(ActionId::InsertSnippet),
-      MenuItem(ActionId::CodeActions),
       MenuItem(ActionId::GoToDefinition),
       MenuItem(ActionId::FindReferences),
       MenuItem(ActionId::RenameSymbol),
+      MenuItem(ActionId::CodeActions),
+      MenuSeparator(),
+      MenuItem(ActionId::CutSelection),
+      MenuItem(ActionId::CopySelection),
+      MenuItem(ActionId::PasteClipboard),
+      MenuSeparator(),
+      MenuItem(ActionId::CopyReference),
+      MenuItem(ActionId::TerminalInsertReference, "Send Reference to Terminal"),
+      MenuItem(ActionId::CopySelectionWithContext),
+      MenuSeparator(),
       MenuItem(ActionId::FormatDocument),
   });
   static const auto kViewItems = std::to_array<MenuItemSpec>({
@@ -416,6 +420,12 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J", {}, 0, true),
   });
   static const auto kEditorTabContextItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::CloseActiveTab, "Close"),
+      MenuItem(ActionId::CloseOtherTabs),
+      MenuItem(ActionId::CloseTabsToRight),
+      MenuItem(ActionId::CloseTabsToLeft),
+      MenuItem(ActionId::CloseAllTabs),
+      MenuSeparator(),
       MenuItem(ActionId::CopyRelativePath),
       MenuItem(ActionId::CopyAbsolutePath),
       MenuItem(ActionId::RevealInFileTree),
@@ -426,12 +436,6 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSeparator(),
       MenuItem(ActionId::SplitEditorRight, "Split Right", "Ctrl+\\"),
       MenuItem(ActionId::SplitEditorDown, "Split Down"),
-      MenuSeparator(),
-      MenuItem(ActionId::CloseActiveTab),
-      MenuItem(ActionId::CloseAllTabs),
-      MenuItem(ActionId::CloseOtherTabs),
-      MenuItem(ActionId::CloseTabsToRight),
-      MenuItem(ActionId::CloseTabsToLeft),
   });
   static const auto kTerminalTabContextItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::TerminalSplit, {}, "Ctrl+Shift+\\"),
@@ -497,26 +501,28 @@ std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKin
       MenuItem(ActionId::RenamePath),
       MenuItem(ActionId::DeletePath),
       MenuSeparator(),
-      MenuItem(ActionId::ShowInFileExplorer),
+      MenuItem(ActionId::RevealInFileManager),
       MenuItem(ActionId::CopyRelativePath),
       MenuItem(ActionId::CopyAbsolutePath),
   });
   static const auto kDirectoryItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::CreateFile),
       MenuItem(ActionId::CreateDirectory),
+      MenuItem(ActionId::FindInFolder),
+      MenuItem(ActionId::OpenTerminalHere),
+      MenuSeparator(),
+      MenuItem(ActionId::RenamePath),
+      MenuItem(ActionId::DeletePath),
       MenuSeparator(),
       MenuItem(ActionId::TreeCut),
       MenuItem(ActionId::TreeCopy),
       MenuItem(ActionId::TreePaste),
       MenuSeparator(),
-      MenuItem(ActionId::RenamePath),
-      MenuItem(ActionId::DeletePath),
+      MenuItem(ActionId::CopyAbsolutePath, "Copy Path"),
+      MenuItem(ActionId::CopyRelativePath),
+      MenuItem(ActionId::RevealInFileManager),
       MenuSeparator(),
       MenuItem(ActionId::TreeRefresh, "Refresh"),
-      MenuSeparator(),
-      MenuItem(ActionId::ShowInFileExplorer),
-      MenuItem(ActionId::CopyRelativePath),
-      MenuItem(ActionId::CopyAbsolutePath),
   });
   static const auto kRootItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::CreateFile),
@@ -569,7 +575,7 @@ std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKin
   static const auto kResultRowItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::RevealInFileTree),
       MenuSeparator(),
-      MenuItem(ActionId::ShowInFileExplorer),
+      MenuItem(ActionId::RevealInFileManager),
       MenuItem(ActionId::CopyRelativePath),
       MenuItem(ActionId::CopyAbsolutePath),
   });

@@ -4234,7 +4234,7 @@ void TestWorkspaceShellProjectTabContextMenuCopiesProjectRoot() {
              .c_str());
 }
 
-void TestWorkspaceShellTreeContextMenuShowsInFileExplorerContainingDir() {
+void TestWorkspaceShellTreeContextMenuRevealsInFileManagerTheContainingDir() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path nested_dir = root / "src" / "nested";
@@ -4249,9 +4249,9 @@ void TestWorkspaceShellTreeContextMenuShowsInFileExplorerContainingDir() {
       WorkspaceTreeContextMenuItems(TreeContextTargetKind::File);
   Expect(std::find_if(file_items.begin(), file_items.end(),
                       [](const auto& item) {
-                        return item.action == ActionId::ShowInFileExplorer;
+                        return item.action == ActionId::RevealInFileManager;
                       }) != file_items.end(),
-         "file tree context menu should expose Show in File Explorer");
+         "file tree context menu should expose Reveal in File Manager");
 
   std::filesystem::path revealed;
   WorkspaceShellTestAccess::SetFileManagerOpener(
@@ -4262,10 +4262,10 @@ void TestWorkspaceShellTreeContextMenuShowsInFileExplorerContainingDir() {
 
   WorkspaceShellTestAccess::OpenTreeContextMenuForPath(
       shell, TreeContextTargetKind::File, file);
-  Expect(WorkspaceShellTestAccess::ExecuteShowInFileExplorer(shell),
-         "Show in File Explorer should execute from the tree context menu");
+  Expect(WorkspaceShellTestAccess::ExecuteContextMenuAction(shell, ActionId::RevealInFileManager),
+         "Reveal in File Manager should execute from the tree context menu");
   Expect(revealed == nested_dir.lexically_normal(),
-         ("Show in File Explorer should open the file's containing directory "
+         ("Reveal in File Manager should open the file's containing directory "
           "(actual: " +
           revealed.string() + ")")
              .c_str());
@@ -4273,13 +4273,47 @@ void TestWorkspaceShellTreeContextMenuShowsInFileExplorerContainingDir() {
   revealed.clear();
   WorkspaceShellTestAccess::OpenTreeContextMenuForPath(
       shell, TreeContextTargetKind::Directory, nested_dir);
-  Expect(WorkspaceShellTestAccess::ExecuteShowInFileExplorer(shell),
-         "Show in File Explorer should execute for a directory entry");
+  Expect(WorkspaceShellTestAccess::ExecuteContextMenuAction(shell, ActionId::RevealInFileManager),
+         "Reveal in File Manager should execute for a directory entry");
   Expect(revealed == (root / "src").lexically_normal(),
-         ("Show in File Explorer should open the directory's parent "
+         ("Reveal in File Manager should open the directory's parent "
           "(actual: " +
           revealed.string() + ")")
              .c_str());
+}
+
+void TestWorkspaceShellAFolderMenuSearchesAndOpensATerminalInTheFolder() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path folder = root / "src" / "net[2]";
+  WriteFile(folder / "socket.cpp", "int socket_open() { return 0; }\n");
+  WriteFile(root / "README.md", "socket\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+
+  WorkspaceShellTestAccess::OpenTreeContextMenuForPath(shell, TreeContextTargetKind::Directory, folder);
+  const auto labels = WorkspaceShellTestAccess::OpenContextMenuLabels(shell);
+  const std::vector<std::string> leading(labels.begin(), labels.begin() + std::min<std::size_t>(labels.size(), 4));
+  Expect(leading == std::vector<std::string>{"New File…", "New Folder…", "Find in Folder…", "Open Terminal Here"},
+         "a folder's menu leads with what a folder can do");
+  Expect(std::ranges::find(labels, "Reveal in File Manager") != labels.end(),
+         "a local project's folder menu offers Reveal in File Manager");
+
+  Expect(WorkspaceShellTestAccess::ExecuteContextMenuAction(shell, ActionId::FindInFolder), "Find in Folder… runs");
+  Expect(WorkspaceShellTestAccess::ProjectSearchIncludeGlobs(shell) == "src/net\\[2\\]/**",
+         "the search is scoped to the folder, its name taken literally: " +
+             WorkspaceShellTestAccess::ProjectSearchIncludeGlobs(shell));
+  Expect(WorkspaceShellTestAccess::ProjectSearchScopeExpanded(shell), "the scope fields show the folder");
+  Expect(WorkspaceShellTestAccess::ProjectSearchEditFieldValue(shell) == microide::workspace::ProjectSearchEditField::Query,
+         "the query takes the keyboard");
+
+  WorkspaceShellTestAccess::OpenTreeContextMenuForPath(shell, TreeContextTargetKind::Directory, folder);
+  Expect(WorkspaceShellTestAccess::ExecuteContextMenuAction(shell, ActionId::OpenTerminalHere),
+         "Open Terminal Here runs");
+  Expect(WorkspaceShellTestAccess::ActiveTerminalLaunchDirectory(shell).lexically_normal() == folder.lexically_normal(),
+         "the new terminal starts in the folder: " + WorkspaceShellTestAccess::ActiveTerminalLaunchDirectory(shell).string());
 }
 
 void TestWorkspaceShellTreeContextMenuHoverMatchesTheRowBuilder() {
@@ -4340,9 +4374,9 @@ void TestWorkspaceShellRevealInFileExplorerValidatesPathSynchronously() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
 
-  Expect(!WorkspaceShellTestAccess::RevealPathInFileExplorer(shell, {}),
+  Expect(!WorkspaceShellTestAccess::RevealPathInFileManager(shell, {}),
          "an empty reveal path should fail synchronously");
-  Expect(!WorkspaceShellTestAccess::RevealPathInFileExplorer(shell, root / "does-not-exist"),
+  Expect(!WorkspaceShellTestAccess::RevealPathInFileManager(shell, root / "does-not-exist"),
          "a missing reveal path should fail synchronously without dispatching a subprocess");
 
   bool opened = false;
@@ -4351,7 +4385,7 @@ void TestWorkspaceShellRevealInFileExplorerValidatesPathSynchronously() {
         opened = true;
         return true;
       });
-  Expect(WorkspaceShellTestAccess::RevealPathInFileExplorer(shell, root),
+  Expect(WorkspaceShellTestAccess::RevealPathInFileManager(shell, root),
          "a valid reveal with an injected opener should report success");
   Expect(opened, "the injected opener should have been invoked");
 }
@@ -6460,8 +6494,10 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTabContextActionsCloseAdjacentTabs);
   AddTest(tests, "WorkspaceShell/RevealInFileExplorerValidatesPathSynchronously",
           TestWorkspaceShellRevealInFileExplorerValidatesPathSynchronously);
-  AddTest(tests, "WorkspaceShell/TreeContextMenuShowsInFileExplorerContainingDir",
-          TestWorkspaceShellTreeContextMenuShowsInFileExplorerContainingDir);
+  AddTest(tests, "WorkspaceShell/TreeContextMenuRevealsInFileManagerTheContainingDir",
+          TestWorkspaceShellTreeContextMenuRevealsInFileManagerTheContainingDir);
+  AddTest(tests, "WorkspaceShell/AFolderMenuSearchesAndOpensATerminalInTheFolder",
+          TestWorkspaceShellAFolderMenuSearchesAndOpensATerminalInTheFolder);
 #if MICROIDE_HAS_SDL3_TTF
   AddTest(tests, "WorkspaceShell/SidebarModeRetainedRedrawMatchesFullRender",
           TestWorkspaceShellSidebarModeRetainedRedrawMatchesFullRender);

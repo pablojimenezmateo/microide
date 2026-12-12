@@ -94,6 +94,7 @@ constexpr std::string_view kNotAReview = "not a branch review";
 constexpr std::string_view kNoReviewComments = "no review comments";
 constexpr std::string_view kNoConflictSelected = "no conflict selected";
 constexpr std::string_view kSelectAChange = "select a change first";
+constexpr std::string_view kFilesAreOnTheHost = "the files are on the host";
 constexpr std::string_view kNotForThisChange = "not for this change";
 }
 
@@ -613,8 +614,17 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::FocusPreviousPart:
     case ActionId::IndentWidth:
       return reason::kRuns;
+    case ActionId::FindInFolder:
+    case ActionId::OpenTerminalHere:
+      return tree_target({TreeContextTargetKind::Directory, TreeContextTargetKind::Root,
+                          TreeContextTargetKind::Background},
+                         reason::kSelectAFolder);
+    case ActionId::RevealInFileManager:
+      if (state.id.IsRemote()) {
+        return reason::kFilesAreOnTheHost;
+      }
+      [[fallthrough]];
     case ActionId::CopyAbsolutePath:
-    case ActionId::ShowInFileExplorer:
       return Unless(!operations_.resolve_tree_action_path(ActionSource::ContextMenu).empty() ||
                         !operations_.active_tab_path().empty(),
                     reason::kNoPath);
@@ -771,6 +781,10 @@ MenuContext ActionAvailability::CurrentMenuContext() const {
       .remote_project = context_.current_project_state.id.IsRemote(),
       .debugger_enabled = SettingEnabled(operations_, "debug.enabled", false),
       .debug_session = debug_.IsSessionActive(),
+      .compare_selection = context_.current_project_state.compare_selection.has_value(),
+      .tabs_to_the_left = context_.current_project_state.focused_group().active_tab_index > 0,
+      .tabs_to_the_right = context_.current_project_state.focused_group().active_tab_index + 1 <
+                           context_.current_project_state.focused_group().open_tabs.size(),
       .git = operations_.git_availability ? operations_.git_availability() : project::GitAvailability::Unknown,
   };
   if (const RemoteHostService* hosts = operations_.remote_hosts ? operations_.remote_hosts() : nullptr;

@@ -788,6 +788,9 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `review-commit [commit]`
 - `review-checkpoint`
 - `review-checkpoint-mark`
+- `reveal-in-file-manager [path]`
+- `find-in-folder [folder]`
+- `terminal-here [folder]`
 - `reveal-in-tree`
 - `files [query]`
 - `find-references`

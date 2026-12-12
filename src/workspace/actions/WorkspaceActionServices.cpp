@@ -84,6 +84,8 @@ bool WorkspaceActionContext::HasProjectRoot() const {
   return !state_.root.empty();
 }
 
+bool WorkspaceActionContext::IsRemoteProject() const { return state_.id.IsRemote(); }
+
 bool WorkspaceActionContext::HasActiveProject() const {
   return !project_catalog_.entries.empty() && HasProjectRoot();
 }
@@ -402,9 +404,9 @@ bool WorkspaceActionContext::WritePrimarySelectionText(std::string_view text) co
   return operations_.write_primary_selection_text(clamped.text);
 }
 
-bool WorkspaceActionContext::RevealPathInFileExplorer(
+bool WorkspaceActionContext::RevealPathInFileManager(
     const std::filesystem::path& directory) const {
-  return operations_.reveal_path_in_file_explorer(directory);
+  return operations_.reveal_path_in_file_manager(directory);
 }
 
 bool WorkspaceActionContext::RevealPathInTree(const std::filesystem::path& path) const {
@@ -821,6 +823,12 @@ void WorkspaceActionContext::ToggleLayoutMode() {
 
 void WorkspaceActionContext::ShowProjectSearchSidebar(std::string query) {
   services_.sidebar.ShowSearch(std::move(query), true);
+}
+
+void WorkspaceActionContext::ScopeProjectSearchTo(std::string include_globs) {
+  ProjectSearchState& search = state_.overlay.workflow.project_search;
+  search.include_globs.SetText(std::move(include_globs));
+  search.scope_expanded = true;
 }
 
 void WorkspaceActionContext::ShowProjectReplace(std::string query) {

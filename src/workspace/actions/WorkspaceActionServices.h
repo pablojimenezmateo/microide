@@ -96,7 +96,7 @@ class WorkspaceActionContext {
     std::function<void(std::string_view command, std::string prefill)> open_command_arguments_prompt;
     std::function<bool(std::string_view)> open_external_url;
     std::function<bool(std::string_view)> write_primary_selection_text;
-    std::function<bool(const std::filesystem::path&)> reveal_path_in_file_explorer;
+    std::function<bool(const std::filesystem::path&)> reveal_path_in_file_manager;
     std::function<bool(const std::filesystem::path&)> reveal_path_in_tree;
     std::function<bool(std::string)> open_terminal_find;
     std::function<void(OverlayMode)> show_overlay;
@@ -263,6 +263,7 @@ class WorkspaceActionContext {
   SidebarViewRequest ParseSidebarViewRequest(const std::vector<std::string>& args) const;
 
   bool HasProjectRoot() const;
+  bool IsRemoteProject() const;
   bool HasActiveProject() const;
   std::size_t ProjectCount() const;
   std::size_t ActiveProjectIndex() const;
@@ -322,7 +323,7 @@ class WorkspaceActionContext {
   bool WriteClipboardText(std::string_view text) const;
   bool OpenExternalUrl(std::string_view url) const;
   bool WritePrimarySelectionText(std::string_view text) const;
-  bool RevealPathInFileExplorer(const std::filesystem::path& directory) const;
+  bool RevealPathInFileManager(const std::filesystem::path& directory) const;
   bool RevealPathInTree(const std::filesystem::path& path) const;
 
   bool HasActiveTerminalPane() const;
@@ -336,6 +337,7 @@ class WorkspaceActionContext {
   void ToggleStatusBar();
   void ToggleLayoutMode();
   void ShowProjectSearchSidebar(std::string query);
+  void ScopeProjectSearchTo(std::string include_globs);
   void ShowProjectReplace(std::string query);
   void BeginProjectSearchEdit(ProjectSearchEditField field);
   void ApplyProjectSearchViewCommand(ActionId id);

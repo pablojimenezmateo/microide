@@ -105,6 +105,21 @@ void TestGlobSetNormalizesEntryDecoration() {
   Expect(unbalanced.Matches("weird{name"), "an unbalanced '{' should stay a literal character");
 }
 
+void TestGlobSetAnEscapedFolderMatchesOnlyItself() {
+  using microide::project::EscapeGlobLiteral;
+  for (const std::string_view folder : {"src/net[2]", "a,b", "{x}", "what?", "star*dir", "back\\slash", "plain"}) {
+    const GlobSet scope = GlobSet::Parse(EscapeGlobLiteral(folder) + "/**");
+    const std::string inside = std::string(folder) + "/deep/file.cpp";
+    Expect(scope.Matches(inside), "the folder's scope matches what is inside it: " + std::string(folder));
+    Expect(!scope.Matches("other/file.cpp"), "and nothing outside: " + std::string(folder));
+  }
+  Expect(!GlobSet::Parse(EscapeGlobLiteral("src/net[2]") + "/**").Matches("src/net2/file.cpp"),
+         "a bracket in a folder name is a bracket, not a character class");
+  Expect(!GlobSet::Parse(EscapeGlobLiteral("star*dir") + "/**").Matches("starXdir/file.cpp"),
+         "a star in a folder name is a star");
+  Expect(GlobSet::Parse(EscapeGlobLiteral("a,b") + "/**").size() == 1, "a comma in a folder name splits nothing");
+}
+
 void TestGlobSetBoundsBraceExpansion() {
   std::string pattern;
   for (int index = 0; index < 12; ++index) {
@@ -287,6 +302,7 @@ void RegisterGlobMatchTests(std::vector<TestCase>& tests) {
           TestGlobSetExpandsBracesAndSplitsTopLevelCommas);
   AddTest(tests, "GlobSet/NormalizesEntryDecoration", TestGlobSetNormalizesEntryDecoration);
   AddTest(tests, "GlobSet/BoundsBraceExpansion", TestGlobSetBoundsBraceExpansion);
+  AddTest(tests, "GlobSet/AnEscapedFolderMatchesOnlyItself", TestGlobSetAnEscapedFolderMatchesOnlyItself);
 }
 
 }

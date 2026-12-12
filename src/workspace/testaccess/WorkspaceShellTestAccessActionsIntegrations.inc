@@ -313,11 +313,6 @@
     return ActionCoordinator(shell.MakeActionContext())
         .Execute(id, {}, WorkspaceShell::ActionSource::ContextMenu);
   }
-  static bool ExecuteShowInFileExplorer(WorkspaceShell& shell) {
-    return ActionCoordinator(shell.MakeActionContext()).Execute(
-        WorkspaceShell::ActionId::ShowInFileExplorer, {},
-        WorkspaceShell::ActionSource::ContextMenu);
-  }
   static bool ExecuteBareMenuAction(WorkspaceShell& shell, WorkspaceShell::ActionId id) {
     return ActionCoordinator(shell.MakeActionContext()).Execute(id, {}, WorkspaceShell::ActionSource::Menu);
   }
@@ -717,6 +712,10 @@
   }
   static void ConsumeTerminalSessionUpdates(WorkspaceShell& shell) {
     shell.ConsumeTerminalSessionUpdates();
+  }
+  static std::filesystem::path ActiveTerminalLaunchDirectory(const WorkspaceShell& shell) {
+    const TerminalPaneState* pane = shell.context_.current_project_state.active_terminal_pane();
+    return pane == nullptr ? std::filesystem::path{} : pane->launch_working_directory;
   }
   static std::size_t TerminalPaneCount(const WorkspaceShell& shell) {
     const auto* tab = shell.context_.current_project_state.active_terminal_tab();

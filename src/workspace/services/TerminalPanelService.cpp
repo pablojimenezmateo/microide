@@ -83,7 +83,8 @@ void TerminalPanelService::HidePanel() {
   ClearBottomPanelContent(state_);
 }
 
-void TerminalPanelService::OpenTerminal(std::string command, bool focus_terminal, bool log_feedback) {
+void TerminalPanelService::OpenTerminal(std::string command, bool focus_terminal, bool log_feedback,
+                                        std::filesystem::path cwd) {
   (void) log_feedback;
   if (state_.root.empty()) {
     return;
@@ -91,7 +92,7 @@ void TerminalPanelService::OpenTerminal(std::string command, bool focus_terminal
   const bool was_visible = PanelVisible();
   const bool panel_already_showing_terminal = state_.panel.content == PanelContentKind::Terminal;
   std::unique_ptr<TerminalPaneState> pane =
-      operations_.make_started_pane(std::move(command), {}, {}, {}, {});
+      operations_.make_started_pane(std::move(command), {}, {}, std::move(cwd), {});
   (void)PushTerminalTab(std::move(pane), focus_terminal || panel_already_showing_terminal,
                         focus_terminal, was_visible);
 }

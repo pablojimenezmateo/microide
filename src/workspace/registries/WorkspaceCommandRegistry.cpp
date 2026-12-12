@@ -7,12 +7,12 @@ namespace microide::workspace {
 
 std::span<const ActionSpec> WorkspaceCommandSpecs() {
   static const auto kSpecs = std::to_array<ActionSpec>({
-      ActionSpec{ActionId::CodeActions, "code-actions", "code-actions", "Code Actions",
+      ActionSpec{ActionId::CodeActions, "code-actions", "code-actions", "Quick Fix…",
                  "Ctrl+."},
       ActionSpec{ActionId::FormatDocument, "format-document", "format-document", "Format Document",
                  "Ctrl+Shift+I"},
       ActionSpec{ActionId::FormatJson, "format-json", "format-json [path]", "Format JSON", ""},
-      ActionSpec{ActionId::RenameSymbol, "rename-symbol", "rename-symbol [new-name]", "Rename Symbol", "F2"},
+      ActionSpec{ActionId::RenameSymbol, "rename-symbol", "rename-symbol [new-name]", "Rename Symbol…", "F2"},
       ActionSpec{ActionId::OpenCommandPalette, "command-palette", "command-palette",
                  "Command Palette…", "Ctrl+Shift+P"},
       ActionSpec{ActionId::FocusNotifications, "focus-notifications", "focus-notifications",
@@ -106,7 +106,10 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "Review Changes Since Checkpoint", ""},
       ActionSpec{ActionId::ReviewCheckpointMark, "review-checkpoint-mark", "review-checkpoint-mark",
                  "Mark Review Checkpoint", ""},
-      ActionSpec{ActionId::ShowInFileExplorer, "", "", "Show in File Explorer", ""},
+      ActionSpec{ActionId::RevealInFileManager, "reveal-in-file-manager", "reveal-in-file-manager [path]",
+                 "Reveal in File Manager", ""},
+      ActionSpec{ActionId::FindInFolder, "find-in-folder", "find-in-folder [folder]", "Find in Folder…", ""},
+      ActionSpec{ActionId::OpenTerminalHere, "terminal-here", "terminal-here [folder]", "Open Terminal Here", ""},
       ActionSpec{ActionId::RevealInFileTree, "reveal-in-tree", "reveal-in-tree",
                  "Reveal in File Tree", ""},
       ActionSpec{ActionId::CopyAbsolutePath, "", "", "Copy Absolute Path", ""},

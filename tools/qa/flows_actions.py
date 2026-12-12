@@ -149,7 +149,7 @@ def _opened(app: q.App) -> list[str]:
 def flow_desktop_opener(app: q.App) -> None:
     """What the app hands the desktop opener (`tools/qa/fakebin/xdg-open` records
     it): Open URL passes an http(s) URL through exactly and refuses a file: or
-    javascript: one without starting anything; Show in File Explorer on a tree
+    javascript: one without starting anything; Reveal in File Manager on a tree
     file or folder hands over the folder that contains it (VS Code's Reveal in
     File Explorer on Linux)."""
     url = "https://example.com/qa?x=1&y=two"
@@ -170,13 +170,13 @@ def flow_desktop_opener(app: q.App) -> None:
         if not target:
             continue
         app.click(*app.center(target), button=3)
-        item = app.wait_for("menu-item:context/Show in File Explorer", 3.0)
-        if not app.expect(item is not None, f"{row_label}'s menu has Show in File Explorer"):
+        item = app.wait_for("menu-item:context/Reveal in File Manager", 3.0)
+        if not app.expect(item is not None, f"{row_label}'s menu has Reveal in File Manager"):
             dismiss(app)
             continue
         before = len(_opened(app))
         app.click(*app.center(item))
-        app.wait_until(lambda: len(_opened(app)) > before, 3.0, f"Show in File Explorer for {row_label}")
+        app.wait_until(lambda: len(_opened(app)) > before, 3.0, f"Reveal in File Manager for {row_label}")
         handed = _opened(app)[before:]
         app.expect(handed[:1] == [str(expected)], f"{row_label}: the opener gets {expected} ({handed})")
 

@@ -79,7 +79,7 @@ void TestLspMenuItemsHideWhenDisabled() {
         WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::EditorContext);
     Expect(!LabelsContain(labels, "Go to Definition"),
            "with no server configured, Go to Definition is hidden, not greyed");
-    Expect(!LabelsContain(labels, "Rename Symbol") && !LabelsContain(labels, "Format Document"),
+    Expect(!LabelsContain(labels, "Rename Symbol…") && !LabelsContain(labels, "Format Document"),
            "with no server configured, Rename Symbol and Format Document are hidden");
     Expect(LabelsContain(labels, "Cut") || LabelsContain(labels, "Paste"),
            "non-LSP editor items stay present when LSP items are hidden");
@@ -96,8 +96,8 @@ void TestLspMenuItemsHideWhenDisabled() {
     Expect(LabelsContain(labels, "Go to Definition"),
            "a configured server makes Go to Definition appear");
     Expect(LabelsContain(labels, "Find References"), "Find References appears too");
-    Expect(LabelsContain(labels, "Code Actions"), "Code Actions appears too");
-    Expect(LabelsContain(labels, "Rename Symbol") && LabelsContain(labels, "Format Document"),
+    Expect(LabelsContain(labels, "Quick Fix…"), "Quick Fix… appears too");
+    Expect(LabelsContain(labels, "Rename Symbol…") && LabelsContain(labels, "Format Document"),
            "a configured server surfaces Rename Symbol and Format Document (VS Code's context menu)");
   }
 
@@ -119,7 +119,7 @@ void TestLspMenuItemsHideWhenDisabled() {
         WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::EditorContext);
     Expect(!LabelsContain(labels, "Go to Definition") &&
                !LabelsContain(labels, "Find References") &&
-               !LabelsContain(labels, "Code Actions") && !LabelsContain(labels, "Completions"),
+               !LabelsContain(labels, "Quick Fix…") && !LabelsContain(labels, "Completions"),
            "master off hides every LSP context-menu entry");
     Expect(LabelsContain(labels, "Cut") || LabelsContain(labels, "Paste"),
            "master off leaves ordinary editor items in place");

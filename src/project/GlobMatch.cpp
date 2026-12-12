@@ -294,6 +294,29 @@ void AppendNormalized(std::string_view entry, std::vector<std::string>& out) {
 
 }
 
+std::string EscapeGlobLiteral(std::string_view literal) {
+  std::string escaped;
+  escaped.reserve(literal.size());
+  for (const char c : literal) {
+    switch (c) {
+      case '*':
+      case '?':
+      case '[':
+      case ']':
+      case '{':
+      case '}':
+      case ',':
+      case '\\':
+        escaped.push_back('\\');
+        break;
+      default:
+        break;
+    }
+    escaped.push_back(c);
+  }
+  return escaped;
+}
+
 GlobSet GlobSet::Parse(std::string_view comma_separated) {
   GlobSet set;
   std::size_t start = 0;

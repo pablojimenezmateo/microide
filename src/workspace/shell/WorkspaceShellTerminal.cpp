@@ -611,7 +611,7 @@ bool WorkspaceShell::OpenExternalUrl(std::string_view url) {
   return true;
 }
 
-bool WorkspaceShell::RevealPathInFileExplorer(const std::filesystem::path& directory) {
+bool WorkspaceShell::RevealPathInFileManager(const std::filesystem::path& directory) {
   if (directory.empty()) {
     return false;
   }

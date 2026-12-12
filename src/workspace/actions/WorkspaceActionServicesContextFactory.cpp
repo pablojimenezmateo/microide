@@ -406,8 +406,8 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
               },
           .open_external_url = [this](std::string_view url) { return OpenExternalUrl(url); },
           .write_primary_selection_text = [this](std::string_view text) { return WritePrimarySelectionText(text); },
-          .reveal_path_in_file_explorer =
-              [this](const std::filesystem::path& dir) { return RevealPathInFileExplorer(dir); },
+          .reveal_path_in_file_manager =
+              [this](const std::filesystem::path& dir) { return RevealPathInFileManager(dir); },
           .reveal_path_in_tree =
               [this](const std::filesystem::path& path) {
                 const bool found =

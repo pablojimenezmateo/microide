@@ -21,6 +21,8 @@ inline constexpr std::size_t kMaxBraceExpansionPatternBytes = 4096;
 
 void ExpandGlobBraces(std::string pattern, std::vector<std::string>& out);
 
+std::string EscapeGlobLiteral(std::string_view literal);
+
 class GlobSet {
  public:
   GlobSet() = default;

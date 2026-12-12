@@ -230,13 +230,11 @@ const MenuItemSpec* LastActionableItem(MenuId id) {
   return nullptr;
 }
 
-void TestMenuRegistryTabContextMenusLeadWithCopyAndTrailWithClose() {
+void TestMenuRegistryTabContextMenusLeadWithWhatTheTabCanDo() {
   const MenuItemSpec* editor_first = FirstActionableItem(MenuId::EditorTabContext);
-  const MenuItemSpec* editor_last = LastActionableItem(MenuId::EditorTabContext);
-  Expect(editor_first != nullptr && editor_first->action == ActionId::CopyRelativePath,
-         "editor tab context menu should lead with Copy Relative Path");
-  Expect(editor_last != nullptr && editor_last->action == ActionId::CloseTabsToLeft,
-         "editor tab context menu should trail with the close actions");
+  Expect(editor_first != nullptr && editor_first->action == ActionId::CloseActiveTab &&
+             ResolvedMenuItemLabel(*editor_first) == "Close",
+         "an editor tab's menu leads with Close");
 
   const MenuItemSpec* project_first = FirstActionableItem(MenuId::ProjectTabContext);
   const MenuItemSpec* project_last = LastActionableItem(MenuId::ProjectTabContext);
@@ -431,6 +429,45 @@ void TestMenuRegistryDebugMenuFollowsTheSwitchAndTheSession() {
          "a session lists the step commands in the order of the debug pane toolbar");
 }
 
+void TestMenuRegistryContextMenusShowWhatTheTargetCanDo() {
+  using microide::workspace::MenuContext;
+  const auto editor = Rows(InContext(MenuId::EditorContext, MenuContext{}));
+  Expect(editor == std::vector<ActionId>{ActionId::GoToDefinition, ActionId::FindReferences, ActionId::RenameSymbol,
+                                         ActionId::CodeActions, ActionId::CutSelection, ActionId::CopySelection,
+                                         ActionId::PasteClipboard, ActionId::CopyReference,
+                                         ActionId::TerminalInsertReference, ActionId::CopySelectionWithContext,
+                                         ActionId::FormatDocument},
+         "the editor menu leads with the language actions, then the clipboard, then references, then Format");
+
+  std::vector<MenuItemSpec> local_folder;
+  microide::workspace::AppendMenuItemsInContext(WorkspaceTreeContextMenuItems(TreeContextTargetKind::Directory),
+                                                MenuContext{}, local_folder);
+  std::vector<MenuItemSpec> remote_folder;
+  microide::workspace::AppendMenuItemsInContext(WorkspaceTreeContextMenuItems(TreeContextTargetKind::Directory),
+                                                MenuContext{.remote_project = true}, remote_folder);
+  for (const ActionId offered : {ActionId::CreateFile, ActionId::CreateDirectory, ActionId::FindInFolder,
+                                 ActionId::OpenTerminalHere, ActionId::RenamePath, ActionId::DeletePath,
+                                 ActionId::CopyAbsolutePath, ActionId::CopyRelativePath}) {
+    Expect(Lists(local_folder, offered) && Lists(remote_folder, offered), "a folder's menu offers its verbs anywhere");
+  }
+  Expect(Lists(local_folder, ActionId::RevealInFileManager) && !Lists(remote_folder, ActionId::RevealInFileManager),
+         "Reveal in File Manager only where the files are on this machine");
+
+  const auto lone_tab = Rows(InContext(MenuId::EditorTabContext, MenuContext{}));
+  Expect(!lone_tab.empty() && lone_tab.front() == ActionId::CloseActiveTab, "a tab's menu leads with Close");
+  Expect(std::ranges::find(lone_tab, ActionId::CompareWithSelected) == lone_tab.end() &&
+             std::ranges::find(lone_tab, ActionId::CloseTabsToLeft) == lone_tab.end() &&
+             std::ranges::find(lone_tab, ActionId::CloseTabsToRight) == lone_tab.end(),
+         "with nothing selected for compare and no neighbours, those rows are not offered");
+  const auto middle_tab = Rows(InContext(
+      MenuId::EditorTabContext,
+      MenuContext{.compare_selection = true, .tabs_to_the_left = true, .tabs_to_the_right = true}));
+  Expect(std::ranges::find(middle_tab, ActionId::CompareWithSelected) != middle_tab.end() &&
+             std::ranges::find(middle_tab, ActionId::CloseTabsToLeft) != middle_tab.end() &&
+             std::ranges::find(middle_tab, ActionId::CloseTabsToRight) != middle_tab.end(),
+         "once a file is selected and neighbours exist, they are");
+}
+
 void TestMenuRegistryParseMenuIdNamesEveryBarMenu() {
   using microide::workspace::IsMenuBarTopLevelMenu;
   using microide::workspace::ParseMenuId;
@@ -470,11 +507,13 @@ void RegisterWorkspaceMenuRegistryTests(std::vector<TestCase>& tests) {
           TestMenuRegistryEditorTabContextExposesRevealInFileTree);
   AddTest(tests, "WorkspaceMenuRegistry/ProjectTabContextExposesCopyAbsolutePathNotTreeRoot",
           TestMenuRegistryProjectTabContextExposesCopyAbsolutePathNotTreeRoot);
-  AddTest(tests, "WorkspaceMenuRegistry/TabContextMenusLeadWithCopyAndTrailWithClose",
-          TestMenuRegistryTabContextMenusLeadWithCopyAndTrailWithClose);
+  AddTest(tests, "WorkspaceMenuRegistry/TabContextMenusLeadWithWhatTheTabCanDo",
+          TestMenuRegistryTabContextMenusLeadWithWhatTheTabCanDo);
   AddTest(tests, "WorkspaceMenuRegistry/RemoteMenuHoldsTheRemoteVerbs", TestMenuRegistryRemoteMenuHoldsTheRemoteVerbs);
   AddTest(tests, "WorkspaceMenuRegistry/ParseMenuIdNamesEveryBarMenu", TestMenuRegistryParseMenuIdNamesEveryBarMenu);
   AddTest(tests, "WorkspaceMenuRegistry/ContextHidesWhatCannotApply", TestMenuRegistryContextHidesWhatCannotApply);
+  AddTest(tests, "WorkspaceMenuRegistry/ContextMenusShowWhatTheTargetCanDo",
+          TestMenuRegistryContextMenusShowWhatTheTargetCanDo);
   AddTest(tests, "WorkspaceMenuRegistry/DebugMenuFollowsTheSwitchAndTheSession",
           TestMenuRegistryDebugMenuFollowsTheSwitchAndTheSession);
 }
