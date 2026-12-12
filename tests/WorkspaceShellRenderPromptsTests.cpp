@@ -2,6 +2,13 @@
 
 #include "support/SoftwareCanvas.h"
 
+#include "TestSupportSdl.h"
+
+#include "render/TextRenderer.h"
+#include "render/Theme.h"
+#include "workspace/WorkspaceLayout.h"
+#include "workspace/render/PreparedFrameState.h"
+#include "workspace/render/PromptDialogPaint.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/state/WorkspacePromptState.h"
 
@@ -187,6 +194,43 @@ void TestPromptsPaintAtDegenerateWindowSizes() {
   }
 }
 
+void TestAPromptFillsOnlyTheActionReturnRuns() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(kWindowWidth, kWindowHeight);
+  render::Theme theme = render::MakeDefaultTheme();
+  theme.overlay_background = SDL_Color{0, 0, 0, 255};
+  theme.accent = SDL_Color{0, 0, 255, 255};
+  theme.surface_raised = SDL_Color{255, 0, 0, 255};
+  theme.border = SDL_Color{0, 255, 0, 255};
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer(), 1.0f, 1.0f);
+  const SDL_FRect full{0.0f, 0.0f, static_cast<float>(kWindowWidth), static_cast<float>(kWindowHeight)};
+
+  workspace::PreparedFrameState::PromptDialogPaint prompt;
+  prompt.shown = true;
+  prompt.title = "Delete File";
+  prompt.message = "Delete notes.md?";
+  prompt.button_count = 2;
+  prompt.labels = {"Delete", "Cancel"};
+  prompt.selected = 1;
+  prompt.geometry = workspace::CenteredPromptGeometry(full, 2);
+  workspace::PaintPromptDialog(canvas.renderer(), full, prompt, theme, text);
+
+  const auto corner = [&](const SDL_FRect& rect) {
+    return canvas.PixelAt(static_cast<int>(rect.x) + 1, static_cast<int>(rect.y) + 1);
+  };
+  const auto edge = [&](const SDL_FRect& rect) {
+    return canvas.PixelAt(static_cast<int>(rect.x), static_cast<int>(rect.y + rect.h * 0.5f));
+  };
+  const SDL_Color chosen = corner(prompt.geometry.buttons[1]);
+  Expect(chosen.b == 255 && chosen.r == 0 && chosen.g == 0,
+         "the action Return runs is the prompt's one filled primary");
+  const SDL_Color other = corner(prompt.geometry.buttons[0]);
+  Expect(other.r == 0 && other.g == 0 && other.b == 0, "every other prompt action is a plain text action, unfilled");
+  const SDL_Color other_edge = edge(prompt.geometry.buttons[0]);
+  Expect(other_edge.g == 0, "a plain prompt action has no border");
+}
+
 }
 
 void RegisterWorkspaceShellRenderPromptsTests(std::vector<TestCase>& tests) {
@@ -198,6 +242,8 @@ void RegisterWorkspaceShellRenderPromptsTests(std::vector<TestCase>& tests) {
           TestDirtyPromptPaintsEveryKind);
   AddTest(tests, "WorkspaceShellRenderPrompts/PaintsAtDegenerateWindowSizes",
           TestPromptsPaintAtDegenerateWindowSizes);
+  AddTest(tests, "WorkspaceShellRenderPrompts/APromptFillsOnlyTheActionReturnRuns",
+          TestAPromptFillsOnlyTheActionReturnRuns);
 }
 
 }

@@ -221,6 +221,7 @@ struct SearchSidebarButtonPaint {
   bool enabled = true;
   bool hovered = false;
   bool active = false;
+  bool toggle = false;
 };
 struct SearchSidebarRowPaint {
   SDL_FRect rect{};

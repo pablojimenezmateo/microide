@@ -2651,19 +2651,23 @@ void WorkspaceShell::PrepareSearchSidebarSurface(FramePrepPass& pass) {
     inputs.buttons = {
         SearchSidebarButtonPaint{.rect = project_search_panel::ModeButtonRect(sidebar),
                                  .label = project_search_panel::kModeButtonLabel,
-                                 .active = search.options.pattern_mode == project::ProjectSearchPatternMode::Regex},
+                                 .active = search.options.pattern_mode == project::ProjectSearchPatternMode::Regex,
+                                 .toggle = true},
         SearchSidebarButtonPaint{.rect = project_search_panel::CaseButtonRect(sidebar),
                                  .label = ProjectSearchCaseButtonLabel(),
-                                 .active = search.options.case_mode != project::ProjectSearchCaseMode::Smart},
+                                 .active = search.options.case_mode != project::ProjectSearchCaseMode::Smart,
+                                 .toggle = true},
         SearchSidebarButtonPaint{.rect = project_search_panel::HiddenButtonRect(sidebar),
                                  .label = project_search_panel::kHiddenButtonLabel,
-                                 .active = search.options.show_hidden},
+                                 .active = search.options.show_hidden,
+                                 .toggle = true},
         SearchSidebarButtonPaint{.rect = project_search_panel::ReplaceAllButtonRect(sidebar),
                                  .label = "All",
                                  .enabled = !search.query.text().empty()},
         SearchSidebarButtonPaint{.rect = project_search_panel::ScopeButtonRect(sidebar),
                                  .label = "\xE2\x80\xA6",
-                                 .active = search.scope_expanded},
+                                 .active = search.scope_expanded,
+                                 .toggle = true},
     };
     inputs.status_rect =
         project_search_panel::StatusRect(sidebar, search.scope_expanded, text_renderer_.LineHeight());

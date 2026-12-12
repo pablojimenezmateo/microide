@@ -196,15 +196,13 @@ void PaintBottomPanelHeader(SDL_Renderer* renderer, const PreparedFrameState& fr
   {
     const PreparedFrameState::PanelButtonPaint& button = header.new_terminal;
     const render::PaintElement element(renderer, button.rect, "panel-new-terminal");
-    DrawButtonCentered(text_renderer, renderer, theme, button.rect, "", ButtonTone::Neutral,
-                       ButtonVisualState{.enabled = true, .hovered = button.hovered, .active = false});
+    FillUnboxedAction(renderer, theme, button.rect, TextActionState{.hovered = button.hovered});
     DrawPlusGlyph(renderer, button.rect, button.hovered ? theme.text_primary : theme.text_secondary);
   }
   {
     const PreparedFrameState::PanelButtonPaint& button = header.maximize;
     const render::PaintElement element(renderer, button.rect, "panel-maximize");
-    DrawButtonCentered(text_renderer, renderer, theme, button.rect, "", ButtonTone::Neutral,
-                       ButtonVisualState{.enabled = true, .hovered = button.hovered, .active = false});
+    FillUnboxedAction(renderer, theme, button.rect, TextActionState{.hovered = button.hovered});
     const SDL_Color glyph = button.hovered ? theme.text_primary : theme.text_secondary;
     const float cx = std::floor(button.rect.x + button.rect.w * 0.5f);
     const float cy = std::floor(button.rect.y + button.rect.h * 0.5f);

@@ -58,9 +58,8 @@ void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const SDL_FRect& e
     }
   }
   if (card.button.has_value()) {
-    detail::DrawButtonCentered(text_renderer, renderer, theme, card.button->rect, card.button->label,
-                               detail::ButtonTone::Accent,
-                               detail::ButtonVisualState{.enabled = true, .hovered = card.button->hovered, .active = false});
+    detail::DrawTextAction(text_renderer, renderer, theme, card.button->rect, card.button->label,
+                           detail::TextActionState{.enabled = true, .hovered = card.button->hovered});
   }
 }
 

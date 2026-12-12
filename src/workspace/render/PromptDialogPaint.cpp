@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <string_view>
 
 #include "render/PaintElement.h"
@@ -29,6 +30,18 @@ void PaintInPlacePrompt(SDL_Renderer* renderer, const PreparedFrameState::Prompt
     OutlineRect(renderer, reach, theme.border);
     DrawVCenteredTextOn(text_renderer, renderer, reach, ui::kGapM, theme.text_muted, theme.overlay_background,
                         text_renderer.TruncateToWidthEphemeralView(prompt.detail, reach.w - 2.0f * ui::kGapM));
+  }
+}
+
+void DrawPromptActions(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text_renderer,
+                       const PreparedFrameState::PromptDialogPaint& prompt, std::span<const SDL_FRect> buttons) {
+  for (std::size_t i = 0; i < std::min(buttons.size(), prompt.button_count); ++i) {
+    const TextActionState state{.enabled = true, .hovered = prompt.hovered[i]};
+    if (prompt.selected == static_cast<int>(i)) {
+      DrawPrimaryAction(text_renderer, renderer, theme, buttons[i], prompt.labels[i], state);
+    } else {
+      DrawTextAction(text_renderer, renderer, theme, buttons[i], prompt.labels[i], state);
+    }
   }
 }
 
@@ -80,14 +93,7 @@ void PaintPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
                            std::max(1.0f, input_rect.w - 12.0f), theme.surface_text, prompt.input_text);
   }
 
-  for (std::size_t i = 0; i < std::min(buttons.size(), prompt.button_count); ++i) {
-    DrawButtonCentered(text_renderer, renderer, theme, buttons[i], prompt.labels[i], ButtonTone::Neutral,
-                       ButtonVisualState{
-                           .enabled = true,
-                           .hovered = prompt.hovered[i],
-                           .active = prompt.selected == static_cast<int>(i),
-                       });
-  }
+  DrawPromptActions(renderer, theme, text_renderer, prompt, buttons);
 }
 
 void PaintDirtyPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
@@ -122,15 +128,7 @@ void PaintDirtyPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
              text_renderer.TruncateToWidthEphemeralView("Enter confirm · Left/Right choose · Esc cancel",
                                                         message_rect.w));
 
-  for (std::size_t i = 0; i < std::min(buttons.size(), dirty.button_count); ++i) {
-    DrawButtonCentered(text_renderer, renderer, theme, buttons[i], dirty.labels[i],
-                       i == 1 ? ButtonTone::Destructive : ButtonTone::Neutral,
-                       ButtonVisualState{
-                           .enabled = true,
-                           .hovered = dirty.hovered[i],
-                           .active = dirty.selected == static_cast<int>(i),
-                       });
-  }
+  DrawPromptActions(renderer, theme, text_renderer, dirty, buttons);
 }
 
 }

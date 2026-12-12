@@ -28,7 +28,8 @@ std::uint64_t FieldKey(const SearchSidebarFieldPaint& field, std::uint64_t caret
 
 std::uint64_t ButtonKey(const SearchSidebarButtonPaint& button, std::uint64_t style) {
   return MixRowKey(MixRowKeyText(MixRowKeyRect(style, button.rect), button.label),
-                   (button.enabled ? 1u : 0u) | (button.hovered ? 2u : 0u) | (button.active ? 4u : 0u));
+                   (button.enabled ? 1u : 0u) | (button.hovered ? 2u : 0u) | (button.active ? 4u : 0u) |
+                       (button.toggle ? 8u : 0u));
 }
 
 std::uint64_t RowKey(const SearchSidebarRowPaint& row, std::uint64_t style) {
@@ -277,8 +278,12 @@ void PaintSearchSidebar(SDL_Renderer* renderer, const PreparedFrameState& frame,
       continue;
     }
     const render::PaintElement element(renderer, button.rect, "search-button");
-    DrawButtonCentered(text_renderer, renderer, theme, button.rect, button.label, ButtonTone::Neutral,
-                       ButtonVisualState{.enabled = button.enabled, .hovered = button.hovered, .active = button.active});
+    const TextActionState state{.enabled = button.enabled, .hovered = button.hovered, .on = button.active};
+    if (button.toggle) {
+      DrawTextToggle(text_renderer, renderer, theme, button.rect, button.label, state);
+    } else {
+      DrawTextAction(text_renderer, renderer, theme, button.rect, button.label, state);
+    }
   }
   if (!panel.status.empty() && panel.status_rect.w > 0.0f && panel.status_rect.h > 0.0f) {
     const render::PaintElement element(renderer, panel.status_rect, "search-status");
