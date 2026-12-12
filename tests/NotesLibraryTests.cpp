@@ -80,6 +80,44 @@ void TestScopeOfRecognisesNotesAndAttachmentsOnly() {
   Expect(!notes::ScopeOf(kRoot / "general" / "plan.md", {}).has_value(), "no root recognises nothing");
 }
 
+void TestScopeOfNormalisesNonNormalPaths() {
+  Expect(notes::ScopeOf(kRoot / "general" / "." / "plan.md", kRoot) == Scope{}, "a dot component is normalised");
+  Expect(notes::ScopeOf("/home/u/.local/share/microide//notes/general/plan.md", kRoot) == Scope{},
+         "a doubled separator is normalised");
+  Expect(notes::ScopeOf(kRoot / "general" / ".." / "projects" / "app-1" / "plan.md", kRoot) == ProjectScope("app-1"),
+         "a dot-dot that stays inside the root is resolved");
+  Expect(!notes::ScopeOf(kRoot / "projects" / "app-1" / ".." / ".." / ".." / "notes-old" / "general" / "x.md", kRoot)
+              .has_value(),
+         "a dot-dot that leaves the root is not notes");
+  Expect(notes::ScopeOf(kRoot / "general" / "..", kRoot) == std::nullopt, "a trailing dot-dot lands on the root");
+}
+
+void TestNotesRootFollowsTheDataHome() {
+  TemporaryDirectory temp;
+  const std::filesystem::path first = temp.path() / "first";
+  const std::filesystem::path second = temp.path() / "second";
+  const std::filesystem::path note = first / "microide" / "notes" / "general" / "plan.md";
+  {
+    ScopedEnvVar data_home("XDG_DATA_HOME", first.string());
+    Expect(notes::NotesRoot() == first / "microide" / "notes", "the notes root is under the data home");
+    Expect(notes::ScopeOf(note) == Scope{}, "a note under the data home is recognised");
+    Expect(notes::IsInNotes(note), "IsInNotes agrees with ScopeOf");
+    Expect(!notes::IsInNotes(first / "project" / "README.md"), "a project file is not in notes");
+  }
+  {
+    ScopedEnvVar data_home("XDG_DATA_HOME", second.string());
+    Expect(notes::NotesRoot() == second / "microide" / "notes", "a changed data home moves the notes root");
+    Expect(!notes::ScopeOf(note).has_value(), "a note of the old root is no longer recognised");
+    Expect(!notes::IsInNotes(note), "IsInNotes follows the new root");
+  }
+  {
+    ScopedEnvVar data_home("XDG_DATA_HOME", "");
+    ScopedEnvVar home("HOME", (temp.path() / "home").string());
+    Expect(notes::NotesRoot() == temp.path() / "home" / ".local" / "share" / "microide" / "notes",
+           "without a data home the root follows HOME");
+  }
+}
+
 void TestValidateNoteNameRefusals() {
   const std::array<NoteEntry, 2> listing = {NoteEntry{.name = "plan", .modified = {}},
                                             NoteEntry{.name = "Review", .modified = {}}};
@@ -308,6 +346,8 @@ void TestStoreAttachmentFailureLeavesNoPartialFile() {
 void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesLibrary/ScopeFoldersAndNotePaths", TestScopeFoldersAndNotePaths);
   AddTest(tests, "NotesLibrary/ScopeOfRecognisesNotesAndAttachmentsOnly", TestScopeOfRecognisesNotesAndAttachmentsOnly);
+  AddTest(tests, "NotesLibrary/ScopeOfNormalisesNonNormalPaths", TestScopeOfNormalisesNonNormalPaths);
+  AddTest(tests, "NotesLibrary/NotesRootFollowsTheDataHome", TestNotesRootFollowsTheDataHome);
   AddTest(tests, "NotesLibrary/ValidateNoteNameRefusals", TestValidateNoteNameRefusals);
   AddTest(tests, "NotesLibrary/ListScopeListsMarkdownNotesNewestFirst", TestListScopeListsMarkdownNotesNewestFirst);
   AddTest(tests, "NotesLibrary/ListScopeOfAMissingFolderIsEmpty", TestListScopeOfAMissingFolderIsEmpty);

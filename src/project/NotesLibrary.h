@@ -26,13 +26,14 @@ struct Scope {
   friend bool operator==(const Scope&, const Scope&) = default;
 };
 
-std::filesystem::path NotesRoot();
+const std::filesystem::path& NotesRoot();
 std::filesystem::path ScopeFolder(const std::filesystem::path& notes_root, const Scope& scope);
 std::filesystem::path AttachmentsFolder(const std::filesystem::path& scope_folder);
 std::filesystem::path NotePath(const std::filesystem::path& scope_folder, std::string_view name);
 
 std::optional<Scope> ScopeOf(const std::filesystem::path& path, const std::filesystem::path& notes_root);
 std::optional<Scope> ScopeOf(const std::filesystem::path& path);
+bool IsInNotes(const std::filesystem::path& path);
 
 struct NoteEntry {
   std::string name;

@@ -1331,6 +1331,7 @@ add_executable(microide_tests
   tests/EmptyStateRowTests.cpp
   tests/ProblemsGroupingTests.cpp
   tests/ToolbarLayoutTests.cpp
+  tests/NotesScopeAllocationTests.cpp
   tests/SidebarRailTests.cpp
   tests/ComponentGalleryTests.cpp
   tests/MergeStaleBannerTests.cpp
@@ -1953,6 +1954,17 @@ if(MICROIDE_FUZZ)
     tests/fuzz/EditorConfigParseFuzz.cpp
   )
   microide_configure_fuzz_target(EditorConfigParseFuzz)
+
+  # The notes attachment scanner reads every note of a scope when one is
+  # deleted; what it returns is trashed, so it must only ever name a flat
+  # attachments/<name>, and must read back every link the formatter writes.
+  add_executable(NotesAttachmentLinksFuzz
+    src/platform/AppDirectories.cpp
+    src/project/NotesLibrary.cpp
+    src/util/DurableFile.cpp
+    tests/fuzz/NotesAttachmentLinksFuzz.cpp
+  )
+  microide_configure_fuzz_target(NotesAttachmentLinksFuzz)
 
   add_executable(GitBlameParserFuzz
     src/util/Parse.cpp

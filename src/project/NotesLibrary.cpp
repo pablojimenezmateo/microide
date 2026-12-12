@@ -9,6 +9,7 @@
 #include <array>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 
 #include <fcntl.h>
@@ -217,6 +218,72 @@ void CollectDestinationAt(std::string_view text, std::size_t at, std::vector<std
   }
 }
 
+struct ScopeView {
+  ScopeKind kind = ScopeKind::General;
+  std::string_view project_key;
+};
+
+std::string NormalRootText(const std::filesystem::path& root) {
+  std::string text = root.lexically_normal().native();
+  while (!text.empty() && text.back() == '/') {
+    text.pop_back();
+  }
+  return text;
+}
+
+bool IsLexicallyNormalAbsolute(std::string_view path) {
+  if (path.empty() || path.front() != '/') {
+    return false;
+  }
+  return path.find("//") == std::string_view::npos && path.find("/./") == std::string_view::npos &&
+         path.find("/../") == std::string_view::npos && !path.ends_with("/.") && !path.ends_with("/..");
+}
+
+std::optional<ScopeView> LocateScopeInNormalPath(std::string_view path, std::string_view normal_root) {
+  if (!path.starts_with(normal_root) || path.size() <= normal_root.size() + 1 || path[normal_root.size()] != '/') {
+    return std::nullopt;
+  }
+  std::string_view rest = path.substr(normal_root.size() + 1);
+  const std::string_view folder = rest.substr(0, rest.find('/'));
+  if (folder == kGeneralFolder) {
+    return ScopeView{};
+  }
+  if (folder != kProjectsFolder || rest.size() <= folder.size() + 1) {
+    return std::nullopt;
+  }
+  rest.remove_prefix(folder.size() + 1);
+  const std::string_view key = rest.substr(0, rest.find('/'));
+  if (key.empty()) {
+    return std::nullopt;
+  }
+  return ScopeView{.kind = ScopeKind::Project, .project_key = key};
+}
+
+std::optional<Scope> ToScope(std::optional<ScopeView> view) {
+  if (!view.has_value()) {
+    return std::nullopt;
+  }
+  return Scope{.kind = view->kind, .project_key = std::string(view->project_key)};
+}
+
+template <typename Use>
+auto WithNormalAbsolutePath(std::string_view path, Use use) -> decltype(use(path)) {
+  if (path.empty() || path.front() != '/') {
+    return {};
+  }
+  if (IsLexicallyNormalAbsolute(path)) {
+    return use(path);
+  }
+  const std::string normal = std::filesystem::path(path).lexically_normal().native();
+  return use(std::string_view(normal));
+}
+
+std::optional<Scope> LocateScope(std::string_view path, std::string_view normal_root) {
+  return WithNormalAbsolutePath(path, [normal_root](std::string_view normal) {
+    return ToScope(LocateScopeInNormalPath(normal, normal_root));
+  });
+}
+
 using StagingWriter = std::function<bool(const std::filesystem::path& staging, std::error_code* error)>;
 
 std::optional<std::string> StoreStaged(const std::filesystem::path& attachments_folder, std::string_view desired_name,
@@ -282,12 +349,26 @@ bool CopyRegularFileDurably(const std::filesystem::path& source, const std::file
 
 }
 
-std::filesystem::path NotesRoot() {
-  static const std::filesystem::path root = [] {
+const std::filesystem::path& NotesRoot() {
+  struct RootMemo {
+    bool resolved = false;
+    std::string xdg_data_home;
+    std::string home;
+    std::filesystem::path root;
+  };
+  thread_local RootMemo memo;
+  const char* xdg_data_home = std::getenv("XDG_DATA_HOME");
+  const char* home = std::getenv("HOME");
+  const std::string_view xdg_value = xdg_data_home != nullptr ? xdg_data_home : "";
+  const std::string_view home_value = home != nullptr ? home : "";
+  if (!memo.resolved || xdg_value != memo.xdg_data_home || home_value != memo.home) {
+    memo.resolved = true;
+    memo.xdg_data_home.assign(xdg_value);
+    memo.home.assign(home_value);
     const std::filesystem::path data = platform::ResolveAppDirectory(platform::UserDirectoryKind::Data, "microide");
-    return data.empty() ? std::filesystem::path{} : data / "notes";
-  }();
-  return root;
+    memo.root = data.empty() ? std::filesystem::path{} : std::filesystem::path(NormalRootText(data / "notes"));
+  }
+  return memo.root;
 }
 
 std::filesystem::path ScopeFolder(const std::filesystem::path& notes_root, const Scope& scope) {
@@ -314,34 +395,26 @@ std::filesystem::path NotePath(const std::filesystem::path& scope_folder, std::s
 }
 
 std::optional<Scope> ScopeOf(const std::filesystem::path& path, const std::filesystem::path& notes_root) {
-  if (notes_root.empty() || !path.is_absolute()) {
+  if (notes_root.empty()) {
     return std::nullopt;
   }
-  const std::filesystem::path normal_path = path.lexically_normal();
-  const std::filesystem::path normal_root = notes_root.lexically_normal();
-  auto at = normal_path.begin();
-  for (const std::filesystem::path& component : normal_root) {
-    if (component.empty()) {
-      continue;
-    }
-    if (at == normal_path.end() || *at != component) {
-      return std::nullopt;
-    }
-    ++at;
-  }
-  if (at == normal_path.end()) {
-    return std::nullopt;
-  }
-  if (*at == kGeneralFolder) {
-    return Scope{};
-  }
-  if (*at != kProjectsFolder || ++at == normal_path.end() || at->empty()) {
-    return std::nullopt;
-  }
-  return Scope{.kind = ScopeKind::Project, .project_key = at->string()};
+  return LocateScope(path.native(), NormalRootText(notes_root));
 }
 
-std::optional<Scope> ScopeOf(const std::filesystem::path& path) { return ScopeOf(path, NotesRoot()); }
+std::optional<Scope> ScopeOf(const std::filesystem::path& path) {
+  const std::filesystem::path& root = NotesRoot();
+  if (root.empty()) {
+    return std::nullopt;
+  }
+  return LocateScope(path.native(), root.native());
+}
+
+bool IsInNotes(const std::filesystem::path& path) {
+  const std::filesystem::path& root = NotesRoot();
+  return !root.empty() && WithNormalAbsolutePath(path.native(), [&root](std::string_view normal) {
+           return LocateScopeInNormalPath(normal, root.native()).has_value();
+         });
+}
 
 NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> scope_listing) {
   if (name.empty()) {

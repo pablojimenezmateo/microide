@@ -1,0 +1,72 @@
+#include "TestRunner.h"
+#include "TestSupport.h"
+
+#include "perf/AllocationCounter.h"
+#include "project/NotesLibrary.h"
+
+#include <array>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace microide::tests {
+namespace {
+
+namespace notes = microide::project::notes;
+
+void TestIsInNotesAllocatesNothingOnNormalPaths() {
+  TemporaryDirectory temp;
+  ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
+  const std::filesystem::path root = notes::NotesRoot();
+  const std::array<std::filesystem::path, 4> paths = {
+      temp.path() / "project" / "src" / "main.cpp",
+      root / "general" / "plan.md",
+      root / "projects" / "app-0123456789abcdef" / "notes.md",
+      root.parent_path() / "notes-old" / "general" / "plan.md",
+  };
+  int in_notes = 0;
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
+#endif
+  for (int round = 0; round < 64; ++round) {
+    for (const std::filesystem::path& path : paths) {
+      in_notes += notes::IsInNotes(path) ? 1 : 0;
+    }
+  }
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationDelta delta = perf::Allocations::DeltaSince(before);
+  Expect(delta.allocations == 0,
+         "IsInNotes on a normal path allocates nothing, got " + std::to_string(delta.allocations));
+#endif
+  Expect(in_notes == 64 * 2, "the two notes are recognised and the two other paths are not");
+}
+
+void TestScopeOfRejectsAProjectFileWithoutAllocating() {
+  TemporaryDirectory temp;
+  ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
+  const std::filesystem::path source = temp.path() / "project" / "src" / "main.cpp";
+  (void)notes::NotesRoot();
+  bool any = false;
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
+#endif
+  for (int round = 0; round < 64; ++round) {
+    any = any || notes::ScopeOf(source).has_value();
+  }
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationDelta delta = perf::Allocations::DeltaSince(before);
+  Expect(delta.allocations == 0,
+         "ScopeOf rejecting a project file allocates nothing, got " + std::to_string(delta.allocations));
+#endif
+  Expect(!any, "a project file is never a note");
+}
+
+}
+
+void RegisterNotesScopeAllocationTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesScope/IsInNotesAllocatesNothingOnNormalPaths", TestIsInNotesAllocatesNothingOnNormalPaths);
+  AddTest(tests, "NotesScope/ScopeOfRejectsAProjectFileWithoutAllocating",
+          TestScopeOfRejectsAProjectFileWithoutAllocating);
+}
+
+}

@@ -7,7 +7,7 @@
 - [x] 1.3 Add note name validation (empty, leading dot, `/`, control characters, duplicate in scope) returning a reason; verify with kernel tests for each refusal and for `../outside`
 - [x] 1.4 Add the non-recursive scope listing (Markdown files only, name and modification time, newest first then by name); verify with kernel tests over a fixture folder holding notes, `attachments/` and a nested folder
 - [x] 1.5 Add attachment naming (`<stem>-<n><ext>` on a clash, `pasted-<date>-<time>.png`) and `FormatAttachmentLink` (image vs other, `<…>` destinations for spaces and parentheses); verify with kernel tests including a name with spaces and parentheses
-- [ ] 1.6 Add the scan that collects `attachments/…` link destinations from note text, both destination forms; verify with kernel tests and add the scanner to the existing fuzz target set with a seed corpus
+- [x] 1.6 Add the scan that collects `attachments/…` link destinations from note text, both destination forms; verify with kernel tests and add the scanner to the existing fuzz target set with a seed corpus
 
 ## 2. Notes service: create, open, rename, delete
 
