@@ -455,6 +455,7 @@ struct PreparedFrameState {
     std::optional<SDL_FRect> chevron;
     bool chevron_hovered = false;
     std::optional<SDL_FRect> title_rect;
+    std::size_t title_offset = 0;
     std::vector<WindowButton> window_buttons;
     bool expanded = false;
     std::vector<Group> groups;

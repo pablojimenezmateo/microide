@@ -630,8 +630,8 @@ SDL_FRect ComputeMenuOverflowPopupRect(const SDL_FRect& chevron_rect, std::size_
   const float resolved_count = std::max<std::size_t>(1, item_count);
   const float height = 8.0f + kWorkspaceMenuPopupItemHeight * static_cast<float>(resolved_count);
   const float width = std::max(160.0f, chevron_rect.w + 132.0f);
-  return MakeRect(chevron_rect.x + chevron_rect.w - width, chevron_rect.y + chevron_rect.h, width,
-                  height);
+  const float leftward = chevron_rect.x + chevron_rect.w - width;
+  return MakeRect(leftward < 0.0f ? chevron_rect.x : leftward, chevron_rect.y + chevron_rect.h, width, height);
 }
 
 SDL_FRect MenuOverflowPopupRowRect(const SDL_FRect& popup, std::size_t index) {

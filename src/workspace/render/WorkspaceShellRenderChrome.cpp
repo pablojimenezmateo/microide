@@ -54,18 +54,13 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
     const SDL_Color background = hovered ? theme_.row_highlight : theme_.chrome_background;
     const SDL_Color glyph = hovered ? theme_.text_primary : theme_.chrome_text_secondary;
     DrawFilledRect(renderer, *chevron, background);
-    const float cx = std::floor(chevron->x + chevron->w * 0.5f);
-    const float cy = std::floor(chevron->y + chevron->h * 0.5f);
-    for (int i = -1; i <= 1; ++i) {
-      DrawFilledRect(renderer,
-                     MakeRect(cx - 1.0f, cy + static_cast<float>(i) * 5.0f - 1.0f, 2.0f, 2.0f),
-                     glyph);
-    }
+    DrawEllipsisGlyph(renderer, *chevron, glyph);
   }
 
   if (chrome.title_rect.has_value()) {
     DrawVCenteredTextOn(text_renderer_, renderer, *chrome.title_rect, 0.0f, theme_.chrome_text_secondary,
-                        theme_.chrome_background, frame_state_.window_title);
+                        theme_.chrome_background,
+                        std::string_view(frame_state_.window_title).substr(chrome.title_offset));
   }
 
   for (const PreparedFrameState::WindowChromePaint::WindowButton& button : chrome.window_buttons) {

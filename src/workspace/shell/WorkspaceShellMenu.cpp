@@ -116,7 +116,9 @@ std::optional<SDL_FRect> WorkspaceShell::MenuOverflowChevronRect(
                                     : window_buttons.front().rect.x - 8.0f;
   const float y = menu_bar.y + 3.0f;
   const float height = std::max(18.0f, menu_bar.h - 6.0f);
-  const float x = available_right - kWorkspaceMenuOverflowChevronWidth;
+  const float x = layout_mode_service_.CurrentMode() == LayoutMode::Compact
+                      ? menu_bar.x + 8.0f
+                      : available_right - kWorkspaceMenuOverflowChevronWidth;
   return MakeRect(x, y, kWorkspaceMenuOverflowChevronWidth, height);
 }
 

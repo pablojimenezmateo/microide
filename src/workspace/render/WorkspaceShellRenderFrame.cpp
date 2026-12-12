@@ -844,15 +844,20 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
     }
     std::optional<SDL_FRect>& title_rect = frame_state_.window_chrome.title_rect;
     title_rect.reset();
+    const std::string_view full_title = frame_state_.window_title;
+    const std::string_view shown_title =
+        layout.layout_mode == LayoutMode::Compact ? WithoutDirtyMarker(full_title) : full_title;
+    frame_state_.window_chrome.title_offset = full_title.size() - shown_title.size();
     if (CurrentWindowChromeState().custom_enabled) {
       title_rect = WindowTitleRect(layout.menu_bar, ComputeVisibleMenuBarItems(layout.menu_bar),
+                                   MenuOverflowChevronRect(layout.menu_bar),
                                    ComputeVisibleWindowControlButtons(layout.menu_bar),
-                                   text_renderer_.MeasureWidth(frame_state_.window_title));
+                                   text_renderer_.MeasureWidth(shown_title));
     }
     PaintFingerprint title;
     title.Add(title_rect.has_value());
     if (title_rect.has_value()) {
-      title.Add(*title_rect).Add(std::string_view(frame_state_.window_title));
+      title.Add(*title_rect).Add(shown_title);
     }
     chrome_unit(layout.menu_bar, title.value(), ChromePainter::WindowChrome);
   }

@@ -1469,11 +1469,19 @@ inline SDL_FRect PathDragGhostRect(const PathDragState& drag, const render::Text
 
 template <typename MenuItems, typename WindowButtons>
 std::optional<SDL_FRect> WindowTitleRect(const SDL_FRect& menu_bar, const MenuItems& menu_items,
+                                         const std::optional<SDL_FRect>& more_button,
                                          const WindowButtons& window_buttons, float title_width) {
-  const float left_limit = menu_items.empty() ? menu_bar.x + 12.0f
-                                              : menu_items.back().rect.x + menu_items.back().rect.w + 16.0f;
-  const float right_limit =
+  float left_limit = menu_items.empty() ? menu_bar.x + 12.0f
+                                        : menu_items.back().rect.x + menu_items.back().rect.w + 16.0f;
+  float right_limit =
       window_buttons.empty() ? menu_bar.x + menu_bar.w - 12.0f : window_buttons.front().rect.x - 16.0f;
+  if (more_button.has_value()) {
+    if (more_button->x + more_button->w * 0.5f < menu_bar.x + menu_bar.w * 0.5f) {
+      left_limit = std::max(left_limit, more_button->x + more_button->w + 16.0f);
+    } else {
+      right_limit = std::min(right_limit, more_button->x - 16.0f);
+    }
+  }
   const float title_x = std::floor(menu_bar.x + (menu_bar.w - title_width) * 0.5f);
   if (title_x < left_limit || title_x + title_width > right_limit) {
     return std::nullopt;

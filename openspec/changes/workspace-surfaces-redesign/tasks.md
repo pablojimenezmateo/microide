@@ -124,7 +124,7 @@
 - [x] 8.2 Problems grouped by file: severity glyph, message up to two lines, `line:col`. Verify with view-model tests and a perf scenario with 2,000 diagnostics.
 - [x] 8.3 Outline tree with kind letters and caret following (recomputed on caret line change only). Verify with a test that caret moves within a line do not recompute.
 - [x] 8.4 Welcome page: folder, path · branch (· host), START links with chords, RECENT only when non-empty, and no connection error. Verify with a paint test and the welcome QA flow.
-- [ ] 8.5 Compact mode: the menu collapses to a ⋯ glyph button, the title is centred without a dirty marker, and the status bar keeps branch, problems and Ln/Col. Verify with `LayoutModeService` tests and the `qa` lane in compact mode.
+- [x] 8.5 Compact mode: the menu collapses to a ⋯ glyph button, the title is centred without a dirty marker, and the status bar keeps branch, problems and Ln/Col. Verify with `LayoutModeService` tests and the `qa` lane in compact mode.
 
 ## 9. Scale, docs and media
 

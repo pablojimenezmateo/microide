@@ -283,6 +283,15 @@
     }
     return shell.HoveredInteractiveRect(layout, x, y);
   }
+  static std::string_view PaintedWindowTitle(const WorkspaceShell& shell) {
+    return shell.frame_state_.window_chrome.title_rect.has_value()
+               ? std::string_view(shell.frame_state_.window_title).substr(shell.frame_state_.window_chrome.title_offset)
+               : std::string_view{};
+  }
+  static std::optional<SDL_FRect> PaintedWindowTitleRect(const WorkspaceShell& shell) {
+    return shell.frame_state_.window_chrome.title_rect;
+  }
+  static const std::string& WindowTitle(const WorkspaceShell& shell) { return shell.frame_state_.window_title; }
   static std::optional<SDL_FRect> MenuOverflowChevronRect(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     return shell.MenuOverflowChevronRect(layout.menu_bar);

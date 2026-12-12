@@ -182,6 +182,53 @@ void TestWorkspaceShellCompactMenuOverflowButtonIsInteractive() {
          "opening the compact menu should owe a frame, not a full repaint");
 }
 
+void TestWorkspaceShellCompactChromeLeadsWithTheMoreButtonAndCentresAPlainTitle() {
+  constexpr int kWidth = 640;
+  constexpr int kHeight = 480;
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "proj";
+  std::filesystem::create_directories(root);
+  WriteFile(root / "a.txt", "alpha\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+  WorkspaceShellTestAccess::SetWindowChromeEnabled(shell, true);
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "a.txt");
+  WorkspaceShellTestAccess::SetFocusEditor(shell);
+  (void)DispatchEvents(shell, {TextInputEvent("x")});
+  SoftwareCanvas canvas(kWidth, kHeight);
+  const auto frame = [&](microide::workspace::LayoutMode mode) {
+    WorkspaceShellTestAccess::SetLayoutMode(shell, mode);
+    WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+    shell.Render(canvas.renderer(), kWidth, kHeight);
+    (void)shell.ConsumePendingRenderInvalidation();
+  };
+
+  frame(microide::workspace::LayoutMode::Compact);
+  const SDL_FRect bar = WorkspaceShellTestAccess::CurrentLayout(shell).menu_bar;
+  const auto more = WorkspaceShellTestAccess::MenuOverflowChevronRect(shell);
+  Expect(more.has_value() && more->x < bar.x + 16.0f, "compact mode leads the menu bar with its more button");
+  const auto popup = WorkspaceShellTestAccess::MenuOverflowPopupRect(shell);
+  Expect(!popup.has_value() || popup->x >= more->x, "its menu list opens rightward, inside the window");
+  const std::string& window_title = WorkspaceShellTestAccess::WindowTitle(shell);
+  const std::string_view painted = WorkspaceShellTestAccess::PaintedWindowTitle(shell);
+  const auto title = WorkspaceShellTestAccess::PaintedWindowTitleRect(shell);
+  Expect(window_title.starts_with("\u25CF ") && painted == std::string_view(window_title).substr(4),
+         "the window keeps its dirty marker, the painted title drops it: '" + std::string(painted) + "'");
+  Expect(title.has_value() && title->x >= more->x + more->w &&
+             std::abs(title->x + title->w * 0.5f - (bar.x + bar.w * 0.5f)) <= 1.0f,
+         "the title is centred in the bar and clear of the more button");
+
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1600, kHeight);
+  SoftwareCanvas wide(1600, kHeight);
+  WorkspaceShellTestAccess::SetLayoutMode(shell, microide::workspace::LayoutMode::Regular);
+  WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
+  shell.Render(wide.renderer(), 1600, kHeight);
+  Expect(WorkspaceShellTestAccess::PaintedWindowTitle(shell).starts_with("\u25CF "),
+         "the regular title keeps its dirty marker: '" +
+             std::string(WorkspaceShellTestAccess::PaintedWindowTitle(shell)) + "'");
+}
+
 void TestWorkspaceShellCompactMenuOverflowPaintsWhatAFullRepaintPaints() {
   constexpr int kWidth = 640;
   constexpr int kHeight = 480;
@@ -6342,6 +6389,8 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/CompactMenuOverflowButtonIsInteractive",
           TestWorkspaceShellCompactMenuOverflowButtonIsInteractive);
   AddTest(tests, "WorkspaceShell/MenuOverflowPopupFollowsTheWindow", TestWorkspaceShellMenuOverflowPopupFollowsTheWindow);
+  AddTest(tests, "WorkspaceShell/CompactChromeLeadsWithTheMoreButtonAndCentresAPlainTitle",
+          TestWorkspaceShellCompactChromeLeadsWithTheMoreButtonAndCentresAPlainTitle);
   AddTest(tests, "WorkspaceShell/CompactMenuOverflowPaintsWhatAFullRepaintPaints",
           TestWorkspaceShellCompactMenuOverflowPaintsWhatAFullRepaintPaints);
   AddTest(tests, "WorkspaceShell/CompactMenuOverflowRowsOpenAnchoredMenus",
