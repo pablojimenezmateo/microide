@@ -31,6 +31,7 @@ struct ControlUiElement {
   std::string command;
   std::string menu;
   std::optional<SDL_FRect> thumb;
+  std::string detail;
 };
 
 using ControlUiElements = std::vector<ControlUiElement>;

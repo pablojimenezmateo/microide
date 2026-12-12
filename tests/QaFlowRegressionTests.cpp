@@ -7874,11 +7874,39 @@ void TestStartDebuggingFromThePaletteLeavesTheSwitchOff() {
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)});
   Expect(!debugger_on(), "Start Debugging never switches the debugger on behind the user's back");
   const auto& said = TestAccess::ActiveNotifications(fixture.shell);
-  Expect(std::ranges::any_of(said, [](const auto& note) { return note.message.find("Debugging is disabled") != std::string::npos; }),
+  Expect(std::ranges::any_of(said, [](const auto& note) { return note.message.find("turn the debugger on first") != std::string::npos; }),
          "Start Debugging refuses with its reason");
   Expect(!TestAccess::DebugSessionActive(fixture.shell), "no session starts");
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_F5)});
   Expect(!debugger_on() && !TestAccess::DebugSessionActive(fixture.shell), "nor does a stray F5");
+}
+
+void TestThePaletteListsARefusedCommandWithItsReason() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("local.txt", "text\n");
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_P, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)),
+                                       TextInputEvent("disconnect")});
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  std::string detail = "<absent>";
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    if (entry["name"].AsString() == "overlay-row:Remote: Disconnect") {
+      detail = entry.HasKey("detail") ? entry["detail"].AsString() : "";
+    }
+  }
+  Expect(detail == "connect to a host first",
+         "a local project's palette lists Remote: Disconnect with the reason it cannot run: '" + detail + "'");
+  Expect(TestAccess::CommandPaletteMatchLabelAt(fixture.shell, 0) == "Remote: Disconnect",
+         "the refused command is still the palette's match");
+  const std::size_t before = TestAccess::ActiveNotifications(fixture.shell).size();
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)});
+  const auto& said = TestAccess::ActiveNotifications(fixture.shell);
+  Expect(said.size() == before + 1 && said.back().message == "Remote: Disconnect · connect to a host first",
+         "choosing it says why, and nothing else: '" + (said.empty() ? std::string() : said.back().message) + "'");
+  Expect(!TestAccess::CommandPaletteOpen(fixture.shell), "the palette closes on the choice");
 }
 
 void TestTheRemoteSegmentOpensTheRemoteMenu() {
@@ -11995,6 +12023,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/ADiffPaintsInsideItsPane", TestADiffPaintsInsideItsPane);
   AddTest(tests, "QaFlowRegression/TypingThatReshapesADiffRepaintsIt", TestTypingThatReshapesADiffRepaintsIt);
   AddTest(tests, "QaFlowRegression/TheRemoteSegmentOpensTheRemoteMenu", TestTheRemoteSegmentOpensTheRemoteMenu);
+  AddTest(tests, "QaFlowRegression/ThePaletteListsARefusedCommandWithItsReason",
+          TestThePaletteListsARefusedCommandWithItsReason);
   AddTest(tests, "QaFlowRegression/StartDebuggingFromThePaletteLeavesTheSwitchOff",
           TestStartDebuggingFromThePaletteLeavesTheSwitchOff);
   AddTest(tests, "QaFlowRegression/AFocusMoveByTheMaximizedPanelRulePaintsTheRingInItsFrame",

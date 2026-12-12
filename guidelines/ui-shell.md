@@ -378,6 +378,11 @@ Diagnosing "text renders as blocks":
   one writes the switch: Start Debugging and F5 refuse with their reason. (The control
   channel's transient enable for a headless debug command writes no user setting.) With a
   session the menu lists the step commands in the debug toolbar's order.
+- `ActionAvailability::DisabledReason` is the availability predicate: it names the first
+  precondition that fails ("open a file first", "turn the debugger on first"), and
+  `IsEnabled` is "no reason". A new `ActionId` case returns a reason, never a bare false.
+  The command palette lists every command, whatever its context; one that cannot run shows
+  that reason as its dim detail, and choosing it says the reason instead of running.
 - Small visual controls keep explicit hit pads: resize handles, scrollbars, tab closes, terminal
   new-tab controls, and menu overflow affordances must be easier to hit than their visual size.
 - The status bar, the Settings tab and Help/About are host-owned surfaces. Status-bar rows route

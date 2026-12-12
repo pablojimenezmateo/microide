@@ -354,14 +354,18 @@ void WorkspaceShell::OpenCommandPalette(std::string seed) {
   palette.items.clear();
 
   const std::span<const ActionSpec> specs = WorkspaceCommandSpecs();
+  const ActionAvailability availability = MakeActionAvailability();
   palette.items.reserve(specs.size());
   for (const ActionSpec& spec : specs) {
     if (spec.label.empty() || spec.id == ActionId::OpenCommandPalette) {
       continue;
     }
+    const std::string_view refusal = availability.DisabledReason(spec.id);
+    std::string detail(refusal);
+    AppendHintSegment(detail, spec.accelerator);
     palette.items.push_back(CommandPaletteItem{
         .primary_label = std::string(spec.label),
-        .secondary_label = std::string(spec.accelerator),
+        .secondary_label = std::move(detail),
         .search_text = util::ToLowerAscii(std::string(spec.command_name) + " " +
                                           std::string(spec.label) + " " +
                                           std::string(spec.accelerator)),
@@ -369,6 +373,7 @@ void WorkspaceShell::OpenCommandPalette(std::string seed) {
         .action = spec.id,
         .command_token = {},
         .is_plugin = false,
+        .refusal = refusal,
     });
   }
 
@@ -479,6 +484,13 @@ void WorkspaceShell::ConfirmCommandPaletteSelection() {
   if (!verb_with_arguments && !palette.matches.empty() &&
       palette.selected_index < palette.matches.size()) {
     const CommandPaletteItem selected = palette.items[palette.matches[palette.selected_index]];
+    if (!selected.refusal.empty()) {
+      DismissOverlay(true);
+      std::string said = selected.primary_label;
+      AppendHintSegment(said, selected.refusal);
+      Notify(NotificationService::Tone::Warning, said);
+      return;
+    }
     {
       const std::string key = CommandPaletteRecentKey(selected);
       std::erase(palette.recent, key);

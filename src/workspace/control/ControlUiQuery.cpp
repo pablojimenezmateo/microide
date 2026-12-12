@@ -335,6 +335,9 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
     if (!element.menu.empty()) {
       entry["menu"] = util::JsonValue(element.menu);
     }
+    if (!element.detail.empty()) {
+      entry["detail"] = util::JsonValue(element.detail);
+    }
     if (element.thumb.has_value()) {
       entry["thumb"] = RectJson(*element.thumb);
     }

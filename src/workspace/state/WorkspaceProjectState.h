@@ -397,6 +397,7 @@ struct CommandPaletteItem {
   ActionId action = ActionId::CodeActions;
   std::string command_token;
   bool is_plugin = false;
+  std::string_view refusal;
 };
 
 struct CommandPaletteState {

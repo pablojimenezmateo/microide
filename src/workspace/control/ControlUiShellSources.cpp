@@ -831,6 +831,7 @@ void WorkspaceShell::ControlUiOverlay(const WorkspaceLayout& layout, ControlUiEl
     AddControlUiElement(out, kOverlayRow, label.empty() ? "#" + std::to_string(index) : label,
                         ScrollableListRowRect(vm.list_layout, static_cast<int>(i)), label);
     out.back().selected = static_cast<int>(index) == vm.selected_row;
+    out.back().detail = vm.rows[i].secondary;
   }
   if (const auto bar = MakeVerticalScrollbarGeometry(vm.list_layout.list_rect, static_cast<float>(vm.total_rows),
                                                      vm.list_layout.visible_units, static_cast<float>(vm.scroll_row));
