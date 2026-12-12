@@ -844,7 +844,9 @@ check_qa_wayland() {
 # The GUI suite's scale-sensitive scenarios and a monkey wave at the fractional
 # ui.scale values whose device grid is not the layout's (1.25, 1.75), redraw
 # verifier on (safety-plan W7). Seeds 602 and 605 of the 2026-11-08 hunt both
-# came after a monkey zoom; every other lane runs at 1x or 2x.
+# came after a monkey zoom; every other lane runs at 1x or 2x. A last pass runs the
+# redesigned surfaces' scenarios at 2.0 and saves the window after every check
+# (MQA_CAPTURE) under suite-2/, to be read for stroke widths.
 check_qa_scale() {
   local log="${LOG_DIR}/microide-qa-scale.log"
   local out="${MICROIDE_QA_OUT:-${LOG_DIR}/microide-qa-scale-out}"
@@ -862,6 +864,10 @@ check_qa_scale() {
       MQA_UI_SCALE=$scale python3 tools/qa/run.py --out '"$out"'/monkey-$scale monkey --profile layout \
         --seeds 1-2 --steps '"$steps"' --min-logical '"$QA_MONKEY_MIN_LOGICAL"' || status=1
     done
+    MQA_UI_SCALE=2 MQA_CAPTURE=1 python3 tools/qa/run.py --out '"$out"'/suite-2 suite --jobs '"$qa_jobs"' \
+      "sidebar-views" "agents-view" "debug-pane-mouse" "merge-toolbar" "wb-quick-open" "overlays" \
+      "wb-settings" "completion-keys" "menus" "notifications" "notification-banner-commands" "wb-tabs" \
+      "tab-overflow" "edit-find-replace" "find-options" "problems-tests-views" "welcome" || status=1
     exit $status
   '
   local rc=$?
@@ -892,7 +898,7 @@ usage() {
   echo "       tools/run-checks.sh qa-asan       # the GUI QA suite + the monkey over seeds on the ASan build" >&2
   echo "       tools/run-checks.sh qa-remote     # remote-project scenarios against a loopback sshd, fast and slow link" >&2
   echo "       tools/run-checks.sh qa-wayland    # the GUI QA suite on headless weston at scale 2" >&2
-  echo "       tools/run-checks.sh qa-scale      # scale-sensitive QA scenarios + a layout monkey at ui.scale 1.25/1.75" >&2
+  echo "       tools/run-checks.sh qa-scale      # scale-sensitive QA scenarios + a layout monkey at ui.scale 1.25/1.75, redesign captures at 2.0" >&2
   echo "       tools/run-checks.sh wake-race     # SDL lost-wake stress probe, with and without the relay" >&2
   echo "       tools/run-checks.sh hardened      # whole suite with _GLIBCXX_ASSERTIONS armed" >&2
   echo "       tools/run-checks.sh clang-build   # whole tree, clang, warnings-as-errors" >&2

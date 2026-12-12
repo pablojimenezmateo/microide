@@ -128,7 +128,7 @@
 
 ## 9. Scale, docs and media
 
-- [ ] 9.1 Add a 2.0 pass to the `qa-scale` lane, beside its 1.25 and 1.75 runs, that captures only the surfaces of both changes (rail, dock, debug pane, merge header, picker, settings tab, popups, menus, banners, tabs, find, Problems, welcome) with the redraw verifier on. Verify that the lane is green, then read its captures for stroke widths.
+- [x] 9.1 Add a 2.0 pass to the `qa-scale` lane, beside its 1.25 and 1.75 runs, that captures only the surfaces of both changes (rail, dock, debug pane, merge header, picker, settings tab, popups, menus, banners, tabs, find, Problems, welcome) with the redraw verifier on. Verify that the lane is green, then read its captures for stroke widths.
 - [ ] 9.2 Docs:
   - `dev-docs/project/implementation-guide.md` (picker, settings tab, banners, status bar rules);
   - `dev-docs/project/architecture-invariants.md` (the `show_output_panel` rule);

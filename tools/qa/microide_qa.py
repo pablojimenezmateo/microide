@@ -265,6 +265,10 @@ LAYOUT_FLOOR = (640, 400)
 # layout floor, and every size-sensitive flow failed on that alone).
 UI_SCALE = float(os.environ.get("MQA_UI_SCALE") or 1.0)
 
+# MQA_CAPTURE=1 saves the window after every check under the scenario's shots
+# directory (the qa-scale lane's 2.0 pass, read afterwards for stroke widths).
+CAPTURE_EVERY_CHECK = os.environ.get("MQA_CAPTURE") == "1"
+
 
 def device_size(width: int, height: int) -> tuple[int, int]:
     """The window size, in X pixels, that holds `width` x `height` layout units."""
@@ -2750,12 +2754,12 @@ class App:
             print(f"grab failed: {error}", flush=True)
             return Image.new("RGB", self.size, (0, 0, 0))
 
-    def screenshot(self, label: str) -> str | None:
+    def screenshot(self, label: str, raw: "bytes | xtest.Shot | None" = None) -> str | None:
         if self.shots is None:
             return None
         self.shots.mkdir(parents=True, exist_ok=True)
         path = self.shots / f"{len(self.actions):04d}-{_slug(label)}.png"
-        self.grab().save(path)
+        (self.grab() if raw is None else self.image_of(raw)).save(path)
         return str(path)
 
     def new_log_lines(self) -> list[str]:
@@ -2808,7 +2812,10 @@ class App:
             self.findings.extend(found)
         if self.alive():
             with contextlib.suppress(Exception):
-                self.recent_shots.append((len(self.actions), self.grab_raw()))
+                raw = self.grab_raw()
+                self.recent_shots.append((len(self.actions), raw))
+                if CAPTURE_EVERY_CHECK and raw is not None:
+                    self.screenshot(label or "check", raw)
         return found
 
     def _ui_oracles(self) -> list[tuple[str, str]]:
