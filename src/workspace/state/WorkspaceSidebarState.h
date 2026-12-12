@@ -218,6 +218,19 @@ struct PluginSidebarState {
   std::size_t followed_caret_line = 0;
 };
 
+struct NotesSectionsState {
+  bool project_collapsed = false;
+  bool general_collapsed = false;
+};
+
+constexpr std::uint8_t NotesCollapsedSectionBits(const NotesSectionsState& sections) {
+  return static_cast<std::uint8_t>((sections.project_collapsed ? 1u : 0u) | (sections.general_collapsed ? 2u : 0u));
+}
+
+constexpr NotesSectionsState NotesSectionsFromBits(std::uint8_t bits) {
+  return NotesSectionsState{.project_collapsed = (bits & 1u) != 0, .general_collapsed = (bits & 2u) != 0};
+}
+
 struct SidebarState;
 bool HostViewShown(const SidebarState& sidebar);
 
@@ -235,6 +248,7 @@ struct SidebarState {
   ProblemsSidebarState problems;
   TestsSidebarState tests;
   PluginSidebarState plugin;
+  NotesSectionsState notes;
   TypeNavigationState tree_type_navigation;
   struct TreeClipboard {
     std::filesystem::path path;

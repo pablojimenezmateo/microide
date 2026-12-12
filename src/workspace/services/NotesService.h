@@ -15,6 +15,7 @@
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
 #include "workspace/services/NotificationService.h"
+#include "workspace/state/WorkspaceSidebarState.h"
 
 namespace microide::workspace {
 
@@ -36,6 +37,7 @@ class NotesService {
   struct Operations {
     std::function<std::filesystem::path()> project_root;
     std::function<std::string()> project_label;
+    std::function<NotesSectionsState&()> sections;
     std::function<void(const std::filesystem::path& note)> open_note;
     std::function<void(const std::filesystem::path& note)> place_caret_at_end;
     std::function<void(const std::filesystem::path& from, const std::filesystem::path& to)> follow_rename;
@@ -78,7 +80,6 @@ class NotesService {
     std::uint64_t generation = 0;
     bool loaded = false;
     bool loading = false;
-    bool collapsed = false;
   };
 
   ScopeListing& ListingFor(const Scope& scope);
@@ -90,7 +91,7 @@ class NotesService {
   void RecordCreated(const Scope& scope, std::string name);
   void Notify(NotificationService::Tone tone, std::string message);
   void AppendSection(std::vector<plugin::PluginHost::SidebarItem>& rows, const ScopeListing& listing,
-                     std::string_view id, std::string label) const;
+                     std::string_view id, std::string label, bool collapsed) const;
 
   project::FileWriteService& writes_;
   Operations operations_;

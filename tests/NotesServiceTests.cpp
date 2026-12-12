@@ -55,6 +55,7 @@ struct ServiceFixture {
   std::filesystem::path root = temp.path() / "project";
   Recorder record;
   bool trash_succeeds = true;
+  workspace::NotesSectionsState sections;
   project::FileWriteService writes;
   std::optional<NotesService> service;
 
@@ -64,6 +65,7 @@ struct ServiceFixture {
     return NotesService::Operations{
         .project_root = [this]() { return root; },
         .project_label = []() { return std::string("project"); },
+        .sections = [this]() -> workspace::NotesSectionsState& { return sections; },
         .open_note = [this](const std::filesystem::path& note) { record.opened.push_back(note); },
         .place_caret_at_end = {},
         .follow_rename = [this](const std::filesystem::path& from,
@@ -560,6 +562,105 @@ return ide.plugin({
          "and never a message about the note opened and edited before it");
 }
 
+std::vector<std::string> PlaceRows(WorkspaceShell& shell) {
+  std::vector<std::string> rows;
+  for (const plugin::PluginHost::SidebarItem& item : Access::PluginSidebarItems(shell)) {
+    rows.push_back(std::string(static_cast<std::size_t>(item.depth) * 2, ' ') + item.label +
+                   (item.collapsed ? " (collapsed)" : ""));
+  }
+  return rows;
+}
+
+void ShowNotesPlace(WorkspaceShell& shell) {
+  Expect(Access::ExecuteCommandLine(shell, "sidebar-show notes"), "the Notes place shows");
+  Access::SettleFileWrites(shell);
+}
+
+std::size_t RowIndex(WorkspaceShell& shell, std::string_view id) {
+  const auto& items = Access::PluginSidebarItems(shell);
+  const auto found = std::ranges::find_if(items, [id](const plugin::PluginHost::SidebarItem& item) { return item.id == id; });
+  Expect(found != items.end(), "the row is shown");
+  return static_cast<std::size_t>(found - items.begin());
+}
+
+void CollapseWithEnter(WorkspaceShell& shell, std::string_view section_id) {
+  Access::SetPluginSidebarSelectedIndex(shell, RowIndex(shell, section_id));
+  Expect(Access::OpenSelectedPluginSidebarItem(shell), "Enter on a section header is handled");
+}
+
+void TestThePlaceShowsTheProjectThenGeneral() {
+  ShellFixture fixture;
+  WriteFile(NotesService::FolderOf(fixture.ProjectScope()) / "plan.md", "x");
+  WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  ShowNotesPlace(*fixture.shell);
+  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"project", "  plan", "General", "  ideas"},
+         "the project's section, headed by its name, then General, each note one level in");
+}
+
+void TestWithNoProjectThePlaceShowsGeneralAlone() {
+  TemporaryDirectory temp;
+  ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
+  EnsureDummySdlVideoInitialized();
+  WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  WorkspaceShell shell;
+  Access::SetWindowSize(shell, 1280, 720);
+  ShowNotesPlace(shell);
+  Expect(PlaceRows(shell) == std::vector<std::string>{"General", "  ideas"}, "General alone, with its notes");
+}
+
+void TestEnterOnASectionHeaderCollapsesIt() {
+  ShellFixture fixture;
+  WriteFile(NotesService::FolderOf(fixture.ProjectScope()) / "plan.md", "x");
+  WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  ShowNotesPlace(*fixture.shell);
+  CollapseWithEnter(*fixture.shell, NotesService::kGeneralSectionId);
+  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"project", "  plan", "General (collapsed)"},
+         "the collapsed section shows its header alone, at once");
+  CollapseWithEnter(*fixture.shell, NotesService::kProjectSectionId);
+  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"project (collapsed)", "General (collapsed)"},
+         "both sections collapse independently");
+  CollapseWithEnter(*fixture.shell, NotesService::kGeneralSectionId);
+  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"project (collapsed)", "General", "  ideas"},
+         "Enter again expands it");
+}
+
+void TestCollapsedSectionsArePerProjectAndComeBackWithTheSession() {
+  TemporaryDirectory temp;
+  ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
+  ScopedEnvVar state_home("XDG_STATE_HOME", (temp.path() / "state").string());
+  ScopedEnvVar config_home("XDG_CONFIG_HOME", (temp.path() / "config").string());
+  const std::filesystem::path first = temp.path() / "first";
+  const std::filesystem::path second = temp.path() / "second";
+  WriteFile(first / "main.c", "int main;\n");
+  WriteFile(second / "main.c", "int main;\n");
+  WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  EnsureDummySdlVideoInitialized();
+  {
+    WorkspaceShell shell;
+    Access::SetWindowSize(shell, 1280, 720);
+    Expect(Access::OpenProjectTab(shell, first, true, false), "the first project opens");
+    ShowNotesPlace(shell);
+    CollapseWithEnter(shell, NotesService::kGeneralSectionId);
+    Expect(Access::OpenProjectTab(shell, second, true, false), "the second project opens");
+    ShowNotesPlace(shell);
+    Expect(PlaceRows(shell) == std::vector<std::string>{"second", "General", "  ideas"},
+           "another project keeps its own sections open");
+    Access::SaveSessionState(shell);
+    Expect(Access::OpenProjectTab(shell, first, true, false), "the first project reopens");
+    Access::SaveSessionState(shell);
+  }
+  WorkspaceShell restored;
+  Access::SetWindowSize(restored, 1280, 720);
+  Expect(Access::OpenProjectTab(restored, first, true, false), "the first project opens in a new session");
+  ShowNotesPlace(restored);
+  Expect(PlaceRows(restored) == std::vector<std::string>{"first", "General (collapsed)"},
+         "General is still collapsed in the project it was collapsed in");
+  Expect(Access::OpenProjectTab(restored, second, true, false), "the second project opens in a new session");
+  ShowNotesPlace(restored);
+  Expect(PlaceRows(restored) == std::vector<std::string>{"second", "General", "  ideas"},
+         "and still open in the other");
+}
+
 }
 
 void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
@@ -587,6 +688,11 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles);
   AddTest(tests, "NotesShell/ANoteIsNeverBlamed", TestANoteIsNeverBlamed);
   AddTest(tests, "NotesShell/ANoteGetsNoLanguageServer", TestANoteGetsNoLanguageServer);
+  AddTest(tests, "NotesPlace/ThePlaceShowsTheProjectThenGeneral", TestThePlaceShowsTheProjectThenGeneral);
+  AddTest(tests, "NotesPlace/WithNoProjectThePlaceShowsGeneralAlone", TestWithNoProjectThePlaceShowsGeneralAlone);
+  AddTest(tests, "NotesPlace/EnterOnASectionHeaderCollapsesIt", TestEnterOnASectionHeaderCollapsesIt);
+  AddTest(tests, "NotesPlace/CollapsedSectionsArePerProjectAndComeBackWithTheSession",
+          TestCollapsedSectionsArePerProjectAndComeBackWithTheSession);
 }
 
 }

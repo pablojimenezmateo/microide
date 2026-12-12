@@ -318,10 +318,10 @@ bool NotesService::MutationInFlight(const std::filesystem::path& note) const {
 }
 
 void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& rows, const ScopeListing& listing,
-                                 std::string_view id, std::string label) const {
+                                 std::string_view id, std::string label, bool collapsed) const {
   rows.push_back(plugin::PluginHost::SidebarItem{
-      .label = std::move(label), .id = std::string(id), .depth = 0, .collapsible = true, .collapsed = listing.collapsed});
-  if (listing.collapsed || !listing.scope.has_value()) {
+      .label = std::move(label), .id = std::string(id), .depth = 0, .collapsible = true, .collapsed = collapsed});
+  if (collapsed || !listing.scope.has_value()) {
     return;
   }
   const std::filesystem::path folder = FolderOf(*listing.scope);
@@ -336,16 +336,24 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
 std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   EnsureListing();
   std::vector<plugin::PluginHost::SidebarItem> rows;
+  const NotesSectionsState& sections = operations_.sections();
   if (project_.scope.has_value()) {
-    AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "");
+    AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "",
+                  sections.project_collapsed);
   }
-  AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel));
+  AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel), sections.general_collapsed);
   return rows;
 }
 
 bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row) {
   if (row.depth == 0) {
-    return ToggleRow(row);
+    if (!ToggleRow(row)) {
+      return false;
+    }
+    if (operations_.listing_changed) {
+      operations_.listing_changed();
+    }
+    return true;
   }
   if (row.path.empty()) {
     return false;
@@ -355,13 +363,14 @@ bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row) {
 }
 
 bool NotesService::ToggleRow(const plugin::PluginHost::SidebarItem& row) {
-  ScopeListing* listing = row.id == kProjectSectionId   ? &project_
-                          : row.id == kGeneralSectionId ? &general_
-                                                        : nullptr;
-  if (listing == nullptr) {
+  NotesSectionsState& sections = operations_.sections();
+  bool* collapsed = row.id == kProjectSectionId   ? &sections.project_collapsed
+                    : row.id == kGeneralSectionId ? &sections.general_collapsed
+                                                  : nullptr;
+  if (collapsed == nullptr) {
     return false;
   }
-  listing->collapsed = !listing->collapsed;
+  *collapsed = !*collapsed;
   return true;
 }
 

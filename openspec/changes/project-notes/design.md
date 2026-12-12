@@ -213,8 +213,11 @@ git. A note's external-change reload is the existing open-file path.
   its context and enabled predicates.
 - The Notes place's rows are served by the `ui` query through the item
   surface's existing source.
-- The collapsed state of the two sections is one optional field of the
-  per-project sidebar record, written through `PersistenceService`.
+- The collapsed state of the two sections lives in the project's sidebar
+  state (`SidebarState::notes`) and is one optional field of the project
+  session record (`ProjectSessionTag::NotesCollapsedSections`, a bit per
+  section), written through `PersistenceService` with the rest of the
+  session; a record without it reads as both sections open.
 
 ## Risks / Trade-offs
 

@@ -315,6 +315,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
       NotesService::Operations{
           .project_root = [this]() { return context_.current_project_state.root; },
           .project_label = [this]() { return context_.current_project_state.id.Label(); },
+          .sections = [this]() -> NotesSectionsState& { return context_.current_project_state.sidebar.notes; },
           .open_note =
               [this](const std::filesystem::path& note) {
                 OpenFile(note);

@@ -123,6 +123,7 @@ struct PersistedProjectSessionState {
   float right_pane_width = 288.0f;
   std::uint8_t right_pane_mode = 0;
   std::optional<std::uint8_t> right_pane_collapsed_sections;
+  std::optional<std::uint8_t> notes_collapsed_sections;
   std::vector<std::string> expanded_tree_paths;
   std::vector<std::string> collapsed_tree_paths;
   std::string selected_tree_path;

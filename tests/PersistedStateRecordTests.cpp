@@ -415,6 +415,7 @@ PersistedProjectSessionState BuildProjectSessionFixture() {
   session.right_pane_width = 312.0f;
   session.right_pane_mode = static_cast<std::uint8_t>(microide::workspace::DebugPaneMode::Watch);
   session.right_pane_collapsed_sections = std::uint8_t{0b0101};
+  session.notes_collapsed_sections = std::uint8_t{0b10};
   session.expanded_tree_paths = {"dir_a", "dir_a/sub"};
   session.collapsed_tree_paths = {"dir_b"};
   session.selected_tree_path = "dir_a/sub/leaf.txt";
@@ -632,12 +633,15 @@ void TestPersistedStateProjectSessionRoundTripOmitsChatRegistry() {
                  static_cast<std::uint8_t>(microide::workspace::DebugPaneMode::Watch) &&
              decoded_session.right_pane_collapsed_sections == std::uint8_t{0b0101},
          "project session right-pane fields should round-trip");
+  Expect(decoded_session.notes_collapsed_sections == std::uint8_t{0b10},
+         "the Notes place's collapsed sections round-trip");
 
   PersistedProjectSessionState legacy = BuildProjectSessionFixture();
   legacy.right_pane_visible = false;
   legacy.right_pane_width = 288.0f;
   legacy.right_pane_mode = 0;
   legacy.right_pane_collapsed_sections.reset();
+  legacy.notes_collapsed_sections.reset();
   std::vector<std::byte> legacy_record;
   Expect(EncodeProjectSessionRecord(legacy, &legacy_record),
          "legacy project session encode should succeed");
@@ -649,6 +653,12 @@ void TestPersistedStateProjectSessionRoundTripOmitsChatRegistry() {
          "absent right-pane tags decode to defaults");
   Expect(!decoded_legacy.right_pane_collapsed_sections.has_value(),
          "a session written before the sections existed says nothing about which are collapsed");
+  Expect(!decoded_legacy.notes_collapsed_sections.has_value(),
+         "a session written before notes existed carries no Notes sections");
+  const microide::workspace::NotesSectionsState legacy_notes =
+      microide::workspace::NotesSectionsFromBits(decoded_legacy.notes_collapsed_sections.value_or(0));
+  Expect(!legacy_notes.project_collapsed && !legacy_notes.general_collapsed,
+         "so both Notes sections read as open");
   std::size_t offset = 0;
   bool saw_chat_registry = false;
   while (offset < session_record.size()) {
@@ -999,6 +1009,9 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
     if (next(2) == 0) {
       session.right_pane_collapsed_sections = static_cast<std::uint8_t>(next(256));
     }
+    if (next(2) == 0) {
+      session.notes_collapsed_sections = static_cast<std::uint8_t>(next(256));
+    }
     session.expanded_tree_paths = random_lines(4);
     session.collapsed_tree_paths = random_lines(4);
     session.selected_tree_path = random_string(4);
@@ -1024,6 +1037,8 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
     else if (decoded.right_pane_mode != session.right_pane_mode) mismatch = "right_pane_mode";
     else if (decoded.right_pane_collapsed_sections != session.right_pane_collapsed_sections)
       mismatch = "right_pane_collapsed_sections";
+    else if (decoded.notes_collapsed_sections != session.notes_collapsed_sections)
+      mismatch = "notes_collapsed_sections";
     else if (decoded.expanded_tree_paths != session.expanded_tree_paths) mismatch = "expanded_tree_paths";
     else if (decoded.collapsed_tree_paths != session.collapsed_tree_paths) mismatch = "collapsed_tree_paths";
     else if (decoded.selected_tree_path != session.selected_tree_path)
