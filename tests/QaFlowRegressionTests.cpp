@@ -5686,7 +5686,7 @@ void TestRailItemsStayInsideTheRailAndApart() {
       }
       items.push_back(rect);
     }
-    Expect(items.size() >= 7, "the six places and Settings are on the rail");
+    Expect(items.size() >= 8, "the seven places and Settings are on the rail");
   }
 }
 

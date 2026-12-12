@@ -18,7 +18,7 @@ using workspace::SidebarRailLayout;
 using workspace::SidebarViewInfo;
 
 std::vector<SidebarViewInfo> OrderedViewsWithPlugins(int plugins) {
-  static const std::vector<std::string> kIds{"todo", "tasks", "notes", "bookmarks", "timeline", "docker"};
+  static const std::vector<std::string> kIds{"todo", "tasks", "journal", "bookmarks", "timeline", "docker"};
   std::vector<SidebarViewInfo> views{
       {.id = "agents", .label = "Agents", .mode = SidebarMode::Agents},
       {.id = "tree", .label = "Files", .mode = SidebarMode::Tree},
@@ -46,20 +46,23 @@ std::vector<std::string> IdsOf(const SidebarRailLayout& rail) {
 void TestPlacesThenPluginsThenSettings() {
   const auto views = OrderedViewsWithPlugins(2);
   const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 57.0f, 40.0f, 800.0f}, views, "search", false);
-  const std::vector<std::string> expected{"tree", "search", "git",  "outline",   "problems",
-                                          "tests", "todo",  "tasks", "<settings>"};
-  Expect(IdsOf(rail) == expected, "the rail lists the six places, the plugin views in policy order, then Settings");
+  const std::vector<std::string> expected{"tree",  "search", "git",  "outline", "problems",
+                                          "tests", "notes",  "todo", "tasks",   "<settings>"};
+  Expect(IdsOf(rail) == expected, "the rail lists the seven places, the plugin views in policy order, then Settings");
   Expect(rail.overflow.empty(), "a tall rail overflows nothing");
   Expect(rail.items[0].label == "Files" && rail.items[2].label == "Changes",
          "Project and Source Control read Files and Changes");
-  Expect(rail.items[6].kind == RailItemKind::Plugin && rail.items[0].kind == RailItemKind::Place,
+  Expect(rail.items[7].kind == RailItemKind::Plugin && rail.items[0].kind == RailItemKind::Place,
          "plugin views are plugin tiles");
+  Expect(rail.items[6].label == "Notes" && rail.items[6].mode == SidebarMode::Notes &&
+             rail.items[6].kind == RailItemKind::Place,
+         "Notes is the last place");
   for (const auto& item : rail.items) {
     Expect(item.rect.x == 0.0f && item.rect.w == 40.0f && item.rect.h == workspace::ui::kRailItemHeight,
            "every item spans the rail and is one rail item tall");
   }
-  Expect(rail.divider.h == 1.0f && rail.divider.y > rail.items[5].rect.y + rail.items[5].rect.h &&
-             rail.divider.y < rail.items[6].rect.y,
+  Expect(rail.divider.h == 1.0f && rail.divider.y > rail.items[6].rect.y + rail.items[6].rect.h &&
+             rail.divider.y < rail.items[7].rect.y,
          "a divider sits between the places and the plugin views");
   Expect(rail.items.back().rect.y + rail.items.back().rect.h == 857.0f, "Settings sits at the bottom of the rail");
   Expect(rail.FindView("agents") == nullptr, "Agents is not a place");
@@ -73,8 +76,8 @@ void TestPlacesThenPluginsThenSettings() {
 void TestNoPluginsNoDivider() {
   const auto views = OrderedViewsWithPlugins(0);
   const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 600.0f}, views, "search", false);
-  Expect(rail.items.size() == 7 && rail.divider.h == 0.0f, "six places and Settings, no divider");
-  Expect(rail.items[5].rect.y + rail.items[5].rect.h == rail.items[0].rect.y + 6.0f * workspace::ui::kRailItemHeight,
+  Expect(rail.items.size() == 8 && rail.divider.h == 0.0f, "seven places and Settings, no divider");
+  Expect(rail.items[6].rect.y + rail.items[6].rect.h == rail.items[0].rect.y + 7.0f * workspace::ui::kRailItemHeight,
          "places stack with no gaps");
 }
 
@@ -85,7 +88,7 @@ void TestAShortRailOverflowsTheLowestRankFirst() {
     const SidebarRailLayout rail = ComputeSidebarRail(SDL_FRect{0.0f, 10.0f, 40.0f, height}, views, "search", false);
     const std::vector<std::string> ids = IdsOf(rail);
     if (height < 2.0f * workspace::ui::kRailItemHeight) {
-      Expect(ids == std::vector<std::string>{"<more>"} && rail.overflow.size() == 10 &&
+      Expect(ids == std::vector<std::string>{"<more>"} && rail.overflow.size() == 11 &&
                  rail.overflow.back().kind == RailItemKind::Settings,
              "a one-item rail is ⋯ holding every view and Settings, at " + std::to_string(height));
       continue;
@@ -101,13 +104,13 @@ void TestAShortRailOverflowsTheLowestRankFirst() {
     const bool more = std::find(ids.begin(), ids.end(), "<more>") != ids.end();
     Expect(more == !rail.overflow.empty(), "⋯ shows exactly when items overflowed");
     const std::size_t shown = rail.items.size() - 1 - (more ? 1 : 0);
-    Expect(shown + rail.overflow.size() == 9, "every view is placed or in ⋯");
+    Expect(shown + rail.overflow.size() == 10, "every view is placed or in ⋯");
     Expect(shown <= last_shown, "a shorter rail never shows more");
     last_shown = shown;
     for (std::size_t i = 0; i < rail.overflow.size(); ++i) {
       const std::size_t rank_position = shown + i;
-      const std::vector<std::string> ranked{"tree", "search", "git", "outline", "problems",
-                                            "tests", "todo", "tasks", "notes"};
+      const std::vector<std::string> ranked{"tree",  "search", "git",  "outline", "problems",
+                                            "tests", "notes",  "todo", "tasks",   "journal"};
       Expect(rail.overflow[i].view_id == ranked[rank_position],
              "⋯ holds the lowest-ranked views in order at height " + std::to_string(height));
     }
@@ -128,15 +131,15 @@ void TestItemAtFindsTheItemUnderThePointer() {
 void TestTheDockItemSitsAboveSettingsWhileItFits() {
   const auto views = OrderedViewsWithPlugins(1);
   const SidebarRailLayout tall = ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 600.0f}, views, "search", true);
-  const std::vector<std::string> expected{"tree", "search", "git", "outline", "problems",
-                                          "tests", "todo", "<dock>", "<settings>"};
+  const std::vector<std::string> expected{"tree",  "search", "git",    "outline",   "problems",
+                                          "tests", "notes",  "todo", "<dock>", "<settings>"};
   Expect(IdsOf(tall) == expected, "the dock item is the last one above Settings");
-  const auto& dock = tall.items[7];
+  const auto& dock = tall.items[8];
   Expect(dock.view_id == "agents" && dock.label == "Agents" && dock.mode == SidebarMode::Agents,
          "it shows the Agents view");
-  Expect(dock.rect.y + dock.rect.h == tall.items[8].rect.y && dock.rect.h == workspace::ui::kRailItemHeight,
+  Expect(dock.rect.y + dock.rect.h == tall.items[9].rect.y && dock.rect.h == workspace::ui::kRailItemHeight,
          "it sits directly on Settings");
-  Expect(IdsOf(ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 600.0f}, views, "search", false)).size() == 8,
+  Expect(IdsOf(ComputeSidebarRail(SDL_FRect{0.0f, 0.0f, 40.0f, 600.0f}, views, "search", false)).size() == 9,
          "a rail asked for no dock item has none");
 
   for (float height = 600.0f; height >= workspace::ui::kRailItemHeight; height -= 1.0f) {

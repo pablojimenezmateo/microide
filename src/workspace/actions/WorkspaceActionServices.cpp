@@ -209,6 +209,7 @@ bool WorkspaceActionContext::ShowSidebarView(const SidebarViewInfo& view,
       services_.sidebar.ShowGitSection(GitSidebarEntry::Section::HostConflicts);
       return true;
     case SidebarMode::Host:
+    case SidebarMode::Notes:
       services_.sidebar.ShowHostView(view.mode);
       return true;
     case SidebarMode::Agents:
@@ -234,6 +235,7 @@ bool WorkspaceActionContext::ToggleSidebarView(const SidebarViewInfo& view,
     case SidebarMode::HostChanges:
     case SidebarMode::Host:
     case SidebarMode::Conflicts:
+    case SidebarMode::Notes:
     case SidebarMode::Plugin:
       if (same_view) {
         services_.sidebar.Close();

@@ -196,6 +196,7 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
       {"Prompt", "Prompt", plain(DrawPromptGlyph)},
       {"Ellipsis", "Ellipsis", plain(DrawEllipsisGlyph)},
       {"Outline", "Outline", plain(DrawOutlineGlyph)},
+      {"Note", "Note", plain(DrawNoteGlyph)},
       {"List", "List, output channel", plain(DrawListGlyph)},
       {"Problems", "Problems", plain(DrawProblemsGlyph)},
       {"Settings", "Settings", plain(DrawSettingsGlyph)},
@@ -468,7 +469,7 @@ workspace::SidebarRailLayout PaintGalleryRail(const GalleryContext& context, con
       {.id = "problems", .label = "Problems", .mode = workspace::SidebarMode::Problems},
       {.id = "tests", .label = "Tests", .mode = workspace::SidebarMode::Tests},
       {.id = "deploy", .label = "Deploy", .mode = workspace::SidebarMode::Plugin},
-      {.id = "notes", .label = "Notes", .mode = workspace::SidebarMode::Plugin},
+      {.id = "journal", .label = "Journal", .mode = workspace::SidebarMode::Plugin},
   };
   const SDL_FRect rail_rect{cell.x, cell.y, ui::kRailWidth, cell.h};
   const SDL_FRect panel{cell.x + ui::kRailWidth, cell.y, cell.w - ui::kRailWidth, cell.h};

@@ -45,6 +45,7 @@ enum class SidebarMode {
   Host,
   Conflicts,
   Agents,
+  Notes,
 };
 
 inline constexpr std::string_view kDefaultSidebarViewId = "tree";
@@ -56,12 +57,12 @@ constexpr bool IsRetiredSidebarViewId(std::string_view id) {
 constexpr bool UsesPluginItemSurface(SidebarMode mode) {
   return mode == SidebarMode::Plugin || mode == SidebarMode::Outline ||
          mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
-         mode == SidebarMode::Conflicts;
+         mode == SidebarMode::Conflicts || mode == SidebarMode::Notes;
 }
 
 constexpr bool IsHostOwnedItemView(SidebarMode mode) {
   return mode == SidebarMode::HostChanges || mode == SidebarMode::Host ||
-         mode == SidebarMode::Conflicts;
+         mode == SidebarMode::Conflicts || mode == SidebarMode::Notes;
 }
 
 enum class GitSidebarRefreshScope {

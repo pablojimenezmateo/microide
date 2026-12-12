@@ -767,6 +767,21 @@ inline void DrawOutlineGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_
   pen.Line(c.x, c.y + 4.0f, c.x + 5.0f, c.y + 4.0f);
 }
 
+inline void DrawNoteGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::GlyphPen pen(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  pen.Line(c.x - 4.0f, c.y - 5.0f, c.x + 1.0f, c.y - 5.0f);
+  pen.Line(c.x + 1.0f, c.y - 5.0f, c.x + 4.0f, c.y - 2.0f);
+  pen.Line(c.x + 4.0f, c.y - 2.0f, c.x + 4.0f, c.y + 5.0f);
+  pen.Line(c.x - 4.0f, c.y + 5.0f, c.x + 4.0f, c.y + 5.0f);
+  pen.Line(c.x - 4.0f, c.y - 5.0f, c.x - 4.0f, c.y + 5.0f);
+  pen.Line(c.x - 2.0f, c.y, c.x + 2.0f, c.y);
+  pen.Line(c.x - 2.0f, c.y + 2.0f, c.x + 2.0f, c.y + 2.0f);
+}
+
 inline void DrawListGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr) {
     return;

@@ -18,6 +18,7 @@ std::span<const SidebarViewSpec> BuiltinSidebarViewSpecs() {
       SidebarViewSpec{"problems", "Problems", SidebarMode::Problems},
       SidebarViewSpec{"tests", "Tests", SidebarMode::Tests},
       SidebarViewSpec{"outline", "Outline", SidebarMode::Outline},
+      SidebarViewSpec{"notes", "Notes", SidebarMode::Notes},
       SidebarViewSpec{"host-changes", "Changed on Host", SidebarMode::HostChanges,
                       true},
       SidebarViewSpec{"host", "Host", SidebarMode::Host, true},
@@ -117,6 +118,7 @@ SidebarViewRequest ParseSidebarViewRequest(const std::vector<std::string>& args,
     case SidebarMode::Host:
     case SidebarMode::Conflicts:
     case SidebarMode::Agents:
+    case SidebarMode::Notes:
       break;
   }
 

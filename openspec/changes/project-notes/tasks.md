@@ -27,7 +27,7 @@
 
 ## 4. Notes place
 
-- [ ] 4.1 Add `SidebarMode::Notes`, the `notes` view spec, the rail item with its drawn glyph, tooltip and lowest overflow rank; verify with the rail layout tests and `CheckMarksAreDrawnNotTyped`, and add the glyph to the gallery sheet and the catalog in `guidelines/ui-shell.md`
+- [x] 4.1 Add `SidebarMode::Notes`, the `notes` view spec, the rail item with its drawn glyph, tooltip and lowest overflow rank; verify with the rail layout tests and `CheckMarksAreDrawnNotTyped`, and add the glyph to the gallery sheet and the catalog in `guidelines/ui-shell.md`
 - [ ] 4.2 Produce the place's rows from `NotesService` as a host-owned item view: two collapsible section headers, notes at depth 1, General alone with no project; verify with view-model tests for both states and for a collapsed section
 - [ ] 4.3 Persist the collapsed state per project through `PersistenceService` as an optional field; verify with a round-trip test and a test that a record written without the field reads as both sections open
 - [ ] 4.4 Wire activation, New Note, rename and delete (keyboard, header toolbar item, context menu with context and enabled predicates) through the name prompt; verify with tests for the three target-section cases, cancel, and each refusal reason shown in the prompt

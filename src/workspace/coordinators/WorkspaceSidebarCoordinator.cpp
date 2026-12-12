@@ -392,7 +392,7 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
           .host_view_rows =
               [this](SidebarMode mode) {
                 RemoteHostService* hosts = glue_->remote_host_service.get();
-                if (hosts == nullptr) {
+                if (hosts == nullptr || mode == SidebarMode::Notes) {
                   return std::vector<plugin::PluginHost::SidebarItem>{};
                 }
                 return mode == SidebarMode::Host        ? hosts->HostRows()
@@ -402,7 +402,7 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
           .open_host_view_row =
               [this, run_row_command](SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
                 RemoteHostService* hosts = glue_->remote_host_service.get();
-                if (hosts == nullptr) {
+                if (hosts == nullptr || mode == SidebarMode::Notes) {
                   return false;
                 }
                 if (mode == SidebarMode::HostChanges) {

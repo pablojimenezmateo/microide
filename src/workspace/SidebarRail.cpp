@@ -10,9 +10,9 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr std::array<SidebarMode, 6> kRailPlaceModes{
-    SidebarMode::Tree, SidebarMode::Search, SidebarMode::Git,
-    SidebarMode::Outline, SidebarMode::Problems, SidebarMode::Tests,
+constexpr std::array<SidebarMode, 7> kRailPlaceModes{
+    SidebarMode::Tree,     SidebarMode::Search, SidebarMode::Git,   SidebarMode::Outline,
+    SidebarMode::Problems, SidebarMode::Tests,  SidebarMode::Notes,
 };
 
 constexpr float kDividerBand = 2.0f * ui::kGapS + 1.0f;

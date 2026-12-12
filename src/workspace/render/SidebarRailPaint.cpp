@@ -48,6 +48,9 @@ void DrawPlaceGlyph(SDL_Renderer* renderer, SidebarMode mode, const SDL_FRect& i
     case SidebarMode::Tests:
       DrawCheckGlyph(renderer, icon, color);
       break;
+    case SidebarMode::Notes:
+      DrawNoteGlyph(renderer, icon, color);
+      break;
     default:
       break;
   }
