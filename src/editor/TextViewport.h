@@ -137,6 +137,11 @@ class TextViewport {
     }
   }
   bool save_in_flight() const { return document_ != nullptr && document_->saves_in_flight > 0; }
+  bool last_write_failed() const { return document_ != nullptr && document_->last_write_failed; }
+  void NoteWriteRefused() {
+    EnsureDocument();
+    document_->last_write_failed = true;
+  }
   bool IsDocumentOf(const PreparedSave& prepared) const {
     return document_.get() == prepared.document && document_->load_generation == prepared.load_generation;
   }
@@ -535,6 +540,7 @@ class TextViewport {
     std::uint64_t content_revision = NextDocumentRevisionBase();
     std::uint64_t load_generation = 0;
     std::uint32_t saves_in_flight = 0;
+    bool last_write_failed = false;
     std::uint64_t head_content_revision = 0;
     std::uint64_t syntax_revision = 0;
     std::uint64_t layout_shape_revision = 0;

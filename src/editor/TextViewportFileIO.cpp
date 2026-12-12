@@ -341,6 +341,7 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
   if (!IsDocumentOf(prepared)) {
     return false;
   }
+  document_->last_write_failed = !written.result.ok;
   if (!written.result.ok) {
     if (error != nullptr) {
       *error = written.result.error;

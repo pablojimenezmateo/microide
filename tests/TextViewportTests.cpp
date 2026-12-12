@@ -5161,6 +5161,36 @@ void TestASaveForADocumentThatWasReplacedDoesNotApply() {
   Expect(view.SerializeDocumentText() == "two\n" && !view.dirty(), "which is untouched");
 }
 
+class RefusingWriteGate final : public microide::project::FileWriteGate {
+ public:
+  Result WriteText(const std::filesystem::path&, std::string_view, Signature, microide::util::WriteTarget) override {
+    return Result{.ok = false, .error = std::make_error_code(std::errc::read_only_file_system)};
+  }
+  TreeResult ApplyTreeOps(std::span<const TreeOp>) override { return TreeResult{}; }
+  void DisposeStaged(std::span<const std::filesystem::path>) override {}
+};
+
+void TestAFailedWriteMarksTheDocumentUntilAWriteLands() {
+  const std::filesystem::path path = WriteScratchFile("write-failed.txt", "one\n");
+  TextViewport view;
+  Expect(view.OpenFile(path), "the file opens");
+  Expect(!view.last_write_failed(), "a freshly opened document has no failed write");
+  view.InsertText("A");
+  RefusingWriteGate refusing;
+  std::error_code why;
+  Expect(!view.Save(refusing, &why), "the refused write reports failure");
+  Expect(why == std::errc::read_only_file_system, "with the gate's reason");
+  TextViewport sharer = view;
+  Expect(view.last_write_failed() && sharer.last_write_failed() && view.dirty(),
+         "the document, seen from every view of it, is marked and stays dirty");
+  view.InsertText("B");
+  Expect(view.last_write_failed(), "typing does not clear the mark");
+  Expect(view.Save(microide::project::LocalFileWriteGate()), "a later write lands");
+  Expect(!view.last_write_failed() && !sharer.last_write_failed(), "and clears the mark");
+  view.NoteWriteRefused();
+  Expect(view.last_write_failed(), "a write refused before it started marks the document too");
+}
+
 void TestTextViewportUtf8BomIsStrippedOnOpenAndWrittenOnSave() {
   const std::filesystem::path path =
       WriteScratchFile("bom.txt", "\xEF\xBB\xBF#!/bin/sh\necho hi\n");
@@ -6377,6 +6407,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverRandomHistories",
           TestTextViewportFastLoadEmptyFile);
   AddTest(tests, "TextViewport/FastLoadDetectsEncoding",
           TestTextViewportFastLoadDetectsEncoding);
+  AddTest(tests, "TextViewport/AFailedWriteMarksTheDocumentUntilAWriteLands",
+          TestAFailedWriteMarksTheDocumentUntilAWriteLands);
   AddTest(tests, "TextViewport/Utf8BomIsStrippedOnOpenAndWrittenOnSave",
           TestTextViewportUtf8BomIsStrippedOnOpenAndWrittenOnSave);
   AddTest(tests, "TextViewport/ABufferThatBecameBytesSavesItsMarkAndEndings",
