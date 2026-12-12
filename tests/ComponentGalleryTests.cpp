@@ -840,7 +840,7 @@ GalleryCell StatusBarCell(std::string name, bool pointer_on_first_action) {
             segment(Id::Branch, true, {{.glyph = Glyph::Branch, .text = "main"}});
         branch.dirty = true;
         bar.left_segments.push_back(branch);
-        bar.left_segments.push_back(
+        bar.right_segments.push_back(
             segment(Id::Problems, true,
                     {{.glyph = Glyph::Error, .tone = workspace::StatusTone::Error, .text = "2"},
                      {.glyph = Glyph::Warning, .tone = workspace::StatusTone::Warning, .text = "5"}}));
@@ -1111,7 +1111,7 @@ std::vector<GallerySection> GallerySections(const Theme& theme) {
       .title = "Menu, status segments and strip tabs",
       .cells = {
           MenuCell(),
-          StatusBarCell("status bar: where and what state on the left, the file's facts on the right", false),
+          StatusBarCell("status bar: the host and the branch on the left, the file's facts on the right", false),
           StatusBarCell("status bar: an action under the pointer", true),
           StripTabCell(),
       }});
