@@ -101,7 +101,7 @@
 - [x] 6.2 Debug menu: while `debug.enabled` is false it shows exactly one item, Enable Debugger, and no other command turns the switch on. Verify with a menu test from `debug.enabled=false` (one item) and a shell test that Start Debugging from the palette refuses with its reason and leaves the setting false.
 - [x] 6.3 The palette lists every command and shows the reason as detail for commands that cannot run. Verify with a test choosing a refused command.
 - [x] 6.4 Context menu order and content for the editor, tree folder and tab. New commands: Find in Folder, Open Terminal Here, Reveal in File Manager (through `ProjectBackgroundExecutor` and the platform opener, never a synchronous subprocess; hidden in a remote project). Verify with menu-content tests and the `context-menus` QA sweep, plus README and man page entries.
-- [ ] 6.5 Update `dev-docs/design/remote-projects.md` §7.4: the dimmed-reason rule is reversed, and the segment uses the host glyph.
+- [x] 6.5 Update `dev-docs/design/remote-projects.md` §7.4: the dimmed-reason rule is reversed, and the segment uses the host glyph.
 
 ## 7. Tabs and find
 

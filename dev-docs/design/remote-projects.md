@@ -2188,8 +2188,9 @@ top-level **Remote** menu between Git and Terminal (`openspec/changes/archive/20
 holding every remote verb that needs no typed argument with the prefix dropped --
 Open Folder on Host…; Show Status, Show Changed on Host, Show Host Server Log;
 Forward a Port…, Stop Forwarding a Port…; Reconnect, Disconnect, Stop Host Server;
-Remove Mirror… -- dimmed, never hidden, while there is nothing for them to act on
-(the File menu no longer carries an Open Folder on Host twin). Open Folder on Host…
+Remove Mirror… -- each shown only where it can apply (§ 7.4), and dimmed with its
+reason while it applies but has nothing to act on (the File menu no longer carries an
+Open Folder on Host twin). Open Folder on Host…
 run without a folder lists the recent remote folders in a pick, most recent first,
 ending with *Enter a host and folder…* for the typed `[user@]host[:port]:/path`
 prompt; with no recent remote folder it opens that prompt directly. The host's status
@@ -2253,13 +2254,17 @@ sidebar appear **immediately** and the editor area shows the project home with a
 
 One host-owned segment per remote project, through `StatusBarService`:
 
-| state | text | tone |
+| state | text after the host glyph | tone |
 | --- | --- | --- |
-| Ready | `⇅ build-box` | default |
-| Syncing | `⇅ build-box · 1,204/4,258` | info |
-| Reconnecting | `⇅ build-box · reconnecting` | warning |
-| Offline | `⇅ build-box · offline · 3 unsent` | error |
-| NeedsAuth | `⇅ build-box · sign in` | warning |
+| Ready | `build-box` | default |
+| Syncing | `build-box · 1,204/4,258` | info |
+| Reconnecting | `build-box · reconnecting` | warning |
+| Offline | `build-box · offline · 3 unsent` | error |
+| NeedsAuth | `build-box · sign in` | warning |
+
+The segment leads with the drawn host glyph (`StatusGlyph::Host`, a `StatusRun`), not
+a typed arrow; the text after it is the host, or the count of connections when
+several hosts are open.
 
 Clicking it opens the **Remote** menu as a popup anchored at the segment (it flips
 above the bar), as VS Code's remote indicator lists its verbs: the segment carries
@@ -2269,12 +2274,17 @@ to `Remote:`, which is the same list behind a text box; built first as one verb,
 `remote-status`.) The tooltip is each project's `host:/path` with its unsent saves,
 then "Remote menu".
 
-A dimmed row says why after its label, as the LSP rows say their server's state:
-`Show Status (connect to a host first)`, `Stop Forwarding a Port… (no port is
-forwarded)`, `Remove Mirror… (no closed remote project)` -- the text lives beside
-the availability rule (`ActionAvailability::DisabledReason`), and the popup is
-measured with it always, so its width does not move as hosts connect. The `ui`
-query names a row by its label alone. Forward a Port… asks for the port, then,
+The menu follows the project (`MenuItemInContext`, the `MenuContext` snapshotted when
+it opens; `guidelines/ui-shell.md`). In a local project it holds Open Folder on Host…
+and Remove Mirror… alone. In a remote one it adds Show Status, Show Changed on Host,
+Show Host Server Log and the local terminal; while the host is connected, Forward and
+Stop Forwarding a Port…, Disconnect and Stop Host Server; while it is not, Reconnect.
+A row that applies but cannot run now is dimmed, and its reason is the row's tooltip,
+never part of its label: Remove Mirror… says "no closed remote project", Stop
+Forwarding a Port… "no port is forwarded" (the text lives beside the availability
+rule, `ActionAvailability::DisabledReason`, which the command palette lists after the
+label and a refused command reports). The popup is measured on labels alone. The `ui`
+query names a row by its label, and reports a palette row's reason as its `detail`. Forward a Port… asks for the port, then,
 with several hosts open and none implied by the active project, for the host
 (a pick of the open hosts) instead of refusing. Remove Mirror…'s row is lit only
 for a recent whose mirror is on disk, read once per change of the recents or of
@@ -2283,9 +2293,9 @@ the open projects.
 ### 7.4a Reattach
 
 Reconnecting to a daemon that kept working is the common path, so it is stated
-rather than silent. The status segment shows `⇅ build-box · reattached` briefly,
-and a notification reports what came back: *"reattached to build-box — 3 terminals
-still running, 41 files changed on host"*, with **Show** opening § 7.9. Detached
+rather than silent. The status segment returns to the plain host, and a notification
+reports what came back: *"Reattached to build-box: 3 terminals"*, with what was left
+running with no tab reopened and counted after it. Detached
 terminal tabs are drawn dimmed with a `detached` badge while the link is down and
 refill from the buffered output on reattach, with a rule marking where the gap
 was. A terminal whose shell exited while detached shows its exit line and then
