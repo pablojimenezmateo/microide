@@ -270,7 +270,7 @@
                                         std::vector<VisiblePopupMenuItem>& out) const;
   std::vector<VisiblePopupMenuItem> ComputeVisiblePopupMenuItems(MenuId id,
                                                                  const SDL_FRect& popup_rect) const;
-  std::string_view MenuItemLabel(const MenuItemSpec& item, bool with_reason = true) const;
+  std::string_view MenuItemLabel(const MenuItemSpec& item) const;
   std::string_view MenuItemAccelerator(const MenuItemSpec& item) const;
   bool IsMenuItemEnabled(const MenuItemSpec& item) const;
   bool IsMenuItemEnabled(const MenuItemSpec& item, const ActionAvailability& availability) const;

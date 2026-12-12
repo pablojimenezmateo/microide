@@ -116,8 +116,8 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::TooltipAndMenus");
-    PaintCard(renderer, frame_state_.tooltip_card, frame_state_.tooltip_card_extent, theme_, text_renderer_, editor_text_renderer_);
     RenderMenuPopups(renderer, layout);
+    PaintCard(renderer, frame_state_.tooltip_card, frame_state_.tooltip_card_extent, theme_, text_renderer_, editor_text_renderer_);
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::StatusBar");

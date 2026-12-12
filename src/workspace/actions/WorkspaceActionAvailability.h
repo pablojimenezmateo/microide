@@ -42,6 +42,7 @@ class ActionAvailability {
     std::function<const RemoteHostService*()> remote_hosts;
     std::function<bool()> has_remote_recent;
     std::function<std::size_t(const std::filesystem::path&)> review_comment_count;
+    std::function<project::GitAvailability()> git_availability;
   };
 
   ActionAvailability(const WorkspaceContext& context, const DebugService& debug,
@@ -49,7 +50,7 @@ class ActionAvailability {
 
   bool IsEnabled(ActionId id) const;
   std::string_view DisabledReason(ActionId id) const;
-  static std::string_view PossibleDisabledReason(ActionId id);
+  MenuContext CurrentMenuContext() const;
 
  private:
   TreeContextTargetKind ActiveTreeTargetKind() const;

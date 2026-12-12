@@ -2116,7 +2116,7 @@ void WorkspaceShell::PrepareMenuPopupSurfaces(FramePrepPass& pass) {
     }
   }
   if (context_.menu_state.tree_context_menu.open && frame_state_.context_menu_rect.has_value()) {
-    const auto items = WorkspaceTreeContextMenuItems(context_.menu_state.tree_context_menu.target);
+    const std::span<const MenuItemSpec> items = context_.menu_state.tree_context_menu.items;
     if (!items.empty()) {
       lay_out(popup_at(MenuPopupSlot::Context), items, context_.menu_state.tree_context_menu.active_item_index,
               *frame_state_.context_menu_rect);

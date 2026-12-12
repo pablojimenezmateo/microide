@@ -97,7 +97,7 @@
 
 ## 6. Menus and context menus
 
-- [ ] 6.1 Add a context predicate beside the enabled predicate for every menu-bar and context-menu item. Hide on a false context; grey on false enabled, with `DisabledReason` as the tooltip only; collapse separators. Verify with `WorkspaceMenuRegistry` tests for a local project, a connected remote project, no session versus a paused session, and a repo versus a non-repo. The `tools/qa` `menu-clicks` scenario must still click every visible row.
+- [x] 6.1 Add a context predicate beside the enabled predicate for every menu-bar and context-menu item. Hide on a false context; grey on false enabled, with `DisabledReason` as the tooltip only; collapse separators. Verify with `WorkspaceMenuRegistry` tests for a local project, a connected remote project, no session versus a paused session, and a repo versus a non-repo. The `tools/qa` `menu-clicks` scenario must still click every visible row.
 - [ ] 6.2 Debug menu: while `debug.enabled` is false it shows exactly one item, Enable Debugger, and no other command turns the switch on. Verify with a menu test from `debug.enabled=false` (one item) and a shell test that Start Debugging from the palette refuses with its reason and leaves the setting false.
 - [ ] 6.3 The palette lists every command and shows the reason as detail for commands that cannot run. Verify with a test choosing a refused command.
 - [ ] 6.4 Context menu order and content for the editor, tree folder and tab. New commands: Find in Folder, Open Terminal Here, Reveal in File Manager (through `ProjectBackgroundExecutor` and the platform opener, never a synchronous subprocess; hidden in a remote project). Verify with menu-content tests and the `context-menus` QA sweep, plus README and man page entries.

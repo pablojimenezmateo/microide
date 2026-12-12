@@ -367,6 +367,12 @@ Diagnosing "text renders as blocks":
 - `LayoutMode` is resolved by the layout service from user override, compact breakpoint, and
   hysteresis. Compact mode should remove nonessential chrome, not hide durable commands; menu
   overflow/compact chrome must keep every top-level menu reachable.
+- A menu row has two predicates. Its **context** (`MenuItemInContext`, read from the
+  `MenuContext` that `ActionAvailability::CurrentMenuContext` snapshots when the menu opens:
+  local or remote project, host connected, debugger on, a session, a repository) hides a row
+  that cannot apply here; separators collapse around what is hidden. Its **enabled** state
+  dims a row that applies but cannot run now, and the reason is that row's tooltip
+  (`DisabledReason`), never part of its label. `GitAvailability::Unknown` hides nothing.
 - Small visual controls keep explicit hit pads: resize handles, scrollbars, tab closes, terminal
   new-tab controls, and menu overflow affordances must be easier to hit than their visual size.
 - The status bar, the Settings tab and Help/About are host-owned surfaces. Status-bar rows route

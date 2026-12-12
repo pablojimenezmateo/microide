@@ -60,6 +60,9 @@ void StatusBarModelService::Refresh(StatusBarService& status_bar_service,
       }
       repo_available = marker_probe_cache_.availability == project::GitAvailability::Repository;
     }
+    git_availability_ = repo_available   ? project::GitAvailability::Repository
+                         : refresh_failed ? project::GitAvailability::Unknown
+                                          : marker_probe_cache_.availability;
     if (repo_available) {
       std::string_view branch_label = git_state.branch_label;
       if (branch_label.empty()) {

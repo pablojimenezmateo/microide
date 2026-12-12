@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "project/GitCommandUtil.h"
 #include "util/InlineVector.h"
 #include "workspace/registries/MenuId.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
@@ -63,6 +64,18 @@ struct VisibleMenuBarItem {
 
 using VisibleMenuBarItems = util::InlineVector<VisibleMenuBarItem, kMaxMenuBarItems>;
 using MenuBarOverflowIds = util::InlineVector<MenuId, kMaxMenuBarItems>;
+
+struct MenuContext {
+  bool remote_project = false;
+  bool host_connected = false;
+  bool debugger_enabled = false;
+  bool debug_session = false;
+  project::GitAvailability git = project::GitAvailability::Unknown;
+};
+
+bool MenuItemInContext(const MenuItemSpec& item, const MenuContext& context);
+void AppendMenuItemsInContext(std::span<const MenuItemSpec> items, const MenuContext& context,
+                              std::vector<MenuItemSpec>& out);
 
 std::span<const MenuSpec> WorkspaceMenuSpecs();
 const MenuSpec* FindWorkspaceMenuSpec(MenuId id);

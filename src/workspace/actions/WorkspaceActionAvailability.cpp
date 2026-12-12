@@ -31,6 +31,30 @@ bool SettingEnabled(const ActionAvailability::Operations& operations,
   return SettingFlagEnabled(operations.get_setting_value(id), default_value);
 }
 
+std::string_view PossibleDisabledReason(ActionId id) {
+  switch (id) {
+    case ActionId::RemoteShowStatus:
+    case ActionId::RemoteEndHostProcess:
+    case ActionId::RemoteShowLog:
+    case ActionId::RemoteStopServer:
+    case ActionId::RemoteDisconnect:
+    case ActionId::RemoteReconnect:
+    case ActionId::RemoteForwardPort:
+      return "connect to a host first";
+    case ActionId::RemoteUnforwardPort:
+      return "no port is forwarded";
+    case ActionId::RemoteFileHistory:
+      return "open a file of a remote project";
+    case ActionId::RemoteShowHostChanges:
+    case ActionId::RemoteShowConflicts:
+      return "not a remote project";
+    case ActionId::RemoteRemoveMirror:
+      return "no closed remote project";
+    default:
+      return {};
+  }
+}
+
 bool LspFeatureAvailable(const ActionAvailability::Operations& operations,
                          std::string_view feature_id) {
   if (!operations.get_setting_value) {
@@ -699,28 +723,20 @@ bool ActionAvailability::IsEnabled(ActionId id) const {
   return true;
 }
 
-std::string_view ActionAvailability::PossibleDisabledReason(ActionId id) {
-  switch (id) {
-    case ActionId::RemoteShowStatus:
-    case ActionId::RemoteEndHostProcess:
-    case ActionId::RemoteShowLog:
-    case ActionId::RemoteStopServer:
-    case ActionId::RemoteDisconnect:
-    case ActionId::RemoteReconnect:
-    case ActionId::RemoteForwardPort:
-      return "connect to a host first";
-    case ActionId::RemoteUnforwardPort:
-      return "no port is forwarded";
-    case ActionId::RemoteFileHistory:
-      return "open a file of a remote project";
-    case ActionId::RemoteShowHostChanges:
-    case ActionId::RemoteShowConflicts:
-      return "not a remote project";
-    case ActionId::RemoteRemoveMirror:
-      return "no closed remote project";
-    default:
-      return {};
+MenuContext ActionAvailability::CurrentMenuContext() const {
+  MenuContext menu{
+      .remote_project = context_.current_project_state.id.IsRemote(),
+      .debugger_enabled = SettingEnabled(operations_, "debug.enabled", false),
+      .debug_session = debug_.IsSessionActive(),
+      .git = operations_.git_availability ? operations_.git_availability() : project::GitAvailability::Unknown,
+  };
+  if (const RemoteHostService* hosts = operations_.remote_hosts ? operations_.remote_hosts() : nullptr;
+      menu.remote_project && hosts != nullptr) {
+    const auto snapshot = hosts->SnapshotOf(context_.current_project_state.root);
+    menu.host_connected =
+        snapshot.has_value() && snapshot->state == project::remote::RemoteHostSession::State::Ready;
   }
+  return menu;
 }
 
 std::string_view ActionAvailability::DisabledReason(ActionId id) const {

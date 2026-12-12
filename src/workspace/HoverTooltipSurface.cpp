@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string_view>
 
+#include "workspace/MenuPopupGeometry.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/git/GitSidebarHeaderLayout.h"
@@ -201,6 +202,39 @@ TooltipHit FindWidgetTooltip(const FindWidgetLayout& fw,
 }
 
 std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout& layout) const {
+  const auto place = [&](const TooltipHit& found) -> std::optional<HoverTooltip> {
+    if (!found) {
+      return std::nullopt;
+    }
+    TooltipLayout card = BuildTooltipLayout(text_renderer_, found.text, std::max(160.0f, layout.full.w - 24.0f));
+    return HoverTooltip{
+        .text = std::move(card.text),
+        .rect = PlaceTooltipCard(found.anchor, card.rect.w, card.rect.h, layout.full),
+    };
+  };
+  if (last_mouse_position_valid_ && MenuSurfaceCapturingMouse()) {
+    const MenuSurfaceState& menus = context_.menu_state;
+    const auto disabled_reason = [&](std::span<const MenuItemSpec> items,
+                                     const std::optional<SDL_FRect>& popup) -> TooltipHit {
+      const std::optional<PopupRowGeometry> row =
+          popup.has_value() ? HitTestPopupRow(items, *popup, last_mouse_x_, last_mouse_y_) : std::nullopt;
+      if (!row.has_value() || row->separator || IsMenuItemEnabled(items[row->index])) {
+        return {};
+      }
+      return Hit(MakeActionAvailability().DisabledReason(items[row->index].action), row->rect);
+    };
+    TooltipHit found;
+    if (menus.tree_context_menu.open) {
+      found = disabled_reason(menus.tree_context_menu.items, frame_state_.context_menu_rect);
+    }
+    if (!found && menus.active_submenu_id != MenuId::None) {
+      found = disabled_reason(MenuItems(menus.active_submenu_id), frame_state_.menu_submenu_rect);
+    }
+    if (!found && menus.menu_bar_open && menus.active_menu_id != MenuId::None) {
+      found = disabled_reason(MenuItems(menus.active_menu_id), frame_state_.menu_popup_rect);
+    }
+    return place(found);
+  }
   if (!last_mouse_position_valid_ || MenuSurfaceCapturingMouse() ||
       settings_view_service_.HelpVisible() || context_.prompts.surface_visible ||
       context_.prompts.dirty_visible) {
@@ -345,16 +379,7 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     }
   }
 
-  if (!found) {
-    return std::nullopt;
-  }
-
-  TooltipLayout card =
-      BuildTooltipLayout(text_renderer_, found.text, std::max(160.0f, layout.full.w - 24.0f));
-  return HoverTooltip{
-      .text = std::move(card.text),
-      .rect = PlaceTooltipCard(found.anchor, card.rect.w, card.rect.h, layout.full),
-  };
+  return place(found);
 }
 
 }

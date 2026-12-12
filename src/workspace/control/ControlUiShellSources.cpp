@@ -172,7 +172,7 @@ ControlUiQuery::Operations WorkspaceShell::MakeControlUiOperations() {
             const auto items = MenuItems(id);
             locator += '/';
             if (index < items.size()) {
-              locator += MenuItemLabel(items[index], false);
+              locator += MenuItemLabel(items[index]);
             }
             return locator;
           },
@@ -279,7 +279,7 @@ void WorkspaceShell::ControlUiMenus(const WorkspaceLayout& layout, ControlUiElem
       if (row.separator) {
         continue;
       }
-      const std::string label(MenuItemLabel(items[row.index], false));
+      const std::string label(MenuItemLabel(items[row.index]));
       AddControlUiElement(out, kMenuItem, owner + "/" + label, row.rect, label);
       out.back().enabled = row.enabled;
       out.back().active = row.hovered;
@@ -306,8 +306,7 @@ void WorkspaceShell::ControlUiMenus(const WorkspaceLayout& layout, ControlUiElem
   }
   if (menus.tree_context_menu.open) {
     if (const auto popup = ComputeTreeContextMenuRect(); popup.has_value()) {
-      add_rows(WorkspaceTreeContextMenuItems(menus.tree_context_menu.target), menus.tree_context_menu.active_item_index,
-               *popup, "context");
+      add_rows(menus.tree_context_menu.items, menus.tree_context_menu.active_item_index, *popup, "context");
     }
   }
   if (const auto chevron = MenuOverflowChevronRect(layout.menu_bar); menus.overflow_popup_open && chevron.has_value()) {

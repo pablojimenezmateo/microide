@@ -557,6 +557,8 @@ void TestStatusBarRepoAvailabilityReflectsInSessionGitInit() {
   fixture.Refresh();
   Expect(!fixture.Segment(StatusBarSegmentId::Branch).visible, "a non-repo project shows no branch");
   Expect(probes == 1, "the first refresh probes");
+  Expect(fixture.model.GitAvailability() == microide::project::GitAvailability::NotARepository,
+         "the probe's answer is what the menus read");
 
   fixture.Refresh();
   fixture.Refresh();
@@ -568,6 +570,8 @@ void TestStatusBarRepoAvailabilityReflectsInSessionGitInit() {
   Expect(probes == 2, "a repository change re-probes");
   Expect(fixture.Segment(StatusBarSegmentId::Branch).text == "main",
          "an in-session git init must be reflected without a stale project_root cache");
+  Expect(fixture.model.GitAvailability() == microide::project::GitAvailability::Repository,
+         "a repository is reported to the menus");
 
   repo_valid = false;
   ++fixture.context.current_project_state.sidebar.git.repository_marker_generation;

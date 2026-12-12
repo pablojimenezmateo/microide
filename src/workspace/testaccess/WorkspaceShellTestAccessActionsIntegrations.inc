@@ -222,7 +222,11 @@
     shell.MakeMenuCoordinator().OpenTreeContextMenu(target, path, anchor);
   }
   static void SetTreeContextMenuTargetForTest(WorkspaceShell& shell, TreeContextTargetKind target) {
-    shell.context_.menu_state.tree_context_menu.target = target;
+    TreeContextMenuState& menu = shell.context_.menu_state.tree_context_menu;
+    menu.target = target;
+    menu.items.clear();
+    AppendMenuItemsInContext(WorkspaceTreeContextMenuItems(target),
+                             shell.MakeActionAvailability().CurrentMenuContext(), menu.items);
   }
   static void SetProjectStripScrollForTest(WorkspaceShell& shell, int first_visible) {
     shell.context_.project_catalog.tab_scroll_index = first_visible;
@@ -259,14 +263,13 @@
   static std::size_t TreeContextMenuItemCount(TreeContextTargetKind target) {
     return WorkspaceTreeContextMenuItems(target).size();
   }
-  static std::vector<std::string> TreeContextMenuLabels(const WorkspaceShell& shell,
-                                                        TreeContextTargetKind target) {
+  static std::vector<std::string> OpenContextMenuLabels(const WorkspaceShell& shell) {
     std::vector<std::string> labels;
-    for (const auto& item : WorkspaceTreeContextMenuItems(target)) {
+    for (const auto& item : shell.context_.menu_state.tree_context_menu.items) {
       if (item.separator) {
         continue;
       }
-      labels.emplace_back(shell.MenuItemLabel(item, false));
+      labels.emplace_back(shell.MenuItemLabel(item));
     }
     return labels;
   }
@@ -276,9 +279,9 @@
     if (!popup_rect.has_value()) {
       return {};
     }
-    return shell.ComputeVisiblePopupMenuItems(
-        WorkspaceTreeContextMenuItems(shell.context_.menu_state.tree_context_menu.target),
-        shell.context_.menu_state.tree_context_menu.active_item_index, *popup_rect);
+    return shell.ComputeVisiblePopupMenuItems(shell.context_.menu_state.tree_context_menu.items,
+                                              shell.context_.menu_state.tree_context_menu.active_item_index,
+                                              *popup_rect);
   }
   static std::optional<SDL_FRect> TreeContextMenuRect(const WorkspaceShell& shell) {
     return shell.ComputeTreeContextMenuRect();
@@ -289,12 +292,12 @@
   }
   static std::string TreeContextMenuActiveLabel(const WorkspaceShell& shell) {
     const auto& menu = shell.context_.menu_state.tree_context_menu;
-    const auto items = WorkspaceTreeContextMenuItems(menu.target);
+    const std::vector<MenuItemSpec>& items = menu.items;
     if (!menu.open || menu.active_item_index < 0 ||
         static_cast<std::size_t>(menu.active_item_index) >= items.size()) {
       return {};
     }
-    return std::string(shell.MenuItemLabel(items[static_cast<std::size_t>(menu.active_item_index)], false));
+    return std::string(shell.MenuItemLabel(items[static_cast<std::size_t>(menu.active_item_index)]));
   }
   static std::vector<std::string> GitEntryContextMenuLabels(const WorkspaceShell& shell) {
     std::vector<std::string> labels;
@@ -302,7 +305,7 @@
       if (item.separator) {
         continue;
       }
-      labels.emplace_back(shell.MenuItemLabel(item, false));
+      labels.emplace_back(shell.MenuItemLabel(item));
     }
     return labels;
   }

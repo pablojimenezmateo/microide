@@ -71,6 +71,7 @@ void MenuCoordinator::OpenMenu(MenuId id, std::optional<SDL_FRect> anchor_rect) 
     return;
   }
   CloseTreeContextMenu();
+  menu_state_.menu_context = operations_.menu_context();
   menu_state_.menu_bar_open = true;
   menu_state_.active_menu_id = id;
   menu_state_.active_menu_item_index = FirstEnabledMenuItemIndex(id);
@@ -218,8 +219,12 @@ void MenuCoordinator::OpenTreeContextMenu(TreeContextTargetKind target,
                                           std::size_t line) {
   OweMenuFrame();
   CloseMenuBar();
+  menu_state_.menu_context = operations_.menu_context();
   menu_state_.tree_context_menu.open = true;
   menu_state_.tree_context_menu.target = target;
+  menu_state_.tree_context_menu.items.clear();
+  AppendMenuItemsInContext(WorkspaceTreeContextMenuItems(target), menu_state_.menu_context,
+                           menu_state_.tree_context_menu.items);
   menu_state_.tree_context_menu.path = path.lexically_normal();
   menu_state_.tree_context_menu.line = line;
   menu_state_.tree_context_menu.anchor_rect = anchor_rect;
@@ -237,7 +242,7 @@ void MenuCoordinator::CloseTreeContextMenu() {
 }
 
 bool MenuCoordinator::ExecuteTreeContextMenuItem(std::size_t item_index) {
-  const auto items = WorkspaceTreeContextMenuItems(menu_state_.tree_context_menu.target);
+  const std::vector<MenuItemSpec>& items = menu_state_.tree_context_menu.items;
   if (item_index >= items.size()) {
     return false;
   }
@@ -258,13 +263,12 @@ bool MenuCoordinator::ExecuteTreeContextMenuItem(std::size_t item_index) {
 }
 
 int MenuCoordinator::FirstEnabledTreeContextMenuItemIndex() const {
-  return FirstEnabledIndex(WorkspaceTreeContextMenuItems(menu_state_.tree_context_menu.target),
-                           operations_.is_menu_item_enabled);
+  return FirstEnabledIndex(menu_state_.tree_context_menu.items, operations_.is_menu_item_enabled);
 }
 
 int MenuCoordinator::NextEnabledTreeContextMenuItemIndex(int current_index, int delta) const {
-  return NextEnabledIndex(WorkspaceTreeContextMenuItems(menu_state_.tree_context_menu.target),
-                          current_index, delta, operations_.is_menu_item_enabled);
+  return NextEnabledIndex(menu_state_.tree_context_menu.items, current_index, delta,
+                          operations_.is_menu_item_enabled);
 }
 
 MenuCoordinator& WorkspaceShell::MakeMenuCoordinator() {
@@ -278,6 +282,7 @@ MenuCoordinator& WorkspaceShell::MakeMenuCoordinator() {
           .menu_items = [this](MenuId id) { return MenuItems(id); },
           .is_menu_item_enabled =
               [this](const MenuItemSpec& item) { return IsMenuItemEnabled(item); },
+          .menu_context = [this] { return MakeActionAvailability().CurrentMenuContext(); },
           .overflow_menu_bar_items =
               [this]() -> MenuBarOverflowIds {
                 const auto layout = CurrentWorkspaceLayout();

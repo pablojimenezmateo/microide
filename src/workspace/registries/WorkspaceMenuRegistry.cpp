@@ -26,6 +26,99 @@ MenuItemSpec MenuSeparator() {
 
 }
 
+bool MenuItemInContext(const MenuItemSpec& item, const MenuContext& context) {
+  if (item.separator) {
+    return true;
+  }
+  switch (item.action) {
+    case ActionId::DebugToggleEnabled:
+    case ActionId::RemoteOpenFolder:
+    case ActionId::RemoteRemoveMirror:
+      return true;
+    case ActionId::StopDebugging:
+    case ActionId::DebugStopAllSessions:
+    case ActionId::DebugStepOver:
+    case ActionId::DebugStepIn:
+    case ActionId::DebugStepOut:
+    case ActionId::DebugPause:
+    case ActionId::DebugReverseContinue:
+    case ActionId::DebugStepBack:
+    case ActionId::DebugRestart:
+    case ActionId::DebugConsoleRepl:
+    case ActionId::DebugAddToWatch:
+    case ActionId::DebugCopyValue:
+      return context.debugger_enabled && context.debug_session;
+    case ActionId::StartDebugging:
+    case ActionId::PickLaunchConfig:
+    case ActionId::BreakpointToggle:
+    case ActionId::DebugStartOrContinue:
+    case ActionId::DebugPaneToggle:
+    case ActionId::DebugPaneShowCallStack:
+    case ActionId::DebugPaneShowVariables:
+    case ActionId::DebugPaneShowWatch:
+    case ActionId::DebugPaneShowBreakpoints:
+    case ActionId::DebugShowOutput:
+    case ActionId::DebugBreakpointToggleEnabled:
+    case ActionId::DebugBreakpointRemove:
+    case ActionId::DebugBreakpointEditCondition:
+    case ActionId::DebugBreakpointEditHitCondition:
+    case ActionId::DebugBreakpointEditLogMessage:
+    case ActionId::DebugBreakpointClearCondition:
+      return context.debugger_enabled;
+    case ActionId::RemoteReconnect:
+      return context.remote_project && !context.host_connected;
+    case ActionId::RemoteDisconnect:
+    case ActionId::RemoteStopServer:
+    case ActionId::RemoteForwardPort:
+    case ActionId::RemoteUnforwardPort:
+      return context.remote_project && context.host_connected;
+    case ActionId::RemoteShowStatus:
+    case ActionId::RemoteShowHostChanges:
+    case ActionId::RemoteFileHistory:
+    case ActionId::RemoteShowConflicts:
+    case ActionId::RemoteShowLog:
+    case ActionId::RemoteOpenLocalTerminal:
+      return context.remote_project;
+    case ActionId::GitRefresh:
+    case ActionId::GitSwitchBranch:
+    case ActionId::GitWorktrees:
+    case ActionId::GitCommits:
+    case ActionId::GitSync:
+    case ActionId::GitFetch:
+    case ActionId::GitPull:
+    case ActionId::GitPush:
+    case ActionId::GitPublishBranch:
+    case ActionId::GitStash:
+    case ActionId::GitStashPop:
+    case ActionId::CompareHead:
+    case ActionId::GitStageSelectedRanges:
+    case ActionId::GitUnstageSelectedRanges:
+    case ActionId::GitRevertSelectedRanges:
+    case ActionId::CopyBranchReviewNotes:
+    case ActionId::TerminalInsertBranchReviewNotes:
+      return context.git != project::GitAvailability::NotARepository;
+    default:
+      return true;
+  }
+}
+
+void AppendMenuItemsInContext(std::span<const MenuItemSpec> items, const MenuContext& context,
+                              std::vector<MenuItemSpec>& out) {
+  const std::size_t first = out.size();
+  for (const MenuItemSpec& item : items) {
+    if (!MenuItemInContext(item, context)) {
+      continue;
+    }
+    if (item.separator && (out.size() == first || out.back().separator)) {
+      continue;
+    }
+    out.push_back(item);
+  }
+  if (out.size() > first && out.back().separator) {
+    out.pop_back();
+  }
+}
+
 bool IsLspDrivenMenuAction(ActionId id) {
   return id == ActionId::GoToDefinition || id == ActionId::GoToTypeDefinition ||
          id == ActionId::GoToImplementation || id == ActionId::GoToDeclaration ||

@@ -148,6 +148,28 @@ void TestTreeContextMenuPopupPaints() {
   }
 }
 
+void TestATreeMenuOutsideARepositoryOffersNoHeadCompare() {
+  const auto file_menu_offers_head_compare = [](bool repository) {
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path root = temp_dir.path() / "project";
+    const std::filesystem::path source = MakeProject(root);
+    if (repository) {
+      InitializeGitRepo(root);
+    }
+    SoftwareCanvas canvas(1400, kWindowHeight);
+    WorkspaceShell shell;
+    OpenShell(shell, root, source, 1400);
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+    WorkspaceShellTestAccess::OpenTreeContextMenuForPath(shell, TreeContextTargetKind::File, source);
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+    const auto labels = WorkspaceShellTestAccess::OpenContextMenuLabels(shell);
+    Expect(!labels.empty(), "the file's menu should list rows");
+    return std::ranges::find(labels, "Compare with HEAD") != labels.end();
+  };
+  Expect(!file_menu_offers_head_compare(false), "a folder that is not a repository has no HEAD to compare with");
+  Expect(file_menu_offers_head_compare(true), "a repository's file offers Compare with HEAD");
+}
+
 void TestMenuPopupsPaintAtDegenerateWindowSizes() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -181,6 +203,8 @@ void RegisterWorkspaceShellRenderMenusTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShellRenderMenus/OverflowPopupPaints", TestOverflowPopupPaints);
   AddTest(tests, "WorkspaceShellRenderMenus/TreeContextMenuPopupPaints",
           TestTreeContextMenuPopupPaints);
+  AddTest(tests, "WorkspaceShellRenderMenus/ATreeMenuOutsideARepositoryOffersNoHeadCompare",
+          TestATreeMenuOutsideARepositoryOffersNoHeadCompare);
   AddTest(tests, "WorkspaceShellRenderMenus/PaintsAtDegenerateWindowSizes",
           TestMenuPopupsPaintAtDegenerateWindowSizes);
 }

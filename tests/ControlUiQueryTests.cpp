@@ -217,10 +217,10 @@ void TestUiQueryCursorFollowsWhatAClickDoes() {
     }
     return "<absent>";
   };
-  const auto debug = Find(TestAccess::ControlUi(fixture.shell), "menu:Debug");
-  Expect(debug.has_value(), "the Debug menu should be on the bar");
-  Expect(cursor_of(TestAccess::ControlUi(fixture.shell), "menu:Debug") == "pointer", "a menu shows the hand");
-  fixture.ClickCenter(*debug);
+  const auto remote = Find(TestAccess::ControlUi(fixture.shell), "menu:Remote");
+  Expect(remote.has_value(), "the Remote menu should be on the bar");
+  Expect(cursor_of(TestAccess::ControlUi(fixture.shell), "menu:Remote") == "pointer", "a menu shows the hand");
+  fixture.ClickCenter(*remote);
   const util::JsonValue open = TestAccess::ControlUi(fixture.shell);
   std::size_t enabled = 0;
   std::size_t dimmed = 0;
@@ -234,7 +234,7 @@ void TestUiQueryCursorFollowsWhatAClickDoes() {
            entry["name"].AsString() + (on ? " takes a click: the hand" : " is dimmed: the arrow") +
                ", not " + entry["cursor"].AsString());
   }
-  Expect(enabled > 0 && dimmed > 0, "the Debug menu (no session) has rows of both kinds: " +
+  Expect(enabled > 0 && dimmed > 0, "the Remote menu of a local project, no mirror kept, has rows of both kinds: " +
                                           std::to_string(enabled) + " enabled, " + std::to_string(dimmed) + " dimmed");
   Expect(SendKeyDown(fixture.shell, SDLK_ESCAPE, SDL_KMOD_NONE), "Escape closes the menu");
 

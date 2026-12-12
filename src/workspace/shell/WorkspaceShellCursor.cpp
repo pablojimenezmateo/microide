@@ -291,7 +291,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
   };
   if (context_.menu_state.tree_context_menu.open) {
     if (const auto popup_rect = ComputeTreeContextMenuRect(); popup_rect.has_value()) {
-      const auto items = WorkspaceTreeContextMenuItems(context_.menu_state.tree_context_menu.target);
+      const std::span<const MenuItemSpec> items = context_.menu_state.tree_context_menu.items;
       if (const auto hit = HitTestPopupRow(items, *popup_rect, x, y); hit.has_value()) {
         return row_cursor(items, *hit);
       }

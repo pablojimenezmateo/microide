@@ -204,11 +204,7 @@ std::optional<SDL_FRect> WorkspaceShell::ComputePopupMenuRect(
         total_height += kWorkspaceMenuPopupSeparatorHeight;
         continue;
       }
-      float label_width = text_renderer_.MeasureWidth(MenuItemLabel(item, false));
-      if (const std::string_view reason = ActionAvailability::PossibleDisabledReason(item.action);
-          !reason.empty()) {
-        label_width += text_renderer_.MeasureWidth(" ()") + text_renderer_.MeasureWidth(reason);
-      }
+      const float label_width = text_renderer_.MeasureWidth(MenuItemLabel(item));
       raw_width = std::max(raw_width, label_width + text_renderer_.MeasureWidth(MenuItemAccelerator(item)) + 68.0f);
       total_height += kWorkspaceMenuPopupItemHeight;
     }
@@ -315,7 +311,7 @@ std::vector<WorkspaceShell::VisiblePopupMenuItem> WorkspaceShell::ComputeVisible
                                                       popup_rect);
 }
 
-std::string_view WorkspaceShell::MenuItemLabel(const MenuItemSpec& item, bool with_reason) const {
+std::string_view WorkspaceShell::MenuItemLabel(const MenuItemSpec& item) const {
   if (item.action == ActionId::DebugBreakpointToggleEnabled) {
     return context_.menu_state.tree_context_menu.breakpoint_enabled ? "Disable Breakpoint"
                                                                     : "Enable Breakpoint";
@@ -355,22 +351,8 @@ std::string_view WorkspaceShell::MenuItemLabel(const MenuItemSpec& item, bool wi
         MenuLspReadiness(), composed);
   };
 
-  const auto reasoned = [&](std::string_view label) -> std::string_view {
-    const std::string_view reason =
-        with_reason ? MakeActionAvailability().DisabledReason(effective_action) : std::string_view();
-    if (reason.empty()) {
-      return label;
-    }
-    thread_local std::string composed;
-    composed.assign(label);
-    composed += " (";
-    composed += reason;
-    composed += ")";
-    return composed;
-  };
-
   if (!item.label.empty()) {
-    return IsLspDrivenMenuAction(effective_action) ? lsp_label(item.label) : reasoned(item.label);
+    return IsLspDrivenMenuAction(effective_action) ? lsp_label(item.label) : item.label;
   }
   if (!item.command_name.empty()) {
     if (command_action != nullptr && !command_action->label.empty()) {
@@ -384,7 +366,7 @@ std::string_view WorkspaceShell::MenuItemLabel(const MenuItemSpec& item, bool wi
   }
   if (const ActionSpec* action = FindWorkspaceActionSpec(item.action); action != nullptr) {
     if (!action->label.empty()) {
-      return IsLspDrivenMenuAction(effective_action) ? lsp_label(action->label) : reasoned(action->label);
+      return IsLspDrivenMenuAction(effective_action) ? lsp_label(action->label) : action->label;
     }
     if (!action->command_name.empty()) {
       return action->command_name;
@@ -552,8 +534,7 @@ std::optional<SDL_FRect> WorkspaceShell::ComputeTreeContextMenuRect() const {
     return std::nullopt;
   }
   return ComputePopupMenuRect(context_.menu_state.tree_context_menu.anchor_rect,
-                              WorkspaceTreeContextMenuItems(context_.menu_state.tree_context_menu.target),
-                              *window_rect);
+                              context_.menu_state.tree_context_menu.items, *window_rect);
 }
 
 }

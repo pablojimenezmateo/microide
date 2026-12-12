@@ -1422,29 +1422,29 @@ void TestHoveringARowAfterAltRightToTheNextMenuRepaints() {
     }
     return rows;
   };
-  const auto git = fixture.ElementRect("menu:Git");
-  const auto remote = fixture.ElementRect("menu:Remote");
-  Expect(git.has_value() && remote.has_value(), "the menu bar should name menu:Git and menu:Remote");
-  if (!git || !remote) {
+  const auto edit = fixture.ElementRect("menu:Edit");
+  const auto view = fixture.ElementRect("menu:View");
+  Expect(edit.has_value() && view.has_value(), "the menu bar should name menu:Edit and menu:View");
+  if (!edit || !view) {
     return;
   }
-  fixture.ExpectFresh(fixture.Click(*remote), "opening Remote");
-  const std::vector<SDL_FRect> remote_rows = rows_of("Remote");
+  fixture.ExpectFresh(fixture.Click(*view), "opening View");
+  const std::vector<SDL_FRect> view_rows = rows_of("View");
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)}), "closing it");
-  Expect(remote_rows.size() >= 6, "the Remote menu should list rows");
-  if (remote_rows.size() < 6) {
+  Expect(view_rows.size() >= 6, "the View menu should list rows");
+  if (view_rows.size() < 6) {
     return;
   }
-  const SDL_FRect resting = remote_rows[4];
-  const SDL_FRect target = remote_rows.back();
-  fixture.ExpectFresh(fixture.Click(*git), "opening Git");
+  const SDL_FRect resting = view_rows[4];
+  const SDL_FRect target = view_rows.back();
+  fixture.ExpectFresh(fixture.Click(*edit), "opening Edit");
   fixture.ExpectFresh(
       DispatchEvents(fixture.shell, {MouseMotionEvent(resting.x + 120.0f, resting.y + resting.h / 2.0f)}),
-      "the pointer at rest over Git's popup");
+      "the pointer at rest over Edit's popup");
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RIGHT, SDL_KMOD_ALT)}),
-                      "Alt+Right opening Remote under the pointer");
+                      "Alt+Right opening View under the pointer");
   fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(target.x + 120.0f, target.y + target.h / 2.0f)}),
-                      "the pointer on to Remote's last row");
+                      "the pointer on to View's last row");
 }
 
 void TestAnOpenMenuRepaintsARowWhoseEnablementChanges() {
@@ -7893,41 +7893,33 @@ void TestTheRemoteSegmentOpensTheRemoteMenu() {
              TestAccess::ActiveMenuId(fixture.shell) == workspace::MenuId::Remote,
          "a click on the remote segment should open the Remote menu");
   const auto open_row = fixture.ElementRect("menu-item:Remote/Open Folder on Host…");
-  const auto status_row = fixture.ElementRect("menu-item:Remote/Show Status");
-  Expect(open_row.has_value() && status_row.has_value(), "the popup should list the remote verbs");
+  const auto mirror_row = fixture.ElementRect("menu-item:Remote/Remove Mirror…");
+  Expect(open_row.has_value() && mirror_row.has_value(), "the popup should list what a local project can do");
+  Expect(!fixture.ElementRect("menu-item:Remote/Show Status").has_value() &&
+             !fixture.ElementRect("menu-item:Remote/Forward a Port…").has_value() &&
+             !fixture.ElementRect("menu-item:Remote/Reconnect").has_value(),
+         "a host's verbs never apply to a local project, so they are hidden, not dimmed");
   if (open_row) {
     Expect(open_row->y + open_row->h <= segment->y,
            "the popup should open above the status bar, there being no room below");
   }
   const util::JsonValue open_ui = TestAccess::ControlUi(fixture.shell);
   for (const util::JsonValue& entry : open_ui["elements"].AsArray()) {
-    const std::string& name = entry["name"].AsString();
-    if (!name.starts_with("menu-item:Remote/")) {
-      continue;
-    }
-    if (name == "menu-item:Remote/Remove Mirror…") {
+    if (entry["name"].AsString() == "menu-item:Remote/Remove Mirror…") {
       Expect(entry["enabled"].AsBool() == TestAccess::IsActionEnabled(fixture.shell, workspace::ActionId::RemoteRemoveMirror),
              "Remove Mirror… is drawn as available exactly when it is");
-      continue;
     }
-    const bool always = name == "menu-item:Remote/Open Folder on Host…";
-    Expect(entry["enabled"].AsBool() == always,
-           name + (always ? " should be available with no host" : " should be dimmed with no host connected"));
   }
-  using workspace::MenuId;
-  Expect(TestAccess::PaintedMenuItemLabel(fixture.shell, MenuId::Remote, "Show Status") ==
-             "Show Status (connect to a host first)",
-         "a dimmed connection verb says what it waits for: '" +
-             TestAccess::PaintedMenuItemLabel(fixture.shell, MenuId::Remote, "Show Status") + "'");
-  Expect(TestAccess::PaintedMenuItemLabel(fixture.shell, MenuId::Remote, "Forward a Port…") ==
-             "Forward a Port… (connect to a host first)",
-         "Forward a Port… too");
-  Expect(TestAccess::PaintedMenuItemLabel(fixture.shell, MenuId::Remote, "Stop Forwarding a Port…") ==
-             "Stop Forwarding a Port… (no port is forwarded)",
-         "Stop Forwarding says there is nothing forwarded");
-  Expect(TestAccess::PaintedMenuItemLabel(fixture.shell, MenuId::Remote, "Open Folder on Host…") ==
-             "Open Folder on Host…",
-         "an available row paints its label alone");
+  const std::vector<std::string> labels = TestAccess::MenuItemLabels(fixture.shell, workspace::MenuId::Remote);
+  Expect(std::ranges::find(labels, "Remove Mirror…") != labels.end(),
+         "a dimmed row paints its label alone: the reason is its tooltip");
+  if (mirror_row && !TestAccess::IsActionEnabled(fixture.shell, workspace::ActionId::RemoteRemoveMirror)) {
+    TestAccess::SetMousePositionForTest(fixture.shell, mirror_row->x + mirror_row->w * 0.5f,
+                                        mirror_row->y + mirror_row->h * 0.5f);
+    fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    Expect(TestAccess::HoveredTooltipLabel(fixture.shell) == "no closed remote project",
+           "pointing at the dimmed row says why: '" + TestAccess::HoveredTooltipLabel(fixture.shell) + "'");
+  }
 
   SendKeyDown(fixture.shell, SDLK_ESCAPE, SDL_KMOD_NONE);
   Expect(!TestAccess::MenuBarOpen(fixture.shell), "Escape should close the Remote menu");

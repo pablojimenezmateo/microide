@@ -1604,16 +1604,14 @@ def flow_chrome_segments(app: q.App) -> None:
 
 # ---- the Remote menu --------------------------------------------------------
 
-REMOTE_MENU_ROWS = ("Open Folder on Host…", "Show Status", "Show Changed on Host", "File History…", "Show Conflicts",
-                    "Show Host Server Log",
-                    "Forward a Port…", "Stop Forwarding a Port…", "Reconnect", "Disconnect",
-                    "Stop Host Server", "Remove Mirror…")
+REMOTE_MENU_ROWS = ("Open Folder on Host…", "Remove Mirror…")
 
 
 def flow_remote_menu(app: q.App) -> None:
-    """remote-menu: the remote verbs in one top-level menu, prefix-free, with
-    nothing connected -- Open Folder on Host… live, the rest dimmed but present;
-    the keyboard walks only the live row and Enter runs it (the host prompt); File
+    """remote-menu: the remote verbs in one top-level menu, prefix-free; a local
+    project lists only what it can do -- Open Folder on Host… live, Remove Mirror…
+    dimmed with no mirror kept, a host's verbs hidden, not dimmed; the keyboard
+    walks only the live row and Enter runs it (the host prompt); File
     no longer carries the twin; the palette still finds the verbs by "remote".
     (The status segment's click needs a host: tools/qa/remote.py scenario M.)"""
     labels = [e["label"] for e in app.elements("menu")]
@@ -1626,11 +1624,11 @@ def flow_remote_menu(app: q.App) -> None:
     app.expect(app.ui()["menu"]["menu"] == "Remote", "the click opens the Remote menu")
     rows = app.elements("menu-item", prefix="menu-item:Remote/")
     app.expect(tuple(r["label"] for r in rows) == REMOTE_MENU_ROWS,
-               f"the Remote menu lists the remote verbs in order ({[r['label'] for r in rows]})")
+               f"a local project's Remote menu lists only what it can do ({[r['label'] for r in rows]})")
     for row in rows:
         live = row["label"] == "Open Folder on Host…"
         app.expect(row.get("enabled") is live,
-                   f"{row['label']} is {'available' if live else 'dimmed'} with no host connected")
+                   f"{row['label']} is {'available' if live else 'dimmed'} with no mirror kept")
     app.expect(app.element("menu-item:Remote/Open Folder on Host…").get("active") is True,
                "the menu opens on its first live row")
     app.key("Down")

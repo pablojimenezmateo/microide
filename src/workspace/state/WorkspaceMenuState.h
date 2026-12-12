@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 #include "workspace/registries/WorkspaceMenuRegistry.h"
 
@@ -19,6 +20,7 @@ struct TreeContextMenuState {
   bool breakpoint_enabled = true;
   SDL_FRect anchor_rect{};
   int active_item_index = -1;
+  std::vector<MenuItemSpec> items;
 };
 
 inline std::filesystem::path ReviewCommentMenuScope(const TreeContextMenuState& menu) {
@@ -42,6 +44,7 @@ struct MenuSurfaceState {
   bool chevron_hovered = false;
   int overflow_popup_active_index = -1;
   TreeContextMenuState tree_context_menu;
+  MenuContext menu_context;
   MenuId last_run_menu_id = MenuId::None;
   std::size_t last_run_item_index = 0;
   std::uint64_t rows_run = 0;

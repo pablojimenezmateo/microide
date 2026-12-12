@@ -31,6 +31,7 @@ class StatusBarModelService {
 
   static constexpr std::uint64_t kMessageLifetimeMs = 2000;
 
+  project::GitAvailability GitAvailability() const { return git_availability_; }
   void Refresh(StatusBarService& status_bar_service,
                const Operations& operations,
                const ProjectWorkspaceState& project_state,
@@ -71,6 +72,7 @@ class StatusBarModelService {
 
   HeadBranchCache head_branch_cache_;
   MarkerProbeCache marker_probe_cache_;
+  project::GitAvailability git_availability_ = project::GitAvailability::Unknown;
 
   struct GitSnapshotDerivedCache {
     std::filesystem::path raw_root;

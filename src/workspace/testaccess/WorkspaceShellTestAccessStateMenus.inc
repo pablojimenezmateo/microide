@@ -338,7 +338,7 @@
       if (visible_item.separator) {
         continue;
       }
-      labels.emplace_back(shell.MenuItemLabel(items[visible_item.index], false));
+      labels.emplace_back(shell.MenuItemLabel(items[visible_item.index]));
     }
     return labels;
   }
@@ -355,7 +355,7 @@
       if (visible_item.separator) {
         continue;
       }
-      if (shell.MenuItemLabel(items[visible_item.index], false) == label) {
+      if (shell.MenuItemLabel(items[visible_item.index]) == label) {
         return visible_item.rect;
       }
     }
@@ -369,20 +369,11 @@
       if (item.separator) {
         continue;
       }
-      if (shell.MenuItemLabel(item, false) == label) {
+      if (shell.MenuItemLabel(item) == label) {
         return shell.IsMenuItemChecked(item);
       }
     }
     return std::nullopt;
-  }
-  static std::string PaintedMenuItemLabel(const WorkspaceShell& shell, WorkspaceShell::MenuId id,
-                                          std::string_view label) {
-    for (const auto& item : shell.MenuItems(id)) {
-      if (!item.separator && shell.MenuItemLabel(item, false) == label) {
-        return std::string(shell.MenuItemLabel(item));
-      }
-    }
-    return {};
   }
   static std::vector<std::string> MenuItemLabels(const WorkspaceShell& shell,
                                                  WorkspaceShell::MenuId id) {
@@ -391,7 +382,7 @@
       if (item.separator) {
         continue;
       }
-      labels.emplace_back(shell.MenuItemLabel(item, false));
+      labels.emplace_back(shell.MenuItemLabel(item));
     }
     return labels;
   }

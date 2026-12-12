@@ -18,6 +18,7 @@ class MenuCoordinator {
     std::function<void()> request_frame;
     std::function<std::span<const MenuItemSpec>(MenuId)> menu_items;
     std::function<bool(const MenuItemSpec&)> is_menu_item_enabled;
+    std::function<MenuContext()> menu_context;
     std::function<MenuBarOverflowIds()> overflow_menu_bar_items;
     std::function<std::optional<SDL_FRect>()> menu_overflow_chevron_rect;
     std::function<std::optional<SDL_FRect>(MenuId, std::size_t)> menu_popup_item_rect;

@@ -316,6 +316,88 @@ void TestMenuRegistryRemoteMenuHoldsTheRemoteVerbs() {
          "the Remote menu should sit between Git and Terminal");
 }
 
+std::vector<MenuItemSpec> InContext(MenuId id, const microide::workspace::MenuContext& context) {
+  std::vector<MenuItemSpec> items;
+  const auto* spec = FindWorkspaceMenuSpec(id);
+  Expect(spec != nullptr, "the menu should have a spec");
+  if (spec != nullptr) {
+    microide::workspace::AppendMenuItemsInContext(spec->items, context, items);
+  }
+  return items;
+}
+
+bool Lists(const std::vector<MenuItemSpec>& items, ActionId action) {
+  return std::ranges::any_of(items, [&](const MenuItemSpec& item) { return !item.separator && item.action == action; });
+}
+
+void ExpectSeparatorsOnlyBetweenRows(const std::vector<MenuItemSpec>& items, std::string_view what) {
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    if (!items[i].separator) {
+      continue;
+    }
+    Expect(i > 0 && i + 1 < items.size() && !items[i - 1].separator,
+           std::string(what) + ": a separator sits between two groups, never at an end or doubled");
+  }
+}
+
+void TestMenuRegistryContextHidesWhatCannotApply() {
+  using microide::project::GitAvailability;
+  using microide::workspace::MenuContext;
+  const MenuContext local{.debugger_enabled = true, .git = GitAvailability::Repository};
+  const auto local_remote = InContext(MenuId::Remote, local);
+  Expect(Lists(local_remote, ActionId::RemoteOpenFolder) && Lists(local_remote, ActionId::RemoteRemoveMirror),
+         "a local project can open a folder on a host and remove a mirror");
+  for (const ActionId hidden : {ActionId::RemoteShowStatus, ActionId::RemoteForwardPort, ActionId::RemoteReconnect,
+                                ActionId::RemoteDisconnect, ActionId::RemoteShowLog}) {
+    Expect(!Lists(local_remote, hidden), "a local project never lists a host's verbs");
+  }
+  ExpectSeparatorsOnlyBetweenRows(local_remote, "the Remote menu of a local project");
+  Expect(!Lists(InContext(MenuId::Terminal, local), ActionId::RemoteOpenLocalTerminal),
+         "a local project's terminal is already local");
+
+  const MenuContext connected{.remote_project = true, .host_connected = true, .git = GitAvailability::Repository};
+  const auto connected_remote = InContext(MenuId::Remote, connected);
+  for (const ActionId shown : {ActionId::RemoteShowStatus, ActionId::RemoteForwardPort, ActionId::RemoteDisconnect,
+                               ActionId::RemoteStopServer}) {
+    Expect(Lists(connected_remote, shown), "a connected remote project lists its host's verbs");
+  }
+  Expect(!Lists(connected_remote, ActionId::RemoteReconnect), "a connected host has nothing to reconnect");
+  ExpectSeparatorsOnlyBetweenRows(connected_remote, "the Remote menu of a connected project");
+  MenuContext dropped = connected;
+  dropped.host_connected = false;
+  const auto dropped_remote = InContext(MenuId::Remote, dropped);
+  Expect(Lists(dropped_remote, ActionId::RemoteReconnect) && !Lists(dropped_remote, ActionId::RemoteDisconnect),
+         "a dropped host offers Reconnect, not Disconnect");
+
+  const auto idle = InContext(MenuId::Debug, local);
+  Expect(Lists(idle, ActionId::StartDebugging) && !Lists(idle, ActionId::DebugStepOver) &&
+             !Lists(idle, ActionId::StopDebugging),
+         "with no session the Debug menu starts one and lists no stepping");
+  MenuContext paused = local;
+  paused.debug_session = true;
+  const auto stepping = InContext(MenuId::Debug, paused);
+  Expect(Lists(stepping, ActionId::DebugStepOver) && Lists(stepping, ActionId::StopDebugging),
+         "a paused session lists stepping and Stop");
+  ExpectSeparatorsOnlyBetweenRows(idle, "the Debug menu with no session");
+  MenuContext off = local;
+  off.debugger_enabled = false;
+  const auto disabled = InContext(MenuId::Debug, off);
+  Expect(Lists(disabled, ActionId::DebugToggleEnabled) && !Lists(disabled, ActionId::StartDebugging),
+         "with the debugger off the Debug menu offers only to turn it on");
+
+  Expect(Lists(InContext(MenuId::Git, local), ActionId::GitPush), "a repository lists Push");
+  MenuContext plain = local;
+  plain.git = GitAvailability::NotARepository;
+  const auto plain_git = InContext(MenuId::Git, plain);
+  Expect(!Lists(plain_git, ActionId::GitPush) && !Lists(plain_git, ActionId::GitSwitchBranch),
+         "a folder that is not a repository lists no repository verbs");
+  ExpectSeparatorsOnlyBetweenRows(plain_git, "the Git menu outside a repository");
+  MenuContext probing = local;
+  probing.git = GitAvailability::Unknown;
+  Expect(Lists(InContext(MenuId::Git, probing), ActionId::GitPush),
+         "before the probe answers the menu does not guess that a repository is missing");
+}
+
 void TestMenuRegistryParseMenuIdNamesEveryBarMenu() {
   using microide::workspace::IsMenuBarTopLevelMenu;
   using microide::workspace::ParseMenuId;
@@ -359,6 +441,7 @@ void RegisterWorkspaceMenuRegistryTests(std::vector<TestCase>& tests) {
           TestMenuRegistryTabContextMenusLeadWithCopyAndTrailWithClose);
   AddTest(tests, "WorkspaceMenuRegistry/RemoteMenuHoldsTheRemoteVerbs", TestMenuRegistryRemoteMenuHoldsTheRemoteVerbs);
   AddTest(tests, "WorkspaceMenuRegistry/ParseMenuIdNamesEveryBarMenu", TestMenuRegistryParseMenuIdNamesEveryBarMenu);
+  AddTest(tests, "WorkspaceMenuRegistry/ContextHidesWhatCannotApply", TestMenuRegistryContextHidesWhatCannotApply);
 }
 
 }

@@ -271,6 +271,7 @@ ActionAvailability WorkspaceShell::Bootstrapper::BuildActionAvailability() const
               [shell](const std::filesystem::path& scope) {
                 return shell->MakeCompareReviewService().CommentCount(scope);
               },
+          .git_availability = [shell] { return shell->status_bar_model_service_.GitAvailability(); },
       });
 }
 

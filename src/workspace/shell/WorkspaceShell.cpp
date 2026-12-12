@@ -275,7 +275,7 @@ std::span<const WorkspaceShell::MenuItemSpec> WorkspaceShell::MenuItems(MenuId i
 
   bool any_hidden = false;
   for (const MenuItemSpec& item : menu->items) {
-    if (is_lsp_hidden(item)) {
+    if (is_lsp_hidden(item) || !MenuItemInContext(item, context_.menu_state.menu_context)) {
       any_hidden = true;
       continue;
     }

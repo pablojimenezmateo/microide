@@ -1292,8 +1292,10 @@ class Suite:
                     f"menu={ui['menu']} first-row={first} segment={segment['rect']}")
         live = {r["label"] for r in rows if r.get("enabled")}
         want = {"Open Folder on Host…", "Show Status", "Show Changed on Host", "Show Host Server Log",
-                "Forward a Port…", "Reconnect", "Disconnect", "Stop Host Server"}
+                "Forward a Port…", "Disconnect", "Stop Host Server"}
         self.record("R.verbs-live", want <= live, f"live={sorted(live)}")
+        self.record("R.no-reconnect-while-connected", not any(r["label"] == "Reconnect" for r in rows),
+                    f"rows={[r['label'] for r in rows]}")
         app.key("Escape"); app.settle(0.2)
         self.record("R.escape-closes", not app.ui()["menu"]["open"], f"menu={app.ui()['menu']}")
         # The bar's Remote menu is the same one: walk to Show Status and run it.

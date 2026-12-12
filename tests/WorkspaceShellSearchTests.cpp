@@ -1540,8 +1540,7 @@ void TestWorkspaceShellSearchResultRightClickOpensRowMenu() {
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).path() != source.lexically_normal(),
          "right-clicking a hit should not open it");
 
-  const auto labels = WorkspaceShellTestAccess::TreeContextMenuLabels(
-      shell, microide::workspace::TreeContextTargetKind::ResultRow);
+  const auto labels = WorkspaceShellTestAccess::OpenContextMenuLabels(shell);
   Expect(std::find(labels.begin(), labels.end(), "Copy Relative Path") != labels.end() &&
              std::find(labels.begin(), labels.end(), "Reveal in File Tree") != labels.end(),
          "the row menu should offer the path-scoped items");

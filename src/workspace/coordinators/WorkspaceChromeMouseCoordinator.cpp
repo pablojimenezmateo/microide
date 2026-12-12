@@ -604,12 +604,12 @@ ChromeMouseCoordinator& WorkspaceShell::MakeChromeMouseCoordinator() {
           .activate_overlay_selection = [this]() { ActivateOverlaySelection(); },
           .compute_tree_context_menu_rect = [this]() { return ComputeTreeContextMenuRect(); },
           .hit_test_tree_context_menu_row =
-              [](TreeContextTargetKind target, const SDL_FRect& popup_rect, float x, float y) {
-                return HitTestPopupRow(WorkspaceTreeContextMenuItems(target), popup_rect, x, y);
+              [this](TreeContextTargetKind, const SDL_FRect& popup_rect, float x, float y) {
+                return HitTestPopupRow(context_.menu_state.tree_context_menu.items, popup_rect, x, y);
               },
           .is_tree_context_menu_item_enabled_at =
-              [this](TreeContextTargetKind target, std::size_t index) {
-                const auto items = WorkspaceTreeContextMenuItems(target);
+              [this](TreeContextTargetKind, std::size_t index) {
+                const std::vector<MenuItemSpec>& items = context_.menu_state.tree_context_menu.items;
                 return index < items.size() && IsMenuItemEnabled(items[index]);
               },
       });
