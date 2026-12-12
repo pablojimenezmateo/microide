@@ -786,6 +786,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/TerminalPaneLayout.cpp
   src/workspace/ToolbarLayout.cpp
   src/workspace/EmptyStateRow.cpp
+  src/workspace/ProblemsGrouping.cpp
   src/workspace/TabHeader.cpp
   src/workspace/PanelHeader.cpp
   src/workspace/ToolbarTooltip.cpp
@@ -1320,6 +1321,7 @@ add_executable(microide_tests
   tests/TerminalPaneLayoutTests.cpp
   tests/GlyphPrimitivesTests.cpp
   tests/EmptyStateRowTests.cpp
+  tests/ProblemsGroupingTests.cpp
   tests/ToolbarLayoutTests.cpp
   tests/SidebarRailTests.cpp
   tests/ComponentGalleryTests.cpp

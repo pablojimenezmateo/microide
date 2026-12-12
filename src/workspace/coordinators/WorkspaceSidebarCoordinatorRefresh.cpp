@@ -1,4 +1,5 @@
 #include "workspace/coordinators/WorkspaceSidebarCoordinator.h"
+#include "workspace/ProblemsGrouping.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -350,25 +351,14 @@ bool SidebarCoordinator::RefreshProblems() {
         state_.sidebar.problems.entries[state_.sidebar.problems.selected_index].diagnostic;
   }
 
-  state_.sidebar.problems.entries.clear();
+  state_.sidebar.problems.entries = GroupProblemsByFile(state_.diagnostics_store.SnapshotAll(), project_root_);
   state_.sidebar.problems.selected_index = 0;
-  for (const auto& diagnostic : state_.diagnostics_store.SnapshotAll()) {
-    ProblemsSidebarEntry entry;
-    const std::string collapsed_message = CollapseWhitespace(diagnostic.message);
-    entry.diagnostic = diagnostic;
-    entry.primary_label = collapsed_message.empty() ? "Diagnostic" : collapsed_message;
-    entry.detail_label = RelativePathLabel(project_root_, diagnostic.path) + ":" +
-                         std::to_string(diagnostic.range.start.line + 1) + ":" +
-                         std::to_string(diagnostic.range.start.column + 1);
-    if (!diagnostic.owner.empty()) {
-      entry.detail_label.append(kFactSeparator).append(diagnostic.owner);
-    }
-    state_.sidebar.problems.entries.push_back(std::move(entry));
-  }
+  ++state_.sidebar.problems.revision;
 
   if (previous_diagnostic.has_value()) {
     for (std::size_t i = 0; i < state_.sidebar.problems.entries.size(); ++i) {
-      if (state_.sidebar.problems.entries[i].diagnostic == *previous_diagnostic) {
+      if (state_.sidebar.problems.entries[i].kind == ProblemsSidebarEntry::Kind::Diagnostic &&
+          state_.sidebar.problems.entries[i].diagnostic == *previous_diagnostic) {
         state_.sidebar.problems.selected_index = i;
         break;
       }

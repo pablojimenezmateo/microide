@@ -528,9 +528,9 @@ void TestWorkspaceShellRenamePromptRetargetsDiagnostics() {
          "rename diagnostics fixture should publish a diagnostic for the source file");
 
   WorkspaceShellTestAccess::ShowProblemsSidebar(shell);
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1 &&
-             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().detail_label ==
-                 "notes.txt:1:1 \u00b7 linter",
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 2 &&
+             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[1].detail_label ==
+                 "1:1",
          "rename diagnostics fixture should expose the original problems entry");
 
   WorkspaceShellTestAccess::PrepareRenamePrompt(shell, source, "renamed.txt");
@@ -546,9 +546,10 @@ void TestWorkspaceShellRenamePromptRetargetsDiagnostics() {
              renamed_diagnostics->front().path == renamed.lexically_normal() &&
              renamed_diagnostics->front().message == "rename warning",
          "rename diagnostics flow should retarget diagnostics to the new path");
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1 &&
-             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().detail_label ==
-                 "renamed.txt:1:1 \u00b7 linter",
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 2 &&
+             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[1].detail_label ==
+                 "1:1" &&
+             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[0].primary_label == "renamed.txt",
          "rename diagnostics flow should refresh the Problems sidebar entry");
 }
 
@@ -650,7 +651,7 @@ void TestWorkspaceShellDeletePromptClearsDiagnostics() {
          "delete diagnostics fixture should publish a diagnostic for the doomed file");
 
   WorkspaceShellTestAccess::ShowProblemsSidebar(shell);
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1,
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 2,
          "delete diagnostics fixture should expose one Problems entry before deletion");
 
   WorkspaceShellTestAccess::PrepareDeletePrompt(shell, source);

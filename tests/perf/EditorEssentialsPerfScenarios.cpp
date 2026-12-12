@@ -4,6 +4,7 @@
 #include "editor/IndentDetect.h"
 #include "editor/ShapingActions.h"
 #include "editor/TextViewport.h"
+#include "util/PerformanceCounters.h"
 #include "WorkspaceShellEventHelpers.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
@@ -16,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace microide::tests::perf {
 namespace {
@@ -812,6 +814,61 @@ void RunSettingsChangeManyTabs(ScenarioContext& context) {
   context.PumpFrames(1);
 }
 
+void RunProblemsView2000Diagnostics(ScenarioContext& context) {
+  const std::filesystem::path project = "tests/perf/fixtures/small_project";
+  if (!RequireFixture(context, project, "problems_view_2000_diagnostics")) {
+    return;
+  }
+  (void)context.Open(project);
+  constexpr int kFiles = 40;
+  constexpr int kPerFile = 50;
+  const auto publish = [&](int file, int generation) {
+    char name[32];
+    std::snprintf(name, sizeof(name), "unit_%02d.cpp", file);
+    std::vector<editor::Diagnostic> diagnostics;
+    diagnostics.reserve(kPerFile);
+    for (int i = 0; i < kPerFile; ++i) {
+      editor::Diagnostic diagnostic;
+      diagnostic.range.start = {static_cast<std::size_t>(i * 3 + generation), static_cast<std::size_t>(i % 17)};
+      diagnostic.range.end = diagnostic.range.start;
+      diagnostic.severity = i % 5 == 0 ? editor::DiagnosticSeverity::Error : editor::DiagnosticSeverity::Warning;
+      diagnostic.message = "value 'item_" + std::to_string(i) +
+                           "' is assigned but never read before the scope that declares it ends, so the store is dead";
+      diagnostics.push_back(std::move(diagnostic));
+    }
+    context.PublishDiagnostics("lint", project / "src" / name, std::move(diagnostics));
+  };
+  for (int file = 0; file < kFiles; ++file) {
+    publish(file, 0);
+  }
+  if (!context.ExecuteCommand("sidebar-show problems")) {
+    throw std::runtime_error("problems_view_2000_diagnostics: the Problems view did not open");
+  }
+  context.PumpFrames(2);
+  const std::size_t rows = workspace::WorkspaceShell::TestAccess::ProblemsSidebarEntries(context.Shell()).size();
+  if (rows != static_cast<std::size_t>(kFiles * (kPerFile + 1))) {
+    throw std::runtime_error("problems_view_2000_diagnostics: expected one group row per file and 2000 diagnostics, got " +
+                             std::to_string(rows));
+  }
+
+  int generation = 0;
+  context.Measure("problems.republish_one_file_and_frame", [&] {
+    publish(generation % kFiles, ++generation % 2);
+    context.PumpFrames(1);
+  });
+
+  const std::uint64_t wraps = util::ReadPerformanceCounter(util::PerfCounterId::SidebarListWraps);
+  context.Measure("problems.scroll_frames", [&] {
+    for (int tick = 0; tick < 8; ++tick) {
+      context.Scroll(tick < 4 ? 3 : -3);
+      context.PumpFrames(1);
+    }
+  });
+  if (util::ReadPerformanceCounter(util::PerfCounterId::SidebarListWraps) != wraps) {
+    throw std::runtime_error("problems_view_2000_diagnostics: scrolling rebuilt the wrapped rows");
+  }
+}
+
 void RunEditorIndentDetectOpen(ScenarioContext& context) {
   const std::filesystem::path file = "tests/perf/fixtures/editor_essentials_1mb/mixed_content.txt";
   if (!RequireFixture(context, file, "editor_indent_detect_open")) {
@@ -1387,6 +1444,12 @@ const ScenarioRegistration g_perf_editor_soft_wrap_large_file_width_change({Scen
     .smoke = false,
     .baseline_gated = false,
     .run = RunEditorSoftWrapLargeFileWidthChange,
+}});
+const ScenarioRegistration g_perf_problems_view_2000_diagnostics({Scenario{
+    .name = "problems_view_2000_diagnostics",
+    .smoke = false,
+    .baseline_gated = false,
+    .run = RunProblemsView2000Diagnostics,
 }});
 const ScenarioRegistration g_perf_editor_indent_detect_open({Scenario{
     .name = "editor_indent_detect_open",

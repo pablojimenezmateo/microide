@@ -49,6 +49,7 @@ void RegisterSmartSelectTests(std::vector<TestCase>& tests);
 void RegisterTerminalPaneLayoutTests(std::vector<TestCase>& tests);
 void RegisterGlyphPrimitivesTests(std::vector<TestCase>& tests);
 void RegisterEmptyStateRowTests(std::vector<TestCase>& tests);
+void RegisterProblemsGroupingTests(std::vector<TestCase>& tests);
 void RegisterToolbarLayoutTests(std::vector<TestCase>& tests);
 void RegisterSidebarRailTests(std::vector<TestCase>& tests);
 void RegisterComponentGalleryTests(std::vector<TestCase>& tests);
@@ -243,6 +244,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterTerminalPaneLayoutTests(tests);
   RegisterGlyphPrimitivesTests(tests);
   RegisterEmptyStateRowTests(tests);
+  RegisterProblemsGroupingTests(tests);
   RegisterToolbarLayoutTests(tests);
   RegisterSidebarRailTests(tests);
   RegisterComponentGalleryTests(tests);

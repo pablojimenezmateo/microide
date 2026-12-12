@@ -33,9 +33,12 @@ struct SidebarListRow {
   std::optional<editor::WelcomeStageState> remote_state;
   bool trailing = false;
   std::optional<SidebarRowMeter> meter;
+  SidebarRowGlyph glyph = SidebarRowGlyph::None;
+  std::size_t max_lines = 0;
 };
 
 SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item);
+SidebarListRow ProblemsSidebarListRow(const ProblemsSidebarEntry& entry);
 std::optional<SDL_Color> SidebarRowStatusColor(const render::Theme& theme, SidebarRowStatus status);
 void DrawSidebarRowStatusMark(SDL_Renderer* renderer, const SDL_FRect& row, float slot_x, SDL_Color color, bool hollow);
 

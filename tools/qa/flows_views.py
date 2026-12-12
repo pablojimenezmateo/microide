@@ -33,7 +33,8 @@ def _problem_count(app: q.App) -> str:
 
 
 def flow_problems_tests_views(app: q.App) -> None:
-    """Problems: three problems in two files list in the view; Down/Up move the
+    """Problems: three problems in two files list in the view, each file's row above
+    its own, worst first; Down/Up move the
     selection, Enter opens the selected one at its line, a click opens another
     (in the other file), and clearing them empties the view and the status bar.
     Tests: discovery lists the active file's test, Enter opens it at its line, `r`
@@ -46,13 +47,18 @@ def flow_problems_tests_views(app: q.App) -> None:
     app.key("ctrl+shift+m")
     step(app, "ctrl+shift+m", 0.4)
     app.expect(app.ui()["sidebar"]["view"] == "problems", f"Ctrl+Shift+M shows the Problems view ({app.ui()['sidebar']})")
-    app.wait_until(lambda: len(_rows(app, "problems")) == 3, 5.0, "the three problems to list")
+    app.wait_until(lambda: len(_rows(app, "problems")) == 5, 5.0, "the three problems to list under their two files")
     rows = _rows(app, "problems")
-    app.expect(len(rows) == 3, f"the view lists all three problems ({[r['name'] for r in rows]})")
-    app.expect(any("notes.qaapi:2:1" in r.get("label", "") for r in rows),
-               f"each row names its file and position ({[r.get('label') for r in rows]})")
-    if len(rows) != 3:
+    names = [r["name"] for r in rows]
+    app.expect(names == ["row:problems/notes.qaapi", "row:problems/qa error on two", "row:problems/qa warning on three",
+                         "row:problems/other.qaapi", "row:problems/qa info in other"],
+               f"each file heads its problems, worst first ({names})")
+    labels = [r.get("label", "") for r in rows]
+    app.expect(labels[:2] == ["notes.qaapi  2", "qa error on two  2:1"] if len(labels) >= 2 else False,
+               f"a file row counts its problems and a problem row gives its line:col ({labels})")
+    if len(rows) != 5:
         return
+    rows = rows[1:]
 
     # By keyboard: the first row is selected, Down moves, Up moves back.
     app.click(*app.center(rows[0]))

@@ -2527,10 +2527,22 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
     if (mode == SidebarMode::Problems) {
       inputs.row_count = problems.entries.size();
       inputs.selected_index = problems.selected_index;
+      inputs.row_at = [&problems](std::size_t i) { return ProblemsSidebarListRow(problems.entries[i]); };
+      const float row_width = ComputeProblemsSidebarListLayout(layout.sidebar, 0).row_width;
+      const std::uint64_t wrap_inputs = PaintFingerprint()
+                                            .Add(problems.revision)
+                                            .Add(row_width)
+                                            .Add(text_renderer_.MetricsGeneration())
+                                            .value();
+      auto& mutable_problems = project_state.sidebar.problems;
+      if (wrap_inputs != mutable_problems.wrap_inputs || mutable_problems.wrap == nullptr) {
+        mutable_problems.wrap_inputs = wrap_inputs;
+        mutable_problems.wrap =
+            problems.entries.empty()
+                ? nullptr
+                : WrapSidebarListRows(wrap_inputs, inputs.row_count, inputs.row_at, row_width, text_renderer_);
+      }
       inputs.list = ComputeProblemsSidebarListLayout(layout.sidebar, inputs.row_count);
-      inputs.row_at = [&problems](std::size_t i) {
-        return SidebarListRow{problems.entries[i].primary_label, problems.entries[i].detail_label};
-      };
       if (problems.entries.empty()) {
         inputs.empty_sentence = "No problems in this project.";
       }

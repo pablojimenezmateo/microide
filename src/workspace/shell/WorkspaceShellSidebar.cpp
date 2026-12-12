@@ -148,10 +148,16 @@ ScrollableListLayout WorkspaceShell::ComputeTreeSidebarListLayout(const SDL_FRec
 
 ScrollableListLayout WorkspaceShell::ComputeProblemsSidebarListLayout(
     const SDL_FRect& sidebar_rect,
-    std::size_t line_count) const {
-  return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect),
-                                     line_count, context_.current_project_state.sidebar.scroll_row,
-                                     kSidebarRowInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
+    std::size_t item_count) const {
+  const auto& wrap = context_.current_project_state.sidebar.problems.wrap;
+  const bool wrapped = wrap != nullptr && wrap->item_first_line.size() == item_count + 1;
+  ScrollableListLayout list = ComputeScrollableListLayout(
+      sidebar_rect, SidebarListTop(sidebar_rect), wrapped ? wrap->lines.size() : item_count,
+      context_.current_project_state.sidebar.scroll_row, kSidebarRowInset, ui::kRowHeight, ui::kRowHeight - 2.0f);
+  if (wrapped) {
+    list.wrap = wrap;
+  }
+  return list;
 }
 
 ScrollableListLayout WorkspaceShell::ComputeTestsSidebarListLayout(const SDL_FRect& sidebar_rect,

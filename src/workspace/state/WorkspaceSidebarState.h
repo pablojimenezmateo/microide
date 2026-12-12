@@ -120,9 +120,12 @@ struct GitSidebarLine {
 };
 
 struct ProblemsSidebarEntry {
+  enum class Kind : std::uint8_t { File, Diagnostic };
+  Kind kind = Kind::Diagnostic;
   editor::PublishedDiagnostic diagnostic;
   std::string primary_label;
   std::string detail_label;
+  std::size_t count = 0;
 
   bool operator==(const ProblemsSidebarEntry&) const = default;
 };
@@ -183,6 +186,9 @@ struct GitSidebarState {
 struct ProblemsSidebarState {
   std::vector<ProblemsSidebarEntry> entries;
   std::size_t selected_index = 0;
+  std::uint64_t revision = 0;
+  std::uint64_t wrap_inputs = 0;
+  std::shared_ptr<const ScrollableListWrap> wrap;
 };
 
 struct TestsSidebarEntry {

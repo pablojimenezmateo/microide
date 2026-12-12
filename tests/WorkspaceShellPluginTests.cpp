@@ -5794,7 +5794,7 @@ void TestWorkspaceShellRepoEslintPluginPublishesDiagnosticsOnOpen() {
          "eslint plugin should not leave report files in the project root");
 
   WorkspaceShellTestAccess::ShowProblemsSidebar(shell);
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1,
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 2,
          "open-time lint should populate the Problems sidebar");
 
   auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
@@ -6011,14 +6011,15 @@ void TestWorkspaceShellProblemsSidebarOpensSelectedDiagnostic() {
   WorkspaceShellTestAccess::ShowProblemsSidebar(shell);
   Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Problems,
          "showing problems should activate the problems sidebar mode");
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1,
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 2,
          "problems sidebar should expose one entry for the published diagnostic");
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().primary_label ==
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[1].primary_label ==
              "Unexpected beta token",
          "problems sidebar should normalize the diagnostic message into the primary label");
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().detail_label ==
-             "src/main.txt:2:2 \u00b7 diagnostics",
-         "problems sidebar should expose the project-relative location and owner");
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[1].detail_label == "2:2" &&
+             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[0].primary_label == "main.txt" &&
+             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[0].detail_label == "src \u00b7 1",
+         "problems sidebar should group the diagnostic under its file and give its position");
 
   Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE),
          "pressing Enter in the problems sidebar should open the selected diagnostic");
@@ -6058,7 +6059,7 @@ void TestWorkspaceShellProblemsSidebarRightClickOpensRowMenu() {
   Expect(WorkspaceShellTestAccess::RefreshProblemsSidebar(shell),
          "the problems sidebar should snapshot the diagnostic");
   WorkspaceShellTestAccess::ShowProblemsSidebar(shell);
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1,
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 2,
          "the problems sidebar should hold one row");
 
   const SDL_FRect row = WorkspaceShellTestAccess::ProblemsSidebarRowRect(shell, 0);
@@ -6118,8 +6119,8 @@ void TestWorkspaceShellProblemsSidebarPersistsAcrossProjectSwitches() {
   Expect(WorkspaceShellTestAccess::RefreshProblemsSidebar(shell),
          "second project problems sidebar should refresh from diagnostics");
   WorkspaceShellTestAccess::ShowProblemsSidebar(shell);
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1 &&
-             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().primary_label ==
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 2 &&
+             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[1].primary_label ==
                  "Beta issue",
          "second project should show only its own problems");
 
@@ -6129,12 +6130,12 @@ void TestWorkspaceShellProblemsSidebarPersistsAcrossProjectSwitches() {
          "switching back should restore the first project's problems sidebar mode");
   Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "problems",
          "switching back should restore the first project's problems sidebar view id");
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 1 &&
-             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().primary_label ==
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).size() == 2 &&
+             WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[1].primary_label ==
                  "Alpha issue",
          "switching back should restore the first project's problems entries");
-  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell).front().detail_label ==
-             "README.md:1:1 \u00b7 lint-a",
+  Expect(WorkspaceShellTestAccess::ProblemsSidebarEntries(shell)[1].detail_label ==
+             "1:1",
          "restored problems should preserve their location metadata");
 }
 
