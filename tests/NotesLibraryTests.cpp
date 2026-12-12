@@ -1,0 +1,333 @@
+#include "TestRunner.h"
+#include "TestSupport.h"
+
+#include "project/NotesLibrary.h"
+#include "util/CrashPoint.h"
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+namespace microide::tests {
+namespace {
+
+namespace notes = microide::project::notes;
+using notes::AttachmentOrigin;
+using notes::NameRefusal;
+using notes::NoteEntry;
+using notes::Scope;
+using notes::ScopeKind;
+
+const std::filesystem::path kRoot = "/home/u/.local/share/microide/notes";
+
+Scope ProjectScope(std::string key) { return Scope{.kind = ScopeKind::Project, .project_key = std::move(key)}; }
+
+std::vector<std::string> FilesIn(const std::filesystem::path& folder) {
+  std::vector<std::string> names;
+  std::error_code error;
+  for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+    names.push_back(entry.path().filename().string());
+  }
+  std::ranges::sort(names);
+  return names;
+}
+
+void SetModified(const std::filesystem::path& path, std::filesystem::file_time_type base,
+                 std::chrono::seconds offset) {
+  std::filesystem::last_write_time(path, base + offset);
+}
+
+std::span<const std::byte> BytesOf(std::string_view text) {
+  return std::as_bytes(std::span<const char>(text.data(), text.size()));
+}
+
+void TestScopeFoldersAndNotePaths() {
+  Expect(notes::ScopeFolder(kRoot, Scope{}) == kRoot / "general", "General lives in general/");
+  Expect(notes::ScopeFolder(kRoot, ProjectScope("app-0123")) == kRoot / "projects" / "app-0123",
+         "a project's notes live in projects/<key>/");
+  Expect(notes::ScopeFolder(kRoot, ProjectScope("")).empty(), "a project scope without a key has no folder");
+  Expect(notes::ScopeFolder({}, Scope{}).empty(), "no notes root means no scope folder");
+  Expect(notes::NotePath(kRoot / "general", "plan") == kRoot / "general" / "plan.md", "a note is <name>.md");
+  Expect(notes::AttachmentsFolder(kRoot / "general") == kRoot / "general" / "attachments",
+         "attachments sit in the scope folder");
+}
+
+void TestScopeOfRecognisesNotesAndAttachmentsOnly() {
+  Expect(notes::ScopeOf(kRoot / "general" / "plan.md", kRoot) == Scope{}, "a General note is in General");
+  Expect(notes::ScopeOf(kRoot / "projects" / "app-1" / "plan.md", kRoot) == ProjectScope("app-1"),
+         "a project note is in its project's scope");
+  Expect(notes::ScopeOf(kRoot / "projects" / "app-1" / "attachments" / "a.png", kRoot) == ProjectScope("app-1"),
+         "an attachment is in its note's scope");
+  Expect(!notes::ScopeOf("/home/u/src/app/README.md", kRoot).has_value(), "a project file is not a note");
+  Expect(!notes::ScopeOf("/home/u/.local/share/microide/notes-old/general/plan.md", kRoot).has_value(),
+         "a folder that only shares a prefix with the notes root is not notes");
+  Expect(!notes::ScopeOf(kRoot / "projects", kRoot).has_value(), "projects/ without a key is no scope");
+  Expect(!notes::ScopeOf(kRoot / "other" / "x.md", kRoot).has_value(), "an unknown folder is no scope");
+  Expect(!notes::ScopeOf(kRoot, kRoot).has_value(), "the notes root itself is no scope");
+  Expect(!notes::ScopeOf(kRoot / "general" / ".." / ".." / "x.md", kRoot).has_value(),
+         "a path that climbs out of the root is not notes");
+  Expect(!notes::ScopeOf("general/plan.md", kRoot).has_value(), "a relative path is never a note");
+  Expect(notes::ScopeOf(kRoot / "general" / "plan.md", "/home/u/.local/share/microide/notes/") == Scope{},
+         "a trailing separator on the root changes nothing");
+  Expect(!notes::ScopeOf(kRoot / "general" / "plan.md", {}).has_value(), "no root recognises nothing");
+}
+
+void TestValidateNoteNameRefusals() {
+  const std::array<NoteEntry, 2> listing = {NoteEntry{.name = "plan", .modified = {}},
+                                            NoteEntry{.name = "Review", .modified = {}}};
+  Expect(notes::ValidateNoteName("ideas", listing) == NameRefusal::None, "a fresh name is accepted");
+  Expect(notes::ValidateNoteName("", listing) == NameRefusal::Empty, "an empty name is refused");
+  Expect(notes::ValidateNoteName(".hidden", listing) == NameRefusal::LeadingDot, "a leading dot is refused");
+  Expect(notes::ValidateNoteName("a/b", listing) == NameRefusal::Slash, "a slash is refused");
+  Expect(notes::ValidateNoteName("../outside", listing) != NameRefusal::None, "a path that climbs is refused");
+  Expect(notes::ValidateNoteName("tab\there", listing) == NameRefusal::ControlCharacter,
+         "a control character is refused");
+  Expect(notes::ValidateNoteName(std::string_view("nul\0x", 5), listing) == NameRefusal::ControlCharacter,
+         "a NUL byte is refused");
+  Expect(notes::ValidateNoteName("del\x7f", listing) == NameRefusal::ControlCharacter, "DEL is refused");
+  Expect(notes::ValidateNoteName("plan", listing) == NameRefusal::Duplicate, "an existing name is refused");
+  Expect(notes::ValidateNoteName("review", listing) == NameRefusal::None, "the duplicate check is exact-case");
+  Expect(notes::ValidateNoteName("plan v2 (draft)", listing) == NameRefusal::None,
+         "spaces and parentheses are fine in a name");
+}
+
+void TestListScopeListsMarkdownNotesNewestFirst() {
+  TemporaryDirectory temp;
+  const std::filesystem::path scope = temp.path() / "general";
+  WriteFile(scope / "old.md", "a");
+  WriteFile(scope / "new.md", "b");
+  WriteFile(scope / "b-tie.md", "c");
+  WriteFile(scope / "a-tie.md", "d");
+  WriteFile(scope / "readme.txt", "not a note");
+  WriteFile(scope / ".hidden.md", "hidden");
+  WriteFile(scope / "attachments" / "inner.md", "attachment");
+  WriteFile(scope / "nested" / "deep.md", "nested");
+  std::filesystem::create_directories(scope / "folder.md");
+  const auto base = std::filesystem::file_time_type::clock::now() - std::chrono::hours(1);
+  SetModified(scope / "old.md", base, std::chrono::seconds(0));
+  SetModified(scope / "a-tie.md", base, std::chrono::seconds(10));
+  SetModified(scope / "b-tie.md", base, std::chrono::seconds(10));
+  SetModified(scope / "new.md", base, std::chrono::seconds(20));
+
+  std::error_code error;
+  const std::vector<NoteEntry> listing = notes::ListScope(scope, &error);
+  std::vector<std::string> names;
+  for (const NoteEntry& entry : listing) {
+    names.push_back(entry.name);
+  }
+  Expect(!error, "listing a readable scope reports no error");
+  Expect(names == std::vector<std::string>{"new", "a-tie", "b-tie", "old"},
+         [&] { return "notes listed newest first then by name, without other files; got " +
+                      std::to_string(names.size()) + " entries"; });
+}
+
+void TestListScopeOfAMissingFolderIsEmpty() {
+  TemporaryDirectory temp;
+  std::error_code error;
+  Expect(notes::ListScope(temp.path() / "projects" / "never", &error).empty(), "a missing scope lists nothing");
+  Expect(!error, "a missing scope is not an error");
+  Expect(!std::filesystem::exists(temp.path() / "projects"), "listing creates no folder");
+}
+
+void TestAttachmentCandidates() {
+  Expect(notes::AttachmentCandidate("diagram.png", 1) == "diagram.png", "the first candidate is the original name");
+  Expect(notes::AttachmentCandidate("diagram.png", 2) == "diagram-2.png", "a clash adds -n before the extension");
+  Expect(notes::AttachmentCandidate("a.tar.gz", 3) == "a.tar-3.gz", "only the last extension is kept apart");
+  Expect(notes::AttachmentCandidate("Makefile", 2) == "Makefile-2", "a name without extension gets -n at the end");
+  Expect(notes::AttachmentCandidate(".bashrc", 2) == ".bashrc-2", "a dot file's dot is not an extension");
+  Expect(notes::AttachmentCandidate("error log (1).txt", 2) == "error log (1)-2.txt",
+         "spaces and parentheses are kept");
+  Expect(notes::AttachmentCandidate("/tmp/x/shot.png", 1) == "shot.png", "a path keeps only its file name");
+  Expect(notes::AttachmentCandidate("a\nb.png", 1) == "a-b.png", "control characters become dashes");
+  Expect(notes::AttachmentCandidate("..", 1) == "attachment", "a dot-dot name falls back");
+  Expect(notes::AttachmentCandidate("", 2) == "attachment-2", "an empty name falls back");
+}
+
+void TestPastedImageName() {
+  std::tm moment{};
+  moment.tm_year = 2026 - 1900;
+  moment.tm_mon = 11;
+  moment.tm_mday = 12;
+  moment.tm_hour = 14;
+  moment.tm_min = 3;
+  moment.tm_sec = 27;
+  Expect(notes::PastedImageName(moment) == "pasted-20261212-140327.png", "a pasted image is named by its moment");
+}
+
+void TestFormatAttachmentLink() {
+  Expect(notes::FormatAttachmentLink("diagram.png", AttachmentOrigin::Dropped) == "![diagram](attachments/diagram.png)",
+         "a dropped image links with its stem as text");
+  Expect(notes::FormatAttachmentLink("pasted-20261212-140327.png", AttachmentOrigin::Pasted) ==
+             "![](attachments/pasted-20261212-140327.png)",
+         "a pasted image links with empty text");
+  Expect(notes::FormatAttachmentLink("SHOT.JPEG", AttachmentOrigin::Dropped) == "![SHOT](attachments/SHOT.JPEG)",
+         "image extensions are case-insensitive");
+  Expect(notes::FormatAttachmentLink("spec.pdf", AttachmentOrigin::Dropped) == "[spec.pdf](attachments/spec.pdf)",
+         "any other file links with its name as text");
+  Expect(notes::FormatAttachmentLink("spec.pdf", AttachmentOrigin::Pasted) == "[spec.pdf](attachments/spec.pdf)",
+         "a non-image link does not depend on its origin");
+  Expect(notes::FormatAttachmentLink("error log (1).txt", AttachmentOrigin::Dropped) ==
+             "[error log (1).txt](<attachments/error log (1).txt>)",
+         "a name with spaces and parentheses gets an angle destination");
+  Expect(notes::FormatAttachmentLink("a[1].png", AttachmentOrigin::Dropped) == "![a\\[1\\]](attachments/a[1].png)",
+         "brackets in the link text are escaped");
+  Expect(notes::FormatAttachmentLink("a<b>.txt", AttachmentOrigin::Dropped) == "[a<b>.txt](<attachments/a\\<b\\>.txt>)",
+         "angle brackets in an angle destination are escaped");
+  Expect(notes::FormatAttachmentLink("100%.txt", AttachmentOrigin::Dropped) == "[100%.txt](attachments/100%25.txt)",
+         "a percent sign is percent-encoded in the destination");
+}
+
+void TestCollectAttachmentLinksBothForms() {
+  const std::string text =
+      "# Plan\n"
+      "![diagram](attachments/diagram.png) and [spec.pdf](attachments/spec.pdf \"title\")\n"
+      "[log](<attachments/error log (1).txt>)\n"
+      "![](attachments/diagram.png)\n"
+      "[ref]: attachments/ref.png\n"
+      "[ref2]:  <attachments/ref two.png>\n"
+      "[x](./attachments/dot.png) [y](attachments/a%20b.png) [z](attachments/bal(1).png)\n"
+      "[w](attachments/esc\\(.png) [a](<attachments/a\\>b.png>)\n";
+  const std::vector<std::string> names = notes::CollectAttachmentLinks(text);
+  const std::vector<std::string> expected = {"a b.png",      "a>b.png",          "bal(1).png", "diagram.png",
+                                             "dot.png",      "error log (1).txt", "esc(.png",   "ref two.png",
+                                             "ref.png",      "spec.pdf"};
+  Expect(names == expected, [&] {
+    std::string got;
+    for (const std::string& name : names) {
+      got += "[" + name + "]";
+    }
+    return "both destination forms collected, sorted and unique; got " + got;
+  });
+}
+
+void TestCollectAttachmentLinksIgnoresOtherLinksAndTraversal() {
+  const std::string text =
+      "[web](https://example.com/attachments/x.png) [rel](docs/attachments/y.png)\n"
+      "[up](attachments/../plan.md) [sub](attachments/sub/z.png) [bare](attachments/)\n"
+      "plain attachments/mentioned.png text [open](<attachments/unterminated.png\n"
+      "[dot](attachments/.) [enc](attachments/%2e%2e) [slash](attachments/a%2fb.png)\n";
+  const std::vector<std::string> names = notes::CollectAttachmentLinks(text);
+  Expect(names.empty(), [&] { return "only flat attachments/ destinations count; got " + std::to_string(names.size()); });
+}
+
+void TestFormattedLinksRoundTripThroughTheScanner() {
+  const std::array<std::string_view, 7> stored = {"diagram.png", "error log (1).txt", "a[1].png", "a<b>.txt",
+                                                  "100%.txt",    "back\\slash.txt",   "x).md"};
+  for (const std::string_view name : stored) {
+    for (const AttachmentOrigin origin : {AttachmentOrigin::Dropped, AttachmentOrigin::Pasted}) {
+      const std::vector<std::string> names =
+          notes::CollectAttachmentLinks("before " + notes::FormatAttachmentLink(name, origin) + " after");
+      Expect(names.size() == 1 && names.front() == name,
+             [&] { return "the scanner reads back the stored name of " + std::string(name); });
+    }
+  }
+}
+
+void TestCreateNoteExclusiveMakesTheFolderAndRefusesAnExistingNote() {
+  TemporaryDirectory temp;
+  const std::filesystem::path note = temp.path() / "projects" / "app-1" / "notes.md";
+  std::error_code error;
+  Expect(notes::CreateNoteExclusive(note, &error), "the first create succeeds and makes the scope folder");
+  Expect(std::filesystem::is_regular_file(note) && std::filesystem::file_size(note) == 0, "a new note is empty");
+  WriteFile(note, "keep me");
+  Expect(!notes::CreateNoteExclusive(note, &error), "creating an existing note fails");
+  Expect(error == std::errc::file_exists, "the failure says the note exists");
+  Expect(ReadFile(note) == "keep me", "an existing note is never replaced");
+}
+
+void TestStoreAttachmentCopiesUnderItsNameAndAvoidsClashes() {
+  TemporaryDirectory temp;
+  const std::filesystem::path source = temp.path() / "in" / "diagram.png";
+  WriteFile(source, "first");
+  const std::filesystem::path attachments = temp.path() / "general" / "attachments";
+  std::error_code error;
+  const std::optional<std::string> first = notes::StoreAttachment(attachments, source, "diagram.png", &error);
+  Expect(first == "diagram.png", "the first attachment keeps its name");
+  WriteFile(source, "second");
+  const std::optional<std::string> second = notes::StoreAttachment(attachments, source, "diagram.png", &error);
+  Expect(second == "diagram-2.png", "a clash takes the smallest free -n");
+  Expect(ReadFile(attachments / "diagram.png") == "first", "the existing attachment is unchanged");
+  Expect(ReadFile(attachments / "diagram-2.png") == "second", "the new attachment holds the new bytes");
+  Expect(ReadFile(source) == "second", "the original file is untouched");
+  Expect(FilesIn(attachments) == std::vector<std::string>{"diagram-2.png", "diagram.png"},
+         "no staging file remains");
+}
+
+void TestStoreAttachmentFromBytes() {
+  TemporaryDirectory temp;
+  const std::filesystem::path attachments = temp.path() / "general" / "attachments";
+  WriteFile(attachments / "pasted-20261212-140327.png", "taken");
+  const std::optional<std::string> stored =
+      notes::StoreAttachment(attachments, BytesOf("png bytes"), "pasted-20261212-140327.png");
+  Expect(stored == "pasted-20261212-140327-2.png", "pasted bytes avoid a clash too");
+  Expect(ReadFile(attachments / *stored) == "png bytes", "the bytes are stored");
+}
+
+void TestStoreAttachmentRefusesAFolderAndLeavesNothing() {
+  TemporaryDirectory temp;
+  std::filesystem::create_directories(temp.path() / "folder");
+  const std::filesystem::path attachments = temp.path() / "general" / "attachments";
+  std::error_code error;
+  Expect(!notes::StoreAttachment(attachments, temp.path() / "folder", "folder", &error).has_value(),
+         "a folder is not attached");
+  Expect(error == std::errc::is_a_directory, "the reason says it is a folder");
+  Expect(FilesIn(attachments).empty(), "nothing is left behind");
+  Expect(!notes::StoreAttachment(attachments, temp.path() / "missing.png", "missing.png", &error).has_value(),
+         "a missing source is not attached");
+  Expect(FilesIn(attachments).empty(), "nothing is left behind after a missing source");
+}
+
+int FailStagedAttachment(const char* site, std::string_view) {
+  return std::string_view(site) == "notes.attachment-staged" ? ENOSPC : 0;
+}
+
+void TestStoreAttachmentFailureLeavesNoPartialFile() {
+  TemporaryDirectory temp;
+  const std::filesystem::path source = temp.path() / "big.bin";
+  WriteFile(source, std::string(256 * 1024, 'x'));
+  const std::filesystem::path attachments = temp.path() / "general" / "attachments";
+  std::error_code error;
+  util::SetCrashPointHook(&FailStagedAttachment);
+  const std::optional<std::string> stored = notes::StoreAttachment(attachments, source, "big.bin", &error);
+  util::SetCrashPointHook(nullptr);
+  Expect(!stored.has_value(), "a failed store returns no name");
+  Expect(error == std::errc::no_space_on_device, "the reason is reported");
+  Expect(FilesIn(attachments).empty(), "no partial or staging file remains");
+}
+
+}
+
+void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesLibrary/ScopeFoldersAndNotePaths", TestScopeFoldersAndNotePaths);
+  AddTest(tests, "NotesLibrary/ScopeOfRecognisesNotesAndAttachmentsOnly", TestScopeOfRecognisesNotesAndAttachmentsOnly);
+  AddTest(tests, "NotesLibrary/ValidateNoteNameRefusals", TestValidateNoteNameRefusals);
+  AddTest(tests, "NotesLibrary/ListScopeListsMarkdownNotesNewestFirst", TestListScopeListsMarkdownNotesNewestFirst);
+  AddTest(tests, "NotesLibrary/ListScopeOfAMissingFolderIsEmpty", TestListScopeOfAMissingFolderIsEmpty);
+  AddTest(tests, "NotesLibrary/AttachmentCandidates", TestAttachmentCandidates);
+  AddTest(tests, "NotesLibrary/PastedImageName", TestPastedImageName);
+  AddTest(tests, "NotesLibrary/FormatAttachmentLink", TestFormatAttachmentLink);
+  AddTest(tests, "NotesLibrary/CollectAttachmentLinksBothForms", TestCollectAttachmentLinksBothForms);
+  AddTest(tests, "NotesLibrary/CollectAttachmentLinksIgnoresOtherLinksAndTraversal",
+          TestCollectAttachmentLinksIgnoresOtherLinksAndTraversal);
+  AddTest(tests, "NotesLibrary/FormattedLinksRoundTripThroughTheScanner",
+          TestFormattedLinksRoundTripThroughTheScanner);
+  AddTest(tests, "NotesLibrary/CreateNoteExclusiveMakesTheFolderAndRefusesAnExistingNote",
+          TestCreateNoteExclusiveMakesTheFolderAndRefusesAnExistingNote);
+  AddTest(tests, "NotesLibrary/StoreAttachmentCopiesUnderItsNameAndAvoidsClashes",
+          TestStoreAttachmentCopiesUnderItsNameAndAvoidsClashes);
+  AddTest(tests, "NotesLibrary/StoreAttachmentFromBytes", TestStoreAttachmentFromBytes);
+  AddTest(tests, "NotesLibrary/StoreAttachmentRefusesAFolderAndLeavesNothing",
+          TestStoreAttachmentRefusesAFolderAndLeavesNothing);
+  AddTest(tests, "NotesLibrary/StoreAttachmentFailureLeavesNoPartialFile",
+          TestStoreAttachmentFailureLeavesNoPartialFile);
+}
+
+}

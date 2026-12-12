@@ -15,6 +15,8 @@ bool WriteFilePartsDurable(const std::filesystem::path& path, std::span<const st
 bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const std::byte> bytes,
                            std::error_code* error = nullptr);
 
+[[nodiscard]] bool CopyDescriptorContents(int from_fd, int to_fd, std::error_code* error = nullptr);
+
 bool RenameReplacing(const std::filesystem::path& from, const std::filesystem::path& to,
                      std::error_code* error = nullptr);
 

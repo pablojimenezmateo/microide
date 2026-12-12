@@ -414,6 +414,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/PendingPaths.cpp
   src/project/ProjectId.cpp
   src/project/LocalTreeOps.cpp
+  src/project/NotesLibrary.cpp
   src/project/FileReadService.cpp
   src/project/FileWriteService.cpp
   src/project/FileWriteGate.cpp
@@ -1666,6 +1667,7 @@ add_executable(microide_kernel_tests
   tests/EditBatchOrderTests.cpp
   tests/EditorConfigTests.cpp
   tests/FileFinderTests.cpp
+  tests/NotesLibraryTests.cpp
   tests/FileIndexTests.cpp
   tests/FileIndexWatcherContractTests.cpp
   tests/FileIndexWatcherTests.cpp

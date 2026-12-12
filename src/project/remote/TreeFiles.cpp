@@ -472,47 +472,13 @@ FileOpResult CopyFileIntoTree(const std::filesystem::path& root, std::string_vie
           *error = Errno("cannot open the fetched copy of " + std::string(path));
           return std::nullopt;
         }
-        for (;;) {
-          const ssize_t count = ::copy_file_range(in.Get(), nullptr, fd, nullptr, 1u << 30, 0);
-          if (count == 0) {
-            return hash;
-          }
-          if (count < 0) {
-            if (errno == EINTR) {
-              continue;
-            }
-            if (errno == EXDEV || errno == ENOSYS || errno == EINVAL || errno == EOPNOTSUPP) {
-              break;
-            }
-            *error = Errno("cannot copy " + std::string(path));
-            return std::nullopt;
-          }
+        std::error_code copy_error;
+        if (!util::CopyDescriptorContents(in.Get(), fd, &copy_error)) {
+          errno = copy_error.value();
+          *error = Errno("cannot copy " + std::string(path));
+          return std::nullopt;
         }
-        char buffer[64 * 1024];
-        for (;;) {
-          const ssize_t count = ::read(in.Get(), buffer, sizeof(buffer));
-          if (count < 0 && errno == EINTR) {
-            continue;
-          }
-          if (count < 0) {
-            *error = Errno("cannot read the fetched copy of " + std::string(path));
-            return std::nullopt;
-          }
-          if (count == 0) {
-            return hash;
-          }
-          for (ssize_t done = 0; done < count;) {
-            const ssize_t wrote = ::write(fd, buffer + done, static_cast<std::size_t>(count - done));
-            if (wrote < 0 && errno == EINTR) {
-              continue;
-            }
-            if (wrote <= 0) {
-              *error = Errno("cannot write " + std::string(path));
-              return std::nullopt;
-            }
-            done += wrote;
-          }
-        }
+        return hash;
       },
       expect, mode, mtime_ns, durability, staging);
 }

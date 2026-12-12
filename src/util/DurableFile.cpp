@@ -3,6 +3,7 @@
 #include "util/CrashPoint.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cerrno>
@@ -99,6 +100,47 @@ bool WriteFilePartsDurable(const std::filesystem::path& path, std::span<const st
   }
   CrashPoint("durable.written", path.native());
   return true;
+}
+
+bool CopyDescriptorContents(int from_fd, int to_fd, std::error_code* error) {
+  const auto fail = [error] {
+    if (error != nullptr) {
+      *error = LastError();
+    }
+    return false;
+  };
+  for (;;) {
+    const ssize_t count = ::copy_file_range(from_fd, nullptr, to_fd, nullptr, 1u << 30, 0);
+    if (count == 0) {
+      return true;
+    }
+    if (count > 0) {
+      continue;
+    }
+    if (errno == EINTR) {
+      continue;
+    }
+    if (errno == EXDEV || errno == ENOSYS || errno == EINVAL || errno == EOPNOTSUPP) {
+      break;
+    }
+    return fail();
+  }
+  std::array<std::byte, 64 * 1024> buffer;
+  for (;;) {
+    const ssize_t count = ::read(from_fd, buffer.data(), buffer.size());
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count < 0) {
+      return fail();
+    }
+    if (count == 0) {
+      return true;
+    }
+    if (!WriteAll(to_fd, std::span<const std::byte>(buffer.data(), static_cast<std::size_t>(count)))) {
+      return fail();
+    }
+  }
 }
 
 bool RenameReplacing(const std::filesystem::path& from, const std::filesystem::path& to,

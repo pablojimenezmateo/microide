@@ -143,9 +143,11 @@ sidebar.
 ### D7. Attachments are stored off-thread and linked on completion
 
 `NotesService::Attach(scope, source, note document identity)` runs one
-executor job: pick the free name by exclusive create (`O_EXCL | O_CLOEXEC`),
-write to a staging file beside the target, `fsync`, rename over the reserved
-name. The completion, on the shell thread, finds the note's tab by document
+executor job, `notes::StoreAttachment`: write the whole file to a staging file
+beside the target and `fsync` it, then take the free name by a no-replace
+rename (`util::RenameNoReplace`) over `AttachmentCandidate` n = 1, 2, …. The
+name is claimed only by a complete file, so a crash can leave a swept staging
+file but never an empty or partial attachment. The completion, on the shell thread, finds the note's tab by document
 identity and inserts the link at its caret as one edit transaction; if the
 note is no longer open it removes the stored file. A failure removes the
 staging file and the reserved name and posts one notification.

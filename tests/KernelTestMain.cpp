@@ -19,6 +19,7 @@ void RegisterIgnoreMatcherTests(std::vector<TestCase>& tests);
 void RegisterProjectTraversalFilterTests(std::vector<TestCase>& tests);
 void RegisterCompileCommandsLocatorTests(std::vector<TestCase>& tests);
 void RegisterFileFinderTests(std::vector<TestCase>& tests);
+void RegisterNotesLibraryTests(std::vector<TestCase>& tests);
 void RegisterFileIndexTests(std::vector<TestCase>& tests);
 void RegisterFileTreeOpsTests(std::vector<TestCase>& tests);
 void RegisterGitBlameServiceTests(std::vector<TestCase>& tests);
@@ -136,6 +137,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterProjectTraversalFilterTests(tests);
   RegisterCompileCommandsLocatorTests(tests);
   RegisterFileFinderTests(tests);
+  RegisterNotesLibraryTests(tests);
   RegisterFileIndexTests(tests);
   RegisterAsyncBufferWorkTests(tests);
   RegisterFileReadServiceTests(tests);

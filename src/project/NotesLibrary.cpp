@@ -1,0 +1,507 @@
+#include "project/NotesLibrary.h"
+
+#include "platform/AppDirectories.h"
+#include "util/CrashPoint.h"
+#include "util/DurableFile.h"
+#include "util/PosixFd.h"
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <cstdio>
+#include <functional>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace microide::project::notes {
+
+namespace {
+
+constexpr int kMaxAttachmentCandidates = 10000;
+constexpr std::string_view kFallbackAttachmentName = "attachment";
+constexpr std::array<std::string_view, 7> kImageExtensions = {".png", ".jpg", ".jpeg", ".gif",
+                                                              ".webp", ".svg", ".bmp"};
+
+bool IsControlByte(unsigned char c) { return c < 0x20 || c == 0x7f; }
+
+bool IsAsciiPunctuation(char c) {
+  return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') || (c >= '{' && c <= '~');
+}
+
+std::error_code ErrnoCode(int value) { return {value != 0 ? value : EIO, std::generic_category()}; }
+
+bool Fail(std::error_code* error, std::error_code why) {
+  if (error != nullptr) {
+    *error = why;
+  }
+  return false;
+}
+
+std::string_view ExtensionOf(std::string_view name) {
+  const std::size_t dot = name.rfind('.');
+  return dot == std::string_view::npos || dot == 0 ? std::string_view{} : name.substr(dot);
+}
+
+std::string_view StemOf(std::string_view name) { return name.substr(0, name.size() - ExtensionOf(name).size()); }
+
+std::string SanitizedAttachmentName(std::string_view original_name) {
+  const std::size_t slash = original_name.rfind('/');
+  if (slash != std::string_view::npos) {
+    original_name.remove_prefix(slash + 1);
+  }
+  std::string name;
+  name.reserve(original_name.size());
+  for (const char c : original_name) {
+    name.push_back(IsControlByte(static_cast<unsigned char>(c)) ? '-' : c);
+  }
+  if (name.empty() || name == "." || name == "..") {
+    return std::string(kFallbackAttachmentName);
+  }
+  return name;
+}
+
+void AppendEscapedLinkText(std::string& out, std::string_view text) {
+  for (const char c : text) {
+    if (c == '\\' || c == '[' || c == ']') {
+      out.push_back('\\');
+    }
+    out.push_back(c);
+  }
+}
+
+bool DestinationNeedsAngleBrackets(std::string_view name) {
+  return name.find_first_of(" \t()<>\\") != std::string_view::npos;
+}
+
+void AppendDestination(std::string& out, std::string_view name) {
+  const bool angle = DestinationNeedsAngleBrackets(name);
+  if (angle) {
+    out.push_back('<');
+  }
+  out.append(kAttachmentsFolder);
+  out.push_back('/');
+  for (const char c : name) {
+    if (c == '%') {
+      out.append("%25");
+      continue;
+    }
+    if (angle && (c == '<' || c == '>' || c == '\\')) {
+      out.push_back('\\');
+    }
+    out.push_back(c);
+  }
+  if (angle) {
+    out.push_back('>');
+  }
+}
+
+int HexValue(char c) {
+  if (c >= '0' && c <= '9') {
+    return c - '0';
+  }
+  if (c >= 'a' && c <= 'f') {
+    return c - 'a' + 10;
+  }
+  if (c >= 'A' && c <= 'F') {
+    return c - 'A' + 10;
+  }
+  return -1;
+}
+
+std::string PercentDecoded(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == '%' && i + 2 < text.size() && HexValue(text[i + 1]) >= 0 && HexValue(text[i + 2]) >= 0) {
+      out.push_back(static_cast<char>(HexValue(text[i + 1]) * 16 + HexValue(text[i + 2])));
+      i += 2;
+      continue;
+    }
+    out.push_back(text[i]);
+  }
+  return out;
+}
+
+std::size_t SkipDestinationLeadingSpace(std::string_view text, std::size_t at) {
+  bool newline_seen = false;
+  while (at < text.size()) {
+    const char c = text[at];
+    if (c == ' ' || c == '\t') {
+      ++at;
+    } else if (c == '\n' && !newline_seen) {
+      newline_seen = true;
+      ++at;
+    } else {
+      break;
+    }
+  }
+  return at;
+}
+
+std::optional<std::string> ReadAngleDestination(std::string_view text, std::size_t at) {
+  std::string raw;
+  for (std::size_t i = at + 1; i < text.size(); ++i) {
+    const char c = text[i];
+    if (c == '\n' || c == '<') {
+      return std::nullopt;
+    }
+    if (c == '>') {
+      return raw;
+    }
+    if (c == '\\' && i + 1 < text.size() && IsAsciiPunctuation(text[i + 1])) {
+      raw.push_back(text[++i]);
+      continue;
+    }
+    raw.push_back(c);
+  }
+  return std::nullopt;
+}
+
+std::string ReadBareDestination(std::string_view text, std::size_t at) {
+  std::string raw;
+  int depth = 0;
+  for (std::size_t i = at; i < text.size(); ++i) {
+    const char c = text[i];
+    if (c == ' ' || IsControlByte(static_cast<unsigned char>(c))) {
+      break;
+    }
+    if (c == '\\' && i + 1 < text.size() && IsAsciiPunctuation(text[i + 1])) {
+      raw.push_back(text[++i]);
+      continue;
+    }
+    if (c == '(') {
+      ++depth;
+    } else if (c == ')') {
+      if (depth == 0) {
+        break;
+      }
+      --depth;
+    }
+    raw.push_back(c);
+  }
+  return raw;
+}
+
+std::optional<std::string> StoredNameOfDestination(std::string_view raw) {
+  std::string decoded = PercentDecoded(raw);
+  std::string_view rest = decoded;
+  while (rest.starts_with("./")) {
+    rest.remove_prefix(2);
+  }
+  if (!rest.starts_with(kAttachmentsFolder) || rest.size() <= kAttachmentsFolder.size() ||
+      rest[kAttachmentsFolder.size()] != '/') {
+    return std::nullopt;
+  }
+  rest.remove_prefix(kAttachmentsFolder.size() + 1);
+  if (rest.empty() || rest == "." || rest == ".." || rest.find('/') != std::string_view::npos ||
+      rest.find('\0') != std::string_view::npos) {
+    return std::nullopt;
+  }
+  return std::string(rest);
+}
+
+void CollectDestinationAt(std::string_view text, std::size_t at, std::vector<std::string>& names) {
+  at = SkipDestinationLeadingSpace(text, at);
+  if (at >= text.size()) {
+    return;
+  }
+  const std::optional<std::string> raw =
+      text[at] == '<' ? ReadAngleDestination(text, at) : std::optional<std::string>(ReadBareDestination(text, at));
+  if (!raw.has_value()) {
+    return;
+  }
+  if (std::optional<std::string> name = StoredNameOfDestination(*raw)) {
+    names.push_back(std::move(*name));
+  }
+}
+
+using StagingWriter = std::function<bool(const std::filesystem::path& staging, std::error_code* error)>;
+
+std::optional<std::string> StoreStaged(const std::filesystem::path& attachments_folder, std::string_view desired_name,
+                                       const StagingWriter& write_staging, std::error_code* error) {
+  std::error_code why;
+  std::filesystem::create_directories(attachments_folder, why);
+  if (why) {
+    Fail(error, why);
+    return std::nullopt;
+  }
+  const std::string first = AttachmentCandidate(desired_name, 1);
+  const std::filesystem::path staging = util::UniqueTemporaryPath(attachments_folder / first);
+  const auto abandon = [&](std::error_code reason) {
+    std::error_code ignored;
+    std::filesystem::remove(staging, ignored);
+    Fail(error, reason);
+    return std::nullopt;
+  };
+  if (!write_staging(staging, &why)) {
+    return abandon(why);
+  }
+  if (const int code = util::FaultPoint("notes.attachment-staged", staging.native()); code != 0) {
+    return abandon(ErrnoCode(code));
+  }
+  for (int n = 1; n <= kMaxAttachmentCandidates; ++n) {
+    std::string candidate = n == 1 ? first : AttachmentCandidate(desired_name, n);
+    if (util::RenameNoReplace(staging, attachments_folder / candidate, &why)) {
+      (void)util::FsyncDirectory(attachments_folder);
+      return candidate;
+    }
+    if (why != std::errc::file_exists) {
+      return abandon(why);
+    }
+  }
+  return abandon(ErrnoCode(EEXIST));
+}
+
+bool CopyRegularFileDurably(const std::filesystem::path& source, const std::filesystem::path& staging,
+                            std::error_code* error) {
+  const util::UniqueFd in(::open(source.c_str(), O_RDONLY | O_CLOEXEC));
+  if (!in.IsValid()) {
+    return Fail(error, ErrnoCode(errno));
+  }
+  struct stat info {};
+  if (::fstat(in.Get(), &info) != 0) {
+    return Fail(error, ErrnoCode(errno));
+  }
+  if (!S_ISREG(info.st_mode)) {
+    return Fail(error, ErrnoCode(S_ISDIR(info.st_mode) ? EISDIR : EINVAL));
+  }
+  util::UniqueFd out(::open(staging.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644));
+  if (!out.IsValid()) {
+    return Fail(error, ErrnoCode(errno));
+  }
+  if (!util::CopyDescriptorContents(in.Get(), out.Get(), error)) {
+    return false;
+  }
+  if (::fsync(out.Get()) != 0 || ::close(out.Release()) != 0) {
+    return Fail(error, ErrnoCode(errno));
+  }
+  return true;
+}
+
+}
+
+std::filesystem::path NotesRoot() {
+  static const std::filesystem::path root = [] {
+    const std::filesystem::path data = platform::ResolveAppDirectory(platform::UserDirectoryKind::Data, "microide");
+    return data.empty() ? std::filesystem::path{} : data / "notes";
+  }();
+  return root;
+}
+
+std::filesystem::path ScopeFolder(const std::filesystem::path& notes_root, const Scope& scope) {
+  if (notes_root.empty()) {
+    return {};
+  }
+  if (scope.kind == ScopeKind::General) {
+    return notes_root / kGeneralFolder;
+  }
+  if (scope.project_key.empty()) {
+    return {};
+  }
+  return notes_root / kProjectsFolder / scope.project_key;
+}
+
+std::filesystem::path AttachmentsFolder(const std::filesystem::path& scope_folder) {
+  return scope_folder / kAttachmentsFolder;
+}
+
+std::filesystem::path NotePath(const std::filesystem::path& scope_folder, std::string_view name) {
+  std::string file_name(name);
+  file_name.append(kNoteExtension);
+  return scope_folder / file_name;
+}
+
+std::optional<Scope> ScopeOf(const std::filesystem::path& path, const std::filesystem::path& notes_root) {
+  if (notes_root.empty() || !path.is_absolute()) {
+    return std::nullopt;
+  }
+  const std::filesystem::path normal_path = path.lexically_normal();
+  const std::filesystem::path normal_root = notes_root.lexically_normal();
+  auto at = normal_path.begin();
+  for (const std::filesystem::path& component : normal_root) {
+    if (component.empty()) {
+      continue;
+    }
+    if (at == normal_path.end() || *at != component) {
+      return std::nullopt;
+    }
+    ++at;
+  }
+  if (at == normal_path.end()) {
+    return std::nullopt;
+  }
+  if (*at == kGeneralFolder) {
+    return Scope{};
+  }
+  if (*at != kProjectsFolder || ++at == normal_path.end() || at->empty()) {
+    return std::nullopt;
+  }
+  return Scope{.kind = ScopeKind::Project, .project_key = at->string()};
+}
+
+std::optional<Scope> ScopeOf(const std::filesystem::path& path) { return ScopeOf(path, NotesRoot()); }
+
+NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> scope_listing) {
+  if (name.empty()) {
+    return NameRefusal::Empty;
+  }
+  if (name.front() == '.') {
+    return NameRefusal::LeadingDot;
+  }
+  if (name.find('/') != std::string_view::npos) {
+    return NameRefusal::Slash;
+  }
+  if (std::ranges::any_of(name, [](char c) { return IsControlByte(static_cast<unsigned char>(c)); })) {
+    return NameRefusal::ControlCharacter;
+  }
+  if (std::ranges::any_of(scope_listing, [name](const NoteEntry& entry) { return entry.name == name; })) {
+    return NameRefusal::Duplicate;
+  }
+  return NameRefusal::None;
+}
+
+std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std::error_code* error) {
+  std::vector<NoteEntry> notes;
+  std::error_code why;
+  std::filesystem::directory_iterator it(scope_folder, why);
+  if (why) {
+    if (why != std::errc::no_such_file_or_directory) {
+      Fail(error, why);
+    }
+    return notes;
+  }
+  for (const std::filesystem::directory_iterator end; it != end; it.increment(why)) {
+    if (why) {
+      Fail(error, why);
+      break;
+    }
+    const std::filesystem::path& path = it->path();
+    const std::string file_name = path.filename().string();
+    if (file_name.starts_with('.') || path.extension() != kNoteExtension) {
+      continue;
+    }
+    std::error_code entry_error;
+    if (!it->is_regular_file(entry_error)) {
+      continue;
+    }
+    const std::filesystem::file_time_type modified = it->last_write_time(entry_error);
+    if (entry_error) {
+      continue;
+    }
+    notes.push_back(NoteEntry{.name = path.stem().string(), .modified = modified});
+  }
+  std::ranges::sort(notes, [](const NoteEntry& a, const NoteEntry& b) {
+    return a.modified != b.modified ? a.modified > b.modified : a.name < b.name;
+  });
+  return notes;
+}
+
+std::string AttachmentCandidate(std::string_view original_name, int n) {
+  std::string name = SanitizedAttachmentName(original_name);
+  if (n <= 1) {
+    return name;
+  }
+  const std::string_view extension = ExtensionOf(name);
+  std::string candidate(StemOf(name));
+  candidate.push_back('-');
+  candidate.append(std::to_string(n));
+  candidate.append(extension);
+  return candidate;
+}
+
+std::string PastedImageName(const std::tm& local_time) {
+  std::array<char, 64> buffer{};
+  const int written = std::snprintf(buffer.data(), buffer.size(), "pasted-%04d%02d%02d-%02d%02d%02d.png",
+                                    local_time.tm_year + 1900, local_time.tm_mon + 1, local_time.tm_mday,
+                                    local_time.tm_hour, local_time.tm_min, local_time.tm_sec);
+  return std::string(buffer.data(), written > 0 ? static_cast<std::size_t>(written) : 0);
+}
+
+bool IsImageAttachment(std::string_view stored_name) {
+  const std::string_view extension = ExtensionOf(stored_name);
+  return std::ranges::any_of(kImageExtensions, [extension](std::string_view image) {
+    return extension.size() == image.size() &&
+           std::ranges::equal(extension, image, [](char a, char b) {
+             return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+           });
+  });
+}
+
+std::string FormatAttachmentLink(std::string_view stored_name, AttachmentOrigin origin) {
+  std::string link;
+  link.reserve(stored_name.size() * 2 + kAttachmentsFolder.size() + 8);
+  if (IsImageAttachment(stored_name)) {
+    link.append("![");
+    if (origin == AttachmentOrigin::Dropped) {
+      AppendEscapedLinkText(link, StemOf(stored_name));
+    }
+  } else {
+    link.push_back('[');
+    AppendEscapedLinkText(link, stored_name);
+  }
+  link.append("](");
+  AppendDestination(link, stored_name);
+  link.push_back(')');
+  return link;
+}
+
+std::vector<std::string> CollectAttachmentLinks(std::string_view note_text) {
+  std::vector<std::string> names;
+  for (std::size_t i = 1; i < note_text.size(); ++i) {
+    if (note_text[i - 1] != ']') {
+      continue;
+    }
+    if (note_text[i] == '(' || note_text[i] == ':') {
+      CollectDestinationAt(note_text, i + 1, names);
+    }
+  }
+  std::ranges::sort(names);
+  const auto [first, last] = std::ranges::unique(names);
+  names.erase(first, last);
+  return names;
+}
+
+bool CreateNoteExclusive(const std::filesystem::path& note_path, std::error_code* error) {
+  std::error_code why;
+  std::filesystem::create_directories(note_path.parent_path(), why);
+  if (why) {
+    return Fail(error, why);
+  }
+  util::UniqueFd fd(::open(note_path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644));
+  if (!fd.IsValid()) {
+    return Fail(error, ErrnoCode(errno));
+  }
+  if (::fsync(fd.Get()) != 0 || ::close(fd.Release()) != 0) {
+    const std::error_code reason = ErrnoCode(errno);
+    std::filesystem::remove(note_path, why);
+    return Fail(error, reason);
+  }
+  (void)util::FsyncDirectory(note_path.parent_path());
+  return true;
+}
+
+std::optional<std::string> StoreAttachment(const std::filesystem::path& attachments_folder,
+                                           const std::filesystem::path& source, std::string_view desired_name,
+                                           std::error_code* error) {
+  return StoreStaged(
+      attachments_folder, desired_name,
+      [&source](const std::filesystem::path& staging, std::error_code* why) {
+        return CopyRegularFileDurably(source, staging, why);
+      },
+      error);
+}
+
+std::optional<std::string> StoreAttachment(const std::filesystem::path& attachments_folder,
+                                           std::span<const std::byte> bytes, std::string_view desired_name,
+                                           std::error_code* error) {
+  return StoreStaged(
+      attachments_folder, desired_name,
+      [bytes](const std::filesystem::path& staging, std::error_code* why) {
+        return util::WriteFileBytesDurable(staging, bytes, why);
+      },
+      error);
+}
+
+}
