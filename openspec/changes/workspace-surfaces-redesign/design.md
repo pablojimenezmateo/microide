@@ -56,7 +56,7 @@ The canvas boards for this change predate that review. Where a board shows a bor
 - There is no mode chip. The prefix character in the input shows the mode, and the empty input's placeholder names it ("Go to file", "Run a command") from the overlay mode and the `QuickPickKind`.
 - The prefix switch is a query rewrite on the existing input: `>` moves to CommandPalette, `@` to QuickPick DocumentSymbol, `#` to WorkspaceSymbol, `:` to go-to-line. Backspace on an empty query returns to files.
 - The box is anchored to the window content rect, below the menu bar, not to the editor area. Width is `clamp(560, 0.5 * window, 760)`, and the height fits up to 12 rows.
-- Match highlight spans are computed for the **visible** rows only, once per query change, into a reused buffer.
+- Match highlight spans are computed for the **visible** rows only, when the picker's view model is built, into a reused buffer. They are not memoised across frames: for 16 visible rows and 11 spans the whole computation measured 4.8 µs per build (2026-12-12), which a per-row memo keyed on the label and the query would nearly spend on its own hashing.
 - Rejected: one generic "everything" list mixing files and commands. It costs ranking time on every keystroke, and the prefix model is already familiar from other editors.
 
 ### D2 Settings is an editor tab kind
@@ -83,7 +83,7 @@ All popups share one frame (`workspace/PopupFrame`): a 1 px border, no title row
 - **Hover:** the first fenced block, or the signature, is the header line. The prose follows in the UI font, and a dim footer shows the source and the next key (`F12 definition`). The source is what the server says provides the symbol (clangd's `provided by` line, its quotes or angle brackets dropped); a hover without one shows the key alone. A markdown heading is a title row and is dropped. `ParseHoverContents` passes the server's markdown on untouched (plaintext escaped, a MarkedString object fenced in its language), so the renderer is the only place markdown becomes text.
 - **Completion:** a kind letter from `CompletionItemKind`: m method, f function, v variable or field, t type, k keyword, s snippet, and the default `·`. The label is shown without its parameter list. The detail goes right-aligned, and the selected item's signature and first doc sentence go in a footer line. The popup anchors at the start of the word being completed.
 - **Signature help:** anchored to the opening parenthesis, above the caret line. The active parameter range from the server is bold and underlined, and "i of N" shows when there are several signatures. The doc is clamped to two lines.
-- **Code-action glyph:** a bolt in the gutter on a line that holds a diagnostic with a fix-it or a cached code action for that line. It comes from the diagnostics already held for the file and issues no new request.
+- **Code-action glyph:** a bolt in the gutter on a line that holds a diagnostic carrying a fix, which is the code actions the server attached to the diagnostic when it published it (`codeActionsInline`; clangd does). It comes from the diagnostics already held for the file and issues no new request, so a server that attaches none shows no bolt.
 - **Inline rename:** a `SingleLineEditor` rect over the symbol, prefilled and selected. The reach line ("7 references · 2 files") shows when prepareRename returns ranges.
 
 ### D5 Empty answers are status messages

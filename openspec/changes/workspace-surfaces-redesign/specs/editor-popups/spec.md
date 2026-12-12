@@ -44,7 +44,7 @@ Signature help SHALL anchor to the opening parenthesis of the call, above the ca
 - **THEN** `const char *format` is bold and underlined in the signature line above the caret line
 
 ### Requirement: Lines with a fix show a gutter glyph
-A gutter bolt glyph SHALL mark each line that holds a diagnostic with a fix or a cached code action. It SHALL be derived from the diagnostics already held for the file and SHALL NOT issue a request.
+A gutter bolt glyph SHALL mark each line that holds a diagnostic carrying a fix: the code actions the server attached to the diagnostic when it published it (the client asks for them with `codeActionsInline`). It SHALL be derived from the diagnostics already held for the file and SHALL NOT issue a request; a server that attaches no code actions to its diagnostics shows no bolt.
 
 #### Scenario: A fix-it marks its line
 - **WHEN** clangd reports `use of undeclared identifier 'prinf'; did you mean 'printf'?` with a fix on line 23

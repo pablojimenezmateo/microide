@@ -26,7 +26,7 @@ The picker SHALL anchor below the menu bar, centred in the window content rect, 
 - **THEN** the picker shows 12 rows at the same position and size as with the panel closed
 
 ### Requirement: Picker rows show match, location and key
-A row SHALL show an optional glyph, the label with matched characters in the accent colour, a dim location or detail, and a right-aligned shortcut, kind or position. While the query is empty, recent items SHALL be listed first. Highlight spans SHALL be computed only for visible rows, once per query change, into a reused buffer.
+A row SHALL show an optional glyph, the label with matched characters in the accent colour, a dim location or detail, and a right-aligned shortcut, kind or position. While the query is empty, recent items SHALL be listed first. Highlight spans SHALL be computed only for the visible rows, when the picker's view model is built, into a reused buffer; they SHALL NOT be computed for a row that is not shown.
 
 #### Scenario: Matched characters are highlighted
 - **WHEN** the file query is `sch`
