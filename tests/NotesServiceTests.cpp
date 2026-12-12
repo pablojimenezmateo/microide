@@ -449,9 +449,7 @@ void TestAFailedCopyLinksNothingAndSaysWhy() {
 void TestAPastedImageIsNamedForTheMoment() {
   AttachFixture fixture;
   const std::string png = "\x89PNG\r\n\x1a\nimage";
-  std::vector<std::byte> bytes(png.size());
-  std::ranges::transform(png, bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
-  Expect(fixture.Service().AttachPasted(fixture.note, bytes), "a pasted image is taken");
+  Expect(fixture.Service().AttachPasted(fixture.note, png), "a pasted image is taken");
   fixture.Settle();
   const std::vector<std::string> stored = FilesIn(fixture.attachments);
   Expect(stored.size() == 1 && stored.front().starts_with("pasted-") && stored.front().ends_with(".png") &&
@@ -754,6 +752,66 @@ void TestDeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText() {
          "the one only the deleted note linked goes to the desktop trash");
 }
 
+constexpr std::string_view kPng = "\x89PNG\r\n\x1a\nscreenshot";
+
+void SetClipboard(WorkspaceShell& shell, std::optional<std::string> text, std::optional<std::string> png) {
+  Access::SetClipboardTextReader(shell, [text]() { return text; });
+  Access::SetClipboardPngReader(shell, [png]() { return png; });
+}
+
+bool AnyAttachmentUnder(const std::filesystem::path& root) {
+  std::error_code error;
+  for (auto it = std::filesystem::recursive_directory_iterator(root, error);
+       !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+    if (it->path().filename() == "attachments") {
+      return true;
+    }
+  }
+  return false;
+}
+
+void TestPastingOnlyAnImageIntoANoteAttachesIt() {
+  for (const std::optional<std::string>& no_text : {std::optional<std::string>{}, std::optional<std::string>{""}}) {
+    ShellFixture fixture;
+    const notes::Scope scope = fixture.ProjectScope();
+    (void)fixture.Notes().CreateNote(scope, "plan");
+    fixture.Settle();
+    SetClipboard(*fixture.shell, no_text, std::string(kPng));
+    Expect(Access::ExecutePasteClipboard(*fixture.shell), "paste runs in a note");
+    fixture.Settle();
+    const std::filesystem::path attachments = NotesService::FolderOf(scope) / "attachments";
+    const std::vector<std::string> stored = FilesIn(attachments);
+    Expect(stored.size() == 1 && stored.front().starts_with("pasted-") && ReadFile(attachments / stored.front()) == kPng,
+           "the clipboard's image is stored in the scope's attachments");
+    Expect(!stored.empty() &&
+               Access::ActiveEditor(*fixture.shell).lines().front() == "![](attachments/" + stored.front() + ")",
+           "and an image link is inserted at the caret");
+  }
+}
+
+void TestPastingTextAndAnImageIntoANoteInsertsTheText() {
+  ShellFixture fixture;
+  const notes::Scope scope = fixture.ProjectScope();
+  (void)fixture.Notes().CreateNote(scope, "plan");
+  fixture.Settle();
+  SetClipboard(*fixture.shell, std::string("hello"), std::string(kPng));
+  Expect(Access::ExecutePasteClipboard(*fixture.shell), "paste runs in a note");
+  fixture.Settle();
+  Expect(Access::ActiveEditor(*fixture.shell).lines().front() == "hello", "the text is inserted");
+  Expect(!std::filesystem::exists(NotesService::FolderOf(scope) / "attachments"), "and nothing is attached");
+}
+
+void TestPastingAnImageIntoAProjectFileDoesNothing() {
+  ShellFixture fixture;
+  Access::OpenFile(*fixture.shell, fixture.root / "main.c");
+  Expect(Access::ActiveEditor(*fixture.shell).path() == fixture.root / "main.c", "a source file is open");
+  SetClipboard(*fixture.shell, std::string(""), std::string(kPng));
+  (void)Access::ExecutePasteClipboard(*fixture.shell);
+  fixture.Settle();
+  Expect(Access::ActiveEditor(*fixture.shell).lines().front() == "int main;", "nothing is inserted");
+  Expect(!AnyAttachmentUnder(fixture.temp.path() / "data"), "and nothing is stored in any notes folder");
+}
+
 void TestANoteStaysOutOfTheProjectsFiles() {
   ShellFixture fixture;
   Expect(WaitForFileIndexSize(*fixture.shell, 1, std::chrono::seconds(10)), "the project is indexed");
@@ -1014,6 +1072,10 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesShell/DeleteMovesTheNoteToTheTrashAndClosesItsTab",
           TestDeleteMovesTheNoteToTheTrashAndClosesItsTab);
   AddTest(tests, "NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles);
+  AddTest(tests, "NotesShell/PastingOnlyAnImageIntoANoteAttachesIt", TestPastingOnlyAnImageIntoANoteAttachesIt);
+  AddTest(tests, "NotesShell/PastingTextAndAnImageIntoANoteInsertsTheText",
+          TestPastingTextAndAnImageIntoANoteInsertsTheText);
+  AddTest(tests, "NotesShell/PastingAnImageIntoAProjectFileDoesNothing", TestPastingAnImageIntoAProjectFileDoesNothing);
   AddTest(tests, "NotesShell/AnAttachmentLinkUndoesInOneStep", TestAnAttachmentLinkUndoesInOneStep);
   AddTest(tests, "NotesShell/ClosingTheNoteBeforeTheFileLandsRemovesIt",
           TestClosingTheNoteBeforeTheFileLandsRemovesIt);

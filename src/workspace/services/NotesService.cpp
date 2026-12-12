@@ -370,7 +370,7 @@ bool NotesService::Attach(const std::filesystem::path& note, std::vector<std::fi
   });
 }
 
-bool NotesService::AttachPasted(const std::filesystem::path& note, std::vector<std::byte> png) {
+bool NotesService::AttachPasted(const std::filesystem::path& note, std::string png) {
   if (png.empty()) {
     return false;
   }
@@ -380,7 +380,7 @@ bool NotesService::AttachPasted(const std::filesystem::path& note, std::vector<s
   return DispatchAttach(note, [store = io_.store_bytes, png = std::move(png), desired = notes::PastedImageName(local)](
                                   const std::filesystem::path& attachments, std::vector<std::string>& failures) {
     std::error_code error;
-    std::optional<std::string> name = store(attachments, png, desired, &error);
+    std::optional<std::string> name = store(attachments, std::as_bytes(std::span(png)), desired, &error);
     if (!name.has_value()) {
       failures.push_back("Could not attach the pasted image: " + util::DescribeWriteError(error));
       return std::vector<StoredAttachment>{};

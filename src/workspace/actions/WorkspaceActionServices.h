@@ -533,6 +533,7 @@ class WorkspaceActionContext {
   void RequestLiveConfigRedraw();
 
   void InsertTextIntoActiveSurface(std::string text, bool distribute_across_carets = false);
+  bool PasteClipboardImageIntoNote();
 
   std::optional<CompareInput> ResolveCurrentCompareInput(ActionSource source, bool* from_file,
                                                          std::string* error) const;

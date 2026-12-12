@@ -92,7 +92,7 @@ class NotesService {
   NameRefusal RenameNote(const std::filesystem::path& note, std::string_view new_name);
   void DeleteNote(const std::filesystem::path& note);
   bool Attach(const std::filesystem::path& note, std::vector<std::filesystem::path> sources);
-  bool AttachPasted(const std::filesystem::path& note, std::vector<std::byte> png);
+  bool AttachPasted(const std::filesystem::path& note, std::string png);
   [[nodiscard]] bool MutationInFlight(const std::filesystem::path& note) const;
 
   [[nodiscard]] std::vector<plugin::PluginHost::SidebarItem> Rows();

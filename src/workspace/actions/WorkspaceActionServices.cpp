@@ -4,6 +4,8 @@
 #include "workspace/actions/WorkspaceActionServices.h"
 
 #include "workspace/services/AssistService.h"
+#include "workspace/services/NotesService.h"
+#include "project/NotesLibrary.h"
 
 #include <chrono>
 #include <algorithm>
@@ -1736,6 +1738,9 @@ void WorkspaceActionContext::CutSelection() {
 
 void WorkspaceActionContext::PasteClipboard() {
   std::optional<std::string> clipboard_text = services_.clipboard.Read();
+  if ((!clipboard_text.has_value() || clipboard_text->empty()) && PasteClipboardImageIntoNote()) {
+    return;
+  }
   if (!clipboard_text.has_value()) {
     return;
   }
@@ -1761,6 +1766,19 @@ void WorkspaceActionContext::PasteClipboard() {
       !line_target->has_multiple_carets()) {
     line_target->MoveCursorTo(line_target->cursor_line(), line_target_column);
   }
+}
+
+bool WorkspaceActionContext::PasteClipboardImageIntoNote() {
+  if ((state_.surface.focus == FocusTarget::Panel && state_.active_terminal_pane() != nullptr) ||
+      services_.text_input.HasActiveSingleLineTextSurface()) {
+    return false;
+  }
+  const editor::TextViewport* viewport = operations_.active_editable_viewport();
+  if (viewport == nullptr || !project::notes::IsInNotes(viewport->path())) {
+    return false;
+  }
+  std::optional<std::string> png = services_.clipboard.ReadPng();
+  return png.has_value() && services_.notes.AttachPasted(viewport->path(), std::move(*png));
 }
 
 void WorkspaceActionContext::PressKey(SDL_Keycode key, SDL_Keymod modifiers) {
