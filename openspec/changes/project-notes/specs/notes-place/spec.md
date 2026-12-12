@@ -1,0 +1,113 @@
+# Spec Delta
+
+## Purpose
+
+The Notes place is the sidebar panel that lists the notes of the current
+project and the General notes. This spec fixes its two sections, their order,
+the filter, how notes are created, renamed and deleted from it, and what it
+shows when there is nothing to list.
+
+## ADDED Requirements
+
+### Requirement: The Notes place lists two sections
+The Notes place SHALL show two sections in this order: the current project's notes, headed by the project's name, then General. Each section SHALL be collapsible, and which sections are collapsed SHALL persist per project. With no project open the place SHALL show the General section alone.
+
+#### Scenario: A project with notes and General with notes
+- **WHEN** the Notes place is shown for project `microide` with two project notes and three General notes
+- **THEN** a section headed `microide` lists the two and a section headed `General` under it lists the three
+
+#### Scenario: No project is open
+- **WHEN** the Notes place is shown with no project open
+- **THEN** only the General section is shown
+
+#### Scenario: A collapsed section stays collapsed
+- **WHEN** the user collapses General, closes the project and opens it again
+- **THEN** General is collapsed when the Notes place is shown
+
+### Requirement: Notes are listed flat, newest first
+Each section SHALL list its scope's notes as one flat list of note names, ordered by last modification with the most recent first, and by name where two are equal. Attachments and any other non-Markdown file SHALL NOT be listed. A note's row SHALL show its name without the `.md` suffix.
+
+#### Scenario: Editing a note moves it up
+- **WHEN** the section lists `a`, `b`, `c` and the user edits `c` and the note is written
+- **THEN** the section lists `c`, `a`, `b`
+
+#### Scenario: A folder inside a scope
+- **WHEN** a scope's folder holds `plan.md`, `attachments/` and a folder `old/` with `x.md` in it
+- **THEN** the section lists `plan` only
+
+### Requirement: Activating a row opens the note
+Clicking a note's row, or pressing Enter on the selected row, SHALL open that note. The rows SHALL be reachable and movable through with the keyboard as the other sidebar lists are.
+
+#### Scenario: Enter on a row
+- **WHEN** the row of the General note `ideas` is selected and the user presses Enter
+- **THEN** `ideas` is open in the focused editor group and the editor has the keyboard
+
+### Requirement: A note is created by naming it
+The New Note action SHALL ask for the note's name in the same name prompt the Files place uses for a new file. Enter SHALL create the note and open it; Escape SHALL create nothing. The note SHALL be created in the section that holds the selected row, or in the project's section when no row is selected, or in General when no project is open, and the prompt SHALL say which.
+
+#### Scenario: New note in the project
+- **WHEN** no row is selected, the user runs New Note, types `plan` and presses Enter
+- **THEN** the note `plan` exists in the project's scope, is listed first in its section and is open
+
+#### Scenario: New note in General from a project
+- **WHEN** a General row is selected and the user runs New Note, types `ideas2` and presses Enter
+- **THEN** `ideas2` is created in General
+
+#### Scenario: Cancelled
+- **WHEN** the user runs New Note and presses Escape
+- **THEN** the prompt closes and no file is created
+
+### Requirement: A note is renamed and deleted from its row
+The selected note SHALL be renamed through the name prompt, with its current name prefilled and selected, and deleted, from the keyboard and from the row's context menu. Delete SHALL act at once without a confirmation, because the note goes to the trash.
+
+#### Scenario: Rename
+- **WHEN** the user starts a rename on `plan`, types `roadmap` and presses Enter
+- **THEN** the row reads `roadmap` and stays selected
+
+#### Scenario: Delete from the keyboard
+- **WHEN** the row `plan` is selected and the user presses Delete
+- **THEN** the row is removed, the next row is selected, and `plan.md` is in the desktop trash
+
+### Requirement: One filter searches names and contents of both scopes
+The place SHALL have one filter field. While it holds text, each section SHALL list only the notes whose name contains the text, ignoring case, and the notes whose content contains it. A note matched by content SHALL show the first matching line under its name, trimmed around the match. Escape in the field SHALL clear it and restore the full lists.
+
+#### Scenario: A name match
+- **WHEN** the user types `road` and the project holds the note `roadmap`
+- **THEN** the project's section lists `roadmap`
+
+#### Scenario: A content match
+- **WHEN** the user types `invoice` and only the text of the General note `todo` contains it
+- **THEN** General lists `todo` with the line that contains `invoice` under it
+
+#### Scenario: Unwritten text is searched
+- **WHEN** the user types a word into an open note and filters for it before the note is written
+- **THEN** that note is listed
+
+### Requirement: The filter never blocks typing
+Typing in the filter field SHALL never wait for a search: name matches SHALL appear with the keystroke, content matches SHALL arrive afterwards, and a search for text that has since changed SHALL be abandoned and SHALL NOT replace newer results.
+
+#### Scenario: Typing faster than the search
+- **WHEN** the user types five characters quickly over a scope of 2 000 notes
+- **THEN** every character appears without delay and the list ends showing the matches of the five-character text only
+
+### Requirement: The list follows the folder while it is shown
+While the Notes place is showing, a note created, renamed, modified or removed in a listed scope's folder by any program SHALL be reflected in the list without a user action. While the place is not showing, microide SHALL NOT watch the notes folder on its behalf.
+
+#### Scenario: A note written by another program
+- **WHEN** the Notes place is showing and another program writes `imported.md` into the project's scope
+- **THEN** `imported` appears in the project's section
+
+#### Scenario: The place is hidden
+- **WHEN** the user switches the sidebar to Files
+- **THEN** no watch on the notes folder remains on behalf of the Notes place
+
+### Requirement: An empty section says so in one line
+A section with no notes SHALL show one empty-state row naming what is empty with the New Note action. With a filter that matches nothing in either section, the place SHALL show one row saying that no notes match, and no action.
+
+#### Scenario: A project with no notes
+- **WHEN** the Notes place is shown for a project with no notes
+- **THEN** the project's section shows one line that says the project has no notes yet, with a New Note action
+
+#### Scenario: No match
+- **WHEN** the filter text matches no name and no content
+- **THEN** one line says that no notes match, in the normal text tone
