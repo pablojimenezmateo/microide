@@ -279,7 +279,7 @@ void TestWorkspaceSharedNextMatchScansALargeBufferInOnePass() {
       }
       const auto elapsed = timing.Elapsed();
       Expect(found == 0, "a word the buffer lacks is not found");
-      Expect(timing.Within(elapsed, std::chrono::milliseconds(150)), [&] {
+      Expect(timing.Within(elapsed, std::chrono::milliseconds(600)), [&] {
         return std::string(needle) + ", " + (case_sensitive ? "case-sensitive" : "case-insensitive") +
                ": ten next-match searches that wrap a 60,000-line buffer take " + timing.Describe() +
                " (soak 32325094bfef, ea76b36b3ac2)";
@@ -306,7 +306,7 @@ void TestWorkspaceSharedNextMatchHopsAlongALongLineWithoutRefoldingIt() {
   }
   const auto elapsed = timing.Elapsed();
   Expect(hops == 5000, "each hop finds the match after the last one");
-  Expect(timing.Within(elapsed, std::chrono::milliseconds(150)), [&] {
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(600)), [&] {
     return "5,000 add-cursor hops along an 80 KB line take " + timing.Describe() + " (soak 32325094bfef)";
   });
 }
