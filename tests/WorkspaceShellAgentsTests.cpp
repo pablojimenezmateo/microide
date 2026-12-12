@@ -55,7 +55,16 @@ struct AgentsFixture {
     TerminalSessionTestAccess::AppendOutput(session, "\x1b]7501;" + std::string(payload) + "\x07");
     WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
   }
-  void Paint() { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); }
+  void PinCaret() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); }
+  void Paint() {
+    PinCaret();
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  }
+  render::PixelDiffResult DiffWithFullRepaint(SoftwareCanvas& target, int width, int height,
+                                              const workspace::RenderInvalidation& redraw) {
+    PinCaret();
+    return PaintAndDiffWithFullRepaint(shell, target, width, height, redraw);
+  }
   const std::vector<SidebarItem>& Rows() {
     static const std::vector<SidebarItem> kNone;
     const auto& rows = WorkspaceShellTestAccess::LiveDock(shell).rows;
@@ -188,12 +197,12 @@ void TestTheLiveDockRepaintsWhatChangesAndAClickActs() {
   workspace::RenderInvalidation redraw = DispatchEvents(
       f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, line.x + line.w * 0.5f, line.y + line.h * 0.5f)});
   Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell), "clicking the dock's line expands it");
-  render::PixelDiffResult diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight, redraw);
+  render::PixelDiffResult diff = f.DiffWithFullRepaint(f.canvas, kWidth, kHeight, redraw);
   Expect(diff.count == 0, "expanding the dock repaints what moved: " + DescribePixelDiff(diff));
 
   f.Report(f.Session(0), "state=blocked:kind=permission:app=builder");
   redraw = f.shell.ConsumePendingRenderInvalidation();
-  diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight, redraw);
+  diff = f.DiffWithFullRepaint(f.canvas, kWidth, kHeight, redraw);
   Expect(diff.count == 0, "a blocked agent repaints the line and its row: " + DescribePixelDiff(diff));
   Expect(WorkspaceShellTestAccess::LiveDock(f.shell).folded_text == "1 needs you", "the line counts it");
 
@@ -232,7 +241,7 @@ void TestCompactModeShowsTheDockAsARailBadge() {
 
   (void)f.shell.ConsumePendingRenderInvalidation();
   f.Report(f.Session(1), "state=blocked:kind=permission:app=agent");
-  render::PixelDiffResult diff = PaintAndDiffWithFullRepaint(f.shell, canvas, kCompactWidth, kHeight,
+  render::PixelDiffResult diff = f.DiffWithFullRepaint(canvas, kCompactWidth, kHeight,
                                                              f.shell.ConsumePendingRenderInvalidation());
   Expect(diff.count == 0, "a blocked agent repaints the rail item's badge: " + DescribePixelDiff(diff));
   painted = WorkspaceShellTestAccess::PreparedRailItem(f.shell, workspace::SidebarMode::Agents);
@@ -241,7 +250,7 @@ void TestCompactModeShowsTheDockAsARailBadge() {
 
   const workspace::RenderInvalidation redraw = DispatchEvents(
       f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, item.x + item.w * 0.5f, item.y + item.h * 0.5f)});
-  diff = PaintAndDiffWithFullRepaint(f.shell, canvas, kCompactWidth, kHeight, redraw);
+  diff = f.DiffWithFullRepaint(canvas, kCompactWidth, kHeight, redraw);
   Expect(diff.count == 0, "opening the dock from the rail repaints the panel: " + DescribePixelDiff(diff));
   layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
   Expect(layout.sidebar.w > 0.0f && layout.sidebar_dock.h > microide::workspace::ui::kHeaderHeight &&
@@ -297,7 +306,7 @@ void TestALongAgentRowWrapsItsTitleAndDetail() {
   const SDL_FRect tail = list.lines[agent.first_line + agent.line_count - 1].slot;
   const float x = tail.x + 30.0f;
   const float y = tail.y + tail.h * 0.5f;
-  const auto diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight,
+  const auto diff = f.DiffWithFullRepaint(f.canvas, kWidth, kHeight,
                                                 DispatchEvents(f.shell, {MouseMotionEvent(x, y)}));
   Expect(diff.identical(), "hovering a wrapped row paints what a full repaint paints; " + DescribePixelDiff(diff));
   Expect(WorkspaceShellTestAccess::PreparedSidebarDockRoster(f.shell).rows[1].emphasized,
@@ -529,7 +538,7 @@ void TestASettledRosterRebuildsNothingAndRepaintsItsRows() {
 
   f.Report(f.Session(0), "state=error:app=a");
   const workspace::RenderInvalidation redraw = f.shell.ConsumePendingRenderInvalidation();
-  const render::PixelDiffResult diff = PaintAndDiffWithFullRepaint(f.shell, f.canvas, kWidth, kHeight, redraw);
+  const render::PixelDiffResult diff = f.DiffWithFullRepaint(f.canvas, kWidth, kHeight, redraw);
   Expect(diff.count == 0, "a row's new state is painted by the next partial frame: " + DescribePixelDiff(diff));
   Expect(WorkspaceShellTestAccess::AgentStatus(f.shell).revision == revision + 1, "one report, one rebuild");
 }
