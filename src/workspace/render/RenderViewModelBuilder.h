@@ -13,6 +13,7 @@
 #include "editor/EditorViewModel.h"
 #include "editor/PluginDecorationStore.h"
 #include "editor/WelcomeView.h"
+#include "workspace/registries/WorkspaceKeybindingRegistry.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/debug/DebugViewModel.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
@@ -613,6 +614,13 @@ inline SDL_FRect SettingsRowVisibleRect(const SDL_FRect& pane, const SDL_FRect& 
   return SDL_FRect{rect.x, top, rect.w, std::max(0.0f, bottom - top)};
 }
 
+struct WelcomeInputs {
+  const class RecentsService& recents;
+  std::string_view branch;
+  std::span<const ResolvedKeybinding> bindings;
+  std::uint64_t bindings_generation = 0;
+};
+
 class RenderViewModelBuilder {
  public:
   explicit RenderViewModelBuilder(const WorkspaceContext& context);
@@ -666,7 +674,7 @@ class RenderViewModelBuilder {
   NotificationsViewModel BuildNotifications(const NotificationService& service,
                                             const SDL_FRect& status_bar,
                                             const render::TextRenderer& text_renderer) const;
-  const editor::WelcomeViewModel& BuildWelcomeView(const class RecentsService& recents) const;
+  const editor::WelcomeViewModel& BuildWelcomeView(const WelcomeInputs& inputs) const;
   SettingsViewPlacement PlaceSettingsView(const WorkspaceLayout& layout) const;
   ShortcutsTabViewModel BuildShortcutsTab(const WorkspaceLayout& layout, const class ShortcutsViewService& service,
                                           const render::TextRenderer& text_renderer) const;

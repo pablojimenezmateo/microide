@@ -22,6 +22,7 @@
 #include "workspace/debug/DebugViewModel.h"
 #include "workspace/persistence/RecentsService.h"
 #include "workspace/render/RenderViewModelBuilder.h"
+#include "workspace/ToolbarTooltip.h"
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/render/SidebarListPaint.h"
@@ -804,42 +805,32 @@ void TestBuilderWelcomeViewIsRegistrySourcedWithRecents() {
   RecentsService recents;
   recents.RecordProjectOpen(project::ProjectId::ForLocal(beta_slash));
   recents.RecordProjectOpen(project::ProjectId::ForLocal(alpha));
-  const editor::WelcomeViewModel vm = builder.BuildWelcomeView(recents);
+  const std::vector<microide::workspace::ResolvedKeybinding> bindings =
+      microide::workspace::ResolveKeybindings(std::vector<plugin::PluginHost::ContributedKeybinding>{});
+  const editor::WelcomeViewModel vm =
+      builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents, .bindings = bindings});
 
   Expect(vm.kind == editor::WelcomeKind::NoProject, "no open project => NoProject variant");
-  Expect(vm.open_remote_folder_label.rfind("Open Folder on Host", 0) == 0,
-         "the cold-start home offers a host folder beside Open Folder: " +
-             vm.open_remote_folder_label);
-  const editor::WelcomeLayout layout =
-      editor::ComputeWelcomeLayout(SDL_FRect{0.0f, 0.0f, 1200.0f, 800.0f}, vm, 18.0f);
-  Expect(layout.open_remote_folder_rect.y >=
-             layout.open_folder_rect.y + layout.open_folder_rect.h,
-         "the host-folder button sits below the open-folder button");
-  Expect(layout.recents_rows_top >=
-             layout.open_remote_folder_rect.y + layout.open_remote_folder_rect.h,
-         "the recent rows start below the host-folder button");
-  Expect(std::any_of(layout.hit_regions.begin(), layout.hit_regions.end(),
-                     [](const editor::WelcomeHitRegion& region) {
-                       return region.kind == editor::WelcomeHitRegion::Kind::OpenRemoteFolder;
-                     }),
-         "the host-folder button is a hit region");
-  Expect(vm.recent_projects.size() == 2, "every existing recent project should be surfaced");
-  Expect(vm.recent_projects[0].name == "alpha" && vm.recent_projects[0].path == alpha,
+  Expect(vm.start_links.size() == 3 && vm.start_links[0].label == "Open Folder…" &&
+             vm.start_links[1].label == "Open Folder on Host…",
+         "the cold-start page offers a host folder beside Open Folder");
+  Expect(vm.recents.size() == 2, "every existing recent project should be surfaced");
+  Expect(vm.recents[0].name == "alpha" && vm.recents[0].path == alpha,
          "recent name should be the folder name and path should be preserved");
-  Expect(vm.recent_projects[1].name == "beta",
+  Expect(vm.recents[1].name == "beta",
          "a trailing slash should still yield the folder name");
 
-  const microide::workspace::ActionSpec* palette =
-      microide::workspace::FindWorkspaceActionSpec(microide::workspace::ActionId::OpenCommandPalette);
-  Expect(palette != nullptr && !palette->accelerator.empty(),
-         "the command palette action should carry an accelerator");
-  bool found_palette_row = false;
-  for (const editor::WelcomeShortcut& shortcut : vm.shortcuts) {
-    if (shortcut.keys == std::string(palette->accelerator)) {
-      found_palette_row = true;
-    }
-  }
-  Expect(found_palette_row, "the welcome shortcuts should be registry-sourced (no drift)");
+  const std::string palette = microide::workspace::ActionChord(microide::workspace::ActionId::OpenCommandPalette, bindings);
+  Expect(!palette.empty(), "the command palette is bound");
+  Expect(!vm.start_links[0].chord.empty() && vm.start_links[1].chord.empty(),
+         "a bound link shows its chord; Open Folder on Host…, bound to nothing, shows none");
+  Expect(std::any_of(vm.start_links.begin(), vm.start_links.end(),
+                     [&](const editor::WelcomeLink& link) {
+                       return link.chord == palette &&
+                              link.action ==
+                                  static_cast<std::uint32_t>(microide::workspace::ActionId::OpenCommandPalette);
+                     }),
+         "each START link carries its action's registry chord (no drift)");
 }
 
 void TestBuilderWelcomeViewPrunesMissingRecents() {
@@ -854,10 +845,10 @@ void TestBuilderWelcomeViewPrunesMissingRecents() {
   RecentsService recents;
   recents.RecordProjectOpen(project::ProjectId::ForLocal(present));
   recents.RecordProjectOpen(project::ProjectId::ForLocal(missing));
-  const editor::WelcomeViewModel vm = builder.BuildWelcomeView(recents);
+  const editor::WelcomeViewModel vm = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents});
 
-  Expect(vm.recent_projects.size() == 1, "non-existent recent roots should be pruned");
-  Expect(vm.recent_projects[0].path == present,
+  Expect(vm.recents.size() == 1, "non-existent recent roots should be pruned");
+  Expect(vm.recents[0].path == present,
          "the surviving recent should be the one that still exists on disk");
 }
 
@@ -874,28 +865,28 @@ void TestBuilderWelcomeViewIsMemoized() {
 
   RecentsService recents;
   recents.RecordProjectOpen(project::ProjectId::ForLocal(first));
-  const editor::WelcomeViewModel& a = builder.BuildWelcomeView(recents);
+  const editor::WelcomeViewModel& a = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents});
   Expect(RenderViewModelBuilder::WelcomeViewCacheMissesForTesting() == 1,
          "the first build should miss");
-  Expect(a.recent_projects.size() == 1, "the first build should list the one recorded project");
+  Expect(a.recents.size() == 1, "the first build should list the one recorded project");
 
-  const editor::WelcomeViewModel& b = builder.BuildWelcomeView(recents);
+  const editor::WelcomeViewModel& b = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents});
   Expect(RenderViewModelBuilder::WelcomeViewCacheHitsForTesting() == 1,
          "an unchanged repeat ask should hit the memo");
   Expect(&a == &b, "a hit should hand back the same model, not a rebuilt copy");
 
   recents.RecordProjectOpen(project::ProjectId::ForLocal(second));
-  const editor::WelcomeViewModel& c = builder.BuildWelcomeView(recents);
+  const editor::WelcomeViewModel& c = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents});
   Expect(RenderViewModelBuilder::WelcomeViewCacheMissesForTesting() == 2,
          "an MRU change should invalidate the memo");
-  Expect(c.recent_projects.size() == 2, "the rebuilt model should see the new project");
+  Expect(c.recents.size() == 2, "the rebuilt model should see the new project");
 
   RecentsService other;
   other.RecordProjectOpen(project::ProjectId::ForLocal(second));
-  const editor::WelcomeViewModel& d = builder.BuildWelcomeView(other);
+  const editor::WelcomeViewModel& d = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = other});
   Expect(RenderViewModelBuilder::WelcomeViewCacheMissesForTesting() == 3,
          "a different RecentsService must miss, whatever its revision reads");
-  Expect(d.recent_projects.size() == 1,
+  Expect(d.recents.size() == 1,
          "the other service's model should list only ITS recents");
 }
 
@@ -916,17 +907,16 @@ void TestBuilderWelcomeViewProjectHomeShowsRecentFiles() {
   recents.RecordFileOpen(present, root);
   recents.RecordFileOpen(missing, root);
   recents.RecordFileOpen(temp.path() / "other.cpp", temp.path() / "other");
-  const editor::WelcomeViewModel vm = builder.BuildWelcomeView(recents);
+  const editor::WelcomeViewModel vm = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents});
 
   Expect(vm.kind == editor::WelcomeKind::ProjectHome, "an open project => ProjectHome variant");
   Expect(vm.title == "myproject", "the hero title should be the project folder name");
-  Expect(vm.recent_projects.empty(), "ProjectHome must not surface recent projects");
-  Expect(!vm.new_file_label.empty() && !vm.open_file_label.empty() &&
-             !vm.find_in_project_label.empty(),
-         "ProjectHome should carry the new/open/find action labels");
-  Expect(vm.recent_files.size() == 1,
+  Expect(vm.start_links.size() == 4 && vm.start_links[0].label == "New File" &&
+             vm.start_links[1].label == "Open File…" && vm.start_links[2].label == "Find in Project…",
+         "ProjectHome starts with new, open and find links");
+  Expect(vm.recents.size() == 1,
          "only this project's existing recent files should be surfaced (missing + other pruned)");
-  Expect(vm.recent_files[0].path == present && vm.recent_files[0].name == "main.cpp",
+  Expect(vm.recents[0].path == present && vm.recents[0].name == "main.cpp",
          "the surviving recent file should be the one that still exists on disk");
 }
 
@@ -948,19 +938,19 @@ void TestBuilderWelcomeRecentFilesShowProjectRelativeFolders() {
     RecentsService recents;
     recents.RecordFileOpen(top, mirror);
     recents.RecordFileOpen(nested, mirror);
-    const editor::WelcomeViewModel vm = builder.BuildWelcomeView(recents);
+    const editor::WelcomeViewModel vm = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents});
     const std::string kind = id.IsRemote() ? "remote" : "local";
-    Expect(vm.recent_files.size() == 2, kind + ": both recent files are listed");
-    if (vm.recent_files.size() != 2) {
+    Expect(vm.recents.size() == 2, kind + ": both recent files are listed");
+    if (vm.recents.size() != 2) {
       continue;
     }
-    Expect(vm.recent_files[0].name == "main.cpp" && vm.recent_files[0].path_display == "src/editor",
+    Expect(vm.recents[0].name == "main.cpp" && vm.recents[0].path_display == "src/editor",
            kind + ": a nested file shows its project-relative folder, got '" +
-               vm.recent_files[0].path_display + "'");
-    Expect(vm.recent_files[1].name == "README.md" && vm.recent_files[1].path_display.empty(),
-           kind + ": a root file shows no folder, got '" + vm.recent_files[1].path_display + "'");
-    Expect(vm.recent_files[0].path == nested, kind + ": the row still opens the file itself");
-    for (const editor::WelcomeRecent& row : vm.recent_files) {
+               vm.recents[0].path_display + "'");
+    Expect(vm.recents[1].name == "README.md" && vm.recents[1].path_display.empty(),
+           kind + ": a root file shows no folder, got '" + vm.recents[1].path_display + "'");
+    Expect(vm.recents[0].path == nested, kind + ": the row still opens the file itself");
+    for (const editor::WelcomeRecent& row : vm.recents) {
       Expect(row.path_display.find(temp.path().string()) == std::string::npos,
              kind + ": no row shows the mirror's local directory");
     }
@@ -975,11 +965,11 @@ void TestBuilderWelcomeViewNamesRemoteProjectsByHost() {
     RenderViewModelBuilder builder(context);
     RecentsService recents;
     recents.RecordProjectOpen(remote);
-    const editor::WelcomeViewModel vm = builder.BuildWelcomeView(recents);
-    Expect(vm.recent_projects.size() == 1, "a remote recent whose mirror is gone is still offered");
-    Expect(vm.recent_projects[0].name == "repo" && vm.recent_projects[0].path_display == "dev@box:/home/dev/repo" &&
-               vm.recent_projects[0].remote_folder == "dev@box:/home/dev/repo",
-           "named and reopened by host:/path: '" + vm.recent_projects[0].path_display + "'");
+    const editor::WelcomeViewModel vm = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents});
+    Expect(vm.recents.size() == 1, "a remote recent whose mirror is gone is still offered");
+    Expect(vm.recents[0].name == "repo" && vm.recents[0].path_display == "dev@box:/home/dev/repo" &&
+               vm.recents[0].remote_folder == "dev@box:/home/dev/repo",
+           "named and reopened by host:/path: '" + vm.recents[0].path_display + "'");
   }
   {
     TemporaryDirectory temp;
@@ -988,7 +978,7 @@ void TestBuilderWelcomeViewNamesRemoteProjectsByHost() {
     context.current_project_state.id = remote;
     RenderViewModelBuilder builder(context);
     RecentsService recents;
-    const editor::WelcomeViewModel vm = builder.BuildWelcomeView(recents);
+    const editor::WelcomeViewModel vm = builder.BuildWelcomeView(microide::workspace::WelcomeInputs{.recents = recents});
     Expect(vm.kind == editor::WelcomeKind::ProjectHome && vm.title == "repo",
            "the home's title is the host folder's name, not the root's: '" + vm.title + "'");
   }
@@ -996,98 +986,41 @@ void TestBuilderWelcomeViewNamesRemoteProjectsByHost() {
 
 void TestComputeWelcomeLayoutProducesHitRegions() {
   const SDL_FRect rect{0.0f, 0.0f, 1200.0f, 800.0f};
-  const auto within_card = [](const editor::WelcomeLayout& layout,
-                              const editor::WelcomeHitRegion& region) {
-    return region.rect.x >= layout.card.x - 0.5f &&
-           region.rect.x + region.rect.w <= layout.card.x + layout.card.w + 0.5f;
-  };
+  editor::WelcomeViewModel vm;
+  vm.kind = editor::WelcomeKind::ProjectHome;
+  vm.title = "app";
+  vm.detail = "/work/app \u00b7 main";
+  vm.start_links = {{.label = "New File", .chord = "Ctrl+N"}, {.label = "Open File…", .chord = "Ctrl+O"}};
+  const editor::WelcomeLayout bare = editor::ComputeWelcomeLayout(rect, vm, 14.0f);
+  Expect(bare.title_y.has_value() && bare.detail_y.has_value() && bare.start_heading_y.has_value() &&
+             !bare.recent_heading_y.has_value(),
+         "with no recent files there is no RECENT heading");
+  Expect(bare.hit_regions.size() == 2 &&
+             std::all_of(bare.hit_regions.begin(), bare.hit_regions.end(),
+                         [](const editor::WelcomeHitRegion& region) {
+                           return region.kind == editor::WelcomeHitRegion::Kind::StartLink;
+                         }),
+         "one region per START link, nothing else");
 
-  {
-    editor::WelcomeViewModel vm;
-    vm.kind = editor::WelcomeKind::NoProject;
-    vm.recent_projects = {
-        {.name = "a", .path_display = "/a", .path = "/a"},
-        {.name = "b", .path_display = "/b", .path = "/b"},
-    };
-    const editor::WelcomeLayout layout = editor::ComputeWelcomeLayout(rect, vm, 14.0f);
-    std::size_t recent_regions = 0;
-    std::size_t open_folder_regions = 0;
-    for (const editor::WelcomeHitRegion& region : layout.hit_regions) {
-      if (region.kind == editor::WelcomeHitRegion::Kind::RecentProject) {
-        ++recent_regions;
-        Expect(region.recent_index < vm.recent_projects.size(),
-               "recent hit regions index into the model");
-      } else if (region.kind == editor::WelcomeHitRegion::Kind::OpenFolder) {
-        ++open_folder_regions;
-      } else {
-        Expect(region.kind == editor::WelcomeHitRegion::Kind::OpenRemoteFolder,
-               "the only other NoProject affordance is the host-folder button");
-      }
-      Expect(within_card(layout, region), "hit regions should stay inside the welcome card");
+  vm.recents = {{.name = "x", .path_display = "src", .path = "/x"}, {.name = "y", .path_display = "", .path = "/y"}};
+  const editor::WelcomeLayout layout = editor::ComputeWelcomeLayout(rect, vm, 14.0f);
+  Expect(layout.recent_heading_y.has_value() && *layout.recent_heading_y > layout.hit_regions[1].rect.y,
+         "RECENT follows the START links");
+  std::size_t recents = 0;
+  float last_y = 0.0f;
+  for (const editor::WelcomeHitRegion& region : layout.hit_regions) {
+    Expect(region.rect.x == layout.x && region.rect.w == layout.width && region.rect.y > last_y,
+           "rows stack down one column");
+    last_y = region.rect.y;
+    if (region.kind == editor::WelcomeHitRegion::Kind::Recent) {
+      Expect(region.index == recents++, "recent regions index into the model in order");
     }
-    Expect(recent_regions == 2, "one hit region per recent project");
-    Expect(open_folder_regions == 1, "exactly one open-folder affordance");
   }
+  Expect(recents == 2, "one region per recent file");
 
-  {
-    editor::WelcomeViewModel vm;
-    vm.kind = editor::WelcomeKind::ProjectHome;
-    vm.recent_files = {
-        {.name = "x", .path_display = "/x", .path = "/x"},
-        {.name = "y", .path_display = "/y", .path = "/y"},
-    };
-    const editor::WelcomeLayout layout = editor::ComputeWelcomeLayout(rect, vm, 14.0f);
-    std::size_t recent_file_regions = 0;
-    bool saw_new = false, saw_open = false, saw_find = false;
-    for (const editor::WelcomeHitRegion& region : layout.hit_regions) {
-      switch (region.kind) {
-        case editor::WelcomeHitRegion::Kind::RecentFile:
-          ++recent_file_regions;
-          Expect(region.recent_index < vm.recent_files.size(),
-                 "recent-file hit regions index into the model");
-          break;
-        case editor::WelcomeHitRegion::Kind::NewFile: saw_new = true; break;
-        case editor::WelcomeHitRegion::Kind::OpenFile: saw_open = true; break;
-        case editor::WelcomeHitRegion::Kind::FindInProject: saw_find = true; break;
-        default:
-          Expect(false, "ProjectHome should not emit no-project regions");
-          break;
-      }
-      Expect(within_card(layout, region), "hit regions should stay inside the welcome card");
-    }
-    Expect(recent_file_regions == 2, "one hit region per recent file");
-    Expect(saw_new && saw_open && saw_find, "ProjectHome exposes new/open/find buttons");
-    Expect(layout.remote_block.h == 0.0f, "a local project has no remote status block");
-  }
-
-  {
-    editor::WelcomeViewModel vm;
-    vm.kind = editor::WelcomeKind::ProjectHome;
-    const editor::WelcomeLayout local = editor::ComputeWelcomeLayout(rect, vm, 14.0f);
-    vm.remote = editor::WelcomeRemoteStatus{
-        .heading = "box:/srv",
-        .stages = {{.text = "not connected", .state = editor::WelcomeStageState::Failed}},
-        .detail = "ssh exited 255 — try: ssh box",
-        .host = "box",
-        .retry = true,
-    };
-    const editor::WelcomeLayout layout = editor::ComputeWelcomeLayout(rect, vm, 14.0f);
-    Expect(layout.remote_block.h > 0.0f && layout.remote_block.y >= layout.header.y + layout.header.h,
-           "the block is under the header");
-    Expect(layout.recents_panel.y >= layout.remote_block.y + layout.remote_block.h &&
-               layout.recents_panel.y > local.recents_panel.y,
-           "the panels move down under it");
-    std::size_t retries = 0;
-    for (const editor::WelcomeHitRegion& region : layout.hit_regions) {
-      if (region.kind == editor::WelcomeHitRegion::Kind::RemoteRetry) {
-        ++retries;
-        Expect(region.rect.y >= layout.remote_block.y &&
-                   region.rect.y + region.rect.h <= layout.remote_block.y + layout.remote_block.h,
-               "Retry is inside the block");
-      }
-      Expect(within_card(layout, region), "hit regions should stay inside the welcome card");
-    }
-    Expect(retries == 1, "one Retry");
+  const editor::WelcomeLayout cramped = editor::ComputeWelcomeLayout(SDL_FRect{0.0f, 0.0f, 600.0f, 120.0f}, vm, 14.0f);
+  for (const editor::WelcomeHitRegion& region : cramped.hit_regions) {
+    Expect(region.rect.y + region.rect.h <= 120.0f, "a short page drops the rows that do not fit");
   }
 }
 
@@ -1579,37 +1512,64 @@ editor::WelcomeViewModel WelcomeModelForPaint(editor::WelcomeKind kind, bool rec
   editor::WelcomeViewModel vm;
   vm.kind = kind;
   vm.title = "taskflow";
-  vm.subtitle = "Open a file, or jump back into a recent one.";
-  vm.start_heading = "Start";
-  vm.recents_heading = "Recent projects";
-  vm.open_folder_label = "Open Folder…";
-  vm.open_remote_folder_label = "Open Remote Folder…";
-  vm.empty_recents_label = "No recent projects";
-  vm.actions_heading = "Actions";
-  vm.recent_files_heading = "Recent files";
-  vm.new_file_label = "New File";
-  vm.open_file_label = "Open File…";
-  vm.find_in_project_label = "Find in Project…";
-  vm.empty_recent_files_label = "No recent files";
-  vm.retry_label = "Retry";
-  vm.shortcuts_heading = "Keyboard Shortcuts";
-  vm.shortcuts = {{.keys = "Ctrl+Shift+P", .label = "Command Palette…"}, {.keys = "Ctrl+P", .label = "Go to File…"}};
+  vm.detail = remote ? "/home/dev/a/rather/long/path/to/taskflow \u00b7 feature/very-long-branch \u00b7 dev@build-box"
+                     : "/work/taskflow \u00b7 main";
+  vm.start_heading = "START";
+  vm.recent_heading = "RECENT";
+  vm.start_links = {{.label = "New File", .chord = "Ctrl+N"},
+                    {.label = "Open File…", .chord = "Ctrl+O"},
+                    {.label = "Find in Project…", .chord = "Ctrl+Shift+F"},
+                    {.label = "Command Palette…", .chord = "Ctrl+Shift+P"}};
   if (recents) {
     for (const char* name : {"a.txt", "b.txt", "c.txt"}) {
-      vm.recent_files.push_back({.name = name, .path_display = "src", .path = name});
-      vm.recent_projects.push_back({.name = name, .path_display = "/p", .path = name});
+      vm.recents.push_back({.name = name, .path_display = "src", .path = name});
+      vm.recents.push_back({.name = name, .path_display = "/p", .path = name});
     }
   }
-  if (remote) {
-    vm.remote = editor::WelcomeRemoteStatus{
-        .heading = "host",
-        .stages = {{.text = "Connect", .state = editor::WelcomeStageState::Done},
-                   {.text = "Sync", .state = editor::WelcomeStageState::Failed}},
-        .detail = "Connection refused",
-        .host = "host",
-        .retry = true};
-  }
   return vm;
+}
+
+void TestTheWelcomePageIsTextOnlyWithLinksInTheAccent() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  constexpr int kWidth = 900;
+  constexpr int kHeight = 520;
+  SoftwareCanvas canvas(kWidth, kHeight);
+  TextRenderer text_renderer;
+  render::Theme theme{};
+  theme.chrome_text = SDL_Color{255, 0, 0, 255};
+  theme.text_muted = SDL_Color{0, 255, 0, 255};
+  theme.accent = SDL_Color{0, 0, 255, 255};
+  theme.selection_strong = SDL_Color{255, 0, 255, 255};
+  theme.surface_background = SDL_Color{0, 0, 0, 255};
+  SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255);
+  SDL_RenderClear(canvas.renderer());
+  const editor::WelcomeViewModel vm = WelcomeModelForPaint(editor::WelcomeKind::ProjectHome, true, true);
+  const SDL_FRect rect{0.0f, 0.0f, static_cast<float>(kWidth), static_cast<float>(kHeight)};
+  editor::DrawWelcomeView(canvas.renderer(), text_renderer, theme, rect, vm);
+  const editor::WelcomeLayout layout = editor::ComputeWelcomeLayout(rect, vm, text_renderer.LineHeight());
+  bool title = false;
+  bool dim = false;
+  bool link = false;
+  std::string mixed;
+  for (int y = 0; y < kHeight; ++y) {
+    for (int x = 0; x < kWidth; ++x) {
+      const SDL_Color p = canvas.PixelAt(x, y);
+      const int channels = (p.r > 0) + (p.g > 0) + (p.b > 0);
+      title = title || (p.r > 160 && channels == 1);
+      dim = dim || (p.g > 160 && channels == 1);
+      link = link || (p.b > 160 && channels == 1);
+      if (channels > 1 && mixed.empty()) {
+        mixed = std::to_string(x) + "," + std::to_string(y);
+      }
+    }
+  }
+  Expect(title && dim && link, "the title, the dim detail and headings, and the accent links all draw");
+  Expect(mixed.empty(), "nothing but text on the page's background: no button fill or box, at " + mixed);
+  Expect(layout.hit_regions.size() == vm.start_links.size() + vm.recents.size() && layout.recent_heading_y.has_value(),
+         "every link and recent file has a row");
 }
 
 void TestTheWelcomePageDrawsNothingOutsideItsSurface() {
@@ -2352,6 +2312,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestAShortStripTabDrawsNothingOutsideItself);
   AddTest(tests, "RenderViewModelBuilder/APanelTabSlidingPastTheHeaderStaysInsideThePanel",
           TestAPanelTabSlidingPastTheHeaderStaysInsideThePanel);
+  AddTest(tests, "RenderViewModelBuilder/TheWelcomePageIsTextOnlyWithLinksInTheAccent",
+          TestTheWelcomePageIsTextOnlyWithLinksInTheAccent);
   AddTest(tests, "RenderViewModelBuilder/TheWelcomePageDrawsNothingOutsideItsSurface",
           TestTheWelcomePageDrawsNothingOutsideItsSurface);
   AddTest(tests, "RenderViewModelBuilder/AWrappedHintDrawsNothingOutsideItsBox",

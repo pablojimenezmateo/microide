@@ -10558,25 +10558,40 @@ void TestTheHomePageRepaintsWhenWhatItListsChanges() {
   remote.id = project::ProjectId::ForRemote("worky", "/srv/app");
   using Stage = editor::WelcomeStageState;
   remote.remote_status.stages = {{.text = "not connected", .state = Stage::Failed}};
+  remote.remote_status.detail = "ssh: connect to host worky port 22: Connection refused";
   ++remote.remote_status_revision;
   TestAccess::NoteLayoutInputsChanged(fixture.shell);
   const workspace::RenderInvalidation full{.full = true};
   fixture.ExpectFresh(full, "a remote project with no tab: its home page, offline");
+  const util::JsonValue welcome = TestAccess::ControlUi(fixture.shell)["welcome"];
+  Expect(welcome["title"].AsString() == "app" && welcome["detail"].AsString() == "/srv/app \u00b7 worky",
+         "the page names the folder, then its path and host: " + welcome["detail"].AsString());
+  Expect(!welcome["recent"].AsBool(), "no RECENT heading before a file was opened");
   SDL_Surface* offline = FullFrame(fixture);
 
   remote.remote_status.stages = {{.text = "connecting to worky", .state = Stage::Active},
                                  {.text = "connected", .state = Stage::Done}};
+  remote.remote_status.detail.clear();
   ++remote.remote_status_revision;
   workspace::RenderInvalidation frame;
   frame.frame = true;
-  fixture.ExpectFresh(frame, "the home page's stages following the connection");
+  fixture.ExpectFresh(frame, "the connection comes up");
   SDL_Surface* online = FullFrame(fixture);
   const SDL_FRect editor = TestAccess::CurrentLayout(fixture.shell).editor_surface;
-  const render::PixelDiffResult changed = DiffSurfaces(offline, online);
+  const auto changed_in_editor = [&](SDL_Surface* before, SDL_Surface* after) {
+    const render::PixelDiffResult changed = DiffSurfaces(before, after);
+    return changed.count > 0 && static_cast<float>(changed.min_y + changed.box_height) > editor.y + 20.0f;
+  };
+  Expect(!changed_in_editor(offline, online), "the page does not follow the connection: the status bar and tab do");
+
+  TestAccess::RecordRecentFile(fixture.shell, other / "b.txt");
+  fixture.ExpectFresh(frame, "a file joins the recent list");
+  SDL_Surface* listed = FullFrame(fixture);
+  Expect(changed_in_editor(online, listed), "the page lists the recent file (the case under test)");
+  Expect(TestAccess::ControlUi(fixture.shell)["welcome"]["recent"].AsBool(), "and shows its RECENT heading");
   SDL_DestroySurface(offline);
   SDL_DestroySurface(online);
-  Expect(changed.count > 0 && static_cast<float>(changed.min_y + changed.box_height) > editor.y + 20.0f,
-         "the stages show on the home page (the case under test)");
+  SDL_DestroySurface(listed);
 }
 
 void TestARemoteProjectTabsTooltipSaysTheConnectionsState() {

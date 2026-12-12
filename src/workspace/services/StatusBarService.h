@@ -138,4 +138,9 @@ class StatusBarService {
       segments_{};
 };
 
+inline std::string_view ShownBranch(const StatusBarService& status_bar) {
+  const StatusBarSegmentValue& branch = status_bar.Segment(StatusBarSegmentId::Branch);
+  return branch.visible && branch.run_count > 0 ? std::string_view(branch.runs[0].text) : std::string_view{};
+}
+
 }

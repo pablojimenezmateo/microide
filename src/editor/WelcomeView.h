@@ -15,9 +15,10 @@ struct Theme;
 
 namespace microide::editor {
 
-struct WelcomeShortcut {
-  std::string keys;
+struct WelcomeLink {
   std::string label;
+  std::string chord;
+  std::uint32_t action = 0;
 };
 
 struct WelcomeRecent {
@@ -74,56 +75,27 @@ struct WelcomeViewModel {
   std::uint64_t generation = 0;
   WelcomeKind kind = WelcomeKind::NoProject;
   std::string title;
-  std::string subtitle;
+  std::string detail;
   std::string start_heading;
-  std::string recents_heading;
-  std::string open_folder_label;
-  std::string open_remote_folder_label;
-  std::string empty_recents_label;
-  std::string actions_heading;
-  std::string recent_files_heading;
-  std::string new_file_label;
-  std::string open_file_label;
-  std::string find_in_project_label;
-  std::string empty_recent_files_label;
-  WelcomeRemoteStatus remote;
-  std::string retry_label;
-  std::string shortcuts_heading;
-  std::vector<WelcomeRecent> recent_projects;
-  std::vector<WelcomeRecent> recent_files;
-  std::vector<WelcomeShortcut> shortcuts;
+  std::string recent_heading;
+  std::vector<WelcomeLink> start_links;
+  std::vector<WelcomeRecent> recents;
 };
 
 struct WelcomeHitRegion {
-  enum class Kind {
-    RecentProject,
-    OpenFolder,
-    OpenRemoteFolder,
-    RecentFile,
-    NewFile,
-    OpenFile,
-    FindInProject,
-    RemoteRetry
-  };
+  enum class Kind { StartLink, Recent };
   SDL_FRect rect{};
-  Kind kind = Kind::OpenFolder;
-  std::size_t recent_index = 0;
+  Kind kind = Kind::StartLink;
+  std::size_t index = 0;
 };
 
 struct WelcomeLayout {
-  SDL_FRect card{};
-  SDL_FRect header{};
-  SDL_FRect recents_panel{};
-  SDL_FRect shortcuts_panel{};
-  SDL_FRect open_folder_rect{};
-  SDL_FRect open_remote_folder_rect{};
-  SDL_FRect remote_block{};
-  float recents_rows_top = 0.0f;
-  std::optional<float> recents_caption_y;
-  bool title_fits = false;
-  bool subtitle_fits = false;
-  bool panel_headings_fit = false;
-  bool empty_recents_fits = false;
+  float x = 0.0f;
+  float width = 0.0f;
+  std::optional<float> title_y;
+  std::optional<float> detail_y;
+  std::optional<float> start_heading_y;
+  std::optional<float> recent_heading_y;
   std::vector<WelcomeHitRegion> hit_regions;
 };
 

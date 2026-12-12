@@ -1543,7 +1543,10 @@ void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& p
         setting("editor.occurrences.enabled", true), setting("editor.search.case_sensitive", false),
         fold_enabled && sticky_enabled && paint.folding != nullptr, sticky_depth, paint.render_whitespace, debug_on,
         debug_on ? &project_state.breakpoint_store : nullptr, debug_on ? &project_state.debug_execution : nullptr);
-    paint.welcome = &pane_builder.BuildWelcomeView(recents_service_);
+    paint.welcome = &pane_builder.BuildWelcomeView(WelcomeInputs{.recents = recents_service_,
+                                                                  .branch = ShownBranch(status_bar_service_),
+                                                                  .bindings = ResolvedKeybindings(),
+                                                                  .bindings_generation = resolved_keybindings_.generation});
     paint.diagnostics = {};
     paint.decorations = nullptr;
     paint.blame = nullptr;

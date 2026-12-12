@@ -660,6 +660,19 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
 
 void WorkspaceShell::ControlUiButtons(const WorkspaceLayout& layout, ControlUiElements& out) {
   using namespace control_ui_kind;
+  const editor::WelcomeViewModel* welcome_model = nullptr;
+  const editor::WelcomeLayout* welcome_layout = nullptr;
+  if (ProbeWelcomeSurface(&welcome_model, &welcome_layout)) {
+    for (const editor::WelcomeHitRegion& region : welcome_layout->hit_regions) {
+      if (region.kind == editor::WelcomeHitRegion::Kind::StartLink && region.index < welcome_model->start_links.size()) {
+        const editor::WelcomeLink& link = welcome_model->start_links[region.index];
+        AddControlUiElement(out, kLink, "welcome/" + link.label, region.rect, link.chord);
+      } else if (region.kind == editor::WelcomeHitRegion::Kind::Recent && region.index < welcome_model->recents.size()) {
+        const editor::WelcomeRecent& recent = welcome_model->recents[region.index];
+        AddControlUiElement(out, kLink, "welcome/" + recent.name, region.rect, recent.path_display);
+      }
+    }
+  }
   if (const auto& panel = context_.current_project_state.panel;
       BottomPanelVisible() && panel.content == PanelContentKind::PluginSurface) {
     const auto* presentation = context_.current_project_state.plugin_presentation_if_present();
@@ -1224,6 +1237,16 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
       util::JsonValue(!state.sidebar.git.refreshing && !automatic_git_refresh_pacer_.pending() &&
                       !git_repository_service_.IsRefreshing() && !git_repository_service_.CurrentSummary().stale);
   root["git"] = util::JsonValue(std::move(git));
+  const editor::WelcomeViewModel* welcome_model = nullptr;
+  const editor::WelcomeLayout* welcome_layout = nullptr;
+  if (ProbeWelcomeSurface(&welcome_model, &welcome_layout)) {
+    util::JsonObject welcome;
+    welcome["title"] = util::JsonValue(welcome_layout->title_y.has_value() ? welcome_model->title : std::string());
+    welcome["detail"] = util::JsonValue(welcome_layout->detail_y.has_value() ? welcome_model->detail : std::string());
+    welcome["start"] = util::JsonValue(welcome_layout->start_heading_y.has_value());
+    welcome["recent"] = util::JsonValue(welcome_layout->recent_heading_y.has_value());
+    root["welcome"] = util::JsonValue(std::move(welcome));
+  }
   if (state.overlay.visible) {
     util::JsonObject& overlay = std::get<util::JsonObject>(root["overlay"].v);
     overlay["count"] = util::JsonValue(static_cast<std::int64_t>(OverlayItemCount()));

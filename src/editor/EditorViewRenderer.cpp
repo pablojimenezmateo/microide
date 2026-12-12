@@ -57,160 +57,38 @@ void DrawWelcomeView(SDL_Renderer* renderer,
                      const render::Theme& theme,
                      const SDL_FRect& rect,
                      const WelcomeViewModel& model) {
+  constexpr float kChordGap = 16.0f;
   const float line_height = text_renderer.LineHeight();
   const WelcomeLayout layout = ComputeWelcomeLayout(rect, model, line_height);
-  const SDL_FRect& card = layout.card;
-  if (card.w <= 0.0f || card.h <= 0.0f) {
-    return;
-  }
-
-  render::DrawTitledCardFrame(renderer, theme, card, layout.header.h, render::CardStyle::Raised);
-
-  const float inset_x = card.x + 20.0f;
-  if (layout.title_fits) {
-    text_renderer.DrawString(renderer, inset_x, card.y + 8.0f, theme.chrome_text,
-                             text_renderer.TruncateToWidthEphemeralView(model.title, card.w - 40.0f));
-  }
-  if (layout.subtitle_fits) {
-    text_renderer.DrawString(
-        renderer, inset_x, card.y + layout.header.h - line_height - 4.0f, theme.text_secondary,
-        text_renderer.TruncateToWidthEphemeralView(model.subtitle, card.w - 40.0f));
-  }
-
-  const auto draw_button = [&](const SDL_FRect& button, std::string_view label) {
-    if (button.w <= 0.0f || button.h <= 0.0f) {
-      return;
-    }
-    render::FillRect(renderer, button, theme.selection_strong);
-    render::FillRect(renderer, SDL_FRect{button.x, button.y + 2.0f, 3.0f, button.h - 4.0f},
-                     theme.accent);
-    const float text_y = button.y + std::floor(std::max(0.0f, button.h - line_height) * 0.5f);
-    text_renderer.DrawStringOn(renderer, button.x + 12.0f, text_y, theme.surface_text,
-                               theme.selection_strong,
-                               text_renderer.TruncateToWidthEphemeralView(label, button.w - 20.0f));
-  };
-
-  const auto draw_recent_row = [&](const WelcomeHitRegion& region, const WelcomeRecent& recent) {
-    const std::string_view name =
-        text_renderer.TruncateToWidthEphemeralView(recent.name, region.rect.w * 0.5f);
-    const float name_w = text_renderer.MeasureWidth(name);
-    text_renderer.DrawString(renderer, region.rect.x + 4.0f, region.rect.y + 2.0f, theme.accent,
-                             name);
-    text_renderer.DrawString(renderer, region.rect.x + 14.0f + name_w, region.rect.y + 2.0f,
-                             theme.text_muted,
-                             text_renderer.TruncateToWidthEphemeralView(
-                                 recent.path_display, region.rect.w - name_w - 26.0f));
-  };
-
-  const float caption_x = layout.recents_panel.x;
-  const auto draw_heading = [&](float x, float y, std::string_view heading, float width, bool fits) {
-    if (fits) {
-      text_renderer.DrawString(renderer, x, y, theme.text_muted,
-                               text_renderer.TruncateToWidthEphemeralView(heading, width));
+  const auto draw_line = [&](const std::optional<float>& y, SDL_Color color, std::string_view text) {
+    if (y.has_value()) {
+      text_renderer.DrawString(renderer, layout.x, *y, color,
+                               text_renderer.TruncateToWidthEphemeralView(text, layout.width));
     }
   };
-  const auto draw_recents_caption = [&](std::string_view heading) {
-    if (layout.recents_caption_y.has_value()) {
-      draw_heading(caption_x, *layout.recents_caption_y, heading, layout.recents_panel.w, true);
+  draw_line(layout.title_y, theme.chrome_text, model.title);
+  draw_line(layout.detail_y, theme.text_muted, model.detail);
+  draw_line(layout.start_heading_y, theme.text_muted, model.start_heading);
+  draw_line(layout.recent_heading_y, theme.text_muted, model.recent_heading);
+
+  const auto draw_pair = [&](const SDL_FRect& row, std::string_view lead, std::string_view trail) {
+    const float y = row.y + std::floor(std::max(0.0f, row.h - line_height) * 0.5f);
+    const std::string_view shown_lead = text_renderer.TruncateToWidthEphemeralView(lead, row.w * 0.6f);
+    text_renderer.DrawString(renderer, row.x, y, theme.accent, shown_lead);
+    const float trail_x = row.x + text_renderer.MeasureWidth(shown_lead) + kChordGap;
+    if (!trail.empty() && trail_x < row.x + row.w) {
+      text_renderer.DrawString(renderer, trail_x, y, theme.text_muted,
+                               text_renderer.TruncateToWidthEphemeralView(trail, row.x + row.w - trail_x));
     }
   };
-  const auto draw_empty_recents = [&](std::string_view label) {
-    draw_heading(caption_x + 4.0f, layout.recents_rows_top, label, layout.recents_panel.w - 16.0f,
-                 layout.empty_recents_fits);
-  };
-
-  if (model.kind == WelcomeKind::ProjectHome) {
-    if (layout.remote_block.h > 0.0f) {
-      const SDL_FRect& block = layout.remote_block;
-      const float row = line_height + 6.0f;
-      text_renderer.DrawString(renderer, block.x, block.y, theme.text_secondary,
-                               text_renderer.TruncateToWidthEphemeralView(model.remote.heading, block.w));
-      const float stage_w = block.w / static_cast<float>(std::max<std::size_t>(1, model.remote.stages.size()));
-      float stage_x = block.x;
-      for (const WelcomeRemoteStage& stage : model.remote.stages) {
-        const SDL_Color marker = WelcomeStageColor(theme, stage.state);
-        const float square = std::floor(line_height * 0.45f);
-        render::FillRect(renderer,
-                         SDL_FRect{stage_x, block.y + row + std::floor((line_height - square) * 0.5f), square, square},
-                         marker);
-        text_renderer.DrawString(
-            renderer, stage_x + square + 8.0f, block.y + row,
-            stage.state == WelcomeStageState::Failed ? theme.diagnostic_error : theme.surface_text,
-            text_renderer.TruncateToWidthEphemeralView(stage.text, stage_w - square - 20.0f));
-        stage_x += stage_w;
-      }
-      if (!model.remote.detail.empty()) {
-        text_renderer.DrawString(renderer, block.x, block.y + row * 2.0f, theme.text_muted,
-                                 text_renderer.TruncateToWidthEphemeralView(model.remote.detail, block.w));
-      }
-      for (const WelcomeHitRegion& region : layout.hit_regions) {
-        if (region.kind == WelcomeHitRegion::Kind::RemoteRetry) {
-          draw_button(region.rect, model.retry_label);
-        }
-      }
+  for (const WelcomeHitRegion& region : layout.hit_regions) {
+    if (region.kind == WelcomeHitRegion::Kind::StartLink && region.index < model.start_links.size()) {
+      const WelcomeLink& link = model.start_links[region.index];
+      draw_pair(region.rect, link.label, link.chord);
+    } else if (region.kind == WelcomeHitRegion::Kind::Recent && region.index < model.recents.size()) {
+      const WelcomeRecent& recent = model.recents[region.index];
+      draw_pair(region.rect, recent.name, recent.path_display);
     }
-    draw_heading(caption_x, layout.recents_panel.y, model.actions_heading, layout.recents_panel.w,
-                 layout.panel_headings_fit);
-    bool drew_file = false;
-    for (const WelcomeHitRegion& region : layout.hit_regions) {
-      switch (region.kind) {
-        case WelcomeHitRegion::Kind::NewFile:
-          draw_button(region.rect, model.new_file_label);
-          break;
-        case WelcomeHitRegion::Kind::OpenFile:
-          draw_button(region.rect, model.open_file_label);
-          break;
-        case WelcomeHitRegion::Kind::FindInProject:
-          draw_button(region.rect, model.find_in_project_label);
-          break;
-        case WelcomeHitRegion::Kind::RecentFile:
-          drew_file = true;
-          draw_recent_row(region, model.recent_files[region.recent_index]);
-          break;
-        default:
-          break;
-      }
-    }
-    draw_recents_caption(model.recent_files_heading);
-    if (!drew_file) {
-      draw_empty_recents(model.empty_recent_files_label);
-    }
-  } else {
-    draw_heading(caption_x, layout.recents_panel.y, model.start_heading, layout.recents_panel.w,
-                 layout.panel_headings_fit);
-    draw_button(layout.open_folder_rect, model.open_folder_label);
-    draw_button(layout.open_remote_folder_rect, model.open_remote_folder_label);
-    draw_recents_caption(model.recents_heading);
-    bool drew_recent = false;
-    for (const WelcomeHitRegion& region : layout.hit_regions) {
-      if (region.kind != WelcomeHitRegion::Kind::RecentProject) {
-        continue;
-      }
-      drew_recent = true;
-      draw_recent_row(region, model.recent_projects[region.recent_index]);
-    }
-    if (!drew_recent) {
-      draw_empty_recents(model.empty_recents_label);
-    }
-  }
-
-  draw_heading(layout.shortcuts_panel.x, layout.shortcuts_panel.y, model.shortcuts_heading,
-               layout.shortcuts_panel.w, layout.panel_headings_fit);
-  const float keys_col = std::min(150.0f, layout.shortcuts_panel.w * 0.45f);
-  const float sc_row_step = line_height + 6.0f;
-  float sc_y = layout.shortcuts_panel.y + line_height + 14.0f;
-  for (const WelcomeShortcut& shortcut : model.shortcuts) {
-    if (sc_y + line_height > layout.shortcuts_panel.y + layout.shortcuts_panel.h) {
-      break;
-    }
-    text_renderer.DrawString(
-        renderer, layout.shortcuts_panel.x, sc_y, theme.surface_text,
-        text_renderer.TruncateToWidthEphemeralView(shortcut.keys, keys_col - 8.0f));
-    text_renderer.DrawString(renderer, layout.shortcuts_panel.x + keys_col, sc_y,
-                             theme.text_secondary,
-                             text_renderer.TruncateToWidthEphemeralView(
-                                 shortcut.label, layout.shortcuts_panel.w - keys_col - 8.0f));
-    sc_y += sc_row_step;
   }
 }
 

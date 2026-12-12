@@ -2177,7 +2177,7 @@ plugin-owned or render-TU product logic.
 
 | surface | what |
 | --- | --- |
-| Welcome (no project) | An **Open Remote Folder…** action beside Open Folder… (`WelcomeHitRegion::Kind::OpenRemote`). Remote entries in the recents list show a host badge (`host:/path`, never the mirror path). |
+| Welcome (no project) | An **Open Folder on Host…** START link under Open Folder…. Remote entries in the RECENT list show `host:/path`, never the mirror path. A remote project's own page reads `path · branch · host` under its name and never shows the connection's stages or errors (2026-12-12, `workspace-surfaces-redesign` 8.4): the status bar's host segment and the project tab carry them. |
 | File menu | **Open Remote Folder…** under Open Folder…, `ActionId::ProjectOpenRemote`. |
 | Command palette | `Remote: Open Folder…`, `Remote: Reconnect`, `Remote: Disconnect`, `Remote: Resync (full manifest)`, `Remote: Show Status`, `Remote: Open Local Terminal`, `Remote: Reinstall Server on Host`, `Remote: Stop Host Server`, `Remote: Remove Mirror`. Availability follows connection state (`WorkspaceActionAvailability`). |
 | Command line / control channel | `project-open ssh://[user@]host/abs/path` and `project-open-remote [user@]host:/abs/path`. The `ssh://` form is canonical; the scp form is accepted when the string is not an existing local path. This is also what the headless tests drive. |
@@ -2197,7 +2197,7 @@ prompt; with no recent remote folder it opens that prompt directly. The host's s
 segment, which opens that menu (§ 7.4); the Terminal menu
 (`New Local Terminal`, `Remote: Open Local Terminal` / `remote-local-terminal`,
 under New Terminal: a shell on this machine, prefixed `local · `, offered only in a
-remote project), the welcome page's second start button, and `remote-open` on the
+remote project), the welcome page's second START link, and `remote-open` on the
 command line and control channel. `Remote: Open Terminal on Host…` (Phase 2a's
 host terminals with no project) was removed on 2026-10-27
 (`openspec/changes/archive/2026-10-27-remove-host-terminal-command`): a remote project's Terminal >
@@ -2339,7 +2339,7 @@ user can find it when they need it and never mistakes it for their project.
 **As built (2026-10-27), the project tab:** the name, then ` · host` in the dimmer
 secondary colour (cut before the name is, never instead of it), and an 8 px
 triangle in the tab's top-left corner coloured by the connection's worst stage —
-the welcome page's stage colours via `editor::WelcomeStageColor` (done green,
+the connection's stage colours via `editor::WelcomeStageColor` (done green,
 in-progress info, attention amber, failed red). The corner is what still says
 "remote, and how it stands" when the strip squeezes a tab to its badge, and it
 shows for a background project too: `project_status_changed` repaints the strip

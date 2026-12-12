@@ -25,6 +25,7 @@
 
 #include "workspace/persistence/RecentsService.h"
 #include "workspace/render/KindLetter.h"
+#include "workspace/ToolbarTooltip.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 #include "workspace/services/StatusBarService.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
@@ -94,8 +95,9 @@ thread_local struct WelcomeViewCache {
   bool valid = false;
   std::uint64_t recents_instance = 0;
   std::uint64_t recents_revision = 0;
-  std::uint64_t remote_revision = 0;
   std::filesystem::path root;
+  std::string branch;
+  std::uint64_t bindings_generation = 0;
   editor::WelcomeViewModel model;
 } g_welcome_view_cache;
 
@@ -1821,25 +1823,22 @@ std::vector<editor::WelcomeRecent> BuildRecentProjectRows(std::span<const projec
   return rows;
 }
 
-std::string LabelWithChord(std::string label, ActionId id) {
-  if (const ActionSpec* spec = FindWorkspaceActionSpec(id);
-      spec != nullptr && !spec->accelerator.empty()) {
-    label += "  (" + std::string(spec->accelerator) + ")";
-  }
-  return label;
+editor::WelcomeLink WelcomeLinkTo(std::string label, ActionId id, std::span<const ResolvedKeybinding> bindings) {
+  return editor::WelcomeLink{
+      .label = std::move(label), .chord = ActionChord(id, bindings), .action = static_cast<std::uint32_t>(id)};
 }
 
 }
 
-const editor::WelcomeViewModel& RenderViewModelBuilder::BuildWelcomeView(
-    const RecentsService& recents) const {
-  const std::filesystem::path& cache_root = context_.current_project_state.root;
+const editor::WelcomeViewModel& RenderViewModelBuilder::BuildWelcomeView(const WelcomeInputs& inputs) const {
+  const RecentsService& recents = inputs.recents;
+  const std::string_view branch = inputs.branch;
+  const std::filesystem::path& root = context_.current_project_state.root;
   const std::uint64_t recents_instance = recents.instance_id();
   const std::uint64_t recents_revision = recents.revision();
-  const std::uint64_t remote_revision = context_.current_project_state.remote_status_revision;
   if (g_welcome_view_cache.valid && g_welcome_view_cache.recents_instance == recents_instance &&
-      g_welcome_view_cache.recents_revision == recents_revision &&
-      g_welcome_view_cache.remote_revision == remote_revision && g_welcome_view_cache.root == cache_root) {
+      g_welcome_view_cache.recents_revision == recents_revision && g_welcome_view_cache.root == root &&
+      g_welcome_view_cache.branch == branch && g_welcome_view_cache.bindings_generation == inputs.bindings_generation) {
     ++g_welcome_view_hits;
     return g_welcome_view_cache.model;
   }
@@ -1847,58 +1846,39 @@ const editor::WelcomeViewModel& RenderViewModelBuilder::BuildWelcomeView(
   g_welcome_view_cache.valid = true;
   g_welcome_view_cache.recents_instance = recents_instance;
   g_welcome_view_cache.recents_revision = recents_revision;
-  g_welcome_view_cache.remote_revision = remote_revision;
-  g_welcome_view_cache.root = cache_root;
+  g_welcome_view_cache.root = root;
+  g_welcome_view_cache.branch.assign(branch);
+  g_welcome_view_cache.bindings_generation = inputs.bindings_generation;
+  const auto link = [&](std::string label, ActionId id) { return WelcomeLinkTo(std::move(label), id, inputs.bindings); };
   editor::WelcomeViewModel& vm = g_welcome_view_cache.model;
   vm = editor::WelcomeViewModel{};
   thread_local std::uint64_t generation = 0;
   vm.generation = ++generation;
-  vm.shortcuts_heading = "Keyboard Shortcuts";
+  vm.start_heading = "START";
+  vm.recent_heading = "RECENT";
 
-  static constexpr std::array<ActionId, 9> kWelcomeShortcutActions = {
-      ActionId::OpenCommandPalette, ActionId::Files,    ActionId::ProjectSearch,
-      ActionId::Search,             ActionId::Save,     ActionId::SidebarToggle,
-      ActionId::OpenSettings,       ActionId::CloseActiveTab,
-      ActionId::AddCursorAtNextMatch,
-  };
-  for (ActionId id : kWelcomeShortcutActions) {
-    const ActionSpec* spec = FindWorkspaceActionSpec(id);
-    if (spec == nullptr || spec->accelerator.empty() || spec->label.empty()) {
-      continue;
-    }
-    vm.shortcuts.push_back(editor::WelcomeShortcut{
-        .keys = std::string(spec->accelerator),
-        .label = std::string(spec->label),
-    });
-  }
-
-  const std::filesystem::path& root = context_.current_project_state.root;
   if (root.empty()) {
     vm.kind = editor::WelcomeKind::NoProject;
-    vm.title = "Welcome to microide";
-    vm.subtitle = "Open a folder to start, or pick up where you left off.";
-    vm.start_heading = "Start";
-    vm.recents_heading = "Recent";
-    vm.empty_recents_label = "No recent projects yet.";
-    vm.open_folder_label = LabelWithChord("Open Folder…", ActionId::ProjectOpen);
-    vm.open_remote_folder_label = LabelWithChord("Open Folder on Host…", ActionId::RemoteOpenFolder);
-    vm.recent_projects = BuildRecentProjectRows(recents.ExistingRecentProjects());
+    vm.title = "microide";
+    vm.start_links = {link("Open Folder…", ActionId::ProjectOpen), link("Open Folder on Host…", ActionId::RemoteOpenFolder),
+                      link("Command Palette…", ActionId::OpenCommandPalette)};
+    vm.recents = BuildRecentProjectRows(recents.ExistingRecentProjects());
     return vm;
   }
 
+  const project::ProjectId& id = context_.current_project_state.id;
   vm.kind = editor::WelcomeKind::ProjectHome;
-  vm.title = context_.current_project_state.id.Label();
-  vm.subtitle = "Open a file, or jump back into a recent one.";
-  vm.actions_heading = "Actions";
-  vm.recent_files_heading = "Recent files";
-  vm.empty_recent_files_label = "No files opened in this project yet.";
-  vm.new_file_label = LabelWithChord("New File", ActionId::Tab);
-  vm.open_file_label = LabelWithChord("Open File…", ActionId::Open);
-  vm.find_in_project_label = LabelWithChord("Find in Project…", ActionId::ProjectSearch);
-  vm.recent_files =
-      BuildRecentFileRows(root, recents.ExistingRecentFilesFor(root, editor::kWelcomeRecentFileLimit));
-  vm.remote = context_.current_project_state.remote_status;
-  vm.retry_label = "Retry";
+  vm.title = id.Label();
+  const project::ProjectId::Remote* remote = id.remote();
+  vm.detail = remote != nullptr ? remote->host_root : id.Location();
+  AppendHintSegment(vm.detail, branch);
+  if (remote != nullptr) {
+    AppendHintSegment(vm.detail, remote->host);
+  }
+  vm.start_links = {link("New File", ActionId::Tab), link("Open File…", ActionId::Open),
+                    link("Find in Project…", ActionId::ProjectSearch),
+                    link("Command Palette…", ActionId::OpenCommandPalette)};
+  vm.recents = BuildRecentFileRows(root, recents.ExistingRecentFilesFor(root, editor::kWelcomeRecentFileLimit));
   return vm;
 }
 

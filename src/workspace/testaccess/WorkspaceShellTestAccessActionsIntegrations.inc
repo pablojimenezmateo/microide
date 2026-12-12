@@ -63,6 +63,9 @@
       WorkspaceShell& shell, const std::string& command_line) {
     return shell.ExecuteControlCommand(command_line);
   }
+  static void RecordRecentFile(WorkspaceShell& shell, const std::filesystem::path& path) {
+    shell.recents_service_.RecordFileOpen(path, shell.context_.current_project_state.root);
+  }
   static const std::vector<microide::project::ProjectId>& RecentProjects(const WorkspaceShell& shell) {
     return shell.recents_service_.RecentProjects();
   }

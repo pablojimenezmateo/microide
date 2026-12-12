@@ -122,5 +122,51 @@ def flow_problems_tests_views(app: q.App) -> None:
     app.expect("passed" in label, f"r runs the selected test and its row shows it passed ({label!r})")
 
 
-FLOWS: dict[str, Callable[[q.App], None]] = {"problems-tests-views": flow_problems_tests_views}
+def _close_all_tabs(app: q.App) -> None:
+    for _ in range(12):
+        if not app.elements("tab"):
+            return
+        app.key("ctrl+w")
+        step(app, "ctrl+w", 0.15)
+
+
+def _welcome_links(app: q.App) -> dict[str, dict]:
+    return {e["name"].split("/", 1)[1]: e for e in app.elements("link", "link:welcome/")}
+
+
+def flow_welcome(app: q.App) -> None:
+    """Welcome: with every tab closed the page names the folder, then its path
+    (and branch), lists START links each with its key chord, and shows RECENT
+    only once a file was opened; a link runs its action and a recent row opens
+    its file."""
+    _close_all_tabs(app)
+    app.wait_until(lambda: bool(app.ui().get("welcome")), 3.0, "the welcome page to show")
+    welcome = app.ui().get("welcome") or {}
+    app.expect(bool(welcome.get("title")) and bool(welcome.get("detail")),
+               f"the page names the folder and its path ({welcome})")
+    links = _welcome_links(app)
+    starts = ["New File", "Open File…", "Find in Project…", "Command Palette…"]
+    app.expect(all(name in links for name in starts), f"START lists its links ({sorted(links)})")
+    app.expect(all(links[name].get("label") for name in starts if name in links),
+               f"each START link shows its chord ({[(n, links[n].get('label')) for n in starts if n in links]})")
+    app.expect(bool(welcome.get("recent")) == any(name not in starts for name in links),
+               f"RECENT shows exactly when there are recent files ({welcome}, {sorted(links)})")
+
+    app.click(*app.center(links["Find in Project…"]))
+    step(app, "click Find in Project…", 0.3)
+    app.expect(app.ui()["sidebar"]["view"] == "search", f"the link opens Search ({app.ui()['sidebar']})")
+
+    open_file(app, "welcome-recent.txt", "recent\n")
+    _close_all_tabs(app)
+    app.wait_until(lambda: "welcome-recent.txt" in _welcome_links(app), 3.0, "the closed file to be recent")
+    links = _welcome_links(app)
+    app.expect((app.ui().get("welcome") or {}).get("recent") is True and "welcome-recent.txt" in links,
+               f"RECENT lists the file just closed ({sorted(links)})")
+    if "welcome-recent.txt" in links:
+        app.click(*app.center(links["welcome-recent.txt"]))
+        app.wait_until(lambda: active_title(app) == "welcome-recent.txt", 3.0, "the recent file to open")
+        app.expect(active_title(app) == "welcome-recent.txt", f"a recent row opens its file ({active_title(app)})")
+
+
+FLOWS: dict[str, Callable[[q.App], None]] = {"problems-tests-views": flow_problems_tests_views, "welcome": flow_welcome}
 PLUGINS: dict[str, tuple[str, ...]] = {"problems-tests-views": ("qa-api",)}

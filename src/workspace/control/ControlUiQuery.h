@@ -46,6 +46,7 @@ inline constexpr std::string_view kRow = "row";
 inline constexpr std::string_view kPanelTab = "panel-tab";
 inline constexpr std::string_view kStatus = "status";
 inline constexpr std::string_view kButton = "button";
+inline constexpr std::string_view kLink = "link";
 inline constexpr std::string_view kDivider = "divider";
 inline constexpr std::string_view kOverlayRow = "overlay-row";
 inline constexpr std::string_view kField = "field";

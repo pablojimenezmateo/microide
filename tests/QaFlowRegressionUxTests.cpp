@@ -797,6 +797,36 @@ void TestEveryClickableElementTheUiNamesIsAHoverTarget() {
   sweep("the file finder open");
 }
 
+void TestTheWelcomePageIsListedOnlyWhileItShows() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "notes.txt", "base\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  WriteFile(root / "notes.txt", "changed\n");
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  TestAccess::SetWindowSize(shell, 1200, 800);
+  SoftwareCanvas canvas(1200, 800);
+  const auto welcome_links = [&] {
+    shell.Render(canvas.renderer(), 1200, 800);
+    (void)shell.ConsumePendingRenderInvalidation();
+    std::size_t links = 0;
+    const util::JsonValue ui = TestAccess::ControlUi(shell);
+    for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+      links += entry["name"].AsString().starts_with("link:welcome/") ? 1u : 0u;
+    }
+    return links;
+  };
+  Expect(welcome_links() >= 4, "with no tab open the page lists its START links");
+  Expect(TestAccess::OpenWorkingTreeComparison(shell, root / "notes.txt", "HEAD", "HEAD"), "the diff opens");
+  Expect(welcome_links() == 0, "with a diff in front no welcome link is listed, nor clickable under it");
+}
+
 void TestAClickAnywhereBehindAModalMovesNoFocus() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -1000,6 +1030,8 @@ void RegisterQaFlowRegressionUxTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegressionUx/SwitchingBackToATabKeepsItsScroll", TestSwitchingBackToATabKeepsItsScroll);
   AddTest(tests, "QaFlowRegressionUx/AnEditorsViewSurvivesCloseReopenAndRestart",
           TestAnEditorsViewSurvivesCloseReopenAndRestart);
+  AddTest(tests, "QaFlowRegressionUx/TheWelcomePageIsListedOnlyWhileItShows",
+          TestTheWelcomePageIsListedOnlyWhileItShows);
   AddTest(tests, "QaFlowRegressionUx/EveryClickableElementTheUiNamesIsAHoverTarget",
           TestEveryClickableElementTheUiNamesIsAHoverTarget);
   AddTest(tests, "QaFlowRegressionUx/AClickAnywhereBehindAModalMovesNoFocus", TestAClickAnywhereBehindAModalMovesNoFocus);

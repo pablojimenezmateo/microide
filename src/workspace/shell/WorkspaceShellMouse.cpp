@@ -556,46 +556,26 @@ bool WorkspaceShell::MouseDownOnEditorArea(const SDL_Event& event, const Workspa
         if (!Contains(region.rect, click_x, click_y)) {
           continue;
         }
-        const auto run_action = [this](ActionId id) {
-          ActionCoordinator(MakeActionContext()).Execute(id, {}, ActionSource::Menu);
-        };
         switch (region.kind) {
-          case editor::WelcomeHitRegion::Kind::RecentProject:
-            if (region.recent_index < welcome_model->recent_projects.size()) {
-              const editor::WelcomeRecent recent = welcome_model->recent_projects[region.recent_index];
-              if (!recent.remote_folder.empty()) {
+          case editor::WelcomeHitRegion::Kind::StartLink:
+            if (region.index < welcome_model->start_links.size()) {
+              ActionCoordinator(MakeActionContext())
+                  .Execute(static_cast<ActionId>(welcome_model->start_links[region.index].action), {},
+                           ActionSource::Menu);
+            }
+            break;
+          case editor::WelcomeHitRegion::Kind::Recent:
+            if (region.index < welcome_model->recents.size()) {
+              const editor::WelcomeRecent recent = welcome_model->recents[region.index];
+              if (welcome_model->kind == editor::WelcomeKind::ProjectHome) {
+                OpenFile(recent.path);
+              } else if (!recent.remote_folder.empty()) {
                 ActionCoordinator(MakeActionContext())
                     .Execute(ActionId::RemoteOpenFolder, {recent.remote_folder}, ActionSource::Menu);
               } else {
                 OpenProjectTab(recent.path, true, true);
               }
             }
-            break;
-          case editor::WelcomeHitRegion::Kind::OpenFolder:
-            run_action(ActionId::ProjectOpen);
-            break;
-          case editor::WelcomeHitRegion::Kind::OpenRemoteFolder:
-            run_action(ActionId::RemoteOpenFolder);
-            break;
-          case editor::WelcomeHitRegion::Kind::RecentFile:
-            if (region.recent_index < welcome_model->recent_files.size()) {
-              const std::filesystem::path file =
-                  welcome_model->recent_files[region.recent_index].path;
-              OpenFile(file);
-            }
-            break;
-          case editor::WelcomeHitRegion::Kind::NewFile:
-            run_action(ActionId::Tab);
-            break;
-          case editor::WelcomeHitRegion::Kind::OpenFile:
-            run_action(ActionId::Open);
-            break;
-          case editor::WelcomeHitRegion::Kind::FindInProject:
-            run_action(ActionId::ProjectSearch);
-            break;
-          case editor::WelcomeHitRegion::Kind::RemoteRetry:
-            ActionCoordinator(MakeActionContext())
-                .Execute(ActionId::RemoteReconnect, {welcome_model->remote.host}, ActionSource::Menu);
             break;
         }
         EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
@@ -616,10 +596,7 @@ namespace {
 
 thread_local struct WelcomeProbeLayoutCache {
   bool valid = false;
-  std::uint64_t recents_instance = 0;
-  std::uint64_t recents_revision = 0;
-  std::uint64_t remote_revision = 0;
-  std::filesystem::path root;
+  std::uint64_t generation = 0;
   SDL_FRect surface{};
   float line_height = 0.0f;
   editor::WelcomeLayout layout;
@@ -633,14 +610,19 @@ bool WorkspaceShell::ProbeWelcomeSurface(const editor::WelcomeViewModel** model_
     return false;
   }
   const editor::TextViewport* viewport = ActiveEditorViewport();
-  if (viewport == nullptr || !viewport->is_placeholder()) {
+  const bool shows_text = ActiveTabIsEditor() || !context_.current_project_state.focused_group().has_active_tab();
+  if (!shows_text || viewport == nullptr || !viewport->is_placeholder()) {
     return false;
   }
   const auto layout = CurrentWorkspaceLayout();
   if (!layout.has_value()) {
     return false;
   }
-  const editor::WelcomeViewModel& model = RenderViewModelBuilder(context_).BuildWelcomeView(recents_service_);
+  const editor::WelcomeViewModel& model = RenderViewModelBuilder(context_).BuildWelcomeView(
+      WelcomeInputs{.recents = recents_service_,
+                    .branch = ShownBranch(status_bar_service_),
+                    .bindings = ResolvedKeybindings(),
+                    .bindings_generation = resolved_keybindings_.generation});
   SDL_FRect surface = layout->editor_surface;
   for (const EditorPaneLayout& pane : ComputeEditorPaneLayouts(*layout)) {
     if (pane.active) {
@@ -650,16 +632,10 @@ bool WorkspaceShell::ProbeWelcomeSurface(const editor::WelcomeViewModel** model_
   }
   const float line_height = editor_text_renderer_.LineHeight();
   WelcomeProbeLayoutCache& cache = g_welcome_probe_layout_cache;
-  if (!cache.valid || cache.recents_instance != recents_service_.instance_id() ||
-      cache.recents_revision != recents_service_.revision() ||
-      cache.remote_revision != context_.current_project_state.remote_status_revision ||
-      cache.root != context_.current_project_state.root || !RectsEqual(cache.surface, surface) ||
+  if (!cache.valid || cache.generation != model.generation || !RectsEqual(cache.surface, surface) ||
       cache.line_height != line_height) {
     cache.valid = true;
-    cache.recents_instance = recents_service_.instance_id();
-    cache.recents_revision = recents_service_.revision();
-    cache.remote_revision = context_.current_project_state.remote_status_revision;
-    cache.root = context_.current_project_state.root;
+    cache.generation = model.generation;
     cache.surface = surface;
     cache.line_height = line_height;
     cache.layout = editor::ComputeWelcomeLayout(surface, model, line_height);
