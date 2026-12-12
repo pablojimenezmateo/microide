@@ -266,7 +266,7 @@ RuleResult CheckRenderViewModelsOwnProjectState(const std::filesystem::path& rep
   }
 
   const std::array<std::string_view, 6> converted_tus = {
-      "src/workspace/render/WorkspaceShellRenderOverlay.cpp",
+      "src/workspace/render/OverlayPaint.cpp",
       "src/workspace/render/WorkspaceShellRenderBottomPanel.cpp",
       "src/workspace/render/WorkspaceShellRenderTextInput.cpp",
       "src/workspace/render/WorkspaceShellHoverPopup.cpp",

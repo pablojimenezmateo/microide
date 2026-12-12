@@ -1,3 +1,5 @@
+#include "workspace/render/StatusBarPaint.h"
+#include "workspace/render/OverlayPaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/render/NotificationToastPaint.h"
 #include "workspace/render/PromptDialogPaint.h"
@@ -114,7 +116,8 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::Overlay");
-    RenderOverlaySurface(renderer, layout, *clip_cached_overlay_vm_);
+    PaintOverlaySurface(renderer, layout.overlay_anchor, *clip_cached_overlay_vm_, frame_state_.overlay_pointer, theme_,
+                        text_renderer_);
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::TooltipAndMenus");
@@ -123,7 +126,7 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::StatusBar");
-    RenderStatusBar(renderer, layout);
+    PaintStatusBar(renderer, frame_state_, theme_, text_renderer_);
   }
 
   {

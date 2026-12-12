@@ -724,7 +724,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/RowKeyVerification.cpp
   src/workspace/render/CompareRowUnits.cpp
   src/workspace/render/WorkspaceShellRenderSidebar.cpp
-  src/workspace/render/WorkspaceShellRenderOverlay.cpp
+  src/workspace/render/OverlayPaint.cpp
   src/workspace/render/WorkspaceShellRenderBottomPanel.cpp
   src/workspace/render/WorkspaceShellRenderMenus.cpp
   src/workspace/render/PromptDialogPaint.cpp

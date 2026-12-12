@@ -347,7 +347,7 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
     const char* function;
   };
   static constexpr Migrated kMigrated[] = {
-      {"src/workspace/render/WorkspaceShellRenderStatusBar.cpp", "void WorkspaceShell::RenderStatusBar("},
+      {"src/workspace/render/WorkspaceShellRenderStatusBar.cpp", "void PaintStatusBar("},
       {"src/workspace/render/WorkspaceShellRenderBottomPanel.cpp", "void PaintBottomPanelHeader("},
       {"src/workspace/render/WorkspaceShellRenderBottomPanel.cpp", "void PaintBottomPanelOutputBody("},
       {"src/workspace/render/WorkspaceShellRenderBottomPanel.cpp", "void PaintTerminalNoSessionHint("},
@@ -366,8 +366,8 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
       {"src/workspace/render/WorkspaceShellRenderChrome.cpp", "void WorkspaceShell::RenderWindowChrome("},
       {"src/workspace/render/WorkspaceShellRenderFrame.cpp", "void WorkspaceShell::PaintEditorAreaChrome("},
       {"src/workspace/render/WorkspaceShellRenderFrame.cpp", "void WorkspaceShell::RenderActiveWorkspaceSurface("},
-      {"src/workspace/render/WorkspaceShellRenderOverlay.cpp", "void WorkspaceShell::RenderOverlaySurface("},
-      {"src/workspace/render/WorkspaceShellRenderOverlay.cpp", "void WorkspaceShell::RenderFindWidget("},
+      {"src/workspace/render/OverlayPaint.cpp", "void PaintOverlaySurface("},
+      {"src/workspace/render/OverlayPaint.cpp", "void PaintFindWidget("},
       {"src/workspace/render/DebugPaneRender.cpp", "void PaintDebugPaneBody("},
       {"src/workspace/render/GitSidebarPaint.cpp", "void PaintGitPanel("},
       {"src/workspace/render/TreeSidebarPaint.cpp", "void PaintTreeSidebar("},

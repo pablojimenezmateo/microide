@@ -1,4 +1,5 @@
 #include "render/SurfacePrimitives.h"
+#include "workspace/render/OverlayPaint.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
@@ -484,7 +485,7 @@ void WorkspaceShell::RenderBottomPanelSurface(SDL_Renderer* renderer,
   if (terminal_panel) {
     render_terminal_panes();
     if (panel_vm.find_visible) {
-      RenderFindWidget(renderer, panel_vm.find, frame_state_.terminal_find_pointer);
+      PaintFindWidget(renderer, panel_vm.find, frame_state_.terminal_find_pointer, theme_, text_renderer_);
     }
     if (panel_vm.focus == FocusTarget::Panel) {
       DrawSurfaceFocusRing(renderer, layout.bottom_panel);

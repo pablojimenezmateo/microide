@@ -1,3 +1,5 @@
+#include "workspace/render/StatusBarPaint.h"
+
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/render/RenderViewModelBuilder.h"
@@ -104,26 +106,25 @@ void WorkspaceShell::PrepareStatusBarFrame(const WorkspaceLayout& layout) {
                               [this](const SDL_FRect& rect) { RequestRedrawRect(rect); });
 }
 
-void WorkspaceShell::RenderStatusBar(SDL_Renderer* renderer,
-                                     const WorkspaceLayout& ) const {
-  const PreparedFrameState& frame = frame_state_;
+void PaintStatusBar(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
+                    const render::TextRenderer& text_renderer) {
   if (!frame.status_bar.visible) {
     return;
   }
   const SDL_FRect& bar = frame.status_bar.rect;
-  DrawFilledRect(renderer, bar, theme_.chrome_background);
-  render::FillHairline(renderer, MakeRect(bar.x, bar.y, bar.w, 1.0f), theme_.border);
+  render::FillRect(renderer, bar, theme.chrome_background);
+  render::FillHairline(renderer, MakeRect(bar.x, bar.y, bar.w, 1.0f), theme.border);
   for (const PreparedFrameState::StatusBarSegmentPaint& segment : frame.status_bar_segments) {
     const render::PaintElement element(renderer, StatusBarHoverRect(segment.row), "status-segment");
-    SDL_Color text_bg = theme_.chrome_background;
+    SDL_Color text_bg = theme.chrome_background;
     if (segment.hovered) {
-      DrawSelectableRowBackground(renderer, theme_, StatusBarHoverRect(segment.row), theme_.chrome_background,
+      DrawSelectableRowBackground(renderer, theme, StatusBarHoverRect(segment.row), theme.chrome_background,
                                   true);
-      text_bg = theme_.row_highlight;
+      text_bg = theme.row_highlight;
     }
     for (const StatusRunPaint& run : segment.runs) {
       DrawStatusGlyph(renderer, run.glyph, run.glyph_rect, run.glyph_color);
-      DrawVCenteredTextOn(text_renderer_, renderer, segment.row, run.text_x - segment.row.x, segment.color, text_bg,
+      DrawVCenteredTextOn(text_renderer, renderer, segment.row, run.text_x - segment.row.x, segment.color, text_bg,
                           run.text);
     }
     if (segment.dirty_dot.w > 0.0f) {

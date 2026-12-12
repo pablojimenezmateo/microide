@@ -546,7 +546,7 @@ RuleResult CheckRenderSurfaceGeometryAccess(const std::filesystem::path& repo_ro
   result.hard_fail = true;
 
   const std::array<std::string_view, 7> render_tus = {
-      "src/workspace/render/WorkspaceShellRenderOverlay.cpp",
+      "src/workspace/render/OverlayPaint.cpp",
       "src/workspace/render/WorkspaceShellRenderTextInput.cpp",
       "src/workspace/render/WorkspaceShellRenderSidebar.cpp",
       "src/workspace/render/WorkspaceShellRenderBottomPanel.cpp",

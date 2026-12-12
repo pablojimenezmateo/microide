@@ -989,10 +989,6 @@
   void RenderActiveWorkspaceSurface(SDL_Renderer* renderer, const WorkspaceLayout& layout, bool draw_editor_caret);
   void RenderWindowChrome(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
   void RenderSidebarSurface(SDL_Renderer* renderer, const WorkspaceLayout& layout);
-  void RenderOverlaySurface(SDL_Renderer* renderer,
-                            const WorkspaceLayout& layout,
-                            const OverlaySurfaceViewModel& overlay_vm);
-  void RenderFindWidget(SDL_Renderer* renderer, const OverlayFindWidgetViewModel& fw_vm, const PreparedFrameState::FindWidgetPointerPaint& pointer);
   void RenderDebugToolbar(SDL_Renderer* renderer) const;
   void PaintEditorAreaChrome(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
   DebugToolbarPlacement PlaceDebugToolbar(const WorkspaceLayout& layout) const;
@@ -1005,7 +1001,6 @@
   void FocusDebugCallStackRow(std::size_t row);
   void ActivateDebugBreakpointRow(std::size_t row, bool toggle);
   void RenderMenuPopups(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
-  void RenderStatusBar(SDL_Renderer* renderer, const WorkspaceLayout& layout) const;
   void PrepareStatusBarFrame(const WorkspaceLayout& layout);
   void RefreshStatusBar();
   const editor::TextViewport* StatusBarSourceViewport() const;

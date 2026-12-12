@@ -64,7 +64,7 @@ void TestArchitectureFileSizes() {
   run_rule("CheckShellFileSize(WorkspaceShellMembers.inc)",
            [&](const std::filesystem::path& root) {
              return architecture::CheckShellFileSize(root, "src/workspace/shell/WorkspaceShellMembers.inc",
-                                                     1338);
+                                                     1333);
            });
 
   AssertRuleResultsPass(results);
@@ -309,7 +309,7 @@ void TestArchitectureInvariantTargetedScannerFixtures() {
   Expect(architecture::CheckRenderViewModelsOwnProjectState(root).violations.size() == 2,
          "view-model state rule should catch both the OverlayState pointer and the "
          "non-allowlisted ProjectWorkspaceState pointer");
-  WriteFile(root / "src/workspace/render/WorkspaceShellRenderOverlay.cpp",
+  WriteFile(root / "src/workspace/render/OverlayPaint.cpp",
             "void F(const ProjectWorkspaceState& s){ (void)s; }\n");
   WriteFile(root / "src/workspace/render/DebugPaneRender.cpp",
             "void G(const OverlayState& s){ (void)s; }\n");
@@ -321,7 +321,7 @@ void TestArchitectureInvariantTargetedScannerFixtures() {
             "std::string_view replace_fallback_text; "
             "ProjectWorkspaceState* project_state = nullptr; };\n"
             "struct OverlaySurfaceViewModel { std::string label_storage; };\n");
-  WriteFile(root / "src/workspace/render/WorkspaceShellRenderOverlay.cpp",
+  WriteFile(root / "src/workspace/render/OverlayPaint.cpp",
             "void F(const OverlaySurfaceViewModel& vm){ (void)vm; }\n");
   WriteFile(root / "src/workspace/render/DebugPaneRender.cpp",
             "void G(const DebugPaneSurfaceViewModel& vm){ (void)vm; }\n");

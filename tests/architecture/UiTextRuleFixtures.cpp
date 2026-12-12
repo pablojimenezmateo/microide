@@ -49,10 +49,10 @@ void RunSideNameRuleFixtures() {
 void RunDerivedSurfacePaintRuleFixtures() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path();
-  const std::filesystem::path file = root / "src/workspace/render/WorkspaceShellRenderStatusBar.cpp";
+  const std::filesystem::path file = root / "src/workspace/render/WorkspaceShellRenderChrome.cpp";
   std::filesystem::create_directories(file.parent_path());
   const auto flags = [&](const std::string& body) {
-    WriteFile(file, "void WorkspaceShell::RenderStatusBar(SDL_Renderer* r, const WorkspaceLayout& l) const {\n" +
+    WriteFile(file, "void WorkspaceShell::RenderWindowChrome(SDL_Renderer* r, const WorkspaceLayout& l) const {\n" +
                         body + "\n}\nvoid Other() { context_.x(); }\n");
     return !CheckDerivedSurfacePaintReadsOnlyItsSnapshot(root).violations.empty();
   };
@@ -67,7 +67,7 @@ void RunDerivedSurfacePaintRuleFixtures() {
   const std::filesystem::path helpers = root / "src/workspace/render/ProbeHelpers.cpp";
   const auto calls = [&](const std::string& helper_text) {
     WriteFile(helpers, helper_text);
-    WriteFile(file, "void WorkspaceShell::RenderStatusBar(SDL_Renderer* r, const WorkspaceLayout& l) const {\n"
+    WriteFile(file, "void WorkspaceShell::RenderWindowChrome(SDL_Renderer* r, const WorkspaceLayout& l) const {\n"
                     "  DrawProbe(r);\n}\n");
     const bool flagged = !CheckDerivedSurfacePaintReadsOnlyItsSnapshot(root).violations.empty();
     std::filesystem::remove(helpers);
@@ -86,7 +86,7 @@ void RunDerivedSurfacePaintRuleFixtures() {
   const std::filesystem::path header = root / "src/workspace/render/ProbeInputs.h";
   const auto handed = [&](const std::string& parameters, const std::string& header_text) {
     WriteFile(header, header_text);
-    WriteFile(file, "void WorkspaceShell::RenderStatusBar(" + parameters + ") const {\n  Draw(r);\n}\n");
+    WriteFile(file, "void WorkspaceShell::RenderWindowChrome(" + parameters + ") const {\n  Draw(r);\n}\n");
     return !CheckDerivedSurfacePaintReadsOnlyItsSnapshot(root).violations.empty();
   };
   Expect(handed("SDL_Renderer* r, const editor::DiagnosticsStore& diagnostics", ""),
