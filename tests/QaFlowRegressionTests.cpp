@@ -10290,6 +10290,33 @@ void TestRenamingATerminalTabRepaintsIt() {
   }
 }
 
+void TestOutputTabsOpeningAfterTerminalsRepaintTheirDivider() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("outputs.txt", "text\n");
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  TerminalSessionTestAccess::Reset(TestAccess::ActiveTerminalSession(fixture.shell), 4, 80);
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "one terminal tab");
+  TestAccess::AppendOutputLine(fixture.shell, "qa.build", "Build", "a build line");
+  TestAccess::AppendOutputLine(fixture.shell, "qa.lint", "Lint", "a lint line");
+  const auto command = [&](const std::string& line) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, line), line + " runs");
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), line);
+  };
+  command("show-output qa.build");
+  command("show-output qa.lint");
+  command("terminal-rename a terminal with a much longer name");
+  command("terminal-rename t");
+  const SDL_FRect terminal_tab = TestAccess::TerminalTabRect(fixture.shell, 0);
+  const float x = terminal_tab.x + terminal_tab.w * 0.5f;
+  const float y = terminal_tab.y + terminal_tab.h * 0.5f;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)}),
+                      "a click back on the terminal tab");
+}
+
 void TestATerminalTitleChangeRepaintsOnlyItsTab() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -11918,6 +11945,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestThePanelHeaderPaintsTheTitlesItPrepared);
   AddTest(tests, "QaFlowRegression/ATerminalTitleChangeRepaintsOnlyItsTab", TestATerminalTitleChangeRepaintsOnlyItsTab);
   AddTest(tests, "QaFlowRegression/RenamingATerminalTabRepaintsIt", TestRenamingATerminalTabRepaintsIt);
+  AddTest(tests, "QaFlowRegression/OutputTabsOpeningAfterTerminalsRepaintTheirDivider",
+          TestOutputTabsOpeningAfterTerminalsRepaintTheirDivider);
   AddTest(tests, "QaFlowRegression/APointerLeavingASettingsRowForAToastUnlightsIt",
           TestAPointerLeavingASettingsRowForAToastUnlightsIt);
   AddTest(tests, "QaFlowRegression/HiddenTabsAreOneTrailingButton", TestHiddenTabsAreOneTrailingButton);

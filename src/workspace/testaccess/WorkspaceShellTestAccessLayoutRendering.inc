@@ -567,18 +567,17 @@
     }
     return marks;
   }
-  static std::vector<std::string> BottomPanelTabDisplayTitles(WorkspaceShell& shell) {
+  static std::vector<WorkspaceShell::VisibleStripTab> VisibleBottomPanelTabs(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
-    const SDL_FRect panel_header =
-        MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w, 28.0f);
+    return shell.tab_strip_service_.ComputeVisibleBottomPanelTabs(
+        shell.context_.current_project_state, workspace::BottomPanelHeaderRect(layout),
+        shell.layout_mode_service_.CurrentMode(),
+        [&shell](std::string_view text) { return shell.text_renderer_.MeasureWidth(text); },
+        shell.output_channels_.Channels());
+  }
+  static std::vector<std::string> BottomPanelTabDisplayTitles(WorkspaceShell& shell) {
     std::vector<std::string> labels;
-    const std::vector<WorkspaceShell::VisibleStripTab> visible_tabs =
-        shell.tab_strip_service_.ComputeVisibleBottomPanelTabs(
-            shell.context_.current_project_state, panel_header,
-            shell.layout_mode_service_.CurrentMode(),
-            [&shell](std::string_view text) { return shell.text_renderer_.MeasureWidth(text); },
-            shell.output_channels_.Channels());
-    for (const WorkspaceShell::VisibleStripTab& tab : visible_tabs) {
+    for (const WorkspaceShell::VisibleStripTab& tab : VisibleBottomPanelTabs(shell)) {
       labels.push_back(tab.display_title);
     }
     return labels;

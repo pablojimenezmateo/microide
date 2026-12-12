@@ -108,7 +108,7 @@
 - [x] 7.1 Editor tabs: × on active or hover, dirty dot otherwise, no "*" prefix, accent top edge, dim active tab in unfocused groups. Verify with tab-strip paint and damage tests (dirtying a background document damages only that tab unit).
 - [x] 7.2 Tab overflow: one trailing "N ⌄" list button replaces the counters. Verify with layout tests at 3, 10 and 30 tabs and a QA flow choosing a hidden tab.
 - [x] 7.3 Terminal tab titles (explicit name, then OSC title, then folder; no foreground-process lookup), coalesced per frame; marks limited to the accent dot for unseen output and the error-tone prompt glyph for a failed last command. Verify with terminal tests feeding OSC 0/2 and an exit code; and with a damage test that one title change damages one unit.
-- [ ] 7.4 Output channels after a divider with the list glyph, opened only on request. Verify with a test that writing to a channel does not change the active panel tab.
+- [x] 7.4 Output channels after a divider with the list glyph, opened only on request. Verify with a test that writing to a channel does not change the active panel tab.
 - [ ] 7.5 Project tabs: dirty dot, host dim after the name. Verify with a paint test.
 - [ ] 7.6 `FindWidgetLayout` on `ToolbarLayout`:
   - replace disclosure;

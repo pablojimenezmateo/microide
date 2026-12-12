@@ -36,10 +36,13 @@ struct VisibleStripTab {
   bool dimmed = false;
   std::string secondary_title;
   std::optional<editor::WelcomeStageState> remote_state;
+  bool list_glyph = false;
+  SDL_FRect group_divider{};
 };
 
 inline constexpr float kStripTabAttentionDotCell = ui::kGapL + ui::kGapS;
-inline constexpr float kStripTabPromptGlyphCell = ui::kGapL + ui::kGapXs;
+inline constexpr float kStripTabGlyphCell = ui::kGapL + ui::kGapXs;
+inline constexpr float kStripGroupDividerCell = ui::kGapL;
 
 using ExitCodeTextBuffer = std::array<char, 12>;
 
@@ -51,7 +54,7 @@ inline std::string_view ExitCodeText(int code, ExitCodeTextBuffer& buffer) {
 
 constexpr float StripTabMarksWidth(bool attention, float exit_code_text_width) {
   return (attention ? kStripTabAttentionDotCell : 0.0f) +
-         (exit_code_text_width > 0.0f ? ui::kGapS + kStripTabPromptGlyphCell + exit_code_text_width : 0.0f);
+         (exit_code_text_width > 0.0f ? ui::kGapS + kStripTabGlyphCell + exit_code_text_width : 0.0f);
 }
 
 inline const VisibleStripTab* DraggedStripTab(const std::vector<VisibleStripTab>& tabs, std::size_t source_index) {

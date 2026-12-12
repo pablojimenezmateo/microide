@@ -43,6 +43,7 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
                         PointerOver&& pointer_over, CloseSlotOf&& close_slot_of = CloseSlotOf{}) {
   strip.tabs.clear();
   strip.text.clear();
+  strip.group_divider = {};
   std::size_t text_size = 0;
   for (const VisibleStripTab& tab : visible) {
     text_size += tab.display_title.size() + tab.badge_text.size() + tab.secondary_title.size();
@@ -54,6 +55,9 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
     return std::string_view(strip.text).substr(at, text.size());
   };
   for (const VisibleStripTab& tab : visible) {
+    if (tab.group_divider.w > 0.0f) {
+      strip.group_divider = tab.group_divider;
+    }
     if (lifted.has_value() && tab.index == *lifted) {
       continue;
     }
@@ -79,6 +83,7 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
         .attention = tab.attention,
         .failed_exit_code = tab.failed_exit_code,
         .close_slot = close_slot_of(tab, hovered),
+        .list_glyph = tab.list_glyph,
     });
   }
 }

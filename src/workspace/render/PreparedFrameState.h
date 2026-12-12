@@ -624,6 +624,7 @@ struct PreparedFrameState {
     bool attention = false;
     int failed_exit_code = 0;
     TabCloseSlot close_slot = TabCloseSlot::Close;
+    bool list_glyph = false;
   };
   struct PanelButtonPaint {
     SDL_FRect rect{};
@@ -635,6 +636,7 @@ struct PreparedFrameState {
     bool placeholder = false;
     std::vector<PanelTabPaint> tabs;
     std::string text;
+    SDL_FRect group_divider{};
     PanelButtonPaint overflow;
     bool dragging = false;
     std::vector<VisibleStripTab> drag_tabs;
@@ -867,7 +869,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::StatusBarSegmentPai
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab, std::uint64_t palette) {
   const auto& [rect, close_rect, title, badge_text, badge_color, secondary_title, remote_state, show_badge, active,
-               hovered, close_hovered, dimmed, attention, failed_exit_code, close_slot] = tab;
+               hovered, close_hovered, dimmed, attention, failed_exit_code, close_slot, list_glyph] = tab;
   return PaintFingerprint()
       .Add(rect)
       .Add(close_rect)
@@ -885,9 +887,11 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab,
       .Add(attention)
       .Add(failed_exit_code)
       .Add(close_slot)
+      .Add(list_glyph)
       .Add(palette)
       .value();
 }
+
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::WindowChromePaint::MenuItem& item) {
   const auto& [rect, label, active, hovered] = item;
@@ -999,18 +1003,18 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelButtonPaint& b
 }
 
 inline std::uint64_t FingerprintOfStripChrome(const PreparedFrameState::TabStripPaint& strip, std::uint64_t palette) {
-  const auto& [shown, placeholder, tabs, text, overflow, dragging, drag_tabs, drag_tabs_strip,
+  const auto& [shown, placeholder, tabs, text, group_divider, overflow, dragging, drag_tabs, drag_tabs_strip,
                drag_source, drag_pointer_x, drag_grab_offset_x] = strip;
   (void)text;
   PaintFingerprint key;
-  key.Add(shown).Add(placeholder).Add(tabs.size());
+  key.Add(shown).Add(placeholder).Add(tabs.size()).Add(group_divider);
   key.Add(FingerprintOf(overflow, palette)).Add(dragging);
   if (dragging) {
     key.Add(drag_tabs_strip).Add(drag_source).Add(drag_pointer_x).Add(drag_grab_offset_x);
     if (const VisibleStripTab* ghost = DraggedStripTab(drag_tabs, drag_source); ghost != nullptr) {
       key.Add(ghost->rect).Add(std::string_view(ghost->display_title)).Add(std::string_view(ghost->badge_text));
       key.Add(ghost->badge_color).Add(ghost->show_badge).Add(ghost->remote_state.has_value());
-      key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done));
+      key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done)).Add(ghost->list_glyph);
     }
   }
   return key.value();

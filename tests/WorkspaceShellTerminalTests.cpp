@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -1169,6 +1170,65 @@ void TestWorkspaceShellTerminalTabsOverflowReachableViaHeaderWheel() {
   const auto scrolled_titles = WorkspaceShellTestAccess::BottomPanelTabDisplayTitles(shell);
   Expect(scrolled_titles != initial_titles,
          "scrolling the bottom-panel strip should reveal previously hidden terminal tabs");
+}
+
+void AddNamedTerminalTabs(WorkspaceShell& shell, std::initializer_list<const char*> names) {
+  for (const char* name : names) {
+    WorkspaceShellTestAccess::AddTerminalTab(shell);
+    TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 24, 80);
+    TerminalSessionTestAccess::SetLaunchCommand(WorkspaceShellTestAccess::ActiveTerminalSession(shell), name);
+  }
+}
+
+void TestWorkspaceShellOutputTabsSitAfterADividerWithTheListGlyph() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1400, 800);
+  WorkspaceShellTestAccess::SetOutputChannelTabs(shell, {"qa.build", "qa.lint"}, "qa.build");
+  for (const WorkspaceShell::VisibleStripTab& tab : WorkspaceShellTestAccess::VisibleBottomPanelTabs(shell)) {
+    Expect(tab.list_glyph && tab.group_divider.w == 0.0f,
+           "output tabs alone carry the list glyph and no divider: " + tab.display_title);
+  }
+
+  AddNamedTerminalTabs(shell, {"one", "two"});
+  WorkspaceShellTestAccess::SetOutputChannelTabs(shell, {"qa.build", "qa.lint"}, "qa.build");
+  const std::vector<WorkspaceShell::VisibleStripTab> tabs = WorkspaceShellTestAccess::VisibleBottomPanelTabs(shell);
+  Expect(tabs.size() == 4, "two terminal tabs and two output tabs are shown");
+  if (tabs.size() != 4) {
+    return;
+  }
+  Expect(!tabs[0].list_glyph && !tabs[1].list_glyph && tabs[0].group_divider.w == 0.0f &&
+             tabs[1].group_divider.w == 0.0f,
+         "terminal tabs carry no list glyph and no divider");
+  Expect(tabs[2].list_glyph && tabs[3].list_glyph, "both output tabs carry the list glyph");
+  const SDL_FRect divider = tabs[2].group_divider;
+  Expect(divider.w == microide::workspace::kStripGroupDividerCell, "the first output tab opens the group with a divider");
+  Expect(divider.x >= tabs[1].rect.x + tabs[1].rect.w && divider.x + divider.w <= tabs[2].rect.x,
+         "the divider sits between the last terminal tab and the first output tab, outside both");
+  Expect(tabs[3].group_divider.w == 0.0f, "only the first output tab opens the group");
+}
+
+void TestWorkspaceShellWritingToAnOutputChannelLeavesThePanelTabAlone() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1400, 800);
+  AddNamedTerminalTabs(shell, {"one", "two"});
+  auto& panel = WorkspaceShellTestAccess::CurrentProjectState(shell).panel;
+  const std::size_t active_terminal = WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell);
+  const std::vector<std::string> terminal_strip = WorkspaceShellTestAccess::BottomPanelTabDisplayTitles(shell);
+  WorkspaceShellTestAccess::AppendOutputLine(shell, "qa.build", "Build", "a line from the build");
+  Expect(panel.content == WorkspaceShell::PanelContentKind::Terminal &&
+             WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell) == active_terminal,
+         "a write to a channel leaves the terminal tab active");
+  Expect(WorkspaceShellTestAccess::BottomPanelTabDisplayTitles(shell) == terminal_strip,
+         "a write to a channel opens no tab for it");
+
+  WorkspaceShellTestAccess::SetOutputChannelTabs(shell, {"qa.build"}, "qa.build");
+  const std::vector<std::string> output_strip = WorkspaceShellTestAccess::BottomPanelTabDisplayTitles(shell);
+  WorkspaceShellTestAccess::AppendOutputLine(shell, "qa.lint", "Lint", "a line from the linter");
+  WorkspaceShellTestAccess::AppendOutputLine(shell, "qa.build", "Build", "another build line");
+  Expect(panel.content == WorkspaceShell::PanelContentKind::Output && panel.output.channel_id == "qa.build",
+         "writes to the shown channel and to another leave the shown channel's tab active");
+  Expect(WorkspaceShellTestAccess::BottomPanelTabDisplayTitles(shell) == output_strip,
+         "a write to a channel that is not open opens no tab for it");
 }
 
 void TestWorkspaceShellTerminalShiftPageKeysScrollTheTranscript() {
@@ -3599,6 +3659,10 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalTabsDragReorderToStart);
   AddTest(tests, "WorkspaceShell/TerminalTabsOverflowReachableViaHeaderWheel",
           TestWorkspaceShellTerminalTabsOverflowReachableViaHeaderWheel);
+  AddTest(tests, "WorkspaceShell/OutputTabsSitAfterADividerWithTheListGlyph",
+          TestWorkspaceShellOutputTabsSitAfterADividerWithTheListGlyph);
+  AddTest(tests, "WorkspaceShell/WritingToAnOutputChannelLeavesThePanelTabAlone",
+          TestWorkspaceShellWritingToAnOutputChannelLeavesThePanelTabAlone);
   AddTest(tests, "WorkspaceShell/TerminalShiftPageKeysScrollTheTranscript",
           TestWorkspaceShellTerminalShiftPageKeysScrollTheTranscript);
   AddTest(tests, "WorkspaceShell/BottomPanelWheelScrollsTranscript",

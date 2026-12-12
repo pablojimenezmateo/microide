@@ -844,6 +844,18 @@ inline void DrawOutlineGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_
   pen.Line(c.x, c.y + 4.0f, c.x + 5.0f, c.y + 4.0f);
 }
 
+inline void DrawListGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::GlyphPen pen(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  for (const float y : {c.y - 4.0f, c.y, c.y + 4.0f}) {
+    pen.Dot(c.x - 4.0f, y);
+    pen.Line(c.x - 1.0f, y, c.x + 5.0f, y);
+  }
+}
+
 inline void DrawProblemsGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr) {
     return;
@@ -1274,7 +1286,7 @@ inline void DrawStripTabMarks(const render::TextRenderer& text_renderer, SDL_Ren
     return;
   }
   const float text_x = right - text_renderer.MeasureWidth(code);
-  const SDL_FRect glyph = MakeRect(text_x - kStripTabPromptGlyphCell, tab.y, kStripTabPromptGlyphCell, tab.h);
+  const SDL_FRect glyph = MakeRect(text_x - kStripTabGlyphCell, tab.y, kStripTabGlyphCell, tab.h);
   if (glyph.x < tab.x) {
     return;
   }
@@ -1296,7 +1308,8 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
                          const StripTabPalette& palette,
                          bool hovered = false,
                          const StripTabRemoteMark& remote = {},
-                         float marks_width = 0.0f) {
+                         float marks_width = 0.0f,
+                         bool list_glyph = false) {
   const SDL_Color background = StripTabBackground(palette, active, hovered);
   FillRect(renderer, rect, background);
   constexpr float kAccentThickness = 2.0f;
@@ -1329,6 +1342,11 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
     text_renderer.DrawStringOn(renderer, badge_text_x, badge_text_y, badge_text_color,
                                badge_color, badge_text);
     text_left_padding += style.badge_size + style.badge_gap;
+  }
+  if (text_fits && list_glyph) {
+    DrawListGlyph(renderer, MakeRect(rect.x + text_left_padding, rect.y, kStripTabGlyphCell, rect.h),
+                  active ? palette.active_glyph : palette.inactive_glyph);
+    text_left_padding += kStripTabGlyphCell;
   }
   const float label_width =
       text_fits ? std::max(0.0f, rect.w - text_left_padding - style.close_right_reserve - marks_width) : 0.0f;
@@ -1414,8 +1432,17 @@ inline void DrawTabDragFeedback(const render::TextRenderer& text_renderer,
   }
   DrawStripTab(text_renderer, renderer, theme, ghost_rect, ghost->display_title, ghost->badge_text,
                ghost->badge_color, ghost->show_badge, true, style, palette,
-               false, RemoteMarkOf(*ghost));
+               false, RemoteMarkOf(*ghost), 0.0f, ghost->list_glyph);
   OutlineRect(renderer, ghost_rect, theme.accent);
+}
+
+inline void DrawStripGroupDivider(SDL_Renderer* renderer, const render::Theme& theme, const SDL_FRect& cell) {
+  const render::PaintElement element(renderer, cell, "tab-group-divider");
+  const float rule_h = std::floor(cell.h * 0.5f);
+  FillRect(renderer,
+           MakeRect(std::floor(cell.x + cell.w * 0.5f), cell.y + std::floor((cell.h - rule_h) * 0.5f),
+                    kWorkspaceDividerThickness, rule_h),
+           theme.border);
 }
 
 inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
@@ -1433,7 +1460,7 @@ inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
                  tab.active, style, palette, tab.hovered,
                  StripTabRemoteMark{
                      .secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed},
-                 StripTabMarksWidthOf(text_renderer, tab.attention, tab.failed_exit_code));
+                 StripTabMarksWidthOf(text_renderer, tab.attention, tab.failed_exit_code), tab.list_glyph);
     switch (tab.close_slot) {
       case TabCloseSlot::Close:
         DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,
@@ -1450,6 +1477,9 @@ inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
     }
     DrawStripTabMarks(text_renderer, renderer, theme, tab.rect, tab.close_rect,
                       StripTabBackground(palette, tab.active, tab.hovered), tab.attention, tab.failed_exit_code);
+  }
+  if (strip.group_divider.w > 0.0f) {
+    DrawStripGroupDivider(renderer, theme, strip.group_divider);
   }
   DrawTabStripOverflowButton(text_renderer, renderer, theme, strip.overflow.rect, strip.overflow.hidden,
                              strip.overflow.hovered);

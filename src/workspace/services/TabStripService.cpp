@@ -499,6 +499,13 @@ bool TerminalTabMarksAttention(const TerminalTabState& tab) {
   return tab.has_unseen_output || TerminalTabWantsAttention(tab);
 }
 
+std::size_t OutputGroupStart(const std::vector<BottomPanelTabModel>& tabs) {
+  const auto first = std::find_if(tabs.begin(), tabs.end(),
+                                  [](const BottomPanelTabModel& tab) { return tab.kind == BottomPanelTabKind::Output; });
+  return first == tabs.begin() || first == tabs.end() ? std::numeric_limits<std::size_t>::max()
+                                                      : static_cast<std::size_t>(first - tabs.begin());
+}
+
 float TerminalTabWidth(const std::function<float(std::string_view)>& measure_width, std::string_view label,
                        bool attention, int failed_exit_code) {
   ExitCodeTextBuffer buffer;
@@ -676,12 +683,15 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
   tooltip_labels.reserve(tabs.size());
   model_indices.reserve(tabs.size());
   std::size_t active_model_index = std::numeric_limits<std::size_t>::max();
+  const std::size_t first_output = OutputGroupStart(tabs);
   for (std::size_t i = 0; i < tabs.size(); ++i) {
     model_indices.push_back(i);
     display_titles.push_back(tabs[i].label);
     tooltip_labels.push_back(tabs[i].tooltip_label);
+    const bool output = tabs[i].kind == BottomPanelTabKind::Output;
     widths.push_back(
-        TerminalTabWidth(measure_width, display_titles.back(), tabs[i].attention, tabs[i].failed_exit_code));
+        TerminalTabWidth(measure_width, display_titles.back(), tabs[i].attention, tabs[i].failed_exit_code) +
+        (output ? kStripTabGlyphCell : 0.0f) + (i == first_output ? kStripGroupDividerCell : 0.0f));
 
     if (state.panel.content == PanelContentKind::Terminal &&
         tabs[i].kind == BottomPanelTabKind::Terminal &&
@@ -726,6 +736,13 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
     tab.attention = tab.index < tabs.size() && tabs[tab.index].attention;
     tab.failed_exit_code = tab.index < tabs.size() ? tabs[tab.index].failed_exit_code : 0;
     tab.dimmed = tab.index < tabs.size() && tabs[tab.index].detached;
+    tab.list_glyph = tab.index < tabs.size() && tabs[tab.index].kind == BottomPanelTabKind::Output;
+    tab.group_divider = {};
+    if (tab.index == first_output && tab.rect.w > kStripGroupDividerCell) {
+      tab.group_divider = SDL_FRect{tab.rect.x, tab.rect.y, kStripGroupDividerCell, tab.rect.h};
+      tab.rect.x += kStripGroupDividerCell;
+      tab.rect.w -= kStripGroupDividerCell;
+    }
   }
   cache.model_fingerprint = bottom_panel_tabs_cache_.fingerprint;
   cache.geometry_epoch = geometry_epoch_;

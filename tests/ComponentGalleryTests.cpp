@@ -179,6 +179,7 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
       {"Prompt", "Prompt", plain(DrawPromptGlyph)},
       {"Ellipsis", "Ellipsis", plain(DrawEllipsisGlyph)},
       {"Outline", "Outline", plain(DrawOutlineGlyph)},
+      {"List", "List, output channel", plain(DrawListGlyph)},
       {"Problems", "Problems", plain(DrawProblemsGlyph)},
       {"Settings", "Settings", plain(DrawSettingsGlyph)},
       {"Watch", "Watch", plain(DrawWatchGlyph)},

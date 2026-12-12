@@ -126,6 +126,11 @@ void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelH
                                             .fingerprint = FingerprintOf(painted, palette_key)});
       }
     }
+    if (strip.group_divider.w > 0.0f) {
+      units.push_back(
+          DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, strip.group_divider),
+                              .fingerprint = PaintFingerprint().Add(strip.group_divider).Add(palette_key).value()});
+    }
     header.label = tabs.empty() ? inputs.label : std::string_view{};
     units.push_back(DerivedDamage::Unit{
         .rect = render::SnapToDevicePixelsF(inputs.renderer, header.header),
