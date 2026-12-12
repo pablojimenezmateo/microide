@@ -1806,8 +1806,7 @@ void WorkspaceShell::PrepareWorkbenchChromeUnits(FramePrepPass& pass) {
                                   overlay.mode != OverlayMode::BufferReplace &&
                                   overlay.mode != OverlayMode::Completion;
     const std::uint8_t backdrops = static_cast<std::uint8_t>(
-        (overlay_backdrop ? 1u : 0u) | (settings_view_service_.HelpVisible() ? 2u : 0u) |
-        (context_.prompts.surface_visible ? 4u : 0u) | (context_.prompts.dirty_visible ? 8u : 0u));
+        (overlay_backdrop ? 1u : 0u) | (context_.prompts.surface_visible ? 4u : 0u) | (context_.prompts.dirty_visible ? 8u : 0u));
     chrome_unit(CurrentWindowRect(), backdrops, ChromePainter::Always);
   }
   {
@@ -2006,8 +2005,6 @@ void WorkspaceShell::ResolvePointerOccluder(FramePrepPass& pass) {
     modal = ComputeDirtyPromptRect(layout.full);
   } else if (context_.prompts.surface_visible) {
     modal = PromptGeometry(layout).dialog;
-  } else if (settings_view_service_.HelpVisible()) {
-    modal = layout.editor_area;
   }
   if (toast_under_pointer.has_value()) {
     frame_state_.pointer_occluder = toast_under_pointer;
@@ -2692,7 +2689,7 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
   WorkspaceLayout& layout = pass.layout;
   const DragTarget drag = context_.interaction_state.drag_target;
   const RenderViewModelBuilder builder(context_);
-  const SettingsViewPlacement placement = builder.PlaceSettingsView(layout, settings_view_service_);
+  const SettingsViewPlacement placement = builder.PlaceSettingsView(layout);
   PreparedFrameState::SettingsCardPaint& card = frame_state_.settings_card;
   const std::uint64_t vm_key =
       SettingsViewModelKey(settings_view_service_, placement, text_renderer_.MetricsGeneration());
@@ -2706,7 +2703,6 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
                         .renderer = renderer,
                         .theme = &theme_,
                         .text_renderer = &text_renderer_,
-                        .backdrop = placement.in_tab ? SDL_FRect{} : layout.overlay_anchor,
                         .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
                         .scrollbar_dragged = drag == DragTarget::SettingsScrollbar,
                         .category_scrollbar_dragged = drag == DragTarget::SettingsCategoryScrollbar,

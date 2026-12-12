@@ -809,8 +809,8 @@ void WorkspaceActionContext::OpenToolTab(TabEntry::Kind kind) {
   operations_.open_tool_tab(kind);
 }
 
-void WorkspaceActionContext::OpenHelpAboutOverlay() {
-  operations_.open_help_about_overlay();
+void WorkspaceActionContext::OpenAbout() {
+  operations_.open_about();
 }
 
 void WorkspaceActionContext::ToggleStatusBar() {

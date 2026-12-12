@@ -459,7 +459,6 @@ inline constexpr std::string_view kSettingsModifiedOnlyLabel = "Modified only";
 
 struct SettingsViewPlacement {
   bool visible = false;
-  bool in_tab = false;
   SDL_FRect rect{};
 };
 
@@ -519,8 +518,6 @@ struct SettingsPickerViewModel {
 
 struct SettingsOverlayViewModel {
   bool visible = false;
-  bool in_tab = false;
-  SettingsOverlayMode mode = SettingsOverlayMode::Settings;
   SDL_FRect rect{};
   SDL_FRect header_rect{};
   SDL_FRect filter_rect{};
@@ -554,16 +551,10 @@ struct SettingsOverlayViewModel {
   std::string_view section_title;
   std::string_view section_subtitle;
   std::vector<SettingsRowViewModel> rows;
-  std::span<const HelpAboutRow> help_rows;
   SDL_FRect footer_rect{};
   std::string footer_summary;
   std::string_view footer_hint;
   std::string_view empty_label;
-  SDL_FRect help_list_rect{};
-  float help_label_column = 0.0f;
-  float help_detail_x = 0.0f;
-  float help_detail_width = 0.0f;
-  float help_entry_gap = 0.0f;
   SettingsPickerViewModel value_picker;
 };
 
@@ -668,7 +659,7 @@ class RenderViewModelBuilder {
                                                int sticky_max_depth = 3,
                                                bool render_whitespace_enabled = false) const;
   BottomPanelSurfaceViewModel BuildBottomPanelSurface() const;
-  HoverPopupViewModel BuildHoverPopup(bool has_active_target, bool modal_open = false) const;
+  HoverPopupViewModel BuildHoverPopup(bool has_active_target) const;
   HoverTargetsViewModel BuildHoverTargets(bool debug_hover_enabled = false) const;
   StatusBarViewModel BuildStatusBar(const WorkspaceLayout& layout,
                                     const class StatusBarService& service) const;
@@ -676,7 +667,7 @@ class RenderViewModelBuilder {
                                             const SDL_FRect& status_bar,
                                             const render::TextRenderer& text_renderer) const;
   const editor::WelcomeViewModel& BuildWelcomeView(const class RecentsService& recents) const;
-  SettingsViewPlacement PlaceSettingsView(const WorkspaceLayout& layout, const SettingsViewService& service) const;
+  SettingsViewPlacement PlaceSettingsView(const WorkspaceLayout& layout) const;
   ShortcutsTabViewModel BuildShortcutsTab(const WorkspaceLayout& layout, const class ShortcutsViewService& service,
                                           const render::TextRenderer& text_renderer) const;
   std::optional<SDL_FRect> ShortcutsTabRect(const WorkspaceLayout& layout) const;

@@ -440,7 +440,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .show_overlay = [this](OverlayMode mode) { ShowOverlay(mode); },
           .dismiss_overlay = [this]() { DismissOverlay(); },
           .open_tool_tab = [this](TabEntry::Kind kind) { OpenToolTab(kind); },
-          .open_help_about_overlay = [this]() { OpenHelpAboutOverlay(); },
+          .open_about = [this]() { OpenAboutPrompt(); },
           .toggle_status_bar =
               [this]() {
                 SetSettingValue("ui.show_status_bar",

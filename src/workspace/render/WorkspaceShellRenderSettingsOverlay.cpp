@@ -39,46 +39,6 @@ void DrawFocusRing(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color colo
   render::OutlineRect(renderer, inner, color);
 }
 
-void RenderHelpAboutRows(SDL_Renderer* renderer, const SettingsOverlayViewModel& vm,
-                         const render::TextRenderer& text_renderer, const render::Theme& theme,
-                         bool scrollbar_active) {
-  const float content_x = vm.rect.x + 18.0f;
-  const float line_height = text_renderer.LineHeight();
-  const float list_top = vm.help_list_rect.y;
-  const float list_bottom = vm.help_list_rect.y + vm.help_list_rect.h;
-
-  float y = list_top;
-  int entry_index = 0;
-  for (const HelpAboutRow& row : vm.help_rows) {
-    if (entry_index++ < vm.scroll_row) {
-      continue;
-    }
-    if (y + line_height > list_bottom) {
-      break;
-    }
-    text_renderer.DrawStringOn(
-        renderer, content_x, y, theme.text_primary, theme.surface_background,
-        text_renderer.TruncateToWidthEphemeralView(row.label, vm.help_label_column));
-    float detail_y = y;
-    text_renderer.ForEachWrappedLine(row.detail, vm.help_detail_width,
-                                     [&](std::string_view line) {
-                                       if (detail_y + line_height <= list_bottom) {
-                                         text_renderer.DrawStringOn(
-                                             renderer, vm.help_detail_x, detail_y, theme.text_muted,
-                                             theme.surface_background,
-                                             text_renderer.TruncateToWidthEphemeralView(line, vm.help_detail_width));
-                                       }
-                                       detail_y += line_height;
-                                     });
-    y = std::max(y + line_height, detail_y) + vm.help_entry_gap;
-  }
-
-  if (vm.scrollbar.has_value()) {
-    DrawScrollbar(renderer, theme, vm.scrollbar->track, vm.scrollbar->thumb, scrollbar_active);
-  }
-}
-
-
 struct SettingsPainter {
   SDL_Renderer* renderer;
   const render::TextRenderer& text;
@@ -108,11 +68,7 @@ void PaintSettingsHeaderControls(const SettingsPainter& p, const PreparedFrameSt
 void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
   const SettingsOverlayViewModel& vm = card.vm;
   const render::Theme& theme = p.theme;
-  p.Fill(card.backdrop, theme.overlay_backdrop);
   p.Fill(vm.rect, theme.surface_background);
-  if (!vm.in_tab) {
-    p.Outline(vm.rect, theme.border);
-  }
   p.Fill(vm.header_rect, theme.chrome_background);
   p.FillHairline(MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
          theme.border);
@@ -132,9 +88,7 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
     render::RenderClipStableLine(p.renderer, caret_x, vm.filter_rect.y + 4.0f, caret_x,
                                  vm.filter_rect.y + vm.filter_rect.h - 4.0f);
   }
-  if (vm.mode == SettingsOverlayMode::Settings) {
-    PaintSettingsHeaderControls(p, card);
-  }
+  PaintSettingsHeaderControls(p, card);
   p.Fill(vm.footer_rect, theme.chrome_background);
   p.FillHairline(MakeRect(vm.footer_rect.x, vm.footer_rect.y, vm.footer_rect.w, 1.0f), theme.border);
   const float footer_y = vm.footer_rect.y + 5.0f;
@@ -364,10 +318,6 @@ void WorkspaceShell::RenderSettingsOverlay(SDL_Renderer* renderer) const {
   if (!vm.empty_label.empty()) {
     text_renderer_.DrawStringOn(renderer, vm.rect.x + 18.0f, vm.filter_rect.y + vm.filter_rect.h + 12.0f,
                                 theme_.text_muted, theme_.surface_background, vm.empty_label);
-    return;
-  }
-  if (vm.mode == SettingsOverlayMode::HelpAbout) {
-    RenderHelpAboutRows(renderer, vm, text_renderer_, theme_, card.scrollbar_active);
     return;
   }
   PaintSettingsCategories(painter, card);

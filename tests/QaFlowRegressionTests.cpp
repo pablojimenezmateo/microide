@@ -4717,10 +4717,12 @@ void TestModalsOwnThePointer() {
   FlowFixture fixture("modal.txt", "modal\n");
   const auto modal = [&]() { return TestAccess::ControlUi(fixture.shell)["modal"]; };
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "panel-toggle"), "panel-toggle should run");
-  TestAccess::OpenHelpAboutOverlay(fixture.shell);
-  Expect(modal().AsString() == "help", "Help/About should be the modal");
+  TestAccess::OpenAboutPrompt(fixture.shell);
+  Expect(modal().AsString() == "prompt", "About should be the prompt modal");
   (void)fixture.Click(SDL_FRect{2.0f, static_cast<float>(FlowFixture::kHeight) - 10.0f, 4.0f, 4.0f});
-  Expect(modal().IsNull(), "a click outside Help/About should close it, got " + modal().AsString());
+  Expect(modal().AsString() == "prompt", "a click outside About is swallowed by the modal prompt");
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
+  Expect(modal().IsNull(), "Escape should close About, got " + modal().AsString());
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "keyboard-shortcuts"), "keyboard-shortcuts should run");
   Expect(modal().IsNull(), "Keyboard Shortcuts is a tab, not a modal, got " + modal().AsString());
   TestAccess::OpenSettingsTab(fixture.shell);
@@ -5450,17 +5452,16 @@ void TestACodeLensStaysInsideItsPane() {
   lens_rects("the panel maximized");
 }
 
-void TestHelpAboutKeepsALongCommandInsideTheCard() {
+void TestAboutOverTheDebugPaneRepaintsWhenItCloses() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
   FlowFixture fixture("main.c", "int main() { return 0; }\n", 1024, 703);
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting debug.enabled true"), "debugging on");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-variables"), "the debug pane opens");
-  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "about"), "Help / About opens");
-  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "Help / About open");
-  fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("ensure-new")}),
-                      "the filter bringing up a command id wider than the column");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "about"), "About opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "About open");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)}), "About closed");
 }
 
 void TestASettingsRowValueClickRepaintsTheRows() {
@@ -10796,15 +10797,6 @@ void TestTheSettingsCardRepaintsWhatChangedFromAFrame() {
   Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::SettingsCard) == 0,
          "the closed tab lays out nothing");
 
-  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "about"), "about should open Help");
-  frame_only(fixture.shell.ConsumePendingRenderInvalidation(), "Help opening");
-  for (const char* text : {"s", "a", "v"}) {
-    frame_only(DispatchEvents(fixture.shell, {TextInputEvent(text)}), std::string("Help filtered: ") + text);
-  }
-  key(SDLK_BACKSPACE, "Help's filter shortened");
-  key(SDLK_DOWN, "Down Help's list");
-  key(SDLK_PAGEDOWN, "a page down Help's list");
-  key(SDLK_ESCAPE, "Escape closing Help");
 }
 
 void TestARemoteProjectsStageRepaintsItsTabFromAFrame() {
@@ -11882,7 +11874,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheMergeEditorsColumnsPaintInsideThemselves", TestTheMergeEditorsColumnsPaintInsideThemselves);
   AddTest(tests, "QaFlowRegression/AMergeToolbarButtonLosesItsHoverWhenThePointerLeaves",
           TestAMergeToolbarButtonLosesItsHoverWhenThePointerLeaves);
-  AddTest(tests, "QaFlowRegression/HelpAboutKeepsALongCommandInsideTheCard", TestHelpAboutKeepsALongCommandInsideTheCard);
+  AddTest(tests, "QaFlowRegression/AboutOverTheDebugPaneRepaintsWhenItCloses",
+          TestAboutOverTheDebugPaneRepaintsWhenItCloses);
   AddTest(tests, "QaFlowRegression/ASettingsRowValueClickRepaintsTheRows", TestASettingsRowValueClickRepaintsTheRows);
   AddTest(tests, "QaFlowRegression/ExceptionFiltersStayListedAfterAStop", TestExceptionFiltersStayListedAfterAStop);
   AddTest(tests, "QaFlowRegression/StopWithNoSessionLeavesTheDebugPane", TestStopWithNoSessionLeavesTheDebugPane);

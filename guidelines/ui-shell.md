@@ -385,8 +385,8 @@ Diagnosing "text renders as blocks":
   that reason as its dim detail, and choosing it says the reason instead of running.
 - Small visual controls keep explicit hit pads: resize handles, scrollbars, tab closes, terminal
   new-tab controls, and menu overflow affordances must be easier to hit than their visual size.
-- The status bar, the Settings tab and Help/About are host-owned surfaces. Status-bar rows route
-  to actions through segment ids, while Settings and Help/About use the shared
+- The status bar, the Settings and Keyboard Shortcuts tabs and About are host-owned surfaces.
+  Status-bar rows route to actions through segment ids, while Settings uses the shared
   `SettingsViewService` and view model rather than ad-hoc render or plugin-owned surfaces.
   Settings is an editor tab kind (one per project, opened or focused by `settings`, closed by
   Ctrl+W, persisted with the session); it lays out in its group's pane, and Escape there
@@ -405,6 +405,11 @@ Diagnosing "text renders as blocks":
   chord as a prefix that ends on a key boundary, so `ctrl+k` lists Ctrl+K and its chords
   but not Ctrl+Kp. Enter runs nothing: it is a reference, not a palette. A view key the
   sidebar coordinator gains or loses is a row added to or removed from that table.
+- About is a confirm prompt on the existing prompt surface, not a dialog of its own: its
+  message is the version, build date, SDL version, video driver, UI scale and any
+  non-default startup mode joined on `kFactSeparator`, and Copy version info puts the
+  same facts on the clipboard one per line (`workspace/AboutInfo.h`). The Help menu lists
+  Keyboard Shortcuts and About microide as separate items.
 - Status surfaces split by **time scale**, not by ownership: the footer status bar
   (`workspace-status-bar` spec, `WorkspaceShellRenderStatusBar.cpp`) is **static identity** —
   host-owned, closed enum, glanceable. It answers "where am I, what mode is this in, does a

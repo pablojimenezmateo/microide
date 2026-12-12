@@ -782,8 +782,7 @@
     return shell.context_.current_project_state.editor_preferences.soft_wrap;
   }
   static bool SettingsViewShown(const WorkspaceShell& shell) {
-    return shell.settings_view_service_.HelpVisible() ||
-           GroupShowingTool(shell.context_.current_project_state, TabEntry::Kind::Settings).has_value();
+    return GroupShowingTool(shell.context_.current_project_state, TabEntry::Kind::Settings).has_value();
   }
   static bool SetSettingValue(WorkspaceShell& shell, std::string_view id, std::string value) {
     return shell.SetSettingValue(id, std::move(value));
@@ -872,10 +871,7 @@
   static void StepSetting(WorkspaceShell& shell, std::string_view id, bool forward) {
     shell.StepSetting(id, forward);
   }
-  static void OpenHelpAboutOverlay(WorkspaceShell& shell) { shell.OpenHelpAboutOverlay(); }
-  static std::vector<HelpAboutRow> HelpAboutRows(const WorkspaceShell& shell) {
-    return shell.settings_view_service_.HelpRows();
-  }
+  static void OpenAboutPrompt(WorkspaceShell& shell) { shell.OpenAboutPrompt(); }
   static SDL_FRect SettingsViewRect(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     return RenderViewModelBuilder(shell.context_)

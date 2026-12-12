@@ -98,7 +98,6 @@ std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const Set
   return key
       .Add(service.Generation())
       .Add(placement.visible)
-      .Add(placement.in_tab)
       .Add(placement.rect)
       .Add(metrics_generation)
       .value();
@@ -106,7 +105,6 @@ std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const Set
 
 void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inputs) {
   PreparedFrameState::SettingsCardPaint& card = frame.settings_card;
-  card.backdrop = inputs.backdrop;
   card.hovered_category = -1;
   card.hovered_row = -1;
   card.hovered_scope = -1;
@@ -120,7 +118,6 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
     const render::Theme& theme = *inputs.theme;
     const render::TextRenderer& text = *inputs.text_renderer;
     const std::uint64_t style = Key(kCardSeed)
-                                    .Add(theme.overlay_backdrop)
                                     .Add(theme.surface_background)
                                     .Add(theme.chrome_background)
                                     .Add(theme.editor_background)
@@ -138,15 +135,11 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, rect), .fingerprint = fingerprint});
     };
-    const bool header = vm.mode == SettingsOverlayMode::Settings;
-    const bool settings = header && vm.empty_label.empty();
+    const bool settings = vm.empty_label.empty();
 
-    unit(card.backdrop, style);
     {
       Key key(style);
       key.Add(vm.rect)
-          .Add(vm.in_tab)
-          .Add(static_cast<int>(vm.mode))
           .Add(vm.header_rect)
           .Add(vm.title)
           .Add(vm.filter_rect)
@@ -165,42 +158,20 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
           .Add(vm.section_subtitle)
           .Add(vm.scrollbar, card.scrollbar_active)
           .Add(vm.category_scrollbar, card.category_scrollbar_active);
-      if (vm.mode == SettingsOverlayMode::HelpAbout) {
-        key.Add(vm.help_list_rect)
-            .Add(vm.scroll_row)
-            .Add(vm.help_label_column)
-            .Add(vm.help_detail_x)
-            .Add(vm.help_detail_width)
-            .Add(vm.help_entry_gap);
-        const float line_height = std::max(1.0f, text.LineHeight());
-        const std::size_t first = static_cast<std::size_t>(std::max(0, vm.scroll_row));
-        const std::size_t fit = static_cast<std::size_t>(vm.help_list_rect.h / line_height) + 1;
-        for (std::size_t index = first; index < vm.help_rows.size() && index < first + fit; ++index) {
-          key.Add(std::string_view(vm.help_rows[index].label)).Add(std::string_view(vm.help_rows[index].detail));
-        }
-      }
       unit(vm.rect, key.value());
     }
 
     for (std::size_t index = 0; index < vm.scope_segments.size(); ++index) {
       const SettingsScopeSegmentViewModel& segment = vm.scope_segments[index];
-      const bool hovered = header && !segment.chosen && inputs.pointer_over(segment.rect);
+      const bool hovered = !segment.chosen && inputs.pointer_over(segment.rect);
       if (hovered) {
         card.hovered_scope = static_cast<int>(index);
       }
-      unit(header ? segment.rect : SDL_FRect{},
-           header ? Key(style).Add(segment.rect).Add(segment.label).Add(segment.chosen).Add(hovered).value() : 0);
+      unit(segment.rect, Key(style).Add(segment.rect).Add(segment.label).Add(segment.chosen).Add(hovered).value());
     }
-    {
-      card.modified_only_hovered = header && inputs.pointer_over(vm.modified_only_rect);
-      unit(header ? vm.modified_only_rect : SDL_FRect{},
-           header ? Key(style)
-                          .Add(vm.modified_only_rect)
-                          .Add(vm.modified_only)
-                          .Add(card.modified_only_hovered)
-                          .value()
-                    : 0);
-    }
+    card.modified_only_hovered = inputs.pointer_over(vm.modified_only_rect);
+    unit(vm.modified_only_rect,
+         Key(style).Add(vm.modified_only_rect).Add(vm.modified_only).Add(card.modified_only_hovered).value());
 
     if (settings && vm.value_picker.visible) {
       const SettingsPickerViewModel& picker = vm.value_picker;

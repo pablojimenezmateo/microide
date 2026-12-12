@@ -31,9 +31,6 @@ namespace microide::workspace {
 namespace {
 
 CursorKind SettingsViewCursor(const SettingsOverlayViewModel& vm, float x, float y) {
-  if (vm.mode != SettingsOverlayMode::Settings) {
-    return CursorKind::Default;
-  }
   if (vm.value_picker.visible) {
     for (const SettingsPickerItemViewModel& item : vm.value_picker.items) {
       if (Contains(item.rect, x, y)) {
@@ -279,16 +276,12 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
     return CursorKind::Pointer;
   }
 
-  if (settings_view_service_.HelpVisible() ||
-      (!context_.current_project_state.overlay.visible &&
-       GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value())) {
+  if (!context_.current_project_state.overlay.visible &&
+      GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
     if (SettingsOverlayContains(vm, x, y)) {
       return SettingsViewCursor(vm, x, y);
-    }
-    if (!vm.in_tab) {
-      return CursorKind::Default;
     }
   }
 

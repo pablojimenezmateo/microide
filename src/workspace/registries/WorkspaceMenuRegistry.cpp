@@ -411,6 +411,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::OpenSettings, {}, "Ctrl+,"),
       MenuItem(ActionId::PluginsReload),
       MenuSeparator(),
+      MenuItem(ActionId::OpenKeyboardShortcuts),
       MenuItem(ActionId::OpenHelpAbout),
   });
   static const auto kTerminalContextItems = std::to_array<MenuItemSpec>({

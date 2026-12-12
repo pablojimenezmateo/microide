@@ -1366,7 +1366,7 @@ void TestWorkspaceShellStatusBarRepaintsWhenItsValuesChange() {
          "and only the segment that changed, not the whole strip");
 }
 
-void TestWorkspaceShellSettingsAndHelpDimTheEditorBehindThem() {
+void TestWorkspaceShellSettingsAndAboutDimTheEditorBehindThem() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = root / "src" / "main.cpp";
@@ -1376,7 +1376,7 @@ void TestWorkspaceShellSettingsAndHelpDimTheEditorBehindThem() {
   Expect(theme.overlay_backdrop.a != SDL_ALPHA_OPAQUE,
          "the fixture is only meaningful while the backdrop is translucent");
 
-  const auto sample_editor_area = [&](bool help_about) {
+  const auto sample_editor_area = [&](bool about) {
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
     WorkspaceShellTestAccess::OpenFile(shell, source);
@@ -1389,20 +1389,20 @@ void TestWorkspaceShellSettingsAndHelpDimTheEditorBehindThem() {
     const int y = static_cast<int>(layout.editor_area.y + layout.editor_area.h - 6.0f);
     const SDL_Color before = canvas.PixelAt(x, y);
 
-    if (help_about) {
-      WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);
+    if (about) {
+      WorkspaceShellTestAccess::OpenAboutPrompt(shell);
+      Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "the fixture should open About");
     } else {
       WorkspaceShellTestAccess::OpenSettingsTab(shell);
+      Expect(WorkspaceShellTestAccess::SettingsViewShown(shell), "the fixture should open Settings");
     }
-    Expect(WorkspaceShellTestAccess::SettingsViewShown(shell),
-           "the fixture should open the settings/help surface");
     shell.Render(canvas.renderer(), 900, 600);
     const SDL_Color after = canvas.PixelAt(x, y);
 
     Expect(after.a == SDL_ALPHA_OPAQUE,
            "the backdrop must leave the frame opaque, not stamp its own alpha");
     Expect(after.r != before.r || after.g != before.g || after.b != before.b,
-           help_about ? "Help/About should dim the editor behind it"
+           about ? "About should dim the editor behind it"
                       : "Settings should dim the editor behind it");
     Expect(!(after.r == theme.overlay_backdrop.r && after.g == theme.overlay_backdrop.g &&
              after.b == theme.overlay_backdrop.b),
@@ -6580,8 +6580,8 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellStatusBarHidesEditorSegmentsWithNoEditorOpen);
   AddTest(tests, "WorkspaceShell/StatusBarRepaintsWhenItsValuesChange",
           TestWorkspaceShellStatusBarRepaintsWhenItsValuesChange);
-  AddTest(tests, "WorkspaceShell/SettingsAndHelpDimTheEditorBehindThem",
-          TestWorkspaceShellSettingsAndHelpDimTheEditorBehindThem);
+  AddTest(tests, "WorkspaceShell/SettingsAndAboutDimTheEditorBehindThem",
+          TestWorkspaceShellSettingsAndAboutDimTheEditorBehindThem);
   AddTest(tests, "WorkspaceShell/SaveAsRenamesANamedTab", TestWorkspaceShellSaveAsRenamesANamedTab);
   AddTest(tests, "WorkspaceShell/SaveAsRefusesAPathAnotherTabHolds",
           TestWorkspaceShellSaveAsRefusesAPathAnotherTabHolds);

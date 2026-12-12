@@ -7,6 +7,7 @@
 #include "util/PerformanceCounters.h"
 #include "util/TextFileIO.h"
 #include "util/Waker.h"
+#include "workspace/AboutInfo.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
@@ -5463,6 +5464,53 @@ std::size_t ShortcutsTabCount(const WorkspaceShell& shell) {
   }));
 }
 
+void TestAboutVersionInfoListsOneFactPerLine() {
+  workspace::AboutFacts facts{.version = "1.2.3",
+                              .build_date = "2026-12-12",
+                              .sdl_version = "3.2.0",
+                              .video_driver = "x11",
+                              .ui_scale = 1.25f,
+                              .startup_mode = {}};
+  Expect(workspace::VersionInfoText(facts) ==
+             "microide 1.2.3\nBuild date: 2026-12-12\nSDL: 3.2.0\nVideo driver: x11\nUI scale: 125%\n",
+         "the version info lists one fact per line, got " + workspace::VersionInfoText(facts));
+  Expect(workspace::AboutSummary(facts) == "Version 1.2.3 · Built 2026-12-12 · SDL 3.2.0 · Video x11 · Scale 125%",
+         "the About message joins the facts on the fact separator, got " + workspace::AboutSummary(facts));
+  facts.startup_mode = "Safe mode";
+  Expect(workspace::VersionInfoText(facts).ends_with("UI scale: 125%\nStartup mode: Safe mode\n"),
+         "a non-default startup mode is the last line");
+}
+
+void TestWorkspaceShellAboutCopiesItsVersionInfo() {
+  WorkspaceShell shell;
+  std::vector<std::string> copied;
+  WorkspaceShellTestAccess::SetClipboardTextWriter(shell, [&copied](std::string_view text) {
+    copied.emplace_back(text);
+    return true;
+  });
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "about"), "about should run");
+  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "About opens on the prompt surface");
+  Expect(WorkspaceShellTestAccess::PromptSurfaceTitle(shell) == "About microide", "the prompt is titled About");
+  const std::string message = WorkspaceShellTestAccess::PromptSurfaceMessage(shell);
+  for (const std::string_view fact : {"Version ", "Built ", "SDL ", "Video ", "Scale "}) {
+    Expect(message.find(fact) != std::string::npos, "About shows " + std::string(fact) + "in: " + message);
+  }
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 1);
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell) && copied.empty(), "Close copies nothing");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "about"), "about should run again");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 0);
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "Copy version info closes About");
+  Expect(copied.size() == 1, "Copy version info writes the clipboard once");
+  if (copied.size() == 1) {
+    const std::string& text = copied.front();
+    Expect(text.starts_with("microide ") && text.find("\nBuild date: ") != std::string::npos &&
+               text.find("\nSDL: ") != std::string::npos && text.find("\nVideo driver: ") != std::string::npos &&
+               text.find("\nUI scale: ") != std::string::npos && text.ends_with("\n"),
+           "the clipboard holds the version facts, got " + text);
+  }
+}
+
 void TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter() {
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
@@ -9143,6 +9191,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellDebugPaneKeyboardRevealsAndPages);
   AddTest(tests, "WorkspaceShell/SettingsFontPickerScrollbarIsGrabbable",
           TestWorkspaceShellSettingsFontPickerScrollbarIsGrabbable);
+  AddTest(tests, "WorkspaceShell/AboutVersionInfoListsOneFactPerLine", TestAboutVersionInfoListsOneFactPerLine);
+  AddTest(tests, "WorkspaceShell/AboutCopiesItsVersionInfo", TestWorkspaceShellAboutCopiesItsVersionInfo);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",
           TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabIsKeyboardAndMouseNavigable",

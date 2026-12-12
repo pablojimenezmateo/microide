@@ -66,7 +66,6 @@ std::string_view SettingsCategoryLabel(std::string_view group) {
 void SettingsViewService::OpenSettings() {
   ++generation_;
   catalog_valid_ = false;
-  mode_ = SettingsOverlayMode::Settings;
   scroll_row_ = 0;
   category_scroll_row_ = 0;
   selected_category_ = 0;
@@ -75,24 +74,6 @@ void SettingsViewService::OpenSettings() {
   query_.clear();
   query_editor_.SetText("");
   CancelValueEdit();
-}
-
-void SettingsViewService::OpenHelpAbout() {
-  ++generation_;
-  catalog_valid_ = false;
-  help_visible_ = true;
-  mode_ = SettingsOverlayMode::HelpAbout;
-  scroll_row_ = 0;
-  focused_pane_ = SettingsPane::Filter;
-  query_.clear();
-  query_editor_.SetText("");
-  CancelValueEdit();
-}
-
-void SettingsViewService::CloseHelp() {
-  ++generation_;
-  help_visible_ = false;
-  OpenSettings();
 }
 
 void SettingsViewService::BeginValueEdit(std::string row_id, const std::string& initial_text) {
@@ -347,38 +328,6 @@ void SettingsViewService::RebuildSettingsRows(
   }
 
   ClampSelection();
-}
-
-void SettingsViewService::RebuildHelpRows(std::vector<HelpAboutRow> rows) {
-  ++generation_;
-  help_rows_total_ = rows.size();
-  help_rows_.clear();
-  help_rows_.reserve(rows.size());
-  for (HelpAboutRow& row : rows) {
-    if (RowMatchesQuery(row.label, row.detail)) {
-      help_rows_.push_back(std::move(row));
-    }
-  }
-}
-
-std::size_t SettingsViewService::VisibleRowCount() const {
-  switch (mode_) {
-    case SettingsOverlayMode::Settings:
-      return settings_rows_.size();
-    case SettingsOverlayMode::HelpAbout:
-      return help_rows_.size();
-  }
-  return 0;
-}
-
-std::size_t SettingsViewService::TotalRowCount() const {
-  switch (mode_) {
-    case SettingsOverlayMode::Settings:
-      return settings_rows_total_;
-    case SettingsOverlayMode::HelpAbout:
-      return help_rows_total_;
-  }
-  return 0;
 }
 
 bool SettingsViewService::RowMatchesQuery(std::string_view label, std::string_view detail,

@@ -1267,68 +1267,12 @@ void TestFilteredCountSummaryWording() {
          "the noun is caller-supplied and not pluralized here");
 }
 
-void TestHelpAboutLabelColumnOnANarrowCardStaysWithinItsCap() {
-  WorkspaceContext context;
-  RenderViewModelBuilder builder(context);
-  TextRenderer text_renderer;
-  const auto layout = ComputeLayout(213.0f, 160.0f, false, false, 280.0f, 160.0f,
-                                    LayoutModeInputs{}, true);
-
-  SettingsViewService service;
-  service.OpenHelpAbout();
-  const std::vector<microide::workspace::HelpAboutRow> help_rows = {
-      {"Command Palette…", "Ctrl+Shift+P"},
-      {"Toggle Terminal", "Ctrl+`"},
-  };
-  service.RebuildHelpRows(help_rows);
-
-  const auto vm = builder.BuildSettingsOverlay(layout, service, text_renderer);
-  Expect(vm.rect.w < 250.0f, "the fixture must produce a card narrower than 250 px");
-  Expect(vm.help_label_column > 0.0f && vm.help_label_column <= vm.rect.w * 0.40f,
-         "a narrow card's label column must stay within its 40% cap");
-  Expect(vm.help_detail_x + vm.help_detail_width <= vm.rect.x + vm.rect.w + 40.0f,
-         "the detail column must start inside the card");
-}
-
 void TestSettingsOverlayFooterReportsCountsAndKeys() {
   WorkspaceContext context;
   RenderViewModelBuilder builder(context);
   TextRenderer text_renderer;
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
                                     LayoutModeInputs{}, true);
-
-  SettingsViewService service;
-  service.OpenHelpAbout();
-  const std::vector<microide::workspace::HelpAboutRow> help_rows = {
-      {"Command Palette…", "Ctrl+Shift+P"},
-      {"Split Editor Right", "split-right"},
-      {"Toggle Terminal", "Ctrl+`"},
-  };
-  service.RebuildHelpRows(help_rows);
-
-  const auto unfiltered = builder.BuildSettingsOverlay(layout, service, text_renderer);
-  Expect(unfiltered.footer_summary == "3 shortcuts",
-         "an unfiltered Help/About footer should report the row count with no 'of'");
-  Expect(unfiltered.footer_hint.find("scroll") != std::string_view::npos &&
-             unfiltered.footer_hint.find("choose") == std::string_view::npos,
-         "a read-only list should advertise scrolling, not choosing");
-  Expect(unfiltered.empty_label.empty(), "a populated list should carry no empty-state label");
-  Expect(unfiltered.help_list_rect.y + unfiltered.help_list_rect.h <= unfiltered.footer_rect.y,
-         "the help list must end above the footer band, not run under it");
-
-  service.SetQuery("split");
-  service.RebuildHelpRows(help_rows);
-  const auto filtered = builder.BuildSettingsOverlay(layout, service, text_renderer);
-  Expect(filtered.footer_summary == "1 of 3 shortcuts",
-         "a filtered footer should report survivors out of the pre-filter total");
-
-  service.SetQuery("zzzznotathing");
-  service.RebuildHelpRows(help_rows);
-  const auto empty = builder.BuildSettingsOverlay(layout, service, text_renderer);
-  Expect(empty.footer_summary.empty(),
-         "a zero-match footer should leave the count blank, not read '0 of 3'");
-  Expect(!empty.empty_label.empty(),
-         "the zero-match message belongs in the list area, exactly once");
 
   SettingsViewService settings;
   settings.OpenSettings();
@@ -1343,12 +1287,26 @@ void TestSettingsOverlayFooterReportsCountsAndKeys() {
   settings.RebuildSettingsRows({}, {}, {}, rows);
   const auto settings_vm = builder.BuildSettingsOverlay(layout, settings, text_renderer);
   Expect(settings_vm.footer_summary == "4 settings",
-         "the Settings footer should count settings, not shortcuts");
+         "an unfiltered Settings footer should report the row count with no 'of'");
   Expect(settings_vm.footer_hint.find("Tab pane") != std::string_view::npos,
          "an editable two-pane surface should advertise Tab and Enter");
+  Expect(settings_vm.empty_label.empty(), "a populated list should carry no empty-state label");
   Expect(settings_vm.right_pane_rect.y + settings_vm.right_pane_rect.h <=
              settings_vm.footer_rect.y,
          "the Settings value pane must end above the footer band");
+
+  settings.SetQuery("needle");
+  settings.RebuildSettingsRows({}, {}, {}, rows);
+  const auto filtered = builder.BuildSettingsOverlay(layout, settings, text_renderer);
+  Expect(filtered.footer_summary == "1 of 4 settings",
+         "a filtered footer should report survivors out of the pre-filter total");
+
+  settings.SetQuery("zzzznotathing");
+  settings.RebuildSettingsRows({}, {}, {}, rows);
+  const auto empty = builder.BuildSettingsOverlay(layout, settings, text_renderer);
+  Expect(empty.footer_summary.empty(),
+         "a zero-match footer should leave the count blank, not read '0 of 4'");
+  Expect(!empty.empty_label.empty(), "the zero-match message belongs in the list area");
 }
 
 void TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow() {
@@ -2402,8 +2360,6 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestTheFramesGitSidebarIsNotChangedByAMidFrameRebuild);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayFooterReportsCountsAndKeys",
           TestSettingsOverlayFooterReportsCountsAndKeys);
-  AddTest(tests, "RenderViewModelBuilder/HelpAboutLabelColumnOnANarrowCardStaysWithinItsCap",
-          TestHelpAboutLabelColumnOnANarrowCardStaysWithinItsCap);
   AddTest(tests, "RenderViewModelBuilder/FilteredCountSummaryWording",
           TestFilteredCountSummaryWording);
   AddTest(tests, "RenderViewModelBuilder/EmptyPickerStatesAreNotStatedTwice",

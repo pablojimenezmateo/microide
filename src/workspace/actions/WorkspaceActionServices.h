@@ -102,7 +102,7 @@ class WorkspaceActionContext {
     std::function<void(OverlayMode)> show_overlay;
     std::function<void()> dismiss_overlay;
     std::function<void(TabEntry::Kind)> open_tool_tab;
-    std::function<void()> open_help_about_overlay;
+    std::function<void()> open_about;
     std::function<void()> toggle_status_bar;
     std::function<void()> toggle_layout_mode;
     std::function<void()> open_buffer_search;
@@ -333,7 +333,7 @@ class WorkspaceActionContext {
   bool OverlayVisible() const;
   void DismissOverlay();
   void OpenToolTab(TabEntry::Kind kind);
-  void OpenHelpAboutOverlay();
+  void OpenAbout();
   void ToggleStatusBar();
   void ToggleLayoutMode();
   void ShowProjectSearchSidebar(std::string query);

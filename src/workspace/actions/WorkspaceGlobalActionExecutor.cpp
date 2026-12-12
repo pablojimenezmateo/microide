@@ -229,7 +229,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteGlobal(ActionId id,
       context_.OpenToolTab(TabEntry::Kind::Shortcuts);
       return DispatchResult::Handled;
     case ActionId::OpenHelpAbout:
-      context_.OpenHelpAboutOverlay();
+      context_.OpenAbout();
       return DispatchResult::Handled;
     case ActionId::ToggleStatusBar:
       context_.ToggleStatusBar();

@@ -871,6 +871,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/services/SaveFormatterService.cpp
   src/workspace/services/SettingsViewService.cpp
   src/workspace/services/ShortcutsViewService.cpp
+  src/workspace/AboutInfo.cpp
   src/workspace/registries/WorkspaceStatusRegistry.cpp
   src/workspace/registries/WorkspaceSidebarRegistry.cpp
   src/workspace/registries/WorkspaceThemeRegistry.cpp
@@ -992,6 +993,10 @@ target_compile_definitions(microide_core PRIVATE
   MICROIDE_HAS_LUA_PLUGINS=$<BOOL:${MICROIDE_ENABLE_LUA_PLUGINS}>
   MICROIDE_VERSION="${PROJECT_VERSION}"
 )
+string(TIMESTAMP MICROIDE_BUILD_DATE "%Y-%m-%d" UTC)
+set_source_files_properties(src/workspace/AboutInfo.cpp PROPERTIES
+  COMPILE_DEFINITIONS MICROIDE_BUILD_DATE="${MICROIDE_BUILD_DATE}"
+  SKIP_PRECOMPILE_HEADERS ON)
 if(NOT MICROIDE_SDL3_TTF_TARGET STREQUAL "")
   # TextBackendPool.cpp (a core TU) compiles against the TTF backend header under
   # this define; link the TTF target for its include dirs. The backend .cpp files

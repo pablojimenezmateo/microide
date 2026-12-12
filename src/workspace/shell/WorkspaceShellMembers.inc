@@ -1021,8 +1021,7 @@
   bool ResetSettingToDefault(std::string_view id);
   void RefreshSettingsOverlayCatalog();
   void OpenToolTab(TabEntry::Kind kind);
-  void OpenHelpAboutOverlay();
-  void CloseHelpOverlay();
+  void OpenAboutPrompt();
   void RenderSettingsOverlay(SDL_Renderer* renderer) const;
   bool HandleSettingsOverlayButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleShortcutsTabMouse(const SDL_Event& event);
@@ -1035,7 +1034,6 @@
   const std::vector<std::string>& CachedFontFamilies();
   void TogglePluginEnabled(std::string_view plugin_id);
   void EnsureSettingsSelectionVisible();
-  void ScrollSettingsOverlayRows(int delta);
   void LayOutTextInputMarks(const std::optional<TextInputVisual>& visual, CardPaint& marks) const;
   void LayOutTextInputCaret(const std::optional<TextInputVisual>& visual, CardPaint& caret) const;
   std::optional<TextInputVisual> BuildActiveTextInputVisual(

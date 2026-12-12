@@ -1657,8 +1657,7 @@ BottomPanelSurfaceViewModel RenderViewModelBuilder::BuildBottomPanelSurface() co
   };
 }
 
-HoverPopupViewModel RenderViewModelBuilder::BuildHoverPopup(bool has_active_target,
-                                                           bool modal_open) const {
+HoverPopupViewModel RenderViewModelBuilder::BuildHoverPopup(bool has_active_target) const {
   const OverlayState& overlay = context_.current_project_state.overlay;
   bool list_overlay = false;
   if (overlay.visible) {
@@ -1676,8 +1675,7 @@ HoverPopupViewModel RenderViewModelBuilder::BuildHoverPopup(bool has_active_targ
         break;
     }
   }
-  const bool covered = modal_open || list_overlay || context_.prompts.surface_visible ||
-                       context_.prompts.dirty_visible;
+  const bool covered = list_overlay || context_.prompts.surface_visible || context_.prompts.dirty_visible;
   return HoverPopupViewModel{
       .visible = has_active_target && !covered,
       .has_active_target = has_active_target,
@@ -1985,11 +1983,6 @@ constexpr float kSettingsCatRowH = 28.0f;
 constexpr float kSettingsRowPadTop = 6.0f;
 constexpr float kSettingsRowPadBottom = ui::kGapM;
 constexpr float kSettingsScrollbarMargin = ui::kGapL + ui::kGapS;
-constexpr float kSettingsHelpPadX = ui::kGapL;
-constexpr float kSettingsHelpPadRight = ui::kGapL;
-constexpr float kSettingsHelpPadY = ui::kGapL;
-constexpr float kSettingsHelpColumnGap = ui::kGapL;
-constexpr float kSettingsHelpEntryGap = ui::kGapM;
 constexpr float kSettingsFooterH = 24.0f;
 constexpr float kSettingsBtnW = 24.0f;
 constexpr float kSettingsBtnH = 22.0f;
@@ -2026,53 +2019,6 @@ constexpr float kShortcutsMaxChordWidth = 11.0f * ui::kRowHeight;
 constexpr float kShortcutsMaxWhenWidth = 16.0f * ui::kRowHeight;
 constexpr float kSettingsTitleInset = ui::kGapL + 2.0f * ui::kGapXs;
 constexpr float kSettingsMinLabelW = 48.0f;
-
-void LayoutHelpAboutOverlay(SettingsOverlayViewModel& vm, const SettingsViewService& service,
-                            const render::TextRenderer& text_renderer) {
-  vm.title = "Help / About";
-  vm.filter_placeholder = "Type to filter commands and shortcuts…";
-  vm.help_rows = std::span<const HelpAboutRow>(service.HelpRows());
-
-  const float content_x = vm.rect.x + kSettingsHelpPadX;
-  const float content_right = vm.rect.x + vm.rect.w - kSettingsHelpPadRight;
-  const float inner_width = std::max(1.0f, content_right - content_x);
-  float label_column = 0.0f;
-  for (const HelpAboutRow& row : vm.help_rows) {
-    label_column = std::max(label_column, text_renderer.MeasureWidth(row.label));
-  }
-  vm.help_label_column = std::min(std::max(label_column, 100.0f), inner_width * 0.40f);
-  vm.help_detail_x = content_x + vm.help_label_column + kSettingsHelpColumnGap;
-  vm.help_detail_width = std::max(40.0f, content_right - vm.help_detail_x);
-  vm.help_entry_gap = kSettingsHelpEntryGap;
-
-  const float list_top = vm.filter_rect.y + vm.filter_rect.h + kSettingsHelpPadY;
-  const float list_bottom = vm.footer_rect.y - kSettingsHelpPadY;
-  const float available_height = std::max(0.0f, list_bottom - list_top);
-  vm.help_list_rect = MakeRect(vm.rect.x, list_top, vm.rect.w, std::max(1.0f, available_height));
-
-  const float line_height = text_renderer.LineHeight();
-  const int total_rows = static_cast<int>(vm.help_rows.size());
-  float accumulated = 0.0f;
-  int fit = 0;
-  for (int i = total_rows - 1; i >= 0; --i) {
-    int wrapped_lines = 0;
-    text_renderer.ForEachWrappedLine(vm.help_rows[static_cast<std::size_t>(i)].detail, vm.help_detail_width,
-                                     [&](std::string_view) { ++wrapped_lines; });
-    accumulated += static_cast<float>(std::max(1, wrapped_lines)) * line_height + vm.help_entry_gap;
-    if (accumulated > available_height) {
-      break;
-    }
-    ++fit;
-  }
-  vm.visible_rows = std::max(1, fit);
-  vm.max_scroll = std::max(0, total_rows - vm.visible_rows);
-  vm.scroll_row = std::clamp(vm.scroll_row, 0, vm.max_scroll);
-  if (vm.max_scroll > 0) {
-    vm.scrollbar =
-        MakeVerticalScrollbarGeometry(vm.help_list_rect, static_cast<float>(total_rows),
-                                      static_cast<float>(vm.visible_rows), static_cast<float>(vm.scroll_row), false);
-  }
-}
 
 class SettingsControlPlacer {
  public:
@@ -2173,20 +2119,14 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
 
 }
 
-SettingsViewPlacement RenderViewModelBuilder::PlaceSettingsView(const WorkspaceLayout& layout,
-                                                               const SettingsViewService& service) const {
-  if (service.HelpVisible()) {
-    return SettingsViewPlacement{.visible = true,
-                                 .in_tab = false,
-                                 .rect = ComputeHelpAboutSurfaceRect(layout.overlay_anchor, layout.full)};
-  }
+SettingsViewPlacement RenderViewModelBuilder::PlaceSettingsView(const WorkspaceLayout& layout) const {
   const ProjectWorkspaceState& state = context_.current_project_state;
   const std::optional<std::size_t> tab_group = GroupShowingTool(state, TabEntry::Kind::Settings);
   if (!tab_group.has_value()) {
     return {};
   }
   return SettingsViewPlacement{
-      .visible = true, .in_tab = true, .rect = FocusedGroupSurface(layout, state.editor_split, *tab_group)};
+      .visible = true, .rect = FocusedGroupSurface(layout, state.editor_split, *tab_group)};
 }
 
 std::optional<SDL_FRect> RenderViewModelBuilder::ShortcutsTabRect(const WorkspaceLayout& layout) const {
@@ -2276,10 +2216,8 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const SettingsViewService& service,
     const render::TextRenderer& text_renderer) const {
   SettingsOverlayViewModel vm;
-  const SettingsViewPlacement placement = PlaceSettingsView(layout, service);
+  const SettingsViewPlacement placement = PlaceSettingsView(layout);
   vm.visible = placement.visible;
-  vm.in_tab = placement.in_tab;
-  vm.mode = service.HelpVisible() ? SettingsOverlayMode::HelpAbout : SettingsOverlayMode::Settings;
   vm.rect = placement.rect;
   vm.header_rect = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, kSettingsHeaderH);
   vm.scroll_row = service.ScrollRow();
@@ -2293,30 +2231,23 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
   vm.footer_rect = MakeRect(vm.rect.x + 1.0f, vm.rect.y + vm.rect.h - kSettingsFooterH - 1.0f,
                             vm.rect.w - 2.0f, kSettingsFooterH);
   {
-    const bool help = vm.mode == SettingsOverlayMode::HelpAbout;
     const std::size_t shown = service.VisibleRowCount();
-    vm.footer_summary = BuildFilteredCountSummary(shown, service.TotalRowCount(),
-                                                  help ? "shortcuts" : "settings");
+    vm.footer_summary = BuildFilteredCountSummary(shown, service.TotalRowCount(), "settings");
     if (shown == 0) {
-      vm.empty_label = help ? "No command or shortcut matches this filter."
-                            : "No setting matches this filter.";
+      vm.empty_label = "No setting matches this filter.";
     }
   }
-  vm.footer_hint = vm.mode == SettingsOverlayMode::HelpAbout
-                       ? "Up/Down scroll · Esc close"
-                       : "Tab pane · Up/Down move · Enter edit";
+  vm.footer_hint = "Tab pane · Up/Down move · Enter edit";
 
   vm.filter_rect = MakeRect(vm.rect.x + kSettingsPad, vm.rect.y + kSettingsHeaderH + 4.0f,
                             vm.rect.w - 2.0f * kSettingsPad, kSettingsFilterH);
-  if (vm.mode == SettingsOverlayMode::Settings) {
-    vm.modified_only = service.ModifiedOnly();
-    const float toggle_w = text_renderer.MeasureWidth(kSettingsModifiedOnlyLabel) + 2.0f * ui::kGapL;
-    if (vm.filter_rect.w - toggle_w - ui::kGapM >= toggle_w) {
-      vm.filter_rect.w -= toggle_w + ui::kGapM;
-      vm.modified_only_rect = MakeRect(vm.filter_rect.x + vm.filter_rect.w + ui::kGapM,
-                                       vm.filter_rect.y + (vm.filter_rect.h - ui::kControlHeight) * 0.5f, toggle_w,
-                                       ui::kControlHeight);
-    }
+  vm.modified_only = service.ModifiedOnly();
+  if (const float toggle_w = text_renderer.MeasureWidth(kSettingsModifiedOnlyLabel) + 2.0f * ui::kGapL;
+      vm.filter_rect.w - toggle_w - ui::kGapM >= toggle_w) {
+    vm.filter_rect.w -= toggle_w + ui::kGapM;
+    vm.modified_only_rect = MakeRect(vm.filter_rect.x + vm.filter_rect.w + ui::kGapM,
+                                     vm.filter_rect.y + (vm.filter_rect.h - ui::kControlHeight) * 0.5f, toggle_w,
+                                     ui::kControlHeight);
   }
   if (!vm.query_empty) {
     const editor::SingleLineEditor& editor = service.QueryEditor();
@@ -2332,11 +2263,6 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
       vm.query_display_owned = true;
       vm.query_caret_x = metrics.cursor_x;
     }
-  }
-
-  if (vm.mode == SettingsOverlayMode::HelpAbout) {
-    LayoutHelpAboutOverlay(vm, service, text_renderer);
-    return vm;
   }
 
   vm.title = "Settings";

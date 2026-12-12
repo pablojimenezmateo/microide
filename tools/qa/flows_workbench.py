@@ -571,28 +571,28 @@ def flow_zoom_and_chrome_toggles(app: q.App) -> None:
 
 
 def flow_help(app: q.App) -> None:
-    """Help/About opens as a modal and closes on Escape and on a click outside;
-    Keyboard Shortcuts opens as a tab whose filter finds a view key."""
+    """About opens on the prompt surface with its two actions and closes on Escape
+    and on Close; Keyboard Shortcuts opens as a tab whose filter finds a view key."""
     app.click_named("menu:Help")
     step(app, "open Help", 0.3)
     rows = app.elements("menu-item", prefix="menu-item:Help/")
-    about = next((r for r in rows if "About" in r["label"] or r["label"] == "Help"), None)
+    labels = [r["label"] for r in rows]
+    app.expect("Keyboard Shortcuts" in labels and "About microide" in labels,
+               f"the Help menu lists Keyboard Shortcuts and About as separate items ({labels})")
+    about = next((r for r in rows if r["label"] == "About microide"), None)
     if about:
         app.click(*app.center(about))
         step(app, "click About", 0.4)
-        app.expect(app.ui().get("modal") == "help", f"{about['label']} opens Help/About")
+        app.expect(app.ui().get("modal") == "prompt", "About opens on the prompt surface")
+        app.element("button:prompt/Copy version info")
         app.key("Escape")
         step(app, "Escape", 0.3)
         app.expect(app.ui().get("modal") is None, "Escape closes it")
-        app.click_named("menu:Help")
-        step(app, "open Help again", 0.3)
-        app.click(*app.center(about))
-        step(app, "click About again", 0.4)
-        # Not near a window edge: those few pixels are the borderless window's resize
-        # grips, which SDL takes before the app sees the press.
-        app.click(app.ui()["window"]["width"] * 0.08, app.ui()["window"]["height"] * 0.5)
-        step(app, "click outside", 0.3)
-        app.expect(app.ui().get("modal") is None, "a click outside closes it")
+        app.send("about")
+        step(app, "about again", 0.4)
+        app.click_named("button:prompt/Close")
+        step(app, "click Close", 0.3)
+        app.expect(app.ui().get("modal") is None, "Close closes it")
     app.send("keyboard-shortcuts")
     step(app, "keyboard-shortcuts", 0.4)
     app.expect((app.active_tab() or {}).get("kind") == "shortcuts" and app.ui().get("modal") is None,

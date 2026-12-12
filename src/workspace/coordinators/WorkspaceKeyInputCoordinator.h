@@ -74,7 +74,6 @@ class KeyInputCoordinator {
     std::function<editor::TextViewport*()> active_editable_viewport;
     std::function<TerminalPaneState*()> active_terminal_pane;
     std::function<void(bool)> dismiss_overlay;
-    std::function<void()> close_help_overlay;
     std::function<void()> clear_settings_filter;
     std::function<int()> settings_focused_pane;
     std::function<void(int)> settings_focus_pane;
@@ -82,7 +81,6 @@ class KeyInputCoordinator {
     std::function<void(int)> settings_move_category;
     std::function<void(int)> settings_move_row;
     std::function<std::size_t(int)> settings_pane_item_count;
-    std::function<void(int)> settings_scroll_rows;
     std::function<void(int)> settings_step_selected;
     std::function<void()> settings_toggle_or_activate_selected;
     std::function<void()> settings_reset_selected;

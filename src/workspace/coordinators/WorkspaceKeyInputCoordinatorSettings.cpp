@@ -66,9 +66,7 @@ bool KeyInputCoordinator::HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& 
   }
 
   if (event.key == SDLK_ESCAPE) {
-    if (services_.settings_view.HelpVisible()) {
-      operations_.close_help_overlay();
-    } else if (!services_.settings_view.Query().empty()) {
+    if (!services_.settings_view.Query().empty()) {
       operations_.clear_settings_filter();
     }
     overlay_redraw();
@@ -78,19 +76,6 @@ bool KeyInputCoordinator::HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& 
   constexpr int kFilterPane = 0;
   constexpr int kCategoryPane = 1;
   constexpr int kValuePane = 2;
-
-  if (services_.settings_view.Mode() != SettingsOverlayMode::Settings) {
-    if (const auto delta =
-            ListNavigationKeyDelta(event.key, operations_.settings_pane_item_count(kValuePane));
-        delta.has_value()) {
-      operations_.settings_scroll_rows(*delta);
-      overlay_redraw();
-      return true;
-    }
-    services_.text_input.HandleSingleLineKeyDown(event, modifiers);
-    overlay_redraw();
-    return true;
-  }
 
   if (event.key == SDLK_TAB) {
     operations_.settings_cycle_focus((modifiers & SDL_KMOD_SHIFT) != 0 ? -1 : 1);

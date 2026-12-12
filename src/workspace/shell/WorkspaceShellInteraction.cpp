@@ -63,11 +63,6 @@ WorkspaceShell::TextInputSurface WorkspaceShell::CurrentTextInputSurface() const
     return TextInputSurface::None;
   }
 
-  if (settings_view_service_.HelpVisible()) {
-    return settings_view_service_.FocusedPane() == SettingsPane::Filter ? TextInputSurface::SettingsQuery
-                                                                         : TextInputSurface::None;
-  }
-
   if (context_.prompts.surface_visible) {
     return context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput
                ? TextInputSurface::PromptInput

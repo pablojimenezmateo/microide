@@ -183,9 +183,6 @@ ControlUiQuery::Operations WorkspaceShell::MakeControlUiOperations() {
         if (context_.prompts.surface_visible) {
           return "prompt";
         }
-        if (settings_view_service_.HelpVisible()) {
-          return "help";
-        }
         return {};
       },
       .text_input = [this]() { return CurrentTextInputSurface(); },
@@ -871,7 +868,7 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
     }
     return;
   }
-  if (!settings_view_service_.HelpVisible() && !context_.current_project_state.overlay.visible) {
+  if (!context_.current_project_state.overlay.visible) {
     const ShortcutsTabViewModel shortcuts =
         RenderViewModelBuilder(context_).BuildShortcutsTab(layout, shortcuts_view_service_, text_renderer_);
     if (shortcuts.visible) {
@@ -886,7 +883,7 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
       }
     }
   }
-  if (settings_view_service_.HelpVisible() || context_.current_project_state.overlay.visible ||
+  if (context_.current_project_state.overlay.visible ||
       !GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     return;
   }

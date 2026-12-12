@@ -84,7 +84,7 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
       context_.interaction_state.drag_target == DragTarget::SettingsCategoryScrollbar ||
       context_.interaction_state.drag_target == DragTarget::SettingsPickerScrollbar) {
     const DragTarget target = context_.interaction_state.drag_target;
-    if (settings_view_service_.HelpVisible() || GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
+    if (GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
       const SettingsOverlayViewModel vm =
           RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_,
                                                                 text_renderer_);
@@ -121,12 +121,6 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
   }
 
   if (context_.prompts.surface_visible) {
-    UpdateMouseCursor(static_cast<float>(event.motion.x), static_cast<float>(event.motion.y), false);
-    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-    return true;
-  }
-
-  if (settings_view_service_.HelpVisible()) {
     UpdateMouseCursor(static_cast<float>(event.motion.x), static_cast<float>(event.motion.y), false);
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
@@ -545,29 +539,25 @@ bool WorkspaceShell::HandleMouseWheel(const SDL_Event& event) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
-  const bool help = settings_view_service_.HelpVisible();
-  if (help || (!context_.current_project_state.overlay.visible &&
-               GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value())) {
+  if (!context_.current_project_state.overlay.visible &&
+      GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
-    const bool over_view = Contains(vm.rect, event.wheel.mouse_x, event.wheel.mouse_y);
-    if (help || over_view) {
-      if (vertical_ticks != 0 && over_view) {
-        if (vm.mode == SettingsOverlayMode::Settings) {
-          if (vm.value_picker.visible &&
-              Contains(vm.value_picker.rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
-            settings_view_service_.SetPickerScroll(settings_view_service_.PickerScroll() -
-                                                   vertical_ticks * kWheelScrollRows);
-            EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-            return true;
-          }
-          if (Contains(vm.left_pane_rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
-            settings_view_service_.SetCategoryScrollRow(
-                std::clamp(settings_view_service_.CategoryScrollRow() - vertical_ticks * kWheelScrollRows, 0,
-                           vm.category_max_scroll));
-            EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-            return true;
-          }
+    if (Contains(vm.rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
+      if (vertical_ticks != 0) {
+        if (vm.value_picker.visible &&
+            Contains(vm.value_picker.rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
+          settings_view_service_.SetPickerScroll(settings_view_service_.PickerScroll() -
+                                                 vertical_ticks * kWheelScrollRows);
+          EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+          return true;
+        }
+        if (Contains(vm.left_pane_rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
+          settings_view_service_.SetCategoryScrollRow(
+              std::clamp(settings_view_service_.CategoryScrollRow() - vertical_ticks * kWheelScrollRows, 0,
+                         vm.category_max_scroll));
+          EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+          return true;
         }
         settings_view_service_.SetScrollRow(
             std::clamp(settings_view_service_.ScrollRow() - vertical_ticks * kWheelScrollRows, 0, vm.max_scroll));

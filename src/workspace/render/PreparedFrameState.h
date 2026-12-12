@@ -701,7 +701,6 @@ struct PreparedFrameState {
     SettingsOverlayViewModel vm;
     std::uint64_t vm_key = 0;
     bool vm_built = false;
-    SDL_FRect backdrop{};
     int hovered_category = -1;
     int hovered_row = -1;
     int hovered_scope = -1;

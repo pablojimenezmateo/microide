@@ -2,6 +2,7 @@
 
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/AboutInfo.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 
@@ -247,6 +248,8 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
       return PromptCommandTitle(context_.prompts.surface.command_name);
     case PromptSurfaceState::Action::ReviewComment:
       return "Review Comment";
+    case PromptSurfaceState::Action::About:
+      return "About microide";
   }
   return "Prompt";
 }
@@ -307,6 +310,7 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
     case PromptSurfaceState::Action::ConfirmProjectReplaceAll:
     case PromptSurfaceState::Action::ConfirmCommand:
     case PromptSurfaceState::Action::ReviewComment:
+    case PromptSurfaceState::Action::About:
       return context_.prompts.surface.detail;
     case PromptSurfaceState::Action::CommandArguments: {
       const ActionSpec* spec = FindWorkspaceActionByCommand(context_.prompts.surface.command_name);
@@ -348,6 +352,11 @@ PromptSurfaceGeometry WorkspaceShell::PromptGeometry(const WorkspaceLayout& layo
     }
   }
   return CenteredPromptGeometry(layout.full, surface.button_count);
+}
+
+void WorkspaceShell::OpenAboutPrompt() {
+  OpenPromptSurface(PromptSurfaceState::Action::About, PromptSurfaceState::Kind::Confirm, {});
+  context_.prompts.surface.detail = AboutSummary(CurrentAboutFacts(ui_scale_, startup_options_));
 }
 
 std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() const {
@@ -400,6 +409,8 @@ std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() cons
       return {"Run", "Cancel"};
     case PromptSurfaceState::Action::ReviewComment:
       return {"Save", "Cancel"};
+    case PromptSurfaceState::Action::About:
+      return {"Copy version info", "Close"};
     case PromptSurfaceState::Action::ConfirmCommand: {
       const std::string_view title = PromptCommandTitle(context_.prompts.surface.command_name);
       return {title.substr(0, title.find(' ')), "Cancel"};
@@ -462,6 +473,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       case Action::CommandArguments:
       case Action::ConfirmCommand:
       case Action::ReviewComment:
+      case Action::About:
         MakePromptSurfaceService().DismissPromptSurface(true);
         return;
       case Action::ConfirmRenameSave:
@@ -480,6 +492,11 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       default:
         break;
     }
+  }
+  if (context_.prompts.surface_visible && context_.prompts.surface.action == PromptSurfaceState::Action::About) {
+    (void)WriteClipboardText(VersionInfoText(CurrentAboutFacts(ui_scale_, startup_options_)));
+    MakePromptSurfaceService().DismissPromptSurface(true);
+    return;
   }
   if (context_.prompts.surface_visible &&
       context_.prompts.surface.action == PromptSurfaceState::Action::OpenExternalUrl) {

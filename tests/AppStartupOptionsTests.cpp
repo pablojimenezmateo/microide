@@ -284,13 +284,9 @@ void TestSafeModeSurfacesStartupState() {
              shell, microide::workspace::StatusBarSegmentId::StartupMode) == "Safe mode",
          "status bar should show safe mode state");
 
-  WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);
-  const auto rows = WorkspaceShellTestAccess::HelpAboutRows(shell);
-  const bool has_startup_row = std::any_of(
-      rows.begin(), rows.end(), [](const microide::workspace::HelpAboutRow& row) {
-        return row.label == "Startup mode" && row.detail.find("Safe mode") != std::string::npos;
-      });
-  Expect(has_startup_row, "Help/About should document safe mode");
+  WorkspaceShellTestAccess::OpenAboutPrompt(shell);
+  Expect(WorkspaceShellTestAccess::PromptSurfaceMessage(shell).find("Safe mode") != std::string::npos,
+         "About should document safe mode");
 }
 
 }

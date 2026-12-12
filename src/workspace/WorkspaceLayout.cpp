@@ -17,10 +17,6 @@ constexpr float kResizeHandleThickness = kWorkspaceResizeHandleThickness;
 constexpr float kScrollbarThickness = kWorkspaceScrollbarThickness;
 constexpr float kScrollbarInset = kWorkspaceScrollbarInset;
 constexpr float kScrollbarMinThumbLength = kWorkspaceScrollbarMinThumbLength;
-constexpr float kOverlayMinWidth = 520.0f;
-constexpr float kOverlayMaxWidth = 840.0f;
-constexpr float kOverlayMinHeight = 220.0f;
-constexpr float kOverlayMaxHeight = kWorkspaceOverlayMaxHeight;
 constexpr float kDirtyPromptWidth = 460.0f;
 constexpr float kDirtyPromptHeight = 176.0f;
 constexpr float kDirtyPromptButtonWidth = 96.0f;
@@ -1245,44 +1241,6 @@ void BuildCompareScrollbarRunsInto(const compare::ComparePresentationModel& pres
     run_moved = moved;
   }
   close_run(presentation.rows.size());
-}
-
-namespace {
-struct OverlaySurfaceParams {
-  float width_frac;
-  float height_frac;
-  float vertical_frac;
-  float min_width;
-  float min_height;
-};
-
-SDL_FRect ComputeOverlaySurfaceRectImpl(const SDL_FRect& editor_area,
-                                        const OverlaySurfaceParams& params,
-                                        const SDL_FRect& bounds) {
-  const float overlay_width =
-      std::clamp(editor_area.w * params.width_frac, kOverlayMinWidth, kOverlayMaxWidth);
-  const float overlay_height =
-      std::clamp(editor_area.h * params.height_frac, kOverlayMinHeight, kOverlayMaxHeight);
-  const float final_width =
-      std::min(overlay_width, std::max(params.min_width, editor_area.w - 56.0f));
-  const float final_height =
-      std::min(overlay_height, std::max(params.min_height, editor_area.h - 48.0f));
-  constexpr float kWindowMargin = ui::kGapM;
-  const float max_width = std::max(0.0f, bounds.w - 2.0f * kWindowMargin);
-  const float max_height = std::max(0.0f, bounds.h - 2.0f * kWindowMargin);
-  const float width = std::min(final_width, max_width);
-  const float height = std::min(final_height, max_height);
-  const float x = std::clamp(editor_area.x + (editor_area.w - width) * 0.5f, bounds.x + kWindowMargin,
-                             std::max(bounds.x + kWindowMargin, bounds.x + bounds.w - kWindowMargin - width));
-  const float y = std::clamp(editor_area.y + (editor_area.h - height) * params.vertical_frac,
-                             bounds.y + kWindowMargin,
-                             std::max(bounds.y + kWindowMargin, bounds.y + bounds.h - kWindowMargin - height));
-  return MakeRect(x, y, width, height);
-}
-}
-
-SDL_FRect ComputeHelpAboutSurfaceRect(const SDL_FRect& editor_area, const SDL_FRect& bounds) {
-  return ComputeOverlaySurfaceRectImpl(editor_area, {0.72f, 0.66f, 0.14f, 420.0f, 220.0f}, bounds);
 }
 
 namespace {

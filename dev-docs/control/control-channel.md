@@ -274,8 +274,9 @@ binding runs, as the `ui` action receipt names it), `chord` spelled as the menus
 overlay:{visible,mode}, menu:{open,menu,activeItem,submenu,contextMenu,overflow,rowsRun,lastRun},
 panel:{visible,content,maximized}, surfaces:{menuBar,projectTabStrip,tabStrip,
 breadcrumb,editorSurface,sidebarRail,sidebar,rightPane,bottomPanel,statusBar}, elements:[...]}`.
-`modal` names the surface that owns the keyboard and pointer (`help`, `prompt`,
-`unsaved-prompt`) or is null. Settings is an editor tab, not a modal: it is
+`modal` names the surface that owns the keyboard and pointer (`prompt`,
+`unsaved-prompt`) or is null; `about` is a `prompt` whose buttons are
+`button:prompt/Copy version info` and `button:prompt/Close`. Settings is an editor tab, not a modal: it is
 `tab:<group>/Settings`, the `editor` and `tabs` queries give it kind `settings`, and
 its controls are listed only while it is the active tab of its group. Keyboard Shortcuts
 is one too (`keyboard-shortcuts` opens or focuses it, kind `shortcuts`): its filter is

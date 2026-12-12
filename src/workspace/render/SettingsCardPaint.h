@@ -16,7 +16,6 @@ struct SettingsCardInputs {
   SDL_Renderer* renderer = nullptr;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;
-  SDL_FRect backdrop{};
   std::function<bool(const SDL_FRect&)> pointer_over;
   bool scrollbar_dragged = false;
   bool category_scrollbar_dragged = false;

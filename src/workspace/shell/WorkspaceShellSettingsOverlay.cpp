@@ -22,10 +22,6 @@
 #include "workspace/state/ToolTab.h"
 #include "util/Parse.h"
 
-#ifndef MICROIDE_VERSION
-#define MICROIDE_VERSION "dev"
-#endif
-
 namespace microide::workspace {
 
 constexpr const char* kPluginToggleRowPrefix = "plugin.toggle:";
@@ -100,32 +96,6 @@ std::vector<SettingsOverlayRow> BuildPluginToggleRows(const plugin::PluginHost& 
     row.editable = true;
     rows.push_back(std::move(row));
   }
-  return rows;
-}
-
-void AppendStartupHelpRows(std::vector<HelpAboutRow>& rows,
-                           const WorkspaceStartupOptions& startup_options) {
-  if (startup_options.safe_mode) {
-    rows.push_back(HelpAboutRow{
-        .label = "Startup mode",
-        .detail =
-            "Safe mode: plugins disabled, plugin syntax disabled, session restore skipped",
-    });
-    return;
-  }
-  if (startup_options.disable_plugins) {
-    rows.push_back(HelpAboutRow{
-        .label = "Startup mode",
-        .detail = "Plugins disabled: user-scope plugins and plugin syntax are not loaded",
-    });
-  }
-}
-
-std::vector<HelpAboutRow> BuildHelpRows(const WorkspaceStartupOptions& startup_options) {
-  std::vector<HelpAboutRow> rows;
-  rows.push_back(HelpAboutRow{.label = "microide", .detail = "Desktop IDE"});
-  rows.push_back(HelpAboutRow{.label = "Version", .detail = MICROIDE_VERSION});
-  AppendStartupHelpRows(rows, startup_options);
   return rows;
 }
 
@@ -272,7 +242,7 @@ void WorkspaceShell::ApplyStartupSettingOverrides() {
 }
 
 void WorkspaceShell::RefreshSettingsOverlayCatalog() {
-  if (!settings_view_service_.HelpVisible() && !FindToolTab(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
+  if (!FindToolTab(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     return;
   }
   const std::uint64_t inputs = SettingsCatalogInputs(context_, reload_plugins_invocation_count_);
@@ -285,7 +255,6 @@ void WorkspaceShell::RefreshSettingsOverlayCatalog() {
                                                 context_.user_settings,
                                                 context_.current_project_state.settings,
                                                 BuildPluginToggleRows(plugin_runtime_.Host()));
-  settings_view_service_.RebuildHelpRows(BuildHelpRows(startup_options_));
 }
 
 void WorkspaceShell::TogglePluginEnabled(std::string_view plugin_id) {
@@ -614,17 +583,6 @@ void WorkspaceShell::StepSetting(std::string_view id, bool forward) {
   }
 }
 
-void WorkspaceShell::ScrollSettingsOverlayRows(int delta) {
-  const auto layout_state = CurrentWorkspaceLayout();
-  if (!layout_state.has_value()) {
-    return;
-  }
-  const SettingsOverlayViewModel vm = RenderViewModelBuilder(context_).BuildSettingsOverlay(
-      *layout_state, settings_view_service_, text_renderer_);
-  settings_view_service_.SetScrollRow(
-      std::clamp(settings_view_service_.ScrollRow() + delta, 0, vm.max_scroll));
-}
-
 void WorkspaceShell::EnsureSettingsSelectionVisible() {
   const auto layout_state = CurrentWorkspaceLayout();
   if (!layout_state.has_value()) {
@@ -691,24 +649,6 @@ void WorkspaceShell::OpenToolTab(TabEntry::Kind kind) {
   RequestPreparedFrame();
 }
 
-void WorkspaceShell::OpenHelpAboutOverlay() {
-  settings_view_service_.OpenHelpAbout();
-  RefreshSettingsOverlayCatalog();
-  InvalidateCursorKindFingerprint();
-  RequestPreparedFrame();
-}
-
-void WorkspaceShell::CloseHelpOverlay() {
-  settings_view_service_.CloseHelp();
-  if (context_.interaction_state.drag_target == DragTarget::SettingsScrollbar ||
-      context_.interaction_state.drag_target == DragTarget::SettingsCategoryScrollbar ||
-      context_.interaction_state.drag_target == DragTarget::SettingsPickerScrollbar) {
-    context_.interaction_state.drag_target = DragTarget::None;
-  }
-  InvalidateCursorKindFingerprint();
-  RequestPreparedFrame();
-}
-
 bool WorkspaceShell::HandleShortcutsTabMouse(const SDL_Event& event) {
   const ShortcutsTabViewModel& vm = frame_state_.shortcuts_tab.vm;
   InteractionState& interaction = context_.interaction_state;
@@ -761,11 +701,11 @@ bool WorkspaceShell::HandleShortcutsTabMouse(const SDL_Event& event) {
 
 bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
                                                      const WorkspaceLayout& layout) {
-  const bool help = settings_view_service_.HelpVisible();
   const std::optional<std::size_t> tab_group =
-      help || context_.current_project_state.overlay.visible ? std::nullopt
-                                                             : GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings);
-  if (!help && !tab_group.has_value()) {
+      context_.current_project_state.overlay.visible
+          ? std::nullopt
+          : GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings);
+  if (!tab_group.has_value()) {
     return false;
   }
 
@@ -776,15 +716,9 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
   const float my = event.button.y;
 
   if (!SettingsOverlayContains(vm, mx, my)) {
-    if (!help) {
-      return false;
-    }
-    CloseHelpOverlay();
-    return true;
+    return false;
   }
-  if (tab_group.has_value()) {
-    (void)MakeEditorTabService().FocusEditorGroupAt(*tab_group);
-  }
+  (void)MakeEditorTabService().FocusEditorGroupAt(*tab_group);
 
   const bool left = event.button.button == SDL_BUTTON_LEFT;
   const bool right = event.button.button == SDL_BUTTON_RIGHT;
@@ -823,10 +757,6 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
   if (left && vm.scrollbar.has_value() && Contains(vm.scrollbar->track, mx, my)) {
     begin_scrollbar_drag(*vm.scrollbar, DragTarget::SettingsScrollbar, vm.max_scroll,
                          [this](int row) { settings_view_service_.SetScrollRow(row); });
-    return true;
-  }
-
-  if (vm.mode != SettingsOverlayMode::Settings) {
     return true;
   }
 

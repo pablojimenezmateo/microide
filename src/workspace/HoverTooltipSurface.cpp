@@ -235,8 +235,7 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     }
     return place(found);
   }
-  if (!last_mouse_position_valid_ || MenuSurfaceCapturingMouse() ||
-      settings_view_service_.HelpVisible() || context_.prompts.surface_visible ||
+  if (!last_mouse_position_valid_ || MenuSurfaceCapturingMouse() || context_.prompts.surface_visible ||
       context_.prompts.dirty_visible) {
     return std::nullopt;
   }

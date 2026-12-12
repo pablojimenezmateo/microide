@@ -11,11 +11,6 @@
 
 namespace microide::workspace {
 
-enum class SettingsOverlayMode {
-  Settings,
-  HelpAbout,
-};
-
 enum class SettingsControlKind {
   None,
   Checkbox,
@@ -48,20 +43,12 @@ struct SettingsOverlayRow {
   bool suggests_fonts = false;
 };
 
-struct HelpAboutRow {
-  std::string label;
-  std::string detail;
-};
-
 class SettingsViewService {
  public:
   static constexpr int kPickerVisibleFamilies = 10;
 
   void OpenSettings();
-  void OpenHelpAbout();
-  void CloseHelp();
 
-  bool HelpVisible() const { return help_visible_; }
   std::uint64_t Generation() const { return generation_; }
   bool CatalogBuiltFrom(std::uint64_t inputs) const { return catalog_valid_ && catalog_inputs_ == inputs; }
   void NoteCatalogBuiltFrom(std::uint64_t inputs) {
@@ -75,7 +62,6 @@ class SettingsViewService {
   SettingScope WriteScopeFor(SettingScope setting_scope) const {
     return setting_scope == SettingScope::User ? SettingScope::User : write_scope_;
   }
-  SettingsOverlayMode Mode() const { return mode_; }
   int ScrollRow() const { return scroll_row_; }
   void SetScrollRow(int row);
   int CategoryScrollRow() const { return category_scroll_row_; }
@@ -111,12 +97,10 @@ class SettingsViewService {
                            const std::vector<std::pair<std::string, std::string>>& user_settings,
                            const std::vector<std::pair<std::string, std::string>>& project_settings,
                            const std::vector<SettingsOverlayRow>& extra_rows = {});
-  void RebuildHelpRows(std::vector<HelpAboutRow> rows);
 
   const std::vector<SettingsOverlayRow>& SettingsRows() const { return settings_rows_; }
-  const std::vector<HelpAboutRow>& HelpRows() const { return help_rows_; }
-  std::size_t VisibleRowCount() const;
-  std::size_t TotalRowCount() const;
+  std::size_t VisibleRowCount() const { return settings_rows_.size(); }
+  std::size_t TotalRowCount() const { return settings_rows_total_; }
 
   const std::vector<std::string>& Categories() const { return categories_; }
   int SelectedCategory() const { return selected_category_; }
@@ -145,13 +129,11 @@ class SettingsViewService {
   std::uint64_t generation_ = 0;
   std::uint64_t catalog_inputs_ = 0;
   bool catalog_valid_ = false;
-  bool help_visible_ = false;
   SettingScope write_scope_ = SettingScope::Project;
   bool modified_only_ = false;
   std::string default_scratch_;
   std::string default_display_scratch_;
   std::string value_display_scratch_;
-  SettingsOverlayMode mode_ = SettingsOverlayMode::Settings;
   int scroll_row_ = 0;
   int category_scroll_row_ = 0;
   std::string query_;
@@ -167,9 +149,7 @@ class SettingsViewService {
   int picker_highlight_ = -1;
   int picker_scroll_ = 0;
   std::vector<SettingsOverlayRow> settings_rows_;
-  std::vector<HelpAboutRow> help_rows_;
   std::size_t settings_rows_total_ = 0;
-  std::size_t help_rows_total_ = 0;
   std::vector<std::string> categories_;
   std::vector<std::vector<int>> category_row_indices_;
   std::vector<std::pair<std::string_view, const std::string*>> user_layer_index_;

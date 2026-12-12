@@ -282,7 +282,7 @@ Explicit scope decision:
 - **Git Workstation** startup trust controls remain available:
   - `--disable-plugins` — skip user-scope plugins and plugin syntax loading
   - `--safe-mode` — implies plugin disabling, skips workspace/session restore, empty shell unless
-    a project path is passed; visible in status bar and Help/About
+    a project path is passed; visible in status bar and About
 - For fully untrusted repositories, still prefer external isolation (VM/container) in addition to
   the capability sandbox and safe-mode when appropriate.
 

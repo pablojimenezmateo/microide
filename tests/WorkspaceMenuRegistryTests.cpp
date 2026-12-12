@@ -121,12 +121,12 @@ void TestMenuRegistryExpandedMenusExposeExpectedEntries() {
          "Help menu should expose plugin reload");
   Expect(MenuContainsLabel(MenuId::Help, "Settings…"),
          "Help menu should expose the settings overlay");
-  Expect(MenuContainsLabel(MenuId::Help, "Help"),
-         "Help menu should expose the combined Help item");
-  Expect(!MenuContainsLabel(MenuId::Help, "Keyboard Shortcuts"),
-         "Help menu should no longer expose a separate Keyboard Shortcuts item");
-  Expect(!MenuContainsLabel(MenuId::Help, "About microide"),
-         "Help menu should no longer expose a separate About microide item");
+  Expect(MenuContainsLabel(MenuId::Help, "Keyboard Shortcuts"),
+         "Help menu should expose Keyboard Shortcuts as its own item");
+  Expect(MenuContainsLabel(MenuId::Help, "About microide"),
+         "Help menu should expose About microide as its own item");
+  Expect(!MenuContainsLabel(MenuId::Help, "Help"),
+         "Help menu should no longer expose a combined Help item");
 }
 
 void TestMenuRegistryDebugMenuLeadsWithEnableToggle() {

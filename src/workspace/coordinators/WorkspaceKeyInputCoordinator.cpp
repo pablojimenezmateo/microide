@@ -104,9 +104,6 @@ bool KeyInputCoordinator::DispatchKeyDown(const SDL_KeyboardEvent& event, SDL_Ke
   if (menu_state_.overflow_popup_open) {
     return menu_surface_key(HandleMenuOverflowPopupKeyDown(event, modifiers));
   }
-  if (services_.settings_view.HelpVisible()) {
-    return HandleSettingsOverlayKeyDown(event, modifiers);
-  }
   if (services_.text_input.CompositionConsumesKey(event.key, modifiers)) {
     if (KeyTypesText(event.key, modifiers)) {
       SwallowItsTextInput();
@@ -531,7 +528,6 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .active_editable_viewport = [this]() { return ActiveEditableViewport(); },
           .active_terminal_pane = [this]() { return ActiveTerminalPane(); },
           .dismiss_overlay = [this](bool focus_editor) { DismissOverlay(focus_editor); },
-          .close_help_overlay = [this]() { CloseHelpOverlay(); },
           .clear_settings_filter =
               [this]() {
                 settings_view_service_.QueryEditor().SetText("");
@@ -566,14 +562,11 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
                   case SettingsPane::Categories:
                     return settings_view_service_.Categories().size();
                   case SettingsPane::Values:
-                    return settings_view_service_.Mode() == SettingsOverlayMode::Settings
-                               ? settings_view_service_.RowCountInSelectedCategory()
-                               : settings_view_service_.VisibleRowCount();
+                    return settings_view_service_.RowCountInSelectedCategory();
                   default:
                     return 0;
                 }
               },
-          .settings_scroll_rows = [this](int delta) { ScrollSettingsOverlayRows(delta); },
           .settings_step_selected =
               [this](int direction) {
                 if (const SettingsOverlayRow* row = settings_view_service_.SelectedSettingRow();

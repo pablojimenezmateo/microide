@@ -87,7 +87,7 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
     PaintCard(renderer, frame_state_.editor_hover_card, frame_state_.editor_hover_card_extent, theme_, text_renderer_, editor_text_renderer_);
     PaintCard(renderer, frame_state_.signature_card, frame_state_.signature_card_extent, theme_, text_renderer_, editor_text_renderer_);
   }
-  if (frame_state_.settings_card.vm.in_tab) {
+  {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::SettingsTab");
     RenderSettingsOverlay(renderer);
   }
@@ -124,10 +124,6 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::StatusBar");
     RenderStatusBar(renderer, layout);
-  }
-  if (!frame_state_.settings_card.vm.in_tab) {
-    util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::SettingsOverlay");
-    RenderSettingsOverlay(renderer);
   }
 
   {

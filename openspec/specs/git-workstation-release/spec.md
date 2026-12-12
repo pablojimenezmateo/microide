@@ -39,7 +39,7 @@ MicroIDE SHALL provide `--disable-plugins` and `--safe-mode` startup flags. `--d
 - **THEN** it SHALL open an empty shell with visible safe-mode state and SHALL not auto-restore prior workspace/session state
 
 ### Requirement: Disabled Plugin State Is Visible
-When plugins are disabled by startup flag or safe mode, MicroIDE SHALL surface a visible status in host-owned UI such as the status bar, Help/About, or startup notice.
+When plugins are disabled by startup flag or safe mode, MicroIDE SHALL surface a visible status in host-owned UI such as the status bar, About, or startup notice.
 
 #### Scenario: User verifies safe mode
 - **WHEN** MicroIDE is running in safe mode

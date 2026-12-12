@@ -67,8 +67,6 @@ def _covered(ui: dict, elements: list[dict]):
         own = ("prompt/", "setting/", "settings/")
         return lambda e: not (e["kind"] in ("setting", "settings-category", "overlay-row")
                               or e["name"].split(":", 1)[-1].startswith(own))
-    if modal:  # Help / About: a card with no element of its own
-        return lambda e: True
     overlay = ui.get("overlay") or {}
     if overlay.get("visible") and overlay.get("mode") not in ("buffer-search", "buffer-replace"):
         return lambda e: e["kind"] not in ("overlay-row",) and not e["name"].startswith("field:overlay")

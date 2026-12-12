@@ -211,10 +211,10 @@ the menu leaves it reachable only by command, with nothing on screen saying whic
 view is showing.
 
 ### Every filtered surface reports its own filter
-Settings and Help/About carry the quick-open footer — `N of M` left, key hint right —
-and a zero-match query puts a line in the list area instead of leaving a blank card.
-Hints are per-surface, not copied: Help/About is read-only, so it says
-`Up/Down scroll · Esc close`, not the picker's `Enter choose`.
+Settings carries the quick-open footer — `N of M` left, key hint right — and a
+zero-match query puts a line in the list area instead of leaving a blank card.
+Hints are per-surface, not copied: Settings is editable, so it says
+`Tab pane · Up/Down move · Enter edit`, not the picker's `Enter choose`.
 
 ### Key hints join through the shared separator
 `AppendHintSegment` / `JoinHintSegments` in `workspace/WorkspaceUiText.h`, separator

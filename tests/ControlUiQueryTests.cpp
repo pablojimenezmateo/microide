@@ -302,9 +302,9 @@ void TestUiQueryReportsTheModal() {
     filter_listed = filter_listed || element["name"].AsString() == "field:settings/filter";
   }
   Expect(filter_listed, "the ui query lists the Settings tab's filter");
-  TestAccess::OpenHelpAboutOverlay(fixture.shell);
-  Expect(TestAccess::ControlUi(fixture.shell)["modal"].AsString() == "help",
-         "the ui query should report Help/About as the modal");
+  TestAccess::OpenAboutPrompt(fixture.shell);
+  Expect(TestAccess::ControlUi(fixture.shell)["modal"].AsString() == "prompt",
+         "the ui query should report About as the prompt modal");
 }
 
 void TestUiQueryNamesTheShortcutsTab() {

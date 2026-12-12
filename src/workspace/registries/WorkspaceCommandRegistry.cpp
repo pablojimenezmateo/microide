@@ -244,7 +244,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "Move Tab to Group", ""},
       ActionSpec{ActionId::OpenSelectedTreeItem, "", "", "Open", ""},
       ActionSpec{ActionId::OpenSelectedTreeItemInNewTab, "", "", "Open in New Tab", ""},
-      ActionSpec{ActionId::OpenHelpAbout, "about", "about", "Help", ""},
+      ActionSpec{ActionId::OpenHelpAbout, "about", "about", "About microide", ""},
       ActionSpec{ActionId::OpenKeyboardShortcuts, "keyboard-shortcuts", "keyboard-shortcuts",
                  "Keyboard Shortcuts", ""},
       ActionSpec{ActionId::OpenSettings, "settings", "settings", "Settings…", "Ctrl+,"},
