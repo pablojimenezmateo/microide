@@ -2482,7 +2482,7 @@ void TestWorkspaceShellTerminalFindSelectsNewestMatchFirst() {
   auto& find = WorkspaceShellTestAccess::TerminalFind(shell);
   Expect(find.matches().size() == 5, "every matching row should be found");
   Expect(find.selected_index() == 4, "a fresh query should select the newest hit");
-  Expect(find.count_text() == "5/5", "the counter should read selected-of-total");
+  Expect(find.count_text() == "5 of 5", "the counter reads N of M");
   Expect(TerminalSessionTestAccess::SentBytes(session).empty(),
          "the query text must never reach the PTY");
 }

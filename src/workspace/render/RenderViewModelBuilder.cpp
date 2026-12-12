@@ -750,7 +750,7 @@ void BuildFindWidgetInto(OverlayFindWidgetViewModel& fw_vm, std::string& blob,
   fw_vm.toggles[static_cast<std::size_t>(BufferFindToggle::Regex)] =
       FindWidgetToggleViewModel{.label = ".*", .active = buffer_search.regex};
   fw_vm.toggles[static_cast<std::size_t>(BufferFindToggle::InSelection)] =
-      FindWidgetToggleViewModel{.label = "≡", .active = buffer_search.scope.has_value()};
+      FindWidgetToggleViewModel{.label = {}, .active = buffer_search.scope.has_value()};
   fw_vm.has_matches = !buffer_search.matches.empty();
   fw_vm.has_query = !buffer_search.query.text().empty();
 
@@ -773,13 +773,7 @@ void BuildFindWidgetInto(OverlayFindWidgetViewModel& fw_vm, std::string& blob,
   OverlayLabelRef count_ref;
   if (fw_vm.has_query) {
     const std::size_t offset = blob.size();
-    if (fw_vm.has_matches) {
-      AppendUnsigned(blob, buffer_search.selected_index + 1);
-      blob += "/";
-      AppendUnsigned(blob, buffer_search.matches.size());
-    } else {
-      blob += "0/0";
-    }
+    AppendFindCountText(blob, buffer_search.selected_index, buffer_search.matches.size(), false);
     count_ref.offset = offset;
     count_ref.length = blob.size() - offset;
   }

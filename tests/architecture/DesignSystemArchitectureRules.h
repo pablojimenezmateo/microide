@@ -8,7 +8,7 @@
 
 namespace microide::tests::architecture {
 
-inline constexpr std::size_t kMaxChromeSizeLiterals = 65;
+inline constexpr std::size_t kMaxChromeSizeLiterals = 62;
 
 std::size_t CountChromeSizeLiterals(const std::filesystem::path& repo_root, std::vector<Violation>* where);
 RuleResult CheckChromeSizeConstantsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
@@ -20,7 +20,7 @@ std::size_t CountChromeColorLiterals(const std::filesystem::path& repo_root, std
 RuleResult CheckChromeColorLiteralsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
 RuleResult CheckChromeColorLiteralsRatchetDown(const std::filesystem::path& repo_root);
 
-inline constexpr std::size_t kMaxBorderedButtonSites = 21;
+inline constexpr std::size_t kMaxBorderedButtonSites = 17;
 
 std::size_t CountBorderedButtonSites(const std::filesystem::path& repo_root, std::vector<Violation>* where);
 RuleResult CheckBorderedButtonsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);

@@ -2,6 +2,8 @@
 
 #include "workspace/PickerLayout.h"
 #include "workspace/render/RenderViewModelBuilder.h"
+#include "workspace/render/TonePaint.h"
+#include "workspace/render/ToolbarPaint.h"
 
 #include <algorithm>
 #include <cmath>
@@ -166,75 +168,66 @@ void WorkspaceShell::RenderFindWidget(SDL_Renderer* renderer, const OverlayFindW
 
   const render::PaintElement widget(renderer, fw.widget, "find-widget");
   render::DrawCardFrame(renderer, theme_, fw.widget, render::CardStyle::Overlay);
+  const bool no_results = fw_vm.has_query && !fw_vm.has_matches;
+  const SDL_Color error = ToneForeground(theme_, StatusTone::Error, theme_.text_secondary);
 
-  const auto draw_field = [&](const SDL_FRect& field, bool focused, std::string_view text) {
+  const auto draw_text = [&](const SDL_FRect& field, bool focused, std::string_view text) {
     if (field.w <= 0.0f || field.h <= 0.0f) {
       return;
     }
-    DrawTextFieldFrame(renderer, theme_, field, focused);
     const float text_y = field.y + std::floor((field.h - text_renderer_.LineHeight()) * 0.5f);
     DrawSingleLineTextTail(text_renderer_, renderer, field.x + 6.0f, text_y, std::max(1.0f, field.w - 12.0f),
                            focused ? theme_.text_primary : theme_.text_secondary, text);
   };
-
-  enum class Icon { Prev, Next, Close };
-  const auto icon_button = [&](const SDL_FRect& rect, Icon icon, bool enabled, bool pointer_over) {
-    if (rect.w <= 0.0f) {
-      return;
-    }
-    const ButtonTone tone = icon == Icon::Close ? ButtonTone::Destructive : ButtonTone::Neutral;
-    const ButtonColors colors = ResolveButtonColors(
-        theme_, tone,
-        ButtonVisualState{.enabled = enabled, .hovered = enabled && pointer_over});
-    FillRect(renderer, rect, colors.fill);
-    OutlineRect(renderer, rect, colors.border);
-    switch (icon) {
-      case Icon::Prev:
-        DrawChevronGlyph(renderer, rect, GlyphDirection::Up, colors.text);
-        break;
-      case Icon::Next:
-        DrawChevronGlyph(renderer, rect, GlyphDirection::Down, colors.text);
-        break;
-      case Icon::Close:
-        DrawCloseGlyph(renderer, rect, colors.text);
-        break;
-    }
+  const auto glyph_button = [&](const SDL_FRect& rect, ToolbarGlyph glyph, bool enabled, bool hovered) {
+    PaintToolbarButton(renderer,
+                       ToolbarButtonPaint{.rect = rect, .glyph = glyph, .enabled = enabled, .hovered = enabled && hovered},
+                       theme_, text_renderer_);
   };
 
-  draw_field(fw.search_field, fw_vm.search_focused, fw_vm.search_display_text);
+  if (fw.disclosure.w > 0.0f) {
+    glyph_button(fw.disclosure, fw_vm.replace_mode ? ToolbarGlyph::ChevronDown : ToolbarGlyph::ChevronRight, true,
+                 pointer.disclosure_hovered);
+  }
+  if (fw.search_frame.w > 0.0f && fw.search_frame.h > 0.0f) {
+    FillRect(renderer, fw.search_frame, theme_.surface_background);
+    OutlineRect(renderer, fw.search_frame,
+                no_results ? error : fw_vm.search_focused ? theme_.accent : theme_.border);
+  }
+  draw_text(fw.search_field, fw_vm.search_focused, fw_vm.search_display_text);
 
   for (std::size_t index = 0; index < fw.toggle_count; ++index) {
-    if (fw.toggle_buttons[index].w <= 0.0f) {
+    const SDL_FRect& rect = fw.toggle_buttons[index];
+    if (rect.w <= 0.0f) {
       continue;
     }
-    DrawButtonCentered(text_renderer_, renderer, theme_, fw.toggle_buttons[index],
-                       fw_vm.toggles[index].label,
-                       fw_vm.toggles[index].active ? ButtonTone::Accent : ButtonTone::Neutral,
-                       ButtonVisualState{.enabled = true,
-                                         .hovered = pointer.toggle_hovered[index],
-                                         .active = fw_vm.toggles[index].active});
+    const TextActionState state{.enabled = true, .hovered = pointer.toggle_hovered[index],
+                                .on = fw_vm.toggles[index].active};
+    if (!fw_vm.toggles[index].label.empty()) {
+      DrawTextToggle(text_renderer_, renderer, theme_, rect, fw_vm.toggles[index].label, state);
+      continue;
+    }
+    FillUnboxedAction(renderer, theme_, rect, state);
+    DrawInSelectionGlyph(renderer, rect, state.on || state.hovered ? theme_.text_primary : theme_.text_secondary);
   }
 
   if (!fw_vm.count_text.empty() && fw.count_rect.w > 0.0f) {
     DrawCenteredTextOn(text_renderer_, renderer, fw.count_rect,
-                       fw_vm.has_matches ? theme_.text_secondary : theme_.text_muted,
-                       theme_.overlay_background, fw_vm.count_text);
+                       no_results ? error : theme_.text_secondary, theme_.overlay_background,
+                       text_renderer_.TruncateToWidthEphemeralView(fw_vm.count_text, fw.count_rect.w));
   }
 
-  icon_button(fw.prev_button, Icon::Prev, fw_vm.has_matches, pointer.prev_hovered);
-  icon_button(fw.next_button, Icon::Next, fw_vm.has_matches, pointer.next_hovered);
-  icon_button(fw.close_button, Icon::Close, true, pointer.close_hovered);
+  glyph_button(fw.prev_button, ToolbarGlyph::ChevronUp, fw_vm.has_matches, pointer.prev_hovered);
+  glyph_button(fw.next_button, ToolbarGlyph::ChevronDown, fw_vm.has_matches, pointer.next_hovered);
+  glyph_button(fw.close_button, ToolbarGlyph::Close, true, pointer.close_hovered);
 
   if (fw_vm.replace_mode) {
-    draw_field(fw.replace_field, fw_vm.replace_focused, fw_vm.replace_display_text);
-    DrawButtonCentered(text_renderer_, renderer, theme_, fw.replace_button, "Replace",
-                       ButtonTone::Neutral,
-                       ButtonVisualState{.enabled = fw_vm.has_matches,
-                                         .hovered = fw_vm.has_matches && pointer.replace_hovered});
-    DrawButtonCentered(
-        text_renderer_, renderer, theme_, fw.replace_all_button, "All", ButtonTone::Neutral,
-        ButtonVisualState{.enabled = fw_vm.has_query,
-                          .hovered = fw_vm.has_query && pointer.replace_all_hovered});
+    if (fw.replace_field.w > 0.0f && fw.replace_field.h > 0.0f) {
+      DrawTextFieldFrame(renderer, theme_, fw.replace_field, fw_vm.replace_focused);
+    }
+    draw_text(fw.replace_field, fw_vm.replace_focused, fw_vm.replace_display_text);
+    glyph_button(fw.replace_button, ToolbarGlyph::Replace, fw_vm.has_matches, pointer.replace_hovered);
+    glyph_button(fw.replace_all_button, ToolbarGlyph::ReplaceAll, fw_vm.has_query, pointer.replace_all_hovered);
   }
 }
 

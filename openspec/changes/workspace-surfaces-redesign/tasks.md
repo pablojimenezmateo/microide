@@ -110,7 +110,7 @@
 - [x] 7.3 Terminal tab titles (explicit name, then OSC title, then folder; no foreground-process lookup), coalesced per frame; marks limited to the accent dot for unseen output and the error-tone prompt glyph for a failed last command. Verify with terminal tests feeding OSC 0/2 and an exit code; and with a damage test that one title change damages one unit.
 - [x] 7.4 Output channels after a divider with the list glyph, opened only on request. Verify with a test that writing to a channel does not change the active panel tab.
 - [x] 7.5 Project tabs: dirty dot, host dim after the name. Verify with a paint test.
-- [ ] 7.6 `FindWidgetLayout` on `ToolbarLayout`:
+- [x] 7.6 `FindWidgetLayout` on `ToolbarLayout`:
   - replace disclosure;
   - in-field on/off toggles: the letters `Aa`, `ab`, `.*` and the in-selection glyph, each with a neutral fill when on;
   - "i of N" and "No results" in the error tone;

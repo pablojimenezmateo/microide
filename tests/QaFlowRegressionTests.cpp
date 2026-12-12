@@ -787,6 +787,71 @@ void TestFindWidgetReplaceRepaintsTheDirtyTab() {
          "Replace All should replace both matches");
 }
 
+void TestCollapsingFindReplaceKeepsBothFields() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("find.txt", "total total\n");
+  fixture.ExpectFresh(
+      DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_H, SDL_KMOD_CTRL), TextInputEvent("total")}),
+      "Ctrl+H opens with replace disclosed, and a query");
+  const auto replace_field = fixture.ElementRect("field:find/replace");
+  Expect(replace_field.has_value(), "Ctrl+H discloses the replace row");
+  if (!replace_field) {
+    return;
+  }
+  fixture.ExpectFresh(fixture.Click(*replace_field), "focusing the replace field");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("sum")}), "typing the replacement");
+  const auto disclosure = fixture.ElementRect("button:find/toggle-replace");
+  Expect(disclosure.has_value(), "the find widget names its replace disclosure");
+  if (!disclosure) {
+    return;
+  }
+  fixture.ExpectFresh(fixture.Click(*disclosure), "collapsing the replace row");
+  const workspace::OverlayState& overlay = TestAccess::CurrentProjectState(fixture.shell).overlay;
+  Expect(overlay.visible && overlay.mode == workspace::OverlayMode::BufferSearch &&
+             !fixture.ElementRect("field:find/replace").has_value(),
+         "the disclosure collapses the replace row and keeps the widget open");
+  Expect(overlay.buffer_search_field == workspace::BufferSearchField::Search,
+         "collapsing replace from its field moves the caret to the search field");
+  Expect(overlay.workflow.buffer_search.query.text() == "total" &&
+             overlay.workflow.buffer_search.replace_text.text() == "sum",
+         "collapsing replace keeps both fields");
+  fixture.ExpectFresh(fixture.Click(*fixture.ElementRect("button:find/toggle-replace")), "disclosing it again");
+  Expect(overlay.mode == workspace::OverlayMode::BufferReplace &&
+             overlay.workflow.buffer_search.query.text() == "total" &&
+             overlay.workflow.buffer_search.replace_text.text() == "sum",
+         "disclosing replace again shows both fields as they were");
+}
+
+void TestFindTogglesSitInsideTheSearchField() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("find.txt", "total total\n");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_F, SDL_KMOD_CTRL), TextInputEvent("zz")}),
+                      "Ctrl+F and a query that matches nothing");
+  const workspace::FindWidgetLayout fw = TestAccess::FindWidgetControls(fixture.shell, false);
+  const auto inside = [](const SDL_FRect& r, const SDL_FRect& outer) {
+    return r.w > 0.0f && r.x >= outer.x && r.x + r.w <= outer.x + outer.w && r.y >= outer.y &&
+           r.y + r.h <= outer.y + outer.h;
+  };
+  for (std::size_t i = 0; i < fw.toggle_count; ++i) {
+    Expect(inside(fw.toggle_buttons[i], fw.search_frame) && fw.toggle_buttons[i].x >= fw.search_field.x + fw.search_field.w,
+           "find toggle " + std::to_string(i) + " sits inside the search field, right of its text");
+  }
+  Expect(fw.search_frame.x + fw.search_frame.w <= fw.count_rect.x && fw.count_rect.x + fw.count_rect.w <= fw.prev_button.x &&
+             fw.prev_button.x < fw.next_button.x && fw.next_button.x < fw.close_button.x &&
+             fw.disclosure.x + fw.disclosure.w <= fw.search_frame.x,
+         "the find row reads disclosure, field, count, Previous, Next, Close");
+  Expect(TestAccess::RebuildOverlayViewModel(fixture.shell).find_widget.count_text == "No results", "a query with no match reads No results");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_BACKSPACE, 0), KeyDownEvent(SDLK_BACKSPACE, 0),
+                                                     TextInputEvent("total")}),
+                      "a query that matches twice");
+  Expect(TestAccess::RebuildOverlayViewModel(fixture.shell).find_widget.count_text == "1 of 2",
+         "a position reads N of M");
+}
+
 void TestRowsRepaintWhenTheFindScopeMovesOverThem() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -12149,6 +12214,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestMovingOntoAPanelTabsCloseButtonRepaintsIt);
   AddTest(tests, "QaFlowRegression/FindWidgetReplaceRepaintsTheDirtyTab",
           TestFindWidgetReplaceRepaintsTheDirtyTab);
+  AddTest(tests, "QaFlowRegression/CollapsingFindReplaceKeepsBothFields", TestCollapsingFindReplaceKeepsBothFields);
+  AddTest(tests, "QaFlowRegression/FindTogglesSitInsideTheSearchField", TestFindTogglesSitInsideTheSearchField);
   AddTest(tests, "QaFlowRegression/BannerReloadRepaintsTheCleanTab", TestBannerReloadRepaintsTheCleanTab);
   AddTest(tests, "QaFlowRegression/ThePointerLeavingATabOverflowChipRepaintsIt",
           TestThePointerLeavingATabOverflowChipRepaintsIt);

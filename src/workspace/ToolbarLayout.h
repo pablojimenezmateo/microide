@@ -25,12 +25,16 @@ enum class ToolbarGlyph : std::uint8_t {
   Back,
   ChevronUp,
   ChevronDown,
+  ChevronRight,
   Check,
+  Close,
   Collapse,
   Comment,
   Discard,
   Ellipsis,
   Plus,
+  Replace,
+  ReplaceAll,
   Sync,
 };
 

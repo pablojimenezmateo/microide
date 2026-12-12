@@ -1076,4 +1076,13 @@ inline void HideOverlay(ProjectWorkspaceState& state) {
   }
 }
 
+inline void ToggleFindReplaceDisclosure(OverlayState& overlay) {
+  if (overlay.mode == OverlayMode::BufferReplace) {
+    overlay.mode = OverlayMode::BufferSearch;
+    overlay.buffer_search_field = BufferSearchField::Search;
+  } else if (overlay.mode == OverlayMode::BufferSearch) {
+    overlay.mode = OverlayMode::BufferReplace;
+  }
+}
+
 }

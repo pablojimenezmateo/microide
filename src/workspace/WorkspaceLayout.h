@@ -17,6 +17,7 @@
 #include "compare/MergeModel.h"
 #include "util/InlineVector.h"
 #include "workspace/EditorSplitTree.h"
+#include "workspace/FindWidgetLayout.h"
 #include "workspace/RectsEqual.h"
 #include "workspace/UiMetrics.h"
 
@@ -632,54 +633,6 @@ std::optional<MergeHoverState> ClassifyMergeHoverState(
     float x,
     float y);
 
-inline constexpr std::size_t kFindWidgetMaxToggles = 4;
-
-enum class BufferFindToggle : std::size_t {
-  MatchCase = 0,
-  WholeWord = 1,
-  Regex = 2,
-  InSelection = 3,
-  Count = 4,
-};
-inline constexpr std::size_t kBufferFindToggleCount =
-    static_cast<std::size_t>(BufferFindToggle::Count);
-static_assert(kBufferFindToggleCount <= kFindWidgetMaxToggles);
-inline constexpr std::size_t kTerminalFindToggleCount = 2;
-
-struct FindWidgetLayout {
-  SDL_FRect widget{};
-  SDL_FRect search_field{};
-  SDL_FRect replace_field{};
-  SDL_FRect count_rect{};
-  std::array<SDL_FRect, kFindWidgetMaxToggles> toggle_buttons{};
-  std::size_t toggle_count = 0;
-  SDL_FRect prev_button{};
-  SDL_FRect next_button{};
-  SDL_FRect close_button{};
-  SDL_FRect replace_button{};
-  SDL_FRect replace_all_button{};
-  bool replace_mode = false;
-};
-
-SDL_FRect ComputeFindWidgetRect(const SDL_FRect& editor_area,
-                                bool replace_mode,
-                                std::optional<SDL_FRect> bounds = std::nullopt);
-FindWidgetLayout ComputeFindWidgetLayout(const SDL_FRect& editor_area,
-                                         bool replace_mode,
-                                         std::size_t toggle_count,
-                                         std::optional<SDL_FRect> bounds = std::nullopt);
-
-inline FindWidgetLayout ComputeBufferFindWidgetLayout(const SDL_FRect& editor_area,
-                                                      bool replace_mode) {
-  FindWidgetLayout fw = ComputeFindWidgetLayout(editor_area, replace_mode, kBufferFindToggleCount);
-  if (fw.widget.y + fw.widget.h > editor_area.y + editor_area.h) {
-    FindWidgetLayout none;
-    none.replace_mode = replace_mode;
-    none.toggle_count = fw.toggle_count;
-    return none;
-  }
-  return fw;
-}
 FindWidgetLayout ComputeTerminalFindWidgetLayout(const SDL_FRect& terminal_body,
                                                  const WorkspaceLayout& layout);
 

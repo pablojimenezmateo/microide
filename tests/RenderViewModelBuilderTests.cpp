@@ -356,7 +356,7 @@ void TestBuildOverlaySurfaceFindWidgetSubmodel() {
   Expect(fw.fw.toggle_count == microide::workspace::kBufferFindToggleCount,
          "the in-file widget should lay out one slot per toggle");
   Expect(fw.has_matches && fw.has_query, "widget flags should be forwarded");
-  Expect(fw.count_text == "2/2", "the selected/total counter should be composed");
+  Expect(fw.count_text == "2 of 2", "the counter reads N of M");
   Expect(fw.search_display_text == "needle",
          "the unfocused search field shows the raw query (zero-copy view)");
   Expect(fw.search_display_text.data() == buffer_search.query.text().data(),

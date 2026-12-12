@@ -437,6 +437,8 @@ bool ChromeMouseCoordinator::HandleOverlayButtonDown(const SDL_Event& event,
     }();
     if (hovered_toggle.has_value()) {
       operations_.toggle_buffer_search_option(*hovered_toggle);
+    } else if (Contains(fw.disclosure, event.button.x, event.button.y)) {
+      ToggleFindReplaceDisclosure(state_.overlay);
     } else if (Contains(fw.prev_button, event.button.x, event.button.y)) {
       operations_.move_buffer_search_selection(-1);
     } else if (Contains(fw.next_button, event.button.x, event.button.y)) {

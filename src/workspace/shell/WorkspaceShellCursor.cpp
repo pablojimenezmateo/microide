@@ -1057,8 +1057,9 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverOverlayAndWidge
       }
     };
     const auto probe_find_widget = [&](const FindWidgetLayout& fw) {
-      std::array<SDL_FRect, kFindWidgetMaxToggles + 5> buttons{};
+      std::array<SDL_FRect, kFindWidgetMaxToggles + 6> buttons{};
       std::size_t count = 0;
+      buttons[count++] = fw.disclosure;
       for (std::size_t i = 0; i < fw.toggle_count; ++i) {
         buttons[count++] = fw.toggle_buttons[i];
       }

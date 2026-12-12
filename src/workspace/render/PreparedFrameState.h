@@ -486,6 +486,7 @@ struct PreparedFrameState {
     bool close_hovered = false;
     bool replace_hovered = false;
     bool replace_all_hovered = false;
+    bool disclosure_hovered = false;
   };
   struct OverlayPointerPaint {
     std::optional<std::size_t> hovered_row;
@@ -931,7 +932,8 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::EditorAreaChromePai
 inline void AddFindWidget(PaintFingerprint& key, const OverlayFindWidgetViewModel& find) {
   const auto& [fw, replace_mode, search_focused, replace_focused, toggles, has_matches, has_query,
                search_display_text, replace_display_text, count_text] = find;
-  key.Add(fw.widget).Add(fw.search_field).Add(fw.replace_field).Add(fw.count_rect).Add(fw.toggle_count);
+  key.Add(fw.widget).Add(fw.disclosure).Add(fw.search_frame).Add(fw.search_field).Add(fw.replace_field);
+  key.Add(fw.count_rect).Add(fw.toggle_count);
   key.Add(fw.prev_button).Add(fw.next_button).Add(fw.close_button).Add(fw.replace_button).Add(fw.replace_all_button);
   key.Add(fw.replace_mode).Add(replace_mode).Add(search_focused).Add(replace_focused);
   for (std::size_t i = 0; i < toggles.size(); ++i) {

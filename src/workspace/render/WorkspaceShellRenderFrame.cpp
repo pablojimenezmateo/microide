@@ -102,6 +102,7 @@ PreparedFrameState::FindWidgetPointerPaint FindWidgetPointer(const FindWidgetLay
   pointer.close_hovered = over(fw.close_button);
   pointer.replace_hovered = over(fw.replace_button);
   pointer.replace_all_hovered = over(fw.replace_all_button);
+  pointer.disclosure_hovered = over(fw.disclosure);
   return pointer;
 }
 
@@ -3007,7 +3008,8 @@ void WorkspaceShell::PrepareOverlayUnits(const WorkspaceLayout& layout, bool ove
            {std::pair{fw.prev_button, find_pointer.prev_hovered}, std::pair{fw.next_button, find_pointer.next_hovered},
             std::pair{fw.close_button, find_pointer.close_hovered},
             std::pair{fw.replace_button, find_pointer.replace_hovered},
-            std::pair{fw.replace_all_button, find_pointer.replace_all_hovered}}) {
+            std::pair{fw.replace_all_button, find_pointer.replace_all_hovered},
+            std::pair{fw.disclosure, find_pointer.disclosure_hovered}}) {
         unit(button, PaintFingerprint()
                          .Add(button)
                          .Add(hovered)

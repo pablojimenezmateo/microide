@@ -1878,7 +1878,7 @@ void TestEveryStripTakesItsHeightFromItsToken() {
     Expect(workspace::ComputeFindWidgetRect(layout.editor_surface, false).h == ui::kHeaderHeight &&
                workspace::ComputeFindWidgetRect(layout.editor_surface, true).h == 2.0f * ui::kHeaderHeight,
            "each find row is a bar");
-    const workspace::FindWidgetLayout find = workspace::ComputeFindWidgetLayout(layout.editor_surface, true, 3);
+    const workspace::FindWidgetLayout find = workspace::ComputeFindWidgetLayout(layout.editor_surface, workspace::FindWidgetKind::Buffer, true);
     Expect(find.search_field.h == ui::kControlHeight && find.replace_field.h == ui::kControlHeight &&
                find.close_button.h == ui::kControlHeight &&
                find.search_field.y - find.widget.y == find.widget.y + ui::kHeaderHeight - find.search_field.y - find.search_field.h,
@@ -1912,20 +1912,20 @@ void TestFindWidgetStaysInsideAShortOrNarrowArea() {
          "the terminal's find bar stays inside the panel's body, below its tab row");
   const SDL_FRect collapsed{240.0f, 24.0f, 700.0f, 0.0f};
   for (const bool replace : {false, true}) {
-    const auto fw = ComputeFindWidgetLayout(collapsed, replace, 2);
+    const auto fw = ComputeFindWidgetLayout(collapsed, microide::workspace::FindWidgetKind::Buffer, replace);
     Expect(fw.widget.y >= collapsed.y && fw.search_field.y >= collapsed.y,
            "a find widget is never lifted above the region it floats over");
   }
   const SDL_FRect roomy{100.0f, 50.0f, 900.0f, 600.0f};
-  const auto fw = ComputeFindWidgetLayout(roomy, false, 2);
+  const auto fw = ComputeFindWidgetLayout(roomy, microide::workspace::FindWidgetKind::Buffer, false);
   Expect(fw.widget.y == roomy.y + microide::workspace::ui::kGapL, "a roomy area keeps the widget's top margin");
   const SDL_FRect narrow{40.0f, 50.0f, 200.0f, 400.0f};
-  const auto narrow_fw = ComputeFindWidgetLayout(narrow, false, 2);
+  const auto narrow_fw = ComputeFindWidgetLayout(narrow, microide::workspace::FindWidgetKind::Buffer, false);
   Expect(inside(narrow_fw.widget, narrow) && narrow_fw.close_button.x >= narrow.x,
          "a find widget must not run off the left of a narrow area");
   const SDL_FRect sliver{1018.0f, 300.0f, 6.0f, 300.0f};
   for (const bool replace : {false, true}) {
-    const auto sliver_fw = ComputeFindWidgetLayout(sliver, replace, 4);
+    const auto sliver_fw = ComputeFindWidgetLayout(sliver, microide::workspace::FindWidgetKind::Buffer, replace);
     for (const SDL_FRect& field : {sliver_fw.search_field, sliver_fw.replace_field}) {
       Expect(field.w > 0.0f ? inside(field, sliver_fw.widget)
                             : field.x == 0.0f && field.y == 0.0f && field.h == 0.0f,

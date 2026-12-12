@@ -544,7 +544,7 @@ void TestTheQuickOpenCaretSitsInItsField() {
 }
 
 void TestEveryFieldsCaretSitsOnItsText() {
-  UxFixture fixture("fields.txt", "alpha\nbeta\n");
+  UxFixture fixture("fields.txt", "alpha\nbeta\nMMMM\n");
   const auto snapshot = [&] {
     TestAccess::SetCaretBlinkEpochMs(fixture.shell, SDL_GetTicks());
     fixture.shell.Render(fixture.canvas.renderer(), UxFixture::kWidth, UxFixture::kHeight);

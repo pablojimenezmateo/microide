@@ -785,6 +785,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/coordinators/WorkspaceLifecycleCoordinator.cpp
   src/workspace/EditorSplitTree.cpp
   src/workspace/TerminalPaneLayout.cpp
+  src/workspace/FindWidgetLayout.cpp
   src/workspace/ToolbarLayout.cpp
   src/workspace/EmptyStateRow.cpp
   src/workspace/ProblemsGrouping.cpp

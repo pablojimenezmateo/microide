@@ -815,6 +815,8 @@ void WorkspaceShell::ControlUiOverlay(const WorkspaceLayout& layout, ControlUiEl
   if (vm.mode == OverlayMode::BufferSearch || vm.mode == OverlayMode::BufferReplace) {
     const FindWidgetLayout& fw = vm.find_widget.fw;
     const auto& search = context_.current_project_state.overlay.workflow.buffer_search;
+    AddControlUiElement(out, kButton, "find/toggle-replace", fw.disclosure);
+    out.back().active = fw.replace_mode;
     AddControlUiElement(out, kField, "find/search", fw.search_field, search.query.text());
     out.back().active = vm.find_widget.search_focused;
     if (fw.replace_mode) {

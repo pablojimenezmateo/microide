@@ -1244,17 +1244,6 @@ void BuildCompareScrollbarRunsInto(const compare::ComparePresentationModel& pres
 }
 
 namespace {
-constexpr float kFindWidgetMargin = ui::kGapL;
-constexpr float kFindWidgetPad = ui::kGapM;
-constexpr float kFindWidgetControlInset = (ui::kHeaderHeight - ui::kControlHeight) / 2.0f;
-constexpr float kFindWidgetButton = 22.0f;
-constexpr float kFindWidgetButtonGap = ui::kGapS;
-constexpr float kFindWidgetCountWidth = 56.0f;
-constexpr float kFindWidgetReplaceButtonWidth = 70.0f;
-constexpr float kFindWidgetReplaceAllWidth = 40.0f;
-constexpr float kFindWidgetMinWidth = 280.0f;
-constexpr float kFindWidgetMaxWidth = 460.0f;
-
 constexpr float kDebugToolbarMargin = ui::kGapL;
 constexpr float kDebugToolbarPad = ui::kGapM;
 constexpr float kDebugToolbarButton = 26.0f;
@@ -1262,97 +1251,16 @@ constexpr float kDebugToolbarButtonGap = ui::kGapS;
 constexpr float kDebugToolbarStackGap = ui::kGapM;
 }
 
-SDL_FRect ComputeFindWidgetRect(const SDL_FRect& editor_area,
-                                bool replace_mode,
-                                std::optional<SDL_FRect> bounds) {
-  const float available =
-      std::max(kFindWidgetMinWidth, editor_area.w - 2.0f * kFindWidgetMargin);
-  const float width = std::min({kFindWidgetMaxWidth, available, std::max(0.0f, editor_area.w)});
-  const float rows = replace_mode ? 2.0f : 1.0f;
-  const float height = rows * ui::kHeaderHeight;
-  const float x =
-      std::max(editor_area.x, editor_area.x + editor_area.w - width - kFindWidgetMargin);
-  const SDL_FRect limit = bounds.value_or(editor_area);
-  const float y = std::max(
-      limit.y, std::min(editor_area.y + kFindWidgetMargin, editor_area.y + editor_area.h - height));
-  return MakeRect(std::floor(x), std::floor(y), std::floor(width), std::floor(height));
-}
-
 FindWidgetLayout ComputeTerminalFindWidgetLayout(const SDL_FRect& terminal_body,
                                                  const WorkspaceLayout& layout) {
   const SDL_FRect panel_body = BottomPanelContentRect(layout);
-  FindWidgetLayout fw =
-      ComputeFindWidgetLayout(terminal_body, false, kTerminalFindToggleCount, panel_body);
+  FindWidgetLayout fw = ComputeFindWidgetLayout(terminal_body, FindWidgetKind::Terminal, false, panel_body);
   if (fw.widget.y + fw.widget.h > panel_body.y + panel_body.h) {
     FindWidgetLayout none;
     none.toggle_count = fw.toggle_count;
     return none;
   }
   return fw;
-}
-
-FindWidgetLayout ComputeFindWidgetLayout(const SDL_FRect& editor_area,
-                                         bool replace_mode,
-                                         std::size_t toggle_count,
-                                         std::optional<SDL_FRect> bounds) {
-  FindWidgetLayout layout;
-  layout.replace_mode = replace_mode;
-  layout.toggle_count = std::min(toggle_count, kFindWidgetMaxToggles);
-  const SDL_FRect r = ComputeFindWidgetRect(editor_area, replace_mode, bounds);
-  layout.widget = r;
-
-  const float field_x = r.x + kFindWidgetPad;
-  const float row1_y = r.y + kFindWidgetControlInset;
-  layout.close_button =
-      MakeRect(r.x + r.w - kFindWidgetPad - kFindWidgetButton, row1_y, kFindWidgetButton,
-               ui::kControlHeight);
-  layout.next_button = MakeRect(layout.close_button.x - kFindWidgetButtonGap - kFindWidgetButton,
-                                row1_y, kFindWidgetButton, ui::kControlHeight);
-  layout.prev_button = MakeRect(layout.next_button.x - kFindWidgetButtonGap - kFindWidgetButton,
-                                row1_y, kFindWidgetButton, ui::kControlHeight);
-  const float count_x = layout.prev_button.x - kFindWidgetButtonGap - kFindWidgetCountWidth;
-  layout.count_rect = MakeRect(count_x, row1_y, kFindWidgetCountWidth, ui::kControlHeight);
-  float toggles_x = count_x;
-  for (std::size_t index = layout.toggle_count; index-- > 0;) {
-    toggles_x -= kFindWidgetButtonGap + kFindWidgetButton;
-    layout.toggle_buttons[index] =
-        MakeRect(toggles_x, row1_y, kFindWidgetButton, ui::kControlHeight);
-  }
-  float row_start = r.x + r.w - kFindWidgetPad;
-  const auto keep = [&](SDL_FRect& control) {
-    if (control.w > 0.0f && control.x < field_x) {
-      control = SDL_FRect{};
-    } else if (control.w > 0.0f) {
-      row_start = std::min(row_start, control.x);
-    }
-  };
-  keep(layout.close_button);
-  keep(layout.next_button);
-  keep(layout.prev_button);
-  keep(layout.count_rect);
-  for (std::size_t index = layout.toggle_count; index-- > 0;) {
-    keep(layout.toggle_buttons[index]);
-  }
-  const auto field_rect = [field_x](float y, float right) {
-    const float width = right - kFindWidgetButtonGap - field_x;
-    return width > 0.0f ? MakeRect(field_x, y, width, ui::kControlHeight) : SDL_FRect{};
-  };
-  layout.search_field = field_rect(row1_y, row_start);
-
-  if (replace_mode) {
-    const float row2_y = row1_y + ui::kHeaderHeight;
-    layout.replace_all_button =
-        MakeRect(r.x + r.w - kFindWidgetPad - kFindWidgetReplaceAllWidth, row2_y,
-                 kFindWidgetReplaceAllWidth, ui::kControlHeight);
-    layout.replace_button =
-        MakeRect(layout.replace_all_button.x - kFindWidgetButtonGap - kFindWidgetReplaceButtonWidth,
-                 row2_y, kFindWidgetReplaceButtonWidth, ui::kControlHeight);
-    row_start = r.x + r.w - kFindWidgetPad;
-    keep(layout.replace_all_button);
-    keep(layout.replace_button);
-    layout.replace_field = field_rect(row2_y, row_start);
-  }
-  return layout;
 }
 
 namespace {

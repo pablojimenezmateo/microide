@@ -4,12 +4,11 @@
 #include <utility>
 #include <cstdlib>
 
-#include "util/StringUtil.h"
+#include "workspace/FindWidgetLayout.h"
 #include "workspace/state/WorkspaceTabState.h"
 
 namespace microide::workspace {
 
-using util::AppendUnsigned;
 
 void TerminalFindService::ClearMatches() {
   matches_.clear();
@@ -23,16 +22,7 @@ void TerminalFindService::RebuildCountText() {
   if (query_.text().empty()) {
     return;
   }
-  if (matches_.empty()) {
-    count_text_ = "0/0";
-    return;
-  }
-  AppendUnsigned(count_text_, selected_index_ + 1);
-  count_text_ += '/';
-  AppendUnsigned(count_text_, matches_.size());
-  if (truncated_) {
-    count_text_ += '+';
-  }
+  AppendFindCountText(count_text_, selected_index_, matches_.size(), truncated_);
 }
 
 void TerminalFindService::Open(TerminalPaneState* tab, const std::string_view seed) {

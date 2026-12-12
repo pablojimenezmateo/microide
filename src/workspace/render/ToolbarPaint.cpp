@@ -21,8 +21,14 @@ void DrawToolbarGlyph(SDL_Renderer* renderer, ToolbarGlyph glyph, const SDL_FRec
     case ToolbarGlyph::ChevronDown:
       DrawChevronGlyph(renderer, rect, GlyphDirection::Down, color);
       break;
+    case ToolbarGlyph::ChevronRight:
+      DrawChevronGlyph(renderer, rect, GlyphDirection::Right, color);
+      break;
     case ToolbarGlyph::Check:
       DrawCheckGlyph(renderer, rect, color);
+      break;
+    case ToolbarGlyph::Close:
+      DrawCloseGlyph(renderer, rect, color);
       break;
     case ToolbarGlyph::Collapse:
       DrawCollapseGlyph(renderer, rect, color);
@@ -38,6 +44,12 @@ void DrawToolbarGlyph(SDL_Renderer* renderer, ToolbarGlyph glyph, const SDL_FRec
       break;
     case ToolbarGlyph::Plus:
       DrawPlusGlyph(renderer, rect, color);
+      break;
+    case ToolbarGlyph::Replace:
+      DrawReplaceGlyph(renderer, rect, color);
+      break;
+    case ToolbarGlyph::ReplaceAll:
+      DrawReplaceAllGlyph(renderer, rect, color);
       break;
     case ToolbarGlyph::Sync:
       DrawSyncGlyph(renderer, rect, color);

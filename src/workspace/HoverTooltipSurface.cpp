@@ -32,8 +32,10 @@ struct TooltipHit {
 constexpr std::string_view kFindPrevTooltip = "Previous Match (Shift+Enter)";
 constexpr std::string_view kFindNextTooltip = "Next Match (Enter)";
 constexpr std::string_view kFindCloseTooltip = "Close (Escape)";
-constexpr std::string_view kFindReplaceTooltip = "Replace";
-constexpr std::string_view kFindReplaceAllTooltip = "Replace All";
+constexpr std::string_view kFindReplaceTooltip = "Replace (Enter)";
+constexpr std::string_view kFindReplaceAllTooltip = "Replace All (Ctrl+Enter)";
+constexpr std::string_view kFindShowReplaceTooltip = "Show Replace (Ctrl+H)";
+constexpr std::string_view kFindHideReplaceTooltip = "Hide Replace";
 
 TooltipHit Hit(std::string_view text, const SDL_FRect& anchor) {
   return TooltipHit{.text = std::string(text), .anchor = anchor};
@@ -180,6 +182,9 @@ TooltipHit FindWidgetTooltip(const FindWidgetLayout& fw,
     if (Contains(fw.toggle_buttons[i], x, y)) {
       return Hit(toggle_tooltips[i], fw.toggle_buttons[i]);
     }
+  }
+  if (Contains(fw.disclosure, x, y)) {
+    return Hit(fw.replace_mode ? kFindHideReplaceTooltip : kFindShowReplaceTooltip, fw.disclosure);
   }
   if (Contains(fw.prev_button, x, y)) {
     return Hit(kFindPrevTooltip, fw.prev_button);
