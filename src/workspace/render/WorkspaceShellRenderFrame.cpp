@@ -1302,7 +1302,7 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
     const CompareHeader compare_header = ComputeCompareHeader(area, compare);
     std::array<char, kComparePositionBytes> position_buffer{};
     const CompareHeaderText header_text =
-        LayOutCompareHeaderText(editor_text_renderer_, compare_header.status, compare, position_buffer);
+        LayOutCompareHeaderText(text_renderer_, compare_header.status, compare, position_buffer);
     units.push_back({header_text.summary_rect,
                      PaintFingerprint().Add(surface_key.value()).Add(header_text.summary).value()});
     units.push_back({header_text.position_rect,

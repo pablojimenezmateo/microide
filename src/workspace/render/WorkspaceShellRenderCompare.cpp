@@ -459,7 +459,11 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
   const CompareControlGeometry control_geometry = MakeCompareControlGeometry(rect, surface);
   const CompareControlPainter control_painter{
       .renderer = renderer, .theme = theme_, .text = editor_text_renderer_, .compare_tab = *compare_tab};
-  PaintCompareHeader(control_painter, ComputeCompareHeader(rect, *compare_tab), paint);
+  PaintCompareHeader(CompareControlPainter{.renderer = renderer,
+                                           .theme = theme_,
+                                           .text = text_renderer_,
+                                           .compare_tab = *compare_tab},
+                     ComputeCompareHeader(rect, *compare_tab), paint);
   editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, surface.header_y,
                             theme_.text_secondary,
                             TruncateLabelView(compare_tab->left_label, surface.left_width - 8.0f));

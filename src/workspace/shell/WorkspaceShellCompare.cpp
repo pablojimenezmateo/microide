@@ -203,7 +203,7 @@ CompareHeader WorkspaceShell::ComputeCompareHeader(const SDL_FRect& rect, const 
                              CompareHeaderState{.has_changes = !compare_tab.model.hunks.empty(),
                                                 .takes_review_marks = CompareTabTakesReviewMarks(compare_tab),
                                                 .file_reviewed = CompareFileFullyReviewed(compare_tab)},
-                             editor_text_renderer_);
+                             text_renderer_);
 }
 
 workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(const SDL_FRect& rect,

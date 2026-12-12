@@ -34,7 +34,7 @@ MergeHeader WorkspaceShell::ComputeMergeHeader(const SDL_FRect& rect, const Merg
                            MergeHeaderState{.has_conflicts = !merge_tab.conflicts.empty(),
                                             .base_visible = merge_tab.base_pane_visible,
                                             .marked_resolved = merge_tab.marked_resolved},
-                           editor_text_renderer_);
+                           text_renderer_);
 }
 
 workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SDL_FRect& rect,

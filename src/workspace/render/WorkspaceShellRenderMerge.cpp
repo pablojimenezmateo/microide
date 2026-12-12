@@ -243,7 +243,7 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
   util::PerformanceTrace::Scope chrome_scope("WorkspaceShell::RenderMergeSurface::Chrome");
   const MergeResolverStatus resolver_status = BuildMergeResolverStatus(
       merge_tab->resolver_progress_buffer, *merge_tab, merge_tab->remaining_conflicted_files);
-  PaintMergeHeader(renderer, theme_, editor_text_renderer_, ComputeMergeHeader(rect, *merge_tab),
+  PaintMergeHeader(renderer, theme_, text_renderer_, ComputeMergeHeader(rect, *merge_tab),
                    merge_tab->status_message.empty() ? resolver_status.progress_label
                                                      : std::string_view(merge_tab->status_message),
                    paint);

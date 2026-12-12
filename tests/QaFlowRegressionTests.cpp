@@ -586,6 +586,45 @@ void TestNarrowingTheIndentWidthRepaintsADiffsIndentGuides() {
   }
 }
 
+void TestADiffHeaderKeepsALargeEditorFontsTextInsideItsRow() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("left.txt", "alpha\nbeta\ngamma\n");
+  const std::filesystem::path right = fixture.root / "right.txt";
+  WriteFile(right, "alpha\nBETA\ngamma\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.font_size 32"), "a large font");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files " + fixture.file.string() + " " + right.string()),
+         "compare-files should open a diff");
+  TestAccess::SettleCompareLoads(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the diff, its header reading 1 change");
+  const SDL_FRect editor = TestAccess::CurrentLayout(fixture.shell).editor_area;
+  fixture.ExpectFresh(fixture.Click(SDL_FRect{editor.x + editor.w * 0.75f, editor.y + editor.h * 0.6f, 2.0f, 2.0f}),
+                      "a click below the rows puts the caret in the right pane");
+  for (const SDL_Keycode key : {SDLK_UP, SDLK_UP, SDLK_UP, SDLK_DOWN, SDLK_DOWN, SDLK_DOWN}) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(key)}),
+                        "the caret moving in and out of the change, the header's position following it");
+  }
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "diff-next-change"), "the next change is selected");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the header reading Change 1 of 1");
+  std::vector<std::pair<std::string, SDL_FRect>> buttons;
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& element : ui["elements"].AsArray()) {
+    if (element["name"].AsString().starts_with("button:compare/")) {
+      const auto& r = element["rect"].AsArray();
+      buttons.emplace_back(element["name"].AsString(),
+                           SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                                     static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
+    }
+  }
+  Expect(!buttons.empty(), "the diff header lists its buttons");
+  for (const auto& [name, rect] : buttons) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(rect.x + rect.w * 0.5f, rect.y + rect.h * 0.5f)}),
+                        "the pointer onto " + name);
+  }
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(4.0f, 4.0f)}), "the pointer off the header");
+}
+
 void TestHidingTheRightPaneRepaintsItsDivider() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -12021,6 +12060,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheGitViewReportsTheSelectedEntrysRow", TestTheGitViewReportsTheSelectedEntrysRow);
   AddTest(tests, "QaFlowRegression/ReloadFromDiskRefusesADirtyBufferWithWhy", TestReloadFromDiskRefusesADirtyBufferWithWhy);
   AddTest(tests, "QaFlowRegression/NothingBeneathAnOpenMenuHovers", TestNothingBeneathAnOpenMenuHovers);
+  AddTest(tests, "QaFlowRegression/ADiffHeaderKeepsALargeEditorFontsTextInsideItsRow",
+          TestADiffHeaderKeepsALargeEditorFontsTextInsideItsRow);
   AddTest(tests, "QaFlowRegression/ADiffPaintsInsideItsPane", TestADiffPaintsInsideItsPane);
   AddTest(tests, "QaFlowRegression/TypingThatReshapesADiffRepaintsIt", TestTypingThatReshapesADiffRepaintsIt);
   AddTest(tests, "QaFlowRegression/TheRemoteSegmentOpensTheRemoteMenu", TestTheRemoteSegmentOpensTheRemoteMenu);
