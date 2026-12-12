@@ -10,26 +10,38 @@
 #include "render/SurfacePrimitives.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "workspace/FindWidgetLayout.h"
+#include "workspace/MenuPopupGeometry.h"
 #include "workspace/PanelHeader.h"
+#include "workspace/PickerLayout.h"
+#include "workspace/PopupFrame.h"
 #include "workspace/SidebarRail.h"
 #include "workspace/ToolbarLayout.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/EmptyStateRow.h"
+#include "workspace/render/BottomPanelHeaderPaint.h"
 #include "workspace/render/EditorBannerPaint.h"
 #include "workspace/render/EmptyStateRowPaint.h"
 #include "workspace/render/HoverCardPaint.h"
 #include "workspace/render/MarkdownHoverCard.h"
+#include "workspace/render/MenuPopupPaint.h"
+#include "workspace/render/NotificationToastPaint.h"
+#include "workspace/render/OverlayPaint.h"
 #include "workspace/render/SignatureHelpCard.h"
 #include "workspace/assist/SignatureHelpView.h"
 #include "workspace/lsp/HoverPresentation.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/render/PromptDialogPaint.h"
+#include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/SidebarRailPaint.h"
+#include "workspace/render/StatusBarPaint.h"
 #include "workspace/render/ToolbarPaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
+#include "workspace/services/NotificationService.h"
+#include "workspace/services/TabStripService.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
 #include <SDL3/SDL.h>
@@ -38,10 +50,15 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <span>
 #include <regex>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace microide::tests {
@@ -711,6 +728,364 @@ GallerySection PromptSection() {
                         }};
 }
 
+GalleryCell ToastCell(std::string name, workspace::NotificationService::Request request) {
+  constexpr float kWindowWidth = 1280.0f;
+  return GalleryCell{
+      .name = std::move(name),
+      .width = 480.0f,
+      .height = 76.0f,
+      .paint = [request = std::move(request)](const GalleryContext& context, const SDL_FRect& cell) {
+        workspace::NotificationService service;
+        Expect(service.Show(request, 0), "the gallery's toast posts");
+        const workspace::WorkspaceContext workspace_context;
+        const auto frame = std::make_unique<workspace::PreparedFrameState>();
+        frame->notification_toasts = workspace::RenderViewModelBuilder(workspace_context)
+                                         .BuildNotifications(service,
+                                                             SDL_FRect{cell.x + cell.w - kWindowWidth,
+                                                                       cell.y + cell.h, kWindowWidth, 0.0f},
+                                                             context.text);
+        workspace::PaintNotificationToasts(context.renderer, *frame, context.theme, context.text);
+      }};
+}
+
+GallerySection ToastSection() {
+  using Request = workspace::NotificationService::Request;
+  using Action = workspace::NotificationService::Action;
+  using Tone = workspace::NotificationService::Tone;
+  return GallerySection{
+      .title = "Toast: a tone, a message, plain text actions and never a filled one",
+      .cells = {
+          ToastCell("info", Request{.tone = Tone::Info, .key = "gallery.info", .message = "Copied the path"}),
+          ToastCell("a failure: Details opens its output",
+                    Request{.tone = Tone::Error,
+                            .key = "gallery.error",
+                            .message = "Push failed: no remote",
+                            .sticky = true,
+                            .actions = {Action{.label = "Add Remote…"}, Action{.label = "Details"}}}),
+          ToastCell("a decision, three actions",
+                    Request{.tone = Tone::Warning,
+                            .key = "gallery.conflict",
+                            .message = "notes.md changed on both sides",
+                            .sticky = true,
+                            .actions = {Action{.label = "Merge"}, Action{.label = "Keep Local"},
+                                        Action{.label = "Take Remote"}}}),
+          ToastCell("progress",
+                    Request{.tone = Tone::Info,
+                            .key = "gallery.progress",
+                            .message = "Indexing the project",
+                            .sticky = true,
+                            .progress = 0.4f}),
+      }};
+}
+
+GalleryCell MenuCell() {
+  constexpr float kWidth = 260.0f;
+  static constexpr workspace::MenuItemSpec kItems[] = {
+      {.label = "Save", .accelerator = "Ctrl+S"},
+      {.label = "Save All", .accelerator = "Ctrl+Shift+S"},
+      {.separator = true},
+      {.label = "Word Wrap", .checkable = true},
+      {.label = "Revert File"},
+  };
+  float height = 2.0f * workspace::kPopupInset;
+  for (const workspace::MenuItemSpec& item : kItems) {
+    height += workspace::PopupRowHeight(item);
+  }
+  return GalleryCell{
+      .name = "menu: a row under the pointer, a checked row, a disabled row",
+      .width = kWidth,
+      .height = height,
+      .paint = [](const GalleryContext& context, const SDL_FRect& cell) {
+        const auto frame = std::make_unique<workspace::PreparedFrameState>();
+        workspace::MenuPopupPaint& popup = frame->menu_popups[0];
+        popup.visible = true;
+        popup.rect = cell;
+        workspace::ForEachPopupRow(kItems, cell, [&](std::size_t index, const SDL_FRect& rect) {
+          const workspace::MenuItemSpec& item = kItems[index];
+          workspace::MenuRowPaint row{.rect = rect,
+                                      .enabled = index != 4,
+                                      .checked = item.checkable,
+                                      .hovered = index == 1,
+                                      .separator = item.separator};
+          popup.SetLabel(row, item.label);
+          popup.SetAccelerator(row, item.accelerator);
+          popup.rows.push_back(row);
+          return true;
+        });
+        workspace::PaintMenuPopups(context.renderer, *frame, context.theme, context.text);
+      }};
+}
+
+GalleryCell StatusBarCell(std::string name, bool pointer_on_first_action) {
+  return GalleryCell{
+      .name = std::move(name),
+      .width = kSheetWidth - 2.0f * kSheetMargin,
+      .height = ui::kControlHeight,
+      .paint = [pointer_on_first_action](const GalleryContext& context, const SDL_FRect& cell) {
+        using Id = workspace::StatusBarSegmentId;
+        using Glyph = workspace::StatusGlyph;
+        const auto segment = [](Id id, bool clickable, std::initializer_list<workspace::StatusRunView> runs) {
+          workspace::StatusBarSegmentViewModel value{.id = id, .clickable = clickable};
+          for (const workspace::StatusRunView& run : runs) {
+            value.runs.push_back(run);
+          }
+          return value;
+        };
+        const auto frame = std::make_unique<workspace::PreparedFrameState>();
+        workspace::StatusBarViewModel& bar = frame->status_bar;
+        bar.visible = true;
+        bar.rect = cell;
+        bar.left_segments.push_back(segment(Id::Remote, true, {{.glyph = Glyph::Host, .text = "build-box"}}));
+        workspace::StatusBarSegmentViewModel branch =
+            segment(Id::Branch, true, {{.glyph = Glyph::Branch, .text = "main"}});
+        branch.dirty = true;
+        bar.left_segments.push_back(branch);
+        bar.left_segments.push_back(
+            segment(Id::Problems, true,
+                    {{.glyph = Glyph::Error, .tone = workspace::StatusTone::Error, .text = "2"},
+                     {.glyph = Glyph::Warning, .tone = workspace::StatusTone::Warning, .text = "5"}}));
+        bar.right_segments.push_back(segment(Id::LineColumn, false, {{.text = "Ln 12, Col 8"}}));
+        bar.right_segments.push_back(segment(Id::Language, true, {{.text = "C++"}}));
+        bar.right_segments.push_back(segment(Id::Indent, false, {{.text = "Spaces: 2"}}));
+        bar.right_segments.push_back(segment(Id::Encoding, false, {{.text = "UTF-8"}}));
+        bar.right_segments.push_back(segment(Id::LineEnding, false, {{.text = "LF"}}));
+        workspace::StatusBarSegmentViewModel lsp = segment(Id::Lsp, true, {{.text = "clangd: indexing"}});
+        lsp.tone = workspace::StatusTone::Warning;
+        bar.right_segments.push_back(lsp);
+        bool pointer_free = pointer_on_first_action;
+        workspace::SettleStatusBarSegments(*frame, context.theme, context.text, [&](const SDL_FRect&) {
+          return std::exchange(pointer_free, false);
+        });
+        workspace::PaintStatusBar(context.renderer, *frame, context.theme, context.text);
+      }};
+}
+
+GalleryCell StripTabCell() {
+  return GalleryCell{
+      .name = "panel strip: active, at rest, under the pointer, wants attention, a failed exit, then the output "
+              "channels and the hidden-tabs button",
+      .width = kSheetWidth - 2.0f * kSheetMargin,
+      .height = ui::kHeaderHeight,
+      .paint = [](const GalleryContext& context, const SDL_FRect& cell) {
+        workspace::WorkspaceLayout layout;
+        layout.bottom_panel = cell;
+        const float right = cell.x + cell.w - ui::kGapM;
+        const SDL_FRect maximize{right - ui::kGlyphButtonWidth,
+                                 cell.y + (cell.h - ui::kGlyphButtonHeight) * 0.5f, ui::kGlyphButtonWidth,
+                                 ui::kGlyphButtonHeight};
+        const SDL_FRect new_terminal{maximize.x - ui::kGlyphButtonWidth, maximize.y, maximize.w, maximize.h};
+        const SDL_FRect hidden{new_terminal.x - 2.0f * ui::kGlyphButtonWidth, maximize.y,
+                               2.0f * ui::kGlyphButtonWidth, maximize.h};
+
+        std::vector<workspace::VisibleStripTab> tabs;
+        float x = cell.x;
+        std::size_t under_pointer = 0;
+        const auto add = [&](std::string_view title, bool attention = false,
+                             int failed_exit_code = 0) -> workspace::VisibleStripTab& {
+          workspace::VisibleStripTab& tab = tabs.emplace_back();
+          tab.index = tabs.size() - 1;
+          tab.display_title = title;
+          tab.attention = attention;
+          tab.failed_exit_code = failed_exit_code;
+          workspace::ExitCodeTextBuffer buffer;
+          const float code_width =
+              failed_exit_code > 0 ? context.text.MeasureWidth(workspace::ExitCodeText(failed_exit_code, buffer)) : 0.0f;
+          const float lead = tab.index >= 5 ? workspace::kStripTabLeadingGlyphAdvance : 0.0f;
+          const float width = workspace::kPanelTabTextInset + lead + context.text.MeasureWidth(title) +
+                              workspace::kPanelTabCloseReserve + workspace::StripTabMarksWidth(attention, code_width);
+          tab.rect = SDL_FRect{x, cell.y, width, cell.h};
+          tab.close_rect = SDL_FRect{
+              x + width - workspace::kWorkspaceTabCloseButtonRightInset - workspace::kWorkspaceTabCloseButtonSize,
+              cell.y + (cell.h - workspace::kWorkspaceTabCloseButtonSize) * 0.5f,
+              workspace::kWorkspaceTabCloseButtonSize, workspace::kWorkspaceTabCloseButtonSize};
+          x += width;
+          return tab;
+        };
+        add("microide").active = true;
+        add("build");
+        add("tests");
+        under_pointer = tabs.back().index;
+        add("server", true);
+        add("deploy", false, 2);
+        x += workspace::kStripGroupDividerCell;
+        workspace::VisibleStripTab& git = add("Git");
+        git.list_glyph = true;
+        git.group_divider = SDL_FRect{git.rect.x - workspace::kStripGroupDividerCell, cell.y,
+                                      workspace::kStripGroupDividerCell, cell.h};
+        add("clangd").list_glyph = true;
+
+        workspace::BottomPanelSurfaceViewModel panel;
+        panel.content = workspace::PanelContentKind::Terminal;
+        panel.tabs = &tabs;
+        panel.tab_overflow = workspace::TabStripOverflowControls{.button = hidden, .hidden_right = 3};
+        const SDL_FRect pointer_tab = tabs[under_pointer].rect;
+        const auto frame = std::make_unique<workspace::PreparedFrameState>();
+        workspace::PrepareBottomPanelHeaderFrame(
+            *frame, workspace::BottomPanelHeaderInputs{
+                        .renderer = context.renderer,
+                        .layout = &layout,
+                        .panel = &panel,
+                        .theme = &context.theme,
+                        .new_terminal_rect = new_terminal,
+                        .maximize_rect = maximize,
+                        .pointer_over =
+                            [pointer_tab](const SDL_FRect& rect) {
+                              return rect.x == pointer_tab.x && rect.w == pointer_tab.w;
+                            },
+                        .damage = [](const SDL_FRect&) {}});
+        workspace::PaintBottomPanelHeader(context.renderer, *frame, context.theme, context.text);
+      }};
+}
+
+struct PickerRowFixture {
+  std::string_view kind;
+  std::string_view label;
+  std::size_t match_start = 0;
+  std::size_t match_length = 0;
+  std::string_view detail;
+  std::string_view secondary;
+};
+
+void FillOverlayRows(workspace::OverlaySurfaceViewModel& overlay, std::span<const PickerRowFixture> rows,
+                     const TextRenderer& text) {
+  overlay.total_rows = rows.size();
+  overlay.list_layout = workspace::LayoutOverlayList(overlay.mode, overlay.overlay_rect, rows.size(), 0);
+  overlay.match_spans.reserve(rows.size());
+  for (const PickerRowFixture& row : rows) {
+    workspace::OverlayListRowViewModel& shown = overlay.rows.emplace_back();
+    shown.kind = row.kind;
+    shown.primary = row.label;
+    if (row.match_length > 0) {
+      overlay.match_spans.push_back(workspace::OverlayMatchSpan{
+          .start = static_cast<std::uint32_t>(row.match_start),
+          .length = static_cast<std::uint32_t>(row.match_length),
+          .x = text.MeasureWidth(row.label.substr(0, row.match_start)),
+          .width = text.MeasureWidth(row.label.substr(row.match_start, row.match_length))});
+      shown.matches = std::span<const workspace::OverlayMatchSpan>(&overlay.match_spans.back(), 1);
+    }
+    shown.detail = row.detail;
+    shown.detail_offset = text.MeasureWidth(row.label) + ui::kGapL;
+    shown.secondary = row.secondary;
+    shown.secondary_width = row.secondary.empty() ? 0.0f : text.MeasureWidth(row.secondary) + 12.0f;
+  }
+}
+
+GalleryCell PickerCell(std::string name, workspace::OverlayMode mode, std::string_view query,
+                       std::string_view placeholder, std::string_view count,
+                       std::vector<PickerRowFixture> rows) {
+  constexpr float kWidth = ui::kPickerMinWidth + 2.0f * workspace::kPickerTopMargin;
+  const SDL_FRect card = workspace::PickerCardRect(SDL_FRect{0.0f, 0.0f, kWidth, 4096.0f}, rows.size());
+  return GalleryCell{
+      .name = std::move(name),
+      .width = kWidth,
+      .height = card.h + 2.0f * workspace::kPickerTopMargin,
+      .paint = [mode, query, placeholder, count, rows = std::move(rows)](const GalleryContext& context,
+                                                                        const SDL_FRect& cell) {
+        workspace::OverlaySurfaceViewModel overlay;
+        overlay.visible = true;
+        overlay.mode = mode;
+        overlay.overlay_rect = workspace::PickerCardRect(cell, rows.size());
+        const workspace::PickerLayout picker =
+            workspace::LayoutPicker(overlay.overlay_rect, context.text.MeasureWidth(count));
+        overlay.has_query_field = true;
+        overlay.query_surface = workspace::TextInputSurface::FileFinder;
+        overlay.current_surface = workspace::TextInputSurface::FileFinder;
+        overlay.query_field = picker.input;
+        overlay.query_display_text = query;
+        overlay.query_placeholder = placeholder;
+        overlay.query_placeholder_offset = context.text.MeasureWidth(query);
+        overlay.count_rect = picker.count;
+        overlay.count_text = count;
+        FillOverlayRows(overlay, rows, context.text);
+        workspace::PreparedFrameState::OverlayPointerPaint pointer;
+        pointer.hovered_row = 2;
+        workspace::PaintOverlaySurface(context.renderer, cell, overlay, pointer, context.theme, context.text);
+      }};
+}
+
+GalleryCell CompletionCell() {
+  static constexpr PickerRowFixture kRows[] = {
+      {.kind = "m", .label = "RenderFrame", .match_length = 3, .secondary = "void"},
+      {.kind = "f", .label = "RequestFrame", .match_length = 2, .secondary = "void"},
+      {.kind = "v", .label = "redraw_pending", .match_length = 2, .secondary = "bool"},
+      {.kind = "·", .label = "return", .match_length = 2},
+  };
+  constexpr float kColumn = 8.0f;
+  const SDL_FRect bounds{0.0f, 0.0f, 1000.0f, 1000.0f};
+  const SDL_FRect card = workspace::CaretListPopupRect(
+      SDL_FRect{}, std::size(kRows), workspace::OverlayListStartOffset(workspace::OverlayMode::Completion),
+      workspace::OverlayListFooterHeight(workspace::OverlayMode::Completion), kColumn, bounds);
+  return GalleryCell{
+      .name = "completion: the kind letter, the matched characters, the detail, the footer",
+      .width = card.w,
+      .height = card.h,
+      .paint = [](const GalleryContext& context, const SDL_FRect& cell) {
+        workspace::OverlaySurfaceViewModel overlay;
+        overlay.visible = true;
+        overlay.mode = workspace::OverlayMode::Completion;
+        overlay.caret_anchored = true;
+        overlay.overlay_rect = cell;
+        overlay.kind_width = context.text.MeasureWidth("m") + ui::kGapM;
+        overlay.footer_rect = workspace::OverlayListFooterRect(overlay.mode, cell);
+        overlay.footer = "void RenderFrame(SDL_Renderer*)  Paints one frame.";
+        FillOverlayRows(overlay, kRows, context.text);
+        workspace::PaintOverlaySurface(context.renderer, cell, overlay, {}, context.theme, context.text);
+      }};
+}
+
+GalleryCell FindWidgetCell(std::string name, workspace::FindWidgetKind kind, bool replace_mode, bool has_matches,
+                           std::string_view count) {
+  constexpr float kWidth = 484.0f;
+  const SDL_FRect widget = workspace::ComputeFindWidgetRect(SDL_FRect{0.0f, 0.0f, kWidth, 200.0f}, replace_mode);
+  return GalleryCell{
+      .name = std::move(name),
+      .width = kWidth,
+      .height = widget.y + widget.h + widget.y,
+      .paint = [kind, replace_mode, has_matches, count](const GalleryContext& context, const SDL_FRect& cell) {
+        workspace::OverlayFindWidgetViewModel find;
+        find.fw = workspace::ComputeFindWidgetLayout(cell, kind, replace_mode);
+        find.replace_mode = find.fw.replace_mode;
+        find.search_focused = true;
+        find.toggles[0] = {.label = "Aa", .active = true};
+        find.toggles[1] = {.label = kind == workspace::FindWidgetKind::Buffer ? "ab" : ".*"};
+        find.toggles[2] = {.label = ".*"};
+        find.has_query = true;
+        find.has_matches = has_matches;
+        find.search_display_text = "frame";
+        find.replace_display_text = "snapshot";
+        find.count_text = count;
+        workspace::PreparedFrameState::FindWidgetPointerPaint pointer;
+        pointer.next_hovered = true;
+        workspace::PaintFindWidget(context.renderer, find, pointer, context.theme, context.text);
+      }};
+}
+
+GallerySection PickerSection() {
+  return GallerySection{
+      .title = "Picker, completion and the find widget",
+      .cells = {
+          PickerCell("file finder: the matched characters, the folder, the selected row, a row under the pointer",
+                     workspace::OverlayMode::FileFinder, "shell", {}, "3 of 3",
+                     {{.label = "WorkspaceShell.cpp", .match_start = 9, .match_length = 5,
+                       .detail = "src/workspace/shell"},
+                      {.label = "WorkspaceShell.h", .match_start = 9, .match_length = 5,
+                       .detail = "src/workspace/shell"},
+                      {.label = "ShellEnvironment.cpp", .match_length = 5, .detail = "src/platform"}}),
+          PickerCell("command palette: an empty query says its mode, a row shows its key",
+                     workspace::OverlayMode::CommandPalette, ">", "Run a command", {},
+                     {{.label = "File: Save", .secondary = "Ctrl+S"},
+                      {.label = "Git: Add Remote…"},
+                      {.label = "View: Toggle Terminal", .secondary = "Ctrl+`"}}),
+          CompletionCell(),
+          FindWidgetCell("find: toggles in the field, N of M", workspace::FindWidgetKind::Buffer, false, true,
+                         "2 of 14"),
+          FindWidgetCell("find and replace: no results", workspace::FindWidgetKind::Buffer, true, false,
+                         "No results"),
+          FindWidgetCell("terminal find: no disclosure, two toggles", workspace::FindWidgetKind::Terminal, false,
+                         true, "1 of 3"),
+      }};
+}
+
 std::vector<GallerySection> GallerySections(const Theme& theme) {
   std::vector<GallerySection> sections;
   sections.push_back(TextActionSection());
@@ -731,6 +1106,16 @@ std::vector<GallerySection> GallerySections(const Theme& theme) {
   sections.push_back(HoverCardSection());
   sections.push_back(SignatureHelpSection());
   sections.push_back(PromptSection());
+  sections.push_back(ToastSection());
+  sections.push_back(GallerySection{
+      .title = "Menu, status segments and strip tabs",
+      .cells = {
+          MenuCell(),
+          StatusBarCell("status bar: where and what state on the left, the file's facts on the right", false),
+          StatusBarCell("status bar: an action under the pointer", true),
+          StripTabCell(),
+      }});
+  sections.push_back(PickerSection());
   return sections;
 }
 

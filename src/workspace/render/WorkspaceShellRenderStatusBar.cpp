@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string_view>
 
 namespace microide::workspace {
@@ -43,10 +44,62 @@ void DrawStatusGlyph(SDL_Renderer* renderer, StatusGlyph glyph, const SDL_FRect&
 
 }
 
+void SettleStatusBarSegments(PreparedFrameState& frame, const render::Theme& theme,
+                             const render::TextRenderer& text_renderer,
+                             const std::function<bool(const SDL_FRect&)>& pointer_over) {
+  frame.status_bar_segments.clear();
+  if (!frame.status_bar.visible) {
+    return;
+  }
+  const auto segment_color = [&](const StatusBarSegmentViewModel& seg) -> SDL_Color {
+    switch (seg.id) {
+      case StatusBarSegmentId::Problems:
+        return theme.chrome_text_secondary;
+      case StatusBarSegmentId::Lsp:
+        return ToneForeground(theme, seg.tone, theme.chrome_text_secondary);
+      default:
+        break;
+    }
+    if (seg.clickable) {
+      return theme.accent;
+    }
+    switch (seg.id) {
+      case StatusBarSegmentId::Branch:
+      case StatusBarSegmentId::LineColumn:
+        return theme.chrome_text;
+      default:
+        return theme.chrome_text_secondary;
+    }
+  };
+  ForEachStatusBarSegmentRect(frame.status_bar, text_renderer,
+                              [&](const StatusBarSegmentViewModel& seg, const SDL_FRect& row) {
+    const bool hovered = seg.clickable && pointer_over(row);
+    const SDL_Color color = hovered ? theme.text_primary : segment_color(seg);
+    const StatusSegmentPlacement placement = PlaceStatusSegment(seg, row, text_renderer);
+    PreparedFrameState::StatusBarSegmentPaint& segment =
+        frame.status_bar_segments.emplace_back(PreparedFrameState::StatusBarSegmentPaint{
+            .row = row,
+            .color = color,
+            .hovered = hovered,
+            .dirty_dot = placement.dirty_dot,
+            .dirty_dot_color = theme.chrome_text_secondary});
+    for (std::size_t i = 0; i < seg.runs.size(); ++i) {
+      const StatusRunView& run = seg.runs[i];
+      segment.runs.push_back(StatusRunPaint{
+          .glyph_rect = placement.runs[i].glyph,
+          .glyph = run.glyph,
+          .glyph_color = ToneForeground(theme, run.tone, color),
+          .text_x = placement.runs[i].text_x,
+          .text = run.text,
+      });
+    }
+  });
+}
+
 void WorkspaceShell::PrepareStatusBarFrame(const WorkspaceLayout& layout) {
   PreparedFrameState& frame = frame_state_;
   frame.status_bar = RenderViewModelBuilder(context_).BuildStatusBar(layout, status_bar_service_);
-  frame.status_bar_segments.clear();
+  SettleStatusBarSegments(frame, theme_, text_renderer_, [this](const SDL_FRect& row) { return PointerOver(row); });
   std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::StatusBar);
   if (frame.status_bar.visible) {
     units.push_back(DerivedDamage::Unit{
@@ -56,51 +109,12 @@ void WorkspaceShell::PrepareStatusBarFrame(const WorkspaceLayout& layout) {
                            .Add(theme_.chrome_background)
                            .Add(theme_.border)
                            .value()});
-    const auto segment_color = [&](const StatusBarSegmentViewModel& seg) -> SDL_Color {
-      switch (seg.id) {
-        case StatusBarSegmentId::Problems:
-          return theme_.chrome_text_secondary;
-        case StatusBarSegmentId::Lsp:
-          return ToneForeground(theme_, seg.tone, theme_.chrome_text_secondary);
-        default:
-          break;
-      }
-      if (seg.clickable) {
-        return theme_.accent;
-      }
-      switch (seg.id) {
-        case StatusBarSegmentId::Branch:
-        case StatusBarSegmentId::LineColumn:
-          return theme_.chrome_text;
-        default:
-          return theme_.chrome_text_secondary;
-      }
-    };
-    ForEachStatusBarSegmentRect(frame.status_bar, text_renderer_,
-                                [&](const StatusBarSegmentViewModel& seg, const SDL_FRect& row) {
-      const bool hovered = seg.clickable && PointerOver(row);
-      const SDL_Color color = hovered ? theme_.text_primary : segment_color(seg);
-      const StatusSegmentPlacement placement = PlaceStatusSegment(seg, row, text_renderer_);
-      PreparedFrameState::StatusBarSegmentPaint& segment =
-          frame.status_bar_segments.emplace_back(PreparedFrameState::StatusBarSegmentPaint{
-              .row = row, .color = color, .hovered = hovered,
-                                                                   .dirty_dot = placement.dirty_dot,
-                                                                   .dirty_dot_color = theme_.chrome_text_secondary});
-      for (std::size_t i = 0; i < seg.runs.size(); ++i) {
-        const StatusRunView& run = seg.runs[i];
-        segment.runs.push_back(StatusRunPaint{
-            .glyph_rect = placement.runs[i].glyph,
-            .glyph = run.glyph,
-            .glyph_color = ToneForeground(theme_, run.tone, color),
-            .text_x = placement.runs[i].text_x,
-            .text = run.text,
-        });
-      }
+    for (const PreparedFrameState::StatusBarSegmentPaint& segment : frame.status_bar_segments) {
       units.push_back(DerivedDamage::Unit{
-          .rect = StatusBarHoverRect(row),
+          .rect = StatusBarHoverRect(segment.row),
           .fingerprint =
-              FingerprintOf(segment, hovered ? theme_.row_highlight : theme_.chrome_background)});
-    });
+              FingerprintOf(segment, segment.hovered ? theme_.row_highlight : theme_.chrome_background)});
+    }
   }
   frame.derived_damage.Commit(DerivedSurface::StatusBar,
                               [this](const SDL_FRect& rect) { RequestRedrawRect(rect); });
