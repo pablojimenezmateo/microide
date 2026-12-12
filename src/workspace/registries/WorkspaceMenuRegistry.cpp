@@ -97,6 +97,7 @@ bool MenuItemInContext(const MenuItemSpec& item, const MenuContext& context) {
     case ActionId::GitPull:
     case ActionId::GitPush:
     case ActionId::GitPublishBranch:
+    case ActionId::GitAddRemote:
     case ActionId::GitStash:
     case ActionId::GitStashPop:
     case ActionId::CompareHead:
@@ -322,6 +323,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::GitPull, "Pull"),
       MenuItem(ActionId::GitPush, "Push"),
       MenuItem(ActionId::GitPublishBranch, "Publish Branch"),
+      MenuItem(ActionId::GitAddRemote, "Add Remote…"),
       MenuSeparator(),
       MenuItem(ActionId::GitStash, "Stash Changes"),
       MenuItem(ActionId::GitStashPop, "Pop Stash"),

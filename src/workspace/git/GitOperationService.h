@@ -50,6 +50,7 @@ class GitOperationService {
   bool Pull(const std::filesystem::path& repository_root);
   bool Push(const std::filesystem::path& repository_root, std::string branch, bool set_upstream);
   bool Sync(const std::filesystem::path& repository_root);
+  bool AddRemote(const std::filesystem::path& repository_root, std::string url, std::string name);
   bool Stash(const std::filesystem::path& repository_root,
              std::string message,
              bool include_untracked);

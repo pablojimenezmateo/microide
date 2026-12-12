@@ -60,6 +60,13 @@ GitOperationReport RunGitRemoteOperation(const std::filesystem::path& repository
                                          std::string_view branch = {},
                                          bool set_upstream = false);
 
+inline constexpr std::string_view kDefaultGitRemoteName = "origin";
+
+GitOperationReport AddGitRemote(const std::filesystem::path& repository_root,
+                                const platform::ProcessLauncher& launcher,
+                                std::string_view name,
+                                std::string_view url);
+
 GitOperationReport StashGitChanges(const std::filesystem::path& repository_root,
                                    const platform::ProcessLauncher& launcher,
                                    std::string_view message,

@@ -431,6 +431,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::GitPull:
     case ActionId::GitPush:
     case ActionId::GitPublishBranch:
+    case ActionId::GitAddRemote:
     case ActionId::GitSync:
     case ActionId::GitStash:
     case ActionId::GitStashPop:

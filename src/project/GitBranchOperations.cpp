@@ -191,12 +191,29 @@ GitOperationReport RunGitRemoteOperation(const std::filesystem::path& repository
           return MakeReport(GitOperationOutcome::NoUpstream, "push", {});
         }
         arguments.emplace_back("--set-upstream");
-        arguments.emplace_back("origin");
+        arguments.emplace_back(kDefaultGitRemoteName);
         arguments.emplace_back(branch);
       }
       return RunOperation(repository_root, launcher, std::move(arguments), "push");
     }
   }
+}
+
+GitOperationReport AddGitRemote(const std::filesystem::path& repository_root,
+                                const platform::ProcessLauncher& launcher,
+                                const std::string_view name,
+                                const std::string_view url) {
+  constexpr std::string_view kVerb = "remote add";
+  if (name.empty() || url.empty()) {
+    return MakeReport(GitOperationOutcome::NoRemote, kVerb, {});
+  }
+  GitOperationReport report =
+      RunOperation(repository_root, launcher, {"remote", "add", "--", std::string(name), std::string(url)}, kVerb);
+  if (!report.success() && util::ToLowerAscii(report.output).find("already exists") != std::string::npos) {
+    report.outcome = GitOperationOutcome::NothingToDo;
+    report.detail = "Remote " + std::string(name) + " already exists";
+  }
+  return report;
 }
 
 GitOperationReport StashGitChanges(const std::filesystem::path& repository_root,

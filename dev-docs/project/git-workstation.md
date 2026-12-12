@@ -21,6 +21,7 @@ scenarios — not comparisons to other editors.
 | Review branch against base | Branch review mode in compare (local base ref) |
 | Switch / create branches | Filterable branch picker, sidebar branch row, `git-switch-branch` / `git-create-branch` |
 | Fetch, pull, push, publish, sync | Git menu, sidebar Sync button (with ahead/behind counts), `git-fetch` / `git-pull` / `git-push` / `git-publish-branch` / `git-sync` |
+| Add a remote | `git-add-remote <url> [name]` (Git ▸ Add Remote…; the name defaults to `origin`); a push, pull or fetch that fails for want of a remote offers it on its notification, beside `Details` |
 | Review what changed since a marked point | `review-checkpoint-mark` snapshots the working tree (untracked files included, index untouched) under `refs/worktree/microide/review-checkpoint`; `review-checkpoint` opens a compare tab per file that differs from it now, across whatever was committed in between |
 | Move between working trees | the status bar names the repository's working trees once it has linked ones (`3 worktrees`, prunable ones left out, counted from the git directory by the background refresh) and a click opens `git-worktrees` (Git ▸ Switch Worktree…): a pick of `git worktree list`, each tree with its changed-file count and its distance from its upstream (one `git status` a tree, asked when the pick opens), opening the chosen tree as a project (on the host for a remote project) |
 | Review a recent commit | `git-commits` (Git ▸ Review Commit…): a pick of the branch's last hundred commits; a row runs `review-commit <hash>` |

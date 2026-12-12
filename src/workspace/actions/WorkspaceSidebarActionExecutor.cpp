@@ -12,6 +12,7 @@
 #include "workspace/WorkspacePathUtils.h"
 #include "project/GlobMatch.h"
 #include "workspace/WorkspaceCommandParsing.h"
+#include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/services/TerminalPanelService.h"
 
@@ -171,12 +172,17 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
     case ActionId::GitPull:
     case ActionId::GitPush:
     case ActionId::GitPublishBranch:
+    case ActionId::GitAddRemote:
     case ActionId::GitSync:
     case ActionId::GitStash:
     case ActionId::GitStashPop:
     case ActionId::GitInit: {
       if (!context_.HasProjectRoot()) {
         return reject("No active project");
+      }
+      if (id == ActionId::GitAddRemote && args.empty()) {
+        context_.OpenCommandArgumentsPrompt(FindWorkspaceActionSpec(id)->command_name);
+        return DispatchResult::Handled;
       }
       std::string rejection = context_.DispatchGitOperation(id, args);
       if (!rejection.empty()) {

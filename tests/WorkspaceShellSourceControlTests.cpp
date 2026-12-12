@@ -1570,16 +1570,64 @@ void TestWorkspaceShellFailedPushIsSaidOnceWithDetails() {
   Expect(notifications.size() == 1, "a failed push is said once");
   const NotificationService::Notification& toast = notifications.front();
   Expect(toast.tone != NotificationService::Tone::Info, "a failed push is not plain info");
-  Expect(toast.actions.size() == 1 && toast.actions[0].label == "Details" &&
-             toast.actions[0].id == ActionId::ShowOutput &&
-             toast.actions[0].args == std::vector<std::string>{"git.operation"},
+  Expect(toast.actions.size() == 2, "a push with no remote offers its way out and its details");
+  Expect(toast.actions[0].label == "Add Remote…" && toast.actions[0].id == ActionId::GitAddRemote &&
+             toast.actions[0].args.empty(),
+         "a push with no remote offers Add Remote first");
+  Expect(toast.actions[1].label == "Details" && toast.actions[1].id == ActionId::ShowOutput &&
+             toast.actions[1].args == std::vector<std::string>{"git.operation"},
          "the failure toast carries Details, which opens the Git channel");
 
   Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::ShowOutput,
-                                                 toast.actions[0].args),
+                                                 toast.actions[1].args),
          "Details runs show-output");
   Expect(WorkspaceShellTestAccess::PanelContent(shell) == WorkspaceShell::PanelContentKind::Output,
          "Details opens the output only when asked");
+}
+
+void TestWorkspaceShellAddRemoteAsksForTheUrlThenAddsIt() {
+  using microide::workspace::ActionId;
+  using microide::workspace::NotificationService;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path upstream = temp_dir.path() / "upstream.git";
+  WriteFile(root / "a.txt", "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "initial", "add a remote");
+  Expect(RunGitCommand(temp_dir.path(), {"init", "--bare", "--quiet", upstream.string()}) == 0,
+         "the fixture needs a bare repository to push to");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 0), "the fixture repo should be clean");
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::GitAddRemote, {}),
+         "Add Remote with no url should be accepted");
+  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "Add Remote with no url asks for one");
+  Expect(WorkspaceShellTestAccess::PromptSurfaceTitle(shell) == "Git: Add Remote",
+         "the prompt names the command it will run");
+  Expect(RunGitCommand(root, {"remote", "get-url", "origin"}) != 0, "asking adds no remote yet");
+
+  WorkspaceShellTestAccess::SetPromptSurfaceInput(shell, upstream.string());
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "confirming the url closes the prompt");
+  Expect(SettleGitOperation(shell), "the remote should be added");
+  Expect(RunGitCommand(root, {"remote", "get-url", "origin"}) == 0, "the url is added as origin");
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::GitPublishBranch, {}),
+         "publishing to the new remote should dispatch");
+  Expect(SettleGitOperation(shell), "the publish should complete");
+  Expect(RunGitCommand(root, {"rev-parse", "--verify", "--quiet", "@{upstream}"}) == 0,
+         "the branch publishes to the remote that was added");
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::GitAddRemote, {upstream.string()}),
+         "adding the same remote again should dispatch");
+  Expect(SettleGitOperation(shell), "the second add should complete");
+  const auto& notifications = WorkspaceShellTestAccess::ActiveNotifications(shell);
+  Expect(!notifications.empty() && notifications.back().tone == NotificationService::Tone::Info &&
+             notifications.back().message == "Remote origin already exists",
+         "a remote that is already there is said plainly, not as a failure");
 }
 
 void TestWorkspaceShellGitStashActionsRoundTrip() {
@@ -1916,6 +1964,8 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellGitOperationFailuresAreReported);
   AddTest(tests, "WorkspaceShell/FailedPushIsSaidOnceWithDetails",
           TestWorkspaceShellFailedPushIsSaidOnceWithDetails);
+  AddTest(tests, "WorkspaceShell/AddRemoteAsksForTheUrlThenAddsIt",
+          TestWorkspaceShellAddRemoteAsksForTheUrlThenAddsIt);
   AddTest(tests, "WorkspaceShell/CommitReportsFailedFollowUpRefresh",
           TestWorkspaceShellCommitReportsFailedFollowUpRefresh);
   AddTest(tests, "WorkspaceShell/GitStashActionsRoundTrip",

@@ -212,6 +212,12 @@ std::string WorkspaceShell::DispatchGitOperationAction(const ActionId id,
       }
       dispatched = git_operation_service_.Push(root, current_branch, true);
       break;
+    case ActionId::GitAddRemote:
+      if (args.empty() || args[0].empty()) {
+        return "Usage: git-add-remote <url> [name]";
+      }
+      dispatched = git_operation_service_.AddRemote(root, args[0], args.size() > 1 ? args[1] : std::string{});
+      break;
     case ActionId::GitSync:
       dispatched = git_operation_service_.Sync(root);
       break;

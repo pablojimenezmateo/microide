@@ -111,6 +111,9 @@ void GitOperationService::Publish(const std::uint64_t generation,
     }
     NotificationService::Request request{.tone = ToneFor(report.outcome),
                                          .message = std::move(message)};
+    if (report.outcome == project::GitOperationOutcome::NoRemote) {
+      request.actions.push_back(NotificationService::Action{.label = "Add Remote…", .id = ActionId::GitAddRemote});
+    }
     if (wrote_output && !report.success()) {
       request.actions.push_back(DetailsAction(kOutputChannelId));
     }
@@ -226,6 +229,21 @@ bool GitOperationService::Sync(const std::filesystem::path& repository_root) {
     }
     return push;
   });
+}
+
+bool GitOperationService::AddRemote(const std::filesystem::path& repository_root, std::string url,
+                                    std::string name) {
+  if (url.empty()) {
+    return false;
+  }
+  if (name.empty()) {
+    name = project::kDefaultGitRemoteName;
+  }
+  std::string success = "Added remote " + name;
+  return Dispatch(repository_root, "Adding remote…", std::move(success),
+                  [repository_root, launcher = &ProjectLauncher(), url = std::move(url), name = std::move(name)]() {
+                    return project::AddGitRemote(repository_root, *launcher, name, url);
+                  });
 }
 
 bool GitOperationService::Stash(const std::filesystem::path& repository_root,
