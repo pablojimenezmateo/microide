@@ -11,10 +11,13 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <vector>
+
+#include <unistd.h>
 
 namespace microide::tests {
 namespace {
@@ -341,6 +344,67 @@ void TestStoreAttachmentFailureLeavesNoPartialFile() {
   Expect(FilesIn(attachments).empty(), "no partial or staging file remains");
 }
 
+struct OrphanFixture {
+  TemporaryDirectory temp;
+  std::filesystem::path scope = temp.path() / "general";
+  std::filesystem::path plan = scope / "plan.md";
+  std::filesystem::path review = scope / "review.md";
+
+  OrphanFixture() {
+    WriteFile(scope / "attachments" / "diagram.png", "png");
+    WriteFile(scope / "attachments" / "spec.pdf", "pdf");
+  }
+  std::vector<std::string> Orphans(std::span<const notes::OpenNoteText> open = {}) const {
+    std::vector<std::string> found = notes::OrphanedAttachments(scope, plan, open);
+    std::ranges::sort(found);
+    return found;
+  }
+};
+
+void TestOrphanedAttachmentsAreThoseNoOtherNoteLinks() {
+  OrphanFixture fixture;
+  WriteFile(fixture.plan, "![diagram](attachments/diagram.png)\n[spec.pdf](attachments/spec.pdf)\n");
+  WriteFile(fixture.review, "see [the spec](<attachments/spec.pdf>)\n");
+  Expect(fixture.Orphans() == std::vector<std::string>{"diagram.png"},
+         "only the attachment no other note links is an orphan");
+  std::filesystem::remove(fixture.review);
+  Expect(fixture.Orphans() == std::vector<std::string>{"diagram.png", "spec.pdf"},
+         "with the other note gone both are");
+}
+
+void TestOrphanedAttachmentsReadUnwrittenText() {
+  OrphanFixture fixture;
+  WriteFile(fixture.plan, "![diagram](attachments/diagram.png)\n");
+  WriteFile(fixture.review, "nothing yet\n");
+  const std::array<notes::OpenNoteText, 1> review_open{
+      notes::OpenNoteText{.path = fixture.review, .text = "![](attachments/diagram.png)"}};
+  Expect(fixture.Orphans(review_open).empty(), "a link only in another note's unwritten text keeps the attachment");
+  const std::array<notes::OpenNoteText, 1> plan_open{
+      notes::OpenNoteText{.path = fixture.plan, .text = "[spec.pdf](attachments/spec.pdf)"}};
+  Expect(fixture.Orphans(plan_open) == std::vector<std::string>{"spec.pdf"},
+         "the deleted note's own unwritten text decides what it links");
+}
+
+void TestOrphanedAttachmentsNeverNameAFileThatIsNotThere() {
+  OrphanFixture fixture;
+  WriteFile(fixture.plan, "![](attachments/gone.png) ![](attachments/diagram.png) ![](diagram.png)\n");
+  Expect(fixture.Orphans() == std::vector<std::string>{"diagram.png"},
+         "a link to a missing file or outside attachments/ names nothing");
+}
+
+void TestOrphanedAttachmentsKeepEverythingWhenANoteCannotBeRead() {
+  if (::geteuid() == 0) {
+    return;
+  }
+  OrphanFixture fixture;
+  WriteFile(fixture.plan, "![](attachments/diagram.png)\n");
+  WriteFile(fixture.review, "![](attachments/diagram.png)\n");
+  std::filesystem::permissions(fixture.review, std::filesystem::perms::none);
+  const std::vector<std::string> orphans = fixture.Orphans();
+  std::filesystem::permissions(fixture.review, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+  Expect(orphans.empty(), "an unreadable note might link it, so nothing is an orphan");
+}
+
 }
 
 void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
@@ -368,6 +432,13 @@ void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
           TestStoreAttachmentRefusesAFolderAndLeavesNothing);
   AddTest(tests, "NotesLibrary/StoreAttachmentFailureLeavesNoPartialFile",
           TestStoreAttachmentFailureLeavesNoPartialFile);
+  AddTest(tests, "NotesLibrary/OrphanedAttachmentsAreThoseNoOtherNoteLinks",
+          TestOrphanedAttachmentsAreThoseNoOtherNoteLinks);
+  AddTest(tests, "NotesLibrary/OrphanedAttachmentsReadUnwrittenText", TestOrphanedAttachmentsReadUnwrittenText);
+  AddTest(tests, "NotesLibrary/OrphanedAttachmentsNeverNameAFileThatIsNotThere",
+          TestOrphanedAttachmentsNeverNameAFileThatIsNotThere);
+  AddTest(tests, "NotesLibrary/OrphanedAttachmentsKeepEverythingWhenANoteCannotBeRead",
+          TestOrphanedAttachmentsKeepEverythingWhenANoteCannotBeRead);
 }
 
 }

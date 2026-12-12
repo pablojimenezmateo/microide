@@ -4,6 +4,7 @@
 #include "util/CrashPoint.h"
 #include "util/DurableFile.h"
 #include "util/PosixFd.h"
+#include "util/TextFileIO.h"
 
 #include <algorithm>
 #include <array>
@@ -471,6 +472,55 @@ std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std:
   return notes;
 }
 
+std::vector<std::string> OrphanedAttachments(const std::filesystem::path& scope_folder,
+                                             const std::filesystem::path& deleted_note,
+                                             std::span<const OpenNoteText> open_notes) {
+  const auto text_of = [&open_notes](const std::filesystem::path& note) -> std::optional<std::string> {
+    const auto open = std::ranges::find_if(open_notes, [&note](const OpenNoteText& entry) {
+      return entry.path.lexically_normal() == note;
+    });
+    return open != open_notes.end() ? std::optional<std::string>(open->text) : util::ReadTextFile(note);
+  };
+  const std::filesystem::path deleted = deleted_note.lexically_normal();
+  const std::optional<std::string> deleted_text = text_of(deleted);
+  if (!deleted_text.has_value()) {
+    return {};
+  }
+  std::vector<std::string> candidates = CollectAttachmentLinks(*deleted_text);
+  std::ranges::sort(candidates);
+  candidates.erase(std::ranges::unique(candidates).begin(), candidates.end());
+  if (candidates.empty()) {
+    return candidates;
+  }
+  std::error_code listing_error;
+  const std::vector<NoteEntry> others = ListScope(scope_folder, &listing_error);
+  if (listing_error) {
+    return {};
+  }
+  for (const NoteEntry& other : others) {
+    const std::filesystem::path other_path = NotePath(scope_folder, other.name).lexically_normal();
+    if (other_path == deleted) {
+      continue;
+    }
+    const std::optional<std::string> text = text_of(other_path);
+    if (!text.has_value()) {
+      return {};
+    }
+    for (const std::string& linked : CollectAttachmentLinks(*text)) {
+      std::erase(candidates, linked);
+    }
+    if (candidates.empty()) {
+      return candidates;
+    }
+  }
+  const std::filesystem::path attachments = AttachmentsFolder(scope_folder);
+  std::erase_if(candidates, [&attachments](const std::string& name) {
+    std::error_code error;
+    return !std::filesystem::is_regular_file(std::filesystem::symlink_status(attachments / name, error));
+  });
+  return candidates;
+}
+
 std::string AttachmentCandidate(std::string_view original_name, int n) {
   std::string name = SanitizedAttachmentName(original_name);
   if (n <= 1) {
@@ -538,6 +588,11 @@ std::vector<std::string> CollectAttachmentLinks(std::string_view note_text) {
 
 platform::TrashOperationResult TrashNote(const std::filesystem::path& note_path) {
   return platform::MovePathToTrash(note_path);
+}
+
+bool DiscardAttachment(const std::filesystem::path& stored) {
+  std::error_code error;
+  return std::filesystem::remove(stored, error);
 }
 
 bool CreateNoteExclusive(const std::filesystem::path& note_path, std::error_code* error) {

@@ -697,7 +697,7 @@ RuleResult CheckNotesFileOperationsGoThroughNotesService(const std::filesystem::
   result.label = "notes file operations are reached only through NotesService";
   result.hard_fail = true;
   const std::filesystem::path service = repo_root / "src/workspace/services/NotesService.cpp";
-  const std::regex operation(R"(\b(?:CreateNoteExclusive|StoreAttachment|ListScope|TrashNote)\s*\()");
+  const std::regex operation(R"(\b(?:CreateNoteExclusive|StoreAttachment|ListScope|TrashNote|DiscardAttachment|OrphanedAttachments)\s*\()");
   const std::string service_text = ReadRuleTarget(result, service);
   if (!result.missing_targets.empty()) {
     return result;

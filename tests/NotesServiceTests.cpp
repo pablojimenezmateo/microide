@@ -9,9 +9,13 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
+#include "util/CrashPoint.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
+#include <cstddef>
+#include <span>
 #include <filesystem>
 #include <mutex>
 #include <optional>
@@ -35,6 +39,8 @@ struct Recorder {
   std::vector<std::filesystem::path> opened;
   std::vector<std::pair<std::filesystem::path, std::filesystem::path>> renamed;
   std::vector<std::filesystem::path> closed;
+  std::vector<std::filesystem::path> trashed;
+  std::vector<std::string> inserted;
   std::vector<std::string> notifications;
   int listing_changes = 0;
 
@@ -57,6 +63,9 @@ struct ServiceFixture {
   Recorder record;
   bool trash_succeeds = true;
   workspace::NotesSectionsState sections;
+  std::optional<std::filesystem::path> open_note;
+  bool note_still_open = true;
+  const int document = 0;
   project::FileWriteService writes;
   std::optional<NotesService> service;
 
@@ -67,6 +76,18 @@ struct ServiceFixture {
         .project_root = [this]() { return root; },
         .project_label = []() { return std::string("project"); },
         .sections = [this]() -> workspace::NotesSectionsState& { return sections; },
+        .open_note_document = [this](const std::filesystem::path& note) -> const void* {
+          return open_note == note ? &document : nullptr;
+        },
+        .insert_into_note =
+            [this](const void* target, const std::filesystem::path& scope_folder, std::string_view text) {
+              if (target != &document || !note_still_open || !open_note.has_value() ||
+                  open_note->parent_path() != scope_folder) {
+                return false;
+              }
+              record.inserted.emplace_back(text);
+              return true;
+            },
         .open_note = [this](const std::filesystem::path& note) { record.opened.push_back(note); },
         .place_caret_at_end = {},
         .follow_rename = [this](const std::filesystem::path& from,
@@ -78,39 +99,54 @@ struct ServiceFixture {
   }
 
   NotesService::Io Io() {
-    NotesService::Io local = NotesService::LocalIo();
-    return NotesService::Io{
-        .list_scope =
-            [this, list = local.list_scope](const std::filesystem::path& folder) {
-              record.NoteIo();
-              {
-                const std::lock_guard<std::mutex> lock(record.mutex);
-                record.listed.push_back(folder);
-              }
-              return list(folder);
-            },
-        .create_note =
-            [this, create = local.create_note](const std::filesystem::path& note, std::error_code* error) {
-              record.NoteIo();
-              return create(note, error);
-            },
-        .rename_note =
-            [this, rename = local.rename_note](const std::filesystem::path& from, const std::filesystem::path& to,
-                                               std::error_code* error) {
-              record.NoteIo();
-              return rename(from, to, error);
-            },
-        .move_to_trash =
-            [this](const std::filesystem::path& path) {
-              record.NoteIo();
-              if (!trash_succeeds) {
-                return platform::TrashOperationResult{.ok = false, .error_message = "the trash is full"};
-              }
-              std::error_code error;
-              std::filesystem::remove(path, error);
-              return platform::TrashOperationResult{.ok = !error};
-            },
+    NotesService::Io io = NotesService::LocalIo();
+    io.list_scope = [this, list = io.list_scope](const std::filesystem::path& folder) {
+      record.NoteIo();
+      {
+        const std::lock_guard<std::mutex> lock(record.mutex);
+        record.listed.push_back(folder);
+      }
+      return list(folder);
     };
+    io.create_note = [this, create = io.create_note](const std::filesystem::path& note, std::error_code* error) {
+      record.NoteIo();
+      return create(note, error);
+    };
+    io.rename_note = [this, rename = io.rename_note](const std::filesystem::path& from,
+                                                     const std::filesystem::path& to, std::error_code* error) {
+      record.NoteIo();
+      return rename(from, to, error);
+    };
+    io.move_to_trash = [this](const std::filesystem::path& path) {
+      record.NoteIo();
+      {
+        const std::lock_guard<std::mutex> lock(record.mutex);
+        record.trashed.push_back(path);
+      }
+      if (!trash_succeeds) {
+        return platform::TrashOperationResult{.ok = false, .error_message = "the trash is full"};
+      }
+      std::error_code error;
+      std::filesystem::remove(path, error);
+      return platform::TrashOperationResult{.ok = !error};
+    };
+    io.store_file = [this, store = io.store_file](const std::filesystem::path& folder,
+                                                  const std::filesystem::path& source, std::string_view desired,
+                                                  std::error_code* error) {
+      record.NoteIo();
+      return store(folder, source, desired, error);
+    };
+    io.store_bytes = [this, store = io.store_bytes](const std::filesystem::path& folder,
+                                                    std::span<const std::byte> bytes, std::string_view desired,
+                                                    std::error_code* error) {
+      record.NoteIo();
+      return store(folder, bytes, desired, error);
+    };
+    io.discard_attachment = [this, discard = io.discard_attachment](const std::filesystem::path& stored) {
+      record.NoteIo();
+      discard(stored);
+    };
+    return io;
   }
 
   NotesService& Service() { return *service; }
@@ -321,6 +357,141 @@ void TestRowsListTheProjectThenGeneral() {
   Expect(!rows.empty() && rows.front().id == NotesService::kGeneralSectionId, "with no project only General shows");
 }
 
+std::vector<std::string> FilesIn(const std::filesystem::path& folder) {
+  std::vector<std::string> names;
+  std::error_code error;
+  for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+    names.push_back(entry.path().filename().string());
+  }
+  std::ranges::sort(names);
+  return names;
+}
+
+struct AttachFixture : ServiceFixture {
+  std::filesystem::path note = FolderOf(notes::Scope{}) / "plan.md";
+  std::filesystem::path attachments = FolderOf(notes::Scope{}) / "attachments";
+  std::filesystem::path source = temp.path() / "desktop" / "diagram.png";
+
+  AttachFixture() {
+    WriteFile(note, "text");
+    WriteFile(source, "png bytes");
+    open_note = note;
+  }
+};
+
+void TestAttachStoresTheFileThenLinksIt() {
+  AttachFixture fixture;
+  Expect(fixture.Service().Attach(fixture.note, {fixture.source}), "a file dropped on an open note is taken");
+  Expect(fixture.record.inserted.empty(), "nothing is linked before the file is stored");
+  fixture.Settle();
+  Expect(fixture.record.AllIoOffThisThread(), "the copy runs off the calling thread");
+  Expect(ReadFile(fixture.attachments / "diagram.png") == "png bytes", "the file is stored under its own name");
+  Expect(ReadFile(fixture.source) == "png bytes", "and the original is untouched");
+  Expect(fixture.record.inserted == std::vector<std::string>{"![diagram](attachments/diagram.png)"},
+         "an image is linked by its stem once it has landed");
+
+  WriteFile(fixture.temp.path() / "desktop" / "spec (v2).pdf", "pdf");
+  (void)fixture.Service().Attach(fixture.note, {fixture.temp.path() / "desktop" / "spec (v2).pdf"});
+  fixture.Settle();
+  Expect(fixture.record.inserted.back() == "[spec (v2).pdf](<attachments/spec (v2).pdf>)",
+         "another file is linked by its name, its destination written to resolve");
+}
+
+void TestAttachingAClashingNameKeepsBoth() {
+  AttachFixture fixture;
+  WriteFile(fixture.attachments / "diagram.png", "the first");
+  (void)fixture.Service().Attach(fixture.note, {fixture.source});
+  fixture.Settle();
+  Expect(ReadFile(fixture.attachments / "diagram.png") == "the first", "the existing attachment is unchanged");
+  Expect(ReadFile(fixture.attachments / "diagram-2.png") == "png bytes", "the new one takes the next free name");
+  Expect(fixture.record.inserted == std::vector<std::string>{"![diagram-2](attachments/diagram-2.png)"},
+         "and the link points at it");
+}
+
+void TestAttachingToANoteClosedMeanwhileStoresNothing() {
+  AttachFixture fixture;
+  (void)fixture.Service().Attach(fixture.note, {fixture.source});
+  fixture.note_still_open = false;
+  fixture.Settle();
+  fixture.Settle();
+  Expect(fixture.record.inserted.empty(), "nothing is linked");
+  Expect(FilesIn(fixture.attachments).empty(), "and the stored file is removed");
+}
+
+void TestAttachingToANoteThatIsNotOpenIsRefused() {
+  AttachFixture fixture;
+  fixture.open_note.reset();
+  Expect(!fixture.Service().Attach(fixture.note, {fixture.source}), "a note that is not open takes no attachment");
+  Expect(!fixture.Service().Attach(fixture.temp.path() / "project" / "README.md", {fixture.source}),
+         "nor does a project file");
+  fixture.Settle();
+  Expect(!std::filesystem::exists(fixture.attachments), "nothing is stored");
+}
+
+int FailStagedAttachment(const char* site, std::string_view) {
+  return std::string_view(site) == "notes.attachment-staged" ? ENOSPC : 0;
+}
+
+void TestAFailedCopyLinksNothingAndSaysWhy() {
+  AttachFixture fixture;
+  util::SetCrashPointHook(&FailStagedAttachment);
+  (void)fixture.Service().Attach(fixture.note, {fixture.source});
+  fixture.Settle();
+  util::SetCrashPointHook(nullptr);
+  Expect(fixture.record.inserted.empty(), "no link is inserted");
+  Expect(FilesIn(fixture.attachments).empty(), "no partial or staging file remains");
+  Expect(fixture.record.notifications.size() == 1 &&
+             fixture.record.notifications.front().find("diagram.png") != std::string::npos &&
+             fixture.record.notifications.front().find("space") != std::string::npos,
+         "one notification names the file and the reason");
+}
+
+void TestAPastedImageIsNamedForTheMoment() {
+  AttachFixture fixture;
+  const std::string png = "\x89PNG\r\n\x1a\nimage";
+  std::vector<std::byte> bytes(png.size());
+  std::ranges::transform(png, bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
+  Expect(fixture.Service().AttachPasted(fixture.note, bytes), "a pasted image is taken");
+  fixture.Settle();
+  const std::vector<std::string> stored = FilesIn(fixture.attachments);
+  Expect(stored.size() == 1 && stored.front().starts_with("pasted-") && stored.front().ends_with(".png") &&
+             stored.front().size() == std::string_view("pasted-20261212-140327.png").size(),
+         "it is stored as pasted-<date>-<time>.png");
+  Expect(!stored.empty() && ReadFile(fixture.attachments / stored.front()) == png, "with the clipboard's bytes");
+  Expect(!stored.empty() && fixture.record.inserted ==
+                                std::vector<std::string>{"![](attachments/" + stored.front() + ")"},
+         "and linked as an image with no text");
+}
+
+void TestDeleteTrashesTheAttachmentsOnlyItLinks() {
+  ServiceFixture fixture;
+  const std::filesystem::path scope = fixture.FolderOf(notes::Scope{});
+  WriteFile(scope / "plan.md", "![](attachments/diagram.png) ![](attachments/shared.png)");
+  WriteFile(scope / "review.md", "![](attachments/shared.png)");
+  WriteFile(scope / "attachments" / "diagram.png", "a");
+  WriteFile(scope / "attachments" / "shared.png", "b");
+  WriteFile(scope / "attachments" / "unlinked.png", "c");
+  fixture.Service().DeleteNote(scope / "plan.md");
+  fixture.Settle();
+  Expect(fixture.record.trashed == std::vector<std::filesystem::path>{scope / "plan.md",
+                                                                      scope / "attachments" / "diagram.png"},
+         "the note goes to the trash first, then the attachment no other note links");
+  Expect(FilesIn(scope / "attachments") == std::vector<std::string>{"shared.png", "unlinked.png"},
+         "a shared attachment and one no note links stay");
+}
+
+void TestAFailedNoteTrashTakesNoAttachment() {
+  ServiceFixture fixture;
+  fixture.trash_succeeds = false;
+  const std::filesystem::path scope = fixture.FolderOf(notes::Scope{});
+  WriteFile(scope / "plan.md", "![](attachments/diagram.png)");
+  WriteFile(scope / "attachments" / "diagram.png", "a");
+  fixture.Service().DeleteNote(scope / "plan.md");
+  fixture.Settle();
+  Expect(fixture.record.trashed == std::vector<std::filesystem::path>{scope / "plan.md"},
+         "after the note's trash fails no attachment is tried");
+}
+
 std::filesystem::path NotePathIn(WorkspaceShell& shell, const notes::Scope& scope, std::string_view name) {
   (void)shell;
   return notes::NotePath(NotesService::FolderOf(scope), name);
@@ -520,6 +691,67 @@ void TestDeleteMovesTheNoteToTheTrashAndClosesItsTab() {
   const auto& tabs = Access::CurrentProjectState(*fixture.shell).focused_group().open_tabs;
   Expect(std::ranges::none_of(tabs, [&plan](const workspace::TabEntry& tab) { return tab.path == plan; }),
          "and its tab closes without a prompt");
+}
+
+void TestAnAttachmentLinkUndoesInOneStep() {
+  ShellFixture fixture;
+  const notes::Scope scope = fixture.ProjectScope();
+  (void)fixture.Notes().CreateNote(scope, "plan");
+  fixture.Settle();
+  const std::filesystem::path plan = NotePathIn(*fixture.shell, scope, "plan");
+  const std::filesystem::path source = fixture.temp.path() / "desktop" / "diagram.png";
+  WriteFile(source, "png bytes");
+  editor::TextViewport& editor = Access::ActiveEditor(*fixture.shell);
+  for (const char c : std::string_view("see ")) {
+    editor.InsertText(std::string_view(&c, 1));
+  }
+  Expect(fixture.Notes().Attach(plan, {source}), "the open note takes the file");
+  fixture.Settle();
+  Expect(Access::ActiveEditor(*fixture.shell).lines().front() == "see ![diagram](attachments/diagram.png)",
+         "the link lands at the caret, after what was typed");
+  Expect(Access::ActiveEditor(*fixture.shell).Undo(), "undo applies");
+  Expect(Access::ActiveEditor(*fixture.shell).lines().front() == "see ",
+         "one undo removes the link and nothing typed before it");
+  Expect(std::filesystem::exists(NotesService::FolderOf(scope) / "attachments" / "diagram.png"),
+         "and the stored file stays");
+}
+
+void TestClosingTheNoteBeforeTheFileLandsRemovesIt() {
+  ShellFixture fixture;
+  const notes::Scope scope = fixture.ProjectScope();
+  (void)fixture.Notes().CreateNote(scope, "plan");
+  fixture.Settle();
+  const std::filesystem::path plan = NotePathIn(*fixture.shell, scope, "plan");
+  const std::filesystem::path source = fixture.temp.path() / "desktop" / "diagram.png";
+  WriteFile(source, "png bytes");
+  Expect(fixture.Notes().Attach(plan, {source}), "the open note takes the file");
+  Access::CloseTab(*fixture.shell, Access::CurrentProjectState(*fixture.shell).focused_group().active_tab_index);
+  fixture.Settle();
+  fixture.Settle();
+  Expect(!std::filesystem::exists(NotesService::FolderOf(scope) / "attachments" / "diagram.png"),
+         "the file stored for a closed note is removed");
+}
+
+void TestDeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText() {
+  ShellFixture fixture;
+  const notes::Scope scope = fixture.ProjectScope();
+  const std::filesystem::path folder = NotesService::FolderOf(scope);
+  WriteFile(folder / "plan.md", "![](attachments/diagram.png) ![](attachments/orphan.png)\n");
+  WriteFile(folder / "review.md", "\n");
+  WriteFile(folder / "attachments" / "diagram.png", "a");
+  WriteFile(folder / "attachments" / "orphan.png", "b");
+  fixture.Notes().OpenNote(folder / "review.md");
+  fixture.Settle();
+  Expect(fixture.ActiveTab().path == folder / "review.md", "the other note is open");
+  Access::ActiveEditor(*fixture.shell).InsertText("![](attachments/diagram.png)");
+  fixture.Notes().DeleteNote(folder / "plan.md");
+  fixture.Settle();
+  Expect(!std::filesystem::exists(folder / "plan.md"), "the note is deleted");
+  Expect(std::filesystem::exists(folder / "attachments" / "diagram.png"),
+         "an attachment the open note links only in its unwritten text stays");
+  Expect(!std::filesystem::exists(folder / "attachments" / "orphan.png") &&
+             std::filesystem::exists(fixture.temp.path() / "data" / "Trash" / "files" / "orphan.png"),
+         "the one only the deleted note linked goes to the desktop trash");
 }
 
 void TestANoteStaysOutOfTheProjectsFiles() {
@@ -760,6 +992,15 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
           TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds);
   AddTest(tests, "NotesService/AFailedTrashKeepsTheNoteAndSaysWhy", TestAFailedTrashKeepsTheNoteAndSaysWhy);
   AddTest(tests, "NotesService/RowsListTheProjectThenGeneral", TestRowsListTheProjectThenGeneral);
+  AddTest(tests, "NotesAttach/AttachStoresTheFileThenLinksIt", TestAttachStoresTheFileThenLinksIt);
+  AddTest(tests, "NotesAttach/AttachingAClashingNameKeepsBoth", TestAttachingAClashingNameKeepsBoth);
+  AddTest(tests, "NotesAttach/AttachingToANoteClosedMeanwhileStoresNothing",
+          TestAttachingToANoteClosedMeanwhileStoresNothing);
+  AddTest(tests, "NotesAttach/AttachingToANoteThatIsNotOpenIsRefused", TestAttachingToANoteThatIsNotOpenIsRefused);
+  AddTest(tests, "NotesAttach/AFailedCopyLinksNothingAndSaysWhy", TestAFailedCopyLinksNothingAndSaysWhy);
+  AddTest(tests, "NotesAttach/APastedImageIsNamedForTheMoment", TestAPastedImageIsNamedForTheMoment);
+  AddTest(tests, "NotesDelete/DeleteTrashesTheAttachmentsOnlyItLinks", TestDeleteTrashesTheAttachmentsOnlyItLinks);
+  AddTest(tests, "NotesDelete/AFailedNoteTrashTakesNoAttachment", TestAFailedNoteTrashTakesNoAttachment);
   AddTest(tests, "NotesShell/AProjectNoteOpensInTheFocusedGroup", TestAProjectNoteOpensInTheFocusedGroup);
   AddTest(tests, "NotesShell/AGeneralNoteOpensAsATabOfTheCurrentProject",
           TestAGeneralNoteOpensAsATabOfTheCurrentProject);
@@ -773,6 +1014,11 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesShell/DeleteMovesTheNoteToTheTrashAndClosesItsTab",
           TestDeleteMovesTheNoteToTheTrashAndClosesItsTab);
   AddTest(tests, "NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles);
+  AddTest(tests, "NotesShell/AnAttachmentLinkUndoesInOneStep", TestAnAttachmentLinkUndoesInOneStep);
+  AddTest(tests, "NotesShell/ClosingTheNoteBeforeTheFileLandsRemovesIt",
+          TestClosingTheNoteBeforeTheFileLandsRemovesIt);
+  AddTest(tests, "NotesShell/DeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText",
+          TestDeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText);
   AddTest(tests, "NotesShell/ANoteIsNeverBlamed", TestANoteIsNeverBlamed);
   AddTest(tests, "NotesShell/ANoteGetsNoLanguageServer", TestANoteGetsNoLanguageServer);
   AddTest(tests, "NotesPlace/ThePlaceShowsTheProjectThenGeneral", TestThePlaceShowsTheProjectThenGeneral);

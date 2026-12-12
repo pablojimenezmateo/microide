@@ -1,10 +1,12 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -31,13 +33,35 @@ class NotesService {
     std::function<bool(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code* error)>
         rename_note;
     std::function<platform::TrashOperationResult(const std::filesystem::path& path)> move_to_trash;
+    std::function<std::optional<std::string>(const std::filesystem::path& attachments_folder,
+                                             const std::filesystem::path& source, std::string_view desired_name,
+                                             std::error_code* error)>
+        store_file;
+    std::function<std::optional<std::string>(const std::filesystem::path& attachments_folder,
+                                             std::span<const std::byte> bytes, std::string_view desired_name,
+                                             std::error_code* error)>
+        store_bytes;
+    std::function<void(const std::filesystem::path& stored)> discard_attachment;
+    std::function<std::vector<std::string>(const std::filesystem::path& scope_folder,
+                                           const std::filesystem::path& deleted_note,
+                                           std::span<const project::notes::OpenNoteText> open_notes)>
+        orphaned_attachments;
   };
   [[nodiscard]] static Io LocalIo();
+
+  struct OpenNoteSnapshot {
+    std::filesystem::path path;
+    std::function<std::string()> serialize;
+  };
 
   struct Operations {
     std::function<std::filesystem::path()> project_root;
     std::function<std::string()> project_label;
     std::function<NotesSectionsState&()> sections;
+    std::function<const void*(const std::filesystem::path& note)> open_note_document;
+    std::function<bool(const void* document, const std::filesystem::path& scope_folder, std::string_view text)>
+        insert_into_note;
+    std::function<std::vector<OpenNoteSnapshot>(const std::filesystem::path& scope_folder)> open_note_texts;
     std::function<void(const std::filesystem::path& note)> open_note;
     std::function<void(const std::filesystem::path& note)> place_caret_at_end;
     std::function<void(const std::filesystem::path& from, const std::filesystem::path& to)> follow_rename;
@@ -67,6 +91,8 @@ class NotesService {
   void OpenQuickNote(const Scope& scope);
   NameRefusal RenameNote(const std::filesystem::path& note, std::string_view new_name);
   void DeleteNote(const std::filesystem::path& note);
+  bool Attach(const std::filesystem::path& note, std::vector<std::filesystem::path> sources);
+  bool AttachPasted(const std::filesystem::path& note, std::vector<std::byte> png);
   [[nodiscard]] bool MutationInFlight(const std::filesystem::path& note) const;
 
   [[nodiscard]] std::vector<plugin::PluginHost::SidebarItem> Rows();
@@ -90,6 +116,13 @@ class NotesService {
   bool StillCurrent(const Scope& scope) const;
   void RecordCreated(const Scope& scope, std::string name);
   void Notify(NotificationService::Tone tone, std::string message);
+  struct StoredAttachment {
+    std::string name;
+    project::notes::AttachmentOrigin origin;
+  };
+  using StoreJob = std::function<std::vector<StoredAttachment>(const std::filesystem::path& attachments,
+                                                               std::vector<std::string>& failures)>;
+  bool DispatchAttach(const std::filesystem::path& note, StoreJob store);
   void AppendSection(std::vector<plugin::PluginHost::SidebarItem>& rows, const ScopeListing& listing,
                      std::string_view id, std::string label, bool collapsed) const;
 

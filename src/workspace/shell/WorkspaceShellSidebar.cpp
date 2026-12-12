@@ -316,6 +316,57 @@ NotesService& WorkspaceShell::MakeNotesService() {
           .project_root = [this]() { return context_.current_project_state.root; },
           .project_label = [this]() { return context_.current_project_state.id.Label(); },
           .sections = [this]() -> NotesSectionsState& { return context_.current_project_state.sidebar.notes; },
+          .open_note_document = [this](const std::filesystem::path& note) -> const void* {
+            const editor::TextViewport* viewport =
+                OpenEditorViewOfPath(context_.current_project_state.editor_groups, note.lexically_normal());
+            return viewport != nullptr ? viewport->document_identity() : nullptr;
+          },
+          .insert_into_note =
+              [this](const void* document, const std::filesystem::path& scope_folder, std::string_view text) {
+                editor::TextViewport* target = ActiveEditorViewport();
+                const auto is_the_note = [document, &scope_folder](const editor::TextViewport* viewport) {
+                  return viewport != nullptr && viewport->document_identity() == document &&
+                         viewport->path().parent_path().lexically_normal() == scope_folder.lexically_normal();
+                };
+                if (!is_the_note(target)) {
+                  target = nullptr;
+                  for (EditorGroup& group : context_.current_project_state.editor_groups) {
+                    for (TabEntry& tab : group.open_tabs) {
+                      if (target == nullptr && tab.editor_state.has_value() &&
+                          is_the_note(&tab.editor_state->viewport)) {
+                        target = &tab.editor_state->viewport;
+                      }
+                    }
+                  }
+                }
+                if (target == nullptr) {
+                  return false;
+                }
+                target->ClearSecondaryCarets();
+                target->ClearSelection();
+                target->InsertText(text);
+                RequestPreparedFrame();
+                return true;
+              },
+          .open_note_texts =
+              [this](const std::filesystem::path& scope_folder) {
+                std::vector<NotesService::OpenNoteSnapshot> texts;
+                for (const EditorGroup& group : context_.current_project_state.editor_groups) {
+                  for (const TabEntry& tab : group.open_tabs) {
+                    if (!tab.editor_state.has_value() || tab.editor_state->content_pending()) {
+                      continue;
+                    }
+                    const editor::TextViewport& viewport = tab.editor_state->viewport;
+                    if (viewport.path().parent_path().lexically_normal() != scope_folder.lexically_normal()) {
+                      continue;
+                    }
+                    texts.push_back(NotesService::OpenNoteSnapshot{
+                        .path = viewport.path(),
+                        .serialize = [snapshot = viewport.SnapshotText()]() { return snapshot.Serialize(); }});
+                  }
+                }
+                return texts;
+              },
           .open_note =
               [this](const std::filesystem::path& note) {
                 OpenFile(note);

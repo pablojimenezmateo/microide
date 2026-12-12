@@ -57,7 +57,17 @@ bool IsImageAttachment(std::string_view stored_name);
 std::string FormatAttachmentLink(std::string_view stored_name, AttachmentOrigin origin);
 std::vector<std::string> CollectAttachmentLinks(std::string_view note_text);
 
+struct OpenNoteText {
+  std::filesystem::path path;
+  std::string text;
+};
+
+[[nodiscard]] std::vector<std::string> OrphanedAttachments(const std::filesystem::path& scope_folder,
+                                                           const std::filesystem::path& deleted_note,
+                                                           std::span<const OpenNoteText> open_notes);
+
 [[nodiscard]] platform::TrashOperationResult TrashNote(const std::filesystem::path& note_path);
+[[nodiscard]] bool DiscardAttachment(const std::filesystem::path& stored);
 
 [[nodiscard]] bool CreateNoteExclusive(const std::filesystem::path& note_path, std::error_code* error = nullptr);
 

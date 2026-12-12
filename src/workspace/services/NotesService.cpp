@@ -1,6 +1,7 @@
 #include "workspace/services/NotesService.h"
 
 #include <algorithm>
+#include <ctime>
 #include <iterator>
 #include <span>
 #include <utility>
@@ -37,6 +38,18 @@ NotesService::Io NotesService::LocalIo() {
       .rename_note = [](const std::filesystem::path& from, const std::filesystem::path& to,
                         std::error_code* error) { return util::RenameNoReplace(from, to, error); },
       .move_to_trash = [](const std::filesystem::path& path) { return notes::TrashNote(path); },
+      .store_file = [](const std::filesystem::path& folder, const std::filesystem::path& source,
+                       std::string_view desired,
+                       std::error_code* error) { return notes::StoreAttachment(folder, source, desired, error); },
+      .store_bytes = [](const std::filesystem::path& folder, std::span<const std::byte> bytes,
+                        std::string_view desired,
+                        std::error_code* error) { return notes::StoreAttachment(folder, bytes, desired, error); },
+      .discard_attachment = [](const std::filesystem::path& stored) { (void)notes::DiscardAttachment(stored); },
+      .orphaned_attachments =
+          [](const std::filesystem::path& folder, const std::filesystem::path& note,
+             std::span<const notes::OpenNoteText> open_notes) {
+            return notes::OrphanedAttachments(folder, note, open_notes);
+          },
   };
 }
 
@@ -287,15 +300,40 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
     return;
   }
   in_flight_.push_back(note);
-  Dispatch([this, trash = io_.move_to_trash, note, scope = *scope]() {
+  const std::filesystem::path folder = FolderOf(*scope);
+  std::vector<OpenNoteSnapshot> open_notes =
+      operations_.open_note_texts ? operations_.open_note_texts(folder) : std::vector<OpenNoteSnapshot>{};
+  Dispatch([this, trash = io_.move_to_trash, orphans_of = io_.orphaned_attachments, note, folder, scope = *scope,
+            open_notes = std::move(open_notes)]() {
+    std::vector<notes::OpenNoteText> texts;
+    texts.reserve(open_notes.size());
+    for (const OpenNoteSnapshot& open : open_notes) {
+      texts.push_back(notes::OpenNoteText{.path = open.path, .text = open.serialize()});
+    }
+    const std::vector<std::string> orphans =
+        orphans_of ? orphans_of(folder, note, texts) : std::vector<std::string>{};
     platform::TrashOperationResult result = trash(note);
-    return [this, result = std::move(result), note, scope]() {
+    std::vector<std::string> kept;
+    if (result.ok) {
+      const std::filesystem::path attachments = notes::AttachmentsFolder(folder);
+      for (const std::string& orphan : orphans) {
+        if (!trash(attachments / orphan).ok) {
+          kept.push_back(orphan);
+        }
+      }
+    }
+    return [this, result = std::move(result), note, scope, kept = std::move(kept)]() {
       std::erase(in_flight_, note);
       const std::string name = NoteNameOf(note);
       if (!result.ok) {
         Notify(NotificationService::Tone::Error,
                "Could not move the note " + Quoted(name) + " to the trash: " + result.error_message);
         return;
+      }
+      if (!kept.empty()) {
+        Notify(NotificationService::Tone::Warning,
+               "Could not move the attachment " + Quoted(kept.front()) + " of the note " + Quoted(name) +
+                   " to the trash");
       }
       ScopeListing& listing = ListingFor(scope);
       if (listing.scope == scope) {
@@ -309,6 +347,91 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
       }
     };
   });
+}
+
+bool NotesService::Attach(const std::filesystem::path& note, std::vector<std::filesystem::path> sources) {
+  if (sources.empty()) {
+    return false;
+  }
+  return DispatchAttach(note, [store = io_.store_file, sources = std::move(sources)](
+                                  const std::filesystem::path& attachments, std::vector<std::string>& failures) {
+    std::vector<StoredAttachment> stored;
+    for (const std::filesystem::path& source : sources) {
+      const std::string desired = source.filename().string();
+      std::error_code error;
+      std::optional<std::string> name = store(attachments, source, desired, &error);
+      if (name.has_value()) {
+        stored.push_back(StoredAttachment{.name = std::move(*name), .origin = notes::AttachmentOrigin::Dropped});
+      } else {
+        failures.push_back("Could not attach " + Quoted(desired) + ": " + util::DescribeWriteError(error));
+      }
+    }
+    return stored;
+  });
+}
+
+bool NotesService::AttachPasted(const std::filesystem::path& note, std::vector<std::byte> png) {
+  if (png.empty()) {
+    return false;
+  }
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+  localtime_r(&now, &local);
+  return DispatchAttach(note, [store = io_.store_bytes, png = std::move(png), desired = notes::PastedImageName(local)](
+                                  const std::filesystem::path& attachments, std::vector<std::string>& failures) {
+    std::error_code error;
+    std::optional<std::string> name = store(attachments, png, desired, &error);
+    if (!name.has_value()) {
+      failures.push_back("Could not attach the pasted image: " + util::DescribeWriteError(error));
+      return std::vector<StoredAttachment>{};
+    }
+    return std::vector<StoredAttachment>{
+        StoredAttachment{.name = std::move(*name), .origin = notes::AttachmentOrigin::Pasted}};
+  });
+}
+
+bool NotesService::DispatchAttach(const std::filesystem::path& note, StoreJob store) {
+  const std::optional<Scope> scope = notes::ScopeOf(note);
+  const void* document = scope.has_value() && operations_.open_note_document ? operations_.open_note_document(note)
+                                                                              : nullptr;
+  if (document == nullptr) {
+    return false;
+  }
+  const std::filesystem::path folder = FolderOf(*scope);
+  Dispatch([this, store = std::move(store), discard = io_.discard_attachment, folder, document]() {
+    const std::filesystem::path attachments = notes::AttachmentsFolder(folder);
+    std::vector<std::string> failures;
+    std::vector<StoredAttachment> stored = store(attachments, failures);
+    return [this, stored = std::move(stored), failures = std::move(failures), discard, folder, document]() {
+      for (const std::string& failure : failures) {
+        Notify(NotificationService::Tone::Error, failure);
+      }
+      if (stored.empty()) {
+        return;
+      }
+      std::string links;
+      for (const StoredAttachment& attachment : stored) {
+        if (!links.empty()) {
+          links.push_back('\n');
+        }
+        links.append(notes::FormatAttachmentLink(attachment.name, attachment.origin));
+      }
+      if (operations_.insert_into_note && operations_.insert_into_note(document, folder, links)) {
+        return;
+      }
+      std::vector<std::filesystem::path> orphans;
+      for (const StoredAttachment& attachment : stored) {
+        orphans.push_back(notes::AttachmentsFolder(folder) / attachment.name);
+      }
+      Dispatch([discard, orphans = std::move(orphans)]() {
+        for (const std::filesystem::path& orphan : orphans) {
+          discard(orphan);
+        }
+        return std::function<void()>{};
+      });
+    };
+  });
+  return true;
 }
 
 bool NotesService::MutationInFlight(const std::filesystem::path& note) const {
@@ -336,7 +459,7 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
 std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   EnsureListing();
   std::vector<plugin::PluginHost::SidebarItem> rows;
-  const NotesSectionsState& sections = operations_.sections();
+  const NotesSectionsState sections = operations_.sections ? operations_.sections() : NotesSectionsState{};
   if (project_.scope.has_value()) {
     AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "",
                   sections.project_collapsed);
@@ -363,6 +486,9 @@ bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row) {
 }
 
 bool NotesService::ToggleRow(const plugin::PluginHost::SidebarItem& row) {
+  if (!operations_.sections) {
+    return false;
+  }
   NotesSectionsState& sections = operations_.sections();
   bool* collapsed = row.id == kProjectSectionId   ? &sections.project_collapsed
                     : row.id == kGeneralSectionId ? &sections.general_collapsed

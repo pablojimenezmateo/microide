@@ -1969,6 +1969,7 @@ if(MICROIDE_FUZZ)
     src/platform/Trash.cpp
     src/project/NotesLibrary.cpp
     src/util/DurableFile.cpp
+    src/util/TextFileIO.cpp
     tests/fuzz/NotesAttachmentLinksFuzz.cpp
   )
   microide_configure_fuzz_target(NotesAttachmentLinksFuzz)

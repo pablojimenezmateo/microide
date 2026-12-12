@@ -49,10 +49,10 @@
 
 ## 7. Attachments
 
-- [ ] 7.1 Implement `NotesService::Attach` (exclusive reserved name, staging file, `fsync`, rename, link inserted as one edit on completion, stored file removed when the note is gone, cleanup and one notification on failure); verify with tests for success, a name clash, a closed tab, a failing copy leaving no partial file, and undo removing the link in one step
+- [x] 7.1 Implement `NotesService::Attach` (exclusive reserved name, staging file, `fsync`, rename, link inserted as one edit on completion, stored file removed when the note is gone, cleanup and one notification on failure); verify with tests for success, a name clash, a closed tab, a failing copy leaving no partial file, and undo removing the link in one step
 - [ ] 7.2 Add the paste branch for note tabs (image and no text on the clipboard); verify with tests for image only, text and image, and an image pasted into a project file
 - [ ] 7.3 Add `FileDropAction::AttachToNote` from the pane under the drop point, with a directory resolving to nothing; verify with `ResolveFileDrop` tests for an image, a PDF, a folder, and a drop on a source file's pane
-- [ ] 7.4 Extend delete to trash the attachments only the deleted note links to; verify with tests for an orphan, a shared attachment, and a link that exists only in another note's unwritten text
+- [x] 7.4 Extend delete to trash the attachments only the deleted note links to; verify with tests for an orphan, a shared attachment, and a link that exists only in another note's unwritten text
 - [ ] 7.5 Run `tools/run-checks.sh asan` and `tsan` over the attach and delete tests; verify both lanes are clean
 
 ## 8. Cost, QA and release notes
