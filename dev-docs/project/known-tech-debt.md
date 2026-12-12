@@ -115,6 +115,25 @@ rebuilds (settings, hover cards, tabs, pickers, dialogs) take theirs with them; 
 is left after that change is this entry's work, together with a rule that counts a
 bare off-grid literal in a layout or render unit.
 
+### TD-2026-12-12-465 — the inline blame line is rebuilt, with copies, on every prepared frame.
+
+`EditorBlameOverlayService::EditorOverlayForFrame` caches per prepared frame only.
+With `editor.blame.inline.enabled` on (the default) and the active file tracked by
+git, every frame that prepares the editor (a caret blink, a keystroke, a hover)
+copies a `GitBlameSnapshot` out of `GitBlameService::Snapshot` (four strings per
+line), rebuilds the caret line's `EditorBlameLine` (a truncated text, the commit,
+author and summary copied again, a formatted date) and copies the whole overlay
+into `SetVisibleOverlay`. `GitBlameService::Request` itself is allocation-free in
+steady state (thread-local key scratch, a validation skip).
+
+The fix: `GitBlameService` publishes a revision bumped whenever a file cache
+changes (a result applied, an invalidation, a clear), and the overlay service keys
+its overlay on that revision, the request window, the caret lines, the pane rect
+and the metrics generation, rebuilding only when one moves; `SetVisibleOverlay`
+takes the cached overlay by reference. Measure first with a perf scenario that
+opens a tracked file with blame on and blinks the caret; there is none today (the
+harness fixtures are not git repositories, so `BlameableBuffer` rejects them).
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and
