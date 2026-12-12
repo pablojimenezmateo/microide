@@ -423,6 +423,28 @@ void TestRenameStraightAfterTypingKeepsTheText() {
   Expect(!std::filesystem::exists(plan), "and the old name stays gone");
 }
 
+void TestANoteIsNotWrittenWhileItsRenameIsInFlight() {
+  ShellFixture fixture;
+  const notes::Scope scope = fixture.ProjectScope();
+  (void)fixture.Notes().CreateNote(scope, "plan");
+  fixture.Settle();
+  const std::filesystem::path plan = NotePathIn(*fixture.shell, scope, "plan");
+  const std::filesystem::path roadmap = NotePathIn(*fixture.shell, scope, "roadmap");
+  Access::ActiveEditor(*fixture.shell).InsertText("typed just now");
+  Expect(fixture.Notes().RenameNote(plan, "roadmap") == notes::NameRefusal::None, "the rename is accepted");
+  Expect(fixture.Notes().MutationInFlight(plan), "the rename is in flight");
+  const auto& group = Access::CurrentProjectState(*fixture.shell).focused_group();
+  Expect(!Access::SaveTab(*fixture.shell, group.active_tab_index), "an explicit save waits for the rename");
+  Access::MaybeAutosaveDirtyTabs(*fixture.shell, false);
+  fixture.Settle();
+  Expect(!std::filesystem::exists(plan), "no write behind the rename brought the old name back");
+  Expect(Access::ActiveEditor(*fixture.shell).dirty(), "the text is still waiting to be written");
+  Access::MaybeAutosaveDirtyTabs(*fixture.shell, false);
+  fixture.Settle();
+  Expect(ReadFile(roadmap) == "typed just now" && !std::filesystem::exists(plan),
+         "the next tick writes it under the new name");
+}
+
 void TestDeleteMovesTheNoteToTheTrashAndClosesItsTab() {
   ShellFixture fixture;
   const notes::Scope scope = fixture.ProjectScope();
@@ -683,6 +705,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
           TestAGeneralNoteOpensAsATabOfTheCurrentProject);
   AddTest(tests, "NotesShell/ANoteTabComesBackWithTheSession", TestANoteTabComesBackWithTheSession);
   AddTest(tests, "NotesShell/RenameStraightAfterTypingKeepsTheText", TestRenameStraightAfterTypingKeepsTheText);
+  AddTest(tests, "NotesShell/ANoteIsNotWrittenWhileItsRenameIsInFlight", TestANoteIsNotWrittenWhileItsRenameIsInFlight);
   AddTest(tests, "NotesShell/DeleteMovesTheNoteToTheTrashAndClosesItsTab",
           TestDeleteMovesTheNoteToTheTrashAndClosesItsTab);
   AddTest(tests, "NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles);

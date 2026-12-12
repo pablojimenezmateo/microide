@@ -109,6 +109,10 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
   if (editor_state->content_pending()) {
     return true;
   }
+  if (TabIsNote(group.open_tabs[index]) && operations_.note_mutation_in_flight &&
+      operations_.note_mutation_in_flight(group.open_tabs[index].path)) {
+    return false;
+  }
   editor::TextViewport* candidate = &editor_state->viewport;
   if (candidate->path().empty()) {
     return !candidate->dirty();

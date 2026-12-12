@@ -3,6 +3,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/ShellGlueCache.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/services/PromptSurfaceService.h"
@@ -130,6 +131,10 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
                 if (notification_service_.DismissKey(TabCoordinator::NoteWriteFailureKey(path))) {
                   RequestPreparedFrame();
                 }
+              },
+          .note_mutation_in_flight =
+              [this](const std::filesystem::path& path) {
+                return glue_->notes_service != nullptr && glue_->notes_service->MutationInFlight(path);
               },
           .begin_async_file_read =
               [this](const std::filesystem::path& path) {

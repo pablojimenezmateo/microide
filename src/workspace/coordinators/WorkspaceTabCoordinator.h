@@ -55,6 +55,7 @@ class TabCoordinator {
     std::function<void(const std::filesystem::path&)> request_external_change_banner;
     std::function<void(const std::filesystem::path&, std::string_view reason)> notify_save_failed;
     std::function<void(const std::filesystem::path&)> note_write_recovered;
+    std::function<bool(const std::filesystem::path&)> note_mutation_in_flight;
     std::function<std::uint64_t(const std::filesystem::path&)> begin_async_file_read;
     std::function<void(std::uint64_t)> cancel_async_file_read;
     std::function<void(std::uint64_t tab_id, bool saved)> settle_save;
