@@ -354,6 +354,7 @@ struct TabEntry {
     Compare,
     Merge,
     Settings,
+    Shortcuts,
   };
 
   using EditorTabState = workspace::EditorTabState;
@@ -380,6 +381,8 @@ inline const char* TabKindName(TabEntry::Kind kind) {
       return "merge";
     case TabEntry::Kind::Settings:
       return "settings";
+    case TabEntry::Kind::Shortcuts:
+      return "shortcuts";
   }
   return "editor";
 }

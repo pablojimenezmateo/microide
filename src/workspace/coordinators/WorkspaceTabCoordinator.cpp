@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "util/StartupTrace.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "util/PerformanceTrace.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
@@ -224,8 +224,8 @@ void TabCoordinator::SyncActiveEditorTabMetadata() {
   }
 }
 
-bool TabCoordinator::OpenOrFocusSettings() {
-  if (const std::optional<TabLocation> open = FindSettingsTab(state_); open.has_value()) {
+bool TabCoordinator::OpenOrFocusToolTab(TabEntry::Kind kind) {
+  if (const std::optional<TabLocation> open = FindToolTab(state_, kind); open.has_value()) {
     if (open->group != state_.clamped_focused_group_index()) {
       SyncActiveEditorTab();
       (void)FocusEditorGroupAt(open->group);
@@ -237,7 +237,7 @@ bool TabCoordinator::OpenOrFocusSettings() {
   if (state_.focused_group().open_tabs.size() >= kMaxOpenTabsPerGroup) {
     return false;
   }
-  state_.focused_group().open_tabs.push_back(MakeSettingsTab());
+  state_.focused_group().open_tabs.push_back(MakeToolTab(kind));
   Activate(state_.focused_group().open_tabs.size() - 1);
   operations_.ensure_active_tab_visible();
   return true;

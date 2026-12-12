@@ -27,6 +27,8 @@
 #include "workspace/ProjectSearchPanelLayout.h"
 #include "workspace/render/SearchSidebarPaint.h"
 #include "workspace/render/SettingsCardPaint.h"
+#include "workspace/render/ShortcutsTabPaint.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/render/TabStripPaint.h"
 #include "workspace/render/SidebarDockPaint.h"
 #include "workspace/services/RemoteHostService.h"
@@ -1139,12 +1141,12 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
     EditorGroup& group = project_state.editor_groups[gi];
     const bool diff_in_front = group.has_active_tab() && (group.active_tab().kind == TabEntry::Kind::Compare ||
                                                           group.active_tab().kind == TabEntry::Kind::Merge);
-    const bool settings_in_front = group.has_active_tab() && group.active_tab().kind == TabEntry::Kind::Settings;
+    const bool tool_in_front = group.has_active_tab() && IsToolTab(group.active_tab().kind);
     editor::TextViewport* viewport = GroupActiveViewport(group);
     const auto surface = static_cast<DerivedSurface>(static_cast<std::size_t>(DerivedSurface::EditorPane0) + gi);
     std::vector<DerivedDamage::Unit>& units = frame_state_.derived_damage.Begin(surface);
     pane_pass.committed[gi] = true;
-    const bool editor_in_front = !diff_in_front && !settings_in_front && viewport != nullptr;
+    const bool editor_in_front = !diff_in_front && !tool_in_front && viewport != nullptr;
     if (diff_in_front && group.active_tab().compare.has_value()) {
       PrepareCompareFrontPaneUnits(pass, pane_pass, gi, units);
     } else if (diff_in_front && group.active_tab().merge.has_value()) {
@@ -1196,7 +1198,7 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
       const std::size_t gi = pane.group_index;
       if (gi >= kMaxEditorGroups || shows_diff[gi] || !frame_state_.editor_pane_paint[gi].valid ||
           (gi < project_state.editor_groups.size() && project_state.editor_groups[gi].has_active_tab() &&
-           project_state.editor_groups[gi].active_tab().kind == TabEntry::Kind::Settings)) {
+           IsToolTab(project_state.editor_groups[gi].active_tab().kind))) {
         continue;
       }
       dispatch.push_back(PreparedFrameState::EditorPassPane{.kind = PreparedFrameState::EditorPassPane::Kind::Editor,
@@ -2404,6 +2406,7 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
   editor_hover_refresh_pending_ = false;
   PrepareMenuBarSurface(pass);
   PrepareSettingsCardSurface(pass);
+  PrepareShortcutsTabSurface(pass);
 }
 
 void WorkspaceShell::PrepareGitPanelSurface(FramePrepPass& pass) {
@@ -2698,6 +2701,37 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
                         .picker_scrollbar_dragged = drag == DragTarget::SettingsPickerScrollbar,
                         .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
                     });
+}
+
+void WorkspaceShell::PrepareShortcutsTabSurface(FramePrepPass& pass) {
+  const RenderViewModelBuilder builder(context_);
+  const std::optional<SDL_FRect> rect = builder.ShortcutsTabRect(pass.layout);
+  if (rect.has_value()) {
+    ResolvedKeybindings();
+    if (!shortcuts_view_service_.RowsBuiltFrom(resolved_keybindings_.generation)) {
+      shortcuts_view_service_.RebuildRows(BuildShortcutRows(resolved_keybindings_.bindings));
+      shortcuts_view_service_.NoteRowsBuiltFrom(resolved_keybindings_.generation);
+    }
+  }
+  PreparedFrameState::ShortcutsTabPaint& tab = frame_state_.shortcuts_tab;
+  const std::uint64_t vm_key = ShortcutsViewModelKey(shortcuts_view_service_, rect, text_renderer_.MetricsGeneration());
+  if (!tab.vm_built || tab.vm_key != vm_key) {
+    tab.vm = builder.BuildShortcutsTab(pass.layout, shortcuts_view_service_, text_renderer_);
+    tab.vm_key = vm_key;
+    tab.vm_built = true;
+  }
+  shortcuts_view_service_.SetVisibleRows(tab.vm.visible_rows);
+  PrepareShortcutsTabFrame(frame_state_,
+                           ShortcutsTabInputs{
+                               .renderer = pass.renderer,
+                               .theme = &theme_,
+                               .text_renderer = &text_renderer_,
+                               .filter_focused = prepare_cached_text_input_vm_.has_value() &&
+                                                 prepare_cached_text_input_vm_->current_surface ==
+                                                     TextInputSurface::ShortcutsQuery,
+                               .scrollbar_dragged = context_.interaction_state.drag_target == DragTarget::ShortcutsScrollbar,
+                               .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
+                           });
 }
 
 void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {

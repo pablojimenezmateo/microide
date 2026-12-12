@@ -20,6 +20,7 @@ class CompareMergeService;
 class QuickPickService;
 class AssistService;
 class TerminalPanelService;
+class ShortcutsViewService;
 
 class TextInputCoordinator {
  public:
@@ -28,6 +29,7 @@ class TextInputCoordinator {
     QuickPickService& quick_pick;
     AssistService& assist;
     TerminalPanelService& terminal_panel;
+    ShortcutsViewService& shortcuts_view;
   };
 
   struct Operations {

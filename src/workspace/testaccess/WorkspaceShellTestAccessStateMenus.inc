@@ -783,13 +783,15 @@
   }
   static bool SettingsViewShown(const WorkspaceShell& shell) {
     return shell.settings_view_service_.HelpVisible() ||
-           GroupShowingSettings(shell.context_.current_project_state).has_value();
+           GroupShowingTool(shell.context_.current_project_state, TabEntry::Kind::Settings).has_value();
   }
   static bool SetSettingValue(WorkspaceShell& shell, std::string_view id, std::string value) {
     return shell.SetSettingValue(id, std::move(value));
   }
   static void SetSettingsWriteScope(WorkspaceShell& shell, SettingScope scope) {
-    shell.SetSettingsWriteScope(scope);
+    shell.settings_view_service_.SetWriteScope(scope);
+    shell.RefreshSettingsOverlayCatalog();
+    shell.RequestPreparedFrame();
   }
   static bool WriteSettingInViewScope(WorkspaceShell& shell, std::string_view id, std::string value) {
     return shell.WriteSettingInViewScope(id, std::move(value));
@@ -846,7 +848,10 @@
     }
     return it->second;
   }
-  static void OpenSettingsTab(WorkspaceShell& shell) { shell.OpenSettingsTab(); }
+  static void OpenSettingsTab(WorkspaceShell& shell) { shell.OpenToolTab(TabEntry::Kind::Settings); }
+  static void OpenShortcutsTab(WorkspaceShell& shell) { shell.OpenToolTab(TabEntry::Kind::Shortcuts); }
+  static ShortcutsViewService& ShortcutsView(WorkspaceShell& shell) { return shell.shortcuts_view_service_; }
+  static const ShortcutsTabViewModel& ShortcutsTabVm(WorkspaceShell& shell) { return shell.frame_state_.shortcuts_tab.vm; }
   static void BeginSettingValueEdit(WorkspaceShell& shell, std::string_view id) {
     shell.BeginSettingValueEdit(id);
   }

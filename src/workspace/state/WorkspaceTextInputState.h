@@ -25,6 +25,7 @@ enum class TextInputSurface {
   TerminalFind,
   SettingsQuery,
   SettingsValueEdit,
+  ShortcutsQuery,
   DebugVariableEdit,
 };
 
@@ -66,6 +67,7 @@ inline bool IsSingleLineTextInputSurface(TextInputSurface surface) {
     case TextInputSurface::TerminalFind:
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
+    case TextInputSurface::ShortcutsQuery:
     case TextInputSurface::DebugVariableEdit:
       return true;
     case TextInputSurface::None:

@@ -567,6 +567,40 @@ struct SettingsOverlayViewModel {
   SettingsPickerViewModel value_picker;
 };
 
+struct ShortcutRowViewModel {
+  std::string_view label;
+  std::string_view chord;
+  std::string_view when;
+  SDL_FRect rect{};
+  bool selected = false;
+};
+
+struct ShortcutsTabViewModel {
+  bool visible = false;
+  SDL_FRect rect{};
+  SDL_FRect header_rect{};
+  SDL_FRect filter_rect{};
+  SDL_FRect columns_rect{};
+  SDL_FRect list_rect{};
+  std::string_view title = "Keyboard Shortcuts";
+  std::string_view filter_placeholder = "Type a command, a key such as ctrl+k, or a view";
+  bool query_empty = true;
+  std::string query_display;
+  float query_caret_x = 0.0f;
+  std::string count_text;
+  float chord_x = 0.0f;
+  float when_x = 0.0f;
+  float label_width = 0.0f;
+  float chord_width = 0.0f;
+  float when_width = 0.0f;
+  std::vector<ShortcutRowViewModel> rows;
+  int first_row = 0;
+  int visible_rows = 0;
+  int match_count = 0;
+  std::optional<ScrollbarGeometry> scrollbar;
+  std::string_view empty_label;
+};
+
 inline bool SettingsOverlayContains(const SettingsOverlayViewModel& vm, float x, float y) {
   const auto inside = [x, y](const SDL_FRect& rect) {
     return x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
@@ -643,6 +677,9 @@ class RenderViewModelBuilder {
                                             const render::TextRenderer& text_renderer) const;
   const editor::WelcomeViewModel& BuildWelcomeView(const class RecentsService& recents) const;
   SettingsViewPlacement PlaceSettingsView(const WorkspaceLayout& layout, const SettingsViewService& service) const;
+  ShortcutsTabViewModel BuildShortcutsTab(const WorkspaceLayout& layout, const class ShortcutsViewService& service,
+                                          const render::TextRenderer& text_renderer) const;
+  std::optional<SDL_FRect> ShortcutsTabRect(const WorkspaceLayout& layout) const;
   SettingsOverlayViewModel BuildSettingsOverlay(
       const WorkspaceLayout& layout,
       const class SettingsViewService& service,

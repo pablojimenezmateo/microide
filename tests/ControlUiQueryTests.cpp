@@ -307,6 +307,29 @@ void TestUiQueryReportsTheModal() {
          "the ui query should report Help/About as the modal");
 }
 
+void TestUiQueryNamesTheShortcutsTab() {
+  UiFixture fixture;
+  TestAccess::OpenShortcutsTab(fixture.shell);
+  fixture.shell.Render(fixture.canvas.renderer(), UiFixture::kWidth, UiFixture::kHeight);
+  const auto filter = Find(TestAccess::ControlUi(fixture.shell), "field:shortcuts/filter");
+  Expect(filter.has_value(), "the ui query lists the Keyboard Shortcuts filter");
+  (void)DispatchEvents(fixture.shell, {TextInputEvent("rename")});
+  fixture.shell.Render(fixture.canvas.renderer(), UiFixture::kWidth, UiFixture::kHeight);
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  const auto label_of = [&](std::string_view name) -> std::optional<std::string> {
+    for (const util::JsonValue& element : ui["elements"].AsArray()) {
+      if (element["name"].AsString() == name) {
+        return element["label"].AsString();
+      }
+    }
+    return std::nullopt;
+  };
+  Expect(label_of("field:shortcuts/filter") == "rename", "the filter element carries the query typed");
+  Expect(label_of("row:shortcut/Rename…/F2") == "Files view focused",
+         "filtering rename lists F2 in the Files view as a row");
+  Expect(ui["modal"].AsString().empty(), "the Keyboard Shortcuts tab is not a modal");
+}
+
 void TestUiQueryIsReadOnly() {
   UiFixture fixture;
   const std::string first = util::SerializeJson(TestAccess::ControlUi(fixture.shell));
@@ -1194,6 +1217,7 @@ void TestPointerCommandClicksWhatTheUiNames() {
 
 void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlUiQuery/NamesToasts", TestUiQueryNamesToasts);
+  AddTest(tests, "ControlUiQuery/NamesTheShortcutsTab", TestUiQueryNamesTheShortcutsTab);
   AddTest(tests, "ControlUiQuery/HoldsAnElementsLabelToABoundedSize", TestUiQueryHoldsAnElementsLabelToABoundedSize);
   AddTest(tests, "ControlUiQuery/IsRegistered", TestUiQueryIsRegistered);
   AddTest(tests, "ControlUiQuery/ReportsWhetherTheWindowHasTheFocus", TestUiQueryReportsWhetherTheWindowHasTheFocus);

@@ -103,6 +103,7 @@
 #include "workspace/persistence/RecentsService.h"
 #include "workspace/services/QuickPickService.h"
 #include "workspace/services/SettingsViewService.h"
+#include "workspace/services/ShortcutsViewService.h"
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/services/StatusBarModelService.h"
 #include "workspace/services/StatusBarService.h"

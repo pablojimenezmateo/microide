@@ -356,6 +356,7 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
       {"src/workspace/render/BottomPanelTerminalGridPaint.cpp", "void PaintTerminalGridPane("},
       {"src/workspace/render/WorkspaceShellRenderSettingsOverlay.cpp", "void WorkspaceShell::RenderSettingsOverlay("},
       {"src/workspace/render/NotificationToastPaint.cpp", "void PaintNotificationToasts("},
+      {"src/workspace/render/ShortcutsTabPaint.cpp", "void PaintShortcutsTab("},
       {"src/workspace/render/HoverCardPaint.cpp", "void PaintCard("},
       {"src/workspace/render/PromptDialogPaint.cpp", "void PaintPromptDialog("},
       {"src/workspace/render/PromptDialogPaint.cpp", "void PaintDirtyPromptDialog("},

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 import microide_qa as q
-from flows_common import active_root, active_title, close_settings, dismiss, expect_text, open_file, read, step, tree_rows, write
+from flows_common import active_root, active_title, close_tool_tab, dismiss, expect_text, open_file, read, step, tree_rows, write
 
 FAKEBIN = Path(__file__).resolve().parent / "fakebin"
 
@@ -123,7 +123,7 @@ def flow_native_dialogs(app: q.App) -> None:
                 app.expect(any(a.startswith("--file-filter=") and "ttf" in a for a in args),
                            f"the font picker filters for font files ({args})")
                 app.send("set-setting", "editor.font_family", "")
-        close_settings(app)
+        close_tool_tab(app)
     dismiss(app)
 
     # No dialog program at all: the menu row seeds the palette with the verb so

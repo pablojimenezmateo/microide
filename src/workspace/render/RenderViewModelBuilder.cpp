@@ -3,7 +3,8 @@
 #include "workspace/PickerLayout.h"
 #include "workspace/PickerMatchSpans.h"
 #include "workspace/state/QuickOpenMode.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
+#include "workspace/services/ShortcutsViewService.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/debug/DebugPaneRegistry.h"
@@ -2020,6 +2021,9 @@ std::string_view SettingsSubsectionLabel(std::string_view group) {
   return group.substr(arrow + std::string_view(" → ").size());
 }
 constexpr float kSettingsControlGap = ui::kGapM;
+constexpr float kShortcutsMinLabelWidth = 9.0f * ui::kRowHeight;
+constexpr float kShortcutsMaxChordWidth = 11.0f * ui::kRowHeight;
+constexpr float kShortcutsMaxWhenWidth = 16.0f * ui::kRowHeight;
 constexpr float kSettingsTitleInset = ui::kGapL + 2.0f * ui::kGapXs;
 constexpr float kSettingsMinLabelW = 48.0f;
 
@@ -2177,12 +2181,94 @@ SettingsViewPlacement RenderViewModelBuilder::PlaceSettingsView(const WorkspaceL
                                  .rect = ComputeHelpAboutSurfaceRect(layout.overlay_anchor, layout.full)};
   }
   const ProjectWorkspaceState& state = context_.current_project_state;
-  const std::optional<std::size_t> tab_group = GroupShowingSettings(state);
+  const std::optional<std::size_t> tab_group = GroupShowingTool(state, TabEntry::Kind::Settings);
   if (!tab_group.has_value()) {
     return {};
   }
   return SettingsViewPlacement{
       .visible = true, .in_tab = true, .rect = FocusedGroupSurface(layout, state.editor_split, *tab_group)};
+}
+
+std::optional<SDL_FRect> RenderViewModelBuilder::ShortcutsTabRect(const WorkspaceLayout& layout) const {
+  const ProjectWorkspaceState& state = context_.current_project_state;
+  const std::optional<std::size_t> group = GroupShowingTool(state, TabEntry::Kind::Shortcuts);
+  if (!group.has_value()) {
+    return std::nullopt;
+  }
+  return FocusedGroupSurface(layout, state.editor_split, *group);
+}
+
+ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceLayout& layout,
+                                                                const ShortcutsViewService& service,
+                                                                const render::TextRenderer& text_renderer) const {
+  ShortcutsTabViewModel vm;
+  const std::optional<SDL_FRect> rect = ShortcutsTabRect(layout);
+  if (!rect.has_value()) {
+    return vm;
+  }
+  vm.visible = true;
+  vm.rect = *rect;
+  const float pad = ui::kGapL;
+  vm.header_rect = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, ui::kHeaderHeight);
+  vm.filter_rect = MakeRect(vm.rect.x + pad, vm.rect.y + ui::kHeaderHeight + ui::kGapS,
+                            std::max(0.0f, vm.rect.w - 2.0f * pad), ui::kControlHeight);
+  vm.columns_rect = MakeRect(vm.rect.x, vm.filter_rect.y + vm.filter_rect.h + ui::kGapS, vm.rect.w, ui::kRowHeight);
+  const float list_top = vm.columns_rect.y + vm.columns_rect.h;
+  vm.list_rect = MakeRect(vm.rect.x, list_top, vm.rect.w, std::max(0.0f, vm.rect.y + vm.rect.h - list_top));
+
+  const editor::SingleLineEditor& editor = service.QueryEditor();
+  vm.query_empty = editor.text().empty();
+  if (!vm.query_empty) {
+    const float available = std::max(0.0f, vm.filter_rect.w - 2.0f * ui::kGapM);
+    if (text_renderer.MeasureWidth(editor.text()) <= available) {
+      vm.query_display = editor.text();
+      vm.query_caret_x = text_renderer.MeasureWidth(
+          std::string_view(editor.text()).substr(0, std::min(editor.caret(), editor.text().size())));
+    } else {
+      SingleLineViewMetrics metrics = ComputeSingleLineViewMetrics(text_renderer, editor, "", available);
+      vm.query_display = std::move(metrics.displayed_text);
+      vm.query_caret_x = metrics.cursor_x;
+    }
+  }
+
+  const std::size_t total = service.Rows().size();
+  vm.match_count = static_cast<int>(service.Matches().size());
+  vm.count_text = vm.query_empty ? std::to_string(total) + " shortcuts"
+                                 : std::to_string(vm.match_count) + " of " + std::to_string(total);
+
+  const float content_w = std::max(0.0f, vm.rect.w - 2.0f * pad - ui::kGapL);
+  const float column_gap = ui::kGapL;
+  vm.chord_width = std::clamp(content_w * 0.22f, 0.0f, kShortcutsMaxChordWidth);
+  vm.when_width = content_w >= 2.0f * kShortcutsMinLabelWidth ? std::clamp(content_w * 0.3f, 0.0f, kShortcutsMaxWhenWidth) : 0.0f;
+  vm.label_width = std::max(0.0f, content_w - vm.chord_width - vm.when_width -
+                                      (vm.when_width > 0.0f ? 2.0f : 1.0f) * column_gap);
+  vm.chord_x = vm.rect.x + pad + vm.label_width + column_gap;
+  vm.when_x = vm.chord_x + vm.chord_width + column_gap;
+
+  vm.visible_rows = std::max(1, static_cast<int>(vm.list_rect.h / ui::kRowHeight));
+  vm.first_row = std::clamp(service.Scroll(), 0, std::max(0, vm.match_count - vm.visible_rows));
+  const int end = std::min(vm.match_count, vm.first_row + vm.visible_rows);
+  vm.rows.reserve(static_cast<std::size_t>(std::max(0, end - vm.first_row)));
+  for (int i = vm.first_row; i < end; ++i) {
+    const ShortcutRow& row = *service.MatchAt(i);
+    vm.rows.push_back(ShortcutRowViewModel{
+        .label = row.label,
+        .chord = row.chord,
+        .when = row.when,
+        .rect = MakeRect(vm.list_rect.x, vm.list_rect.y + static_cast<float>(i - vm.first_row) * ui::kRowHeight,
+                         vm.list_rect.w, ui::kRowHeight),
+        .selected = i == service.Selected(),
+    });
+  }
+  if (vm.match_count > vm.visible_rows) {
+    vm.scrollbar = MakeVerticalScrollbarGeometry(vm.list_rect, static_cast<float>(vm.match_count),
+                                                 static_cast<float>(vm.visible_rows),
+                                                 static_cast<float>(vm.first_row), false);
+  }
+  if (vm.match_count == 0) {
+    vm.empty_label = "No shortcut matches the filter.";
+  }
+  return vm;
 }
 
 SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(

@@ -199,7 +199,7 @@ std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, co
 
 std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, const WorkspaceLayout& layout,
                                                       DamageMark mark) {
-  if (HandleSettingsOverlayButtonDown(event, layout)) {
+  if (HandleSettingsOverlayButtonDown(event, layout) || HandleShortcutsTabMouse(event)) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
@@ -722,7 +722,8 @@ bool WorkspaceShell::HandleMouseButtonUp(const SDL_Event& event) {
   }
   if (context_.interaction_state.drag_target == DragTarget::SettingsScrollbar ||
       context_.interaction_state.drag_target == DragTarget::SettingsCategoryScrollbar ||
-      context_.interaction_state.drag_target == DragTarget::SettingsPickerScrollbar) {
+      context_.interaction_state.drag_target == DragTarget::SettingsPickerScrollbar ||
+      context_.interaction_state.drag_target == DragTarget::ShortcutsScrollbar) {
     ClearDragState();
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;

@@ -7,7 +7,7 @@
 
 #include "workspace/KeycodeText.h"
 #include "workspace/ListSelection.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
@@ -124,8 +124,11 @@ bool KeyInputCoordinator::DispatchKeyDown(const SDL_KeyboardEvent& event, SDL_Ke
   if (HandleNotificationFocusKeyDown(event, modifiers)) {
     return true;
   }
-  if (!state_.overlay.visible && SettingsTabHasFocus(state_)) {
+  if (!state_.overlay.visible && ToolTabHasFocus(state_, TabEntry::Kind::Settings)) {
     return HandleSettingsTabKeyDown(event, modifiers);
+  }
+  if (!state_.overlay.visible && ToolTabHasFocus(state_, TabEntry::Kind::Shortcuts)) {
+    return HandleShortcutsTabKeyDown(event, modifiers);
   }
 
   if (state_.surface.focus == FocusTarget::DebugPane &&
@@ -462,6 +465,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .debug = debug_service_,
           .assist = assist_service_,
           .settings_view = settings_view_service_,
+          .shortcuts_view = shortcuts_view_service_,
           .layout_mode = layout_mode_service_,
           .compare_merge = MakeCompareMergeService(),
           .text_input = MakeTextInputCoordinator(),

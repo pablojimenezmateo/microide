@@ -223,10 +223,12 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteGlobal(ActionId id,
                                                           : reject(error);
     }
     case ActionId::OpenSettings:
-      context_.OpenSettingsTab();
+      context_.OpenToolTab(TabEntry::Kind::Settings);
+      return DispatchResult::Handled;
+    case ActionId::OpenKeyboardShortcuts:
+      context_.OpenToolTab(TabEntry::Kind::Shortcuts);
       return DispatchResult::Handled;
     case ActionId::OpenHelpAbout:
-    case ActionId::OpenKeyboardShortcuts:
       context_.OpenHelpAboutOverlay();
       return DispatchResult::Handled;
     case ActionId::ToggleStatusBar:

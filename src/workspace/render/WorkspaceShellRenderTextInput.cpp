@@ -43,6 +43,7 @@ bool UsesSharedSingleLineCaret(TextInputSurface surface) {
     case TextInputSurface::CommitBody:
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
+    case TextInputSurface::ShortcutsQuery:
     case TextInputSurface::DebugVariableEdit:
     case TextInputSurface::None:
     case TextInputSurface::Editor:

@@ -12,7 +12,7 @@ import subprocess
 from typing import Callable
 
 import microide_qa as q
-from flows_common import active_title, close_settings, dismiss, git, open_file, read, settings_tab_active, step, titles, tree_rows, write
+from flows_common import active_title, close_tool_tab, dismiss, git, open_file, read, settings_tab_active, step, titles, tree_rows, write
 
 
 def _terminal_text(app: q.App) -> str:
@@ -225,7 +225,7 @@ def flow_journey_layout(app: q.App) -> None:
     app.send("settings")
     step(app, "settings in the layout", 0.4)
     app.expect(settings_tab_active(app), "Settings opens as a tab in the focused group")
-    close_settings(app)
+    close_tool_tab(app)
     # From the editor: a focused shell takes Ctrl+B (backward-char), as it should.
     app.send("focus", "editor")
     app.key("ctrl+b")

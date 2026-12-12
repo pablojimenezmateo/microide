@@ -12,6 +12,7 @@
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/services/QuickPickService.h"
 #include "workspace/services/AssistService.h"
+#include "workspace/services/ShortcutsViewService.h"
 
 namespace microide::workspace {
 
@@ -104,6 +105,7 @@ void TextInputCoordinator::RequestSurfaceRedraw(TextInputSurface surface) {
     case TextInputSurface::CommandPalette:
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
+    case TextInputSurface::ShortcutsQuery:
       operations_.request_frame();
       break;
     case TextInputSurface::Editor:
@@ -143,6 +145,8 @@ editor::SingleLineEditor* TextInputCoordinator::ActiveSingleLineTextState() {
       return operations_.settings_query_editor ? operations_.settings_query_editor() : nullptr;
     case TextInputSurface::SettingsValueEdit:
       return operations_.settings_value_editor ? operations_.settings_value_editor() : nullptr;
+    case TextInputSurface::ShortcutsQuery:
+      return &services_.shortcuts_view.QueryEditor();
     case TextInputSurface::TerminalFind:
       return operations_.terminal_find_query_editor ? operations_.terminal_find_query_editor()
                                                     : nullptr;
@@ -237,6 +241,12 @@ void TextInputCoordinator::RequestSingleLineTextRedraw(TextInputSurface surface,
       }
       break;
     case TextInputSurface::SettingsValueEdit:
+      operations_.request_frame();
+      break;
+    case TextInputSurface::ShortcutsQuery:
+      if (text_changed) {
+        services_.shortcuts_view.SyncQueryFromEditor();
+      }
       operations_.request_frame();
       break;
     case TextInputSurface::SidebarSearchQuery:
@@ -341,6 +351,7 @@ bool TextInputCoordinator::InsertTextAtActiveSurface(std::string_view input,
     case TextInputSurface::CommandPalette:
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
+    case TextInputSurface::ShortcutsQuery:
     case TextInputSurface::SidebarSearchQuery:
     case TextInputSurface::SidebarSearchReplace:
     case TextInputSurface::SidebarSearchInclude:

@@ -305,6 +305,7 @@ TextInputCoordinator& WorkspaceShell::MakeTextInputCoordinator() {
           .quick_pick = quick_pick_service_,
           .assist = assist_service_,
           .terminal_panel = MakeTerminalPanelService(),
+          .shortcuts_view = shortcuts_view_service_,
       },
       TextInputCoordinator::Operations{
           .current_text_input_surface = [this]() { return CurrentTextInputSurface(); },

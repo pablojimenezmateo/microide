@@ -24,7 +24,7 @@
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/control/ControlUiQuery.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CodeLensLayout.h"
 #include "workspace/render/CompareMergeRender.h"
@@ -871,8 +871,23 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
     }
     return;
   }
+  if (!settings_view_service_.HelpVisible() && !context_.current_project_state.overlay.visible) {
+    const ShortcutsTabViewModel shortcuts =
+        RenderViewModelBuilder(context_).BuildShortcutsTab(layout, shortcuts_view_service_, text_renderer_);
+    if (shortcuts.visible) {
+      AddControlUiElement(out, kField, "shortcuts/filter", shortcuts.filter_rect, shortcuts_view_service_.Query());
+      for (const ShortcutRowViewModel& row : shortcuts.rows) {
+        AddControlUiElement(out, kRow, "shortcut/" + std::string(row.label) + "/" + std::string(row.chord), row.rect,
+                            std::string(row.when));
+        out.back().selected = row.selected;
+      }
+      if (shortcuts.scrollbar.has_value()) {
+        AddControlUiScrollbar(out, "shortcuts", *shortcuts.scrollbar);
+      }
+    }
+  }
   if (settings_view_service_.HelpVisible() || context_.current_project_state.overlay.visible ||
-      !GroupShowingSettings(context_.current_project_state).has_value()) {
+      !GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     return;
   }
   const SettingsOverlayViewModel vm =

@@ -92,7 +92,7 @@
   - Modified only.
 
   Verify with tests for scope writes, reset, filter counts, and the allocation-bounded requirement (idle frames allocate nothing).
-- [ ] 5.3 Keyboard Shortcuts tab: binding rows (command, chord, when) and a filter that matches the label, the chord text and the when-context. Verify with tests that view single-key bindings become rows, and that typing `ctrl+k` lists the bindings that start with Ctrl+K.
+- [x] 5.3 Keyboard Shortcuts tab: binding rows (command, chord, when) and a filter that matches the label, the chord text and the when-context. Verify with tests that view single-key bindings become rows, and that typing `ctrl+k` lists the bindings that start with Ctrl+K.
 - [ ] 5.4 About on the existing prompt surface, with version facts and a Copy version info text action; no dialog component is added. The Help menu gets separate Keyboard Shortcuts and About items. Verify with a test of the clipboard text and the menu items.
 
 ## 6. Menus and context menus

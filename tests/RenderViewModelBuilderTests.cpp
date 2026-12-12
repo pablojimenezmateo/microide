@@ -30,7 +30,7 @@
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/services/SettingsViewService.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/services/StatusBarService.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/WorkspaceContext.h"
@@ -1109,7 +1109,7 @@ void TestSidebarSurfaceResolvesPluginViews() {
 
 void ShowSettingsTab(WorkspaceContext& context) {
   microide::workspace::EditorGroup& group = context.current_project_state.focused_group();
-  group.open_tabs.push_back(microide::workspace::MakeSettingsTab());
+  group.open_tabs.push_back(microide::workspace::MakeToolTab(workspace::TabEntry::Kind::Settings));
   group.active_tab_index = group.open_tabs.size() - 1;
 }
 

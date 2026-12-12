@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "workspace/services/ShortcutsViewService.h"
 #include "support/ProjectSearchWait.h"
 #include "workspace/registries/WorkspaceMenuRegistry.h"
 
@@ -5419,24 +5420,17 @@ void TestEditorTabMoveKeyChordsReorderAndClamp() {
              WorkspaceShellTestAccess::OpenTabs(shell)[0].path == first_path,
          "moving left from the first slot clamps instead of wrapping to the end");
 
-  WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);
-  const auto help_rows = WorkspaceShellTestAccess::HelpAboutRows(shell);
-  const auto detail_for = [&](std::string_view label) -> std::string {
-    for (const microide::workspace::HelpAboutRow& row : help_rows) {
-      if (row.label == label) {
-        return row.detail;
-      }
-    }
-    return {};
+  const std::vector<microide::workspace::ShortcutRow> rows =
+      microide::workspace::BuildShortcutRows(WorkspaceShellTestAccess::ResolvedKeybindings(shell));
+  const auto listed = [&](std::string_view label, std::string_view chord) {
+    return std::any_of(rows.begin(), rows.end(), [&](const microide::workspace::ShortcutRow& row) {
+      return row.label.starts_with(label) && row.chord == chord;
+    });
   };
-  const std::string move_detail = detail_for("Move Tab");
-  Expect(move_detail.find("Ctrl+Shift+PageDown") != std::string::npos &&
-             move_detail.find("Ctrl+Shift+PageUp") != std::string::npos,
-         "Help/About should list both Move Tab chords");
-  const std::string switch_detail = detail_for("Switch Tab");
-  Expect(switch_detail.find("Ctrl+PageDown") != std::string::npos &&
-             switch_detail.find("Ctrl+PageUp") != std::string::npos,
-         "Help/About should list both Switch Tab chords");
+  Expect(listed("Move Tab", "Ctrl+Shift+PageDown") && listed("Move Tab", "Ctrl+Shift+PageUp"),
+         "Keyboard Shortcuts lists both Move Tab chords");
+  Expect(listed("Switch Tab", "Ctrl+PageDown") && listed("Switch Tab", "Ctrl+PageUp"),
+         "Keyboard Shortcuts lists both Switch Tab chords");
 }
 
 void TestEditorTabStripWheelStopsWhereTheOverflowButtonDoes() {

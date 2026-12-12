@@ -15,7 +15,7 @@ import subprocess
 from typing import Callable
 
 import microide_qa as q
-from flows_common import close_settings, dismiss, expect_cursors, expect_text, open_file, read, step
+from flows_common import close_tool_tab, dismiss, expect_cursors, expect_text, open_file, read, step
 from flows_lsp_debug import _lsp_ready, _require, _state
 
 
@@ -153,7 +153,7 @@ def flow_settings_scopes(app: q.App) -> None:
     open_file(app, "notes/scope.txt", "plain\n")
     base = _tab_size(app)
     if not _settings_row(app, "editor.tab_size", "tab size"):
-        close_settings(app)
+        close_tool_tab(app)
         return
     app.expect(app.element("button:settings/scope/Project").get("active") is True,
                "Settings writes to the project unless told otherwise")
@@ -163,7 +163,7 @@ def flow_settings_scopes(app: q.App) -> None:
                f"the stepper raises the tab size ({app.element('setting:editor.tab_size').get('label')})")
     app.expect(any(e["name"] == "button:setting/editor.tab_size/reset" for e in app.elements("button")),
                "the changed row offers its reset")
-    close_settings(app)
+    close_tool_tab(app)
     app.expect(_tab_size(app) == base + 1, f"the editor follows the override ({_tab_size(app)})")
 
     second = app.project.parent / "second"
@@ -189,7 +189,7 @@ def flow_settings_scopes(app: q.App) -> None:
         step(app, "raise the user default", 0.3)
         app.click_named("button:settings/scope/Project")
         step(app, "back to the Project scope", 0.3)
-        close_settings(app)
+        close_tool_tab(app)
         app.send("project-next")
         step(app, "the second project again", 0.5)
         app.expect(_tab_size(app) == base + 1,

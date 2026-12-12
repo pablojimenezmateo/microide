@@ -641,6 +641,7 @@
   void PrepareSearchSidebarSurface(FramePrepPass& pass);
   void PrepareMenuBarSurface(FramePrepPass& pass);
   void PrepareSettingsCardSurface(FramePrepPass& pass);
+  void PrepareShortcutsTabSurface(FramePrepPass& pass);
   void PrepareMenuPopupSurfaces(FramePrepPass& pass);
   void PrepareBottomPanelHeaderSurface(FramePrepPass& pass);
   void PrepareOutputBodySurface(FramePrepPass& pass);
@@ -1018,14 +1019,13 @@
   bool LineNumbersEnabled() const;
   bool WriteSettingInViewScope(std::string_view id, std::string value);
   bool ResetSettingToDefault(std::string_view id);
-  void SetSettingsWriteScope(SettingScope scope);
-  void ToggleSettingsModifiedOnly();
   void RefreshSettingsOverlayCatalog();
-  void OpenSettingsTab();
+  void OpenToolTab(TabEntry::Kind kind);
   void OpenHelpAboutOverlay();
   void CloseHelpOverlay();
   void RenderSettingsOverlay(SDL_Renderer* renderer) const;
   bool HandleSettingsOverlayButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
+  bool HandleShortcutsTabMouse(const SDL_Event& event);
   void StepSetting(std::string_view id, bool forward);
   void BeginSettingValueEdit(std::string_view id);
   void CommitSettingValueEdit();
@@ -1191,10 +1191,7 @@
   static constexpr std::size_t kMenuSlotCount = kMenuIdCount;
   mutable std::array<std::vector<DynamicMenuEntryStorage>, kMenuSlotCount> dynamic_menu_entries_;
   mutable std::array<std::vector<MenuItemSpec>, kMenuSlotCount> dynamic_menu_items_;
-  mutable std::vector<ResolvedKeybinding> resolved_keybindings_cache_;
-  mutable std::vector<std::string> resolved_keybindings_disabled_ids_snapshot_;
-  mutable std::size_t resolved_keybindings_reload_generation_ = std::numeric_limits<std::size_t>::max();
-  mutable std::uint64_t resolved_keybindings_settings_revision_ = std::numeric_limits<std::uint64_t>::max();
+  mutable ResolvedKeybindingCache resolved_keybindings_;
   mutable StatusItemCache status_item_cache_;
   WorkspaceProjectSearchRuntime project_search_runtime_;
   project::ProjectChangeCoalescer project_change_coalescer_;
@@ -1280,6 +1277,7 @@
   SaveFormatterService save_formatter_service_;
   project::FileIoServices file_io_;
   SettingsViewService settings_view_service_;
+  ShortcutsViewService shortcuts_view_service_;
   QuickPickService quick_pick_service_;
   TerminalFindService terminal_find_service_;
   bool HandleTerminalFindKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);

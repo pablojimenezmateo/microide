@@ -805,8 +805,8 @@ void WorkspaceActionContext::DismissOverlay() {
   operations_.dismiss_overlay();
 }
 
-void WorkspaceActionContext::OpenSettingsTab() {
-  operations_.open_settings_tab();
+void WorkspaceActionContext::OpenToolTab(TabEntry::Kind kind) {
+  operations_.open_tool_tab(kind);
 }
 
 void WorkspaceActionContext::OpenHelpAboutOverlay() {

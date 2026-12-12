@@ -161,6 +161,7 @@ std::string_view ControlUiTextInputName(TextInputSurface surface) {
     case TextInputSurface::Terminal: return "terminal";
     case TextInputSurface::TerminalFind: return "terminal-find";
     case TextInputSurface::SettingsQuery: return "settings-query";
+    case TextInputSurface::ShortcutsQuery: return "shortcuts-query";
     case TextInputSurface::SettingsValueEdit: return "settings-value-edit";
     case TextInputSurface::DebugVariableEdit: return "debug-variable-edit";
   }

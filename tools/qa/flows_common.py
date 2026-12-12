@@ -99,11 +99,12 @@ def settings_tab_active(app: q.App) -> bool:
     return (app.active_tab() or {}).get("kind") == "settings"
 
 
-def close_settings(app: q.App) -> None:
-    """Closes the Settings tab the way a user does, with Ctrl+W on it."""
-    if settings_tab_active(app):
+def close_tool_tab(app: q.App) -> None:
+    """Closes a Settings or Keyboard Shortcuts tab the way a user does, with
+    Ctrl+W on it."""
+    if (app.active_tab() or {}).get("kind") in ("settings", "shortcuts"):
         app.key("ctrl+w")
-        step(app, "close settings", 0.2)
+        step(app, "close the tool tab", 0.2)
 
 
 # ---- shared readers ----------------------------------------------------------

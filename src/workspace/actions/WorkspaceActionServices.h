@@ -101,7 +101,7 @@ class WorkspaceActionContext {
     std::function<bool(std::string)> open_terminal_find;
     std::function<void(OverlayMode)> show_overlay;
     std::function<void()> dismiss_overlay;
-    std::function<void()> open_settings_tab;
+    std::function<void(TabEntry::Kind)> open_tool_tab;
     std::function<void()> open_help_about_overlay;
     std::function<void()> toggle_status_bar;
     std::function<void()> toggle_layout_mode;
@@ -332,7 +332,7 @@ class WorkspaceActionContext {
   void ShowFileFinder();
   bool OverlayVisible() const;
   void DismissOverlay();
-  void OpenSettingsTab();
+  void OpenToolTab(TabEntry::Kind kind);
   void OpenHelpAboutOverlay();
   void ToggleStatusBar();
   void ToggleLayoutMode();

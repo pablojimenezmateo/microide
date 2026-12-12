@@ -5446,104 +5446,128 @@ void TestWorkspaceShellSettingsFontPickerScrollbarIsGrabbable() {
          "grabbing the picker scrollbar must leave the dropdown open");
 }
 
-void TestWorkspaceShellHelpAboutIsKeyboardAndScrollbarNavigable() {
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);
-  const int max_scroll = WorkspaceShellTestAccess::SettingsOverlayMaxScroll(shell);
-  Expect(max_scroll > microide::workspace::kListPageStep,
-         "help/about should overflow the fixture window by more than one page");
-
-  Expect(SendKeyDown(shell, SDLK_DOWN, SDL_KMOD_NONE), "Down should be consumed by help/about");
-  Expect(WorkspaceShellTestAccess::SettingsOverlayScrollRow(shell) == 1,
-         "Down should scroll help/about by one entry");
-  Expect(SendKeyDown(shell, SDLK_PAGEDOWN, SDL_KMOD_NONE), "PageDown should be consumed");
-  Expect(WorkspaceShellTestAccess::SettingsOverlayScrollRow(shell) ==
-             1 + microide::workspace::kListPageStep,
-         "PageDown should scroll help/about by the shared page step");
-  Expect(SendKeyDown(shell, SDLK_END, SDL_KMOD_NONE), "End should be consumed");
-  Expect(WorkspaceShellTestAccess::SettingsOverlayScrollRow(shell) == max_scroll,
-         "End should scroll help/about to the last entry");
-  Expect(SendKeyDown(shell, SDLK_HOME, SDL_KMOD_NONE), "Home should be consumed");
-  Expect(WorkspaceShellTestAccess::SettingsOverlayScrollRow(shell) == 0,
-         "Home should scroll help/about back to the top");
-
-  const auto scrollbar = WorkspaceShellTestAccess::SettingsOverlayScrollbar(shell);
-  Expect(scrollbar.has_value(),
-         "an overflowing help/about list should publish a scrollbar on the view model");
-  const float track_x = scrollbar->track.x + scrollbar->track.w * 0.5f;
-  const float track_y = scrollbar->track.y + scrollbar->track.h - 2.0f;
-  Expect(SendMouseDown(shell, track_x, track_y, SDL_BUTTON_LEFT),
-         "clicking the help/about scrollbar track should be handled");
-  Expect(WorkspaceShellTestAccess::SettingsOverlayScrollRow(shell) > 0,
-         "clicking near the bottom of the track should jump the help/about list down");
-}
-
-void TestWorkspaceShellHelpAboutFilterNarrowsRows() {
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);
-
-  const std::size_t unfiltered = WorkspaceShellTestAccess::HelpAboutRows(shell).size();
-  Expect(unfiltered > 20, "the help/about fixture should have many rows to filter");
-
-  const std::string text = "split";
-  for (char character : text) {
+void TypeIntoShell(WorkspaceShell& shell, std::string_view text) {
+  for (const char character : text) {
     SDL_Event event{};
     event.type = SDL_EVENT_TEXT_INPUT;
     const char buffer[2] = {character, '\0'};
     event.text.text = buffer;
-    Expect(shell.HandleEvent(event).handled,
-           "typing in help/about should be routed to its filter field");
+    Expect(shell.HandleEvent(event).handled, "typing should reach the focused filter");
   }
-
-  const auto rows = WorkspaceShellTestAccess::HelpAboutRows(shell);
-  Expect(!rows.empty(), "a filter that matches should keep its matching rows");
-  Expect(rows.size() < unfiltered, "a filter should narrow the help/about list");
-  Expect(std::all_of(rows.begin(), rows.end(),
-                     [](const auto& row) {
-                       return row.label.find("Split") != std::string::npos ||
-                              row.detail.find("split") != std::string::npos;
-                     }),
-         "every surviving row should match the needle");
-
-  for (std::size_t i = 0; i < text.size(); ++i) {
-    Expect(SendKeyDown(shell, SDLK_BACKSPACE, SDL_KMOD_NONE),
-           "backspace should be routed to the help/about filter field");
-  }
-  Expect(WorkspaceShellTestAccess::HelpAboutRows(shell).size() == unfiltered,
-         "clearing the filter should restore every row");
-
-  Expect(SendKeyDown(shell, SDLK_END, SDL_KMOD_NONE), "End should still be consumed");
-  Expect(WorkspaceShellTestAccess::SettingsOverlayScrollRow(shell) > 0,
-         "End should still jump the help/about list, not move a caret");
 }
 
-void TestWorkspaceShellHelpAboutOmitsAuthCommands() {
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);
-  const auto rows = WorkspaceShellTestAccess::HelpAboutRows(shell);
-  const bool has_auth_reference = std::any_of(
-      rows.begin(), rows.end(), [](const auto& row) {
-        return row.detail.find("auth-login") != std::string::npos ||
-               row.detail.find("auth-refresh") != std::string::npos ||
-               row.detail.find("auth-logout") != std::string::npos;
-      });
-  Expect(!has_auth_reference,
-         "help/about rows should not include auth command references");
+std::size_t ShortcutsTabCount(const WorkspaceShell& shell) {
+  const auto& tabs = WorkspaceShellTestAccess::OpenTabs(shell);
+  return static_cast<std::size_t>(std::count_if(tabs.begin(), tabs.end(), [](const workspace::TabEntry& tab) {
+    return tab.kind == workspace::TabEntry::Kind::Shortcuts;
+  }));
 }
 
-void TestWorkspaceShellHelpAboutShowsBoundKeyChords() {
+void TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter() {
+  SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
-  WorkspaceShellTestAccess::OpenHelpAboutOverlay(shell);
-  const auto rows = WorkspaceShellTestAccess::HelpAboutRows(shell);
-  const auto chord_row = std::find_if(rows.begin(), rows.end(), [](const auto& row) {
-    return row.detail.find("  ·  ") != std::string::npos;
-  });
-  Expect(chord_row != rows.end(),
-         "help/about rows should show the bound key chord for actions that have a keybinding");
-  Expect(chord_row->detail.find("  ·  ") > 0,
-         "the bound key chord should be prefixed before the command usage, not empty");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto render = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::OpenKeyboardShortcuts, {}),
+         "Keyboard Shortcuts is handled");
+  render();
+  Expect(ShortcutsTabCount(shell) == 1, "Keyboard Shortcuts opens a tab");
+  const workspace::ShortcutsTabViewModel& vm = WorkspaceShellTestAccess::ShortcutsTabVm(shell);
+  Expect(vm.visible && !vm.rows.empty(), "the tab lists the bindings");
+  Expect(WorkspaceShellTestAccess::CurrentTextInputSurface(shell) == workspace::TextInputSurface::ShortcutsQuery,
+         "the filter takes the keyboard while the tab is focused");
+
+  TypeIntoShell(shell, "ctrl+k");
+  render();
+  const workspace::ShortcutsViewService& view = WorkspaceShellTestAccess::ShortcutsView(shell);
+  Expect(view.Query() == "ctrl+k" && !view.Matches().empty(), "typing ctrl+k filters the list");
+  for (const std::size_t index : view.Matches()) {
+    const std::string& chord = view.Rows()[index].chord;
+    Expect(chord == "Ctrl+K" || chord.starts_with("Ctrl+K "), "every row listed starts with Ctrl+K: " + chord);
+  }
+  Expect(vm.count_text == std::to_string(view.Matches().size()) + " of " + std::to_string(view.Rows().size()),
+         "the header counts the rows shown out of every row");
+
+  const std::size_t tabs_before = WorkspaceShellTestAccess::OpenTabs(shell).size();
+  Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "Enter is consumed by the tab");
+  Expect(WorkspaceShellTestAccess::OpenTabs(shell).size() == tabs_before && ShortcutsTabCount(shell) == 1,
+         "Enter runs nothing");
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE), "Escape is consumed by the tab");
+  Expect(view.Query().empty() && view.Matches().size() == view.Rows().size(), "Escape clears the filter");
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::OpenKeyboardShortcuts, {}),
+         "Keyboard Shortcuts is handled again");
+  Expect(ShortcutsTabCount(shell) == 1, "a second Keyboard Shortcuts focuses the open tab");
+}
+
+void TestWorkspaceShellKeyboardShortcutsTabIsKeyboardAndMouseNavigable() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto render = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  WorkspaceShellTestAccess::OpenShortcutsTab(shell);
+  render();
+  const workspace::ShortcutsViewService& view = WorkspaceShellTestAccess::ShortcutsView(shell);
+  const workspace::ShortcutsTabViewModel& vm = WorkspaceShellTestAccess::ShortcutsTabVm(shell);
+  const int last = static_cast<int>(view.Matches().size()) - 1;
+  Expect(last > vm.visible_rows, "the bindings overflow the fixture window");
+
+  Expect(SendKeyDown(shell, SDLK_DOWN, SDL_KMOD_NONE) && view.Selected() == 1, "Down selects the next row");
+  Expect(SendKeyDown(shell, SDLK_PAGEDOWN, SDL_KMOD_NONE) && view.Selected() == 1 + vm.visible_rows,
+         "PageDown moves by the rows shown");
+  Expect(SendKeyDown(shell, SDLK_END, SDL_KMOD_NONE) && view.Selected() == last, "End selects the last row");
+  render();
+  Expect(vm.first_row + vm.visible_rows == last + 1 && vm.rows.back().selected, "the list scrolls to show the selection");
+  Expect(SendKeyDown(shell, SDLK_HOME, SDL_KMOD_NONE) && view.Selected() == 0, "Home selects the first row");
+  render();
+  Expect(vm.first_row == 0, "and scrolls back to the top");
+
+  const SDL_FRect third = vm.rows[2].rect;
+  Expect(SendMouseDown(shell, third.x + 20.0f, third.y + third.h * 0.5f, SDL_BUTTON_LEFT), "a row click is handled");
+  Expect(view.Selected() == 2, "clicking a row selects it");
+  render();
+
+  Expect(SendMouseWheel(shell, third.x + 20.0f, third.y, -2), "the wheel over the list is handled");
+  Expect(view.Scroll() == 2 * microide::workspace::kWheelScrollRows, "the wheel scrolls the list");
+  render();
+
+  Expect(vm.scrollbar.has_value(), "an overflowing list shows a scrollbar");
+  const SDL_FRect track = vm.scrollbar->track;
+  Expect(SendMouseDown(shell, track.x + track.w * 0.5f, track.y + track.h - 2.0f, SDL_BUTTON_LEFT),
+         "a scrollbar click is handled");
+  Expect(view.Scroll() + vm.visible_rows >= last, "clicking the bottom of the track scrolls to the end");
+  Expect(SendMouseUp(shell, track.x + track.w * 0.5f, track.y + track.h - 2.0f, SDL_BUTTON_LEFT),
+         "the drag ends on release");
+}
+
+void TestWorkspaceShellASettledShortcutsFrameReusesItsViewModel() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto render = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  const auto settled_frame_allocations = [&] {
+    render();
+    render();
+#if MICROIDE_PERF_HARNESS_BUILD
+    const microide::tests::perf::AllocationSnapshot before = microide::tests::perf::Allocations::Snapshot();
+    render();
+    return microide::tests::perf::Allocations::DeltaSince(before).allocations;
+#else
+    render();
+    return std::int64_t{0};
+#endif
+  };
+  const std::int64_t without_tab = settled_frame_allocations();
+  WorkspaceShellTestAccess::OpenShortcutsTab(shell);
+  render();
+  const void* built = WorkspaceShellTestAccess::ShortcutsTabVm(shell).rows.data();
+  Expect(built != nullptr, "the tab builds its rows");
+  const std::int64_t with_tab = settled_frame_allocations();
+  Expect(with_tab <= without_tab, "a settled frame over the Keyboard Shortcuts tab allocates nothing of its own (" +
+                                      std::to_string(with_tab) + " allocations, " + std::to_string(without_tab) +
+                                      " without it)");
+  Expect(WorkspaceShellTestAccess::ShortcutsTabVm(shell).rows.data() == built,
+         "a frame with nothing changed reuses the view model");
 }
 
 void TestWorkspaceShellIgnoredTreeFileActivatesDirectOpenPath() {
@@ -9119,14 +9143,12 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellDebugPaneKeyboardRevealsAndPages);
   AddTest(tests, "WorkspaceShell/SettingsFontPickerScrollbarIsGrabbable",
           TestWorkspaceShellSettingsFontPickerScrollbarIsGrabbable);
-  AddTest(tests, "WorkspaceShell/HelpAboutFilterNarrowsRows",
-          TestWorkspaceShellHelpAboutFilterNarrowsRows);
-  AddTest(tests, "WorkspaceShell/HelpAboutIsKeyboardAndScrollbarNavigable",
-          TestWorkspaceShellHelpAboutIsKeyboardAndScrollbarNavigable);
-  AddTest(tests, "WorkspaceShell/HelpAboutOmitsAuthCommands",
-          TestWorkspaceShellHelpAboutOmitsAuthCommands);
-  AddTest(tests, "WorkspaceShell/HelpAboutShowsBoundKeyChords",
-          TestWorkspaceShellHelpAboutShowsBoundKeyChords);
+  AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",
+          TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
+  AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabIsKeyboardAndMouseNavigable",
+          TestWorkspaceShellKeyboardShortcutsTabIsKeyboardAndMouseNavigable);
+  AddTest(tests, "WorkspaceShell/ASettledShortcutsFrameReusesItsViewModel",
+          TestWorkspaceShellASettledShortcutsFrameReusesItsViewModel);
   AddTest(tests, "WorkspaceShell/IgnoredTreeFileActivatesDirectOpenPath",
           TestWorkspaceShellIgnoredTreeFileActivatesDirectOpenPath);
   AddTest(tests, "WorkspaceShell/IgnoredDirectoryExpansionMaterializesOneLevel",

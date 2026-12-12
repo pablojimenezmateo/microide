@@ -95,6 +95,7 @@ bool WorkspaceShell::ShouldBlinkCaret() const {
       return true;
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
+    case TextInputSurface::ShortcutsQuery:
     case TextInputSurface::DebugVariableEdit:
       return false;
     case TextInputSurface::None:

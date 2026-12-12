@@ -1,5 +1,5 @@
 #include "workspace/services/TerminalPanelService.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/WorkspacePathUtils.h"
@@ -112,7 +112,11 @@ WorkspaceShell::TextInputSurface WorkspaceShell::CurrentTextInputSurface() const
     }
   }
 
-  if (SettingsTabHasFocus(context_.current_project_state)) {
+  if (ToolTabHasFocus(context_.current_project_state, TabEntry::Kind::Shortcuts)) {
+    return TextInputSurface::ShortcutsQuery;
+  }
+
+  if (ToolTabHasFocus(context_.current_project_state, TabEntry::Kind::Settings)) {
     if (settings_view_service_.EditingValue()) {
       return TextInputSurface::SettingsValueEdit;
     }

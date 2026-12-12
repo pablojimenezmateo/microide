@@ -1,6 +1,7 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/render/NotificationToastPaint.h"
 #include "workspace/render/PromptDialogPaint.h"
+#include "workspace/render/ShortcutsTabPaint.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include <SDL3/SDL.h>
@@ -90,6 +91,7 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::SettingsTab");
     RenderSettingsOverlay(renderer);
   }
+  PaintShortcutsTab(renderer, frame_state_.shortcuts_tab, theme_, text_renderer_);
   if (!skip_window_chrome) {
     const render::PaintPassScope pass = pass_scope(PaintPass::WindowChrome, "window-chrome");
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::WindowChrome");

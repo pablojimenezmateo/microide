@@ -711,6 +711,15 @@ struct PreparedFrameState {
   };
   SettingsCardPaint settings_card;
 
+  struct ShortcutsTabPaint {
+    ShortcutsTabViewModel vm;
+    std::uint64_t vm_key = 0;
+    bool vm_built = false;
+    bool filter_focused = false;
+    bool scrollbar_active = false;
+  };
+  ShortcutsTabPaint shortcuts_tab;
+
   struct DebugPaneRowPaint {
     SDL_FRect band{};
     float text_y = 0.0f;

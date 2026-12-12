@@ -1,4 +1,4 @@
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/render/NotificationToastPaint.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -76,11 +76,15 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
     }
   }
 
+  if (HandleShortcutsTabMouse(event)) {
+    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+    return true;
+  }
   if (context_.interaction_state.drag_target == DragTarget::SettingsScrollbar ||
       context_.interaction_state.drag_target == DragTarget::SettingsCategoryScrollbar ||
       context_.interaction_state.drag_target == DragTarget::SettingsPickerScrollbar) {
     const DragTarget target = context_.interaction_state.drag_target;
-    if (settings_view_service_.HelpVisible() || GroupShowingSettings(context_.current_project_state).has_value()) {
+    if (settings_view_service_.HelpVisible() || GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
       const SettingsOverlayViewModel vm =
           RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_,
                                                                 text_renderer_);
@@ -140,7 +144,7 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
   if (const auto decided = MotionOverOpenMenus(event, layout)) {
     return *decided;
   }
-  if (const std::optional<std::size_t> settings_group = GroupShowingSettings(context_.current_project_state);
+  if (const std::optional<std::size_t> settings_group = GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings);
       settings_group.has_value() && !context_.current_project_state.overlay.visible) {
     const SDL_FRect pane = FocusedGroupSurface(layout, context_.current_project_state.editor_split, *settings_group);
     const bool now_over = Contains(pane, static_cast<float>(event.motion.x), static_cast<float>(event.motion.y));
@@ -534,9 +538,16 @@ bool WorkspaceShell::HandleMouseWheel(const SDL_Event& event) {
 
   const WorkspaceLayout layout = *layout_state;
 
+  if (const ShortcutsTabViewModel& shortcuts = frame_state_.shortcuts_tab.vm;
+      vertical_ticks != 0 && shortcuts.visible && !context_.current_project_state.overlay.visible &&
+      Contains(shortcuts.list_rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
+    shortcuts_view_service_.SetScroll(shortcuts_view_service_.Scroll() - vertical_ticks * kWheelScrollRows);
+    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+    return true;
+  }
   const bool help = settings_view_service_.HelpVisible();
   if (help || (!context_.current_project_state.overlay.visible &&
-               GroupShowingSettings(context_.current_project_state).has_value())) {
+               GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value())) {
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
     const bool over_view = Contains(vm.rect, event.wheel.mouse_x, event.wheel.mouse_y);

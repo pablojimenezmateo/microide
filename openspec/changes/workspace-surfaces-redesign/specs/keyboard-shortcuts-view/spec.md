@@ -4,8 +4,8 @@
 `keyboard-shortcuts` SHALL open or focus a Keyboard Shortcuts editor tab that lists one row per binding with three columns: command label, key chord, and when-context. A view's single-key bindings SHALL be individual rows whose when-context names the view. The tab SHALL have a filter input that matches the command label, the chord text and the when-context, and a count of matching rows.
 
 #### Scenario: A view's single-key bindings are rows
-- **WHEN** the user filters the tab for `stage`
-- **THEN** one row reads `Git: Stage File` with the key `s` and the context `Changes view focused`, rather than a sentence that lists every Changes key
+- **WHEN** the user filters the tab for `rename`
+- **THEN** one row reads `Rename…` with the key `F2` and the context `Files view focused`, rather than a sentence that lists every Files view key
 
 ### Requirement: Shortcuts can be filtered by chord text
 The filter SHALL match a chord written as text, so the user can find what a chord does without a key-capture mode. The tab SHALL NOT have a record-keys toggle.

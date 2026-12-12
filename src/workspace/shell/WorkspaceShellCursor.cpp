@@ -1,6 +1,6 @@
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/UiMetrics.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -281,7 +281,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
 
   if (settings_view_service_.HelpVisible() ||
       (!context_.current_project_state.overlay.visible &&
-       GroupShowingSettings(context_.current_project_state).has_value())) {
+       GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value())) {
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
     if (SettingsOverlayContains(vm, x, y)) {
@@ -290,6 +290,11 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
     if (!vm.in_tab) {
       return CursorKind::Default;
     }
+  }
+
+  if (const ShortcutsTabViewModel& shortcuts = frame_state_.shortcuts_tab.vm;
+      shortcuts.visible && !context_.current_project_state.overlay.visible && Contains(shortcuts.rect, x, y)) {
+    return Contains(shortcuts.filter_rect, x, y) ? CursorKind::Text : CursorKind::Default;
   }
 
   const auto row_cursor = [this](std::span<const MenuItemSpec> items,

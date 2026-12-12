@@ -21,7 +21,7 @@
 #include "workspace/persistence/WorkspacePersistenceFormat.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/WorkspaceTextSearch.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
@@ -441,7 +441,9 @@ std::optional<TabEntry> PersistenceCoordinator::RebuildTab(
   } else if (persisted_tab.kind == "merge") {
     return RestoreMergeTab(persisted_tab, state.root);
   } else if (persisted_tab.kind == TabKindName(TabEntry::Kind::Settings)) {
-    return MakeSettingsTab();
+    return MakeToolTab(TabEntry::Kind::Settings);
+  } else if (persisted_tab.kind == TabKindName(TabEntry::Kind::Shortcuts)) {
+    return MakeToolTab(TabEntry::Kind::Shortcuts);
   }
 
   TabEntry::EditorTabState editor_state;
@@ -491,6 +493,7 @@ void PersistenceCoordinator::RestoreEditorGroups(
   RestoredDirtyViews dirty_views;
   state.editor_groups.clear();
   bool settings_restored = false;
+  bool shortcuts_restored = false;
   for (const PersistedEditorGroupState& persisted_group : persisted_session.groups) {
     if (state.editor_groups.size() >= kMaxEditorGroups) {
       break;
@@ -505,7 +508,8 @@ void PersistenceCoordinator::RestoreEditorGroups(
       }
       const bool should_eager_hydrate = is_active || persisted_tab.dirty_snapshot;
       std::optional<TabEntry> tab = RebuildTab(persisted_tab, should_eager_hydrate, dirty_views);
-      if (!tab.has_value() || (tab->kind == TabEntry::Kind::Settings && std::exchange(settings_restored, true))) {
+      if (!tab.has_value() || (tab->kind == TabEntry::Kind::Settings && std::exchange(settings_restored, true)) ||
+          (tab->kind == TabEntry::Kind::Shortcuts && std::exchange(shortcuts_restored, true))) {
         continue;
       }
       if (is_active) {
@@ -704,7 +708,7 @@ void PersistenceCoordinator::SaveSessionState() {
             stood_in.push_back(side);
           }
         }
-      } else if (tab.kind == TabEntry::Kind::Settings) {
+      } else if (IsToolTab(tab.kind)) {
         persisted_tab.emplace();
         persisted_tab->kind = TabKindName(tab.kind);
       } else {

@@ -397,6 +397,14 @@ Diagnosing "text renders as blocks":
   neutral dot and a reset glyph, and reset brings the shown scope back to the default.
   A category shows how many rows it holds under the filter. The view model is rebuilt
   only when the service's generation, the placement or the text metrics change.
+- Keyboard Shortcuts is the other tool tab (`ShortcutsViewService`, one per project,
+  opened or focused by `keyboard-shortcuts`, persisted with the session). It is a table:
+  one row per binding, command, chord and when-context, from the resolved keybindings
+  plus `registries/ViewKeyBindings.h`, the keys a sidebar view handles itself. Its filter
+  always holds the keyboard; it matches the label and the when-context as text and the
+  chord as a prefix that ends on a key boundary, so `ctrl+k` lists Ctrl+K and its chords
+  but not Ctrl+Kp. Enter runs nothing: it is a reference, not a palette. A view key the
+  sidebar coordinator gains or loses is a row added to or removed from that table.
 - Status surfaces split by **time scale**, not by ownership: the footer status bar
   (`workspace-status-bar` spec, `WorkspaceShellRenderStatusBar.cpp`) is **static identity** —
   host-owned, closed enum, glanceable. It answers "where am I, what mode is this in, does a

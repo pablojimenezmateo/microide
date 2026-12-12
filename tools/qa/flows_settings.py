@@ -22,7 +22,7 @@ import re
 from typing import Callable
 
 import microide_qa as q
-from flows_common import close_settings, dismiss, open_file, settings_tab_active, step
+from flows_common import close_tool_tab, dismiss, open_file, settings_tab_active, step
 
 # Settings the sweep leaves alone, and why: a value here changes what the harness
 # itself stands on, or spawns something.
@@ -256,7 +256,7 @@ def flow_settings_sweep(app: q.App) -> None:
     step(app, "Escape in Settings", 0.3)
     app.expect(settings_tab_active(app) and not app.field_text("field:settings/filter"),
                f"Escape clears the filter and leaves the Settings tab open ({app.active_tab()})")
-    close_settings(app)
+    close_tool_tab(app)
 
 
 def _row(app: q.App, setting: str) -> dict | None:
@@ -406,7 +406,7 @@ def flow_settings_controls(app: q.App) -> None:
     app.expect(rows_after and rows_after[0] != rows_before[0], f"the wheel scrolls the rows ({rows_before[:1]} -> {rows_after[:1]})")
     app.expect(all(0 <= y <= app.ui()["window"]["height"] for _, y in rows_after),
                "every listed row is inside the window")
-    close_settings(app)
+    close_tool_tab(app)
     dismiss(app)
 
 

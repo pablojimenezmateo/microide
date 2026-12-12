@@ -869,6 +869,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/persistence/SettingsStore.cpp
   src/workspace/services/SaveFormatterService.cpp
   src/workspace/services/SettingsViewService.cpp
+  src/workspace/services/ShortcutsViewService.cpp
   src/workspace/registries/WorkspaceStatusRegistry.cpp
   src/workspace/registries/WorkspaceSidebarRegistry.cpp
   src/workspace/registries/WorkspaceThemeRegistry.cpp
@@ -917,6 +918,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/MenuPopupPaint.cpp
   src/workspace/render/BottomPanelTerminalGridPaint.cpp
   src/workspace/render/SettingsCardPaint.cpp
+  src/workspace/render/ShortcutsTabPaint.cpp
   src/workspace/render/SearchSidebarPaint.cpp
   src/workspace/render/DiffDividerGeometry.cpp
   src/workspace/debug/DebugPaneService.cpp
@@ -1459,6 +1461,7 @@ add_executable(microide_tests
   tests/SettingsStoreTests.cpp
   tests/WorkspaceTestControllerTests.cpp
   tests/WorkspaceSettingsRegistryTests.cpp
+  tests/ShortcutsViewServiceTests.cpp
   tests/WorkspaceShellChromeTests.cpp
   tests/WorkspaceShellEditorBlameTests.cpp
   tests/WorkspaceShellPluginTests.cpp

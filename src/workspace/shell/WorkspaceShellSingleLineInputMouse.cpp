@@ -244,6 +244,12 @@ std::optional<WorkspaceShell::SingleLineInputHit> WorkspaceShell::FindSingleLine
     }
   }
 
+  if (const ShortcutsTabViewModel& shortcuts = frame_state_.shortcuts_tab.vm;
+      shortcuts.visible && Contains(shortcuts.filter_rect, x, y)) {
+    return FilledHit(TextInputSurface::ShortcutsQuery, shortcuts.filter_rect, "",
+                     &shortcuts_view_service_.QueryEditor());
+  }
+
 
   return std::nullopt;
 }
@@ -348,6 +354,7 @@ bool WorkspaceShell::HandleSingleLineInputMouseDown(const SDL_Event& event,
       break;
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
+    case TextInputSurface::ShortcutsQuery:
     case TextInputSurface::DebugVariableEdit:
     case TextInputSurface::None:
     case TextInputSurface::Editor:
@@ -467,6 +474,7 @@ bool WorkspaceShell::HandleSingleLineInputDrag(const SDL_Event& event,
     case TextInputSurface::CommitBody:
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
+    case TextInputSurface::ShortcutsQuery:
     case TextInputSurface::DebugVariableEdit:
     case TextInputSurface::None:
     case TextInputSurface::Editor:

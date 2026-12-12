@@ -25,6 +25,7 @@
 #include "workspace/services/EditorTabService.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/services/QuickPickService.h"
+#include "workspace/services/ShortcutsViewService.h"
 #include "workspace/services/SidebarService.h"
 #include "workspace/services/TerminalPanelService.h"
 
@@ -39,7 +40,8 @@ struct ActionContextTestServices {
                    {.compare_merge = compare_merge,
                     .quick_pick = quick_pick,
                     .assist = assist,
-                    .terminal_panel = terminal_panel},
+                    .terminal_panel = terminal_panel,
+                    .shortcuts_view = shortcuts_view},
                    {}),
         persistence(workspace_context, theme, colorschemes, theme_names, ui_scale, settings, {}),
         sidebar(workspace::SidebarCoordinator(state, prompts, menus, project_root, plugin_runtime, {})),
@@ -88,6 +90,7 @@ struct ActionContextTestServices {
 
   workspace::AssistService assist;
   workspace::DebugService debug;
+  workspace::ShortcutsViewService shortcuts_view;
   workspace::TerminalPanelService terminal_panel;
   project::FileWriteService file_writes;
   workspace::EditorTabService editor_tabs;

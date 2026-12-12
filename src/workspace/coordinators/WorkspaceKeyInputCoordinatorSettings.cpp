@@ -3,19 +3,41 @@
 #include <optional>
 
 #include "workspace/ListSelection.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/services/SettingsViewService.h"
+#include "workspace/services/ShortcutsViewService.h"
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 
 namespace microide::workspace {
 
-bool KeyInputCoordinator::HandleSettingsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+bool KeyInputCoordinator::HandleToolTabChord(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
   const bool chord = (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0 ||
                      (event.key >= SDLK_F1 && event.key <= SDLK_F12);
-  if (chord && HandleGlobalKeyDown(event, modifiers, false)) {
+  return chord && HandleGlobalKeyDown(event, modifiers, false);
+}
+
+bool KeyInputCoordinator::HandleSettingsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  return HandleToolTabChord(event, modifiers) || HandleSettingsOverlayKeyDown(event, modifiers);
+}
+
+bool KeyInputCoordinator::HandleShortcutsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  if (HandleToolTabChord(event, modifiers)) {
     return true;
   }
-  return HandleSettingsOverlayKeyDown(event, modifiers);
+  ShortcutsViewService& view = services_.shortcuts_view;
+  if (event.key == SDLK_ESCAPE) {
+    if (!view.Query().empty()) {
+      view.ClearQuery();
+    }
+  } else if (event.key == SDLK_PAGEUP || event.key == SDLK_PAGEDOWN) {
+    view.MoveSelection(event.key == SDLK_PAGEDOWN ? view.VisibleRows() : -view.VisibleRows());
+  } else if (const auto delta = ListNavigationKeyDelta(event.key, view.Matches().size()); delta.has_value()) {
+    view.MoveSelection(*delta);
+  } else if (event.key != SDLK_RETURN && event.key != SDLK_KP_ENTER) {
+    services_.text_input.HandleSingleLineKeyDown(event, modifiers);
+  }
+  EnsureRedraw([this]() { operations_.request_frame(); });
+  return true;
 }
 
 bool KeyInputCoordinator::HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& event,

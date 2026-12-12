@@ -15,7 +15,7 @@ here rather than in a bug report.
 from __future__ import annotations
 
 import microide_qa as q
-from flows_common import close_settings, dismiss, open_file, step, write
+from flows_common import close_tool_tab, dismiss, open_file, step, write
 
 # Element kinds a click acts on, held to the hand cursor.
 POINTER_KINDS = frozenset({
@@ -139,7 +139,7 @@ def flow_cursor_sweep(app: q.App) -> None:
     # Settings and Help.
     app.key("ctrl+comma")
     _visit(app, "settings", 0.4)
-    close_settings(app)
+    close_tool_tab(app)
     app.send("about")
     _visit(app, "about", 0.4, expect_elements=False)  # a card with no controls
     app.key("Escape")

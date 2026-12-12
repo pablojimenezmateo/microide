@@ -34,6 +34,7 @@ enum class DragTarget {
   CompareVerticalScrollbar,
   CompareHorizontalScrollbar,
   SettingsScrollbar,
+  ShortcutsScrollbar,
   SettingsCategoryScrollbar,
   SettingsPickerScrollbar,
   SingleLineSelection,

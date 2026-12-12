@@ -19,7 +19,7 @@
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
 #include "workspace/services/EditorTabService.h"
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 #include "util/Parse.h"
 
 #ifndef MICROIDE_VERSION
@@ -121,55 +121,11 @@ void AppendStartupHelpRows(std::vector<HelpAboutRow>& rows,
   }
 }
 
-std::unordered_map<ActionId, std::string> BuildActionChordLookup(
-    const std::vector<ResolvedKeybinding>& keybindings) {
-  std::unordered_map<ActionId, std::string> chord_by_action;
-  for (const ResolvedKeybinding& binding : keybindings) {
-    if (binding.key == SDLK_UNKNOWN) {
-      continue;
-    }
-    const std::string chord = FormatBindingKeys(binding);
-    if (chord.empty()) {
-      continue;
-    }
-    std::string& line = chord_by_action[binding.action];
-    if (line.find(chord) == std::string::npos) {
-      AppendHintSegment(line, chord);
-    }
-  }
-  return chord_by_action;
-}
-
-std::vector<HelpAboutRow> BuildHelpRows(const WorkspaceStartupOptions& startup_options,
-                                        const std::vector<ResolvedKeybinding>& keybindings) {
+std::vector<HelpAboutRow> BuildHelpRows(const WorkspaceStartupOptions& startup_options) {
   std::vector<HelpAboutRow> rows;
   rows.push_back(HelpAboutRow{.label = "microide", .detail = "Desktop IDE"});
   rows.push_back(HelpAboutRow{.label = "Version", .detail = MICROIDE_VERSION});
   AppendStartupHelpRows(rows, startup_options);
-  rows.push_back(HelpAboutRow{.label = "Git sidebar (focused)",
-                              .detail = "Enter default view · d diff · s stage · u unstage · "
-                                         "x discard (confirm) · m merge · c commit · r refresh · "
-                                         "o open file"});
-  rows.push_back(HelpAboutRow{.label = "Search sidebar (focused)",
-                              .detail = "Enter open match · j/k move · / query · = replace · "
-                                         "i include · x exclude · r rerun · R replace all (confirm) · "
-                                         "c count all"});
-  const std::unordered_map<ActionId, std::string> chord_by_action =
-      BuildActionChordLookup(keybindings);
-  for (const ActionSpec& spec : WorkspaceCommandSpecs()) {
-    if (spec.command_name.empty()) {
-      continue;
-    }
-    std::string detail =
-        std::string(spec.command_usage.empty() ? spec.command_name : spec.command_usage);
-    if (const auto it = chord_by_action.find(spec.id); it != chord_by_action.end()) {
-      detail = it->second + "  ·  " + detail;
-    }
-    rows.push_back(HelpAboutRow{
-        .label = std::string(spec.label),
-        .detail = std::move(detail),
-    });
-  }
   return rows;
 }
 
@@ -316,7 +272,7 @@ void WorkspaceShell::ApplyStartupSettingOverrides() {
 }
 
 void WorkspaceShell::RefreshSettingsOverlayCatalog() {
-  if (!settings_view_service_.HelpVisible() && !FindSettingsTab(context_.current_project_state).has_value()) {
+  if (!settings_view_service_.HelpVisible() && !FindToolTab(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     return;
   }
   const std::uint64_t inputs = SettingsCatalogInputs(context_, reload_plugins_invocation_count_);
@@ -329,7 +285,7 @@ void WorkspaceShell::RefreshSettingsOverlayCatalog() {
                                                 context_.user_settings,
                                                 context_.current_project_state.settings,
                                                 BuildPluginToggleRows(plugin_runtime_.Host()));
-  settings_view_service_.RebuildHelpRows(BuildHelpRows(startup_options_, ResolvedKeybindings()));
+  settings_view_service_.RebuildHelpRows(BuildHelpRows(startup_options_));
 }
 
 void WorkspaceShell::TogglePluginEnabled(std::string_view plugin_id) {
@@ -522,18 +478,6 @@ bool WorkspaceShell::ResetSettingToDefault(std::string_view id) {
     return ResetSettingInScope(id, SettingScope::Project);
   }
   return SetSettingValue(id, std::move(default_value));
-}
-
-void WorkspaceShell::SetSettingsWriteScope(SettingScope scope) {
-  settings_view_service_.SetWriteScope(scope);
-  RefreshSettingsOverlayCatalog();
-  RequestPreparedFrame();
-}
-
-void WorkspaceShell::ToggleSettingsModifiedOnly() {
-  settings_view_service_.SetModifiedOnly(!settings_view_service_.ModifiedOnly());
-  RefreshSettingsOverlayCatalog();
-  RequestPreparedFrame();
 }
 
 const std::vector<std::string>& WorkspaceShell::CachedFontFamilies() {
@@ -729,14 +673,20 @@ void WorkspaceShell::EnsureSettingsSelectionVisible() {
   settings_view_service_.SetScrollRow(scroll);
 }
 
-void WorkspaceShell::OpenSettingsTab() {
-  if (!FindSettingsTab(context_.current_project_state).has_value()) {
-    settings_view_service_.OpenSettings();
+void WorkspaceShell::OpenToolTab(TabEntry::Kind kind) {
+  if (!FindToolTab(context_.current_project_state, kind).has_value()) {
+    if (kind == TabEntry::Kind::Settings) {
+      settings_view_service_.OpenSettings();
+    } else {
+      shortcuts_view_service_.Open();
+    }
   }
-  if (!MakeEditorTabService().OpenOrFocusSettings()) {
+  if (!MakeEditorTabService().OpenOrFocusToolTab(kind)) {
     return;
   }
-  RefreshSettingsOverlayCatalog();
+  if (kind == TabEntry::Kind::Settings) {
+    RefreshSettingsOverlayCatalog();
+  }
   InvalidateCursorKindFingerprint();
   RequestPreparedFrame();
 }
@@ -759,12 +709,62 @@ void WorkspaceShell::CloseHelpOverlay() {
   RequestPreparedFrame();
 }
 
+bool WorkspaceShell::HandleShortcutsTabMouse(const SDL_Event& event) {
+  const ShortcutsTabViewModel& vm = frame_state_.shortcuts_tab.vm;
+  InteractionState& interaction = context_.interaction_state;
+  const bool dragging = interaction.drag_target == DragTarget::ShortcutsScrollbar;
+  if (!vm.visible || (context_.current_project_state.overlay.visible && !dragging)) {
+    return false;
+  }
+  const auto scroll_to_pointer = [&](float pointer_y) {
+    shortcuts_view_service_.SetScroll(static_cast<int>(
+        std::lround(ScrollUnitsForPointer(*vm.scrollbar, pointer_y, interaction.drag_scrollbar_offset))));
+    RequestPreparedFrame();
+  };
+  switch (event.type) {
+    case SDL_EVENT_MOUSE_MOTION:
+      if (dragging && vm.scrollbar.has_value()) {
+        scroll_to_pointer(event.motion.y);
+      }
+      return dragging;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+      break;
+    default:
+      return false;
+  }
+  const float mx = event.button.x;
+  const float my = event.button.y;
+  if (!Contains(vm.rect, mx, my) || Contains(vm.filter_rect, mx, my)) {
+    return false;
+  }
+  if (const std::optional<std::size_t> group = GroupShowingTool(context_.current_project_state, TabEntry::Kind::Shortcuts)) {
+    (void)MakeEditorTabService().FocusEditorGroupAt(*group);
+  }
+  if (event.button.button != SDL_BUTTON_LEFT) {
+    return true;
+  }
+  if (vm.scrollbar.has_value() && Contains(vm.scrollbar->track, mx, my)) {
+    interaction.drag_target = DragTarget::ShortcutsScrollbar;
+    interaction.drag_scrollbar_offset = ScrollbarGrabOffset(*vm.scrollbar, my, true);
+    scroll_to_pointer(my);
+    return true;
+  }
+  for (std::size_t i = 0; i < vm.rows.size(); ++i) {
+    if (Contains(vm.rows[i].rect, mx, my)) {
+      shortcuts_view_service_.SetSelected(vm.first_row + static_cast<int>(i));
+      break;
+    }
+  }
+  RequestPreparedFrame();
+  return true;
+}
+
 bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
                                                      const WorkspaceLayout& layout) {
   const bool help = settings_view_service_.HelpVisible();
   const std::optional<std::size_t> tab_group =
       help || context_.current_project_state.overlay.visible ? std::nullopt
-                                                             : GroupShowingSettings(context_.current_project_state);
+                                                             : GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings);
   if (!help && !tab_group.has_value()) {
     return false;
   }
@@ -851,12 +851,14 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
   }
   for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
     if (left && Contains(segment.rect, mx, my)) {
-      SetSettingsWriteScope(segment.scope);
+      settings_view_service_.SetWriteScope(segment.scope);
+      RequestPreparedFrame();
       return true;
     }
   }
   if (left && Contains(vm.modified_only_rect, mx, my)) {
-    ToggleSettingsModifiedOnly();
+    settings_view_service_.SetModifiedOnly(!settings_view_service_.ModifiedOnly());
+    RequestPreparedFrame();
     return true;
   }
 

@@ -10,7 +10,7 @@ import subprocess
 from typing import Callable
 
 import microide_qa as q
-from flows_common import (close_settings, dismiss, expect_cursors, expect_text, git, messages, open_file,
+from flows_common import (close_tool_tab, dismiss, expect_cursors, expect_text, git, messages, open_file,
                           read, search_hit_names, step, terminal_tabs, tree_rows, write)
 
 
@@ -692,13 +692,13 @@ def flow_settings_keyboard(app: q.App) -> None:
         names = [r["name"] for r in app.elements("setting")]
         app.expect(bool(names) and names[0].startswith("setting:debug."),
                    f"a category scrolls its settings to the top ({names[:3]})")
-    close_settings(app)
+    close_tool_tab(app)
     app.expect((app.active_tab() or {}).get("title") == "main.cpp" and app.ui()["focus"] == "editor",
                f"Ctrl+W closes Settings back to the file ({app.active_tab()}, {app.ui()['focus']})")
     app.key("ctrl+comma")
     step(app, "ctrl+, again", 0.4)
     app.expect(app.field_text("field:settings/filter") == "", "Settings reopens unfiltered")
-    close_settings(app)
+    close_tool_tab(app)
 
 
 # ---- completion by keyboard ------------------------------------------------------------

@@ -79,6 +79,7 @@ WorkspaceInvariantReport CheckWorkspaceInvariants(const ProjectWorkspaceState& p
     }
   };
   std::size_t settings_tabs = 0;
+  std::size_t shortcuts_tabs = 0;
   for (std::size_t g = 0; g < groups.size(); ++g) {
     const EditorGroup& group = groups[g];
     if (!group.open_tabs.empty() && group.active_tab_index >= group.open_tabs.size()) {
@@ -116,6 +117,11 @@ WorkspaceInvariantReport CheckWorkspaceInvariants(const ProjectWorkspaceState& p
         case TabEntry::Kind::Settings:
           if (++settings_tabs > 1) {
             violate("tabs", TabName(g, t, tab) + " is a second Settings tab");
+          }
+          continue;
+        case TabEntry::Kind::Shortcuts:
+          if (++shortcuts_tabs > 1) {
+            violate("tabs", TabName(g, t, tab) + " is a second Keyboard Shortcuts tab");
           }
           continue;
         case TabEntry::Kind::Editor:

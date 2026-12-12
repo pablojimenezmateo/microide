@@ -439,7 +439,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
               },
           .show_overlay = [this](OverlayMode mode) { ShowOverlay(mode); },
           .dismiss_overlay = [this]() { DismissOverlay(); },
-          .open_settings_tab = [this]() { OpenSettingsTab(); },
+          .open_tool_tab = [this](TabEntry::Kind kind) { OpenToolTab(kind); },
           .open_help_about_overlay = [this]() { OpenHelpAboutOverlay(); },
           .toggle_status_bar =
               [this]() {

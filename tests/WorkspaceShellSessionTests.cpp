@@ -149,6 +149,7 @@ void TestWorkspaceShellTheSettingsTabComesBackWithTheSession() {
     WorkspaceShell shell;
     Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, true, false), "the project opens");
     WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "main.c");
+    WorkspaceShellTestAccess::OpenShortcutsTab(shell);
     WorkspaceShellTestAccess::OpenSettingsTab(shell);
     WorkspaceShellTestAccess::SaveSessionState(shell);
   }
@@ -156,10 +157,13 @@ void TestWorkspaceShellTheSettingsTabComesBackWithTheSession() {
   WorkspaceShell restored;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(restored, root, true, false), "the project reopens");
   const auto& group = WorkspaceShellTestAccess::CurrentProjectState(restored).focused_group();
-  Expect(group.open_tabs.size() == 2 && group.open_tabs[0].path == root / "main.c",
+  Expect(group.open_tabs.size() == 3 && group.open_tabs[0].path == root / "main.c",
          "the file's tab comes back first");
-  Expect(group.open_tabs[1].kind == workspace::TabEntry::Kind::Settings && group.active_tab_index == 1,
-         "and the Settings tab after it, still the active one");
+  Expect(group.open_tabs[1].kind == workspace::TabEntry::Kind::Shortcuts &&
+             group.open_tabs[1].title == "Keyboard Shortcuts",
+         "the Keyboard Shortcuts tab comes back after it");
+  Expect(group.open_tabs[2].kind == workspace::TabEntry::Kind::Settings && group.active_tab_index == 2,
+         "and the Settings tab last, still the active one");
   Expect(WorkspaceShellTestAccess::SettingsViewShown(restored), "showing the settings view");
 }
 

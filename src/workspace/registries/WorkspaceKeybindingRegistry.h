@@ -5,7 +5,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <vector>
 
 #include "plugin/PluginHost.h"
@@ -61,6 +63,14 @@ struct ResolvedKeybinding {
   bool shares_chord = false;
   SDL_Keycode leader_key = SDLK_UNKNOWN;
   SDL_Keymod leader_modifiers = SDL_KMOD_NONE;
+};
+
+struct ResolvedKeybindingCache {
+  std::vector<ResolvedKeybinding> bindings;
+  std::vector<std::string> disabled_ids;
+  std::size_t reload_generation = std::numeric_limits<std::size_t>::max();
+  std::uint64_t settings_revision = std::numeric_limits<std::uint64_t>::max();
+  std::uint64_t generation = 0;
 };
 
 std::vector<ResolvedKeybinding> ResolveKeybindings(

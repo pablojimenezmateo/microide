@@ -128,6 +128,7 @@ void WorkspaceShell::ApplyEditorPreferencesToAllTabs(bool refresh_language_contr
           }
           break;
         case TabEntry::Kind::Settings:
+        case TabEntry::Kind::Shortcuts:
           break;
       }
     }

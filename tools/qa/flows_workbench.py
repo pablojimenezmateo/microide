@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Callable
 
 import microide_qa as q
-from flows_common import (active_title, close_settings, dismiss, expect_text, git, layout_sane, open_file,
+from flows_common import (active_title, close_tool_tab, dismiss, expect_text, git, layout_sane, open_file,
                           read, resize_window, search_hit_names, settings_tab_active, step, titles, write)
 
 
@@ -428,7 +428,7 @@ def flow_settings(app: q.App) -> None:
                        f"the increment button steps the value ({value})")
         except q.QaFailure as failure:
             app.expect(False, f"no increment control on {name}: {failure}")
-    close_settings(app)
+    close_tool_tab(app)
     app.expect(not settings_tab_active(app), "Ctrl+W closes the Settings tab")
     app.send("focus", "editor")
     wrapped = app.buffer()["softWrap"]
@@ -571,8 +571,8 @@ def flow_zoom_and_chrome_toggles(app: q.App) -> None:
 
 
 def flow_help(app: q.App) -> None:
-    """Help/About and the keyboard shortcuts open as a modal and close on Escape
-    and on a click outside."""
+    """Help/About opens as a modal and closes on Escape and on a click outside;
+    Keyboard Shortcuts opens as a tab whose filter finds a view key."""
     app.click_named("menu:Help")
     step(app, "open Help", 0.3)
     rows = app.elements("menu-item", prefix="menu-item:Help/")
@@ -584,14 +584,28 @@ def flow_help(app: q.App) -> None:
         app.key("Escape")
         step(app, "Escape", 0.3)
         app.expect(app.ui().get("modal") is None, "Escape closes it")
+        app.click_named("menu:Help")
+        step(app, "open Help again", 0.3)
+        app.click(*app.center(about))
+        step(app, "click About again", 0.4)
+        # Not near a window edge: those few pixels are the borderless window's resize
+        # grips, which SDL takes before the app sees the press.
+        app.click(app.ui()["window"]["width"] * 0.08, app.ui()["window"]["height"] * 0.5)
+        step(app, "click outside", 0.3)
+        app.expect(app.ui().get("modal") is None, "a click outside closes it")
     app.send("keyboard-shortcuts")
     step(app, "keyboard-shortcuts", 0.4)
-    app.expect(app.ui().get("modal") == "help", "the shortcuts list opens")
-    # Not near a window edge: those few pixels are the borderless window's resize
-    # grips, which SDL takes before the app sees the press.
-    app.click(app.ui()["window"]["width"] * 0.08, app.ui()["window"]["height"] * 0.5)
-    step(app, "click outside", 0.3)
-    app.expect(app.ui().get("modal") is None, "a click outside closes it")
+    app.expect((app.active_tab() or {}).get("kind") == "shortcuts" and app.ui().get("modal") is None,
+               f"Keyboard Shortcuts opens as a tab ({app.active_tab()}, modal {app.ui().get('modal')})")
+    app.type("rename")
+    step(app, "filter rename", 0.3)
+    app.expect(app.element("row:shortcut/Rename…/F2").get("label") == "Files view focused",
+               "the filter finds F2 in the Files view")
+    app.key("Escape")
+    step(app, "Escape", 0.3)
+    app.expect(app.field_text("field:shortcuts/filter") == "", "Escape clears the filter")
+    close_tool_tab(app)
+    app.expect((app.active_tab() or {}).get("kind") != "shortcuts", "Ctrl+W closes the tab")
 
 
 def _search_field(app: q.App, field: str, text: str) -> None:

@@ -1,6 +1,6 @@
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
 
-#include "workspace/state/SettingsTab.h"
+#include "workspace/state/ToolTab.h"
 
 namespace microide::workspace {
 
@@ -71,7 +71,7 @@ bool KeyInputCoordinator::HandleGlobalKeyDown(const SDL_KeyboardEvent& event,
                                      state_.overlay.mode != OverlayMode::BufferSearch &&
                                      state_.overlay.mode != OverlayMode::BufferReplace;
   if (editor_shortcut &&
-      (modal_overlay_visible || state_.surface.focus != FocusTarget::Editor || SettingsTabHasFocus(state_))) {
+      (modal_overlay_visible || state_.surface.focus != FocusTarget::Editor || FocusedToolTab(state_).has_value())) {
     return false;
   }
   if ((binding->action == ActionId::Search || binding->action == ActionId::ReplaceInBuffer) &&
@@ -92,7 +92,7 @@ bool KeyInputCoordinator::HandleGlobalKeyDown(const SDL_KeyboardEvent& event,
 KeybindingContext KeyInputCoordinator::ActiveKeybindingContext() const {
   switch (state_.surface.focus) {
     case FocusTarget::Editor:
-      return SettingsTabHasFocus(state_) ? KeybindingContext::Global : KeybindingContext::Editor;
+      return FocusedToolTab(state_).has_value() ? KeybindingContext::Global : KeybindingContext::Editor;
     case FocusTarget::Sidebar:
       return KeybindingContext::Sidebar;
     case FocusTarget::Panel:

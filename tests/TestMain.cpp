@@ -104,6 +104,7 @@ void RegisterMenuAcceleratorConsistencyTests(std::vector<TestCase>& tests);
 void RegisterCommandLabelConsistencyTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceMenuRegistryTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceSettingsRegistryTests(std::vector<TestCase>& tests);
+void RegisterShortcutsViewServiceTests(std::vector<TestCase>& tests);
 void RegisterSettingsStoreTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceTestControllerTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests);
@@ -313,6 +314,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterCommandLabelConsistencyTests(tests);
   RegisterWorkspaceMenuRegistryTests(tests);
   RegisterWorkspaceSettingsRegistryTests(tests);
+  RegisterShortcutsViewServiceTests(tests);
   RegisterSettingsStoreTests(tests);
   RegisterWorkspaceTestControllerTests(tests);
   RegisterWorkspaceStatusBarTests(tests);

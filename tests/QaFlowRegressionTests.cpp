@@ -4717,19 +4717,12 @@ void TestModalsOwnThePointer() {
   FlowFixture fixture("modal.txt", "modal\n");
   const auto modal = [&]() { return TestAccess::ControlUi(fixture.shell)["modal"]; };
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "panel-toggle"), "panel-toggle should run");
-  for (const bool from_command : {false, true}) {
-    if (from_command) {
-      Expect(TestAccess::ExecuteCommandLine(fixture.shell, "keyboard-shortcuts"),
-             "keyboard-shortcuts should run");
-    } else {
-      TestAccess::OpenHelpAboutOverlay(fixture.shell);
-    }
-    Expect(modal().AsString() == "help", "Help/About should be the modal");
-    (void)fixture.Click(SDL_FRect{2.0f, static_cast<float>(FlowFixture::kHeight) - 10.0f, 4.0f, 4.0f});
-    Expect(modal().IsNull(), std::string("a click outside Help/About") +
-                                 (from_command ? " (opened by keyboard-shortcuts)" : "") +
-                                 " should close it, got " + modal().AsString());
-  }
+  TestAccess::OpenHelpAboutOverlay(fixture.shell);
+  Expect(modal().AsString() == "help", "Help/About should be the modal");
+  (void)fixture.Click(SDL_FRect{2.0f, static_cast<float>(FlowFixture::kHeight) - 10.0f, 4.0f, 4.0f});
+  Expect(modal().IsNull(), "a click outside Help/About should close it, got " + modal().AsString());
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "keyboard-shortcuts"), "keyboard-shortcuts should run");
+  Expect(modal().IsNull(), "Keyboard Shortcuts is a tab, not a modal, got " + modal().AsString());
   TestAccess::OpenSettingsTab(fixture.shell);
   const auto segment = fixture.ElementRect("status:line-column");
   Expect(segment.has_value(), "the status bar should show the caret position");
