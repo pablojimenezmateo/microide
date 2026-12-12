@@ -8,9 +8,11 @@ the status bar's sides in the spec's order, toasts and every remaining button
 unboxed with the bordered style deleted (`CheckNoBorderedButtons`), `Add Remote…`
 on a push with no remote, the host segment leading to the sign-in terminal, an
 install failure reported by the session, and every component of the catalog on
-the gallery sheet. Open from that audit: full-window software repaints are
-5–37% slower than before the redesigns with the Files tree as the default
-sidebar, measured in `build/perf-ab`; not yet chased).
+the gallery sheet. The audit's first A/B read scroll, typing and tab-cycle
+scenarios as 5–37% slower; the same run moved `perf_gate_canary`, which no
+change touches, by 15–20%, and a rerun on a quiet machine in base, head, head,
+base order put every one of them, and `idle_soak_30s`, within 2% of the base.
+A perf A/B whose canary moved measures the machine, not the change).
 
 QA coverage follow-up (2026-10-23): twelve added scenarios cover selection and
 replacement transactions, tab/group close and save lifecycles, path identity and

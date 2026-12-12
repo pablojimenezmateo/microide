@@ -19,11 +19,11 @@ Host-owned persistent controls in menus, status surfaces, and settings entry poi
 - **THEN** the item SHALL keep an action verb label and SHALL NOT be converted to a state label
 
 ### Requirement: Clickable Status Segments Expose Intent Before Interaction
-Any status-bar segment that routes to another panel or mode SHALL expose enough visible text to communicate both current state and click destination without requiring tooltip hover.
+Any status-bar segment that routes to another panel or mode SHALL expose enough visible content to communicate both current state and click destination without requiring tooltip hover.
 
 #### Scenario: Source-control status segment
 - **WHEN** the status bar renders source-control information
-- **THEN** the segment SHALL include branch identity and clean/dirty state text and SHALL indicate navigation intent through label composition and tooltip copy
+- **THEN** the segment SHALL show the branch glyph and branch identity, SHALL show a dirty-dot glyph when the working tree has changes and nothing when it is clean, and its tooltip SHALL state clean or dirty in words and that a click opens Changes
 
 #### Scenario: Tooltip supplements but does not replace discoverability
 - **WHEN** a clickable status segment is hovered
@@ -50,3 +50,10 @@ Host-owned sidebar panels SHALL use one header composition: the panel's title on
 #### Scenario: Actions remain discoverable after row split
 - **WHEN** a panel's header cannot fit all its actions
 - **THEN** the actions that do not fit are listed in ⋯ in a stable order and every action stays reachable with one more click
+
+### Requirement: Empty states are not errors
+Copy that reports an empty result or an absent capability (no matches, no problems, not a repository, no tests) SHALL use the default text tone and neutral wording that names what is empty, and SHALL NOT be phrased or coloured as a failure. Copy SHALL report each fact once per surface.
+
+#### Scenario: Not a repository
+- **WHEN** a folder that is not a git repository is shown in Changes
+- **THEN** the copy reads `Not a git repository.` once, in the default tone, and no `refresh failed` text appears

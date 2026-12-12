@@ -31,11 +31,15 @@ The client SHALL run `remote.server_command`, else `~/.local/share/microide/serv
 - **THEN** the client installs it, shows an Installing progress row throughout, and reaches Ready without any action from the user
 
 ### Requirement: Connection states are visible and recoverable
-The client SHALL track Disconnected, Connecting, NeedsAuth, StartingServer, Installing, Ready, Reconnecting and Offline. A dead link SHALL move Ready to Reconnecting, which SHALL attach with resume. A status-bar segment SHALL show the host and state, and `Remote: Show Status` SHALL show the details. Failures SHALL be sticky notification rows with inline actions (Reconnect, Show Log, Copy Install Command, Copy ssh Command as applicable) that clear when the state does.
+The client SHALL track Disconnected, Connecting, NeedsAuth, StartingServer, Installing, Ready, Reconnecting and Offline. A dead link SHALL move Ready to Reconnecting, which SHALL attach with resume. A status-bar segment SHALL show a host glyph, the host and the state, in a tone that matches the state, and `Remote: Show Status` SHALL show the details. A down link (Offline, or Disconnected after a failure) SHALL show the `HostDisconnected` banner across the editor column with Reconnect and Copy ssh command, and SHALL NOT also post a notification, open a panel tab or print the error on the welcome page. NeedsAuth SHALL make the segment actionable: clicking it SHALL focus the ssh sign-in terminal tab. Installing and StartingServer progress SHALL show in the segment. The banner and segment state SHALL clear when the state does. No state SHALL animate.
 
 #### Scenario: A laptop wakes on a new network
 - **WHEN** the link is declared dead and connectivity returns
-- **THEN** the client reconnects, every host terminal resumes from its offset, and the Reconnecting row disappears
+- **THEN** the client reconnects, every host terminal resumes from its offset, the segment returns from `reconnecting` to the host name alone, and no banner remains
+
+#### Scenario: Connection refused
+- **WHEN** opening a remote project fails with connection refused
+- **THEN** the segment reads the host with `disconnected` in the error tone, the banner offers Reconnect and Copy ssh command, and no toast or panel tab reports the same failure
 
 ### Requirement: The host entry points sit beside their local twins
 The remote verbs SHALL live in a top-level `Remote` menu between Git and Terminal: Open Folder on Host…, Show Status, Show Changed on Host, Show Host Server Log, Forward a Port…, Stop Forwarding a Port…, Reconnect, Disconnect, Stop Host Server and Remove Mirror…, with their menu labels carrying no `Remote:` prefix while their command-palette labels keep it. The File menu SHALL NOT also list Open Folder on Host…. The cold-start welcome page SHALL offer Open Folder on Host… as a second start button under Open Folder…, in its own layout slot. The Terminal menu keeps New Local Terminal, available in a remote project. An item whose action is not available (no host connected) SHALL be shown dimmed rather than hidden. The status bar's remote segment SHALL open the Remote menu as a popup anchored at the segment when clicked, in place of any single command. In Compact mode the Remote menu SHALL be in the hamburger popup like every other top-level menu, and when the bar overflows it SHALL be in the chevron's popup in order, never dropped. A terminal tab's title SHALL say where it runs: a host terminal's title names the host, a local terminal in a remote project is prefixed `local · `, and the interactive-auth tab is prefixed `ssh · `.
@@ -101,4 +105,3 @@ While `remote.roam_session` is on, a client SHALL leave on the host, for each re
 #### Scenario: An older host server
 - **WHEN** the host's server does not list the `state` capability
 - **THEN** nothing is left, nothing is offered, and no error is shown
-
