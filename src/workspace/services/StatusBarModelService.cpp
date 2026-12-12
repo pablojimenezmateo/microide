@@ -8,6 +8,7 @@
 #include "editor/RuntimeSyntaxRegistry.h"
 #include "util/PerformanceCounters.h"
 #include "util/StringUtil.h"
+#include "workspace/WorkspaceUiText.h"
 
 namespace microide::workspace {
 
@@ -92,10 +93,12 @@ void StatusBarModelService::Refresh(StatusBarService& status_bar_service,
         if (has_worktree_changes) {
           branch_segment_cache_.label.append(", uncommitted changes");
         }
+        branch_segment_cache_.tooltip.assign(branch_segment_cache_.label);
+        AppendHintSegment(branch_segment_cache_.tooltip, "Open Changes");
         branch_segment_cache_.valid = true;
       }
       branch_segment.text = branch_segment_cache_.label;
-      branch_segment.tooltip = "Open Changes";
+      branch_segment.tooltip = branch_segment_cache_.tooltip;
       branch_segment.visible = true;
       branch_segment.command = "sidebar-show";
       branch_segment.command_arg = "git";

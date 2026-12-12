@@ -1915,13 +1915,13 @@ StatusBarViewModel RenderViewModelBuilder::BuildStatusBar(const WorkspaceLayout&
   add_segment(StatusBarSegmentId::Branch, vm.left_segments);
   add_segment(StatusBarSegmentId::Worktrees, vm.left_segments);
   add_segment(StatusBarSegmentId::StartupMode, vm.left_segments);
-  add_segment(StatusBarSegmentId::Language, vm.left_segments);
-  add_segment(StatusBarSegmentId::Indent, vm.left_segments);
-  add_segment(StatusBarSegmentId::Encoding, vm.left_segments);
-  add_segment(StatusBarSegmentId::LineEnding, vm.left_segments);
   add_segment(StatusBarSegmentId::Message, vm.right_segments);
-  add_segment(StatusBarSegmentId::LineColumn, vm.right_segments);
   add_segment(StatusBarSegmentId::Problems, vm.right_segments);
+  add_segment(StatusBarSegmentId::LineColumn, vm.right_segments);
+  add_segment(StatusBarSegmentId::Language, vm.right_segments);
+  add_segment(StatusBarSegmentId::Indent, vm.right_segments);
+  add_segment(StatusBarSegmentId::Encoding, vm.right_segments);
+  add_segment(StatusBarSegmentId::LineEnding, vm.right_segments);
   add_segment(StatusBarSegmentId::Lsp, vm.right_segments);
   return vm;
 }

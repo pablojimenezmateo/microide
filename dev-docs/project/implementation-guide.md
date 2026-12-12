@@ -125,7 +125,10 @@ The current SDL shell already includes:
 - a status bar that shows only what is not the default: the host for a remote project, the branch
   (with a dirty dot) only in a repository, problem counts as glyphs and absent at zero, indent,
   encoding and line ending only when they differ, the LSP state only while the server is not
-  ready. When the row does not fit, one placement (`ForEachStatusBarSegmentRect`, shared by paint,
+  ready. The left group names the project (host, branch, worktree count, startup mode); the right
+  group names the file, left to right: the transient message, problems, Ln/Col, language, indent,
+  encoding, line ending, LSP state. A segment's tooltip says its full text and where a click goes
+  (the branch: `main, uncommitted changes · Open Changes`). When the row does not fit, one placement (`ForEachStatusBarSegmentRect`, shared by paint,
   hit testing and the `ui` query) drops the file facts, then the transient facts, then the host's
   text (its glyph stays), then a shown LSP state; branch, problems and Ln/Col always stay. In
   compact mode the menu bar is a ⋯ button at its left and the title is centred without the dirty

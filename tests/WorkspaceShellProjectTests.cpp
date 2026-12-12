@@ -764,7 +764,8 @@ void TestWorkspaceShellStatusBarShowsSourceControlState() {
       shell, microide::workspace::StatusBarSegmentId::Branch);
   Expect(branch_segment == "main, uncommitted changes",
          "the branch segment names the branch and its uncommitted changes: " + branch_segment);
-  Expect(branch_tooltip == "Open Changes", "the branch segment says where a click goes");
+  Expect(branch_tooltip == "main, uncommitted changes · Open Changes",
+         "the branch tooltip says what the dirty dot means and where a click goes: " + branch_tooltip);
   Expect(WorkspaceShellTestAccess::StatusBarSegmentText(shell, microide::workspace::StatusBarSegmentId::StartupMode)
              .empty(),
          "a normal start shows no startup mode");

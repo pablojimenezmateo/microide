@@ -79,6 +79,39 @@ void TestStatusBarBuildsVisibleSegments() {
          "right-side status segments should preserve ids for action dispatch");
 }
 
+void TestStatusBarGroupsEditorFactsOnTheRight() {
+  WorkspaceContext context;
+  StatusBarService service;
+  for (std::size_t i = 0; i < static_cast<std::size_t>(StatusBarSegmentId::Count); ++i) {
+    SetSegment(service, static_cast<StatusBarSegmentId>(i), "x");
+  }
+  const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 280.0f, 160.0f,
+                                    LayoutModeInputs{}, true);
+  const auto vm = RenderViewModelBuilder(context).BuildStatusBar(layout, service);
+  const auto ids = [](const microide::workspace::StatusBarSegmentList& group) {
+    std::vector<StatusBarSegmentId> out;
+    for (const auto& segment : group) {
+      out.push_back(segment.id);
+    }
+    return out;
+  };
+  Expect(ids(vm.left_segments) == std::vector<StatusBarSegmentId>{StatusBarSegmentId::Remote,
+                                                                  StatusBarSegmentId::Branch,
+                                                                  StatusBarSegmentId::Worktrees,
+                                                                  StatusBarSegmentId::StartupMode},
+         "the left group names the project: host, branch, worktrees and startup mode");
+  Expect(ids(vm.right_segments) ==
+             std::vector<StatusBarSegmentId>{StatusBarSegmentId::Message, StatusBarSegmentId::Problems,
+                                             StatusBarSegmentId::LineColumn, StatusBarSegmentId::Language,
+                                             StatusBarSegmentId::Indent, StatusBarSegmentId::Encoding,
+                                             StatusBarSegmentId::LineEnding, StatusBarSegmentId::Lsp},
+         "the right group names the file: message, problems, line/column, language, indent, encoding, line "
+         "ending and LSP state");
+  Expect(vm.left_segments.size() + vm.right_segments.size() ==
+             static_cast<std::size_t>(StatusBarSegmentId::Count),
+         "every segment id belongs to one group");
+}
+
 void TestStatusBarNoOpsWhenNotReserved() {
   WorkspaceContext context;
   StatusBarService service;
@@ -111,8 +144,8 @@ void TestStatusBarSegmentsNeverOverlapOnANarrowBar() {
   };
   vm.left_segments.push_back(seg(StatusBarSegmentId::Remote, "taskflow"));
   vm.left_segments.push_back(seg(StatusBarSegmentId::Branch, "main"));
-  vm.left_segments.push_back(seg(StatusBarSegmentId::Language, "Markdown"));
   vm.right_segments.push_back(seg(StatusBarSegmentId::LineColumn, "Ln 1, Col 1"));
+  vm.right_segments.push_back(seg(StatusBarSegmentId::Language, "Markdown"));
   vm.right_segments.push_back(seg(StatusBarSegmentId::Lsp, "LSP: Idle"));
 
   std::vector<std::pair<StatusBarSegmentId, SDL_FRect>> visited;
@@ -139,7 +172,7 @@ void TestStatusBarSegmentsNeverOverlapOnANarrowBar() {
   Expect(has(StatusBarSegmentId::LineColumn) && !has(StatusBarSegmentId::Lsp),
          "line/column stays and the LSP state goes, in the documented drop order");
   Expect(!has(StatusBarSegmentId::Language),
-         "a left segment with no room left is dropped, not drawn under the right cluster");
+         "the language is the first to go when the row does not fit");
 
   vm.rect.w = 1000.0f;
   visited.clear();
@@ -649,6 +682,8 @@ void RegisterWorkspaceStatusBarTests(std::vector<TestCase>& tests) {
           TestStatusBarSteadyRefreshDoesNotAllocate);
   AddTest(tests, "WorkspaceStatusBar/BuildsVisibleSegments",
           TestStatusBarBuildsVisibleSegments);
+  AddTest(tests, "WorkspaceStatusBar/GroupsEditorFactsOnTheRight",
+          TestStatusBarGroupsEditorFactsOnTheRight);
   AddTest(tests, "WorkspaceStatusBar/NoOpsWhenNotReserved",
           TestStatusBarNoOpsWhenNotReserved);
   AddTest(tests, "WorkspaceStatusBar/CompactDropOrder",

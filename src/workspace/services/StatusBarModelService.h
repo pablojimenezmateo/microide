@@ -60,6 +60,7 @@ class StatusBarModelService {
     std::string branch;
     bool dirty = false;
     std::string label;
+    std::string tooltip;
     bool valid = false;
   };
 
