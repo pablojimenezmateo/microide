@@ -96,10 +96,9 @@ void PaintNotificationToasts(SDL_Renderer* renderer, const PreparedFrameState& f
 
     for (std::size_t i = 0; i < entry.buttons.size(); ++i) {
       const NotificationButtonViewModel& button = entry.buttons[i];
-      DrawButtonCentered(text_renderer, renderer, theme, button.rect,
-                         text_renderer.TruncateToWidthEphemeralView(button.label, button.label_width),
-                         i + 1 == entry.buttons.size() ? ButtonTone::Accent : ButtonTone::Neutral,
-                         ButtonVisualState{.enabled = true, .hovered = button.hovered, .active = false});
+      DrawTextAction(text_renderer, renderer, theme, button.rect,
+                     text_renderer.TruncateToWidthEphemeralView(button.label, button.label_width),
+                     TextActionState{.enabled = true, .hovered = button.hovered});
       if (button.focused) {
         OutlineRect(renderer,
                     SDL_FRect{button.rect.x - 2.0f, button.rect.y - 2.0f, button.rect.w + 4.0f, button.rect.h + 4.0f},

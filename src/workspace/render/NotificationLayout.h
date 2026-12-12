@@ -14,8 +14,6 @@ inline constexpr float kNotificationToastMargin = ui::kGapL;
 inline constexpr float kNotificationToastPadding = ui::kGapL;
 inline constexpr float kNotificationToastGap = ui::kGapM;
 inline constexpr float kNotificationToastAccentWidth = 3.0f;
-inline constexpr float kNotificationToastMinTextWidth = 240.0f;
-inline constexpr float kNotificationToastMaxTextWidth = 640.0f;
 inline constexpr float kNotificationToastProgressHeight = 3.0f;
 inline constexpr std::size_t kNotificationMaxMessageLines = 3;
 
@@ -33,8 +31,7 @@ struct NotificationToastLayout {
 };
 
 inline float NotificationToastTextBudget(float window_width) {
-  return std::clamp(window_width * 0.45f, kNotificationToastMinTextWidth,
-                    kNotificationToastMaxTextWidth);
+  return std::clamp(window_width * 0.45f, ui::kToastMinTextWidth, ui::kToastMaxTextWidth);
 }
 
 inline float NotificationToastWidth(float measured_content_width, float window_width) {

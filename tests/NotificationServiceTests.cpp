@@ -1,7 +1,19 @@
 #include "TestSupport.h"
+#include "TestSupportSdl.h"
 
+#include "support/SoftwareCanvas.h"
+
+#include "render/SurfacePrimitives.h"
+#include "render/TextRenderer.h"
+#include "render/Theme.h"
+#include "workspace/WorkspaceContext.h"
 #include "workspace/render/NotificationLayout.h"
+#include "workspace/render/NotificationToastPaint.h"
+#include "workspace/render/PreparedFrameState.h"
+#include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/services/NotificationService.h"
+
+#include <memory>
 
 #include <limits>
 #include <string>
@@ -184,14 +196,14 @@ void TestNotificationToastWidthScalesWithWindow() {
   using microide::workspace::NotificationToastLayoutAt;
   using microide::workspace::NotificationToastTextBudget;
   using microide::workspace::kNotificationToastMargin;
-  using microide::workspace::kNotificationToastMaxTextWidth;
-  using microide::workspace::kNotificationToastMinTextWidth;
+  using microide::workspace::ui::kToastMaxTextWidth;
+  using microide::workspace::ui::kToastMinTextWidth;
 
   Expect(NotificationToastTextBudget(1440.0f) > 320.0f,
          "a wide window should give a toast more room than the old flat cap");
-  Expect(NotificationToastTextBudget(320.0f) == kNotificationToastMinTextWidth,
+  Expect(NotificationToastTextBudget(320.0f) == kToastMinTextWidth,
          "a narrow window should still get the readable floor");
-  Expect(NotificationToastTextBudget(4000.0f) == kNotificationToastMaxTextWidth,
+  Expect(NotificationToastTextBudget(4000.0f) == kToastMaxTextWidth,
          "an ultrawide window must not let one message span the screen");
 
   for (const float window_width : {320.0f, 1440.0f, 4000.0f}) {
@@ -443,6 +455,65 @@ void TestNotificationServiceKeyboardFocus() {
          "Escape gives focus back and keeps the row");
 }
 
+void TestToastActionsArePlainTextActions() {
+  EnsureDummySdlVideoInitialized();
+  constexpr int kWidth = 900;
+  constexpr int kHeight = 240;
+  SoftwareCanvas canvas(kWidth, kHeight);
+  render::Theme theme = render::MakeDefaultTheme();
+  const SDL_Color black{0, 0, 0, 255};
+  theme.overlay_background = black;
+  theme.text_primary = SDL_Color{255, 255, 255, 255};
+  theme.surface_raised = SDL_Color{255, 0, 0, 255};
+  theme.border = SDL_Color{0, 255, 0, 255};
+  theme.accent = SDL_Color{0, 0, 255, 255};
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer(), 1.0f, 1.0f);
+  render::FillRect(canvas.renderer(), SDL_FRect{0.0f, 0.0f, kWidth, kHeight}, black);
+
+  NotificationService service;
+  Expect(service.Show(NotificationService::Request{
+                          .tone = NotificationService::Tone::Warning,
+                          .key = "toast.actions",
+                          .message = "notes.md changed locally and on the host",
+                          .sticky = true,
+                          .actions = {NotificationService::Action{.label = "Merge"},
+                                      NotificationService::Action{.label = "Keep Local"},
+                                      NotificationService::Action{.label = "Take Remote"}},
+                      },
+                      0),
+         "a toast with three actions posts");
+  workspace::WorkspaceContext context;
+  const auto frame = std::make_unique<workspace::PreparedFrameState>();
+  frame->notification_toasts = workspace::RenderViewModelBuilder(context).BuildNotifications(
+      service, SDL_FRect{0.0f, static_cast<float>(kHeight) - 20.0f, static_cast<float>(kWidth), 20.0f}, text);
+  Expect(frame->notification_toasts.entries.size() == 1 && frame->notification_toasts.entries[0].buttons.size() == 3,
+         "the toast lays out its three actions");
+  workspace::PaintNotificationToasts(canvas.renderer(), *frame, theme, text);
+
+  const auto& entry = frame->notification_toasts.entries[0];
+  const auto any_pixel = [&](const SDL_FRect& rect, bool (*matches)(SDL_Color)) {
+    for (int y = static_cast<int>(rect.y); y < static_cast<int>(rect.y + rect.h); ++y) {
+      for (int x = static_cast<int>(rect.x); x < static_cast<int>(rect.x + rect.w); ++x) {
+        if (matches(canvas.PixelAt(x, y))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  const SDL_FRect inside{entry.layout.rect.x + 2.0f, entry.layout.rect.y + 2.0f, entry.layout.rect.w - 4.0f,
+                         entry.layout.rect.h - 4.0f};
+  Expect(!any_pixel(inside, [](SDL_Color p) { return p.r == 255 && p.g == 0 && p.b == 0; }),
+         "no toast action is a filled button");
+  Expect(!any_pixel(inside, [](SDL_Color p) { return p.r == 0 && p.g == 255 && p.b == 0; }),
+         "no toast action is a bordered box");
+  for (const workspace::NotificationButtonViewModel& button : entry.buttons) {
+    Expect(any_pixel(button.rect, [](SDL_Color p) { return p.b > 160 && p.r == 0 && p.g == 0; }),
+           "every toast action is a plain text action in the accent: " + std::string(button.label));
+  }
+}
+
 }
 
 void RegisterNotificationServiceTests(std::vector<TestCase>& tests) {
@@ -486,6 +557,7 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotificationService/KeyboardFocus", TestNotificationServiceKeyboardFocus);
   AddTest(tests, "NotificationService/ToastWidthScalesWithWindow",
           TestNotificationToastWidthScalesWithWindow);
+  AddTest(tests, "NotificationService/ToastActionsArePlainTextActions", TestToastActionsArePlainTextActions);
 }
 
 }

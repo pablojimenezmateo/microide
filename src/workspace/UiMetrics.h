@@ -18,5 +18,7 @@ inline constexpr float kAccentBar = 2.0f;
 inline constexpr float kPickerMinWidth = 560.0f;
 inline constexpr float kPickerMaxWidth = 760.0f;
 inline constexpr float kPopupMaxColumns = 60.0f;
+inline constexpr float kToastMinTextWidth = 240.0f;
+inline constexpr float kToastMaxTextWidth = 640.0f;
 
 }
