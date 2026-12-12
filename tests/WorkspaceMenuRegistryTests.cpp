@@ -398,6 +398,39 @@ void TestMenuRegistryContextHidesWhatCannotApply() {
          "before the probe answers the menu does not guess that a repository is missing");
 }
 
+std::vector<ActionId> Rows(const std::vector<MenuItemSpec>& items) {
+  std::vector<ActionId> rows;
+  for (const MenuItemSpec& item : items) {
+    if (!item.separator) {
+      rows.push_back(item.action);
+    }
+  }
+  return rows;
+}
+
+void TestMenuRegistryDebugMenuFollowsTheSwitchAndTheSession() {
+  using microide::workspace::MenuContext;
+  const auto off = InContext(MenuId::Debug, MenuContext{});
+  Expect(Rows(off) == std::vector<ActionId>{ActionId::DebugToggleEnabled} && off.size() == 1,
+         "with the debugger off the Debug menu is Enable Debugger alone");
+
+  const auto idle = InContext(MenuId::Debug, MenuContext{.debugger_enabled = true});
+  Expect(Rows(idle) == std::vector<ActionId>{ActionId::DebugToggleEnabled, ActionId::StartDebugging,
+                                             ActionId::PickLaunchConfig, ActionId::BreakpointToggle,
+                                             ActionId::BreakpointFunctionAdd, ActionId::DebugPaneToggle},
+         "with no session the Debug menu starts one, sets breakpoints and shows the pane");
+  ExpectSeparatorsOnlyBetweenRows(idle, "the Debug menu with no session");
+
+  const auto session = Rows(InContext(MenuId::Debug, MenuContext{.debugger_enabled = true, .debug_session = true}));
+  constexpr std::array kToolbarOrder = {ActionId::DebugStartOrContinue, ActionId::DebugPause, ActionId::DebugStepOver,
+                                        ActionId::DebugStepIn,          ActionId::DebugStepOut, ActionId::DebugReverseContinue,
+                                        ActionId::DebugStepBack,        ActionId::DebugRestart, ActionId::StopDebugging};
+  const auto first = std::ranges::find(session, kToolbarOrder.front());
+  Expect(first != session.end() && static_cast<std::size_t>(session.end() - first) >= kToolbarOrder.size() &&
+             std::equal(kToolbarOrder.begin(), kToolbarOrder.end(), first),
+         "a session lists the step commands in the order of the debug pane toolbar");
+}
+
 void TestMenuRegistryParseMenuIdNamesEveryBarMenu() {
   using microide::workspace::IsMenuBarTopLevelMenu;
   using microide::workspace::ParseMenuId;
@@ -442,6 +475,8 @@ void RegisterWorkspaceMenuRegistryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceMenuRegistry/RemoteMenuHoldsTheRemoteVerbs", TestMenuRegistryRemoteMenuHoldsTheRemoteVerbs);
   AddTest(tests, "WorkspaceMenuRegistry/ParseMenuIdNamesEveryBarMenu", TestMenuRegistryParseMenuIdNamesEveryBarMenu);
   AddTest(tests, "WorkspaceMenuRegistry/ContextHidesWhatCannotApply", TestMenuRegistryContextHidesWhatCannotApply);
+  AddTest(tests, "WorkspaceMenuRegistry/DebugMenuFollowsTheSwitchAndTheSession",
+          TestMenuRegistryDebugMenuFollowsTheSwitchAndTheSession);
 }
 
 }

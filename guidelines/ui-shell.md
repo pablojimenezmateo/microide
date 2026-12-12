@@ -374,6 +374,10 @@ Diagnosing "text renders as blocks":
   that cannot apply here; separators collapse around what is hidden. Its **enabled** state
   dims a row that applies but cannot run now, and the reason is that row's tooltip
   (`DisabledReason`), never part of its label. `GitAvailability::Unknown` hides nothing.
+  With `debug.enabled` off the Debug menu is Enable Debugger alone, and no command but that
+  one writes the switch: Start Debugging and F5 refuse with their reason. (The control
+  channel's transient enable for a headless debug command writes no user setting.) With a
+  session the menu lists the step commands in the debug toolbar's order.
 - Small visual controls keep explicit hit pads: resize handles, scrollbars, tab closes, terminal
   new-tab controls, and menu overflow affordances must be easier to hit than their visual size.
 - The status bar, the Settings tab and Help/About are host-owned surfaces. Status-bar rows route

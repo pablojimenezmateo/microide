@@ -322,7 +322,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
       ActionSpec{ActionId::BreakpointClear, "breakpoint-clear", "breakpoint-clear [file]",
                  "Clear Breakpoints", ""},
       ActionSpec{ActionId::BreakpointFunctionAdd, "breakpoint-function-add",
-                 "breakpoint-function-add <name>", "Add Function Breakpoint", ""},
+                 "breakpoint-function-add <name>", "New Function Breakpoint…", ""},
       ActionSpec{ActionId::BreakpointFunctionRemove, "breakpoint-function-remove",
                  "breakpoint-function-remove <name>", "Remove Function Breakpoint", ""},
       ActionSpec{ActionId::BreakpointFunctionToggle, "breakpoint-function-toggle",

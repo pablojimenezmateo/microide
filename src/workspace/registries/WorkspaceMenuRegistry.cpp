@@ -37,6 +37,7 @@ bool MenuItemInContext(const MenuItemSpec& item, const MenuContext& context) {
       return true;
     case ActionId::StopDebugging:
     case ActionId::DebugStopAllSessions:
+    case ActionId::DebugStartOrContinue:
     case ActionId::DebugStepOver:
     case ActionId::DebugStepIn:
     case ActionId::DebugStepOut:
@@ -47,17 +48,17 @@ bool MenuItemInContext(const MenuItemSpec& item, const MenuContext& context) {
     case ActionId::DebugConsoleRepl:
     case ActionId::DebugAddToWatch:
     case ActionId::DebugCopyValue:
-      return context.debugger_enabled && context.debug_session;
-    case ActionId::StartDebugging:
-    case ActionId::PickLaunchConfig:
-    case ActionId::BreakpointToggle:
-    case ActionId::DebugStartOrContinue:
-    case ActionId::DebugPaneToggle:
     case ActionId::DebugPaneShowCallStack:
     case ActionId::DebugPaneShowVariables:
     case ActionId::DebugPaneShowWatch:
     case ActionId::DebugPaneShowBreakpoints:
     case ActionId::DebugShowOutput:
+      return context.debugger_enabled && context.debug_session;
+    case ActionId::StartDebugging:
+    case ActionId::PickLaunchConfig:
+    case ActionId::BreakpointToggle:
+    case ActionId::BreakpointFunctionAdd:
+    case ActionId::DebugPaneToggle:
     case ActionId::DebugBreakpointToggleEnabled:
     case ActionId::DebugBreakpointRemove:
     case ActionId::DebugBreakpointEditCondition:
@@ -376,19 +377,21 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSeparator(),
       MenuItem(ActionId::StartDebugging),
       MenuItem(ActionId::PickLaunchConfig),
-      MenuItem(ActionId::StopDebugging),
-      MenuItem(ActionId::DebugStopAllSessions, "Stop All Sessions"),
       MenuSeparator(),
-      MenuItem(ActionId::BreakpointToggle),
-      MenuItem(ActionId::DebugStartOrContinue, "Start or Continue", "F5"),
+      MenuItem(ActionId::DebugStartOrContinue, "Continue", "F5"),
+      MenuItem(ActionId::DebugPause),
       MenuItem(ActionId::DebugStepOver, {}, "F10"),
       MenuItem(ActionId::DebugStepIn, {}, "F11"),
       MenuItem(ActionId::DebugStepOut, {}, "Shift+F11"),
-      MenuItem(ActionId::DebugPause),
       MenuItem(ActionId::DebugReverseContinue),
       MenuItem(ActionId::DebugStepBack),
       MenuItem(ActionId::DebugRestart, "Restart", "Ctrl+Shift+F5"),
+      MenuItem(ActionId::StopDebugging),
+      MenuItem(ActionId::DebugStopAllSessions, "Stop All Sessions"),
       MenuItem(ActionId::DebugConsoleRepl),
+      MenuSeparator(),
+      MenuItem(ActionId::BreakpointToggle),
+      MenuItem(ActionId::BreakpointFunctionAdd),
       MenuSeparator(),
       MenuItem(ActionId::DebugPaneToggle, "Show Debug Pane", "Ctrl+Shift+D", {}, 0, true),
       MenuItem(ActionId::DebugPaneShowCallStack, "Call Stack", "Ctrl+Shift+1"),

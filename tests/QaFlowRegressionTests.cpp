@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "TerminalSessionTestAccess.h"
+#include "workspace/SettingFlags.h"
 #include "workspace/render/CompareReviewControls.h"
 
 #include <algorithm>
@@ -7859,6 +7860,27 @@ void TestAPaneNarrowedToItsMinimumPaintsNothingOutsideIt() {
 
 }
 
+void TestStartDebuggingFromThePaletteLeavesTheSwitchOff() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.c", "int main(void) { return 0; }\n");
+  const auto debugger_on = [&] {
+    return workspace::SettingFlagEnabled(TestAccess::GetSettingValue(fixture.shell, "debug.enabled"));
+  };
+  Expect(!debugger_on(), "the debugger starts switched off");
+  TestAccess::OpenCommandPalette(fixture.shell);
+  (void)DispatchEvents(fixture.shell, {TextInputEvent("Start Debugging")});
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)});
+  Expect(!debugger_on(), "Start Debugging never switches the debugger on behind the user's back");
+  const auto& said = TestAccess::ActiveNotifications(fixture.shell);
+  Expect(std::ranges::any_of(said, [](const auto& note) { return note.message.find("Debugging is disabled") != std::string::npos; }),
+         "Start Debugging refuses with its reason");
+  Expect(!TestAccess::DebugSessionActive(fixture.shell), "no session starts");
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_F5)});
+  Expect(!debugger_on() && !TestAccess::DebugSessionActive(fixture.shell), "nor does a stray F5");
+}
+
 void TestTheRemoteSegmentOpensTheRemoteMenu() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -11973,6 +11995,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/ADiffPaintsInsideItsPane", TestADiffPaintsInsideItsPane);
   AddTest(tests, "QaFlowRegression/TypingThatReshapesADiffRepaintsIt", TestTypingThatReshapesADiffRepaintsIt);
   AddTest(tests, "QaFlowRegression/TheRemoteSegmentOpensTheRemoteMenu", TestTheRemoteSegmentOpensTheRemoteMenu);
+  AddTest(tests, "QaFlowRegression/StartDebuggingFromThePaletteLeavesTheSwitchOff",
+          TestStartDebuggingFromThePaletteLeavesTheSwitchOff);
   AddTest(tests, "QaFlowRegression/AFocusMoveByTheMaximizedPanelRulePaintsTheRingInItsFrame",
           TestAFocusMoveByTheMaximizedPanelRulePaintsTheRingInItsFrame);
   AddTest(tests, "QaFlowRegression/TypingUnderAStickyBandRepaintsTheTypedRow",

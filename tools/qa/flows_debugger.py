@@ -282,9 +282,9 @@ def flow_function_breakpoints(app: q.App) -> None:
     app.send("set-setting", "debug.enabled", "true")
     open_file(app, "src/scheduler.cpp")
 
-    if _palette(app, "Add Function Breakpoint"):
+    if _palette(app, "New Function Breakpoint…"):
         app.expect((app.ui().get("prompt") or {}).get("kind") == "input",
-                   f"Add Function Breakpoint asks for the name ({app.ui().get('prompt')})")
+                   f"New Function Breakpoint… asks for the name ({app.ui().get('prompt')})")
         app.type("taskflow::Scheduler::run")
         app.key("Return")
         step(app, "the function's name", 0.3)
