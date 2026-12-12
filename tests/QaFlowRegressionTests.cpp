@@ -10275,6 +10275,21 @@ void TestThePanelHeaderPaintsTheTitlesItPrepared() {
   fixture.ExpectFresh(NothingAnnounced(), "the next frame, with the new title");
 }
 
+void TestRenamingATerminalTabRepaintsIt() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("renames.txt", "text\n");
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  TerminalSessionTestAccess::Reset(TestAccess::ActiveTerminalSession(fixture.shell), 4, 80);
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "one terminal tab");
+  for (const std::string line : {"terminal-rename a terminal with a much longer name", "terminal-rename t"}) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, line), line + " runs");
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), line);
+  }
+}
+
 void TestATerminalTitleChangeRepaintsOnlyItsTab() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -11902,6 +11917,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/ThePanelHeaderPaintsTheTitlesItPrepared",
           TestThePanelHeaderPaintsTheTitlesItPrepared);
   AddTest(tests, "QaFlowRegression/ATerminalTitleChangeRepaintsOnlyItsTab", TestATerminalTitleChangeRepaintsOnlyItsTab);
+  AddTest(tests, "QaFlowRegression/RenamingATerminalTabRepaintsIt", TestRenamingATerminalTabRepaintsIt);
   AddTest(tests, "QaFlowRegression/APointerLeavingASettingsRowForAToastUnlightsIt",
           TestAPointerLeavingASettingsRowForAToastUnlightsIt);
   AddTest(tests, "QaFlowRegression/HiddenTabsAreOneTrailingButton", TestHiddenTabsAreOneTrailingButton);

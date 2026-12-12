@@ -414,6 +414,7 @@ bool TerminalPanelService::RenameActiveTerminalTab(std::string name) {
     return false;
   }
   tab->name = util::TrimAsciiWhitespace(name);
+  operations_.request_frame();
   return true;
 }
 
