@@ -90,15 +90,15 @@ void AddEditorState(Key& key, const editor::SingleLineEditor& editor) {
 
 }
 
-std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const SettingsViewPlacement& placement,
+std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const std::optional<SDL_FRect>& placement,
                                    std::uint64_t metrics_generation) {
   Key key(kCardSeed);
   AddEditorState(key, service.QueryEditor());
   AddEditorState(key, service.ValueEditor());
   return key
       .Add(service.Generation())
-      .Add(placement.visible)
-      .Add(placement.rect)
+      .Add(placement.has_value())
+      .Add(placement.value_or(SDL_FRect{}))
       .Add(metrics_generation)
       .value();
 }

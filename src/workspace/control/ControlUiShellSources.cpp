@@ -25,7 +25,6 @@
 #include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/coordinators/WorkspaceTabCoordinator.h"
 #include "workspace/control/ControlUiQuery.h"
-#include "workspace/state/ToolTab.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CodeLensLayout.h"
 #include "workspace/render/CompareMergeRender.h"
@@ -899,12 +898,14 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
       }
     }
   }
-  if (context_.current_project_state.overlay.visible ||
-      !GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
+  if (context_.current_project_state.overlay.visible) {
     return;
   }
   const SettingsOverlayViewModel vm =
       RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
+  if (!vm.visible) {
+    return;
+  }
   AddControlUiElement(out, kField, "settings/filter", vm.filter_rect, std::string(vm.query));
   for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
     if (segment.rect.w > 0.0f) {

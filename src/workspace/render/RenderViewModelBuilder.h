@@ -458,11 +458,6 @@ struct SettingsCategoryViewModel {
 
 inline constexpr std::string_view kSettingsModifiedOnlyLabel = "Modified only";
 
-struct SettingsViewPlacement {
-  bool visible = false;
-  SDL_FRect rect{};
-};
-
 struct SettingsScopeSegmentViewModel {
   SettingScope scope = SettingScope::User;
   std::string_view label;
@@ -675,10 +670,9 @@ class RenderViewModelBuilder {
                                             const SDL_FRect& status_bar,
                                             const render::TextRenderer& text_renderer) const;
   const editor::WelcomeViewModel& BuildWelcomeView(const WelcomeInputs& inputs) const;
-  SettingsViewPlacement PlaceSettingsView(const WorkspaceLayout& layout) const;
+  std::optional<SDL_FRect> ToolTabSurface(const WorkspaceLayout& layout, TabEntry::Kind kind) const;
   ShortcutsTabViewModel BuildShortcutsTab(const WorkspaceLayout& layout, const class ShortcutsViewService& service,
                                           const render::TextRenderer& text_renderer) const;
-  std::optional<SDL_FRect> ShortcutsTabRect(const WorkspaceLayout& layout) const;
   SettingsOverlayViewModel BuildSettingsOverlay(
       const WorkspaceLayout& layout,
       const class SettingsViewService& service,

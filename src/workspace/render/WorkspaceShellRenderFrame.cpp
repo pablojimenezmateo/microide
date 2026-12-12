@@ -2719,7 +2719,7 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
   WorkspaceLayout& layout = pass.layout;
   const DragTarget drag = context_.interaction_state.drag_target;
   const RenderViewModelBuilder builder(context_);
-  const SettingsViewPlacement placement = builder.PlaceSettingsView(layout);
+  const std::optional<SDL_FRect> placement = builder.ToolTabSurface(layout, TabEntry::Kind::Settings);
   PreparedFrameState::SettingsCardPaint& card = frame_state_.settings_card;
   const std::uint64_t vm_key =
       SettingsViewModelKey(settings_view_service_, placement, text_renderer_.MetricsGeneration());
@@ -2743,7 +2743,7 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
 
 void WorkspaceShell::PrepareShortcutsTabSurface(FramePrepPass& pass) {
   const RenderViewModelBuilder builder(context_);
-  const std::optional<SDL_FRect> rect = builder.ShortcutsTabRect(pass.layout);
+  const std::optional<SDL_FRect> rect = builder.ToolTabSurface(pass.layout, TabEntry::Kind::Shortcuts);
   if (rect.has_value()) {
     ResolvedKeybindings();
     if (!shortcuts_view_service_.RowsBuiltFrom(resolved_keybindings_.generation)) {

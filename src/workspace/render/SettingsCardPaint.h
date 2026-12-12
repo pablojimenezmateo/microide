@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
@@ -23,7 +24,7 @@ struct SettingsCardInputs {
   std::function<void(const SDL_FRect&)> damage;
 };
 
-std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const SettingsViewPlacement& placement,
+std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const std::optional<SDL_FRect>& placement,
                                    std::uint64_t metrics_generation);
 void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inputs);
 

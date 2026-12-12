@@ -2072,30 +2072,25 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
 
 }
 
-SettingsViewPlacement RenderViewModelBuilder::PlaceSettingsView(const WorkspaceLayout& layout) const {
+std::optional<SDL_FRect> RenderViewModelBuilder::ToolTabSurface(const WorkspaceLayout& layout,
+                                                                TabEntry::Kind kind) const {
   const ProjectWorkspaceState& state = context_.current_project_state;
-  const std::optional<std::size_t> tab_group = GroupShowingTool(state, TabEntry::Kind::Settings);
-  if (!tab_group.has_value()) {
-    return {};
-  }
-  return SettingsViewPlacement{
-      .visible = true, .rect = FocusedGroupSurface(layout, state.editor_split, *tab_group)};
-}
-
-std::optional<SDL_FRect> RenderViewModelBuilder::ShortcutsTabRect(const WorkspaceLayout& layout) const {
-  const ProjectWorkspaceState& state = context_.current_project_state;
-  const std::optional<std::size_t> group = GroupShowingTool(state, TabEntry::Kind::Shortcuts);
+  const std::optional<std::size_t> group = GroupShowingTool(state, kind);
   if (!group.has_value()) {
     return std::nullopt;
   }
-  return FocusedGroupSurface(layout, state.editor_split, *group);
+  const SDL_FRect surface = FocusedGroupSurface(layout, state.editor_split, *group);
+  if (surface.w <= 0.0f || surface.h <= 0.0f) {
+    return std::nullopt;
+  }
+  return surface;
 }
 
 ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceLayout& layout,
                                                                 const ShortcutsViewService& service,
                                                                 const render::TextRenderer& text_renderer) const {
   ShortcutsTabViewModel vm;
-  const std::optional<SDL_FRect> rect = ShortcutsTabRect(layout);
+  const std::optional<SDL_FRect> rect = ToolTabSurface(layout, TabEntry::Kind::Shortcuts);
   if (!rect.has_value()) {
     return vm;
   }
@@ -2169,17 +2164,17 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const SettingsViewService& service,
     const render::TextRenderer& text_renderer) const {
   SettingsOverlayViewModel vm;
-  const SettingsViewPlacement placement = PlaceSettingsView(layout);
-  vm.visible = placement.visible;
-  vm.rect = placement.rect;
-  vm.header_rect = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, kSettingsHeaderH);
+  const std::optional<SDL_FRect> placement = ToolTabSurface(layout, TabEntry::Kind::Settings);
   vm.scroll_row = service.ScrollRow();
   vm.focused_pane = service.FocusedPane();
   vm.query = service.Query();
   vm.query_empty = service.Query().empty();
-  if (!vm.visible) {
+  if (!placement.has_value()) {
     return vm;
   }
+  vm.visible = true;
+  vm.rect = *placement;
+  vm.header_rect = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, kSettingsHeaderH);
 
   vm.footer_rect = MakeRect(vm.rect.x + 1.0f, vm.rect.y + vm.rect.h - kSettingsFooterH - 1.0f,
                             vm.rect.w - 2.0f, kSettingsFooterH);

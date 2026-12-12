@@ -307,6 +307,34 @@ void TestUiQueryReportsTheModal() {
          "the ui query should report About as the prompt modal");
 }
 
+void TestAMaximizedPanelHidesTheToolTabsBehindIt() {
+  for (const bool settings : {true, false}) {
+    UiFixture fixture;
+    Expect(TestAccess::ExecuteAction(fixture.shell, WorkspaceShell::ActionId::TerminalToggle, {}),
+           "the terminal panel opens");
+    if (settings) {
+      TestAccess::OpenSettingsTab(fixture.shell);
+    } else {
+      TestAccess::OpenShortcutsTab(fixture.shell);
+    }
+    const std::string prefix = settings ? "settings/" : "shortcuts/";
+    const auto lists_the_tool = [&] {
+      fixture.shell.Render(fixture.canvas.renderer(), UiFixture::kWidth, UiFixture::kHeight);
+      for (const UiElement& element : Elements(TestAccess::ControlUi(fixture.shell))) {
+        if (element.name.find(prefix) != std::string::npos) {
+          return true;
+        }
+      }
+      return false;
+    };
+    Expect(lists_the_tool(), "the ui query lists the " + prefix + " tab while the panel is not maximized");
+    Expect(TestAccess::ExecuteAction(fixture.shell, WorkspaceShell::ActionId::PanelToggleMaximized, {}),
+           "Maximize Panel is accepted");
+    Expect(TestAccess::PanelMaximized(fixture.shell), "the panel is maximized");
+    Expect(!lists_the_tool(), "a maximized panel leaves no " + prefix + " element under it");
+  }
+}
+
 void TestUiQueryNamesTheShortcutsTab() {
   UiFixture fixture;
   TestAccess::OpenShortcutsTab(fixture.shell);
@@ -1217,6 +1245,7 @@ void TestPointerCommandClicksWhatTheUiNames() {
 
 void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlUiQuery/NamesToasts", TestUiQueryNamesToasts);
+  AddTest(tests, "ControlUi/AMaximizedPanelHidesTheToolTabsBehindIt", TestAMaximizedPanelHidesTheToolTabsBehindIt);
   AddTest(tests, "ControlUiQuery/NamesTheShortcutsTab", TestUiQueryNamesTheShortcutsTab);
   AddTest(tests, "ControlUiQuery/HoldsAnElementsLabelToABoundedSize", TestUiQueryHoldsAnElementsLabelToABoundedSize);
   AddTest(tests, "ControlUiQuery/IsRegistered", TestUiQueryIsRegistered);
