@@ -19,7 +19,7 @@ inline constexpr float kPickerRowStep = ui::kControlHeight;
 inline constexpr float kPickerListTop = kPickerPad + ui::kHeaderHeight + ui::kGapS;
 inline constexpr float kPickerListBottom = ui::kGapL + ui::kGapM;
 inline constexpr float kPickerQueryTextInset = ui::kGapM;
-inline constexpr float kPickerRowHeight = kPickerRowStep - ui::kGapS;
+inline constexpr float kPickerRowHeight = ui::kRowHeight;
 
 struct PickerLayout {
   SDL_FRect card{};

@@ -66,7 +66,7 @@ ScrollableListLayout LayoutOverlayList(OverlayMode mode, const SDL_FRect& overla
     return LayoutPickerList(overlay, row_count, scroll_row);
   }
   return ComputeScrollableListLayout(overlay, overlay.y + OverlayListStartOffset(mode), row_count, scroll_row,
-                                     18.0f, 22.0f, 18.0f, 16.0f + OverlayListFooterHeight(mode),
+                                     18.0f, 22.0f, ui::kRowHeight, 16.0f + OverlayListFooterHeight(mode),
                                      8.0f + OverlayListFooterHeight(mode));
 }
 

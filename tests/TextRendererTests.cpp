@@ -29,6 +29,7 @@
 #include "render/PixelAlign.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "workspace/PickerLayout.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/WorkspaceContext.h"
 
@@ -1064,6 +1065,29 @@ void TestSdlTtfBlendedTextKeepsTransparentCorners() {
          "blended-corner regression should read bottom-right pixel");
   Expect(a == 0, "bottom-right blended text pixel should stay transparent");
   SDL_DestroySurface(pixels);
+}
+
+void TestTheUiFontFitsAChromeRowAtEveryScale() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(64, 64);
+  for (const float scale : {0.5f, 1.0f, 1.05f, 1.1f, 1.25f, 1.5f, 1.75f, 2.0f, 3.0f}) {
+    microide::render::TextRenderer renderer;
+    renderer.EnsureInitialized(canvas.renderer(), scale, scale);
+    Expect(renderer.BackendName() == "sdl3_ttf", "the row test should measure the real font");
+    Expect(renderer.LineHeight() + 1.0f / scale <= microide::workspace::ui::kRowHeight,
+           "at ui.scale " + std::to_string(scale) + " a line of the UI font (" +
+               std::to_string(renderer.LineHeight()) + ") leaves a device pixel in a chrome row");
+    for (const auto mode : {microide::workspace::OverlayMode::CommandPalette,
+                            microide::workspace::OverlayMode::CommitPicker,
+                            microide::workspace::OverlayMode::Completion}) {
+      const auto list =
+          microide::workspace::LayoutOverlayList(mode, SDL_FRect{0.0f, 0.0f, 600.0f, 400.0f}, 4, 0);
+      const float row = microide::workspace::ScrollableListRowRect(list, 0).h;
+      Expect(renderer.LineHeight() + 1.0f / scale <= row,
+             "at ui.scale " + std::to_string(scale) + " an overlay row (" + std::to_string(row) +
+                 ") holds a line of the UI font with a device pixel to spare");
+    }
+  }
 }
 
 void TestSdlTtfAsciiGlyphsStayWithinLineBands() {
@@ -3642,6 +3666,7 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer SDL_ttf ASCII UI labels avoid extra glyph gaps",
           TestSdlTtfAsciiUiLabelsDoNotIntroduceExtraGlyphGaps);
+  AddTest(tests, "TextRenderer/TheUiFontFitsAChromeRowAtEveryScale", TestTheUiFontFitsAChromeRowAtEveryScale);
   AddTest(tests,
           "TextRenderer SDL_ttf ASCII glyphs stay within line bands",
           TestSdlTtfAsciiGlyphsStayWithinLineBands);
