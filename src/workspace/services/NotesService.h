@@ -114,6 +114,7 @@ class NotesService {
   void Load(ScopeListing& listing);
   void Dispatch(std::function<std::function<void()>()> job);
   bool StillCurrent(const Scope& scope) const;
+  bool RefuseWithoutAProject();
   void RecordCreated(const Scope& scope, std::string name);
   void Notify(NotificationService::Tone tone, std::string message);
   struct StoredAttachment {
@@ -133,7 +134,6 @@ class NotesService {
   ScopeListing general_;
   ScopeListing project_;
   std::vector<std::filesystem::path> in_flight_;
-  bool listing_wanted_ = false;
 };
 
 }

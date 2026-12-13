@@ -584,6 +584,7 @@ void SidebarCoordinator::RecomputePluginSidebarPlaceholder() {
     plugin.placeholder = mode == SidebarMode::HostChanges ? std::string("Nothing changed on the host since you connected.")
                          : mode == SidebarMode::Host  ? std::string("Not connected to a host.")
                          : mode == SidebarMode::Conflicts ? std::string("No conflicts: the host and the mirror agree.")
+                         : mode == SidebarMode::Notes     ? std::string(kNotesNeedAProject) + "."
                                                       : FormatEmptyState(mode == SidebarMode::Outline ? "symbols" : "items") + ".";
   } else {
     plugin.placeholder.clear();

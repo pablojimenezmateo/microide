@@ -7,6 +7,7 @@
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
 #include "workspace/WorkspaceProjectPresentation.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "util/CrashPoint.h"
@@ -27,6 +28,7 @@ namespace microide::tests {
 namespace {
 
 namespace notes = microide::project::notes;
+using microide::workspace::kNotesNeedAProject;
 using microide::workspace::NotesService;
 using microide::workspace::NotificationService;
 using microide::workspace::WorkspaceShell;
@@ -353,8 +355,7 @@ void TestRowsListTheProjectThenGeneral() {
          "activating a note's row opens it");
 
   fixture.root.clear();
-  rows = fixture.Service().Rows();
-  Expect(!rows.empty() && rows.front().id == NotesService::kGeneralSectionId, "with no project only General shows");
+  Expect(fixture.Service().Rows().empty(), "with no project the place lists no section");
 }
 
 std::vector<std::string> FilesIn(const std::filesystem::path& folder) {
@@ -365,6 +366,25 @@ std::vector<std::string> FilesIn(const std::filesystem::path& folder) {
   }
   std::ranges::sort(names);
   return names;
+}
+
+void TestWithNoProjectNothingTouchesAFile() {
+  ServiceFixture fixture;
+  fixture.root.clear();
+  const std::filesystem::path general = fixture.FolderOf(notes::Scope{});
+  WriteFile(general / "ideas.md", "y");
+  (void)fixture.Service().Rows();
+  fixture.Service().OpenQuickNote(fixture.Service().DefaultScope());
+  Expect(fixture.Service().CreateNote(notes::Scope{}, "plan") == NotesService::NameRefusal::None,
+         "creating is refused by a notice, not a name refusal");
+  fixture.Service().OpenNote(general / "ideas.md");
+  fixture.Settle();
+  Expect(FilesIn(general) == std::vector<std::string>{"ideas.md"}, "no note is created");
+  Expect(fixture.record.opened.empty(), "no note opens");
+  Expect(fixture.record.listing_changes == 0, "no folder is listed");
+  Expect(fixture.record.notifications ==
+             std::vector<std::string>(3, std::string(kNotesNeedAProject)),
+         "each one says a project is needed");
 }
 
 struct AttachFixture : ServiceFixture {
@@ -969,7 +989,7 @@ void TestThePlaceShowsTheProjectThenGeneral() {
          "the project's section, headed by its name, then General, each note one level in");
 }
 
-void TestWithNoProjectThePlaceShowsGeneralAlone() {
+void TestWithNoProjectThePlaceAsksForOne() {
   TemporaryDirectory temp;
   ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
   EnsureDummySdlVideoInitialized();
@@ -977,7 +997,9 @@ void TestWithNoProjectThePlaceShowsGeneralAlone() {
   WorkspaceShell shell;
   Access::SetWindowSize(shell, 1280, 720);
   ShowNotesPlace(shell);
-  Expect(PlaceRows(shell) == std::vector<std::string>{"General", "  ideas"}, "General alone, with its notes");
+  Expect(PlaceRows(shell).empty(), "no section shows");
+  Expect(Access::PluginSidebarPlaceholder(shell) == std::string(kNotesNeedAProject) + ".",
+         "the place says to open a project");
 }
 
 void TestEnterOnASectionHeaderCollapsesIt() {
@@ -1050,6 +1072,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
           TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds);
   AddTest(tests, "NotesService/AFailedTrashKeepsTheNoteAndSaysWhy", TestAFailedTrashKeepsTheNoteAndSaysWhy);
   AddTest(tests, "NotesService/RowsListTheProjectThenGeneral", TestRowsListTheProjectThenGeneral);
+  AddTest(tests, "NotesService/WithNoProjectNothingTouchesAFile", TestWithNoProjectNothingTouchesAFile);
   AddTest(tests, "NotesAttach/AttachStoresTheFileThenLinksIt", TestAttachStoresTheFileThenLinksIt);
   AddTest(tests, "NotesAttach/AttachingAClashingNameKeepsBoth", TestAttachingAClashingNameKeepsBoth);
   AddTest(tests, "NotesAttach/AttachingToANoteClosedMeanwhileStoresNothing",
@@ -1084,7 +1107,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesShell/ANoteIsNeverBlamed", TestANoteIsNeverBlamed);
   AddTest(tests, "NotesShell/ANoteGetsNoLanguageServer", TestANoteGetsNoLanguageServer);
   AddTest(tests, "NotesPlace/ThePlaceShowsTheProjectThenGeneral", TestThePlaceShowsTheProjectThenGeneral);
-  AddTest(tests, "NotesPlace/WithNoProjectThePlaceShowsGeneralAlone", TestWithNoProjectThePlaceShowsGeneralAlone);
+  AddTest(tests, "NotesPlace/WithNoProjectThePlaceAsksForOne", TestWithNoProjectThePlaceAsksForOne);
   AddTest(tests, "NotesPlace/EnterOnASectionHeaderCollapsesIt", TestEnterOnASectionHeaderCollapsesIt);
   AddTest(tests, "NotesPlace/CollapsedSectionsArePerProjectAndComeBackWithTheSession",
           TestCollapsedSectionsArePerProjectAndComeBackWithTheSession);

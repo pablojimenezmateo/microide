@@ -10,6 +10,7 @@
 #include "util/PathMatch.h"
 #include "util/TextFileIO.h"
 #include "workspace/WorkspaceProjectPresentation.h"
+#include "workspace/WorkspaceUiText.h"
 
 namespace microide::workspace {
 
@@ -82,8 +83,10 @@ void NotesService::SyncProjectListing() {
 }
 
 void NotesService::EnsureListing() {
-  listing_wanted_ = true;
   SyncProjectListing();
+  if (!project_.scope.has_value()) {
+    return;
+  }
   for (ScopeListing* listing : {&project_, &general_}) {
     if (listing->scope.has_value() && !listing->loaded && !listing->loading) {
       Load(*listing);
@@ -154,6 +157,14 @@ bool NotesService::StillCurrent(const Scope& scope) const {
   return scope.kind == notes::ScopeKind::General || CurrentProjectScope() == scope;
 }
 
+bool NotesService::RefuseWithoutAProject() {
+  if (CurrentProjectScope().has_value()) {
+    return false;
+  }
+  Notify(NotificationService::Tone::Warning, std::string(kNotesNeedAProject));
+  return true;
+}
+
 void NotesService::RecordCreated(const Scope& scope, std::string name) {
   ScopeListing& listing = ListingFor(scope);
   if (listing.scope != scope || !listing.loaded) {
@@ -174,6 +185,9 @@ void NotesService::Notify(NotificationService::Tone tone, std::string message) {
 }
 
 NotesService::NameRefusal NotesService::CreateNote(const Scope& scope, std::string_view name) {
+  if (RefuseWithoutAProject()) {
+    return NameRefusal::None;
+  }
   const std::vector<NoteEntry>* listing = Listing(scope);
   const NameRefusal refusal =
       notes::ValidateNoteName(name, listing != nullptr ? std::span<const NoteEntry>(*listing) : std::span<const NoteEntry>{});
@@ -207,12 +221,15 @@ NotesService::NameRefusal NotesService::CreateNote(const Scope& scope, std::stri
 }
 
 void NotesService::OpenNote(const std::filesystem::path& note) {
-  if (operations_.open_note) {
+  if (!RefuseWithoutAProject() && operations_.open_note) {
     operations_.open_note(note);
   }
 }
 
 void NotesService::OpenQuickNote(const Scope& scope) {
+  if (RefuseWithoutAProject()) {
+    return;
+  }
   const std::filesystem::path folder = FolderOf(scope);
   if (folder.empty()) {
     Notify(NotificationService::Tone::Error, "Notes need a data directory: set XDG_DATA_HOME or HOME");
@@ -459,11 +476,12 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
 std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   EnsureListing();
   std::vector<plugin::PluginHost::SidebarItem> rows;
-  const NotesSectionsState sections = operations_.sections ? operations_.sections() : NotesSectionsState{};
-  if (project_.scope.has_value()) {
-    AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "",
-                  sections.project_collapsed);
+  if (!project_.scope.has_value()) {
+    return rows;
   }
+  const NotesSectionsState sections = operations_.sections ? operations_.sections() : NotesSectionsState{};
+  AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "",
+                sections.project_collapsed);
   AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel), sections.general_collapsed);
   return rows;
 }

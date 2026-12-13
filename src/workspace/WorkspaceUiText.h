@@ -48,6 +48,7 @@ inline std::string HomeAbbreviatedPath(const std::filesystem::path& path, std::s
 inline constexpr std::string_view kFactSeparator = " · ";
 inline constexpr std::string_view kHierarchySeparator = " › ";
 inline constexpr std::string_view kDirectionArrow = " → ";
+inline constexpr std::string_view kNotesNeedAProject = "Open a project to use notes";
 
 inline void AppendHintSegment(std::string& line, std::string_view segment) {
   if (segment.empty()) {
