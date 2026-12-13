@@ -1814,10 +1814,10 @@ void WorkspaceShell::PrepareWorkbenchChromeUnits(FramePrepPass& pass) {
   {
     const OverlayState& overlay = project_state.overlay;
     const bool overlay_backdrop = overlay.visible && overlay.mode != OverlayMode::BufferSearch &&
-                                  overlay.mode != OverlayMode::BufferReplace &&
-                                  overlay.mode != OverlayMode::Completion;
+                                  overlay.mode != OverlayMode::BufferReplace && !OverlayIsCaretPopup(overlay.mode);
+    const bool prompt_backdrop = context_.prompts.surface_visible && !PromptGeometry(layout).in_place;
     const std::uint8_t backdrops = static_cast<std::uint8_t>(
-        (overlay_backdrop ? 1u : 0u) | (context_.prompts.surface_visible ? 4u : 0u) | (context_.prompts.dirty_visible ? 8u : 0u));
+        (overlay_backdrop ? 1u : 0u) | (prompt_backdrop ? 4u : 0u) | (context_.prompts.dirty_visible ? 8u : 0u));
     chrome_unit(CurrentWindowRect(), backdrops, ChromePainter::Always);
   }
   {

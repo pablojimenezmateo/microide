@@ -11989,6 +11989,24 @@ void TestACompareWhoseBufferIsReplacedRestartsItsSyntaxWalk() {
   }
 }
 
+void TestARenamePromptMovedBesideItsSymbolTakesItsBackdropAway() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("a.txt", "alpha beta\n");
+  TestAccess::OpenPromptSurfaceForTest(fixture.shell, workspace::PromptSurfaceState::Action::RenameSymbol,
+                                       workspace::PromptSurfaceState::Kind::TextInput, fixture.file, {}, "alpha");
+  TestAccess::RequestPreparedFrame(fixture.shell);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the rename prompt, centred over its backdrop");
+  Expect(!TestAccess::PromptGeometry(fixture.shell).in_place, "the prompt opens centred");
+  TestAccess::PlacePromptBesideSymbol(fixture.shell, editor::SelectionRange{editor::TextPosition{0, 0},
+                                                                            editor::TextPosition{0, 5}});
+  Expect(TestAccess::PromptGeometry(fixture.shell).in_place, "the language server's answer places it beside `alpha`");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
+                      "the prompt beside its symbol, with no backdrop: the dimmed window it left must be repainted "
+                      "(soak 0cb1e8a1e57c, 28eebbb61051)");
+}
+
 void TestTheStepToolbarFloatsOverNoToolTab() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -12780,6 +12798,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/HidingTheRightPaneRepaintsItsDivider", TestHidingTheRightPaneRepaintsItsDivider);
   AddTest(tests, "QaFlowRegression/LeavingAFindToggleOverTheSidebarRepaintsIt",
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
+  AddTest(tests, "QaFlowRegression/ARenamePromptMovedBesideItsSymbolTakesItsBackdropAway",
+          TestARenamePromptMovedBesideItsSymbolTakesItsBackdropAway);
   AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOverNoToolTab", TestTheStepToolbarFloatsOverNoToolTab);
   AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheStepToolbar", TestTheFloatingSidebarCoversTheStepToolbar);
   AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheSettingsTabsControls",

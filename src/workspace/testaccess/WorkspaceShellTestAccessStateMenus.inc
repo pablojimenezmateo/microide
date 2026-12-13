@@ -136,6 +136,10 @@
     shell.context_.prompts.surface.button_count = 2;
     shell.context_.prompts.surface.selected_button = 0;
   }
+  static void PlacePromptBesideSymbol(WorkspaceShell& shell, editor::SelectionRange symbol) {
+    shell.context_.prompts.surface.in_place_anchor = symbol;
+    shell.RequestPreparedFrame();
+  }
   static std::size_t PromptSurfaceLabelCount(const WorkspaceShell& shell) {
     return shell.PromptSurfaceActionLabels().size();
   }
