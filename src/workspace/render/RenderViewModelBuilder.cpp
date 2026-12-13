@@ -2257,8 +2257,9 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
   const float section_line_height = text_renderer.LineHeight();
   const float section_header_h =
       kSettingsRowPadTop + 2.0f * section_line_height + kSettingsRowPadBottom;
-  vm.section_header_rect =
-      MakeRect(vm.rect.x + left_w, content_top, right_w, section_header_h);
+  if (section_header_h <= content_height) {
+    vm.section_header_rect = MakeRect(vm.rect.x + left_w, content_top, right_w, section_header_h);
+  }
   if (service.SelectedCategory() >= 0 &&
       service.SelectedCategory() < static_cast<int>(service.Categories().size())) {
     vm.section_title =

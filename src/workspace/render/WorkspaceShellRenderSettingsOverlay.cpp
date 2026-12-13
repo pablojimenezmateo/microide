@@ -137,7 +137,7 @@ void PaintSettingsCategories(const SettingsPainter& p, const PreparedFrameState:
 }
 
 void PaintSettingsSectionHeader(const SettingsPainter& p, const SettingsOverlayViewModel& vm) {
-  if (vm.section_title.empty()) {
+  if (vm.section_title.empty() || vm.section_header_rect.h <= 0.0f) {
     return;
   }
   const render::Theme& theme = p.theme;

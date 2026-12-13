@@ -1323,6 +1323,37 @@ void TestSettingsOverlayFontPickerStaysInsideAShortOverlay() {
 }
 
 
+void TestSettingsSectionHeaderStaysInsideAShortView() {
+  WorkspaceContext context;
+  RenderViewModelBuilder builder(context);
+  TextRenderer text_renderer;
+  SettingsViewService service;
+  service.OpenSettings();
+  ShowSettingsTab(context);
+  SettingsOverlayRow row;
+  row.id = "editor.wrap";
+  row.label = "Wrap";
+  row.description = "Wrap long lines at the edge of the view";
+  row.control_kind = microide::workspace::SettingsControlKind::Checkbox;
+  service.RebuildSettingsRows({}, {}, {}, {row});
+  service.SetSelectedCategory(0);
+  for (const float panel : {560.0f, 600.0f, 640.0f, 660.0f, 680.0f, 700.0f}) {
+    const auto layout = ComputeLayout(434.0f, 900.0f, false, true, 240.0f, panel, LayoutModeInputs{}, true);
+    const auto vm = builder.BuildSettingsOverlay(layout, service, text_renderer);
+    if (!vm.visible) {
+      continue;
+    }
+    const SDL_FRect& header = vm.section_header_rect;
+    const float bottom = vm.rect.y + vm.rect.h;
+    Expect(header.h <= 0.0f || (header.y >= vm.rect.y && header.y + header.h <= bottom + 0.5f),
+           "the category's title and description stay inside a " + std::to_string(static_cast<int>(vm.rect.h)) +
+               " px Settings view: header at " + std::to_string(header.y) + "+" + std::to_string(header.h) +
+               ", view ends at " + std::to_string(bottom) +
+               " (soak 18db55f7495a: painted into the bottom panel's tab strip, and left there when Keyboard "
+               "Shortcuts took the pane)");
+  }
+}
+
 void TestSettingsFontPickerStaysInsideWhenItsRowScrollsAway() {
   WorkspaceContext context;
   RenderViewModelBuilder builder(context);
@@ -2414,6 +2445,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestSettingsOverlaySectionHeaderAndSubsections);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayFontPickerBuildsScrollbarOnOverflow",
           TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow);
+  AddTest(tests, "RenderViewModelBuilder/SettingsSectionHeaderStaysInsideAShortView",
+          TestSettingsSectionHeaderStaysInsideAShortView);
   AddTest(tests, "RenderViewModelBuilder/SettingsFontPickerStaysInsideWhenItsRowScrollsAway",
           TestSettingsFontPickerStaysInsideWhenItsRowScrollsAway);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayFontPickerStaysInsideAShortOverlay",
