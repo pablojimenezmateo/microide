@@ -61,9 +61,9 @@
 - [x] 8.1 Add perf scenarios `notes_unused_costs_nothing` (a scope of 500 notes never shown: no directory read, no allocation) and `notes_place_idle` (place showing, settled frame: no damage, no allocation, no wake); verify with `tools/run-checks.sh perf-tests`
 - [x] 8.2 Add GUI QA scenarios (create, type, close and reopen with exact disk receipts; quick note from a terminal; drop an image; delete) and add the Notes place to the soak's surface list; verify with `tools/run-checks.sh qa` and `tools/soak/soak.py health`
 - [x] 8.3 Update `README.md`, `CHANGELOG.md` § Unreleased, `dev-docs/project/implementation-guide.md` and `dev-docs/project/active-work.md`, stating where notes are stored and that a moved project's notes are moved by hand; verify the documented paths against a real run
-- [ ] 8.4 Run `tools/run-checks.sh tests`, `clang-build`, `hardened` and `tidy` from a pinned worktree; verify all four logs end green
+- [x] 8.4 Run `tools/run-checks.sh tests`, `clang-build`, `hardened` and `tidy` from a pinned worktree; verify all four logs end green
 - [x] 8.5 Regenerate the showcase media with `tools/capture-media.sh` so the rail shows Notes; verify the new screenshots are committed
-- [ ] 8.6 Run `openspec validate project-notes --strict`; verify it passes
+- [x] 8.6 Run `openspec validate project-notes --strict`; verify it passes
 
 ## Workflow follow-up
 
