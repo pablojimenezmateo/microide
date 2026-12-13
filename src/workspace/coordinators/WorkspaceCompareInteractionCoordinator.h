@@ -36,7 +36,7 @@ class CompareInteractionCoordinator {
         open_working_tree_comparison;
     std::function<bool(const std::filesystem::path&, const std::string&, const std::string&,
                        const std::string&, const std::string&,
-                       const std::vector<std::filesystem::path>*)>
+                       const ReviewFileList*)>
         open_branch_head_comparison;
     std::function<void(CompareTabState&)> refresh_compare_tab_derived_state;
     std::function<bool()> save_active_merge_tab;

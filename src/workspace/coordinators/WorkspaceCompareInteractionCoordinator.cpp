@@ -396,7 +396,7 @@ void CompareInteractionCoordinator::JumpCompareReviewFile(int delta) {
   if (!MoveSelectionIndex(compare_tab->review_files.size(), &next_index, delta)) {
     return;
   }
-  const std::vector<std::filesystem::path> review_files = compare_tab->review_files;
+  const ReviewFileList review_files = compare_tab->review_files;
   const compare::CompareReviewMode review_mode = compare_tab->review_mode;
   const std::string commit_hash = compare_tab->commit_hash;
   const std::string left_label = compare_tab->left_label;

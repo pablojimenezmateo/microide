@@ -303,7 +303,7 @@ CompareInteractionCoordinator WorkspaceShell::MakeCompareInteractionCoordinator(
               [this](const std::filesystem::path& path, const std::string& left_ref,
                      const std::string& left_label, const std::string& right_ref,
                      const std::string& right_label,
-                     const std::vector<std::filesystem::path>* review_files) {
+                     const ReviewFileList* review_files) {
                 return OpenBranchHeadComparison(path, left_ref, left_label, right_ref,
                                                 right_label, review_files);
               },
@@ -383,7 +383,7 @@ bool WorkspaceShell::OpenBranchHeadComparison(
     const std::string& left_label,
     const std::string& right_ref,
     const std::string& right_label,
-    const std::vector<std::filesystem::path>* review_files) {
+    const ReviewFileList* review_files) {
   return MakeCompareMergeService().diff_tabs().OpenBranchHeadComparison(path, left_ref, left_label, right_ref,
                                                             right_label, review_files);
 }

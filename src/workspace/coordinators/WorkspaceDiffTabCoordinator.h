@@ -88,7 +88,7 @@ class DiffTabCoordinator {
                                 const std::string& left_label,
                                 const std::string& right_ref,
                                 const std::string& right_label,
-                                const std::vector<std::filesystem::path>* review_files = nullptr);
+                                const ReviewFileList* review_files = nullptr);
   enum class MergeEdits {
     Keep,
     Discard,

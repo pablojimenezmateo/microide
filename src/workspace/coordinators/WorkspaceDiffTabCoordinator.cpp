@@ -45,7 +45,7 @@ void SelectFirstChangeOnOpen(TabEntry& tab) {
   SyncCompareCaretToSelectedRow(compare_tab);
 }
 
-std::size_t IndexOfReviewFile(const std::vector<std::filesystem::path>& review_files,
+std::size_t IndexOfReviewFile(const ReviewFileList& review_files,
                               const std::filesystem::path& absolute_path,
                               const std::filesystem::path& root) {
   const std::optional<std::string> relative = util::RelativePathWithin(absolute_path, root);
@@ -256,7 +256,8 @@ void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
     compare.opened_from_commit_picker = true;
     compare.review_mode = compare::CompareReviewMode::Commit;
     if (!compare.load_pending) {
-      compare.review_files = project::CollectGitCommitChangedFiles(state_.root, state_.launcher(), commit.hash);
+      compare.review_files =
+          ReviewFileList(project::CollectGitCommitChangedFiles(state_.root, state_.launcher(), commit.hash));
       compare.review_file_index = IndexOfReviewFile(compare.review_files, compare.path, state_.root);
     }
   }
@@ -628,7 +629,7 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
         MarkCompareModelBuilt(compare, result.built_options, result.left_line_count);
       }
       if (result.review_files.has_value()) {
-        compare.review_files = std::move(*result.review_files);
+        compare.review_files = ReviewFileList(std::move(*result.review_files));
         compare.review_file_index = IndexOfReviewFile(compare.review_files, compare.path, state_.root);
       }
       compare.right_viewport.TraceBufferIo(right_held ? "compare-load-held" : "compare-load");
@@ -655,7 +656,7 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
     const std::string& left_label,
     const std::string& right_ref,
     const std::string& right_label,
-    const std::vector<std::filesystem::path>* review_files) {
+    const ReviewFileList* review_files) {
   const std::filesystem::path normalized_path = util::NormalizedPath(path);
   if (const auto existing_index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
       existing_index.has_value()) {
@@ -700,10 +701,12 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
   if (review_files != nullptr) {
     compare_tab->compare->review_files = *review_files;
   } else if (!load_off_thread) {
+    std::vector<std::filesystem::path> outgoing;
     for (const project::GitBranchFileEntry& entry :
          project::CollectGitBranchOutgoingFiles(state_.root, state_.launcher(), left_ref)) {
-      compare_tab->compare->review_files.push_back(entry.relative_path);
+      outgoing.push_back(entry.relative_path);
     }
+    compare_tab->compare->review_files = ReviewFileList(std::move(outgoing));
   }
   compare_tab->compare->review_file_index =
       IndexOfReviewFile(compare_tab->compare->review_files, normalized_path, state_.root);

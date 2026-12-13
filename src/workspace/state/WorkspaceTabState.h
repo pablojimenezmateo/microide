@@ -29,6 +29,7 @@
 #include "editor/TextViewport.h"
 #include "terminal/TerminalSession.h"
 #include "util/PathMatch.h"
+#include "workspace/state/ReviewFileList.h"
 #include "workspace/DiffWrapLayout.h"
 #include "workspace/render/OverviewRuler.h"
 #include "workspace/state/SurfaceTokenWindow.h"
@@ -137,7 +138,7 @@ struct CompareTabState {
   compare::CompareBuildOptions build_options;
   bool show_whitespace = false;
   bool opened_from_commit_picker = false;
-  std::vector<std::filesystem::path> review_files;
+  ReviewFileList review_files;
   std::size_t review_file_index = 0;
   compare::CompareModel model;
   editor::TextViewport right_viewport;

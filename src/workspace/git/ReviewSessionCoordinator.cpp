@@ -164,7 +164,7 @@ struct Gathered {
   std::string ref;
   std::string label;
   std::string error;
-  std::vector<std::filesystem::path> review_files;
+  ReviewFileList review_files;
 };
 
 }
@@ -267,13 +267,14 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
   auto gathered = std::make_shared<Gathered>();
   return Dispatch(
       [root, launcher, gathered, ref, left_ref, right_ref] {
-        gathered->review_files = project::CollectGitCommitChangedFiles(root, *launcher, ref);
+        std::vector<std::filesystem::path> changed = project::CollectGitCommitChangedFiles(root, *launcher, ref);
         std::vector<std::filesystem::path> targets;
-        targets.reserve(gathered->review_files.size());
-        for (const std::filesystem::path& relative : gathered->review_files) {
+        targets.reserve(changed.size());
+        for (const std::filesystem::path& relative : changed) {
           targets.push_back((root / relative).lexically_normal());
         }
         gathered->targets = std::move(targets);
+        gathered->review_files = ReviewFileList(std::move(changed));
       },
       [gathered, ref, left_ref, right_ref](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
         return self.RunReviewSession(

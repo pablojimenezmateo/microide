@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -381,6 +382,36 @@ void TestReviewCommitTabsCarryTheirOwnReviewFileIndex() {
          "the three tabs occupy three distinct positions, not all of them position 0");
 }
 
+void TestReviewCommitTabsShareOneReviewFileList() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  for (const char* name : {"a.txt", "b.txt", "c.txt"}) {
+    WriteFile(repo_path / name, "1\n");
+  }
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "first", "first commit");
+  for (const char* name : {"a.txt", "b.txt", "c.txt"}) {
+    WriteFile(repo_path / name, "2\n");
+  }
+  CommitAll(repo_path, "second", "second commit");
+
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-commit"), "review-commit should succeed");
+  TestAccess::FlushPendingFileReads(shell);
+
+  std::set<const std::filesystem::path*> lists;
+  for (const TabEntry& tab : TestAccess::OpenTabs(shell)) {
+    if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() && !tab.compare->review_files.empty()) {
+      lists.insert(&tab.compare->review_files[0]);
+    }
+  }
+  Expect(lists.size() == 1, "the review's " + std::to_string(TestAccess::OpenTabs(shell).size()) +
+                                " tabs hold one list of the commit's files between them, not " +
+                                std::to_string(lists.size()) +
+                                " (soak eba477dcfb4f: a 20000-file commit's 200 tabs took 1.2 GB, a copy each)");
+}
+
 void TestWorktreePickListsTheTreesAndOpensTheChosenOne() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -652,6 +683,7 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/CommitOpensOnItsFirstFile", TestReviewCommitOpensOnItsFirstFile);
   AddTest(tests, "ReviewSession/CommitCapsOpenedTabs",
           TestReviewCommitCapsOpenedTabs);
+  AddTest(tests, "ReviewSession/CommitTabsShareOneReviewFileList", TestReviewCommitTabsShareOneReviewFileList);
   AddTest(tests, "ReviewSession/CommitTabsCarryTheirOwnReviewFileIndex",
           TestReviewCommitTabsCarryTheirOwnReviewFileIndex);
   AddTest(tests, "ReviewSession/CommitOpensCompareTabsPerChangedFile",
