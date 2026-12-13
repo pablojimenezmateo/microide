@@ -2541,6 +2541,7 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
   const auto& problems = project_state.sidebar.problems;
   const auto& tests = project_state.sidebar.tests;
   const auto& plugin = project_state.sidebar.plugin;
+  std::optional<TextInputVisual> notes_filter_visual;
   SidebarListInputs inputs{
       .renderer = renderer,
       .visible = list_visible,
@@ -2609,16 +2610,17 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
         if (prepare_cached_text_input_vm_.has_value() &&
             prepare_cached_text_input_vm_->current_surface == TextInputSurface::NotesFilter) {
           field.focused = true;
-          if (const std::optional<TextInputVisual> visual = BuildActiveTextInputVisual(layout, std::nullopt);
-              visual.has_value()) {
-            if (!visual->displayed_text.empty()) {
-              field.text = visual->displayed_text;
+          notes_filter_visual = BuildActiveTextInputVisual(layout, std::nullopt);
+          if (notes_filter_visual.has_value()) {
+            const TextInputVisual& visual = *notes_filter_visual;
+            if (!visual.displayed_text.empty()) {
+              field.text = visual.displayed_text;
               field.placeholder = false;
             }
             PaintFingerprint caret;
-            caret.Add(visual->cursor_x).Add(visual->selection_bytes.has_value());
-            if (visual->selection_bytes.has_value()) {
-              caret.Add(visual->selection_bytes->first).Add(visual->selection_bytes->second);
+            caret.Add(visual.cursor_x).Add(visual.selection_bytes.has_value());
+            if (visual.selection_bytes.has_value()) {
+              caret.Add(visual.selection_bytes->first).Add(visual.selection_bytes->second);
             }
             field.caret_key = caret.value();
           }
