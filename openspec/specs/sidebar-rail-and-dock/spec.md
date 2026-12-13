@@ -29,7 +29,7 @@ While the user drags the sidebar or debug pane divider, the terminal sessions in
 - **THEN** each visible terminal session receives exactly one resize, after the release
 
 ### Requirement: The sidebar is a rail of places and one panel
-The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the selected place. The rail SHALL list Files, Search, Changes, Outline, Problems and Tests; then a divider and each plugin sidebar view, in the order and visibility of the sidebar view policies; then Settings at the bottom. Items that do not fit the rail's height SHALL move into a ⋯ rail item, lowest rank first.
+The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the selected place. The rail SHALL list Files, Search, Changes, Outline, Problems, Tests and Notes; then a divider and each plugin sidebar view, in the order and visibility of the sidebar view policies; then Settings at the bottom. Items that do not fit the rail's height SHALL move into a ⋯ rail item, lowest rank first.
 
 #### Scenario: Place glyphs and plugin tiles
 - **WHEN** the rail is drawn with one plugin view registered
@@ -46,6 +46,10 @@ The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the s
 #### Scenario: A short window
 - **WHEN** the window is too short for every rail item
 - **THEN** the items that do not fit are reachable from a ⋯ item at the bottom of the list and none is drawn clipped
+
+#### Scenario: The Notes item
+- **WHEN** the user clicks the Notes item on the rail
+- **THEN** the panel shows the Notes place, the Notes item carries the accent bar, and the item never shows a badge
 
 ### Requirement: Rail badges come from kept counts
 The Changes item SHALL show a badge with the working-tree change count plus conflicts. The Problems item SHALL show the error count in the error tone. The Tests item SHALL show the failed-test count. A count of zero SHALL show no badge. Counts SHALL be read from values their producers keep up to date, never computed by scanning during a frame. A badge SHALL repaint only when its value or tone changes.

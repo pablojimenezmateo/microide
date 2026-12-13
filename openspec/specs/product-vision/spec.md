@@ -1,7 +1,9 @@
 ## Purpose
 
 Define the durable product thesis, priority order, ownership boundaries, and non-goals for MicroIDE.
+
 ## Requirements
+
 ### Requirement: Product Thesis
 
 MicroIDE SHALL be a native desktop IDE built in C++20 with SDL3, distributed as a single-window
@@ -47,7 +49,7 @@ coarser fallback — bought in exchange for a materially faster common path.
 
 ### Requirement: Built-in Workflows Remain Host-Owned
 
-Editor, compare, merge, search, git, terminal, and diagnostics flows SHALL remain built-in, host-owned product features. Plugins MAY contribute data, commands, registries, and structured requests through narrow host APIs, but SHALL NOT replace or reimplement these workflows.
+Editor, compare, merge, search, git, terminal, diagnostics, and notes flows SHALL remain built-in, host-owned product features. Plugins MAY contribute data, commands, registries, and structured requests through narrow host APIs, but SHALL NOT replace or reimplement these workflows.
 
 The most validated end-to-end workflow SHALL remain the native diff/merge/git path:
 open repository, inspect changes, diff files, resolve merge conflicts, then stage/commit.
@@ -55,6 +57,10 @@ open repository, inspect changes, diff files, resolve merge conflicts, then stag
 #### Scenario: Plugin attempts to replace diff rendering
 - **WHEN** a plugin is installed that declares itself as a replacement compare or merge renderer
 - **THEN** the host SHALL ignore that replacement and continue to render compare and merge through the built-in pipeline, surfacing plugin contributions only through the existing contribution registries
+
+#### Scenario: Notes stay local files
+- **WHEN** the user keeps notes for a project
+- **THEN** they are Markdown files in a folder on the user's machine that any other program can read, and microide offers no account, sync or sharing for them
 
 ### Requirement: Durable Non-Goals
 

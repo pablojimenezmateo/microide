@@ -19,6 +19,13 @@ An editor tab whose document is unsaved SHALL show the neutral dirty dot in its 
 - **WHEN** the active tab's document is unsaved and the pointer is elsewhere
 - **THEN** its close slot shows the dirty dot, and hovering the tab turns the dot into the close glyph
 
+### Requirement: A note's tab is unsaved only after a failed write
+A note's tab SHALL be drawn as a saved tab while its edits are waiting to be written, and SHALL show the dirty dot only after a write of the note has failed.
+
+#### Scenario: Typing in a note
+- **WHEN** the user types in a note and its edits have not been written yet
+- **THEN** the note's tab shows no dirty dot and its close slot is drawn as a saved tab's
+
 ### Requirement: Overflowed tabs are one list
 When a group's tabs do not fit, the strip SHALL scroll to keep the active tab visible and SHALL show one trailing button reading the number of hidden tabs, which opens a list of them. The leading and trailing counters SHALL be removed.
 
@@ -52,8 +59,12 @@ Output channel tabs SHALL sit after a divider in the panel strip, with a list gl
 - **THEN** the Git output channel receives the output, and no Git tab opens until the user presses Details
 
 ### Requirement: Project tabs use the same dirty mark
-A project tab SHALL keep its letter tile, SHALL mark unsaved work with the dirty dot rather than a `*` prefix, and SHALL show a remote project's host dim after the name.
+A project tab SHALL keep its letter tile, SHALL mark unsaved work with the dirty dot rather than a `*` prefix, and SHALL show a remote project's host dim after the name. A note whose edits are waiting to be written SHALL NOT count as unsaved work of the project it is open in.
 
 #### Scenario: Remote project tab
 - **WHEN** a remote project `none` on `127.0.0.1` is open
 - **THEN** its tab reads the tile, `none`, then `127.0.0.1` in the dim colour
+
+#### Scenario: Only a note has edits
+- **WHEN** the only document with unwritten edits in a project is a note
+- **THEN** the project's tab shows no dirty dot
