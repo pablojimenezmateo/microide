@@ -48,7 +48,7 @@ void WriteNotes(const std::filesystem::path& folder, std::size_t count) {
   std::filesystem::create_directories(folder);
   for (std::size_t index = 0; index < count; ++index) {
     const std::filesystem::path note = folder / ("note_" + std::to_string(index) + ".md");
-    if (!std::filesystem::exists(note)) {
+    if (!PathExistsNoThrow(note)) {
       std::ofstream(note) << "# Note " << index << "\n\nSome text.\n";
     }
   }
