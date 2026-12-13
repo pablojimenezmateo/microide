@@ -123,6 +123,90 @@ class MonkeyGuardTests(unittest.TestCase):
         self.assertFalse(self._monkey(ui)._activation_chooses_forbidden())
 
 
+class _SettingsView:
+    """The Settings tab as its keys drive it (KeyInputCoordinator::
+    HandleSettingsOverlayKeyDown): a filter, the categories, the selected
+    category's rows. Escape clears only a filter, and Up/Down stay inside the
+    category, so `control.enabled`, the only row of Control, is left only by
+    choosing another category."""
+
+    FILTER, CATEGORIES, VALUES = 0, 1, 2
+
+    def __init__(self, categories: list[list[str]], category: int, pane: int) -> None:
+        self.categories = categories
+        self.category = category
+        self.row = 0
+        self.pane = pane
+        self.pressed: list[str] = []
+
+    def key(self, chord: str) -> None:
+        self.pressed.append(chord)
+        if chord == "Tab" or chord == "shift+Tab":
+            self.pane = (self.pane + (-1 if chord == "shift+Tab" else 1)) % 3
+            return
+        if chord not in ("Down", "Up"):
+            return
+        delta = 1 if chord == "Down" else -1
+        if self.pane == self.FILTER:
+            self.pane = self.VALUES
+        if self.pane == self.CATEGORIES:
+            self.category = max(0, min(len(self.categories) - 1, self.category + delta))
+            self.row = 0
+        else:
+            self.row = max(0, min(len(self.categories[self.category]) - 1, self.row + delta))
+
+    def selected(self) -> str:
+        return self.categories[self.category][self.row]
+
+    def ui(self) -> dict:
+        return {"menu": {"open": False}, "elements": [
+            {"kind": "setting", "name": f"setting:{setting}",
+             "selected": index == self.row}
+            for index, setting in enumerate(self.categories[self.category])]}
+
+
+class ForbiddenSettingStepOffTests(unittest.TestCase):
+    """Soak e02c374fd3ee (coverage cell, 2026-12-13): with `control.enabled`
+    selected the guard pressed Down -- nowhere to go in a one-row category --
+    then Escape, which clears only a filter; the space of the "foo bar" typed
+    next switched the setting off and cut the driver's own channel."""
+
+    CATEGORIES = [["editor.wrap", "editor.font_size"], ["control.enabled"], ["terminal.shell"]]
+
+    def _monkey(self, view: _SettingsView) -> mk.Monkey:
+        monkey = mk.Monkey.__new__(mk.Monkey)
+        monkey.app = Mock()
+        monkey.app.ui.side_effect = view.ui
+        monkey.app.key.side_effect = view.key
+        monkey.app.last_ui = None
+        monkey.app.actions = []
+        return monkey
+
+    def test_the_guard_leaves_a_one_row_category_from_every_pane(self) -> None:
+        for pane in (_SettingsView.FILTER, _SettingsView.CATEGORIES, _SettingsView.VALUES):
+            with self.subTest(pane=pane):
+                view = _SettingsView(self.CATEGORIES, 1, pane)
+                self.assertFalse(self._monkey(view)._activation_chooses_forbidden(stepping=False))
+                self.assertNotEqual(view.selected(), "control.enabled", view.pressed)
+
+    def test_the_last_category_is_left_upwards(self) -> None:
+        view = _SettingsView([["editor.wrap"], ["control.enabled"]], 1, _SettingsView.VALUES)
+        self.assertFalse(self._monkey(view)._activation_chooses_forbidden(stepping=True))
+        self.assertEqual(view.selected(), "editor.wrap")
+
+    def test_typed_text_steps_off_first(self) -> None:
+        view = _SettingsView(self.CATEGORIES, 1, _SettingsView.VALUES)
+        self._monkey(view)._step_off_a_forbidden_setting()
+        self.assertNotEqual(view.selected(), "control.enabled", view.pressed)
+
+    def test_a_harmless_selection_presses_nothing(self) -> None:
+        view = _SettingsView(self.CATEGORIES, 0, _SettingsView.VALUES)
+        monkey = self._monkey(view)
+        monkey._step_off_a_forbidden_setting()
+        self.assertFalse(monkey._activation_chooses_forbidden(stepping=True))
+        self.assertEqual(view.pressed, [])
+
+
 class PressGuardTests(unittest.TestCase):
     def test_a_press_on_the_edge_of_quit_is_refused(self) -> None:
         # Soak 7ab9a5476905 (again, at ui.scale 1.25): the File menu's Quit row was

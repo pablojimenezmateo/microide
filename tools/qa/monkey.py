@@ -183,6 +183,16 @@ FORBIDDEN_BINDINGS = ("quit", "open-file", "open-folder", "project-open", "save-
 # `control.enabled` off in the Settings overlay stops the very channel the monkey
 # drives the app through, and every later query fails (seed 1, 2026-10-25).
 FORBIDDEN_SETTINGS = ("control.enabled",)
+# The keys that walk the Settings selection off a row: along its category, then
+# Shift+Tab to the categories (from the rows; from the filter it takes two) and
+# along them, which selects another category's first row.
+SETTING_STEP_OFF_KEYS = ("Down", "Up", "shift+Tab", "Down", "Up", "shift+Tab", "Down", "Up")
+
+
+def _forbidden_setting_selected(ui: dict[str, Any]) -> bool:
+    return any(element.get("kind") == "setting" and element.get("selected")
+               and element.get("name", "").removeprefix("setting:") in FORBIDDEN_SETTINGS
+               for element in ui.get("elements", []))
 # Commands the default profile's command source never sends: they end the run,
 # re-root the session away from the scratch copy, open a native dialog, or start
 # an external debugger/test process the fixture has no adapter for.
@@ -1125,10 +1135,8 @@ class Monkey:
             ui = self.app.ui()
         except q.QaFailure:
             return False
-        if any(element.get("kind") == "setting" and element.get("selected")
-               and element.get("name", "").removeprefix("setting:") in FORBIDDEN_SETTINGS
-               for element in ui.get("elements", [])):
-            return True
+        if _forbidden_setting_selected(ui):
+            return self._leave_a_forbidden_setting(ui)
         if stepping:
             return False
         # A pick's selected row (the command palette's, the worktree pick's): `q`
@@ -1245,12 +1253,29 @@ class Monkey:
 
     def _step_off_a_forbidden_setting(self) -> None:
         """Before a key or typed text: with a forbidden setting's row selected in the
-        Settings overlay, Enter or Space would toggle it -- seed 1 switched
+        Settings view, Enter or Space would toggle it -- seed 1 switched
         `control.enabled` off that way, after a click that selected the row from
-        empty space beside it. Down first, so the keys land on the next row."""
-        if any(element.get("selected") and any(setting in element.get("name", "") for setting in FORBIDDEN_SETTINGS)
-               for element in self._ui().get("elements", [])):
-            self.app.key("Down")
+        empty space beside it."""
+        ui = self._ui()
+        if _forbidden_setting_selected(ui):
+            self._leave_a_forbidden_setting(ui)
+
+    def _leave_a_forbidden_setting(self, ui: dict[str, Any]) -> bool:
+        """Moves the Settings selection off a forbidden row, reading the view after
+        each key; returns whether one is still selected. Up/Down stay inside the
+        category and Escape clears only a filter, so `control.enabled`, the only
+        row of Control, is left by choosing another category: Down, then Escape,
+        left it selected and the space typed next switched it off (soak
+        e02c374fd3ee)."""
+        for key in SETTING_STEP_OFF_KEYS:
+            if not _forbidden_setting_selected(ui):
+                return False
+            self.app.key(key)
+            try:
+                ui = self.app.ui()
+            except q.QaFailure:
+                return True
+        return _forbidden_setting_selected(ui)
 
     def _chord_list(self) -> list[tuple[str, list[str], str, str, bool]]:
         """What the chord source presses: (action key, strokes, binding id,
