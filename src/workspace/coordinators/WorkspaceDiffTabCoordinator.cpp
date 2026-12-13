@@ -160,7 +160,7 @@ bool DiffTabCoordinator::LoadsOffThread() const {
   return static_cast<bool>(operations_.begin_compare_tab_load);
 }
 
-bool DiffTabCoordinator::AddCompareTab(TabEntry tab, bool load_off_thread) {
+bool DiffTabCoordinator::AddCompareTab(TabEntry tab, bool load_off_thread, TabOpening opening) {
   if (state_.focused_group().open_tabs.size() >= kMaxOpenTabsPerGroup) {
     return false;
   }
@@ -169,7 +169,11 @@ bool DiffTabCoordinator::AddCompareTab(TabEntry tab, bool load_off_thread) {
   if (!load_off_thread) {
     SelectFirstChangeOnOpen(state_.focused_group().open_tabs.back());
   }
-  ActivateCompareTab(state_.focused_group().open_tabs.size() - 1, false);
+  if (opening == TabOpening::Foreground) {
+    ActivateCompareTab(state_.focused_group().open_tabs.size() - 1, false);
+  } else {
+    operations_.request_frame();
+  }
   if (!load_off_thread) {
     NotifyBufferOpenForEditableTab(state_.focused_group().open_tabs.back(), operations_);
   }
@@ -350,13 +354,16 @@ bool DiffTabCoordinator::OpenMergeEditor(const std::filesystem::path& base_path,
 bool DiffTabCoordinator::OpenWorkingTreeComparison(
     const std::filesystem::path& path,
     const std::string& left_ref,
-    const std::string& left_label) {
+    const std::string& left_label,
+    TabOpening opening) {
   const std::filesystem::path normalized_path = util::NormalizedPath(path);
   if (const auto existing_index = FindOpenCompareTabIndex(normalized_path, left_ref, "WORKTREE");
       existing_index.has_value()) {
     operations_.sync_active_editor_tab();
     RefreshExistingCompareTab(*existing_index, normalized_path, true);
-    ActivateCompareTab(*existing_index, false);
+    if (opening == TabOpening::Foreground) {
+      ActivateCompareTab(*existing_index, false);
+    }
     return true;
   }
 
@@ -401,7 +408,7 @@ bool DiffTabCoordinator::OpenWorkingTreeComparison(
     util::InvokeIfSet(operations_.refresh_compare_tab_derived_state, *compare_tab->compare);
   }
 
-  return AddCompareTab(std::move(*compare_tab), load_off_thread);
+  return AddCompareTab(std::move(*compare_tab), load_off_thread, opening);
 }
 
 void DiffTabCoordinator::RefreshCompareTabsForPath(const std::filesystem::path& normalized_path) {
@@ -665,13 +672,16 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
     const std::string& left_label,
     const std::string& right_ref,
     const std::string& right_label,
-    const ReviewFileList* review_files) {
+    const ReviewFileList* review_files,
+    TabOpening opening) {
   const std::filesystem::path normalized_path = util::NormalizedPath(path);
   if (const auto existing_index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
       existing_index.has_value()) {
     operations_.sync_active_editor_tab();
     RefreshExistingCompareTab(*existing_index, normalized_path, true);
-    ActivateCompareTab(*existing_index, false);
+    if (opening == TabOpening::Foreground) {
+      ActivateCompareTab(*existing_index, false);
+    }
     return true;
   }
 
@@ -723,7 +733,7 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
     operations_.refresh_compare_tab_derived_state(*compare_tab->compare);
   }
 
-  return AddCompareTab(std::move(*compare_tab), load_off_thread);
+  return AddCompareTab(std::move(*compare_tab), load_off_thread, opening);
 }
 
 bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,

@@ -80,15 +80,21 @@ class DiffTabCoordinator {
                        const std::filesystem::path& incoming_path,
                        const std::filesystem::path& current_path,
                        const std::filesystem::path& output_path);
+  enum class TabOpening {
+    Foreground,
+    Background,
+  };
   bool OpenWorkingTreeComparison(const std::filesystem::path& path,
                                  const std::string& left_ref,
-                                 const std::string& left_label);
+                                 const std::string& left_label,
+                                 TabOpening opening = TabOpening::Foreground);
   bool OpenBranchHeadComparison(const std::filesystem::path& path,
                                 const std::string& left_ref,
                                 const std::string& left_label,
                                 const std::string& right_ref,
                                 const std::string& right_label,
-                                const ReviewFileList* review_files = nullptr);
+                                const ReviewFileList* review_files = nullptr,
+                                TabOpening opening = TabOpening::Foreground);
   enum class MergeEdits {
     Keep,
     Discard,
@@ -111,7 +117,7 @@ class DiffTabCoordinator {
 
  private:
   bool LoadsOffThread() const;
-  bool AddCompareTab(TabEntry tab, bool load_off_thread);
+  bool AddCompareTab(TabEntry tab, bool load_off_thread, TabOpening opening = TabOpening::Foreground);
   void ActivateCompareTab(std::size_t index, bool dismiss_overlay);
   void ActivateMergeTab(std::size_t index);
   void RefreshExistingCompareTab(std::size_t index,

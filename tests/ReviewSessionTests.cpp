@@ -412,6 +412,40 @@ void TestReviewCommitTabsShareOneReviewFileList() {
                                 " (soak eba477dcfb4f: a 20000-file commit's 200 tabs took 1.2 GB, a copy each)");
 }
 
+void TestAReviewOfManyFilesActivatesOnlyItsFirstTab() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  constexpr int kFiles = 200;
+  const auto file = [](int i) { return "f" + std::to_string(1000 + i) + ".txt"; };
+  for (int i = 0; i < kFiles; ++i) {
+    WriteFile(repo_path / "wide" / file(i), "1\n");
+  }
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "first", "first commit");
+  for (int i = 0; i < kFiles; ++i) {
+    WriteFile(repo_path / "wide" / file(i), "2\n");
+  }
+  CommitAll(repo_path, "second", "second commit");
+
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  const CpuTimingWindow timing;
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-commit"), "review-commit should succeed");
+  TestAccess::FlushPendingFileReads(shell);
+  const auto elapsed = timing.Elapsed();
+
+  const std::vector<TabEntry>& tabs = TestAccess::OpenTabs(shell);
+  Expect(tabs.size() == kFiles, "the review opens a tab per changed file (" + std::to_string(tabs.size()) + ")");
+  const TabEntry& active = tabs[TestAccess::ActiveTabIndex(shell)];
+  Expect(active.compare.has_value() && active.compare->path == (repo_path / "wide" / file(0)).lexically_normal(),
+         "the review ends on its first file");
+  Expect(timing.Within(elapsed, std::chrono::milliseconds(300)),
+         "a 200-file review brings each tab into view once at most, not every tab's title per tab opened "
+         "(soak 20582af046cc: 2.6 s on the shell thread): " +
+             timing.Describe());
+}
+
 void TestWorktreePickListsTheTreesAndOpensTheChosenOne() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -683,6 +717,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/CommitOpensOnItsFirstFile", TestReviewCommitOpensOnItsFirstFile);
   AddTest(tests, "ReviewSession/CommitCapsOpenedTabs",
           TestReviewCommitCapsOpenedTabs);
+  AddTest(tests, "ReviewSession/AReviewOfManyFilesActivatesOnlyItsFirstTab",
+          TestAReviewOfManyFilesActivatesOnlyItsFirstTab);
   AddTest(tests, "ReviewSession/CommitTabsShareOneReviewFileList", TestReviewCommitTabsShareOneReviewFileList);
   AddTest(tests, "ReviewSession/CommitTabsCarryTheirOwnReviewFileIndex",
           TestReviewCommitTabsCarryTheirOwnReviewFileIndex);

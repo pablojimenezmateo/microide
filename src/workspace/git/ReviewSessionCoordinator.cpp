@@ -115,13 +115,25 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
 
   if (!targets.empty() && operations_.activate_tab) {
     const std::filesystem::path first = targets.front().lexically_normal();
+    const std::filesystem::path first_of_opened = opened.empty() ? std::filesystem::path{} : opened.front().lexically_normal();
     const std::vector<TabEntry>& now_open = state_.focused_group().open_tabs;
-    for (std::size_t i = 0; i < now_open.size(); ++i) {
+    std::optional<std::size_t> first_opened;
+    std::optional<std::size_t> first_target;
+    for (std::size_t i = 0; i < now_open.size() && !first_target.has_value(); ++i) {
       const std::optional<std::filesystem::path> scoped = scoped_path_of(now_open[i]);
-      if (scoped.has_value() && scoped->lexically_normal() == first) {
-        operations_.activate_tab(i);
-        break;
+      if (!scoped.has_value()) {
+        continue;
       }
+      const std::filesystem::path normal = scoped->lexically_normal();
+      if (normal == first) {
+        first_target = i;
+      } else if (!first_opened.has_value() && !first_of_opened.empty() && normal == first_of_opened) {
+        first_opened = i;
+      }
+    }
+    if (const std::optional<std::size_t> shown = first_target.has_value() ? first_target : first_opened;
+        shown.has_value()) {
+      operations_.activate_tab(*shown);
     }
   }
 
@@ -252,7 +264,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
               return std::nullopt;
             },
             [&self, gathered, ref, label](const std::filesystem::path& path) {
-              return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(path, ref, label);
+              return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(
+                  path, ref, label, DiffTabCoordinator::TabOpening::Background);
             },
             "no differences");
       });
@@ -288,7 +301,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
             },
             [&self, gathered, left_ref, right_ref](const std::filesystem::path& path) {
               return self.compare_merge_.diff_tabs().OpenBranchHeadComparison(
-                  path, left_ref, left_ref, right_ref, right_ref, &gathered->review_files);
+                  path, left_ref, left_ref, right_ref, right_ref, &gathered->review_files,
+                  DiffTabCoordinator::TabOpening::Background);
             },
             "no changes in commit");
       });
@@ -333,7 +347,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
               return std::nullopt;
             },
             [&self, gathered, ref](const std::filesystem::path& path) {
-              return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(path, ref, "checkpoint");
+              return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(
+                  path, ref, "checkpoint", DiffTabCoordinator::TabOpening::Background);
             },
             "no changes since the checkpoint");
       });
