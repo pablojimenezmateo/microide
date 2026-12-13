@@ -39,6 +39,10 @@ covered_by = "monkey `terminal` source (BEL, OSC 9 and OSC 777 -- markup, an ove
 kind = "process"
 covered_by = "monkey `terminal` source (TERMINAL_ALERTS: a blocked agent, a nested child and its clear, a result, a prompt dropping the transient records, the `?` query, malformed and over-long reports, 300 records past the per-terminal cap, a loop of states; focused and unfocused), the `invariants` oracle's `agents` rule on every check; qa scenario agents-view (flows_agents.py: two projects, click-to-focus, seen, prompt and exit drops); remote suite G.host-agent (a host terminal's report reaches the client as a remote agent)"
 
+[item."the notes folder outside the project"]
+kind = "outside world"
+covered_by = "the Notes place itself is inventoried (sidebar view `notes`, the note-row and notes-section menus, notes-new / notes-rename / notes-delete / quick-note) and the monkey reaches it through View > Notes; the folder under XDG_DATA_HOME/microide/notes is not touched by the monkey's `external` source, so: qa scenarios notes-lifecycle, notes-quick-terminal, notes-drop-image, notes-delete (flows_notes.py: exact bytes on disk after a close, a pause, a drop and a delete into the trash); unit tests NotesPlaceWatch (notes written, renamed and removed by another program) and NotesOtherProjects (other projects' folders read only while filtering)"
+
 [item."plugin APIs"]
 kind = "plugins"
 covered_by = "qa scenarios plugin-* (flows_plugin_api.py); the monkey runs with the bundled plugins only"

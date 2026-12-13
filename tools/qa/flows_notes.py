@@ -1,0 +1,206 @@
+"""Notes: Markdown files the app keeps for the user outside every project, under
+XDG_DATA_HOME/microide/notes, one folder for General and one per project.
+
+A note saves itself: closing its tab or pausing in it writes the file, without
+a prompt. So every step here is checked against the bytes on disk -- after a
+close, after a reopen, after an image dropped on it, after a delete into the
+desktop trash -- not only against the buffer.
+"""
+
+from __future__ import annotations
+
+import struct
+import zlib
+from pathlib import Path
+from typing import Callable
+
+import microide_qa as q
+from flows_common import step, titles
+
+
+def _notes_root(app: q.App) -> Path:
+    return app.work / "data" / "microide" / "notes"
+
+
+def _project_folder(app: q.App) -> Path | None:
+    """The open project's notes folder: `projects/<name>-<hash>`, the only one a
+    fresh instance has once a project note exists."""
+    assert app.project is not None
+    projects = _notes_root(app) / "projects"
+    found = [d for d in projects.iterdir() if d.is_dir() and d.name.startswith(app.project.name + "-")] \
+        if projects.is_dir() else []
+    return found[0] if len(found) == 1 else None
+
+
+def _disk(path: Path | None) -> str | None:
+    return path.read_text() if path is not None and path.is_file() else None
+
+
+def _show_place(app: q.App) -> None:
+    app.send("sidebar-show", "notes")
+    app.wait_for("button:toolbar/notes-new", 5.0)
+    step(app, "show the Notes place", 0.2)
+
+
+def _note_row(app: q.App, name: str) -> str | None:
+    """The element name of `name`'s row (`row:notes/<section>/<name>`)."""
+    return next((e["name"] for e in app.elements("row", prefix="row:notes/") if e["name"].endswith(f"/{name}")), None)
+
+
+def _active_note(app: q.App, name: str) -> bool:
+    return app.buffer().get("path", "").endswith(f"/{name}.md") and bool(app.buffer().get("available"))
+
+
+def _new_note(app: q.App, name: str) -> Path | None:
+    """New Note from the place's header, the name typed into its prompt."""
+    app.click_named("button:toolbar/notes-new")
+    if not app.wait_until(lambda: app.ui().get("modal") == "prompt"
+                          and (app.ui().get("prompt") or {}).get("kind") == "input", 3.0, "the New Note prompt"):
+        return None
+    app.type(name)
+    app.key("Return")
+    if not app.wait_until(lambda: _active_note(app, name), 5.0, f"the new note {name} to open"):
+        return None
+    step(app, f"create {name}", 0.2)
+    folder = _project_folder(app)
+    app.expect(folder is not None and (folder / f"{name}.md").is_file(),
+               f"{name}.md is created in the project's notes folder ({folder})")
+    return folder / f"{name}.md" if folder is not None else None
+
+
+def _expect_disk(app: q.App, path: Path | None, expected: str, label: str, timeout: float = 5.0) -> bool:
+    ok = app.wait_until(lambda: _disk(path) == expected, timeout, label)
+    return app.expect(ok, f"{label}: the file holds {_disk(path)!r}, want {expected!r}")
+
+
+def flow_notes_lifecycle(app: q.App) -> None:
+    """A note created from the place's header, typed into, closed without a
+    prompt, reopened from its row and typed into again: the file follows each
+    step byte for byte, and no tab is listed as unsaved work."""
+    _show_place(app)
+    note = _new_note(app, "plan")
+    if note is None:
+        return
+    app.expect(_disk(note) == "", "a new note starts empty on disk")
+    app.type("first line\n")
+    step(app, "type in the note", 0.2)
+    app.key("ctrl+w")
+    app.expect(app.ui().get("modal") != "prompt", "closing a modified note asks nothing")
+    _expect_disk(app, note, "first line\n", "closing the note writes it")
+    app.expect(not any(t.endswith("plan.md") or t == "plan" for t in titles(app)), "its tab is gone")
+
+    app.wait_until(lambda: _note_row(app, "plan") is not None, 5.0, "plan's row")
+    row = _note_row(app, "plan")
+    if not app.expect(row is not None, "the note is listed in the place"):
+        return
+    app.click_named(row)
+    if not app.wait_until(lambda: _active_note(app, "plan"), 5.0, "the note to reopen from its row"):
+        return
+    step(app, "reopen from the row", 0.2)
+    app.expect(app.text() == "first line\n", f"the reopened note reads what was written ({app.text()!r})")
+    app.send("focus", "editor")
+    app.key("ctrl+End")
+    app.type("second\n")
+    _expect_disk(app, note, "first line\nsecond\n", "a pause writes the note with no save", timeout=8.0)
+    step(app, "the note saved itself", 0.2)
+
+
+def flow_notes_quick_from_terminal(app: q.App) -> None:
+    """Ctrl+Shift+B while the terminal has the keyboard opens the project's quick
+    note `notes` with the editor focused and the caret at its end; a second time,
+    with text in it, the caret lands after that text."""
+    if not app.ui()["panel"]["visible"]:
+        app.key("ctrl+grave")
+        app.wait_until(lambda: app.ui()["panel"]["visible"], 5.0, "the terminal")
+    app.send("focus", "panel")
+    step(app, "focus the terminal", 0.3)
+    app.key("ctrl+shift+b")
+    if not app.wait_until(lambda: _active_note(app, "notes"), 5.0, "the quick note to open from the terminal"):
+        return
+    step(app, "quick note from the terminal", 0.2)
+    folder = _project_folder(app)
+    note = folder / "notes.md" if folder is not None else None
+    app.expect(_disk(note) == "", f"the quick note is created empty ({note})")
+    app.type("buy milk\n")
+    app.key("ctrl+w")
+    _expect_disk(app, note, "buy milk\n", "the quick note writes on close")
+
+    app.send("focus", "panel")
+    step(app, "back to the terminal", 0.2)
+    app.key("ctrl+shift+b")
+    if not app.wait_until(lambda: _active_note(app, "notes"), 5.0, "the quick note to open again"):
+        return
+    app.type("call the bank\n")
+    app.key("ctrl+w")
+    _expect_disk(app, note, "buy milk\ncall the bank\n", "the caret was at the end of the note's text")
+
+
+def _png(width: int = 4, height: int = 3) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + bytes([200, 60, 30]) * width for _ in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def flow_notes_drop_image(app: q.App) -> None:
+    """An image dropped on a note is copied into the scope's attachments/ and
+    linked at the caret as `![stem](attachments/<name>)`; the dropped file stays
+    where it was, and the link reaches the note's file."""
+    _show_place(app)
+    note = _new_note(app, "pics")
+    if note is None:
+        return
+    app.type("Before\n")
+    step(app, "type before the drop", 0.2)
+    image = app.work / "diagram.png"
+    image.write_bytes(_png())
+    x, y, w, h = app.ui()["surfaces"]["editorSurface"]
+    app.drop(x + w / 2, y + h / 2, image)
+    link = "![diagram](attachments/diagram.png)"
+    if not app.wait_until(lambda: link in app.text(), 5.0, "the image link at the caret"):
+        app.expect(False, f"dropping an image on a note links it ({app.text()!r})")
+        return
+    step(app, "drop an image on the note", 0.3)
+    stored = note.parent / "attachments" / "diagram.png"
+    app.expect(stored.is_file() and stored.read_bytes() == image.read_bytes(),
+               f"the image is copied byte for byte into {stored}")
+    app.expect(image.is_file() and image.read_bytes() == _png(), "the dropped file is left where it was")
+    app.expect(_active_note(app, "pics"), "the note stays the active tab, nothing else opened")
+    app.key("ctrl+w")
+    _expect_disk(app, note, "Before\n" + link, "the note's file holds the link")
+
+
+def flow_notes_delete(app: q.App) -> None:
+    """Delete on a note's row moves its file to the desktop trash without asking,
+    closes its open tab and removes its row."""
+    _show_place(app)
+    note = _new_note(app, "scratch")
+    if note is None:
+        return
+    app.type("to be thrown away\n")
+    _expect_disk(app, note, "to be thrown away\n", "a pause writes the note", timeout=8.0)
+    app.wait_until(lambda: _note_row(app, "scratch") is not None, 5.0, "scratch's row")
+    row = _note_row(app, "scratch")
+    if not app.expect(row is not None, "the note is listed in the place"):
+        return
+    app.click(*app.center(app.element(row)), button=3)
+    app.settle(0.2)
+    app.click_named("menu-item:context/Delete")
+    trashed = app.work / "data" / "Trash" / "files" / "scratch.md"
+    app.wait_until(lambda: not note.exists() and trashed.is_file(), 5.0, "the note to move to the trash")
+    step(app, "delete the note", 0.3)
+    app.expect(app.ui().get("modal") != "prompt", "Delete asks nothing")
+    app.expect(not note.exists(), "the note leaves its folder")
+    app.expect(_disk(trashed) == "to be thrown away\n",
+               f"the trash holds the note with its last text ({_disk(trashed)!r})")
+    app.expect(not any("scratch" in t for t in titles(app)), f"its tab is closed ({titles(app)})")
+    app.expect(_note_row(app, "scratch") is None, "its row is removed")
+
+
+FLOWS: dict[str, Callable[[q.App], None]] = {
+    "notes-lifecycle": flow_notes_lifecycle,
+    "notes-quick-terminal": flow_notes_quick_from_terminal,
+    "notes-drop-image": flow_notes_drop_image,
+    "notes-delete": flow_notes_delete,
+}
