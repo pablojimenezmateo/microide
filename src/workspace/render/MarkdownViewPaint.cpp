@@ -37,6 +37,37 @@ struct RowPen {
   const PreparedFrameState::MarkdownViewPaint& view;
   float top = 0.0f;
   float x0 = 0.0f;
+  float x1 = 0.0f;
+
+  bool Fits(const SDL_FRect& rect) const { return rect.x + rect.w <= x1; }
+
+  void Fill(SDL_FRect rect, SDL_Color color) const {
+    rect.w = std::min(rect.w, x1 - rect.x);
+    if (rect.w > 0.0f) {
+      FillRect(renderer, rect, color);
+    }
+  }
+
+  void Hairline(SDL_FRect rect, SDL_Color color) const {
+    rect.w = std::min(rect.w, x1 - rect.x);
+    if (rect.w > 0.0f) {
+      render::FillHairline(renderer, rect, color);
+    }
+  }
+
+  float Text(const render::TextRenderer& face, float x, float y, SDL_Color color, std::string_view text,
+             float width) const {
+    if (x + width <= x1) {
+      face.DrawString(renderer, x, y, color, text);
+      return width;
+    }
+    const std::string_view fitted = face.TruncateToWidthEphemeralView(text, x1 - x);
+    if (fitted.empty()) {
+      return 0.0f;
+    }
+    face.DrawString(renderer, x, y, color, fitted);
+    return face.MeasureWidth(fitted);
+  }
 };
 
 SDL_Color SpanColor(const RowPen& pen, const MarkdownRow& row, const MarkdownSpan& span) {
@@ -56,7 +87,7 @@ void PaintQuoteBars(const RowPen& pen, const MarkdownRow& row) {
   const MarkdownLayoutMetrics& metrics = pen.view.layout->metrics;
   for (std::uint8_t depth = 0; depth < row.quote_depth; ++depth) {
     const float x = pen.x0 + static_cast<float>(depth) * metrics.quote_indent;
-    FillRect(pen.renderer, SDL_FRect{x, pen.top, ui::kGapXs, row.height}, pen.theme.border);
+    pen.Fill(SDL_FRect{x, pen.top, ui::kGapXs, row.height}, pen.theme.border);
   }
 }
 
@@ -70,18 +101,23 @@ void PaintMarker(const RowPen& pen, const MarkdownRow& row) {
       return;
     case MarkdownListMarker::Bullet: {
       const float size = ui::kGapS + ui::kGapXs;
-      FillRect(pen.renderer,
-               SDL_FRect{std::floor(x + metrics.ui.cell), std::floor(pen.top + (line - size) * 0.5f), size, size},
-               color);
+      const SDL_FRect dot{std::floor(x + metrics.ui.cell), std::floor(pen.top + (line - size) * 0.5f), size, size};
+      if (pen.Fits(dot)) {
+        FillRect(pen.renderer, dot, color);
+      }
       return;
     }
     case MarkdownListMarker::Ordered:
-      pen.faces.ui.DrawString(pen.renderer, x, pen.top, color, pen.view.layout->MarkerText(row));
+      (void)pen.Text(pen.faces.ui, x, pen.top, color, pen.view.layout->MarkerText(row),
+                     pen.faces.ui.MeasureWidth(pen.view.layout->MarkerText(row)));
       return;
     case MarkdownListMarker::TaskOpen:
     case MarkdownListMarker::TaskDone: {
       const float size = std::floor(line * 0.6f);
       const SDL_FRect box{std::floor(x + metrics.ui.cell * 0.5f), std::floor(pen.top + (line - size) * 0.5f), size, size};
+      if (!pen.Fits(box)) {
+        return;
+      }
       if (row.marker == MarkdownListMarker::TaskDone) {
         FillRect(pen.renderer, box, pen.theme.accent);
         render::GlyphPen check(pen.renderer, pen.theme.surface_background);
@@ -100,18 +136,16 @@ void PaintTableLines(const RowPen& pen, const MarkdownRow& row) {
   const float left = pen.x0 + layout.edges[row.first_edge];
   const float right = pen.x0 + layout.edges[row.first_edge + row.edge_count - 1];
   if (row.table_header) {
-    FillRect(pen.renderer, SDL_FRect{left, pen.top, right - left, row.height}, pen.theme.chrome_background);
+    pen.Fill(SDL_FRect{left, pen.top, right - left, row.height}, pen.theme.chrome_background);
   }
   for (std::uint32_t e = 0; e < row.edge_count; ++e) {
-    FillRect(pen.renderer, SDL_FRect{pen.x0 + layout.edges[row.first_edge + e], pen.top, 1.0f, row.height},
-             pen.theme.border);
+    pen.Fill(SDL_FRect{pen.x0 + layout.edges[row.first_edge + e], pen.top, 1.0f, row.height}, pen.theme.border);
   }
   if (row.rule_above) {
-    render::FillHairline(pen.renderer, SDL_FRect{left, pen.top, right - left, 1.0f}, pen.theme.border);
+    pen.Hairline(SDL_FRect{left, pen.top, right - left, 1.0f}, pen.theme.border);
   }
   if (row.rule_below) {
-    render::FillHairline(pen.renderer, SDL_FRect{left, pen.top + row.height - 1.0f, right - left, 1.0f},
-                         pen.theme.border);
+    pen.Hairline(SDL_FRect{left, pen.top + row.height - 1.0f, right - left, 1.0f}, pen.theme.border);
   }
 }
 
@@ -125,41 +159,58 @@ void PaintSpans(const RowPen& pen, const MarkdownRow& row) {
     const render::TextRenderer& face = pen.faces.Of(span);
     const float y = pen.top + std::floor((row.height - face.LineHeight()) * 0.5f);
     const float x = pen.x0 + span.x;
+    if (x >= pen.x1) {
+      continue;
+    }
     const SDL_Color color = SpanColor(pen, row, span);
     if (span.style == MarkdownStyle::Code && row.kind != MarkdownRowKind::Code) {
-      FillRect(pen.renderer, SDL_FRect{x, pen.top, span.width, row.height}, pen.theme.surface_raised);
+      pen.Fill(SDL_FRect{x, pen.top, span.width, row.height}, pen.theme.surface_raised);
     }
-    face.DrawString(pen.renderer, x, y, color, span.text);
+    const float drawn = pen.Text(face, x, y, color, span.text, span.width);
     if (span.strike) {
-      render::FillHairline(pen.renderer, SDL_FRect{x, std::floor(y + face.LineHeight() * 0.5f), span.width, 1.0f},
-                           color);
+      pen.Hairline(SDL_FRect{x, std::floor(y + face.LineHeight() * 0.5f), drawn, 1.0f}, color);
     }
     if (span.link != 0 && span.link == pen.view.hovered_link) {
-      render::FillHairline(pen.renderer, SDL_FRect{x, y + face.LineHeight() - 1.0f, span.width, 1.0f}, color);
+      pen.Hairline(SDL_FRect{x, y + face.LineHeight() - 1.0f, drawn, 1.0f}, color);
     }
   }
+}
+
+void PaintImage(const RowPen& pen, const MarkdownRow& row, SDL_Texture* texture) {
+  SDL_FRect box{pen.x0 + row.left, pen.top, row.image_width, row.image_height};
+  if (pen.Fits(box)) {
+    render::DrawTexture(pen.renderer, texture, nullptr, box);
+    return;
+  }
+  const float shown = pen.x1 - box.x;
+  float texture_width = 0.0f;
+  float texture_height = 0.0f;
+  if (shown <= 0.0f || box.w <= 0.0f || !SDL_GetTextureSize(texture, &texture_width, &texture_height)) {
+    return;
+  }
+  const SDL_FRect source{0.0f, 0.0f, texture_width * shown / box.w, texture_height};
+  box.w = shown;
+  render::DrawTexture(pen.renderer, texture, &source, box);
 }
 
 void PaintRow(const RowPen& pen, const MarkdownRow& row, SDL_Texture* texture) {
   switch (row.kind) {
     case MarkdownRowKind::TooLarge:
-      pen.faces.ui.DrawString(pen.renderer, pen.x0, pen.top, pen.theme.text_primary, kTooLarge);
+      (void)pen.Text(pen.faces.ui, pen.x0, pen.top, pen.theme.text_primary, kTooLarge,
+                     pen.faces.ui.MeasureWidth(kTooLarge));
       return;
     case MarkdownRowKind::Rule:
-      render::FillHairline(pen.renderer,
-                           SDL_FRect{pen.x0 + row.left, std::floor(pen.top + row.height * 0.5f), row.right - row.left, 1.0f},
-                           pen.theme.border);
+      pen.Hairline(SDL_FRect{pen.x0 + row.left, std::floor(pen.top + row.height * 0.5f), row.right - row.left, 1.0f},
+                   pen.theme.border);
       PaintQuoteBars(pen, row);
       return;
     case MarkdownRowKind::Code:
-      FillRect(pen.renderer, SDL_FRect{pen.x0 + row.left, pen.top, row.right - row.left, row.height},
-               pen.theme.surface_raised);
+      pen.Fill(SDL_FRect{pen.x0 + row.left, pen.top, row.right - row.left, row.height}, pen.theme.surface_raised);
       break;
     case MarkdownRowKind::Image:
       if (texture != nullptr) {
         PaintQuoteBars(pen, row);
-        const SDL_FRect box{pen.x0 + row.left, pen.top, row.image_width, row.image_height};
-        render::DrawTexture(pen.renderer, texture, nullptr, box);
+        PaintImage(pen, row, texture);
         return;
       }
       break;
@@ -180,7 +231,12 @@ void PaintView(SDL_Renderer* renderer, const PreparedFrameState::MarkdownViewPai
   if (view.layout == nullptr) {
     return;
   }
-  RowPen pen{.renderer = renderer, .theme = theme, .faces = faces, .view = view, .x0 = view.content.x};
+  RowPen pen{.renderer = renderer,
+             .theme = theme,
+             .faces = faces,
+             .view = view,
+             .x0 = view.content.x,
+             .x1 = view.content.x + view.content.w};
   for (std::size_t r = view.first_row; r < view.end_row && r < view.layout->rows.size(); ++r) {
     const MarkdownRow& row = view.layout->rows[r];
     pen.top = view.content.y + row.y - view.scroll;

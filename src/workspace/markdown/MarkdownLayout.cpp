@@ -13,32 +13,41 @@ namespace {
 
 constexpr std::size_t kTabCells = 4;
 
-bool IsContinuationByte(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
+std::size_t CellsAt(std::string_view text, std::size_t at, std::size_t* next) {
+  if (text[at] == '\t') {
+    *next = at + 1;
+    return kTabCells;
+  }
+  const std::size_t length = std::max<std::size_t>(1, util::Utf8SequenceLength(text, at));
+  *next = std::min(text.size(), at + length);
+  return util::GridCellWidth(util::DecodeUtf8Codepoint(text.substr(at, *next - at)));
+}
 
 std::size_t CellCount(std::string_view text) {
   std::size_t cells = 0;
-  for (const char c : text) {
-    if (c == '\t') {
-      cells += kTabCells;
-    } else if (!IsContinuationByte(c)) {
-      ++cells;
-    }
+  for (std::size_t at = 0; at < text.size();) {
+    cells += CellsAt(text, at, &at);
   }
   return cells;
+}
+
+std::size_t FirstCodepointBytes(std::string_view text) {
+  std::size_t next = 0;
+  (void)CellsAt(text, 0, &next);
+  return next;
 }
 
 std::size_t PrefixBytesForCells(std::string_view text, std::size_t cells) {
   std::size_t taken = 0;
   std::size_t at = 0;
   while (at < text.size()) {
-    if (taken == cells) {
+    std::size_t next = at;
+    const std::size_t width = CellsAt(text, at, &next);
+    if (taken + width > cells) {
       return at;
     }
-    ++at;
-    while (at < text.size() && IsContinuationByte(text[at])) {
-      ++at;
-    }
-    ++taken;
+    taken += width;
+    at = next;
   }
   return at;
 }
@@ -182,7 +191,8 @@ class LineWrapper {
     const float cell = metrics_.Face(piece.face).Cell(piece.bold, piece.italic);
     std::string_view rest = piece.text;
     while (!rest.empty()) {
-      auto fit = static_cast<std::size_t>(std::floor((width - x_) / cell + 1e-4f));
+      const float room = std::max(0.0f, width - x_);
+      auto fit = static_cast<std::size_t>(std::floor(room / cell + 1e-4f));
       if (fit == 0) {
         if (x_ > 0.0f) {
           NewRow();
@@ -190,7 +200,14 @@ class LineWrapper {
         }
         fit = 1;
       }
-      const std::size_t bytes = PrefixBytesForCells(rest, fit);
+      std::size_t bytes = PrefixBytesForCells(rest, fit);
+      if (bytes == 0) {
+        if (x_ > 0.0f) {
+          NewRow();
+          continue;
+        }
+        bytes = FirstCodepointBytes(rest);
+      }
       MarkdownSpan part = piece;
       part.text = rest.substr(0, bytes);
       part.width = static_cast<float>(CellCount(part.text)) * cell;

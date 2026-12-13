@@ -1908,6 +1908,7 @@ if(MICROIDE_FUZZ)
   # project, and a hover's server response: both are untrusted text.
   add_executable(MarkdownBlocksFuzz
     src/workspace/markdown/MarkdownBlocks.cpp
+    src/workspace/markdown/MarkdownLayout.cpp
     src/workspace/markdown/MarkdownRuns.cpp
     src/workspace/markdown/MarkdownSyntax.cpp
     src/editor/SyntaxHighlighter.cpp

@@ -192,7 +192,8 @@ void MarkdownViewService::Install(ViewId id, MarkdownViewJobResult result) {
     view.parsed_revision = result.revision;
   }
   const bool current = result.revision == view.wanted_revision && result.images_revision == view.wanted_images;
-  if (result.metrics == view.wanted_metrics && (current || view.layout == nullptr)) {
+  const bool shown_is_off_size = view.layout == nullptr || !(view.layout->metrics == view.wanted_metrics);
+  if (result.metrics == view.wanted_metrics && (current || shown_is_off_size)) {
     view.layout = std::move(result.layout);
     ++view.generation;
     if (view.scrolled_by_user) {

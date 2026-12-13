@@ -74,7 +74,8 @@ otherwise).
 
 Because every face is monospace, layout is a pure function of the document,
 the pane's width in cells, and the known image sizes: no glyph measurement is
-needed. So one executor job does both: `MarkdownDocument` from a
+needed. A cell is the editor's grid cell (`util::GridCellWidth`): a wide
+character takes two, a combining mark none, a tab four. So one executor job does both: `MarkdownDocument` from a
 `DocumentSnapshot`, then `MarkdownLayout` (rows with y, height, kind and run
 spans in cell coordinates; a block-to-row and a source-line-to-row map; the
 link hit boxes; the image slots).
@@ -85,9 +86,11 @@ moved, take a snapshot, replace the pending request. Task 2.1 measured a snapsho
 at about 130 us in an unoptimized build for a 1 MB document after 200 edits, flat
 in the document's size (`dev-docs/performance/performance-findings.md`); the
 request is taken at frame preparation, so a burst of keystrokes in one frame
-takes one snapshot. A finished job whose revision or width is not
-the newest wanted is dropped. A width change or a newly known image size
-re-runs layout only, reusing the parsed document.
+takes one snapshot. A finished job laid out for another width is dropped; one at the
+wanted width whose text is a revision behind is dropped too, unless the layout
+on screen is at another width, so a resize lands while typing goes on. A width
+change or a newly known image size re-runs layout only, reusing the parsed
+document.
 
 *Alternative:* incremental reparse on the shell thread. Rejected: block
 structure is not local (a fence or a list reaches to the end of the document),
@@ -108,7 +111,11 @@ generation, row index, scroll offset, hovered link, theme revision and image
 readiness) for `DerivedDamage::Commit`. `render/MarkdownViewPaint.cpp` draws
 from that snapshot only: runs are `string_view`s into the layout's buffer,
 which the snapshot keeps alive; rules, checkboxes, quote bars and table lines
-are drawn primitives; each unit is a `PaintElement`. The surface commits every
+are drawn primitives; each unit is a `PaintElement`. Every draw in a row is
+fitted to the content's right edge (text cut with an ellipsis, fills and
+lines clamped, an image cropped): a pane that narrowed shows its previous
+layout that way until the reflow lands, and a table whose columns at their
+least width are wider than the pane is cut at its edge. The surface commits every
 frame, shown or not, like every derived surface.
 
 ### D4. Staying current and following the source

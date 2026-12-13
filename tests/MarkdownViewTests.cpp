@@ -3,6 +3,7 @@
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 #include "support/TinyPng.h"
+#include "render/PaintElement.h"
 #include "util/JsonValue.h"
 #include "workspace/markdown/MarkdownImages.h"
 #include "workspace/markdown/MarkdownLinks.h"
@@ -226,6 +227,29 @@ void TestStaleResultsAreNotShown() {
   Expect(frames == 2, "each shown result asks for one frame");
   service.Show(1, source.Source(), ViewMetrics(200.0f), 300.0f);
   Expect(jobs.queued.empty() && source.taken == 2, "an unchanged view starts no job");
+}
+
+void TestAWidthChangeLandsWhileTypingGoesOn() {
+  FakeJobs jobs;
+  int frames = 0;
+  MarkdownViewService service(FakeHooks(jobs, &frames));
+  service.Open(1, "/p/a.md", {});
+  CountedSource source{.text = "first\n", .revision = 1};
+  service.Show(1, source.Source(), ViewMetrics(400.0f), 300.0f);
+  jobs.RunOne();
+  service.DrainCompletions();
+  service.Show(1, source.Source(), ViewMetrics(200.0f), 300.0f);
+  source.text = "second\n";
+  source.revision = 2;
+  service.Show(1, source.Source(), ViewMetrics(200.0f), 300.0f);
+  jobs.RunOne();
+  service.DrainCompletions();
+  Expect(service.Layout(1) != nullptr && service.Layout(1)->metrics.width == 200.0f,
+         "a result at the wanted width replaces a layout at another width though the text has moved on");
+  jobs.RunOne();
+  service.DrainCompletions();
+  Expect(service.Layout(1)->metrics.width == 200.0f && LaidOutText(*service.Layout(1)) == "second",
+         "and the view still ends on the latest text");
 }
 
 void TestACompletionAfterCloseIsDropped() {
@@ -619,6 +643,63 @@ void TestMarkdownViewRowDamageFollowsEveryStateTransition() {
       p.ExpectFresh("seed " + std::to_string(seed) + " step " + std::to_string(step) + " (" + op + ")");
     }
   }
+}
+
+std::vector<render::PaintOverrun> OverrunsOfARender(PaintFixture& p, int width, int height) {
+  const bool was_recording = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  p.f.shell.Render(p.canvas.renderer(), width, height);
+  (void)p.f.shell.ConsumePendingRenderInvalidation();
+  render::SetPaintOverrunRecording(was_recording);
+  return render::TakePaintOverruns();
+}
+
+void ExpectNoOverrun(const std::vector<render::PaintOverrun>& overruns, const std::string& what) {
+  for (const render::PaintOverrun& overrun : overruns) {
+    Expect(false, what + ": " + overrun.element + " drew " + std::to_string(overrun.draw_logical.w) +
+                      " wide at x " + std::to_string(overrun.draw_logical.x) + ", outside its " +
+                      std::to_string(overrun.element_logical.w) + " at x " +
+                      std::to_string(overrun.element_logical.x));
+  }
+}
+
+void TestANarrowedViewPaintsInsideItsRowsBeforeItsReflow() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  PaintFixture p;
+  constexpr int kNarrow = 900;
+  WorkspaceShellTestAccess::SetWindowSize(p.f.shell, kNarrow, PaintFixture::kHeight);
+  const std::vector<render::PaintOverrun> overruns = OverrunsOfARender(p, kNarrow, PaintFixture::kHeight);
+  Expect(p.View().layout != nullptr && p.View().layout->metrics.width > p.View().content.w,
+         "the frame after the pane narrows still shows the layout made for the wider pane");
+  ExpectNoOverrun(overruns, "a view narrowed before its reflow lands");
+  p.Settle();
+  Expect(p.View().layout->metrics.width == std::floor(p.View().content.w), "the reflow for the new width lands");
+}
+
+void TestATableWiderThanTheViewStaysInsideItsRows() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  PaintFixture p;
+  std::string header = "|";
+  std::string delimiter = "|";
+  std::string cells = "|";
+  for (int c = 0; c < 60; ++c) {
+    header += " h" + std::to_string(c) + " |";
+    delimiter += "---|";
+    cells += " " + std::to_string(c) + " |";
+  }
+  p.Source().MoveCursorTo(0, 0);
+  p.Source().InsertText(header + "\n" + delimiter + "\n" + cells + "\n\n");
+  p.Settle();
+  const MarkdownLayout& layout = *p.View().layout;
+  Expect(!layout.edges.empty() && *std::max_element(layout.edges.begin(), layout.edges.end()) > p.View().content.w,
+         "sixty columns at their least width are wider than the view");
+  ExpectNoOverrun(OverrunsOfARender(p, PaintFixture::kWidth, PaintFixture::kHeight),
+                  "a table wider than the view");
 }
 
 void TestASettledViewDerivesNoDamage() {
@@ -1193,6 +1274,7 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/ManyEditsKeepTwoSnapshotsAndEndOnTheLatest",
           TestManyEditsKeepTwoSnapshotsAndEndOnTheLatest);
   AddTest(tests, "MarkdownView/StaleResultsAreNotShown", TestStaleResultsAreNotShown);
+  AddTest(tests, "MarkdownView/AWidthChangeLandsWhileTypingGoesOn", TestAWidthChangeLandsWhileTypingGoesOn);
   AddTest(tests, "MarkdownView/ACompletionAfterCloseIsDropped", TestACompletionAfterCloseIsDropped);
   AddTest(tests, "MarkdownView/ADocumentOverTheCapIsNeverSnapshotted", TestADocumentOverTheCapIsNeverSnapshotted);
   AddTest(tests, "MarkdownView/ToggleOpensTheViewBesideItsSource", TestToggleOpensTheViewBesideItsSource);
@@ -1211,6 +1293,9 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/HeadingFacesLiveOnlyWhileAViewIsOpen", TestHeadingFacesLiveOnlyWhileAViewIsOpen);
   AddTest(tests, "MarkdownView/RowDamageFollowsEveryStateTransition", TestMarkdownViewRowDamageFollowsEveryStateTransition);
   AddTest(tests, "MarkdownView/ASettledViewDerivesNoDamage", TestASettledViewDerivesNoDamage);
+  AddTest(tests, "MarkdownView/ANarrowedViewPaintsInsideItsRowsBeforeItsReflow",
+          TestANarrowedViewPaintsInsideItsRowsBeforeItsReflow);
+  AddTest(tests, "MarkdownView/ATableWiderThanTheViewStaysInsideItsRows", TestATableWiderThanTheViewStaysInsideItsRows);
   AddTest(tests, "MarkdownView/TheWheelAndKeysScrollTheView", TestTheWheelAndKeysScrollTheView);
   AddTest(tests, "MarkdownView/TheViewFollowsTheSourceOneWay", TestTheViewFollowsTheSourceOneWay);
   AddTest(tests, "MarkdownView/TheViewComesBackBesideItsSource", TestTheViewComesBackBesideItsSource);

@@ -1,10 +1,12 @@
 #include "workspace/markdown/MarkdownBlocks.h"
+#include "workspace/markdown/MarkdownLayout.h"
 #include "workspace/markdown/MarkdownRuns.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <source_location>
 #include <string_view>
 
@@ -13,7 +15,10 @@ namespace {
 using microide::workspace::MarkdownBlock;
 using microide::workspace::MarkdownBlockKind;
 using microide::workspace::MarkdownDocument;
+using microide::workspace::MarkdownLayout;
+using microide::workspace::MarkdownLayoutMetrics;
 using microide::workspace::MarkdownLine;
+using microide::workspace::MarkdownRow;
 using microide::workspace::MarkdownRun;
 using microide::workspace::MarkdownText;
 
@@ -34,6 +39,28 @@ void CheckText(const MarkdownText& text) {
   }
   for (const auto& link : text.links) {
     Require(link.begin <= link.end && link.end <= text.destinations.size());
+  }
+}
+
+void CheckLayout(const MarkdownDocument& document, float columns) {
+  constexpr float kCell = 8.0f;
+  const MarkdownLayoutMetrics metrics{.width = columns * kCell,
+                                      .ui = {.cell = kCell, .line = 18.0f},
+                                      .code = {.cell = 7.0f, .line = 16.0f},
+                                      .heading1 = {.cell = 12.0f, .line = 26.0f},
+                                      .heading2 = {.cell = 10.0f, .line = 22.0f},
+                                      .block_gap = 9.0f,
+                                      .item_gap = 2.0f,
+                                      .list_indent = 3.0f * kCell,
+                                      .quote_indent = 2.0f * kCell,
+                                      .cell_pad = kCell,
+                                      .code_pad = kCell,
+                                      .edge = 1.0f};
+  const std::shared_ptr<const MarkdownDocument> shared(std::shared_ptr<const MarkdownDocument>{}, &document);
+  const std::shared_ptr<const MarkdownLayout> layout = microide::workspace::LayOutMarkdown(shared, metrics, {});
+  for (const MarkdownRow& row : layout->rows) {
+    Require(row.first_span + row.span_count <= layout->spans.size());
+    Require(row.edge_count == 0 || row.first_edge + row.edge_count <= layout->edges.size());
   }
 }
 
@@ -60,6 +87,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       Require(block.image > 0 && block.image <= document.text.links.size() &&
               document.text.links[block.image - 1].image);
     }
+  }
+
+  for (const float columns : {1.0f, 7.0f, 80.0f}) {
+    CheckLayout(document, columns);
   }
 
   static microide::workspace::MarkdownRenderer hover;

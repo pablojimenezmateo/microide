@@ -106,6 +106,27 @@ void TestParagraphWrapsAtWords() {
   Expect(broken->rows.size() == 3, "a word longer than the pane breaks at the width");
 }
 
+void TestWideCharactersTakeTwoCells() {
+  const auto pair = LayOutMarkdown(Parse("\xE4\xBD\xA0\xE5\xA5\xBD\n"), Metrics(40), {});
+  Expect(pair->spans.size() == 1 && pair->spans[0].width == 4.0f * kCell, "two wide characters are four cells");
+  std::string text = "t";
+  for (int i = 0; i < 35; ++i) {
+    text += "\xE4\xBD\xA0\xE5\xA5\xBD";
+  }
+  const auto layout = LayOutMarkdown(Parse(text + "\n"), Metrics(10), {});
+  Expect(layout->rows.size() > 1 && RowText(*layout, layout->rows[0]) ==
+                                         "t\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xBD\xA0\xE5\xA5\xBD",
+         "a wide character that would straddle the edge starts the next row");
+  for (const MarkdownSpan& span : layout->spans) {
+    Expect(span.x + span.width <= 10.0f * kCell + 0.01f, "no row of wide characters leaves the pane");
+  }
+}
+
+void TestAPaneNarrowerThanItsIndentStillLaysOut() {
+  const auto layout = LayOutMarkdown(Parse("> > - - deep\xE4\xBD\xA0 word\n"), Metrics(1), {});
+  Expect(!layout->rows.empty() && !layout->spans.empty(), "a quote and list deeper than a one-cell pane still lay out");
+}
+
 void TestTableSharesThePane() {
   const auto doc = Parse("| a | b | c |\n|:--|--:|:-:|\n| " + std::string(120, 'x') + " | " + std::string(40, 'y') +
                          " | " + std::string(40, 'z') + " |\n");
@@ -228,6 +249,8 @@ void RegisterMarkdownLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownLayout/NoRowExceedsTheWidth", TestNoRowExceedsTheWidth);
   AddTest(tests, "MarkdownLayout/EachWeightIsMeasuredByItsOwnCell", TestEachWeightIsMeasuredByItsOwnCell);
   AddTest(tests, "MarkdownLayout/ParagraphWrapsAtWords", TestParagraphWrapsAtWords);
+  AddTest(tests, "MarkdownLayout/WideCharactersTakeTwoCells", TestWideCharactersTakeTwoCells);
+  AddTest(tests, "MarkdownLayout/APaneNarrowerThanItsIndentStillLaysOut", TestAPaneNarrowerThanItsIndentStillLaysOut);
   AddTest(tests, "MarkdownLayout/TableSharesThePane", TestTableSharesThePane);
   AddTest(tests, "MarkdownLayout/ListsQuotesAndHeadings", TestListsQuotesAndHeadings);
   AddTest(tests, "MarkdownLayout/SourceLinesMapToRowsAndLinksHit", TestSourceLinesMapToRowsAndLinksHit);
