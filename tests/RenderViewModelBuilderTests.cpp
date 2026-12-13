@@ -2292,9 +2292,68 @@ void TestASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole() {
                                (overruns.empty() ? std::string() : ": " + overruns.front().element));
 }
 
+void TestAWrappedSidebarRowFitsATrailingDetailWiderThanItself() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 120);
+  render::Theme theme{};
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer());
+  workspace::ScrollableListLayout list;
+  list.list_rect = SDL_FRect{10.0f, 20.0f, 220.0f, 80.0f};
+  list.row_x = 10.0f;
+  list.row_y = 20.0f;
+  list.row_width = 220.0f;
+  list.row_step = 20.0f;
+  list.row_height = 18.0f;
+  list.visible_units = 4.0f;
+  list.visible_rows = 4;
+  const std::string message = "expected a semicolon after this statement";
+  const std::string detail = "chaos-lsp(" + std::string(120, 'x') + ") 12:4";
+
+  const std::function<workspace::SidebarListRow(std::size_t)> row_at = [&](std::size_t) {
+    return workspace::SidebarListRow{.primary = message,
+                                     .secondary = detail,
+                                     .depth = 1,
+                                     .trailing = true,
+                                     .glyph = workspace::SidebarRowGlyph::Error,
+                                     .max_lines = 2};
+  };
+  list.wrap = workspace::WrapSidebarListRows(1, 1, row_at, list.row_width, text);
+
+  workspace::PreparedFrameState frame;
+  workspace::SidebarListInputs inputs;
+  inputs.renderer = canvas.renderer();
+  inputs.visible = true;
+  inputs.sidebar = SDL_FRect{0.0f, 0.0f, 240.0f, 120.0f};
+  inputs.list = list;
+  inputs.row_count = 1;
+  inputs.selected_index = 1;
+  inputs.row_at = row_at;
+  inputs.theme = &theme;
+  inputs.text_renderer = &text;
+  inputs.pointer_over = [](const SDL_FRect&) { return false; };
+  inputs.damage = [](const SDL_FRect&) {};
+  workspace::PrepareSidebarListFrame(frame, inputs);
+
+  const bool was = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  workspace::PaintSidebarList(canvas.renderer(), frame, theme, text);
+  const std::vector<render::PaintOverrun> overruns = render::TakePaintOverruns();
+  render::SetPaintOverrunRecording(was);
+  Expect(!frame.sidebar_list.rows.empty() && frame.sidebar_list.rows[0].line_count > 0,
+         "a diagnostic row takes the wrapped path");
+  Expect(overruns.empty(), "a trailing detail wider than its wrapped row is fitted, not drawn from far left of it "
+                           "(soak ade75e1c2a4f)" +
+                               (overruns.empty() ? std::string()
+                                                 : ": drew from x " + std::to_string(overruns.front().draw_rect.x)));
+}
+
 void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RenderViewModelBuilder/ASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole",
           TestASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole);
+  AddTest(tests, "RenderViewModelBuilder/AWrappedSidebarRowFitsATrailingDetailWiderThanItself",
+          TestAWrappedSidebarRowFitsATrailingDetailWiderThanItself);
   AddTest(tests, "RenderViewModelBuilder/AGitPanelLaysOutNothingBelowItsSidebar", TestAGitPanelLaysOutNothingBelowItsSidebar);
   AddTest(tests, "RenderViewModelBuilder/TheBranchChipDrawsItsCountsBesideArrowGlyphs",
           TestTheBranchChipDrawsItsCountsBesideArrowGlyphs);

@@ -459,8 +459,10 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
         if (line.leads) {
           draw_marks(line.slot);
           if (row.trailing && !trailing.empty()) {
-            text_renderer.DrawStringOn(renderer, right_edge - text_renderer.MeasureWidth(trailing), y,
-                                       secondary_color, background, trailing);
+            const std::string_view fitted =
+                text_renderer.TruncateToWidthEphemeralView(trailing, std::max(0.0f, right_edge - row.label_x));
+            text_renderer.DrawStringOn(renderer, right_edge - text_renderer.MeasureWidth(fitted), y, secondary_color,
+                                       background, fitted);
           }
         }
         text_renderer.DrawStringOn(renderer, row.label_x, y, line.secondary ? secondary_color : primary_color,
