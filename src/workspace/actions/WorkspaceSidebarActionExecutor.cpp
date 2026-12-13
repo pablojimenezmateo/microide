@@ -10,6 +10,7 @@
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/actions/WorkspaceActionRequests.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/WorkspaceUiText.h"
 #include "project/GlobMatch.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
@@ -78,7 +79,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
     }
     case ActionId::QuickNote: {
       if (!context_.HasProjectRoot()) {
-        return reject("No active project");
+        return reject(std::string(kNotesNeedAProject));
       }
       NotesService& notes = context_.notes();
       notes.OpenQuickNote(notes.DefaultScope());
