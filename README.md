@@ -948,6 +948,9 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `set-setting <id> <value>`
 - `quit`
 - `quick-note`
+- `notes-new`
+- `notes-rename`
+- `notes-delete`
 - `reopen`
 - `revert-file`
 - `reopen-closed-editor`

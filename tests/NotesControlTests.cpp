@@ -3,7 +3,9 @@
 #include "support/FlowFixture.h"
 #include "project/NotesLibrary.h"
 #include "util/JsonValue.h"
+#include "workspace/ToolbarLayout.h"
 #include "workspace/WorkspaceProjectPresentation.h"
+#include "workspace/control/ControlUiQuery.h"
 #include "workspace/services/NotesService.h"
 
 #include <filesystem>
@@ -72,11 +74,23 @@ void TestTheUiQueryNamesEachRowUnderItsSection() {
   Expect(note.has_value() && (*note)["rect"].IsArray(), "a note row carries the rect a driver clicks");
 }
 
-void TestTheHeaderButtonIsNamedByItsLabel() {
+void TestTheHeaderButtonIsNamedByItsCommand() {
   NotesControlFixture fixture;
-  const std::optional<util::JsonValue> button = fixture.Element("button", "toolbar/New Note");
+  const std::optional<util::JsonValue> button = fixture.Element("button", "toolbar/notes-new");
   Expect(button.has_value() && (*button)["label"].AsString() == "New Note",
-         "a header action without a command is named by its label");
+         "the header's New Note is named by the command it runs");
+}
+
+void TestAToolbarActionWithoutACommandIsNamedByItsLabel() {
+  const workspace::ToolbarItem items[] = {
+      workspace::ToolbarItem{.action = workspace::ActionId::CompareHead, .label = "Compare"}};
+  workspace::ToolbarLayout toolbar;
+  toolbar.placed.push_back(workspace::PlacedToolbarItem{.item = 0, .rect = SDL_FRect{0, 0, 10, 10}});
+  workspace::ControlUiElements out;
+  workspace::AddToolbarControlUiElements(out, "toolbar/", toolbar, items);
+  Expect(out.size() == 1 && out[0].name == "button:toolbar/Compare",
+         "an action without a command is named by its label, never by an empty command: " +
+             (out.empty() ? std::string() : out[0].name));
 }
 
 void TestTheSameNameInBothSectionsGivesTwoNames() {
@@ -95,7 +109,9 @@ void TestTheSameNameInBothSectionsGivesTwoNames() {
 
 void RegisterNotesControlTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesControl/TheUiQueryNamesEachRowUnderItsSection", TestTheUiQueryNamesEachRowUnderItsSection);
-  AddTest(tests, "NotesControl/TheHeaderButtonIsNamedByItsLabel", TestTheHeaderButtonIsNamedByItsLabel);
+  AddTest(tests, "NotesControl/TheHeaderButtonIsNamedByItsCommand", TestTheHeaderButtonIsNamedByItsCommand);
+  AddTest(tests, "NotesControl/AToolbarActionWithoutACommandIsNamedByItsLabel",
+          TestAToolbarActionWithoutACommandIsNamedByItsLabel);
   AddTest(tests, "NotesControl/TheSameNameInBothSectionsGivesTwoNames", TestTheSameNameInBothSectionsGivesTwoNames);
 }
 
