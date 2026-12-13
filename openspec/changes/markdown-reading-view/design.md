@@ -209,6 +209,17 @@ manager's reveal already used, now named for both. A note's tree is its notes
 scope folder, and only a note of the open project falls back to the project
 root, since the root of another project's note is not known.
 
+A link is in a document anyone may have written, a cloned repository's README
+included, so it never starts a program: a file that is not text goes to the
+desktop only when no execute bit is set and its extension is not a launcher's
+(`.desktop`, `.AppImage`, `.exe`, `.msi`, `.jar`, packages and the like); it
+is refused with a message otherwise. A text file, a script included, opens in
+the editor, where nothing runs it. The on-disk check fails closed: a path or
+tree whose symlinks cannot be resolved (a loop, a dangling component) is not
+inside. A remote project's links are checked lexically only, as the spec asks:
+checking on disk there would cost a round trip to the host per click, and the
+file is opened in the editor, never handed to a program.
+
 ### D8. The cap
 
 A document larger than 8 MiB (`MarkdownViewService::kMaxDocumentBytes`) is not

@@ -16,6 +16,9 @@ namespace {
 
 constexpr std::size_t kTextSniffBytes = 64u * 1024;
 constexpr std::array<std::string_view, 3> kWebPrefixes = {"http://", "https://", "mailto:"};
+constexpr std::array<std::string_view, 14> kLauncherExtensions = {
+    ".desktop", ".appimage", ".exe", ".msi", ".com", ".bat", ".cmd", ".scr",
+    ".jar", ".run", ".deb", ".rpm", ".flatpakref", ".snap"};
 
 bool StartsWithFolded(std::string_view text, std::string_view prefix) {
   return text.size() >= prefix.size() &&
@@ -60,6 +63,19 @@ void TakeLineSuffix(std::string_view& path, MarkdownLinkTarget& target) {
 
 bool IsTextFile(const std::filesystem::path& path) {
   return util::SniffTextFile(path, kTextSniffBytes) == util::TextFileReadStatus::Ok;
+}
+
+bool StartsAProgram(const std::filesystem::path& path) {
+  std::error_code error;
+  const std::filesystem::perms perms = std::filesystem::status(path, error).permissions();
+  constexpr std::filesystem::perms kAnyExecute =
+      std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec;
+  if (error || (perms & kAnyExecute) != std::filesystem::perms::none) {
+    return true;
+  }
+  const std::string extension = path.extension().string();
+  return std::any_of(kLauncherExtensions.begin(), kLauncherExtensions.end(),
+                     [&](std::string_view launcher) { return StartsWithFolded(extension, launcher) && extension.size() == launcher.size(); });
 }
 
 bool Exists(const std::filesystem::path& path) {
@@ -139,7 +155,10 @@ MarkdownFileLink ResolveMarkdownFileLink(std::string_view relative, const std::f
   if (!StaysInTreeOnDisk(*path, tree)) {
     return MarkdownFileLink{.kind = MarkdownFileLinkKind::Outside};
   }
-  const MarkdownFileLinkKind kind = IsTextFile(*path) ? MarkdownFileLinkKind::Text : MarkdownFileLinkKind::Other;
+  if (IsTextFile(*path)) {
+    return MarkdownFileLink{.kind = MarkdownFileLinkKind::Text, .path = std::move(*path)};
+  }
+  const MarkdownFileLinkKind kind = StartsAProgram(*path) ? MarkdownFileLinkKind::Program : MarkdownFileLinkKind::Other;
   return MarkdownFileLink{.kind = kind, .path = std::move(*path)};
 }
 
@@ -167,6 +186,9 @@ std::optional<std::uint32_t> FindMarkdownHeading(const MarkdownDocument& doc, st
 std::string MarkdownLinkRefusal(MarkdownFileLinkKind kind, MarkdownTreeKind tree, std::string_view destination) {
   if (kind == MarkdownFileLinkKind::Outside) {
     return "The link points outside " + std::string(TreeName(tree)) + ": " + std::string(destination);
+  }
+  if (kind == MarkdownFileLinkKind::Program) {
+    return "The reading view does not start programs: " + std::string(destination);
   }
   return "File not found: " + std::string(destination);
 }

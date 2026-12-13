@@ -19,6 +19,7 @@
 #include <string>
 #include <random>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "editor/TextViewport.h"
@@ -378,16 +379,21 @@ std::string ShownText(const microide::workspace::PreparedFrameState::MarkdownVie
 }
 
 template <typename Done>
-bool RenderUntil(ViewFixture& f, SoftwareCanvas& canvas, Done&& done) {
+bool RenderUntil(WorkspaceShell& shell, SoftwareCanvas& canvas, Done&& done) {
   for (int attempt = 0; attempt < 5000; ++attempt) {
-    WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
     if (done()) {
       return true;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(f.shell);
+    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
   }
   return false;
+}
+
+template <typename Done>
+bool RenderUntil(ViewFixture& f, SoftwareCanvas& canvas, Done&& done) {
+  return RenderUntil(f.shell, canvas, std::forward<Done>(done));
 }
 
 void TestTheViewFollowsItsSourceThroughARename() {
@@ -747,6 +753,66 @@ void TestAViewWithoutItsSourceIsDropped() {
          "the plan's view, whose source did not come back, is dropped and the README's is kept");
   Expect(groups.size() == 2 && groups[1].active_tab_index < groups[1].open_tabs.size(),
          "the view's group keeps a valid active tab");
+}
+
+void TestARestoredViewShowsASourceStillInTheBackground() {
+  SessionFixture f;
+  {
+    WorkspaceShell shell;
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, f.root, true, false), "the project opens");
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1600, 900);
+    WorkspaceShellTestAccess::OpenSingleEditorTab(shell, f.root / "README.md");
+    Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::ToggleMarkdownView, {}),
+           "the README's view opens");
+    WorkspaceShellTestAccess::OpenFileInNewTab(shell, f.root / "plan.md");
+    WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group_index = 1;
+    WorkspaceShellTestAccess::ActivateTab(shell, 0);
+    WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group_index = 0;
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+  }
+  WorkspaceShell restored;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(restored, f.root, true, false), "the project reopens");
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1600, 900);
+  const auto& groups = WorkspaceShellTestAccess::CurrentProjectState(restored).editor_groups;
+  Expect(groups.size() == 2 && groups[1].has_active_tab() &&
+             groups[1].active_tab().kind == TabEntry::Kind::MarkdownView &&
+             groups[0].active_tab().path == (f.root / "plan.md").lexically_normal() &&
+             groups[0].active_tab().path != (f.root / "README.md").lexically_normal(),
+         "the session comes back with the README's view in front and its source in the background:" + [&] {
+           std::string seen;
+           for (std::size_t g = 0; g < groups.size(); ++g) {
+             seen += " [" + std::to_string(g) + " active " + std::to_string(groups[g].active_tab_index) + "]";
+             for (const TabEntry& tab : groups[g].open_tabs) {
+               seen += std::string(" ") + microide::workspace::TabKindName(tab.kind) + ":" + tab.path.filename().string() +
+                       (tab.editor_state.has_value() ? "(loaded)" : "");
+             }
+           }
+           return seen;
+         }());
+  SoftwareCanvas canvas(1600, 900);
+  const auto& view = WorkspaceShellTestAccess::MarkdownViewPaintOf(restored, 1);
+  const bool shown =
+      RenderUntil(restored, canvas, [&] { return ShownText(view).find("Readme") != std::string::npos; });
+  Expect(shown, "the view shows its document without its source being clicked: " + ShownText(view));
+}
+
+void TestFrontingAViewLoadsItsBackgroundSource() {
+  SessionFixture f;
+  f.SaveWithViews();
+  WorkspaceShell restored;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(restored, f.root, true, false), "the project reopens");
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1600, 900);
+  auto& state = WorkspaceShellTestAccess::CurrentProjectState(restored);
+  Expect(state.editor_groups.size() == 2 && state.editor_groups[1].open_tabs.size() == 2 &&
+             state.editor_groups[1].active_tab_index == 1,
+         "the plan's view is in front and the README's behind it");
+  state.focused_group_index = 1;
+  WorkspaceShellTestAccess::ActivateTab(restored, 0);
+  SoftwareCanvas canvas(1600, 900);
+  const auto& view = WorkspaceShellTestAccess::MarkdownViewPaintOf(restored, 1);
+  const bool shown =
+      RenderUntil(restored, canvas, [&] { return ShownText(view).find("Readme") != std::string::npos; });
+  Expect(shown, "clicking the README's view shows it although its source tab was never opened: " + ShownText(view));
 }
 
 std::string RowText(const MarkdownLayout& layout, const microide::workspace::MarkdownRow& row) {
@@ -1134,6 +1200,9 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/ToggleRefusesADocumentThatIsNotMarkdown", TestToggleRefusesADocumentThatIsNotMarkdown);
   AddTest(tests, "MarkdownView/ClosingTheLastSourceClosesTheView", TestClosingTheLastSourceClosesTheView);
   AddTest(tests, "MarkdownView/TheViewFollowsItsSourceThroughARename", TestTheViewFollowsItsSourceThroughARename);
+  AddTest(tests, "MarkdownView/ARestoredViewShowsASourceStillInTheBackground",
+          TestARestoredViewShowsASourceStillInTheBackground);
+  AddTest(tests, "MarkdownView/FrontingAViewLoadsItsBackgroundSource", TestFrontingAViewLoadsItsBackgroundSource);
   AddTest(tests, "MarkdownView/TheViewsTabFitsItsTitleBesideItsGlyph", TestTheViewsTabFitsItsTitleBesideItsGlyph);
   AddTest(tests, "MarkdownView/TheViewShowsUnsavedText", TestTheViewShowsUnsavedText);
   AddTest(tests, "MarkdownView/AViewOffScreenStartsNoJobAndCatchesUp", TestAViewOffScreenStartsNoJobAndCatchesUp);

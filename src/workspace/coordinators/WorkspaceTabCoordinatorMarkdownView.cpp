@@ -75,6 +75,24 @@ TabCoordinator::MarkdownViewToggle TabCoordinator::ToggleMarkdownView() {
   return MarkdownViewToggle::Opened;
 }
 
+void TabCoordinator::LoadMarkdownViewSource(const std::filesystem::path& document) {
+  TabEntry* unloaded = nullptr;
+  for (EditorGroup& group : state_.editor_groups) {
+    for (TabEntry& tab : group.open_tabs) {
+      if (tab.kind != TabEntry::Kind::Editor || !SameDocument(tab.path, document)) {
+        continue;
+      }
+      if (tab.editor_state.has_value() && tab.editor_state->content != EditorTabState::Content::Deferred) {
+        return;
+      }
+      unloaded = unloaded != nullptr ? unloaded : &tab;
+    }
+  }
+  if (unloaded != nullptr) {
+    (void)LoadEditorTabForActivation(*unloaded);
+  }
+}
+
 void TabCoordinator::CloseOrphanedMarkdownViews() {
   while (const std::optional<TabLocation> orphan = FindOrphanedMarkdownView(state_)) {
     CloseGroupTab(orphan->group, orphan->tab);

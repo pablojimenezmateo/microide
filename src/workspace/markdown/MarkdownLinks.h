@@ -22,7 +22,7 @@ struct MarkdownLinkTarget {
 
 MarkdownLinkTarget ClassifyMarkdownLink(std::string_view destination);
 
-enum class MarkdownFileLinkKind { Text, Other, NotFound, Outside };
+enum class MarkdownFileLinkKind { Text, Other, Program, NotFound, Outside };
 
 struct MarkdownFileLink {
   MarkdownFileLinkKind kind = MarkdownFileLinkKind::NotFound;

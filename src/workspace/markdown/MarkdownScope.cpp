@@ -1,6 +1,5 @@
 #include "workspace/markdown/MarkdownScope.h"
 
-#include "util/TextFileIO.h"
 
 namespace microide::workspace {
 
@@ -14,8 +13,23 @@ bool InsideTree(const std::filesystem::path& path, const std::filesystem::path& 
   return !relative.empty() && *relative.begin() != "..";
 }
 
+namespace {
+
+std::optional<std::filesystem::path> RealPathOf(const std::filesystem::path& path) {
+  std::error_code error;
+  std::filesystem::path real = std::filesystem::canonical(path, error);
+  if (error) {
+    return std::nullopt;
+  }
+  return real;
+}
+
+}
+
 bool StaysInTreeOnDisk(const std::filesystem::path& path, const std::filesystem::path& tree) {
-  return InsideTree(util::ResolveRealPath(path), util::ResolveRealPath(tree));
+  const std::optional<std::filesystem::path> real = RealPathOf(path);
+  const std::optional<std::filesystem::path> real_tree = RealPathOf(tree);
+  return real.has_value() && real_tree.has_value() && InsideTree(*real, *real_tree);
 }
 
 std::optional<std::filesystem::path> ResolveInTree(const std::filesystem::path& relative,

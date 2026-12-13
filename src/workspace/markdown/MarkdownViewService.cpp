@@ -426,6 +426,7 @@ void MarkdownViewService::Activate(ViewId id, std::uint32_t link) {
         case MarkdownFileLinkKind::Other:
           hooks_.open_with_desktop(file.path);
           return;
+        case MarkdownFileLinkKind::Program:
         case MarkdownFileLinkKind::NotFound:
         case MarkdownFileLinkKind::Outside:
           hooks_.post_status(MarkdownLinkRefusal(file.kind, place->scope.kind, destination));

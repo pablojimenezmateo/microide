@@ -173,6 +173,13 @@ Clicking a link SHALL: open a web or mail URL through the desktop, as terminal l
 - **WHEN** the user clicks `[spec.pdf](attachments/spec.pdf)` in a note's view
 - **THEN** the desktop's default program for PDFs is started with that file and microide keeps running
 
+### Requirement: A link never starts a program
+A link to a local file that is a program (it has an execute bit, or it is a launcher, an installer or a Windows or Java executable) SHALL NOT be handed to the desktop, and clicking it SHALL say so.
+
+#### Scenario: A link to a program
+- **WHEN** a cloned repository's README holds `[setup](tools/installer.AppImage)` and the user clicks it in the reading view
+- **THEN** nothing is started and a status message says the reading view does not start programs
+
 ### Requirement: Relative links resolve against the document, and a project note's against the project too
 A relative destination SHALL resolve against the folder of the document. In a project note, a destination that names no file there SHALL resolve against the project's root, so a note can point at project code. A destination that resolves outside the document's own tree (the notes scope, or the project root) SHALL NOT be opened or drawn, and clicking it SHALL say so.
 

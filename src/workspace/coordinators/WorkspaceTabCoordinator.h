@@ -208,6 +208,7 @@ class TabCoordinator {
                            bool before);
   void RefreshFocusedGroupActiveTab();
   void CloseOrphanedMarkdownViews();
+  void LoadMarkdownViewSource(const std::filesystem::path& document);
   void CloseInFocusedGroup(std::size_t index);
   void EnsureEveryGroupActiveTabVisible();
   static TabEntry CloneEditorTabForSplit(const TabEntry& tab);

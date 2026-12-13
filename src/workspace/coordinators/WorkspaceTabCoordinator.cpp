@@ -166,6 +166,8 @@ bool TabCoordinator::ActivateCurrentTabAfterStateLoad() {
       if (EnsureEditorTabLoaded(tab) && !was_deferred) {
         operations_.apply_editor_preferences(tab.editor_state->viewport);
       }
+    } else if (tab.kind == TabEntry::Kind::MarkdownView) {
+      LoadMarkdownViewSource(tab.path);
     }
   }
 

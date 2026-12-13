@@ -98,6 +98,10 @@ bool TabCoordinator::EnsureEditorTabLoaded(TabEntry& tab) {
 }
 
 bool TabCoordinator::LoadEditorTabForActivation(TabEntry& tab) {
+  if (tab.kind == TabEntry::Kind::MarkdownView) {
+    LoadMarkdownViewSource(tab.path);
+    return true;
+  }
   if (tab.kind != TabEntry::Kind::Editor) {
     return true;
   }

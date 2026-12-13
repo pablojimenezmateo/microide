@@ -25,7 +25,7 @@ const editor::TextViewport* SourceViewport(const ProjectWorkspaceState& state, c
     for (std::size_t t = 0; t < group.open_tabs.size(); ++t) {
       const TabEntry& tab = group.open_tabs[t];
       if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value() ||
-          !SameDocument(tab.path, document)) {
+          tab.editor_state->content != EditorTabState::Content::Ready || !SameDocument(tab.path, document)) {
         continue;
       }
       if (t == group.active_tab_index) {

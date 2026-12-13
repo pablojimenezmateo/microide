@@ -131,6 +131,41 @@ void TestFileLinksResolveInsideTheirTree() {
          "and still may not climb out");
 }
 
+void TestALinkNeverStartsAProgram() {
+  NotesFixture f;
+  const std::string binary("\x7f" "ELF\0\x02\x01", 7);
+  WriteFile(f.scope / "attachments" / "setup.desktop", std::string("[Desktop Entry]\0Exec=x", 22));
+  WriteFile(f.scope / "attachments" / "INSTALL.EXE", "MZ" + binary);
+  WriteFile(f.scope / "attachments" / "tool", binary);
+  std::filesystem::permissions(f.scope / "attachments" / "tool", std::filesystem::perms::owner_exec,
+                               std::filesystem::perm_options::add);
+  WriteFile(f.scope / "attachments" / "run.sh", "#!/bin/sh\necho hi\n");
+  std::filesystem::permissions(f.scope / "attachments" / "run.sh", std::filesystem::perms::owner_exec,
+                               std::filesystem::perm_options::add);
+  for (const char* program : {"attachments/setup.desktop", "attachments/INSTALL.EXE", "attachments/tool"}) {
+    const auto link = ResolveMarkdownFileLink(program, f.note, f.ProjectNote());
+    Expect(link.kind == MarkdownFileLinkKind::Program, std::string("not handed to the desktop: ") + program);
+  }
+  Expect(microide::workspace::MarkdownLinkRefusal(MarkdownFileLinkKind::Program, MarkdownTreeKind::Notes, "tool")
+                 .find("does not start programs") != std::string::npos,
+         "and the refusal says why");
+  Expect(ResolveMarkdownFileLink("attachments/run.sh", f.note, f.ProjectNote()).kind == MarkdownFileLinkKind::Text,
+         "an executable script is text: it opens in the editor, where nothing runs it");
+  Expect(ResolveMarkdownFileLink("attachments/spec.pdf", f.note, f.ProjectNote()).kind == MarkdownFileLinkKind::Other,
+         "a document still opens in its program");
+}
+
+void TestAnUnresolvableSymlinkCountsAsOutside() {
+  NotesFixture f;
+  std::error_code error;
+  std::filesystem::create_symlink(f.scope / "b", f.scope / "a", error);
+  std::filesystem::create_symlink(f.scope / "a", f.scope / "b", error);
+  Expect(!error, "the symlink loop is created");
+  Expect(!microide::workspace::StaysInTreeOnDisk(f.scope / "a", f.scope),
+         "a path whose symlinks cannot be resolved is not known to stay in the tree");
+  Expect(microide::workspace::StaysInTreeOnDisk(f.scope / "other.md", f.scope), "a plain file in the tree does");
+}
+
 void TestSniffReadsOnlyTheHead() {
   TemporaryDirectory temp;
   std::string late_nul(200 * 1024, 'a');
@@ -162,6 +197,8 @@ void RegisterMarkdownLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownLink/HeadingSlugsFollowGitHub", TestHeadingSlugsFollowGitHub);
   AddTest(tests, "MarkdownLink/FileLinksResolveInsideTheirTree", TestFileLinksResolveInsideTheirTree);
   AddTest(tests, "MarkdownLink/SniffReadsOnlyTheHead", TestSniffReadsOnlyTheHead);
+  AddTest(tests, "MarkdownLink/ALinkNeverStartsAProgram", TestALinkNeverStartsAProgram);
+  AddTest(tests, "MarkdownLink/AnUnresolvableSymlinkCountsAsOutside", TestAnUnresolvableSymlinkCountsAsOutside);
   AddTest(tests, "MarkdownLink/ATabPathMatchesItsDocumentHoweverSpelled", TestATabPathMatchesItsDocumentHoweverSpelled);
 }
 
