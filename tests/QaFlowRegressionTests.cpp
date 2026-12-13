@@ -3004,6 +3004,37 @@ void TestMergeRowDamageFollowsEveryStateTransition() {
   }
 }
 
+void TestADiagnosticThatGainsAFixRepaintsItsGutter() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("fix.cpp", "#include <vector>\n#include <cstdio>\nint main() {}\n");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  const auto publish = [&](bool has_fix, std::size_t first_line = 1) {
+    std::vector<editor::Diagnostic> diagnostics{editor::Diagnostic{
+        .range = editor::SelectionRange{.start = {.line = first_line, .column = 0}, .end = {.line = 1, .column = 8}},
+        .severity = editor::DiagnosticSeverity::Warning,
+        .message = "unused include",
+        .has_fix = has_fix}};
+    (void)TestAccess::CurrentProjectState(fixture.shell)
+        .diagnostics_store.ReplaceForOwnerFile("clangd", viewport.path(), std::move(diagnostics));
+    TestAccess::RequestPreparedFrame(fixture.shell);
+  };
+  publish(false);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "a warning without a fix");
+  publish(true);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
+                      "the same warning now carrying a fix draws its bolt in the gutter (soak 607f33664472)");
+  publish(false);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "and takes it away when the fix goes");
+  publish(true, 0);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "a fixable warning over two lines");
+  publish(true, 1);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
+                      "narrowed to its second line, which it covers from column 0 either way: the bolt moves down "
+                      "with its start (soak 8ea6e58967f8's replay)");
+}
+
 void TestEditorRowDamageFollowsEveryStateTransition() {
   std::string text;
   const char* const kLines[] = {"#include <vector>", "", "int count = 0;  // a counter", "struct Box {",
@@ -12507,6 +12538,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestCompareRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/MergeRowDamageFollowsEveryStateTransition",
           TestMergeRowDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/ADiagnosticThatGainsAFixRepaintsItsGutter",
+          TestADiagnosticThatGainsAFixRepaintsItsGutter);
   AddTest(tests, "QaFlowRegression/EditorRowDamageFollowsEveryStateTransition",
           TestEditorRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/SidebarDamageFollowsEveryStateTransition",

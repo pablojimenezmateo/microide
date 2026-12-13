@@ -24,6 +24,11 @@ std::uint64_t MixBytes(std::uint64_t hash, const char* data, std::size_t size) {
 
 std::uint64_t MixColor(std::uint64_t hash, SDL_Color color) { return Mix(hash, RowKeyColorBits(color)); }
 
+std::uint64_t DiagnosticKeyTag(const editor::PublishedDiagnostic& diagnostic, std::size_t line) {
+  const bool fix_mark_here = diagnostic.has_fix && diagnostic.range.start.line == line;
+  return 0xD0 + static_cast<std::uint64_t>(diagnostic.severity) + (fix_mark_here ? 0x08 : 0x00);
+}
+
 std::uint64_t MixText(std::uint64_t hash, std::string_view text) {
   return MixBytes(Mix(hash, text.size()), text.data(), text.size());
 }
@@ -185,7 +190,7 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
   for (const editor::PublishedDiagnostic& diagnostic : inputs.diagnostics) {
     ForRangeLines(by_line, diagnostic.range, [&](std::size_t row, std::uint64_t, std::uint64_t) {
       if (const auto span = editor::DiagnosticSpanOnLine(diagnostic, by_line[row].line); span.has_value()) {
-        fold_into(row, 0xD0 + static_cast<std::uint64_t>(diagnostic.severity), span->start_column, span->end_column);
+        fold_into(row, DiagnosticKeyTag(diagnostic, by_line[row].line), span->start_column, span->end_column);
       }
     });
   }
@@ -246,7 +251,7 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
       }
       for (const std::size_t line : inputs.sticky_lines) {
         if (const auto span = editor::DiagnosticSpanOnLine(diagnostic, line); span.has_value()) {
-          band = Mix(Mix(Mix(Mix(band, line), 0xD0 + static_cast<std::uint64_t>(diagnostic.severity)),
+          band = Mix(Mix(Mix(Mix(band, line), DiagnosticKeyTag(diagnostic, line)),
                          span->start_column),
                      span->end_column);
         }
