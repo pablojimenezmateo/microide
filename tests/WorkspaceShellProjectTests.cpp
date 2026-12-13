@@ -5585,6 +5585,50 @@ void TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter() {
   Expect(ShortcutsTabCount(shell) == 1, "a second Keyboard Shortcuts focuses the open tab");
 }
 
+bool LiesWithinHeightOf(const SDL_FRect& inner, const SDL_FRect& outer) {
+  return inner.y >= outer.y && inner.y + inner.h <= outer.y + outer.h;
+}
+
+void TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBelowItself() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto render = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  WorkspaceShellTestAccess::OpenShortcutsTab(shell);
+  render();
+  const workspace::ShortcutsTabViewModel& vm = WorkspaceShellTestAccess::ShortcutsTabVm(shell);
+  float shortest = vm.rect.h;
+  for (const bool matching : {true, false}) {
+    if (!matching) {
+      TypeIntoShell(shell, "zzqqxxjj");
+      WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+      render();
+      Expect(vm.match_count == 0 && !vm.empty_label.empty(), "a filter matching nothing says so where it fits");
+    }
+    for (int height = 120; height <= 420; height += 3) {
+      WorkspaceShellTestAccess::SetWindowSize(shell, 1280, height);
+      render();
+      if (!vm.visible) {
+        continue;
+      }
+      shortest = std::min(shortest, vm.rect.h);
+      const std::string at = " at a " + std::to_string(vm.rect.h) + " px tall tab";
+      for (const SDL_FRect& band : {vm.header_rect, vm.filter_rect, vm.columns_rect, vm.list_rect}) {
+        Expect(band.h == 0.0f || LiesWithinHeightOf(band, vm.rect), "every band laid out lies inside the tab" + at);
+      }
+      for (const workspace::ShortcutRowViewModel& row : vm.rows) {
+        Expect(LiesWithinHeightOf(row.rect, vm.rect), "every row laid out lies inside the tab" + at);
+      }
+      Expect(vm.empty_label.empty() || LiesWithinHeightOf(vm.empty_rect, vm.rect),
+             "the line saying nothing matches lies inside the tab" + at);
+      Expect(!vm.scrollbar.has_value() || !vm.rows.empty(), "no scrollbar beside a list that shows no row" + at);
+    }
+  }
+  namespace ui = workspace::ui;
+  Expect(shortest < ui::kHeaderHeight + ui::kControlHeight + ui::kRowHeight + 2.0f * ui::kGapS + ui::kRowHeight,
+         "the sweep reaches a tab too short for its header, filter, columns and a row (" + std::to_string(shortest) + ")");
+}
+
 void TestWorkspaceShellKeyboardShortcutsTabIsKeyboardAndMouseNavigable() {
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
@@ -9236,6 +9280,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AboutCopiesItsVersionInfo", TestWorkspaceShellAboutCopiesItsVersionInfo);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",
           TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
+  AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabDrawsNothingBelowItself",
+          TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBelowItself);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabIsKeyboardAndMouseNavigable",
           TestWorkspaceShellKeyboardShortcutsTabIsKeyboardAndMouseNavigable);
   AddTest(tests, "WorkspaceShell/ASettledShortcutsFrameReusesItsViewModel",

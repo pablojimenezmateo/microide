@@ -2098,12 +2098,19 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
   vm.visible = true;
   vm.rect = *rect;
   const float pad = ui::kGapL;
-  vm.header_rect = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, ui::kHeaderHeight);
-  vm.filter_rect = MakeRect(vm.rect.x + pad, vm.rect.y + ui::kHeaderHeight + ui::kGapS,
-                            std::max(0.0f, vm.rect.w - 2.0f * pad), ui::kControlHeight);
-  vm.columns_rect = MakeRect(vm.rect.x, vm.filter_rect.y + vm.filter_rect.h + ui::kGapS, vm.rect.w, ui::kRowHeight);
-  const float list_top = vm.columns_rect.y + vm.columns_rect.h;
-  vm.list_rect = MakeRect(vm.rect.x, list_top, vm.rect.w, std::max(0.0f, vm.rect.y + vm.rect.h - list_top));
+  const float bottom = vm.rect.y + vm.rect.h;
+  const auto fitted = [bottom](const SDL_FRect& band) {
+    return band.y + band.h <= bottom ? band : MakeRect(band.x, band.y, band.w, 0.0f);
+  };
+  const SDL_FRect header = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, ui::kHeaderHeight);
+  const SDL_FRect filter = MakeRect(vm.rect.x + pad, header.y + header.h + ui::kGapS,
+                                    std::max(0.0f, vm.rect.w - 2.0f * pad), ui::kControlHeight);
+  const SDL_FRect columns = MakeRect(vm.rect.x, filter.y + filter.h + ui::kGapS, vm.rect.w, ui::kRowHeight);
+  vm.header_rect = fitted(header);
+  vm.filter_rect = fitted(filter);
+  vm.columns_rect = fitted(columns);
+  const float list_top = std::min(bottom, columns.y + columns.h);
+  vm.list_rect = MakeRect(vm.rect.x, list_top, vm.rect.w, std::max(0.0f, bottom - list_top));
 
   const editor::SingleLineEditor& editor = service.QueryEditor();
   vm.query_empty = editor.text().empty();
@@ -2134,7 +2141,7 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
   vm.chord_x = vm.rect.x + pad + vm.label_width + column_gap;
   vm.when_x = vm.chord_x + vm.chord_width + column_gap;
 
-  vm.visible_rows = std::max(1, static_cast<int>(vm.list_rect.h / ui::kRowHeight));
+  vm.visible_rows = static_cast<int>(vm.list_rect.h / ui::kRowHeight);
   vm.first_row = std::clamp(service.Scroll(), 0, std::max(0, vm.match_count - vm.visible_rows));
   const int end = std::min(vm.match_count, vm.first_row + vm.visible_rows);
   vm.rows.reserve(static_cast<std::size_t>(std::max(0, end - vm.first_row)));
@@ -2149,12 +2156,14 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
         .selected = i == service.Selected(),
     });
   }
-  if (vm.match_count > vm.visible_rows) {
+  if (vm.visible_rows > 0 && vm.match_count > vm.visible_rows) {
     vm.scrollbar = MakeVerticalScrollbarGeometry(vm.list_rect, static_cast<float>(vm.match_count),
                                                  static_cast<float>(vm.visible_rows),
                                                  static_cast<float>(vm.first_row), false);
   }
-  if (vm.match_count == 0) {
+  vm.empty_rect = fitted(MakeRect(vm.list_rect.x + pad, vm.list_rect.y + ui::kGapM,
+                                  std::max(0.0f, vm.list_rect.w - 2.0f * pad), text_renderer.LineHeight()));
+  if (vm.match_count == 0 && vm.empty_rect.h > 0.0f) {
     vm.empty_label = "No shortcut matches the filter.";
   }
   return vm;

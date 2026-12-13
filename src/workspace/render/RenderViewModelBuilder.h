@@ -587,6 +587,7 @@ struct ShortcutsTabViewModel {
   int match_count = 0;
   std::optional<ScrollbarGeometry> scrollbar;
   std::string_view empty_label;
+  SDL_FRect empty_rect{};
 };
 
 inline bool SettingsOverlayContains(const SettingsOverlayViewModel& vm, float x, float y) {

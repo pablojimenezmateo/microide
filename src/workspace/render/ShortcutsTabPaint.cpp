@@ -39,10 +39,10 @@ void DrawFitted(const render::TextRenderer& text, SDL_Renderer* renderer, float 
   text.DrawStringOn(renderer, x, y, color, background, text.TruncateToWidthEphemeralView(label, width));
 }
 
-void PaintShortcutsFrame(SDL_Renderer* renderer, const PreparedFrameState::ShortcutsTabPaint& tab,
-                         const render::Theme& theme, const render::TextRenderer& text) {
-  const ShortcutsTabViewModel& vm = tab.vm;
-  FillRect(renderer, vm.rect, theme.surface_background);
+bool Laid(const SDL_FRect& band) { return band.h > 0.0f; }
+
+void PaintShortcutsHeader(SDL_Renderer* renderer, const ShortcutsTabViewModel& vm, const render::Theme& theme,
+                          const render::TextRenderer& text) {
   FillRect(renderer, vm.header_rect, theme.chrome_background);
   render::FillHairline(renderer, MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
                theme.border);
@@ -53,7 +53,11 @@ void PaintShortcutsFrame(SDL_Renderer* renderer, const PreparedFrameState::Short
              count_x - ui::kGapL - vm.header_rect.x - pad, theme.text_primary, theme.chrome_background, vm.title);
   text.DrawStringOn(renderer, count_x, TextY(vm.header_rect, text), theme.text_muted, theme.chrome_background,
                     vm.count_text);
+}
 
+void PaintShortcutsFilter(SDL_Renderer* renderer, const PreparedFrameState::ShortcutsTabPaint& tab,
+                          const render::Theme& theme, const render::TextRenderer& text) {
+  const ShortcutsTabViewModel& vm = tab.vm;
   DrawTextFieldFrame(renderer, theme, vm.filter_rect, tab.filter_focused);
   const float filter_x = vm.filter_rect.x + ui::kGapM;
   const float filter_w = vm.filter_rect.w - 2.0f * ui::kGapM;
@@ -66,9 +70,12 @@ void PaintShortcutsFrame(SDL_Renderer* renderer, const PreparedFrameState::Short
                       vm.filter_rect.y + ui::kGapS, 1.0f, vm.filter_rect.h - 2.0f * ui::kGapS),
              theme.accent);
   }
+}
 
+void PaintShortcutsColumns(SDL_Renderer* renderer, const ShortcutsTabViewModel& vm, const render::Theme& theme,
+                           const render::TextRenderer& text) {
   const float columns_y = TextY(vm.columns_rect, text);
-  DrawFitted(text, renderer, vm.columns_rect.x + pad, columns_y, vm.label_width, theme.text_muted,
+  DrawFitted(text, renderer, vm.columns_rect.x + ui::kGapL, columns_y, vm.label_width, theme.text_muted,
              theme.surface_background, kCommandColumn);
   DrawFitted(text, renderer, vm.chord_x, columns_y, vm.chord_width, theme.text_muted, theme.surface_background,
              kKeyColumn);
@@ -77,9 +84,24 @@ void PaintShortcutsFrame(SDL_Renderer* renderer, const PreparedFrameState::Short
   render::FillHairline(renderer,
                MakeRect(vm.columns_rect.x, vm.columns_rect.y + vm.columns_rect.h - 1.0f, vm.columns_rect.w, 1.0f),
                theme.border);
+}
+
+void PaintShortcutsFrame(SDL_Renderer* renderer, const PreparedFrameState::ShortcutsTabPaint& tab,
+                         const render::Theme& theme, const render::TextRenderer& text) {
+  const ShortcutsTabViewModel& vm = tab.vm;
+  FillRect(renderer, vm.rect, theme.surface_background);
+  if (Laid(vm.header_rect)) {
+    PaintShortcutsHeader(renderer, vm, theme, text);
+  }
+  if (Laid(vm.filter_rect)) {
+    PaintShortcutsFilter(renderer, tab, theme, text);
+  }
+  if (Laid(vm.columns_rect)) {
+    PaintShortcutsColumns(renderer, vm, theme, text);
+  }
   if (!vm.empty_label.empty()) {
-    DrawFitted(text, renderer, vm.list_rect.x + pad, vm.list_rect.y + ui::kGapM, vm.list_rect.w - 2.0f * pad,
-               theme.text_secondary, theme.surface_background, vm.empty_label);
+    DrawFitted(text, renderer, vm.empty_rect.x, vm.empty_rect.y, vm.empty_rect.w, theme.text_secondary,
+               theme.surface_background, vm.empty_label);
   }
 }
 
@@ -148,6 +170,7 @@ void PrepareShortcutsTabFrame(PreparedFrameState& frame, ShortcutsTabInputs inpu
                       .Add(vm.when_x)
                       .Add(vm.when_width)
                       .Add(vm.empty_label)
+                      .Add(vm.empty_rect)
                       .value());
     for (const ShortcutRowViewModel& row : vm.rows) {
       unit(row.rect, PaintFingerprint{}
