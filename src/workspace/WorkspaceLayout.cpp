@@ -784,21 +784,24 @@ PromptSurfaceGeometry CenteredPromptGeometry(const SDL_FRect& full, int button_c
   return geometry;
 }
 
-PromptSurfaceGeometry InPlacePromptGeometry(const SDL_FRect& symbol, float input_text_width, float reach_text_width,
-                                            const SDL_FRect& bounds) {
+PromptSurfaceGeometry InPlacePromptGeometry(const SDL_FRect& symbol, float text_line_height, float input_text_width,
+                                            float reach_text_width, const SDL_FRect& bounds) {
   PromptSurfaceGeometry geometry;
   geometry.in_place = true;
   const float width = std::min(
       bounds.w, std::ceil(std::max({symbol.w, input_text_width, reach_text_width, ui::kPickerMinWidth * 0.25f}) +
                           2.0f * ui::kGapM));
   const float x = std::clamp(symbol.x - ui::kGapM, bounds.x, std::max(bounds.x, bounds.x + bounds.w - width));
-  geometry.input = MakeRect(x, symbol.y, width, symbol.h);
+  const float row_height = std::max(symbol.h, text_line_height);
+  const float y = std::clamp(symbol.y + std::floor((symbol.h - row_height) * 0.5f), bounds.y,
+                             std::max(bounds.y, bounds.y + bounds.h - row_height));
+  geometry.input = MakeRect(x, y, width, row_height);
   geometry.dialog = geometry.input;
   if (reach_text_width > 0.0f) {
-    const bool room_below = symbol.y + 2.0f * symbol.h <= bounds.y + bounds.h;
-    const SDL_FRect reach = MakeRect(x, room_below ? symbol.y + symbol.h : symbol.y - symbol.h, width, symbol.h);
+    const bool room_below = y + 2.0f * row_height <= bounds.y + bounds.h;
+    const SDL_FRect reach = MakeRect(x, room_below ? y + row_height : y - row_height, width, row_height);
     geometry.reach = reach;
-    geometry.dialog = MakeRect(x, std::min(reach.y, symbol.y), width, 2.0f * symbol.h);
+    geometry.dialog = MakeRect(x, std::min(reach.y, y), width, 2.0f * row_height);
   }
   return geometry;
 }

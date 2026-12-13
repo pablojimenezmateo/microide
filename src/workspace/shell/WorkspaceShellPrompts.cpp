@@ -360,7 +360,7 @@ PromptSurfaceGeometry WorkspaceShell::PromptGeometry(const WorkspaceLayout& layo
       const SDL_FRect start = CaretRectAt(*caret, *viewport, surface.in_place_anchor->start, char_width);
       const SDL_FRect end = CaretRectAt(*caret, *viewport, surface.in_place_anchor->end, char_width);
       const SDL_FRect symbol = MakeRect(start.x, caret->y, std::max(0.0f, end.x - start.x), caret->h);
-      return InPlacePromptGeometry(symbol, text_renderer_.MeasureWidth(surface.input.text()),
+      return InPlacePromptGeometry(symbol, text_renderer_.LineHeight(), text_renderer_.MeasureWidth(surface.input.text()),
                                    surface.detail.empty() ? 0.0f : text_renderer_.MeasureWidth(surface.detail),
                                    pane);
     }

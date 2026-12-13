@@ -46,6 +46,7 @@ using microide::workspace::ComputeMergeResultViewportRect;
 using microide::workspace::ComputeMergeSourceActionButtonRect;
 using microide::workspace::FindMergeTrackedConflictAtSourceLine;
 using microide::workspace::CenteredPromptGeometry;
+using microide::workspace::InPlacePromptGeometry;
 using microide::workspace::PromptSurfaceGeometry;
 using microide::workspace::ComputeScrollSurfaceLayout;
 using microide::workspace::ComputeScrollableListLayout;
@@ -492,6 +493,25 @@ void TestWorkspaceSharedPromptGeometry() {
   Expect(compact_prompt.x == 16.0f && compact_prompt.y == 16.0f && compact_prompt.w == 268.0f &&
              compact_prompt.h == 168.0f,
          "prompt surface rect should clamp to the compact fallback when the window is small");
+}
+
+void TestWorkspaceSharedInPlacePromptHoldsALineOfItsText() {
+  const SDL_FRect pane = MakeRect(0.0f, 0.0f, 600.0f, 400.0f);
+  const SDL_FRect small_symbol = MakeRect(100.0f, 200.0f, 40.0f, 10.0f);
+  const PromptSurfaceGeometry small = InPlacePromptGeometry(small_symbol, 17.0f, 30.0f, 50.0f, pane);
+  Expect(small.input.h == 17.0f && small.input.y == 196.0f,
+         "an in-place prompt over a line shorter than its text grows to a line of its text, centred on the symbol");
+  Expect(small.reach.has_value() && small.reach->h == 17.0f && small.reach->y == 213.0f && small.dialog.h == 34.0f,
+         "its detail row is a line of its text too, under the input");
+
+  const PromptSurfaceGeometry tall = InPlacePromptGeometry(MakeRect(100.0f, 200.0f, 40.0f, 24.0f), 17.0f, 30.0f,
+                                                           0.0f, pane);
+  Expect(tall.input.h == 24.0f && tall.input.y == 200.0f,
+         "over a line taller than its text the prompt keeps the line's height and place");
+
+  const PromptSurfaceGeometry at_top = InPlacePromptGeometry(MakeRect(100.0f, 0.0f, 40.0f, 10.0f), 17.0f, 30.0f,
+                                                             0.0f, pane);
+  Expect(at_top.input.y == 0.0f, "a prompt grown at the pane's top edge stays inside the pane");
 }
 
 void TestWorkspaceSharedScrollbarEdgeCases() {
@@ -2098,6 +2118,7 @@ void RegisterWorkspaceShellSharedLayoutTests(std::vector<TestCase>& tests) {
           TestWorkspaceSharedOverviewLaneLeftClamp);
   AddTest(tests, "WorkspaceShared/PanelGeometryHelpers", TestWorkspaceSharedPanelGeometryHelpers);
   AddTest(tests, "WorkspaceShared/PromptGeometry", TestWorkspaceSharedPromptGeometry);
+  AddTest(tests, "WorkspaceShared/InPlacePromptHoldsALineOfItsText", TestWorkspaceSharedInPlacePromptHoldsALineOfItsText);
   AddTest(tests, "WorkspaceShared/ScrollbarEdgeCases", TestWorkspaceSharedScrollbarEdgeCases);
   AddTest(tests, "WorkspaceShared/ScrollSurfaceLayout", TestWorkspaceSharedScrollSurfaceLayout);
   AddTest(tests, "WorkspaceShared/TextGridInteractionLayout",

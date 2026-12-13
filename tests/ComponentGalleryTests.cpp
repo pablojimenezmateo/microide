@@ -670,7 +670,7 @@ GalleryCell PromptCell(std::string name, bool dirty, workspace::PreparedFrameSta
                          workspace::PreparedFrameState::PromptDialogPaint placed = prompt;
                          if (placed.geometry.in_place) {
                            placed.geometry = workspace::InPlacePromptGeometry(
-                               SDL_FRect{cell.x + 60.0f, cell.y + 20.0f, 32.0f, 18.0f},
+                               SDL_FRect{cell.x + 60.0f, cell.y + 20.0f, 32.0f, 18.0f}, context.text.LineHeight(),
                                context.text.MeasureWidth(placed.input_text), context.text.MeasureWidth(placed.detail),
                                cell);
                          } else {

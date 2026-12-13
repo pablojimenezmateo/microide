@@ -462,8 +462,8 @@ struct PromptSurfaceGeometry {
   bool in_place = false;
 };
 PromptSurfaceGeometry CenteredPromptGeometry(const SDL_FRect& full, int button_count);
-PromptSurfaceGeometry InPlacePromptGeometry(const SDL_FRect& symbol, float input_text_width, float reach_text_width,
-                                            const SDL_FRect& bounds);
+PromptSurfaceGeometry InPlacePromptGeometry(const SDL_FRect& symbol, float text_line_height, float input_text_width,
+                                            float reach_text_width, const SDL_FRect& bounds);
 TextGridInteractionLayout ComputeTextGridInteractionLayout(
     const SDL_FRect& rect,
     float text_x,
