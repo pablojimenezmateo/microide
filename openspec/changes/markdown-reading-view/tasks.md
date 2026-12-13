@@ -15,7 +15,7 @@
 - [x] 2.2 Add `MarkdownLayout`: rows in cell coordinates for every block kind, wrapping at word boundaries, list and quote indentation, tables sharing the width between columns with in-cell wrapping, heading rows at scaled cell widths, and the block-to-row, source-line-to-row and link hit-box maps; verify with unit tests at 40, 80 and 200 columns that no row exceeds the width
 - [x] 2.3 Add `MarkdownViewService` with one running and one pending job per view on `ProjectBackgroundExecutor`, guarded completion, and dropping of results whose revision or width is stale; verify with a fake executor that 200 edits produce at most two snapshots alive at once and end on the latest text
 - [x] 2.4 Add the size cap at the editor's large-file threshold with the one-line state, and document the value in `guidelines/performance.md`; verify with a test that a document over the cap is never snapshotted
-- [ ] 2.5 Add the architecture rule that the reading view's shell-thread code calls no parse or layout function directly (fixtures both ways, `RequireRuleTarget`); verify the negative fixture fails and `tools/check-invariants-bite.sh` records it
+- [x] 2.5 Add the architecture rule that the reading view's shell-thread code calls no parse or layout function directly (fixtures both ways, `RequireRuleTarget`); verify the negative fixture fails and `tools/check-invariants-bite.sh` records it
 
 ## 3. The tab and its surface
 

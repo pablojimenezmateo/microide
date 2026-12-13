@@ -1,0 +1,14 @@
+diff --git a/src/workspace/markdown/MarkdownViewService.cpp b/src/workspace/markdown/MarkdownViewService.cpp
+index fc2f4534a..530045c54 100644
+--- a/src/workspace/markdown/MarkdownViewService.cpp
++++ b/src/workspace/markdown/MarkdownViewService.cpp
+@@ -80,6 +80,9 @@ void MarkdownViewService::Show(ViewId id, const Source& source, const MarkdownLa
+     request.materialize = std::move(view.pending->materialize);
+   }
+   view.pending = std::move(request);
++  if (view.parsed != nullptr && !view.running) {
++    view.layout = LayOutMarkdown(view.parsed, metrics, {});
++  }
+   StartIfIdle(id, view);
+ }
+ 

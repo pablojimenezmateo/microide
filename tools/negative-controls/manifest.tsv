@@ -31,3 +31,4 @@ failed-push-without-details.patch	microide_tests	build/microide/microide_tests W
 git-output-auto-revealed.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckOnlyUserActionsRevealOutput
 banner-painted-outside-the-strip.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckBannersPaintThroughTheBannerStrip
 notes-io-outside-the-service.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckNotesFileOperationsGoThroughNotesService
+markdown-view-layout-on-the-shell-thread.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckMarkdownViewParsesOffTheShellThread
