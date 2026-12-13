@@ -148,6 +148,7 @@ class TabStripService {
       const TitleProvider& display_title,
       const TitleProvider& tooltip_label,
       std::uint64_t dirty_fingerprint) const;
+  std::span<const std::string> EditorTabDisplayTitles(std::size_t group_index) const;
   static const std::vector<VisibleStripTab>& EmptyVisibleTabs();
   void InvalidateTabStripGeometry();
   std::uint64_t GeometryEpoch() const { return geometry_epoch_; }

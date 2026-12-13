@@ -315,6 +315,13 @@ void TabStripService::EnsureActiveEditorTabVisible(EditorGroup& group,
   group.tab_scroll_index = static_cast<int>(first_visible);
 }
 
+std::span<const std::string> TabStripService::EditorTabDisplayTitles(std::size_t group_index) const {
+  if (group_index >= editor_tab_geometry_cache_.size() || !editor_tab_geometry_cache_[group_index].valid) {
+    return {};
+  }
+  return editor_tab_geometry_cache_[group_index].display_titles;
+}
+
 const std::vector<VisibleStripTab>& TabStripService::EmptyVisibleTabs() {
   static const std::vector<VisibleStripTab> kEmpty;
   return kEmpty;

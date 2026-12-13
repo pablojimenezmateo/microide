@@ -437,9 +437,9 @@ std::span<const MenuItemSpec> WorkspaceTabStripChrome::HiddenEditorTabMenuItems(
     std::size_t group_index, const std::vector<VisibleStripTab>& visible) const {
   const std::vector<EditorGroup>& groups = context_->current_project_state.editor_groups;
   const std::size_t total = group_index < groups.size() ? groups[group_index].open_tabs.size() : 0;
-  return HiddenTabMenuItems(ActionId::TabSwitch, visible, total, [&](std::size_t index) {
-    return operations_.editor_tab_display_title(group_index, index);
-  });
+  const std::span<const std::string> titles = tab_strip_service_->EditorTabDisplayTitles(group_index);
+  return HiddenTabMenuItems(ActionId::TabSwitch, visible, titles.size() == total ? total : 0,
+                            [&](std::size_t index) { return titles[index]; });
 }
 
 std::span<const MenuItemSpec> WorkspaceTabStripChrome::HiddenBottomPanelTabMenuItems(

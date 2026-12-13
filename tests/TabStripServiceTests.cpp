@@ -459,6 +459,49 @@ void TestEditorStripContentsStayInsideANarrowStrip() {
   }
 }
 
+void TestHiddenEditorTabRowsReuseTheStripsTitles() {
+  WorkspaceContext context;
+  TabStripService tab_strip_service;
+  LayoutModeService layout_mode_service;
+  WorkspaceOutputChannels output_channels;
+  WorkspaceTabStripChrome chrome;
+  int title_calls = 0;
+  microide::workspace::EditorGroup& group = context.current_project_state.focused_group();
+  for (int i = 0; i < 40; ++i) {
+    microide::workspace::TabEntry tab;
+    tab.path = "f" + std::to_string(i) + ".txt";
+    tab.title = tab.path.string();
+    group.open_tabs.push_back(std::move(tab));
+  }
+  chrome.Configure(context, tab_strip_service, layout_mode_service, output_channels,
+                   WorkspaceTabStripChrome::Operations{
+                       .editor_tab_display_title =
+                           [&](std::size_t, std::size_t index) {
+                             ++title_calls;
+                             return group.open_tabs[index].title;
+                           },
+                       .editor_tab_tooltip_label =
+                           [&](std::size_t, std::size_t index) { return group.open_tabs[index].path.string(); },
+                       .measure_width = [](std::string_view text) { return static_cast<float>(text.size()) * 8.0f; },
+                   });
+  const SDL_FRect strip{0.0f, 0.0f, 400.0f, 28.0f};
+  const auto& visible = chrome.ComputeVisibleTabsForGroup(0, strip);
+  Expect(!visible.empty() && visible.size() < group.open_tabs.size(), "a 400 px strip hides some of 40 tabs");
+  const int titled_by_the_strip = title_calls;
+  std::size_t rows = 0;
+  for (int probe = 0; probe < 50; ++probe) {
+    const auto items = chrome.HiddenEditorTabMenuItems(0, chrome.ComputeVisibleTabsForGroup(0, strip));
+    rows = items.size();
+    for (const auto& item : items) {
+      Expect(item.label.size() >= 5 && item.label.front() == 'f', "a hidden row is labelled by its tab's title");
+    }
+  }
+  Expect(rows + visible.size() == group.open_tabs.size(), "every hidden tab has a row");
+  Expect(title_calls == titled_by_the_strip,
+         "the hidden-tab rows reuse the titles the strip laid out: the ui query asks for them once per element, and "
+         "titling 401 tabs per ask stalled the app 38 s (soak d3f7c53a3cd7); " +
+             std::to_string(title_calls - titled_by_the_strip) + " titles were recomputed");
+}
 }
 
 void RegisterTabStripServiceTests(std::vector<TestCase>& tests) {
@@ -487,6 +530,8 @@ void RegisterTabStripServiceTests(std::vector<TestCase>& tests) {
           TestBottomPanelTabsCacheInvalidatesOnLabelChange);
   AddTest(tests, "TabStripService/BottomPanelTabsCacheInvalidatesOnOpenIdChange",
           TestBottomPanelTabsCacheInvalidatesOnOpenIdChange);
+  AddTest(tests, "TabStripService/HiddenEditorTabRowsReuseTheStripsTitles",
+          TestHiddenEditorTabRowsReuseTheStripsTitles);
 }
 
 }
