@@ -1,5 +1,6 @@
 #include <memory>
 
+#include "workspace/services/NotesService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/ProjectRootPresence.h"
 #include "workspace/services/RemoteHostService.h"
@@ -458,6 +459,10 @@ WorkspaceEventDispatcher WorkspaceShell::Bootstrapper::BuildEventDispatcher() co
                         .open_file =
                             [shell](const std::filesystem::path& path) {
                               shell->OpenFile(path);
+                            },
+                        .attach_to_note =
+                            [shell](const std::filesystem::path& source, const std::filesystem::path& note) {
+                              return shell->MakeNotesService().Attach(note, {source});
                             },
                     });
               },

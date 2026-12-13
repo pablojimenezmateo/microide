@@ -679,6 +679,52 @@ void TestTheQuickNoteChordFocusesAnOpenQuickNote() {
   ExpectCaretAtTheEnd(*fixture.shell, "already open");
 }
 
+bool DropFileAt(WorkspaceShell& shell, const std::filesystem::path& file, SDL_FPoint at) {
+  SDL_Event drop{};
+  drop.type = SDL_EVENT_DROP_FILE;
+  drop.drop.x = at.x;
+  drop.drop.y = at.y;
+  const std::string path = file.string();
+  drop.drop.data = path.c_str();
+  const bool handled = shell.HandleEvent(drop).handled;
+  Access::SettleFileWrites(shell);
+  return handled;
+}
+
+SDL_FPoint CenterOf(const SDL_FRect& rect) { return SDL_FPoint{rect.x + rect.w / 2, rect.y + rect.h / 2}; }
+
+void TestAFileDroppedOnANoteIsAttachedAndLinked() {
+  ShellFixture fixture;
+  const notes::Scope scope = fixture.ProjectScope();
+  (void)fixture.Notes().CreateNote(scope, "plan");
+  fixture.Settle();
+  const std::filesystem::path diagram = fixture.temp.path() / "elsewhere" / "diagram.png";
+  WriteFile(diagram, "png bytes");
+  const std::size_t tabs = Access::CurrentProjectState(*fixture.shell).focused_group().open_tabs.size();
+  Expect(DropFileAt(*fixture.shell, diagram, CenterOf(Access::ActiveEditorPaneRect(*fixture.shell))),
+         "the drop on the note's pane is handled");
+  const std::filesystem::path stored =
+      NotesService::FolderOf(scope) / notes::kAttachmentsFolder / "diagram.png";
+  Expect(ReadFile(stored) == "png bytes", "the file is copied into the scope's attachments");
+  Expect(Access::ActiveEditor(*fixture.shell).lines().front().find("attachments/diagram.png") != std::string::npos,
+         "and a link to it is inserted into the note");
+  Expect(Access::CurrentProjectState(*fixture.shell).focused_group().open_tabs.size() == tabs &&
+             fixture.ActiveTab().path == NotePathIn(*fixture.shell, scope, "plan"),
+         "no tab opens for the dropped file");
+}
+
+void TestAFileDroppedOnASourceFileOpensIt() {
+  ShellFixture fixture;
+  Expect(Access::OpenFileInNewTab(*fixture.shell, fixture.root / "main.c"), "a source file is open");
+  const std::filesystem::path diagram = fixture.temp.path() / "elsewhere" / "diagram.png";
+  WriteFile(diagram, "png bytes");
+  Expect(DropFileAt(*fixture.shell, diagram, CenterOf(Access::ActiveEditorPaneRect(*fixture.shell))),
+         "the drop is handled");
+  Expect(fixture.ActiveTab().path == diagram, "the dropped file opens as before");
+  Expect(!std::filesystem::exists(NotesService::FolderOf(fixture.ProjectScope()) / notes::kAttachmentsFolder),
+         "and nothing is attached");
+}
+
 void TestQuickNoteNeedsAProject() {
   TemporaryDirectory temp;
   const ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
@@ -1104,6 +1150,8 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesShell/TheQuickNoteChordFocusesAnOpenQuickNote", TestTheQuickNoteChordFocusesAnOpenQuickNote);
   AddTest(tests, "NotesShell/TheQuickNoteChordReachesPastATerminal", TestTheQuickNoteChordReachesPastATerminal);
   AddTest(tests, "NotesShell/QuickNoteNeedsAProject", TestQuickNoteNeedsAProject);
+  AddTest(tests, "NotesShell/AFileDroppedOnANoteIsAttachedAndLinked", TestAFileDroppedOnANoteIsAttachedAndLinked);
+  AddTest(tests, "NotesShell/AFileDroppedOnASourceFileOpensIt", TestAFileDroppedOnASourceFileOpensIt);
   AddTest(tests, "NotesShell/DeleteMovesTheNoteToTheTrashAndClosesItsTab",
           TestDeleteMovesTheNoteToTheTrashAndClosesItsTab);
   AddTest(tests, "NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles);
