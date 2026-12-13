@@ -597,6 +597,13 @@ void TestStringUtilUnicodeCaseFold() {
   Expect(Utf8IdentifierRunEnd(text, text.size()) == text.size() &&
              Utf8IdentifierRunStart(text, 0) == 0,
          "runs at the text bounds stay in bounds");
+
+  Expect(!Utf8IsIdentifierCodepoint(0xFFFD), "the replacement character, the decoder's mark for bytes that are "
+                                             "not text, is not identifier content");
+  const std::string_view latin1 = "caf\xe9 x";
+  Expect(Utf8IdentifierRunEnd(latin1, 0) == 3 && Utf8IdentifierRunStart(latin1, 4) == 4,
+         "a Latin-1 byte (caf\\xE9) ends the run: the name is `caf`, and no raw byte goes into a label built "
+         "from it (soak f3dd6e6f3542: 'No references to caf\\xE9' in the status bar)");
 }
 
 

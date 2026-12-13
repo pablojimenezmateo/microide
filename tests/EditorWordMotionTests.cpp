@@ -378,6 +378,16 @@ void TestEditorWordMotionAgreesWithVsCodeRuleOnRandomAsciiLines() {
   }
 }
 
+void TestTheWordUnderTheCaretStopsAtABytePastText() {
+  const std::string_view latin1 = "caf\xe9 x";
+  const editor::WordSpan word = editor::IdentifierRunTouching(latin1, 1);
+  Expect(word.start == 0 && word.end == 3,
+         "a Latin-1 byte (caf\\xE9) is not part of the word under the caret: the symbol a lookup names in its "
+         "status message stays text (soak f3dd6e6f3542)");
+  Expect(editor::IdentifierRunTouching(latin1, 3).end == 3 && editor::WordBoundaryRight(latin1, 0) == 3,
+         "a caret right after `caf` touches `caf`, and Ctrl+Right stops before the byte");
+}
+
 void RegisterEditorWordMotionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorWordMotion/AgreesWithVsCodeRuleOnRandomAsciiLines",
           TestEditorWordMotionAgreesWithVsCodeRuleOnRandomAsciiLines);
@@ -389,6 +399,8 @@ void RegisterEditorWordMotionTests(std::vector<TestCase>& tests) {
           TestWordBoundaryKeepsMultibyteWordsWhole);
   AddTest(tests, "EditorWordMotion/DeleteBoundaryTakesWhitespaceRunAlone",
           TestDeleteWordBoundaryTakesAWhitespaceRunOnItsOwn);
+  AddTest(tests, "EditorWordMotion/TheWordUnderTheCaretStopsAtABytePastText",
+          TestTheWordUnderTheCaretStopsAtABytePastText);
   AddTest(tests, "EditorWordMotion/BoundarySnapsAMidScalarIndex",
           TestWordBoundarySnapsAMidScalarIndex);
   AddTest(tests, "EditorWordMotion/ViewportSelectsMultibyteWordsWhole",
