@@ -24,10 +24,11 @@ constexpr std::array kPanelContents = {PanelContentKind::Terminal, PanelContentK
 constexpr std::array kContextTargets = {
     TreeContextTargetKind::File,       TreeContextTargetKind::Directory,      TreeContextTargetKind::Root,
     TreeContextTargetKind::Background, TreeContextTargetKind::BreakpointLine, TreeContextTargetKind::GitEntry,
-    TreeContextTargetKind::ResultRow,  TreeContextTargetKind::DebugValueRow,  TreeContextTargetKind::GitReviewScope};
-constexpr std::array<std::string_view, 9> kContextTargetNames = {
+    TreeContextTargetKind::ResultRow,  TreeContextTargetKind::DebugValueRow,  TreeContextTargetKind::GitReviewScope,
+    TreeContextTargetKind::NoteRow,    TreeContextTargetKind::NotesSection};
+constexpr std::array<std::string_view, 11> kContextTargetNames = {
     "file",       "directory",       "root", "background", "breakpoint-line", "git-entry", "result-row",
-    "debug-value-row", "git-review-scope"};
+    "debug-value-row", "git-review-scope", "note-row", "notes-section"};
 
 util::JsonValue MenuItems(std::span<const MenuItemSpec> items) {
   util::JsonArray out;

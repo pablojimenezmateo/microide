@@ -10,6 +10,7 @@
 #include "workspace/services/EditorTabService.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/WorkspaceUiText.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
@@ -250,6 +251,10 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
       return "Review Comment";
     case PromptSurfaceState::Action::About:
       return "About microide";
+    case PromptSurfaceState::Action::NewNote:
+      return "New Note";
+    case PromptSurfaceState::Action::RenameNote:
+      return "Rename Note";
   }
   return "Prompt";
 }
@@ -320,6 +325,13 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
       }
       return "Enter " + std::string(usage);
     }
+    case PromptSurfaceState::Action::NewNote:
+      return "Create in " +
+             (context_.prompts.surface.path == NotesService::FolderOf(NotesService::Scope{}) ? std::string("General")
+                                                                                            : ProjectLabel()) +
+             ".";
+    case PromptSurfaceState::Action::RenameNote:
+      return "Enter a new name for " + context_.prompts.surface.path.stem().string() + ".";
   }
   return {};
 }
@@ -329,6 +341,8 @@ std::string_view WorkspaceShell::PromptSurfaceDetail() const {
     case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
     case PromptSurfaceState::Action::OpenExternalUrl:
     case PromptSurfaceState::Action::RenameSymbol:
+    case PromptSurfaceState::Action::NewNote:
+    case PromptSurfaceState::Action::RenameNote:
       return context_.prompts.surface.detail;
     default:
       return {};
@@ -411,6 +425,10 @@ std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() cons
       return {"Save", "Cancel"};
     case PromptSurfaceState::Action::About:
       return {"Copy version info", "Close"};
+    case PromptSurfaceState::Action::NewNote:
+      return {"Create Note", "Cancel"};
+    case PromptSurfaceState::Action::RenameNote:
+      return {"Rename", "Cancel"};
     case PromptSurfaceState::Action::ConfirmCommand: {
       const std::string_view title = PromptCommandTitle(context_.prompts.surface.command_name);
       return {title.substr(0, title.find(' ')), "Cancel"};
@@ -474,6 +492,8 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       case Action::ConfirmCommand:
       case Action::ReviewComment:
       case Action::About:
+      case Action::NewNote:
+      case Action::RenameNote:
         MakePromptSurfaceService().DismissPromptSurface(true);
         return;
       case Action::ConfirmRenameSave:
@@ -615,6 +635,22 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       context_.prompts.surface.action == PromptSurfaceState::Action::ReviewComment) {
     MakeCompareReviewService().CommitCommentPrompt();
     MakePromptSurfaceService().DismissPromptSurface(true);
+    return;
+  }
+  if (context_.prompts.surface_visible && (context_.prompts.surface.action == PromptSurfaceState::Action::NewNote ||
+                                           context_.prompts.surface.action == PromptSurfaceState::Action::RenameNote)) {
+    PromptSurfaceState& surface = context_.prompts.surface;
+    NotesService& notes = MakeNotesService();
+    const std::string name = surface.input.text();
+    const NotesService::NameRefusal refusal = surface.action == PromptSurfaceState::Action::NewNote
+                                                  ? notes.CreateNote(notes.ScopeFor(surface.path), name)
+                                                  : notes.RenameNote(surface.path, name);
+    if (refusal == NotesService::NameRefusal::None) {
+      MakePromptSurfaceService().DismissPromptSurface(true);
+      return;
+    }
+    surface.detail = NotesService::DescribeRefusal(refusal, name);
+    RequestPreparedFrame();
     return;
   }
   if (context_.prompts.surface_visible &&

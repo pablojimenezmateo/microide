@@ -468,10 +468,14 @@ std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std:
     }
     notes.push_back(NoteEntry{.name = path.stem().string(), .modified = modified});
   }
+  SortNewestFirst(notes);
+  return notes;
+}
+
+void SortNewestFirst(std::vector<NoteEntry>& notes) {
   std::ranges::sort(notes, [](const NoteEntry& a, const NoteEntry& b) {
     return a.modified != b.modified ? a.modified > b.modified : a.name < b.name;
   });
-  return notes;
 }
 
 std::vector<std::string> OrphanedAttachments(const std::filesystem::path& scope_folder,

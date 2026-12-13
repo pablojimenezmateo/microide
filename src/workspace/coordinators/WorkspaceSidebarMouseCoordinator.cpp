@@ -22,6 +22,13 @@ SDL_FRect PointerAnchor(const SDL_Event& event) {
                   1.0f);
 }
 
+std::optional<TreeContextTargetKind> NotesMenuTarget(SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
+  if (mode != SidebarMode::Notes || item.path.empty()) {
+    return std::nullopt;
+  }
+  return item.depth == 0 ? TreeContextTargetKind::NotesSection : TreeContextTargetKind::NoteRow;
+}
+
 SDL_FRect RowAnchor(const ScrollableListLayout& list, int row) {
   const int visible = std::max(0, row - list.scroll_row);
   const SDL_FRect rect = ScrollableListRowRect(list, visible);
@@ -232,6 +239,20 @@ bool SidebarMouseCoordinator::OpenSelectionContextMenu(const WorkspaceLayout& la
       services_.menus.OpenTreeContextMenu(TreeContextTargetKind::ResultRow, tests.entries[tests.selected_index].file, RowAnchor(list, static_cast<int>(tests.selected_index)));
       return true;
     }
+    case SidebarMode::Notes: {
+      const PluginSidebarState& place = state_.sidebar.plugin;
+      if (place.selected_index >= place.items.size()) {
+        return false;
+      }
+      const auto& item = place.items[place.selected_index];
+      const auto target = NotesMenuTarget(SidebarMode::Notes, item);
+      if (!target.has_value()) {
+        return false;
+      }
+      const auto list = operations_.compute_plugin_sidebar_list_layout(layout.sidebar, place.items.size());
+      services_.menus.OpenTreeContextMenu(*target, item.path, RowAnchor(list, static_cast<int>(place.selected_index)));
+      return true;
+    }
     case SidebarMode::Tree: {
       const auto& entries = state_.directory_tree.entries();
       const std::size_t selected = state_.directory_tree.selected_index();
@@ -428,6 +449,11 @@ bool SidebarMouseCoordinator::HandlePluginButtonDown(const SDL_Event& event,
       }
     }
     operations_.open_selected_plugin_sidebar_item();
+  } else if (event.button.button == SDL_BUTTON_RIGHT) {
+    const auto& item = state_.sidebar.plugin.items[static_cast<std::size_t>(*item_index)];
+    if (const auto target = NotesMenuTarget(operations_.active_sidebar_mode(), item)) {
+      services_.menus.OpenTreeContextMenu(*target, item.path, PointerAnchor(event));
+    }
   }
   return true;
 }

@@ -1337,6 +1337,7 @@ add_executable(microide_tests
   tests/SidebarRailTests.cpp
   tests/NotesSaveTests.cpp
   tests/NotesFilterFieldTests.cpp
+  tests/NotesPlaceActionsTests.cpp
   tests/ComponentGalleryTests.cpp
   tests/MergeStaleBannerTests.cpp
   tests/RecentsServiceTests.cpp

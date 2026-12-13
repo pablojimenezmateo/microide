@@ -46,6 +46,8 @@ enum class NameRefusal { None, Empty, LeadingDot, Slash, ControlCharacter, Dupli
 
 NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> scope_listing);
 
+void SortNewestFirst(std::vector<NoteEntry>& notes);
+
 std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std::error_code* error = nullptr);
 
 std::string AttachmentCandidate(std::string_view original_name, int n);

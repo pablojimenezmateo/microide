@@ -12,6 +12,7 @@
 #include "util/TextFileIO.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/WorkspaceUiText.h"
+#include "workspace/registries/WorkspaceSidebarRegistry.h"
 
 namespace microide::workspace {
 
@@ -69,6 +70,45 @@ std::optional<NotesService::Scope> NotesService::CurrentProjectScope() const {
 }
 
 NotesService::Scope NotesService::DefaultScope() const { return CurrentProjectScope().value_or(Scope{}); }
+
+NotesService::Scope NotesService::ScopeFor(const std::filesystem::path& target) const {
+  return target.empty() ? DefaultScope() : notes::ScopeOf(target).value_or(DefaultScope());
+}
+
+NotesService::Target NotesService::TargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu) {
+  if (menu.open) {
+    const bool on_notes =
+        menu.target == TreeContextTargetKind::NoteRow || menu.target == TreeContextTargetKind::NotesSection;
+    return on_notes ? Target{.kind = menu.target, .path = menu.path} : Target{};
+  }
+  const SidebarViewSpec* view = FindBuiltinSidebarView(sidebar.view_id);
+  const PluginSidebarState& place = sidebar.plugin;
+  if (!sidebar.visible || view == nullptr || view->mode != SidebarMode::Notes ||
+      place.selected_index >= place.items.size() || place.items[place.selected_index].path.empty()) {
+    return {};
+  }
+  const plugin::PluginHost::SidebarItem& row = place.items[place.selected_index];
+  return Target{.kind = row.depth == 0 ? TreeContextTargetKind::NotesSection : TreeContextTargetKind::NoteRow,
+                .path = row.path};
+}
+
+std::string NotesService::DescribeRefusal(NameRefusal refusal, std::string_view name) {
+  switch (refusal) {
+    case NameRefusal::None:
+      return {};
+    case NameRefusal::Empty:
+      return "Type a name for the note.";
+    case NameRefusal::LeadingDot:
+      return "A note's name cannot start with a dot.";
+    case NameRefusal::Slash:
+      return "A note's name cannot contain a slash.";
+    case NameRefusal::ControlCharacter:
+      return "A note's name cannot contain a control character.";
+    case NameRefusal::Duplicate:
+      return "A note named " + Quoted(name) + " already exists here.";
+  }
+  return {};
+}
 
 std::filesystem::path NotesService::FolderOf(const Scope& scope) {
   return notes::ScopeFolder(notes::NotesRoot(), scope);
@@ -137,7 +177,7 @@ void NotesService::Load(ScopeListing& listing) {
       target.loaded = true;
       target.loading = false;
       if (operations_.listing_changed) {
-        operations_.listing_changed();
+        operations_.listing_changed({});
       }
     };
   });
@@ -175,7 +215,7 @@ void NotesService::RecordCreated(const Scope& scope, std::string name) {
   listing.notes.insert(listing.notes.begin(),
                        NoteEntry{.name = std::move(name), .modified = std::filesystem::file_time_type::clock::now()});
   if (operations_.listing_changed) {
-    operations_.listing_changed();
+    operations_.listing_changed({});
   }
 }
 
@@ -300,12 +340,13 @@ NotesService::NameRefusal NotesService::RenameNote(const std::filesystem::path& 
             entry.name = name;
           }
         }
+        notes::SortNewestFirst(listing.notes);
       }
       if (operations_.follow_rename) {
         operations_.follow_rename(note, target);
       }
       if (operations_.listing_changed) {
-        operations_.listing_changed();
+        operations_.listing_changed(target.string());
       }
     };
   });
@@ -361,7 +402,7 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
         operations_.close_deleted_note(note);
       }
       if (operations_.listing_changed) {
-        operations_.listing_changed();
+        operations_.listing_changed({});
       }
     };
   });
@@ -460,12 +501,16 @@ bool NotesService::MutationInFlight(const std::filesystem::path& note) const {
 
 void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& rows, const ScopeListing& listing,
                                  std::string_view id, std::string label, bool collapsed) const {
-  rows.push_back(plugin::PluginHost::SidebarItem{
-      .label = std::move(label), .id = std::string(id), .depth = 0, .collapsible = true, .collapsed = collapsed});
+  const std::filesystem::path folder = listing.scope.has_value() ? FolderOf(*listing.scope) : std::filesystem::path{};
+  rows.push_back(plugin::PluginHost::SidebarItem{.label = std::move(label),
+                                                 .path = folder,
+                                                 .id = std::string(id),
+                                                 .depth = 0,
+                                                 .collapsible = true,
+                                                 .collapsed = collapsed});
   if (collapsed || !listing.scope.has_value()) {
     return;
   }
-  const std::filesystem::path folder = FolderOf(*listing.scope);
   for (const NoteEntry& entry : listing.notes) {
     if (!filter_.empty() && util::FindCaseInsensitiveAscii(entry.name, filter_) == std::string_view::npos) {
       continue;
@@ -483,7 +528,7 @@ void NotesService::SetFilter(std::string query) {
   }
   filter_ = std::move(query);
   if (operations_.listing_changed) {
-    operations_.listing_changed();
+    operations_.listing_changed({});
   }
 }
 
@@ -507,7 +552,7 @@ bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row) {
       return false;
     }
     if (operations_.listing_changed) {
-      operations_.listing_changed();
+      operations_.listing_changed({});
     }
     return true;
   }

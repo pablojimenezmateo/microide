@@ -47,6 +47,7 @@ struct Recorder {
   std::vector<std::string> inserted;
   std::vector<std::string> notifications;
   int listing_changes = 0;
+  std::vector<std::string> selected_rows;
 
   void NoteIo() {
     const std::lock_guard<std::mutex> lock(mutex);
@@ -98,7 +99,11 @@ struct ServiceFixture {
                                 const std::filesystem::path& to) { record.renamed.emplace_back(from, to); },
         .close_deleted_note = [this](const std::filesystem::path& note) { record.closed.push_back(note); },
         .notify = [this](NotificationService::Request request) { record.notifications.push_back(request.message); },
-        .listing_changed = [this]() { ++record.listing_changes; },
+        .listing_changed =
+            [this](std::string_view select_row) {
+              ++record.listing_changes;
+              record.selected_rows.emplace_back(select_row);
+            },
     };
   }
 

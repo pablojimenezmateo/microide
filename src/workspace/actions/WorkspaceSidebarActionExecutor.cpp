@@ -85,6 +85,27 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       notes.OpenQuickNote(notes.DefaultScope());
       return DispatchResult::Handled;
     }
+    case ActionId::NewNote: {
+      if (!context_.HasProjectRoot()) {
+        return reject(std::string(kNotesNeedAProject));
+      }
+      const NotesService::Scope scope = context_.notes().ScopeFor(context_.NotesTargetPath());
+      context_.OpenNoteNamePrompt(PromptSurfaceState::Action::NewNote, NotesService::FolderOf(scope), {});
+      return DispatchResult::Handled;
+    }
+    case ActionId::RenameNote:
+    case ActionId::DeleteNote: {
+      if (context_.NotesTargetKind() != TreeContextTargetKind::NoteRow) {
+        return reject("Select a note first");
+      }
+      const std::filesystem::path note = context_.NotesTargetPath();
+      if (id == ActionId::DeleteNote) {
+        context_.notes().DeleteNote(note);
+      } else {
+        context_.OpenNoteNamePrompt(PromptSurfaceState::Action::RenameNote, note, note.stem().string());
+      }
+      return DispatchResult::Handled;
+    }
     case ActionId::SidebarShow: {
       const SidebarViewRequest request = context_.ParseSidebarViewRequest(args);
       if (request.view.has_value()) {

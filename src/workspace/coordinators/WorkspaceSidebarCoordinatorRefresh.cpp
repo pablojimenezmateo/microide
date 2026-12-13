@@ -482,6 +482,7 @@ void SidebarCoordinator::RefreshHostView(std::string_view select_row) {
   }
   PluginSidebarState& plugin = state_.sidebar.plugin;
   std::string kept_row;
+  const std::size_t kept_index = plugin.selected_index;
   if (plugin.selected_index < plugin.items.size()) {
     kept_row = std::move(plugin.items[plugin.selected_index].id);
   }
@@ -498,8 +499,9 @@ void SidebarCoordinator::RefreshHostView(std::string_view select_row) {
   if (!moved) {
     selected = row_with(kept_row);
   }
-  plugin.selected_index =
-      selected != plugin.items.end() ? static_cast<std::size_t>(selected - plugin.items.begin()) : 0;
+  plugin.selected_index = selected != plugin.items.end() ? static_cast<std::size_t>(selected - plugin.items.begin())
+                          : plugin.items.empty()         ? 0
+                                                         : std::min(kept_index, plugin.items.size() - 1);
   if (moved) {
     RevealSelectedPluginLine();
   }

@@ -79,6 +79,8 @@ struct PromptSurfaceState {
     ConfirmCommand,
     ReviewComment,
     About,
+    NewNote,
+    RenameNote,
   };
 
   Kind kind = Kind::None;

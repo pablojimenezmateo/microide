@@ -397,9 +397,9 @@ NotesService& WorkspaceShell::MakeNotesService() {
               },
           .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
           .listing_changed =
-              [this]() {
+              [this](std::string_view select_row) {
                 if (ActiveSidebarMode() == SidebarMode::Notes) {
-                  MakeSidebarService().RefreshHostView();
+                  MakeSidebarService().RefreshHostView(select_row);
                 }
                 RequestPreparedFrame();
               },

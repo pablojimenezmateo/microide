@@ -17,6 +17,7 @@
 #include "workspace/lsp/LspFeatureFlags.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/git/CompareTabReview.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/RemoteHostService.h"
 
 namespace microide::workspace {
@@ -55,6 +56,7 @@ constexpr std::string_view kNothingUnsaved = "nothing unsaved";
 constexpr std::string_view kSelectAFile = "select a file first";
 constexpr std::string_view kSelectAFolder = "select a folder first";
 constexpr std::string_view kSelectAFileOrFolder = "select a file or folder first";
+constexpr std::string_view kSelectANote = "select a note first";
 constexpr std::string_view kNothingCutOrCopied = "nothing cut or copied";
 constexpr std::string_view kNothingSelectedForCompare = "select something for compare first";
 constexpr std::string_view kNoDock = "no session to dock";
@@ -454,6 +456,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::BrowseFolder:
     case ActionId::Tab:
     case ActionId::QuickNote:
+    case ActionId::NewNote:
     case ActionId::Term:
     case ActionId::TerminalFind:
     case ActionId::TerminalRename:
@@ -465,6 +468,11 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::PanelToggleMaximized:
     case ActionId::PanelTabSelect:
       return project();
+    case ActionId::RenameNote:
+    case ActionId::DeleteNote:
+      return first({project(), Unless(NotesService::TargetOf(state.sidebar, context_.menu_state.tree_context_menu).kind ==
+                                          TreeContextTargetKind::NoteRow,
+                                      reason::kSelectANote)});
     case ActionId::DockToggle:
       return Unless(LiveDockService::Present(context_), reason::kNoDock);
     case ActionId::SidebarBack:

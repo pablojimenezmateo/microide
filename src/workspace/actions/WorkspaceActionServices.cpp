@@ -352,6 +352,19 @@ void WorkspaceActionContext::OpenCreatePathPrompt(bool directory,
                                   PromptSurfaceState::Kind::TextInput, base_path, {});
 }
 
+TreeContextTargetKind WorkspaceActionContext::NotesTargetKind() const {
+  return NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu()).kind;
+}
+
+std::filesystem::path WorkspaceActionContext::NotesTargetPath() const {
+  return NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu()).path;
+}
+
+void WorkspaceActionContext::OpenNoteNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path,
+                                                std::string name) {
+  operations_.open_prompt_surface(action, PromptSurfaceState::Kind::TextInput, path, std::move(name));
+}
+
 void WorkspaceActionContext::OpenRenamePathPrompt(const std::filesystem::path& path) {
   operations_.open_prompt_surface(PromptSurfaceState::Action::RenamePath,
                                   PromptSurfaceState::Kind::TextInput, path,

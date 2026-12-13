@@ -323,6 +323,9 @@ class WorkspaceActionContext {
   std::filesystem::path ActiveTabPath() const;
   void OpenCreatePathPrompt(bool directory, const std::filesystem::path& base_path);
   void OpenRenamePathPrompt(const std::filesystem::path& path);
+  [[nodiscard]] TreeContextTargetKind NotesTargetKind() const;
+  [[nodiscard]] std::filesystem::path NotesTargetPath() const;
+  void OpenNoteNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path, std::string name);
   bool SetTreeClipboard(const std::filesystem::path& path, bool cut);
   std::string PasteTreeClipboard(const std::filesystem::path& directory);
   void OpenDeletePathPrompt(const std::filesystem::path& path);

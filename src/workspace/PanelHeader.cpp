@@ -35,6 +35,10 @@ constexpr ToolbarItem kChangesItems[] = {
     MenuOnly(ActionId::GitPush, "Push"),
 };
 
+constexpr ToolbarItem kNotesItems[] = {
+    ToolbarItem{.action = ActionId::NewNote, .glyph = ToolbarGlyph::Plus, .label = "New Note", .rank = 2},
+};
+
 constexpr ToolbarItem kChangesOutsideARepositoryItems[] = {
     MenuOnly(ActionId::GitRefresh, "Refresh"),
 };
@@ -45,6 +49,8 @@ std::span<const ToolbarItem> ItemsFor(SidebarMode mode, bool can_collapse_tree, 
       return kFilesItems[can_collapse_tree ? 1 : 0];
     case SidebarMode::Git:
       return repository ? std::span<const ToolbarItem>(kChangesItems) : kChangesOutsideARepositoryItems;
+    case SidebarMode::Notes:
+      return kNotesItems;
     default:
       return {};
   }

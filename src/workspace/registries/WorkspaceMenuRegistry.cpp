@@ -595,7 +595,22 @@ std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKin
       MenuItem(ActionId::DebugAddToWatch, "Add to Watch"),
   });
 
+  static const auto kNoteRowItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::RenameNote, "Rename…"),
+      MenuItem(ActionId::DeleteNote, "Delete"),
+      MenuSeparator(),
+      MenuItem(ActionId::NewNote),
+  });
+
+  static const auto kNotesSectionItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::NewNote),
+  });
+
   switch (target) {
+    case TreeContextTargetKind::NoteRow:
+      return kNoteRowItems;
+    case TreeContextTargetKind::NotesSection:
+      return kNotesSectionItems;
     case TreeContextTargetKind::File:
       return kFileItems;
     case TreeContextTargetKind::ResultRow:

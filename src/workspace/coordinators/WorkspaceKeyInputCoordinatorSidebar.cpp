@@ -317,7 +317,13 @@ bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
         return false;
       case SDLK_R:
         return services_.sidebar.RefreshPlugin();
+      case SDLK_F2:
+        return sidebar_mode == SidebarMode::Notes &&
+               operations_.execute_action(ActionId::RenameNote, {}, ActionSource::Shortcut);
       case SDLK_DELETE:
+        if (sidebar_mode == SidebarMode::Notes) {
+          return operations_.execute_action(ActionId::DeleteNote, {}, ActionSource::Shortcut);
+        }
         return services_.sidebar.EndPluginItem();
       default:
         return false;

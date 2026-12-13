@@ -30,7 +30,7 @@
 - [x] 4.1 Add `SidebarMode::Notes`, the `notes` view spec, the rail item with its drawn glyph, tooltip and lowest overflow rank; verify with the rail layout tests and `CheckMarksAreDrawnNotTyped`, and add the glyph to the gallery sheet and the catalog in `guidelines/ui-shell.md`
 - [x] 4.2 Produce the place's rows from `NotesService` as a host-owned item view: two collapsible section headers, notes at depth 1, General alone with no project; verify with view-model tests for both states and for a collapsed section
 - [x] 4.3 Persist the collapsed state per project through `PersistenceService` as an optional field; verify with a round-trip test and a test that a record written without the field reads as both sections open
-- [ ] 4.4 Wire activation, New Note, rename and delete (keyboard, header toolbar item, context menu with context and enabled predicates) through the name prompt; verify with tests for the three target-section cases, cancel, and each refusal reason shown in the prompt
+- [x] 4.4 Wire activation, New Note, rename and delete (keyboard, header toolbar item, context menu with context and enabled predicates) through the name prompt; verify with tests for the three target-section cases, cancel, and each refusal reason shown in the prompt
 - [ ] 4.5 Add the empty-state rows for an empty section and for a filter with no match; verify against `place-views-content`'s one-line rule in the view-model tests
 - [ ] 4.6 Install the watcher over the shown scopes only while the place is showing, refresh on show and on focus gain when the native backend is unavailable; verify with tests that a file written by another program appears, that hiding the place clears the watcher, and that no poll delay is reported on behalf of notes
 - [ ] 4.7 Add `sidebar-show notes` and the place's rows to the control channel and document them in `dev-docs/control/control-channel.md`; verify with a control test that reads the rows through the `ui` query
@@ -57,7 +57,7 @@
 
 ## 8. Cost, QA and release notes
 
-- [ ] 8.1 Add perf scenarios `notes_unused_costs_nothing` (a scope of 500 notes never shown: no directory read, no allocation) and `notes_place_idle` (place showing, settled frame: no damage, no allocation, no wake); verify with `tools/run-checks.sh perf-tests`
+- [x] 8.1 Add perf scenarios `notes_unused_costs_nothing` (a scope of 500 notes never shown: no directory read, no allocation) and `notes_place_idle` (place showing, settled frame: no damage, no allocation, no wake); verify with `tools/run-checks.sh perf-tests`
 - [ ] 8.2 Add GUI QA scenarios (create, type, close and reopen with exact disk receipts; quick note from a terminal; drop an image; delete) and add the Notes place to the soak's surface list; verify with `tools/run-checks.sh qa` and `tools/soak/soak.py health`
 - [ ] 8.3 Update `README.md`, `CHANGELOG.md` § Unreleased, `dev-docs/project/implementation-guide.md` and `dev-docs/project/active-work.md`, stating where notes are stored and that a moved project's notes are moved by hand; verify the documented paths against a real run
 - [ ] 8.4 Run `tools/run-checks.sh tests`, `clang-build`, `hardened` and `tidy` from a pinned worktree; verify all four logs end green

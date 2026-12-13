@@ -17,6 +17,7 @@
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
 #include "workspace/services/NotificationService.h"
+#include "workspace/state/WorkspaceMenuState.h"
 #include "workspace/state/WorkspaceSidebarState.h"
 
 namespace microide::workspace {
@@ -67,7 +68,7 @@ class NotesService {
     std::function<void(const std::filesystem::path& from, const std::filesystem::path& to)> follow_rename;
     std::function<void(const std::filesystem::path& note)> close_deleted_note;
     std::function<void(NotificationService::Request request)> notify;
-    std::function<void()> listing_changed;
+    std::function<void(std::string_view select_row)> listing_changed;
   };
 
   static constexpr std::string_view kProjectSectionId = "notes:project";
@@ -78,8 +79,16 @@ class NotesService {
   NotesService(const NotesService&) = delete;
   NotesService& operator=(const NotesService&) = delete;
 
+  struct Target {
+    TreeContextTargetKind kind = TreeContextTargetKind::None;
+    std::filesystem::path path;
+  };
+  [[nodiscard]] static Target TargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu);
+  [[nodiscard]] static std::string DescribeRefusal(NameRefusal refusal, std::string_view name);
+
   [[nodiscard]] std::optional<Scope> CurrentProjectScope() const;
   [[nodiscard]] Scope DefaultScope() const;
+  [[nodiscard]] Scope ScopeFor(const std::filesystem::path& target) const;
   [[nodiscard]] static std::filesystem::path FolderOf(const Scope& scope);
 
   void EnsureListing();
