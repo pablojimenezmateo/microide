@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -10,10 +11,12 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 #include <vector>
 
 #include "platform/Trash.h"
 #include "plugin/PluginHost.h"
+#include "project/FileReadService.h"
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
 #include "workspace/services/NotificationService.h"
@@ -47,6 +50,8 @@ class NotesService {
                                            const std::filesystem::path& deleted_note,
                                            std::span<const project::notes::OpenNoteText> open_notes)>
         orphaned_attachments;
+    std::function<std::vector<std::string>(const std::filesystem::path& projects_folder)> list_project_keys;
+    std::function<bool(const std::filesystem::path& note, std::string& text)> read_note;
   };
   [[nodiscard]] static Io LocalIo();
 
@@ -62,7 +67,9 @@ class NotesService {
     std::function<const void*(const std::filesystem::path& note)> open_note_document;
     std::function<bool(const void* document, const std::filesystem::path& scope_folder, std::string_view text)>
         insert_into_note;
-    std::function<std::vector<OpenNoteSnapshot>(const std::filesystem::path& scope_folder)> open_note_texts;
+    std::function<std::vector<OpenNoteSnapshot>(const std::function<bool(const std::filesystem::path& note)>& wanted)>
+        open_note_texts;
+    std::function<std::string(std::string_view project_key)> recent_project_label;
     std::function<void(const std::filesystem::path& note)> open_note;
     std::function<void(const std::filesystem::path& note)> place_caret_at_end;
     std::function<void(const std::filesystem::path& from, const std::filesystem::path& to)> follow_rename;
@@ -73,8 +80,10 @@ class NotesService {
 
   static constexpr std::string_view kProjectSectionId = "notes:project";
   static constexpr std::string_view kGeneralSectionId = "notes:general";
+  static constexpr std::string_view kOtherProjectsSectionId = "notes:others";
 
-  NotesService(project::FileWriteService& writes, Operations operations, Io io = LocalIo());
+  NotesService(project::FileWriteService& writes, project::FileReadService& reads, Operations operations,
+               Io io = LocalIo());
 
   ~NotesService();
   NotesService(const NotesService&) = delete;
@@ -130,6 +139,26 @@ class NotesService {
   const ScopeListing* FindListing(const Scope& scope) const;
   void SyncProjectListing();
   void Load(ScopeListing& listing);
+  struct SearchHit {
+    std::filesystem::path path;
+    std::string name;
+    std::string project_key;
+    std::string project_label;
+    std::optional<std::string> line;
+  };
+  struct SearchResults {
+    std::unordered_map<std::string, std::string> lines;
+    std::vector<SearchHit> others;
+  };
+  struct Search {
+    std::shared_ptr<std::atomic<std::uint64_t>> current = std::make_shared<std::atomic<std::uint64_t>>(0);
+    bool complete = true;
+    SearchResults results;
+  };
+  struct SearchInputs;
+  void StartSearch();
+  [[nodiscard]] static SearchResults RunSearch(const SearchInputs& inputs);
+  void ApplySearch(SearchResults results);
   struct Watch;
   void ArmWatch();
   void Rescan();
@@ -147,8 +176,10 @@ class NotesService {
   bool DispatchAttach(const std::filesystem::path& note, StoreJob store);
   void AppendSection(std::vector<plugin::PluginHost::SidebarItem>& rows, const ScopeListing& listing,
                      std::string_view id, std::string label, bool collapsed) const;
+  void AppendOtherProjects(std::vector<plugin::PluginHost::SidebarItem>& rows) const;
 
   project::FileWriteService& writes_;
+  project::FileReadService& reads_;
   Operations operations_;
   Io io_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
@@ -156,6 +187,7 @@ class NotesService {
   ScopeListing project_;
   std::vector<std::filesystem::path> in_flight_;
   std::string filter_;
+  Search search_;
   bool showing_ = false;
   bool watches_natively_ = false;
   std::shared_ptr<Watch> watch_;

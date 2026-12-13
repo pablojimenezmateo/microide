@@ -1,5 +1,6 @@
 #include "workspace/services/RemoteHostActivityRows.h"
 #include "workspace/services/RemoteHostService.h"
+#include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
@@ -314,7 +315,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
     return *glue_->notes_service;
   }
   glue_->notes_service = std::make_unique<NotesService>(
-      file_io_.writes,
+      file_io_.writes, file_io_.reads,
       NotesService::Operations{
           .project_root = [this]() { return context_.current_project_state.root; },
           .project_label = [this]() { return context_.current_project_state.id.Label(); },
@@ -352,7 +353,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
                 return true;
               },
           .open_note_texts =
-              [this](const std::filesystem::path& scope_folder) {
+              [this](const std::function<bool(const std::filesystem::path&)>& wanted) {
                 std::vector<NotesService::OpenNoteSnapshot> texts;
                 for (const EditorGroup& group : context_.current_project_state.editor_groups) {
                   for (const TabEntry& tab : group.open_tabs) {
@@ -360,7 +361,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
                       continue;
                     }
                     const editor::TextViewport& viewport = tab.editor_state->viewport;
-                    if (viewport.path().parent_path().lexically_normal() != scope_folder.lexically_normal()) {
+                    if (!wanted(viewport.path())) {
                       continue;
                     }
                     texts.push_back(NotesService::OpenNoteSnapshot{
@@ -369,6 +370,15 @@ NotesService& WorkspaceShell::MakeNotesService() {
                   }
                 }
                 return texts;
+              },
+          .recent_project_label =
+              [this](std::string_view project_key) {
+                for (const project::ProjectId& id : recents_service_.RecentProjects()) {
+                  if (ProjectStateDirectoryName(id.IoRoot()) == project_key) {
+                    return id.Label();
+                  }
+                }
+                return std::string();
               },
           .open_note =
               [this](const std::filesystem::path& note) {

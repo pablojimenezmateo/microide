@@ -3,6 +3,7 @@
 
 #include "project/NotesLibrary.h"
 #include "util/CrashPoint.h"
+#include "util/StringUtil.h"
 
 #include <algorithm>
 #include <array>
@@ -405,9 +406,53 @@ void TestOrphanedAttachmentsKeepEverythingWhenANoteCannotBeRead() {
   Expect(orphans.empty(), "an unreadable note might link it, so nothing is an orphan");
 }
 
+void TestFirstMatchingLineIsTheTrimmedLineOfTheFirstMatch() {
+  const std::string text = "# Todo\n\n  pay the Invoice for May  \r\ncall the invoice desk\n";
+  Expect(notes::FirstMatchingLine(text, "invoice") == std::optional<std::string>("pay the Invoice for May"),
+         "the first match's line, ignoring case and trimmed of spaces and the carriage return");
+  Expect(!notes::FirstMatchingLine(text, "receipt").has_value(), "no line without a match");
+  Expect(!notes::FirstMatchingLine(text, "").has_value(), "an empty query matches nothing");
+  Expect(notes::FirstMatchingLine("invoice", "invoice") == std::optional<std::string>("invoice"),
+         "a match on a text without a newline");
+}
+
+void TestALongLineIsCutAroundTheMatch() {
+  const std::string head(200, 'a');
+  const std::string tail(200, 'b');
+  const std::optional<std::string> line = notes::FirstMatchingLine(head + "needle" + tail, "needle", 20);
+  Expect(line.has_value() && line->find("needle") != std::string::npos, "the cut keeps the match");
+  Expect(line->starts_with("\xE2\x80\xA6") && line->ends_with("\xE2\x80\xA6"),
+         "and marks what it left out on both sides: " + *line);
+  Expect(line->size() == 20 + 2 * 3, "the window is the width asked for");
+  const std::optional<std::string> at_end = notes::FirstMatchingLine(head + "needle", "needle", 20);
+  Expect(at_end.has_value() && at_end->ends_with("needle") && at_end->starts_with("\xE2\x80\xA6"),
+         "a match at the end keeps the end: " + at_end.value_or(""));
+  const std::string accents = std::string(60, 'a') + "\xC3\xA9\xC3\xA9needle\xC3\xA9\xC3\xA9" + std::string(60, 'b');
+  const std::optional<std::string> utf8 = notes::FirstMatchingLine(accents, "needle", 9);
+  Expect(utf8.has_value() && util::IsValidUtf8(*utf8), "a cut never splits a character");
+}
+
+void TestProjectKeysAndTheirNames() {
+  TemporaryDirectory temp;
+  std::filesystem::create_directories(temp.path() / "server-1a2b");
+  std::filesystem::create_directories(temp.path() / "app-9f9f");
+  std::filesystem::create_directories(temp.path() / ".hidden");
+  WriteFile(temp.path() / "stray.md", "x");
+  Expect(notes::ListProjectKeys(temp.path()) == std::vector<std::string>{"app-9f9f", "server-1a2b"},
+         "the project folders, sorted, without files or hidden folders");
+  Expect(notes::ListProjectKeys(temp.path() / "missing").empty(), "no projects folder lists nothing");
+  Expect(notes::ProjectKeyName("server-1a2b") == "server", "the name part drops the hash");
+  Expect(notes::ProjectKeyName("my-app-1a2b") == "my-app", "only the last dash starts the hash");
+  Expect(notes::ProjectKeyName("plain") == "plain", "a key without a dash is its own name");
+}
+
 }
 
 void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesLibrary/FirstMatchingLineIsTheTrimmedLineOfTheFirstMatch",
+          TestFirstMatchingLineIsTheTrimmedLineOfTheFirstMatch);
+  AddTest(tests, "NotesLibrary/ALongLineIsCutAroundTheMatch", TestALongLineIsCutAroundTheMatch);
+  AddTest(tests, "NotesLibrary/ProjectKeysAndTheirNames", TestProjectKeysAndTheirNames);
   AddTest(tests, "NotesLibrary/ScopeFoldersAndNotePaths", TestScopeFoldersAndNotePaths);
   AddTest(tests, "NotesLibrary/ScopeOfRecognisesNotesAndAttachmentsOnly", TestScopeOfRecognisesNotesAndAttachmentsOnly);
   AddTest(tests, "NotesLibrary/ScopeOfNormalisesNonNormalPaths", TestScopeOfNormalisesNonNormalPaths);

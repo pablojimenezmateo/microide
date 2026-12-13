@@ -52,6 +52,13 @@ void SortNewestFirst(std::vector<NoteEntry>& notes);
 
 std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std::error_code* error = nullptr);
 
+std::vector<std::string> ListProjectKeys(const std::filesystem::path& projects_folder);
+std::string ProjectKeyName(std::string_view project_key);
+
+inline constexpr std::size_t kMatchLineWidth = 80;
+std::optional<std::string> FirstMatchingLine(std::string_view text, std::string_view query,
+                                             std::size_t width = kMatchLineWidth);
+
 std::string AttachmentCandidate(std::string_view original_name, int n);
 std::string PastedImageName(const std::tm& local_time);
 

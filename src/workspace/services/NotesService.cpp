@@ -23,6 +23,7 @@ namespace notes = project::notes;
 namespace {
 
 constexpr std::string_view kGeneralSectionLabel = "General";
+constexpr std::string_view kOtherProjectsSectionLabel = "Other projects";
 constexpr std::string_view kNoNotesYet = "No notes yet.";
 constexpr const char* kEmptySectionSuffix = ":empty";
 
@@ -57,6 +58,9 @@ NotesService::Io NotesService::LocalIo() {
              std::span<const notes::OpenNoteText> open_notes) {
             return notes::OrphanedAttachments(folder, note, open_notes);
           },
+      .list_project_keys = [](const std::filesystem::path& folder) { return notes::ListProjectKeys(folder); },
+      .read_note = [](const std::filesystem::path& note,
+                      std::string& text) { return util::ReadFileForTextSearch(note, text); },
   };
 }
 
@@ -65,8 +69,13 @@ struct NotesService::Watch : std::enable_shared_from_this<Watch> {
   std::atomic<std::uint64_t> epoch{0};
 };
 
-NotesService::NotesService(project::FileWriteService& writes, Operations operations, Io io)
-    : writes_(writes), operations_(std::move(operations)), io_(std::move(io)), watch_(std::make_shared<Watch>()) {
+NotesService::NotesService(project::FileWriteService& writes, project::FileReadService& reads, Operations operations,
+                           Io io)
+    : writes_(writes),
+      reads_(reads),
+      operations_(std::move(operations)),
+      io_(std::move(io)),
+      watch_(std::make_shared<Watch>()) {
   general_.scope = Scope{};
   watch_->watcher.SetEntryFilter(
       [](const std::filesystem::path&, platform::PathType type) { return type != platform::PathType::Directory; });
@@ -82,6 +91,7 @@ NotesService::NotesService(project::FileWriteService& writes, Operations operati
 }
 
 NotesService::~NotesService() {
+  ++*search_.current;
   ++watch_->epoch;
   watch_->watcher.SetWakeCallback({});
   watch_->watcher.Clear();
@@ -221,6 +231,9 @@ void NotesService::SyncProjectListing() {
   if (showing_) {
     ArmWatch();
   }
+  if (!filter_.empty()) {
+    StartSearch();
+  }
 }
 
 void NotesService::EnsureListing() {
@@ -277,6 +290,9 @@ void NotesService::Load(ScopeListing& listing) {
       target.notes = std::move(found);
       target.loaded = true;
       target.loading = false;
+      if (changed && !filter_.empty()) {
+        StartSearch();
+      }
       if (changed && operations_.listing_changed) {
         operations_.listing_changed({});
       }
@@ -465,7 +481,11 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
   in_flight_.push_back(note);
   const std::filesystem::path folder = FolderOf(*scope);
   std::vector<OpenNoteSnapshot> open_notes =
-      operations_.open_note_texts ? operations_.open_note_texts(folder) : std::vector<OpenNoteSnapshot>{};
+      operations_.open_note_texts
+          ? operations_.open_note_texts([&folder](const std::filesystem::path& open) {
+              return open.parent_path().lexically_normal() == folder.lexically_normal();
+            })
+          : std::vector<OpenNoteSnapshot>{};
   Dispatch([this, trash = io_.move_to_trash, orphans_of = io_.orphaned_attachments, note, folder, scope = *scope,
             open_notes = std::move(open_notes)]() {
     std::vector<notes::OpenNoteText> texts;
@@ -624,13 +644,36 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
     return;
   }
   for (const NoteEntry& entry : listing.notes) {
-    if (!filter_.empty() && util::FindCaseInsensitiveAscii(entry.name, filter_) == std::string_view::npos) {
-      continue;
-    }
     std::filesystem::path note = notes::NotePath(folder, entry.name);
     std::string row_id = note.string();
+    const auto line = filter_.empty() ? search_.results.lines.end() : search_.results.lines.find(row_id);
+    const bool name_matches = util::FindCaseInsensitiveAscii(entry.name, filter_) != std::string_view::npos;
+    if (!filter_.empty() && !name_matches && line == search_.results.lines.end()) {
+      continue;
+    }
     rows.push_back(plugin::PluginHost::SidebarItem{
-        .label = entry.name, .path = std::move(note), .id = std::move(row_id), .depth = 1});
+        .label = entry.name,
+        .detail = line == search_.results.lines.end() ? std::string() : line->second,
+        .path = std::move(note),
+        .id = std::move(row_id),
+        .depth = 1});
+  }
+}
+
+void NotesService::AppendOtherProjects(std::vector<plugin::PluginHost::SidebarItem>& rows) const {
+  if (filter_.empty() || search_.results.others.empty()) {
+    return;
+  }
+  rows.push_back(plugin::PluginHost::SidebarItem{.label = std::string(kOtherProjectsSectionLabel),
+                                                 .id = std::string(kOtherProjectsSectionId),
+                                                 .depth = 0});
+  for (const SearchHit& hit : search_.results.others) {
+    std::string detail = hit.project_label;
+    if (hit.line.has_value()) {
+      detail.append(kFactSeparator).append(*hit.line);
+    }
+    rows.push_back(plugin::PluginHost::SidebarItem{
+        .label = hit.name, .detail = std::move(detail), .path = hit.path, .id = hit.path.string(), .depth = 1});
   }
 }
 
@@ -639,6 +682,141 @@ void NotesService::SetFilter(std::string query) {
     return;
   }
   filter_ = std::move(query);
+  StartSearch();
+  if (operations_.listing_changed) {
+    operations_.listing_changed({});
+  }
+}
+
+struct NotesService::SearchInputs {
+  std::string query;
+  std::uint64_t generation = 0;
+  std::shared_ptr<const std::atomic<std::uint64_t>> current;
+  struct Folder {
+    std::filesystem::path path;
+    std::optional<std::vector<std::string>> names;
+  };
+  std::vector<Folder> shown;
+  std::filesystem::path projects_folder;
+  std::string own_key;
+  std::vector<NotesService::OpenNoteSnapshot> open_notes;
+  std::function<std::vector<notes::NoteEntry>(const std::filesystem::path&)> list_scope;
+  std::function<std::vector<std::string>(const std::filesystem::path&)> list_project_keys;
+  std::function<bool(const std::filesystem::path&, std::string&)> read_note;
+};
+
+void NotesService::StartSearch() {
+  const std::uint64_t generation = ++*search_.current;
+  search_.results = {};
+  search_.complete = true;
+  if (filter_.empty() || !project_.scope.has_value()) {
+    return;
+  }
+  search_.complete = false;
+  auto inputs = std::make_shared<SearchInputs>(SearchInputs{
+      .query = filter_,
+      .generation = generation,
+      .current = search_.current,
+      .projects_folder = FolderOf(*project_.scope).parent_path(),
+      .own_key = project_.scope->project_key,
+      .open_notes = operations_.open_note_texts
+                        ? operations_.open_note_texts([](const std::filesystem::path& note) {
+                            return note.extension() == notes::kNoteExtension && notes::ScopeOf(note).has_value();
+                          })
+                        : std::vector<OpenNoteSnapshot>{},
+      .list_scope = io_.list_scope,
+      .list_project_keys = io_.list_project_keys,
+      .read_note = io_.read_note,
+  });
+  for (const ScopeListing* listing : {&project_, &general_}) {
+    SearchInputs::Folder& folder = inputs->shown.emplace_back(SearchInputs::Folder{.path = FolderOf(*listing->scope)});
+    if (listing->loaded) {
+      folder.names.emplace();
+      for (const NoteEntry& entry : listing->notes) {
+        folder.names->push_back(entry.name);
+      }
+    }
+  }
+  auto results = std::make_shared<SearchResults>();
+  (void)reads_.Begin({
+      .on_worker = [inputs, results](std::string&) { *results = RunSearch(*inputs); },
+      .on_complete =
+          [this, alive = std::weak_ptr<int>(alive_), generation, results](project::FileReadService::Completion done) {
+            if (alive.lock() == nullptr || done.status == project::FileReadService::Status::Cancelled ||
+                search_.current->load() != generation) {
+              return;
+            }
+            ApplySearch(std::move(*results));
+          },
+      .read_path = false,
+  });
+}
+
+NotesService::SearchResults NotesService::RunSearch(const SearchInputs& inputs) {
+  SearchResults results;
+  const auto stale = [&inputs] { return inputs.current->load() != inputs.generation; };
+  std::unordered_map<std::string, const OpenNoteSnapshot*> open;
+  for (const OpenNoteSnapshot& note : inputs.open_notes) {
+    open.emplace(note.path.lexically_normal().string(), &note);
+  }
+  std::string text;
+  const auto line_of = [&](const std::filesystem::path& note) -> std::optional<std::string> {
+    if (const auto it = open.find(note.lexically_normal().string()); it != open.end()) {
+      text = it->second->serialize();
+    } else if (!inputs.read_note || !inputs.read_note(note, text)) {
+      return std::nullopt;
+    }
+    return notes::FirstMatchingLine(text, inputs.query);
+  };
+  const auto names_in = [&inputs](const std::filesystem::path& folder) {
+    std::vector<std::string> names;
+    for (notes::NoteEntry& entry : inputs.list_scope ? inputs.list_scope(folder) : std::vector<notes::NoteEntry>{}) {
+      names.push_back(std::move(entry.name));
+    }
+    return names;
+  };
+  for (const SearchInputs::Folder& folder : inputs.shown) {
+    for (const std::string& name : folder.names.has_value() ? *folder.names : names_in(folder.path)) {
+      if (stale()) {
+        return {};
+      }
+      std::filesystem::path note = notes::NotePath(folder.path, name);
+      if (std::optional<std::string> line = line_of(note)) {
+        results.lines.emplace(note.string(), std::move(*line));
+      }
+    }
+  }
+  const std::vector<std::string> keys =
+      inputs.list_project_keys ? inputs.list_project_keys(inputs.projects_folder) : std::vector<std::string>{};
+  for (const std::string& key : keys) {
+    if (key == inputs.own_key) {
+      continue;
+    }
+    const std::filesystem::path folder = inputs.projects_folder / key;
+    for (std::string& name : names_in(folder)) {
+      if (stale()) {
+        return {};
+      }
+      std::filesystem::path note = notes::NotePath(folder, name);
+      std::optional<std::string> line = line_of(note);
+      if (line.has_value() || util::FindCaseInsensitiveAscii(name, inputs.query) != std::string_view::npos) {
+        results.others.push_back(
+            SearchHit{.path = std::move(note), .name = std::move(name), .project_key = key, .line = std::move(line)});
+      }
+    }
+  }
+  return results;
+}
+
+void NotesService::ApplySearch(SearchResults results) {
+  for (SearchHit& hit : results.others) {
+    hit.project_label = operations_.recent_project_label ? operations_.recent_project_label(hit.project_key) : "";
+    if (hit.project_label.empty()) {
+      hit.project_label = notes::ProjectKeyName(hit.project_key);
+    }
+  }
+  search_.results = std::move(results);
+  search_.complete = true;
   if (operations_.listing_changed) {
     operations_.listing_changed({});
   }
@@ -655,7 +833,9 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "",
                 sections.project_collapsed);
   AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel), sections.general_collapsed);
-  const bool nothing_matches = !filter_.empty() && std::ranges::none_of(rows, [](const auto& row) { return row.depth > 0; });
+  AppendOtherProjects(rows);
+  const bool nothing_matches = !filter_.empty() && search_.complete &&
+                               std::ranges::none_of(rows, [](const auto& row) { return row.depth > 0; });
   if (nothing_matches) {
     rows.clear();
   }

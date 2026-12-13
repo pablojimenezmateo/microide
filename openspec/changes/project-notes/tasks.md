@@ -38,8 +38,8 @@
 ## 5. Filter
 
 - [x] 5.1 Add the filter field (`SingleLineEditor`, `SingleLineKeyHandler`) with name matching over the listing on the shell thread and Escape to clear; verify with view-model tests for a name match in each section
-- [ ] 5.2 Add the off-thread content scan with a generation counter, open notes read from their snapshots, first matching line as the row's detail trimmed around the match; verify with tests for a content match, an unwritten-text match, and a stale completion that is dropped
-- [ ] 5.3 While the filter holds text, add the `Other projects` section: the other projects' folders listed and scanned off-thread with the same generation counter, rows labelled by the recent project's name or the key's name part, opened as tabs of the current project; verify with tests for a name match and a content match in a project that is not open, no folder read with an empty filter, a stale completion dropped, and a note opened from it writing to its own folder
+- [x] 5.2 Add the off-thread content scan with a generation counter, open notes read from their snapshots, first matching line as the row's detail trimmed around the match; verify with tests for a content match, an unwritten-text match, and a stale completion that is dropped
+- [x] 5.3 While the filter holds text, add the `Other projects` section: the other projects' folders listed and scanned off-thread with the same generation counter, rows labelled by the recent project's name or the key's name part, opened as tabs of the current project; verify with tests for a name match and a content match in a project that is not open, no folder read with an empty filter, a stale completion dropped, and a note opened from it writing to its own folder
 - [ ] 5.4 Add the perf scenario `notes_filter_typing` (2 000 notes across the current project, General and other projects, inputs built outside the measured window) with its baseline; verify with `tools/run-checks.sh perf-tests`
 
 ## 6. Quick note

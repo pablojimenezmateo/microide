@@ -99,7 +99,8 @@ struct ActionContextTestServices {
   workspace::ShortcutsViewService shortcuts_view;
   workspace::TerminalPanelService terminal_panel;
   project::FileWriteService file_writes;
-  workspace::NotesService notes{file_writes, {}};
+  project::FileReadService file_reads;
+  workspace::NotesService notes{file_writes, file_reads, {}};
   workspace::EditorTabService editor_tabs;
   workspace::TextInputCoordinator text_input;
   workspace::QuickPickService quick_pick;

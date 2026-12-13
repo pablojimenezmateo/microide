@@ -5,6 +5,7 @@
 #include "util/DurableFile.h"
 #include "util/PerformanceCounters.h"
 #include "util/PosixFd.h"
+#include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 
 #include <algorithm>
@@ -435,6 +436,80 @@ NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> s
     return NameRefusal::Duplicate;
   }
   return NameRefusal::None;
+}
+
+std::vector<std::string> ListProjectKeys(const std::filesystem::path& projects_folder) {
+  std::vector<std::string> keys;
+  std::error_code why;
+  std::filesystem::directory_iterator it(projects_folder, why);
+  for (const std::filesystem::directory_iterator end; !why && it != end; it.increment(why)) {
+    std::string name = it->path().filename().string();
+    std::error_code type_error;
+    if (!name.starts_with('.') && it->is_directory(type_error)) {
+      keys.push_back(std::move(name));
+    }
+  }
+  std::ranges::sort(keys);
+  return keys;
+}
+
+std::string ProjectKeyName(std::string_view project_key) {
+  const std::size_t dash = project_key.rfind('-');
+  return std::string(dash == std::string_view::npos || dash == 0 ? project_key : project_key.substr(0, dash));
+}
+
+namespace {
+
+constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+
+bool IsUtf8Continuation(char byte) { return (static_cast<unsigned char>(byte) & 0xC0u) == 0x80u; }
+
+std::string_view TrimSpaces(std::string_view line) {
+  const std::size_t first = line.find_first_not_of(" \t\r");
+  if (first == std::string_view::npos) {
+    return {};
+  }
+  return line.substr(first, line.find_last_not_of(" \t\r") + 1 - first);
+}
+
+}
+
+std::optional<std::string> FirstMatchingLine(std::string_view text, std::string_view query, std::size_t width) {
+  if (query.empty()) {
+    return std::nullopt;
+  }
+  const std::size_t at = util::FindCaseInsensitiveAscii(text, query);
+  if (at == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const std::size_t line_start = text.rfind('\n', at) == std::string_view::npos ? 0 : text.rfind('\n', at) + 1;
+  const std::size_t line_end = std::min(text.find('\n', at), text.size());
+  const std::string_view whole = text.substr(line_start, line_end - line_start);
+  const std::string_view line = TrimSpaces(whole);
+  if (line.size() <= width) {
+    return std::string(line);
+  }
+  const std::size_t line_offset = static_cast<std::size_t>(line.data() - text.data());
+  const std::size_t match = at > line_offset ? at - line_offset : 0;
+  const std::size_t room = width > query.size() ? width - query.size() : 0;
+  std::size_t begin = match > room / 2 ? match - room / 2 : 0;
+  std::size_t end = std::min(line.size(), begin + width);
+  begin = end - begin < width && end == line.size() ? (line.size() > width ? line.size() - width : 0) : begin;
+  while (begin > 0 && begin < line.size() && IsUtf8Continuation(line[begin])) {
+    --begin;
+  }
+  while (end < line.size() && IsUtf8Continuation(line[end])) {
+    --end;
+  }
+  std::string trimmed;
+  if (begin > 0) {
+    trimmed.append(kEllipsis);
+  }
+  trimmed.append(line.substr(begin, end - begin));
+  if (end < line.size()) {
+    trimmed.append(kEllipsis);
+  }
+  return trimmed;
 }
 
 std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std::error_code* error) {

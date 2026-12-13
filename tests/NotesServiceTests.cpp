@@ -15,11 +15,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
+#include <chrono>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -40,6 +44,7 @@ struct Recorder {
   std::mutex mutex;
   std::vector<std::thread::id> io_threads;
   std::vector<std::filesystem::path> listed;
+  std::vector<std::filesystem::path> read;
   std::vector<std::filesystem::path> opened;
   std::vector<std::pair<std::filesystem::path, std::filesystem::path>> renamed;
   std::vector<std::filesystem::path> closed;
@@ -67,14 +72,18 @@ struct ServiceFixture {
   std::filesystem::path root = temp.path() / "project";
   Recorder record;
   bool trash_succeeds = true;
+  std::vector<std::pair<std::filesystem::path, std::string>> open_texts;
+  std::map<std::string, std::string, std::less<>> recent_labels;
+  std::function<void(const std::filesystem::path&)> before_read;
   workspace::NotesSectionsState sections;
   std::optional<std::filesystem::path> open_note;
   bool note_still_open = true;
   const int document = 0;
   project::FileWriteService writes;
+  project::FileReadService reads;
   std::optional<NotesService> service;
 
-  ServiceFixture() { service.emplace(writes, Operations(), Io()); }
+  ServiceFixture() { service.emplace(writes, reads, Operations(), Io()); }
 
   NotesService::Operations Operations() {
     return NotesService::Operations{
@@ -92,6 +101,22 @@ struct ServiceFixture {
               }
               record.inserted.emplace_back(text);
               return true;
+            },
+        .open_note_texts =
+            [this](const std::function<bool(const std::filesystem::path&)>& wanted) {
+              std::vector<NotesService::OpenNoteSnapshot> snapshots;
+              for (const auto& [path, text] : open_texts) {
+                if (wanted(path)) {
+                  snapshots.push_back(
+                      NotesService::OpenNoteSnapshot{.path = path, .serialize = [text]() { return text; }});
+                }
+              }
+              return snapshots;
+            },
+        .recent_project_label =
+            [this](std::string_view key) {
+              const auto it = recent_labels.find(key);
+              return it == recent_labels.end() ? std::string() : it->second;
             },
         .open_note = [this](const std::filesystem::path& note) { record.opened.push_back(note); },
         .place_caret_at_end = {},
@@ -155,6 +180,17 @@ struct ServiceFixture {
       record.NoteIo();
       discard(stored);
     };
+    io.read_note = [this, read = io.read_note](const std::filesystem::path& note, std::string& text) {
+      record.NoteIo();
+      {
+        const std::lock_guard<std::mutex> lock(record.mutex);
+        record.read.push_back(note);
+      }
+      if (before_read) {
+        before_read(note);
+      }
+      return read(note, text);
+    };
     return io;
   }
 
@@ -164,7 +200,12 @@ struct ServiceFixture {
                         .project_key = workspace::ProjectStateDirectoryName(root)};
   }
   std::filesystem::path FolderOf(const notes::Scope& scope) const { return NotesService::FolderOf(scope); }
-  void Settle() { writes.Flush(); }
+  void Settle() {
+    for (int round = 0; round < 3; ++round) {
+      writes.Flush();
+      reads.FlushPendingReads();
+    }
+  }
 };
 
 std::vector<std::string> NamesOf(const std::vector<notes::NoteEntry>* listing) {
@@ -381,6 +422,202 @@ std::vector<std::string> RowLabels(const std::vector<plugin::PluginHost::Sidebar
     labels.push_back(std::string(static_cast<std::size_t>(row.depth) * 2, ' ') + row.label);
   }
   return labels;
+}
+
+const plugin::PluginHost::SidebarItem* RowNamed(const std::vector<plugin::PluginHost::SidebarItem>& rows,
+                                                std::string_view label) {
+  const auto it = std::ranges::find_if(rows, [label](const auto& row) { return row.label == label; });
+  return it == rows.end() ? nullptr : &*it;
+}
+
+void TestAContentMatchListsTheNoteWithItsLine() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "# Todo\n\npay the Invoice for May\n");
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "ship it\n");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.Service().SetFilter("invoice");
+  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"project", "General"},
+         "content matches do not hold up the keystroke");
+  fixture.Settle();
+  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"project", "General", "  todo"},
+         "a note whose text contains the filter is listed once the scan lands");
+  Expect(RowNamed(rows, "todo")->detail == "pay the Invoice for May", "with the line that matched under its name");
+}
+
+void TestANameMatchShowsItsLineWhenTheTextMatchesToo() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "roadmap.md", "the road ahead\n");
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "road.md", "nothing here\n");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.Service().SetFilter("road");
+  fixture.Settle();
+  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
+  Expect(RowNamed(rows, "roadmap") != nullptr && RowNamed(rows, "roadmap")->detail == "the road ahead",
+         "a note matched by name and text shows the line");
+  Expect(RowNamed(rows, "road") != nullptr && RowNamed(rows, "road")->detail.empty(),
+         "a note matched by name alone shows no line");
+}
+
+void TestUnwrittenTextIsSearched() {
+  ServiceFixture fixture;
+  const std::filesystem::path draft = fixture.FolderOf(fixture.ProjectScope()) / "draft.md";
+  WriteFile(draft, "what is on disk\n");
+  fixture.open_texts.emplace_back(draft, "what is on disk\nand a typed zeppelin\n");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.Service().SetFilter("zeppelin");
+  fixture.Settle();
+  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
+  Expect(RowNamed(rows, "draft") != nullptr && RowNamed(rows, "draft")->detail == "and a typed zeppelin",
+         "an open note is searched in the text the editor holds, before it is written");
+}
+
+struct ReadGate {
+  std::mutex mutex;
+  std::condition_variable changed;
+  int held = 0;
+  int released = 0;
+
+  bool open = false;
+
+  void Hold() {
+    std::unique_lock<std::mutex> lock(mutex);
+    const int ticket = ++held;
+    changed.notify_all();
+    changed.wait(lock, [&] { return open || released >= ticket; });
+  }
+  void WaitForHeld(int count) {
+    std::unique_lock<std::mutex> lock(mutex);
+    changed.wait(lock, [&] { return held >= count; });
+  }
+  void Release() {
+    const std::lock_guard<std::mutex> lock(mutex);
+    ++released;
+    changed.notify_all();
+  }
+  void Open() {
+    const std::lock_guard<std::mutex> lock(mutex);
+    open = true;
+    changed.notify_all();
+  }
+};
+
+void TestAStaleSearchNeverReplacesANewerOne() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "first.md", "alpha\n");
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "second.md", "beta\n");
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()).parent_path() / "server-1a2b" / "elsewhere.md", "alpha\n");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  ReadGate gate;
+  fixture.before_read = [&gate](const std::filesystem::path&) { gate.Hold(); };
+  fixture.Service().SetFilter("alpha");
+  gate.WaitForHeld(1);
+  fixture.Service().SetFilter("beta");
+  gate.Release();
+  gate.WaitForHeld(2);
+  (void)fixture.reads.DrainCompletions();
+  const std::vector<plugin::PluginHost::SidebarItem> while_held = fixture.Service().Rows();
+  gate.Open();
+  fixture.Settle();
+  Expect(fixture.record.read.size() == 4, "the stale search stops at its first note, the newer one reads all three");
+  Expect(RowNamed(while_held, "first") == nullptr && RowNamed(while_held, "Other projects") == nullptr,
+         "the search for text that has since changed lists nothing, here or in another project");
+  Expect(!while_held.empty(), "nor ends the newer search, so no section is dropped as unmatched");
+  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
+  Expect(RowNamed(rows, "second") != nullptr && RowNamed(rows, "first") == nullptr &&
+             RowNamed(rows, "elsewhere") == nullptr,
+         "the newer search lands");
+}
+
+void TestANewListingIsSearchedAgain() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "milk\n");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.Service().SetFilter("zebra");
+  fixture.Settle();
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "zoo.md", "a zebra\n");
+  fixture.Service().SetShowing(true);
+  fixture.Settle();
+  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
+  Expect(RowNamed(rows, "zoo") != nullptr && RowNamed(rows, "zoo")->detail == "a zebra",
+         "a note that appears while filtering is searched too");
+  fixture.Service().SetShowing(false);
+  fixture.Settle();
+}
+
+void TestNoMatchWaitsForTheScan() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "milk\n");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.Service().SetFilter("zzz");
+  Expect(!fixture.Service().Rows().empty(), "while the scan runs the sections stay");
+  fixture.Settle();
+  Expect(fixture.Service().Rows().empty(), "once nothing matched by name or text, no section is listed");
+}
+
+void TestAnotherProjectsMatchesAreListedWithTheirProject() {
+  ServiceFixture fixture;
+  const std::filesystem::path projects = fixture.FolderOf(fixture.ProjectScope()).parent_path();
+  WriteFile(projects / "server-1a2b" / "deploy.md", "ship it\n");
+  WriteFile(projects / "server-1a2b" / "steps.md", "first deploy the api\n");
+  WriteFile(projects / "server-1a2b" / "other.md", "nothing\n");
+  std::filesystem::last_write_time(projects / "server-1a2b" / "steps.md",
+                                   std::filesystem::file_time_type::clock::now() - std::chrono::minutes(1));
+  WriteFile(projects / "web-9f9f" / "deploy notes.md", "x\n");
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "deploy.md", "here\n");
+  fixture.recent_labels.emplace("server-1a2b", "Server");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.Service().SetFilter("deploy");
+  fixture.Settle();
+  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"project", "  deploy", "General", "Other projects", "  deploy",
+                                                     "  steps", "  deploy notes"},
+         "the other projects' matches are listed under General, the open project's own only in its section: " + [&] {
+           std::string all;
+           for (const std::string& label : RowLabels(rows)) {
+             all += label + "|";
+           }
+           return all;
+         }());
+  Expect(rows[4].detail == "Server" && rows[4].path == projects / "server-1a2b" / "deploy.md",
+         "a name match is labelled with its recent project's name");
+  Expect(rows[5].detail == "Server \xC2\xB7 first deploy the api", "a content match adds its line: " + rows[5].detail);
+  Expect(rows[6].detail == "web", "a project not among the recent ones is labelled with its key's name part");
+  fixture.Service().SetFilter("");
+  Expect(RowNamed(fixture.Service().Rows(), "Other projects") == nullptr, "clearing the filter hides the section");
+}
+
+void TestNoOtherProjectIsReadWithoutAFilter() {
+  ServiceFixture fixture;
+  const std::filesystem::path projects = fixture.FolderOf(fixture.ProjectScope()).parent_path();
+  WriteFile(projects / "server-1a2b" / "deploy.md", "ship it\n");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  const auto read_other = [&] {
+    const std::lock_guard<std::mutex> lock(fixture.record.mutex);
+    return std::ranges::any_of(fixture.record.listed, [&](const std::filesystem::path& folder) {
+      return folder.parent_path() == projects && folder.filename() != fixture.ProjectScope().project_key;
+    });
+  };
+  Expect(!read_other(), "with an empty filter no other project's folder is listed");
+  Expect(RowNamed(fixture.Service().Rows(), "Other projects") == nullptr, "and the section is not shown");
+  fixture.Service().SetFilter("deploy");
+  fixture.Settle();
+  Expect(read_other(), "a filter reads them");
+  {
+    const std::lock_guard<std::mutex> lock(fixture.record.mutex);
+    fixture.record.listed.clear();
+  }
+  fixture.Service().SetFilter("");
+  fixture.Settle();
+  Expect(!read_other(), "clearing the filter reads them no more");
 }
 
 void TestTheFilterMatchesNamesInEachSectionIgnoringCase() {
@@ -1210,6 +1447,16 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesService/OnlyThePlaceListsTheNotesFolders", TestOnlyThePlaceListsTheNotesFolders);
   AddTest(tests, "NotesFilter/TheFilterMatchesNamesInEachSectionIgnoringCase",
           TestTheFilterMatchesNamesInEachSectionIgnoringCase);
+  AddTest(tests, "NotesFilter/AContentMatchListsTheNoteWithItsLine", TestAContentMatchListsTheNoteWithItsLine);
+  AddTest(tests, "NotesFilter/ANameMatchShowsItsLineWhenTheTextMatchesToo",
+          TestANameMatchShowsItsLineWhenTheTextMatchesToo);
+  AddTest(tests, "NotesFilter/UnwrittenTextIsSearched", TestUnwrittenTextIsSearched);
+  AddTest(tests, "NotesFilter/AStaleSearchNeverReplacesANewerOne", TestAStaleSearchNeverReplacesANewerOne);
+  AddTest(tests, "NotesFilter/NoMatchWaitsForTheScan", TestNoMatchWaitsForTheScan);
+  AddTest(tests, "NotesFilter/ANewListingIsSearchedAgain", TestANewListingIsSearchedAgain);
+  AddTest(tests, "NotesOtherProjects/AnotherProjectsMatchesAreListedWithTheirProject",
+          TestAnotherProjectsMatchesAreListedWithTheirProject);
+  AddTest(tests, "NotesOtherProjects/NoOtherProjectIsReadWithoutAFilter", TestNoOtherProjectIsReadWithoutAFilter);
   AddTest(tests, "NotesFilter/TheFilterListsTheMatchesOfACollapsedSection",
           TestTheFilterListsTheMatchesOfACollapsedSection);
   AddTest(tests, "NotesAttach/AttachStoresTheFileThenLinksIt", TestAttachStoresTheFileThenLinksIt);

@@ -47,8 +47,15 @@ struct NotesFilterFixture {
     }
     return rows;
   }
-  workspace::RenderInvalidation Key(SDL_Keycode key) { return DispatchEvents(flow.shell, {KeyDownEvent(key)}); }
-  workspace::RenderInvalidation Type(const char* text) { return DispatchEvents(flow.shell, {TextInputEvent(text)}); }
+  workspace::RenderInvalidation Key(SDL_Keycode key) { return Settled(DispatchEvents(flow.shell, {KeyDownEvent(key)})); }
+  workspace::RenderInvalidation Type(const char* text) {
+    return Settled(DispatchEvents(flow.shell, {TextInputEvent(text)}));
+  }
+  workspace::RenderInvalidation Settled(workspace::RenderInvalidation redraw) {
+    Access::FlushPendingFileReads(flow.shell);
+    redraw.Merge(flow.shell.ConsumePendingRenderInvalidation());
+    return redraw;
+  }
 };
 
 void TestClickingTheFieldFiltersAsYouType() {
@@ -99,6 +106,34 @@ void TestClickingARowLeavesTheField() {
   Expect(Access::Notes(fixture.flow.shell).Filter() == "road", "so typing no longer edits the filter");
 }
 
+void TestANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder() {
+  NotesFilterFixture fixture;
+  const std::filesystem::path other =
+      NotesService::FolderOf(notes::Scope{.kind = notes::ScopeKind::Project, .project_key = "server-1a2b"}) /
+      "deploy.md";
+  WriteFile(other, "steps to ship\n");
+  const std::filesystem::path root = Access::CurrentProjectState(fixture.flow.shell).root;
+  (void)fixture.flow.Click(fixture.Field());
+  fixture.flow.ExpectFresh(fixture.Type("ship"), "typing a filter that matches another project's note");
+  Expect(fixture.Rows() == std::vector<std::string>{"project", "General", "Other projects", "deploy"},
+         "the other project's note is listed under its own section");
+  const plugin::PluginHost::SidebarItem& row = Access::PluginSidebarItems(fixture.flow.shell)[3];
+  Expect(row.detail == "server \xC2\xB7 steps to ship", "labelled with its project and the line: " + row.detail);
+  Access::SetPluginSidebarSelectedIndex(fixture.flow.shell, 3);
+  Expect(Access::OpenSelectedPluginSidebarItem(fixture.flow.shell), "the row opens");
+  Access::SettleFileWrites(fixture.flow.shell);
+  Expect(Access::CurrentProjectState(fixture.flow.shell).root == root, "the current project stays open");
+  Expect(Access::ActiveEditor(fixture.flow.shell).path() == other, "the note is a tab of the current project");
+  Access::ActiveEditor(fixture.flow.shell).MoveCursorTo(0, 0);
+  Expect(Access::HandleTextInput(fixture.flow.shell, "first, "), "typing in the note");
+  Access::MaybeAutosaveDirtyTabs(fixture.flow.shell, false);
+  Access::SettleFileWrites(fixture.flow.shell);
+  Expect(ReadFile(other) == "first, steps to ship\n", "the note writes to its own project's folder");
+  Expect(!std::filesystem::exists(NotesService::FolderOf(*Access::Notes(fixture.flow.shell).CurrentProjectScope()) /
+                                  "deploy.md"),
+         "and never to the current project's");
+}
+
 void TestTheListStartsUnderTheField() {
   NotesFilterFixture fixture;
   const SDL_FRect field = fixture.Field();
@@ -115,6 +150,8 @@ void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
           TestDownLeavesTheFieldAndUpOnTheFirstRowReturns);
   AddTest(tests, "NotesFilterField/TheListStartsUnderTheField", TestTheListStartsUnderTheField);
   AddTest(tests, "NotesFilterField/ClickingARowLeavesTheField", TestClickingARowLeavesTheField);
+  AddTest(tests, "NotesOtherProjects/ANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder",
+          TestANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder);
 }
 
 }

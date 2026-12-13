@@ -53,8 +53,15 @@ struct NotesEmptyFixture {
     Expect(index < rects.size(), "the row is painted");
     return index < rects.size() ? rects[index] : SDL_FRect{};
   }
-  workspace::RenderInvalidation Key(SDL_Keycode key) { return DispatchEvents(flow.shell, {KeyDownEvent(key)}); }
-  workspace::RenderInvalidation Type(const char* text) { return DispatchEvents(flow.shell, {TextInputEvent(text)}); }
+  workspace::RenderInvalidation Key(SDL_Keycode key) { return Settled(DispatchEvents(flow.shell, {KeyDownEvent(key)})); }
+  workspace::RenderInvalidation Type(const char* text) {
+    return Settled(DispatchEvents(flow.shell, {TextInputEvent(text)}));
+  }
+  workspace::RenderInvalidation Settled(workspace::RenderInvalidation redraw) {
+    Access::FlushPendingFileReads(flow.shell);
+    redraw.Merge(flow.shell.ConsumePendingRenderInvalidation());
+    return redraw;
+  }
 };
 
 void TestAnEmptySectionSaysSoInOneLineWithNewNote() {
