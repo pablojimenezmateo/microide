@@ -368,6 +368,38 @@ std::vector<std::string> FilesIn(const std::filesystem::path& folder) {
   return names;
 }
 
+std::vector<std::string> RowLabels(const std::vector<plugin::PluginHost::SidebarItem>& rows) {
+  std::vector<std::string> labels;
+  for (const plugin::PluginHost::SidebarItem& row : rows) {
+    labels.push_back(std::string(static_cast<std::size_t>(row.depth) * 2, ' ') + row.label);
+  }
+  return labels;
+}
+
+void TestTheFilterMatchesNamesInEachSectionIgnoringCase() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "Roadmap.md", "x");
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "x");
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "road trip.md", "y");
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "ideas.md", "y");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  const int changes_before = fixture.record.listing_changes;
+  fixture.Service().SetFilter("ROAD");
+  Expect(fixture.record.listing_changes == changes_before + 1, "setting the filter asks for new rows");
+  Expect(fixture.Service().Filter() == "ROAD", "the filter keeps the text as typed");
+  Expect(RowLabels(fixture.Service().Rows()) ==
+             std::vector<std::string>{"project", "  Roadmap", "General", "  road trip"},
+         "each section lists the notes whose name contains the text, ignoring case");
+  fixture.Service().SetFilter("plan");
+  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"project", "  plan", "General"},
+         "a section with no match keeps its header alone");
+  fixture.Service().SetFilter("plan");
+  Expect(fixture.record.listing_changes == changes_before + 2, "the same text asks for nothing");
+  fixture.Service().SetFilter("");
+  Expect(fixture.Service().Rows().size() == 6, "clearing the filter restores the full lists");
+}
+
 void TestWithNoProjectNothingTouchesAFile() {
   ServiceFixture fixture;
   fixture.root.clear();
@@ -1130,6 +1162,8 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesService/AFailedTrashKeepsTheNoteAndSaysWhy", TestAFailedTrashKeepsTheNoteAndSaysWhy);
   AddTest(tests, "NotesService/RowsListTheProjectThenGeneral", TestRowsListTheProjectThenGeneral);
   AddTest(tests, "NotesService/WithNoProjectNothingTouchesAFile", TestWithNoProjectNothingTouchesAFile);
+  AddTest(tests, "NotesFilter/TheFilterMatchesNamesInEachSectionIgnoringCase",
+          TestTheFilterMatchesNamesInEachSectionIgnoringCase);
   AddTest(tests, "NotesAttach/AttachStoresTheFileThenLinksIt", TestAttachStoresTheFileThenLinksIt);
   AddTest(tests, "NotesAttach/AttachingAClashingNameKeepsBoth", TestAttachingAClashingNameKeepsBoth);
   AddTest(tests, "NotesAttach/AttachingToANoteClosedMeanwhileStoresNothing",

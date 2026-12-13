@@ -8,6 +8,7 @@
 
 #include "util/DurableFile.h"
 #include "util/PathMatch.h"
+#include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/WorkspaceUiText.h"
@@ -466,10 +467,23 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
   }
   const std::filesystem::path folder = FolderOf(*listing.scope);
   for (const NoteEntry& entry : listing.notes) {
+    if (!filter_.empty() && util::FindCaseInsensitiveAscii(entry.name, filter_) == std::string_view::npos) {
+      continue;
+    }
     std::filesystem::path note = notes::NotePath(folder, entry.name);
     std::string row_id = note.string();
     rows.push_back(plugin::PluginHost::SidebarItem{
         .label = entry.name, .path = std::move(note), .id = std::move(row_id), .depth = 1});
+  }
+}
+
+void NotesService::SetFilter(std::string query) {
+  if (query == filter_) {
+    return;
+  }
+  filter_ = std::move(query);
+  if (operations_.listing_changed) {
+    operations_.listing_changed();
   }
 }
 

@@ -95,6 +95,8 @@ class NotesService {
   bool AttachPasted(const std::filesystem::path& note, std::string png);
   [[nodiscard]] bool MutationInFlight(const std::filesystem::path& note) const;
 
+  void SetFilter(std::string query);
+  [[nodiscard]] const std::string& Filter() const { return filter_; }
   [[nodiscard]] std::vector<plugin::PluginHost::SidebarItem> Rows();
   bool ActivateRow(const plugin::PluginHost::SidebarItem& row);
   bool ToggleRow(const plugin::PluginHost::SidebarItem& row);
@@ -134,6 +136,7 @@ class NotesService {
   ScopeListing general_;
   ScopeListing project_;
   std::vector<std::filesystem::path> in_flight_;
+  std::string filter_;
 };
 
 }
