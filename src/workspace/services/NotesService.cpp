@@ -181,11 +181,12 @@ NotesService::Target NotesService::TargetOf(const SidebarState& sidebar, const T
   const SidebarViewSpec* view = FindBuiltinSidebarView(sidebar.view_id);
   const PluginSidebarState& place = sidebar.plugin;
   if (!sidebar.visible || view == nullptr || view->mode != SidebarMode::Notes ||
-      place.selected_index >= place.items.size() || place.items[place.selected_index].path.empty()) {
+      place.selected_index >= place.items.size()) {
     return {};
   }
   const plugin::PluginHost::SidebarItem& row = place.items[place.selected_index];
-  return Target{.kind = *TargetKindOf(row), .path = row.path};
+  const std::optional<TreeContextTargetKind> kind = TargetKindOf(row);
+  return kind.has_value() ? Target{.kind = *kind, .path = row.path} : Target{};
 }
 
 std::optional<TreeContextTargetKind> NotesService::TargetKindOf(const plugin::PluginHost::SidebarItem& row) {
@@ -276,8 +277,11 @@ NotesService::ScopeListing& NotesService::ListingFor(const Scope& scope) {
 }
 
 void NotesService::Load(ScopeListing& listing) {
-  listing.loading = true;
+  if (!listing.scope.has_value()) {
+    return;
+  }
   const Scope scope = *listing.scope;
+  listing.loading = true;
   const std::uint64_t generation = listing.generation;
   Dispatch([this, list = io_.list_scope, folder = FolderOf(scope), scope, generation]() {
     std::vector<NoteEntry> found = folder.empty() ? std::vector<NoteEntry>{} : list(folder);
@@ -575,12 +579,14 @@ bool NotesService::AttachPasted(const std::filesystem::path& note, std::string p
 
 bool NotesService::DispatchAttach(const std::filesystem::path& note, StoreJob store) {
   const std::optional<Scope> scope = notes::ScopeOf(note);
-  const void* document = scope.has_value() && operations_.open_note_document ? operations_.open_note_document(note)
-                                                                              : nullptr;
-  if (document == nullptr) {
+  if (!scope.has_value() || !operations_.open_note_document) {
     return false;
   }
   const std::filesystem::path folder = FolderOf(*scope);
+  const void* document = operations_.open_note_document(note);
+  if (document == nullptr) {
+    return false;
+  }
   Dispatch([this, store = std::move(store), discard = io_.discard_attachment, folder, document]() {
     const std::filesystem::path attachments = notes::AttachmentsFolder(folder);
     std::vector<std::string> failures;
@@ -707,18 +713,20 @@ void NotesService::StartSearch() {
   const std::uint64_t generation = ++*search_.current;
   search_.results = {};
   search_.complete = true;
-  if (filter_.empty() || !project_.scope.has_value()) {
+  if (filter_.empty() || !project_.scope.has_value() || !general_.scope.has_value()) {
     return;
   }
+  const Scope project_scope = *project_.scope;
+  const Scope general_scope = *general_.scope;
   search_.complete = false;
   auto inputs = std::make_shared<SearchInputs>(SearchInputs{
       .query = filter_,
       .generation = generation,
       .current = search_.current,
-      .project_folder = FolderOf(*project_.scope),
-      .general_folder = FolderOf(*general_.scope),
-      .projects_folder = FolderOf(*project_.scope).parent_path(),
-      .own_key = project_.scope->project_key,
+      .project_folder = FolderOf(project_scope),
+      .general_folder = FolderOf(general_scope),
+      .projects_folder = FolderOf(project_scope).parent_path(),
+      .own_key = project_scope.project_key,
       .open_notes = operations_.open_note_texts
                         ? operations_.open_note_texts([](const std::filesystem::path& note) {
                             return note.extension() == notes::kNoteExtension && notes::ScopeOf(note).has_value();
