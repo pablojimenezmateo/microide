@@ -142,6 +142,7 @@ enum class TerminalPaneTag : std::uint16_t {
 enum class EditorGroupTag : std::uint16_t {
   ActiveTabIndex = 1,
   Tab = 2,
+  ReadingView = 3,
 };
 
 enum class EditorTabTag : std::uint16_t {
@@ -682,6 +683,12 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
     return false;
   }
   for (const auto& tab : group.tabs) {
+    if (tab.kind == kPersistedReadingViewKind) {
+      if (!AppendRecord(EditorGroupTag::ReadingView, [&](PrimitiveWriter& w) { return w.WritePath(tab.path); }, out)) {
+        return false;
+      }
+      continue;
+    }
     if (!AppendTaggedRecordWith(static_cast<std::uint16_t>(EditorGroupTag::Tab), out,
                                 [&] { return AppendEditorTab(tab, out); })) {
       return false;
@@ -709,6 +716,19 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
             }
             PersistedEditorTabState tab;
             if (!DecodeEditorTab(payload, &tab)) {
+              return false;
+            }
+            group->tabs.push_back(std::move(tab));
+            return true;
+          }
+          case EditorGroupTag::ReadingView: {
+            if (group->tabs.size() >= kMaxSessionTabsPerGroup) {
+              return false;
+            }
+            PrimitiveReader reader(payload);
+            PersistedEditorTabState tab;
+            tab.kind = kPersistedReadingViewKind;
+            if (!reader.ReadPath(&tab.path) || reader.remaining() != 0 || tab.path.empty()) {
               return false;
             }
             group->tabs.push_back(std::move(tab));

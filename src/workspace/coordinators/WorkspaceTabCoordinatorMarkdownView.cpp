@@ -13,23 +13,12 @@ namespace {
 
 constexpr std::string_view kMarkdownLanguage = "markdown";
 
-bool HasSourceTab(const ProjectWorkspaceState& state, const std::filesystem::path& document) {
-  for (const EditorGroup& group : state.editor_groups) {
-    for (const TabEntry& tab : group.open_tabs) {
-      if (tab.kind == TabEntry::Kind::Editor && tab.path.lexically_normal() == document) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 std::optional<TabLocation> FindOrphanedMarkdownView(const ProjectWorkspaceState& state) {
   for (std::size_t g = 0; g < state.editor_groups.size(); ++g) {
     const EditorGroup& group = state.editor_groups[g];
     for (std::size_t t = 0; t < group.open_tabs.size(); ++t) {
       const TabEntry& tab = group.open_tabs[t];
-      if (tab.kind == TabEntry::Kind::MarkdownView && !HasSourceTab(state, tab.path)) {
+      if (tab.kind == TabEntry::Kind::MarkdownView && !HasMarkdownSourceTab(state.editor_groups, tab.path)) {
         return TabLocation{.group = g, .tab = t};
       }
     }

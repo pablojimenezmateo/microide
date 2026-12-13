@@ -12,6 +12,7 @@
 #include <cmath>
 #include <limits>
 #include <cstddef>
+#include <cstring>
 #include <cstdint>
 #include <filesystem>
 #include <span>
@@ -359,6 +360,56 @@ void TestASessionWithABigBufferIsEncodedIntoOneAllocation() {
          "and decodes to the same buffer: " +
              std::to_string(decodes ? decoded.groups[0].tabs[0].buffer.LineCount() : 0) + " of " +
              std::to_string(tab.buffer.LineCount()) + " lines");
+}
+
+std::vector<std::byte> ReadBytes(const std::filesystem::path& path) {
+  const std::string text = ReadFile(path);
+  std::vector<std::byte> bytes(text.size());
+  std::memcpy(bytes.data(), text.data(), text.size());
+  return bytes;
+}
+
+PersistedProjectSessionState ReadingViewSession() {
+  PersistedEditorTabState source;
+  source.kind = "editor";
+  source.path = "/tmp/project/README.md";
+  PersistedEditorTabState view;
+  view.kind = std::string(microide::workspace::kPersistedReadingViewKind);
+  view.path = "/tmp/project/README.md";
+  PersistedEditorTabState other;
+  other.kind = "editor";
+  other.path = "/tmp/project/plan.md";
+  PersistedProjectSessionState session;
+  session.groups.push_back(PersistedEditorGroupState{.tabs = {source}, .active_tab_index = 0});
+  session.groups.push_back(PersistedEditorGroupState{.tabs = {other, view}, .active_tab_index = 1});
+  return session;
+}
+
+void ExpectTheReadingViewCameBack(const PersistedProjectSessionState& decoded, const std::string& what) {
+  Expect(decoded.groups.size() == 2 && decoded.groups[1].tabs.size() == 2 &&
+             decoded.groups[1].tabs[0].path == "/tmp/project/plan.md" &&
+             decoded.groups[1].tabs[1].kind == microide::workspace::kPersistedReadingViewKind &&
+             decoded.groups[1].tabs[1].path == "/tmp/project/README.md" && decoded.groups[1].active_tab_index == 1,
+         what + ": the reading view comes back in its group and position with its document");
+}
+
+void TestAReadingViewIsARecordOfItsOwn() {
+  std::vector<std::byte> record;
+  Expect(EncodeProjectSessionRecord(ReadingViewSession(), &record), "encode");
+  const std::string_view bytes(reinterpret_cast<const char*>(record.data()), record.size());
+  Expect(bytes.find(microide::workspace::kPersistedReadingViewKind) == std::string_view::npos,
+         "a reading view is not an editor tab record of its own kind, which a build without it would open as a file");
+  PersistedProjectSessionState decoded;
+  Expect(DecodeProjectSessionRecord(record, &decoded), "decode");
+  ExpectTheReadingViewCameBack(decoded, "a round trip");
+}
+
+void TestTheReadingViewSeedDecodes() {
+  const std::vector<std::byte> seed =
+      ReadBytes(TestRoot() / "fuzz/corpora/ProjectSessionRecordFuzz/seed_reading-view");
+  PersistedProjectSessionState decoded;
+  Expect(DecodeProjectSessionRecord(seed, &decoded), "the fuzz seed decodes");
+  ExpectTheReadingViewCameBack(decoded, "the fuzz seed");
 }
 
 PersistedProjectSessionState BuildProjectSessionFixture() {
@@ -1707,6 +1758,8 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateProjectSessionRoundTripsRandomContent);
   AddTest(tests, "PersistedStateRecord/ProjectSessionRoundTripsTreeState",
           TestPersistedStateProjectSessionRoundTripsTreeState);
+  AddTest(tests, "PersistedStateRecord/AReadingViewIsARecordOfItsOwn", TestAReadingViewIsARecordOfItsOwn);
+  AddTest(tests, "PersistedStateRecord/TheReadingViewSeedDecodes", TestTheReadingViewSeedDecodes);
   AddTest(tests, "PersistedStateRecord/DecodersSkipUnknownTags",
           TestPersistedStateRecordDecodersSkipUnknownTags);
   AddTest(tests, "PersistedStateRecord/ProjectSessionDefaultsMissingOutgoingBaseChoiceToAuto",

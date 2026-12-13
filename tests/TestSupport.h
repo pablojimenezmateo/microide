@@ -126,11 +126,15 @@ class ScopedAppHomes {
   ScopedAppHomes(const std::filesystem::path& state_home,
                  const std::filesystem::path& config_home)
       : xdg_state_home_("XDG_STATE_HOME", state_home.string()),
-        xdg_config_home_("XDG_CONFIG_HOME", config_home.string()) {}
+        xdg_config_home_("XDG_CONFIG_HOME", config_home.string()),
+        localappdata_("LOCALAPPDATA", state_home.string()),
+        appdata_("APPDATA", config_home.string()) {}
 
  private:
   ScopedEnvVar xdg_state_home_;
   ScopedEnvVar xdg_config_home_;
+  ScopedEnvVar localappdata_;
+  ScopedEnvVar appdata_;
 };
 
 }

@@ -44,22 +44,6 @@ std::array<SDL_FRect, 2> MergeDividerRectsOf(microide::workspace::WorkspaceShell
 }
 using microide::compare::MergeChoice;
 
-class ScopedSessionAppHomes {
- public:
-  ScopedSessionAppHomes(const std::filesystem::path& state_home,
-                        const std::filesystem::path& config_home)
-      : xdg_state_home_("XDG_STATE_HOME", state_home.string()),
-        xdg_config_home_("XDG_CONFIG_HOME", config_home.string()),
-        localappdata_("LOCALAPPDATA", state_home.string()),
-        appdata_("APPDATA", config_home.string()) {}
-
- private:
-  ScopedEnvVar xdg_state_home_;
-  ScopedEnvVar xdg_config_home_;
-  ScopedEnvVar localappdata_;
-  ScopedEnvVar appdata_;
-};
-
 void TestWorkspaceShellTerminalLayoutRevivesAcrossSessions() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -70,7 +54,7 @@ void TestWorkspaceShellTerminalLayoutRevivesAcrossSessions() {
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   using ActionId = WorkspaceShell::ActionId;
 
   {
@@ -143,7 +127,7 @@ void TestWorkspaceShellTheSettingsTabComesBackWithTheSession() {
   const std::filesystem::path home = temp_dir.path() / "home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
 
   {
     WorkspaceShell shell;
@@ -176,7 +160,7 @@ void TestWorkspaceShellProjectsQueryCountsEveryProjectsTerminalPanes() {
   const std::filesystem::path home = temp_dir.path() / "home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home",
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home",
                                          temp_dir.path() / "xdg-config-home");
   WorkspaceShell shell;
   const auto panes = [&shell] {
@@ -210,7 +194,7 @@ void TestWorkspaceShellProjectSwitchKeepsAMaximizedPanel() {
   const std::filesystem::path home = temp_dir.path() / "home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home",
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home",
                                          temp_dir.path() / "xdg-config-home");
   using ActionId = WorkspaceShell::ActionId;
 
@@ -246,7 +230,7 @@ void TestWorkspaceShellEveryProjectSwitchKeepsAMaximizedPanel() {
   const std::filesystem::path home = temp_dir.path() / "home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home",
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home",
                                          temp_dir.path() / "xdg-config-home");
   using ActionId = WorkspaceShell::ActionId;
 
@@ -319,7 +303,7 @@ void TestWorkspaceShellRestoreSessionPreservesBranchCompareState() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   InitializeGitRepo(root);
   CommitAll(root, "base fixture", "base fixture");
@@ -388,7 +372,7 @@ void TestWorkspaceShellASavedRetiredSidebarViewRestoresAsFiles() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   const std::pair<std::string_view, std::string_view> retired_views[] = {
       {"agents", "tree"}, {"host", "host"}, {"host-changes", "git"}, {"conflicts", "git"}};
@@ -429,7 +413,7 @@ void TestWorkspaceShellTheLiveDockKeepsItsFoldPerProjectAcrossARestart() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   for (const bool expanded : {true, false}) {
     WorkspaceShell shell;
@@ -456,7 +440,7 @@ void TestWorkspaceShellTheDebugPaneKeepsItsCollapsedSectionsPerProjectAcrossARes
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   using microide::workspace::DebugPaneMode;
 
   {
@@ -499,7 +483,7 @@ void TestWorkspaceShellRestoreWorkspaceSessionAcrossProjects() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   InitializeGitRepo(repo_root);
   CommitAll(repo_root, "base fixture", "base fixture");
@@ -586,7 +570,7 @@ void TestWorkspaceShellRestoreRemapsActiveIndexAfterMissingProjectCulled() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, first_root, false, false), "open alpha");
@@ -622,7 +606,7 @@ void TestWorkspaceShellRestoreKeepsAMissingProjectWithUnsavedWork() {
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   {
     WorkspaceShell shell;
@@ -678,7 +662,7 @@ void TestWorkspaceShellCrashSafetyKeepsASecondProjectAndItsActiveIndex() {
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   {
     WorkspaceShell shell;
     Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, first_root, false, false), "open alpha");
@@ -733,7 +717,7 @@ void TestWorkspaceShellARestoredUnsavedBufferIsNotAutosaved() {
   const std::filesystem::path home = temp_dir.path() / "home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
   EnsureDummySdlVideoInitialized();
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "open alpha");
@@ -782,7 +766,7 @@ void TestWorkspaceShellRestoredProjectTabBadgeColorsHydrateOnStartup() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   const SDL_Color color_a{0x12, 0x34, 0x56, 0xff};
   const SDL_Color color_b{0xab, 0xcd, 0xef, 0xff};
@@ -833,7 +817,7 @@ void TestWorkspaceShellShutdownPreservesDistinctWorkspaceProjectRoots() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, first_root, false, false),
@@ -1052,7 +1036,7 @@ void TestWorkspaceShellARestoredDiffReadsNothingUntilShown() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   InitializeGitRepo(root);
   CommitAll(root, "base", "base");
   WriteFile(source, "zero\none changed\n");
@@ -1086,7 +1070,7 @@ void TestWorkspaceShellAnUnsavedDiffSideSurvivesASecondCrashBeforeItIsShown() {
   const std::filesystem::path home = temp_dir.path() / "home";
   std::filesystem::create_directories(home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
   InitializeGitRepo(root);
   CommitAll(root, "base fixture", "base fixture");
   WriteFile(source, "one\ntwo changed\n");
@@ -1144,7 +1128,7 @@ void TestWorkspaceShellRestoreSessionPreservesRenamedWorkingTreeCompareState() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   InitializeGitRepo(root);
   CommitAll(root, "base fixture", "base fixture");
@@ -1216,7 +1200,7 @@ void TestWorkspaceShellRestoreClampsOutOfRangeSelectedLaunchConfig() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -1673,7 +1657,7 @@ void TestWorkspaceShellCrashSafetyFlushPersistsUnsavedContent() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -1725,7 +1709,7 @@ void TestWorkspaceShellCrashSafetyRestoresABufferOpenedThroughASymlinkedFolder()
     std::filesystem::create_directories(xdg_state_home);
     std::filesystem::create_directories(xdg_config_home);
     ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-    ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+    ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
     {
       WorkspaceShell shell;
       WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -1762,7 +1746,7 @@ void TestWorkspaceShellCrashSafetyRestoresABufferWhoseFolderDoesNotExist() {
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(temp_dir.path() / "home");
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   {
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -1798,7 +1782,7 @@ void TestWorkspaceShellACrashRestoredBufferDoesNotOverwriteAChangeMadeWhileDown(
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(temp_dir.path() / "home");
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   {
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -1900,7 +1884,7 @@ void TestWorkspaceShellRestoreSessionPreservesDirtyEditorBufferContent() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -1949,7 +1933,7 @@ void TestWorkspaceShellSessionSaveOmitsOverBudgetDirtySnapshot() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -1993,7 +1977,7 @@ void TestWorkspaceShellRestoreSessionKeepsEveryTabItCouldOpen() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -2037,7 +2021,7 @@ void TestWorkspaceShellRestoreSessionPreservesIndependentScrollPosition() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -2076,7 +2060,7 @@ void TestWorkspaceShellActivatingDeletedDeferredTabPreservesIdentity() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -2133,7 +2117,7 @@ void TestWorkspaceShellRestoredBackgroundTabSharesALiveBuffer() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -2184,7 +2168,7 @@ void TestWorkspaceShellRestoreSessionPreservesTreeExpansion() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -2239,7 +2223,7 @@ void TestWorkspaceShellRestoreSessionPreservesDirtyUntitledBufferContent() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -2274,7 +2258,7 @@ void TestWorkspaceShellRestoreSessionKeepsAnUntitledBuffersNumber() {
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(temp_dir.path() / "home");
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   {
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -2310,7 +2294,7 @@ void TestWorkspaceShellRestoreSessionRejoinsTheSplitPanesOfAnUntitledBuffer() {
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(temp_dir.path() / "home");
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   {
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -2376,7 +2360,7 @@ void TestWorkspaceShellAReopenedEditorJoinsTheBufferItsDiffHolds() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   InitializeGitRepo(root);
   CommitAll(root, "Add the fixture", "fixture");
   WriteFile(source, "# readme, changed\n");
@@ -2443,7 +2427,7 @@ void TestWorkspaceShellRestoreSessionRejoinsADiffWithItsEditorTabsBuffer() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   InitializeGitRepo(root);
   CommitAll(root, "Add the fixture", "fixture");
   WriteFile(source, "int beta() {\n  return 2;\n}\n");
@@ -2533,7 +2517,7 @@ void TestWorkspaceShellRestoreSessionKeepsUnsavedEditsMadeOnlyInADiff() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   InitializeGitRepo(root);
   CommitAll(root, "Add the fixture", "fixture");
   WriteFile(source, "int beta() {\r\n  return 2;\r\n}\r\n");
@@ -2609,7 +2593,7 @@ void TestWorkspaceShellRestoreSessionKeepsUnsavedEditsMadeInAFileCompare() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   const std::string compare_files = "compare-files " + left.string() + " " + right.string();
   {
     WorkspaceShell shell;
@@ -2673,7 +2657,7 @@ struct LooseDiffWithNoProject {
                                 std::filesystem::create_directories(xdg_config_home),
                                 std::filesystem::create_directories(temp_dir.path() / "home"), temp_dir.path() / "home");
   ScopedEnvVar scoped_home{"HOME", home.string()};
-  ScopedSessionAppHomes scoped_app_homes{xdg_state_home, xdg_config_home};
+  ScopedAppHomes scoped_app_homes{xdg_state_home, xdg_config_home};
 
   void EditTheRightSide(WorkspaceShell& shell) const {
     WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
@@ -2748,7 +2732,7 @@ void TestWorkspaceShellRestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   InitializeGitRepo(root);
   CommitAll(root, "Add the fixture", "fixture");
   WriteFile(source, "two\n");
@@ -2800,7 +2784,7 @@ void TestWorkspaceShellQuitShutdownPersistsDirtyEditorBuffers() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
@@ -3266,7 +3250,7 @@ void TestWorkspaceShellRestoreSessionKeepsATypedMergeResult() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
   std::string typed;
   std::vector<microide::workspace::MergeTrackedConflict> spans;
   {
@@ -3340,7 +3324,7 @@ void TestWorkspaceShellRestoreSessionKeepsATypedGitConflictResult() {
   std::filesystem::create_directories(home / "state");
   std::filesystem::create_directories(home / "config");
   ScopedEnvVar scoped_home("HOME", (home / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(home / "state", home / "config");
+  ScopedAppHomes scoped_app_homes(home / "state", home / "config");
   std::string typed;
   {
     WorkspaceShell shell;
@@ -3376,7 +3360,7 @@ void TestWorkspaceShellRestoreSessionKeepsAConflictResultBesideTheFilesUnsavedBu
   std::filesystem::create_directories(home / "state");
   std::filesystem::create_directories(home / "config");
   ScopedEnvVar scoped_home("HOME", (home / "home").string());
-  ScopedSessionAppHomes scoped_app_homes(home / "state", home / "config");
+  ScopedAppHomes scoped_app_homes(home / "state", home / "config");
   std::string result_text;
   std::string file_text;
   {
@@ -4006,7 +3990,7 @@ void TestWorkspaceShellRestoreSessionPreservesMergeNavigationState() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4083,7 +4067,7 @@ void TestWorkspaceShellRestoreSessionRoundTripsMultiHunkMergeChoices() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4126,7 +4110,7 @@ void TestWorkspaceShellRestoreSessionDefersInactiveCleanEditorTabs() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4175,7 +4159,7 @@ void TestWorkspaceShellDeferredTabHydrationPreservesCursorAndScroll() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4228,7 +4212,7 @@ void TestWorkspaceShellRenameRetargetsDeferredEditorTab() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4320,7 +4304,7 @@ void TestWorkspaceShellRestoreSessionPreservesOutgoingBaseChoice() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4363,7 +4347,7 @@ void TestWorkspaceShellRestoreSessionPreservesEditorGroupSplit() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4412,7 +4396,7 @@ void TestWorkspaceShellRestoreSessionSharesADirtyBufferAcrossPanes() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4456,7 +4440,7 @@ void TestWorkspaceShellRestoreSessionPreservesNestedEditorSplitShape() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4575,7 +4559,7 @@ void TestWorkspaceShellClosePromotesDeferredTabWithRestoredViewState() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
@@ -4618,7 +4602,7 @@ void TestWorkspaceShellMoveTabToGroupHydratesSourceGroupNeighbor() {
   std::filesystem::create_directories(xdg_state_home);
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedSessionAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);

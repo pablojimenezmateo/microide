@@ -36,6 +36,8 @@ struct PersistedMergeConflictSpan {
   bool resolved = false;
 };
 
+inline constexpr std::string_view kPersistedReadingViewKind = "markdown-view";
+
 struct PersistedEditorTabState {
   std::string kind = "editor";
   std::filesystem::path path;

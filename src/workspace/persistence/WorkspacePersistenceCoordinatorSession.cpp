@@ -6,6 +6,7 @@
 #include <cmath>
 #include <filesystem>
 #include <limits>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -425,6 +426,30 @@ editor::TextViewport PersistenceCoordinator::RestoreDirtyView(
   return restored_view;
 }
 
+namespace {
+
+void DropUnrestorableReadingViews(std::vector<EditorGroup>& groups) {
+  std::set<std::filesystem::path> kept;
+  for (EditorGroup& group : groups) {
+    for (std::size_t t = group.open_tabs.size(); t-- > 0;) {
+      const TabEntry& tab = group.open_tabs[t];
+      if (tab.kind != TabEntry::Kind::MarkdownView) {
+        continue;
+      }
+      if (HasMarkdownSourceTab(groups, tab.path) && kept.insert(tab.path).second) {
+        continue;
+      }
+      group.open_tabs.erase(group.open_tabs.begin() + static_cast<std::ptrdiff_t>(t));
+      if (group.active_tab_index > t) {
+        --group.active_tab_index;
+      }
+    }
+    group.active_tab_index = group.open_tabs.empty() ? 0 : std::min(group.active_tab_index, group.open_tabs.size() - 1);
+  }
+}
+
+}
+
 std::optional<TabEntry> PersistenceCoordinator::RebuildTab(
     const PersistedEditorTabState& persisted_tab, bool should_eager_hydrate,
     RestoredDirtyViews& dirty_views) {
@@ -445,6 +470,11 @@ std::optional<TabEntry> PersistenceCoordinator::RebuildTab(
     return MakeToolTab(TabEntry::Kind::Settings);
   } else if (persisted_tab.kind == TabKindName(TabEntry::Kind::Shortcuts)) {
     return MakeToolTab(TabEntry::Kind::Shortcuts);
+  } else if (persisted_tab.kind == kPersistedReadingViewKind) {
+    if (view_path.empty()) {
+      return std::nullopt;
+    }
+    return MakeMarkdownViewTab(view_path.lexically_normal());
   }
 
   TabEntry::EditorTabState editor_state;
@@ -526,6 +556,7 @@ void PersistenceCoordinator::RestoreEditorGroups(
   if (state.editor_groups.empty()) {
     state.editor_groups.emplace_back();
   }
+  DropUnrestorableReadingViews(state.editor_groups);
   NumberUntitledTabs(state.editor_groups);
   RejoinRestoredCompareSides(state.editor_groups);
   if (!state.editor_split.Load(persisted_session.split_tree) ||
@@ -711,6 +742,10 @@ void PersistenceCoordinator::SaveSessionState() {
             stood_in.push_back(side);
           }
         }
+      } else if (tab.kind == TabEntry::Kind::MarkdownView) {
+        persisted_tab.emplace();
+        persisted_tab->kind = kPersistedReadingViewKind;
+        persisted_tab->path = tab.path.lexically_normal();
       } else if (IsToolTab(tab.kind)) {
         persisted_tab.emplace();
         persisted_tab->kind = TabKindName(tab.kind);

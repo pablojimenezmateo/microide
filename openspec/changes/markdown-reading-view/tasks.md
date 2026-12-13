@@ -29,9 +29,9 @@
 
 ## 4. Staying current
 
-- [ ] 4.1 Drive jobs from `content_revision` and pane width for visible views only, marking background views stale and catching up when shown; verify with tests for unsaved text appearing, a background view starting no job, and catch-up on tab switch
-- [ ] 4.2 Follow the source's first visible line through the source-line-to-row map, one way; verify with tests that scrolling the source moves the view and scrolling the view leaves the source's scroll and caret unchanged
-- [ ] 4.3 Add the session record under its own tag, with restore dropping a view whose document has no source tab; verify with a round-trip test, the dropped-record test, and the persisted-reader fuzz corpus extended with the new tag
+- [x] 4.1 Drive jobs from `content_revision` and pane width for visible views only, marking background views stale and catching up when shown; verify with tests for unsaved text appearing, a background view starting no job, and catch-up on tab switch
+- [x] 4.2 Follow the source's first visible line through the source-line-to-row map, one way; verify with tests that scrolling the source moves the view and scrolling the view leaves the source's scroll and caret unchanged
+- [x] 4.3 Add the session record under its own tag, with restore dropping a view whose document has no source tab; verify with a round-trip test, the dropped-record test, and the persisted-reader fuzz corpus extended with the new tag
 
 ## 5. Images
 

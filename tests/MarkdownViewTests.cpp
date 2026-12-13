@@ -595,6 +595,107 @@ void TestTheWheelAndKeysScrollTheView() {
   p.ExpectFresh("after scrolling with the wheel and keys");
 }
 
+void TestTheViewFollowsTheSourceOneWay() {
+  PaintFixture p;
+  const auto& view = p.View();
+  Expect(view.scroll == 0.0f, "the view starts at the top with its source");
+  const std::size_t target = p.Source().line_count() / 2;
+  p.Source().SetScrollLine(p.Source().VisualRowForLine(target));
+  p.ExpectFresh("after the source scrolls");
+  const MarkdownLayout& layout = *view.layout;
+  std::optional<float> top;
+  for (std::size_t line = target; !top.has_value() && line < p.Source().line_count(); ++line) {
+    top = layout.TopOfSourceLine(static_cast<std::uint32_t>(line));
+  }
+  Expect(top.has_value() && view.scroll > 0.0f &&
+             std::abs(view.scroll - std::min(*top, p.Service().MaxScroll(p.ViewId()))) <= layout.metrics.ui.line,
+         "scrolling the source brings the rows of its first visible line to the top of the view");
+  const std::size_t source_scroll = p.Source().scroll_line();
+  const std::pair caret{p.Source().cursor_line(), p.Source().cursor_column()};
+  const SDL_FRect rect = view.rect;
+  (void)DispatchEvents(p.f.shell, {MouseWheelEvent(rect.x + rect.w * 0.5f, rect.y + rect.h * 0.5f, 3.0f)});
+  p.ExpectFresh("after the view scrolls");
+  Expect(p.Source().scroll_line() == source_scroll && std::pair{p.Source().cursor_line(), p.Source().cursor_column()} == caret,
+         "scrolling the view leaves the source's scroll and caret where they were");
+  Expect(view.scroll < *top, "and the view keeps the scroll the user gave it");
+}
+
+struct SessionFixture {
+  TemporaryDirectory temp;
+  std::filesystem::path root = temp.path() / "project";
+  std::filesystem::path home = temp.path() / "home";
+  ScopedEnvVar scoped_home{"HOME", home.string()};
+  ScopedAppHomes scoped_app_homes{temp.path() / "xdg-state-home", temp.path() / "xdg-config-home"};
+
+  SessionFixture() {
+    WriteFile(root / "README.md", "# Readme\n");
+    WriteFile(root / "plan.md", "# Plan\n");
+    std::filesystem::create_directories(home);
+  }
+
+  void SaveWithViews() {
+    WorkspaceShell shell;
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, true, false), "the project opens");
+    WorkspaceShellTestAccess::SetWindowSize(shell, 3840, 2160);
+    WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "README.md");
+    Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::ToggleMarkdownView, {}),
+           "the README's view opens");
+    WorkspaceShellTestAccess::OpenFileInNewTab(shell, root / "plan.md");
+    Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::ToggleMarkdownView, {}),
+           "the plan's view opens");
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+  }
+};
+
+void TestTheViewComesBackBesideItsSource() {
+  SessionFixture f;
+  f.SaveWithViews();
+  WorkspaceShell restored;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(restored, f.root, true, false), "the project reopens");
+  const auto& groups = WorkspaceShellTestAccess::CurrentProjectState(restored).editor_groups;
+  std::string seen;
+  for (std::size_t g = 0; g < groups.size(); ++g) {
+    for (const TabEntry& tab : groups[g].open_tabs) {
+      seen += " " + std::to_string(g) + ":" + microide::workspace::TabKindName(tab.kind) + ":" + tab.path.string();
+    }
+  }
+  const auto holds = [&](std::size_t g, const std::filesystem::path& path) {
+    return g < groups.size() && std::any_of(groups[g].open_tabs.begin(), groups[g].open_tabs.end(), [&](const TabEntry& tab) {
+             return tab.kind == TabEntry::Kind::Editor && tab.path == path;
+           });
+  };
+  Expect(groups.size() == 2 && holds(0, f.root / "README.md") && holds(0, f.root / "plan.md"),
+         "the first group holds both sources:" + seen);
+  Expect(groups[1].open_tabs.size() == 2 &&
+             std::all_of(groups[1].open_tabs.begin(), groups[1].open_tabs.end(),
+                         [](const TabEntry& tab) { return tab.kind == TabEntry::Kind::MarkdownView; }) &&
+             groups[1].open_tabs[0].path == (f.root / "README.md").lexically_normal() &&
+             groups[1].open_tabs[1].path == (f.root / "plan.md").lexically_normal() &&
+             groups[1].open_tabs[0].title == "README.md",
+         "the second group holds their reading views, in order");
+}
+
+void TestAViewWithoutItsSourceIsDropped() {
+  SessionFixture f;
+  f.SaveWithViews();
+  std::filesystem::remove(f.root / "plan.md");
+  WorkspaceShell restored;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(restored, f.root, true, false), "the project reopens");
+  const auto& groups = WorkspaceShellTestAccess::CurrentProjectState(restored).editor_groups;
+  std::vector<std::filesystem::path> views;
+  for (const auto& group : groups) {
+    for (const TabEntry& tab : group.open_tabs) {
+      if (tab.kind == TabEntry::Kind::MarkdownView) {
+        views.push_back(tab.path);
+      }
+    }
+  }
+  Expect(views.size() == 1 && views[0] == (f.root / "README.md").lexically_normal(),
+         "the plan's view, whose source did not come back, is dropped and the README's is kept");
+  Expect(groups.size() == 2 && groups[1].active_tab_index < groups[1].open_tabs.size(),
+         "the view's group keeps a valid active tab");
+}
+
 }
 
 void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
@@ -616,6 +717,9 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/RowDamageFollowsEveryStateTransition", TestMarkdownViewRowDamageFollowsEveryStateTransition);
   AddTest(tests, "MarkdownView/ASettledViewDerivesNoDamage", TestASettledViewDerivesNoDamage);
   AddTest(tests, "MarkdownView/TheWheelAndKeysScrollTheView", TestTheWheelAndKeysScrollTheView);
+  AddTest(tests, "MarkdownView/TheViewFollowsTheSourceOneWay", TestTheViewFollowsTheSourceOneWay);
+  AddTest(tests, "MarkdownView/TheViewComesBackBesideItsSource", TestTheViewComesBackBesideItsSource);
+  AddTest(tests, "MarkdownView/AViewWithoutItsSourceIsDropped", TestAViewWithoutItsSourceIsDropped);
 }
 
 }
