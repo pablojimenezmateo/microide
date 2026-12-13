@@ -54,6 +54,7 @@ struct TextFileReadResult {
 };
 
 TextFileReadResult ReadTextFileClassified(const std::filesystem::path& path);
+TextFileReadStatus SniffTextFile(const std::filesystem::path& path, std::size_t head_bytes);
 
 struct FileSignature {
   bool exists = false;

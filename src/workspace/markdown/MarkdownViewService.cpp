@@ -6,6 +6,7 @@
 
 #include "editor/TextViewport.h"
 #include "render/TextRenderer.h"
+#include "workspace/markdown/MarkdownLinks.h"
 
 namespace microide::workspace {
 
@@ -16,13 +17,14 @@ MarkdownViewService::~MarkdownViewService() {
   mailbox_->Clear();
 }
 
-void MarkdownViewService::Open(ViewId id, std::filesystem::path document, MarkdownImageScope images) {
+void MarkdownViewService::Open(ViewId id, std::filesystem::path document, MarkdownScope scope) {
   View& view = views_[id];
   view.document = std::move(document);
-  view.images = std::move(images);
+  view.scope = std::move(scope);
 }
 
 void MarkdownViewService::Close(ViewId id) {
+  KeepHoverOn({}, id);
   views_.erase(id);
   if (views_.empty()) {
     heading_faces_ = MarkdownHeadingFaces{};
@@ -161,7 +163,7 @@ void MarkdownViewService::StartIfIdle(ViewId id, View& view) {
                       .materialize = std::move(request.materialize),
                       .parsed = view.parsed,
                       .document = view.document,
-                      .images = view.images,
+                      .scope = view.scope,
                       .known_images = known_images_};
   if (job.materialize) {
     job.parsed.reset();
@@ -339,12 +341,96 @@ std::uint32_t MarkdownViewService::HoveredLink(ViewId id) const {
 }
 
 bool MarkdownViewService::SetHoveredLink(ViewId id, std::uint32_t link) {
-  const auto found = views_.find(id);
-  if (found == views_.end() || found->second.hovered_link == link) {
-    return false;
+  bool changed = false;
+  std::string_view destination;
+  for (auto& [view_id, view] : views_) {
+    const std::uint32_t wanted = view_id == id ? link : 0;
+    changed = changed || view.hovered_link != wanted;
+    view.hovered_link = wanted;
+    if (wanted != 0) {
+      destination = DestinationOf(view, wanted);
+    }
   }
-  found->second.hovered_link = link;
-  return true;
+  if (changed && hooks_.show_destination) {
+    hooks_.show_destination(destination);
+  }
+  return changed;
+}
+
+void MarkdownViewService::KeepHoverOn(std::span<const ViewId> shown, std::optional<ViewId> closing) {
+  for (const auto& [id, view] : views_) {
+    const bool kept = std::find(shown.begin(), shown.end(), id) != shown.end() && closing != id;
+    if (view.hovered_link != 0 && !kept) {
+      (void)SetHoveredLink(0, 0);
+      return;
+    }
+  }
+}
+
+std::string_view MarkdownViewService::DestinationOf(const View& view, std::uint32_t link) {
+  if (view.layout == nullptr || view.layout->document == nullptr || link == 0 ||
+      link > view.layout->document->text.links.size()) {
+    return {};
+  }
+  return view.layout->document->text.Destination(link);
+}
+
+void MarkdownViewService::Activate(ViewId id, std::uint32_t link) {
+  const auto found = views_.find(id);
+  if (found == views_.end()) {
+    return;
+  }
+  View& view = found->second;
+  const std::string_view destination = DestinationOf(view, link);
+  if (destination.empty()) {
+    return;
+  }
+  MarkdownLinkTarget target = ClassifyMarkdownLink(destination);
+  switch (target.kind) {
+    case MarkdownLinkKind::Web:
+      if (!hooks_.open_url(target.text)) {
+        hooks_.post_status("Cannot open " + target.text);
+      }
+      return;
+    case MarkdownLinkKind::Heading:
+      if (const std::optional<std::uint32_t> block = FindMarkdownHeading(*view.layout->document, target.text)) {
+        if (const std::optional<float> top = view.layout->TopOfBlock(*block)) {
+          ScrollTo(id, *top);
+          hooks_.request_frame();
+          return;
+        }
+      }
+      hooks_.post_status("No heading #" + target.text);
+      return;
+    case MarkdownLinkKind::Unsupported:
+      hooks_.post_status("Links of this kind are not opened: " + std::string(destination));
+      return;
+    case MarkdownLinkKind::File:
+      break;
+  }
+  hooks_.post_job([this, target = std::move(target), destination = std::string(destination), document = view.document,
+                   scope = view.scope, mailbox = mailbox_, alive = std::weak_ptr<int>(alive_)]() mutable {
+    MarkdownFileLink file = ResolveMarkdownFileLink(target.text, document, scope);
+    mailbox->Post([this, alive = std::move(alive), target = std::move(target), destination = std::move(destination),
+                   document = std::move(document), tree = scope.kind, file = std::move(file)]() {
+      if (alive.lock() == nullptr) {
+        return;
+      }
+      switch (file.kind) {
+        case MarkdownFileLinkKind::Text:
+          hooks_.open_file(MarkdownFileOpen{
+              .document = document, .path = file.path, .line = target.line, .column = target.column});
+          return;
+        case MarkdownFileLinkKind::Other:
+          hooks_.open_with_desktop(file.path);
+          return;
+        case MarkdownFileLinkKind::NotFound:
+        case MarkdownFileLinkKind::Outside:
+          hooks_.post_status(MarkdownLinkRefusal(file.kind, tree, destination));
+          return;
+      }
+    });
+  });
 }
 
 MarkdownViewService::Source MarkdownViewSourceOf(const editor::TextViewport& viewport) {

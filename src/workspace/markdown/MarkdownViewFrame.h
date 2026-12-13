@@ -2,7 +2,10 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <optional>
 
 #include "render/SurfaceTextureCache.h"
 #include "render/TextRenderer.h"
@@ -29,10 +32,17 @@ struct MarkdownViewFrameInputs {
   std::function<void(const SDL_FRect&)> damage;
 };
 
+struct MarkdownViewHit {
+  std::size_t group = 0;
+  std::uint64_t id = 0;
+  std::uint32_t link = 0;
+};
+
 bool AnyMarkdownViewTab(const ProjectWorkspaceState& state);
 MarkdownLayoutMetrics MarkdownViewMetrics(const render::TextRenderer& ui, const render::TextRenderer& code,
                                           const MarkdownViewService& service, float content_width);
 SDL_FRect MarkdownViewContentRect(const SDL_FRect& pane);
 void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrameInputs& inputs);
+std::optional<MarkdownViewHit> HitMarkdownView(const PreparedFrameState& frame, float x, float y);
 
 }

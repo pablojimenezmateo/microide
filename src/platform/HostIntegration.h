@@ -16,7 +16,7 @@ bool IsOpenableExternalUrl(std::string_view url);
 
 HostIntegrationResult OpenUrl(std::string_view url);
 
-HostIntegrationResult OpenPathInFileManager(const std::filesystem::path& directory);
+HostIntegrationResult OpenWithDesktop(const std::filesystem::path& path);
 
 std::vector<std::string> DesktopNotificationCommand(std::string_view summary, std::string_view body);
 

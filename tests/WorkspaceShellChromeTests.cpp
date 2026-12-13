@@ -4302,7 +4302,7 @@ void TestWorkspaceShellTreeContextMenuRevealsInFileManagerTheContainingDir() {
          "file tree context menu should expose Reveal in File Manager");
 
   std::filesystem::path revealed;
-  WorkspaceShellTestAccess::SetFileManagerOpener(
+  WorkspaceShellTestAccess::SetDesktopOpener(
       shell, [&](const std::filesystem::path& dir) {
         revealed = dir;
         return true;
@@ -4459,18 +4459,18 @@ void TestWorkspaceShellRevealInFileExplorerValidatesPathSynchronously() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
 
-  Expect(!WorkspaceShellTestAccess::RevealPathInFileManager(shell, {}),
+  Expect(!WorkspaceShellTestAccess::OpenWithDesktop(shell, {}),
          "an empty reveal path should fail synchronously");
-  Expect(!WorkspaceShellTestAccess::RevealPathInFileManager(shell, root / "does-not-exist"),
+  Expect(!WorkspaceShellTestAccess::OpenWithDesktop(shell, root / "does-not-exist"),
          "a missing reveal path should fail synchronously without dispatching a subprocess");
 
   bool opened = false;
-  WorkspaceShellTestAccess::SetFileManagerOpener(
+  WorkspaceShellTestAccess::SetDesktopOpener(
       shell, [&](const std::filesystem::path&) {
         opened = true;
         return true;
       });
-  Expect(WorkspaceShellTestAccess::RevealPathInFileManager(shell, root),
+  Expect(WorkspaceShellTestAccess::OpenWithDesktop(shell, root),
          "a valid reveal with an injected opener should report success");
   Expect(opened, "the injected opener should have been invoked");
 }

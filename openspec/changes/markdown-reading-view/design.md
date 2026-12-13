@@ -194,6 +194,21 @@ the status bar's transient slot); click resolves:
 
 Anything else produces a transient status message with the reason.
 
+Implementation notes. The destination shows in the status bar's message slot
+as a held message (`StatusBarModelService::HoldMessage`): it stays while the
+link is hovered, wakes nothing, and is released when the pointer leaves, the
+view is hidden or closed; a posted message replaces it. Heading slugs fold case
+with `util::Utf8CaseFold` and number repeats `-1`, `-2` as GitHub does. A
+`:line` suffix is taken before the scheme test, so `Parse.cpp:42` is a file and
+`javascript:x` is refused. The text test is a 64 KiB head sniff
+(`util::SniffTextFile`), the same NUL rule the editor's reader applies. In a
+remote project a file link is resolved by name only and opened in the editor,
+which reads it from the host; nothing there goes to the desktop. The default
+program is started through the shell's `OpenWithDesktop`, the seam the file
+manager's reveal already used, now named for both. A note's tree is its notes
+scope folder, and only a note of the open project falls back to the project
+root, since the root of another project's note is not known.
+
 ### D8. The cap
 
 A document larger than 8 MiB (`MarkdownViewService::kMaxDocumentBytes`) is not

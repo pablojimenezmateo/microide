@@ -23,7 +23,7 @@ MarkdownViewJobResult RunMarkdownViewJob(MarkdownViewJob job) {
       job.materialize ? ParseMaterialized(std::exchange(job.materialize, nullptr)) : std::move(job.parsed);
   static const MarkdownKnownImages kNoneKnown;
   MarkdownImageScan images =
-      ScanMarkdownImages(*parsed, job.document, job.images, job.known_images ? *job.known_images : kNoneKnown);
+      ScanMarkdownImages(*parsed, job.document, job.scope, job.known_images ? *job.known_images : kNoneKnown);
   std::shared_ptr<const MarkdownLayout> layout = LayOutMarkdown(parsed, job.metrics, std::move(images.slots));
   return MarkdownViewJobResult{.revision = job.revision,
                                .metrics = job.metrics,

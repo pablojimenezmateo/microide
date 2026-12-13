@@ -1,3 +1,6 @@
+#include "workspace/services/EditorTabService.h"
+#include "workspace/markdown/MarkdownViewFrame.h"
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/BreadcrumbLayout.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -201,6 +204,15 @@ std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, co
 std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, const WorkspaceLayout& layout,
                                                       DamageMark mark) {
   if (HandleSettingsOverlayButtonDown(event, layout) || HandleShortcutsTabMouse(event)) {
+    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+    return true;
+  }
+  if (const std::optional<MarkdownViewHit> hit = HitMarkdownView(frame_state_, event.button.x, event.button.y);
+      hit.has_value() && !context_.current_project_state.overlay.visible) {
+    (void)MakeEditorTabService().FocusEditorGroupAt(hit->group);
+    if (event.button.button == SDL_BUTTON_LEFT && hit->link != 0) {
+      MakeMarkdownViewService().Activate(hit->id, hit->link);
+    }
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }

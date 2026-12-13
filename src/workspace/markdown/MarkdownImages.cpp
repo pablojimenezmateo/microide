@@ -21,16 +21,6 @@ std::uint32_t BigEndian32(std::span<const std::byte> bytes, std::size_t at) {
          static_cast<std::uint32_t>(bytes[at + 2]) << 8 | static_cast<std::uint32_t>(bytes[at + 3]);
 }
 
-bool HasScheme(std::string_view destination) {
-  const std::size_t colon = destination.find(':');
-  return colon != std::string_view::npos && destination.find('/') > colon;
-}
-
-bool InsideTree(const std::filesystem::path& path, const std::filesystem::path& tree) {
-  const std::filesystem::path relative = path.lexically_relative(tree);
-  return !relative.empty() && *relative.begin() != "..";
-}
-
 std::uint64_t ImageKey(const std::filesystem::path& path, const util::FileSignature& signature) {
   return util::Fnv1aValue(util::Fnv1aValue(util::Fnv1aHash(path.native()), signature.size), signature.mtime_ticks);
 }
@@ -50,14 +40,14 @@ std::optional<MarkdownImageLoad> ReadImage(const std::filesystem::path& path, st
 }
 
 MarkdownImageSlot ScanImage(std::uint32_t link, std::string_view destination, const std::filesystem::path& document,
-                            const MarkdownImageScope& scope, const MarkdownKnownImages& known,
+                            const MarkdownScope& scope, const MarkdownKnownImages& known,
                             std::vector<MarkdownImageLoad>& loads) {
   MarkdownImageSlot slot{.link = link};
   if (!scope.local) {
     return slot;
   }
   const std::optional<std::filesystem::path> path = ResolveMarkdownImagePath(destination, document, scope.tree);
-  if (!path.has_value()) {
+  if (!path.has_value() || !StaysInTreeOnDisk(*path, scope.tree)) {
     return slot;
   }
   const util::FileSignature signature = util::StatFileSignature(*path);
@@ -112,20 +102,14 @@ std::optional<std::filesystem::path> ResolveMarkdownImagePath(std::string_view d
                                                               const std::filesystem::path& document,
                                                               const std::filesystem::path& tree) {
   destination = destination.substr(0, destination.find_first_of("?#"));
-  if (destination.empty() || HasScheme(destination)) {
+  if (destination.empty() || HasUriScheme(destination)) {
     return std::nullopt;
   }
-  const std::filesystem::path relative{std::string(destination)};
-  const std::filesystem::path path =
-      (relative.is_absolute() ? tree / relative.relative_path() : document.parent_path() / relative).lexically_normal();
-  if (!InsideTree(path, tree.lexically_normal())) {
-    return std::nullopt;
-  }
-  return path;
+  return ResolveInTree(std::filesystem::path(std::string(destination)), document.parent_path(), tree);
 }
 
 MarkdownImageScan ScanMarkdownImages(const MarkdownDocument& doc, const std::filesystem::path& document,
-                                     const MarkdownImageScope& scope, const MarkdownKnownImages& known) {
+                                     const MarkdownScope& scope, const MarkdownKnownImages& known) {
   MarkdownImageScan scan;
   for (const MarkdownBlock& block : doc.blocks) {
     if (block.kind != MarkdownBlockKind::Image) {

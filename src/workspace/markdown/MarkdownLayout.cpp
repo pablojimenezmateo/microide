@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "util/StringUtil.h"
+
 namespace microide::workspace {
 namespace {
 
@@ -574,11 +576,9 @@ std::shared_ptr<const MarkdownLayout> LayOutTooLargeMarkdown(const MarkdownLayou
 std::string MarkdownHeadingSlug(std::string_view heading) {
   std::string slug;
   slug.reserve(heading.size());
-  for (const char c : heading) {
+  for (const char c : util::Utf8CaseFold(heading)) {
     const auto byte = static_cast<unsigned char>(c);
-    if (c >= 'A' && c <= 'Z') {
-      slug.push_back(static_cast<char>(c - 'A' + 'a'));
-    } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || byte >= 0x80) {
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || byte >= 0x80) {
       slug.push_back(c);
     } else if (c == ' ') {
       slug.push_back('-');

@@ -42,10 +42,10 @@
 
 ## 6. Links
 
-- [ ] 6.1 Add link hit-testing, hover state (underline, pointing hand, destination shown) and its damage; verify with a hover redraw test and the row-damage property test
-- [ ] 6.2 Open web and mail URLs through the path terminal links use, and scroll to a heading for `#fragment`; verify with tests using a faked host-integration seam and a heading-slug table
-- [ ] 6.3 Resolve file links with `:line`, `:line:column` and `#Lline`, against the document's folder and, for a project note, the project root, with the real-path tree check on the executor; verify with the spec's project-note, General-note and climbing-link scenarios and a symlink that leaves the tree
-- [ ] 6.4 Open other local files with the desktop's default program after an explicit click only; verify with a test that hovering or rendering a link starts nothing
+- [x] 6.1 Add link hit-testing, hover state (underline, pointing hand, destination shown) and its damage; verify with a hover redraw test and the row-damage property test
+- [x] 6.2 Open web and mail URLs through the path terminal links use, and scroll to a heading for `#fragment`; verify with tests using a faked host-integration seam and a heading-slug table
+- [x] 6.3 Resolve file links with `:line`, `:line:column` and `#Lline`, against the document's folder and, for a project note, the project root, with the real-path tree check on the executor; verify with the spec's project-note, General-note and climbing-link scenarios and a symlink that leaves the tree
+- [x] 6.4 Open other local files with the desktop's default program after an explicit click only; verify with a test that hovering or rendering a link starts nothing
 
 ## 7. Cost, QA and release notes
 

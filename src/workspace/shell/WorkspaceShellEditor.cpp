@@ -1,4 +1,5 @@
 #include "workspace/markdown/MarkdownViewService.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/RemoteHostService.h"
@@ -466,6 +467,32 @@ MarkdownViewService& WorkspaceShell::MakeMarkdownViewService() {
             [this](MarkdownImageLoad load) {
               surface_texture_cache_.Request(load.key, render::SurfaceTextureCache::RasterFormat::Png,
                                              std::move(load.bytes), load.size.width, load.size.height);
+            },
+        .open_url = [this](std::string_view url) { return OpenExternalUrl(url); },
+        .open_file =
+            [this](const MarkdownFileOpen& open) {
+              if (const std::optional<std::size_t> group =
+                      MarkdownSourceGroup(context_.current_project_state.editor_groups, open.document)) {
+                (void)MakeEditorTabService().FocusEditorGroupAt(*group);
+              }
+              if (open.line <= 0) {
+                OpenFile(open.path);
+                return;
+              }
+              const std::string position =
+                  std::to_string(open.line) + (open.column > 0 ? ":" + std::to_string(open.column) : std::string{});
+              (void)ExecuteCommandName("reveal", {open.path.string(), position}, ActionSource::Command, nullptr);
+            },
+        .open_with_desktop = [this](const std::filesystem::path& path) { (void)OpenWithDesktop(path); },
+        .post_status =
+            [this](std::string_view text) {
+              status_bar_model_service_.PostMessage(text, StatusTone::Default, SDL_GetTicks());
+              RequestPreparedFrame();
+            },
+        .show_destination =
+            [this](std::string_view destination) {
+              status_bar_model_service_.HoldMessage(destination);
+              RequestPreparedFrame();
             },
     });
     glue_->markdown_view_service->SetWakeChannel(project_file_event_type_);

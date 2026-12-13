@@ -10,13 +10,9 @@
 #include <vector>
 
 #include "workspace/markdown/MarkdownLayout.h"
+#include "workspace/markdown/MarkdownScope.h"
 
 namespace microide::workspace {
-
-struct MarkdownImageScope {
-  bool local = false;
-  std::filesystem::path tree;
-};
 
 struct MarkdownImageSize {
   int width = 0;
@@ -41,6 +37,6 @@ std::optional<std::filesystem::path> ResolveMarkdownImagePath(std::string_view d
                                                               const std::filesystem::path& document,
                                                               const std::filesystem::path& tree);
 MarkdownImageScan ScanMarkdownImages(const MarkdownDocument& doc, const std::filesystem::path& document,
-                                     const MarkdownImageScope& scope, const MarkdownKnownImages& known);
+                                     const MarkdownScope& scope, const MarkdownKnownImages& known);
 
 }

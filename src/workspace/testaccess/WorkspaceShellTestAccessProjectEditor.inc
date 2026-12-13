@@ -595,14 +595,13 @@
                                    std::function<bool(std::string_view)> opener) {
     shell.external_url_opener_ = std::move(opener);
   }
-  static void SetFileManagerOpener(
+  static void SetDesktopOpener(
       WorkspaceShell& shell,
       std::function<bool(const std::filesystem::path&)> opener) {
-    shell.file_manager_opener_ = std::move(opener);
+    shell.desktop_opener_ = std::move(opener);
   }
-  static bool RevealPathInFileManager(WorkspaceShell& shell,
-                                       const std::filesystem::path& directory) {
-    return shell.RevealPathInFileManager(directory);
+  static bool OpenWithDesktop(WorkspaceShell& shell, const std::filesystem::path& path) {
+    return shell.OpenWithDesktop(path);
   }
   static void SetProjectOpenDialogLauncher(
       WorkspaceShell& shell,

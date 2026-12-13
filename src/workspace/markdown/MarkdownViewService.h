@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -27,6 +28,13 @@ class TextViewport;
 
 namespace microide::workspace {
 
+struct MarkdownFileOpen {
+  std::filesystem::path document;
+  std::filesystem::path path;
+  int line = 0;
+  int column = 0;
+};
+
 struct MarkdownHeadingFaces {
   std::unique_ptr<render::TextRenderer> level1;
   std::unique_ptr<render::TextRenderer> level2;
@@ -43,6 +51,11 @@ class MarkdownViewService {
     std::function<void(std::function<void()>)> post_job;
     std::function<void()> request_frame;
     std::function<void(MarkdownImageLoad)> request_image;
+    std::function<bool(std::string_view)> open_url;
+    std::function<void(const MarkdownFileOpen&)> open_file;
+    std::function<void(const std::filesystem::path&)> open_with_desktop;
+    std::function<void(std::string_view)> post_status;
+    std::function<void(std::string_view)> show_destination;
   };
 
   struct Source {
@@ -58,7 +71,7 @@ class MarkdownViewService {
 
   void SetWakeChannel(util::WakeChannel channel) { mailbox_->SetWakeChannel(channel); }
 
-  void Open(ViewId id, std::filesystem::path document, MarkdownImageScope images);
+  void Open(ViewId id, std::filesystem::path document, MarkdownScope scope);
   void Close(ViewId id);
   void Retain(std::span<const ViewId> live);
   [[nodiscard]] bool Has(ViewId id) const { return views_.contains(id); }
@@ -87,6 +100,8 @@ class MarkdownViewService {
 
   [[nodiscard]] std::uint32_t HoveredLink(ViewId id) const;
   bool SetHoveredLink(ViewId id, std::uint32_t link);
+  void Activate(ViewId id, std::uint32_t link);
+  void KeepHoverOn(std::span<const ViewId> shown, std::optional<ViewId> closing = std::nullopt);
 
   void SyncHeadingFaces(const render::TextRenderer& ui, SDL_Renderer* renderer, float scale_x, float scale_y);
   [[nodiscard]] const MarkdownHeadingFaces& HeadingFaces() const { return heading_faces_; }
@@ -104,7 +119,7 @@ class MarkdownViewService {
   };
   struct View {
     std::filesystem::path document;
-    MarkdownImageScope images;
+    MarkdownScope scope;
     std::shared_ptr<const MarkdownLayout> layout;
     std::shared_ptr<const MarkdownDocument> parsed;
     std::uint64_t parsed_revision = 0;
@@ -122,6 +137,7 @@ class MarkdownViewService {
     std::uint32_t hovered_link = 0;
   };
 
+  static std::string_view DestinationOf(const View& view, std::uint32_t link);
   void StartIfIdle(ViewId id, View& view);
   void Install(ViewId id, MarkdownViewJobResult result);
   void RememberImages(std::vector<MarkdownImageLoad> loads);

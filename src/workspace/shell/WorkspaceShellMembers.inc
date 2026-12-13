@@ -943,7 +943,7 @@
       std::size_t first_row = 0) const;
   std::optional<TerminalSelectionPoint> TerminalViewportPositionForPoint(int x, int y) const;
   bool OpenExternalUrl(std::string_view url);
-  bool RevealPathInFileManager(const std::filesystem::path& directory);
+  bool OpenWithDesktop(const std::filesystem::path& path);
   void ResizeTerminalToPanel(const WorkspaceLayout& layout);
   bool OpenFileInNewTab(const std::filesystem::path& path);
   bool SplitEditorGroup(EditorSplitOrientation orientation);
@@ -1310,7 +1310,7 @@
   std::function<std::optional<std::string>()> primary_selection_text_reader_;
   std::function<bool(std::string_view)> primary_selection_text_writer_;
   std::function<bool(std::string_view)> external_url_opener_;
-  std::function<bool(const std::filesystem::path&)> file_manager_opener_;
+  std::function<bool(const std::filesystem::path&)> desktop_opener_;
   SDL_Window* dialog_window_ = nullptr;
   NativePickerState project_dialog_state_;
   NativePickerState open_file_dialog_state_;

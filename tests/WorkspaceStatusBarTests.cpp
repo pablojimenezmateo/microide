@@ -364,6 +364,26 @@ struct ModelFixture {
   const StatusBarSegmentValue& Segment(StatusBarSegmentId id) const { return service.Segment(id); }
 };
 
+void TestAHeldMessageStaysUntilReleased() {
+  ModelFixture fixture;
+  fixture.model.HoldMessage("docs/guide.md");
+  fixture.Refresh();
+  Expect(fixture.Segment(StatusBarSegmentId::Message).text == "docs/guide.md" &&
+             !fixture.model.MessageDelayMs(0).has_value() && !fixture.model.ExpireMessage(1'000'000),
+         "a held message shows, wakes nothing and does not expire");
+  fixture.model.HoldMessage("");
+  fixture.Refresh();
+  Expect(!fixture.Segment(StatusBarSegmentId::Message).visible, "releasing it clears the segment");
+  fixture.model.PostMessage("File not found: x.md", StatusTone::Default, 1000);
+  fixture.model.HoldMessage("");
+  fixture.Refresh();
+  Expect(fixture.Segment(StatusBarSegmentId::Message).text == "File not found: x.md",
+         "releasing a hold leaves a posted message alone");
+  fixture.model.HoldMessage("https://example.com");
+  fixture.model.PostMessage("Cannot open https://example.com", StatusTone::Default, 2000);
+  Expect(fixture.model.MessageDelayMs(2000).has_value(), "a posted message replaces a held one and expires");
+}
+
 void TestATransientMessageLastsTwoSecondsAndANewerOneReplacesIt() {
   using Model = microide::workspace::StatusBarModelService;
   ModelFixture fixture;
@@ -694,6 +714,7 @@ void RegisterWorkspaceStatusBarTests(std::vector<TestCase>& tests) {
           TestStatusBarSegmentsNeverOverlapOnANarrowBar);
   AddTest(tests, "WorkspaceStatusBar/PropagatesSemanticTone",
           TestStatusBarPropagatesSemanticTone);
+  AddTest(tests, "WorkspaceStatusBar/AHeldMessageStaysUntilReleased", TestAHeldMessageStaysUntilReleased);
   AddTest(tests, "WorkspaceStatusBar/ATransientMessageLastsTwoSecondsAndANewerOneReplacesIt",
           TestATransientMessageLastsTwoSecondsAndANewerOneReplacesIt);
 }

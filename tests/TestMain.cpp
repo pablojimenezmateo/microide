@@ -163,6 +163,7 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests);
 void RegisterMarkdownRunsTests(std::vector<TestCase>& tests);
 void RegisterMarkdownBlocksTests(std::vector<TestCase>& tests);
 void RegisterMarkdownLayoutTests(std::vector<TestCase>& tests);
+void RegisterMarkdownLinkTests(std::vector<TestCase>& tests);
 void RegisterMarkdownViewTests(std::vector<TestCase>& tests);
 void RegisterHoverPresentationTests(std::vector<TestCase>& tests);
 void RegisterPickerLayoutTests(std::vector<TestCase>& tests);
@@ -343,6 +344,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterMarkdownRunsTests(tests);
   RegisterMarkdownBlocksTests(tests);
   RegisterMarkdownLayoutTests(tests);
+  RegisterMarkdownLinkTests(tests);
   RegisterMarkdownViewTests(tests);
   RegisterHoverPresentationTests(tests);
   RegisterPickerLayoutTests(tests);

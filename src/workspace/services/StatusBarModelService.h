@@ -38,6 +38,7 @@ class StatusBarModelService {
                const editor::TextViewport* active_viewport);
 
   void PostMessage(std::string_view text, StatusTone tone, std::uint64_t now_ms);
+  void HoldMessage(std::string_view text);
   [[nodiscard]] bool ExpireMessage(std::uint64_t now_ms);
   std::optional<std::uint64_t> MessageDelayMs(std::uint64_t now_ms) const;
 
@@ -45,7 +46,7 @@ class StatusBarModelService {
   struct TransientMessage {
     std::string text;
     StatusTone tone = StatusTone::Default;
-    std::uint64_t expiry_ms = 0;
+    std::optional<std::uint64_t> expiry_ms;
   };
   TransientMessage message_;
 

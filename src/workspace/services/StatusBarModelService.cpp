@@ -297,8 +297,16 @@ void StatusBarModelService::PostMessage(std::string_view text, StatusTone tone, 
   message_.expiry_ms = now_ms + kMessageLifetimeMs;
 }
 
+void StatusBarModelService::HoldMessage(std::string_view text) {
+  if (!text.empty()) {
+    message_ = TransientMessage{.text = std::string(text), .tone = StatusTone::Default, .expiry_ms = std::nullopt};
+  } else if (!message_.expiry_ms.has_value()) {
+    message_.text.clear();
+  }
+}
+
 bool StatusBarModelService::ExpireMessage(std::uint64_t now_ms) {
-  if (message_.text.empty() || now_ms < message_.expiry_ms) {
+  if (message_.text.empty() || !message_.expiry_ms.has_value() || now_ms < *message_.expiry_ms) {
     return false;
   }
   message_.text.clear();
@@ -306,10 +314,10 @@ bool StatusBarModelService::ExpireMessage(std::uint64_t now_ms) {
 }
 
 std::optional<std::uint64_t> StatusBarModelService::MessageDelayMs(std::uint64_t now_ms) const {
-  if (message_.text.empty()) {
+  if (message_.text.empty() || !message_.expiry_ms.has_value()) {
     return std::nullopt;
   }
-  return message_.expiry_ms <= now_ms ? 0 : message_.expiry_ms - now_ms;
+  return *message_.expiry_ms <= now_ms ? 0 : *message_.expiry_ms - now_ms;
 }
 
 std::string ProblemsSegmentText(std::size_t errors, std::size_t warnings) {

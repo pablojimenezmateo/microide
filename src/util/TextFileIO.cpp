@@ -1,5 +1,6 @@
 #include "util/TextFileIO.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -130,59 +131,86 @@ std::vector<std::string> ReadFileLineWindow(const std::filesystem::path& path,
   return window;
 }
 
-TextFileReadResult ReadTextFileClassified(const std::filesystem::path& path) {
-  TextFileReadResult result;
+namespace {
 
+struct ClassifiedOpen {
+  TextFileReadStatus status = TextFileReadStatus::Missing;
+  std::ifstream file;
+  std::size_t size = 0;
+};
+
+ClassifiedOpen OpenClassified(const std::filesystem::path& path) {
+  ClassifiedOpen open;
   std::error_code exist_error;
   const bool exists = std::filesystem::exists(path, exist_error);
   if (exist_error) {
-    result.status = TextFileReadStatus::Unreadable;
-    return result;
+    open.status = TextFileReadStatus::Unreadable;
+    return open;
   }
   if (!exists) {
-    result.status = TextFileReadStatus::Missing;
-    return result;
+    return open;
   }
-
   if (!IsRegularFileFollowingSymlinks(path)) {
-    result.status = TextFileReadStatus::Unreadable;
-    return result;
+    open.status = TextFileReadStatus::Unreadable;
+    return open;
   }
-
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    result.status = TextFileReadStatus::Unreadable;
-    return result;
+  open.file = std::ifstream(path, std::ios::binary);
+  if (!open.file) {
+    open.status = TextFileReadStatus::Unreadable;
+    return open;
   }
-
-  file.seekg(0, std::ios::end);
-  const std::streamoff size = file.tellg();
+  open.file.seekg(0, std::ios::end);
+  const std::streamoff size = open.file.tellg();
   if (size < 0) {
-    result.status = TextFileReadStatus::Unreadable;
-    return result;
+    open.status = TextFileReadStatus::Unreadable;
+    return open;
   }
   if (static_cast<std::uintmax_t>(size) > kMaxTextFileBytes) {
-    result.status = TextFileReadStatus::TooLarge;
-    return result;
+    open.status = TextFileReadStatus::TooLarge;
+    return open;
   }
-  file.seekg(0, std::ios::beg);
+  open.file.seekg(0, std::ios::beg);
+  open.size = static_cast<std::size_t>(size);
+  open.status = TextFileReadStatus::Ok;
+  return open;
+}
 
-  result.content.resize(static_cast<std::size_t>(size));
-  if (size > 0) {
-    file.read(result.content.data(), static_cast<std::streamsize>(size));
-    if (!file) {
-      result.content.clear();
-      result.status = TextFileReadStatus::Unreadable;
-      return result;
-    }
-    if (std::memchr(result.content.data(), '\0', result.content.size()) != nullptr) {
-      result.content.clear();
-      result.status = TextFileReadStatus::Binary;
-      return result;
-    }
+TextFileReadStatus ReadClassified(ClassifiedOpen& open, std::size_t bytes, std::string& out) {
+  out.resize(bytes);
+  if (bytes == 0) {
+    return TextFileReadStatus::Ok;
   }
-  result.status = TextFileReadStatus::Ok;
+  open.file.read(out.data(), static_cast<std::streamsize>(bytes));
+  if (!open.file) {
+    out.clear();
+    return TextFileReadStatus::Unreadable;
+  }
+  if (std::memchr(out.data(), '\0', out.size()) != nullptr) {
+    out.clear();
+    return TextFileReadStatus::Binary;
+  }
+  return TextFileReadStatus::Ok;
+}
+
+}
+
+TextFileReadResult ReadTextFileClassified(const std::filesystem::path& path) {
+  TextFileReadResult result;
+  ClassifiedOpen open = OpenClassified(path);
+  result.status = open.status;
+  if (open.status == TextFileReadStatus::Ok) {
+    result.status = ReadClassified(open, open.size, result.content);
+  }
   return result;
+}
+
+TextFileReadStatus SniffTextFile(const std::filesystem::path& path, std::size_t head_bytes) {
+  ClassifiedOpen open = OpenClassified(path);
+  if (open.status != TextFileReadStatus::Ok) {
+    return open.status;
+  }
+  std::string head;
+  return ReadClassified(open, std::min(open.size, head_bytes), head);
 }
 
 bool ReadFileForTextSearch(const std::filesystem::path& path, std::string& out,

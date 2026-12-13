@@ -1,3 +1,4 @@
+#include "workspace/markdown/MarkdownViewFrame.h"
 #include "workspace/state/ToolTab.h"
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/render/NotificationToastPaint.h"
@@ -485,6 +486,16 @@ bool WorkspaceShell::MotionHover(const SDL_Event& event, const WorkspaceLayout& 
     hover_visual_changed =
         hover_visual_changed ||
         MakeCompareMouseCoordinator().HandleHoverMotion(event, ActiveTabSurface(layout));
+  }
+
+  if (glue_->markdown_view_service != nullptr) {
+    const std::optional<MarkdownViewHit> hit =
+        context_.current_project_state.overlay.visible
+            ? std::nullopt
+            : HitMarkdownView(frame_state_, static_cast<float>(event.motion.x), static_cast<float>(event.motion.y));
+    hover_visual_changed = glue_->markdown_view_service->SetHoveredLink(hit.has_value() ? hit->id : 0,
+                                                                         hit.has_value() ? hit->link : 0) ||
+                           hover_visual_changed;
   }
 
   if (hover_visual_changed) {

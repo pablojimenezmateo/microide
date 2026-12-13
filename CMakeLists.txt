@@ -893,6 +893,8 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/markdown/MarkdownViewJob.cpp
   src/workspace/markdown/MarkdownViewService.cpp
   src/workspace/markdown/MarkdownImages.cpp
+  src/workspace/markdown/MarkdownLinks.cpp
+  src/workspace/markdown/MarkdownScope.cpp
   src/workspace/markdown/MarkdownViewFrame.cpp
   src/workspace/render/MarkdownViewPaint.cpp
   src/workspace/lsp/HoverPresentation.cpp
@@ -1510,6 +1512,7 @@ add_executable(microide_tests
   tests/MarkdownRunsTests.cpp
   tests/MarkdownBlocksTests.cpp
   tests/MarkdownLayoutTests.cpp
+  tests/MarkdownLinkTests.cpp
   tests/MarkdownViewTests.cpp
   tests/HoverPresentationTests.cpp
   tests/PickerLayoutTests.cpp

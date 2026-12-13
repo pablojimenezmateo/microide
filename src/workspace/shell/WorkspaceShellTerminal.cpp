@@ -611,19 +611,18 @@ bool WorkspaceShell::OpenExternalUrl(std::string_view url) {
   return true;
 }
 
-bool WorkspaceShell::RevealPathInFileManager(const std::filesystem::path& directory) {
-  if (directory.empty()) {
+bool WorkspaceShell::OpenWithDesktop(const std::filesystem::path& path) {
+  if (path.empty()) {
     return false;
   }
-  if (file_manager_opener_) {
-    return file_manager_opener_(directory);
+  if (desktop_opener_) {
+    return desktop_opener_(path);
   }
   std::error_code error;
-  if (!std::filesystem::exists(directory, error) || error) {
+  if (!std::filesystem::exists(path, error) || error) {
     return false;
   }
-  const std::filesystem::path target = directory;
-  project_background_executor_.Post([target]() { platform::OpenPathInFileManager(target); });
+  project_background_executor_.Post([target = path]() { platform::OpenWithDesktop(target); });
   return true;
 }
 

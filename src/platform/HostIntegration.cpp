@@ -98,18 +98,18 @@ HostIntegrationResult OpenUrl(std::string_view url) {
   return LaunchDesktopOpener(std::string(url));
 }
 
-HostIntegrationResult OpenPathInFileManager(const std::filesystem::path& directory) {
-  const std::filesystem::path normalized_directory = NormalizeAbsolutePath(directory);
-  if (normalized_directory.empty()) {
+HostIntegrationResult OpenWithDesktop(const std::filesystem::path& path) {
+  const std::filesystem::path normalized = NormalizeAbsolutePath(path);
+  if (normalized.empty()) {
     return Failure("No path was provided");
   }
 
   std::error_code error;
-  if (!std::filesystem::exists(normalized_directory, error) || error) {
+  if (!std::filesystem::exists(normalized, error) || error) {
     return Failure("The path does not exist");
   }
 
-  return LaunchDesktopOpener(normalized_directory.string());
+  return LaunchDesktopOpener(normalized.string());
 }
 
 std::vector<std::string> DesktopNotificationCommand(std::string_view summary, std::string_view body) {

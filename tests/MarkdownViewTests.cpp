@@ -4,6 +4,7 @@
 #include "support/SoftwareCanvas.h"
 #include "support/TinyPng.h"
 #include "workspace/markdown/MarkdownImages.h"
+#include "workspace/markdown/MarkdownLinks.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/state/ToolTab.h"
 
@@ -732,7 +733,7 @@ void TestImagesAreClassified() {
   const auto doc = ParseDocument(
       "![a](attachments/a.png)\n\n![web](https://example.com/badge.svg)\n\n![missing](nope.png)\n\n"
       "![jpg](b.jpg)\n\n![out](../secret.png)\n\n![huge](huge.png)\n\n![again](./attachments/a.png?x=1)\n");
-  const microide::workspace::MarkdownImageScope scope{.local = true, .tree = notes};
+  const microide::workspace::MarkdownScope scope{.local = true, .tree = notes};
   const auto scan = microide::workspace::ScanMarkdownImages(*doc, notes / "doc.md", scope, {});
   Expect(scan.slots.size() == 7, "every image block has a slot");
   Expect(scan.slots[0].state == MarkdownImageState::Ready && scan.slots[0].width == 1600 && scan.slots[0].height == 100,
@@ -754,6 +755,23 @@ void TestImagesAreClassified() {
   Expect(remote.loads.empty() && std::all_of(remote.slots.begin(), remote.slots.end(),
                                              [](const auto& slot) { return slot.state == MarkdownImageState::Link; }),
          "a remote project's images are links and nothing is read for them");
+}
+
+workspace::RenderInvalidation PrepareShellUntil(WorkspaceShell& shell, SoftwareCanvas& canvas, int width, int height,
+                                                const std::function<bool()>& done) {
+  workspace::RenderInvalidation damage;
+  for (int attempt = 0; attempt < 5000; ++attempt) {
+    (void)shell.PrepareFrameOnce(canvas.renderer(), width, height);
+    damage.Merge(shell.ConsumePendingRenderInvalidation());
+    if (done()) {
+      return damage;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+    damage.Merge(shell.ConsumePendingRenderInvalidation());
+  }
+  Expect(false, "the shell settles");
+  return damage;
 }
 
 struct ImageFixture {
@@ -792,19 +810,7 @@ struct ImageFixture {
   }
 
   workspace::RenderInvalidation PrepareUntil(const std::function<bool()>& done) {
-    workspace::RenderInvalidation damage;
-    for (int attempt = 0; attempt < 5000; ++attempt) {
-      (void)f.shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
-      damage.Merge(f.shell.ConsumePendingRenderInvalidation());
-      if (done()) {
-        return damage;
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-      (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(f.shell);
-      damage.Merge(f.shell.ConsumePendingRenderInvalidation());
-    }
-    Expect(false, "the view settles");
-    return damage;
+    return PrepareShellUntil(f.shell, canvas, kWidth, kHeight, done);
   }
 
   SDL_Color PixelAt(float x, float y) {
@@ -876,6 +882,148 @@ void TestAnEditedImageIsPickedUp() {
          "a changed image file is read again and laid out at its new size");
 }
 
+struct LinkFixture {
+  static constexpr int kWidth = 1600;
+  static constexpr int kHeight = 900;
+  ViewFixture f;
+  SoftwareCanvas canvas{kWidth, kHeight};
+  std::filesystem::path doc = f.root / "links.md";
+  std::vector<std::string> urls;
+  std::vector<std::filesystem::path> desktop;
+
+  LinkFixture() {
+    WriteFile(f.root / "docs/guide.md", "# Guide\n");
+    WriteFile(f.root / "src/Parse.cpp", "int a;\nint b;\nint Parse();\nint c;\n");
+    WriteFile(f.root / "attachments/spec.pdf", std::string("%PDF-1.7\n\0\x01", 11));
+    WriteFile(f.temp.path() / "secret.txt", "secret\n");
+    std::string text =
+        "# Links\n\n[web](https://example.com) [jump](#tables) [guide](docs/guide.md) [code](src/Parse.cpp:3) "
+        "[spec](attachments/spec.pdf) [out](../secret.txt) [missing](nope.md) plain\n\n";
+    for (int i = 0; i < 60; ++i) {
+      text += "Filler paragraph " + std::to_string(i) + ".\n\n";
+    }
+    text += "## Tables\n\n";
+    for (int i = 0; i < 60; ++i) {
+      text += "After " + std::to_string(i) + ".\n\n";
+    }
+    WriteFile(doc, text);
+    WorkspaceShellTestAccess::SetExternalUrlOpener(f.shell, [this](std::string_view url) {
+      urls.emplace_back(url);
+      return true;
+    });
+    WorkspaceShellTestAccess::SetDesktopOpener(f.shell, [this](const std::filesystem::path& path) {
+      desktop.push_back(path);
+      return true;
+    });
+    WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kHeight);
+    WorkspaceShellTestAccess::OpenFile(f.shell, doc);
+    Expect(f.Toggle(), "the view opens");
+    Settle([&] { return View().layout != nullptr; });
+  }
+
+  const PreparedFrameState::MarkdownViewPaint& View() { return WorkspaceShellTestAccess::MarkdownViewPaintOf(f.shell, 1); }
+  MarkdownViewService& Service() { return *WorkspaceShellTestAccess::MarkdownViews(f.shell); }
+
+  workspace::RenderInvalidation Settle(const std::function<bool()>& done) {
+    return PrepareShellUntil(f.shell, canvas, kWidth, kHeight, done);
+  }
+
+  SDL_FPoint PointOf(std::string_view label) {
+    const MarkdownLayout& layout = *View().layout;
+    for (std::size_t r = View().first_row; r < View().end_row; ++r) {
+      const auto& row = layout.rows[r];
+      for (std::uint32_t s = 0; s < row.span_count; ++s) {
+        const auto& span = layout.spans[row.first_span + s];
+        if (span.link != 0 && span.text == label) {
+          return SDL_FPoint{View().content.x + span.x + span.width * 0.5f,
+                            View().content.y + row.y - View().scroll + row.height * 0.5f};
+        }
+      }
+    }
+    Expect(false, "the link '" + std::string(label) + "' is on screen");
+    return {};
+  }
+
+  void Click(std::string_view label) {
+    Settle([] { return true; });
+    const SDL_FPoint at = PointOf(label);
+    (void)DispatchEvents(f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, at.x, at.y),
+                                   MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, at.x, at.y)});
+  }
+
+  std::string Message() {
+    return WorkspaceShellTestAccess::StatusBarSegmentText(f.shell, microide::workspace::StatusBarSegmentId::Message);
+  }
+
+  const TabEntry& SourceGroupTab() { return f.State().editor_groups[0].active_tab(); }
+};
+
+void TestHoveringALinkShowsWhereItGoes() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  LinkFixture p;
+  p.f.shell.Render(p.canvas.renderer(), LinkFixture::kWidth, LinkFixture::kHeight);
+  (void)p.f.shell.ConsumePendingRenderInvalidation();
+  const SDL_FPoint guide = p.PointOf("guide");
+  workspace::RenderInvalidation damage = DispatchEvents(p.f.shell, {MouseMotionEvent(guide.x, guide.y)});
+  Expect(p.Service().HoveredLink(p.View().id) != 0, "the pointer over a link hovers it");
+  Expect(WorkspaceShellTestAccess::CursorKindAtIsPointer(p.f.shell, guide.x, guide.y), "the pointer is a hand");
+  damage.Merge(p.Settle([] { return true; }));
+  Expect(p.Message() == "docs/guide.md", "the status bar shows where it goes: " + p.Message());
+  const auto pin_caret = [&] { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(p.f.shell, SDL_GetTicks()); };
+  const auto hovered = PaintAndDiffWithFullRepaint(p.f.shell, p.canvas, LinkFixture::kWidth, LinkFixture::kHeight,
+                                                   damage, pin_caret);
+  Expect(hovered.identical(), "the hover underline is damaged; " + DescribePixelDiff(hovered));
+  const SDL_FPoint plain = p.PointOf("guide");
+  const float blank_y = plain.y + 4.0f * p.View().layout->metrics.ui.line;
+  damage = DispatchEvents(p.f.shell, {MouseMotionEvent(plain.x, blank_y)});
+  damage.Merge(p.Settle([] { return true; }));
+  Expect(p.Service().HoveredLink(p.View().id) == 0 && p.Message().empty(),
+         "leaving the link clears the hover and the status");
+  Expect(WorkspaceShellTestAccess::CursorKindAtIsDefault(p.f.shell, plain.x, blank_y), "and the hand");
+  const auto left = PaintAndDiffWithFullRepaint(p.f.shell, p.canvas, LinkFixture::kWidth, LinkFixture::kHeight,
+                                                damage, pin_caret);
+  Expect(left.identical(), "the underline going away is damaged; " + DescribePixelDiff(left));
+  Expect(p.urls.empty() && p.desktop.empty(), "hovering and rendering a link start nothing");
+}
+
+void TestClickingALinkOpensWhatItPointsAt() {
+  LinkFixture p;
+  p.Click("web");
+  Expect(p.urls == std::vector<std::string>{"https://example.com"}, "a web link goes to the desktop's browser");
+
+  p.Click("jump");
+  const MarkdownLayout& layout = *p.View().layout;
+  const std::optional<std::uint32_t> heading = microide::workspace::FindMarkdownHeading(*layout.document, "tables");
+  const float expected = std::min(*layout.TopOfBlock(*heading), p.Service().MaxScroll(p.View().id));
+  Expect(heading.has_value() && p.Service().Scroll(p.View().id) == expected && expected > 0.0f,
+         "a heading link scrolls the view to the heading");
+  p.Service().ScrollTo(p.View().id, 0.0f);
+
+  p.Click("guide");
+  p.Settle([&] { return p.SourceGroupTab().path == (p.f.root / "docs/guide.md").lexically_normal(); });
+  Expect(p.f.State().focused_group_index == 0, "a document link opens in the source's group");
+
+  p.Click("code");
+  p.Settle([&] {
+    const TabEntry& tab = p.SourceGroupTab();
+    return tab.path == (p.f.root / "src/Parse.cpp").lexically_normal() && tab.editor_state.has_value() &&
+           tab.editor_state->viewport.cursor_line() == 2;
+  });
+
+  p.Click("spec");
+  p.Settle([&] { return !p.desktop.empty(); });
+  Expect(p.desktop.size() == 1 && p.desktop[0] == (p.f.root / "attachments/spec.pdf").lexically_normal(),
+         "a binary file goes to the desktop's default program");
+
+  p.Click("out");
+  p.Settle([&] { return p.Message().find("outside the project") != std::string::npos; });
+  p.Click("missing");
+  p.Settle([&] { return p.Message().find("not found") != std::string::npos; });
+  Expect(p.urls.size() == 1 && p.desktop.size() == 1, "refused links open nothing");
+}
+
 }
 
 void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
@@ -903,6 +1051,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/ImagesAreClassified", TestImagesAreClassified);
   AddTest(tests, "MarkdownView/ImagesAreDrawnAtTheirWidthAfterAPlaceholder", TestImagesAreDrawnAtTheirWidthAfterAPlaceholder);
   AddTest(tests, "MarkdownView/AnEditedImageIsPickedUp", TestAnEditedImageIsPickedUp);
+  AddTest(tests, "MarkdownView/HoveringALinkShowsWhereItGoes", TestHoveringALinkShowsWhereItGoes);
+  AddTest(tests, "MarkdownView/ClickingALinkOpensWhatItPointsAt", TestClickingALinkOpensWhatItPointsAt);
 }
 
 }

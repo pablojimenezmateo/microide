@@ -51,15 +51,20 @@ inline bool ToolTabHasFocus(const ProjectWorkspaceState& state, TabEntry::Kind k
   return FocusedToolTab(state) == kind;
 }
 
-inline bool HasMarkdownSourceTab(const std::vector<EditorGroup>& groups, const std::filesystem::path& document) {
-  for (const EditorGroup& group : groups) {
-    for (const TabEntry& tab : group.open_tabs) {
+inline std::optional<std::size_t> MarkdownSourceGroup(const std::vector<EditorGroup>& groups,
+                                                      const std::filesystem::path& document) {
+  for (std::size_t g = 0; g < groups.size(); ++g) {
+    for (const TabEntry& tab : groups[g].open_tabs) {
       if (tab.kind == TabEntry::Kind::Editor && tab.path.lexically_normal() == document) {
-        return true;
+        return g;
       }
     }
   }
-  return false;
+  return std::nullopt;
+}
+
+inline bool HasMarkdownSourceTab(const std::vector<EditorGroup>& groups, const std::filesystem::path& document) {
+  return MarkdownSourceGroup(groups, document).has_value();
 }
 
 inline std::optional<TabLocation> FindMarkdownView(const ProjectWorkspaceState& state,
