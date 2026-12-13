@@ -10,6 +10,7 @@
 #include "workspace/git/GitSidebarHeaderLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/SidebarService.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 
@@ -23,10 +24,7 @@ SDL_FRect PointerAnchor(const SDL_Event& event) {
 }
 
 std::optional<TreeContextTargetKind> NotesMenuTarget(SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
-  if (mode != SidebarMode::Notes || item.path.empty()) {
-    return std::nullopt;
-  }
-  return item.depth == 0 ? TreeContextTargetKind::NotesSection : TreeContextTargetKind::NoteRow;
+  return mode == SidebarMode::Notes ? NotesService::TargetKindOf(item) : std::nullopt;
 }
 
 SDL_FRect RowAnchor(const ScrollableListLayout& list, int row) {

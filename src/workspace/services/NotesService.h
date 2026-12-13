@@ -83,6 +83,8 @@ class NotesService {
     TreeContextTargetKind kind = TreeContextTargetKind::None;
     std::filesystem::path path;
   };
+  [[nodiscard]] static std::optional<TreeContextTargetKind> TargetKindOf(const plugin::PluginHost::SidebarItem& row);
+  [[nodiscard]] static std::string NoMatchSentence(std::string_view filter);
   [[nodiscard]] static Target TargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu);
   [[nodiscard]] static std::string DescribeRefusal(NameRefusal refusal, std::string_view name);
 

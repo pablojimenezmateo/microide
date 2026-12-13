@@ -74,6 +74,7 @@ class PluginHost {
     std::optional<Meter> meter;
     std::string kind;
     std::size_t end_line = 0;
+    bool empty_state = false;
   };
 
   struct HoverResult {

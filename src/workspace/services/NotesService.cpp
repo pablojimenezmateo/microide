@@ -21,6 +21,8 @@ namespace notes = project::notes;
 namespace {
 
 constexpr std::string_view kGeneralSectionLabel = "General";
+constexpr std::string_view kNoNotesYet = "No notes yet.";
+constexpr const char* kEmptySectionSuffix = ":empty";
 
 std::string Quoted(std::string_view name) {
   std::string text = "“";
@@ -88,8 +90,18 @@ NotesService::Target NotesService::TargetOf(const SidebarState& sidebar, const T
     return {};
   }
   const plugin::PluginHost::SidebarItem& row = place.items[place.selected_index];
-  return Target{.kind = row.depth == 0 ? TreeContextTargetKind::NotesSection : TreeContextTargetKind::NoteRow,
-                .path = row.path};
+  return Target{.kind = *TargetKindOf(row), .path = row.path};
+}
+
+std::optional<TreeContextTargetKind> NotesService::TargetKindOf(const plugin::PluginHost::SidebarItem& row) {
+  if (row.path.empty()) {
+    return std::nullopt;
+  }
+  return row.depth == 0 || row.empty_state ? TreeContextTargetKind::NotesSection : TreeContextTargetKind::NoteRow;
+}
+
+std::string NotesService::NoMatchSentence(std::string_view filter) {
+  return "No notes match " + Quoted(filter) + ".";
 }
 
 std::string NotesService::DescribeRefusal(NameRefusal refusal, std::string_view name) {
@@ -511,6 +523,14 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
   if (collapsed || !listing.scope.has_value()) {
     return;
   }
+  if (filter_.empty() && listing.loaded && listing.notes.empty()) {
+    rows.push_back(plugin::PluginHost::SidebarItem{.label = std::string(kNoNotesYet),
+                                                   .path = folder,
+                                                   .id = std::string(id) + kEmptySectionSuffix,
+                                                   .depth = 1,
+                                                   .empty_state = true});
+    return;
+  }
   for (const NoteEntry& entry : listing.notes) {
     if (!filter_.empty() && util::FindCaseInsensitiveAscii(entry.name, filter_) == std::string_view::npos) {
       continue;
@@ -543,6 +563,10 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "",
                 sections.project_collapsed);
   AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel), sections.general_collapsed);
+  const bool nothing_matches = !filter_.empty() && std::ranges::none_of(rows, [](const auto& row) { return row.depth > 0; });
+  if (nothing_matches) {
+    rows.clear();
+  }
   return rows;
 }
 

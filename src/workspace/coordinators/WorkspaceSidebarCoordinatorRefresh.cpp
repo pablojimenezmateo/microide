@@ -17,6 +17,7 @@
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/WorkspaceTextSearch.h"
 #include "workspace/WorkspaceUiText.h"
 #include "util/InvokeIfSet.h"
@@ -575,6 +576,15 @@ void SidebarCoordinator::FollowOutlineCaret() {
   operations_.request_frame();
 }
 
+namespace {
+
+std::string NotesPlaceholder(const ProjectWorkspaceState& state) {
+  return state.root.empty() ? std::string(kNotesNeedAProject) + "."
+                            : NotesService::NoMatchSentence(state.sidebar.notes_filter.query.text());
+}
+
+}
+
 void SidebarCoordinator::RecomputePluginSidebarPlaceholder() {
   PluginSidebarState& plugin = state_.sidebar.plugin;
   if (!plugin.error.empty()) {
@@ -586,7 +596,7 @@ void SidebarCoordinator::RecomputePluginSidebarPlaceholder() {
     plugin.placeholder = mode == SidebarMode::HostChanges ? std::string("Nothing changed on the host since you connected.")
                          : mode == SidebarMode::Host  ? std::string("Not connected to a host.")
                          : mode == SidebarMode::Conflicts ? std::string("No conflicts: the host and the mirror agree.")
-                         : mode == SidebarMode::Notes     ? std::string(kNotesNeedAProject) + "."
+                         : mode == SidebarMode::Notes     ? NotesPlaceholder(state_)
                                                       : FormatEmptyState(mode == SidebarMode::Outline ? "symbols" : "items") + ".";
   } else {
     plugin.placeholder.clear();

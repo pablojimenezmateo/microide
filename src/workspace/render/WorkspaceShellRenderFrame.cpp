@@ -2593,7 +2593,13 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
       inputs.row_count = plugin.items.size();
       inputs.selected_index = plugin.selected_index;
       inputs.list = ComputePluginSidebarListLayout(layout.sidebar, inputs.row_count);
-      inputs.row_at = [&plugin](std::size_t i) { return PluginSidebarListRow(plugin.items[i]); };
+      inputs.row_at = [&plugin, mode](std::size_t i) {
+        SidebarListRow row = PluginSidebarListRow(plugin.items[i]);
+        if (row.empty_state && mode == SidebarMode::Notes) {
+          row.empty_offer = EmptyStateOffer{.action = ActionId::NewNote, .label = "New Note"};
+        }
+        return row;
+      };
       inputs.empty_sentence = plugin.placeholder;
       if (NotesFilterShown(mode, !project_state.root.empty())) {
         const std::string& query = project_state.sidebar.notes_filter.query.text();

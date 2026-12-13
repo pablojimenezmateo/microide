@@ -793,6 +793,9 @@ struct PreparedFrameState {
     std::size_t kind_length = 0;
     std::size_t first_line = 0;
     std::size_t line_count = 0;
+    std::optional<EmptyStateRowLayout> empty_layout;
+    std::optional<EmptyStateAction> empty_action;
+    bool empty_action_hovered = false;
   };
   struct SidebarListLinePaint {
     SDL_FRect slot{};

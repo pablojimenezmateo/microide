@@ -406,7 +406,9 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
           .open_host_view_row =
               [this, run_row_command](SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
                 if (mode == SidebarMode::Notes) {
-                  return MakeNotesService().ActivateRow(item);
+                  return item.empty_state ? ActionCoordinator(MakeActionContext())
+                                                .Execute(ActionId::NewNote, {}, ActionSource::Menu)
+                                          : MakeNotesService().ActivateRow(item);
                 }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
                 if (hosts == nullptr) {

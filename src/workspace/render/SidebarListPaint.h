@@ -36,6 +36,8 @@ struct SidebarListRow {
   SidebarRowGlyph glyph = SidebarRowGlyph::None;
   std::size_t max_lines = 0;
   std::string_view kind_letter;
+  bool empty_state = false;
+  std::optional<EmptyStateOffer> empty_offer;
 };
 
 SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item);

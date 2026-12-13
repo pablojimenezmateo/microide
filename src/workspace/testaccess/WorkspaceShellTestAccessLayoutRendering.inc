@@ -185,6 +185,14 @@
     if (frame.sidebar_list.visible && frame.sidebar_list.empty.shown) {
       add(frame.sidebar_list.empty.sentence, frame.sidebar_list.empty.action, frame.sidebar_list.empty.layout);
     }
+    if (frame.sidebar_list.visible) {
+      for (const PreparedFrameState::SidebarListRowPaint& row : frame.sidebar_list.rows) {
+        if (row.empty_layout.has_value()) {
+          add(std::string_view(frame.sidebar_list.text).substr(row.primary_at, row.primary_length), row.empty_action,
+              *row.empty_layout);
+        }
+      }
+    }
     if (frame.search_sidebar.visible && frame.search_sidebar.empty.shown) {
       add(frame.search_sidebar.empty.sentence, frame.search_sidebar.empty.action, frame.search_sidebar.empty.layout);
     }

@@ -423,7 +423,7 @@ void TestTheFilterListsTheMatchesOfACollapsedSection() {
   Expect(!fixture.Service().ToggleRow(rows[1]) && fixture.sections.general_collapsed,
          "a header does not toggle while the filter shows every match");
   fixture.Service().SetFilter("");
-  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"project", "General"},
+  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"project", "  No notes yet.", "General"},
          "clearing the filter collapses it again");
 }
 
@@ -1171,7 +1171,7 @@ void TestCollapsedSectionsArePerProjectAndComeBackWithTheSession() {
     CollapseWithEnter(shell, NotesService::kGeneralSectionId);
     Expect(Access::OpenProjectTab(shell, second, true, false), "the second project opens");
     ShowNotesPlace(shell);
-    Expect(PlaceRows(shell) == std::vector<std::string>{"second", "General", "  ideas"},
+    Expect(PlaceRows(shell) == std::vector<std::string>{"second", "  No notes yet.", "General", "  ideas"},
            "another project keeps its own sections open");
     Access::SaveSessionState(shell);
     Expect(Access::OpenProjectTab(shell, first, true, false), "the first project reopens");
@@ -1181,11 +1181,11 @@ void TestCollapsedSectionsArePerProjectAndComeBackWithTheSession() {
   Access::SetWindowSize(restored, 1280, 720);
   Expect(Access::OpenProjectTab(restored, first, true, false), "the first project opens in a new session");
   ShowNotesPlace(restored);
-  Expect(PlaceRows(restored) == std::vector<std::string>{"first", "General (collapsed)"},
+  Expect(PlaceRows(restored) == std::vector<std::string>{"first", "  No notes yet.", "General (collapsed)"},
          "General is still collapsed in the project it was collapsed in");
   Expect(Access::OpenProjectTab(restored, second, true, false), "the second project opens in a new session");
   ShowNotesPlace(restored);
-  Expect(PlaceRows(restored) == std::vector<std::string>{"second", "General", "  ideas"},
+  Expect(PlaceRows(restored) == std::vector<std::string>{"second", "  No notes yet.", "General", "  ideas"},
          "and still open in the other");
 }
 

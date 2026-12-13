@@ -77,7 +77,8 @@ SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item)
                         .remote_state = item.remote_state,
                         .trailing = item.detail_trailing,
                         .meter = item.meter,
-                        .kind_letter = SymbolKindLetter(item.kind)};
+                        .kind_letter = SymbolKindLetter(item.kind),
+                        .empty_state = item.empty_state};
 }
 
 namespace {
@@ -186,6 +187,31 @@ std::shared_ptr<const ScrollableListWrap> WrapSidebarListRows(std::uint64_t key,
   }
   wrap->item_first_line.push_back(static_cast<std::uint32_t>(wrap->lines.size()));
   return wrap;
+}
+
+namespace {
+
+std::uint64_t PrepareEmptyStateRow(PreparedFrameState::SidebarListRowPaint& painted, const SidebarListRow& item,
+                                   const render::TextRenderer& text_renderer,
+                                   const std::function<bool(const SDL_FRect&)>& pointer_over, std::uint64_t key) {
+  if (item.empty_offer.has_value()) {
+    painted.empty_action = EmptyStateAction{.action = item.empty_offer->action,
+                                            .label = item.empty_offer->label,
+                                            .label_width = text_renderer.MeasureWidth(item.empty_offer->label)};
+  }
+  const float right_edge = painted.rect.x + painted.rect.w - kRowTextRightPadding;
+  const EmptyStateRowLayout& layout = painted.empty_layout.emplace(LayOutEmptyStateRow(
+      MakeRect(painted.label_x, painted.rect.y, std::max(0.0f, right_edge - painted.label_x), painted.rect.h),
+      EmptyStateRow{item.primary, text_renderer.MeasureWidth(item.primary), painted.empty_action}));
+  painted.empty_action_hovered = layout.action.has_value() && pointer_over && pointer_over(*layout.action);
+  PaintFingerprint fingerprint;
+  fingerprint.Add(key).Add(layout.sentence).Add(painted.empty_action_hovered);
+  if (painted.empty_action.has_value() && layout.action.has_value()) {
+    fingerprint.Add(*layout.action).Add(painted.empty_action->label);
+  }
+  return fingerprint.value();
+}
+
 }
 
 SDL_FRect SidebarPlaceholderBox(const SDL_FRect& sidebar, const ScrollableListLayout& list) {
@@ -306,6 +332,9 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
         painted.line_count = list.lines.size() - painted.first_line;
       }
       key = MixRowKey(key, RowKeyFloatBits(painted.label_x) << 32 | RowKeyFloatBits(painted.tree_x));
+      if (item.empty_state) {
+        key = PrepareEmptyStateRow(painted, item, *inputs.text_renderer, inputs.pointer_over, key);
+      }
       painted.status = item.status;
       painted.dimmed = item.dimmed;
       painted.remote_state = item.remote_state;
@@ -388,6 +417,13 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
     const render::PaintElement element(renderer, row.rect, "sidebar-list-row");
     const SDL_Color background = row.emphasized ? theme.row_highlight : theme.surface_background;
     DrawSelectableRowBackground(renderer, theme, row.rect, theme.surface_background, row.emphasized, row.selected);
+    if (row.empty_layout.has_value()) {
+      PaintEmptyStateRow(renderer, theme, text_renderer, *row.empty_layout,
+                         EmptyStateRow{text.substr(row.primary_at, row.primary_length), row.empty_layout->sentence.w,
+                                       row.empty_action},
+                         row.empty_action_hovered, background);
+      continue;
+    }
     const auto draw_marks = [&](const SDL_FRect& lead) {
       if (row.chevron) {
         DrawChevron(renderer, row.tree_x, lead.y + lead.h * 0.5f, !row.collapsed, theme.text_muted);
