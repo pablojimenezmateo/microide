@@ -1665,7 +1665,7 @@ void TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth() {
   };
   const std::vector<SettingsControlKind> kinds = {SettingsControlKind::Checkbox, SettingsControlKind::Segmented,
                                                   SettingsControlKind::TextEdit, SettingsControlKind::Stepper};
-  for (const float window_w : {1280.0f, 800.0f, 640.0f, 360.0f}) {
+  for (const float window_w : {1280.0f, 800.0f, 640.0f, 360.0f, 300.0f}) {
     WorkspaceContext context;
     RenderViewModelBuilder builder(context);
     TextRenderer text_renderer;
@@ -1685,10 +1685,16 @@ void TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth() {
       row.modified = true;
       rows.push_back(std::move(row));
     }
+    SettingsOverlayRow unset_text;
+    unset_text.id = "test.unset";
+    unset_text.label = "Unset";
+    unset_text.control_kind = SettingsControlKind::TextEdit;
+    unset_text.modified = true;
+    rows.push_back(std::move(unset_text));
     service.RebuildSettingsRows({}, {}, {}, rows);
     service.SetSelectedCategory(0);
     const auto vm = builder.BuildSettingsOverlay(layout, service, text_renderer);
-    Expect(vm.rows.size() == kinds.size(), "every injected row is built");
+    Expect(vm.rows.size() == kinds.size() + 1, "every injected row is built");
     for (const SettingsRowViewModel& row : vm.rows) {
       const std::string where = std::string(row.id) + " in a " + std::to_string(static_cast<int>(window_w)) +
                                 "-wide window (row " + std::to_string(row.row_rect.w) + " wide)";
@@ -1697,6 +1703,10 @@ void TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth() {
                                             control.inc_rect, row.reset_rect, row.dot_rect};
       for (const SDL_FRect& part : parts) {
         Expect(inside(row.row_rect, part), "every control of " + where + " lies inside its row");
+      }
+      if (control.kind == SettingsControlKind::TextEdit) {
+        Expect(text_renderer.MeasureWidth(control.shown_value) <= control.value_rect.w - 12.0f + 0.01f,
+               "the value \"" + control.shown_value + "\" of " + where + " fits its box (soak ae1f2c0b52c0)");
       }
       Expect(row.reset_rect.w > 0.0f && row.dot_rect.w > 0.0f, "a modified row " + where + " shows its dot and reset");
       Expect(apart(row.reset_rect, control.value_rect) && apart(row.reset_rect, control.dec_rect) &&

@@ -2053,12 +2053,11 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
 
   if (control.kind == SettingsControlKind::Segmented || control.kind == SettingsControlKind::Stepper ||
       control.kind == SettingsControlKind::TextEdit) {
-    if (control.kind == SettingsControlKind::TextEdit && control.display_value.empty() && !control.editing) {
-      control.shown_value = "(default)";
-      control.value_is_placeholder = true;
-    } else {
-      control.shown_value = text_renderer.TruncateToWidth(control.display_value, control.value_rect.w - 12.0f);
-    }
+    control.value_is_placeholder =
+        control.kind == SettingsControlKind::TextEdit && control.display_value.empty() && !control.editing;
+    control.shown_value = text_renderer.TruncateToWidth(
+        control.value_is_placeholder ? std::string_view("(default)") : std::string_view(control.display_value),
+        control.value_rect.w - 12.0f);
     if (control.editing) {
       const std::size_t caret = std::min(control.edit_caret, control.display_value.size());
       control.caret_offset_x = text_renderer.MeasureWidth(control.display_value.substr(0, caret));
