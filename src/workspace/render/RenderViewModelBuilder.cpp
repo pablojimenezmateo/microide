@@ -2183,24 +2183,30 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
   }
   vm.visible = true;
   vm.rect = *placement;
-  vm.header_rect = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, kSettingsHeaderH);
-
-  vm.footer_rect = MakeRect(vm.rect.x + 1.0f, vm.rect.y + vm.rect.h - kSettingsFooterH - 1.0f,
-                            vm.rect.w - 2.0f, kSettingsFooterH);
-  {
-    const std::size_t shown = service.VisibleRowCount();
-    vm.footer_summary = BuildFilteredCountSummary(shown, service.TotalRowCount(), "settings");
-    if (shown == 0) {
-      vm.empty_label = "No setting matches this filter.";
-    }
+  const float view_bottom = vm.rect.y + vm.rect.h;
+  const SDL_FRect header = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, kSettingsHeaderH);
+  const SDL_FRect filter = MakeRect(vm.rect.x + kSettingsPad, header.y + header.h + 4.0f,
+                                    vm.rect.w - 2.0f * kSettingsPad, kSettingsFilterH);
+  const SDL_FRect footer = MakeRect(vm.rect.x + 1.0f, view_bottom - kSettingsFooterH - 1.0f, vm.rect.w - 2.0f,
+                                    kSettingsFooterH);
+  const bool header_fits = header.y + header.h <= view_bottom;
+  const bool filter_fits = filter.y + filter.h <= view_bottom;
+  const float lowest_band = filter_fits ? filter.y + filter.h : header_fits ? header.y + header.h : vm.rect.y;
+  if (header_fits) {
+    vm.header_rect = header;
   }
+  if (filter_fits) {
+    vm.filter_rect = filter;
+  }
+  if (footer.y >= lowest_band) {
+    vm.footer_rect = footer;
+  }
+  vm.footer_summary = BuildFilteredCountSummary(service.VisibleRowCount(), service.TotalRowCount(), "settings");
   vm.footer_hint = "Tab pane · Up/Down move · Enter edit";
 
-  vm.filter_rect = MakeRect(vm.rect.x + kSettingsPad, vm.rect.y + kSettingsHeaderH + 4.0f,
-                            vm.rect.w - 2.0f * kSettingsPad, kSettingsFilterH);
   vm.modified_only = service.ModifiedOnly();
   if (const float toggle_w = text_renderer.MeasureWidth(kSettingsModifiedOnlyLabel) + 2.0f * ui::kGapL;
-      vm.filter_rect.w - toggle_w - ui::kGapM >= toggle_w) {
+      filter_fits && vm.filter_rect.w - toggle_w - ui::kGapM >= toggle_w) {
     vm.filter_rect.w -= toggle_w + ui::kGapM;
     vm.modified_only_rect = MakeRect(vm.filter_rect.x + vm.filter_rect.w + ui::kGapM,
                                      vm.filter_rect.y + (vm.filter_rect.h - ui::kControlHeight) * 0.5f, toggle_w,
@@ -2240,19 +2246,22 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
       };
     }
     const float title_right = vm.header_rect.x + kSettingsTitleInset + text_renderer.MeasureWidth(vm.title);
-    if (right < title_right + ui::kGapL) {
+    if (!header_fits || right < title_right + ui::kGapL) {
       for (SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
         segment.rect = {};
       }
     }
   }
 
-  const float content_top = vm.filter_rect.y + vm.filter_rect.h + 8.0f;
-  const float content_bottom = vm.footer_rect.y - kSettingsPad;
+  const float content_top = filter.y + filter.h + 8.0f;
+  const float content_bottom = footer.y - kSettingsPad;
   const float content_height = std::max(0.0f, content_bottom - content_top);
   const float left_w = std::min(std::max(0.0f, vm.rect.w), std::clamp(vm.rect.w * 0.26f, 150.0f, 240.0f));
   const float right_w = std::max(0.0f, vm.rect.w - left_w);
   vm.left_pane_rect = MakeRect(vm.rect.x, content_top, left_w, content_height);
+  if (service.VisibleRowCount() == 0 && ui::kGapS + text_renderer.LineHeight() <= content_height) {
+    vm.empty_label = "No setting matches this filter.";
+  }
 
   const float section_line_height = text_renderer.LineHeight();
   const float section_header_h =

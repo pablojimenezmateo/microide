@@ -65,15 +65,23 @@ void PaintSettingsHeaderControls(const SettingsPainter& p, const PreparedFrameSt
                  TextActionState{.hovered = card.modified_only_hovered, .on = vm.modified_only});
 }
 
-void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
-  const SettingsOverlayViewModel& vm = card.vm;
+void PaintSettingsHeader(const SettingsPainter& p, const SettingsOverlayViewModel& vm) {
+  if (vm.header_rect.h <= 0.0f) {
+    return;
+  }
   const render::Theme& theme = p.theme;
-  p.Fill(vm.rect, theme.surface_background);
   p.Fill(vm.header_rect, theme.chrome_background);
   p.FillHairline(MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
          theme.border);
   p.text.DrawStringOn(p.renderer, vm.header_rect.x + 14.0f, vm.header_rect.y + 11.0f, theme.accent,
                       theme.chrome_background, p.Truncate(vm.title, std::max(0.0f, vm.header_rect.w - 2.0f * 14.0f)));
+}
+
+void PaintSettingsFilter(const SettingsPainter& p, const SettingsOverlayViewModel& vm) {
+  if (vm.filter_rect.h <= 0.0f) {
+    return;
+  }
+  const render::Theme& theme = p.theme;
   const bool focused = vm.focused_pane == SettingsPane::Filter;
   p.Fill(vm.filter_rect, theme.editor_background);
   p.Outline(vm.filter_rect, focused ? theme.accent : theme.border);
@@ -89,7 +97,13 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
     render::RenderClipStableLine(p.renderer, caret_x, vm.filter_rect.y + 4.0f, caret_x,
                                  vm.filter_rect.y + vm.filter_rect.h - 4.0f);
   }
-  PaintSettingsHeaderControls(p, card);
+}
+
+void PaintSettingsFooter(const SettingsPainter& p, const SettingsOverlayViewModel& vm) {
+  if (vm.footer_rect.h <= 0.0f) {
+    return;
+  }
+  const render::Theme& theme = p.theme;
   p.Fill(vm.footer_rect, theme.chrome_background);
   p.FillHairline(MakeRect(vm.footer_rect.x, vm.footer_rect.y, vm.footer_rect.w, 1.0f), theme.border);
   const float footer_y = vm.footer_rect.y + 5.0f;
@@ -100,6 +114,15 @@ void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::Sett
   if (hint_x > vm.footer_rect.x + 14.0f + p.text.MeasureWidth(vm.footer_summary) + 12.0f) {
     p.text.DrawStringOn(p.renderer, hint_x, footer_y, theme.text_disabled, theme.chrome_background, vm.footer_hint);
   }
+}
+
+void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
+  const SettingsOverlayViewModel& vm = card.vm;
+  p.Fill(vm.rect, p.theme.surface_background);
+  PaintSettingsHeader(p, vm);
+  PaintSettingsFilter(p, vm);
+  PaintSettingsHeaderControls(p, card);
+  PaintSettingsFooter(p, vm);
 }
 
 void PaintSettingsCategories(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
@@ -317,7 +340,7 @@ void WorkspaceShell::RenderSettingsOverlay(SDL_Renderer* renderer) const {
   const SettingsPainter painter{.renderer = renderer, .text = text_renderer_, .theme = theme_};
   PaintSettingsFrame(painter, card);
   if (!vm.empty_label.empty()) {
-    text_renderer_.DrawStringOn(renderer, vm.rect.x + 18.0f, vm.filter_rect.y + vm.filter_rect.h + 12.0f,
+    text_renderer_.DrawStringOn(renderer, vm.rect.x + 18.0f, vm.left_pane_rect.y + ui::kGapS,
                                 theme_.text_muted, theme_.surface_background,
                                 painter.Truncate(vm.empty_label, std::max(0.0f, vm.rect.w - 2.0f * 18.0f)));
     return;

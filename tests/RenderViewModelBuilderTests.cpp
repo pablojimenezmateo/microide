@@ -1354,6 +1354,52 @@ void TestSettingsSectionHeaderStaysInsideAShortView() {
   }
 }
 
+constexpr float kSettingsTallEnoughForEveryBand = 100.0f;
+
+void TestSettingsBandsAreLaidOutOnlyWhereTheyFit() {
+  WorkspaceContext context;
+  RenderViewModelBuilder builder(context);
+  TextRenderer text_renderer;
+  SettingsViewService service;
+  service.OpenSettings();
+  ShowSettingsTab(context);
+  SettingsOverlayRow row;
+  row.id = "editor.wrap";
+  row.label = "Wrap";
+  row.control_kind = microide::workspace::SettingsControlKind::Checkbox;
+  service.RebuildSettingsRows({}, {}, {}, {row});
+  int short_views = 0;
+  for (float panel = 500.0f; panel <= 860.0f; panel += 2.0f) {
+    const auto layout = ComputeLayout(1024.0f, 900.0f, false, true, 240.0f, panel, LayoutModeInputs{}, true);
+    const auto vm = builder.BuildSettingsOverlay(layout, service, text_renderer);
+    if (!vm.visible) {
+      continue;
+    }
+    short_views += vm.rect.h < kSettingsTallEnoughForEveryBand ? 1 : 0;
+    const std::string view = std::to_string(static_cast<int>(vm.rect.h)) + " px Settings view";
+    const float bottom = vm.rect.y + vm.rect.h;
+    std::vector<std::pair<std::string, SDL_FRect>> bands{{"header", vm.header_rect},
+                                                         {"filter", vm.filter_rect},
+                                                         {"modified only", vm.modified_only_rect},
+                                                         {"footer", vm.footer_rect}};
+    for (const auto& segment : vm.scope_segments) {
+      bands.emplace_back("scope " + std::string(segment.label), segment.rect);
+    }
+    for (const auto& [name, band] : bands) {
+      Expect(band.h <= 0.0f || (band.y >= vm.rect.y - 0.5f && band.y + band.h <= bottom + 0.5f),
+             "the " + name + " of a " + view + " is left out or inside it: " + std::to_string(band.y) + "+" +
+                 std::to_string(band.h) + ", the view ends at " + std::to_string(bottom) +
+                 " (soak 6b257b86da31: Modified only overlapped the panel's maximize button)");
+    }
+    const auto overlaps = [](const SDL_FRect& a, const SDL_FRect& b) {
+      return a.h > 0.0f && b.h > 0.0f && a.y < b.y + b.h - 0.5f && b.y < a.y + a.h - 0.5f;
+    };
+    Expect(!overlaps(vm.footer_rect, vm.filter_rect) && !overlaps(vm.footer_rect, vm.header_rect),
+           "the footer of a " + view + " covers neither the header nor the filter");
+  }
+  Expect(short_views > 3, "the sweep reaches views too short for every band (" + std::to_string(short_views) + ")");
+}
+
 void TestSettingsFontPickerStaysInsideWhenItsRowScrollsAway() {
   WorkspaceContext context;
   RenderViewModelBuilder builder(context);
@@ -2445,6 +2491,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestSettingsOverlaySectionHeaderAndSubsections);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayFontPickerBuildsScrollbarOnOverflow",
           TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow);
+  AddTest(tests, "RenderViewModelBuilder/SettingsBandsAreLaidOutOnlyWhereTheyFit",
+          TestSettingsBandsAreLaidOutOnlyWhereTheyFit);
   AddTest(tests, "RenderViewModelBuilder/SettingsSectionHeaderStaysInsideAShortView",
           TestSettingsSectionHeaderStaysInsideAShortView);
   AddTest(tests, "RenderViewModelBuilder/SettingsFontPickerStaysInsideWhenItsRowScrollsAway",

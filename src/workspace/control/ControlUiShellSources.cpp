@@ -296,7 +296,9 @@ void AddToolTabControls(const WorkspaceContext& context, const WorkspaceLayout& 
   if (!vm.visible) {
     return;
   }
-  AddControlUiElement(out, kField, "settings/filter", vm.filter_rect, std::string(vm.query));
+  if (vm.filter_rect.h > 0.0f) {
+    AddControlUiElement(out, kField, "settings/filter", vm.filter_rect, std::string(vm.query));
+  }
   for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
     if (segment.rect.w > 0.0f) {
       AddControlUiElement(out, kButton, "settings/scope/" + std::string(segment.label), segment.rect,
