@@ -885,7 +885,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/lsp/LspFileWatchRegistry.cpp
   src/workspace/lsp/LspPositionEncoding.cpp
   src/workspace/lsp/LspProtocol.cpp
-  src/workspace/lsp/MarkdownRuns.cpp
+  src/workspace/markdown/MarkdownRuns.cpp
   src/workspace/lsp/HoverPresentation.cpp
   src/workspace/lsp/LspService.cpp
   src/workspace/lsp/LspWorkspaceEditOps.cpp

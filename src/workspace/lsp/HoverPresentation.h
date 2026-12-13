@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-#include "workspace/lsp/MarkdownRuns.h"
+#include "workspace/markdown/MarkdownRuns.h"
 
 namespace microide::workspace {
 

@@ -1,6 +1,6 @@
 #include "TestSupport.h"
 
-#include "workspace/lsp/MarkdownRuns.h"
+#include "workspace/markdown/MarkdownRuns.h"
 
 #if MICROIDE_PERF_HARNESS_BUILD
 #include "perf/AllocationCounter.h"

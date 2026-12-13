@@ -7,7 +7,7 @@
 
 #include "util/StringUtil.h"
 #include "workspace/lsp/LspPositionEncoding.h"
-#include "workspace/lsp/MarkdownRuns.h"
+#include "workspace/markdown/MarkdownRuns.h"
 #include "workspace/ProtocolNumeric.h"
 
 namespace microide::workspace::lsp_protocol {
