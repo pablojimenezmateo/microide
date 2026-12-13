@@ -33,6 +33,8 @@
 namespace microide::tests {
 namespace {
 
+using namespace std::string_literals;
+
 using microide::editor::TextViewport;
 namespace editor = microide::editor;
 using microide::workspace::MarkdownLayout;
@@ -1010,7 +1012,7 @@ struct LinkFixture {
   LinkFixture() {
     WriteFile(f.root / "docs/guide.md", "# Guide\n");
     WriteFile(f.root / "src/Parse.cpp", "int a;\nint b;\nint Parse();\nint c;\n");
-    WriteFile(f.root / "attachments/spec.pdf", std::string("%PDF-1.7\n\0\x01", 11));
+    WriteFile(f.root / "attachments/spec.pdf", "%PDF-1.7\n\0\x01"s);
     WriteFile(f.temp.path() / "secret.txt", "secret\n");
     std::string text =
         "# Links\n\n[web](https://example.com) [jump](#tables) [guide](docs/guide.md) [code](src/Parse.cpp:3) "

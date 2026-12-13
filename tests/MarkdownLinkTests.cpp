@@ -12,6 +12,8 @@
 namespace microide::tests {
 namespace {
 
+using namespace std::string_literals;
+
 using microide::workspace::ClassifyMarkdownLink;
 using microide::workspace::MarkdownFileLinkKind;
 using microide::workspace::MarkdownLinkKind;
@@ -81,7 +83,7 @@ struct NotesFixture {
     WriteFile(project / "README.md", "# Project\n");
     WriteFile(note, "# Plan\n");
     WriteFile(scope / "other.md", "# Other\n");
-    WriteFile(scope / "attachments" / "spec.pdf", std::string("%PDF-1.7\n\0\x01binary", 19));
+    WriteFile(scope / "attachments" / "spec.pdf", "%PDF-1.7\n\0\x01" "binary"s);
     WriteFile(temp.path() / "secret.txt", "secret\n");
   }
 
@@ -133,8 +135,8 @@ void TestFileLinksResolveInsideTheirTree() {
 
 void TestALinkNeverStartsAProgram() {
   NotesFixture f;
-  const std::string binary("\x7f" "ELF\0\x02\x01", 7);
-  WriteFile(f.scope / "attachments" / "setup.desktop", std::string("[Desktop Entry]\0Exec=x", 22));
+  const std::string binary("\x7f" "ELF\0\x02\x01"s);
+  WriteFile(f.scope / "attachments" / "setup.desktop", "[Desktop Entry]\0Exec=x"s);
   WriteFile(f.scope / "attachments" / "INSTALL.EXE", "MZ" + binary);
   WriteFile(f.scope / "attachments" / "tool", binary);
   std::filesystem::permissions(f.scope / "attachments" / "tool", std::filesystem::perms::owner_exec,
@@ -171,7 +173,7 @@ void TestSniffReadsOnlyTheHead() {
   std::string late_nul(200 * 1024, 'a');
   late_nul[150 * 1024] = '\0';
   WriteFile(temp.path() / "late.txt", late_nul);
-  WriteFile(temp.path() / "early.bin", std::string("ab\0cd", 5));
+  WriteFile(temp.path() / "early.bin", "ab\0cd"s);
   Expect(util::SniffTextFile(temp.path() / "late.txt", 64 * 1024) == util::TextFileReadStatus::Ok,
          "a NUL past the head is not seen");
   Expect(util::SniffTextFile(temp.path() / "early.bin", 64 * 1024) == util::TextFileReadStatus::Binary,
