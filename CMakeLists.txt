@@ -1340,6 +1340,7 @@ add_executable(microide_tests
   tests/NotesPlaceActionsTests.cpp
   tests/NotesPlaceEmptyTests.cpp
   tests/NotesPlaceWatchTests.cpp
+  tests/NotesControlTests.cpp
   tests/ComponentGalleryTests.cpp
   tests/MergeStaleBannerTests.cpp
   tests/RecentsServiceTests.cpp

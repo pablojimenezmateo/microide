@@ -101,7 +101,9 @@ void AddToolbarControlUiElements(ControlUiElements& out,
     const ToolbarItem& item = items[placed.item];
     const ActionSpec* spec = FindWorkspaceActionSpec(item.action);
     AddControlUiElement(out, control_ui_kind::kButton,
-                        std::string(prefix).append(spec != nullptr ? spec->command_name : item.label), placed.rect,
+                        std::string(prefix).append(spec != nullptr && !spec->command_name.empty() ? spec->command_name
+                                                                                                  : item.label),
+                        placed.rect,
                         std::string(item.label));
     out.back().enabled = item.enabled;
   }

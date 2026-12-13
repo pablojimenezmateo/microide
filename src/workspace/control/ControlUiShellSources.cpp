@@ -485,7 +485,16 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     count = items.size();
     list = ComputePluginSidebarListLayout(layout.sidebar, count);
     selected = state.sidebar.plugin.selected_index;
-    label = [&items](std::size_t index) { return items[index].label; };
+    label = [&items, mode](std::size_t index) {
+      if (mode != SidebarMode::Notes || items[index].depth == 0) {
+        return items[index].label;
+      }
+      std::size_t header = index;
+      while (header > 0 && items[header].depth > 0) {
+        --header;
+      }
+      return items[header].label + "/" + items[index].label;
+    };
     shown = [&items](std::size_t index) {
       return items[index].detail.empty() ? items[index].label : items[index].label + "  " + items[index].detail;
     };

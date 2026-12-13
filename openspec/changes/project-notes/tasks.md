@@ -33,7 +33,7 @@
 - [x] 4.4 Wire activation, New Note, rename and delete (keyboard, header toolbar item, context menu with context and enabled predicates) through the name prompt; verify with tests for the three target-section cases, cancel, and each refusal reason shown in the prompt
 - [x] 4.5 Add the empty-state rows for an empty section and for a filter with no match; verify against `place-views-content`'s one-line rule in the view-model tests
 - [x] 4.6 Install the watcher over the shown scopes only while the place is showing, refresh on show and on focus gain when the native backend is unavailable; verify with tests that a file written by another program appears, that hiding the place clears the watcher, and that no poll delay is reported on behalf of notes
-- [ ] 4.7 Add `sidebar-show notes` and the place's rows to the control channel and document them in `dev-docs/control/control-channel.md`; verify with a control test that reads the rows through the `ui` query
+- [x] 4.7 Add `sidebar-show notes` and the place's rows to the control channel and document them in `dev-docs/control/control-channel.md`; verify with a control test that reads the rows through the `ui` query
 
 ## 5. Filter
 
