@@ -68,6 +68,17 @@ The current SDL shell already includes:
   actions, and bundled runtime asset discovery
 - tree mutations preserve affected editor, compare, and merge state across rename/delete workflows
 - a file finder overlay and an async project-search sidebar
+- notes: Markdown files under `$XDG_DATA_HOME/microide/notes/{general,projects/<key>}`, the key
+  being `ProjectStateDirectoryName(root)`, so a moved project's notes are moved by hand. The kernel
+  `project/NotesLibrary` owns paths, scopes (`ScopeOf`, the allocation-free `IsInNotes`), names
+  and attachments; `NotesService` lists, creates, opens, renames, deletes and attaches on the
+  serial write queue, so a note's rename or delete is ordered with its autosaves, and no file
+  call outside it is allowed (`CheckNotesFileOperationsGoThroughNotesService`). A tab is a note by
+  its path (`TabIsNote`): it autosaves whatever `editor.autosave` says, is written as typed, and
+  counts as unsaved (`TabCountsAsUnsaved`) only after a failed write; the raw
+  `TabEntryIsDirty` still drives autosave and reload-if-clean. The language server and blame skip
+  notes. The Notes place is a host-owned item view with a filter field
+  (`TextInputSurface::NotesFilter`); notes need an open project because a tab needs one
 - parallelized literal-by-default project search with regex, case-mode, hidden-file controls, count-all totals, and match highlighting
 - replace-in-project in both literal and regex search modes (regex expands $1/$2 capture groups)
 - a standalone project-search benchmark utility for repeatable larger-repo timing runs

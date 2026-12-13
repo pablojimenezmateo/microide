@@ -8,6 +8,20 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Added
+
+- **Notes.** A Notes place on the rail keeps Markdown notes for each project
+  and General ones for none, outside every repository, under
+  `~/.local/share/microide/notes/` (`general/` and
+  `projects/<project-name>-<hash>/`; a moved project's notes are moved by
+  hand). A note saves itself after you stop typing, exactly as typed, and is
+  never unsaved work: closing it, switching projects or quitting writes it
+  without a prompt, and only a failed write shows its dot. `Ctrl+Shift+B`
+  opens the project's quick note from anywhere, a terminal included. Paste an
+  image or drop a file onto a note to attach it; deleting a note trashes it
+  and the attachments only it linked to. One filter searches names and
+  contents. Notes need an open project.
+
 ### Fixed
 
 - **A Settings or Keyboard Shortcuts tab's path row reads its title.** It

@@ -75,6 +75,22 @@ for what is actually measured, and what is not.
   VSCode. Toggle with `editor.editorconfig.enabled`
 - Session restore across restarts
 
+### Notes
+- A Notes place on the rail lists the project's notes, then the General notes that belong to
+  no project; each section collapses, and one filter matches names and contents of both
+- A note is a Markdown file stored outside every repository, under
+  `~/.local/share/microide/notes/` (`$XDG_DATA_HOME`): `general/<name>.md` and
+  `projects/<project-name>-<hash>/<name>.md`. A moved or renamed project folder gets a new key, so
+  move its notes folder by hand
+- A note saves itself shortly after you stop typing, whatever `editor.autosave` says, exactly as
+  typed (no formatter, no trim); it is never unsaved work, and only a failed write shows its dot
+- `Ctrl+Shift+B` opens the project's quick note `notes` with the caret at its end, also from a
+  focused terminal
+- Paste an image or drop a file onto a note: it is copied into the scope's `attachments/` and a
+  relative link goes in at the caret. Deleting a note moves it, and the attachments only it
+  linked to, to the trash
+- Notes need an open project; no language server or blame runs on a note
+
 ### Diff & Merge
 - Compare tabs: working-tree vs `HEAD`, arbitrary commits, outgoing base-branch files
 - Three-way merge tabs: incoming / result / current panes with per-hunk picks and whole-side apply
@@ -658,6 +674,7 @@ over. Compare, merge, and the git sidebar add their own single-key actions.
 | `F6` / `Shift+F6` | Move focus to the next / previous visible part: sidebar → editor panes → bottom panel → debug pane |
 | `Ctrl+w` | Close active tab |
 | `Ctrl+Shift+t` | Reopen the last closed editor, caret where it was (again for the one before) |
+| `Ctrl+Shift+b` | Open the project's quick note, caret at its end (works from a focused terminal) |
 | `Ctrl+q` | Quit (a hot exit: no prompt, unsaved edits come back on the next launch) |
 | `Ctrl+f` | Buffer search |
 | `Ctrl+h` | Replace in buffer |

@@ -434,6 +434,10 @@ Not current work unless deliberately promoted into its own phase.
   fixed. Shipped scope is the Settings editor tab: the scrollable category list
   with counts, the User | Project control, the Modified filter, the fixed
   section header, and subsection sub-headers.
+- **Notes that follow a moved project.** A project's notes are keyed by its
+  state directory's name, so a moved or renamed project folder starts with no
+  notes and its old notes folder is moved by hand. Notes with no project open
+  are out too: an editor tab needs a project (`project-notes`).
 - **Multi-window.** Single-window is a product decision
   (`openspec/specs/product-vision/spec.md`), not a gap.
 
