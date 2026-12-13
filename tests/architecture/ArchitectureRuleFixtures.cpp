@@ -1149,6 +1149,7 @@ void RunAllRuleFixtures() {
   RunEditorGroupsSplitTreeRuleFixtures();
   RunOutputRevealRuleFixtures();
   RunNotesFileOperationRuleFixtures();
+  RunMarkdownViewParsesOffTheShellThreadFixtures();
   RunViewportFiletypeMemoRuleFixtures();
   RunPerfHarnessIsolationOrderRuleFixtures();
   RunPerfMeasureBodyRuleFixtures();

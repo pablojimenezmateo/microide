@@ -12,3 +12,5 @@ These fixtures are meant to be consumed by future unit, integration, and golden 
 
 `manifest.json` records the generated files, their sizes, and exact expectations for the deterministic diff pairs.
 - `terminal/claude-code-2.1.294-trust-dialog.raw` is Claude Code 2.1.294's real first frame at 40x120 (its folder-trust dialog, the workspace path scrubbed to `/tmp/project`), recorded through a pty; it ends with the queries it sends at startup. Replayed by `TerminalSession/ReplaysClaudeCodeTrustDialog`.
+- `markdown/every-construct.md` holds every construct the Markdown reading view names (front matter, headings, inline styles, links, lists, tasks, quotes, rules, code, tables, images, raw HTML, entities, math, footnotes); `MarkdownBlocks/EveryConstructFixtureLosesNoCharacter` parses it.
+- `markdown/hover-runs.golden` is the hover renderer's output for the language-server fixtures, recorded before the reading view extended the inline pass; `MarkdownRuns/HoverOutputIsUnchanged` compares against it.

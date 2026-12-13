@@ -30,5 +30,7 @@ RuleResult CheckNotesFileOperationsGoThroughNotesService(const std::filesystem::
 
 void RunDecoratedGridBatchesFillsRuleFixtures();
 void RunNotesFileOperationRuleFixtures();
+RuleResult CheckMarkdownViewParsesOffTheShellThread(const std::filesystem::path& repo_root);
+void RunMarkdownViewParsesOffTheShellThreadFixtures();
 
 }

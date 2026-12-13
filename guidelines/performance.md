@@ -119,3 +119,12 @@ both sides as proof no extra work is being done, and check the machine was quiet
 The authoritative latency, CPU, idle, and measured-before-merged policy lives in
 `openspec/specs/performance-budgets/spec.md`. This guide explains the workflow; the spec defines
 what changes must prove before merge.
+
+## Declared Size Caps
+
+- Markdown reading view: a document over 8 MiB
+  (`MarkdownViewService::kMaxDocumentBytes`) is never snapshotted, parsed or laid out;
+  the view shows one line saying the document is too large. The editor has no single
+  large-file threshold to share, so the view declares its own, the size the editor
+  already stops at for whole-content disk checks (`TextViewport::kMaxConfirmBytes`).
+  The reading view's scenarios (`markdown_view_*`) measure documents under the cap.

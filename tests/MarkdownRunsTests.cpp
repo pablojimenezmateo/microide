@@ -7,6 +7,9 @@
 #endif
 
 #include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,6 +18,7 @@ namespace microide::tests {
 namespace {
 
 using microide::editor::SyntaxTokenKind;
+using microide::workspace::MarkdownInlineRenderer;
 using microide::workspace::MarkdownLine;
 using microide::workspace::MarkdownLineKind;
 using microide::workspace::MarkdownRenderer;
@@ -26,6 +30,15 @@ MarkdownText Render(std::string_view markdown) {
   MarkdownRenderer renderer;
   MarkdownText out;
   renderer.Render(markdown, out);
+  return out;
+}
+
+MarkdownText RenderLinked(std::string_view markdown) {
+  MarkdownInlineRenderer renderer;
+  MarkdownText out;
+  out.lines.push_back(MarkdownLine{});
+  renderer.Render(markdown, MarkdownStyle::Text, out, MarkdownInlineRenderer::Options{.track_links = true});
+  out.lines.back().run_count = static_cast<std::uint32_t>(out.runs.size());
   return out;
 }
 
@@ -217,6 +230,115 @@ void TestBlocks() {
   Expect(Render("a\n\n").lines.size() == 1, "no trailing break");
 }
 
+void TestStrikethrough() {
+  const MarkdownText out = Render("**bold** and ~~gone~~ and \\*literal\\* and ~one~");
+  Expect(out.LineText(out.lines[0]) == "bold and gone and *literal* and one", "delimiters are dropped, escapes kept");
+  const auto struck = [&](std::string_view text) {
+    return std::any_of(out.runs.begin(), out.runs.end(),
+                       [&](const MarkdownRun& run) { return out.RunText(run) == text && run.strike; });
+  };
+  Expect(struck("gone") && struck("one"), "double and single tildes strike through");
+  Expect(!struck("bold") && out.runs[0].style == MarkdownStyle::Strong, "strong is not struck");
+  Expect(Render("see https://x.io/a").links.empty(), "a hover tracks no links");
+  Expect(Render("a ~~ b ~~ c").text == "a ~~ b ~~ c", "spaced tildes stay literal");
+  Expect(Render("a ~~~b~~~ c").text == "a ~~~b~~~ c", "three tildes inline stay literal");
+}
+
+void TestBareUrlsAreLinks() {
+  const MarkdownText out = RenderLinked("see https://example.com/a_b_c, then (http://x.io/y_(z)) and https://q.io.");
+  Expect(out.LineText(out.lines[0]) == "see https://example.com/a_b_c, then (http://x.io/y_(z)) and https://q.io.",
+         "bare URLs keep their text, underscores included");
+  Expect(out.links.size() == 3, "three bare URLs, three links");
+  Expect(out.Destination(1) == "https://example.com/a_b_c" && out.Destination(2) == "http://x.io/y_(z)" &&
+             out.Destination(3) == "https://q.io",
+         "trailing punctuation and an unmatched parenthesis are not part of the URL");
+  Expect(RenderLinked("xhttps://no.link").links.empty() && RenderLinked("https://").links.empty(),
+         "a URL must start a word and have something after the scheme");
+}
+
+void TestLinkRunsCarryTheirDestination() {
+  const MarkdownText out =
+      RenderLinked("See [the *docs*](https://example.com/a_(b) \"Title\") or <https://x.io/p_q>, ![logo](i.png), "
+             "[angle](<a b.md>) and [ref][1].");
+  Expect(out.links.size() == 4, "inline links, autolinks and images each carry a destination");
+  Expect(out.Destination(1) == "https://example.com/a_(b)" && !out.links[0].image, "the title is not the destination");
+  Expect(out.Destination(2) == "https://x.io/p_q", "an autolink's destination is its text");
+  Expect(out.Destination(3) == "i.png" && out.links[2].image, "an image is a link marked as an image");
+  Expect(out.Destination(4) == "a b.md", "an angle-bracket destination may hold spaces");
+  for (const MarkdownRun& run : out.runs) {
+    const std::string_view text = out.RunText(run);
+    if (text == "the " || text == "docs") {
+      Expect(run.link == 1, "every run of a link's text carries the link");
+    }
+    if (text == "ref") {
+      Expect(run.link == 0, "an unresolved reference link has no destination");
+    }
+  }
+}
+
+void TestEntitiesCanStayAsWritten() {
+  MarkdownInlineRenderer renderer;
+  MarkdownText out;
+  out.lines.push_back(MarkdownLine{});
+  renderer.Render("AT&amp;T &copy;", MarkdownStyle::Text, out, MarkdownInlineRenderer::Options{.decode_entities = false});
+  Expect(out.text == "AT&amp;T &copy;", "the reading view shows entities as written");
+}
+
+const std::vector<std::string_view> kHoverGoldenInputs = {
+    "extern int \\_\\_THROW;",
+    "__THROW and foo_bar_baz",
+    "a \\* b \\` c \\\\ d \\q",
+    "Use `std::vector<int>` here, or ``a`b`` and `` `x` ``.",
+    "a `\\_x` b",
+    "an `unclosed span",
+    "*a* **b** ***c*** _d_ __e__ **x *y* z**",
+    "2 * 3 * 4",
+    "**`code` inside**",
+    "See [the *docs*](https://example.com/a_(b)) or <https://x.io/p_q>, ![logo](i.png) and [ref][1].",
+    "[not a link] (x)",
+    "a &lt;b&gt; &amp; &quot;&#x41;&#66;&nbsp;c&apos;",
+    "&#x1F600;",
+    "AT&T &bogus; &#xZZ;",
+    "```cpp\nint value = 42; // note\n```",
+    "```zzz-unknown\nint x;\n```\n```\n*not emphasis*\n```",
+    "```python\ns = \"\"\"a\nb\"\"\"\nx = 1\n```",
+    "Example:\n````markdown\n```cpp\nint x;\n```\n````\n~~~\n```\n~~~\nafter",
+    "```cpp\nint x;\n\nint y;",
+    "line one\nline two\r\n\n\n### Title ###\n- a\n  continued\n2. b\n---\nSetext\n======\nhard  \nbreak\\\nhere\n",
+    "### function `printf`\n\n---\n→ `int`\nParameters:\n- `const char *restrict __format`\n- `...`\n\n"
+    "Writes *formatted* output to **stdout**; see [man 3 printf](https://man7.org/x_(y)).\n"
+    "Returns \\_\\_THROW &amp; sets `errno` &lt;on error&gt;.\n",
+};
+
+std::string DumpHoverGolden() {
+  std::string dump;
+  MarkdownRenderer renderer;
+  MarkdownText out;
+  for (const std::string_view input : kHoverGoldenInputs) {
+    renderer.Render(input, out);
+    dump += "== input\n";
+    for (const MarkdownLine& line : out.lines) {
+      dump += "line " + std::to_string(static_cast<int>(line.kind)) + "\n";
+      for (std::uint32_t i = line.first_run; i < line.first_run + line.run_count; ++i) {
+        const MarkdownRun& run = out.runs[i];
+        dump += "  run " + std::to_string(static_cast<int>(run.style)) + " " +
+                std::to_string(static_cast<int>(run.token)) + " [" + std::string(out.RunText(run)) + "]\n";
+      }
+    }
+  }
+  return dump;
+}
+
+void TestHoverOutputIsUnchanged() {
+  std::ifstream file(FixturePath("markdown/hover-runs.golden"), std::ios::binary);
+  const std::string golden{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+  if (const char* out = std::getenv("MICROIDE_HOVER_DUMP")) {
+    std::ofstream(out) << DumpHoverGolden();
+  }
+  Expect(!golden.empty() && DumpHoverGolden() == golden,
+         "hover rendering of the language-server fixtures is byte-identical to before the reading view");
+}
+
 std::string SixtyFourKiBDocument() {
   const std::string_view section =
       "### function `printf`\n"
@@ -337,6 +459,11 @@ void RegisterMarkdownRunsTests(std::vector<TestCase>& tests) {
           TestFencesAreHighlightedWithTheEditorTokenizer);
   AddTest(tests, "MarkdownRuns/NestedFences", TestNestedFences);
   AddTest(tests, "MarkdownRuns/Blocks", TestBlocks);
+  AddTest(tests, "MarkdownRuns/HoverOutputIsUnchanged", TestHoverOutputIsUnchanged);
+  AddTest(tests, "MarkdownRuns/Strikethrough", TestStrikethrough);
+  AddTest(tests, "MarkdownRuns/BareUrlsAreLinks", TestBareUrlsAreLinks);
+  AddTest(tests, "MarkdownRuns/LinkRunsCarryTheirDestination", TestLinkRunsCarryTheirDestination);
+  AddTest(tests, "MarkdownRuns/EntitiesCanStayAsWritten", TestEntitiesCanStayAsWritten);
   AddTest(tests, "MarkdownRuns/SixtyFourKiBDocumentRendersOnceWithBoundedAllocations",
           TestSixtyFourKiBDocumentRendersOnceWithBoundedAllocations);
   AddTest(tests, "MarkdownRuns/PathologicalInputStaysLinearAndLiteral",

@@ -1,0 +1,159 @@
+== input
+line 0
+  run 0 0 [extern int __THROW;]
+== input
+line 0
+  run 0 0 [__THROW and foo_bar_baz]
+== input
+line 0
+  run 0 0 [a * b ` c \ d \q]
+== input
+line 0
+  run 0 0 [Use ]
+  run 4 0 [std::vector<int>]
+  run 0 0 [ here, or ]
+  run 4 0 [a`b]
+  run 0 0 [ and ]
+  run 4 0 [`x`]
+  run 0 0 [.]
+== input
+line 0
+  run 0 0 [a ]
+  run 4 0 [\_x]
+  run 0 0 [ b]
+== input
+line 0
+  run 0 0 [an `unclosed span]
+== input
+line 0
+  run 1 0 [a]
+  run 0 0 [ ]
+  run 2 0 [b]
+  run 0 0 [ ]
+  run 3 0 [c]
+  run 0 0 [ ]
+  run 1 0 [d]
+  run 0 0 [ ]
+  run 2 0 [e]
+  run 0 0 [ ]
+  run 2 0 [x ]
+  run 3 0 [y]
+  run 2 0 [ z]
+== input
+line 0
+  run 0 0 [2 * 3 * 4]
+== input
+line 0
+  run 4 0 [code]
+  run 2 0 [ inside]
+== input
+line 0
+  run 0 0 [See the ]
+  run 1 0 [docs]
+  run 0 0 [ or https://x.io/p_q, logo and ref.]
+== input
+line 0
+  run 0 0 [[not a link] (x)]
+== input
+line 0
+  run 0 0 [a <b> & "AB c']
+== input
+line 0
+  run 0 0 [😀]
+== input
+line 0
+  run 0 0 [AT&T &bogus; &#xZZ;]
+== input
+line 2
+  run 5 2 [int]
+  run 5 0 [ value ]
+  run 5 8 [=]
+  run 5 0 [ ]
+  run 5 5 [42]
+  run 5 8 [;]
+  run 5 0 [ ]
+  run 5 4 [// note]
+== input
+line 2
+  run 5 0 [int x;]
+line 2
+  run 5 0 [*not emphasis*]
+== input
+line 2
+  run 5 0 [s ]
+  run 5 8 [=]
+  run 5 0 [ ]
+  run 5 3 ["""a]
+line 2
+  run 5 3 [b"""]
+line 2
+  run 5 0 [x ]
+  run 5 8 [=]
+  run 5 0 [ ]
+  run 5 5 [1]
+== input
+line 0
+  run 0 0 [Example:]
+line 2
+  run 5 1 [```cpp]
+line 2
+  run 5 1 [int x;]
+line 2
+  run 5 1 [```]
+line 2
+  run 5 0 [```]
+line 0
+  run 0 0 [after]
+== input
+line 2
+  run 5 2 [int]
+  run 5 0 [ x]
+  run 5 8 [;]
+line 2
+line 2
+  run 5 2 [int]
+  run 5 0 [ y]
+  run 5 8 [;]
+== input
+line 0
+  run 0 0 [line one line two]
+line 3
+line 1
+  run 2 0 [Title]
+line 0
+  run 0 0 [- a continued]
+line 0
+  run 0 0 [2. b]
+line 3
+line 1
+  run 2 0 [Setext]
+line 0
+  run 0 0 [hard]
+line 0
+  run 0 0 [break]
+line 0
+  run 0 0 [here]
+== input
+line 1
+  run 2 0 [function ]
+  run 4 0 [printf]
+line 3
+line 0
+  run 0 0 [→ ]
+  run 4 0 [int]
+  run 0 0 [ Parameters:]
+line 0
+  run 0 0 [- ]
+  run 4 0 [const char *restrict __format]
+line 0
+  run 0 0 [- ]
+  run 4 0 [...]
+line 3
+line 0
+  run 0 0 [Writes ]
+  run 1 0 [formatted]
+  run 0 0 [ output to ]
+  run 2 0 [stdout]
+  run 0 0 [; see man 3 printf. Returns __THROW & sets ]
+  run 4 0 [errno]
+  run 0 0 [ <on error>.]

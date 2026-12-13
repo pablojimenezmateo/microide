@@ -1,0 +1,134 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "util/MainThreadMailbox.h"
+#include "util/Waker.h"
+#include "workspace/markdown/MarkdownViewJob.h"
+
+namespace microide::render {
+class TextRenderer;
+}
+
+namespace microide::editor {
+class TextViewport;
+}
+
+namespace microide::workspace {
+
+struct MarkdownHeadingFaces {
+  std::unique_ptr<render::TextRenderer> level1;
+  std::unique_ptr<render::TextRenderer> level2;
+};
+
+class MarkdownViewService {
+ public:
+  using ViewId = std::uint64_t;
+  using Materialize = MarkdownMaterialize;
+
+  static constexpr std::size_t kMaxDocumentBytes = 8u * 1024 * 1024;
+
+  struct Hooks {
+    std::function<void(std::function<void()>)> post_job;
+    std::function<MarkdownHeadingFaces()> make_heading_faces;
+    std::function<void()> request_frame;
+    MarkdownImageResolver resolve_images;
+  };
+
+  struct Source {
+    std::uint64_t revision = 0;
+    std::size_t bytes = 0;
+    std::function<Materialize()> snapshot;
+  };
+
+  explicit MarkdownViewService(Hooks hooks);
+  ~MarkdownViewService();
+  MarkdownViewService(const MarkdownViewService&) = delete;
+  MarkdownViewService& operator=(const MarkdownViewService&) = delete;
+
+  void SetWakeChannel(util::WakeChannel channel) { mailbox_->SetWakeChannel(channel); }
+
+  void Open(ViewId id, std::filesystem::path document);
+  void Close(ViewId id);
+  void Retain(std::span<const ViewId> live);
+  [[nodiscard]] bool Has(ViewId id) const { return views_.contains(id); }
+  [[nodiscard]] std::size_t ViewCount() const { return views_.size(); }
+  [[nodiscard]] const std::filesystem::path* Document(ViewId id) const;
+
+  void Show(ViewId id, const Source& source, const MarkdownLayoutMetrics& metrics, float pane_height);
+  void ReflowImages(ViewId id);
+  int DrainCompletions();
+  [[nodiscard]] bool HasCompletions() const { return mailbox_->PendingCount() > 0; }
+
+  [[nodiscard]] const MarkdownLayout* Layout(ViewId id) const;
+  [[nodiscard]] std::shared_ptr<const MarkdownLayout> SharedLayout(ViewId id) const;
+  [[nodiscard]] std::uint64_t LayoutGeneration(ViewId id) const;
+  [[nodiscard]] bool Busy(ViewId id) const;
+
+  [[nodiscard]] float Scroll(ViewId id) const;
+  [[nodiscard]] float MaxScroll(ViewId id) const;
+  void ScrollBy(ViewId id, float delta);
+  void ScrollTo(ViewId id, float y);
+  void Follow(ViewId id, std::size_t source_first_line);
+
+  [[nodiscard]] std::uint32_t HoveredLink(ViewId id) const;
+  bool SetHoveredLink(ViewId id, std::uint32_t link);
+
+  [[nodiscard]] const MarkdownHeadingFaces& HeadingFaces() const { return heading_faces_; }
+  [[nodiscard]] bool HeadingFacesLoaded() const { return heading_faces_.level1 != nullptr; }
+
+  [[nodiscard]] std::uint64_t JobsStarted() const { return jobs_started_; }
+  [[nodiscard]] std::uint64_t SnapshotsTaken() const { return snapshots_taken_; }
+
+ private:
+  struct Request {
+    std::uint64_t revision = 0;
+    MarkdownLayoutMetrics metrics;
+    std::uint64_t images_revision = 0;
+    Materialize materialize;
+  };
+  struct View {
+    std::filesystem::path document;
+    std::shared_ptr<const MarkdownLayout> layout;
+    std::shared_ptr<const MarkdownDocument> parsed;
+    std::uint64_t parsed_revision = 0;
+    std::uint64_t generation = 0;
+    bool wanted_once = false;
+    std::uint64_t wanted_revision = 0;
+    MarkdownLayoutMetrics wanted_metrics;
+    std::uint64_t wanted_images = 0;
+    bool running = false;
+    std::optional<Request> pending;
+    float scroll = 0.0f;
+    float pane_height = 0.0f;
+    std::optional<std::size_t> followed_line;
+    bool scrolled_by_user = false;
+    std::uint32_t hovered_link = 0;
+  };
+
+  void StartIfIdle(ViewId id, View& view);
+  void Install(ViewId id, MarkdownViewJobResult result);
+  void ClampScroll(View& view);
+  void AnchorToSource(View& view);
+
+  Hooks hooks_;
+  std::shared_ptr<util::MainThreadMailbox> mailbox_ = std::make_shared<util::MainThreadMailbox>();
+  std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+  std::unordered_map<ViewId, View> views_;
+  MarkdownHeadingFaces heading_faces_;
+  std::uint64_t jobs_started_ = 0;
+  std::uint64_t snapshots_taken_ = 0;
+};
+
+MarkdownViewService::Source MarkdownViewSourceOf(const editor::TextViewport& viewport);
+
+}

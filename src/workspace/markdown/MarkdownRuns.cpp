@@ -10,153 +10,18 @@
 
 #include "editor/RuntimeSyntaxRegistry.h"
 #include "util/StringUtil.h"
+#include "workspace/markdown/MarkdownSyntax.h"
 
 namespace microide::workspace {
 namespace {
 
 using editor::SyntaxTokenKind;
+using namespace markdown_syntax;
 
 constexpr std::size_t kMaxFenceLanguages = 16;
 constexpr std::size_t kMaxCodeSpanTicks = 32;
 constexpr int kMaxInlineDepth = 16;
 constexpr std::uint32_t kNoMatch = std::numeric_limits<std::uint32_t>::max();
-
-bool IsAsciiPunctuation(char c) {
-  return (c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') ||
-         (c >= '{' && c <= '~');
-}
-
-
-bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
-
-bool IsAlnum(char c) {
-  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-         static_cast<unsigned char>(c) >= 0x80;
-}
-
-std::string_view TrimLeft(std::string_view text) {
-  while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
-    text.remove_prefix(1);
-  }
-  return text;
-}
-
-std::string_view TrimRight(std::string_view text) {
-  while (!text.empty() && IsSpace(text.back())) {
-    text.remove_suffix(1);
-  }
-  return text;
-}
-
-std::size_t LeadingSpaces(std::string_view line) {
-  std::size_t count = 0;
-  while (count < line.size() && line[count] == ' ') {
-    ++count;
-  }
-  return count;
-}
-
-struct Fence {
-  char marker = 0;
-  std::size_t length = 0;
-  std::size_t indent = 0;
-  std::string_view info;
-};
-
-std::optional<Fence> ParseFence(std::string_view line) {
-  const std::size_t indent = LeadingSpaces(line);
-  if (indent > 3 || indent >= line.size()) {
-    return std::nullopt;
-  }
-  const char marker = line[indent];
-  if (marker != '`' && marker != '~') {
-    return std::nullopt;
-  }
-  std::size_t length = 0;
-  while (indent + length < line.size() && line[indent + length] == marker) {
-    ++length;
-  }
-  if (length < 3) {
-    return std::nullopt;
-  }
-  const std::string_view info = TrimRight(TrimLeft(line.substr(indent + length)));
-  if (marker == '`' && info.find('`') != std::string_view::npos) {
-    return std::nullopt;
-  }
-  return Fence{.marker = marker, .length = length, .indent = indent, .info = info};
-}
-
-bool ClosesFence(std::string_view line, const Fence& open) {
-  const std::optional<Fence> fence = ParseFence(line);
-  return fence.has_value() && fence->marker == open.marker && fence->length >= open.length &&
-         fence->info.empty();
-}
-
-std::string_view FenceLanguageOf(std::string_view info) {
-  const std::size_t end = info.find_first_of(" \t{,");
-  std::string_view language = info.substr(0, end);
-  if (language.starts_with('.')) {
-    language.remove_prefix(1);
-  }
-  return language;
-}
-
-bool IsThematicBreak(std::string_view line) {
-  const std::string_view body = TrimRight(TrimLeft(line));
-  if (body.empty() || (body.front() != '-' && body.front() != '*' && body.front() != '_')) {
-    return false;
-  }
-  std::size_t marks = 0;
-  for (const char c : body) {
-    if (c == body.front()) {
-      ++marks;
-    } else if (c != ' ' && c != '\t') {
-      return false;
-    }
-  }
-  return marks >= 3;
-}
-
-bool IsSetextUnderline(std::string_view line) {
-  const std::string_view body = TrimRight(TrimLeft(line));
-  return !body.empty() && (body.front() == '=' || body.front() == '-') &&
-         body.find_first_not_of(body.front()) == std::string_view::npos;
-}
-
-std::optional<std::string_view> AtxHeading(std::string_view line) {
-  const std::string_view body = TrimLeft(line);
-  std::size_t hashes = 0;
-  while (hashes < body.size() && body[hashes] == '#') {
-    ++hashes;
-  }
-  if (hashes == 0 || hashes > 6 || (hashes < body.size() && body[hashes] != ' ' &&
-                                    body[hashes] != '\t')) {
-    return std::nullopt;
-  }
-  std::string_view title = TrimRight(TrimLeft(body.substr(hashes)));
-  const std::size_t closing = title.find_last_not_of('#');
-  if (closing == std::string_view::npos) {
-    return std::string_view{};
-  }
-  if (closing + 1 < title.size() && (title[closing] == ' ' || title[closing] == '\t')) {
-    title = TrimRight(title.substr(0, closing + 1));
-  }
-  return title;
-}
-
-bool StartsListItem(std::string_view line) {
-  const std::string_view body = TrimLeft(line);
-  if (body.size() >= 2 && (body[0] == '-' || body[0] == '*' || body[0] == '+') &&
-      (body[1] == ' ' || body[1] == '\t')) {
-    return true;
-  }
-  std::size_t digits = 0;
-  while (digits < body.size() && digits < 9 && body[digits] >= '0' && body[digits] <= '9') {
-    ++digits;
-  }
-  return digits > 0 && digits + 1 < body.size() && (body[digits] == '.' || body[digits] == ')') &&
-         (body[digits + 1] == ' ' || body[digits + 1] == '\t');
-}
 
 std::size_t RunLength(std::string_view text, std::size_t at) {
   std::size_t length = 0;
@@ -298,7 +163,7 @@ bool CanOpen(std::string_view text, std::size_t at, std::size_t length) {
   const char after = at + length < text.size() ? text[at + length] : ' ';
   const bool left_flanking =
       !IsSpace(after) && (!IsAsciiPunctuation(after) || IsSpace(before) || IsAsciiPunctuation(before));
-  return left_flanking && (marker == '*' || !IsAlnum(before));
+  return left_flanking && (marker != '_' || !IsAlnum(before));
 }
 
 bool CanClose(std::string_view text, std::size_t at, std::size_t length) {
@@ -307,7 +172,54 @@ bool CanClose(std::string_view text, std::size_t at, std::size_t length) {
   const char after = at + length < text.size() ? text[at + length] : ' ';
   const bool right_flanking =
       !IsSpace(before) && (!IsAsciiPunctuation(before) || IsSpace(after) || IsAsciiPunctuation(after));
-  return right_flanking && (marker == '*' || !IsAlnum(after));
+  return right_flanking && (marker != '_' || !IsAlnum(after));
+}
+
+std::string_view LinkDestination(std::string_view inside) {
+  inside = TrimRight(TrimLeft(inside));
+  if (inside.starts_with('<')) {
+    const std::size_t close = inside.find('>');
+    return close == std::string_view::npos ? inside.substr(1) : inside.substr(1, close - 1);
+  }
+  const std::size_t space = inside.find_first_of(" \t\n");
+  return space == std::string_view::npos ? inside : inside.substr(0, space);
+}
+
+bool StartsWithIgnoreAsciiCase(std::string_view text, std::string_view prefix) {
+  return text.size() >= prefix.size() && EqualsIgnoreAsciiCase(text.substr(0, prefix.size()), prefix);
+}
+
+std::size_t BareUrlLength(std::string_view text) {
+  std::size_t scheme = 0;
+  if (StartsWithIgnoreAsciiCase(text, "https://")) {
+    scheme = 8;
+  } else if (StartsWithIgnoreAsciiCase(text, "http://")) {
+    scheme = 7;
+  } else {
+    return 0;
+  }
+  std::size_t end = scheme;
+  while (end < text.size() && !IsSpace(text[end]) && text[end] != '<') {
+    ++end;
+  }
+  auto unmatched_closes =
+      std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(end), ')') -
+      std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(end), '(');
+  while (end > scheme) {
+    const char last = text[end - 1];
+    const bool trailing_punctuation = last == '.' || last == ',' || last == ':' || last == ';' || last == '!' ||
+                                      last == '?' || last == '"' || last == '\'' || last == '*' || last == '_' ||
+                                      last == '~';
+    const bool unmatched_paren = last == ')' && unmatched_closes > 0;
+    if (!trailing_punctuation && !unmatched_paren) {
+      break;
+    }
+    if (unmatched_paren) {
+      --unmatched_closes;
+    }
+    --end;
+  }
+  return end > scheme ? end : 0;
 }
 
 }
@@ -324,6 +236,8 @@ void MarkdownText::Clear() {
   text.clear();
   runs.clear();
   lines.clear();
+  destinations.clear();
+  links.clear();
 }
 
 std::string EscapeMarkdown(std::string_view plain) {
@@ -345,107 +259,40 @@ std::string EscapeMarkdown(std::string_view plain) {
   return out;
 }
 
-void MarkdownRenderer::Render(std::string_view markdown, MarkdownText& out) {
-  out.Clear();
-  if (out.text.capacity() < markdown.size()) {
-    out.text.reserve(markdown.size());
-  }
-  out_ = &out;
-  paragraph_.clear();
-  paragraph_style_ = MarkdownStyle::Text;
-  break_pending_ = false;
-  RenderBlocks(markdown);
-  out_ = nullptr;
-}
-
-void MarkdownRenderer::RenderBlocks(std::string_view markdown) {
-  std::optional<Fence> open_fence;
-  std::size_t start = 0;
-  while (start < markdown.size()) {
-    const std::size_t newline = markdown.find('\n', start);
-    const std::size_t stop = newline == std::string_view::npos ? markdown.size() : newline;
-    std::string_view line = markdown.substr(start, stop - start);
-    start = stop + 1;
-    if (!line.empty() && line.back() == '\r') {
-      line.remove_suffix(1);
-    }
-
-    if (open_fence.has_value()) {
-      if (ClosesFence(line, *open_fence)) {
-        open_fence.reset();
-        continue;
-      }
-      const std::size_t strip = std::min(open_fence->indent, LeadingSpaces(line));
-      RenderCodeLine(line.substr(strip));
-      continue;
-    }
-    if (const std::optional<Fence> fence = ParseFence(line)) {
-      FlushParagraph();
-      open_fence = fence;
-      code_state_ = FenceState(FenceLanguageOf(fence->info));
-      continue;
-    }
-    if (TrimRight(line).empty()) {
-      FlushParagraph();
-      break_pending_ = !out_->lines.empty();
-      continue;
-    }
-    if (!paragraph_.empty() && paragraph_style_ == MarkdownStyle::Text &&
-        !StartsListItem(paragraph_) && IsSetextUnderline(line)) {
-      paragraph_style_ = MarkdownStyle::Strong;
-      paragraph_kind_ = MarkdownLineKind::Heading;
-      FlushParagraph();
-      continue;
-    }
-    if (IsThematicBreak(line)) {
-      FlushParagraph();
-      break_pending_ = !out_->lines.empty();
-      continue;
-    }
-    if (const std::optional<std::string_view> heading = AtxHeading(line)) {
-      FlushParagraph();
-      paragraph_.assign(*heading);
-      paragraph_style_ = MarkdownStyle::Strong;
-      paragraph_kind_ = MarkdownLineKind::Heading;
-      FlushParagraph();
-      continue;
-    }
-    if (StartsListItem(line)) {
-      FlushParagraph();
-    }
-    std::string_view body = TrimLeft(line);
-    const bool hard_break = body.ends_with("  ") || body.ends_with('\\');
-    if (body.ends_with('\\')) {
-      body.remove_suffix(1);
-    }
-    body = TrimRight(body);
-    if (!paragraph_.empty() && !body.empty()) {
-      paragraph_.push_back(' ');
-    }
-    paragraph_.append(body);
-    if (hard_break) {
-      FlushParagraph();
-    }
-  }
-  FlushParagraph();
-}
-
-void MarkdownRenderer::FlushParagraph() {
-  const MarkdownLineKind kind = std::exchange(paragraph_kind_, MarkdownLineKind::Prose);
-  if (paragraph_.empty()) {
-    paragraph_style_ = MarkdownStyle::Text;
+void AppendMarkdownRun(MarkdownText& out, std::string_view text, MarkdownStyle style, editor::SyntaxTokenKind token,
+                       bool strike, std::uint32_t link) {
+  if (text.empty()) {
     return;
   }
-  MatchDelimiters();
-  BeginLine(kind);
-  RenderInline(paragraph_, paragraph_style_, 0);
-  EndLine();
-  paragraph_.clear();
-  paragraph_style_ = MarkdownStyle::Text;
+  const auto begin = static_cast<std::uint32_t>(out.text.size());
+  out.text.append(text);
+  const auto end = static_cast<std::uint32_t>(out.text.size());
+  const MarkdownLine& line = out.lines.back();
+  if (out.runs.size() > line.first_run) {
+    MarkdownRun& last = out.runs.back();
+    if (last.end == begin && last.style == style && last.token == token && last.strike == strike &&
+        last.link == link) {
+      last.end = end;
+      return;
+    }
+  }
+  out.runs.push_back(
+      MarkdownRun{.begin = begin, .end = end, .style = style, .token = token, .strike = strike, .link = link});
 }
 
-void MarkdownRenderer::MatchDelimiters() {
-  const std::string_view text = paragraph_;
+void MarkdownInlineRenderer::Render(std::string_view text, MarkdownStyle style, MarkdownText& out,
+                                    Options options) {
+  out_ = &out;
+  options_ = options;
+  source_ = text;
+  MatchDelimiters();
+  RenderSpan(text, style, false, 0, 0);
+  out_ = nullptr;
+  source_ = {};
+}
+
+void MarkdownInlineRenderer::MatchDelimiters() {
+  const std::string_view text = source_;
   matches_.assign(text.size(), kNoMatch);
   open_brackets_.clear();
   open_parens_.clear();
@@ -485,8 +332,8 @@ void MarkdownRenderer::MatchDelimiters() {
   }
 }
 
-std::size_t MarkdownRenderer::MatchIn(std::string_view text, std::size_t at) const {
-  const auto base = static_cast<std::size_t>(text.data() - paragraph_.data());
+std::size_t MarkdownInlineRenderer::MatchIn(std::string_view text, std::size_t at) const {
+  const auto base = static_cast<std::size_t>(text.data() - source_.data());
   const std::uint32_t close = matches_[base + at];
   if (close == kNoMatch || close <= base + at || close - base >= text.size()) {
     return std::string_view::npos;
@@ -494,8 +341,8 @@ std::size_t MarkdownRenderer::MatchIn(std::string_view text, std::size_t at) con
   return close - base;
 }
 
-std::size_t MarkdownRenderer::EmphasisClose(std::string_view text, std::size_t from, char marker,
-                                            std::size_t length) const {
+std::size_t MarkdownInlineRenderer::EmphasisClose(std::string_view text, std::size_t from, char marker,
+                                                  std::size_t length) const {
   for (std::size_t i = from; i < text.size();) {
     const char c = text[i];
     if (c == '\\' && i + 1 < text.size()) {
@@ -520,56 +367,39 @@ std::size_t MarkdownRenderer::EmphasisClose(std::string_view text, std::size_t f
   return std::string_view::npos;
 }
 
-void MarkdownRenderer::BeginLine(MarkdownLineKind kind) {
-  if (break_pending_) {
-    out_->lines.push_back(MarkdownLine{.first_run = static_cast<std::uint32_t>(out_->runs.size()),
-                                       .kind = MarkdownLineKind::Break});
-    break_pending_ = false;
+std::uint32_t MarkdownInlineRenderer::AddLink(std::string_view destination, bool image) {
+  if (!options_.track_links) {
+    return 0;
   }
-  out_->lines.push_back(
-      MarkdownLine{.first_run = static_cast<std::uint32_t>(out_->runs.size()), .kind = kind});
+  const auto begin = static_cast<std::uint32_t>(out_->destinations.size());
+  out_->destinations.append(destination);
+  out_->links.push_back(
+      MarkdownLink{.begin = begin, .end = static_cast<std::uint32_t>(out_->destinations.size()), .image = image});
+  return static_cast<std::uint32_t>(out_->links.size());
 }
 
-void MarkdownRenderer::EndLine() {
-  MarkdownLine& line = out_->lines.back();
-  line.run_count = static_cast<std::uint32_t>(out_->runs.size()) - line.first_run;
+void MarkdownInlineRenderer::Append(std::string_view text, MarkdownStyle style, bool strike, std::uint32_t link) {
+  AppendMarkdownRun(*out_, text, style, editor::SyntaxTokenKind::Plain, strike, link);
 }
 
-void MarkdownRenderer::AppendText(std::string_view text, MarkdownStyle style,
-                                  editor::SyntaxTokenKind token) {
-  if (text.empty()) {
-    return;
-  }
-  const auto begin = static_cast<std::uint32_t>(out_->text.size());
-  out_->text.append(text);
-  const auto end = static_cast<std::uint32_t>(out_->text.size());
-  const MarkdownLine& line = out_->lines.back();
-  if (out_->runs.size() > line.first_run) {
-    MarkdownRun& last = out_->runs.back();
-    if (last.end == begin && last.style == style && last.token == token) {
-      last.end = end;
-      return;
-    }
-  }
-  out_->runs.push_back(MarkdownRun{.begin = begin, .end = end, .style = style, .token = token});
-}
-
-void MarkdownRenderer::RenderInline(std::string_view text, MarkdownStyle style, int depth) {
+void MarkdownInlineRenderer::RenderSpan(std::string_view text, MarkdownStyle style, bool strike, std::uint32_t link,
+                                        int depth) {
   if (depth > kMaxInlineDepth) {
-    AppendText(text, style);
+    Append(text, style, strike, link);
     return;
   }
   std::array<bool, 6> unclosed_emphasis{};
+  std::array<bool, 2> unclosed_strike{};
   std::size_t literal_begin = 0;
   const auto flush_literal = [&](std::size_t until) {
-    AppendText(text.substr(literal_begin, until - literal_begin), style);
+    Append(text.substr(literal_begin, until - literal_begin), style, strike, link);
   };
   std::size_t i = 0;
   while (i < text.size()) {
     const char c = text[i];
     if (c == '\\' && i + 1 < text.size() && IsAsciiPunctuation(text[i + 1])) {
       flush_literal(i);
-      AppendText(text.substr(i + 1, 1), style);
+      Append(text.substr(i + 1, 1), style, strike, link);
       i += 2;
       literal_begin = i;
       continue;
@@ -587,15 +417,15 @@ void MarkdownRenderer::RenderInline(std::string_view text, MarkdownStyle style, 
           code.find_first_not_of(' ') != std::string_view::npos) {
         code = code.substr(1, code.size() - 2);
       }
-      AppendText(code, MarkdownStyle::Code);
+      Append(code, MarkdownStyle::Code, strike, link);
       i = close + ticks;
       literal_begin = i;
       continue;
     }
-    if (c == '&') {
+    if (c == '&' && options_.decode_entities) {
       if (const std::optional<DecodedEntity> entity = DecodeEntity(text, i)) {
         flush_literal(i);
-        AppendText(std::string_view(entity->bytes.data(), entity->size), style);
+        Append(std::string_view(entity->bytes.data(), entity->size), style, strike, link);
         i += entity->consumed;
         literal_begin = i;
         continue;
@@ -603,10 +433,24 @@ void MarkdownRenderer::RenderInline(std::string_view text, MarkdownStyle style, 
     }
     if (c == '<') {
       const std::size_t close = text.find('>', i + 1);
-      if (close != std::string_view::npos && IsAutolink(text.substr(i + 1, close - i - 1))) {
+      const std::string_view inner =
+          close == std::string_view::npos ? std::string_view{} : text.substr(i + 1, close - i - 1);
+      if (close != std::string_view::npos && IsAutolink(inner)) {
         flush_literal(i);
-        AppendText(text.substr(i + 1, close - i - 1), style);
+        const std::uint32_t target = link != 0 ? link : AddLink(inner, false);
+        Append(inner, style, strike, target);
         i = close + 1;
+        literal_begin = i;
+        continue;
+      }
+    }
+    if (link == 0 && (c == 'h' || c == 'H') && (i == 0 || !IsAlnum(text[i - 1]))) {
+      const std::size_t length = BareUrlLength(text.substr(i));
+      if (length > 0) {
+        flush_literal(i);
+        const std::string_view url = text.substr(i, length);
+        Append(url, style, strike, AddLink(url, false));
+        i += length;
         literal_begin = i;
         continue;
       }
@@ -620,12 +464,32 @@ void MarkdownRenderer::RenderInline(std::string_view text, MarkdownStyle style, 
         const std::size_t target_close = MatchIn(text, close + 1);
         if (target_close != std::string_view::npos) {
           flush_literal(i);
-          RenderInline(text.substr(open + 1, close - open - 1), style, depth + 1);
+          std::uint32_t target = link;
+          if (target == 0 && text[close + 1] == '(') {
+            target = AddLink(LinkDestination(text.substr(close + 2, target_close - close - 2)), image);
+          }
+          RenderSpan(text.substr(open + 1, close - open - 1), style, strike, target, depth + 1);
           i = target_close + 1;
           literal_begin = i;
           continue;
         }
       }
+    }
+    if (c == '~') {
+      const std::size_t length = RunLength(text, i);
+      if (length <= 2 && !unclosed_strike[length - 1] && CanOpen(text, i, length)) {
+        const std::size_t close = EmphasisClose(text, i + length, c, length);
+        if (close != std::string_view::npos) {
+          flush_literal(i);
+          RenderSpan(text.substr(i + length, close - i - length), style, true, link, depth + 1);
+          i = close + length;
+          literal_begin = i;
+          continue;
+        }
+        unclosed_strike[length - 1] = true;
+      }
+      i += length;
+      continue;
     }
     if (c == '*' || c == '_') {
       const std::size_t length = RunLength(text, i);
@@ -634,8 +498,7 @@ void MarkdownRenderer::RenderInline(std::string_view text, MarkdownStyle style, 
         const std::size_t close = EmphasisClose(text, i + length, c, length);
         if (close != std::string_view::npos) {
           flush_literal(i);
-          RenderInline(text.substr(i + length, close - i - length), Combine(style, length),
-                       depth + 1);
+          RenderSpan(text.substr(i + length, close - i - length), Combine(style, length), strike, link, depth + 1);
           i = close + length;
           literal_begin = i;
           continue;
@@ -650,25 +513,24 @@ void MarkdownRenderer::RenderInline(std::string_view text, MarkdownStyle style, 
   flush_literal(text.size());
 }
 
-void MarkdownRenderer::RenderCodeLine(std::string_view line) {
-  BeginLine(MarkdownLineKind::Code);
+void MarkdownFenceHighlighter::Begin(std::string_view language) { code_state_ = FenceState(language); }
+
+void MarkdownFenceHighlighter::Line(std::string_view line, MarkdownText& out) {
   code_state_ = editor::SyntaxHighlighter::HighlightLineInto(line, {}, code_state_, &tokens_);
   if (tokens_.size() != line.size()) {
-    AppendText(line, MarkdownStyle::CodeBlock);
-  } else {
-    std::size_t run_begin = 0;
-    for (std::size_t i = 1; i <= line.size(); ++i) {
-      if (i == line.size() || tokens_[i] != tokens_[run_begin]) {
-        AppendText(line.substr(run_begin, i - run_begin), MarkdownStyle::CodeBlock,
-                   tokens_[run_begin]);
-        run_begin = i;
-      }
+    AppendMarkdownRun(out, line, MarkdownStyle::CodeBlock);
+    return;
+  }
+  std::size_t run_begin = 0;
+  for (std::size_t i = 1; i <= line.size(); ++i) {
+    if (i == line.size() || tokens_[i] != tokens_[run_begin]) {
+      AppendMarkdownRun(out, line.substr(run_begin, i - run_begin), MarkdownStyle::CodeBlock, tokens_[run_begin]);
+      run_begin = i;
     }
   }
-  EndLine();
 }
 
-editor::SyntaxState MarkdownRenderer::FenceState(std::string_view language) {
+editor::SyntaxState MarkdownFenceHighlighter::FenceState(std::string_view language) {
   const std::size_t revision = editor::runtime_syntax::RegistryRevision();
   if (revision != fence_languages_revision_) {
     fence_languages_.clear();
@@ -682,8 +544,7 @@ editor::SyntaxState MarkdownRenderer::FenceState(std::string_view language) {
   std::string name = util::ToLowerAscii(language);
   editor::SyntaxState state = editor::runtime_syntax::StateForFiletype(name);
   if (state.definition_id == editor::runtime_syntax::kPlainTextDefinitionId && !name.empty()) {
-    state = editor::SyntaxHighlighter::AdvanceState({}, std::filesystem::path("fence." + name),
-                                                    editor::SyntaxState{});
+    state = editor::SyntaxHighlighter::AdvanceState({}, std::filesystem::path("fence." + name), editor::SyntaxState{});
   }
   if (state.definition_id == 0) {
     state.definition_id = editor::runtime_syntax::kPlainTextDefinitionId;
@@ -692,6 +553,114 @@ editor::SyntaxState MarkdownRenderer::FenceState(std::string_view language) {
     fence_languages_.push_back(FenceLanguage{.name = std::move(name), .state = state});
   }
   return state;
+}
+
+void MarkdownRenderer::Render(std::string_view markdown, MarkdownText& out) {
+  out.Clear();
+  if (out.text.capacity() < markdown.size()) {
+    out.text.reserve(markdown.size());
+  }
+  out_ = &out;
+  paragraph_.clear();
+  paragraph_style_ = MarkdownStyle::Text;
+  break_pending_ = false;
+  RenderBlocks(markdown);
+  out_ = nullptr;
+}
+
+void MarkdownRenderer::RenderBlocks(std::string_view markdown) {
+  std::optional<Fence> open_fence;
+  std::size_t start = 0;
+  while (start < markdown.size()) {
+    const std::string_view line = NextLine(markdown, start);
+
+    if (open_fence.has_value()) {
+      if (ClosesFence(line, *open_fence)) {
+        open_fence.reset();
+        continue;
+      }
+      const std::size_t strip = std::min(open_fence->indent, LeadingSpaces(line));
+      BeginLine(MarkdownLineKind::Code);
+      fences_.Line(line.substr(strip), *out_);
+      EndLine();
+      continue;
+    }
+    if (const std::optional<Fence> fence = ParseFence(line)) {
+      FlushParagraph();
+      open_fence = fence;
+      fences_.Begin(FenceLanguageOf(fence->info));
+      continue;
+    }
+    if (TrimRight(line).empty()) {
+      FlushParagraph();
+      break_pending_ = !out_->lines.empty();
+      continue;
+    }
+    if (!paragraph_.empty() && paragraph_style_ == MarkdownStyle::Text && !StartsListItem(paragraph_) &&
+        IsSetextUnderline(line)) {
+      paragraph_style_ = MarkdownStyle::Strong;
+      paragraph_kind_ = MarkdownLineKind::Heading;
+      FlushParagraph();
+      continue;
+    }
+    if (IsThematicBreak(line)) {
+      FlushParagraph();
+      break_pending_ = !out_->lines.empty();
+      continue;
+    }
+    if (const std::optional<AtxHeading> heading = ParseAtxHeading(line)) {
+      FlushParagraph();
+      paragraph_.assign(heading->title);
+      paragraph_style_ = MarkdownStyle::Strong;
+      paragraph_kind_ = MarkdownLineKind::Heading;
+      FlushParagraph();
+      continue;
+    }
+    if (StartsListItem(line)) {
+      FlushParagraph();
+    }
+    std::string_view body = TrimLeft(line);
+    const bool hard_break = body.ends_with("  ") || body.ends_with('\\');
+    if (body.ends_with('\\')) {
+      body.remove_suffix(1);
+    }
+    body = TrimRight(body);
+    if (!paragraph_.empty() && !body.empty()) {
+      paragraph_.push_back(' ');
+    }
+    paragraph_.append(body);
+    if (hard_break) {
+      FlushParagraph();
+    }
+  }
+  FlushParagraph();
+}
+
+void MarkdownRenderer::FlushParagraph() {
+  const MarkdownLineKind kind = std::exchange(paragraph_kind_, MarkdownLineKind::Prose);
+  if (paragraph_.empty()) {
+    paragraph_style_ = MarkdownStyle::Text;
+    return;
+  }
+  BeginLine(kind);
+  inline_.Render(paragraph_, paragraph_style_, *out_, MarkdownInlineRenderer::Options{});
+  EndLine();
+  paragraph_.clear();
+  paragraph_style_ = MarkdownStyle::Text;
+}
+
+void MarkdownRenderer::BeginLine(MarkdownLineKind kind) {
+  if (break_pending_) {
+    out_->lines.push_back(MarkdownLine{.first_run = static_cast<std::uint32_t>(out_->runs.size()),
+                                       .kind = MarkdownLineKind::Break});
+    break_pending_ = false;
+  }
+  out_->lines.push_back(MarkdownLine{.first_run = static_cast<std::uint32_t>(out_->runs.size()), .kind = kind});
+}
+
+void MarkdownRenderer::EndLine() {
+  MarkdownLine& line = out_->lines.back();
+  line.run_count = static_cast<std::uint32_t>(out_->runs.size()) - line.first_run;
 }
 
 }

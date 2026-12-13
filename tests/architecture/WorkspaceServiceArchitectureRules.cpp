@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <regex>
+#include <cctype>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -726,6 +728,130 @@ RuleResult CheckNotesFileOperationsGoThroughNotesService(const std::filesystem::
         result, entry.path(), ReadText(entry.path()), operation,
         "a notes file operation outside NotesService: it runs on the shell thread or skips the service's "
         "ordering with the note's own writes and its guarded completion; call NotesService instead");
+  }
+  return result;
+}
+
+namespace {
+
+bool EnclosedByCallTo(std::string_view text, const std::vector<bool>& is_code, std::size_t at,
+                      std::string_view callee) {
+  int depth = 0;
+  for (std::size_t i = at; i-- > 0;) {
+    if (!is_code[i]) {
+      continue;
+    }
+    if (text[i] == ')') {
+      ++depth;
+    } else if (text[i] == '(') {
+      if (depth > 0) {
+        --depth;
+        continue;
+      }
+      std::size_t end = i;
+      while (end > 0 && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
+        --end;
+      }
+      std::size_t begin = end;
+      while (begin > 0 && (std::isalnum(static_cast<unsigned char>(text[begin - 1])) != 0 || text[begin - 1] == '_')) {
+        --begin;
+      }
+      if (text.substr(begin, end - begin) == callee) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+std::size_t AppendJobRunsOutsidePostJob(RuleResult& result, const std::filesystem::path& path, const std::string& text) {
+  static const std::regex run(R"(\bRunMarkdownViewJob\s*\()");
+  const std::vector<bool> is_code = BuildCodeMask(text);
+  std::size_t posted = 0;
+  for (auto it = std::sregex_iterator(text.begin(), text.end(), run); it != std::sregex_iterator(); ++it) {
+    const auto at = static_cast<std::size_t>(it->position());
+    if (!is_code[at]) {
+      continue;
+    }
+    if (EnclosedByCallTo(text, is_code, at, "post_job")) {
+      ++posted;
+      continue;
+    }
+    result.violations.push_back(Violation{
+        .path = path,
+        .line = LineNumberAt(text, at),
+        .message = "the reading view's job runs outside its post_job hook: it parses and lays out on the shell "
+                   "thread; post it through MarkdownViewService::Hooks::post_job",
+    });
+  }
+  return posted;
+}
+
+}
+
+RuleResult CheckMarkdownViewParsesOffTheShellThread(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the reading view parses and lays out only in its job, off the shell thread";
+  result.hard_fail = true;
+  const std::filesystem::path markdown = repo_root / "src/workspace/markdown";
+  const std::filesystem::path job = markdown / "MarkdownViewJob.cpp";
+  const std::filesystem::path service = markdown / "MarkdownViewService.cpp";
+  const std::regex parse_or_layout(R"(\b(?:MarkdownBlockParser|LayOutMarkdown)\b)");
+  const std::string job_text = ReadRuleTarget(result, job);
+  const std::string service_text = ReadRuleTarget(result, service);
+  if (!result.missing_targets.empty()) {
+    return result;
+  }
+  if (!CodeMaskedPatternAppears(job_text, std::regex(R"(\bMarkdownBlockParser\b)")) ||
+      !CodeMaskedPatternAppears(job_text, std::regex(R"(\bLayOutMarkdown\s*\()"))) {
+    result.violations.push_back(Violation{
+        .path = job,
+        .line = 1,
+        .message = "MarkdownViewJob.cpp no longer parses and lays out; this lint's anchor moved and it is now "
+                   "vacuous -- repoint it rather than leaving it green",
+    });
+  }
+  const std::set<std::filesystem::path> owners = {
+      job.lexically_normal(),
+      (markdown / "MarkdownBlocks.h").lexically_normal(),
+      (markdown / "MarkdownBlocks.cpp").lexically_normal(),
+      (markdown / "MarkdownLayout.h").lexically_normal(),
+      (markdown / "MarkdownLayout.cpp").lexically_normal(),
+  };
+  bool service_posts_the_job = false;
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
+    if (!entry.is_regular_file()) {
+      continue;
+    }
+    const std::string ext = entry.path().extension().string();
+    if (ext != ".h" && ext != ".cpp" && ext != ".inc") {
+      continue;
+    }
+    const std::filesystem::path normal = entry.path().lexically_normal();
+    if (owners.contains(normal)) {
+      continue;
+    }
+    const std::string text = normal == service.lexically_normal() ? service_text : ReadText(entry.path());
+    if (text.find("LayOutMarkdown") == std::string::npos && text.find("MarkdownBlockParser") == std::string::npos &&
+        text.find("RunMarkdownViewJob") == std::string::npos) {
+      continue;
+    }
+    AppendCodeMaskRegexViolations(
+        result, entry.path(), text, parse_or_layout,
+        "a Markdown parse or layout outside the reading view's job: it runs on the shell thread; ask "
+        "MarkdownViewService for the view instead");
+    if (entry.path().filename() != "MarkdownViewJob.h") {
+      const std::size_t posted = AppendJobRunsOutsidePostJob(result, entry.path(), text);
+      service_posts_the_job = service_posts_the_job || (normal == service.lexically_normal() && posted > 0);
+    }
+  }
+  if (!service_posts_the_job) {
+    result.violations.push_back(Violation{
+        .path = service,
+        .line = 1,
+        .message = "MarkdownViewService.cpp posts no RunMarkdownViewJob through post_job; this lint's anchor "
+                   "moved and it is now vacuous -- repoint it rather than leaving it green",
+    });
   }
   return result;
 }

@@ -144,4 +144,9 @@ setarch -R env TSAN_OPTIONS=suppressions=tests/tsan.supp \
 cmake -S . -B build/microide-fuzz -DMICROIDE_FUZZ=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
 cmake --build build/microide-fuzz -j8
 ./build/microide-fuzz/microide/PersistedRecordReaderFuzz -max_total_time=60 tests/fuzz/corpora/PersistedRecordReaderFuzz
+# The Markdown block and inline passes (reading view and hovers), under ASan and UBSan:
+cmake -S . -B build/microide-fuzz -DMICROIDE_FUZZ=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  "-DCMAKE_CXX_FLAGS=-fsanitize=undefined -fno-sanitize-recover=undefined" "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=undefined"
+cmake --build build/microide-fuzz --target MarkdownBlocksFuzz -j8
+./build/microide-fuzz/microide/MarkdownBlocksFuzz -max_total_time=600 -max_len=8192 tests/fuzz/corpora/MarkdownBlocksFuzz
 ```

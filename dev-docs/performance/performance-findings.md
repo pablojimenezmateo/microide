@@ -15,6 +15,25 @@ How to measure: [`perf-harness.md`](perf-harness.md),
 
 Add a new pass's findings here, newest first, as its own dated section.
 
+## 2026-12-13 reading view: what a document snapshot costs
+
+The Markdown reading view (`markdown-reading-view`) parses a `TextViewport::SnapshotText()`
+off the shell thread, so the shell thread's only per-edit cost is taking the snapshot.
+`MarkdownView/SnapshotCostDoesNotGrowWithTheDocument` measures it
+(`MICROIDE_REPORT_SNAPSHOT_COST=1` prints the time):
+
+| document | after 200 one-character edits | per call (unoptimized build) |
+| --- | --- | --- |
+| 4 KB | ~400 pieces | 118 us |
+| 1 MB | ~400 pieces | 133 us |
+
+The snapshot walks the piece tree and copies span views and buffer owners, never bytes:
+its cost follows the number of pieces, not the document's size, and in a perf build the
+test asserts a 1 MB snapshot allocates no more often than a 4 KB one. That is cheap enough
+per edit, but a burst of keystrokes inside one frame would take a snapshot each, so the
+view takes its snapshot at frame preparation: at most one per frame, and only for a view
+on screen whose document's `content_revision` moved.
+
 ## The passes in the archive, newest first
 
 - 2026-09-20 instrumentation pass: two gates measuring a no-op, and the two O(n²) the scenario written to replace them found immediately

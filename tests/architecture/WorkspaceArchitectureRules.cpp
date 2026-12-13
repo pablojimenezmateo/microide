@@ -57,6 +57,7 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckOverlayDismissalIsCentralized", CheckOverlayDismissalIsCentralized},
       {"CheckOnlyUserActionsRevealOutput", CheckOnlyUserActionsRevealOutput},
       {"CheckNotesFileOperationsGoThroughNotesService", CheckNotesFileOperationsGoThroughNotesService},
+      {"CheckMarkdownViewParsesOffTheShellThread", CheckMarkdownViewParsesOffTheShellThread},
       {"CheckEditorGroupsMutateWithTheSplitTree", CheckEditorGroupsMutateWithTheSplitTree},
       {"CheckReactivationDoesNotReloadPlugins", CheckReactivationDoesNotReloadPlugins},
       {"CheckNoFallbackEditorViewportSymbols", CheckNoFallbackEditorViewportSymbols},

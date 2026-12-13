@@ -1,0 +1,263 @@
+#include "workspace/markdown/MarkdownViewService.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "editor/TextViewport.h"
+#include "render/TextRenderer.h"
+
+namespace microide::workspace {
+
+MarkdownViewService::MarkdownViewService(Hooks hooks) : hooks_(std::move(hooks)) {}
+
+MarkdownViewService::~MarkdownViewService() {
+  alive_.reset();
+  mailbox_->Clear();
+}
+
+void MarkdownViewService::Open(ViewId id, std::filesystem::path document) {
+  if (views_.empty() && heading_faces_.level1 == nullptr && hooks_.make_heading_faces) {
+    heading_faces_ = hooks_.make_heading_faces();
+  }
+  View& view = views_[id];
+  view.document = std::move(document);
+}
+
+void MarkdownViewService::Close(ViewId id) {
+  views_.erase(id);
+  if (views_.empty()) {
+    heading_faces_ = MarkdownHeadingFaces{};
+  }
+}
+
+void MarkdownViewService::Retain(std::span<const ViewId> live) {
+  std::vector<ViewId> gone;
+  for (const auto& [id, view] : views_) {
+    if (std::find(live.begin(), live.end(), id) == live.end()) {
+      gone.push_back(id);
+    }
+  }
+  for (const ViewId id : gone) {
+    Close(id);
+  }
+}
+
+const std::filesystem::path* MarkdownViewService::Document(ViewId id) const {
+  const auto found = views_.find(id);
+  return found == views_.end() ? nullptr : &found->second.document;
+}
+
+void MarkdownViewService::Show(ViewId id, const Source& source, const MarkdownLayoutMetrics& metrics,
+                               float pane_height) {
+  const auto found = views_.find(id);
+  if (found == views_.end()) {
+    return;
+  }
+  View& view = found->second;
+  view.pane_height = pane_height;
+  const bool text_changed = !view.wanted_once || source.revision != view.wanted_revision;
+  const bool metrics_changed = !view.wanted_once || !(metrics == view.wanted_metrics);
+  if (!text_changed && !metrics_changed) {
+    ClampScroll(view);
+    return;
+  }
+  view.wanted_once = true;
+  view.wanted_revision = source.revision;
+  view.wanted_metrics = metrics;
+  if (source.bytes > kMaxDocumentBytes) {
+    view.pending.reset();
+    view.parsed.reset();
+    view.layout = LayOutTooLargeMarkdown(metrics);
+    ++view.generation;
+    view.scroll = 0.0f;
+    return;
+  }
+  Request request{.revision = source.revision, .metrics = metrics, .images_revision = view.wanted_images};
+  if (text_changed) {
+    request.materialize = source.snapshot();
+    ++snapshots_taken_;
+  } else if (view.pending.has_value()) {
+    request.materialize = std::move(view.pending->materialize);
+  }
+  view.pending = std::move(request);
+  StartIfIdle(id, view);
+}
+
+void MarkdownViewService::ReflowImages(ViewId id) {
+  const auto found = views_.find(id);
+  if (found == views_.end() || !found->second.wanted_once) {
+    return;
+  }
+  View& view = found->second;
+  ++view.wanted_images;
+  if (view.pending.has_value()) {
+    view.pending->images_revision = view.wanted_images;
+  } else {
+    view.pending =
+        Request{.revision = view.wanted_revision, .metrics = view.wanted_metrics, .images_revision = view.wanted_images};
+  }
+  StartIfIdle(id, view);
+}
+
+void MarkdownViewService::StartIfIdle(ViewId id, View& view) {
+  if (view.running || !view.pending.has_value()) {
+    return;
+  }
+  Request request = std::move(*view.pending);
+  view.pending.reset();
+  if (!request.materialize && (view.parsed == nullptr || view.parsed_revision != request.revision)) {
+    return;
+  }
+  view.running = true;
+  ++jobs_started_;
+  MarkdownViewJob job{.revision = request.revision,
+                      .metrics = request.metrics,
+                      .images_revision = request.images_revision,
+                      .materialize = std::move(request.materialize),
+                      .parsed = view.parsed,
+                      .document = view.document,
+                      .resolve_images = hooks_.resolve_images};
+  if (job.materialize) {
+    job.parsed.reset();
+  }
+  hooks_.post_job([this, id, job = std::move(job), mailbox = mailbox_, alive = std::weak_ptr<int>(alive_)]() mutable {
+    mailbox->Post([this, id, alive = std::move(alive), result = RunMarkdownViewJob(std::move(job))]() mutable {
+      if (alive.lock() != nullptr) {
+        Install(id, std::move(result));
+      }
+    });
+  });
+}
+
+void MarkdownViewService::Install(ViewId id, MarkdownViewJobResult result) {
+  const auto found = views_.find(id);
+  if (found == views_.end()) {
+    return;
+  }
+  View& view = found->second;
+  view.running = false;
+  if (result.revision >= view.parsed_revision) {
+    view.parsed = result.parsed;
+    view.parsed_revision = result.revision;
+  }
+  const bool current = result.revision == view.wanted_revision && result.images_revision == view.wanted_images;
+  if (result.metrics == view.wanted_metrics && (current || view.layout == nullptr)) {
+    view.layout = std::move(result.layout);
+    ++view.generation;
+    if (view.scrolled_by_user) {
+      ClampScroll(view);
+    } else {
+      AnchorToSource(view);
+    }
+    if (hooks_.request_frame) {
+      hooks_.request_frame();
+    }
+  }
+  StartIfIdle(id, view);
+}
+
+int MarkdownViewService::DrainCompletions() { return mailbox_->Drain(); }
+
+const MarkdownLayout* MarkdownViewService::Layout(ViewId id) const {
+  const auto found = views_.find(id);
+  return found == views_.end() ? nullptr : found->second.layout.get();
+}
+
+std::shared_ptr<const MarkdownLayout> MarkdownViewService::SharedLayout(ViewId id) const {
+  const auto found = views_.find(id);
+  return found == views_.end() ? nullptr : found->second.layout;
+}
+
+std::uint64_t MarkdownViewService::LayoutGeneration(ViewId id) const {
+  const auto found = views_.find(id);
+  return found == views_.end() ? 0 : found->second.generation;
+}
+
+bool MarkdownViewService::Busy(ViewId id) const {
+  const auto found = views_.find(id);
+  return found != views_.end() && (found->second.running || found->second.pending.has_value());
+}
+
+float MarkdownViewService::Scroll(ViewId id) const {
+  const auto found = views_.find(id);
+  return found == views_.end() ? 0.0f : found->second.scroll;
+}
+
+float MarkdownViewService::MaxScroll(ViewId id) const {
+  const auto found = views_.find(id);
+  if (found == views_.end() || found->second.layout == nullptr) {
+    return 0.0f;
+  }
+  return std::max(0.0f, found->second.layout->height - found->second.pane_height);
+}
+
+void MarkdownViewService::ClampScroll(View& view) {
+  const float max_scroll = view.layout == nullptr ? 0.0f : std::max(0.0f, view.layout->height - view.pane_height);
+  view.scroll = std::clamp(view.scroll, 0.0f, max_scroll);
+}
+
+void MarkdownViewService::AnchorToSource(View& view) {
+  if (view.layout != nullptr && view.followed_line.has_value()) {
+    view.scroll = view.layout->TopOfSourceLine(static_cast<std::uint32_t>(*view.followed_line)).value_or(view.scroll);
+  }
+  ClampScroll(view);
+}
+
+void MarkdownViewService::ScrollBy(ViewId id, float delta) {
+  const auto found = views_.find(id);
+  if (found != views_.end()) {
+    ScrollTo(id, found->second.scroll + delta);
+  }
+}
+
+void MarkdownViewService::ScrollTo(ViewId id, float y) {
+  const auto found = views_.find(id);
+  if (found == views_.end()) {
+    return;
+  }
+  View& view = found->second;
+  view.scroll = y;
+  view.scrolled_by_user = true;
+  ClampScroll(view);
+}
+
+void MarkdownViewService::Follow(ViewId id, std::size_t source_first_line) {
+  const auto found = views_.find(id);
+  if (found == views_.end()) {
+    return;
+  }
+  View& view = found->second;
+  if (view.followed_line == source_first_line) {
+    return;
+  }
+  view.followed_line = source_first_line;
+  view.scrolled_by_user = false;
+  AnchorToSource(view);
+}
+
+std::uint32_t MarkdownViewService::HoveredLink(ViewId id) const {
+  const auto found = views_.find(id);
+  return found == views_.end() ? 0 : found->second.hovered_link;
+}
+
+bool MarkdownViewService::SetHoveredLink(ViewId id, std::uint32_t link) {
+  const auto found = views_.find(id);
+  if (found == views_.end() || found->second.hovered_link == link) {
+    return false;
+  }
+  found->second.hovered_link = link;
+  return true;
+}
+
+MarkdownViewService::Source MarkdownViewSourceOf(const editor::TextViewport& viewport) {
+  return MarkdownViewService::Source{
+      .revision = viewport.content_revision(),
+      .bytes = viewport.content_bytes(),
+      .snapshot =
+          [&viewport]() -> MarkdownViewService::Materialize {
+            return [snapshot = viewport.SnapshotText().lines](std::string& out) { snapshot.AppendText(out); };
+          },
+  };
+}
+
+}

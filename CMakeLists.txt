@@ -886,6 +886,11 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/lsp/LspPositionEncoding.cpp
   src/workspace/lsp/LspProtocol.cpp
   src/workspace/markdown/MarkdownRuns.cpp
+  src/workspace/markdown/MarkdownSyntax.cpp
+  src/workspace/markdown/MarkdownBlocks.cpp
+  src/workspace/markdown/MarkdownLayout.cpp
+  src/workspace/markdown/MarkdownViewJob.cpp
+  src/workspace/markdown/MarkdownViewService.cpp
   src/workspace/lsp/HoverPresentation.cpp
   src/workspace/lsp/LspService.cpp
   src/workspace/lsp/LspWorkspaceEditOps.cpp
@@ -1406,6 +1411,7 @@ add_executable(microide_tests
   tests/architecture/RemoteRuleFixtures.cpp
   tests/architecture/NotificationRuleFixtures.cpp
   tests/architecture/NotesRuleFixtures.cpp
+  tests/architecture/MarkdownRuleFixtures.cpp
   tests/architecture/ArchitectureRuleHelpers.cpp
   tests/architecture/WorkspaceArchitectureRules.cpp
   tests/architecture/WorkspaceShellArchitectureRules.cpp
@@ -1498,6 +1504,9 @@ add_executable(microide_tests
   tests/WorkspaceShellSourceControlTests.cpp
   tests/NotificationServiceTests.cpp
   tests/MarkdownRunsTests.cpp
+  tests/MarkdownBlocksTests.cpp
+  tests/MarkdownLayoutTests.cpp
+  tests/MarkdownViewTests.cpp
   tests/HoverPresentationTests.cpp
   tests/PickerLayoutTests.cpp
   tests/PopupFrameTests.cpp
@@ -1560,6 +1569,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     tests/architecture/RemoteRuleFixtures.cpp
     tests/architecture/NotificationRuleFixtures.cpp
     tests/architecture/NotesRuleFixtures.cpp
+    tests/architecture/MarkdownRuleFixtures.cpp
+  tests/architecture/MarkdownRuleFixtures.cpp
     tests/architecture/ArchitectureRuleHelpers.cpp
     tests/architecture/WorkspaceArchitectureRules.cpp
     tests/architecture/WorkspaceShellArchitectureRules.cpp
@@ -1884,6 +1895,22 @@ if(MICROIDE_FUZZ)
   )
   target_link_libraries(ViewportEditSequenceFuzz PRIVATE ${MICROIDE_KERNEL_LIBS})
   microide_configure_fuzz_target(ViewportEditSequenceFuzz)
+
+  # The Markdown reading view's block and inline passes read any Markdown file in a
+  # project, and a hover's server response: both are untrusted text.
+  add_executable(MarkdownBlocksFuzz
+    src/workspace/markdown/MarkdownBlocks.cpp
+    src/workspace/markdown/MarkdownRuns.cpp
+    src/workspace/markdown/MarkdownSyntax.cpp
+    src/editor/SyntaxHighlighter.cpp
+    src/editor/RuntimeSyntaxRegistry.cpp
+    src/util/Log.cpp
+    src/util/StringUtil.cpp
+    tests/fuzz/MarkdownBlocksFuzz.cpp
+    $<TARGET_OBJECTS:microide_runtime_syntax_generated>
+  )
+  target_link_libraries(MarkdownBlocksFuzz PRIVATE ${MICROIDE_KERNEL_LIBS})
+  microide_configure_fuzz_target(MarkdownBlocksFuzz)
 
   add_executable(SearchRegexFuzz
     # RegexUtil.h's empty-match advance steps whole UTF-8 characters, so it needs
