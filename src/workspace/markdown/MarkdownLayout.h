@@ -50,7 +50,6 @@ struct MarkdownLayoutMetrics {
 };
 
 enum class MarkdownImageState : std::uint8_t {
-  Pending,
   Ready,
   Link,
 };
@@ -104,7 +103,6 @@ struct MarkdownRow {
   std::uint32_t marker_begin = 0;
   std::uint32_t marker_end = 0;
   bool dim = false;
-  bool placeholder = false;
   bool table_header = false;
   bool rule_above = false;
   bool rule_below = false;

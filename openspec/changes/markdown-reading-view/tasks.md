@@ -35,9 +35,9 @@
 
 ## 5. Images
 
-- [ ] 5.1 Resolve image destinations against the document's folder with the lexical tree check, classify web, remote-project, missing and undecodable images as link rows; verify with tests for each class and a test that a remote project's view sends nothing through the remote session
-- [ ] 5.2 Read local image files off-thread, request them from `SurfaceTextureCache` keyed by path, size and modification time, lay out the placeholder first and reflow once when the size is known; verify with tests for the placeholder, the single reflow, and an edited image file being picked up
-- [ ] 5.3 Draw images scaled to `min(content width, natural width)` with the aspect ratio kept; verify with the spec's 1600 px and 64 px scenarios in a redraw test
+- [x] 5.1 Resolve image destinations against the document's folder with the lexical tree check, classify web, remote-project, missing and undecodable images as link rows; verify with tests for each class and a test that a remote project's view sends nothing through the remote session
+- [x] 5.2 Read local image files off-thread, request them from `SurfaceTextureCache` keyed by path, size and modification time, lay out the placeholder first and reflow once when the size is known; verify with tests for the placeholder, the single reflow, and an edited image file being picked up
+- [x] 5.3 Draw images scaled to `min(content width, natural width)` with the aspect ratio kept; verify with the spec's 1600 px and 64 px scenarios in a redraw test
 - [ ] 5.4 Run `tools/run-checks.sh asan` and `tsan` over the image and job tests; verify both lanes are clean
 
 ## 6. Links

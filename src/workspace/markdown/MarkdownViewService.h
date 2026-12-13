@@ -42,7 +42,7 @@ class MarkdownViewService {
   struct Hooks {
     std::function<void(std::function<void()>)> post_job;
     std::function<void()> request_frame;
-    MarkdownImageResolver resolve_images;
+    std::function<void(MarkdownImageLoad)> request_image;
   };
 
   struct Source {
@@ -58,7 +58,7 @@ class MarkdownViewService {
 
   void SetWakeChannel(util::WakeChannel channel) { mailbox_->SetWakeChannel(channel); }
 
-  void Open(ViewId id, std::filesystem::path document);
+  void Open(ViewId id, std::filesystem::path document, MarkdownImageScope images);
   void Close(ViewId id);
   void Retain(std::span<const ViewId> live);
   [[nodiscard]] bool Has(ViewId id) const { return views_.contains(id); }
@@ -67,6 +67,8 @@ class MarkdownViewService {
 
   void Show(ViewId id, const Source& source, const MarkdownLayoutMetrics& metrics, float pane_height);
   void ReflowImages(ViewId id);
+  void RefreshImagesOf(std::span<const std::filesystem::path> changed);
+  void ReloadMissingImages(ViewId id, std::span<const std::uint64_t> keys, std::uint64_t residency_generation);
   int DrainCompletions();
   [[nodiscard]] bool HasCompletions() const { return mailbox_->PendingCount() > 0; }
 
@@ -102,6 +104,7 @@ class MarkdownViewService {
   };
   struct View {
     std::filesystem::path document;
+    MarkdownImageScope images;
     std::shared_ptr<const MarkdownLayout> layout;
     std::shared_ptr<const MarkdownDocument> parsed;
     std::uint64_t parsed_revision = 0;
@@ -121,6 +124,7 @@ class MarkdownViewService {
 
   void StartIfIdle(ViewId id, View& view);
   void Install(ViewId id, MarkdownViewJobResult result);
+  void RememberImages(std::vector<MarkdownImageLoad> loads);
   void ClampScroll(View& view);
   void AnchorToSource(View& view);
 
@@ -128,6 +132,8 @@ class MarkdownViewService {
   std::shared_ptr<util::MainThreadMailbox> mailbox_ = std::make_shared<util::MainThreadMailbox>();
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   std::unordered_map<ViewId, View> views_;
+  std::shared_ptr<const MarkdownKnownImages> known_images_ = std::make_shared<const MarkdownKnownImages>();
+  std::unordered_map<std::uint64_t, std::uint64_t> reloaded_at_generation_;
   MarkdownHeadingFaces heading_faces_;
   std::uint64_t jobs_started_ = 0;
   std::uint64_t snapshots_taken_ = 0;

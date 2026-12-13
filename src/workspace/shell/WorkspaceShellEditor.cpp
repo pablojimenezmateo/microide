@@ -462,6 +462,11 @@ MarkdownViewService& WorkspaceShell::MakeMarkdownViewService() {
     glue_->markdown_view_service = std::make_unique<MarkdownViewService>(MarkdownViewService::Hooks{
         .post_job = [this](std::function<void()> job) { interactive_background_executor_.Post(std::move(job)); },
         .request_frame = [this] { RequestPreparedFrame(); },
+        .request_image =
+            [this](MarkdownImageLoad load) {
+              surface_texture_cache_.Request(load.key, render::SurfaceTextureCache::RasterFormat::Png,
+                                             std::move(load.bytes), load.size.width, load.size.height);
+            },
     });
     glue_->markdown_view_service->SetWakeChannel(project_file_event_type_);
   }

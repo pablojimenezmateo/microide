@@ -52,6 +52,9 @@ class SurfaceTextureCache {
   };
 
   const Entry* Lookup(std::uint64_t hash);
+  bool Requested(std::uint64_t hash) const {
+    return entries_.contains(hash) || in_flight_or_failed_.contains(hash);
+  }
 
   void Clear();
 

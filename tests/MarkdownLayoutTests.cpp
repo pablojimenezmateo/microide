@@ -168,21 +168,22 @@ void TestImagesLayOutBySlot() {
   const auto doc = Parse("![shot](a.png)\n\n![](b.png)\n");
   std::vector<MarkdownImageSlot> slots = {
       {.link = 1, .state = MarkdownImageState::Ready, .path = "/n/a.png", .key = 7, .width = 1600, .height = 800},
-      {.link = 2, .state = MarkdownImageState::Pending, .path = "/n/b.png", .key = 8}};
+      {.link = 2, .state = MarkdownImageState::Link, .path = "/n/b.png", .key = 8}};
   const auto layout = LayOutMarkdown(doc, Metrics(100), slots);
   Expect(layout->rows[0].kind == MarkdownRowKind::Image && layout->rows[0].image_width == 800.0f &&
              layout->rows[0].image_height == 400.0f,
          "a 1600 px image in an 800 px pane is drawn 800 px wide with its aspect kept");
-  Expect(layout->rows[1].kind == MarkdownRowKind::Text && layout->rows[1].placeholder &&
-             RowText(*layout, layout->rows[1]) == "b.png",
-         "a pending image without alternative text shows its destination as a placeholder");
+  Expect(RowText(*layout, layout->rows[0]) == "shot",
+         "an image row carries its alternative text, the placeholder until its texture is resident");
+  Expect(layout->rows[1].kind == MarkdownRowKind::Text && RowText(*layout, layout->rows[1]) == "b.png",
+         "an image shown as a link without alternative text shows its destination");
   slots[0].width = 64;
   slots[0].height = 32;
   const auto small = LayOutMarkdown(doc, Metrics(100), slots);
   Expect(small->rows[0].image_width == 64.0f, "a small image is never scaled up");
   slots[0].state = MarkdownImageState::Link;
   const auto link = LayOutMarkdown(doc, Metrics(100), slots);
-  Expect(link->rows[0].kind == MarkdownRowKind::Text && !link->rows[0].placeholder &&
+  Expect(link->rows[0].kind == MarkdownRowKind::Text &&
              link->spans[link->rows[0].first_span].link == 1,
          "an image that is not drawn is a link carrying its alternative text");
 }

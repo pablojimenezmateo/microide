@@ -7,13 +7,12 @@
 #include <string>
 #include <vector>
 
+#include "workspace/markdown/MarkdownImages.h"
 #include "workspace/markdown/MarkdownLayout.h"
 
 namespace microide::workspace {
 
 using MarkdownMaterialize = std::function<void(std::string&)>;
-using MarkdownImageResolver =
-    std::function<std::vector<MarkdownImageSlot>(const MarkdownDocument&, const std::filesystem::path&)>;
 
 struct MarkdownViewJob {
   std::uint64_t revision = 0;
@@ -22,7 +21,8 @@ struct MarkdownViewJob {
   MarkdownMaterialize materialize;
   std::shared_ptr<const MarkdownDocument> parsed;
   std::filesystem::path document;
-  MarkdownImageResolver resolve_images;
+  MarkdownImageScope images;
+  std::shared_ptr<const MarkdownKnownImages> known_images;
 };
 
 struct MarkdownViewJobResult {
@@ -31,6 +31,7 @@ struct MarkdownViewJobResult {
   std::uint64_t images_revision = 0;
   std::shared_ptr<const MarkdownDocument> parsed;
   std::shared_ptr<const MarkdownLayout> layout;
+  std::vector<MarkdownImageLoad> image_loads;
 };
 
 MarkdownViewJobResult RunMarkdownViewJob(MarkdownViewJob job);

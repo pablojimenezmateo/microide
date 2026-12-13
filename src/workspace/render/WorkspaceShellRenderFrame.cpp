@@ -2448,6 +2448,7 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
                                .state = pass.project_state,
                                .service = AnyMarkdownViewTab(*pass.project_state) ? &MakeMarkdownViewService()
                                                                                   : glue_->markdown_view_service.get(),
+                               .textures = &surface_texture_cache_,
                                .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
                            });
 }

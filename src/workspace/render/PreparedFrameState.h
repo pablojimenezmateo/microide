@@ -740,6 +740,7 @@ struct PreparedFrameState {
     std::uint32_t hovered_link = 0;
     const render::TextRenderer* heading1 = nullptr;
     const render::TextRenderer* heading2 = nullptr;
+    std::vector<SDL_Texture*> textures;
   };
   std::array<MarkdownViewPaint, kMaxEditorGroups> markdown_views{};
 

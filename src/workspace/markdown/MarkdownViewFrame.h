@@ -4,6 +4,7 @@
 
 #include <functional>
 
+#include "render/SurfaceTextureCache.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "workspace/WorkspaceLayout.h"
@@ -24,6 +25,7 @@ struct MarkdownViewFrameInputs {
   const WorkspaceLayout* layout = nullptr;
   const ProjectWorkspaceState* state = nullptr;
   MarkdownViewService* service = nullptr;
+  render::SurfaceTextureCache* textures = nullptr;
   std::function<void(const SDL_FRect&)> damage;
 };
 

@@ -41,14 +41,36 @@ MarkdownFaceMetrics FaceMetrics(const render::TextRenderer& face) {
                              .bold_italic_cell = face.Face(render::FontStyle::BoldItalic).CharWidth()};
 }
 
+MarkdownImageScope ImageScopeOf(const ProjectWorkspaceState& state, const std::filesystem::path& document) {
+  const std::filesystem::path root = state.root.lexically_normal();
+  const std::filesystem::path relative = document.lexically_relative(root);
+  const bool in_project = !root.empty() && !relative.empty() && *relative.begin() != "..";
+  return MarkdownImageScope{.local = state.id.remote() == nullptr, .tree = in_project ? root : document.parent_path()};
+}
+
+SDL_Texture* TextureOf(const MarkdownLayout& layout, const MarkdownRow& row, render::SurfaceTextureCache* textures) {
+  if (row.kind != MarkdownRowKind::Image || textures == nullptr || row.image_slot >= layout.images.size()) {
+    return nullptr;
+  }
+  const render::SurfaceTextureCache::Entry* entry = textures->Lookup(layout.images[row.image_slot].key);
+  return entry == nullptr ? nullptr : entry->texture;
+}
+
 std::uint64_t RowFingerprint(const PreparedFrameState::MarkdownViewPaint& view, std::uint64_t style,
-                             std::uint64_t generation, std::size_t index, float top) {
+                             std::uint64_t generation, std::size_t index, float top, const SDL_Texture* texture) {
   const MarkdownRow& row = view.layout->rows[index];
   bool hovered = false;
   for (std::uint32_t s = 0; s < row.span_count && view.hovered_link != 0; ++s) {
     hovered = hovered || view.layout->spans[row.first_span + s].link == view.hovered_link;
   }
-  return PaintFingerprint{}.Add(style).Add(generation).Add(index).Add(top).Add(hovered).value();
+  return PaintFingerprint{}
+      .Add(style)
+      .Add(generation)
+      .Add(index)
+      .Add(top)
+      .Add(hovered)
+      .Add(reinterpret_cast<std::uintptr_t>(texture))
+      .value();
 }
 
 void ClearUnshown(PreparedFrameState& frame, std::size_t from) {
@@ -106,7 +128,7 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
       if (tab.kind == TabEntry::Kind::MarkdownView) {
         live.push_back(tab.stable_id);
         if (!service->Has(tab.stable_id)) {
-          service->Open(tab.stable_id, tab.path);
+          service->Open(tab.stable_id, tab.path, ImageScopeOf(state, tab.path));
         }
       }
     }
@@ -149,25 +171,36 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
     view.heading2 = service->HeadingFaces().level2.get();
     view.first_row = 0;
     view.end_row = 0;
+    view.textures.clear();
     units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, pane),
                                         .fingerprint = PaintFingerprint{}.Add(style).Add(pane).value()});
     if (view.layout == nullptr) {
       continue;
     }
     const std::uint64_t generation = service->LayoutGeneration(tab.stable_id);
+    std::vector<std::uint64_t> missing;
     const std::vector<MarkdownRow>& rows = view.layout->rows;
     view.first_row = view.layout->FirstRowAtOrBelow(view.scroll);
     view.end_row = view.first_row;
     while (view.end_row < rows.size() && rows[view.end_row].y - view.scroll < content.h) {
       const MarkdownRow& row = rows[view.end_row];
       const float top = content.y + row.y - view.scroll;
+      SDL_Texture* texture = TextureOf(*view.layout, row, inputs.textures);
+      view.textures.push_back(texture);
+      if (row.kind == MarkdownRowKind::Image && texture == nullptr && inputs.textures != nullptr &&
+          !inputs.textures->Requested(view.layout->images[row.image_slot].key)) {
+        missing.push_back(view.layout->images[row.image_slot].key);
+      }
       const SDL_FRect band{pane.x, std::max(pane.y, top), pane.w,
                            std::min(pane.y + pane.h, top + row.height) - std::max(pane.y, top)};
       if (band.h > 0.0f) {
         units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, band),
-                                            .fingerprint = RowFingerprint(view, style, generation, view.end_row, top)});
+                                            .fingerprint = RowFingerprint(view, style, generation, view.end_row, top, texture)});
       }
       ++view.end_row;
+    }
+    if (!missing.empty()) {
+      service->ReloadMissingImages(tab.stable_id, missing, inputs.textures->residency_generation());
     }
   }
   frame.derived_damage.Commit(DerivedSurface::MarkdownView, inputs.damage);

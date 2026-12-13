@@ -16,15 +16,18 @@ MarkdownViewService::~MarkdownViewService() {
   mailbox_->Clear();
 }
 
-void MarkdownViewService::Open(ViewId id, std::filesystem::path document) {
+void MarkdownViewService::Open(ViewId id, std::filesystem::path document, MarkdownImageScope images) {
   View& view = views_[id];
   view.document = std::move(document);
+  view.images = std::move(images);
 }
 
 void MarkdownViewService::Close(ViewId id) {
   views_.erase(id);
   if (views_.empty()) {
     heading_faces_ = MarkdownHeadingFaces{};
+    known_images_ = std::make_shared<const MarkdownKnownImages>();
+    reloaded_at_generation_.clear();
   }
 }
 
@@ -97,6 +100,50 @@ void MarkdownViewService::ReflowImages(ViewId id) {
   StartIfIdle(id, view);
 }
 
+void MarkdownViewService::RefreshImagesOf(std::span<const std::filesystem::path> changed) {
+  std::vector<ViewId> stale;
+  for (const auto& [id, view] : views_) {
+    if (view.layout == nullptr) {
+      continue;
+    }
+    const bool shows_changed = std::any_of(view.layout->images.begin(), view.layout->images.end(),
+                                           [&](const MarkdownImageSlot& slot) {
+                                             return !slot.path.empty() &&
+                                                    std::find(changed.begin(), changed.end(),
+                                                              std::filesystem::path(slot.path)) != changed.end();
+                                           });
+    if (shows_changed) {
+      stale.push_back(id);
+    }
+  }
+  for (const ViewId id : stale) {
+    ReflowImages(id);
+  }
+}
+
+void MarkdownViewService::ReloadMissingImages(ViewId id, std::span<const std::uint64_t> keys,
+                                              std::uint64_t residency_generation) {
+  std::shared_ptr<MarkdownKnownImages> known;
+  for (const std::uint64_t key : keys) {
+    const auto [at, fresh] = reloaded_at_generation_.try_emplace(key, residency_generation);
+    if (!fresh && at->second == residency_generation) {
+      continue;
+    }
+    at->second = residency_generation;
+    if (!known_images_->contains(key)) {
+      continue;
+    }
+    if (known == nullptr) {
+      known = std::make_shared<MarkdownKnownImages>(*known_images_);
+    }
+    known->erase(key);
+  }
+  if (known != nullptr) {
+    known_images_ = std::move(known);
+    ReflowImages(id);
+  }
+}
+
 void MarkdownViewService::StartIfIdle(ViewId id, View& view) {
   if (view.running || !view.pending.has_value()) {
     return;
@@ -114,7 +161,8 @@ void MarkdownViewService::StartIfIdle(ViewId id, View& view) {
                       .materialize = std::move(request.materialize),
                       .parsed = view.parsed,
                       .document = view.document,
-                      .resolve_images = hooks_.resolve_images};
+                      .images = view.images,
+                      .known_images = known_images_};
   if (job.materialize) {
     job.parsed.reset();
   }
@@ -134,6 +182,7 @@ void MarkdownViewService::Install(ViewId id, MarkdownViewJobResult result) {
   }
   View& view = found->second;
   view.running = false;
+  RememberImages(std::move(result.image_loads));
   if (result.revision >= view.parsed_revision) {
     view.parsed = result.parsed;
     view.parsed_revision = result.revision;
@@ -152,6 +201,25 @@ void MarkdownViewService::Install(ViewId id, MarkdownViewJobResult result) {
     }
   }
   StartIfIdle(id, view);
+}
+
+void MarkdownViewService::RememberImages(std::vector<MarkdownImageLoad> loads) {
+  std::shared_ptr<MarkdownKnownImages> known;
+  for (MarkdownImageLoad& load : loads) {
+    if (known_images_->contains(load.key) || (known != nullptr && known->contains(load.key))) {
+      continue;
+    }
+    if (known == nullptr) {
+      known = std::make_shared<MarkdownKnownImages>(*known_images_);
+    }
+    known->emplace(load.key, load.size);
+    if (hooks_.request_image) {
+      hooks_.request_image(std::move(load));
+    }
+  }
+  if (known != nullptr) {
+    known_images_ = std::move(known);
+  }
 }
 
 int MarkdownViewService::DrainCompletions() { return mailbox_->Drain(); }

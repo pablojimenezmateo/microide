@@ -40,7 +40,7 @@ struct RowPen {
 };
 
 SDL_Color SpanColor(const RowPen& pen, const MarkdownRow& row, const MarkdownSpan& span) {
-  if (row.dim || row.placeholder) {
+  if (row.dim || row.kind == MarkdownRowKind::Image) {
     return pen.theme.text_muted;
   }
   if (span.link != 0) {
@@ -140,7 +140,7 @@ void PaintSpans(const RowPen& pen, const MarkdownRow& row) {
   }
 }
 
-void PaintRow(const RowPen& pen, const MarkdownRow& row) {
+void PaintRow(const RowPen& pen, const MarkdownRow& row, SDL_Texture* texture) {
   switch (row.kind) {
     case MarkdownRowKind::TooLarge:
       pen.faces.ui.DrawString(pen.renderer, pen.x0, pen.top, pen.theme.text_primary, kTooLarge);
@@ -156,6 +156,13 @@ void PaintRow(const RowPen& pen, const MarkdownRow& row) {
                pen.theme.surface_raised);
       break;
     case MarkdownRowKind::Image:
+      if (texture != nullptr) {
+        PaintQuoteBars(pen, row);
+        const SDL_FRect box{pen.x0 + row.left, pen.top, row.image_width, row.image_height};
+        render::DrawTexture(pen.renderer, texture, nullptr, box);
+        return;
+      }
+      break;
     case MarkdownRowKind::Text:
       break;
   }
@@ -179,7 +186,7 @@ void PaintView(SDL_Renderer* renderer, const PreparedFrameState::MarkdownViewPai
     pen.top = view.content.y + row.y - view.scroll;
     const render::PaintElement element(renderer, SDL_FRect{view.rect.x, pen.top, view.rect.w, row.height},
                                        "markdown-view-row");
-    PaintRow(pen, row);
+    PaintRow(pen, row, r - view.first_row < view.textures.size() ? view.textures[r - view.first_row] : nullptr);
   }
 }
 

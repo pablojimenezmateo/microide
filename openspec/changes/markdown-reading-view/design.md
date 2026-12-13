@@ -142,6 +142,20 @@ an absent mirror file is never fetched and a present one is treated the same),
 undecodable or over-cap files, and missing files are laid out as link rows.
 The cache's existing LRU and VRAM budget bound memory; nothing is pinned.
 
+Implementation note: the job reads a new image's PNG header (IHDR) along with
+its bytes, so its natural size is known in the first layout and its box is
+final from the start; there is no reflow when the decode lands, and nothing
+below it moves. The placeholder is the image row itself: it carries the first
+line of the alternative text, which the paint draws in the box until the
+texture is resident. The shell keeps the keys it has requested and their
+sizes (an immutable table each job reads), so a known image is stat'ed but not
+read again. Prep re-reads a visible image whose texture is neither resident
+nor requested (evicted under the VRAM budget, or dropped by the in-flight byte
+budget), at most once per cache residency generation. A project change batch
+that names a shown image's file re-scans that view's images, so an edited
+image's new key is read and drawn. Only PNG is supported, because that is what
+the cache decodes; anything else is a link row.
+
 ### D6. Faces
 
 Prose uses the UI face and code the code face at their current sizes. Heading

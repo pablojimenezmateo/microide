@@ -2,6 +2,8 @@
 #include "WorkspaceShellEventHelpers.h"
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
+#include "support/TinyPng.h"
+#include "workspace/markdown/MarkdownImages.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/state/ToolTab.h"
 
@@ -157,7 +159,7 @@ std::string LaidOutText(const MarkdownLayout& layout) {
 void TestManyEditsKeepTwoSnapshotsAndEndOnTheLatest() {
   FakeJobs jobs;
   MarkdownViewService service(FakeHooks(jobs));
-  service.Open(1, "/p/notes.md");
+  service.Open(1, "/p/notes.md", {});
   CountedSource source;
   long most_alive = 0;
   for (int edit = 0; edit < 200; ++edit) {
@@ -189,7 +191,7 @@ void TestStaleResultsAreNotShown() {
   FakeJobs jobs;
   int frames = 0;
   MarkdownViewService service(FakeHooks(jobs, &frames));
-  service.Open(1, "/p/a.md");
+  service.Open(1, "/p/a.md", {});
   CountedSource source{.text = "first\n", .revision = 1};
   service.Show(1, source.Source(), ViewMetrics(400.0f), 300.0f);
   const MarkdownLayout* none = service.Layout(1);
@@ -223,13 +225,13 @@ void TestACompletionAfterCloseIsDropped() {
   FakeJobs jobs;
   {
     MarkdownViewService service(FakeHooks(jobs));
-    service.Open(1, "/p/a.md");
+    service.Open(1, "/p/a.md", {});
     CountedSource source{.text = "text\n", .revision = 1};
     service.Show(1, source.Source(), ViewMetrics(400.0f), 300.0f);
     service.Close(1);
     jobs.RunOne();
     Expect(service.DrainCompletions() == 1 && service.Layout(1) == nullptr, "a closed view takes no result");
-    service.Open(2, "/p/b.md");
+    service.Open(2, "/p/b.md", {});
     service.Show(2, source.Source(), ViewMetrics(400.0f), 300.0f);
   }
   jobs.RunOne();
@@ -239,7 +241,7 @@ void TestACompletionAfterCloseIsDropped() {
 void TestADocumentOverTheCapIsNeverSnapshotted() {
   FakeJobs jobs;
   MarkdownViewService service(FakeHooks(jobs));
-  service.Open(1, "/p/huge.md");
+  service.Open(1, "/p/huge.md", {});
   CountedSource source{.text = "x\n", .revision = 1, .bytes_override = MarkdownViewService::kMaxDocumentBytes + 1};
   service.Show(1, source.Source(), ViewMetrics(400.0f), 300.0f);
   source.revision = 2;
@@ -696,6 +698,184 @@ void TestAViewWithoutItsSourceIsDropped() {
          "the view's group keeps a valid active tab");
 }
 
+std::string RowText(const MarkdownLayout& layout, const microide::workspace::MarkdownRow& row) {
+  std::string text;
+  for (std::uint32_t s = 0; s < row.span_count; ++s) {
+    text += layout.spans[row.first_span + s].text;
+  }
+  return text;
+}
+
+void WritePng(const std::filesystem::path& path, const std::vector<std::byte>& png) {
+  WriteFile(path, std::string(reinterpret_cast<const char*>(png.data()), png.size()));
+}
+
+std::shared_ptr<const microide::workspace::MarkdownDocument> ParseDocument(std::string_view text) {
+  auto doc = std::make_shared<microide::workspace::MarkdownDocument>();
+  microide::workspace::MarkdownBlockParser().Parse(text, *doc);
+  return doc;
+}
+
+void TestImagesAreClassified() {
+  using microide::workspace::MarkdownImageState;
+  TemporaryDirectory temp;
+  const std::filesystem::path notes = temp.path() / "notes";
+  WritePng(notes / "attachments/a.png", SolidPng(1600, 100, {255, 0, 0, 255}));
+  WriteFile(notes / "b.jpg", "\xff\xd8\xff\xe0 not a png");
+  WritePng(temp.path() / "secret.png", SolidPng(4, 4, {0, 0, 0, 255}));
+  std::vector<std::byte> huge = SolidPng(2, 2, {0, 0, 0, 255});
+  huge[16] = std::byte{0};
+  huge[17] = std::byte{0};
+  huge[18] = std::byte{0x23};
+  huge[19] = std::byte{0x28};
+  WritePng(notes / "huge.png", huge);
+  const auto doc = ParseDocument(
+      "![a](attachments/a.png)\n\n![web](https://example.com/badge.svg)\n\n![missing](nope.png)\n\n"
+      "![jpg](b.jpg)\n\n![out](../secret.png)\n\n![huge](huge.png)\n\n![again](./attachments/a.png?x=1)\n");
+  const microide::workspace::MarkdownImageScope scope{.local = true, .tree = notes};
+  const auto scan = microide::workspace::ScanMarkdownImages(*doc, notes / "doc.md", scope, {});
+  Expect(scan.slots.size() == 7, "every image block has a slot");
+  Expect(scan.slots[0].state == MarkdownImageState::Ready && scan.slots[0].width == 1600 && scan.slots[0].height == 100,
+         "a local PNG in the tree is drawn at its header's size");
+  for (const std::size_t link : {1u, 2u, 3u, 4u, 5u}) {
+    Expect(scan.slots[link].state == MarkdownImageState::Link,
+           "a web image, a missing file, a non-PNG, a file outside the tree and an over-size PNG are links (slot " +
+               std::to_string(link) + ")");
+  }
+  Expect(scan.slots[6].state == MarkdownImageState::Ready && scan.slots[6].key == scan.slots[0].key,
+         "the same file under another spelling is the same image");
+  Expect(scan.loads.size() == 1 && scan.loads[0].key == scan.slots[0].key, "the file is read once for both");
+  microide::workspace::MarkdownKnownImages known{{scan.loads[0].key, scan.loads[0].size}};
+  const auto again = microide::workspace::ScanMarkdownImages(*doc, notes / "doc.md", scope, known);
+  Expect(again.loads.empty() && again.slots[0].state == MarkdownImageState::Ready,
+         "a known image is not read again on the next layout");
+  const auto remote =
+      microide::workspace::ScanMarkdownImages(*doc, notes / "doc.md", {.local = false, .tree = notes}, {});
+  Expect(remote.loads.empty() && std::all_of(remote.slots.begin(), remote.slots.end(),
+                                             [](const auto& slot) { return slot.state == MarkdownImageState::Link; }),
+         "a remote project's images are links and nothing is read for them");
+}
+
+struct ImageFixture {
+  static constexpr int kWidth = 1600;
+  static constexpr int kHeight = 900;
+  ViewFixture f;
+  SoftwareCanvas canvas{kWidth, kHeight};
+  std::filesystem::path doc = f.root / "images.md";
+
+  ImageFixture() {
+    WritePng(f.root / "wide.png", SolidPng(1600, 200, {220, 30, 30, 255}));
+    WritePng(f.root / "small.png", SolidPng(64, 32, {30, 200, 30, 255}));
+    WriteFile(doc, "# Images\n\n![wide shot](wide.png)\n\n![small](small.png)\n");
+    WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kHeight);
+    WorkspaceShellTestAccess::OpenFile(f.shell, doc);
+    Expect(f.Toggle(), "the view opens");
+  }
+
+  const PreparedFrameState::MarkdownViewPaint& View() { return WorkspaceShellTestAccess::MarkdownViewPaintOf(f.shell, 1); }
+
+  std::vector<std::size_t> ImageRows() {
+    std::vector<std::size_t> rows;
+    for (std::size_t r = View().first_row; View().layout != nullptr && r < View().end_row; ++r) {
+      if (View().layout->rows[r].kind == MarkdownRowKind::Image) {
+        rows.push_back(r);
+      }
+    }
+    return rows;
+  }
+
+  bool TexturesResident() {
+    const std::vector<std::size_t> rows = ImageRows();
+    return rows.size() == 2 && std::all_of(rows.begin(), rows.end(), [&](std::size_t r) {
+             return View().textures[r - View().first_row] != nullptr;
+           });
+  }
+
+  workspace::RenderInvalidation PrepareUntil(const std::function<bool()>& done) {
+    workspace::RenderInvalidation damage;
+    for (int attempt = 0; attempt < 5000; ++attempt) {
+      (void)f.shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
+      damage.Merge(f.shell.ConsumePendingRenderInvalidation());
+      if (done()) {
+        return damage;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(f.shell);
+      damage.Merge(f.shell.ConsumePendingRenderInvalidation());
+    }
+    Expect(false, "the view settles");
+    return damage;
+  }
+
+  SDL_Color PixelAt(float x, float y) {
+    SDL_Color color{};
+    SDL_ReadSurfacePixel(canvas.surface(), static_cast<int>(x), static_cast<int>(y), &color.r, &color.g, &color.b,
+                         &color.a);
+    return color;
+  }
+};
+
+void TestImagesAreDrawnAtTheirWidthAfterAPlaceholder() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  ImageFixture p;
+  p.f.shell.Render(p.canvas.renderer(), ImageFixture::kWidth, ImageFixture::kHeight);
+  (void)p.f.shell.ConsumePendingRenderInvalidation();
+  workspace::RenderInvalidation damage = p.PrepareUntil([&] { return p.ImageRows().size() == 2; });
+  const MarkdownLayout& layout = *p.View().layout;
+  const auto& wide = layout.rows[p.ImageRows()[0]];
+  const auto& small = layout.rows[p.ImageRows()[1]];
+  Expect(wide.image_width == std::floor(p.View().content.w) && wide.image_width < 1600.0f &&
+             std::abs(wide.image_height - std::round(wide.image_width / 8.0f)) < 0.5f,
+         "a 1600 px image is drawn at the content width with its aspect kept");
+  Expect(small.image_width == 64.0f && small.image_height == 32.0f, "a 64 px image is drawn at its own size");
+  Expect(RowText(layout, wide) == "wide shot", "the image row carries its alternative text as its placeholder");
+  const auto pin_caret = [&] { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(p.f.shell, SDL_GetTicks()); };
+  (void)p.PrepareUntil([&] { return p.TexturesResident(); });
+  p.f.shell.Render(p.canvas.renderer(), ImageFixture::kWidth, ImageFixture::kHeight);
+  (void)p.f.shell.ConsumePendingRenderInvalidation();
+  WorkspaceShellTestAccess::RasterCache(p.f.shell).Clear();
+  damage = p.PrepareUntil([] { return true; });
+  Expect(!p.TexturesResident(), "an evicted image is drawn as its placeholder");
+  const auto evicted =
+      PaintAndDiffWithFullRepaint(p.f.shell, p.canvas, ImageFixture::kWidth, ImageFixture::kHeight, damage, pin_caret);
+  Expect(evicted.identical(), "the placeholder replacing an evicted texture is damaged; " + DescribePixelDiff(evicted));
+  damage = p.PrepareUntil([&] { return p.TexturesResident(); });
+  const auto diff =
+      PaintAndDiffWithFullRepaint(p.f.shell, p.canvas, ImageFixture::kWidth, ImageFixture::kHeight, damage, pin_caret);
+  Expect(diff.identical(), "an evicted image is read again and its texture is damaged; " + DescribePixelDiff(diff));
+  const MarkdownLayout& final_layout = *p.View().layout;
+  const auto& wide_row = final_layout.rows[p.ImageRows()[0]];
+  const auto& small_row = final_layout.rows[p.ImageRows()[1]];
+  const float wide_top = p.View().content.y + wide_row.y - p.View().scroll;
+  const SDL_Color red = p.PixelAt(p.View().content.x + wide_row.left + wide_row.image_width - 2.0f, wide_top + 2.0f);
+  const float small_top = p.View().content.y + small_row.y - p.View().scroll;
+  const SDL_Color green = p.PixelAt(p.View().content.x + small_row.left + 60.0f, small_top + 30.0f);
+  const SDL_Color past = p.PixelAt(p.View().content.x + small_row.left + 70.0f, small_top + 16.0f);
+  const SDL_Color red_left = p.PixelAt(p.View().content.x + wide_row.left + 2.0f, wide_top + wide_row.image_height - 2.0f);
+  Expect(red.r > 200 && red.g < 60 && red_left.r > 200 && red_left.g < 60,
+         "the wide image fills its box: right " + std::to_string(red.r) + "," + std::to_string(red.g) + " left " +
+             std::to_string(red_left.r) + "," + std::to_string(red_left.g) + " box x " +
+             std::to_string(p.View().content.x + wide_row.left) + " w " + std::to_string(wide_row.image_width));
+  Expect(green.g > 180 && green.r < 60, "the small image fills its 64 px box");
+  Expect(!(past.g > 180 && past.r < 60), "and stops there");
+}
+
+void TestAnEditedImageIsPickedUp() {
+  ImageFixture p;
+  (void)p.PrepareUntil([&] { return p.TexturesResident(); });
+  WritePng(p.f.root / "small.png", SolidPng(32, 16, {30, 30, 220, 255}));
+  const std::filesystem::path changed[] = {(p.f.root / "small.png").lexically_normal()};
+  WorkspaceShellTestAccess::MarkdownViews(p.f.shell)->RefreshImagesOf(changed);
+  (void)p.PrepareUntil([&] {
+    const std::vector<std::size_t> rows = p.ImageRows();
+    return p.TexturesResident() && rows.size() == 2 && p.View().layout->rows[rows[1]].image_width == 32.0f;
+  });
+  Expect(p.View().layout->rows[p.ImageRows()[1]].image_width == 32.0f,
+         "a changed image file is read again and laid out at its new size");
+}
+
 }
 
 void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
@@ -720,6 +900,9 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/TheViewFollowsTheSourceOneWay", TestTheViewFollowsTheSourceOneWay);
   AddTest(tests, "MarkdownView/TheViewComesBackBesideItsSource", TestTheViewComesBackBesideItsSource);
   AddTest(tests, "MarkdownView/AViewWithoutItsSourceIsDropped", TestAViewWithoutItsSourceIsDropped);
+  AddTest(tests, "MarkdownView/ImagesAreClassified", TestImagesAreClassified);
+  AddTest(tests, "MarkdownView/ImagesAreDrawnAtTheirWidthAfterAPlaceholder", TestImagesAreDrawnAtTheirWidthAfterAPlaceholder);
+  AddTest(tests, "MarkdownView/AnEditedImageIsPickedUp", TestAnEditedImageIsPickedUp);
 }
 
 }

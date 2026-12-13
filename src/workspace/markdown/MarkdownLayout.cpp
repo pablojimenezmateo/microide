@@ -416,23 +416,38 @@ class Builder {
     if (slot != nullptr && slot->state == MarkdownImageState::Ready && slot->width > 0 && slot->height > 0) {
       const float width = std::min(ContentWidth(), static_cast<float>(slot->width));
       const float height = std::round(width * static_cast<float>(slot->height) / static_cast<float>(slot->width));
+      AltTextPieces(block);
+      wrapper_.Wrap(width, wrapped_);
       MarkdownRow& row = PushRow(MarkdownRowKind::Image, MarkdownFace::Ui, std::max(height, 1.0f));
       row.image_slot = slot_index;
       row.image_width = width;
       row.image_height = height;
+      for (std::uint32_t s = 0; s < (wrapped_.RowCount() > 0 ? wrapped_.row_ends[0] : 0); ++s) {
+        MarkdownSpan span = wrapped_.spans[s];
+        span.x += left_;
+        layout_.spans.push_back(span);
+      }
+      layout_.rows.back().span_count = static_cast<std::uint32_t>(layout_.spans.size()) - layout_.rows.back().first_span;
       return;
     }
-    const bool pending = slot != nullptr && slot->state == MarkdownImageState::Pending;
-    const std::size_t first = layout_.rows.size();
-    if (block.line_count > 0 && doc_.text.lines[block.first_line].run_count > 0) {
+    if (HasAltText(block)) {
       LayOutLines(block, MarkdownFace::Ui);
+      return;
+    }
+    AltTextPieces(block);
+    wrapper_.Wrap(ContentWidth(), wrapped_);
+    EmitWrapped(wrapped_, MarkdownRowKind::Text, MarkdownFace::Ui, 0.0f);
+  }
+
+  bool HasAltText(const MarkdownBlock& block) const {
+    return block.line_count > 0 && doc_.text.lines[block.first_line].run_count > 0;
+  }
+
+  void AltTextPieces(const MarkdownBlock& block) {
+    if (HasAltText(block)) {
+      wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line], MarkdownFace::Ui, false);
     } else {
       wrapper_.PiecesOfText(doc_.text.Destination(block.image), MarkdownFace::Ui, block.image);
-      wrapper_.Wrap(ContentWidth(), wrapped_);
-      EmitWrapped(wrapped_, MarkdownRowKind::Text, MarkdownFace::Ui, 0.0f);
-    }
-    for (std::size_t r = first; r < layout_.rows.size(); ++r) {
-      layout_.rows[r].placeholder = pending;
     }
   }
 

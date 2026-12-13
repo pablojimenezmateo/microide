@@ -687,6 +687,14 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged() {
   }
 
   ApplyProjectChangeBatch(*ready);
+  if (glue_->markdown_view_service != nullptr) {
+    std::vector<std::filesystem::path> changed;
+    changed.reserve(ready->file_changes.size());
+    for (const project::ProjectFileChange& change : ready->file_changes) {
+      changed.push_back(change.absolute_path.lexically_normal());
+    }
+    glue_->markdown_view_service->RefreshImagesOf(changed);
+  }
   if (PublishProjectRootPresence(notification_service_, context_.current_project_state.root, SDL_GetTicks())) {
     RequestFullRedraw();
   }

@@ -892,6 +892,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/markdown/MarkdownLayout.cpp
   src/workspace/markdown/MarkdownViewJob.cpp
   src/workspace/markdown/MarkdownViewService.cpp
+  src/workspace/markdown/MarkdownImages.cpp
   src/workspace/markdown/MarkdownViewFrame.cpp
   src/workspace/render/MarkdownViewPaint.cpp
   src/workspace/lsp/HoverPresentation.cpp

@@ -21,14 +21,16 @@ std::shared_ptr<const MarkdownDocument> ParseMaterialized(MarkdownMaterialize ma
 MarkdownViewJobResult RunMarkdownViewJob(MarkdownViewJob job) {
   std::shared_ptr<const MarkdownDocument> parsed =
       job.materialize ? ParseMaterialized(std::exchange(job.materialize, nullptr)) : std::move(job.parsed);
-  std::vector<MarkdownImageSlot> images =
-      job.resolve_images ? job.resolve_images(*parsed, job.document) : std::vector<MarkdownImageSlot>{};
-  std::shared_ptr<const MarkdownLayout> layout = LayOutMarkdown(parsed, job.metrics, std::move(images));
+  static const MarkdownKnownImages kNoneKnown;
+  MarkdownImageScan images =
+      ScanMarkdownImages(*parsed, job.document, job.images, job.known_images ? *job.known_images : kNoneKnown);
+  std::shared_ptr<const MarkdownLayout> layout = LayOutMarkdown(parsed, job.metrics, std::move(images.slots));
   return MarkdownViewJobResult{.revision = job.revision,
                                .metrics = job.metrics,
                                .images_revision = job.images_revision,
                                .parsed = std::move(parsed),
-                               .layout = std::move(layout)};
+                               .layout = std::move(layout),
+                               .image_loads = std::move(images.loads)};
 }
 
 }

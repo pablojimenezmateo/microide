@@ -770,7 +770,7 @@ GalleryCell ReadingViewCell(std::string name, float width, float height, bool to
         float scale_y = 1.0f;
         SDL_GetRenderScale(context.renderer, &scale_x, &scale_y);
         workspace::MarkdownViewService service({});
-        service.Open(1, "gallery.md");
+        service.Open(1, "gallery.md", {});
         service.SyncHeadingFaces(context.text, context.renderer, scale_x, scale_y);
         const SDL_FRect content = workspace::MarkdownViewContentRect(cell);
         const workspace::MarkdownLayoutMetrics metrics =
