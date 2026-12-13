@@ -12011,6 +12011,38 @@ void TestTheStepToolbarFloatsOverNoToolTab() {
   Expect(user.has_value(), "the Settings tab lists its scope");
 }
 
+void TestTheFloatingSidebarCoversTheStepToolbar() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.c", "int main() { return 0; }\n", 600, 400);
+  StartAStoppedMockSession(fixture);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the first stop");
+  if (TestAccess::CurrentProjectState(fixture.shell).debug_pane.visible) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "debug-pane-toggle should run");
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the pane closed");
+  }
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right") &&
+             TestAccess::ExecuteCommandLine(fixture.shell, "focus-group-left"),
+         "a split, the left pane focused");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the split");
+  fixture.ExpectFresh(fixture.Click(TestAccess::SidebarModeTabRect(fixture.shell, "tree")), "opening the panel");
+  const workspace::WorkspaceLayout open = TestAccess::CurrentLayout(fixture.shell);
+  const std::optional<SDL_FRect> floating = workspace::FloatingSidebarPanelRect(open);
+  const workspace::DebugToolbarLayout toolbar = TestAccess::PlaceDebugToolbar(fixture.shell).floating;
+  Expect(floating.has_value() && toolbar.button_count > 0 &&
+             SDL_HasRectIntersectionFloat(&toolbar.widget, &*floating),
+         "a 600px window, split, floats the panel over part of the left pane's step toolbar");
+  std::string covered;
+  for (const auto& [name, rect] : DebugToolbarButtons(fixture)) {
+    if (floating.has_value() && SDL_HasRectIntersectionFloat(&rect, &*floating)) {
+      covered += name + " ";
+    }
+  }
+  Expect(covered.empty(), "the ui query lists no step button the floating panel paints over and takes the presses "
+                          "of (soak dd0339fa196c): " + covered);
+}
+
 void TestTheFloatingSidebarCoversTheSettingsTabsControls() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -12749,6 +12781,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/LeavingAFindToggleOverTheSidebarRepaintsIt",
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
   AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOverNoToolTab", TestTheStepToolbarFloatsOverNoToolTab);
+  AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheStepToolbar", TestTheFloatingSidebarCoversTheStepToolbar);
   AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheSettingsTabsControls",
           TestTheFloatingSidebarCoversTheSettingsTabsControls);
   AddTest(tests, "QaFlowRegression/TheCompactSidebarPanelFloatsOverTheEditorColumn",

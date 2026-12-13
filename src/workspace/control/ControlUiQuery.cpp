@@ -60,7 +60,8 @@ bool FloatsOverTheWorkbench(const ControlUiElement& element) {
 
 bool PaintedUnderTheFloatingSidebar(const ControlUiQuery::Operations& operations,
                                     const ControlUiQuery::ElementSource* source) {
-  return source == &operations.tabs || source == &operations.panel || source == &operations.buttons;
+  return source == &operations.tabs || source == &operations.panel || source == &operations.buttons ||
+         source == &operations.debug;
 }
 
 util::JsonValue OptionalStringJson(const std::string& text) {
