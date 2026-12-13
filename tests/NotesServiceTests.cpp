@@ -402,6 +402,26 @@ void TestTheFilterMatchesNamesInEachSectionIgnoringCase() {
   Expect(fixture.Service().Rows().size() == 6, "clearing the filter restores the full lists");
 }
 
+void TestTheFilterListsTheMatchesOfACollapsedSection() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "road trip.md", "y");
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "ideas.md", "y");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.sections.general_collapsed = true;
+  fixture.Service().SetFilter("road");
+  std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"project", "General", "  road trip"},
+         "a collapsed section lists its matches while the filter holds text");
+  Expect(!rows[1].collapsed, "and its header reads expanded");
+  Expect(fixture.sections.general_collapsed, "the collapsed bit is kept");
+  Expect(!fixture.Service().ToggleRow(rows[1]) && fixture.sections.general_collapsed,
+         "a header does not toggle while the filter shows every match");
+  fixture.Service().SetFilter("");
+  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"project", "General"},
+         "clearing the filter collapses it again");
+}
+
 void TestOnlyThePlaceListsTheNotesFolders() {
   ServiceFixture fixture;
   WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "x");
@@ -1185,6 +1205,8 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesService/OnlyThePlaceListsTheNotesFolders", TestOnlyThePlaceListsTheNotesFolders);
   AddTest(tests, "NotesFilter/TheFilterMatchesNamesInEachSectionIgnoringCase",
           TestTheFilterMatchesNamesInEachSectionIgnoringCase);
+  AddTest(tests, "NotesFilter/TheFilterListsTheMatchesOfACollapsedSection",
+          TestTheFilterListsTheMatchesOfACollapsedSection);
   AddTest(tests, "NotesAttach/AttachStoresTheFileThenLinksIt", TestAttachStoresTheFileThenLinksIt);
   AddTest(tests, "NotesAttach/AttachingAClashingNameKeepsBoth", TestAttachingAClashingNameKeepsBoth);
   AddTest(tests, "NotesAttach/AttachingToANoteClosedMeanwhileStoresNothing",

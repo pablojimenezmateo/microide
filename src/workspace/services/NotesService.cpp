@@ -493,7 +493,8 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   if (!project_.scope.has_value()) {
     return rows;
   }
-  const NotesSectionsState sections = operations_.sections ? operations_.sections() : NotesSectionsState{};
+  const NotesSectionsState sections = filter_.empty() && operations_.sections ? operations_.sections()
+                                                                              : NotesSectionsState{};
   AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "",
                 sections.project_collapsed);
   AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel), sections.general_collapsed);
@@ -518,7 +519,7 @@ bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row) {
 }
 
 bool NotesService::ToggleRow(const plugin::PluginHost::SidebarItem& row) {
-  if (!operations_.sections) {
+  if (!operations_.sections || !filter_.empty()) {
     return false;
   }
   NotesSectionsState& sections = operations_.sections();
