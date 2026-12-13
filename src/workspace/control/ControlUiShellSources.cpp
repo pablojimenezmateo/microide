@@ -261,6 +261,100 @@ ControlUiQuery::Operations WorkspaceShell::MakeControlUiOperations() {
   };
 }
 
+namespace {
+
+void AddToolTabControls(const WorkspaceContext& context, const WorkspaceLayout& layout,
+                        const ShortcutsViewService& shortcuts_view, const SettingsViewService& settings_view,
+                        const render::TextRenderer& text_renderer, ControlUiElements& out) {
+  using namespace control_ui_kind;
+  if (context.prompts.dirty_visible || context.prompts.surface_visible ||
+      context.current_project_state.overlay.visible) {
+    return;
+  }
+  {
+    const ShortcutsTabViewModel shortcuts =
+        RenderViewModelBuilder(context).BuildShortcutsTab(layout, shortcuts_view, text_renderer);
+    if (shortcuts.visible) {
+      AddControlUiElement(out, kField, "shortcuts/filter", shortcuts.filter_rect, shortcuts_view.Query());
+      for (const ShortcutRowViewModel& row : shortcuts.rows) {
+        AddControlUiElement(out, kRow, "shortcut/" + std::string(row.label) + "/" + std::string(row.chord), row.rect,
+                            std::string(row.when));
+        out.back().selected = row.selected;
+      }
+      if (shortcuts.scrollbar.has_value()) {
+        AddControlUiScrollbar(out, "shortcuts", *shortcuts.scrollbar);
+      }
+    }
+  }
+  const SettingsOverlayViewModel vm =
+      RenderViewModelBuilder(context).BuildSettingsOverlay(layout, settings_view, text_renderer);
+  if (!vm.visible) {
+    return;
+  }
+  AddControlUiElement(out, kField, "settings/filter", vm.filter_rect, std::string(vm.query));
+  for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
+    if (segment.rect.w > 0.0f) {
+      AddControlUiElement(out, kButton, "settings/scope/" + std::string(segment.label), segment.rect,
+                          std::string(segment.label));
+      out.back().active = segment.chosen;
+    }
+  }
+  if (vm.modified_only_rect.w > 0.0f) {
+    AddControlUiElement(out, kButton, "settings/modified-only", vm.modified_only_rect,
+                        std::string(kSettingsModifiedOnlyLabel));
+    out.back().active = vm.modified_only;
+  }
+  for (const SettingsCategoryViewModel& category : vm.categories) {
+    if (!SettingsRowShownIn(vm.left_pane_rect, category.rect)) {
+      continue;
+    }
+    const std::string label(category.label);
+    AddControlUiElement(out, kSettingsCategory, label, category.rect, label + " " + category.count_text);
+    out.back().selected = category.selected;
+  }
+  const auto has_area = [](const SDL_FRect& rect) { return rect.w > 0.0f && rect.h > 0.0f; };
+  for (const SettingsRowViewModel& row : vm.rows) {
+    if (!SettingsRowShownIn(vm.right_pane_rect, row.row_rect)) {
+      continue;
+    }
+    const std::string id(row.id);
+    std::string value = row.control.kind == SettingsControlKind::Checkbox
+                            ? std::string(row.control.checkbox_on ? "on" : "off")
+                            : std::string(row.control.display_value);
+    AddControlUiElement(out, kSetting, id, SettingsRowVisibleRect(vm.right_pane_rect, row.row_rect), std::move(value));
+    out.back().selected = row.selected;
+    const auto add_control = [&](std::string_view part, const SDL_FRect& rect) {
+      if (has_area(rect) && SettingsRowShownIn(vm.right_pane_rect, rect)) {
+        AddControlUiElement(out, kButton, "setting/" + id + "/" + std::string(part), rect);
+      }
+    };
+    add_control("checkbox", row.control.checkbox_rect);
+    add_control("decrement", row.control.dec_rect);
+    add_control("increment", row.control.inc_rect);
+    add_control("value", row.control.value_rect);
+    if (row.modified) {
+      add_control("reset", row.reset_rect);
+    }
+  }
+  if (vm.scrollbar.has_value()) {
+    AddControlUiScrollbar(out, "settings", *vm.scrollbar);
+  }
+  if (vm.category_scrollbar.has_value()) {
+    AddControlUiScrollbar(out, "settings/categories", *vm.category_scrollbar);
+  }
+  if (vm.value_picker.visible) {
+    for (const SettingsPickerItemViewModel& item : vm.value_picker.items) {
+      if (!has_area(item.rect)) {
+        continue;
+      }
+      AddControlUiElement(out, kOverlayRow, std::string(item.text), item.rect, std::string(item.text));
+      out.back().selected = item.highlighted;
+    }
+  }
+}
+
+}
+
 void WorkspaceShell::ControlUiMenus(const WorkspaceLayout& layout, ControlUiElements& out) {
   using namespace control_ui_kind;
   const MenuSurfaceState& menus = context_.menu_state;
@@ -342,6 +436,7 @@ void WorkspaceShell::ControlUiTabs(const WorkspaceLayout& layout, ControlUiEleme
     AddOverflowChips(out, "project-tabs",
                      tab_strip_chrome_.ComputeProjectTabOverflowControls(layout.project_tab_strip, project_tabs));
   }
+  AddToolTabControls(context_, layout, shortcuts_view_service_, settings_view_service_, text_renderer_, out);
   if (!HasActiveProjectCatalogEntry()) {
     return;
   }
@@ -907,89 +1002,6 @@ void WorkspaceShell::ControlUiDialogs(const WorkspaceLayout& layout, ControlUiEl
       out.back().active = prompt.selected_button == static_cast<int>(i);
     }
     return;
-  }
-  if (!context_.current_project_state.overlay.visible) {
-    const ShortcutsTabViewModel shortcuts =
-        RenderViewModelBuilder(context_).BuildShortcutsTab(layout, shortcuts_view_service_, text_renderer_);
-    if (shortcuts.visible) {
-      AddControlUiElement(out, kField, "shortcuts/filter", shortcuts.filter_rect, shortcuts_view_service_.Query());
-      for (const ShortcutRowViewModel& row : shortcuts.rows) {
-        AddControlUiElement(out, kRow, "shortcut/" + std::string(row.label) + "/" + std::string(row.chord), row.rect,
-                            std::string(row.when));
-        out.back().selected = row.selected;
-      }
-      if (shortcuts.scrollbar.has_value()) {
-        AddControlUiScrollbar(out, "shortcuts", *shortcuts.scrollbar);
-      }
-    }
-  }
-  if (context_.current_project_state.overlay.visible) {
-    return;
-  }
-  const SettingsOverlayViewModel vm =
-      RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
-  if (!vm.visible) {
-    return;
-  }
-  AddControlUiElement(out, kField, "settings/filter", vm.filter_rect, std::string(vm.query));
-  for (const SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
-    if (segment.rect.w > 0.0f) {
-      AddControlUiElement(out, kButton, "settings/scope/" + std::string(segment.label), segment.rect,
-                          std::string(segment.label));
-      out.back().active = segment.chosen;
-    }
-  }
-  if (vm.modified_only_rect.w > 0.0f) {
-    AddControlUiElement(out, kButton, "settings/modified-only", vm.modified_only_rect,
-                        std::string(kSettingsModifiedOnlyLabel));
-    out.back().active = vm.modified_only;
-  }
-  for (const SettingsCategoryViewModel& category : vm.categories) {
-    if (!SettingsRowShownIn(vm.left_pane_rect, category.rect)) {
-      continue;
-    }
-    const std::string label(category.label);
-    AddControlUiElement(out, kSettingsCategory, label, category.rect, label + " " + category.count_text);
-    out.back().selected = category.selected;
-  }
-  const auto has_area = [](const SDL_FRect& rect) { return rect.w > 0.0f && rect.h > 0.0f; };
-  for (const SettingsRowViewModel& row : vm.rows) {
-    if (!SettingsRowShownIn(vm.right_pane_rect, row.row_rect)) {
-      continue;
-    }
-    const std::string id(row.id);
-    std::string value = row.control.kind == SettingsControlKind::Checkbox
-                            ? std::string(row.control.checkbox_on ? "on" : "off")
-                            : std::string(row.control.display_value);
-    AddControlUiElement(out, kSetting, id, SettingsRowVisibleRect(vm.right_pane_rect, row.row_rect), std::move(value));
-    out.back().selected = row.selected;
-    const auto add_control = [&](std::string_view part, const SDL_FRect& rect) {
-      if (has_area(rect) && SettingsRowShownIn(vm.right_pane_rect, rect)) {
-        AddControlUiElement(out, kButton, "setting/" + id + "/" + std::string(part), rect);
-      }
-    };
-    add_control("checkbox", row.control.checkbox_rect);
-    add_control("decrement", row.control.dec_rect);
-    add_control("increment", row.control.inc_rect);
-    add_control("value", row.control.value_rect);
-    if (row.modified) {
-      add_control("reset", row.reset_rect);
-    }
-  }
-  if (vm.scrollbar.has_value()) {
-    AddControlUiScrollbar(out, "settings", *vm.scrollbar);
-  }
-  if (vm.category_scrollbar.has_value()) {
-    AddControlUiScrollbar(out, "settings/categories", *vm.category_scrollbar);
-  }
-  if (vm.value_picker.visible) {
-    for (const SettingsPickerItemViewModel& item : vm.value_picker.items) {
-      if (!has_area(item.rect)) {
-        continue;
-      }
-      AddControlUiElement(out, kOverlayRow, std::string(item.text), item.rect, std::string(item.text));
-      out.back().selected = item.highlighted;
-    }
   }
 }
 

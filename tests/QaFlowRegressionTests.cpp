@@ -11989,6 +11989,37 @@ void TestACompareWhoseBufferIsReplacedRestartsItsSyntaxWalk() {
   }
 }
 
+void TestTheFloatingSidebarCoversTheSettingsTabsControls() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("a.txt", "text\n", 600, 400);
+  TestAccess::OpenSettingsTab(fixture.shell);
+  fixture.shell.Render(fixture.canvas.renderer(), 600, 400);
+  Expect(fixture.ElementRect("button:settings/scope/User").has_value(),
+         "with the panel closed the Settings tab's scope is listed");
+  fixture.ExpectFresh(fixture.Click(TestAccess::SidebarModeTabRect(fixture.shell, "tree")), "opening the panel");
+  const workspace::WorkspaceLayout open = TestAccess::CurrentLayout(fixture.shell);
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  Expect(open.layout_mode == workspace::LayoutMode::Compact && ui["sidebar"]["floating"].AsBool(),
+         "a 600px window floats the panel over the editor column");
+  std::string covered;
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    const std::string& name = entry["name"].AsString();
+    if (name.find("settings/") == std::string::npos && name.find("setting:") != 0 && name.find("shortcut") == std::string::npos) {
+      continue;
+    }
+    const auto& r = entry["rect"].AsArray();
+    const SDL_FRect rect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                         static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())};
+    if (SDL_HasRectIntersectionFloat(&rect, &open.sidebar)) {
+      covered += name + " ";
+    }
+  }
+  Expect(covered.empty(), "the ui query lists no Settings control the floating panel covers: a click on its rect "
+                          "would land on the panel (soak 7339e96d5db0): " + covered);
+}
+
 void TestTheCompactSidebarPanelFloatsOverTheEditorColumn() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -12686,6 +12717,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/HidingTheRightPaneRepaintsItsDivider", TestHidingTheRightPaneRepaintsItsDivider);
   AddTest(tests, "QaFlowRegression/LeavingAFindToggleOverTheSidebarRepaintsIt",
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
+  AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheSettingsTabsControls",
+          TestTheFloatingSidebarCoversTheSettingsTabsControls);
   AddTest(tests, "QaFlowRegression/TheCompactSidebarPanelFloatsOverTheEditorColumn",
           TestTheCompactSidebarPanelFloatsOverTheEditorColumn);
 }
