@@ -1183,6 +1183,7 @@ util::JsonValue ControlChannelService::BuildTerminals() const {
     util::JsonObject tab_object;
     tab_object["tab"] = util::JsonValue(static_cast<std::int64_t>(t));
     tab_object["active"] = util::JsonValue(t == state.active_terminal_tab_index);
+    tab_object["title"] = util::JsonValue(tab->Title());
     tab_object["unseenOutput"] = util::JsonValue(tab->has_unseen_output);
     tab_object["unseenBell"] = util::JsonValue(tab->has_unseen_bell);
     util::JsonArray panes;

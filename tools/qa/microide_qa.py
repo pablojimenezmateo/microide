@@ -2931,9 +2931,11 @@ class App:
         tabs = tabs if isinstance(tabs, list) else tabs.get("tabs", [])
 
         def label_of(tab: dict) -> str:
-            # As the strip shows it: a host terminal's label carries "host · ".
+            # As the strip shows it: a host terminal's label carries "host · ",
+            # and the tab's title is its terminal-rename name before its active
+            # pane's title (a binary without `title` has no rename).
             pane = next((p for p in tab.get("panes", []) if p.get("active")), (tab.get("panes") or [{}])[0])
-            return pane.get("labelPrefix", "") + pane.get("label", "")
+            return pane.get("labelPrefix", "") + tab.get("title", pane.get("label", ""))
 
         def names(element: dict, label: str) -> bool:
             shown_label = element.get("label", "")

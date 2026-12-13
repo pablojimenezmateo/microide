@@ -151,6 +151,14 @@ void TestAgentQueriesOverSocket() {
   Expect(tabs[0]["panes"].AsArray()[1]["label"].AsString() == "build" &&
              !tabs[0]["panes"].AsArray()[1]["running"].AsBool(),
          "a pane reports its label and whether its process is still running");
+  Expect(tabs[0]["title"].AsString() == tabs[0]["panes"].AsArray()[0]["label"].AsString(),
+         "an unnamed tab is titled by its active pane");
+  state.terminal_tabs[0]->name = "deploy logs";
+  const auto renamed = util::ParseJson(ExchangeLine(service, fd, R"({"query":"terminals"})"));
+  Expect(renamed.has_value() && (*renamed)["result"].AsArray()[0]["title"].AsString() == "deploy logs" &&
+             (*renamed)["result"].AsArray()[0]["panes"].AsArray()[0]["label"].AsString() != "deploy logs",
+         "a renamed tab is titled by its name, as its panel tab reads; its pane keeps the pane's own title");
+  state.terminal_tabs[0]->name.clear();
   const auto out = util::ParseJson(ExchangeLine(service, fd, R"({"query":"terminal-output"})"));
   Expect(out.has_value() && (*out)["ok"].AsBool(), "terminal-output should succeed");
   Expect((*out)["result"]["pane"].AsInt(-1) == 0 && (*out)["result"]["running"].AsBool(),

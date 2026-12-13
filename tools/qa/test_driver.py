@@ -370,10 +370,12 @@ class PressGuardTests(unittest.TestCase):
 class TerminalTabNamesTests(unittest.TestCase):
     """The panel's tabs name their terminals (App._terminal_tab_findings)."""
 
-    def _findings(self, shown: list[str], label: str = "bash", **ui_extra) -> list:
+    def _findings(self, shown: list[str], label: str = "bash", title: str | None = None, **ui_extra) -> list:
         app = q.App.__new__(q.App)
-        app.query = Mock(return_value=[{"tab": 0, "active": True, "panes": [
-            {"active": True, "labelPrefix": "qa-local · ", "label": label}]}])
+        tab = {"tab": 0, "active": True, "panes": [{"active": True, "labelPrefix": "qa-local · ", "label": label}]}
+        if title is not None:
+            tab["title"] = title
+        app.query = Mock(return_value=[tab])
         ui = {"panel": {"visible": True},
               "elements": [{"kind": "panel-tab", "label": text, "active": i == 0} for i, text in enumerate(shown)],
               **ui_extra}
@@ -401,6 +403,12 @@ class TerminalTabNamesTests(unittest.TestCase):
 
     def test_a_tab_naming_another_program_is_still_reported(self):
         self.assertEqual(len(self._findings(["qa-local · vim · detached"])), 1)
+
+    def test_a_renamed_tab_is_named_by_its_title(self):
+        # terminal-rename qa-weird/many-lines.txt: the strip reads the name, the
+        # pane still the shell's title (soak 0dfc70347c9e, 381 sightings).
+        self.assertEqual(self._findings(["qa-local · qa-weird/many-lines.txt"], title="qa-weird/many-lines.txt"), [])
+        self.assertEqual(len(self._findings(["qa-local · bash"], title="qa-weird/many-lines.txt")), 1)
 
 
 class RecordingTests(unittest.TestCase):
