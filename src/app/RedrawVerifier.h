@@ -20,6 +20,7 @@ struct VerifiedFrameInfo {
   std::span<const SDL_Rect> clips;
   std::span<const SDL_FRect> damage;
   std::span<const SDL_FRect> changed_draws;
+  std::span<const SDL_FRect> occluders;
   const char* reason = nullptr;
   std::uint64_t frame_index = 0;
   float scale = 1.0f;

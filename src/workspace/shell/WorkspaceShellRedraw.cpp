@@ -317,13 +317,12 @@ void WorkspaceShell::QueueEditorHoverRefresh() {
       last_mouse_position_valid_ || context_.interaction_state.caret_hover.active;
 }
 
-util::InlineVector<SDL_FRect, 6> WorkspaceShell::CurrentChromeRects() const {
+util::InlineVector<SDL_FRect, 6> WorkspaceShell::FloatingChromeRects() const {
   util::InlineVector<SDL_FRect, 6> rects;
   const auto layout = CurrentWorkspaceLayout();
   if (!layout.has_value()) {
     return rects;
   }
-  rects.push_back(layout->menu_bar);
   if (const std::optional<SDL_FRect> floating = FloatingSidebarPanelRect(*layout); floating.has_value()) {
     rects.push_back(*floating);
   }

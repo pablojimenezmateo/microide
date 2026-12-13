@@ -107,6 +107,7 @@
   void RequestActiveHighlightPrefetch();
   void OnFramePresented();
   std::optional<SDL_FRect> CurrentCaretDirtyRect() const;
+  util::InlineVector<SDL_FRect, 6> FloatingChromeRects() const;
   RenderInvalidation ConsumePendingRenderInvalidation();
   void RequestQuit(bool forced = false);
   bool ConsumeQuitRequested();
@@ -1108,7 +1109,6 @@
     if (damage_generation_ == since) request_redraw();
   }
   void QueueEditorHoverRefresh();
-  util::InlineVector<SDL_FRect, 6> CurrentChromeRects() const;
   std::optional<SDL_FRect> CurrentEditorLineRangeRect(std::size_t start_line,
                                                       std::size_t end_line) const;
   std::optional<SDL_FRect> CurrentCompareRowRangeRect(std::size_t start_row,

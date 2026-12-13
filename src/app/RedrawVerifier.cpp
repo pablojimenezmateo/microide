@@ -116,7 +116,7 @@ void RedrawVerifier::ObserveScene(render::SurfacePtr scene, const VerifiedFrameI
     for (const SDL_FRect& rect : frame.damage) {
       const SDL_Rect area = DevicePixelsOf(rect, frame.scale, scene.get());
       if (area.w <= 0 || area.h <= 0 || PixelsDifferIn(previous_scene_.get(), scene.get(), area) ||
-          AnyIntersects(frame.changed_draws, rect)) {
+          AnyIntersects(frame.changed_draws, rect) || AnyIntersects(frame.occluders, rect)) {
         continue;
       }
       const auto before = std::find_if(unchanged_damage_.begin(), unchanged_damage_.end(),

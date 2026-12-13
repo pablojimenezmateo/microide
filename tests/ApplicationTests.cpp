@@ -669,6 +669,25 @@ void TestRedrawVerifierReportsDamageThatKeepsChangingNothing() {
     verifier.ObserveScene(scene_with(0xff000000u), drawing_differently_at(only_changing));
   }
   Expect(verifier.overdamage_count() == 3, "and a draw that changed somewhere else excuses nothing");
+
+  verifier.ForgetScene();
+  const auto under_a_menu = [&](std::span<const SDL_FRect> occluders) {
+    app::VerifiedFrameInfo info = frame(only_unchanged);
+    info.occluders = occluders;
+    return info;
+  };
+  const std::vector<SDL_FRect> menu_over_part_of_it{SDL_FRect{12.0f, 0.0f, 30.0f, 40.0f}};
+  for (std::size_t n = 0; n < 2 * app::RedrawVerifier::kOverdamageFrames; ++n) {
+    verifier.ObserveScene(scene_with(0xff000000u), under_a_menu(menu_over_part_of_it));
+  }
+  Expect(verifier.overdamage_count() == 3,
+         "damage partly under an opaque floating surface cannot be judged by the pixels shown (soak c8b30d910530: "
+         "240 files opened one a frame, the breadcrumb's changing tail and three tabs under an open menu)");
+  const std::vector<SDL_FRect> menu_elsewhere{SDL_FRect{40.0f, 0.0f, 30.0f, 40.0f}};
+  for (std::size_t n = 0; n < app::RedrawVerifier::kOverdamageFrames; ++n) {
+    verifier.ObserveScene(scene_with(0xff000000u), under_a_menu(menu_elsewhere));
+  }
+  Expect(verifier.overdamage_count() == 4, "and a surface over somewhere else excuses nothing");
 }
 
 void TestPrepareTimeDamageIsPaintedInItsFrame() {

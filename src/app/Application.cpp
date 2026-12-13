@@ -969,11 +969,13 @@ void Application::Render(std::span<const SDL_FRect> requested_rects, const char*
     const Uint64 verify_start = SDL_GetTicksNS();
     const double verify_cpu_start_ms = redraw_trace_.ThreadCpuMsWhenVerbose();
     if (redraw_verifier_.enabled() && presentation.has_value() && !full_redraw && !dirty_rects.empty()) {
+      const util::InlineVector<SDL_FRect, 6> floating = workspace_shell_.FloatingChromeRects();
       redraw_verifier_.Verify(
           renderer_, scene_texture_.texture(), RenderPresentationOf(*presentation),
           VerifiedFrameInfo{.clips = dirty_region_analysis.merged_clip_rects,
                             .damage = dirty_rects,
                             .changed_draws = workspace::ChangedDrawsOfTheFrame(),
+                            .occluders = std::span<const SDL_FRect>(floating.data(), floating.size()),
                             .reason = reason,
                             .frame_index = frame_index_,
                             .scale = RenderPresentationOf(*presentation).scale_x},

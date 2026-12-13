@@ -2047,7 +2047,10 @@ void WorkspaceShell::ResolvePointerOccluder(FramePrepPass& pass) {
         last_mouse_position_valid_ && Contains(*modal, last_mouse_x_, last_mouse_y_) ? *modal
                                                                                       : SDL_FRect{};
   } else if (last_mouse_position_valid_) {
-    for (const SDL_FRect& piece : CurrentChromeRects()) {
+    if (Contains(layout.menu_bar, last_mouse_x_, last_mouse_y_)) {
+      frame_state_.pointer_occluder = layout.menu_bar;
+    }
+    for (const SDL_FRect& piece : FloatingChromeRects()) {
       if (Contains(piece, last_mouse_x_, last_mouse_y_)) {
         frame_state_.pointer_occluder = piece;
       }
