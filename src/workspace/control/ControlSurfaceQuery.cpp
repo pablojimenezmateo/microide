@@ -117,7 +117,13 @@ util::JsonValue ControlChannelService::BuildSurface() const {
     panel_contents.push_back(util::JsonValue(std::string(ControlUiPanelContentName(content))));
   }
   object["panelContents"] = util::JsonValue(std::move(panel_contents));
-  object["tabKinds"] = Strings(std::array<std::string_view, 3>{"editor", "compare", "merge"});
+  util::JsonArray tab_kinds;
+  for (const TabEntry::Kind kind : {TabEntry::Kind::Editor, TabEntry::Kind::Compare, TabEntry::Kind::Merge,
+                                    TabEntry::Kind::Settings, TabEntry::Kind::Shortcuts,
+                                    TabEntry::Kind::MarkdownView}) {
+    tab_kinds.push_back(util::JsonValue(std::string(TabKindName(kind))));
+  }
+  object["tabKinds"] = util::JsonValue(std::move(tab_kinds));
   object["focusTargets"] =
       Strings(std::array<std::string_view, 5>{"editor", "sidebar", "panel", "overlay", "debug-pane"});
   object["queries"] = Strings(ControlQueryVerbs());

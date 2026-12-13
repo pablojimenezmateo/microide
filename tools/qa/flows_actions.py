@@ -6,7 +6,6 @@ stacked editor groups, the previous project, and relaunching a terminal."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Callable
 
@@ -147,7 +146,7 @@ def _opened(app: q.App) -> list[str]:
 
 
 def flow_desktop_opener(app: q.App) -> None:
-    """What the app hands the desktop opener (`tools/qa/fakebin/xdg-open` records
+    """What the app hands the desktop opener (`tools/qa/desktopbin/xdg-open` records
     it): Open URL passes an http(s) URL through exactly and refuses a file: or
     javascript: one without starting anything; Reveal in File Manager on a tree
     file or folder hands over the folder that contains it (VS Code's Reveal in
@@ -290,7 +289,4 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "git-worktree-switch": flow_git_worktree_switch,
 }
 PLUGINS: dict[str, tuple[str, ...]] = {"notification-banner-commands": ("qa-broken",)}
-FAKEBIN = Path(__file__).resolve().parent / "fakebin"
-ENV: dict[str, dict[str, str]] = {
-    "desktop-opener": {"PATH": f"{FAKEBIN}:{os.environ.get('PATH', '/usr/bin:/bin')}"},
-}
+

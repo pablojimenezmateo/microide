@@ -10,6 +10,7 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/markdown/MarkdownViewService.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/render/DerivedDamage.h"
 
 namespace microide::workspace {
@@ -24,7 +25,7 @@ const editor::TextViewport* SourceViewport(const ProjectWorkspaceState& state, c
     for (std::size_t t = 0; t < group.open_tabs.size(); ++t) {
       const TabEntry& tab = group.open_tabs[t];
       if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value() ||
-          tab.path.lexically_normal() != document) {
+          !SameDocument(tab.path, document)) {
         continue;
       }
       if (t == group.active_tab_index) {
@@ -71,9 +72,11 @@ SDL_Texture* TextureOf(const MarkdownLayout& layout, const MarkdownRow& row, ren
 std::uint64_t RowFingerprint(const PreparedFrameState::MarkdownViewPaint& view, std::uint64_t style,
                              std::uint64_t generation, std::size_t index, float top, const SDL_Texture* texture) {
   const MarkdownRow& row = view.layout->rows[index];
-  bool hovered = false;
+  std::uint32_t hovered = 0;
   for (std::uint32_t s = 0; s < row.span_count && view.hovered_link != 0; ++s) {
-    hovered = hovered || view.layout->spans[row.first_span + s].link == view.hovered_link;
+    if (view.layout->spans[row.first_span + s].link == view.hovered_link) {
+      hovered = view.hovered_link;
+    }
   }
   return PaintFingerprint{}
       .Add(style)
@@ -134,7 +137,8 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
     frame.derived_damage.Commit(DerivedSurface::MarkdownView, inputs.damage);
     return;
   }
-  std::vector<MarkdownViewService::ViewId> live;
+  std::vector<MarkdownViewService::ViewId>& live = frame.markdown_view_ids;
+  live.clear();
   for (const EditorGroup& group : state.editor_groups) {
     for (const TabEntry& tab : group.open_tabs) {
       if (tab.kind == TabEntry::Kind::MarkdownView) {

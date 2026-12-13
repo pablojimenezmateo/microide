@@ -7,6 +7,7 @@
 #include "util/TextFileIO.h"
 #include "workspace/markdown/MarkdownBlocks.h"
 #include "workspace/markdown/MarkdownLinks.h"
+#include "workspace/state/ToolTab.h"
 
 namespace microide::tests {
 namespace {
@@ -144,6 +145,16 @@ void TestSniffReadsOnlyTheHead() {
   Expect(util::SniffTextFile(temp.path(), 64) == util::TextFileReadStatus::Unreadable, "a folder");
 }
 
+void TestATabPathMatchesItsDocumentHoweverSpelled() {
+  using microide::workspace::SameDocument;
+  const std::filesystem::path document = "/p/docs/plan.md";
+  Expect(SameDocument("/p/docs/plan.md", document), "the same path");
+  Expect(SameDocument("/p/docs/./plan.md", document) && SameDocument("/p/src/../docs/plan.md", document),
+         "a path with . or .. components");
+  Expect(!SameDocument("/p/docs/other.md", document) && !SameDocument("/p/docs/../plan.md", document),
+         "not another file");
+}
+
 }
 
 void RegisterMarkdownLinkTests(std::vector<TestCase>& tests) {
@@ -151,6 +162,7 @@ void RegisterMarkdownLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownLink/HeadingSlugsFollowGitHub", TestHeadingSlugsFollowGitHub);
   AddTest(tests, "MarkdownLink/FileLinksResolveInsideTheirTree", TestFileLinksResolveInsideTheirTree);
   AddTest(tests, "MarkdownLink/SniffReadsOnlyTheHead", TestSniffReadsOnlyTheHead);
+  AddTest(tests, "MarkdownLink/ATabPathMatchesItsDocumentHoweverSpelled", TestATabPathMatchesItsDocumentHoweverSpelled);
 }
 
 }

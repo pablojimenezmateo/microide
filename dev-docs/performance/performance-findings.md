@@ -34,6 +34,17 @@ per edit, but a burst of keystrokes inside one frame would take a snapshot each,
 view takes its snapshot at frame preparation: at most one per frame, and only for a view
 on screen whose document's `content_revision` moved.
 
+`markdown_view_typing` holds the whole per-keystroke price against the same typing with
+no view, both quiesced alike between keystrokes: the median keystroke takes 6 shell-thread
+allocations without a view and 14 with one, the difference the snapshot's vectors and
+shared state plus the job posted with it (the scenario allows 10). Three costs it found
+on the way are gone: the snapshot grew its span, owner and traversal-stack vectors by
+doubling, about nine allocations a call (they are now reserved from the live node
+count); the frame compared
+every tab's path to the view's document through `lexically_normal()` (now only a path
+that has `.` or `..` parts is normalised, `SameDocument`), and each job copied the view's
+document path and scope (now one shared `MarkdownPlace`).
+
 ## The passes in the archive, newest first
 
 - 2026-09-20 instrumentation pass: two gates measuring a no-op, and the two O(n²) the scenario written to replace them found immediately

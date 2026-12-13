@@ -661,6 +661,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/control/ControlInvariantsQuery.cpp
   src/workspace/control/ControlMemoryQuery.cpp
   src/workspace/control/ControlSurfaceQuery.cpp
+  src/workspace/control/ControlUiMarkdownView.cpp
   src/workspace/control/ControlUiShellSources.cpp
   src/workspace/HoverTextWrap.cpp
   src/workspace/control/ControlClient.cpp
@@ -2171,6 +2172,7 @@ if(MICROIDE_PERF_HARNESS_BUILD)
     tests/perf/LspPerfScenarios.cpp
     tests/perf/TechDebtCoveragePerfScenarios.cpp
     tests/perf/EditorSplitPerfScenarios.cpp
+    tests/perf/MarkdownViewPerfScenarios.cpp
     tests/perf/NotesPerfScenarios.cpp
     tests/perf/SyntaxHighlightPerfScenarios.cpp
     tests/perf/PluginCapPerfScenarios.cpp

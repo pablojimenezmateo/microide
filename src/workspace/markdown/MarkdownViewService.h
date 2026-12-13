@@ -118,8 +118,7 @@ class MarkdownViewService {
     Materialize materialize;
   };
   struct View {
-    std::filesystem::path document;
-    MarkdownScope scope;
+    std::shared_ptr<const MarkdownPlace> place;
     std::shared_ptr<const MarkdownLayout> layout;
     std::shared_ptr<const MarkdownDocument> parsed;
     std::uint64_t parsed_revision = 0;

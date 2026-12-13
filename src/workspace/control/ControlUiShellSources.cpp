@@ -24,6 +24,7 @@
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/coordinators/WorkspaceTabCoordinator.h"
+#include "workspace/control/ControlUiMarkdownView.h"
 #include "workspace/control/ControlUiQuery.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CodeLensLayout.h"
@@ -263,12 +264,16 @@ ControlUiQuery::Operations WorkspaceShell::MakeControlUiOperations() {
 
 namespace {
 
+bool ToolTabControlsCovered(const WorkspaceContext& context) {
+  return context.prompts.dirty_visible || context.prompts.surface_visible ||
+         context.current_project_state.overlay.visible;
+}
+
 void AddToolTabControls(const WorkspaceContext& context, const WorkspaceLayout& layout,
                         const ShortcutsViewService& shortcuts_view, const SettingsViewService& settings_view,
                         const render::TextRenderer& text_renderer, ControlUiElements& out) {
   using namespace control_ui_kind;
-  if (context.prompts.dirty_visible || context.prompts.surface_visible ||
-      context.current_project_state.overlay.visible) {
+  if (ToolTabControlsCovered(context)) {
     return;
   }
   {
@@ -437,6 +442,11 @@ void WorkspaceShell::ControlUiTabs(const WorkspaceLayout& layout, ControlUiEleme
                      tab_strip_chrome_.ComputeProjectTabOverflowControls(layout.project_tab_strip, project_tabs));
   }
   AddToolTabControls(context_, layout, shortcuts_view_service_, settings_view_service_, text_renderer_, out);
+  if (!ToolTabControlsCovered(context_)) {
+    for (std::size_t group = 0; group < frame_state_.markdown_views.size(); ++group) {
+      AddMarkdownViewControlUiElements(out, group, frame_state_.markdown_views[group]);
+    }
+  }
   if (!HasActiveProjectCatalogEntry()) {
     return;
   }

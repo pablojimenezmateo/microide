@@ -19,8 +19,7 @@ MarkdownViewService::~MarkdownViewService() {
 
 void MarkdownViewService::Open(ViewId id, std::filesystem::path document, MarkdownScope scope) {
   View& view = views_[id];
-  view.document = std::move(document);
-  view.scope = std::move(scope);
+  view.place = std::make_shared<const MarkdownPlace>(MarkdownPlace{.document = std::move(document), .scope = std::move(scope)});
 }
 
 void MarkdownViewService::Close(ViewId id) {
@@ -47,7 +46,7 @@ void MarkdownViewService::Retain(std::span<const ViewId> live) {
 
 const std::filesystem::path* MarkdownViewService::Document(ViewId id) const {
   const auto found = views_.find(id);
-  return found == views_.end() ? nullptr : &found->second.document;
+  return found == views_.end() ? nullptr : &found->second.place->document;
 }
 
 void MarkdownViewService::Show(ViewId id, const Source& source, const MarkdownLayoutMetrics& metrics,
@@ -162,8 +161,7 @@ void MarkdownViewService::StartIfIdle(ViewId id, View& view) {
                       .images_revision = request.images_revision,
                       .materialize = std::move(request.materialize),
                       .parsed = view.parsed,
-                      .document = view.document,
-                      .scope = view.scope,
+                      .place = view.place,
                       .known_images = known_images_};
   if (job.materialize) {
     job.parsed.reset();
@@ -408,25 +406,25 @@ void MarkdownViewService::Activate(ViewId id, std::uint32_t link) {
     case MarkdownLinkKind::File:
       break;
   }
-  hooks_.post_job([this, target = std::move(target), destination = std::string(destination), document = view.document,
-                   scope = view.scope, mailbox = mailbox_, alive = std::weak_ptr<int>(alive_)]() mutable {
-    MarkdownFileLink file = ResolveMarkdownFileLink(target.text, document, scope);
+  hooks_.post_job([this, target = std::move(target), destination = std::string(destination), place = view.place,
+                   mailbox = mailbox_, alive = std::weak_ptr<int>(alive_)]() mutable {
+    MarkdownFileLink file = ResolveMarkdownFileLink(target.text, place->document, place->scope);
     mailbox->Post([this, alive = std::move(alive), target = std::move(target), destination = std::move(destination),
-                   document = std::move(document), tree = scope.kind, file = std::move(file)]() {
+                   place = std::move(place), file = std::move(file)]() {
       if (alive.lock() == nullptr) {
         return;
       }
       switch (file.kind) {
         case MarkdownFileLinkKind::Text:
           hooks_.open_file(MarkdownFileOpen{
-              .document = document, .path = file.path, .line = target.line, .column = target.column});
+              .document = place->document, .path = file.path, .line = target.line, .column = target.column});
           return;
         case MarkdownFileLinkKind::Other:
           hooks_.open_with_desktop(file.path);
           return;
         case MarkdownFileLinkKind::NotFound:
         case MarkdownFileLinkKind::Outside:
-          hooks_.post_status(MarkdownLinkRefusal(file.kind, tree, destination));
+          hooks_.post_status(MarkdownLinkRefusal(file.kind, place->scope.kind, destination));
           return;
       }
     });

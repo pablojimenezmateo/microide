@@ -743,6 +743,7 @@ struct PreparedFrameState {
     std::vector<SDL_Texture*> textures;
   };
   std::array<MarkdownViewPaint, kMaxEditorGroups> markdown_views{};
+  std::vector<std::uint64_t> markdown_view_ids;
 
   struct DebugPaneRowPaint {
     SDL_FRect band{};

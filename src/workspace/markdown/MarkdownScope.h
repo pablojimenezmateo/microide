@@ -15,6 +15,11 @@ struct MarkdownScope {
   std::filesystem::path project_root;
 };
 
+struct MarkdownPlace {
+  std::filesystem::path document;
+  MarkdownScope scope;
+};
+
 bool HasUriScheme(std::string_view destination);
 bool InsideTree(const std::filesystem::path& path, const std::filesystem::path& tree);
 bool StaysInTreeOnDisk(const std::filesystem::path& path, const std::filesystem::path& tree);

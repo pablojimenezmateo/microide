@@ -50,8 +50,8 @@
 ## 7. Cost, QA and release notes
 
 - [ ] 7.1 Add perf scenarios `markdown_view_typing` (typing in a 1 MB source with the view visible, gated against the same typing without a view), `markdown_view_scroll`, `markdown_view_idle` and `markdown_view_unused` (no parse, no heading face, no decode) with baselines; verify with `tools/run-checks.sh perf-tests` and an A/B against the base on a quiet machine with the canary unmoved
-- [ ] 7.2 Add the reading view's rows to the control `ui` query and document it in `dev-docs/control/control-channel.md`; verify with a control test that reads the rendered rows of a fixture
-- [ ] 7.3 Add GUI QA scenarios (toggle, type and see, scroll follow, image, each link kind) and add the surface to the soak's surface list; verify with `tools/run-checks.sh qa` under the redraw verifier and `tools/soak/soak.py health`
+- [x] 7.2 Add the reading view's rows to the control `ui` query and document it in `dev-docs/control/control-channel.md`; verify with a control test that reads the rendered rows of a fixture
+- [x] 7.3 Add GUI QA scenarios (toggle, type and see, scroll follow, image, each link kind) and add the surface to the soak's surface list; verify with `tools/run-checks.sh qa` under the redraw verifier and `tools/soak/soak.py health`
 - [ ] 7.4 Update `README.md`, `CHANGELOG.md` § Unreleased, `dev-docs/project/implementation-guide.md` and `dev-docs/project/active-work.md`; verify the documented chord and limits against a real run
 - [ ] 7.5 Run `tools/run-checks.sh tests`, `clang-build`, `hardened` and `tidy` from a pinned worktree; verify all four logs end green
 - [ ] 7.6 Regenerate the showcase media with `tools/capture-media.sh`, including a note beside its reading view; verify the new screenshots are committed

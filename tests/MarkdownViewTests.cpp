@@ -3,6 +3,7 @@
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 #include "support/TinyPng.h"
+#include "util/JsonValue.h"
 #include "workspace/markdown/MarkdownImages.h"
 #include "workspace/markdown/MarkdownLinks.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -455,7 +456,7 @@ std::string RichDocument() {
   std::string text = "---\ntitle: rich\n---\n# Title\n\n## Section\n\n";
   for (int i = 0; i < 12; ++i) {
     const std::string n = std::to_string(i);
-    text += "Paragraph " + n + " with **bold**, *italic*, `code` and a [link " + n + "](https://example.com/" + n + ").\n\n";
+    text += "Paragraph " + n + " with **bold**, *italic*, `code` and a [link " + n + "](https://example.com/" + n + ") beside [another](#title).\n\n";
     text += "- item " + n + "\n  - nested\n- [ ] open task\n- [x] done task\n\n1. first\n2. second\n\n";
     text += "> quoted " + n + "\n> > deeper\n\n```cpp\nint value" + n + " = " + n + ";\n```\n\n";
     text += "| a | b |\n|:--|--:|\n| " + n + " | ~~gone~~ |\n\n---\n\n";
@@ -545,10 +546,14 @@ void TestMarkdownViewRowDamageFollowsEveryStateTransition() {
           op = "edit line " + std::to_string(line);
           break;
         }
-        case 2:
-          p.Service().SetHoveredLink(p.ViewId(), rng() % 14);
-          op = "hover a link";
+        case 2: {
+          const std::uint32_t current = p.Service().HoveredLink(p.ViewId());
+          const std::uint32_t link =
+              current != 0 && rng() % 2 == 0 ? current + 1 : static_cast<std::uint32_t>(rng() % 26);
+          p.Service().SetHoveredLink(p.ViewId(), link);
+          op = "hover link " + std::to_string(link);
           break;
+        }
         case 3:
           p.Source().SetScrollLine(rng() % p.Source().line_count());
           op = "scroll the source";
@@ -1024,6 +1029,50 @@ void TestClickingALinkOpensWhatItPointsAt() {
   Expect(p.urls.size() == 1 && p.desktop.size() == 1, "refused links open nothing");
 }
 
+void TestMovingToAnotherLinkAndClickingIt() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  LinkFixture p;
+  p.f.shell.Render(p.canvas.renderer(), LinkFixture::kWidth, LinkFixture::kHeight);
+  (void)p.f.shell.ConsumePendingRenderInvalidation();
+  const SDL_FPoint guide = p.PointOf("guide");
+  workspace::RenderInvalidation damage = DispatchEvents(p.f.shell, {MouseMotionEvent(guide.x, guide.y)});
+  damage.Merge(p.Settle([] { return true; }));
+  const auto pin_caret = [&] { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(p.f.shell, SDL_GetTicks()); };
+  (void)PaintAndDiffWithFullRepaint(p.f.shell, p.canvas, LinkFixture::kWidth, LinkFixture::kHeight, damage, pin_caret);
+  const SDL_FPoint web = p.PointOf("web");
+  damage = DispatchEvents(p.f.shell, {MouseMotionEvent(web.x, web.y),
+                                      MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, web.x, web.y),
+                                      MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, web.x, web.y)});
+  damage.Merge(p.Settle([] { return true; }));
+  Expect(p.urls == std::vector<std::string>{"https://example.com"}, "the link under the pointer opens");
+  Expect(p.Message() == "https://example.com", "the status shows the link now hovered: " + p.Message());
+  const auto clicked = PaintAndDiffWithFullRepaint(p.f.shell, p.canvas, LinkFixture::kWidth, LinkFixture::kHeight,
+                                                   damage, pin_caret);
+  Expect(clicked.identical(), "the hover moving and the click focusing the view are damaged; " +
+                                  DescribePixelDiff(clicked));
+}
+
+void TestTheUiQueryReadsTheViewsRows() {
+  LinkFixture p;
+  const auto label_of = [&](std::string_view name) -> std::optional<std::string> {
+    const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(p.f.shell);
+    for (const util::JsonValue& element : ui["elements"].AsArray()) {
+      if (element["name"].AsString() == name) {
+        return element["label"].AsString();
+      }
+    }
+    return std::nullopt;
+  };
+  Expect(label_of("row:markdown/1/0") == "Links", "the heading is the view's first row, as text");
+  Expect(label_of("link:markdown/1/guide") == "docs/guide.md", "a link is listed with its destination");
+  editor::TextViewport& source = p.f.State().editor_groups[0].active_tab().editor_state->viewport;
+  source.MoveCursorTo(0, source.lines()[0].size());
+  (void)DispatchEvents(p.f.shell, {TextInputEvent(" seen")});
+  p.Settle([&] { return label_of("row:markdown/1/0") == "Links seen"; });
+}
+
 }
 
 void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
@@ -1053,6 +1102,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/AnEditedImageIsPickedUp", TestAnEditedImageIsPickedUp);
   AddTest(tests, "MarkdownView/HoveringALinkShowsWhereItGoes", TestHoveringALinkShowsWhereItGoes);
   AddTest(tests, "MarkdownView/ClickingALinkOpensWhatItPointsAt", TestClickingALinkOpensWhatItPointsAt);
+  AddTest(tests, "MarkdownView/TheUiQueryReadsTheViewsRows", TestTheUiQueryReadsTheViewsRows);
+  AddTest(tests, "MarkdownView/MovingToAnotherLinkAndClickingIt", TestMovingToAnotherLinkAndClickingIt);
 }
 
 }

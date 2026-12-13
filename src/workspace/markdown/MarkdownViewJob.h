@@ -20,8 +20,7 @@ struct MarkdownViewJob {
   std::uint64_t images_revision = 0;
   MarkdownMaterialize materialize;
   std::shared_ptr<const MarkdownDocument> parsed;
-  std::filesystem::path document;
-  MarkdownScope scope;
+  std::shared_ptr<const MarkdownPlace> place;
   std::shared_ptr<const MarkdownKnownImages> known_images;
 };
 

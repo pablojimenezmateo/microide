@@ -1,6 +1,7 @@
 #include "editor/PieceTree.h"
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -12,6 +13,8 @@
 namespace microide::editor {
 
 namespace {
+
+constexpr std::size_t kExpectedTreapDepthFactor = 3;
 
 std::string JoinLines(const std::vector<std::string>& lines) {
   std::size_t total = 0;
@@ -537,10 +540,14 @@ void PieceTree::AppendLines(std::size_t begin, std::size_t end,
 
 DocumentSnapshot PieceTree::Snapshot() const {
   util::PerformanceTrace::Scope perf_scope("editor::PieceTree::Snapshot");
+  const std::size_t live_nodes = nodes_.size() - free_list_.size();
   std::vector<std::string_view> spans;
+  spans.reserve(live_nodes);
   std::vector<std::shared_ptr<const void>> owners;
+  owners.reserve(std::min(live_nodes, add_chunks_.size() + 1));
   std::vector<bool> owned(add_chunks_.size() + 1, false);
   std::vector<NodeId> stack;
+  stack.reserve(kExpectedTreapDepthFactor * std::bit_width(live_nodes) + 1);
   for (NodeId id = root_; id != kNull || !stack.empty();) {
     if (id != kNull) {
       stack.push_back(id);

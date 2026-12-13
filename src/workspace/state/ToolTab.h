@@ -51,11 +51,24 @@ inline bool ToolTabHasFocus(const ProjectWorkspaceState& state, TabEntry::Kind k
   return FocusedToolTab(state) == kind;
 }
 
+inline bool IsLexicallyNormal(const std::filesystem::path& path) {
+  for (const std::filesystem::path& part : path) {
+    if (part.native() == "." || part.native() == ".." || part.empty()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+inline bool SameDocument(const std::filesystem::path& tab_path, const std::filesystem::path& document) {
+  return tab_path == document || (!IsLexicallyNormal(tab_path) && tab_path.lexically_normal() == document);
+}
+
 inline std::optional<std::size_t> MarkdownSourceGroup(const std::vector<EditorGroup>& groups,
                                                       const std::filesystem::path& document) {
   for (std::size_t g = 0; g < groups.size(); ++g) {
     for (const TabEntry& tab : groups[g].open_tabs) {
-      if (tab.kind == TabEntry::Kind::Editor && tab.path.lexically_normal() == document) {
+      if (tab.kind == TabEntry::Kind::Editor && SameDocument(tab.path, document)) {
         return g;
       }
     }
