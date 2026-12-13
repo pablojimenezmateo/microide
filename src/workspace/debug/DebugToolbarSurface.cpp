@@ -62,7 +62,8 @@ DebugToolbarPlacement WorkspaceShell::PlaceDebugToolbar(const WorkspaceLayout& l
     placement.pane_header = ComputeDebugPaneHeaderLayout(layout.right_pane, include_reverse);
     return placement;
   }
-  if (ActiveTabIsCompare() || ActiveTabIsMerge()) {
+  if (const EditorGroup& group = context_.current_project_state.focused_group();
+      group.has_active_tab() && group.active_tab().kind != TabEntry::Kind::Editor) {
     return placement;
   }
   std::optional<float> below;

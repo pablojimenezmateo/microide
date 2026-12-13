@@ -11989,6 +11989,28 @@ void TestACompareWhoseBufferIsReplacedRestartsItsSyntaxWalk() {
   }
 }
 
+void TestTheStepToolbarFloatsOverNoToolTab() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.c", "int main() { return 0; }\n");
+  StartAStoppedMockSession(fixture);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the first stop");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "debug-pane-toggle"), "debug-pane-toggle should run");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the pane closed");
+  Expect(TestAccess::PlaceDebugToolbar(fixture.shell).floating.button_count == 6,
+         "over the editor the step toolbar floats");
+
+  TestAccess::OpenSettingsTab(fixture.shell);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the Settings tab opened in the pane");
+  Expect(TestAccess::PlaceDebugToolbar(fixture.shell).floating.button_count == 0 &&
+             !TestAccess::FloatingDebugToolbarPainted(fixture.shell) && DebugToolbarButtons(fixture).empty(),
+         "over the Settings tab no step toolbar floats: the view painted over it, and its buttons, listed and "
+         "hit-tested, took the presses meant for the scope under them (soak c6e16cb914a4)");
+  const auto user = fixture.ElementRect("button:settings/scope/User");
+  Expect(user.has_value(), "the Settings tab lists its scope");
+}
+
 void TestTheFloatingSidebarCoversTheSettingsTabsControls() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -12726,6 +12748,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/HidingTheRightPaneRepaintsItsDivider", TestHidingTheRightPaneRepaintsItsDivider);
   AddTest(tests, "QaFlowRegression/LeavingAFindToggleOverTheSidebarRepaintsIt",
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
+  AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOverNoToolTab", TestTheStepToolbarFloatsOverNoToolTab);
   AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheSettingsTabsControls",
           TestTheFloatingSidebarCoversTheSettingsTabsControls);
   AddTest(tests, "QaFlowRegression/TheCompactSidebarPanelFloatsOverTheEditorColumn",
