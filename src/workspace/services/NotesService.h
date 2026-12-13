@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
+#include <map>
 #include <vector>
 
 #include "platform/Trash.h"
@@ -146,8 +146,10 @@ class NotesService {
     std::string project_label;
     std::optional<std::string> line;
   };
+  using MatchingLines = std::map<std::string, std::string, std::less<>>;
   struct SearchResults {
-    std::unordered_map<std::string, std::string> lines;
+    MatchingLines project_lines;
+    MatchingLines general_lines;
     std::vector<SearchHit> others;
   };
   struct Search {

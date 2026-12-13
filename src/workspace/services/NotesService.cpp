@@ -643,17 +643,18 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
                                                    .empty_state = true});
     return;
   }
+  const MatchingLines& lines = &listing == &project_ ? search_.results.project_lines : search_.results.general_lines;
   for (const NoteEntry& entry : listing.notes) {
-    std::filesystem::path note = notes::NotePath(folder, entry.name);
-    std::string row_id = note.string();
-    const auto line = filter_.empty() ? search_.results.lines.end() : search_.results.lines.find(row_id);
-    const bool name_matches = util::FindCaseInsensitiveAscii(entry.name, filter_) != std::string_view::npos;
-    if (!filter_.empty() && !name_matches && line == search_.results.lines.end()) {
+    const auto line = filter_.empty() ? lines.end() : lines.find(entry.name);
+    if (!filter_.empty() && line == lines.end() &&
+        util::FindCaseInsensitiveAscii(entry.name, filter_) == std::string_view::npos) {
       continue;
     }
+    std::filesystem::path note = notes::NotePath(folder, entry.name);
+    std::string row_id = note.string();
     rows.push_back(plugin::PluginHost::SidebarItem{
         .label = entry.name,
-        .detail = line == search_.results.lines.end() ? std::string() : line->second,
+        .detail = line == lines.end() ? std::string() : line->second,
         .path = std::move(note),
         .id = std::move(row_id),
         .depth = 1});
@@ -692,11 +693,8 @@ struct NotesService::SearchInputs {
   std::string query;
   std::uint64_t generation = 0;
   std::shared_ptr<const std::atomic<std::uint64_t>> current;
-  struct Folder {
-    std::filesystem::path path;
-    std::optional<std::vector<std::string>> names;
-  };
-  std::vector<Folder> shown;
+  std::filesystem::path project_folder;
+  std::filesystem::path general_folder;
   std::filesystem::path projects_folder;
   std::string own_key;
   std::vector<NotesService::OpenNoteSnapshot> open_notes;
@@ -717,6 +715,8 @@ void NotesService::StartSearch() {
       .query = filter_,
       .generation = generation,
       .current = search_.current,
+      .project_folder = FolderOf(*project_.scope),
+      .general_folder = FolderOf(*general_.scope),
       .projects_folder = FolderOf(*project_.scope).parent_path(),
       .own_key = project_.scope->project_key,
       .open_notes = operations_.open_note_texts
@@ -728,15 +728,6 @@ void NotesService::StartSearch() {
       .list_project_keys = io_.list_project_keys,
       .read_note = io_.read_note,
   });
-  for (const ScopeListing* listing : {&project_, &general_}) {
-    SearchInputs::Folder& folder = inputs->shown.emplace_back(SearchInputs::Folder{.path = FolderOf(*listing->scope)});
-    if (listing->loaded) {
-      folder.names.emplace();
-      for (const NoteEntry& entry : listing->notes) {
-        folder.names->push_back(entry.name);
-      }
-    }
-  }
   auto results = std::make_shared<SearchResults>();
   (void)reads_.Begin({
       .on_worker = [inputs, results](std::string&) { *results = RunSearch(*inputs); },
@@ -775,14 +766,14 @@ NotesService::SearchResults NotesService::RunSearch(const SearchInputs& inputs) 
     }
     return names;
   };
-  for (const SearchInputs::Folder& folder : inputs.shown) {
-    for (const std::string& name : folder.names.has_value() ? *folder.names : names_in(folder.path)) {
+  for (const auto& [folder, lines] : {std::pair{&inputs.project_folder, &results.project_lines},
+                                      std::pair{&inputs.general_folder, &results.general_lines}}) {
+    for (std::string& name : names_in(*folder)) {
       if (stale()) {
         return {};
       }
-      std::filesystem::path note = notes::NotePath(folder.path, name);
-      if (std::optional<std::string> line = line_of(note)) {
-        results.lines.emplace(note.string(), std::move(*line));
+      if (std::optional<std::string> line = line_of(notes::NotePath(*folder, name))) {
+        lines->emplace(std::move(name), std::move(*line));
       }
     }
   }
