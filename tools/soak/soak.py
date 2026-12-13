@@ -1607,6 +1607,8 @@ def similar_entries(entry_kind: str, label: str, sig: str) -> list[ld.Entry]:
 EVIDENCE_NOTES = (
     ("trace.txt", "the app's frame and input trace since the previous action"),
     ("log-tail.txt", "the app log's tail"),
+    ("stalls.txt", "the app's stall watchdog reports in that tail, the newest three, their main-thread "
+                   "stacks resolved while the build was still on disk"),
     ("log-tail-before-relaunch.txt", "the killed process's log tail (its last flushes and saves)"),
     (RUN_LOGS, "the WHOLE log of every launch of the run, gzipped (`zcat`): what set the symptom up "
                "hundreds of actions earlier, which the tail does not reach"),

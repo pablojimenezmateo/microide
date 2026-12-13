@@ -55,6 +55,42 @@ class UndecodableRecordEvidenceTests(unittest.TestCase):
 
 
 
+class StallEvidenceTests(unittest.TestCase):
+    def test_a_finding_keeps_the_newest_stalls_symbolized(self) -> None:
+        # Soak 7ff52075dc30: the log tail held four 38-82 s stalls, each with the
+        # main thread's stack as bare offsets; the binary was pruned before anyone
+        # read them, and with it the only way to say where the time went.
+        def stall(ms: int) -> str:
+            return (f"microide stall: the main loop has not turned for {ms} ms (threshold 400 ms); "
+                    "the main thread is at:\n"
+                    f"/soak/bin/microide(+0x{ms:x}) [0x607c{ms:x}]\n"
+                    "microide stall: end of backtrace\n")
+        with tempfile.TemporaryDirectory() as work:
+            app = q.App(binary=Path("/bin/true"), work=Path(work), display=":0", size=(800, 600), env={})
+            app.shots = Path(work) / "shots"
+            app.log_path = Path(work) / "microide.log"
+            app.log_path.write_text("".join(stall(ms) for ms in (1001, 1002, 1003, 1004)))
+            app.alive = lambda: False  # type: ignore[method-assign]
+            with mock.patch.object(q, "symbolize_backtrace", lambda block, binary: "resolved: " + block + "\n"):
+                app._write_finding("expect", [q.Finding("expect", "'banner-action' got no reply: timed out")])
+            folder = next(app.shots.glob("finding-*"))
+            stalls = (folder / "stalls.txt").read_text()
+        self.assertEqual(stalls.count("resolved: microide stall:"), 3)
+        self.assertNotIn("turned for 1001 ms", stalls)
+        self.assertIn("turned for 1004 ms", stalls)
+
+    def test_a_finding_with_no_stall_writes_no_stall_file(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            app = q.App(binary=Path("/bin/true"), work=Path(work), display=":0", size=(800, 600), env={})
+            app.shots = Path(work) / "shots"
+            app.log_path = Path(work) / "microide.log"
+            app.log_path.write_text("microide redraw frame: frame=1\n")
+            app.alive = lambda: False  # type: ignore[method-assign]
+            app._write_finding("log", [q.Finding("log", "something")])
+            folder = next(app.shots.glob("finding-*"))
+            self.assertFalse((folder / "stalls.txt").exists())
+
+
 class CompositorLogEvidenceTests(unittest.TestCase):
     def test_a_wayland_finding_keeps_what_the_compositor_said(self) -> None:
         # qa-wayland at 73bf206d4: two flows ended with "the window manager closed

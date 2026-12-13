@@ -1678,10 +1678,10 @@ class App:
             return ""
 
     def stall_reports(self, text: str) -> str:
-        """The stall watchdog's reports in `text`, their stacks resolved."""
+        """The stall watchdog's newest three reports in `text`, their stacks resolved."""
         blocks = [match.group(0) for match in STALL_BLOCK.finditer(text)]
         return "\n".join(symbolize_backtrace(block, self.binary) if "the main thread is at:" in block
-                         else block + "\n" for block in blocks[:3])
+                         else block + "\n" for block in blocks[-3:])
 
     def capture_stall(self, why: str, sched_before: tuple[float, float] | None = None,
                       waited: float = 0.0) -> None:
@@ -3178,6 +3178,11 @@ class App:
         # before the trace window (the soak runner's FINDING.md reads both).
         tail = self.log_tail(64 * 1024)
         (folder / "log-tail.txt").write_text(tail)
+        # The watchdog's stacks resolved now, while the binary is on disk: the soak
+        # prunes old builds, and soak 7ff52075dc30's four long stalls were left as
+        # bare offsets into a binary already gone.
+        if stalls := self.stall_reports(tail):
+            (folder / "stalls.txt").write_text(stalls)
         # The actions and the frames they caused, on one clock (the frame
         # lines' mono= and the rows' t).
         if timeline := interleave_timeline(self.actions, tail.splitlines()):
