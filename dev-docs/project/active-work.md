@@ -438,6 +438,10 @@ Not current work unless deliberately promoted into its own phase.
   state directory's name, so a moved or renamed project folder starts with no
   notes and its old notes folder is moved by hand. Notes with no project open
   are out too: an editor tab needs a project (`project-notes`).
+- **Markdown reading view follow-ups.** The view is read-only and reads one way:
+  no selection or copy in it, no find, no keyboard link navigation, no scroll
+  from the view back to the source, no proportional prose font, no export, and
+  nothing fetched from the network (`markdown-reading-view`).
 - **Multi-window.** Single-window is a product decision
   (`openspec/specs/product-vision/spec.md`), not a gap.
 

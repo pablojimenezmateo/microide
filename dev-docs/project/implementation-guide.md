@@ -83,6 +83,22 @@ The current SDL shell already includes:
   under a generation counter, and nothing outside the shown scopes is read while the filter is
   empty. A watcher covers the shown scopes only while the place is showing. Notes need an open
   project because a tab needs one
+- the Markdown reading view (`src/workspace/markdown/`): a `TabEntry::Kind::MarkdownView` tab
+  bound to its source document's path (`ToolTab.h`'s `MarkdownSourceGroup`), toggled by
+  `markdown-view-toggle` (`Ctrl+K V`) and persisted as the `markdown-view` tab kind.
+  `MarkdownViewService` is built on first use and owns each view's parse, layout, scroll, hover and
+  image residency; at frame preparation a shown view whose document's `content_revision` moved
+  takes one `SnapshotText()` and posts one job (parse with the hand-written `MarkdownBlockParser`,
+  scan images, `LayOutMarkdown` at the pane's width) to the file-read queue, the latest request
+  replacing a waiting one; results come back through a mailbox. `PrepareMarkdownViewFrame` lays out
+  the visible rows as derived units (`DerivedSurface::MarkdownView`) whose fingerprint covers
+  their spans, the hovered link and the image textures, and the paint reads only that snapshot.
+  Images decode off the shell thread into `SurfaceTextureCache`; a missing texture is re-read once
+  per residency generation. Links classify in `MarkdownLinks` and resolve inside a
+  `MarkdownScope` (the notes folder, the project or the document's folder), lexically and on disk
+  through symlinks, on the executor; the destination goes to the status bar with `HoldMessage`. A
+  hidden view parses, lays out and decodes nothing, and no service exists until one is opened (perf
+  scenarios `markdown_view_*`); the control `ui` query reports a shown view's rows and links
 - parallelized literal-by-default project search with regex, case-mode, hidden-file controls, count-all totals, and match highlighting
 - replace-in-project in both literal and regex search modes (regex expands $1/$2 capture groups)
 - a standalone project-search benchmark utility for repeatable larger-repo timing runs

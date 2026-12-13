@@ -22,6 +22,23 @@ project (see [README](README.md)); versions track meaningful shipped work.
   and the attachments only it linked to. One filter searches names and
   contents, unsaved edits included, and while it has text it also lists the
   matches in every other project's notes. Notes need an open project.
+- **A reading view for Markdown.** `Ctrl+K V` (Toggle Reading View) opens a
+  read-only rendered view of a Markdown file in the group beside it, and
+  closes it again; a note, a project file and a remote project's file all
+  have one. It shows the buffer as you type, unsaved text included, and
+  follows the source's scroll, one way. It draws headings, emphasis, code
+  with the editor's colours, lists and tasks, quotes, tables, rules, links
+  and images; raw HTML, math, diagrams and footnotes stay text. Local images
+  are drawn fitted to the column; web images, and a remote project's images,
+  stay links: the view never fetches. A web link opens in the browser, a
+  heading link scrolls the view, a Markdown or source file opens as a tab
+  (`[parser](src/Parse.cpp:42)` at its line, from a note into its project),
+  and an attachment opens in the desktop's program; a link out of the
+  project, the notes or the document's folder is refused with a message.
+  Hovering a link shows where it goes in the status bar. The view is
+  restored with the session and costs nothing while it is not on screen.
+  Not in it: selecting or copying text, find, keyboard link navigation,
+  scrolling the source from the view, a proportional font, export.
 
 ### Fixed
 

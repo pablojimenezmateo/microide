@@ -93,6 +93,25 @@ for what is actually measured, and what is not.
   linked to, to the trash
 - Notes need an open project; no language server or blame runs on a note
 
+### Markdown reading view
+- `Ctrl+K V` opens a read-only rendered view of a Markdown file (a note, a project file, a remote
+  project's file) in the editor group beside it, and closes it again; it is restored with the
+  session
+- It shows the buffer as typed, unsaved text included, parsed and laid out off the UI thread, and
+  follows the source's scroll position one way. Headings, emphasis, strikethrough, inline and
+  fenced code (in the editor's syntax colours), bullet, numbered and task lists, block quotes,
+  tables, rules, links and images; raw HTML, math, diagrams and footnotes are shown as text
+- Local images are drawn inline, fitted to the column and never upscaled, and redrawn when the
+  file changes; web images, and the images of a remote project, are shown as links: the view never
+  fetches
+- Links are live: a web URL opens in the browser, `#heading` scrolls the view, a Markdown or source
+  file opens as a tab (`path:line[:col]` or `#L42` at that line; from a project note, a path that
+  is not beside the note resolves in the project), any other file opens in the desktop's default
+  program. A link leaving the project, the notes or the document's folder is refused with a
+  message. Hovering a link shows its destination in the status bar
+- Not supported: selecting or copying text in the view, find in the view, keyboard link
+  navigation, scrolling the source from the view, a proportional font, export
+
 ### Diff & Merge
 - Compare tabs: working-tree vs `HEAD`, arbitrary commits, outgoing base-branch files
 - Three-way merge tabs: incoming / result / current panes with per-hunk picks and whole-side apply
@@ -677,6 +696,7 @@ over. Compare, merge, and the git sidebar add their own single-key actions.
 | `Ctrl+w` | Close active tab |
 | `Ctrl+Shift+t` | Reopen the last closed editor, caret where it was (again for the one before) |
 | `Ctrl+Shift+b` | Open the project's quick note, caret at its end (works from a focused terminal) |
+| `Ctrl+k v` | Toggle the Markdown reading view of the focused Markdown file, in the group beside it |
 | `Ctrl+q` | Quit (a hot exit: no prompt, unsaved edits come back on the next launch) |
 | `Ctrl+f` | Buffer search |
 | `Ctrl+h` | Replace in buffer |
