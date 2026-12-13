@@ -47,6 +47,9 @@ void TestBoundCommandsShowTheirChordAndContext() {
   const std::vector<ShortcutRow> rows = BuiltinRows();
   const auto save = std::find_if(rows.begin(), rows.end(), [](const ShortcutRow& row) { return row.chord == "Ctrl+S"; });
   Expect(save != rows.end() && !save->label.empty(), "Ctrl+S is listed under its command's label");
+  Expect(std::any_of(rows.begin(), rows.end(),
+                     [](const ShortcutRow& row) { return row.chord == "Ctrl+Shift+B" && row.label == "Quick Note"; }),
+         "Quick Note's chord is listed");
   Expect(std::none_of(rows.begin(), rows.end(), [](const ShortcutRow& row) { return row.chord.empty(); }),
          "every row carries a chord");
   Expect(std::any_of(rows.begin(), rows.end(), [](const ShortcutRow& row) { return row.when == "Editor focused"; }),

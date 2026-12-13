@@ -930,6 +930,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `debug-run [--type <adapter>] <program> [args...]`
 - `set-setting <id> <value>`
 - `quit`
+- `quick-note`
 - `reopen`
 - `revert-file`
 - `reopen-closed-editor`

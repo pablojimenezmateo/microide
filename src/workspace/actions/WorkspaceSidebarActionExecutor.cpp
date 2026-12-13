@@ -77,6 +77,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       return DispatchResult::Handled;
     }
     case ActionId::QuickNote: {
+      if (!context_.HasProjectRoot()) {
+        return reject("No active project");
+      }
       NotesService& notes = context_.notes();
       notes.OpenQuickNote(notes.DefaultScope());
       return DispatchResult::Handled;

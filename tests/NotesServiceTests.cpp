@@ -679,6 +679,17 @@ void TestTheQuickNoteChordFocusesAnOpenQuickNote() {
   ExpectCaretAtTheEnd(*fixture.shell, "already open");
 }
 
+void TestQuickNoteNeedsAProject() {
+  TemporaryDirectory temp;
+  const ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
+  EnsureDummySdlVideoInitialized();
+  WorkspaceShell shell;
+  Access::SetWindowSize(shell, 1280, 720);
+  (void)PressQuickNoteChord(shell);
+  Expect(!std::filesystem::exists(temp.path() / "data" / "microide" / "notes"), "no note is created with no project");
+  Expect(Access::CurrentProjectState(shell).focused_group().open_tabs.empty(), "and nothing opens");
+}
+
 void TestTheQuickNoteChordReachesPastATerminal() {
   ShellFixture fixture;
   const std::filesystem::path quick = NotePathIn(*fixture.shell, fixture.ProjectScope(), notes::kQuickNoteName);
@@ -1092,6 +1103,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
           TestTheQuickNoteChordCreatesTheProjectsQuickNote);
   AddTest(tests, "NotesShell/TheQuickNoteChordFocusesAnOpenQuickNote", TestTheQuickNoteChordFocusesAnOpenQuickNote);
   AddTest(tests, "NotesShell/TheQuickNoteChordReachesPastATerminal", TestTheQuickNoteChordReachesPastATerminal);
+  AddTest(tests, "NotesShell/QuickNoteNeedsAProject", TestQuickNoteNeedsAProject);
   AddTest(tests, "NotesShell/DeleteMovesTheNoteToTheTrashAndClosesItsTab",
           TestDeleteMovesTheNoteToTheTrashAndClosesItsTab);
   AddTest(tests, "NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles);

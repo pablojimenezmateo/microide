@@ -110,7 +110,7 @@ When writing a note fails, the failure SHALL be reported once with its reason, t
 - **THEN** one notification names the note and the reason, the text stays in the tab with the dirty dot, and closing the tab asks before discarding
 
 ### Requirement: The quick note is one chord away
-The Quick Note command SHALL open the note named `notes` of the current project, or of General when no project is open, creating it empty if the scope has none, and SHALL place the caret at the end of its text with the editor focused. Its default chord SHALL be `Ctrl+Shift+B` and SHALL work while a terminal has the keyboard.
+The Quick Note command SHALL open the note named `notes` of the current project, creating it empty if the scope has none, and SHALL place the caret at the end of its text with the editor focused. Its default chord SHALL be `Ctrl+Shift+B` and SHALL work while a terminal has the keyboard. With no project open the command SHALL be unavailable and SHALL create no file, because an editor tab needs an open project.
 
 #### Scenario: First use in a project
 - **WHEN** the user presses the chord in a project that has no notes
@@ -122,7 +122,7 @@ The Quick Note command SHALL open the note named `notes` of the current project,
 
 #### Scenario: No project is open
 - **WHEN** the user presses the chord with no project open
-- **THEN** General's `notes` note is open with the caret at its end
+- **THEN** no note is created or opened
 
 #### Scenario: The quick note is already open
 - **WHEN** the quick note is open in a background tab with text in it and the user presses the chord

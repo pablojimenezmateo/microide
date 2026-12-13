@@ -10,7 +10,7 @@ shows when there is nothing to list.
 ## ADDED Requirements
 
 ### Requirement: The Notes place lists two sections
-The Notes place SHALL show two sections in this order: the current project's notes, headed by the project's name, then General. Each section SHALL be collapsible, and which sections are collapsed SHALL persist per project. With no project open the place SHALL show the General section alone.
+The Notes place SHALL show two sections in this order: the current project's notes, headed by the project's name, then General. Each section SHALL be collapsible, and which sections are collapsed SHALL persist per project. With no project open the place SHALL show no section and SHALL say that notes need an open project, because an editor tab needs one.
 
 #### Scenario: A project with notes and General with notes
 - **WHEN** the Notes place is shown for project `microide` with two project notes and three General notes
@@ -18,7 +18,7 @@ The Notes place SHALL show two sections in this order: the current project's not
 
 #### Scenario: No project is open
 - **WHEN** the Notes place is shown with no project open
-- **THEN** only the General section is shown
+- **THEN** no section is shown and the place says to open a project
 
 #### Scenario: A collapsed section stays collapsed
 - **WHEN** the user collapses General, closes the project and opens it again
@@ -43,7 +43,7 @@ Clicking a note's row, or pressing Enter on the selected row, SHALL open that no
 - **THEN** `ideas` is open in the focused editor group and the editor has the keyboard
 
 ### Requirement: A note is created by naming it
-The New Note action SHALL ask for the note's name in the same name prompt the Files place uses for a new file. Enter SHALL create the note and open it; Escape SHALL create nothing. The note SHALL be created in the section that holds the selected row, or in the project's section when no row is selected, or in General when no project is open, and the prompt SHALL say which.
+The New Note action SHALL ask for the note's name in the same name prompt the Files place uses for a new file. Enter SHALL create the note and open it; Escape SHALL create nothing. The note SHALL be created in the section that holds the selected row, or in the project's section when no row is selected, and the prompt SHALL say which. With no project open New Note SHALL be unavailable.
 
 #### Scenario: New note in the project
 - **WHEN** no row is selected, the user runs New Note, types `plan` and presses Enter

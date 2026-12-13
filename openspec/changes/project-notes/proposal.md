@@ -20,14 +20,13 @@ place for them, and no place for notes that belong to no project at all.
   note.
 - A Notes place on the sidebar rail lists this project's notes and General as
   two sections, newest first, with a filter that matches names and contents.
-  With no project open it lists General alone.
+  Notes need an open project: with none open, the place says so.
 - A note opens as an ordinary editor tab. A General note is a tab of whichever
   project is current.
 - Notes always save themselves shortly after the last edit, whatever
   `editor.autosave` says. A note is never shown or treated as unsaved.
 - One chord, `Ctrl+Shift+B`, opens the scope's default note `notes` with the
-  caret at its end, creating it on first use: the project's, or General's when
-  no project is open. It works from a focused terminal.
+  caret at its end, creating it on first use. It works from a focused terminal.
 - Pasting a clipboard image into a note, or dropping a file onto one, copies it
   into the scope's `attachments/` and inserts a relative Markdown link at the
   caret.

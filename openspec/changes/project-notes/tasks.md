@@ -43,9 +43,9 @@
 
 ## 6. Quick note
 
-- [ ] 6.1 Add `ActionId::QuickNote`, the `quick-note` command, the `Ctrl+Shift+B` binding as a reserved chord and the File menu item; verify with tests for first use, an already-open quick note, no project open, and the keybinding-overlap lint
+- [x] 6.1 Add `ActionId::QuickNote`, the `quick-note` command, the `Ctrl+Shift+B` binding as a reserved chord and the File menu item; verify with tests for first use, an already-open quick note, no project open (unavailable, no file created), and the keybinding-overlap lint
 - [x] 6.2 Verify from a focused terminal: a test that the terminal program receives no key and the editor gains focus with the caret at the end of the note
-- [ ] 6.3 Check with no project open that the rail offers Notes; if it does not, make Quick Note and `sidebar-show notes` runnable from the palette there; verify with a test on the welcome state that General's quick note opens and the shortcuts view lists the chord
+- [ ] 6.3 With no project open, make Quick Note unavailable and creating nothing, and have the Notes place say to open a project (an editor tab needs one); verify with a test on the welcome state and that the shortcuts view lists the chord
 
 ## 7. Attachments
 

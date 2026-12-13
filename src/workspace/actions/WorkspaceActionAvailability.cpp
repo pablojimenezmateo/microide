@@ -265,7 +265,6 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::SidebarHide:
     case ActionId::SidebarShow:
     case ActionId::SidebarToggle:
-    case ActionId::QuickNote:
     case ActionId::DebugToggleEnabled:
       return reason::kRuns;
     case ActionId::StartDebugging:
@@ -454,6 +453,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::ProjectSearchToggleDetails:
     case ActionId::BrowseFolder:
     case ActionId::Tab:
+    case ActionId::QuickNote:
     case ActionId::Term:
     case ActionId::TerminalFind:
     case ActionId::TerminalRename:
