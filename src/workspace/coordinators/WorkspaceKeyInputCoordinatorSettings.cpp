@@ -1,3 +1,4 @@
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
 
 #include <optional>
@@ -18,6 +19,40 @@ bool KeyInputCoordinator::HandleToolTabChord(const SDL_KeyboardEvent& event, SDL
 
 bool KeyInputCoordinator::HandleSettingsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
   return HandleToolTabChord(event, modifiers) || HandleSettingsOverlayKeyDown(event, modifiers);
+}
+
+bool KeyInputCoordinator::HandleMarkdownViewKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  if ((modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0) {
+    return false;
+  }
+  MarkdownViewService& view = services_.markdown_view;
+  const std::uint64_t id = state_.editor_groups[state_.focused_group_index].active_tab().stable_id;
+  const bool shift = (modifiers & SDL_KMOD_SHIFT) != 0;
+  switch (event.key) {
+    case SDLK_UP:
+      view.ScrollLines(id, -1);
+      return true;
+    case SDLK_DOWN:
+      view.ScrollLines(id, 1);
+      return true;
+    case SDLK_PAGEUP:
+      view.ScrollPages(id, -1);
+      return true;
+    case SDLK_PAGEDOWN:
+      view.ScrollPages(id, 1);
+      return true;
+    case SDLK_SPACE:
+      view.ScrollPages(id, shift ? -1 : 1);
+      return true;
+    case SDLK_HOME:
+      view.ScrollTo(id, 0.0f);
+      return true;
+    case SDLK_END:
+      view.ScrollTo(id, view.MaxScroll(id));
+      return true;
+    default:
+      return false;
+  }
 }
 
 bool KeyInputCoordinator::HandleShortcutsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {

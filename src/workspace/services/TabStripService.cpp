@@ -377,6 +377,11 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleEditorTabs(
         return ComputeEditorTabOverflowControls(tab_strip, laid_out, group);
       });
 
+  for (VisibleStripTab& tab : tabs) {
+    tab.leading_glyph = tab.index < group.open_tabs.size() && group.open_tabs[tab.index].kind == TabEntry::Kind::MarkdownView
+                            ? StripTabGlyph::ReadingView
+                            : StripTabGlyph::None;
+  }
   visible_cache.geometry_version = geometry.version;
   visible_cache.strip = tab_strip;
   visible_cache.active_tab_index = group.active_tab_index;
@@ -745,7 +750,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
     tab.failed_exit_code = tab.index < tabs.size() ? tabs[tab.index].failed_exit_code : 0;
     tab.dimmed = tab.index < tabs.size() && tabs[tab.index].detached;
     tab.panel_kind = tab.index < tabs.size() ? std::optional(tabs[tab.index].kind) : std::nullopt;
-    tab.list_glyph = tab.panel_kind == BottomPanelTabKind::Output;
+    tab.leading_glyph = tab.panel_kind == BottomPanelTabKind::Output ? StripTabGlyph::List : StripTabGlyph::None;
     tab.group_divider = {};
     if (tab.index == first_output && tab.rect.w > kStripGroupDividerCell) {
       tab.group_divider = SDL_FRect{tab.rect.x, tab.rect.y, kStripGroupDividerCell, tab.rect.h};

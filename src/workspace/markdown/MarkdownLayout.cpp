@@ -43,6 +43,14 @@ std::size_t PrefixBytesForCells(std::string_view text, std::size_t cells) {
 
 bool IsBlankChar(char c) { return c == ' ' || c == '\t'; }
 
+bool IsBold(MarkdownStyle style, bool heading) {
+  return heading || style == MarkdownStyle::Strong || style == MarkdownStyle::StrongEmphasis;
+}
+
+bool IsItalic(MarkdownStyle style) {
+  return style == MarkdownStyle::Emphasis || style == MarkdownStyle::StrongEmphasis;
+}
+
 MarkdownFace RunFace(MarkdownStyle style, MarkdownFace base) {
   return style == MarkdownStyle::Code || style == MarkdownStyle::CodeBlock ? MarkdownFace::Code : base;
 }
@@ -65,9 +73,10 @@ class LineWrapper {
  public:
   explicit LineWrapper(const MarkdownLayoutMetrics& metrics) : metrics_(metrics) {}
 
-  void Pieces(const MarkdownText& text, const MarkdownLine& line, MarkdownFace base) {
+  void Pieces(const MarkdownText& text, const MarkdownLine& line, MarkdownFace base, bool heading) {
     pieces_.clear();
     base_ = base;
+    heading_ = heading;
     for (std::uint32_t r = line.first_run; r < line.first_run + line.run_count; ++r) {
       const MarkdownRun& run = text.runs[r];
       AddPieces(text.RunText(run), run.style, run.token, run.strike, run.link);
@@ -77,6 +86,7 @@ class LineWrapper {
   void PiecesOfText(std::string_view text, MarkdownFace base, std::uint32_t link) {
     pieces_.clear();
     base_ = base;
+    heading_ = false;
     AddPieces(text, MarkdownStyle::Text, editor::SyntaxTokenKind::Plain, false, link);
   }
 
@@ -133,7 +143,9 @@ class LineWrapper {
   void AddPieces(std::string_view text, MarkdownStyle style, editor::SyntaxTokenKind token, bool strike,
                  std::uint32_t link) {
     const MarkdownFace face = RunFace(style, base_);
-    const float cell = metrics_.Face(face).cell;
+    const bool bold = IsBold(style, heading_);
+    const bool italic = IsItalic(style);
+    const float cell = metrics_.Face(face).Cell(bold, italic);
     std::size_t at = 0;
     while (at < text.size()) {
       const bool blank = IsBlankChar(text[at]);
@@ -149,6 +161,8 @@ class LineWrapper {
                                      .token = token,
                                      .strike = strike,
                                      .blank = blank,
+                                     .bold = bold,
+                                     .italic = italic,
                                      .link = link});
       at = end;
     }
@@ -163,7 +177,7 @@ class LineWrapper {
   }
 
   void PlaceBroken(const MarkdownSpan& piece, float width) {
-    const float cell = metrics_.Face(piece.face).cell;
+    const float cell = metrics_.Face(piece.face).Cell(piece.bold, piece.italic);
     std::string_view rest = piece.text;
     while (!rest.empty()) {
       auto fit = static_cast<std::size_t>(std::floor((width - x_) / cell + 1e-4f));
@@ -195,6 +209,7 @@ class LineWrapper {
 
   const MarkdownLayoutMetrics& metrics_;
   std::vector<MarkdownSpan> pieces_;
+  bool heading_ = false;
   MarkdownFace base_ = MarkdownFace::Ui;
   Wrapped* out_ = nullptr;
   float x_ = 0.0f;
@@ -297,7 +312,8 @@ class Builder {
 
   void LayOutLines(const MarkdownBlock& block, MarkdownFace face) {
     for (std::uint32_t l = 0; l < block.line_count; ++l) {
-      wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + l], face);
+      wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + l], face,
+                      block.kind == MarkdownBlockKind::Heading);
       wrapper_.Wrap(ContentWidth(), wrapped_);
       EmitWrapped(wrapped_, MarkdownRowKind::Text, face, 0.0f);
     }
@@ -310,7 +326,7 @@ class Builder {
     const float inner = std::max(0.0f, ContentWidth() - 2.0f * metrics_.code_pad);
     const std::size_t first = layout_.rows.size();
     for (std::uint32_t l = 0; l < block.line_count; ++l) {
-      wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + l], MarkdownFace::Code);
+      wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + l], MarkdownFace::Code, false);
       wrapper_.Wrap(inner, wrapped_);
       EmitWrapped(wrapped_, MarkdownRowKind::Code, MarkdownFace::Code, metrics_.code_pad);
     }
@@ -329,7 +345,7 @@ class Builder {
     std::vector<float> natural(columns, minimum);
     for (std::uint32_t r = 0; r < table_rows; ++r) {
       for (std::uint32_t c = 0; c < columns; ++c) {
-        wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + r * columns + c], MarkdownFace::Ui);
+        wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + r * columns + c], MarkdownFace::Ui, false);
         natural[c] = std::max(natural[c], std::ceil(wrapper_.NaturalWidth()));
       }
     }
@@ -347,7 +363,7 @@ class Builder {
     for (std::uint32_t r = 0; r < table_rows; ++r) {
       std::size_t visual = 1;
       for (std::uint32_t c = 0; c < columns; ++c) {
-        wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + r * columns + c], MarkdownFace::Ui);
+        wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + r * columns + c], MarkdownFace::Ui, false);
         wrapper_.Wrap(widths[c], cells[c]);
         visual = std::max(visual, cells[c].RowCount());
       }
@@ -457,6 +473,11 @@ class Builder {
   bool marker_pending_ = false;
 };
 
+}
+
+float MarkdownFaceMetrics::Cell(bool bold, bool italic) const {
+  const float styled = bold ? (italic ? bold_italic_cell : bold_cell) : (italic ? italic_cell : cell);
+  return styled > 0.0f ? styled : cell;
 }
 
 const MarkdownFaceMetrics& MarkdownLayoutMetrics::Face(MarkdownFace face) const {

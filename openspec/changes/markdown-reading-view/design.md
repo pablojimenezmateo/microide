@@ -150,6 +150,15 @@ instances the service creates with the first view and destroys with the last;
 levels 3 to 6 use weight only. Layout treats a heading row's cell width as the
 scaled face's cell width, so wrapping stays arithmetic.
 
+Monospace holds within one weight, not across weights: a synthetic bold
+(`TTF_STYLE_BOLD`), and some real bold files, advance wider than the regular
+face, and each weight draws on its own cell grid. So the metrics carry each
+face's regular, bold, italic and bold-italic cell widths, the layout resolves
+every span's weight (strong or emphasis, and every run of a heading row is bold)
+and measures it by that weight's cell, and the paint draws the span with the
+weight the layout chose. Measuring by the regular cell ran bold text into the
+character after it (`MarkdownLayout/EachWeightIsMeasuredByItsOwnCell`).
+
 ### D7. Links
 
 `MarkdownLayout` carries, per link run, its hit boxes and a destination.

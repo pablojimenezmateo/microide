@@ -127,6 +127,8 @@ class TabCoordinator {
   void RefreshRealPathsOf(const std::filesystem::path& normalized_path);
   bool OpenUntitled();
   bool OpenOrFocusToolTab(TabEntry::Kind kind);
+  enum class MarkdownViewToggle { Opened, Closed, NotMarkdown, Unsaved, NoRoom };
+  MarkdownViewToggle ToggleMarkdownView();
   const editor::TextViewport* FindOpenEditorViewOfPath(
       const std::filesystem::path& normalized_path) const;
   bool OpenEditorViewForPath(const std::filesystem::path& path, editor::TextViewport& view) const;
@@ -205,6 +207,8 @@ class TabCoordinator {
                            EditorSplitOrientation orientation,
                            bool before);
   void RefreshFocusedGroupActiveTab();
+  void CloseOrphanedMarkdownViews();
+  void CloseInFocusedGroup(std::size_t index);
   void EnsureEveryGroupActiveTabVisible();
   static TabEntry CloneEditorTabForSplit(const TabEntry& tab);
 

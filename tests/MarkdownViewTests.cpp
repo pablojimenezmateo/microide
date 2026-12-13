@@ -1,11 +1,19 @@
 #include "TestSupport.h"
+#include "WorkspaceShellEventHelpers.h"
+#include "support/RetainedRedraw.h"
+#include "support/SoftwareCanvas.h"
+#include "workspace/shell/WorkspaceShellTestAccess.h"
+#include "workspace/state/ToolTab.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <string>
+#include <random>
+#include <thread>
 #include <vector>
 
 #include "editor/TextViewport.h"
@@ -19,10 +27,15 @@ namespace microide::tests {
 namespace {
 
 using microide::editor::TextViewport;
+namespace editor = microide::editor;
 using microide::workspace::MarkdownLayout;
 using microide::workspace::MarkdownLayoutMetrics;
 using microide::workspace::MarkdownRowKind;
 using microide::workspace::MarkdownViewService;
+using microide::workspace::PreparedFrameState;
+using microide::workspace::TabEntry;
+using microide::workspace::WorkspaceShell;
+using WorkspaceShellTestAccess = microide::workspace::WorkspaceShell::TestAccess;
 
 std::string MarkdownDocumentOfBytes(std::size_t bytes) {
   std::string document;
@@ -242,6 +255,346 @@ void TestADocumentOverTheCapIsNeverSnapshotted() {
          "the viewport's source carries its size and revision");
 }
 
+struct ViewFixture {
+  TemporaryDirectory temp;
+  std::filesystem::path root = temp.path() / "project";
+  std::filesystem::path readme = root / "README.md";
+  std::filesystem::path plan = root / "plan.md";
+  std::filesystem::path code = root / "main.cpp";
+  WorkspaceShell shell;
+
+  ViewFixture() {
+    WriteFile(readme, "# Readme\n\nSome text.\n");
+    WriteFile(plan, "# Plan\n");
+    WriteFile(code, "int main() {}\n");
+    WorkspaceShellTestAccess::SetWindowSize(shell, 3840, 2160);
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  }
+
+  microide::workspace::ProjectWorkspaceState& State() { return WorkspaceShellTestAccess::CurrentProjectState(shell); }
+  bool Toggle() { return WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::ToggleMarkdownView, {}); }
+  std::size_t ViewCount() {
+    std::size_t views = 0;
+    for (const auto& group : State().editor_groups) {
+      views += static_cast<std::size_t>(std::count_if(group.open_tabs.begin(), group.open_tabs.end(), [](const TabEntry& tab) {
+        return tab.kind == TabEntry::Kind::MarkdownView;
+      }));
+    }
+    return views;
+  }
+};
+
+void TestToggleOpensTheViewBesideItsSource() {
+  ViewFixture f;
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  Expect(f.Toggle(), "the toggle runs on a Markdown tab");
+  const auto& groups = f.State().editor_groups;
+  Expect(groups.size() == 2, "the only group gains a neighbour");
+  Expect(groups[1].open_tabs.size() == 1 && groups[1].active_tab().kind == TabEntry::Kind::MarkdownView &&
+             groups[1].active_tab().path == f.readme.lexically_normal() && groups[1].active_tab().title == "README.md",
+         "the neighbour holds the reading view of the document, titled with its name");
+  Expect(f.State().focused_group_index == 0 && groups[0].active_tab().kind == TabEntry::Kind::Editor &&
+             f.State().surface.focus == microide::workspace::FocusTarget::Editor,
+         "the keyboard stays in the source");
+}
+
+void TestToggleUsesTheNeighbouringGroup() {
+  ViewFixture f;
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.code);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(f.shell, WorkspaceShell::ActionId::SplitEditorRight, {}),
+         "a second group opens");
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(f.shell, f.readme), "the Markdown file opens in the second group");
+  Expect(f.Toggle(), "the toggle runs");
+  const auto& groups = f.State().editor_groups;
+  Expect(groups.size() == 2, "no group is added when a neighbour exists");
+  Expect(groups[0].active_tab().kind == TabEntry::Kind::MarkdownView && groups[0].open_tabs.size() == 2,
+         "the last group's neighbour is the one before it");
+  Expect(f.State().focused_group_index == 1, "the keyboard stays in the source");
+}
+
+void TestToggleAtTheGroupCapUsesANeighbour() {
+  ViewFixture f;
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  for (int split = 0; split < 12 && WorkspaceShellTestAccess::EditorGroupCount(f.shell) < microide::workspace::kMaxEditorGroups;
+       ++split) {
+    (void)WorkspaceShellTestAccess::ExecuteAction(
+        f.shell, split % 2 == 0 ? WorkspaceShell::ActionId::SplitEditorRight : WorkspaceShell::ActionId::SplitEditorDown,
+        {});
+  }
+  Expect(WorkspaceShellTestAccess::EditorGroupCount(f.shell) == microide::workspace::kMaxEditorGroups,
+         "the fixture reaches the group cap");
+  Expect(f.Toggle(), "the toggle runs at the cap");
+  Expect(WorkspaceShellTestAccess::EditorGroupCount(f.shell) == microide::workspace::kMaxEditorGroups && f.ViewCount() == 1,
+         "the view opens in an existing group");
+}
+
+void TestASecondToggleClosesTheView() {
+  ViewFixture f;
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  Expect(f.Toggle() && f.ViewCount() == 1, "the first toggle opens the view");
+  Expect(f.Toggle(), "the second toggle runs");
+  Expect(f.ViewCount() == 0 && f.State().editor_groups.size() == 1 &&
+             f.State().editor_groups[0].open_tabs.size() == 1 &&
+             f.State().editor_groups[0].active_tab().path == f.readme.lexically_normal(),
+         "the view closes and no other tab changes");
+}
+
+void TestToggleRefusesADocumentThatIsNotMarkdown() {
+  ViewFixture f;
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.code);
+  (void)WorkspaceShellTestAccess::ExecuteActionFromMenu(f.shell, WorkspaceShell::ActionId::ToggleMarkdownView);
+  Expect(f.ViewCount() == 0 && f.State().editor_groups.size() == 1, "no tab opens");
+  const auto& toasts = WorkspaceShellTestAccess::ActiveNotifications(f.shell);
+  Expect(std::any_of(toasts.begin(), toasts.end(),
+                     [](const auto& toast) { return toast.message.find("Markdown documents") != std::string::npos; }),
+         "the refusal says the reading view is for Markdown documents");
+}
+
+void TestClosingTheLastSourceClosesTheView() {
+  ViewFixture f;
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.plan);
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(f.shell, f.readme), "a second document opens");
+  Expect(f.Toggle() && f.ViewCount() == 1, "the view of README.md opens");
+  Expect(WorkspaceShellTestAccess::ExecuteAction(f.shell, WorkspaceShell::ActionId::SplitEditorDown, {}),
+         "a second source tab of README.md opens in a split");
+  const std::size_t clone_group = f.State().focused_group_index;
+  WorkspaceShellTestAccess::CloseTab(f.shell, f.State().editor_groups[clone_group].active_tab_index);
+  Expect(f.ViewCount() == 1, "the view stays while another source tab is open");
+  f.State().focused_group_index = 0;
+  WorkspaceShellTestAccess::CloseTab(f.shell, f.State().editor_groups[0].active_tab_index);
+  Expect(f.ViewCount() == 0, "closing the last source tab closes the view");
+  Expect(f.State().editor_groups.size() == 1 && f.State().editor_groups[0].active_tab().path == f.plan.lexically_normal(),
+         "the other document is untouched");
+}
+
+std::string ShownText(const microide::workspace::PreparedFrameState::MarkdownViewPaint& view) {
+  return view.layout == nullptr ? std::string() : LaidOutText(*view.layout);
+}
+
+template <typename Done>
+bool RenderUntil(ViewFixture& f, SoftwareCanvas& canvas, Done&& done) {
+  for (int attempt = 0; attempt < 5000; ++attempt) {
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+    if (done()) {
+      return true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(f.shell);
+  }
+  return false;
+}
+
+void TestTheViewShowsUnsavedText() {
+  ViewFixture f;
+  SoftwareCanvas canvas(1600, 900);
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, 1600, 900);
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  Expect(f.Toggle(), "the view opens");
+  const auto& view = WorkspaceShellTestAccess::MarkdownViewPaintOf(f.shell, 1);
+  Expect(RenderUntil(f, canvas, [&] { return ShownText(view).find("Some text.") != std::string::npos; }),
+         "the view shows the document: " + ShownText(view));
+  Expect(view.shown && view.rect.w > 0.0f, "the view is prepared in the neighbouring group");
+  editor::TextViewport& source = WorkspaceShellTestAccess::FocusedGroupTabEditor(f.shell, 0);
+  source.MoveCursorTo(0, 0);
+  source.InsertText("## Next steps\n\n");
+  Expect(RenderUntil(f, canvas, [&] { return ShownText(view).find("Next steps") != std::string::npos; }),
+         "an unsaved edit appears without any action");
+  const auto heading = std::find_if(view.layout->rows.begin(), view.layout->rows.end(), [](const auto& row) {
+    return row.face == microide::workspace::MarkdownFace::Heading2;
+  });
+  Expect(heading != view.layout->rows.end(), "## is drawn as a level-two heading");
+}
+
+void TestAViewOffScreenStartsNoJobAndCatchesUp() {
+  ViewFixture f;
+  SoftwareCanvas canvas(1600, 900);
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, 1600, 900);
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  Expect(f.Toggle(), "the view opens");
+  const auto& view = WorkspaceShellTestAccess::MarkdownViewPaintOf(f.shell, 1);
+  Expect(RenderUntil(f, canvas, [&] { return ShownText(view).find("Readme") != std::string::npos; }), "the view renders");
+  f.State().focused_group_index = 1;
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(f.shell, f.plan), "another tab covers the view");
+  f.State().focused_group_index = 0;
+  MarkdownViewService& service = *WorkspaceShellTestAccess::MarkdownViews(f.shell);
+  const std::uint64_t jobs = service.JobsStarted();
+  editor::TextViewport& source = WorkspaceShellTestAccess::FocusedGroupTabEditor(f.shell, 0);
+  source.MoveCursorTo(0, 0);
+  source.InsertText("Hidden edit\n\n");
+  for (int frame = 0; frame < 5; ++frame) {
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  }
+  Expect(service.JobsStarted() == jobs && !view.shown, "a view that is not on screen starts no job");
+  f.State().focused_group_index = 1;
+  WorkspaceShellTestAccess::ActivateTab(f.shell, 0);
+  Expect(RenderUntil(f, canvas, [&] { return ShownText(view).find("Hidden edit") != std::string::npos; }),
+         "the view catches up when it is shown again");
+}
+
+void TestHeadingFacesLiveOnlyWhileAViewIsOpen() {
+  ViewFixture f;
+  SoftwareCanvas canvas(1600, 900);
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, 1600, 900);
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  Expect(WorkspaceShellTestAccess::MarkdownViews(f.shell) == nullptr, "no view service exists before a view opens");
+  Expect(f.Toggle(), "the view opens");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  MarkdownViewService* service = WorkspaceShellTestAccess::MarkdownViews(f.shell);
+  Expect(service != nullptr && service->HeadingFacesLoaded() && service->ViewCount() == 1,
+         "the heading faces are made with the first view");
+  Expect(f.Toggle(), "the view closes");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  Expect(!service->HeadingFacesLoaded() && service->ViewCount() == 0, "and destroyed with the last");
+}
+
+std::string RichDocument() {
+  std::string text = "---\ntitle: rich\n---\n# Title\n\n## Section\n\n";
+  for (int i = 0; i < 12; ++i) {
+    const std::string n = std::to_string(i);
+    text += "Paragraph " + n + " with **bold**, *italic*, `code` and a [link " + n + "](https://example.com/" + n + ").\n\n";
+    text += "- item " + n + "\n  - nested\n- [ ] open task\n- [x] done task\n\n1. first\n2. second\n\n";
+    text += "> quoted " + n + "\n> > deeper\n\n```cpp\nint value" + n + " = " + n + ";\n```\n\n";
+    text += "| a | b |\n|:--|--:|\n| " + n + " | ~~gone~~ |\n\n---\n\n";
+  }
+  return text;
+}
+
+struct PaintFixture {
+  static constexpr int kWidth = 1600;
+  static constexpr int kHeight = 900;
+  ViewFixture f;
+  SoftwareCanvas canvas;
+
+  explicit PaintFixture(float scale = 1.0f)
+      : canvas(static_cast<int>(kWidth * scale), static_cast<int>(kHeight * scale)) {
+    if (scale != 1.0f) {
+      Expect(SDL_SetRenderLogicalPresentation(canvas.renderer(), kWidth, kHeight, SDL_LOGICAL_PRESENTATION_STRETCH),
+             "the canvas takes a scaled presentation");
+      f.shell.SetWindowPresentationState(WorkspaceShell::WindowPresentationState{
+          .logical_width = kWidth, .logical_height = kHeight, .scale_x = scale, .scale_y = scale});
+    }
+    WriteFile(f.readme, RichDocument());
+    WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kHeight);
+    WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+    Expect(f.Toggle(), "the view opens");
+    Settle();
+  }
+
+  MarkdownViewService& Service() { return *WorkspaceShellTestAccess::MarkdownViews(f.shell); }
+  const PreparedFrameState::MarkdownViewPaint& View() { return WorkspaceShellTestAccess::MarkdownViewPaintOf(f.shell, 1); }
+  editor::TextViewport& Source() { return f.State().editor_groups[0].active_tab().editor_state->viewport; }
+  std::uint64_t ViewId() { return f.State().editor_groups[1].active_tab().stable_id; }
+
+  void Settle() {
+    for (int attempt = 0; attempt < 5000; ++attempt) {
+      f.shell.Render(canvas.renderer(), kWidth, kHeight);
+      (void)f.shell.ConsumePendingRenderInvalidation();
+      if (WorkspaceShellTestAccess::MarkdownViews(f.shell) != nullptr && !Service().Busy(ViewId()) &&
+          View().layout != nullptr) {
+        return;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(f.shell);
+    }
+    Expect(false, "the view settles");
+  }
+
+  void ExpectFresh(const std::string& what) {
+    workspace::RenderInvalidation damage;
+    damage.rects.push_back(SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f});
+    for (int attempt = 0; attempt < 5000; ++attempt) {
+      (void)f.shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
+      damage.Merge(f.shell.ConsumePendingRenderInvalidation());
+      if (!Service().Busy(ViewId())) {
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(f.shell);
+      damage.Merge(f.shell.ConsumePendingRenderInvalidation());
+    }
+    const auto diff = PaintAndDiffWithFullRepaint(f.shell, canvas, kWidth, kHeight, damage, [this] {
+      WorkspaceShellTestAccess::SetCaretBlinkEpochMs(f.shell, SDL_GetTicks());
+    });
+    Expect(diff.identical(), what + " should paint what a full repaint paints; " + DescribePixelDiff(diff));
+  }
+};
+
+void TestMarkdownViewRowDamageFollowsEveryStateTransition() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  for (const auto [seed, scale] : {std::pair{5u, 1.0f}, std::pair{17u, 1.0f}, std::pair{23u, 1.5f}}) {
+    PaintFixture p(scale);
+    std::mt19937 rng(seed);
+    for (int step = 0; step < 40; ++step) {
+      std::string op;
+      switch (rng() % 5) {
+        case 0:
+          p.Service().ScrollBy(p.ViewId(), static_cast<float>(static_cast<int>(rng() % 400) - 150));
+          op = "scroll the view";
+          break;
+        case 1: {
+          const std::size_t line = rng() % p.Source().line_count();
+          p.Source().MoveCursorTo(line, 0);
+          const char* inserts[] = {"**", "# ", "- ", "text ", "\n", "`", "> "};
+          p.Source().InsertText(inserts[rng() % std::size(inserts)]);
+          op = "edit line " + std::to_string(line);
+          break;
+        }
+        case 2:
+          p.Service().SetHoveredLink(p.ViewId(), rng() % 14);
+          op = "hover a link";
+          break;
+        case 3:
+          p.Source().SetScrollLine(rng() % p.Source().line_count());
+          op = "scroll the source";
+          break;
+        default:
+          Expect(WorkspaceShellTestAccess::ExecuteCommandLine(p.f.shell, "toggle-theme"), "the theme toggles");
+          op = "toggle the theme";
+          break;
+      }
+      p.ExpectFresh("seed " + std::to_string(seed) + " step " + std::to_string(step) + " (" + op + ")");
+    }
+  }
+}
+
+void TestASettledViewDerivesNoDamage() {
+  PaintFixture p;
+  (void)p.f.shell.PrepareFrameOnce(p.canvas.renderer(), PaintFixture::kWidth, PaintFixture::kHeight);
+  const workspace::RenderInvalidation again = p.f.shell.ConsumePendingRenderInvalidation();
+  Expect(!again.full && again.rects.empty(), "preparing a settled reading view again derives no damage");
+}
+
+void TestTheWheelAndKeysScrollTheView() {
+  PaintFixture p;
+  const SDL_FRect rect = p.View().rect;
+  const float cx = rect.x + rect.w * 0.5f;
+  const float cy = rect.y + rect.h * 0.5f;
+  Expect(p.Service().MaxScroll(p.ViewId()) > 0.0f, "the rich document is taller than its pane");
+  (void)DispatchEvents(p.f.shell, {MouseWheelEvent(cx, cy, -1.0f)});
+  const float wheeled = p.Service().Scroll(p.ViewId());
+  Expect(wheeled > 0.0f, "the wheel over the view scrolls it");
+  Expect(p.f.State().focused_group_index == 0, "the wheel does not take the keyboard");
+  (void)DispatchEvents(p.f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, cx, cy),
+                                   MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, cx, cy)});
+  Expect(p.f.State().focused_group_index == 1, "a click in the view gives it the keyboard");
+  (void)DispatchEvents(p.f.shell, {KeyDownEvent(SDLK_DOWN)});
+  const float down = p.Service().Scroll(p.ViewId());
+  Expect(down > wheeled, "Down scrolls a line");
+  (void)DispatchEvents(p.f.shell, {KeyDownEvent(SDLK_PAGEDOWN)});
+  Expect(p.Service().Scroll(p.ViewId()) > down + rect.h * 0.5f, "Page Down scrolls about a pane");
+  (void)DispatchEvents(p.f.shell, {KeyDownEvent(SDLK_END)});
+  Expect(p.Service().Scroll(p.ViewId()) == p.Service().MaxScroll(p.ViewId()), "End goes to the bottom");
+  (void)DispatchEvents(p.f.shell, {KeyDownEvent(SDLK_HOME)});
+  Expect(p.Service().Scroll(p.ViewId()) == 0.0f, "Home goes to the top");
+  (void)DispatchEvents(p.f.shell, {KeyDownEvent(SDLK_SPACE), TextInputEvent(" "), TextInputEvent("x")});
+  Expect(p.Service().Scroll(p.ViewId()) > 0.0f, "Space pages down");
+  Expect(p.Source().line_count() > 0 && !p.Source().dirty(), "keys in the view never edit the source");
+  p.ExpectFresh("after scrolling with the wheel and keys");
+}
+
 }
 
 void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
@@ -251,6 +604,18 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/StaleResultsAreNotShown", TestStaleResultsAreNotShown);
   AddTest(tests, "MarkdownView/ACompletionAfterCloseIsDropped", TestACompletionAfterCloseIsDropped);
   AddTest(tests, "MarkdownView/ADocumentOverTheCapIsNeverSnapshotted", TestADocumentOverTheCapIsNeverSnapshotted);
+  AddTest(tests, "MarkdownView/ToggleOpensTheViewBesideItsSource", TestToggleOpensTheViewBesideItsSource);
+  AddTest(tests, "MarkdownView/ToggleUsesTheNeighbouringGroup", TestToggleUsesTheNeighbouringGroup);
+  AddTest(tests, "MarkdownView/ToggleAtTheGroupCapUsesANeighbour", TestToggleAtTheGroupCapUsesANeighbour);
+  AddTest(tests, "MarkdownView/ASecondToggleClosesTheView", TestASecondToggleClosesTheView);
+  AddTest(tests, "MarkdownView/ToggleRefusesADocumentThatIsNotMarkdown", TestToggleRefusesADocumentThatIsNotMarkdown);
+  AddTest(tests, "MarkdownView/ClosingTheLastSourceClosesTheView", TestClosingTheLastSourceClosesTheView);
+  AddTest(tests, "MarkdownView/TheViewShowsUnsavedText", TestTheViewShowsUnsavedText);
+  AddTest(tests, "MarkdownView/AViewOffScreenStartsNoJobAndCatchesUp", TestAViewOffScreenStartsNoJobAndCatchesUp);
+  AddTest(tests, "MarkdownView/HeadingFacesLiveOnlyWhileAViewIsOpen", TestHeadingFacesLiveOnlyWhileAViewIsOpen);
+  AddTest(tests, "MarkdownView/RowDamageFollowsEveryStateTransition", TestMarkdownViewRowDamageFollowsEveryStateTransition);
+  AddTest(tests, "MarkdownView/ASettledViewDerivesNoDamage", TestASettledViewDerivesNoDamage);
+  AddTest(tests, "MarkdownView/TheWheelAndKeysScrollTheView", TestTheWheelAndKeysScrollTheView);
 }
 
 }

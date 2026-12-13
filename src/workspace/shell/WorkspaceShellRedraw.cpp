@@ -1,4 +1,5 @@
 #include "workspace/services/LiveDockService.h"
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/ProjectRootPresence.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -631,6 +632,9 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged() {
   }
   if (glue_->remote_host_service != nullptr) {
     glue_->remote_host_service->DrainCompletions();
+  }
+  if (glue_->markdown_view_service != nullptr) {
+    glue_->markdown_view_service->DrainCompletions();
   }
   file_index_refresh_mailbox_.Drain();
   project_replace_mailbox_.Drain();

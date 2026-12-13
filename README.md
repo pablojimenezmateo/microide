@@ -894,6 +894,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `tab-to-group <group> [slot]`
 - `about`
 - `keyboard-shortcuts`
+- `markdown-view-toggle`
 - `settings`
 - `project-close`
 - `project-next`

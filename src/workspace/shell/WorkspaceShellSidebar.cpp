@@ -251,7 +251,7 @@ SidebarRailLayout WorkspaceShell::SidebarRail(const WorkspaceLayout& layout) con
                             state.sidebar.view_id, layout.sidebar_floats && LiveDockService::Present(context_));
 }
 
-const std::vector<WorkspaceShell::GitSidebarLine>& WorkspaceShell::BuildGitSidebarLines() const {
+const std::vector<GitSidebarLine>& WorkspaceShell::BuildGitSidebarLines() const {
   return workspace::CachedGitSidebarPresentation(context_.current_project_state.sidebar.git,
                                                  context_.current_project_state.root,
                                                  context_.current_project_state.branch_review)

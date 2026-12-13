@@ -28,6 +28,7 @@ class DebugService;
 class LayoutModeService;
 class MenuCoordinator;
 class QuickPickService;
+class MarkdownViewService;
 class SettingsViewService;
 class ShortcutsViewService;
 class SidebarCoordinator;
@@ -43,6 +44,7 @@ class KeyInputCoordinator {
     AssistService& assist;
     SettingsViewService& settings_view;
     ShortcutsViewService& shortcuts_view;
+    MarkdownViewService& markdown_view;
     const LayoutModeService& layout_mode;
     CompareMergeService& compare_merge;
     TextInputCoordinator& text_input;
@@ -195,6 +197,7 @@ class KeyInputCoordinator {
   bool HandleSettingsOverlayKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleSettingsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleShortcutsTabKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  bool HandleMarkdownViewKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleToolTabChord(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleSidebarKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleBottomPanelKeyDown(const SDL_KeyboardEvent& event);

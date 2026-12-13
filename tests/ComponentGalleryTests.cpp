@@ -28,6 +28,10 @@
 #include "workspace/render/MarkdownHoverCard.h"
 #include "workspace/render/MenuPopupPaint.h"
 #include "workspace/render/NotificationToastPaint.h"
+#include "workspace/render/MarkdownViewPaint.h"
+#include "workspace/markdown/MarkdownBlocks.h"
+#include "workspace/markdown/MarkdownViewFrame.h"
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/render/OverlayPaint.h"
 #include "workspace/render/SignatureHelpCard.h"
 #include "workspace/assist/SignatureHelpView.h"
@@ -46,6 +50,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -198,6 +203,7 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
       {"Outline", "Outline", plain(DrawOutlineGlyph)},
       {"Note", "Note", plain(DrawNoteGlyph)},
       {"List", "List, output channel", plain(DrawListGlyph)},
+      {"ReadingView", "Reading view tab", plain(DrawReadingViewGlyph)},
       {"Problems", "Problems", plain(DrawProblemsGlyph)},
       {"Settings", "Settings", plain(DrawSettingsGlyph)},
       {"Watch", "Watch", plain(DrawWatchGlyph)},
@@ -749,6 +755,58 @@ GalleryCell ToastCell(std::string name, workspace::NotificationService::Request 
       }};
 }
 
+constexpr std::string_view kReadingViewSample =
+    "# Reading view\n\nProse with **bold**, *italic*, `code` and a [link](https://example.com).\n\n"
+    "## Lists\n\n- a bullet\n- [ ] an open task\n- [x] a done task\n\n1. ordered\n\n> a quote\n\n"
+    "```cpp\nint answer = 42;\n```\n\n| left | right |\n|:--|--:|\n| a | ~~b~~ |\n\n---\n";
+
+GalleryCell ReadingViewCell(std::string name, float width, float height, bool too_large, std::uint32_t hovered_link) {
+  return GalleryCell{
+      .name = std::move(name),
+      .width = width,
+      .height = height,
+      .paint = [too_large, hovered_link](const GalleryContext& context, const SDL_FRect& cell) {
+        float scale_x = 1.0f;
+        float scale_y = 1.0f;
+        SDL_GetRenderScale(context.renderer, &scale_x, &scale_y);
+        workspace::MarkdownViewService service({});
+        service.Open(1, "gallery.md");
+        service.SyncHeadingFaces(context.text, context.renderer, scale_x, scale_y);
+        const SDL_FRect content = workspace::MarkdownViewContentRect(cell);
+        const workspace::MarkdownLayoutMetrics metrics =
+            workspace::MarkdownViewMetrics(context.text, context.text, service, content.w);
+        auto document = std::make_shared<workspace::MarkdownDocument>();
+        workspace::MarkdownBlockParser().Parse(kReadingViewSample, *document);
+        workspace::PreparedFrameState::MarkdownViewPaint view{
+            .shown = true,
+            .id = 1,
+            .rect = cell,
+            .content = content,
+            .layout = too_large ? workspace::LayOutTooLargeMarkdown(metrics)
+                                : workspace::LayOutMarkdown(std::move(document), metrics, {}),
+            .hovered_link = hovered_link,
+            .heading1 = service.HeadingFaces().level1.get(),
+            .heading2 = service.HeadingFaces().level2.get(),
+        };
+        view.end_row = view.layout->FirstRowAtOrBelow(content.h);
+        while (view.end_row < view.layout->rows.size() && view.layout->rows[view.end_row].y < content.h) {
+          ++view.end_row;
+        }
+        std::array<workspace::PreparedFrameState::MarkdownViewPaint, workspace::kMaxEditorGroups> views{};
+        views[0] = std::move(view);
+        workspace::PaintMarkdownViews(context.renderer, views, context.theme, context.text, context.text);
+      }};
+}
+
+GallerySection ReadingViewSection() {
+  return GallerySection{.title = "Reading view: a Markdown document drawn, never edited",
+                        .cells = {
+                            ReadingViewCell("a document", 460.0f, 560.0f, false, 0),
+                            ReadingViewCell("a hovered link", 460.0f, 140.0f, false, 1),
+                            ReadingViewCell("over the size cap", 460.0f, 80.0f, true, 0),
+                        }};
+}
+
 GallerySection ToastSection() {
   using Request = workspace::NotificationService::Request;
   using Action = workspace::NotificationService::Action;
@@ -910,10 +968,10 @@ GalleryCell StripTabCell() {
         add("deploy", false, 2);
         x += workspace::kStripGroupDividerCell;
         workspace::VisibleStripTab& git = add("Git");
-        git.list_glyph = true;
+        git.leading_glyph = microide::workspace::StripTabGlyph::List;
         git.group_divider = SDL_FRect{git.rect.x - workspace::kStripGroupDividerCell, cell.y,
                                       workspace::kStripGroupDividerCell, cell.h};
-        add("clangd").list_glyph = true;
+        add("clangd").leading_glyph = microide::workspace::StripTabGlyph::List;
 
         workspace::BottomPanelSurfaceViewModel panel;
         panel.content = workspace::PanelContentKind::Terminal;
@@ -1108,6 +1166,7 @@ std::vector<GallerySection> GallerySections(const Theme& theme) {
   sections.push_back(SignatureHelpSection());
   sections.push_back(PromptSection());
   sections.push_back(ToastSection());
+  sections.push_back(ReadingViewSection());
   sections.push_back(GallerySection{
       .title = "Menu, status segments and strip tabs",
       .cells = {

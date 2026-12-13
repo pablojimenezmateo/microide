@@ -79,6 +79,7 @@ constexpr std::string_view kTerminalRunning = "the terminal is still running";
 constexpr std::string_view kNoFinishedCommand = "no command has finished yet";
 constexpr std::string_view kNothingSelected = "nothing selected";
 constexpr std::string_view kNotAnEditor = "the active tab is not an editor";
+constexpr std::string_view kNotMarkdown = "the reading view is for Markdown documents";
 constexpr std::string_view kNoClosedEditor = "no closed editor";
 constexpr std::string_view kMostGroupsOpen = "the most editor groups are open";
 constexpr std::string_view kNoRoomToSplit = "no room for another group";
@@ -597,6 +598,11 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::Reopen:
     case ActionId::Search:
       return Unless(operations_.active_tab_is_editor(), reason::kNotAnEditor);
+    case ActionId::ToggleMarkdownView: {
+      const editor::TextViewport* viewport =
+          operations_.active_tab_is_editor() ? operations_.active_navigable_viewport() : nullptr;
+      return Unless(viewport != nullptr && viewport->language_id() == "markdown", reason::kNotMarkdown);
+    }
     case ActionId::SplitEditorRight:
     case ActionId::SplitEditorDown: {
       if (!operations_.active_tab_is_editor()) {

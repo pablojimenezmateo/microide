@@ -356,6 +356,7 @@ struct TabEntry {
     Merge,
     Settings,
     Shortcuts,
+    MarkdownView,
   };
 
   using EditorTabState = workspace::EditorTabState;
@@ -384,6 +385,8 @@ inline const char* TabKindName(TabEntry::Kind kind) {
       return "settings";
     case TabEntry::Kind::Shortcuts:
       return "shortcuts";
+    case TabEntry::Kind::MarkdownView:
+      return "markdown-view";
   }
   return "editor";
 }

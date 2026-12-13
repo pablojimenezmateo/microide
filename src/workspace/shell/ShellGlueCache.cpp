@@ -2,6 +2,7 @@
 #include "workspace/shell/ShellGlueCache.h"
 
 #include "workspace/actions/WorkspaceActionServices.h"
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/coordinators/WorkspaceChromeMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 #include "workspace/coordinators/WorkspaceCompareMouseCoordinator.h"

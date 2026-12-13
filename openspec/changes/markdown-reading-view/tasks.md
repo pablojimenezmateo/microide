@@ -19,13 +19,13 @@
 
 ## 3. The tab and its surface
 
-- [ ] 3.1 Add `TabEntry::Kind::MarkdownView`, its title with the drawn reading-view glyph, the rule of one view per document, and closing with the last source tab; verify with tests for each and with `CheckMarksAreDrawnNotTyped`
-- [ ] 3.2 Add `ActionId::ToggleMarkdownView` (`markdown-view-toggle`, "Toggle Reading View", `Ctrl+K V`, View menu item with context and enabled predicates) opening in the neighbouring group through the split tree's structural method; verify with tests for one group, two groups, the group cap, the second toggle, and the refusal on a non-Markdown tab
-- [ ] 3.3 Add `PrepareMarkdownViewFrame` (one damage unit per visible row with its fingerprint) and commit it every frame; verify with `MarkdownViewRowDamageFollowsEveryStateTransition` and `ASettledFrameDerivesNoDamage`
-- [ ] 3.4 Add `render/MarkdownViewPaint.cpp` drawing prose, headings, code with token colours, list markers, drawn checkboxes, quote bars, rules and table lines from the prepared snapshot inside `PaintElement`s; verify with `CheckDerivedSurfacePaintReadsOnlyItsSnapshot`, `CheckRenderTuDoesNotMaterializeStrings`, `CheckWorkspaceDrawingTusPaintInElements` and a redraw comparison test (`PaintAndDiffWithFullRepaint`)
-- [ ] 3.5 Create the two heading `TextRenderer`s with the first view and destroy them with the last; verify with a test that counts live renderers before, during and after
-- [ ] 3.6 Add wheel and keyboard scrolling of the view and the theme and display-scale change paths; verify with redraw tests for scroll, a theme switch and a scale change
-- [ ] 3.7 Add the component to the catalog and the gallery sheet in `guidelines/ui-shell.md`, using only `UiMetrics` tokens and `render::Theme` roles; verify `CheckChromeSizeConstantsRatchetDown` and `CheckChromeColorLiteralsRatchetDown` caps did not rise
+- [x] 3.1 Add `TabEntry::Kind::MarkdownView`, its title with the drawn reading-view glyph, the rule of one view per document, and closing with the last source tab; verify with tests for each and with `CheckMarksAreDrawnNotTyped`
+- [x] 3.2 Add `ActionId::ToggleMarkdownView` (`markdown-view-toggle`, "Toggle Reading View", `Ctrl+K V`, View menu item with context and enabled predicates) opening in the neighbouring group through the split tree's structural method; verify with tests for one group, two groups, the group cap, the second toggle, and the refusal on a non-Markdown tab
+- [x] 3.3 Add `PrepareMarkdownViewFrame` (one damage unit per visible row with its fingerprint) and commit it every frame; verify with `MarkdownViewRowDamageFollowsEveryStateTransition` and `ASettledFrameDerivesNoDamage`
+- [x] 3.4 Add `render/MarkdownViewPaint.cpp` drawing prose, headings, code with token colours, list markers, drawn checkboxes, quote bars, rules and table lines from the prepared snapshot inside `PaintElement`s; verify with `CheckDerivedSurfacePaintReadsOnlyItsSnapshot`, `CheckRenderTuDoesNotMaterializeStrings`, `CheckWorkspaceDrawingTusPaintInElements` and a redraw comparison test (`PaintAndDiffWithFullRepaint`)
+- [x] 3.5 Create the two heading `TextRenderer`s with the first view and destroy them with the last; verify with a test that counts live renderers before, during and after
+- [x] 3.6 Add wheel and keyboard scrolling of the view and the theme and display-scale change paths; verify with redraw tests for scroll, a theme switch and a scale change
+- [x] 3.7 Add the component to the catalog and the gallery sheet in `guidelines/ui-shell.md`, using only `UiMetrics` tokens and `render::Theme` roles; verify `CheckChromeSizeConstantsRatchetDown` and `CheckChromeColorLiteralsRatchetDown` caps did not rise
 
 ## 4. Staying current
 

@@ -16,6 +16,7 @@
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/WorkspaceOutputChannels.h"
+#include "workspace/StripTabGlyph.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
@@ -42,8 +43,8 @@ struct VisibleStripTab {
   bool dimmed = false;
   std::string secondary_title;
   std::optional<editor::WelcomeStageState> remote_state;
-  bool list_glyph = false;
   std::optional<BottomPanelTabKind> panel_kind;
+  StripTabGlyph leading_glyph = StripTabGlyph::None;
   SDL_FRect group_divider{};
   bool dirty = false;
 };

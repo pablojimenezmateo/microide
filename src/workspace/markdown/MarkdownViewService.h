@@ -1,5 +1,7 @@
 #pragma once
 
+#include <SDL3/SDL.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -39,7 +41,6 @@ class MarkdownViewService {
 
   struct Hooks {
     std::function<void(std::function<void()>)> post_job;
-    std::function<MarkdownHeadingFaces()> make_heading_faces;
     std::function<void()> request_frame;
     MarkdownImageResolver resolve_images;
   };
@@ -78,11 +79,14 @@ class MarkdownViewService {
   [[nodiscard]] float MaxScroll(ViewId id) const;
   void ScrollBy(ViewId id, float delta);
   void ScrollTo(ViewId id, float y);
+  void ScrollLines(ViewId id, int lines);
+  void ScrollPages(ViewId id, int pages);
   void Follow(ViewId id, std::size_t source_first_line);
 
   [[nodiscard]] std::uint32_t HoveredLink(ViewId id) const;
   bool SetHoveredLink(ViewId id, std::uint32_t link);
 
+  void SyncHeadingFaces(const render::TextRenderer& ui, SDL_Renderer* renderer, float scale_x, float scale_y);
   [[nodiscard]] const MarkdownHeadingFaces& HeadingFaces() const { return heading_faces_; }
   [[nodiscard]] bool HeadingFacesLoaded() const { return heading_faces_.level1 != nullptr; }
 

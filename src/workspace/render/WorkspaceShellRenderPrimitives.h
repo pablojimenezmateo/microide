@@ -794,6 +794,22 @@ inline void DrawListGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Col
   }
 }
 
+inline void DrawReadingViewGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
+  if (renderer == nullptr) {
+    return;
+  }
+  render::GlyphPen pen(renderer, color);
+  const GlyphCenter c = CenterOfGlyph(rect);
+  for (const float side : {-1.0f, 1.0f}) {
+    pen.Line(c.x + side * 5.0f, c.y - 4.0f, c.x + side * 1.0f, c.y - 3.0f);
+    pen.Line(c.x + side * 5.0f, c.y + 4.0f, c.x + side * 1.0f, c.y + 5.0f);
+    pen.Line(c.x + side * 5.0f, c.y - 4.0f, c.x + side * 5.0f, c.y + 4.0f);
+    pen.Line(c.x + side * 3.0f, c.y - 1.0f, c.x + side * 2.0f, c.y - 1.0f);
+    pen.Line(c.x + side * 3.0f, c.y + 2.0f, c.x + side * 2.0f, c.y + 2.0f);
+  }
+  pen.Line(c.x, c.y - 3.0f, c.x, c.y + 5.0f);
+}
+
 inline void DrawProblemsGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr) {
     return;
@@ -1220,7 +1236,7 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
                          bool hovered = false,
                          const StripTabRemoteMark& remote = {},
                          float marks_width = 0.0f,
-                         bool list_glyph = false) {
+                         StripTabGlyph leading_glyph = StripTabGlyph::None) {
   const SDL_Color background = StripTabBackground(palette, active, hovered);
   FillRect(renderer, rect, background);
   constexpr float kAccentThickness = 2.0f;
@@ -1254,9 +1270,14 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
                                badge_color, badge_text);
     text_left_padding += style.badge_size + style.badge_gap;
   }
-  if (text_fits && list_glyph) {
-    DrawListGlyph(renderer, MakeRect(rect.x + text_left_padding, rect.y, kStripTabGlyphCell, rect.h),
-                  active ? palette.active_glyph : palette.inactive_glyph);
+  if (text_fits && leading_glyph != StripTabGlyph::None) {
+    const SDL_FRect glyph = MakeRect(rect.x + text_left_padding, rect.y, kStripTabGlyphCell, rect.h);
+    const SDL_Color color = active ? palette.active_glyph : palette.inactive_glyph;
+    if (leading_glyph == StripTabGlyph::List) {
+      DrawListGlyph(renderer, glyph, color);
+    } else {
+      DrawReadingViewGlyph(renderer, glyph, color);
+    }
     text_left_padding += kStripTabLeadingGlyphAdvance;
   }
   const float label_width =
@@ -1343,7 +1364,7 @@ inline void DrawTabDragFeedback(const render::TextRenderer& text_renderer,
   }
   DrawStripTab(text_renderer, renderer, theme, ghost_rect, ghost->display_title, ghost->badge_text,
                ghost->badge_color, ghost->show_badge, true, style, palette,
-               false, RemoteMarkOf(*ghost), 0.0f, ghost->list_glyph);
+               false, RemoteMarkOf(*ghost), 0.0f, ghost->leading_glyph);
   OutlineRect(renderer, ghost_rect, theme.accent);
 }
 
@@ -1371,7 +1392,7 @@ inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,
                  tab.active, style, palette, tab.hovered,
                  StripTabRemoteMark{
                      .secondary_label = tab.secondary_title, .state = tab.remote_state, .dimmed = tab.dimmed},
-                 StripTabMarksWidthOf(text_renderer, tab.attention, tab.failed_exit_code), tab.list_glyph);
+                 StripTabMarksWidthOf(text_renderer, tab.attention, tab.failed_exit_code), tab.leading_glyph);
     switch (tab.close_slot) {
       case TabCloseSlot::Close:
         DrawStripTabCloseGlyph(renderer, tab.rect, tab.close_rect, tab.close_hovered,

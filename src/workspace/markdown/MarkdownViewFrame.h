@@ -1,0 +1,36 @@
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <functional>
+
+#include "render/TextRenderer.h"
+#include "render/Theme.h"
+#include "workspace/WorkspaceLayout.h"
+#include "workspace/render/PreparedFrameState.h"
+#include "workspace/state/WorkspaceProjectState.h"
+
+namespace microide::workspace {
+
+class MarkdownViewService;
+
+struct MarkdownViewFrameInputs {
+  SDL_Renderer* renderer = nullptr;
+  const render::Theme* theme = nullptr;
+  const render::TextRenderer* ui = nullptr;
+  const render::TextRenderer* code = nullptr;
+  float scale_x = 1.0f;
+  float scale_y = 1.0f;
+  const WorkspaceLayout* layout = nullptr;
+  const ProjectWorkspaceState* state = nullptr;
+  MarkdownViewService* service = nullptr;
+  std::function<void(const SDL_FRect&)> damage;
+};
+
+bool AnyMarkdownViewTab(const ProjectWorkspaceState& state);
+MarkdownLayoutMetrics MarkdownViewMetrics(const render::TextRenderer& ui, const render::TextRenderer& code,
+                                          const MarkdownViewService& service, float content_width);
+SDL_FRect MarkdownViewContentRect(const SDL_FRect& pane);
+void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrameInputs& inputs);
+
+}

@@ -1,3 +1,4 @@
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
 
 #include <algorithm>
@@ -126,6 +127,11 @@ bool KeyInputCoordinator::DispatchKeyDown(const SDL_KeyboardEvent& event, SDL_Ke
   }
   if (!state_.overlay.visible && ToolTabHasFocus(state_, TabEntry::Kind::Shortcuts)) {
     return HandleShortcutsTabKeyDown(event, modifiers);
+  }
+  if (!state_.overlay.visible && ToolTabHasFocus(state_, TabEntry::Kind::MarkdownView) &&
+      HandleMarkdownViewKeyDown(event, modifiers)) {
+    EnsureRedraw([this]() { operations_.request_frame(); });
+    return true;
   }
 
   if (state_.surface.focus == FocusTarget::DebugPane &&
@@ -463,6 +469,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .assist = assist_service_,
           .settings_view = settings_view_service_,
           .shortcuts_view = shortcuts_view_service_,
+          .markdown_view = MakeMarkdownViewService(),
           .layout_mode = layout_mode_service_,
           .compare_merge = MakeCompareMergeService(),
           .text_input = MakeTextInputCoordinator(),

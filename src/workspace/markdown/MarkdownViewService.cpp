@@ -1,6 +1,7 @@
 #include "workspace/markdown/MarkdownViewService.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "editor/TextViewport.h"
@@ -16,9 +17,6 @@ MarkdownViewService::~MarkdownViewService() {
 }
 
 void MarkdownViewService::Open(ViewId id, std::filesystem::path document) {
-  if (views_.empty() && heading_faces_.level1 == nullptr && hooks_.make_heading_faces) {
-    heading_faces_ = hooks_.make_heading_faces();
-  }
   View& view = views_[id];
   view.document = std::move(document);
 }
@@ -158,6 +156,23 @@ void MarkdownViewService::Install(ViewId id, MarkdownViewJobResult result) {
 
 int MarkdownViewService::DrainCompletions() { return mailbox_->Drain(); }
 
+void MarkdownViewService::SyncHeadingFaces(const render::TextRenderer& ui, SDL_Renderer* renderer, float scale_x,
+                                           float scale_y) {
+  if (views_.empty()) {
+    return;
+  }
+  if (heading_faces_.level1 == nullptr) {
+    heading_faces_.level1 = std::make_unique<render::TextRenderer>(ui.backend_pool());
+    heading_faces_.level2 = std::make_unique<render::TextRenderer>(ui.backend_pool());
+  }
+  const render::FontRequest& font = ui.font_request();
+  for (const auto& [face, scale] : {std::pair{heading_faces_.level1.get(), 1.5f}, std::pair{heading_faces_.level2.get(), 1.25f}}) {
+    (void)face->SetFontFamily(font.family);
+    (void)face->SetFontPointSize(std::round(font.point_size * scale));
+    face->EnsureInitialized(renderer, scale_x, scale_y);
+  }
+}
+
 const MarkdownLayout* MarkdownViewService::Layout(ViewId id) const {
   const auto found = views_.find(id);
   return found == views_.end() ? nullptr : found->second.layout.get();
@@ -219,6 +234,21 @@ void MarkdownViewService::ScrollTo(ViewId id, float y) {
   view.scroll = y;
   view.scrolled_by_user = true;
   ClampScroll(view);
+}
+
+void MarkdownViewService::ScrollLines(ViewId id, int lines) {
+  const auto found = views_.find(id);
+  if (found != views_.end() && found->second.layout != nullptr) {
+    ScrollBy(id, static_cast<float>(lines) * found->second.layout->metrics.ui.line);
+  }
+}
+
+void MarkdownViewService::ScrollPages(ViewId id, int pages) {
+  const auto found = views_.find(id);
+  if (found != views_.end() && found->second.layout != nullptr) {
+    const float line = found->second.layout->metrics.ui.line;
+    ScrollBy(id, static_cast<float>(pages) * std::max(line, found->second.pane_height - line));
+  }
 }
 
 void MarkdownViewService::Follow(ViewId id, std::size_t source_first_line) {

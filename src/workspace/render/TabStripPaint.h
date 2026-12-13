@@ -83,7 +83,7 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
         .attention = tab.attention,
         .failed_exit_code = tab.failed_exit_code,
         .close_slot = close_slot_of(tab, hovered),
-        .list_glyph = tab.list_glyph,
+        .leading_glyph = tab.leading_glyph,
     });
   }
 }

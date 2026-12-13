@@ -26,6 +26,8 @@
 #include "workspace/render/RowKeyVerification.h"
 #include "workspace/SidebarRail.h"
 #include "workspace/StatusTone.h"
+#include "workspace/StripTabGlyph.h"
+#include "workspace/markdown/MarkdownLayout.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/render/TerminalRowPaint.h"
 #include "workspace/EditorHoverTypes.h"
@@ -626,7 +628,7 @@ struct PreparedFrameState {
     bool attention = false;
     int failed_exit_code = 0;
     TabCloseSlot close_slot = TabCloseSlot::Close;
-    bool list_glyph = false;
+    StripTabGlyph leading_glyph = StripTabGlyph::None;
   };
   struct PanelButtonPaint {
     SDL_FRect rect{};
@@ -725,6 +727,21 @@ struct PreparedFrameState {
     bool scrollbar_active = false;
   };
   ShortcutsTabPaint shortcuts_tab;
+
+  struct MarkdownViewPaint {
+    bool shown = false;
+    std::uint64_t id = 0;
+    SDL_FRect rect{};
+    SDL_FRect content{};
+    std::shared_ptr<const MarkdownLayout> layout;
+    float scroll = 0.0f;
+    std::size_t first_row = 0;
+    std::size_t end_row = 0;
+    std::uint32_t hovered_link = 0;
+    const render::TextRenderer* heading1 = nullptr;
+    const render::TextRenderer* heading2 = nullptr;
+  };
+  std::array<MarkdownViewPaint, kMaxEditorGroups> markdown_views{};
 
   struct DebugPaneRowPaint {
     SDL_FRect band{};
@@ -882,7 +899,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::StatusBarSegmentPai
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab, std::uint64_t palette) {
   const auto& [rect, close_rect, title, badge_text, badge_color, secondary_title, remote_state, show_badge, active,
-               hovered, close_hovered, dimmed, attention, failed_exit_code, close_slot, list_glyph] = tab;
+               hovered, close_hovered, dimmed, attention, failed_exit_code, close_slot, leading_glyph] = tab;
   return PaintFingerprint()
       .Add(rect)
       .Add(close_rect)
@@ -900,7 +917,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelTabPaint& tab,
       .Add(attention)
       .Add(failed_exit_code)
       .Add(close_slot)
-      .Add(list_glyph)
+      .Add(leading_glyph)
       .Add(palette)
       .value();
 }
@@ -1028,7 +1045,7 @@ inline std::uint64_t FingerprintOfStripChrome(const PreparedFrameState::TabStrip
     if (const VisibleStripTab* ghost = DraggedStripTab(drag_tabs, drag_source); ghost != nullptr) {
       key.Add(ghost->rect).Add(std::string_view(ghost->display_title)).Add(std::string_view(ghost->badge_text));
       key.Add(ghost->badge_color).Add(ghost->show_badge).Add(ghost->remote_state.has_value());
-      key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done)).Add(ghost->list_glyph);
+      key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done)).Add(ghost->leading_glyph);
     }
   }
   return key.value();

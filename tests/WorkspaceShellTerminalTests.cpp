@@ -1185,7 +1185,7 @@ void TestWorkspaceShellOutputTabsSitAfterADividerWithTheListGlyph() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1400, 800);
   WorkspaceShellTestAccess::SetOutputChannelTabs(shell, {"qa.build", "qa.lint"}, "qa.build");
   for (const WorkspaceShell::VisibleStripTab& tab : WorkspaceShellTestAccess::VisibleBottomPanelTabs(shell)) {
-    Expect(tab.list_glyph && tab.group_divider.w == 0.0f,
+    Expect(tab.leading_glyph == microide::workspace::StripTabGlyph::List && tab.group_divider.w == 0.0f,
            "output tabs alone carry the list glyph and no divider: " + tab.display_title);
   }
 
@@ -1196,10 +1196,10 @@ void TestWorkspaceShellOutputTabsSitAfterADividerWithTheListGlyph() {
   if (tabs.size() != 4) {
     return;
   }
-  Expect(!tabs[0].list_glyph && !tabs[1].list_glyph && tabs[0].group_divider.w == 0.0f &&
+  Expect(tabs[0].leading_glyph == microide::workspace::StripTabGlyph::None && tabs[1].leading_glyph == microide::workspace::StripTabGlyph::None && tabs[0].group_divider.w == 0.0f &&
              tabs[1].group_divider.w == 0.0f,
          "terminal tabs carry no list glyph and no divider");
-  Expect(tabs[2].list_glyph && tabs[3].list_glyph, "both output tabs carry the list glyph");
+  Expect(tabs[2].leading_glyph == microide::workspace::StripTabGlyph::List && tabs[3].leading_glyph == microide::workspace::StripTabGlyph::List, "both output tabs carry the list glyph");
   const SDL_FRect divider = tabs[2].group_divider;
   Expect(divider.w == microide::workspace::kStripGroupDividerCell, "the first output tab opens the group with a divider");
   Expect(divider.x >= tabs[1].rect.x + tabs[1].rect.w && divider.x + divider.w <= tabs[2].rect.x,

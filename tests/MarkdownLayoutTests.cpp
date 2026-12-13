@@ -2,6 +2,7 @@
 
 #include "workspace/markdown/MarkdownLayout.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -191,10 +192,40 @@ void TestTooLargeIsOneRow() {
   Expect(layout->rows.size() == 1 && layout->rows[0].kind == MarkdownRowKind::TooLarge, "one line, nothing parsed");
 }
 
+void TestEachWeightIsMeasuredByItsOwnCell() {
+  MarkdownLayoutMetrics metrics = Metrics(80);
+  metrics.ui.bold_cell = kCell + 2.0f;
+  metrics.ui.italic_cell = kCell + 1.0f;
+  metrics.heading1.bold_cell = 15.0f;
+  const auto layout = LayOutMarkdown(Parse("# Two words\n\nplain **bold**, *it* end\n"), metrics, {});
+  float heading_space = 0.0f;
+  for (const auto& row : layout->rows) {
+    for (std::uint32_t s = 0; s < row.span_count; ++s) {
+      const auto& span = layout->spans[row.first_span + s];
+      const float cell = metrics.Face(span.face).Cell(span.bold, span.italic);
+      Expect(span.width == static_cast<float>(span.text.size()) * cell,
+             "the span '" + std::string(span.text) + "' is measured by the cell of the weight it is drawn in");
+      if (s + 1 < row.span_count) {
+        Expect(span.x + span.width <= layout->spans[row.first_span + s + 1].x + 1e-3f,
+               "the span '" + std::string(span.text) + "' ends before the next one starts");
+      }
+      if (span.face == MarkdownFace::Heading1 && span.blank) {
+        heading_space = span.width;
+      }
+    }
+  }
+  Expect(heading_space == 15.0f, "a heading's space is as wide as its bold cell");
+  const auto bold = std::find_if(layout->spans.begin(), layout->spans.end(),
+                                 [](const auto& span) { return span.text == "bold"; });
+  Expect(bold != layout->spans.end() && bold->bold && !bold->italic && bold->width == 4.0f * (kCell + 2.0f),
+         "strong text is bold and measured by the bold cell");
+}
+
 }
 
 void RegisterMarkdownLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownLayout/NoRowExceedsTheWidth", TestNoRowExceedsTheWidth);
+  AddTest(tests, "MarkdownLayout/EachWeightIsMeasuredByItsOwnCell", TestEachWeightIsMeasuredByItsOwnCell);
   AddTest(tests, "MarkdownLayout/ParagraphWrapsAtWords", TestParagraphWrapsAtWords);
   AddTest(tests, "MarkdownLayout/TableSharesThePane", TestTableSharesThePane);
   AddTest(tests, "MarkdownLayout/ListsQuotesAndHeadings", TestListsQuotesAndHeadings);

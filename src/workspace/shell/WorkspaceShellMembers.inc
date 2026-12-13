@@ -2,10 +2,8 @@
   using ActionId = workspace::ActionId;
   using ActionSource = workspace::ActionSource;
   using MenuId = workspace::MenuId;
-  using MenuSpec = workspace::MenuSpec;
   using SidebarMode = workspace::SidebarMode;
   using GitSidebarEntry = workspace::GitSidebarEntry;
-  using GitSidebarLine = workspace::GitSidebarLine;
   using OverlayMode = workspace::OverlayMode;
   using PanelContentKind = workspace::PanelContentKind;
 
@@ -341,6 +339,7 @@
   TerminalPanelService& MakeTerminalPanelService();
   RemoteHostService& MakeRemoteHostService();
   NotesService& MakeNotesService();
+  MarkdownViewService& MakeMarkdownViewService();
   void ResetLifecycleStartupState();
   void RegisterLifecycleWakeEvents();
   void ConsumeHighlightPrefetchResults();

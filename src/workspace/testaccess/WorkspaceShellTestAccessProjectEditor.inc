@@ -928,6 +928,10 @@
   static bool ReloadProjectIfFilesChanged(WorkspaceShell& shell) {
     return shell.ReloadProjectIfFilesChanged();
   }
+  static const PreparedFrameState::MarkdownViewPaint& MarkdownViewPaintOf(const WorkspaceShell& shell, std::size_t group) {
+    return shell.frame_state_.markdown_views[group];
+  }
+  static MarkdownViewService* MarkdownViews(WorkspaceShell& shell) { return shell.glue_->markdown_view_service.get(); }
   static void SetFileIndexHasPendingChanges(WorkspaceShell& shell, bool pending) {
     shell.file_index_has_pending_changes_.store(pending, std::memory_order_release);
   }

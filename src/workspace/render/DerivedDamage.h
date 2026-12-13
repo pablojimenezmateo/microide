@@ -42,6 +42,7 @@ enum class DerivedSurface : std::uint8_t {
   Overlay,
   SettingsCard,
   ShortcutsTab,
+  MarkdownView,
   Count,
 };
 

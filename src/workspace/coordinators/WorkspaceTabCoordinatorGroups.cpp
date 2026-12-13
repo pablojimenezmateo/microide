@@ -358,6 +358,7 @@ void TabCoordinator::CloseGroupTab(std::size_t group_index, std::size_t index) {
     operations_.invalidate_tab_strip_geometry();
     EnsureEveryGroupActiveTabVisible();
   }
+  CloseOrphanedMarkdownViews();
 }
 
 void TabCoordinator::CollapseGroupAt(std::size_t gi) {
@@ -409,6 +410,7 @@ bool TabCoordinator::CloseEditorGroup() {
   }
   CollapseFocusedGroup();
   RefreshFocusedGroupActiveTab();
+  CloseOrphanedMarkdownViews();
   return true;
 }
 

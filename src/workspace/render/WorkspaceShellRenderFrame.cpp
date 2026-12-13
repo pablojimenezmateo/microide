@@ -1,4 +1,6 @@
 #include "render/SurfacePrimitives.h"
+#include "workspace/markdown/MarkdownViewFrame.h"
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/PopupFrame.h"
 #include "workspace/render/SignatureHelpCard.h"
@@ -2434,6 +2436,20 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
   PrepareMenuBarSurface(pass);
   PrepareSettingsCardSurface(pass);
   PrepareShortcutsTabSurface(pass);
+  PrepareMarkdownViewFrame(frame_state_,
+                           MarkdownViewFrameInputs{
+                               .renderer = pass.renderer,
+                               .theme = &theme_,
+                               .ui = &text_renderer_,
+                               .code = &editor_text_renderer_,
+                               .scale_x = presentation_scale_x_,
+                               .scale_y = presentation_scale_y_,
+                               .layout = &pass.layout,
+                               .state = pass.project_state,
+                               .service = AnyMarkdownViewTab(*pass.project_state) ? &MakeMarkdownViewService()
+                                                                                  : glue_->markdown_view_service.get(),
+                               .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
+                           });
 }
 
 void WorkspaceShell::PrepareGitPanelSurface(FramePrepPass& pass) {

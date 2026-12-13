@@ -1124,6 +1124,18 @@ std::span<const KeybindingSpec> BuiltinKeybindingSpecs() {
           .leader_modifiers = SDL_KMOD_CTRL,
       },
       KeybindingSpec{
+          .id = "markdown-view-toggle",
+          .action = ActionId::ToggleMarkdownView,
+          .key = SDLK_V,
+          .modifiers = SDL_KMOD_NONE,
+          .context = KeybindingContext::Global,
+          .args = {},
+          .arg_count = 0,
+          .command_name = {},
+          .leader_key = SDLK_K,
+          .leader_modifiers = SDL_KMOD_CTRL,
+      },
+      KeybindingSpec{
           .id = "language-mode",
           .action = ActionId::LanguageMode,
           .key = SDLK_M,

@@ -22,6 +22,11 @@ enum class MarkdownFace : std::uint8_t {
 struct MarkdownFaceMetrics {
   float cell = 0.0f;
   float line = 0.0f;
+  float bold_cell = 0.0f;
+  float italic_cell = 0.0f;
+  float bold_italic_cell = 0.0f;
+
+  float Cell(bool bold, bool italic) const;
 
   bool operator==(const MarkdownFaceMetrics&) const = default;
 };
@@ -70,6 +75,8 @@ struct MarkdownSpan {
   editor::SyntaxTokenKind token = editor::SyntaxTokenKind::Plain;
   bool strike = false;
   bool blank = false;
+  bool bold = false;
+  bool italic = false;
   std::uint32_t link = 0;
 };
 

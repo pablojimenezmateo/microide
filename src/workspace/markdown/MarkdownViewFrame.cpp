@@ -1,0 +1,176 @@
+#include "workspace/markdown/MarkdownViewFrame.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "render/DevicePixelSnap.h"
+#include "workspace/UiMetrics.h"
+#include "workspace/markdown/MarkdownViewService.h"
+#include "workspace/render/DerivedDamage.h"
+
+namespace microide::workspace {
+
+namespace {
+
+constexpr float kContentInset = 2.0f * ui::kGapL;
+
+const editor::TextViewport* SourceViewport(const ProjectWorkspaceState& state, const std::filesystem::path& document) {
+  const editor::TextViewport* loaded = nullptr;
+  for (const EditorGroup& group : state.editor_groups) {
+    for (std::size_t t = 0; t < group.open_tabs.size(); ++t) {
+      const TabEntry& tab = group.open_tabs[t];
+      if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value() ||
+          tab.path.lexically_normal() != document) {
+        continue;
+      }
+      if (t == group.active_tab_index) {
+        return &tab.editor_state->viewport;
+      }
+      loaded = loaded != nullptr ? loaded : &tab.editor_state->viewport;
+    }
+  }
+  return loaded;
+}
+
+MarkdownFaceMetrics FaceMetrics(const render::TextRenderer& face) {
+  return MarkdownFaceMetrics{.cell = face.CharWidth(),
+                             .line = face.LineHeight(),
+                             .bold_cell = face.Face(render::FontStyle::Bold).CharWidth(),
+                             .italic_cell = face.Face(render::FontStyle::Italic).CharWidth(),
+                             .bold_italic_cell = face.Face(render::FontStyle::BoldItalic).CharWidth()};
+}
+
+std::uint64_t RowFingerprint(const PreparedFrameState::MarkdownViewPaint& view, std::uint64_t style,
+                             std::uint64_t generation, std::size_t index, float top) {
+  const MarkdownRow& row = view.layout->rows[index];
+  bool hovered = false;
+  for (std::uint32_t s = 0; s < row.span_count && view.hovered_link != 0; ++s) {
+    hovered = hovered || view.layout->spans[row.first_span + s].link == view.hovered_link;
+  }
+  return PaintFingerprint{}.Add(style).Add(generation).Add(index).Add(top).Add(hovered).value();
+}
+
+void ClearUnshown(PreparedFrameState& frame, std::size_t from) {
+  for (std::size_t g = from; g < frame.markdown_views.size(); ++g) {
+    frame.markdown_views[g] = PreparedFrameState::MarkdownViewPaint{};
+  }
+}
+
+}
+
+bool AnyMarkdownViewTab(const ProjectWorkspaceState& state) {
+  return std::any_of(state.editor_groups.begin(), state.editor_groups.end(), [](const EditorGroup& group) {
+    return std::any_of(group.open_tabs.begin(), group.open_tabs.end(),
+                       [](const TabEntry& tab) { return tab.kind == TabEntry::Kind::MarkdownView; });
+  });
+}
+
+SDL_FRect MarkdownViewContentRect(const SDL_FRect& pane) {
+  return SDL_FRect{pane.x + kContentInset, pane.y + kContentInset, std::max(0.0f, pane.w - 2.0f * kContentInset),
+                   std::max(0.0f, pane.h - 2.0f * kContentInset)};
+}
+
+MarkdownLayoutMetrics MarkdownViewMetrics(const render::TextRenderer& ui, const render::TextRenderer& code,
+                                          const MarkdownViewService& service, float content_width) {
+  const MarkdownFaceMetrics ui_face = FaceMetrics(ui);
+  const MarkdownHeadingFaces& headings = service.HeadingFaces();
+  return MarkdownLayoutMetrics{
+      .width = std::floor(content_width),
+      .ui = ui_face,
+      .code = FaceMetrics(code),
+      .heading1 = headings.level1 != nullptr ? FaceMetrics(*headings.level1) : ui_face,
+      .heading2 = headings.level2 != nullptr ? FaceMetrics(*headings.level2) : ui_face,
+      .block_gap = ui::kGapL,
+      .item_gap = ui::kGapXs,
+      .list_indent = 3.0f * ui_face.cell,
+      .quote_indent = 2.0f * ui_face.cell,
+      .cell_pad = ui::kGapM,
+      .code_pad = ui::kGapL,
+      .edge = 1.0f,
+  };
+}
+
+void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrameInputs& inputs) {
+  std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::MarkdownView);
+  MarkdownViewService* service = inputs.service;
+  const ProjectWorkspaceState& state = *inputs.state;
+  if (service == nullptr) {
+    ClearUnshown(frame, 0);
+    frame.derived_damage.Commit(DerivedSurface::MarkdownView, inputs.damage);
+    return;
+  }
+  std::vector<MarkdownViewService::ViewId> live;
+  for (const EditorGroup& group : state.editor_groups) {
+    for (const TabEntry& tab : group.open_tabs) {
+      if (tab.kind == TabEntry::Kind::MarkdownView) {
+        live.push_back(tab.stable_id);
+        if (!service->Has(tab.stable_id)) {
+          service->Open(tab.stable_id, tab.path);
+        }
+      }
+    }
+  }
+  service->Retain(live);
+  service->SyncHeadingFaces(*inputs.ui, inputs.renderer, inputs.scale_x, inputs.scale_y);
+  const std::uint64_t style = PaintFingerprint{}
+                                  .Add(render::ThemeToken(*inputs.theme))
+                                  .Add(inputs.ui->MetricsGeneration())
+                                  .Add(inputs.code->MetricsGeneration())
+                                  .value();
+  for (std::size_t g = 0; g < frame.markdown_views.size(); ++g) {
+    PreparedFrameState::MarkdownViewPaint& view = frame.markdown_views[g];
+    const bool fronted = g < state.editor_groups.size() && state.editor_groups[g].has_active_tab() &&
+                         state.editor_groups[g].active_tab().kind == TabEntry::Kind::MarkdownView;
+    if (!fronted) {
+      view = PreparedFrameState::MarkdownViewPaint{};
+      continue;
+    }
+    const TabEntry& tab = state.editor_groups[g].active_tab();
+    const SDL_FRect pane = FocusedGroupSurface(*inputs.layout, state.editor_split, g);
+    if (pane.w <= 0.0f || pane.h <= 0.0f) {
+      view = PreparedFrameState::MarkdownViewPaint{};
+      continue;
+    }
+    const SDL_FRect content = MarkdownViewContentRect(pane);
+    if (const editor::TextViewport* source = SourceViewport(state, tab.path); source != nullptr) {
+      service->Show(tab.stable_id, MarkdownViewSourceOf(*source),
+                    MarkdownViewMetrics(*inputs.ui, *inputs.code, *service, content.w), content.h);
+      service->Follow(tab.stable_id, source->VisualRowLineIndex(source->scroll_line()));
+    }
+    view.shown = true;
+    view.id = tab.stable_id;
+    view.rect = pane;
+    view.content = content;
+    view.layout = service->SharedLayout(tab.stable_id);
+    view.scroll = service->Scroll(tab.stable_id);
+    view.hovered_link = service->HoveredLink(tab.stable_id);
+    view.heading1 = service->HeadingFaces().level1.get();
+    view.heading2 = service->HeadingFaces().level2.get();
+    view.first_row = 0;
+    view.end_row = 0;
+    units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, pane),
+                                        .fingerprint = PaintFingerprint{}.Add(style).Add(pane).value()});
+    if (view.layout == nullptr) {
+      continue;
+    }
+    const std::uint64_t generation = service->LayoutGeneration(tab.stable_id);
+    const std::vector<MarkdownRow>& rows = view.layout->rows;
+    view.first_row = view.layout->FirstRowAtOrBelow(view.scroll);
+    view.end_row = view.first_row;
+    while (view.end_row < rows.size() && rows[view.end_row].y - view.scroll < content.h) {
+      const MarkdownRow& row = rows[view.end_row];
+      const float top = content.y + row.y - view.scroll;
+      const SDL_FRect band{pane.x, std::max(pane.y, top), pane.w,
+                           std::min(pane.y + pane.h, top + row.height) - std::max(pane.y, top)};
+      if (band.h > 0.0f) {
+        units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, band),
+                                            .fingerprint = RowFingerprint(view, style, generation, view.end_row, top)});
+      }
+      ++view.end_row;
+    }
+  }
+  frame.derived_damage.Commit(DerivedSurface::MarkdownView, inputs.damage);
+}
+
+}

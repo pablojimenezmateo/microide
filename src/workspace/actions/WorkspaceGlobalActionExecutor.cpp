@@ -228,6 +228,10 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteGlobal(ActionId id,
     case ActionId::OpenKeyboardShortcuts:
       context_.OpenToolTab(TabEntry::Kind::Shortcuts);
       return DispatchResult::Handled;
+    case ActionId::ToggleMarkdownView: {
+      std::string error;
+      return context_.ToggleMarkdownView(&error) ? DispatchResult::Handled : reject(error);
+    }
     case ActionId::OpenHelpAbout:
       context_.OpenAbout();
       return DispatchResult::Handled;

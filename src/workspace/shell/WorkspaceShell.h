@@ -136,6 +136,7 @@ struct SaveAllOutcome;
 class WorkspaceActionContext;
 class PromptSurfaceService;
 class ProjectCatalogService;
+class MarkdownViewService;
 class NotesService;
 class PersistenceCoordinator;
 class CommandLineCoordinator;

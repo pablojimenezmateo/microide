@@ -93,6 +93,7 @@ class TextRenderer {
                     std::string_view text) const;
 
   const std::shared_ptr<TextBackendPool>& backend_pool() const { return pool_; }
+  const FontRequest& font_request() const { return font_; }
 
   const TextRenderer& Face(FontStyle style) const;
 

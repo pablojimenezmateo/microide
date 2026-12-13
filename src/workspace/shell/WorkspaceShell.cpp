@@ -110,11 +110,11 @@ const ActionAvailability& WorkspaceShell::MakeActionAvailability() const {
   return *glue_->action_availability;
 }
 
-std::span<const WorkspaceShell::MenuSpec> WorkspaceShell::MenuSpecs() {
+std::span<const MenuSpec> WorkspaceShell::MenuSpecs() {
   return WorkspaceMenuSpecs();
 }
 
-const WorkspaceShell::MenuSpec* WorkspaceShell::FindMenuSpec(MenuId id) {
+const MenuSpec* WorkspaceShell::FindMenuSpec(MenuId id) {
   return FindWorkspaceMenuSpec(id);
 }
 

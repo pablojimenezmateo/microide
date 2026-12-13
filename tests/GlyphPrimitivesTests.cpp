@@ -33,10 +33,11 @@ void DrawChevronToward(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color 
   workspace::detail::DrawChevronGlyph(renderer, rect, kDirection, color);
 }
 
-constexpr std::array<NamedGlyph, 24> kGlyphs{{
+constexpr std::array<NamedGlyph, 25> kGlyphs{{
     {"outline", workspace::detail::DrawOutlineGlyph},
     {"note", workspace::detail::DrawNoteGlyph},
     {"list", workspace::detail::DrawListGlyph},
+    {"reading view", workspace::detail::DrawReadingViewGlyph},
     {"problems", workspace::detail::DrawProblemsGlyph},
     {"settings", workspace::detail::DrawSettingsGlyph},
     {"watch", workspace::detail::DrawWatchGlyph},

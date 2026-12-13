@@ -1,3 +1,4 @@
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/RemoteHostService.h"
@@ -130,6 +131,7 @@ void WorkspaceShell::ApplyEditorPreferencesToAllTabs(bool refresh_language_contr
           break;
         case TabEntry::Kind::Settings:
         case TabEntry::Kind::Shortcuts:
+        case TabEntry::Kind::MarkdownView:
           break;
       }
     }
@@ -453,6 +455,17 @@ void WorkspaceShell::CloseAllTabs() {
     indices.push_back(i);
   }
   RequestCloseTabs(std::move(indices));
+}
+
+MarkdownViewService& WorkspaceShell::MakeMarkdownViewService() {
+  if (glue_->markdown_view_service == nullptr) {
+    glue_->markdown_view_service = std::make_unique<MarkdownViewService>(MarkdownViewService::Hooks{
+        .post_job = [this](std::function<void()> job) { interactive_background_executor_.Post(std::move(job)); },
+        .request_frame = [this] { RequestPreparedFrame(); },
+    });
+    glue_->markdown_view_service->SetWakeChannel(project_file_event_type_);
+  }
+  return *glue_->markdown_view_service;
 }
 
 void WorkspaceShell::CloseTab(std::size_t index) {

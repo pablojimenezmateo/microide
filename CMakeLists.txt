@@ -846,6 +846,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/coordinators/WorkspaceTabCoordinator.cpp
   src/workspace/coordinators/WorkspaceTabCoordinatorDirty.cpp
   src/workspace/coordinators/WorkspaceTabCoordinatorGroups.cpp
+  src/workspace/coordinators/WorkspaceTabCoordinatorMarkdownView.cpp
   src/workspace/coordinators/WorkspaceTabCoordinatorReload.cpp
   src/workspace/coordinators/WorkspaceTabCoordinatorSave.cpp
   src/workspace/coordinators/WorkspaceTabCoordinatorSaveAs.cpp
@@ -891,6 +892,8 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/markdown/MarkdownLayout.cpp
   src/workspace/markdown/MarkdownViewJob.cpp
   src/workspace/markdown/MarkdownViewService.cpp
+  src/workspace/markdown/MarkdownViewFrame.cpp
+  src/workspace/render/MarkdownViewPaint.cpp
   src/workspace/lsp/HoverPresentation.cpp
   src/workspace/lsp/LspService.cpp
   src/workspace/lsp/LspWorkspaceEditOps.cpp

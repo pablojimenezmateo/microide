@@ -416,6 +416,7 @@ class WorkspaceActionContext {
   bool SaveTabAs(std::size_t index, const std::filesystem::path& path, std::string* error);
   void OpenSaveAsPrompt(std::string initial = {});
   void ResetCaretBlink();
+  bool ToggleMarkdownView(std::string* error_message);
   bool SplitEditorGroup(EditorSplitOrientation orientation,
                         const std::filesystem::path& path,
                         std::string* error_message);

@@ -685,6 +685,11 @@ std::optional<EditorNavigationHistory::Location> TabCoordinator::StepNavigation(
 }
 
 void TabCoordinator::Close(std::size_t index) {
+  CloseInFocusedGroup(index);
+  CloseOrphanedMarkdownViews();
+}
+
+void TabCoordinator::CloseInFocusedGroup(std::size_t index) {
   if (index >= state_.focused_group().open_tabs.size()) {
     return;
   }

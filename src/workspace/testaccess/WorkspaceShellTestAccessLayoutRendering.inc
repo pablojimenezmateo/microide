@@ -244,7 +244,7 @@
   }
   static bool ToggleGitSidebarFolder(WorkspaceShell& shell, std::string_view label) {
     for (const auto& line : shell.BuildGitSidebarLines()) {
-      if (line.kind == WorkspaceShell::GitSidebarLine::Kind::Directory && line.label == label) {
+      if (line.kind == GitSidebarLine::Kind::Directory && line.label == label) {
         const std::string key = line.tree_node_key;
         return shell.ToggleGitSidebarDirectoryCollapsed(key);
       }

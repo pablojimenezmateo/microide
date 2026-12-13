@@ -267,6 +267,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J", {}, 0, true),
       MenuSeparator(),
       MenuItem(ActionId::Wrap, {}, "Alt+Z", {}, 0, true),
+      MenuItem(ActionId::ToggleMarkdownView, {}, "Ctrl+K V"),
       MenuSeparator(),
       MenuItem(ActionId::UiScale, "Zoom In", "Ctrl+=", std::array<std::string_view, 2>{"up", {}},
                1),

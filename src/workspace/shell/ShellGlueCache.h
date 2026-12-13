@@ -20,6 +20,7 @@ using EditorTabService = TabCoordinator;
 class KeyInputCoordinator;
 class LifecycleCoordinator;
 class MenuCoordinator;
+class MarkdownViewService;
 class MergeMouseCoordinator;
 class NotesService;
 class PanelMouseCoordinator;
@@ -54,6 +55,7 @@ struct ShellGlueCache {
   std::unique_ptr<TerminalPanelService> terminal_panel_service;
   std::unique_ptr<RemoteHostService> remote_host_service;
   std::unique_ptr<NotesService> notes_service;
+  std::unique_ptr<MarkdownViewService> markdown_view_service;
   std::unique_ptr<ProjectCatalogService> project_catalog_service;
   std::unique_ptr<DebugPaneService> debug_pane_service;
   std::unique_ptr<PersistenceCoordinator> persistence_coordinator;

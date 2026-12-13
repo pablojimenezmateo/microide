@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 
 #include "workspace/state/WorkspaceProjectState.h"
@@ -13,7 +14,7 @@ struct TabLocation {
 };
 
 constexpr bool IsToolTab(TabEntry::Kind kind) {
-  return kind == TabEntry::Kind::Settings || kind == TabEntry::Kind::Shortcuts;
+  return kind == TabEntry::Kind::Settings || kind == TabEntry::Kind::Shortcuts || kind == TabEntry::Kind::MarkdownView;
 }
 
 inline std::optional<TabLocation> FindToolTab(const ProjectWorkspaceState& state, TabEntry::Kind kind) {
@@ -48,6 +49,29 @@ inline std::optional<TabEntry::Kind> FocusedToolTab(const ProjectWorkspaceState&
 
 inline bool ToolTabHasFocus(const ProjectWorkspaceState& state, TabEntry::Kind kind) {
   return FocusedToolTab(state) == kind;
+}
+
+inline std::optional<TabLocation> FindMarkdownView(const ProjectWorkspaceState& state,
+                                                   const std::filesystem::path& document) {
+  for (std::size_t g = 0; g < state.editor_groups.size(); ++g) {
+    const EditorGroup& group = state.editor_groups[g];
+    for (std::size_t t = 0; t < group.open_tabs.size(); ++t) {
+      const TabEntry& tab = group.open_tabs[t];
+      if (tab.kind == TabEntry::Kind::MarkdownView && tab.path == document) {
+        return TabLocation{.group = g, .tab = t};
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+inline TabEntry MakeMarkdownViewTab(const std::filesystem::path& document) {
+  TabEntry tab;
+  tab.kind = TabEntry::Kind::MarkdownView;
+  tab.path = document;
+  tab.title = document.filename().string();
+  EnsureTabStableId(tab);
+  return tab;
 }
 
 inline TabEntry MakeToolTab(TabEntry::Kind kind) {

@@ -5,6 +5,7 @@
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/services/EditorTabService.h"
 #include "workspace/state/ToolTab.h"
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"

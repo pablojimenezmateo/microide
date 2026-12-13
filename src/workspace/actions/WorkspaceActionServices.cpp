@@ -1470,6 +1470,21 @@ bool WorkspaceActionContext::SplitEditorGroup(EditorSplitOrientation orientation
   return true;
 }
 
+bool WorkspaceActionContext::ToggleMarkdownView(std::string* error_message) {
+  switch (services_.editor_tabs.ToggleMarkdownView()) {
+    case TabCoordinator::MarkdownViewToggle::Opened:
+    case TabCoordinator::MarkdownViewToggle::Closed:
+      return true;
+    case TabCoordinator::MarkdownViewToggle::NotMarkdown:
+      return util::Fail(error_message, "The reading view is for Markdown documents");
+    case TabCoordinator::MarkdownViewToggle::Unsaved:
+      return util::Fail(error_message, "Save the document to open its reading view");
+    case TabCoordinator::MarkdownViewToggle::NoRoom:
+      return util::Fail(error_message, "No room for the reading view beside this document");
+  }
+  return false;
+}
+
 bool WorkspaceActionContext::FocusOtherGroup() {
   return services_.editor_tabs.FocusOtherGroup();
 }

@@ -1,4 +1,5 @@
 #include "workspace/state/ToolTab.h"
+#include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/render/NotificationToastPaint.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -538,6 +539,14 @@ bool WorkspaceShell::HandleMouseWheel(const SDL_Event& event) {
     shortcuts_view_service_.SetScroll(shortcuts_view_service_.Scroll() - vertical_ticks * kWheelScrollRows);
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
+  }
+  for (const PreparedFrameState::MarkdownViewPaint& view : frame_state_.markdown_views) {
+    if (vertical_ticks != 0 && view.shown && !context_.current_project_state.overlay.visible &&
+        Contains(view.rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
+      MakeMarkdownViewService().ScrollLines(view.id, -vertical_ticks * kWheelScrollRows);
+      EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+      return true;
+    }
   }
   if (!context_.current_project_state.overlay.visible &&
       GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {

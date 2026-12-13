@@ -251,6 +251,8 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
       ActionSpec{ActionId::OpenHelpAbout, "about", "about", "About microide", ""},
       ActionSpec{ActionId::OpenKeyboardShortcuts, "keyboard-shortcuts", "keyboard-shortcuts",
                  "Keyboard Shortcuts", ""},
+      ActionSpec{ActionId::ToggleMarkdownView, "markdown-view-toggle", "markdown-view-toggle",
+                 "Toggle Reading View", "Ctrl+K V"},
       ActionSpec{ActionId::OpenSettings, "settings", "settings", "Settings…", "Ctrl+,"},
       ActionSpec{ActionId::ProjectClose, "project-close", "project-close", "Close Project", ""},
       ActionSpec{ActionId::ProjectCopyAbsolutePath, "", "", "Copy Absolute Path", ""},

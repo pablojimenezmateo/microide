@@ -118,6 +118,7 @@ enum class ActionId {
   OpenSelectedTreeItemInNewTab,
   OpenHelpAbout,
   OpenKeyboardShortcuts,
+  ToggleMarkdownView,
   OpenSettings,
   SetSetting,
   ProjectClose,
