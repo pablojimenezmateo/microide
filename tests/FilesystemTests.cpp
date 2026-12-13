@@ -203,6 +203,21 @@ void TestFileWatcherTreeTooLargeSuppressesPolling() {
   Expect(!watcher.TreeTooLarge(), "Clear should reset the too-large flag");
 }
 
+void TestFileWatcherSaysWhetherItWatchesNatively() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path present = temp_dir.path() / "present";
+  std::filesystem::create_directories(present);
+  FileTreeWatcher watcher(std::chrono::milliseconds(500));
+  Expect(!watcher.WatchesNatively(), "a watcher without roots watches nothing");
+  watcher.SetRoots({present});
+  Expect(watcher.WatchesNatively(), "an existing folder is watched natively");
+  watcher.SetRoots({present, temp_dir.path() / "missing"});
+  Expect(!watcher.WatchesNatively(), "a missing root needs polling, so the watch is not wholly native");
+  watcher.SetRoots({present});
+  watcher.Clear();
+  Expect(!watcher.WatchesNatively(), "a cleared watcher watches nothing");
+}
+
 void TestFileWatcherWakeCallbackSignalsNestedChanges() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "plugins";
@@ -594,6 +609,7 @@ void RegisterFilesystemTests(std::vector<TestCase>& tests) {
           TestReadFileMetadataMatchesStdFilesystem);
   AddTest(tests, "FileWatcher/TreeTooLargeSuppressesPolling",
           TestFileWatcherTreeTooLargeSuppressesPolling);
+  AddTest(tests, "FileWatcher/SaysWhetherItWatchesNatively", TestFileWatcherSaysWhetherItWatchesNatively);
   AddTest(tests, "FileWatcher/WakeCallbackSignalsNestedChanges",
           TestFileWatcherWakeCallbackSignalsNestedChanges);
   AddTest(tests, "FileWatcher/NativeWakeDoesNotForceZeroDelayPoll",

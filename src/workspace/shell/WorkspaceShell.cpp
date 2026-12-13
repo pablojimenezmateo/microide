@@ -19,6 +19,7 @@
 #include "workspace/coordinators/WorkspaceTabMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 #include "workspace/services/EditorTabService.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/SidebarService.h"
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/services/PromptSurfaceService.h"
@@ -66,6 +67,7 @@ void WorkspaceShell::SetStartupOptions(WorkspaceStartupOptions options) {
 }
 
 WorkspaceShell::~WorkspaceShell() {
+  glue_->notes_service.reset();
   project_background_executor_.Shutdown();
   interactive_background_executor_.Shutdown();
   media_background_executor_.Shutdown();

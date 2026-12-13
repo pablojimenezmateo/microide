@@ -514,6 +514,10 @@ void WorkspaceShell::OnFramePresented() {
   lsp_service_.ConsumeDeferredBufferOpen();
   lsp_service_.MaybeRequestDocumentHighlights();
   MakeSidebarService().FollowOutlineCaret();
+  const bool notes_showing = frame_state_.sidebar_list.visible && ActiveSidebarMode() == SidebarMode::Notes;
+  if (notes_showing || glue_->notes_service != nullptr) {
+    MakeNotesService().SetShowing(notes_showing);
+  }
 }
 
 void WorkspaceShell::RequestAutomaticGitSidebarRefresh() {

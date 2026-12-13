@@ -37,6 +37,7 @@ class FileTreeWatcher {
   bool Poll();
 
   bool TreeTooLarge() const;
+  bool WatchesNatively() const;
 
   const std::vector<std::filesystem::path>& roots() const { return roots_; }
 

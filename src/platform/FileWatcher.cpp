@@ -231,6 +231,11 @@ void FileTreeWatcher::SetEntryBudget(std::size_t max_entries) {
   entry_budget_.store(max_entries, std::memory_order_relaxed);
 }
 
+bool FileTreeWatcher::WatchesNatively() const {
+  std::scoped_lock lock(mutex_);
+  return !roots_.empty() && native_backend_ != nullptr && !polling_required_;
+}
+
 bool FileTreeWatcher::TreeTooLarge() const {
   std::scoped_lock lock(mutex_);
   return tree_too_large_;

@@ -1,11 +1,13 @@
 #include "workspace/services/NotesService.h"
 
 #include <algorithm>
+#include <atomic>
 #include <ctime>
 #include <iterator>
 #include <span>
 #include <utility>
 
+#include "platform/FileWatcher.h"
 #include "util/DurableFile.h"
 #include "util/PathMatch.h"
 #include "util/StringUtil.h"
@@ -58,9 +60,92 @@ NotesService::Io NotesService::LocalIo() {
   };
 }
 
+struct NotesService::Watch : std::enable_shared_from_this<Watch> {
+  platform::FileTreeWatcher watcher;
+  std::atomic<std::uint64_t> epoch{0};
+};
+
 NotesService::NotesService(project::FileWriteService& writes, Operations operations, Io io)
-    : writes_(writes), operations_(std::move(operations)), io_(std::move(io)) {
+    : writes_(writes), operations_(std::move(operations)), io_(std::move(io)), watch_(std::make_shared<Watch>()) {
   general_.scope = Scope{};
+  watch_->watcher.SetEntryFilter(
+      [](const std::filesystem::path&, platform::PathType type) { return type != platform::PathType::Directory; });
+  watch_->watcher.SetWakeCallback([this, writes = &writes_, alive = std::weak_ptr<int>(alive_)]() {
+    writes->Begin([this, alive]() -> project::FileWriteService::Continuation {
+      return [this, alive]() {
+        if (alive.lock() != nullptr && showing_) {
+          Rescan();
+        }
+      };
+    });
+  });
+}
+
+NotesService::~NotesService() {
+  ++watch_->epoch;
+  watch_->watcher.SetWakeCallback({});
+  watch_->watcher.Clear();
+}
+
+void NotesService::SetShowing(bool showing) {
+  if (showing == showing_) {
+    return;
+  }
+  showing_ = showing;
+  if (showing_) {
+    Rescan();
+    return;
+  }
+  watches_natively_ = false;
+  const std::uint64_t epoch = ++watch_->epoch;
+  writes_.Begin([watch = watch_, epoch]() -> project::FileWriteService::Continuation {
+    if (watch->epoch.load() == epoch) {
+      watch->watcher.Clear();
+    }
+    return {};
+  });
+}
+
+void NotesService::WindowFocusGained() {
+  if (showing_ && !watches_natively_) {
+    Rescan();
+  }
+}
+
+std::vector<std::filesystem::path> NotesService::WatchedFolders() const { return watch_->watcher.roots(); }
+
+void NotesService::ArmWatch() {
+  std::vector<std::filesystem::path> folders;
+  for (const ScopeListing* listing : {&project_, &general_}) {
+    if (listing->scope.has_value()) {
+      folders.push_back(FolderOf(*listing->scope));
+    }
+  }
+  const std::uint64_t epoch = ++watch_->epoch;
+  Dispatch([this, watch = watch_, epoch, folders = std::move(folders)]() mutable -> std::function<void()> {
+    if (watch->epoch.load() != epoch) {
+      return {};
+    }
+    watch->watcher.SetRoots(std::move(folders));
+    const bool native = watch->watcher.WatchesNatively();
+    return [this, watch, epoch, native]() {
+      if (watch->epoch.load() == epoch) {
+        watches_natively_ = native;
+      }
+    };
+  });
+}
+
+void NotesService::Rescan() {
+  SyncProjectListing();
+  if (!project_.scope.has_value()) {
+    return;
+  }
+  ArmWatch();
+  for (ScopeListing* listing : {&project_, &general_}) {
+    ++listing->generation;
+    Load(*listing);
+  }
 }
 
 std::optional<NotesService::Scope> NotesService::CurrentProjectScope() const {
@@ -133,6 +218,9 @@ void NotesService::SyncProjectListing() {
   }
   const std::uint64_t generation = project_.generation + 1;
   project_ = ScopeListing{.scope = current, .generation = generation};
+  if (showing_) {
+    ArmWatch();
+  }
 }
 
 void NotesService::EnsureListing() {
@@ -185,10 +273,11 @@ void NotesService::Load(ScopeListing& listing) {
       if (target.scope != scope || target.generation != generation) {
         return;
       }
+      const bool changed = !target.loaded || target.notes != found;
       target.notes = std::move(found);
       target.loaded = true;
       target.loading = false;
-      if (operations_.listing_changed) {
+      if (changed && operations_.listing_changed) {
         operations_.listing_changed({});
       }
     };
@@ -265,6 +354,9 @@ NotesService::NameRefusal NotesService::CreateNote(const Scope& scope, std::stri
         return;
       }
       RecordCreated(scope, name);
+      if (showing_ && !watches_natively_) {
+        ArmWatch();
+      }
       if (StillCurrent(scope) && operations_.open_note) {
         operations_.open_note(note);
       }

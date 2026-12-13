@@ -76,6 +76,7 @@ class NotesService {
 
   NotesService(project::FileWriteService& writes, Operations operations, Io io = LocalIo());
 
+  ~NotesService();
   NotesService(const NotesService&) = delete;
   NotesService& operator=(const NotesService&) = delete;
 
@@ -95,6 +96,10 @@ class NotesService {
 
   void EnsureListing();
   void MarkListingStale();
+  void SetShowing(bool showing);
+  void WindowFocusGained();
+  [[nodiscard]] bool WatchesNatively() const { return watches_natively_; }
+  [[nodiscard]] std::vector<std::filesystem::path> WatchedFolders() const;
   [[nodiscard]] const std::vector<NoteEntry>* Listing(const Scope& scope) const;
 
   NameRefusal CreateNote(const Scope& scope, std::string_view name);
@@ -125,6 +130,9 @@ class NotesService {
   const ScopeListing* FindListing(const Scope& scope) const;
   void SyncProjectListing();
   void Load(ScopeListing& listing);
+  struct Watch;
+  void ArmWatch();
+  void Rescan();
   void Dispatch(std::function<std::function<void()>()> job);
   bool StillCurrent(const Scope& scope) const;
   bool RefuseWithoutAProject();
@@ -148,6 +156,9 @@ class NotesService {
   ScopeListing project_;
   std::vector<std::filesystem::path> in_flight_;
   std::string filter_;
+  bool showing_ = false;
+  bool watches_natively_ = false;
+  std::shared_ptr<Watch> watch_;
 };
 
 }

@@ -58,6 +58,7 @@ void RegisterNotesSaveTests(std::vector<TestCase>& tests);
 void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests);
 void RegisterNotesPlaceActionsTests(std::vector<TestCase>& tests);
 void RegisterNotesPlaceEmptyTests(std::vector<TestCase>& tests);
+void RegisterNotesPlaceWatchTests(std::vector<TestCase>& tests);
 void RegisterComponentGalleryTests(std::vector<TestCase>& tests);
 void RegisterMergeStaleBannerTests(std::vector<TestCase>& tests);
 void RegisterRecentsServiceTests(std::vector<TestCase>& tests);
@@ -259,6 +260,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterNotesFilterFieldTests(tests);
   RegisterNotesPlaceActionsTests(tests);
   RegisterNotesPlaceEmptyTests(tests);
+  RegisterNotesPlaceWatchTests(tests);
   RegisterComponentGalleryTests(tests);
   RegisterMergeStaleBannerTests(tests);
   RegisterRecentsServiceTests(tests);

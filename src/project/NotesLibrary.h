@@ -40,6 +40,8 @@ bool IsInNotes(const std::filesystem::path& path);
 struct NoteEntry {
   std::string name;
   std::filesystem::file_time_type modified;
+
+  bool operator==(const NoteEntry&) const = default;
 };
 
 enum class NameRefusal { None, Empty, LeadingDot, Slash, ControlCharacter, Duplicate };

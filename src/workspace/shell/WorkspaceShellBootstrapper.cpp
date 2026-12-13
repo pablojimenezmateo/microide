@@ -366,6 +366,9 @@ WorkspaceEventDispatcher WorkspaceShell::Bootstrapper::BuildEventDispatcher() co
           .force_cursor_reassert = [shell]() { shell->ForceCursorReassert(); },
           .window_focus_gained =
               [shell]() {
+                if (shell->glue_->notes_service != nullptr) {
+                  shell->glue_->notes_service->WindowFocusGained();
+                }
                 NotificationService& notes = shell->notification_service_;
                 if (!notes.FindRow(kProjectRootMissingNotificationKey).has_value() ||
                     !PublishProjectRootPresence(notes, shell->context_.current_project_state.root, SDL_GetTicks()) ||
