@@ -21,6 +21,12 @@
 
 namespace microide::workspace {
 
+enum class BottomPanelTabKind {
+  Terminal,
+  Output,
+  PluginSurface,
+};
+
 struct VisibleStripTab {
   std::size_t index = 0;
   SDL_FRect rect{};
@@ -37,6 +43,7 @@ struct VisibleStripTab {
   std::string secondary_title;
   std::optional<editor::WelcomeStageState> remote_state;
   bool list_glyph = false;
+  std::optional<BottomPanelTabKind> panel_kind;
   SDL_FRect group_divider{};
   bool dirty = false;
 };
@@ -78,12 +85,6 @@ struct TabStripOverflowControls {
 
   std::size_t hidden() const { return hidden_left + hidden_right; }
   bool ButtonContains(float x, float y) const { return hidden() > 0 && Contains(button, x, y); }
-};
-
-enum class BottomPanelTabKind {
-  Terminal,
-  Output,
-  PluginSurface,
 };
 
 struct BottomPanelTabModel {

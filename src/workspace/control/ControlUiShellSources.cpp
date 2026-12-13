@@ -43,6 +43,21 @@ namespace {
 
 bool UiRectHasArea(const SDL_FRect& rect) { return rect.w > 0.0f && rect.h > 0.0f; }
 
+std::string PanelTabKindWord(std::optional<BottomPanelTabKind> kind) {
+  if (!kind.has_value()) {
+    return {};
+  }
+  switch (*kind) {
+    case BottomPanelTabKind::Terminal:
+      return "terminal";
+    case BottomPanelTabKind::Output:
+      return "output";
+    case BottomPanelTabKind::PluginSurface:
+      return "plugin";
+  }
+  return {};
+}
+
 util::JsonValue TruncatedRectJson(const SDL_FRect& rect) {
   util::JsonArray array;
   array.reserve(4);
@@ -535,6 +550,7 @@ void WorkspaceShell::ControlUiPanel(const WorkspaceLayout& layout, ControlUiElem
   for (const VisibleStripTab& tab : panel_tabs) {
     AddControlUiElement(out, kPanelTab, tab.display_title, tab.rect, tab.display_title);
     out.back().active = tab.active;
+    out.back().detail = PanelTabKindWord(tab.panel_kind);
     if (UiRectHasArea(tab.close_rect)) {
       AddControlUiElement(out, kButton, "close-panel-tab/" + tab.display_title, tab.close_rect);
     }

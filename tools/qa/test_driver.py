@@ -381,6 +381,29 @@ class TerminalTabNamesTests(unittest.TestCase):
               **ui_extra}
         return app._terminal_tab_findings(ui)
 
+    def _debug_console_findings(self, output_detail: str | None) -> list:
+        # Soak 6edc99ddc525: the debug session's console "taskflow" is the lit
+        # panel tab, beside a shell in taskflow/; the active terminal is another.
+        app = q.App.__new__(q.App)
+        app.query = Mock(return_value=[
+            {"tab": 0, "active": False, "title": "taskflow", "panes": [{"active": True, "label": "taskflow"}]},
+            {"tab": 1, "active": True, "title": "unreadable.txt", "panes": [{"active": True, "label": "unreadable.txt"}]},
+        ])
+        console = {"kind": "panel-tab", "label": "taskflow", "active": True}
+        if output_detail is not None:
+            console["detail"] = output_detail
+        ui = {"panel": {"visible": True}, "elements": [
+            {"kind": "panel-tab", "label": "taskflow", "active": False, "detail": "terminal"},
+            {"kind": "panel-tab", "label": "unreadable.txt", "active": False, "detail": "terminal"},
+            console]}
+        return app._terminal_tab_findings(ui)
+
+    def test_an_output_tab_named_like_a_terminal_is_not_a_terminal(self):
+        self.assertEqual(self._debug_console_findings("output"), [])
+
+    def test_without_the_kind_the_lit_output_tab_reads_as_a_terminal(self):
+        self.assertEqual(len(self._debug_console_findings(None)), 1)
+
     def test_a_tab_under_the_floating_panel_is_not_owed(self):
         # qa-scale at ui.scale 1.75: Compact mode's Tests panel floats over the
         # first terminal tabs, and the ui query lists no control it covers.

@@ -2921,7 +2921,12 @@ class App:
         active terminal's tab is the highlighted one while a terminal is shown."""
         if not (ui.get("panel") or {}).get("visible"):
             return []
-        shown = [e for e in ui.get("elements", []) if e.get("kind") == "panel-tab"]
+        # A panel tab says what it shows (`detail`: terminal, output, plugin); an
+        # output channel can share a terminal's name (a debug session's console
+        # "taskflow" beside the shells in taskflow/, soak 6edc99ddc525). A binary
+        # without the field lists only its tabs' titles.
+        shown = [e for e in ui.get("elements", [])
+                 if e.get("kind") == "panel-tab" and e.get("detail", "terminal") == "terminal"]
         if not shown:
             return []
         try:

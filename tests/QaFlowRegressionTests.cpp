@@ -7908,6 +7908,26 @@ void TestACommitBodySelectionStaysInsideItsField() {
   expect_fresh(DispatchEvents(shell, {KeyDownEvent(SDLK_A, SDL_KMOD_CTRL)}), "selecting the whole body");
 }
 
+void TestAPanelTabSaysWhatItShows() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  TestAccess::OpenTerminalViaService(fixture.shell);
+  TestAccess::ShowOutputChannelWithLines(fixture.shell, "qa", 3);
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  std::vector<std::string> kinds;
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    if (entry["kind"].AsString() == "panel-tab") {
+      kinds.push_back(entry["detail"].AsString());
+    }
+  }
+  const auto count = [&](std::string_view kind) { return std::count(kinds.begin(), kinds.end(), kind); };
+  Expect(count("terminal") >= 1 && count("output") == 1 &&
+             count("terminal") + count("output") == static_cast<std::ptrdiff_t>(kinds.size()),
+         "each panel tab says whether it shows a terminal or an output channel, so a channel named like a "
+         "terminal is not taken for it (soak 6edc99ddc525)");
+}
+
 void TestMovingOntoAPanelTabsCloseButtonRepaintsIt() {
   FlowFixture fixture("notes.txt", "notes\n");
   TestAccess::OpenTerminalViaService(fixture.shell);
@@ -12275,6 +12295,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestLeavingTheCommitSubjectFieldRepaintsItsCaret);
   AddTest(tests, "QaFlowRegression/ACommitBodySelectionStaysInsideItsField",
           TestACommitBodySelectionStaysInsideItsField);
+  AddTest(tests, "QaFlowRegression/APanelTabSaysWhatItShows", TestAPanelTabSaysWhatItShows);
   AddTest(tests, "QaFlowRegression/MovingOntoAPanelTabsCloseButtonRepaintsIt",
           TestMovingOntoAPanelTabsCloseButtonRepaintsIt);
   AddTest(tests, "QaFlowRegression/FindWidgetReplaceRepaintsTheDirtyTab",

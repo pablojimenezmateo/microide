@@ -737,7 +737,8 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
     tab.attention = tab.index < tabs.size() && tabs[tab.index].attention;
     tab.failed_exit_code = tab.index < tabs.size() ? tabs[tab.index].failed_exit_code : 0;
     tab.dimmed = tab.index < tabs.size() && tabs[tab.index].detached;
-    tab.list_glyph = tab.index < tabs.size() && tabs[tab.index].kind == BottomPanelTabKind::Output;
+    tab.panel_kind = tab.index < tabs.size() ? std::optional(tabs[tab.index].kind) : std::nullopt;
+    tab.list_glyph = tab.panel_kind == BottomPanelTabKind::Output;
     tab.group_divider = {};
     if (tab.index == first_output && tab.rect.w > kStripGroupDividerCell) {
       tab.group_divider = SDL_FRect{tab.rect.x, tab.rect.y, kStripGroupDividerCell, tab.rect.h};
