@@ -1323,6 +1323,43 @@ void TestSettingsOverlayFontPickerStaysInsideAShortOverlay() {
 }
 
 
+void TestSettingsFontPickerStaysInsideWhenItsRowScrollsAway() {
+  WorkspaceContext context;
+  RenderViewModelBuilder builder(context);
+  TextRenderer text_renderer;
+  SettingsViewService service;
+  service.OpenSettings();
+  ShowSettingsTab(context);
+  std::vector<SettingsOverlayRow> rows;
+  for (int i = 0; i < 40; ++i) {
+    SettingsOverlayRow row;
+    row.id = i == 20 ? "editor.font_family" : "editor.setting_" + std::to_string(i);
+    row.label = i == 20 ? "Font Family" : "Setting " + std::to_string(i);
+    row.control_kind = microide::workspace::SettingsControlKind::TextEdit;
+    row.editable = true;
+    row.suggests_fonts = i == 20;
+    rows.push_back(std::move(row));
+  }
+  service.RebuildSettingsRows({}, {}, {}, rows);
+  service.SetSelectedCategory(0);
+  std::vector<std::string> families;
+  for (int i = 0; i < SettingsViewService::kPickerVisibleFamilies + 3; ++i) {
+    families.push_back("Family " + std::to_string(i));
+  }
+  service.BeginFontValueEdit("editor.font_family", families);
+  const auto layout = ComputeLayout(964.0f, 615.0f, true, false, 240.0f, 0.0f, LayoutModeInputs{}, true);
+  for (const int scroll : {0, 20, 39}) {
+    service.SetScrollRow(scroll);
+    const auto vm = builder.BuildSettingsOverlay(layout, service, text_renderer);
+    Expect(vm.value_picker.visible, "the font picker shows while the row is edited");
+    const SDL_FRect& card = vm.value_picker.rect;
+    Expect(card.y >= vm.rect.y && card.y + card.h <= vm.rect.y + vm.rect.h + 0.5f,
+           "with the rows scrolled to " + std::to_string(scroll) + " the picker stays inside the view: card " +
+               std::to_string(card.y) + "+" + std::to_string(card.h) + ", view " + std::to_string(vm.rect.y) + "+" +
+               std::to_string(vm.rect.h) + " (soak 28dc003dba7d: a row at -1158 in a 615 px window)");
+  }
+}
+
 void TestAnOutputSnippetRowDrawsItsHighlightedCodeInsideItself() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(600, 40);
@@ -2377,6 +2414,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestSettingsOverlaySectionHeaderAndSubsections);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayFontPickerBuildsScrollbarOnOverflow",
           TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow);
+  AddTest(tests, "RenderViewModelBuilder/SettingsFontPickerStaysInsideWhenItsRowScrollsAway",
+          TestSettingsFontPickerStaysInsideWhenItsRowScrollsAway);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayFontPickerStaysInsideAShortOverlay",
           TestSettingsOverlayFontPickerStaysInsideAShortOverlay);
   AddTest(tests, "RenderViewModelBuilder/AnOutputSnippetRowDrawsItsHighlightedCodeInsideItself",

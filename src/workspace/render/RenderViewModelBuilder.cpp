@@ -2434,9 +2434,10 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const float bottom = vm.rect.y + vm.rect.h - 4.0f;
     const float below_y = editing_value_rect.y + editing_value_rect.h + 2.0f;
     const float above_y = editing_value_rect.y - 2.0f - card_h;
-    const float card_y = below_y + card_h <= bottom ? below_y
-                         : above_y >= top           ? above_y
-                                                    : std::max(top, bottom - card_h);
+    const float lowest_y = std::max(top, bottom - card_h);
+    const float card_y = below_y >= top && below_y + card_h <= bottom ? below_y
+                         : above_y >= top && above_y + card_h <= bottom ? above_y
+                                                                        : std::clamp(below_y, top, lowest_y);
     const float card_min_x = vm.rect.x + 4.0f;
     const float card_x = std::clamp(editing_value_rect.x, card_min_x,
                                     std::max(card_min_x, vm.rect.x + vm.rect.w - card_w - 4.0f));
