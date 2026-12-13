@@ -69,8 +69,7 @@ WorkspaceShell::SingleLineViewMetrics WorkspaceShell::ComputeSingleLineViewMetri
 std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextInputVisual(
     const WorkspaceLayout& layout,
     const std::optional<SDL_FRect>& active_editor_pane_rect) const {
-  EnsureClipFrameAndOverlayViewModels(layout);
-  const OverlaySurfaceViewModel& overlay_vm = *clip_cached_overlay_vm_;
+  const OverlaySurfaceViewModel& overlay_vm = EnsureClipFrameAndOverlayViewModels(layout).overlay;
   if (!prepare_cached_sidebar_vm_.has_value()) {
     prepare_cached_sidebar_vm_.emplace(RenderViewModelBuilder(context_).BuildSidebarSurface());
   }

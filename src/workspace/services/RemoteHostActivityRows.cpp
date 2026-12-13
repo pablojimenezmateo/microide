@@ -57,14 +57,14 @@ std::vector<MeterRow> HostMeters(const remote::ServerStatus& status) {
                               .value = remote::FormatBytesOf(used, *host.memory_total),
                               .meter = MeterOf(used, *host.memory_total, remote::MemoryPressure(host))});
   }
-  const std::vector<const remote::ServerWorkspace*> disks = remote::DistinctDisks(status);
-  for (const remote::ServerWorkspace* disk : disks) {
-    meters.push_back(MeterRow{.id = "disk:" + disk->disk_mount,
-                              .label = disks.size() > 1 && !disk->disk_mount.empty() ? "Disk " + disk->disk_mount
-                                                                                      : std::string("Disk"),
-                              .value = remote::FormatBytesOf(*disk->disk_total - *disk->disk_free, *disk->disk_total),
-                              .meter = MeterOf(*disk->disk_total - *disk->disk_free, *disk->disk_total,
-                                               remote::DiskPressure(*disk))});
+  const std::vector<remote::ServerDisk> disks = remote::DistinctDisks(status);
+  for (const remote::ServerDisk& disk : disks) {
+    const std::string& mount = disk.workspace->disk_mount;
+    meters.push_back(MeterRow{.id = "disk:" + mount,
+                              .label = disks.size() > 1 && !mount.empty() ? "Disk " + mount : std::string("Disk"),
+                              .value = remote::FormatBytesOf(disk.total - disk.free, disk.total),
+                              .meter = MeterOf(disk.total - disk.free, disk.total,
+                                               remote::DiskPressure(*disk.workspace))});
   }
   return meters;
 }

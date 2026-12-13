@@ -150,11 +150,11 @@ void TabCoordinator::RefreshRealPathsOf(const std::filesystem::path& normalized_
   const editor::TextViewport* refreshed = nullptr;
   for (EditorGroup& group : state_.editor_groups) {
     for (TabEntry& tab : group.open_tabs) {
-      if (LoadedBufferViewOf(tab) == nullptr) {
+      editor::TextViewport* loaded = LoadedBufferViewOf(tab);
+      if (loaded == nullptr) {
         continue;
       }
-      editor::TextViewport& viewport =
-          tab.kind == TabEntry::Kind::Compare ? tab.compare->right_viewport : tab.editor_state->viewport;
+      editor::TextViewport& viewport = *loaded;
       if (!util::SameAsNormalizedPath(viewport.path(), normalized_path)) {
         continue;
       }

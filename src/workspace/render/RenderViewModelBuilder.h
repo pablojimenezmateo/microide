@@ -618,6 +618,11 @@ struct WelcomeInputs {
   std::uint64_t bindings_generation = 0;
 };
 
+struct ClipViewModels {
+  const FrameSurfaceViewModel& frame;
+  const OverlaySurfaceViewModel& overlay;
+};
+
 class RenderViewModelBuilder {
  public:
   explicit RenderViewModelBuilder(const WorkspaceContext& context);

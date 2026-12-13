@@ -701,6 +701,10 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
       EraseEntry(path);
       return;
     }
+    if (!result.hash.has_value()) {
+      SetError("the host's answer to the overwrite of " + path + " carried no content hash");
+      return;
+    }
     entry.blocked.clear();
     entry.conflict = false;
     entry.renamed_from.clear();

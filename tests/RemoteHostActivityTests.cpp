@@ -537,8 +537,9 @@ void TestDecoderTrustsNoActivityField() {
       {"root": "/data/r", "clients": 1, "disk_free": 50, "disk_total": 200, "disk_mount": "/data"},
       {"root": "/odd", "clients": 1, "disk_free": 300, "disk_total": 200, "disk_mount": "/odd"},
       {"root": "/none", "clients": 1, "disk_mount": 7}]})");
-  const std::vector<const remote::ServerWorkspace*> disks = remote::DistinctDisks(mounted);
-  Expect(disks.size() == 2 && disks[0]->root == "/srv/p" && disks[1]->disk_mount == "/data",
+  const std::vector<remote::ServerDisk> disks = remote::DistinctDisks(mounted);
+  Expect(disks.size() == 2 && disks[0].workspace->root == "/srv/p" && disks[1].workspace->disk_mount == "/data" &&
+             disks[0].total == 100 && disks[0].free == 10,
          "one disk per mount point, in workspace order; a row with no sane size is none");
   Expect(mounted.workspaces.back().disk_mount.empty(), "a mount point that is not text is not reported");
 }

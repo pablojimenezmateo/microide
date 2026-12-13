@@ -61,7 +61,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
   if (sides != nullptr && sides->left.has_value()) {
     left_content = sides->left;
   } else if (CompareLeftSideIsHeld(compare_tab)) {
-    const bool exists = *compare_tab.build_options.left_exists;
+    const bool exists = compare_tab.build_options.left_exists.value_or(false);
     left_content = project::GitFileContentAtCommit{
         .exists = exists, .content = exists ? *compare_tab.left_content : std::string{}};
   }

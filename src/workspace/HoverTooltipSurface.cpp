@@ -103,7 +103,11 @@ TooltipHit ToolbarTooltip(const ToolbarLayout& toolbar,
   if (!item.has_value() || *item >= items.size()) {
     return {};
   }
-  return Hit(ToolbarTooltipText(items[*item].action, bindings), *toolbar.RectOf(*item));
+  const std::optional<SDL_FRect> rect = toolbar.RectOf(*item);
+  if (!rect.has_value()) {
+    return {};
+  }
+  return Hit(ToolbarTooltipText(items[*item].action, bindings), *rect);
 }
 
 TooltipHit PanelHeaderTooltip(const PanelHeader& header,

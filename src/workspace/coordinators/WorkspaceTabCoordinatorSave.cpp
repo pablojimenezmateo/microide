@@ -43,10 +43,10 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
   if (index >= group.open_tabs.size()) {
     return false;
   }
+  TabEntry& tab = group.open_tabs[index];
 
-  if (group.open_tabs[index].kind == TabEntry::Kind::Compare &&
-      group.open_tabs[index].compare.has_value()) {
-    auto& compare_tab = group.open_tabs[index].compare.value();
+  if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
+    CompareTabState& compare_tab = *tab.compare;
     if (!compare_tab.right_editable || !compare_tab.right_viewport.dirty()) {
       return true;
     }
@@ -67,9 +67,8 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
     return true;
   }
 
-  if (group.open_tabs[index].kind == TabEntry::Kind::Merge &&
-      group.open_tabs[index].merge.has_value()) {
-    auto& merge_tab = group.open_tabs[index].merge.value();
+  if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
+    MergeTabState& merge_tab = *tab.merge;
     if (!merge_tab.result_viewport.dirty()) {
       return true;
     }

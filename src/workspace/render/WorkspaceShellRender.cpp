@@ -50,7 +50,7 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
   util::AddPerformanceCounter(util::PerfCounterId::RenderClipInvocations);
   const WorkspaceLayout& layout = *prepared_frame_layout_;
 
-  EnsureClipFrameAndOverlayViewModels(layout);
+  const ClipViewModels clip_view_models = EnsureClipFrameAndOverlayViewModels(layout);
   const PaintPassExtents& passes = frame_state_.paint_pass_extents;
   bool skip_editor_surface = !passes.Runs(PaintPass::Editor, dirty_rect_hint);
   const bool skip_window_chrome = !passes.Runs(PaintPass::WindowChrome, dirty_rect_hint);
@@ -118,7 +118,7 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceRootView::Render::Overlay");
-    PaintOverlaySurface(renderer, layout.overlay_anchor, *clip_cached_overlay_vm_, frame_state_.overlay_pointer, theme_,
+    PaintOverlaySurface(renderer, layout.overlay_anchor, clip_view_models.overlay, frame_state_.overlay_pointer, theme_,
                         text_renderer_);
   }
   {

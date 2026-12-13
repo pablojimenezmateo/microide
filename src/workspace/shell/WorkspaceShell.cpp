@@ -179,10 +179,10 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
             MenuItemSpec{.action = items[index].action, .label = items[index].label});
       }
     };
-    if (merge != nullptr) {
+    if (merge != nullptr && layout.has_value()) {
       const MergeHeader header = ComputeMergeHeader(ActiveTabSurface(*layout), *merge);
       fill(header.toolbar, header.Items());
-    } else if (compare != nullptr) {
+    } else if (compare != nullptr && layout.has_value()) {
       const CompareHeader header = ComputeCompareHeader(ActiveTabSurface(*layout), *compare);
       fill(header.toolbar, header.Items());
     } else {

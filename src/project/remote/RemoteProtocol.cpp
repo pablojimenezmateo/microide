@@ -283,7 +283,7 @@ ServerStatus ServerStatusFromJson(const util::JsonValue& json) {
   }
   if (const util::JsonValue& host = json["host"]; host.IsObject()) {
     constexpr std::int64_t kMaxCpus = 65536;
-    if (const std::optional<std::int64_t> cpus = ReadCount(host["cpus"], kMaxCpus); cpus.value_or(0) > 0) {
+    if (const std::optional<std::int64_t> cpus = ReadCount(host["cpus"], kMaxCpus); cpus.has_value() && *cpus > 0) {
       status.host.cpus = static_cast<int>(*cpus);
     }
     if (const std::optional<std::int64_t> cpu = ReadCount(host["cpu_permille"], 1000)) {
@@ -291,7 +291,7 @@ ServerStatus ServerStatusFromJson(const util::JsonValue& json) {
     }
     const std::optional<std::int64_t> total = ReadCount(host["memory_total"], kMaxBytes);
     const std::optional<std::int64_t> available = ReadCount(host["memory_available"], kMaxBytes);
-    if (total.value_or(0) > 0 && available.has_value() && *available <= *total) {
+    if (total.has_value() && *total > 0 && available.has_value() && *available <= *total) {
       status.host.memory_total = total;
       status.host.memory_available = available;
     }

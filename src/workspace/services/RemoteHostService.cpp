@@ -839,9 +839,9 @@ void RemoteHostService::SessionSaved(const std::filesystem::path& root,
     return;
   }
   const bool files_changed = RoamingSessionFileList(roaming) != entry.roaming_left_files;
-  entry.roaming_pending = std::move(roaming);
+  const RoamingSession& pending = entry.roaming_pending.emplace(std::move(roaming));
   if (files_changed) {
-    LeaveSession(root, entry);
+    LeaveSession(root, entry, pending);
   }
 }
 
@@ -852,7 +852,7 @@ void RemoteHostService::LeaveSessions() {
     }
     if (entry.roaming_pending.has_value() &&
         RoamingSessionFingerprint(*entry.roaming_pending) != entry.roaming_left) {
-      LeaveSession(root, entry);
+      LeaveSession(root, entry, *entry.roaming_pending);
     }
     if (entry.review_changed) {
       LeaveReview(root, entry);
@@ -908,8 +908,8 @@ void RemoteHostService::OnRoamingReview(const std::filesystem::path& tree, const
   }
 }
 
-void RemoteHostService::LeaveSession(const std::filesystem::path& root, Project& entry) {
-  const RoamingSession& roaming = *entry.roaming_pending;
+void RemoteHostService::LeaveSession(const std::filesystem::path& root, Project& entry,
+                                     const RoamingSession& roaming) {
   entry.roaming_left = RoamingSessionFingerprint(roaming);
   entry.roaming_left_files = RoamingSessionFileList(roaming);
   std::shared_ptr<remote::RemoteConnection> connection = entry.project->session().connection();
@@ -991,11 +991,15 @@ void RemoteHostService::OnRoamingSession(const std::filesystem::path& tree, cons
 
 bool RemoteHostService::OpenOfferedSession(const std::filesystem::path& root) {
   const auto it = projects_.find(root);
-  if (it == projects_.end() || it->second.closed || !it->second.roaming_offer.has_value()) {
+  if (it == projects_.end()) {
     return false;
   }
-  const RoamingSession offer = std::move(*it->second.roaming_offer);
-  it->second.roaming_offer.reset();
+  Project& entry = it->second;
+  if (entry.closed || !entry.roaming_offer.has_value()) {
+    return false;
+  }
+  const RoamingSession offer = std::move(*entry.roaming_offer);
+  entry.roaming_offer.reset();
   if (operations_.dismiss_notification) {
     operations_.dismiss_notification("remote.session." + root.string());
   }

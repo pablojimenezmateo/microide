@@ -295,9 +295,9 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   {
     std::vector<std::optional<detail::DisjointEditCapture::LineRange>> site_lines(planned.size());
     for (std::size_t i = 0; i < planned.size(); ++i) {
-      if (planned[i].has_value()) {
-        site_lines[i] = detail::DisjointEditCapture::LineRange{
-            .first = planned[i]->removed.start.line, .last = planned[i]->removed.end.line};
+      if (const std::optional<PlannedCaretEdit>& plan = planned[i]; plan.has_value()) {
+        site_lines[i] = detail::DisjointEditCapture::LineRange{.first = plan->removed.start.line,
+                                                               .last = plan->removed.end.line};
       }
     }
     capture.PlanFootprints(site_lines);
@@ -330,31 +330,29 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
     const std::size_t line = std::min(carets[i].position.line, document_->lines.size() - 1);
     const std::size_t column =
         TextLayout::ClampTextColumn(document_->lines[line], carets[i].position.column);
-    std::optional<HistoryEntry> entry =
-        planned[i].has_value() ? BuildRangeHistoryEntry(planned[i]->removed, planned[i]->replacement)
-                               : std::nullopt;
+    const std::optional<PlannedCaretEdit>& plan = planned[i];
+    if (!plan.has_value()) {
+      sites[i] = detail::MultiCaretRemapSite{.landed = TextPosition{line, column}};
+      capture.LeaveSite(i);
+      continue;
+    }
+    std::optional<HistoryEntry> entry = BuildRangeHistoryEntry(plan->removed, plan->replacement);
     if (!entry.has_value()) {
-      TextPosition landed{line, column};
-      if (planned[i].has_value()) {
-        const detail::ReplacementShape shape =
-            detail::ComputeReplacementShape(planned[i]->replacement);
-        landed = TextPosition{planned[i]->removed.start.line + shape.inserted_newlines,
-                              shape.inserted_newlines == 0
-                                  ? planned[i]->removed.start.column + shape.last_segment_cols
-                                  : shape.last_segment_cols};
-        collapsed_no_op = true;
-      }
-      sites[i] = detail::MultiCaretRemapSite{.landed = landed};
+      const detail::ReplacementShape shape = detail::ComputeReplacementShape(plan->replacement);
+      sites[i] = detail::MultiCaretRemapSite{
+          .landed = TextPosition{plan->removed.start.line + shape.inserted_newlines,
+                                 shape.inserted_newlines == 0 ? plan->removed.start.column + shape.last_segment_cols
+                                                              : shape.last_segment_cols}};
+      collapsed_no_op = true;
     } else {
       changed = true;
       ApplyHistoryEntry(*entry, true);
-      const TextPosition landed = planned[i]->landed_override.value_or(
+      const TextPosition landed = plan->landed_override.value_or(
           TextPosition{entry->after_state.cursor_line, entry->after_state.cursor_column});
-      sites[i] = detail::MultiCaretRemapSite{
-          .landed = landed,
-          .has_edit = true,
-          .removed = planned[i]->removed,
-          .shape = detail::ComputeReplacementShape(planned[i]->replacement)};
+      sites[i] = detail::MultiCaretRemapSite{.landed = landed,
+                                             .has_edit = true,
+                                             .removed = plan->removed,
+                                             .shape = detail::ComputeReplacementShape(plan->replacement)};
     }
     capture.LeaveSite(i);
   }

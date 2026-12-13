@@ -358,9 +358,9 @@ void PrepareDebugPaneFrame(PreparedFrameState& frame, const DebugPaneInputs& inp
     for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
       const DebugPaneSectionInputs& section = inputs.sections[i];
       if (!section.collapsed && section.scrollbar.has_value()) {
-        body.scrollbars[i] = PanelScrollbarPaint{
-            .track = section.scrollbar->track, .thumb = section.scrollbar->thumb, .active = section.scrollbar_active};
-        unit(body.scrollbars[i]->track, FingerprintOf(*body.scrollbars[i], style));
+        const PanelScrollbarPaint& scrollbar = body.scrollbars[i].emplace(PanelScrollbarPaint{
+            .track = section.scrollbar->track, .thumb = section.scrollbar->thumb, .active = section.scrollbar_active});
+        unit(scrollbar.track, FingerprintOf(scrollbar, style));
       } else {
         unit(SDL_FRect{}, 0);
       }

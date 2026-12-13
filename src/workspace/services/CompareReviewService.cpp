@@ -71,7 +71,8 @@ std::optional<NotePlace> ResolveNotePlace(const compare::BranchReviewStateServic
                   .text = {}};
   if (const compare::BranchReviewNote* shown = review.NoteOnHunk(
           {.target = compare_tab.branch_target, .path = compare_tab.path, .model = &compare_tab.model,
-           .selected_hunk_index = note})) {
+           .selected_hunk_index = note});
+      shown != nullptr && shown->hunk_identity.has_value()) {
     place.text = shown->text;
     const compare::BranchReviewHunkIdentity& stored = *shown->hunk_identity;
     if (stored.old_start != place.identity->old_start || stored.new_start != place.identity->new_start ||

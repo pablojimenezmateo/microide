@@ -226,8 +226,8 @@ CompareNoteActionRects BuildCompareNoteActionRects(const render::TextRenderer& t
                                 .row_rect = rects.block,
                                 .right = rects.block.x + rects.block.w - 4.0f,
                                 .left_limit = -std::numeric_limits<float>::infinity()};
-  rects.remove = *placer.Place(kCompareNoteDeleteLabel);
-  rects.edit = *placer.Place(kCompareNoteEditLabel);
+  rects.remove = placer.Place(kCompareNoteDeleteLabel).value_or(SDL_FRect{});
+  rects.edit = placer.Place(kCompareNoteEditLabel).value_or(SDL_FRect{});
   rects.text_x = rects.block.x + 10.0f;
   rects.text_right_edge = std::max(rects.block.x, rects.edit.x - 10.0f);
   return rects;

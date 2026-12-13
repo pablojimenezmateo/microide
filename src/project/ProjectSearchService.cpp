@@ -91,7 +91,7 @@ ProjectSearchMatcher::Scanner::Scanner(const ProjectSearchMatcher& matcher)
 }
 
 void ProjectSearchMatcher::Scanner::BeginLine(std::string_view line) {
-  if (matcher_->regex_.has_value()) {
+  if (!literal_.has_value()) {
     subject_ = util::IsAllAscii(line) ? util::RegexSubject::Ascii : util::RegexSubject::Unknown;
     return;
   }
@@ -110,8 +110,9 @@ bool ProjectSearchMatcher::Scanner::Next(std::string_view line,
   if (!matcher_->valid() || *search_from > line.size()) {
     return false;
   }
-  if (matcher_->regex_.has_value()) {
-    return search_internal::FindNextRegexMatch(*matcher_->regex_, line, search_from, &match_data_, match_start,
+  if (!literal_.has_value()) {
+    return matcher_->regex_.has_value() &&
+           search_internal::FindNextRegexMatch(*matcher_->regex_, line, search_from, &match_data_, match_start,
                                                match_end, cancel, subject_);
   }
   const std::size_t position = literal_->Find(prepared_line_, *search_from);

@@ -244,16 +244,16 @@ Pressure DiskPressure(const ServerWorkspace& workspace) {
              : Pressure::Normal;
 }
 
-std::vector<const ServerWorkspace*> DistinctDisks(const ServerStatus& status) {
-  std::vector<const ServerWorkspace*> disks;
+std::vector<ServerDisk> DistinctDisks(const ServerStatus& status) {
+  std::vector<ServerDisk> disks;
   for (const ServerWorkspace& workspace : status.workspaces) {
-    if (!workspace.disk_free.has_value() || workspace.disk_total.value_or(0) <= 0 ||
+    if (!workspace.disk_free.has_value() || !workspace.disk_total.has_value() || *workspace.disk_total <= 0 ||
         *workspace.disk_free > *workspace.disk_total) {
       continue;
     }
     if (std::none_of(disks.begin(), disks.end(),
-                     [&](const ServerWorkspace* seen) { return seen->disk_mount == workspace.disk_mount; })) {
-      disks.push_back(&workspace);
+                     [&](const ServerDisk& seen) { return seen.workspace->disk_mount == workspace.disk_mount; })) {
+      disks.push_back(ServerDisk{.workspace = &workspace, .total = *workspace.disk_total, .free = *workspace.disk_free});
     }
   }
   return disks;

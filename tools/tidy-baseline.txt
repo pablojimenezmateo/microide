@@ -10,7 +10,6 @@ bugprone-unchecked-optional-access|src/editor/ShapingActions.cpp|std::size_t end
 bugprone-unchecked-optional-access|src/editor/ShapingActions.cpp|viewport.MoveCursorTo(shift(snapshot.selection->start.line),
 bugprone-unchecked-optional-access|src/editor/SingleLineEditor.cpp|caret_ = Selection()->end;
 bugprone-unchecked-optional-access|src/editor/SingleLineEditor.cpp|caret_ = Selection()->start;
-bugprone-unchecked-optional-access|src/editor/TextViewport.cpp|highlight_checkpoints_.front() = *initial_highlight_state_;
 bugprone-unchecked-optional-access|src/editor/TextViewportHighlightCache.cpp|? *initial_highlight_state_
 bugprone-unchecked-optional-access|src/editor/TextViewportHighlightCache.cpp|SyntaxState state = usable_checkpoint == 0 ? *initial_highlight_state_
 bugprone-unchecked-optional-access|src/editor/TextViewportHighlightCache.cpp|checkpoint == 0 ? *initial_highlight_state_ : highlight_checkpoints_[checkpoint];
@@ -23,7 +22,6 @@ bugprone-unchecked-optional-access|src/project/GitPatchApply.cpp|head, index, wo
 bugprone-unchecked-optional-access|src/project/PatchGenerator.cpp|*last_change, options);
 bugprone-unchecked-optional-access|src/project/PatchGenerator.cpp|if (!lo.has_value() || seen != last - first + 1 || *hi - *lo + 1 != seen) {
 bugprone-unchecked-optional-access|src/project/PatchGenerator.cpp|to_last = *hi;
-bugprone-unchecked-optional-access|src/project/remote/MirrorSyncEngine.cpp|entry->remote.hash = *result.hash;
 bugprone-unchecked-optional-access|src/project/remote/RemoteWorkspace.cpp|object["base"] = util::JsonValue(bases[i]->Hex());
 bugprone-unchecked-optional-access|src/project/remote/RemoteWorkspace.cpp|return std::move(*wait->result);
 bugprone-unchecked-optional-access|src/server/RemoteServerWorkspace.cpp|entry["hash"] = util::JsonValue(result.current->Hex());
@@ -36,31 +34,15 @@ bugprone-unchecked-optional-access|src/workspace/actions/WorkspaceEditActionExec
 bugprone-unchecked-optional-access|src/workspace/actions/WorkspaceEditActionExecutor.cpp|seed_end = std::max(last_added->selection_anchor->column, last_added->position.column);
 bugprone-unchecked-optional-access|src/workspace/actions/WorkspaceEditActionExecutor.cpp|seed_start = std::min(last_added->selection_anchor->column, last_added->position.column);
 bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceDiffTabCoordinator.cpp|!state_.focused_group().open_tabs[*existing_index].merge->result_viewport.dirty()) {
-bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceDiffTabCoordinator.cpp|if (only_when_clean && state_.focused_group().open_tabs[index].compare->right_viewport.dirty()) {
 bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceDiffTabCoordinator.cpp|state_.focused_group().open_tabs[*existing_index].merge->result_viewport.dirty()) {
 bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceDiffTabCoordinator.cpp|state_.focused_group().open_tabs[*existing_index].merge.value());
-bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceDiffTabCoordinator.cpp|state_.focused_group().open_tabs[index].compare.value());
-bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspacePathMutationCoordinatorTabs.cpp|tab.path = tab.compare->path;
-bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspacePathMutationCoordinatorTabs.cpp|tab.title = tab.compare->title;
 bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceTabCoordinator.cpp|*state_.focused_group().open_tabs.back().editor_state;
-bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceTabCoordinator.cpp|auto& compare_tab = group.open_tabs[index].compare.value();
-bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceTabCoordinator.cpp|auto& merge_tab = group.open_tabs[index].merge.value();
 bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceTabCoordinator.cpp|existing->editor_state->viewport.ReloadPreservingViewState(content);
-bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceTabCoordinator.cpp|group.open_tabs[index].editor_state->pending_format_save.armed()) {
 bugprone-unchecked-optional-access|src/workspace/coordinators/WorkspaceTabCoordinatorGroups.cpp|editor_state.restore = *EditorTabViewState(tab);
 bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellHoverPopup.cpp|viewport->cursor_column() == active_signature_help_->cursor_column;
 bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellHoverPopup.cpp|viewport->cursor_line() == active_signature_help_->cursor_line &&
 bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellHoverPopup.cpp|viewport->path() == active_signature_help_->path &&
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRender.cpp|&active_editor_pane_rect, *clip_cached_frame_vm_,
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRender.cpp|*clip_cached_overlay_vm_);
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRender.cpp|RenderFrameBase(renderer, layout, *clip_cached_frame_vm_);
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRender.cpp|RenderOverlaySurface(renderer, layout, *clip_cached_overlay_vm_);
 bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRenderBottomPanel.cpp|const BottomPanelSurfaceViewModel& panel_vm = *prepare_cached_bottom_panel_vm_;
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRenderSidebar.cpp|const SDL_Color icon_color = selected ? theme_.text_primary : icon->color;
 bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRenderSidebar.cpp|const SidebarSurfaceViewModel& sidebar_vm = *prepare_cached_sidebar_vm_;
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRenderSidebar.cpp|const TextInputSurfaceViewModel& text_input_vm = *prepare_cached_text_input_vm_;
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRenderSidebar.cpp|editor::GutterIconRegistry::Draw(renderer, icon->shape, icon_color, chevron_x, row_rect.y,
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRenderStatusBar.cpp|fill.w = toast.progress_track.w * *entry.progress;
-bugprone-unchecked-optional-access|src/workspace/render/WorkspaceShellRenderTextInput.cpp|const OverlaySurfaceViewModel& overlay_vm = *clip_cached_overlay_vm_;
 bugprone-unchecked-optional-access|src/workspace/shell/WorkspaceShellSettingsOverlay.cpp|builtin != nullptr ? SerializeSettingValue(*parsed_builtin_value) : std::move(value);
 bugprone-unchecked-optional-access|src/workspace/shell/WorkspaceShellSettingsOverlay.cpp|if (const float* parsed = std::get_if<float>(&*parsed_builtin_value); parsed != nullptr) {

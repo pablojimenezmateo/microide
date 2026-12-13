@@ -80,9 +80,13 @@ std::optional<NotePlacement> PlaceNote(const ModelHunkIndex& index, const Branch
   return std::nullopt;
 }
 
-bool IsHunkNoteOf(const BranchReviewNote& note, const std::filesystem::path& normalized_path) {
-  return note.scope == BranchReviewNoteScope::Hunk && note.hunk_identity.has_value() &&
-         PathsEqual(note.path, normalized_path) && PathsEqual(note.hunk_identity->path, normalized_path);
+const BranchReviewHunkIdentity* HunkIdentityOf(const BranchReviewNote& note,
+                                               const std::filesystem::path& normalized_path) {
+  if (note.scope != BranchReviewNoteScope::Hunk || !note.hunk_identity.has_value()) {
+    return nullptr;
+  }
+  const BranchReviewHunkIdentity& identity = *note.hunk_identity;
+  return PathsEqual(note.path, normalized_path) && PathsEqual(identity.path, normalized_path) ? &identity : nullptr;
 }
 
 bool AnyReviewedHunkContentMoved(const BranchReviewTargetState& target_state,
@@ -580,10 +584,11 @@ void BranchReviewStateService::ResolveHunkMarkers(
   }
 
   for (const BranchReviewNote& note : target_state->notes) {
-    if (!IsHunkNoteOf(note, normalized)) {
+    const BranchReviewHunkIdentity* identity = HunkIdentityOf(note, normalized);
+    if (identity == nullptr) {
       continue;
     }
-    const std::optional<NotePlacement> placement = PlaceNote(index, *note.hunk_identity);
+    const std::optional<NotePlacement> placement = PlaceNote(index, *identity);
     if (placement.has_value() && !(*out)[placement->hunk].has_note) {
       BranchReviewHunkMarker& marker = (*out)[placement->hunk];
       marker.has_note = true;
@@ -604,10 +609,11 @@ const BranchReviewNote* BranchReviewStateService::NoteOnHunk(const BranchReviewS
   const std::filesystem::path normalized = NormalizeReviewPath(input.target.repository_root, input.path);
   const ModelHunkIndex index = BuildModelHunkIndex(*input.model);
   for (const BranchReviewNote& note : target_state->notes) {
-    if (!IsHunkNoteOf(note, normalized)) {
+    const BranchReviewHunkIdentity* identity = HunkIdentityOf(note, normalized);
+    if (identity == nullptr) {
       continue;
     }
-    if (const std::optional<NotePlacement> placement = PlaceNote(index, *note.hunk_identity);
+    if (const std::optional<NotePlacement> placement = PlaceNote(index, *identity);
         placement.has_value() && placement->hunk == static_cast<std::size_t>(input.selected_hunk_index)) {
       return &note;
     }

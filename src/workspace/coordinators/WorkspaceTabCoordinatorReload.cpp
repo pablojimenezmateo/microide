@@ -65,9 +65,9 @@ void TabCoordinator::NoteDiskChangedUnderEditsForPath(const std::filesystem::pat
       if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value() &&
           util::SameAsNormalizedPath(tab.editor_state->viewport.path(), normalized_path)) {
         tab.editor_state->viewport.NoteDiskChangedUnderEdits();
-      } else if (tab.kind == TabEntry::Kind::Compare && LoadedBufferViewOf(tab) != nullptr &&
-                 util::SameAsNormalizedPath(tab.compare->right_viewport.path(), normalized_path)) {
-        tab.compare->right_viewport.NoteDiskChangedUnderEdits();
+      } else if (editor::TextViewport* right = tab.kind == TabEntry::Kind::Compare ? LoadedBufferViewOf(tab) : nullptr;
+                 right != nullptr && util::SameAsNormalizedPath(right->path(), normalized_path)) {
+        right->NoteDiskChangedUnderEdits();
       }
     }
   }
@@ -84,9 +84,9 @@ bool TabCoordinator::NoteMissedDiskChangeUnderEdits(const std::filesystem::path&
           tab.editor_state->viewport.DirtyWithACleanPosition()) {
         could_read_clean = true;
       }
-      if (tab.kind == TabEntry::Kind::Compare && LoadedBufferViewOf(tab) != nullptr &&
-          util::SameAsNormalizedPath(tab.compare->right_viewport.path(), normalized_path) &&
-          tab.compare->right_viewport.DirtyWithACleanPosition()) {
+      if (const editor::TextViewport* right = tab.kind == TabEntry::Kind::Compare ? LoadedBufferViewOf(tab) : nullptr;
+          right != nullptr && util::SameAsNormalizedPath(right->path(), normalized_path) &&
+          right->DirtyWithACleanPosition()) {
         could_read_clean = true;
       }
     }

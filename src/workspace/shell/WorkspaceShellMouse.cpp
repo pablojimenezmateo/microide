@@ -103,7 +103,7 @@ bool WorkspaceShell::HandleMouseButtonDown(const SDL_Event& event) {
   }
   UpdateMouseCursor(static_cast<float>(event.button.x), static_cast<float>(event.button.y));
   mark = MarkDamage();
-  if (const auto decided = MouseDownOnModals(event, layout, mark, window_rect)) {
+  if (const auto decided = MouseDownOnModals(event, layout, mark, *window_rect)) {
     return *decided;
   }
   if (const auto decided = MouseDownOnChrome(event, layout, mark)) {
@@ -119,9 +119,9 @@ bool WorkspaceShell::HandleMouseButtonDown(const SDL_Event& event) {
 }
 
 std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, const WorkspaceLayout& layout,
-                                                      DamageMark mark, const std::optional<SDL_FRect>& window_rect) {
+                                                      DamageMark mark, const SDL_FRect& window_rect) {
   if (context_.prompts.dirty_visible) {
-    const SDL_FRect dialog = ComputeDirtyPromptRect(*window_rect);
+    const SDL_FRect dialog = ComputeDirtyPromptRect(window_rect);
     const auto buttons = ComputeDirtyPromptButtonRects(dialog);
     for (std::size_t i = 0; i < buttons.size(); ++i) {
       if (Contains(buttons[i], event.button.x, event.button.y)) {

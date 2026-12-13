@@ -199,10 +199,11 @@ void DiffTabCoordinator::ActivateMergeTab(std::size_t index) {
 void DiffTabCoordinator::RefreshExistingCompareTab(std::size_t index,
                                                    const std::filesystem::path& normalized_path,
                                                    bool only_when_clean) {
-  if (!state_.focused_group().open_tabs[index].compare.has_value()) {
+  std::optional<CompareTabState>& held = state_.focused_group().open_tabs[index].compare;
+  if (!held.has_value()) {
     return;
   }
-  CompareTabState& compare = *state_.focused_group().open_tabs[index].compare;
+  CompareTabState& compare = *held;
   if ((only_when_clean && compare.right_viewport.dirty()) || compare.load_pending ||
       ComparesTwoFixedRevisions(compare)) {
     return;
@@ -266,11 +267,15 @@ void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
 
 bool DiffTabCoordinator::ReloadActiveMerge() {
   EditorGroup& group = state_.focused_group();
-  if (!group.has_active_tab() || !group.active_tab().merge.has_value()) {
+  if (!group.has_active_tab()) {
     return false;
   }
   const std::size_t index = group.active_tab_index;
-  MergeTabState& merge = *group.open_tabs[index].merge;
+  std::optional<MergeTabState>& held = group.open_tabs[index].merge;
+  if (!held.has_value()) {
+    return false;
+  }
+  MergeTabState& merge = *held;
   if (merge.follows_index) {
     return OpenGitConflictMerge(std::filesystem::path(merge.output_path), nullptr, MergeEdits::Discard);
   }
@@ -287,10 +292,14 @@ bool DiffTabCoordinator::ReloadActiveMerge() {
 
 void DiffTabCoordinator::KeepActiveMergeEdits() {
   EditorGroup& group = state_.focused_group();
-  if (!group.has_active_tab() || !group.active_tab().merge.has_value()) {
+  if (!group.has_active_tab()) {
     return;
   }
-  MergeTabState& merge = *group.active_tab().merge;
+  std::optional<MergeTabState>& held = group.active_tab().merge;
+  if (!held.has_value()) {
+    return;
+  }
+  MergeTabState& merge = *held;
   merge.result_viewport.RebindToPath(merge.output_path, util::StatFileSignature(merge.output_path));
   RebaselineMergeResult(merge, util::ReadTextFile(merge.output_path));
   SyncMergeResultDirtyWithBaseline(merge);

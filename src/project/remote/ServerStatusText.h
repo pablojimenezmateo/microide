@@ -38,7 +38,12 @@ enum class Pressure : std::uint8_t { Normal, High, Critical };
 Pressure CpuPressure(const ServerHost& host);
 Pressure MemoryPressure(const ServerHost& host);
 Pressure DiskPressure(const ServerWorkspace& workspace);
-std::vector<const ServerWorkspace*> DistinctDisks(const ServerStatus& status);
+struct ServerDisk {
+  const ServerWorkspace* workspace = nullptr;
+  std::int64_t total = 0;
+  std::int64_t free = 0;
+};
+std::vector<ServerDisk> DistinctDisks(const ServerStatus& status);
 
 std::vector<std::string> StatusRoots(const ServerStatus& status);
 

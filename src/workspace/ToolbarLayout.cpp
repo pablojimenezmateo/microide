@@ -76,6 +76,9 @@ ToolbarLayout LayoutToolbar(const SDL_FRect& available, std::span<const ToolbarI
   };
   while (shown_count > 0 && row_width() > available.w) {
     const std::optional<std::size_t> victim = NextToOverflow(items, shown);
+    if (!victim.has_value()) {
+      break;
+    }
     shown[*victim] = false;
     --shown_count;
     layout.overflow.push_back(static_cast<std::uint8_t>(*victim));

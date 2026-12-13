@@ -368,7 +368,8 @@ struct WorkspaceShell::FramePrepPass {
   int width = 0;
   int height = 0;
   const SidebarSurfaceViewModel* sidebar_vm = nullptr;
-  const BottomPanelSurfaceViewModel* panel_vm = nullptr;
+  BottomPanelSurfaceViewModel* panel_vm = nullptr;
+  const TextInputSurfaceViewModel* text_input_vm = nullptr;
   ProjectWorkspaceState* project_state = nullptr;
   WorkspaceLayout layout;
   std::uint64_t layout_generation_at_start = 0;
@@ -408,8 +409,6 @@ WorkspaceShell::FrameToken WorkspaceShell::PrepareFrameOnce(SDL_Renderer* render
                      .height = height,
                      .layout_generation_at_start = layout_memo_generation_};
   PrepareFrameState(pass);
-  pass.sidebar_vm = &*prepare_cached_sidebar_vm_;
-  pass.panel_vm = &*prepare_cached_bottom_panel_vm_;
   pass.project_state = pass.sidebar_vm->project_state;
   ResolveFrameLayout(pass);
   pass.chrome = &frame_state_.derived_damage.Begin(DerivedSurface::Chrome);
@@ -563,15 +562,15 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
   const RenderViewModelBuilder view_models(context_);
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::PrepareFrameOnce::BuildSurfaceViewModels");
-    prepare_cached_sidebar_vm_.emplace(view_models.BuildSidebarSurface());
-    prepare_cached_bottom_panel_vm_.emplace(view_models.BuildBottomPanelSurface());
+    pass.sidebar_vm = &prepare_cached_sidebar_vm_.emplace(view_models.BuildSidebarSurface());
+    pass.panel_vm = &prepare_cached_bottom_panel_vm_.emplace(view_models.BuildBottomPanelSurface());
   if (DebugEnabled()) {
     prepare_cached_debug_pane_vm_.emplace(view_models.BuildDebugPaneSurface());
   }
   }
-  ProjectWorkspaceState& project_state = *prepare_cached_sidebar_vm_->project_state;
-  if (prepare_cached_bottom_panel_vm_->content == PanelContentKind::Terminal) {
-    prepare_cached_bottom_panel_vm_->terminal_tab = project_state.active_terminal_tab();
+  ProjectWorkspaceState& project_state = *pass.sidebar_vm->project_state;
+  if (pass.panel_vm->content == PanelContentKind::Terminal) {
+    pass.panel_vm->terminal_tab = project_state.active_terminal_tab();
   }
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::PrepareFrameOnce::ApplyLiveSettings");
@@ -604,7 +603,7 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
       RefreshCompareTabDerivedState(compare_tab);
     }
   }
-  prepare_cached_text_input_vm_.emplace(view_models.BuildTextInputSurface());
+  pass.text_input_vm = &prepare_cached_text_input_vm_.emplace(view_models.BuildTextInputSurface());
 }
 
 void WorkspaceShell::ResolveFrameLayout(FramePrepPass& pass) {
@@ -614,7 +613,11 @@ void WorkspaceShell::ResolveFrameLayout(FramePrepPass& pass) {
   WorkspaceLayout& layout = pass.layout;
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::PrepareFrameOnce::ComputeLayout");
-    layout = *CurrentWorkspaceLayout();
+    if (std::optional<WorkspaceLayout> current = CurrentWorkspaceLayout(); current.has_value()) {
+      layout = std::move(*current);
+    } else {
+      layout = ComputeLayout(CurrentLayoutInputs(static_cast<float>(pass.width), static_cast<float>(pass.height)));
+    }
   }
   pass.workspace_layout_recomputed = layout_memo_generation_ != pass.layout_generation_at_start;
   const bool workspace_layout_recomputed = pass.workspace_layout_recomputed;
@@ -743,7 +746,7 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
 void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
   util::PerformanceTrace::Scope phase_scope("WorkspaceShell::PrepareFrameOnce::FrameCompletions");
   const SidebarSurfaceViewModel& sidebar_vm = *pass.sidebar_vm;
-  const BottomPanelSurfaceViewModel& panel_vm = *pass.panel_vm;
+  BottomPanelSurfaceViewModel& panel_vm = *pass.panel_vm;
   ProjectWorkspaceState& project_state = *pass.project_state;
   WorkspaceLayout& layout = pass.layout;
   const auto chrome_unit = [&pass](const std::optional<SDL_FRect>& rect, std::uint64_t key,
@@ -754,23 +757,23 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
     const auto measure = [this](std::string_view text) {
       return text_renderer_.MeasureWidth(text);
     };
-    prepare_cached_bottom_panel_vm_->tabs = &tab_strip_service_.ComputeVisibleBottomPanelTabs(
+    panel_vm.tabs = &tab_strip_service_.ComputeVisibleBottomPanelTabs(
         project_state, panel_header, layout_mode_service_.CurrentMode(), measure,
         output_channels_.Channels());
-    prepare_cached_bottom_panel_vm_->tab_overflow =
+    panel_vm.tab_overflow =
         tab_strip_service_.ComputeBottomPanelTabOverflowControls(
             project_state, panel_header, layout_mode_service_.CurrentMode(),
-            *prepare_cached_bottom_panel_vm_->tabs, output_channels_.Channels());
-    if (TerminalTabState* tab = prepare_cached_bottom_panel_vm_->terminal_tab; tab != nullptr) {
-      prepare_cached_bottom_panel_vm_->terminal_panes = tab->PaneRects(BottomPanelContentRect(layout));
-      PrepareTerminalPanesForFrame(*tab, prepare_cached_bottom_panel_vm_->terminal_panes,
+            *panel_vm.tabs, output_channels_.Channels());
+    if (TerminalTabState* tab = panel_vm.terminal_tab; tab != nullptr) {
+      panel_vm.terminal_panes = tab->PaneRects(BottomPanelContentRect(layout));
+      PrepareTerminalPanesForFrame(*tab, panel_vm.terminal_panes,
                                    layout.bottom_panel.h);
     }
   }
   if (panel_vm.content == PanelContentKind::Terminal && terminal_find_service_.visible()) {
     TerminalPaneState* terminal_tab = ActiveTerminalPane();
     terminal_find_service_.Refresh(terminal_tab);
-    BottomPanelSurfaceViewModel& panel_out = *prepare_cached_bottom_panel_vm_;
+    BottomPanelSurfaceViewModel& panel_out = panel_vm;
     panel_out.find_query = &terminal_find_service_.query();
     panel_out.find_matches = &terminal_find_service_.matches();
     panel_out.find_selected_index = terminal_find_service_.selected_index();
@@ -802,7 +805,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
     surface_scroll = std::clamp(
         surface_scroll, 0,
         MaxPluginSurfacePreviewScroll(*panel_vm.plugin_surface, body_height));
-    prepare_cached_bottom_panel_vm_->plugin_surface_scroll_y =
+    panel_vm.plugin_surface_scroll_y =
         static_cast<float>(surface_scroll);
   }
   if (project_state.overlay.visible) {
@@ -873,7 +876,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
   frame_state_.terminal_owns_caret = project_state.surface.focus == FocusTarget::Panel &&
                                      context_.text_input.active_surface == TextInputSurface::Terminal;
   {
-    const BottomPanelSurfaceViewModel& panel = *prepare_cached_bottom_panel_vm_;
+    const BottomPanelSurfaceViewModel& panel = panel_vm;
     std::optional<SDL_FRect> bar;
     PaintFingerprint key;
     PreparedFrameState::FindWidgetPointerPaint& pointer = frame_state_.terminal_find_pointer;
@@ -1155,10 +1158,11 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
     std::vector<DerivedDamage::Unit>& units = frame_state_.derived_damage.Begin(surface);
     pane_pass.committed[gi] = true;
     const bool editor_in_front = !diff_in_front && !tool_in_front && viewport != nullptr;
-    if (diff_in_front && group.active_tab().compare.has_value()) {
-      PrepareCompareFrontPaneUnits(pass, pane_pass, gi, units);
-    } else if (diff_in_front && group.active_tab().merge.has_value()) {
-      PrepareMergeFrontPaneUnits(pass, pane_pass, gi, units);
+    TabEntry* front = diff_in_front ? &group.active_tab() : nullptr;
+    if (front != nullptr && front->compare.has_value()) {
+      PrepareCompareFrontPaneUnits(pass, pane_pass, gi, *front->compare, units);
+    } else if (front != nullptr && front->merge.has_value()) {
+      PrepareMergeFrontPaneUnits(pass, pane_pass, gi, *front->merge, units);
     } else if (editor_in_front) {
       PrepareTextPaneUnits(pass, pane_pass, pane, viewport, units);
     }
@@ -1224,10 +1228,9 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
 }
 
 void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi,
-                                                  std::vector<DerivedDamage::Unit>& units) {
+                                                  CompareTabState& compare, std::vector<DerivedDamage::Unit>& units) {
   ProjectWorkspaceState& project_state = *pass.project_state;
   const WorkspaceLayout& layout = pass.layout;
-  EditorGroup& group = project_state.editor_groups[gi];
   const std::size_t focused_group = panes.focused_group;
   const PaintFingerprint& settings = panes.settings;
   const auto setting = [this](std::string_view id, bool default_value) {
@@ -1243,7 +1246,6 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
     panes.AppendDiffBars(group_index, tab, area, scroll, paint, build_markers);
   };
   const std::uint64_t marker_theme_token = panes.marker_theme_token;
-  CompareTabState& compare = *group.active_tab().compare;
   const SDL_FRect area = ComputeEditorGroupRectsForState(layout).groups[gi].editor_surface;
   const CompareSurfaceLayout compare_surface = ComputeCompareSurfaceLayout(area, compare);
   ClampCompareScrollRow(compare, compare_surface.visible_rows);
@@ -1358,10 +1360,9 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
 }
 
 void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi,
-                                                std::vector<DerivedDamage::Unit>& units) {
+                                                MergeTabState& merge, std::vector<DerivedDamage::Unit>& units) {
   ProjectWorkspaceState& project_state = *pass.project_state;
   const WorkspaceLayout& layout = pass.layout;
-  EditorGroup& group = project_state.editor_groups[gi];
   const std::size_t focused_group = panes.focused_group;
   const PaintFingerprint& settings = panes.settings;
   const auto fill_diff_paint = [&](std::size_t group_index, const SDL_FRect& area, bool focused, DragTarget vertical,
@@ -1374,7 +1375,6 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
     panes.AppendDiffBars(group_index, tab, area, scroll, paint, build_markers);
   };
   const std::uint64_t marker_theme_token = panes.marker_theme_token;
-  MergeTabState& merge = *group.active_tab().merge;
   const SDL_FRect area = ComputeEditorGroupRectsForState(layout).groups[gi].editor_surface;
   const MergeSurfaceLayout merge_surface = ComputeMergeSurfaceLayout(area, merge);
   merge.result_viewport.SetScrollLine(static_cast<std::size_t>(std::max(0, merge.scroll_row)));
@@ -2160,7 +2160,7 @@ void WorkspaceShell::PrepareMenuPopupSurfaces(FramePrepPass& pass) {
 void WorkspaceShell::PrepareBottomPanelHeaderSurface(FramePrepPass& pass) {
   SDL_Renderer* const renderer = pass.renderer;
   WorkspaceLayout& layout = pass.layout;
-  const BottomPanelSurfaceViewModel& panel = *prepare_cached_bottom_panel_vm_;
+  const BottomPanelSurfaceViewModel& panel = *pass.panel_vm;
   std::string_view label = "Terminal";
   if (panel.content == PanelContentKind::Output) {
     label = "Output";
@@ -2193,7 +2193,7 @@ void WorkspaceShell::PrepareBottomPanelHeaderSurface(FramePrepPass& pass) {
 void WorkspaceShell::PrepareOutputBodySurface(FramePrepPass& pass) {
   SDL_Renderer* const renderer = pass.renderer;
   WorkspaceLayout& layout = pass.layout;
-  const BottomPanelSurfaceViewModel& panel = *prepare_cached_bottom_panel_vm_;
+  const BottomPanelSurfaceViewModel& panel = *pass.panel_vm;
   BottomPanelOutputInputs inputs{
       .renderer = renderer,
       .visible = panel.content == PanelContentKind::Output && layout.bottom_panel.h > 0.0f,
@@ -2226,7 +2226,7 @@ void WorkspaceShell::PrepareOutputBodySurface(FramePrepPass& pass) {
 void WorkspaceShell::PrepareTerminalChromeSurface(FramePrepPass& pass) {
   SDL_Renderer* const renderer = pass.renderer;
   WorkspaceLayout& layout = pass.layout;
-  const BottomPanelSurfaceViewModel& panel = *prepare_cached_bottom_panel_vm_;
+  const BottomPanelSurfaceViewModel& panel = *pass.panel_vm;
   TerminalChromeInputs inputs{
       .renderer = renderer,
       .visible = panel.content == PanelContentKind::Terminal && layout.bottom_panel.h > 0.0f,
@@ -2272,7 +2272,7 @@ void WorkspaceShell::PrepareTerminalChromeSurface(FramePrepPass& pass) {
 void WorkspaceShell::PrepareTerminalGridSurface(FramePrepPass& pass) {
   SDL_Renderer* const renderer = pass.renderer;
   WorkspaceLayout& layout = pass.layout;
-  const BottomPanelSurfaceViewModel& panel = *prepare_cached_bottom_panel_vm_;
+  const BottomPanelSurfaceViewModel& panel = *pass.panel_vm;
   const TerminalTabState* tab = panel.terminal_tab;
   TerminalGridInputs inputs{
       .renderer = renderer,
@@ -2667,7 +2667,7 @@ void WorkspaceShell::PrepareSearchSidebarSurface(FramePrepPass& pass) {
   if (inputs.visible) {
     const SDL_FRect& sidebar = layout.sidebar;
     const ProjectSearchState& search = project_state.overlay.workflow.project_search;
-    const TextInputSurface current_surface = prepare_cached_text_input_vm_->current_surface;
+    const TextInputSurface current_surface = pass.text_input_vm->current_surface;
     if (IsSidebarSearchFieldSurface(current_surface)) {
       visual = BuildActiveTextInputVisual(layout, std::nullopt);
     }
@@ -2855,7 +2855,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
     chrome_unit(tooltip_rect, FingerprintOf(tooltip_card), ChromePainter::Always);
     {
       PreparedFrameState::EditorAreaChromePaint& area = frame_state_.editor_area_chrome;
-      EnsureClipFrameAndOverlayViewModels(layout);
+      const FrameSurfaceViewModel& frame_vm = EnsureClipFrameAndOverlayViewModels(layout).frame;
       const auto prepare_banner = [&](PreparedFrameState::EditorAreaChromePaint::Banner& banner,
                                       const std::optional<EditorBannerViewModel>& banner_vm, const SDL_FRect& strip) {
         banner.shown = banner_vm.has_value() && strip.h > 0.0f;
@@ -2874,11 +2874,11 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
         chrome_unit(banner.shown ? std::optional<SDL_FRect>(strip) : std::nullopt, FingerprintOf(banner),
                     ChromePainter::Editor);
       };
-      const std::optional<EditorBannerViewModel>& banner_vm = clip_cached_frame_vm_->editor_banner;
+      const std::optional<EditorBannerViewModel>& banner_vm = frame_vm.editor_banner;
       prepare_banner(area.banner, banner_vm,
                      banner_vm.has_value() ? ActiveEditorBannerStripRect(project_state, ComputeEditorGroupRectsForState(layout))
                                            : SDL_FRect{});
-      prepare_banner(area.host_banner, clip_cached_frame_vm_->host_banner, layout.host_banner);
+      prepare_banner(area.host_banner, frame_vm.host_banner, layout.host_banner);
       area.focus_ring = project_state.surface.focus == FocusTarget::Editor;
     }
     {
@@ -2977,18 +2977,19 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
     std::optional<SDL_FRect> signature_rect;
     CardPaint& signature_card = frame_state_.signature_card;
     signature_card.Clear();
-    if (active_signature_help_.has_value() && !MenuSurfaceCapturingMouse()) {
+    const SignatureHelpPopup* help = active_signature_help_.has_value() ? &*active_signature_help_ : nullptr;
+    if (help != nullptr && !MenuSurfaceCapturingMouse()) {
       const editor::TextViewport* viewport = ActiveEditableViewport();
       if (const std::optional<SDL_FRect> caret = ActiveEditorCaretRect(layout); caret.has_value() && viewport != nullptr) {
         const HoverCardFonts fonts{.ui = text_renderer_, .code = editor_text_renderer_};
-        const SDL_FRect anchor =
-            CaretRectAt(*caret, *viewport, active_signature_help_->open_paren, editor_text_renderer_.CharWidth());
+        const SDL_FRect anchor = CaretRectAt(*caret, *viewport, help->open_paren, editor_text_renderer_.CharWidth());
         const SDL_FPoint size = MeasureSignatureHelpCard(
-            active_signature_help_->view, fonts, PopupMaxWidth(editor_text_renderer_.CharWidth(), layout.editor_surface));
-        signature_rect = PlacePopupClearOfAnchor(anchor, std::ceil(size.x), std::ceil(size.y), layout.editor_surface,
-                                                 PopupSide::Above)
-                             .rect;
-        LayOutSignatureHelpCard(active_signature_help_->view, fonts, theme_, *signature_rect, signature_card);
+            help->view, fonts, PopupMaxWidth(editor_text_renderer_.CharWidth(), layout.editor_surface));
+        const SDL_FRect placed =
+            PlacePopupClearOfAnchor(anchor, std::ceil(size.x), std::ceil(size.y), layout.editor_surface, PopupSide::Above)
+                .rect;
+        signature_rect = placed;
+        LayOutSignatureHelpCard(help->view, fonts, theme_, placed, signature_card);
       }
     }
     frame_state_.signature_card_extent = signature_rect.value_or(SDL_FRect{});
@@ -3023,8 +3024,7 @@ void WorkspaceShell::PrepareRenderFrame(SDL_Renderer* renderer, int width, int h
 void WorkspaceShell::PrepareOverlayUnits(const WorkspaceLayout& layout, bool overlay_visible) {
   std::vector<DerivedDamage::Unit>& units = frame_state_.derived_damage.Begin(DerivedSurface::Overlay);
   if (overlay_visible) {
-    EnsureClipFrameAndOverlayViewModels(layout);
-    const OverlaySurfaceViewModel& vm = *clip_cached_overlay_vm_;
+    const OverlaySurfaceViewModel& vm = EnsureClipFrameAndOverlayViewModels(layout).overlay;
     const auto unit = [&](const SDL_FRect& rect, std::uint64_t key) {
       units.push_back(DerivedDamage::Unit{.rect = rect, .fingerprint = key | 1u});
     };
@@ -3111,23 +3111,24 @@ void WorkspaceShell::PrepareOverlayUnits(const WorkspaceLayout& layout, bool ove
   frame_state_.derived_damage.Commit(DerivedSurface::Overlay, [this](const SDL_FRect& rect) { RequestRedrawRect(rect); });
 }
 
-void WorkspaceShell::EnsureClipFrameAndOverlayViewModels(const WorkspaceLayout& layout) const {
-  if (clip_frame_overlay_view_models_valid_ &&
-      clip_frame_overlay_view_models_frame_id_ == prepared_frame_id_ &&
-      clip_frame_overlay_view_models_layout_ == layout) {
-    return;
+ClipViewModels WorkspaceShell::EnsureClipFrameAndOverlayViewModels(const WorkspaceLayout& layout) const {
+  if (clip_frame_overlay_view_models_valid_ && clip_frame_overlay_view_models_frame_id_ == prepared_frame_id_ &&
+      clip_frame_overlay_view_models_layout_ == layout && clip_cached_frame_vm_.has_value() &&
+      clip_cached_overlay_vm_.has_value()) {
+    return ClipViewModels{.frame = *clip_cached_frame_vm_, .overlay = *clip_cached_overlay_vm_};
   }
-  clip_cached_frame_vm_.emplace(RenderViewModelBuilder(context_).BuildFrameSurface(layout));
+  const FrameSurfaceViewModel& frame =
+      clip_cached_frame_vm_.emplace(RenderViewModelBuilder(context_).BuildFrameSurface(layout));
   util::AddPerformanceCounter(util::PerfCounterId::RenderViewModelBuildFrameSurfaceCalls, 1);
-  if (!clip_cached_overlay_vm_.has_value()) {
-    clip_cached_overlay_vm_.emplace();
-  }
-  RenderViewModelBuilder(context_).BuildOverlaySurfaceInto(
-      *clip_cached_overlay_vm_, layout, ComputeOverlayRect(layout.overlay_anchor), text_renderer_);
+  OverlaySurfaceViewModel& overlay =
+      clip_cached_overlay_vm_.has_value() ? *clip_cached_overlay_vm_ : clip_cached_overlay_vm_.emplace();
+  RenderViewModelBuilder(context_).BuildOverlaySurfaceInto(overlay, layout, ComputeOverlayRect(layout.overlay_anchor),
+                                                           text_renderer_);
   util::AddPerformanceCounter(util::PerfCounterId::RenderViewModelBuildOverlaySurfaceCalls, 1);
   clip_frame_overlay_view_models_layout_ = layout;
   clip_frame_overlay_view_models_frame_id_ = prepared_frame_id_;
   clip_frame_overlay_view_models_valid_ = true;
+  return ClipViewModels{.frame = frame, .overlay = overlay};
 }
 
 void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayout& layout) const {

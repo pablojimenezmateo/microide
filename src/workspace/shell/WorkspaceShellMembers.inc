@@ -97,7 +97,7 @@
   FrameToken PrepareFrameOnce(SDL_Renderer* renderer, int width, int height);
   void RenderClip(const FrameToken& frame_token, SDL_Renderer* renderer, int width, int height,
                   std::optional<SDL_FRect> dirty_rect_hint = std::nullopt);
-  void EnsureClipFrameAndOverlayViewModels(const WorkspaceLayout& layout) const;
+  ClipViewModels EnsureClipFrameAndOverlayViewModels(const WorkspaceLayout& layout) const;
   void PrepareRenderFrame(SDL_Renderer* renderer, int width, int height);
   void Render(SDL_Renderer* renderer, int width, int height);
   void RenderPrepared(SDL_Renderer* renderer, int width, int height);
@@ -615,9 +615,9 @@
   void PrepareEditorPaneUnits(FramePrepPass& pass);
   struct EditorPanesPass;
   void PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi,
-                                    std::vector<DerivedDamage::Unit>& units);
+                                    CompareTabState& compare, std::vector<DerivedDamage::Unit>& units);
   void PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi,
-                                  std::vector<DerivedDamage::Unit>& units);
+                                  MergeTabState& merge, std::vector<DerivedDamage::Unit>& units);
   void FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& panes, std::size_t gi, const EditorPaneLayout& pane,
                            EditorGroup& group, editor::TextViewport& viewport);
   void PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& panes, const EditorPaneLayout& pane,
@@ -960,7 +960,7 @@
                           std::size_t column);
   bool HandleMouseButtonDown(const SDL_Event& event);
   std::optional<bool> MouseDownOnModals(const SDL_Event& event, const WorkspaceLayout& layout, DamageMark mark,
-                                        const std::optional<SDL_FRect>& window_rect);
+                                        const SDL_FRect& window_rect);
   std::optional<bool> MouseDownOnChrome(const SDL_Event& event, const WorkspaceLayout& layout, DamageMark mark);
   std::optional<bool> MouseDownOnDividersAndPanels(const SDL_Event& event, const WorkspaceLayout& layout,
                                                    DamageMark mark);

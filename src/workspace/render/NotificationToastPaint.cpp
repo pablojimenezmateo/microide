@@ -109,10 +109,10 @@ void PaintNotificationToasts(SDL_Renderer* renderer, const PreparedFrameState& f
       OutlineRect(renderer, toast.rect, theme.accent);
     }
 
-    if (entry.progress.has_value()) {
+    if (const std::optional<float> progress = entry.progress; progress.has_value()) {
       FillRect(renderer, toast.progress_track, theme.overlay_background);
       SDL_FRect fill = toast.progress_track;
-      fill.w = toast.progress_track.w * *entry.progress;
+      fill.w = toast.progress_track.w * *progress;
       FillRect(renderer, fill, accent);
     }
   }

@@ -106,11 +106,13 @@ void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs&
           .git_color = GitMarkerColor(theme, entry.git_status),
       };
       row.hovered = inputs.pointer_over(row.rect);
-      if (!entry.is_directory && inputs.icons != nullptr && entry_index < inputs.icons->size() &&
-          (*inputs.icons)[entry_index].has_value()) {
-        row.has_icon = true;
-        row.icon_shape = (*inputs.icons)[entry_index]->shape;
-        row.icon_color = (*inputs.icons)[entry_index]->color;
+      if (!entry.is_directory && inputs.icons != nullptr && entry_index < inputs.icons->size()) {
+        if (const std::optional<WorkspaceFileIconRegistry::Icon>& icon = (*inputs.icons)[entry_index];
+            icon.has_value()) {
+          row.has_icon = true;
+          row.icon_shape = icon->shape;
+          row.icon_color = icon->color;
+        }
       }
       tree.rows.push_back(row);
     }

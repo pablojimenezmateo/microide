@@ -271,7 +271,7 @@ class RemoteHostService {
   void SendTerminalEdit(TerminalEdit& edit);
   void OnTerminalEditAnswered(std::uint64_t token, const std::string& epoch, std::optional<bool> delivered);
   void ResendTerminalEdits(const std::filesystem::path& root);
-  void LeaveSession(const std::filesystem::path& root, Project& entry);
+  void LeaveSession(const std::filesystem::path& root, Project& entry, const RoamingSession& roaming);
   void CheckRoamingSession(const std::filesystem::path& tree, Project& entry);
   void OnRoamingSession(const std::filesystem::path& tree, const std::string& text);
   void LeaveReview(const std::filesystem::path& root, Project& entry);
