@@ -2,7 +2,9 @@
 
 ## Purpose
 With MICROIDE_QA_VERIFY_REDRAW=1 the app renders every partial frame a second time in full and diffs the two, logging a `QA-STALE` line (and optionally the two images) for stale paint: a missed damage rect, a wrong surface skip, or state that changed without damage. Off by default, at the cost of one flag check per frame.
+
 ## Requirements
+
 ### Requirement: Partial frames are verified against a full render on demand
 
 When the environment variable `MICROIDE_QA_VERIFY_REDRAW` is `1` at startup, the application SHALL, after presenting every frame it rendered partially (from dirty rects, not a full redraw), render the same prepared frame in full into a separate offscreen target, compare the two images pixel by pixel, and report any difference. The comparison SHALL use the frame exactly as the user saw it -- the retained scene after the partial render -- not a re-render of it.
@@ -59,3 +61,17 @@ verifier off, recording SHALL cost nothing beyond the scope's clip.
 - **WHEN** a test paints an element whose fill extends one pixel past its layout rect
 - **THEN** the redraw test fails naming the element and the one-pixel overrun, without a stale frame being needed to find it
 
+### Requirement: Every prepared frame is verified
+
+With the redraw verifier on, the application SHALL compare the retained scene with
+a full render after every prepared frame, including a frame that derived no
+damage, and SHALL report a difference on that frame with the reason `no-damage`.
+
+#### Scenario: A unit whose key misses an input is reported on its own frame
+- **WHEN** state a surface paints changes, a frame is prepared, and no unit's
+  fingerprint changes
+- **THEN** the verifier reports a stale frame for that frame, not for a later one
+
+#### Scenario: A change with no frame request can be checked
+- **WHEN** the QA driver sends `verify-redraw` and no frame is owed
+- **THEN** a frame is prepared and verified, and the response says whether it was stale
