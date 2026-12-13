@@ -20,6 +20,7 @@
 #include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/coordinators/SelectionAutoscroll.h"
 #include "workspace/coordinators/SelectionGranularity.h"
+#include "workspace/state/EditorGroupTabs.h"
 #include "workspace/ListSelection.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/SettingFlags.h"
@@ -227,7 +228,7 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   }
   const SDL_FRect editor_rect = pane_it->rect;
   editor::TextViewport* viewport = operations_.active_editor_viewport();
-  if (viewport == nullptr) {
+  if (viewport == nullptr || !GroupShowsText(state_.focused_group())) {
     return false;
   }
 

@@ -6343,6 +6343,34 @@ void TestWorkspaceShellEditorSelectionWritesPrimaryBufferAndMiddleClickPastes() 
          "middle-clicking the editor should paste the primary selection at the click location");
 }
 
+void TestWorkspaceShellMiddleClickOnAToolTabPastesIntoNoHiddenBuffer() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "main.txt";
+  WriteFile(file, "hello world\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::SetPrimarySelectionTextReader(
+      shell, []() -> std::optional<std::string> { return std::string("pasted"); });
+
+  const SDL_FRect pane = WorkspaceShellTestAccess::ActiveEditorPaneRect(shell);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::ReplaceInBuffer, {}),
+         "the replace bar opens on the file");
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  Expect(WorkspaceShellTestAccess::OverlayVisible(shell),
+         "the replace bar stays open over the Settings tab, as the soak found it");
+
+  (void)SendMouseDown(shell, pane.x + pane.w * 0.5f, pane.y + pane.h * 0.75f, SDL_BUTTON_MIDDLE);
+  (void)SendMouseUp(shell, pane.x + pane.w * 0.5f, pane.y + pane.h * 0.75f, SDL_BUTTON_MIDDLE);
+
+  const editor::TextViewport& shown = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(!shown.dirty() && shown.is_placeholder(),
+         "a middle click on the Settings tab pastes nothing into the buffer behind it (soak 3f4a5a06d599)");
+}
+
 void TestWorkspaceShellTextInputSurfaceTracksEditorOverlayAndPrompt() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -9325,6 +9353,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellInWindowMouseMoveClearsProjectTabTooltipAndInvalidatesChrome);
   AddTest(tests, "WorkspaceShell/EditorSelectionWritesPrimaryBufferAndMiddleClickPastes",
           TestWorkspaceShellEditorSelectionWritesPrimaryBufferAndMiddleClickPastes);
+  AddTest(tests, "WorkspaceShell/MiddleClickOnAToolTabPastesIntoNoHiddenBuffer",
+          TestWorkspaceShellMiddleClickOnAToolTabPastesIntoNoHiddenBuffer);
   AddTest(tests, "WorkspaceShell/TextInputSurfaceTracksEditorOverlayAndPrompt",
           TestWorkspaceShellTextInputSurfaceTracksEditorOverlayAndPrompt);
   AddTest(tests, "WorkspaceShell/SidebarModeTabsSwitchView",

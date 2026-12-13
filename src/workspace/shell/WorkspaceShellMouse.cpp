@@ -18,6 +18,7 @@
 #include "workspace/coordinators/WorkspaceCompareMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceChromeMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceEditorMouseCoordinator.h"
+#include "workspace/state/EditorGroupTabs.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 #include "workspace/coordinators/WorkspaceMergeMouseCoordinator.h"
 #include "workspace/debug/DebugPaneMouseCoordinator.h"
@@ -610,8 +611,7 @@ bool WorkspaceShell::ProbeWelcomeSurface(const editor::WelcomeViewModel** model_
     return false;
   }
   const editor::TextViewport* viewport = ActiveEditorViewport();
-  const bool shows_text = ActiveTabIsEditor() || !context_.current_project_state.focused_group().has_active_tab();
-  if (!shows_text || viewport == nullptr || !viewport->is_placeholder()) {
+  if (!GroupShowsText(context_.current_project_state.focused_group()) || viewport == nullptr || !viewport->is_placeholder()) {
     return false;
   }
   const auto layout = CurrentWorkspaceLayout();

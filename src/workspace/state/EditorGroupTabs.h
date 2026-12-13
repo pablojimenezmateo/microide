@@ -13,6 +13,7 @@ TabEntry::EditorTabState* GroupActiveEditorTab(EditorGroup& group);
 const TabEntry::EditorTabState* GroupActiveEditorTab(const EditorGroup& group);
 editor::TextViewport* GroupActiveViewport(EditorGroup& group);
 const editor::TextViewport* GroupActiveViewport(const EditorGroup& group);
+bool GroupShowsText(const EditorGroup& group);
 editor::FoldingModel* GroupFoldingModelPtr(EditorGroup& group);
 
 TabEntry::EditorTabState MakeEditorTabState(const editor::TextViewport& view);

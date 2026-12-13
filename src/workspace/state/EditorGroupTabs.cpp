@@ -24,6 +24,10 @@ const TabEntry::EditorTabState* GroupActiveEditorTab(const EditorGroup& group) {
   return &tab.editor_state.value();
 }
 
+bool GroupShowsText(const EditorGroup& group) {
+  return !group.has_active_tab() || group.active_tab().kind == TabEntry::Kind::Editor;
+}
+
 editor::TextViewport* GroupActiveViewport(EditorGroup& group) {
   TabEntry::EditorTabState* editor_tab = GroupActiveEditorTab(group);
   if (editor_tab == nullptr) {
