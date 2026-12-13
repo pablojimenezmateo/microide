@@ -524,8 +524,15 @@ class DataOracle:
         # left no other trace of which record was read or why it lacked them.
         work = getattr(app, "work", None)
         self.last_kill_state = Path(work) / "kill-state" if work else None
+        # What the killed save left in its file, read while no process runs: the
+        # relaunch may save the restored buffer into it (an autosave on the
+        # oracle's own project lap), and the file read after that held the later
+        # save, not the killed one's (soak 4aaa9704fa50).
+        left_by_the_kill: dict[str, str | None] = {}
 
         def keep_state() -> None:
+            if saved_path is not None:
+                left_by_the_kill[saved_path] = _sha256_file(Path(saved_path))
             if log_mark is not None:
                 killed_log = app.log_since(log_mark, 16 * 1024 * 1024)
                 written.update(_writes_logged(killed_log))
@@ -601,7 +608,7 @@ class DataOracle:
             # A save killed part-way leaves the file as it was or as the save was
             # writing it (the bytes it logged before the write), never a third
             # thing: the durable write is a temporary and a rename.
-            now = _sha256_file(Path(saved_path))
+            now = left_by_the_kill.get(saved_path)
             if now != self.saved_file_before and not any(str(now).startswith(sha) for sha in writing[saved_path]):
                 out.append(("data", f"a save of {Path(saved_path).name} killed part-way{killed_at} left the file "
                                     f"neither as it was nor as the save was writing it"))

@@ -2524,6 +2524,31 @@ class Kill9ProcedureTests(unittest.TestCase):
         self.assertIn("a save of a.txt killed part-way (killed at durable.renaming@a.txt#1) left the file neither "
                       "as it was nor as the save was writing it", scenario(other))
 
+    def test_a_killed_save_is_judged_by_what_it_left_not_by_a_later_save(self):
+        # Soak 4aaa9704fa50: the kill left binary.bin as it was, and the relaunch
+        # saved the restored buffer into it on the oracle's own project lap
+        # (`editor.autosave = on_focus_change`): the file read after the lap held
+        # that save, and the killed one was filed as leaving a third thing.
+        path = self.dir / "a.txt"
+        old, written = b"old\n", b"new\n"
+        path.write_bytes(old)
+        app = self.app()
+        app.docs[1] = [{"path": str(path), "dirty": True, "sha256": "edited", "bytes": 4, "project": "/p/b"}]
+        relaunch = app.crash_and_relaunch
+
+        def crash(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            path.write_bytes(b"restored buffer, saved on the lap\n")
+        app.crash_and_relaunch = crash
+
+        def kill_at(oracle, point):
+            oracle.saved_file_before = hashlib.sha256(old).hexdigest()
+            app.log += _io_line("writing", str(path), hashlib.sha256(written).hexdigest())
+            return True, list(app.docs[1]), str(path)
+        _, found, _ = self.run_kill(app, point="kill:durable.renaming-source@a.txt#1|save", kill_at=kill_at,
+                                    after=app.docs[1])
+        self.assertEqual([f for f in found if "killed part-way" in f], [])
+
     def test_a_buffer_saved_before_the_kill_is_owed_nothing(self):
         path = self.dir / "a.txt"
         path.write_bytes(b"saved\n")
