@@ -78,7 +78,11 @@ The current SDL shell already includes:
   counts as unsaved (`TabCountsAsUnsaved`) only after a failed write; the raw
   `TabEntryIsDirty` still drives autosave and reload-if-clean. The language server and blame skip
   notes. The Notes place is a host-owned item view with a filter field
-  (`TextInputSurface::NotesFilter`); notes need an open project because a tab needs one
+  (`TextInputSurface::NotesFilter`): names match on the shell thread, contents (open notes from
+  their buffers) and the other projects' folders are scanned by one job on the file-read queue
+  under a generation counter, and nothing outside the shown scopes is read while the filter is
+  empty. A watcher covers the shown scopes only while the place is showing. Notes need an open
+  project because a tab needs one
 - parallelized literal-by-default project search with regex, case-mode, hidden-file controls, count-all totals, and match highlighting
 - replace-in-project in both literal and regex search modes (regex expands $1/$2 capture groups)
 - a standalone project-search benchmark utility for repeatable larger-repo timing runs

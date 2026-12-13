@@ -77,7 +77,9 @@ for what is actually measured, and what is not.
 
 ### Notes
 - A Notes place on the rail lists the project's notes, then the General notes that belong to
-  no project; each section collapses, and one filter matches names and contents of both
+  no project; each section collapses, and one filter matches names and contents of both, and
+  while it has text an `Other projects` section lists the matches in every other project's notes.
+  The place follows changes other programs make to the notes folders while it is shown
 - A note is a Markdown file stored outside every repository, under
   `~/.local/share/microide/notes/` (`$XDG_DATA_HOME`): `general/<name>.md` and
   `projects/<project-name>-<hash>/<name>.md`. A moved or renamed project folder gets a new key, so

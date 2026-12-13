@@ -20,7 +20,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
   opens the project's quick note from anywhere, a terminal included. Paste an
   image or drop a file onto a note to attach it; deleting a note trashes it
   and the attachments only it linked to. One filter searches names and
-  contents. Notes need an open project.
+  contents, unsaved edits included, and while it has text it also lists the
+  matches in every other project's notes. Notes need an open project.
 
 ### Fixed
 
