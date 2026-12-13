@@ -2133,6 +2133,7 @@ if(MICROIDE_PERF_HARNESS_BUILD)
     tests/perf/LspPerfScenarios.cpp
     tests/perf/TechDebtCoveragePerfScenarios.cpp
     tests/perf/EditorSplitPerfScenarios.cpp
+    tests/perf/NotesPerfScenarios.cpp
     tests/perf/SyntaxHighlightPerfScenarios.cpp
     tests/perf/PluginCapPerfScenarios.cpp
     tests/perf/RemotePerfScenarios.cpp

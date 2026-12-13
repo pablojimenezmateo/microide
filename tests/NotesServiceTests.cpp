@@ -11,11 +11,13 @@
 #include "workspace/services/NotesService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "util/CrashPoint.h"
+#include "util/PerformanceCounters.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <filesystem>
 #include <mutex>
@@ -398,6 +400,24 @@ void TestTheFilterMatchesNamesInEachSectionIgnoringCase() {
   Expect(fixture.record.listing_changes == changes_before + 2, "the same text asks for nothing");
   fixture.Service().SetFilter("");
   Expect(fixture.Service().Rows().size() == 6, "clearing the filter restores the full lists");
+}
+
+void TestOnlyThePlaceListsTheNotesFolders() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "x");
+  const std::uint64_t before = util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings);
+  (void)fixture.Service().CurrentProjectScope();
+  fixture.Settle();
+  Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before,
+         "a service nobody asked for rows lists nothing");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before + 2,
+         "the place's first rows list the project's folder and General's, once each");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before + 2,
+         "a settled place lists nothing again");
 }
 
 void TestWithNoProjectNothingTouchesAFile() {
@@ -1162,6 +1182,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesService/AFailedTrashKeepsTheNoteAndSaysWhy", TestAFailedTrashKeepsTheNoteAndSaysWhy);
   AddTest(tests, "NotesService/RowsListTheProjectThenGeneral", TestRowsListTheProjectThenGeneral);
   AddTest(tests, "NotesService/WithNoProjectNothingTouchesAFile", TestWithNoProjectNothingTouchesAFile);
+  AddTest(tests, "NotesService/OnlyThePlaceListsTheNotesFolders", TestOnlyThePlaceListsTheNotesFolders);
   AddTest(tests, "NotesFilter/TheFilterMatchesNamesInEachSectionIgnoringCase",
           TestTheFilterMatchesNamesInEachSectionIgnoringCase);
   AddTest(tests, "NotesAttach/AttachStoresTheFileThenLinksIt", TestAttachStoresTheFileThenLinksIt);

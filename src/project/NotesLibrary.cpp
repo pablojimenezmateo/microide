@@ -3,6 +3,7 @@
 #include "platform/AppDirectories.h"
 #include "util/CrashPoint.h"
 #include "util/DurableFile.h"
+#include "util/PerformanceCounters.h"
 #include "util/PosixFd.h"
 #include "util/TextFileIO.h"
 
@@ -437,6 +438,7 @@ NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> s
 }
 
 std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std::error_code* error) {
+  util::AddPerformanceCounter(util::PerfCounterId::NotesFolderListings);
   std::vector<NoteEntry> notes;
   std::error_code why;
   std::filesystem::directory_iterator it(scope_folder, why);

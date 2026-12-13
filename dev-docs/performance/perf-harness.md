@@ -958,6 +958,27 @@ coalescer's waste, and a promotion count that moves means partial frames are
 quietly going full. `menu_hover_paint` and `editor_typing_paint` are the
 worked examples.
 
+### Notes scenarios
+
+`tests/perf/NotesPerfScenarios.cpp` holds the cost contract of notes: nothing
+until they are used, and nothing while the place sits idle.
+
+- `notes_unused_costs_nothing` opens a project whose notes folder holds 500
+  notes, with the Notes place never shown. The `notes.folder_listings` counter
+  must not move, and the fewest allocations to open the project over three
+  alternating rounds with and without the folder must be equal. It compares
+  minimums because a single open moves by one allocation either way as
+  background completions land.
+- `notes_place_idle` shows the place over 40 notes, then gates 20 settled
+  partial frames (no derived damage, 0 allocations at p50) and asserts that a
+  300 ms wait after them takes no wake and lists no folder.
+
+Two traps from writing them. The first `PumpPartialFrame` after `PumpFrames`
+damages the whole window, so settle with partial frames before measuring
+"no damage". And a project opened less than a second ago takes one scheduled
+wake whichever place is showing, so the idle window starts after a one-second
+`Wait`.
+
 ### Remote latency scenarios
 
 `tests/perf/RemotePerfScenarios.cpp` measures the host-terminal budgets of
