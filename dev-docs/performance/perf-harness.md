@@ -972,6 +972,15 @@ until they are used, and nothing while the place sits idle.
 - `notes_place_idle` shows the place over 40 notes, then gates 20 settled
   partial frames (no derived damage, 0 allocations at p50) and asserts that a
   300 ms wait after them takes no wake and lists no folder.
+- `notes_filter_typing` types `deploy` into the place's filter over 2 000 notes
+  (800 in the project, 400 in General, 100 in each of eight other projects; one
+  in fifty holds the word). `keystrokes` gates the first five keys with their
+  frames, while each key's scan runs behind it on the file-read queue;
+  `search_lands` gates the last key through its completed scan and the frame
+  that shows it. The scenario then checks that every note holding the word is
+  listed, the other projects' under their own section. Its first baseline caught
+  8 000 allocations a key, from copying every note's name into the job and
+  building every row's path before the match test; a key now costs about 70.
 
 Two traps from writing them. The first `PumpPartialFrame` after `PumpFrames`
 damages the whole window, so settle with partial frames before measuring

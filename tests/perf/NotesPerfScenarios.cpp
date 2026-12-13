@@ -11,10 +11,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "perf/AllocationCounter.h"
 #include "project/NotesLibrary.h"
 #include "util/PerformanceCounters.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -41,7 +43,14 @@ std::filesystem::path ProjectNotesFolder(const std::filesystem::path& project) {
                                          .project_key = workspace::ProjectStateDirectoryName(root)});
 }
 
-void WriteNotes(const std::filesystem::path& folder, std::size_t count) {
+constexpr std::size_t kFilterProjectNotes = 800;
+constexpr std::size_t kFilterGeneralNotes = 400;
+constexpr std::size_t kFilterOtherProjects = 8;
+constexpr std::size_t kFilterNotesPerOtherProject = 100;
+constexpr std::size_t kFilterMatchEvery = 50;
+constexpr std::string_view kFilterWord = "deploy";
+
+void WriteNotes(const std::filesystem::path& folder, std::size_t count, std::size_t match_every = 0) {
   if (folder.empty()) {
     throw std::runtime_error("notes perf: no notes root; the harness sets XDG_DATA_HOME");
   }
@@ -49,7 +58,11 @@ void WriteNotes(const std::filesystem::path& folder, std::size_t count) {
   for (std::size_t index = 0; index < count; ++index) {
     const std::filesystem::path note = folder / ("note_" + std::to_string(index) + ".md");
     if (!PathExistsNoThrow(note)) {
-      std::ofstream(note) << "# Note " << index << "\n\nSome text.\n";
+      std::ofstream out(note);
+      out << "# Note " << index << "\n\nSome text about the week.\nA second line of plain prose.\n";
+      if (match_every != 0 && index % match_every == 0) {
+        out << "Then " << kFilterWord << " the build to staging.\n";
+      }
     }
   }
 }
@@ -151,6 +164,72 @@ void RunNotesPlaceIdle(ScenarioContext& context) {
   (void)context.ExecuteCommand("sidebar-show tree");
 }
 
+std::size_t FilterMatches(std::size_t notes) { return (notes + kFilterMatchEvery - 1) / kFilterMatchEvery; }
+
+void RunNotesFilterTyping(ScenarioContext& context) {
+  if (!RequireFixture(context, kQuietProject, "notes_filter_typing")) {
+    return;
+  }
+  const std::filesystem::path project_folder = ProjectNotesFolder(kQuietProject);
+  WriteNotes(project_folder, kFilterProjectNotes, kFilterMatchEvery);
+  WriteNotes(workspace::NotesService::FolderOf(notes::Scope{}), kFilterGeneralNotes, kFilterMatchEvery);
+  for (std::size_t project = 0; project < kFilterOtherProjects; ++project) {
+    WriteNotes(project_folder.parent_path() / ("other" + std::to_string(project) + "-0000cafe"),
+               kFilterNotesPerOtherProject, kFilterMatchEvery);
+  }
+  (void)context.Open(kQuietProject);
+  if (!context.ExecuteCommand("sidebar-show notes")) {
+    throw std::runtime_error("notes_filter_typing: the Notes place did not show");
+  }
+  context.SettleFileWrites();
+  context.PumpFrames(4);
+  workspace::WorkspaceShell& shell = context.Shell();
+  const SDL_FRect field = workspace::NotesFilterRect(TA::CurrentLayout(shell).sidebar);
+  (void)context.MousePress(field.x + field.w / 2, field.y + field.h / 2);
+  (void)context.MouseRelease(field.x + field.w / 2, field.y + field.h / 2);
+  context.PumpFrames(2);
+
+  const std::string_view prefix = kFilterWord.substr(0, kFilterWord.size() - 1);
+  std::vector<std::string> keys;
+  for (const char key : prefix) {
+    keys.emplace_back(1, key);
+  }
+  const std::string last_key(1, kFilterWord.back());
+  context.Measure("notes_filter_typing.keystrokes", [&] {
+    for (const std::string& key : keys) {
+      (void)context.PumpPartialFrame(context.Type(key));
+    }
+  });
+  TA::FlushPendingFileReads(shell);
+  context.PumpFrames(1);
+  context.Measure("notes_filter_typing.search_lands", [&] {
+    (void)context.Type(last_key);
+    TA::FlushPendingFileReads(shell);
+    context.PumpFrames(1);
+  });
+
+  const std::size_t expected = FilterMatches(kFilterProjectNotes) + FilterMatches(kFilterGeneralNotes) +
+                               kFilterOtherProjects * FilterMatches(kFilterNotesPerOtherProject);
+  std::size_t listed = 0;
+  bool other_projects = false;
+  for (const plugin::PluginHost::SidebarItem& item : TA::PluginSidebarItems(shell)) {
+    listed += item.depth > 0 && !item.detail.empty() ? 1 : 0;
+    other_projects = other_projects || item.id == workspace::NotesService::kOtherProjectsSectionId;
+  }
+  if (TA::Notes(shell).Filter() != kFilterWord) {
+    throw std::runtime_error("notes_filter_typing: the typed text did not reach the filter");
+  }
+  if (listed != expected || !other_projects) {
+    throw std::runtime_error("notes_filter_typing: the search listed " + std::to_string(listed) +
+                             " content matches for " + std::to_string(expected) + " notes holding the word");
+  }
+  context.KeyDown(SDLK_ESCAPE);
+  context.KeyDown(SDLK_ESCAPE);
+  TA::FlushPendingFileReads(shell);
+  context.PumpFrames(2);
+  (void)context.ExecuteCommand("sidebar-show tree");
+}
+
 const ScenarioRegistration g_notes_unused_costs_nothing({Scenario{
     .name = "notes_unused_costs_nothing",
     .smoke = true,
@@ -158,6 +237,15 @@ const ScenarioRegistration g_notes_unused_costs_nothing({Scenario{
     .tolerance_p95_percent = tolerance::kJitterWallP95,
     .tolerance_max_percent = tolerance::kJitterWallMax,
     .run = RunNotesUnusedCostsNothing,
+}});
+
+const ScenarioRegistration g_notes_filter_typing({Scenario{
+    .name = "notes_filter_typing",
+    .smoke = true,
+    .warmup_iterations = 1,
+    .tolerance_p95_percent = tolerance::kJitterWallP95,
+    .tolerance_max_percent = tolerance::kJitterWallMax,
+    .run = RunNotesFilterTyping,
 }});
 
 const ScenarioRegistration g_notes_place_idle({Scenario{
