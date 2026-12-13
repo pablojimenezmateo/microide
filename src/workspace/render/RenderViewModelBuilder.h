@@ -193,6 +193,7 @@ struct TextInputSurfaceViewModel {
   const editor::SingleLineEditor* quick_pick_query = nullptr;
   const editor::SingleLineEditor* command_palette_query = nullptr;
   const editor::SingleLineEditor* file_finder_query = nullptr;
+  const editor::SingleLineEditor* notes_filter_query = nullptr;
 };
 
 struct SidebarSurfaceViewModel {

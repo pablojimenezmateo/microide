@@ -10,6 +10,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "util/InvokeIfSet.h"
 #include "workspace/services/CompareMergeService.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/QuickPickService.h"
 #include "workspace/services/AssistService.h"
 #include "workspace/services/ShortcutsViewService.h"
@@ -106,6 +107,7 @@ void TextInputCoordinator::RequestSurfaceRedraw(TextInputSurface surface) {
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
     case TextInputSurface::ShortcutsQuery:
+    case TextInputSurface::NotesFilter:
       operations_.request_frame();
       break;
     case TextInputSurface::Editor:
@@ -147,6 +149,8 @@ editor::SingleLineEditor* TextInputCoordinator::ActiveSingleLineTextState() {
       return operations_.settings_value_editor ? operations_.settings_value_editor() : nullptr;
     case TextInputSurface::ShortcutsQuery:
       return &services_.shortcuts_view.QueryEditor();
+    case TextInputSurface::NotesFilter:
+      return &state_.sidebar.notes_filter.query;
     case TextInputSurface::TerminalFind:
       return operations_.terminal_find_query_editor ? operations_.terminal_find_query_editor()
                                                     : nullptr;
@@ -166,6 +170,16 @@ editor::SingleLineEditor* TextInputCoordinator::ActiveSingleLineTextState() {
       return nullptr;
   }
   return nullptr;
+}
+
+bool TextInputCoordinator::ClearActiveSingleLineText() {
+  editor::SingleLineEditor* text = ActiveSingleLineTextState();
+  if (text == nullptr || text->text().empty()) {
+    return false;
+  }
+  text->SetText({});
+  RequestSingleLineTextRedraw(operations_.current_text_input_surface(), true);
+  return true;
 }
 
 const editor::SingleLineEditor* TextInputCoordinator::ActiveSingleLineTextState() const {
@@ -246,6 +260,12 @@ void TextInputCoordinator::RequestSingleLineTextRedraw(TextInputSurface surface,
     case TextInputSurface::ShortcutsQuery:
       if (text_changed) {
         services_.shortcuts_view.SyncQueryFromEditor();
+      }
+      operations_.request_frame();
+      break;
+    case TextInputSurface::NotesFilter:
+      if (text_changed) {
+        services_.notes.SetFilter(state_.sidebar.notes_filter.query.text());
       }
       operations_.request_frame();
       break;
@@ -359,6 +379,7 @@ bool TextInputCoordinator::InsertTextAtActiveSurface(std::string_view input,
     case TextInputSurface::DebugVariableEdit:
     case TextInputSurface::CommitSubject:
     case TextInputSurface::TerminalFind:
+    case TextInputSurface::NotesFilter:
       return false;
     case TextInputSurface::CommitBody: {
       editor::TextViewport& body = state_.sidebar.git.commit_workflow.body;

@@ -2595,6 +2595,29 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
       inputs.list = ComputePluginSidebarListLayout(layout.sidebar, inputs.row_count);
       inputs.row_at = [&plugin](std::size_t i) { return PluginSidebarListRow(plugin.items[i]); };
       inputs.empty_sentence = plugin.placeholder;
+      if (NotesFilterShown(mode, !project_state.root.empty())) {
+        const std::string& query = project_state.sidebar.notes_filter.query.text();
+        SidebarListFieldInputs field{.rect = NotesFilterRect(layout.sidebar),
+                                     .text = query.empty() ? kNotesFilterPlaceholder : std::string_view(query),
+                                     .placeholder = query.empty()};
+        if (prepare_cached_text_input_vm_->current_surface == TextInputSurface::NotesFilter) {
+          field.focused = true;
+          if (const std::optional<TextInputVisual> visual = BuildActiveTextInputVisual(layout, std::nullopt);
+              visual.has_value()) {
+            if (!visual->displayed_text.empty()) {
+              field.text = visual->displayed_text;
+              field.placeholder = false;
+            }
+            PaintFingerprint caret;
+            caret.Add(visual->cursor_x).Add(visual->selection_bytes.has_value());
+            if (visual->selection_bytes.has_value()) {
+              caret.Add(visual->selection_bytes->first).Add(visual->selection_bytes->second);
+            }
+            field.caret_key = caret.value();
+          }
+        }
+        inputs.field = field;
+      }
     }
     inputs.scrollbar_active = context_.interaction_state.drag_target == DragTarget::SidebarScrollbar;
   }

@@ -4,6 +4,7 @@
 
 #include "workspace/PickerLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
+#include "workspace/SidebarMetrics.h"
 
 #include "workspace/render/RenderViewModelBuilder.h"
 
@@ -39,6 +40,7 @@ bool UsesSharedSingleLineCaret(TextInputSurface surface) {
     case TextInputSurface::SidebarSearchExclude:
     case TextInputSurface::CommitSubject:
     case TextInputSurface::TerminalFind:
+    case TextInputSurface::NotesFilter:
       return true;
     case TextInputSurface::CommitBody:
     case TextInputSurface::SettingsQuery:
@@ -226,6 +228,20 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       auto vm = ComputeSingleLineViewMetrics(
           *text_input_vm.project_search_edit_buffer,
           prefix, available_width);
+      return field_visual(text_x, text_y, available_width, std::move(vm), theme_.text_primary);
+    }
+    case TextInputSurface::NotesFilter: {
+      if (!sidebar_vm.visible || sidebar_vm.mode != SidebarMode::Notes) {
+        return std::nullopt;
+      }
+      const SDL_FRect field = NotesFilterRect(layout.sidebar);
+      if (field.w <= 2.0f * ui::kGapM) {
+        return std::nullopt;
+      }
+      const float text_x = field.x + ui::kGapM;
+      const float text_y = field.y + std::floor((field.h - line_height) * 0.5f);
+      const float available_width = field.w - 2.0f * ui::kGapM;
+      auto vm = ComputeSingleLineViewMetrics(*text_input_vm.notes_filter_query, "", available_width);
       return field_visual(text_x, text_y, available_width, std::move(vm), theme_.text_primary);
     }
     case TextInputSurface::Terminal:

@@ -30,4 +30,14 @@ inline float SidebarListTop(const SDL_FRect& sidebar_rect) {
   return sidebar_rect.y + ui::kHeaderHeight + kSidebarListTopGap;
 }
 
+inline SDL_FRect NotesFilterRect(const SDL_FRect& sidebar_rect) {
+  return SDL_FRect{sidebar_rect.x + kSidebarInset, SidebarListTop(sidebar_rect),
+                   sidebar_rect.w > 2.0f * kSidebarInset ? sidebar_rect.w - 2.0f * kSidebarInset : 0.0f,
+                   ui::kControlHeight};
+}
+
+inline float NotesListTop(const SDL_FRect& sidebar_rect) {
+  return SidebarListTop(sidebar_rect) + ui::kControlHeight + kSidebarListTopGap;
+}
+
 }

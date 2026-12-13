@@ -16,14 +16,34 @@ bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
                                                SDL_Keymod modifiers) {
   const SidebarMode sidebar_mode = operations_.active_sidebar_mode();
 
+  const bool notes_filter_editing = sidebar_mode == SidebarMode::Notes && state_.sidebar.notes_filter.editing;
   const bool field_active =
       (sidebar_mode == SidebarMode::Search && state_.overlay.workflow.project_search.editing) ||
-      (sidebar_mode == SidebarMode::Git && state_.sidebar.git.commit_workflow.open);
+      (sidebar_mode == SidebarMode::Git && state_.sidebar.git.commit_workflow.open) || notes_filter_editing;
   const bool context_menu_key =
       event.key == SDLK_APPLICATION || event.key == SDLK_MENU ||
       (event.key == SDLK_F10 && NormalizedKeyModifiers(modifiers) == SDL_KMOD_SHIFT);
   if (context_menu_key && !field_active && operations_.open_sidebar_selection_context_menu) {
     return operations_.open_sidebar_selection_context_menu();
+  }
+
+  if (notes_filter_editing) {
+    switch (event.key) {
+      case SDLK_ESCAPE:
+        if (!services_.text_input.ClearActiveSingleLineText()) {
+          state_.sidebar.notes_filter.editing = false;
+          operations_.request_frame();
+        }
+        return true;
+      case SDLK_DOWN:
+      case SDLK_RETURN:
+      case SDLK_KP_ENTER:
+        state_.sidebar.notes_filter.editing = false;
+        operations_.request_frame();
+        return true;
+      default:
+        return services_.text_input.HandleSingleLineKeyDown(event, modifiers);
+    }
   }
 
   if (event.key == SDLK_ESCAPE) {
@@ -264,6 +284,12 @@ bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
             : nullptr;
     const bool selection_is_collapsible =
         selected_plugin_item != nullptr && selected_plugin_item->collapsible;
+    if (event.key == SDLK_UP && NormalizedKeyModifiers(modifiers) == SDL_KMOD_NONE &&
+        NotesFilterShown(sidebar_mode, !state_.root.empty()) && state_.sidebar.plugin.selected_index == 0) {
+      state_.sidebar.notes_filter.editing = true;
+      operations_.request_frame();
+      return true;
+    }
     if (const auto delta =
             ListNavigationKeyDelta(event.key, state_.sidebar.plugin.items.size());
         delta.has_value()) {

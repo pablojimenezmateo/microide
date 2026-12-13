@@ -1230,6 +1230,7 @@ TextInputSurfaceViewModel RenderViewModelBuilder::BuildTextInputSurface() const 
       .command_palette_query =
           &context_.current_project_state.overlay.workflow.command_palette.query,
       .file_finder_query = &context_.current_project_state.file_finder.query_state(),
+      .notes_filter_query = &context_.current_project_state.sidebar.notes_filter.query,
   };
 }
 

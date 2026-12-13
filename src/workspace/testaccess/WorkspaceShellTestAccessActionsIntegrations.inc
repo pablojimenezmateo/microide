@@ -519,6 +519,13 @@
     }
     return slots;
   }
+  static std::vector<SDL_FRect> PreparedSidebarListRowRects(const WorkspaceShell& shell) {
+    std::vector<SDL_FRect> rects;
+    for (const PreparedFrameState::SidebarListRowPaint& row : shell.frame_state_.sidebar_list.rows) {
+      rects.push_back(row.rect);
+    }
+    return rects;
+  }
   static std::vector<TabCloseSlot> PreparedEditorTabCloseSlots(const WorkspaceShell& shell, std::size_t group) {
     std::vector<TabCloseSlot> slots;
     for (const PreparedFrameState::PanelTabPaint& tab : shell.frame_state_.editor_strips[group].tabs) {

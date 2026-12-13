@@ -2,6 +2,7 @@
 
 #include "workspace/PickerLayout.h"
 #include "workspace/ProjectSearchPanelLayout.h"
+#include "workspace/SidebarMetrics.h"
 
 #include <algorithm>
 #include <cmath>
@@ -225,6 +226,14 @@ std::optional<WorkspaceShell::SingleLineInputHit> WorkspaceShell::FindSingleLine
     }
   }
 
+  if (auto& state = context_.current_project_state;
+      state.sidebar.visible && NotesFilterShown(ActiveSidebarMode(), !state.root.empty()) &&
+      Contains(NotesFilterRect(layout.sidebar), x, y)) {
+    state.sidebar.notes_filter.editing = true;
+    return FilledHit(TextInputSurface::NotesFilter, NotesFilterRect(layout.sidebar), "",
+                     &state.sidebar.notes_filter.query);
+  }
+
   if (terminal_find_service_.visible() && BottomPanelShowsTerminal()) {
     const FindWidgetLayout fw =
         ComputeTerminalFindWidgetLayout(ActiveTerminalBodyRect(layout), layout);
@@ -350,6 +359,7 @@ bool WorkspaceShell::HandleSingleLineInputMouseDown(const SDL_Event& event,
     case TextInputSurface::SidebarSearchExclude:
     case TextInputSurface::CommitSubject:
     case TextInputSurface::CommitBody:
+    case TextInputSurface::NotesFilter:
       context_.current_project_state.surface.focus = FocusTarget::Sidebar;
       break;
     case TextInputSurface::SettingsQuery:
@@ -471,6 +481,12 @@ bool WorkspaceShell::HandleSingleLineInputDrag(const SDL_Event& event,
       }
       break;
     }
+    case TextInputSurface::NotesFilter:
+      if (auto& state = context_.current_project_state;
+          state.sidebar.visible && NotesFilterShown(ActiveSidebarMode(), !state.root.empty())) {
+        hit = FilledHit(surface, NotesFilterRect(layout.sidebar), "", &state.sidebar.notes_filter.query);
+      }
+      break;
     case TextInputSurface::CommitBody:
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:

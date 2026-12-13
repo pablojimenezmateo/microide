@@ -202,6 +202,7 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
   list.text.clear();
   list.empty.shown = false;
   list.scrollbar.reset();
+  list.field.reset();
   if (inputs.visible) {
     list.visible = true;
     const render::Theme& theme = *inputs.theme;
@@ -220,7 +221,23 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
       const SidebarListRow item = inputs.row_at(index);
       bytes += item.primary.size() + item.secondary.size() + item.kind_letter.size();
     }
-    list.text.reserve(bytes);
+    list.text.reserve(bytes + (inputs.field.has_value() ? inputs.field->text.size() : 0));
+    std::uint64_t field_key = 1u;
+    if (inputs.field.has_value()) {
+      const SidebarListFieldInputs& field = *inputs.field;
+      list.field = PreparedFrameState::SidebarListFieldPaint{.rect = field.rect,
+                                                             .text_at = list.text.size(),
+                                                             .text_length = field.text.size(),
+                                                             .placeholder = field.placeholder,
+                                                             .focused = field.focused};
+      list.text.append(field.text);
+      field_key = MixRowKey(MixRowKey(MixRowKeyText(MixRowKeyRect(style, field.rect), field.text),
+                                      (field.placeholder ? 1u : 0u) | (field.focused ? 2u : 0u)),
+                            field.caret_key);
+    }
+    units.push_back(DerivedDamage::Unit{
+        .rect = list.field.has_value() ? render::SnapToDevicePixelsF(inputs.renderer, list.field->rect) : SDL_FRect{},
+        .fingerprint = field_key});
     PrepareEmptyState(list.empty,
                       inputs.empty_sentence.empty() ? SDL_FRect{} : SidebarPlaceholderBox(inputs.sidebar, layout),
                       inputs.empty_sentence, inputs.empty_offer, *inputs.text_renderer, inputs.pointer_over);
@@ -358,6 +375,15 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
     return;
   }
   const std::string_view text(list.text);
+  if (list.field.has_value()) {
+    const PreparedFrameState::SidebarListFieldPaint& field = *list.field;
+    const render::PaintElement element(renderer, field.rect, "sidebar-list-field");
+    DrawTextFieldFrame(renderer, theme, field.rect, field.focused);
+    DrawSingleLineTextTail(text_renderer, renderer, field.rect.x + ui::kGapM,
+                           field.rect.y + std::floor(std::max(0.0f, field.rect.h - text_renderer.LineHeight()) * 0.5f),
+                           field.rect.w - 2.0f * ui::kGapM, field.placeholder ? theme.text_disabled : theme.text_primary,
+                           text.substr(field.text_at, field.text_length));
+  }
   for (const PreparedFrameState::SidebarListRowPaint& row : list.rows) {
     const render::PaintElement element(renderer, row.rect, "sidebar-list-row");
     const SDL_Color background = row.emphasized ? theme.row_highlight : theme.surface_background;

@@ -164,6 +164,7 @@ std::string_view ControlUiTextInputName(TextInputSurface surface) {
     case TextInputSurface::ShortcutsQuery: return "shortcuts-query";
     case TextInputSurface::SettingsValueEdit: return "settings-value-edit";
     case TextInputSurface::DebugVariableEdit: return "debug-variable-edit";
+    case TextInputSurface::NotesFilter: return "notes-filter";
   }
   return "none";
 }

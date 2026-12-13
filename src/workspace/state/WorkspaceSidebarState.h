@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "editor/DiagnosticsStore.h"
+#include "editor/SingleLineEditor.h"
 #include "workspace/TypeNavigation.h"
 #include "plugin/PluginHost.h"
 #include "project/GitStatusService.h"
@@ -231,6 +232,13 @@ constexpr NotesSectionsState NotesSectionsFromBits(std::uint8_t bits) {
   return NotesSectionsState{.project_collapsed = (bits & 1u) != 0, .general_collapsed = (bits & 2u) != 0};
 }
 
+struct NotesFilterState {
+  editor::SingleLineEditor query;
+  bool editing = false;
+};
+
+inline bool NotesFilterShown(SidebarMode mode, bool has_project) { return mode == SidebarMode::Notes && has_project; }
+
 struct SidebarState;
 bool HostViewShown(const SidebarState& sidebar);
 
@@ -249,6 +257,7 @@ struct SidebarState {
   TestsSidebarState tests;
   PluginSidebarState plugin;
   NotesSectionsState notes;
+  NotesFilterState notes_filter;
   TypeNavigationState tree_type_navigation;
   struct TreeClipboard {
     std::filesystem::path path;

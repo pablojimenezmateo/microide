@@ -402,6 +402,7 @@ bool SidebarMouseCoordinator::HandleTestsButtonDown(const SDL_Event& event,
 bool SidebarMouseCoordinator::HandlePluginButtonDown(const SDL_Event& event,
                                                      const WorkspaceLayout& layout,
                                                      float local_y) {
+  state_.sidebar.notes_filter.editing = false;
   if (local_y < 0.0f) {
     return true;
   }

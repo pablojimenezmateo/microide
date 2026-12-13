@@ -21,6 +21,7 @@ class QuickPickService;
 class AssistService;
 class TerminalPanelService;
 class ShortcutsViewService;
+class NotesService;
 
 class TextInputCoordinator {
  public:
@@ -30,6 +31,7 @@ class TextInputCoordinator {
     AssistService& assist;
     TerminalPanelService& terminal_panel;
     ShortcutsViewService& shortcuts_view;
+    NotesService& notes;
   };
 
   struct Operations {
@@ -83,6 +85,7 @@ class TextInputCoordinator {
   bool HandleTextEditing(const SDL_TextEditingEvent& event);
   bool HandleTextInput(const SDL_TextInputEvent& event);
   bool HandleSingleLineKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  bool ClearActiveSingleLineText();
   bool HandleTerminalKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool PasteClipboardIntoTerminal();
   bool PasteTextIntoTerminal(std::string text);

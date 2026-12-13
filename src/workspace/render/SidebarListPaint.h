@@ -55,6 +55,14 @@ std::shared_ptr<const ScrollableListWrap> WrapSidebarListRows(std::uint64_t key,
 
 SDL_FRect SidebarPlaceholderBox(const SDL_FRect& sidebar, const ScrollableListLayout& list);
 
+struct SidebarListFieldInputs {
+  SDL_FRect rect{};
+  std::string_view text;
+  bool placeholder = false;
+  bool focused = false;
+  std::uint64_t caret_key = 0;
+};
+
 struct SidebarListInputs {
   SDL_Renderer* renderer = nullptr;
   bool visible = false;
@@ -65,6 +73,7 @@ struct SidebarListInputs {
   std::function<SidebarListRow(std::size_t)> row_at;
   std::string_view empty_sentence;
   std::optional<EmptyStateOffer> empty_offer;
+  std::optional<SidebarListFieldInputs> field;
   bool scrollbar_active = false;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;

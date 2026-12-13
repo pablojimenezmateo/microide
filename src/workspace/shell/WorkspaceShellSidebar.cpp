@@ -171,7 +171,10 @@ ScrollableListLayout WorkspaceShell::ComputeTestsSidebarListLayout(const SDL_FRe
 
 ScrollableListLayout WorkspaceShell::ComputePluginSidebarListLayout(const SDL_FRect& sidebar_rect,
                                                                     std::size_t item_count) const {
-  return ComputeScrollableListLayout(sidebar_rect, SidebarListTop(sidebar_rect), item_count,
+  const float top = NotesFilterShown(ActiveSidebarMode(), !context_.current_project_state.root.empty())
+                        ? NotesListTop(sidebar_rect)
+                        : SidebarListTop(sidebar_rect);
+  return ComputeScrollableListLayout(sidebar_rect, top, item_count,
                                      context_.current_project_state.sidebar.scroll_row, kSidebarRowInset, ui::kRowHeight,
                                      ui::kRowHeight - 2.0f);
 }

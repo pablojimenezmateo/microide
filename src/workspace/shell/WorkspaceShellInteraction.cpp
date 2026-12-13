@@ -135,6 +135,12 @@ WorkspaceShell::TextInputSurface WorkspaceShell::CurrentTextInputSurface() const
     }
   }
 
+  if (const ProjectWorkspaceState& state = context_.current_project_state;
+      state.surface.focus == FocusTarget::Sidebar && state.sidebar.visible && state.sidebar.notes_filter.editing &&
+      NotesFilterShown(ActiveSidebarMode(), !state.root.empty())) {
+    return TextInputSurface::NotesFilter;
+  }
+
   if (context_.current_project_state.surface.focus == FocusTarget::Sidebar &&
       context_.current_project_state.sidebar.visible && ActiveSidebarMode() == SidebarMode::Git &&
       context_.current_project_state.sidebar.git.commit_workflow.open) {

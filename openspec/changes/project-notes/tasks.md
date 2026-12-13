@@ -37,7 +37,7 @@
 
 ## 5. Filter
 
-- [ ] 5.1 Add the filter field (`SingleLineEditor`, `SingleLineKeyHandler`) with name matching over the listing on the shell thread and Escape to clear; verify with view-model tests for a name match in each section
+- [x] 5.1 Add the filter field (`SingleLineEditor`, `SingleLineKeyHandler`) with name matching over the listing on the shell thread and Escape to clear; verify with view-model tests for a name match in each section
 - [ ] 5.2 Add the off-thread content scan with a generation counter, open notes read from their snapshots, first matching line as the row's detail trimmed around the match; verify with tests for a content match, an unwritten-text match, and a stale completion that is dropped
 - [ ] 5.3 Add the perf scenario `notes_filter_typing` (2 000 notes, inputs built outside the measured window) with its baseline; verify with `tools/run-checks.sh perf-tests`
 

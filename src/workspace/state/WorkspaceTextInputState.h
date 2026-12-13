@@ -27,6 +27,7 @@ enum class TextInputSurface {
   SettingsValueEdit,
   ShortcutsQuery,
   DebugVariableEdit,
+  NotesFilter,
 };
 
 struct TextCompositionState {
@@ -69,6 +70,7 @@ inline bool IsSingleLineTextInputSurface(TextInputSurface surface) {
     case TextInputSurface::SettingsValueEdit:
     case TextInputSurface::ShortcutsQuery:
     case TextInputSurface::DebugVariableEdit:
+    case TextInputSurface::NotesFilter:
       return true;
     case TextInputSurface::None:
     case TextInputSurface::Editor:

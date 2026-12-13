@@ -801,8 +801,16 @@ struct PreparedFrameState {
     bool secondary = false;
     bool leads = false;
   };
+  struct SidebarListFieldPaint {
+    SDL_FRect rect{};
+    std::size_t text_at = 0;
+    std::size_t text_length = 0;
+    bool placeholder = false;
+    bool focused = false;
+  };
   struct SidebarListPaint {
     bool visible = false;
+    std::optional<SidebarListFieldPaint> field;
     std::vector<SidebarListRowPaint> rows;
     std::vector<SidebarListLinePaint> lines;
     std::string text;

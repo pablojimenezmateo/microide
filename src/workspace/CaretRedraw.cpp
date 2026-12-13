@@ -92,6 +92,7 @@ bool WorkspaceShell::ShouldBlinkCaret() const {
     case TextInputSurface::CommitSubject:
     case TextInputSurface::CommitBody:
     case TextInputSurface::TerminalFind:
+    case TextInputSurface::NotesFilter:
       return true;
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
