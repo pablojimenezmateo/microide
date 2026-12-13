@@ -54,7 +54,7 @@
 - [x] 7.3 Add GUI QA scenarios (toggle, type and see, scroll follow, image, each link kind) and add the surface to the soak's surface list; verify with `tools/run-checks.sh qa` under the redraw verifier and `tools/soak/soak.py health`
 - [x] 7.4 Update `README.md`, `CHANGELOG.md` § Unreleased, `dev-docs/project/implementation-guide.md` and `dev-docs/project/active-work.md`; verify the documented chord and limits against a real run
 - [ ] 7.5 Run `tools/run-checks.sh tests`, `clang-build`, `hardened` and `tidy` from a pinned worktree; verify all four logs end green
-- [ ] 7.6 Regenerate the showcase media with `tools/capture-media.sh`, including a note beside its reading view; verify the new screenshots are committed
+- [x] 7.6 Regenerate the showcase media with `tools/capture-media.sh`, including a note beside its reading view; verify the new screenshots are committed
 - [x] 7.7 Run `openspec validate markdown-reading-view --strict`; verify it passes
 
 ## Workflow follow-up
