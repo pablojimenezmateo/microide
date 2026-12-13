@@ -352,8 +352,10 @@ charWidth`, `firstLineY + (r - firstRow + 0.5) * lineHeight`.
 
 **What the caret is in (`buffer`).** The focused group's active buffer (an editor, a
 compare tab's editable side, a merge result): `{available, kind, path, language,
-dirty, readOnly, softWrap, tabSize, softTabs, revision, lineCount, scrollLine,
-visibleCount, text, cursors, selectedText, folded, foldable}`. `text` joins the lines
+dirty, note, writeFailed, readOnly, softWrap, tabSize, softTabs, revision, lineCount, scrollLine,
+visibleCount, text, cursors, selectedText, folded, foldable}`. `dirty` says the buffer
+differs from its file; `note` that the file is a note, which saves itself and so is
+unsaved work (its tab's `dirty`) only once `writeFailed` says its last write failed. `text` joins the lines
 with `\n` (omitted with `textTruncated` past 1 MiB). `cursors` is every caret, the
 primary first, each `{line, column, anchorLine, anchorColumn, empty}` (1-based byte
 columns). `folded` lists the collapsed folds and `foldable` the fold ranges resolved

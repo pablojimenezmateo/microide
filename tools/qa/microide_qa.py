@@ -3115,7 +3115,8 @@ class App:
         if focused is not None:
             active = next((e for e in ui.get("elements", []) if e.get("kind") == "tab" and e.get("active")
                            and e["name"].startswith(f"tab:{focused}/")), None)
-            if active is not None and bool(active.get("dirty")) != bool(buffer.get("dirty")):
+            unsaved = bool(buffer.get("dirty")) and (not buffer.get("note") or bool(buffer.get("writeFailed")))
+            if active is not None and bool(active.get("dirty")) != unsaved:
                 out.append(("state", f"the active tab {active['label']!r} and its buffer disagree about unsaved "
                                      f"changes (dirty: {buffer.get('dirty')})"))
             # A file's tab is named after it (an untitled buffer has no path). A
