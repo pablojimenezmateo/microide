@@ -2606,7 +2606,8 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
         SidebarListFieldInputs field{.rect = NotesFilterRect(layout.sidebar),
                                      .text = query.empty() ? kNotesFilterPlaceholder : std::string_view(query),
                                      .placeholder = query.empty()};
-        if (prepare_cached_text_input_vm_->current_surface == TextInputSurface::NotesFilter) {
+        if (prepare_cached_text_input_vm_.has_value() &&
+            prepare_cached_text_input_vm_->current_surface == TextInputSurface::NotesFilter) {
           field.focused = true;
           if (const std::optional<TextInputVisual> visual = BuildActiveTextInputVisual(layout, std::nullopt);
               visual.has_value()) {
