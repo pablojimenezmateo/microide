@@ -12056,6 +12056,15 @@ void TestTheCompactSidebarPanelFloatsOverTheEditorColumn() {
              TestAccess::ControlUi(fixture.shell)["sidebar"]["floating"].AsBool(),
          "the ui query lists no tab the panel covers, and says the panel floats: a click on the tab's rect would "
          "land on the panel");
+  {
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    const std::optional<SDL_FRect> panel = workspace::FloatingSidebarPanelRect(open);
+    const auto& r = ui["sidebar"]["floatingRect"].AsArray();
+    Expect(panel.has_value() && r.size() == 4 && r[0].AsInt() == static_cast<int>(panel->x) &&
+               r[1].AsInt() == static_cast<int>(panel->y) && r[3].AsInt() == static_cast<int>(panel->h) &&
+               panel->h >= open.sidebar.h,
+           "the ui query reports the floating panel it hides controls under, the sidebar with its dock below it");
+  }
 
   const float inside_x = open.sidebar.x + open.sidebar.w - 12.0f;
   const float inside_y = open.sidebar.y + open.sidebar.h - 12.0f;

@@ -419,6 +419,16 @@ class TerminalTabNamesTests(unittest.TestCase):
                   "surfaces": {"sidebar": [40, 28, 130, 770], "bottomPanel": [171, 636, 1509, 160]}}
         self.assertEqual(len(self._findings(["Git"], **docked)), 1)
 
+    def test_the_agents_dock_under_a_floating_sidebar_covers_the_strip_too(self):
+        # soak-try 6b325bfef716: the sidebar's card stops above the panel, its
+        # agents dock reaches down over the first terminal tabs.
+        dock = {"sidebar": {"floating": True, "floatingRect": [40, 60, 246, 870]},
+                "surfaces": {"sidebar": [40, 60, 245, 525], "bottomPanel": [41, 784, 1639, 150]}}
+        self.assertEqual(self._findings(["Git"], **dock), [])
+        card_only = {"sidebar": {"floating": True, "floatingRect": [40, 60, 246, 525]},
+                     "surfaces": {"sidebar": [40, 60, 245, 525], "bottomPanel": [41, 784, 1639, 150]}}
+        self.assertEqual(len(self._findings(["Git"], **card_only)), 1)
+
     def test_a_detached_host_terminal_is_still_named_by_its_tab(self):
         # A disconnected remote project's terminals: the strip says " · detached"
         # after the label, and each was reported as named by no tab.

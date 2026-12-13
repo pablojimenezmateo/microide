@@ -2959,9 +2959,15 @@ class App:
         # In Compact mode the sidebar panel floats over the workbench, and the
         # `ui` query lists no control it covers (b20f6c5c4): a tab under it is
         # named by no listed tab either (qa-scale, ui.scale 1.75, the Tests
-        # panel over the first two terminal tabs).
-        covered = bool(ui.get("sidebar", {}).get("floating")) and \
-            _rects_meet(ui.get("surfaces", {}).get("sidebar"), ui.get("surfaces", {}).get("bottomPanel"))
+        # panel over the first two terminal tabs). The panel it hides controls under
+        # is `sidebar.floatingRect`: the sidebar with its agents dock below it,
+        # which reaches the strip while the sidebar's own rect stops above it
+        # (soak-try 6b325bfef716). A binary without the field reports only the
+        # sidebar's rect.
+        sidebar = ui.get("sidebar", {})
+        floating_panel = sidebar.get("floatingRect") or ui.get("surfaces", {}).get("sidebar")
+        covered = bool(sidebar.get("floating")) and \
+            _rects_meet(floating_panel, ui.get("surfaces", {}).get("bottomPanel"))
         for tab in [] if scrolled or covered else tabs:
             label = label_of(tab)
             if label and not any(names(e, label) for e in shown):
