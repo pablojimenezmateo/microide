@@ -143,7 +143,7 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
     for (const TabEntry& tab : group.open_tabs) {
       if (tab.kind == TabEntry::Kind::MarkdownView) {
         live.push_back(tab.stable_id);
-        if (!service->Has(tab.stable_id)) {
+        if (const std::filesystem::path* bound = service->Document(tab.stable_id); bound == nullptr || *bound != tab.path) {
           service->Open(tab.stable_id, tab.path, ScopeOf(state, tab.path));
         }
       }

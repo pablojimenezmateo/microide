@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# capture-shots.sh — produce the five feature screenshots for the showcase site.
+# capture-shots.sh — produce the six feature screenshots for the showcase site.
 #
 # Each scene relaunches a fresh microide on the demo fixture (so state never
 # bleeds between shots), puts the repo in the right git state, drives the UI
@@ -162,6 +162,45 @@ shot_dap() {
   cm_kill_instance
 }
 
+# ---- 6. a note beside its reading view -----------------------------------
+# The quick note is opened once to learn the project's notes folder, closed,
+# written on disk with an attachment, and reopened beside its reading view.
+shot_notes() {
+  cm_log "scene: notes"
+  GIT reset -q --hard main
+  cm_launch "$FIX"
+  scene_prep
+  cm_close_welcome
+  cm_send quick-note
+  local note="" tries
+  for tries in $(seq 50); do
+    note="$(cm_query buffer | python3 -c 'import json,sys; print(json.load(sys.stdin).get("result",{}).get("path",""))')"
+    [[ "$note" == */notes.md ]] && break
+    cm_settle 0.1
+  done
+  [[ "$note" == */notes.md ]] || cm_die "notes scene: the quick note is not open (buffer path '$note')"
+  cm_key ctrl+w
+  cm_settle 0.4
+  mkdir -p "$(dirname "$note")/attachments"
+  python3 "$HERE/notes-scene.py" "$note"
+  cm_send quick-note
+  local lines=0
+  for tries in $(seq 50); do
+    lines="$(cm_query buffer | python3 -c 'import json,sys; print(json.load(sys.stdin).get("result",{}).get("lineCount",0))')"
+    (( lines > 1 )) && break
+    cm_settle 0.1
+  done
+  (( lines > 1 )) || cm_die "notes scene: the written note did not load"
+  cm_send reveal "$note" 1
+  cm_send sidebar-show notes
+  cm_send focus editor
+  cm_send markdown-view-toggle
+  cm_settle 1.5
+  cm_park_mouse
+  cm_capture "$OUT_DIR/shot-notes.png" --no-toast
+  cm_kill_instance
+}
+
 main() {
   local only="${SHOT_ONLY:-}"
   if [[ -n "$only" ]]; then
@@ -172,6 +211,7 @@ main() {
     shot_git_diff
     shot_git_merge
     shot_dap
+    shot_notes
   fi
   cm_log "screenshots written to $OUT_DIR"
 }

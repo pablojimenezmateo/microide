@@ -1,6 +1,6 @@
 # Showcase media generation
 
-The GitHub Pages site (`docs/index.html`) ships a hero video and a five-shot
+The GitHub Pages site (`docs/index.html`) ships a hero video and a six-shot
 feature gallery. **All of it is generated** by a scripted, reproducible pipeline —
 never hand-recorded — so the media tracks the real UI and can be rebuilt on demand.
 
@@ -19,7 +19,7 @@ tools/capture-media.sh --keep-work  # keep the scratch tree for debugging
 ```
 
 It builds `build/microide/microide` if missing, then runs the two capture
-scripts. Outputs: `shot-{editor,control,git-diff,git-merge,dap}.png`,
+scripts. Outputs: `shot-{editor,control,git-diff,git-merge,dap,notes}.png`,
 `hero-demo.{mp4,webm}`, and `hero-poster.png`.
 
 ## How it works
@@ -42,7 +42,10 @@ Files live in `tools/capture-media/`:
 - **`make-fixture.sh`** — builds the deterministic demo project (`taskflow`): a
   small C++ git repo with pinned author/dates, a compiled `-g` binary for the
   debugger, and a divergent branch engineered to conflict for the merge scene.
-- **`capture-shots.sh`** — one fresh instance per scene → the five PNGs.
+- **`capture-shots.sh`** — one fresh instance per scene → the six PNGs.
+- **`notes-scene.py`** — writes the notes scene's quick note and the diagram it
+  embeds (a PNG drawn with zlib alone) into the project's notes folder, which
+  the scene learns from the `buffer` query after opening the quick note once.
 - **`record-hero.sh`** — one instance, seven short ffmpeg `x11grab` clips, and a
   stitched hero trailer (editor → search → terminal → diff → merge → debugger →
   control channel). The post-process step preserves the full frame, adds
@@ -68,6 +71,7 @@ hero trailer uses only ffmpeg filters that ship with the normal dependency set
 | `shot-git-diff.png`  | Working-tree diff  | `review-branch` after a scripted edit |
 | `shot-git-merge.png` | Three-way merge    | `git merge` (conflict) + `review-conflicts` |
 | `shot-dap.png`       | Debugger paused    | `breakpoint-set` + `debug-run --type gdb --wait stopped` + `debug-pane-variables` |
+| `shot-notes.png`     | Notes + reading view | `quick-note`, the note written on disk, `reveal <note> 1`, `sidebar-show notes`, `markdown-view-toggle` |
 
 ## Hero trailer
 

@@ -74,7 +74,6 @@ class MarkdownViewService {
   void Open(ViewId id, std::filesystem::path document, MarkdownScope scope);
   void Close(ViewId id);
   void Retain(std::span<const ViewId> live);
-  [[nodiscard]] bool Has(ViewId id) const { return views_.contains(id); }
   [[nodiscard]] std::size_t ViewCount() const { return views_.size(); }
   [[nodiscard]] const std::filesystem::path* Document(ViewId id) const;
 

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <deque>
 #include <functional>
@@ -22,6 +23,7 @@
 
 #include "editor/TextViewport.h"
 #include "workspace/markdown/MarkdownViewService.h"
+#include "workspace/services/TabStripService.h"
 
 #if MICROIDE_PERF_HARNESS_BUILD
 #include "perf/AllocationCounter.h"
@@ -386,6 +388,49 @@ bool RenderUntil(ViewFixture& f, SoftwareCanvas& canvas, Done&& done) {
     (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(f.shell);
   }
   return false;
+}
+
+void TestTheViewFollowsItsSourceThroughARename() {
+  ViewFixture f;
+  SoftwareCanvas canvas(1600, 900);
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, 1600, 900);
+  const std::filesystem::path docs = f.root / "docs";
+  const std::filesystem::path guide = docs / "guide.md";
+  WriteFile(guide, "# Guide\n\nBody.\n");
+  WorkspaceShellTestAccess::OpenFile(f.shell, guide);
+  Expect(f.Toggle() && f.ViewCount() == 1, "the view of guide.md opens");
+  f.shell.Render(canvas.renderer(), 1600, 900);
+  const auto bound = [&]() -> const std::filesystem::path* {
+    const auto& view = WorkspaceShellTestAccess::MarkdownViewPaintOf(f.shell, 1);
+    microide::workspace::MarkdownViewService* views = WorkspaceShellTestAccess::MarkdownViews(f.shell);
+    return views == nullptr ? nullptr : views->Document(view.id);
+  };
+  Expect(bound() != nullptr && *bound() == guide.lexically_normal(), "the service reads the document's folder");
+
+  const std::filesystem::path manual = (f.root / "manual" / "guide.md").lexically_normal();
+  WorkspaceShellTestAccess::PrepareRenamePrompt(f.shell, docs, "manual");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(f.shell);
+  const TabEntry& view_tab = f.State().editor_groups[1].active_tab();
+  Expect(RenderUntil(f, canvas, [&] { return view_tab.path == manual && bound() != nullptr && *bound() == manual; }),
+         "renaming the source's folder moves the view's tab and the folder its images and links resolve in: " +
+             view_tab.path.generic_string());
+  Expect(f.ViewCount() == 1 && view_tab.kind == TabEntry::Kind::MarkdownView && view_tab.title == "guide.md",
+         "the view stays open, titled with its document");
+  Expect(WorkspaceShellTestAccess::MarkdownViewPaintOf(f.shell, 1).shown, "the view still shows its source");
+}
+
+void TestTheViewsTabFitsItsTitleBesideItsGlyph() {
+  ViewFixture f;
+  SoftwareCanvas canvas(1600, 900);
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, 1600, 900);
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  Expect(f.Toggle(), "the view opens");
+  f.shell.Render(canvas.renderer(), 1600, 900);
+  const SDL_FRect source_tab = WorkspaceShellTestAccess::GroupEditorTabRect(f.shell, 0, 0);
+  const SDL_FRect view_tab = WorkspaceShellTestAccess::GroupEditorTabRect(f.shell, 1, 0);
+  Expect(std::abs(view_tab.w - source_tab.w - microide::workspace::kStripTabLeadingGlyphAdvance) < 0.5f,
+         "the view's tab is its title's width plus the glyph's, so README.md is not cut short: " +
+             std::to_string(view_tab.w) + " beside " + std::to_string(source_tab.w));
 }
 
 void TestTheViewShowsUnsavedText() {
@@ -1088,6 +1133,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/ASecondToggleClosesTheView", TestASecondToggleClosesTheView);
   AddTest(tests, "MarkdownView/ToggleRefusesADocumentThatIsNotMarkdown", TestToggleRefusesADocumentThatIsNotMarkdown);
   AddTest(tests, "MarkdownView/ClosingTheLastSourceClosesTheView", TestClosingTheLastSourceClosesTheView);
+  AddTest(tests, "MarkdownView/TheViewFollowsItsSourceThroughARename", TestTheViewFollowsItsSourceThroughARename);
+  AddTest(tests, "MarkdownView/TheViewsTabFitsItsTitleBesideItsGlyph", TestTheViewsTabFitsItsTitleBesideItsGlyph);
   AddTest(tests, "MarkdownView/TheViewShowsUnsavedText", TestTheViewShowsUnsavedText);
   AddTest(tests, "MarkdownView/AViewOffScreenStartsNoJobAndCatchesUp", TestAViewOffScreenStartsNoJobAndCatchesUp);
   AddTest(tests, "MarkdownView/HeadingFacesLiveOnlyWhileAViewIsOpen", TestHeadingFacesLiveOnlyWhileAViewIsOpen);

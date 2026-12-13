@@ -18,8 +18,12 @@ MarkdownViewService::~MarkdownViewService() {
 }
 
 void MarkdownViewService::Open(ViewId id, std::filesystem::path document, MarkdownScope scope) {
+  const bool moved = views_.contains(id);
   View& view = views_[id];
   view.place = std::make_shared<const MarkdownPlace>(MarkdownPlace{.document = std::move(document), .scope = std::move(scope)});
+  if (moved) {
+    ReflowImages(id);
+  }
 }
 
 void MarkdownViewService::Close(ViewId id) {

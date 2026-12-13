@@ -4,7 +4,7 @@
 #
 # This is the single command the release process (and the "the UI changed, so the
 # media is stale" rule) calls. It drives a headless microide on a private Xvfb
-# display through the control channel, captures the five feature screenshots, and
+# display through the control channel, captures the six feature screenshots, and
 # records + encodes the hero video. Nothing touches the real desktop or the real
 # microide config. See dev-docs/project/media-generation.md.
 #

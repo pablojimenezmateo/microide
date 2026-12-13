@@ -58,6 +58,11 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
     return SpecialTabRetargetOutcome::Retargeted;
   }
 
+  if (tab.kind == TabEntry::Kind::MarkdownView && util::PathEqualsOrWithinNormalized(tab.path, old_path)) {
+    tab.path = util::ReplacePathPrefix(tab.path, old_path, new_path).lexically_normal();
+    tab.title = tab.path.filename().string();
+    return SpecialTabRetargetOutcome::Retargeted;
+  }
   if (tab.kind != TabEntry::Kind::Merge || !tab.merge.has_value()) {
     return SpecialTabRetargetOutcome::Unaffected;
   }

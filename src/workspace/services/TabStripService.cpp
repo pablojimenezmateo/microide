@@ -258,7 +258,8 @@ void TabStripService::RefreshEditorGeometryCache(const EditorGroup& group,
     geometry.display_titles.push_back(display_title(i));
     geometry.tooltip_labels.push_back(tooltip_label(i));
     geometry.widths.push_back(
-        MeasureEditorTabWidth(geometry.display_titles.back(), measure_width));
+        MeasureEditorTabWidth(geometry.display_titles.back(), measure_width) +
+        (group.open_tabs[i].kind == TabEntry::Kind::MarkdownView ? kStripTabLeadingGlyphAdvance : 0.0f));
   }
   ++geometry.version;
   geometry.valid = true;
