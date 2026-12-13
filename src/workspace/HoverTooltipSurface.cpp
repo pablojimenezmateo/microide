@@ -332,7 +332,7 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     found = BottomPanelHeaderTooltip(tab_strip_service_, layout_mode_service_.CurrentMode(), layout.bottom_panel,
                                      layout.panel_maximized, x, y);
   }
-  if (!found && BottomPanelVisible() && terminal_find_service_.visible()) {
+  if (!found && BottomPanelShowsTerminal() && terminal_find_service_.visible()) {
     static constexpr std::array<std::string_view, kTerminalFindToggleCount> kTerminalToggles = {
         "Match Case (Alt+C)", "Match Whole Word (Alt+W)"};
     found = FindWidgetTooltip(

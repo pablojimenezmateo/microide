@@ -556,7 +556,7 @@ void WorkspaceShell::ControlUiPanel(const WorkspaceLayout& layout, ControlUiElem
     }
   }
   AddOverflowChips(out, "panel-tabs", tab_strip_chrome_.ComputeBottomPanelTabOverflowControls(header, panel_tabs));
-  const FindWidgetLayout fw = terminal_find_service_.visible()
+  const FindWidgetLayout fw = terminal_find_service_.visible() && BottomPanelShowsTerminal()
                                   ? ComputeTerminalFindWidgetLayout(ActiveTerminalBodyRect(layout), layout)
                                   : FindWidgetLayout{};
   if (fw.widget.w > 0.0f && fw.widget.h > 0.0f) {

@@ -1078,7 +1078,7 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverOverlayAndWidge
       probe_find_widget(ComputeBufferFindWidgetLayout(
           ActiveTabSurface(layout), overlay.mode == OverlayMode::BufferReplace));
     }
-    if (BottomPanelVisible() && terminal_find_service_.visible()) {
+    if (BottomPanelShowsTerminal() && terminal_find_service_.visible()) {
       probe_find_widget(ComputeTerminalFindWidgetLayout(ActiveTerminalBodyRect(layout), layout));
     }
     if (const DebugToolbarLayout tb = PlaceDebugToolbar(layout).Shown(); tb.button_count > 0) {

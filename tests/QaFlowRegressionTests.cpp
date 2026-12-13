@@ -10228,6 +10228,40 @@ void TestATerminalSelectionRepaintsTheRowsItCovers() {
   fixture.ExpectFresh(NothingAnnounced(), "the selection cleared");
 }
 
+void TestATerminalFindBarBehindAnotherPanelTabHasNoControls() {
+  FlowFixture fixture("find.txt", "text\n");
+  (void)TerminalShowing(fixture, 4, "alpha beta\r\nalpha$ ");
+  TestAccess::SetFocusPanel(fixture.shell);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "terminal-find"), "terminal-find opens the find bar");
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  SDL_FRect query{};
+  const util::JsonValue shown = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& entry : shown["elements"].AsArray()) {
+    if (entry["name"].AsString() == "field:terminal-find/query") {
+      const auto& r = entry["rect"].AsArray();
+      query = SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                        static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())};
+    }
+  }
+  Expect(query.w > 0.0f, "the find bar's query field is listed while the terminal shows");
+
+  TestAccess::ShowOutputChannelWithLines(fixture.shell, "qa", 3);
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  std::vector<std::string> listed;
+  const util::JsonValue hidden = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& entry : hidden["elements"].AsArray()) {
+    if (entry["name"].AsString().find("terminal-find/") != std::string::npos) {
+      listed.push_back(entry["name"].AsString());
+    }
+  }
+  Expect(TestAccess::TerminalFind(fixture.shell).visible() && listed.empty(),
+         "with an output channel in the panel the terminal's find bar is not drawn, and the ui query lists none of "
+         "its controls (soak 38784c2c1376): " + (listed.empty() ? std::string() : listed.front()));
+  Expect(!TestAccess::CursorKindAtIsText(fixture.shell, query.x + query.w * 0.5f, query.y + query.h * 0.5f),
+         "and the pointer over where its query field was is not a text cursor");
+}
+
 void TestTerminalFindHighlightsRepaintTheirRows() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -12182,6 +12216,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestATerminalsEchoRepaintsItsRowNotItsPane);
   AddTest(tests, "QaFlowRegression/ATerminalSelectionRepaintsTheRowsItCovers",
           TestATerminalSelectionRepaintsTheRowsItCovers);
+  AddTest(tests, "QaFlowRegression/ATerminalFindBarBehindAnotherPanelTabHasNoControls",
+          TestATerminalFindBarBehindAnotherPanelTabHasNoControls);
   AddTest(tests, "QaFlowRegression/TerminalFindHighlightsRepaintTheirRows", TestTerminalFindHighlightsRepaintTheirRows);
   AddTest(tests, "QaFlowRegression/OneTerminalPanesOutputLeavesTheOtherPaneAlone",
           TestOneTerminalPanesOutputLeavesTheOtherPaneAlone);
