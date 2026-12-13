@@ -206,6 +206,14 @@ std::optional<std::string> StoredNameOfDestination(std::string_view raw) {
   return std::string(rest);
 }
 
+bool IsBackslashEscaped(std::string_view text, std::size_t at) {
+  std::size_t backslashes = 0;
+  while (backslashes < at && text[at - 1 - backslashes] == '\\') {
+    ++backslashes;
+  }
+  return backslashes % 2 == 1;
+}
+
 void CollectDestinationAt(std::string_view text, std::size_t at, std::vector<std::string>& names) {
   at = SkipDestinationLeadingSpace(text, at);
   if (at >= text.size()) {
@@ -654,7 +662,7 @@ std::string FormatAttachmentLink(std::string_view stored_name, AttachmentOrigin 
 std::vector<std::string> CollectAttachmentLinks(std::string_view note_text) {
   std::vector<std::string> names;
   for (std::size_t i = 1; i < note_text.size(); ++i) {
-    if (note_text[i - 1] != ']') {
+    if (note_text[i - 1] != ']' || IsBackslashEscaped(note_text, i - 1)) {
       continue;
     }
     if (note_text[i] == '(' || note_text[i] == ':') {

@@ -260,9 +260,19 @@ void TestCollectAttachmentLinksIgnoresOtherLinksAndTraversal() {
   Expect(names.empty(), [&] { return "only flat attachments/ destinations count; got " + std::to_string(names.size()); });
 }
 
+void TestAnEscapedBracketClosesNoLink() {
+  const std::vector<std::string> escaped = notes::CollectAttachmentLinks("\\[t\\](attachments/x.png) \\]: attachments/y.png");
+  Expect(escaped.empty(), [&] {
+    return "a backslash-escaped ] is a literal bracket, not the end of link text; got " + std::to_string(escaped.size());
+  });
+  const std::vector<std::string> closed = notes::CollectAttachmentLinks("[a\\\\](attachments/x.png)");
+  Expect(closed.size() == 1 && closed.front() == "x.png", "an escaped backslash before ] leaves the ] closing the link");
+}
+
 void TestFormattedLinksRoundTripThroughTheScanner() {
-  const std::array<std::string_view, 7> stored = {"diagram.png", "error log (1).txt", "a[1].png", "a<b>.txt",
-                                                  "100%.txt",    "back\\slash.txt",   "x).md"};
+  const std::array<std::string_view, 9> stored = {
+      "diagram.png", "error log (1).txt", "a[1].png", "a<b>.txt", "100%.txt", "back\\slash.txt", "x).md",
+      "[e](attachments%2fb)", "[up]\xd5" "atta [eta [e](attachment.](attachment.md)---- [e](attachments%2fb)-"};
   for (const std::string_view name : stored) {
     for (const AttachmentOrigin origin : {AttachmentOrigin::Dropped, AttachmentOrigin::Pasted}) {
       const std::vector<std::string> names =
@@ -468,6 +478,7 @@ void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
           TestCollectAttachmentLinksIgnoresOtherLinksAndTraversal);
   AddTest(tests, "NotesLibrary/FormattedLinksRoundTripThroughTheScanner",
           TestFormattedLinksRoundTripThroughTheScanner);
+  AddTest(tests, "NotesLibrary/AnEscapedBracketClosesNoLink", TestAnEscapedBracketClosesNoLink);
   AddTest(tests, "NotesLibrary/CreateNoteExclusiveMakesTheFolderAndRefusesAnExistingNote",
           TestCreateNoteExclusiveMakesTheFolderAndRefusesAnExistingNote);
   AddTest(tests, "NotesLibrary/StoreAttachmentCopiesUnderItsNameAndAvoidsClashes",
