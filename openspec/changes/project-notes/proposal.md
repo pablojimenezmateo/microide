@@ -20,6 +20,8 @@ place for them, and no place for notes that belong to no project at all.
   note.
 - A Notes place on the sidebar rail lists this project's notes and General as
   two sections, newest first, with a filter that matches names and contents.
+  While filtering, an `Other projects` section lists matches from every other
+  project's notes.
   Notes need an open project: with none open, the place says so.
 - A note opens as an ordinary editor tab. A General note is a tab of whichever
   project is current.

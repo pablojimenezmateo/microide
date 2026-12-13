@@ -83,6 +83,24 @@ The place SHALL have one filter field. While it holds text, each section SHALL l
 - **WHEN** the user types a word into an open note and filters for it before the note is written
 - **THEN** that note is listed
 
+### Requirement: The filter also searches the other projects' notes
+While the filter holds text, the place SHALL show a third section, `Other projects`, under General, listing the notes of every other project's folder that match by name or content. Each SHALL be labelled with the name of the recent project with that key, or else the name part of the folder's key. While the filter is empty the section SHALL NOT be shown and no other project's folder SHALL be read.
+
+#### Scenario: A match in a project that is not open
+- **WHEN** project `microide` is open, the project `server` holds the note `deploy`, and the user types `deploy`
+- **THEN** `Other projects` lists `deploy` labelled `server`
+
+#### Scenario: Nothing is read without a filter
+- **WHEN** the Notes place is shown with an empty filter
+- **THEN** no `Other projects` section is shown and no other project's notes folder is listed
+
+### Requirement: Another project's note opens in the current project
+A note opened from `Other projects` SHALL open as a tab of the current project and SHALL be written to its own project's notes folder.
+
+#### Scenario: Opening another project's note
+- **WHEN** the user opens `deploy` from `Other projects` and types into it
+- **THEN** it is a tab of `microide`, and the text is written to `server`'s notes folder
+
 ### Requirement: The filter never blocks typing
 Typing in the filter field SHALL never wait for a search: name matches SHALL appear with the keystroke, content matches SHALL arrive afterwards, and a search for text that has since changed SHALL be abandoned and SHALL NOT replace newer results.
 

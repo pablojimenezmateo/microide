@@ -194,6 +194,14 @@ snapshots, returning the first matching line per note. A completion whose
 generation is not the current one is dropped. The filter field is a
 `SingleLineEditor` with `SingleLineKeyHandler`.
 
+While the filter holds text, the same job also lists and scans the other
+projects' folders under `projects/` and fills an `Other projects` section,
+each row labelled by the recent project with that key or the key's name part.
+Nothing outside the shown scopes is read while the filter is empty, so unused
+notes still cost nothing. A note opened from it is a tab of the current
+project, as a General note is; `ScopeOf` names its own project, so it writes
+to its own folder. This also reaches a moved project's old notes.
+
 *Alternative:* run `ProjectSearchService` with the scope folder as its root.
 Rejected: it brings the gitignore catalog, regex modes and the remote wire for
 a job that is a literal scan of a flat folder.
