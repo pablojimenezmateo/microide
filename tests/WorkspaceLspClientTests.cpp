@@ -103,6 +103,9 @@ while True:
   Expect(publish["versionSupport"].AsBool(), "with versionSupport: stale versions are dropped by version");
   Expect(publish["codeActionsInline"].AsBool(),
          "with codeActionsInline: a server attaches its fixes, so the gutter marks them without asking");
+  Expect((*capabilities)["textDocument"]["documentSymbol"]["hierarchicalDocumentSymbolSupport"].AsBool(),
+         "documentSymbol declares hierarchical support, so a server nests a method under its namespace "
+         "instead of sending a flat list the Outline cannot indent");
 }
 
 void TestWorkspaceLspClientSendsInvalidUtf8AsValidJson() {

@@ -129,7 +129,9 @@ JsonObject TextDocumentClientCapabilities() {
   text_document_caps["codeAction"] = JsonValue(std::move(code_action_caps));
   text_document_caps["formatting"] = JsonValue(StaticRegistration());
   text_document_caps["rangeFormatting"] = JsonValue(StaticRegistration());
-  text_document_caps["documentSymbol"] = JsonValue(StaticRegistration());
+  JsonObject document_symbol_caps = StaticRegistration();
+  document_symbol_caps["hierarchicalDocumentSymbolSupport"] = JsonValue(true);
+  text_document_caps["documentSymbol"] = JsonValue(std::move(document_symbol_caps));
   text_document_caps["semanticTokens"] = JsonValue(std::move(semantic_tokens_caps));
   {
     JsonObject publish_diagnostics_caps;
