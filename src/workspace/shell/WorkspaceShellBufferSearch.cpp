@@ -361,12 +361,12 @@ void WorkspaceShell::ReplaceCurrentBufferSearchMatch() {
     return;
   }
 
-  buffer_search.preserve_temporarily_expanded_folds = true;
-  const auto match = buffer_search.matches[buffer_search.selected_index];
   editor::TextViewport* viewport = ActiveEditorViewport();
-  if (viewport == nullptr) {
+  if (viewport == nullptr || viewport != ActiveEditableViewport()) {
     return;
   }
+  buffer_search.preserve_temporarily_expanded_folds = true;
+  const auto match = buffer_search.matches[buffer_search.selected_index];
 
   bool replaced = false;
   if (buffer_search.regex) {
@@ -411,9 +411,12 @@ void WorkspaceShell::ReplaceAllBufferSearchMatches() {
     return;
   }
 
-  buffer_search.preserve_temporarily_expanded_folds = true;
   editor::TextViewport* viewport = ActiveEditorViewport();
-  if (viewport != nullptr && buffer_search.scope.has_value()) {
+  if (viewport == nullptr || viewport != ActiveEditableViewport()) {
+    return;
+  }
+  buffer_search.preserve_temporarily_expanded_folds = true;
+  if (buffer_search.scope.has_value()) {
     const util::CompiledRegex pattern =
         buffer_search.regex ? CompileBufferSearchRegex(buffer_search.query.text(), buffer_search.match_case)
                             : util::CompiledRegex{};
@@ -422,7 +425,7 @@ void WorkspaceShell::ReplaceAllBufferSearchMatches() {
                                   buffer_search.replace_text.text(),
                                   buffer_search.regex ? &pattern : nullptr);
     }
-  } else if (viewport != nullptr) {
+  } else {
     if (buffer_search.regex) {
       ApplyBufferRegexReplaceAll(*viewport, buffer_search.query.text(),
                                  buffer_search.replace_text.text(), buffer_search.match_case);

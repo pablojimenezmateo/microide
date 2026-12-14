@@ -6403,6 +6403,33 @@ void TestWorkspaceShellMiddleClickOnAToolTabPastesIntoNoHiddenBuffer() {
          "a middle click on the Settings tab pastes nothing into the buffer behind it (soak 3f4a5a06d599)");
 }
 
+void TestWorkspaceShellBufferReplaceOnAToolTabEditsNoHiddenBuffer() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "main.txt";
+  WriteFile(file, "hello world\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::ReplaceInBuffer, {}),
+         "the replace bar opens on the file");
+  WorkspaceShellTestAccess::SetBufferReplaceText(shell, "#");
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  Expect(WorkspaceShellTestAccess::OverlayVisible(shell),
+         "the replace bar stays open over the Settings tab, as the soak found it");
+  WorkspaceShellTestAccess::SetBufferSearchQueryAndRefresh(shell, "e");
+
+  WorkspaceShellTestAccess::ReplaceCurrentBufferSearchMatch(shell);
+  const editor::TextViewport& shown = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(!shown.dirty() && shown.is_placeholder(),
+         "Replace on the Settings tab edits nothing behind it (soak 3f4a5a06d599, from its rr trace: the "
+         "replace bar's button replaced a match in the tab's hidden buffer)");
+  WorkspaceShellTestAccess::ReplaceAllBufferSearchMatches(shell);
+  Expect(!shown.dirty() && shown.is_placeholder(), "nor does Replace All");
+}
+
 void TestWorkspaceShellMouseEditsLeaveTheWelcomeSurfaceAlone() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -9429,6 +9456,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellEditorSelectionWritesPrimaryBufferAndMiddleClickPastes);
   AddTest(tests, "WorkspaceShell/MiddleClickOnAToolTabPastesIntoNoHiddenBuffer",
           TestWorkspaceShellMiddleClickOnAToolTabPastesIntoNoHiddenBuffer);
+  AddTest(tests, "WorkspaceShell/BufferReplaceOnAToolTabEditsNoHiddenBuffer",
+          TestWorkspaceShellBufferReplaceOnAToolTabEditsNoHiddenBuffer);
   AddTest(tests, "WorkspaceShell/MouseEditsLeaveTheWelcomeSurfaceAlone",
           TestWorkspaceShellMouseEditsLeaveTheWelcomeSurfaceAlone);
   AddTest(tests, "WorkspaceShell/TextInputSurfaceTracksEditorOverlayAndPrompt",
