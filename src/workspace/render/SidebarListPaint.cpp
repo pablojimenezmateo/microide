@@ -527,9 +527,12 @@ std::optional<CutRowLabel> CutSidebarListRowLabel(const PreparedFrameState::Side
     const float width = row->trailing
                             ? TrailingRowTextPrimaryWidth(text_renderer, row->label_x, right_edge, secondary)
                             : PrimaryRowTextWidth(row->label_x, right_edge, !secondary.empty(), kPrimaryShareBesideSecondary);
-    cut = text_renderer.MeasureWidth(primary) > width;
+    const float primary_width = text_renderer.MeasureWidth(primary);
+    cut = primary_width > width || SecondaryRowTextCut(text_renderer, row->label_x, right_edge,
+                                                       std::min(primary_width, width), secondary, row->trailing);
   }
-  return cut ? std::optional<CutRowLabel>(CutRowLabel{.label = primary, .row = row->rect}) : std::nullopt;
+  return cut ? std::optional<CutRowLabel>(CutRowLabel{.label = primary, .detail = secondary, .row = row->rect})
+             : std::nullopt;
 }
 
 }

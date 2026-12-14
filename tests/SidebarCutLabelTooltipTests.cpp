@@ -62,10 +62,39 @@ void TestACutChangedFileNameShowsWholeInATooltip() {
   Expect(fixture.TooltipOver("row:git/x.txt").empty(), "a name that fits has no tooltip");
 }
 
+
+void TestACutDetailShowsTheWholeRowInATooltip() {
+  FlowFixture flow{"main.c", "int add;\nint run;\n"};
+  Expect(Access::ExecuteCommandLine(flow.shell, "sidebar-show outline"), "the Outline shows");
+  const std::string signature = "void (std::function<void ()> task, std::chrono::milliseconds delay, int priority)";
+  Access::ApplyOutlineSymbols(
+      flow.shell, flow.file,
+      {plugin::PluginHost::DocumentSymbolNode{
+           .name = "add", .detail = signature, .kind = "method", .line = 1, .column = 5, .end_line = 1},
+       plugin::PluginHost::DocumentSymbolNode{
+           .name = "run", .detail = "void ()", .kind = "method", .line = 2, .column = 5, .end_line = 2}});
+  flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+  (void)flow.shell.ConsumePendingRenderInvalidation();
+  const auto tooltip_over = [&](std::string_view element) {
+    const std::optional<SDL_FRect> row = flow.ElementRect(element);
+    Expect(row.has_value(), "the row " + std::string(element) + " is shown");
+    if (!row.has_value()) {
+      return std::string();
+    }
+    Access::SetMousePositionForTest(flow.shell, row->x + row->w * 0.5f, row->y + row->h * 0.5f);
+    return Access::HoveredTooltipLabel(flow.shell);
+  };
+  Expect(tooltip_over("row:outline/add") == "add \xc2\xb7 " + signature,
+         "a name that fits beside a cut signature shows the whole row, name then detail: " +
+             tooltip_over("row:outline/add"));
+  Expect(tooltip_over("row:outline/run").empty(), "a row that fits whole has no tooltip");
+}
 }
 
 void RegisterSidebarCutLabelTooltipTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SidebarCutLabelTooltip/ACutFileNameShowsWholeInATooltip", TestACutFileNameShowsWholeInATooltip);
+  AddTest(tests, "SidebarCutLabelTooltip/ACutDetailShowsTheWholeRowInATooltip",
+          TestACutDetailShowsTheWholeRowInATooltip);
   AddTest(tests, "SidebarCutLabelTooltip/ACutChangedFileNameShowsWholeInATooltip",
           TestACutChangedFileNameShowsWholeInATooltip);
 }

@@ -1161,6 +1161,17 @@ inline float TrailingRowTextPrimaryWidth(const render::TextRenderer& text_render
                           : std::floor(right_edge - text_renderer.MeasureWidth(trailing)) - gap - text_x;
 }
 
+inline bool SecondaryRowTextCut(const render::TextRenderer& text_renderer, float text_x, float right_edge,
+                                float shown_primary_width, std::string_view secondary, bool trailing,
+                                float gap = 8.0f) {
+  if (secondary.empty()) {
+    return false;
+  }
+  const float secondary_width = trailing ? std::max(0.0f, right_edge - text_x)
+                                         : std::max(0.0f, right_edge - (text_x + shown_primary_width + gap));
+  return (!trailing && secondary_width <= 24.0f) || text_renderer.MeasureWidth(secondary) > secondary_width;
+}
+
 inline void DrawPrimarySecondaryRowText(const render::TextRenderer& text_renderer,
                                         SDL_Renderer* renderer,
                                         const SDL_FRect& rect,

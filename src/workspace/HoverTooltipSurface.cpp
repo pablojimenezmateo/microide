@@ -332,7 +332,10 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
         }
       }
       if (cut.has_value()) {
-        found = Hit(cut->label, cut->row);
+        found = cut->detail.empty() ? Hit(cut->label, cut->row)
+                                    : Hit(std::string(cut->label) + std::string(kFactSeparator) +
+                                              std::string(cut->detail),
+                                          cut->row);
       }
     }
   }

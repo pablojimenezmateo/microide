@@ -132,6 +132,7 @@ struct GitPanelFieldLine {
 };
 struct CutRowLabel {
   std::string_view label;
+  std::string_view detail;
   SDL_FRect row{};
 };
 
