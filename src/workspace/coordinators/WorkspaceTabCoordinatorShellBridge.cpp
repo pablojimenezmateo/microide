@@ -9,6 +9,7 @@
 #include "workspace/services/PromptSurfaceService.h"
 
 #include "workspace/SettingFlags.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/EditorPreferenceSettings.h"
 #include "workspace/WorkspaceIndentDetectApply.h"
 
@@ -753,8 +754,18 @@ std::string WorkspaceShell::TabTooltipLabel(std::size_t group_index, std::size_t
   if (tab == nullptr) {
     return {};
   }
-  return BuildWorkspaceTabTooltipLabel(context_.current_project_state.root, TabLabelPath(*tab),
-                                       tab->title);
+  const std::filesystem::path& root = context_.current_project_state.root;
+  std::string label = BuildWorkspaceTabTooltipLabel(root, TabLabelPath(*tab), tab->title);
+  if (tab->kind == TabEntry::Kind::Compare && tab->compare.has_value()) {
+    AppendHintSegment(label, BuildCompareBreadcrumb(root, tab->compare->path, tab->compare->left_label,
+                                                    tab->compare->right_label)
+                                 .sides);
+  } else if (tab->kind == TabEntry::Kind::Merge && tab->merge.has_value()) {
+    AppendHintSegment(label, BuildMergeBreadcrumb(root, tab->merge->output_path, tab->merge->incoming_label,
+                                                  tab->merge->current_label)
+                                 .sides);
+  }
+  return label;
 }
 
 std::vector<std::size_t> WorkspaceShell::DirtyEditorTabIndices() const {

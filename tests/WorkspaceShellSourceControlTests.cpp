@@ -5,6 +5,8 @@
 #include "editor/TextBuffer.h"
 #include "project/GitCompareService.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/StripTabGlyph.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
@@ -467,6 +469,39 @@ void TestWorkspaceShellGitRefreshLeavesAnotherViewsScrollAlone() {
   Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 5,
          "a refresh of the hidden Changes list does not scroll the Files view: scroll row " +
              std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
+}
+
+void TestWorkspaceShellADiffTabIsMarkedAndItsTooltipNamesBothSides() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "src" / "main.cpp", "int main() {}\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "diff tab fixture", "diff tab fixture");
+  WriteFile(root / "src" / "main.cpp", "int main() { return 1; }\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "src" / "main.cpp");
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "main.cpp is listed as changed");
+  Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, 0), "its diff opens");
+  Expect(WaitUntil([&] { return WorkspaceShellTestAccess::ActiveTabIsCompare(shell); }, std::chrono::seconds(10),
+                   std::chrono::milliseconds(10)),
+         "as a diff tab beside the file's own tab");
+
+  const auto tabs = WorkspaceShellTestAccess::VisibleEditorTabs(shell);
+  Expect(tabs.size() == 2, "two tabs: " + std::to_string(tabs.size()));
+  Expect(tabs[0].leading_glyph == microide::workspace::StripTabGlyph::None &&
+             tabs[1].leading_glyph == microide::workspace::StripTabGlyph::Changes,
+         "the diff tab, and only it, carries the Changes mark before its title");
+  const std::string sides = std::string("HEAD") + std::string(microide::workspace::kDirectionArrow) + "Working tree";
+  Expect(WorkspaceShellTestAccess::TabTooltipLabel(shell, 0) == "src/main.cpp",
+         "the file tab's tooltip is its path: " + WorkspaceShellTestAccess::TabTooltipLabel(shell, 0));
+  Expect(WorkspaceShellTestAccess::TabTooltipLabel(shell, 1) ==
+             "src/main.cpp" + std::string(microide::workspace::kFactSeparator) + sides,
+         "the diff tab's tooltip names both sides, as its breadcrumb does: " +
+             WorkspaceShellTestAccess::TabTooltipLabel(shell, 1));
 }
 
 void TestWorkspaceShellOpeningGitSidebarEntryAlsoInvalidatesSidebarSelection() {
@@ -2133,6 +2168,8 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellReopeningTheSidebarShowsTheSelection);
   AddTest(tests, "WorkspaceShell/GitRefreshLeavesAnotherViewsScrollAlone",
           TestWorkspaceShellGitRefreshLeavesAnotherViewsScrollAlone);
+  AddTest(tests, "WorkspaceShell/ADiffTabIsMarkedAndItsTooltipNamesBothSides",
+          TestWorkspaceShellADiffTabIsMarkedAndItsTooltipNamesBothSides);
   AddTest(tests, "WorkspaceShell/GitSidebarContextMenuActionsActOnSelectedEntry",
           TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry);
   AddTest(tests, "WorkspaceShell/OpeningGitSidebarEntryAlsoInvalidatesSidebarSelection",

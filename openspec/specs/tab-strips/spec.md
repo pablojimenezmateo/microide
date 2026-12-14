@@ -68,3 +68,10 @@ A project tab SHALL keep its letter tile, SHALL mark unsaved work with the dirty
 #### Scenario: Only a note has edits
 - **WHEN** the only document with unwritten edits in a project is a note
 - **THEN** the project's tab shows no dirty dot
+
+### Requirement: A diff tab is told from its file's tab
+A compare or merge tab, including a review diff, SHALL show the branch glyph of the Changes place before its title, always, not only when another tab shares the title. Its tooltip SHALL read the file's path followed by both sides as its breadcrumb names them (`src/main.cpp · HEAD → Working tree`). A file's own tab carries no glyph, and its tooltip is its path.
+
+#### Scenario: A file and its diff are both open
+- **WHEN** `src/main.cpp` is open and the user opens its diff from the Changes list
+- **THEN** the strip holds two tabs titled `main.cpp`; the diff's has the branch glyph before its title, and hovering it reads `src/main.cpp · HEAD → Working tree`

@@ -1370,6 +1370,8 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
     const SDL_Color color = active ? palette.active_glyph : palette.inactive_glyph;
     if (leading_glyph == StripTabGlyph::List) {
       DrawListGlyph(renderer, glyph, color);
+    } else if (leading_glyph == StripTabGlyph::Changes) {
+      DrawBranchGlyph(renderer, glyph, color);
     } else {
       DrawReadingViewGlyph(renderer, glyph, color);
     }

@@ -54,6 +54,10 @@
     }
     return {};
   }
+  static std::vector<WorkspaceShell::VisibleStripTab> VisibleEditorTabs(WorkspaceShell& shell) {
+    const WorkspaceLayout layout = CurrentLayout(shell);
+    return shell.tab_strip_chrome_.ComputeVisibleTabs(layout.tab_strip);
+  }
   static SDL_FRect GroupTabStripRect(WorkspaceShell& shell, std::size_t group_index) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     const auto group_rects = shell.ComputeEditorGroupRectsForState(layout);

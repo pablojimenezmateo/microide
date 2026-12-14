@@ -2169,8 +2169,9 @@ void TestWorkspaceShellCompareTabUsesFilenameOnlyLabelAndTooltip() {
 
   Expect(WorkspaceShellTestAccess::TabDisplayTitle(shell, 0) == "compare.txt",
          "compare tabs should display only the filename");
-  Expect(WorkspaceShellTestAccess::TabTooltipLabel(shell, 0) == "src/nested/compare.txt",
-         "compare tab tooltip should expose the full relative path");
+  Expect(WorkspaceShellTestAccess::TabTooltipLabel(shell, 0) == "src/nested/compare.txt \u00b7 HEAD \u2192 Working tree",
+         "compare tab tooltip should expose the full relative path and both sides: " +
+             WorkspaceShellTestAccess::TabTooltipLabel(shell, 0));
   const std::string breadcrumb = WorkspaceShellTestAccess::BreadcrumbLabel(shell);
   Expect(breadcrumb == "src \u203a nested \u203a compare.txt \u00b7 HEAD \u2192 Working tree",
          "the compare breadcrumb shows the path by level, then the sides: " + breadcrumb);
@@ -2209,8 +2210,12 @@ void TestWorkspaceShellMergeTabUsesFilenameOnlyLabelAndTooltip() {
 
   Expect(WorkspaceShellTestAccess::TabDisplayTitle(shell, 0) == "result.txt",
          "merge tabs should display only the output filename");
-  Expect(WorkspaceShellTestAccess::TabTooltipLabel(shell, 0) == "src/result.txt",
-         "merge tab tooltip should expose the full relative path");
+  const std::string merge_breadcrumb = WorkspaceShellTestAccess::BreadcrumbLabel(shell);
+  const std::size_t merge_sides = merge_breadcrumb.find(" \u00b7 ");
+  Expect(merge_sides != std::string::npos &&
+             WorkspaceShellTestAccess::TabTooltipLabel(shell, 0) == "src/result.txt" + merge_breadcrumb.substr(merge_sides),
+         "merge tab tooltip should expose the full relative path and both sides, as the breadcrumb names them: " +
+             WorkspaceShellTestAccess::TabTooltipLabel(shell, 0));
   Expect(WorkspaceShellTestAccess::BreadcrumbLabel(shell).find("src \u203a result.txt") != std::string::npos,
          "active merge breadcrumbs should keep the relative path");
 }

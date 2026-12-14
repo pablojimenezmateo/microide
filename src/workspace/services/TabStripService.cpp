@@ -21,6 +21,16 @@ constexpr float kBottomPanelHeaderButtonSize = 18.0f;
 constexpr float kProjectTabBadgeWidth = 24.0f;
 constexpr float kTabStripOverflowReserve = 32.0f;
 
+StripTabGlyph EditorTabGlyph(TabEntry::Kind kind) {
+  if (kind == TabEntry::Kind::MarkdownView) {
+    return StripTabGlyph::ReadingView;
+  }
+  if (kind == TabEntry::Kind::Compare || kind == TabEntry::Kind::Merge) {
+    return StripTabGlyph::Changes;
+  }
+  return StripTabGlyph::None;
+}
+
 float OverflowButtonWidthForHiddenCount(std::size_t hidden_count) {
   float button_w = kTabStripOverflowReserve;
   for (std::size_t rest = hidden_count / 10; rest > 0; rest /= 10) {
@@ -259,7 +269,7 @@ void TabStripService::RefreshEditorGeometryCache(const EditorGroup& group,
     geometry.tooltip_labels.push_back(tooltip_label(i));
     geometry.widths.push_back(
         MeasureEditorTabWidth(geometry.display_titles.back(), measure_width) +
-        (group.open_tabs[i].kind == TabEntry::Kind::MarkdownView ? kStripTabLeadingGlyphAdvance : 0.0f));
+        (EditorTabGlyph(group.open_tabs[i].kind) != StripTabGlyph::None ? kStripTabLeadingGlyphAdvance : 0.0f));
   }
   ++geometry.version;
   geometry.valid = true;
@@ -379,9 +389,8 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleEditorTabs(
       });
 
   for (VisibleStripTab& tab : tabs) {
-    tab.leading_glyph = tab.index < group.open_tabs.size() && group.open_tabs[tab.index].kind == TabEntry::Kind::MarkdownView
-                            ? StripTabGlyph::ReadingView
-                            : StripTabGlyph::None;
+    tab.leading_glyph =
+        tab.index < group.open_tabs.size() ? EditorTabGlyph(group.open_tabs[tab.index].kind) : StripTabGlyph::None;
   }
   visible_cache.geometry_version = geometry.version;
   visible_cache.strip = tab_strip;
