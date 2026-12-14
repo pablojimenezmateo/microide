@@ -722,10 +722,11 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
   }
   if (panel_vm.content == PanelContentKind::Terminal && panel_vm.terminal_tab != nullptr) {
     const SDL_FRect& panel = layout.bottom_panel;
-    const std::uint64_t grid_key =
-        (static_cast<std::uint64_t>(project_state.active_terminal_tab_index + 1) * 0x9E3779B97F4A7C15ull) ^
-        (panel_vm.terminal_tab->layout_revision * 0xC2B2AE3D27D4EB4Full) ^
-        static_cast<std::uint64_t>(panel_vm.terminal_tab->pane_count());
+    std::uint64_t grid_key = util::Fnv1aValue(util::kFnv1aOffsetBasis, project_state.active_terminal_tab_index);
+    grid_key = util::Fnv1aValue(grid_key, panel_vm.terminal_tab->layout_revision);
+    for (const std::unique_ptr<TerminalPaneState>& pane : panel_vm.terminal_tab->panes) {
+      grid_key = util::Fnv1aValue(grid_key, pane != nullptr ? pane->serial : 0u);
+    }
     const auto& cached = last_terminal_panel_rect_;
     const bool unchanged = cached.has_value() && cached->x == panel.x && cached->y == panel.y &&
                            cached->w == panel.w && cached->h == panel.h &&

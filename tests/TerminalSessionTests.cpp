@@ -2841,17 +2841,21 @@ void TestTerminalSessionMidCsiC0MatchesGroundState() {
   Expect(text_after("\x1b)0\x1b[\x0emq") == ground, "mid-CSI: SO shifts it in as well");
 }
 
-void TestTerminalSessionRestartResetsScrollRegionToDefaultHeight() {
+void TestTerminalSessionRestartKeepsItsSizeAndResetsItsScrollRegion() {
   microide::terminal::TerminalSession session;
   session.StartPlaceholderForTesting(std::filesystem::path("/tmp"), "");
   session.Resize(50, 100);
   Expect(TerminalSessionTestAccess::ScrollRegionBottom(session) == 49,
          "the resized session's region spans its full 50-row height");
 
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[5;20r");
+  Expect(TerminalSessionTestAccess::ScrollRegionBottom(session) == 19, "a program narrows the region");
+
   session.StartPlaceholderForTesting(std::filesystem::path("/tmp"), "");
-  Expect(session.rows() == 24, "restarting reseeds the 24-row default");
-  Expect(TerminalSessionTestAccess::ScrollRegionBottom(session) == 23,
-         "the restarted session's region follows the reseeded height, not the old one");
+  Expect(session.rows() == 50 && session.columns() == 100,
+         "restarting keeps the size its pane gave it: a start before the next layout must not shrink the program");
+  Expect(TerminalSessionTestAccess::ScrollRegionBottom(session) == 49,
+         "the restarted session's region spans its full height again, not the narrowed one");
 }
 
 void TestTerminalSessionResizeReexpandsSavedScrollRegion() {
@@ -3089,8 +3093,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalSession/MidCsiC0MatchesGroundState", TestTerminalSessionMidCsiC0MatchesGroundState);
   AddTest(tests, "TerminalSession/ResizeReexpandsSavedScrollRegion",
           TestTerminalSessionResizeReexpandsSavedScrollRegion);
-  AddTest(tests, "TerminalSession/RestartResetsScrollRegionToDefaultHeight",
-          TestTerminalSessionRestartResetsScrollRegionToDefaultHeight);
+  AddTest(tests, "TerminalSession/RestartKeepsItsSizeAndResetsItsScrollRegion",
+          TestTerminalSessionRestartKeepsItsSizeAndResetsItsScrollRegion);
   AddTest(tests, "TerminalSession/CharsetDesignationAbortsOnEmbeddedEscape",
           TestTerminalSessionCharsetDesignationAbortsOnEmbeddedEscape);
   AddTest(tests, "TerminalSession/AltScreenLineFeedBelowRegionDoesNotScroll",

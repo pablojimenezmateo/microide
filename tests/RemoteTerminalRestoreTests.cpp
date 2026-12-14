@@ -10,6 +10,7 @@
 #include "terminal/TerminalSession.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
+#include "support/SoftwareCanvas.h"
 
 #include <algorithm>
 #include <chrono>
@@ -175,6 +176,44 @@ void TestARemoteProjectOpensWithItsTerminal() {
   }
   Expect(ScreenText(second).find("TYPED-WHILE-PENDING") == std::string::npos,
          "what was typed while pending never reached a shell");
+}
+
+void TestAHostTerminalStartsAtItsPanesSize() {
+  ScopedAppHomes homes;
+  FakeSshHost host;
+  host.master_delay = "1";
+  const std::filesystem::path host_root = host.home / "src" / "sized";
+  WriteFile(host_root / "a.txt", "a\n");
+  const std::filesystem::path local_root = host.home.parent_path() / "local-sized";
+  WriteFile(local_root / "b.txt", "b\n");
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, local_root, false, false), "a local project opens first");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "term") &&
+             WorkspaceShellTestAccess::ExecuteCommandLine(shell, "term-close"),
+         "and shows its first terminal, the one at the index the remote project's terminal takes");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const std::string target = Target("fake-sized");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  TerminalSession& first = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+  Expect(first.host_pending(), "its terminal waits for the connection");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const std::size_t rows = first.rows();
+  const std::size_t columns = first.columns();
+  Expect(rows != 24 || columns != 80,
+         "the remote project's waiting terminal is sized to its pane, though the local project's terminal took the "
+         "same panel, tab index and pane count: " + std::to_string(rows) + "x" + std::to_string(columns));
+
+  Expect(PumpUntil(shell, [&] { return first.running(); }), [&] { return "the link comes up:\n" + ScreenText(first); });
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  first.SendBytes("stty size\n");
+  const std::string wanted = std::to_string(rows) + " " + std::to_string(columns);
+  Expect(PumpUntil(shell, [&] { return ScreenText(first).find(wanted) != std::string::npos; },
+                   std::chrono::seconds(15)),
+         [&] { return "the host's terminal is the pane's " + wanted + ", with no resize in between:\n" + ScreenText(first); });
 }
 
 void TestHostTerminalsSurviveQuitAndReattach() {
@@ -768,6 +807,7 @@ void TestAHostTerminalArmsTheCrashSafetyFlush() {
 
 void RegisterRemoteTerminalRestoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminalRestore/ARemoteProjectOpensWithItsTerminal", TestARemoteProjectOpensWithItsTerminal);
+  AddTest(tests, "RemoteTerminalRestore/AHostTerminalStartsAtItsPanesSize", TestAHostTerminalStartsAtItsPanesSize);
   AddTest(tests, "RemoteTerminalRestore/HostTerminalsSurviveQuitAndReattach",
           TestHostTerminalsSurviveQuitAndReattach);
   AddTest(tests, "RemoteTerminalRestore/AHostTerminalOpeningAtQuitIsRecorded", TestAHostTerminalOpeningAtQuitIsRecorded);

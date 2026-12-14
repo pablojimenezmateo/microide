@@ -546,8 +546,6 @@ void TerminalSession::ReseedForStartLocked(const std::filesystem::path& working_
   program_title_.clear();
   failed_exit_code_ = 0;
   lines_ = {TerminalLine{}};
-  rows_ = 24;
-  columns_ = 80;
   ResetEmulationStateLocked();
   wake_event_pending_ = false;
   snapshot_generation_.Reset(1);
