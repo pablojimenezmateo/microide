@@ -46,11 +46,15 @@ Clicking a note's row, or pressing Enter on the selected row, SHALL open that no
 - **THEN** `plan` is open, and the rename prompt asks for `plan`'s new name
 
 ### Requirement: The list follows the open note
-While the Notes place is showing, the row of the active tab's note SHALL be the selected row: after a note is created, opened or renamed, after a switch to its tab, and when the place is shown. A row the user moves to SHALL stay selected until one of those happens. While the place is hidden no work SHALL be done on its behalf.
+While the Notes place is showing, the row of the active tab's note SHALL be the selected row: after a note is created, opened or renamed, after a switch to its tab, when the place is shown, and when the filter changes or is cleared. A row the user moves to SHALL stay selected until one of those happens. While the place is hidden no work SHALL be done on its behalf.
 
 #### Scenario: New Note from an open note
 - **WHEN** the project's note `notes` is the active tab, the General note `todo` was selected earlier, and the user runs New Note
 - **THEN** the row of `notes` is selected and the prompt says the note is created in the project
+
+#### Scenario: The filter is cleared
+- **WHEN** `roadmap` is the active tab, the user filters for `todo` and presses Escape in the field
+- **THEN** the row of `roadmap` is selected
 
 #### Scenario: The place is shown again
 - **WHEN** the user switches the sidebar to Files, opens the General note `ideas` and shows the Notes place
@@ -72,7 +76,7 @@ The New Note action SHALL ask for the note's name in the same name prompt the Fi
 - **THEN** the prompt closes and no file is created
 
 ### Requirement: A note is renamed and deleted from its row
-The selected note SHALL be renamed through the name prompt, with its current name prefilled and selected, and deleted, from the keyboard and from the row's context menu. Delete SHALL act at once without a confirmation, because the note goes to the trash.
+The selected note SHALL be renamed through the name prompt, with its current name prefilled and selected, and deleted, from the keyboard and from the row's context menu. Delete SHALL act at once without a confirmation, because the note goes to the trash. After a delete from the list the keyboard SHALL stay in the list on the next row, also when the deleted note's tab was the active one.
 
 #### Scenario: Rename
 - **WHEN** the user starts a rename on `plan`, types `roadmap` and presses Enter
@@ -81,6 +85,10 @@ The selected note SHALL be renamed through the name prompt, with its current nam
 #### Scenario: Delete from the keyboard
 - **WHEN** the row `plan` is selected and the user presses Delete
 - **THEN** the row is removed, the next row is selected, and `plan.md` is in the desktop trash
+
+#### Scenario: Delete the open note
+- **WHEN** `plan` is the active tab, its row is selected with the keyboard in the list, and the user presses Delete
+- **THEN** the tab closes, the keyboard stays in the list, and a second Delete deletes the next note
 
 ### Requirement: One filter searches names and contents of both scopes
 The place SHALL have one filter field. While it holds text, each section SHALL list only the notes whose name contains the text, ignoring case, and the notes whose content contains it. A note matched by content SHALL show the first matching line under its name, trimmed around the match and wrapped to the sidebar's width, as part of the note's row and not as a row of its own. Escape in the field SHALL clear it and restore the full lists.
@@ -96,6 +104,17 @@ The place SHALL have one filter field. While it holds text, each section SHALL l
 #### Scenario: Unwritten text is searched
 - **WHEN** the user types a word into an open note and filters for it before the note is written
 - **THEN** that note is listed
+
+### Requirement: A section with no match is not listed under a filter
+While the filter holds text and its search has finished, a section with no matching note SHALL NOT be listed, header included. While the search runs the headers SHALL stay, so the list does not jump. When nothing matches anywhere the one no-match row SHALL be shown. Clearing the filter SHALL list every section again, each folded as it was before.
+
+#### Scenario: One section matches
+- **WHEN** only General holds a note whose name contains `ide` and the user types `ide`
+- **THEN** the list shows General and `ideas`, and no project header
+
+#### Scenario: The filter is cleared
+- **WHEN** General was folded, the user filters for `road` and then clears the field
+- **THEN** both sections are listed again and General is folded
 
 ### Requirement: Enter in the filter opens the first match
 While the filter field holds text, Enter SHALL open the first note listed at that moment, in the order of the sections, and give the editor the keyboard; it SHALL NOT wait for a content search to finish. With no note listed Enter SHALL do nothing. In an empty field Enter SHALL move into the list.

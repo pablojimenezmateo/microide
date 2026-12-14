@@ -717,7 +717,6 @@ void TabCoordinator::CloseInFocusedGroup(std::size_t index) {
     state_.focused_group().welcome_surface.viewport.SetPlaceholderText("microide\n\n"
                                             "Project loaded.\n"
                                             "Use the sidebar to open files.\n");
-    state_.surface.focus = FocusTarget::Editor;
     operations_.request_frame();
     return;
   }
@@ -738,7 +737,6 @@ void TabCoordinator::CloseInFocusedGroup(std::size_t index) {
       state_.directory_tree.SelectPath(tab.path);
       operations_.reveal_selected_tree_sidebar_line();
     }
-    state_.surface.focus = FocusTarget::Editor;
   }
 
   state_.focused_group().tab_scroll_index = std::clamp(state_.focused_group().tab_scroll_index, 0,

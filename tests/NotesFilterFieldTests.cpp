@@ -66,7 +66,8 @@ void TestClickingTheFieldFiltersAsYouType() {
   Expect(fixture.Surface() == TextInputSurface::NotesFilter, "a click on the field gives it the keyboard");
   fixture.flow.ExpectFresh(fixture.Type("road"), "typing in the field");
   Expect(Access::Notes(fixture.flow.shell).Filter() == "road", "the typed text filters the place");
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "roadmap", "General"}, "only the matching note shows");
+  Expect(fixture.Rows() == std::vector<std::string>{"project", "roadmap"},
+         "only the matching note shows, under the one section that has a match");
 }
 
 void TestEscapeClearsTheFieldThenLeavesIt() {
@@ -116,11 +117,11 @@ void TestANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder() {
   const std::filesystem::path root = Access::CurrentProjectState(fixture.flow.shell).root;
   (void)fixture.flow.Click(fixture.Field());
   fixture.flow.ExpectFresh(fixture.Type("ship"), "typing a filter that matches another project's note");
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "General", "Other projects", "deploy"},
+  Expect(fixture.Rows() == std::vector<std::string>{"Other projects", "deploy"},
          "the other project's note is listed under its own section");
-  const plugin::PluginHost::SidebarItem& row = Access::PluginSidebarItems(fixture.flow.shell)[3];
+  const plugin::PluginHost::SidebarItem& row = Access::PluginSidebarItems(fixture.flow.shell)[1];
   Expect(row.detail == "server \xC2\xB7 steps to ship", "labelled with its project and the line: " + row.detail);
-  Access::SetPluginSidebarSelectedIndex(fixture.flow.shell, 3);
+  Access::SetPluginSidebarSelectedIndex(fixture.flow.shell, 1);
   Expect(Access::OpenSelectedPluginSidebarItem(fixture.flow.shell), "the row opens");
   Access::SettleFileWrites(fixture.flow.shell);
   Expect(Access::CurrentProjectState(fixture.flow.shell).root == root, "the current project stays open");
@@ -174,6 +175,38 @@ void TestEnterInAnEmptyFieldMovesIntoTheList() {
   Expect(Access::ActiveEditor(fixture.flow.shell).path().filename() == "main.c", "and opens nothing");
 }
 
+void TestClearingTheFilterReselectsTheOpenNoteAndEverySection() {
+  NotesFilterFixture fixture;
+  const std::filesystem::path root = Access::CurrentProjectState(fixture.flow.shell).root;
+  const std::filesystem::path roadmap =
+      NotesService::FolderOf(notes::Scope{.kind = notes::ScopeKind::Project,
+                                          .project_key = workspace::ProjectStateDirectoryName(root)}) /
+      "roadmap.md";
+  const auto present = [&fixture] {
+    (void)fixture.Settled({});
+    fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
+    Access::OnFramePresented(fixture.flow.shell);
+  };
+  const auto selected = [&fixture] {
+    const auto& items = Access::PluginSidebarItems(fixture.flow.shell);
+    const std::size_t index = Access::PluginSidebarSelectedIndex(fixture.flow.shell);
+    return index < items.size() ? items[index].label : std::string();
+  };
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, roadmap), "roadmap opens");
+  present();
+  Expect(selected() == "roadmap", "the open note's row is selected");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "sidebar-show notes"), "the place keeps showing");
+  (void)fixture.flow.Click(fixture.Field());
+  (void)fixture.Type("ide");
+  present();
+  Expect(fixture.Rows() == std::vector<std::string>{"General", "ideas"},
+         "a section with no match is not listed under a filter");
+  (void)fixture.Key(SDLK_ESCAPE);
+  present();
+  Expect(fixture.Rows().size() == 5, "clearing the filter lists every section again");
+  Expect(selected() == "roadmap", "and selects the open note's row again: " + selected());
+}
+
 void TestAContentMatchShowsItsLineUnderTheName() {
   NotesFilterFixture fixture;
   const std::filesystem::path general = NotesService::FolderOf(notes::Scope{});
@@ -183,7 +216,7 @@ void TestAContentMatchShowsItsLineUnderTheName() {
   Access::Notes(fixture.flow.shell).MarkListingStale();
   fixture.flow.ExpectFresh(fixture.flow.Click(fixture.Field()), "a click in the field");
   fixture.flow.ExpectFresh(fixture.Type("zebra"), "a filter that matches a note's content");
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "General", "todo"}, "General lists todo");
+  Expect(fixture.Rows() == std::vector<std::string>{"General", "todo"}, "General lists todo");
   const auto& list = Access::PreparedSidebarList(fixture.flow.shell);
   const std::string_view text(list.text);
   float name_y = -1.0f;
@@ -225,6 +258,8 @@ void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesFilterField/EnterInTheFieldOpensTheFirstMatch", TestEnterInTheFieldOpensTheFirstMatch);
   AddTest(tests, "NotesFilterField/EnterInAnEmptyFieldMovesIntoTheList", TestEnterInAnEmptyFieldMovesIntoTheList);
   AddTest(tests, "NotesFilterField/AContentMatchShowsItsLineUnderTheName", TestAContentMatchShowsItsLineUnderTheName);
+  AddTest(tests, "NotesFilterField/ClearingTheFilterReselectsTheOpenNoteAndEverySection",
+          TestClearingTheFilterReselectsTheOpenNoteAndEverySection);
   AddTest(tests, "NotesOtherProjects/ANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder",
           TestANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder);
 }

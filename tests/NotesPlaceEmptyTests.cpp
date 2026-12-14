@@ -129,12 +129,12 @@ void TestAFilterMatchingNothingShowsOneLineWithoutAction() {
          "clearing the filter restores the sections");
 }
 
-void TestAFilterMatchingOneSectionKeepsBothHeadersAndNoEmptyLine() {
+void TestAFilterMatchingOneSectionListsOnlyThatSection() {
   NotesEmptyFixture fixture;
   (void)fixture.flow.Click(workspace::NotesFilterRect(Access::CurrentLayout(fixture.flow.shell).sidebar));
   (void)fixture.Type("ide");
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "General", "  ideas"},
-         "a filter lists the matches without the empty line");
+  Expect(fixture.Rows() == std::vector<std::string>{"General", "  ideas"},
+         "a filter lists the matching section only, without the empty one or its line");
 }
 
 }
@@ -146,8 +146,8 @@ void RegisterNotesPlaceEmptyTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesPlaceEmpty/EnterOnTheEmptyRowCreatesAndItIsNoNote", TestEnterOnTheEmptyRowCreatesAndItIsNoNote);
   AddTest(tests, "NotesPlaceEmpty/AFilterMatchingNothingShowsOneLineWithoutAction",
           TestAFilterMatchingNothingShowsOneLineWithoutAction);
-  AddTest(tests, "NotesPlaceEmpty/AFilterMatchingOneSectionKeepsBothHeadersAndNoEmptyLine",
-          TestAFilterMatchingOneSectionKeepsBothHeadersAndNoEmptyLine);
+  AddTest(tests, "NotesPlaceEmpty/AFilterMatchingOneSectionListsOnlyThatSection",
+          TestAFilterMatchingOneSectionListsOnlyThatSection);
 }
 
 }

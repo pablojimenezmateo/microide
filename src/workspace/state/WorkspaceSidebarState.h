@@ -222,6 +222,7 @@ struct PluginSidebarState {
   std::string placeholder;
   std::size_t followed_caret_line = 0;
   std::string followed_note;
+  std::string followed_filter;
   std::uint64_t wrap_inputs = 0;
   std::shared_ptr<const ScrollableListWrap> wrap;
 };

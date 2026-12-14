@@ -442,8 +442,8 @@ void TestAContentMatchListsTheNoteWithItsLine() {
          "content matches do not hold up the keystroke");
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
-  Expect(RowLabels(rows) == std::vector<std::string>{"project", "General", "  todo"},
-         "a note whose text contains the filter is listed once the scan lands");
+  Expect(RowLabels(rows) == std::vector<std::string>{"General", "  todo"},
+         "a note whose text contains the filter is listed once the scan lands, and a section with no match goes");
   Expect(RowNamed(rows, "todo")->detail == "pay the Invoice for May", "with the line that matched under its name");
 }
 
@@ -578,19 +578,20 @@ void TestAnotherProjectsMatchesAreListedWithTheirProject() {
   fixture.Service().SetFilter("deploy");
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
-  Expect(RowLabels(rows) == std::vector<std::string>{"project", "  deploy", "General", "Other projects", "  deploy",
-                                                     "  steps", "  deploy notes"},
-         "the other projects' matches are listed under General, the open project's own only in its section: " + [&] {
+  Expect(RowLabels(rows) == std::vector<std::string>{"project", "  deploy", "Other projects", "  deploy", "  steps",
+                                                     "  deploy notes"},
+         "the other projects' matches are listed after the open project's, which lists its own only in its section: " +
+             [&] {
            std::string all;
            for (const std::string& label : RowLabels(rows)) {
              all += label + "|";
            }
            return all;
          }());
-  Expect(rows[4].detail == "Server" && rows[4].path == projects / "server-1a2b" / "deploy.md",
+  Expect(rows[3].detail == "Server" && rows[3].path == projects / "server-1a2b" / "deploy.md",
          "a name match is labelled with its recent project's name");
-  Expect(rows[5].detail == "Server \xC2\xB7 first deploy the api", "a content match adds its line: " + rows[5].detail);
-  Expect(rows[6].detail == "web", "a project not among the recent ones is labelled with its key's name part");
+  Expect(rows[4].detail == "Server \xC2\xB7 first deploy the api", "a content match adds its line: " + rows[4].detail);
+  Expect(rows[5].detail == "web", "a project not among the recent ones is labelled with its key's name part");
   fixture.Service().SetFilter("");
   Expect(RowNamed(fixture.Service().Rows(), "Other projects") == nullptr, "clearing the filter hides the section");
 }

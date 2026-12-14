@@ -214,6 +214,26 @@ void TestDeleteTrashesTheNoteAndSelectsTheNextRow() {
          "one toast says where the note went, with no action");
 }
 
+void TestDeletingTheOpenNoteKeepsTheKeyboardInTheList() {
+  NotesPlaceFixture fixture;
+  fixture.ShowPlace();
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.ProjectFolder() / "plan.md"), "plan opens");
+  fixture.Settle();
+  Access::OnFramePresented(fixture.flow.shell);
+  Expect(fixture.SelectedRow() == "plan", "its row is selected");
+  fixture.FocusPlace();
+  (void)fixture.Key(SDLK_DELETE);
+  fixture.Settle();
+  Expect(!std::filesystem::exists(fixture.ProjectFolder() / "plan.md"), "the open note is deleted");
+  Expect(fixture.ActiveTabPath().filename() == "main.c", "its tab closes");
+  Expect(Access::CurrentProjectState(fixture.flow.shell).surface.focus == workspace::FocusTarget::Sidebar,
+         "and the keyboard stays in the list");
+  Expect(fixture.SelectedRow() == "alpha", "on the next row");
+  (void)fixture.Key(SDLK_DELETE);
+  fixture.Settle();
+  Expect(!std::filesystem::exists(fixture.ProjectFolder() / "alpha.md"), "so a second Delete deletes the next note");
+}
+
 void TestRenameAndDeleteNeedANoteRow() {
   NotesPlaceFixture fixture;
   fixture.ShowPlace();
@@ -379,6 +399,8 @@ void RegisterNotesPlaceActionsTests(std::vector<TestCase>& tests) {
           TestF2RenamesTheSelectedNoteAndKeepsItSelected);
   AddTest(tests, "NotesPlaceActions/DeleteTrashesTheNoteAndSelectsTheNextRow",
           TestDeleteTrashesTheNoteAndSelectsTheNextRow);
+  AddTest(tests, "NotesPlaceActions/DeletingTheOpenNoteKeepsTheKeyboardInTheList",
+          TestDeletingTheOpenNoteKeepsTheKeyboardInTheList);
   AddTest(tests, "NotesPlaceActions/RenameAndDeleteNeedANoteRow", TestRenameAndDeleteNeedANoteRow);
   AddTest(tests, "NotesPlaceActions/RightClickOnANoteOffersItsActions", TestRightClickOnANoteOffersItsActions);
   AddTest(tests, "NotesPlaceActions/TheHeaderOffersNewNote", TestTheHeaderOffersNewNote);

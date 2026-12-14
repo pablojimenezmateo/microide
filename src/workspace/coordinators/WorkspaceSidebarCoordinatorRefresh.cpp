@@ -587,7 +587,8 @@ void SidebarCoordinator::FollowActiveNote() {
     return;
   }
   const std::filesystem::path& active = viewport->path();
-  if (!list.followed_note.empty() && active == list.followed_note) {
+  const std::string& filter = state_.sidebar.notes_filter.query.text();
+  if (!list.followed_note.empty() && active == list.followed_note && filter == list.followed_filter) {
     return;
   }
   const auto row = std::ranges::find_if(list.items, [&active](const plugin::PluginHost::SidebarItem& item) {
@@ -598,6 +599,7 @@ void SidebarCoordinator::FollowActiveNote() {
     return;
   }
   list.followed_note = active;
+  list.followed_filter = filter;
   const auto index = static_cast<std::size_t>(row - list.items.begin());
   if (index == list.selected_index) {
     return;

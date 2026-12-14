@@ -842,6 +842,22 @@ void NotesService::ApplySearch(SearchResults results) {
   }
 }
 
+namespace {
+
+void DropSectionsWithoutMatches(std::vector<plugin::PluginHost::SidebarItem>& rows) {
+  std::vector<plugin::PluginHost::SidebarItem> kept;
+  kept.reserve(rows.size());
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    const bool header_without_rows = rows[i].depth == 0 && (i + 1 == rows.size() || rows[i + 1].depth == 0);
+    if (!header_without_rows) {
+      kept.push_back(std::move(rows[i]));
+    }
+  }
+  rows = std::move(kept);
+}
+
+}
+
 std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   EnsureListing();
   std::vector<plugin::PluginHost::SidebarItem> rows;
@@ -853,10 +869,8 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   AppendSection(rows, project_, kProjectSectionId, SectionLabel(*project_.scope), sections.project_collapsed);
   AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel), sections.general_collapsed);
   AppendOtherProjects(rows);
-  const bool nothing_matches = !filter_.empty() && search_.complete &&
-                               std::ranges::none_of(rows, [](const auto& row) { return row.depth > 0; });
-  if (nothing_matches) {
-    rows.clear();
+  if (!filter_.empty() && search_.complete) {
+    DropSectionsWithoutMatches(rows);
   }
   return rows;
 }
