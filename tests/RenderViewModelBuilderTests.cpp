@@ -35,7 +35,9 @@
 #include "workspace/services/StatusBarService.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/WorkspaceContext.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/render/SidebarDockPaint.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/render/BottomPanelHeaderPaint.h"
 #include "workspace/render/BottomPanelOutputPaint.h"
@@ -1663,6 +1665,7 @@ editor::WelcomeViewModel WelcomeModelForPaint(editor::WelcomeKind kind, bool rec
   vm.title = "taskflow";
   vm.detail = remote ? "/home/dev/a/rather/long/path/to/taskflow \u00b7 feature/very-long-branch \u00b7 dev@build-box"
                      : "/work/taskflow \u00b7 main";
+  vm.detail_path_length = vm.detail.find(" \u00b7 ");
   vm.start_heading = "START";
   vm.recent_heading = "RECENT";
   vm.start_links = {{.label = "New File", .chord = "Ctrl+N"},
@@ -1719,6 +1722,57 @@ void TestTheWelcomePageIsTextOnlyWithLinksInTheAccent() {
   Expect(mixed.empty(), "nothing but text on the page's background: no button fill or box, at " + mixed);
   Expect(layout.hit_regions.size() == vm.start_links.size() + vm.recents.size() && layout.recent_heading_y.has_value(),
          "every link and recent file has a row");
+}
+
+void TestTheWelcomeSubtitleShortensThePathAndNeverTheHost() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(900, 520);
+  TextRenderer text_renderer;
+  const render::Theme theme{};
+  const editor::WelcomeViewModel vm = WelcomeModelForPaint(editor::WelcomeKind::ProjectHome, false, true);
+  const std::string_view facts = std::string_view(vm.detail).substr(vm.detail_path_length);
+  const float width = text_renderer.MeasureWidth(facts) + text_renderer.MeasureWidth("/home/dev/a\u2026/taskflow");
+  std::vector<render::RecordedDraw> draws;
+  {
+    const render::DrawRecorder recorder(draws, true);
+    editor::DrawWelcomeView(canvas.renderer(), text_renderer, theme, SDL_FRect{0.0f, 0.0f, width, 520.0f}, vm);
+  }
+  std::string drawn;
+  for (const render::RecordedDraw& draw : draws) {
+    drawn.append(draw.what).append("|");
+  }
+  Expect(drawn.find("|" + std::string(facts) + " at ") != std::string::npos,
+         "the branch and the host are drawn whole: " + drawn);
+  Expect(drawn.find("|/home/d") != std::string::npos && drawn.find("\u2026") != std::string::npos &&
+             drawn.find("flow at ") != std::string::npos && drawn.find("rather/long") == std::string::npos,
+         "the path gives up its middle to make room: " + drawn);
+}
+
+void TestTheFoldedDockLineDropsTheHostBeforeCuttingIt() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(400, 120);
+  TextRenderer text_renderer;
+  const render::Theme theme{};
+  workspace::PreparedFrameState frame;
+  workspace::PreparedFrameState::SidebarDockPaint& dock = frame.sidebar_dock;
+  dock.visible = true;
+  dock.attention = true;
+  dock.folded_text = "2 need you \u00b7 qa-local connected";
+  const float text_x = workspace::SidebarRowLabelAfterMark(workspace::kSidebarInset);
+  dock.line = SDL_FRect{0.0f, 0.0f, text_x + workspace::kSidebarInset + text_renderer.MeasureWidth("2 need you \u00b7 qa-local con\u2026"),
+                        24.0f};
+  std::vector<render::RecordedDraw> draws;
+  {
+    const render::DrawRecorder recorder(draws, true);
+    workspace::PaintSidebarDock(canvas.renderer(), frame, theme, text_renderer);
+  }
+  std::string drawn;
+  for (const render::RecordedDraw& draw : draws) {
+    if (!draw.what.empty() && draw.what.find("need") != std::string::npos) {
+      drawn = draw.what;
+    }
+  }
+  Expect(drawn.starts_with("2 need you at "), "a host fact that does not fit is dropped whole, not cut: " + drawn);
 }
 
 void TestTheWelcomePageDrawsNothingOutsideItsSurface() {
@@ -2542,6 +2596,10 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestTheWelcomePageIsTextOnlyWithLinksInTheAccent);
   AddTest(tests, "RenderViewModelBuilder/TheWelcomePageDrawsNothingOutsideItsSurface",
           TestTheWelcomePageDrawsNothingOutsideItsSurface);
+  AddTest(tests, "RenderViewModelBuilder/TheWelcomeSubtitleShortensThePathAndNeverTheHost",
+          TestTheWelcomeSubtitleShortensThePathAndNeverTheHost);
+  AddTest(tests, "RenderViewModelBuilder/TheFoldedDockLineDropsTheHostBeforeCuttingIt",
+          TestTheFoldedDockLineDropsTheHostBeforeCuttingIt);
   AddTest(tests, "RenderViewModelBuilder/AWrappedHintDrawsNothingOutsideItsBox",
           TestAWrappedHintDrawsNothingOutsideItsBox);
   AddTest(tests, "RenderViewModelBuilder/TheFramesGitSidebarIsNotChangedByAMidFrameRebuild",

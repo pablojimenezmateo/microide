@@ -42,11 +42,15 @@ The Outline place SHALL show the document symbol hierarchy as a tree, with the d
 - **THEN** the Outline asks for its symbols again; typing alone asks for nothing
 
 ### Requirement: The welcome page teaches by its links
-The welcome page SHALL show the folder name, a dim line with path · branch (and · host for a remote project), a START list of action links each with its key chord, and a RECENT list only when recent files exist. It SHALL NOT use filled action buttons or a separate shortcut list, and SHALL NOT show connection errors.
+The welcome page SHALL show the folder name, a dim line with path · branch (and · host for a remote project; when the line does not fit, the path SHALL be shortened in its middle and the branch and host SHALL NOT be cut), a START list of action links each with its key chord, and a RECENT list only when recent files exist. It SHALL NOT use filled action buttons or a separate shortcut list, and SHALL NOT show connection errors.
 
 #### Scenario: A fresh project
 - **WHEN** a project with no recent files opens to the welcome page
 - **THEN** the page shows the START links and no RECENT heading or empty sentence
+
+#### Scenario: A remote project in a narrow editor
+- **WHEN** the welcome page of a remote project is narrower than its path, branch and host
+- **THEN** the line keeps the start and the end of the path around an ellipsis, followed by the whole branch and host
 
 ### Requirement: A cut row name shows whole in a tooltip
 When a sidebar row's name is cut to fit, hovering it SHALL show the whole name, and only the name, in a tooltip after the usual delay; a name that fits SHALL show none. It SHALL hold in Files, Changes, Notes, Outline, Tests, plugin lists and the dock's roster, judged by the painter's own width rule; Search rows SHALL NOT get one.

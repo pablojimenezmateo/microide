@@ -955,6 +955,38 @@ void TestSdlTtfAsciiRepeatedGlyphsMeasureByCharWidth() {
          "triple glyph width should match three character widths");
 }
 
+void TestALineOfFactsDropsWholeFactsFromItsEnd() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 120);
+  microide::render::TextRenderer renderer;
+  renderer.EnsureInitialized(canvas.renderer());
+  constexpr std::string_view kSeparator = " \xc2\xb7 ";
+  constexpr std::string_view kLine = "2 need you \xc2\xb7 qa-local connected";
+  const auto fit = [&](std::string_view text) {
+    return std::string(renderer.FitWholeSegmentsEphemeralView(kLine, kSeparator, renderer.MeasureWidth(text)));
+  };
+  Expect(fit(kLine) == kLine, "a line that fits is shown whole");
+  Expect(fit("2 need you \xc2\xb7 qa-local con\xe2\x80\xa6") == "2 need you",
+         "a fact that does not fit is dropped, not cut: " + fit("2 need you \xc2\xb7 qa-local con\xe2\x80\xa6"));
+  Expect(fit("2 need y\xe2\x80\xa6") == "2 need y\xe2\x80\xa6",
+         "the first fact is cut only when it alone does not fit: " + fit("2 need y\xe2\x80\xa6"));
+}
+
+void TestAPathTooLongIsShortenedInTheMiddle() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 120);
+  microide::render::TextRenderer renderer;
+  renderer.EnsureInitialized(canvas.renderer());
+  constexpr std::string_view kPath = "/srv/work/projects/taskflow";
+  Expect(renderer.TruncateMiddleEphemeralView(kPath, renderer.MeasureWidth(kPath)) == kPath,
+         "a path that fits is shown whole");
+  const std::string shown(renderer.TruncateMiddleEphemeralView(kPath, renderer.MeasureWidth("/srv/wor\xe2\x80\xa6" "askflow")));
+  Expect(shown.starts_with("/srv/w") && shown.ends_with("flow") && shown.find("\xe2\x80\xa6") != std::string::npos &&
+             shown.find("projects") == std::string::npos,
+         "a long path keeps its start and its end around the ellipsis: " + shown);
+  Expect(renderer.MeasureWidth(shown) <= renderer.MeasureWidth("/srv/wor\xe2\x80\xa6" "askflow"), "and it fits");
+}
+
 void TestSdlTtfTextureCacheLruProtectsARepeatedlyDrawnString() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 96);
@@ -3681,6 +3713,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer SDL_ttf repeated glyphs measure by char width",
           TestSdlTtfAsciiRepeatedGlyphsMeasureByCharWidth);
+  AddTest(tests, "TextRenderer/ALineOfFactsDropsWholeFactsFromItsEnd", TestALineOfFactsDropsWholeFactsFromItsEnd);
+  AddTest(tests, "TextRenderer/APathTooLongIsShortenedInTheMiddle", TestAPathTooLongIsShortenedInTheMiddle);
   AddTest(tests,
           "TextRenderer SDL_ttf texture cache LRU protects a repeatedly drawn string",
           TestSdlTtfTextureCacheLruProtectsARepeatedlyDrawnString);

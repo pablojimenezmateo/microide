@@ -77,6 +77,7 @@ struct WelcomeViewModel {
   WelcomeKind kind = WelcomeKind::NoProject;
   std::string title;
   std::string detail;
+  std::size_t detail_path_length = 0;
   std::string start_heading;
   std::string recent_heading;
   std::vector<WelcomeLink> start_links;

@@ -45,6 +45,9 @@ class TextRenderer {
   std::string_view BackendName() const;
   std::string TruncateToWidth(std::string_view text, float max_width) const;
   std::string_view TruncateToWidthEphemeralView(std::string_view text, float max_width) const;
+  std::string_view TruncateMiddleEphemeralView(std::string_view text, float max_width) const;
+  std::string_view FitWholeSegmentsEphemeralView(std::string_view text, std::string_view separator,
+                                                 float max_width) const;
   template <class Emit>
   void ForEachWrappedLine(std::string_view text, float max_width, Emit&& emit) const {
     if (text.empty()) {
@@ -105,6 +108,7 @@ class TextRenderer {
  private:
   std::size_t FittingPrefixLength(std::string_view text, float max_width) const;
   std::size_t FittingPrefixLengthOfAtLeastOneCodepoint(std::string_view text, float max_width) const;
+  std::size_t FittingSuffixStart(std::string_view text, float max_width) const;
   bool AcquireBackend();
   bool RequestFont(FontRequest font);
   void ValidateCaches() const;

@@ -67,7 +67,19 @@ void DrawWelcomeView(SDL_Renderer* renderer,
     }
   };
   draw_line(layout.title_y, theme.chrome_text, model.title);
-  draw_line(layout.detail_y, theme.text_muted, model.detail);
+  if (layout.detail_y.has_value()) {
+    const std::string_view facts = std::string_view(model.detail).substr(model.detail_path_length);
+    const float path_room = layout.width - text_renderer.MeasureWidth(facts);
+    if (text_renderer.MeasureWidth(model.detail) <= layout.width || model.detail_path_length == 0 || path_room <= 0.0f) {
+      draw_line(layout.detail_y, theme.text_muted, model.detail);
+    } else {
+      const std::string_view path = text_renderer.TruncateMiddleEphemeralView(
+          std::string_view(model.detail).substr(0, model.detail_path_length), path_room);
+      text_renderer.DrawString(renderer, layout.x, *layout.detail_y, theme.text_muted, path);
+      text_renderer.DrawString(renderer, layout.x + text_renderer.MeasureWidth(path), *layout.detail_y,
+                               theme.text_muted, facts);
+    }
+  }
   draw_line(layout.start_heading_y, theme.text_muted, model.start_heading);
   draw_line(layout.recent_heading_y, theme.text_muted, model.recent_heading);
 

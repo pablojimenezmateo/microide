@@ -6,6 +6,7 @@
 #include "render/PaintElement.h"
 #include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/TonePaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
@@ -127,7 +128,7 @@ void PaintSidebarDock(SDL_Renderer* renderer, const PreparedFrameState& frame, c
                         ToneForeground(theme, dock.attention ? StatusTone::Warning : StatusTone::Default,
                                        theme.text_secondary),
                         background,
-                        text_renderer.TruncateToWidthEphemeralView(dock.folded_text, text_width));
+                        text_renderer.FitWholeSegmentsEphemeralView(dock.folded_text, kFactSeparator, text_width));
   }
   PaintSidebarListRows(renderer, dock.roster, theme, text_renderer);
 }

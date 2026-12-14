@@ -111,6 +111,8 @@ Folded, it SHALL be one `kHeaderHeight` line; expanded, it SHALL show the Agents
 
 A status record needs the user while it is `blocked`, or while it is `done` or `error` and not yet seen. Every count of what needs the user (the folded line, a roster group's header) SHALL count such records, never the terminals that hold them, so the folded line equals the sum of the group headers.
 
+The folded line's facts SHALL run from the most important, the count of what needs the user, to the least; when the line does not fit, whole facts SHALL be left out from its end, so the count is the last to go.
+
 #### Scenario: Giving the dock more room
 - **WHEN** twelve agents report in a 1440x900 window and the user drags the dock's top edge up to the middle of the sidebar
 - **THEN** the dock takes half the sidebar and shows more of the roster, the place above keeps at least its header and three whole rows of its list, no terminal is resized, and the project restores the dock at half the sidebar after a restart
@@ -122,6 +124,10 @@ A status record needs the user while it is `blocked`, or while it is `done` or `
 #### Scenario: Folded line
 - **WHEN** the dock is folded with one record working and a connected host
 - **THEN** its one line shows how many records need the user, or how many are working when none does, and the host's name with its connection state
+
+#### Scenario: A folded line too long for the sidebar
+- **WHEN** the folded line reads "2 need you · qa-local connected" in a sidebar too narrow for all of it
+- **THEN** it reads "2 need you": a fact that does not fit is left out whole, from the end, and never cut inside; only the count, when it alone does not fit, ends in an ellipsis
 
 #### Scenario: Expanded with a host
 - **WHEN** the dock is expanded for a project whose host is connected

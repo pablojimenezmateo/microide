@@ -186,6 +186,61 @@ std::string_view TextRenderer::TruncateToWidthEphemeralView(std::string_view tex
   return truncated;
 }
 
+std::string_view TextRenderer::TruncateMiddleEphemeralView(std::string_view text, float max_width) const {
+  if (max_width <= 0.0f || text.empty()) {
+    return {};
+  }
+  if (MeasureWidth(text) <= max_width) {
+    return text;
+  }
+  static constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+  const float room = max_width - MeasureWidth(kEllipsis);
+  if (room < 0.0f) {
+    return {};
+  }
+  const std::string_view head = text.substr(0, FittingPrefixLength(text, room * 0.5f));
+  const std::string_view tail = text.substr(FittingSuffixStart(text, room - MeasureWidth(head)));
+  thread_local std::string truncated;
+  truncated.assign(head);
+  truncated.append(kEllipsis);
+  truncated.append(tail);
+  return truncated;
+}
+
+std::string_view TextRenderer::FitWholeSegmentsEphemeralView(std::string_view text, std::string_view separator,
+                                                             float max_width) const {
+  if (MeasureWidth(text) <= max_width) {
+    return text;
+  }
+  for (std::size_t end = text.rfind(separator); end != std::string_view::npos && end > 0;
+       end = text.rfind(separator, end - 1)) {
+    if (const std::string_view whole = text.substr(0, end); MeasureWidth(whole) <= max_width) {
+      return whole;
+    }
+  }
+  return TruncateToWidthEphemeralView(text.substr(0, text.find(separator)), max_width);
+}
+
+std::size_t TextRenderer::FittingSuffixStart(std::string_view text, float max_width) const {
+  thread_local std::vector<std::size_t> starts;
+  starts.clear();
+  for (std::size_t offset = 0; offset < text.size(); offset += util::Utf8SequenceLength(text, offset)) {
+    starts.push_back(offset);
+  }
+  starts.push_back(text.size());
+  std::size_t low = 0;
+  std::size_t high = starts.size() - 1;
+  while (low < high) {
+    const std::size_t mid = low + (high - low) / 2;
+    if (MeasureWidth(text.substr(starts[mid])) <= max_width) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return starts[low];
+}
+
 std::size_t TextRenderer::FittingPrefixLength(std::string_view text, float max_width) const {
   thread_local std::vector<std::size_t> boundaries;
   boundaries.clear();

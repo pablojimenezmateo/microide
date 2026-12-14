@@ -1867,6 +1867,7 @@ const editor::WelcomeViewModel& RenderViewModelBuilder::BuildWelcomeView(const W
   vm.title = id.Label();
   const project::ProjectId::Remote* remote = id.remote();
   vm.detail = remote != nullptr ? remote->host_root : id.Location();
+  vm.detail_path_length = vm.detail.size();
   AppendHintSegment(vm.detail, branch);
   if (remote != nullptr) {
     AppendHintSegment(vm.detail, remote->host);
