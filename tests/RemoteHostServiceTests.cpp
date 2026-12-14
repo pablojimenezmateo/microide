@@ -111,12 +111,25 @@ std::string WhatTheShellSaid(WorkspaceShell& shell) {
   return said;
 }
 
+std::string DescribeFileOf(const microide::editor::TextViewport& editor) {
+  if (editor.path().empty()) {
+    return editor.is_placeholder() ? "no file: the active view is the welcome text" : "no file: an untitled buffer";
+  }
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(editor.path(), error)) {
+    return editor.path().string() + " is missing";
+  }
+  return editor.path().string() + " holds '" + ReadFile(editor.path()) + "'";
+}
+
 void ExpectSavedLocally(WorkspaceShell& shell, std::size_t index, std::string_view what) {
   Expect(WorkspaceShellTestAccess::SaveTab(shell, index), [&] {
     const auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+    const auto& group = WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group();
     return std::string(what) + ": " + WhatTheShellSaid(shell) + "; banners " +
-           WorkspaceShellTestAccess::DescribeEditorBanners(shell) + "; the file holds '" + ReadFile(editor.path()) +
-           "', the buffer has " + std::to_string(editor.lines().size()) + " lines";
+           WorkspaceShellTestAccess::DescribeEditorBanners(shell) + "; " + std::to_string(group.open_tabs.size()) +
+           " tab(s) open; " + DescribeFileOf(editor) + ", the buffer has " + std::to_string(editor.lines().size()) +
+           " lines";
   });
 }
 
