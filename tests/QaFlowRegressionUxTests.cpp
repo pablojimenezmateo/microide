@@ -657,6 +657,7 @@ void TestTheColourSchemeSettingOffersEveryScheme() {
          "a scheme that does not exist is refused");
   Expect(TestAccess::GetSettingValue(fixture.shell, "editor.colorscheme") == "light", "and changes nothing");
   TestAccess::OpenSettingsTab(fixture.shell);
+  TestAccess::SetSettingsWriteScope(fixture.shell, microide::workspace::SettingScope::Project);
   std::set<std::string> seen;
   for (int i = 0; i < 64; ++i) {
     TestAccess::StepSetting(fixture.shell, "editor.colorscheme", true);

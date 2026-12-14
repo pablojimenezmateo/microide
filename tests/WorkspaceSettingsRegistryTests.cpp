@@ -243,6 +243,7 @@ void TestSettingsFilterMatchesDescriptionsAndMarksModified() {
 void TestSettingsModifiedOnlyCountsWhatItShows() {
   SettingsViewService service;
   service.OpenSettings();
+  service.SetWriteScope(microide::workspace::SettingScope::Project);
   const auto infos = microide::workspace::AllSettingInfos(microide::plugin::PluginHost{});
   const std::vector<std::pair<std::string, std::string>> user = {{"ui.layout_mode", "compact"},
                                                                  {"editor.line_endings", "auto"}};
