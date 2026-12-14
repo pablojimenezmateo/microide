@@ -63,8 +63,8 @@ void TestWorkspaceSharedGitSidebarLineHelpers() {
       git_state, std::filesystem::path{"/tmp/project"}, branch_review));
   Expect(lines.size() == 7,
          "git sidebar lines should cover the populated groups and their tree rows only");
-  Expect(lines[0].kind == GitSidebarLineKind::Header && lines[0].label == "Unstaged (2)",
-         "git sidebar lines should include the unstaged header with count");
+  Expect(lines[0].kind == GitSidebarLineKind::Header && lines[0].label == "Unstaged" && lines[0].count == "2",
+         "the unstaged header is its title, with its count apart for the dim number after it");
   Expect(lines[1].kind == GitSidebarLineKind::Directory && lines[1].label == "src",
          "git sidebar lines should insert a directory row for nested changed files");
   Expect(lines[2].kind == GitSidebarLineKind::Entry && lines[2].entry_index == 0 &&
@@ -74,8 +74,8 @@ void TestWorkspaceSharedGitSidebarLineHelpers() {
              lines[3].depth == 1,
          "git sidebar lines should map the second changed entry under the directory");
   Expect(lines[4].kind == GitSidebarLineKind::Header &&
-             lines[4].label == "Outgoing (1)  origin/main",
-         "git sidebar lines should include the outgoing header with base label");
+             lines[4].label == "Outgoing" && lines[4].count == "1" && lines[4].detail == "origin/main",
+         "the outgoing header carries its count and its base apart from its title");
   Expect(lines[5].kind == GitSidebarLineKind::Directory && lines[5].label == "src",
          "git sidebar lines should also tree-group outgoing files by directory");
   Expect(lines[6].kind == GitSidebarLineKind::Entry && lines[6].entry_index == 2 &&
@@ -100,7 +100,7 @@ void TestWorkspaceSharedGitSidebarEmptyStates() {
   Expect(clean_lines[0].kind == GitSidebarLineKind::Empty && clean_lines[0].label == "No changes.",
          "git sidebar should describe a clean tree once instead of per empty section");
   Expect(clean_lines[1].kind == GitSidebarLineKind::Header &&
-             clean_lines[1].label == "Outgoing (0)",
+             clean_lines[1].label == "Outgoing" && clean_lines[1].count == "0" && clean_lines[1].detail.empty(),
          "the outgoing group should survive an empty tree so its base button stays reachable");
   Expect(clean_lines[2].kind == GitSidebarLineKind::Empty &&
              clean_lines[2].label == "Base branch unavailable",

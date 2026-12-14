@@ -933,12 +933,12 @@ class Suite:
         up until it shows: the same name can be a row of another section (a file
         changed on the host is also an unstaged change), and the list keeps the
         scroll of the last section shown."""
-        header = re.compile(r"^row:git/(Staged|Unstaged|Untracked|Outgoing|Conflicts|Host Conflicts|Changed on Host) \(")
+        header = re.compile(r"^(Staged|Unstaged|Untracked|Outgoing|Conflicts|Host Conflicts|Changed on Host) \d+")
         for _ in range(40):
             rows = self.app.elements("row", prefix="row:git/")
             current = None
             for row in rows:
-                match = header.match(row["name"])
+                match = header.match(row.get("label", ""))
                 if match:
                     current = match.group(1)
                 elif current == section and row["name"] == f"row:git/{name}":

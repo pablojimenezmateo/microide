@@ -115,6 +115,8 @@ struct GitSidebarLine {
   std::string label;
   std::string display_label;
   std::string tree_node_key;
+  std::string count;
+  std::string detail;
   bool expanded = false;
   int depth = 0;
   int entry_index = -1;

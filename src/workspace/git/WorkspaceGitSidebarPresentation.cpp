@@ -137,6 +137,8 @@ std::vector<GitSidebarLine> BuildGitSidebarLines(
           .label = section.header_label,
           .display_label = section.header_label,
           .tree_node_key = {},
+          .count = section.header_count,
+          .detail = section.header_detail,
       });
     }
     if (section.rows.empty()) {

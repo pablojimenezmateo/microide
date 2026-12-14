@@ -577,6 +577,12 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     shown = [&lines, &entries = state.sidebar.git.entries](std::size_t index) {
       const GitSidebarLine& line = lines[index];
       std::string text = line.display_label.empty() ? line.label : line.display_label;
+      if (!line.count.empty()) {
+        text += " " + line.count;
+      }
+      if (!line.detail.empty()) {
+        text += "  " + line.detail;
+      }
       const bool entry = line.kind == GitSidebarLine::Kind::Entry && line.entry_index >= 0 &&
                          static_cast<std::size_t>(line.entry_index) < entries.size();
       if (entry && !entries[static_cast<std::size_t>(line.entry_index)].host_detail.empty()) {

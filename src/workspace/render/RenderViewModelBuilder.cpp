@@ -2086,6 +2086,21 @@ std::optional<SDL_FRect> RenderViewModelBuilder::ToolTabSurface(const WorkspaceL
   return surface;
 }
 
+namespace {
+
+std::string FitCountText(const render::TextRenderer& text_renderer, std::string_view numbers, std::string_view noun,
+                         float room) {
+  std::string text(numbers);
+  text.append(" ").append(noun);
+  if (text_renderer.MeasureWidth(text) <= room) {
+    return text;
+  }
+  text.resize(numbers.size());
+  return text;
+}
+
+}
+
 ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceLayout& layout,
                                                                 const ShortcutsViewService& service,
                                                                 const render::TextRenderer& text_renderer) const {
@@ -2128,8 +2143,10 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
 
   const std::size_t total = service.Rows().size();
   vm.match_count = static_cast<int>(service.Matches().size());
-  vm.count_text = vm.query_empty ? std::to_string(total) + " shortcuts"
-                                 : std::to_string(vm.match_count) + " of " + std::to_string(total);
+  const std::string numbers =
+      vm.query_empty ? std::to_string(total) : std::to_string(vm.match_count) + " of " + std::to_string(total);
+  const float count_room = vm.header_rect.w - 2.0f * pad - text_renderer.MeasureWidth(vm.title) - ui::kGapL;
+  vm.count_text = FitCountText(text_renderer, numbers, "shortcuts", count_room);
 
   const float content_w = std::max(0.0f, vm.rect.w - 2.0f * pad - ui::kGapL);
   const float column_gap = ui::kGapL;

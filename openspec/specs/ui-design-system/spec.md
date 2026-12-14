@@ -152,6 +152,17 @@ A position within a counted set SHALL be written `N of M` in every user-visible 
 - **WHEN** the second of five changes is selected in a review and the first of three conflicts in a merge
 - **THEN** the headers read `Change 2 of 5` and `Conflict 1 of 3`
 
+### Requirement: A count is a dim number without parentheses
+A count SHALL be drawn as a number in the muted text colour and SHALL NOT be wrapped in parentheses. In a section header it SHALL follow the label, and it SHALL stay whole while the label truncates. In a row that has no actions it SHALL be right-aligned. A count of filtered items SHALL name what it counts (`1 of 159 shortcuts`). When its header is too narrow, it SHALL drop the noun and keep the numbers whole.
+
+#### Scenario: A Changes section header
+- **WHEN** three files are unstaged
+- **THEN** the section header reads `Unstaged` followed by a muted `3`, and no `(3)` is drawn
+
+#### Scenario: A filter count in a narrow header
+- **WHEN** the Keyboard Shortcuts filter shows one of 159 bindings and the header has room for the noun
+- **THEN** the count reads `1 of 159 shortcuts`; in a header too narrow for the noun it reads `1 of 159`
+
 ### Requirement: A prompt that refuses its input says why under the field
 A prompt that cannot accept what was typed SHALL stay open with the text kept, SHALL say why on its own line under the field in the error tone, and SHALL draw the field's border in the error tone. Both SHALL clear as soon as the text changes. A refusal SHALL NOT be a toast and SHALL NOT be silent. This holds for every prompt that refuses input: a path's name (new file, new folder, rename), a note's name, Save As and the outgoing base ref.
 

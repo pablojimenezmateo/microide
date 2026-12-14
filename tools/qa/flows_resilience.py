@@ -4,6 +4,7 @@ killed mid-session, a project much bigger than the fixture.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -170,7 +171,7 @@ def flow_big_repo(app: q.App) -> None:
 
     def header_counts_300() -> bool:
         app.key("Home")  # the section header sits above the rows the view may be scrolled to
-        return any("(300)" in (e.get("label") or "") for e in app.elements("row", prefix="row:git/"))
+        return any(re.match(r"^Unstaged 300\b", e.get("label") or "") for e in app.elements("row", prefix="row:git/"))
     _timed(app, header_counts_300, 5.0, "the git view to count 300 changes")
     stage = next((e for e in app.elements("button") if e["name"] == "button:git/stage-all"), None)
     if stage is None:

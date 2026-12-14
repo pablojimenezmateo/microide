@@ -705,8 +705,9 @@ void TestWorkspaceShellGitSidebarHidesEmptySections() {
   Expect(WaitForGitSidebarEntryCount(shell, 1),
          "editing a tracked file should surface one changed row");
   const auto dirty_labels = WorkspaceShellTestAccess::GitSidebarLineLabels(shell);
-  Expect(has_label(dirty_labels, "Unstaged (1)"),
-         "a populated group should render its header with a count");
+  Expect(has_label(dirty_labels, "Unstaged") &&
+             std::ranges::none_of(dirty_labels, [](const std::string& label) { return label.find(" (") != std::string::npos; }),
+         "a populated group renders its header, its count apart from the label and never in parentheses");
   Expect(!has_label(dirty_labels, "Staged") && !has_label(dirty_labels, "Untracked") &&
              !has_label(dirty_labels, "Conflicts"),
          "the still-empty groups should stay hidden once another group fills up");

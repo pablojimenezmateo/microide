@@ -105,14 +105,14 @@ void TestGitSidebarViewModelGrouping() {
   };
   Expect(view_model.sections.size() == 5,
          "grouped git sidebar should expose all workflow sections");
-  Expect(view_model.sections[0].header_label == "Conflicts (1)",
-         "conflict section header should include count");
+  Expect(view_model.sections[0].header_label == "Conflicts" && view_model.sections[0].header_count == "1",
+         "a section header is its title, its count a number apart from it, without parentheses");
   Expect(view_model.sections[1].rows.size() == 1 &&
              row_actions(view_model.sections[1].rows[0]).unstage,
          "staged rows should expose unstage");
   Expect(view_model.sections[1].rows[0].primary_action_label == "diff review",
          "staged rows should advertise diff review as the default action");
-  Expect(view_model.sections[2].header_label == "Unstaged (1)",
+  Expect(view_model.sections[2].header_label == "Unstaged" && view_model.sections[2].header_count == "1",
          "unstaged section header should use explicit unstaged wording");
   Expect(row_actions(view_model.sections[3].rows[0]).stage &&
              row_actions(view_model.sections[3].rows[0]).discard,
@@ -267,8 +267,8 @@ void TestHostSectionsFollowTheGitSectionsInTheHostsOrder() {
   }
   Expect(order == std::vector<Section>{Section::Changed, Section::Outgoing, Section::HostConflicts, Section::HostChanged},
          "the host sections come after the git sections");
-  Expect(view_model.sections[2].header_label == "Host Conflicts (1)" &&
-             view_model.sections[3].header_label == "Changed on Host (3)",
+  Expect(view_model.sections[2].header_label == "Host Conflicts" && view_model.sections[2].header_count == "1" &&
+             view_model.sections[3].header_label == "Changed on Host" && view_model.sections[3].header_count == "3",
          "each host section is titled and counted");
   const auto lines = microide::workspace::BuildGitSidebarLines(view_model);
   std::vector<std::string> host_lines;
@@ -350,7 +350,8 @@ void TestGitSidebarEntryDisplayLabelCarriesReviewMarker() {
   GitSidebarViewModel view_model;
   GitSidebarSectionViewModel section;
   section.section = GitSidebarEntry::Section::Changed;
-  section.header_label = "Changed (2)";
+  section.header_label = "Changed";
+  section.header_count = "2";
   GitSidebarRowViewModel marked;
   marked.entry_index = 0;
   marked.relative_path = "src/marked.cpp";
@@ -561,6 +562,8 @@ std::string DigestPresentation(const GitSidebarViewModel& vm,
   for (const auto& section : vm.sections) {
     add("sect", std::to_string(static_cast<int>(section.section)));
     add("header", section.header_label);
+    add("header_count", section.header_count);
+    add("header_detail", section.header_detail);
     addb("show_header", section.show_header);
     add("empty", section.empty_label);
     for (const auto& row : section.rows) {

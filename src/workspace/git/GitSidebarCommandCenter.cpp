@@ -553,10 +553,10 @@ GitSidebarViewModel BuildGitSidebarViewModel(
       });
     }
 
-    section_vm.header_label = std::string(SectionTitle(section)) + " (" + std::to_string(count) + ")";
-    if (section == GitSidebarEntry::Section::Outgoing && !git_state.base_label.empty()) {
-      section_vm.header_label += "  ";
-      section_vm.header_label += git_state.base_label;
+    section_vm.header_label = std::string(SectionTitle(section));
+    section_vm.header_count = std::to_string(count);
+    if (section == GitSidebarEntry::Section::Outgoing) {
+      section_vm.header_detail = git_state.base_label;
     }
 
     view_model.sections.push_back(std::move(section_vm));

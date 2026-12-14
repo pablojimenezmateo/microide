@@ -92,6 +92,11 @@ icon colours are most of them).
 - A neutral dot means unsaved or modified. An accent dot means something wants the
   user: unseen output, a program waiting for input.
 - A position reads "N of M" ("Conflict 1 of 3", "Change 2 of 5"), never "1/3".
+- A count is a number in `text_muted`, never in parentheses: after the label in a section header
+  ("Unstaged 3", `DrawSectionHeaderText`, the count kept whole while the label truncates),
+  right-aligned in a row that has no actions (a Settings category). A count that filters names
+  what it counts ("1 of 159 shortcuts") and drops the noun, never the numbers, when its header is
+  narrow (`FitCountText`).
 
 ### Display scale: strokes and hairlines
 
@@ -140,7 +145,7 @@ lacks adds a component here, with one owner and one paint, not a one-off.
 | pick-one segment | `DrawPickOneSegment` (`render/WorkspaceShellRenderPrimitives.h`); the Settings header's User / Project | `kControlHeight`; width is the label plus `2 * kGapL`; `kAccentBar` under the chosen segment | default, hover, chosen; the chosen label in `text_primary`, the others in `text_secondary` |
 | glyph button | `ToolbarLayout` (`ToolbarItemKind::Glyph`), painted by `render/ToolbarPaint` | `kGlyphButtonWidth` x `kGlyphButtonHeight` | default, hover, toggled, disabled |
 | list row (chevron or status mark, label, detail, meter) | `render/SidebarListPaint` (`SidebarListRow`); the tree and Changes rows share its offsets (`SidebarMetrics.h`) | `kRowHeight`; `kSidebarRowInset`, `kSidebarRowLabelInset` | default, hover, selected, selected with focus, dimmed, a status colour |
-| section header | the list's paint (a collapsible `SidebarListRow`; Changes sections in `render/GitSidebarPaint`) | `kRowHeight` | collapsed, expanded, hover; a count; glyph actions at its right while hovered |
+| section header | the list's paint (a collapsible `SidebarListRow`; Changes sections in `render/GitSidebarPaint`); its text through `DrawSectionHeaderText` | `kRowHeight`; `kGapS` before the count, `kGapL` before a detail | collapsed, expanded, hover; the label in `text_secondary`, a count after it and a detail (the Outgoing base) in `text_muted`; glyph actions at its right while hovered |
 | rail item and badge | `render/SidebarRailPaint` | `kRailWidth`, `kRailItemHeight`, `kAccentBar` | default, hover, active; a badge with a tone, in the item's top right corner so that a one-digit count clears the glyph; the places are Files, Search, Changes, Outline, Problems, Tests and Notes (`DrawNoteGlyph`), and Notes ranks lowest and carries no badge |
 | banner | the editor banner strip (`EditorBannerState`, `ComputeEditorBannerButtonRects`, `render/EditorBannerPaint`) | `kHeaderHeight`, `kControlHeight`, `kGapL` | a tone by kind (info, warning, error); up to `kMaxEditorBannerButtons` plain actions; a close glyph |
 | empty state row | `EmptyStateRow` (`LayOutEmptyStateRow`, `EmptyStateActionAt`), painted by `render/EmptyStateRowPaint`; the only way a sidebar or panel view says it is empty (`CheckEmptyRowsGoThroughEmptyStateRow` ratchets the old wrapped placeholders down) | `kControlHeight`; the action is a plain text action, its label plus `2 * kGapL`, `kGapS` after the sentence | a sentence in `text_secondary`, never an error tone; at most one action, dropped before the sentence when the row is too narrow; hover |

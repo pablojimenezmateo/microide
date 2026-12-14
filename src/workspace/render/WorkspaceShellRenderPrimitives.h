@@ -1222,6 +1222,39 @@ inline void DrawStripTabMarks(const render::TextRenderer& text_renderer, SDL_Ren
   DrawVCenteredTextOn(text_renderer, renderer, tab, text_x - tab.x, error, background, code);
 }
 
+struct SectionHeaderText {
+  std::string_view label;
+  std::string_view count;
+  std::string_view detail;
+};
+
+inline void DrawSectionHeaderText(const render::TextRenderer& text_renderer,
+                                  SDL_Renderer* renderer,
+                                  const render::Theme& theme,
+                                  const SDL_FRect& area,
+                                  const SectionHeaderText& header,
+                                  SDL_Color background) {
+  const float count_w = header.count.empty() ? 0.0f : text_renderer.MeasureWidth(header.count);
+  const float count_room = count_w > 0.0f ? count_w + ui::kGapS : 0.0f;
+  const std::string_view label =
+      text_renderer.TruncateToWidthEphemeralView(header.label, std::max(0.0f, area.w - count_room));
+  const float label_w = text_renderer.MeasureWidth(label);
+  DrawVCenteredTextOn(text_renderer, renderer, area, 0.0f, theme.text_secondary, background, label);
+  float x = area.x + label_w;
+  if (count_w > 0.0f && x + ui::kGapS + count_w <= area.x + area.w) {
+    x += ui::kGapS;
+    DrawVCenteredTextOn(text_renderer, renderer, MakeRect(x, area.y, count_w, area.h), 0.0f, theme.text_muted,
+                        background, header.count);
+    x += count_w;
+  }
+  const float detail_room = area.x + area.w - x - ui::kGapL;
+  if (!header.detail.empty() && detail_room > 0.0f) {
+    DrawVCenteredTextOn(text_renderer, renderer, MakeRect(x + ui::kGapL, area.y, detail_room, area.h), 0.0f,
+                        theme.text_muted, background,
+                        text_renderer.TruncateToWidthEphemeralView(header.detail, detail_room));
+  }
+}
+
 inline void DrawStripTab(const render::TextRenderer& text_renderer,
                          SDL_Renderer* renderer,
                          const render::Theme& theme,

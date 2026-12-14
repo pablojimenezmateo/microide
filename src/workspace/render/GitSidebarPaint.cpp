@@ -211,6 +211,8 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
                          .expanded = line.expanded};
     switch (line.kind) {
       case GitSidebarLine::Kind::Header:
+        row.count = line.count;
+        row.detail = line.detail;
         if (line.section == GitSidebarEntry::Section::Outgoing && inputs.outgoing_base_button.has_value()) {
           row.base_button = *inputs.outgoing_base_button;
           row.base_button_hovered = inputs.pointer_over(row.base_button);
@@ -307,8 +309,9 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
         glyph(row.discard_all, row.discard_all_enabled, row.discard_all_hovered, DrawDiscardGlyph);
         label_width = std::max(0.0f, row.stage_all.x - rect.x - kSidebarRowLabelInset);
       }
-      DrawVCenteredTextOn(tr, renderer, rect, kSidebarRowLabelInset, theme.text_secondary, theme.surface_raised,
-                          tr.TruncateToWidthEphemeralView(row.label, label_width));
+      DrawSectionHeaderText(tr, renderer, theme, MakeRect(rect.x + kSidebarRowLabelInset, rect.y, label_width, rect.h),
+                            SectionHeaderText{.label = row.label, .count = row.count, .detail = row.detail},
+                            theme.surface_raised);
       return;
     }
     case GitSidebarLine::Kind::Directory: {

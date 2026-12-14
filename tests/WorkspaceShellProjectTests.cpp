@@ -5602,8 +5602,17 @@ void TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter() {
     const std::string& chord = view.Rows()[index].chord;
     Expect(chord == "Ctrl+K" || chord.starts_with("Ctrl+K "), "every row listed starts with Ctrl+K: " + chord);
   }
-  Expect(vm.count_text == std::to_string(view.Matches().size()) + " of " + std::to_string(view.Rows().size()),
-         "the header counts the rows shown out of every row");
+  const std::string numbers = std::to_string(view.Matches().size()) + " of " + std::to_string(view.Rows().size());
+  Expect(vm.count_text == numbers + " shortcuts",
+         "the count names what it counts, the rows shown out of every row: " + vm.count_text);
+
+  WorkspaceShellTestAccess::SetWindowSize(shell, 360, 720);
+  render();
+  Expect(WorkspaceShellTestAccess::ShortcutsTabVm(shell).count_text == numbers,
+         "a header too narrow for the noun keeps the numbers whole rather than cutting the words: " +
+             WorkspaceShellTestAccess::ShortcutsTabVm(shell).count_text);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  render();
 
   const std::size_t tabs_before = WorkspaceShellTestAccess::OpenTabs(shell).size();
   Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "Enter is consumed by the tab");
@@ -5688,8 +5697,11 @@ void TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBesideItself() {
     }
   }
   render::SetPaintOverrunRecording(was);
-  Expect(narrowest < WorkspaceShellTestAccess::ChromeTextWidth(shell, vm.count_text),
-         "the sweep reaches a tab narrower than its match count (" + std::to_string(narrowest) + ")");
+  const std::string full_count = std::to_string(WorkspaceShellTestAccess::ShortcutsView(shell).Rows().size()) + " shortcuts";
+  Expect(narrowest < WorkspaceShellTestAccess::ChromeTextWidth(shell, full_count),
+         "the sweep reaches a tab narrower than its count with its noun (" + std::to_string(narrowest) + ")");
+  Expect(vm.count_text.find("shortcuts") == std::string::npos,
+         "and at that width the count has dropped its noun: " + vm.count_text);
 }
 
 void TestWorkspaceShellKeyboardShortcutsTabIsKeyboardAndMouseNavigable() {

@@ -59,6 +59,8 @@ struct GitSidebarRowViewModel {
 struct GitSidebarSectionViewModel {
   GitSidebarEntry::Section section = GitSidebarEntry::Section::Changed;
   std::string header_label;
+  std::string header_count;
+  std::string header_detail;
   std::string empty_label;
   bool offers_init = false;
   bool show_header = true;
