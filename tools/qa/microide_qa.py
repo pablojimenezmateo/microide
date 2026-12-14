@@ -1133,10 +1133,7 @@ class App:
             # At the screen's corner first: the app centres its window on the
             # screen, and grown in place there it ran off the screen's edge, where
             # a click lands on nothing.
-            if (xt := self._xt_or_none()) is not None:
-                xt.place(int(self.window), 0, 0)
-            else:
-                self._xdotool("windowmove", self.window, "0", "0")
+            self._place_window_at_screen_corner()
             self._resize_window(width, height)
             return time.monotonic()
 
@@ -1976,8 +1973,36 @@ class App:
         xt = getattr(self, "_xt", None)
         return xt if xt is not None and xt.available() else None
 
-    def _x_move(self, x: float, y: float) -> None:
+    def _place_window_at_screen_corner(self) -> None:
+        if (xt := self._xt_or_none()) is not None:
+            xt.place(int(self.window), 0, 0)
+        else:
+            self._xdotool("windowmove", self.window, "0", "0")
+
+    def _on_screen(self, rx: str, ry: str) -> bool:
+        width, height = self.size
+        return 0 <= int(rx) < width and 0 <= int(ry) < height
+
+    def _root_on_screen(self, x: float, y: float) -> tuple[str, str]:
+        """The screen point of window (x, y), with the window first put back at the
+        screen's corner when that point is off the screen. X moves the pointer to
+        the nearest point it has instead, which is another part of the window:
+        Openbox's alt-drag left only the window's right edge showing, and a press
+        aimed further left landed on the title bar's Close there and quit the app
+        (soak 7ab9a5476905) -- no forbidden rect guards a point the press never
+        reaches. A window manager applies the move when it gets to it, so the
+        corner is awaited."""
         rx, ry = self._root(x, y)
+        if self.wayland or not self.window or self._on_screen(rx, ry):
+            return rx, ry
+        self._place_window_at_screen_corner()
+        deadline = time.monotonic() + 2.0 * SLOW_FACTOR
+        while not self._on_screen(*(at := self._root(x, y))) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return at
+
+    def _x_move(self, x: float, y: float) -> None:
+        rx, ry = self._root_on_screen(x, y)
         if xt := self._xt_or_none():
             xt.move(int(rx), int(ry))
         else:

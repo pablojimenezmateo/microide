@@ -597,6 +597,51 @@ class WindowOriginTests(unittest.TestCase):
         def origin(self, window):
             return (-70, 0)
 
+    class _WindowDraggedOffScreen:
+        """Openbox moved the window by an alt-drag until only its right edge,
+        the title bar's Close, showed at the screen's left (soak 7ab9a5476905
+        again): a press aimed further left on the window went to x 0 of the
+        screen, X's nearest point, and quit the app."""
+
+        def __init__(self):
+            self.at = (-1022, 672)
+            self.placed = []
+            self.moves = []
+
+        def available(self):
+            return True
+
+        def origin(self, window):
+            return self.at
+
+        def place(self, window, x, y):
+            self.placed.append((window, x, y))
+            self.at = (x, y)
+
+        def move(self, x, y):
+            self.moves.append((x, y))
+
+    def _dragged_off(self):
+        app = q.App.__new__(q.App)
+        app.window = "4242"
+        app.origin = (0, 0)
+        app.size = (1440, 900)
+        app._xt = self._WindowDraggedOffScreen()
+        return app
+
+    def test_a_press_off_the_screen_brings_the_window_back_first(self):
+        app = self._dragged_off()
+        app._x_move(358, 14)
+        self.assertEqual(app._xt.placed, [(4242, 0, 0)])
+        self.assertEqual(app._xt.moves, [(358, 14)])
+
+    def test_a_press_on_the_screen_leaves_the_window_where_it_is(self):
+        app = self._dragged_off()
+        app._xt.at = (100, 50)
+        app._x_move(358, 14)
+        self.assertEqual(app._xt.placed, [])
+        self.assertEqual(app._xt.moves, [(458, 64)])
+
     def test_a_window_point_maps_to_where_the_window_is_now(self):
         app = q.App.__new__(q.App)
         app.window = "4242"
