@@ -1207,10 +1207,20 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
          "four action rows, then the three files unticked:" + row_ids());
   Expect(rows()[1].detail == "tick files first" && rows()[4].detail == "changed on both sides",
          "the actions say they need a tick: " + rows()[1].detail + " / " + rows()[4].detail);
+  const auto header_screen_row = [&]() {
+    const std::vector<std::string> labels = WorkspaceShellTestAccess::GitSidebarLineLabels(shell);
+    const auto header = std::ranges::find_if(
+        labels, [](const std::string& label) { return label.starts_with("Host Conflicts"); });
+    return static_cast<int>(std::distance(labels.begin(), header)) - WorkspaceShellTestAccess::SidebarScrollRow(shell);
+  };
+  const int header_row_before_tick = header_screen_row();
   Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[4].entry_index), "Enter on a.txt is taken");
   Expect(rows().size() == 7 && rows()[4].label == "[x] a.txt" && rows()[0].detail == "1 of 3 selected" &&
              rows()[1].detail == "overwrites remote: 1 file",
          "a.txt is ticked and counted:" + row_ids());
+  Expect(header_screen_row() == header_row_before_tick,
+         "the tick leaves the section where it was on screen: row " + std::to_string(header_row_before_tick) +
+             " -> " + std::to_string(header_screen_row()));
   Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[5].entry_index), "Enter on b.txt is taken");
   Expect(rows()[5].label == "[x] b.txt" && rows()[0].detail == "2 of 3 selected", "b.txt too:" + row_ids());
   Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[1].entry_index), "Keep Local is taken");

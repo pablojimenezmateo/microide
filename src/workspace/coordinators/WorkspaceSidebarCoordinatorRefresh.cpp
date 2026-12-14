@@ -227,13 +227,13 @@ void SidebarCoordinator::RefreshHostSections() {
   add(SidebarMode::HostChanges, GitSidebarEntry::Section::HostChanged);
   GitSidebarState& git = state_.sidebar.git;
   const GitSelectionKey previous = CurrentGitSelection();
+  const GitListPlace place = CurrentGitListPlace();
   std::vector<GitSidebarEntry> shown = TakeHostEntries(git);
   if (SameHostRows(shown, rows)) {
     std::move(shown.begin(), shown.end(), std::back_inserter(git.entries));
     SelectGitEntry(previous);
     return;
   }
-  const GitListPlace place = CurrentGitListPlace();
   std::move(rows.begin(), rows.end(), std::back_inserter(git.entries));
   RecountConflicts(git);
   ++git.host_generation;
