@@ -447,9 +447,7 @@ std::optional<std::string> WorkspaceShell::GetSettingValue(std::string_view id) 
 
 std::vector<std::string> WorkspaceShell::OrderedSidebarViewIds() const {
   std::vector<std::string> ids;
-  const auto views =
-      OrderedSidebarViews(plugin_runtime_.Host(),
-                          context_.current_project_state.sidebar_policies);
+  const auto views = OrderedSidebarViews(plugin_runtime_.Host());
   ids.reserve(views.size());
   for (const SidebarViewInfo& view : views) {
     ids.emplace_back(view.id);
@@ -459,9 +457,7 @@ std::vector<std::string> WorkspaceShell::OrderedSidebarViewIds() const {
 
 void WorkspaceShell::NormalizeSidebarViewSelection() {
   auto& sidebar = context_.current_project_state.sidebar;
-  const auto visible_views =
-      OrderedSidebarViews(plugin_runtime_.Host(),
-                          context_.current_project_state.sidebar_policies);
+  const auto visible_views = OrderedSidebarViews(plugin_runtime_.Host());
   const auto contains_visible_view = [&](std::string_view id) {
     const SidebarViewSpec* builtin = FindBuiltinSidebarView(id);
     return (builtin != nullptr && builtin->contextual) ||

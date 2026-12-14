@@ -1,4 +1,5 @@
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/registries/WorkspaceSidebarRegistry.h"
 
 #include "workspace/services/TerminalPanelService.h"
 
@@ -303,6 +304,12 @@ void WorkspaceShell::ApplyLiveSettings() {
   }
   if (const auto value = GetSettingValue("ui.show_status_bar"); value.has_value()) {
     layout_mode_service_.SetStatusBarVisible(SettingFlagEnabled(value));
+  }
+  if (HiddenRailPlaces hidden = HiddenRailPlacesFromSettings(
+          [this](std::string_view id) { return SettingFlagEnabled(GetSettingValue(id), true); });
+      !(hidden == context_.hidden_rail_places)) {
+    context_.hidden_rail_places = std::move(hidden);
+    RequestPreparedFrame();
   }
   if (const auto value = GetSettingValue("ui.layout_compact_breakpoint_px"); value.has_value()) {
     if (const auto parsed = util::ParseFloat(*value); parsed.has_value()) {

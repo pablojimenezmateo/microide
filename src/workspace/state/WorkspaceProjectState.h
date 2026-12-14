@@ -964,7 +964,6 @@ struct ProjectWorkspaceState {
   std::optional<SDL_Color> project_base_color;
   EditorPreferences editor_preferences;
   std::vector<std::pair<std::string, std::string>> settings;
-  std::vector<SidebarViewPolicy> sidebar_policies;
   compare::BranchReviewStateService branch_review;
   std::optional<CompareInput> compare_selection;
   bool compare_selection_from_file = false;

@@ -52,7 +52,6 @@ void AppendProjectConfigSummary(const workspace::PersistedProjectConfigState& st
                                 std::ostringstream& stream) {
   stream << "decoded.project_config.colorscheme_name: " << state.colorscheme_name << '\n';
   stream << "decoded.project_config.settings_count: " << state.settings.size() << '\n';
-  stream << "decoded.project_config.sidebar_policies_count: " << state.sidebar_policies.size() << '\n';
 }
 
 void AppendWorkspaceSessionSummary(const workspace::PersistedWorkspaceSessionState& state,

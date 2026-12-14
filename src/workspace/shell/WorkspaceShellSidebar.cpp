@@ -259,7 +259,7 @@ SidebarRailLayout WorkspaceShell::SidebarRail(const WorkspaceLayout& layout) con
     return SidebarRailLayout{};
   }
   return ComputeSidebarRail(layout.sidebar_rail,
-                            OrderedSidebarViews(plugin_runtime_.Host(), state.sidebar_policies),
+                            RailSidebarViews(plugin_runtime_.Host(), context_.hidden_rail_places, state.sidebar.view_id),
                             state.sidebar.view_id, layout.sidebar_floats && LiveDockService::Present(context_));
 }
 

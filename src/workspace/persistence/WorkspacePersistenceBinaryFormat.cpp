@@ -14,7 +14,6 @@ namespace {
 
 constexpr std::size_t kMaxPersistedSettings = 8192;
 constexpr std::size_t kMaxPersistedDisabledIds = 8192;
-constexpr std::size_t kMaxPersistedSidebarPolicies = 512;
 
 auto MakeIdIndex(const std::vector<std::string>& ids) {
   return util::FlatKeyIndex(
@@ -180,13 +179,6 @@ bool EncodeProjectConfigRecord(const PersistedProjectConfigState& state, std::ve
       return false;
     }
   }
-  for (const auto& policy : state.sidebar_policies) {
-    std::vector<std::byte> payload;
-    if (!EncodeSidebarPolicy(policy, &payload) ||
-        !AppendTaggedRecord(static_cast<std::uint16_t>(ProjectConfigTag::SidebarPolicy), payload, out)) {
-      return false;
-    }
-  }
   if (state.commit_draft.has_value()) {
     std::vector<std::byte> payload;
     if (!EncodeCommitDraft(*state.commit_draft, &payload) ||
@@ -268,17 +260,6 @@ bool DecodeProjectConfigRecord(std::span<const std::byte> input, PersistedProjec
                  }
                  case ProjectConfigTag::Setting:
                    return AppendSettingRecord(payload, &state->settings, &setting_index);
-                 case ProjectConfigTag::SidebarPolicy: {
-                   PersistedSidebarViewPolicy policy;
-                   if (!DecodeSidebarPolicy(payload, &policy)) {
-                     return false;
-                   }
-                   if (state->sidebar_policies.size() >= kMaxPersistedSidebarPolicies) {
-                     return false;
-                   }
-                   state->sidebar_policies.push_back(std::move(policy));
-                   return true;
-                 }
                 case ProjectConfigTag::CommitDraft: {
                   PersistedCommitDraftState draft;
                   if (!DecodeCommitDraft(payload, &draft)) {

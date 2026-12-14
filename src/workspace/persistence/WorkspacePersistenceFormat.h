@@ -93,17 +93,10 @@ struct PersistedUserConfigState {
   std::vector<std::string> disabled_plugin_ids;
 };
 
-struct PersistedSidebarViewPolicy {
-  std::string view_id;
-  bool hidden = false;
-  int order = 0;
-};
-
 struct PersistedProjectConfigState {
   std::string colorscheme_name = "default";
   std::optional<SDL_Color> project_base_color;
   std::vector<std::pair<std::string, std::string>> settings;
-  std::vector<PersistedSidebarViewPolicy> sidebar_policies;
   std::optional<PersistedCommitDraftState> commit_draft;
   PersistedBranchReviewState branch_review;
 };

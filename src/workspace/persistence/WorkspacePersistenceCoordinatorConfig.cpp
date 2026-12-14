@@ -15,34 +15,6 @@ namespace microide::workspace {
 
 namespace {
 
-std::vector<PersistedSidebarViewPolicy> PersistedSidebarPolicies(
-    const std::vector<SidebarViewPolicy>& policies) {
-  std::vector<PersistedSidebarViewPolicy> persisted;
-  persisted.reserve(policies.size());
-  for (const SidebarViewPolicy& policy : policies) {
-    persisted.push_back(PersistedSidebarViewPolicy{
-        .view_id = policy.view_id,
-        .hidden = policy.hidden,
-        .order = policy.order,
-    });
-  }
-  return persisted;
-}
-
-std::vector<SidebarViewPolicy> RuntimeSidebarPolicies(
-    const std::vector<PersistedSidebarViewPolicy>& policies) {
-  std::vector<SidebarViewPolicy> runtime;
-  runtime.reserve(policies.size());
-  for (const PersistedSidebarViewPolicy& policy : policies) {
-    runtime.push_back(SidebarViewPolicy{
-        .view_id = policy.view_id,
-        .hidden = policy.hidden,
-        .order = policy.order,
-    });
-  }
-  return runtime;
-}
-
 void DropDefaultValuedCanonicalOverrides(
     std::vector<std::pair<std::string, std::string>>& settings) {
   for (std::string_view id : {"editor.tab_size", "editor.indent_width", "editor.font_size",
@@ -223,7 +195,6 @@ bool PersistenceCoordinator::RestoreConfigState() {
       .colorscheme_name = current.active_colorscheme_name,
       .project_base_color = current.project_base_color,
       .settings = {},
-      .sidebar_policies = {},
       .commit_draft = std::nullopt,
       .branch_review = {},
   };
@@ -237,7 +208,6 @@ bool PersistenceCoordinator::RestoreConfigState() {
   auto& mutable_current = CurrentProjectState();
   mutable_current.settings.clear();
   mutable_current.project_base_color = persisted_state.project_base_color;
-  mutable_current.sidebar_policies = RuntimeSidebarPolicies(persisted_state.sidebar_policies);
   mutable_current.sidebar.git.commit_workflow.loaded_persisted_draft = persisted_state.commit_draft;
   LoadBranchReviewStateFromPersisted(persisted_state.branch_review,
                                      &mutable_current.branch_review);
@@ -267,7 +237,6 @@ void PersistenceCoordinator::SaveConfigState() const {
       .colorscheme_name = state.active_colorscheme_name,
       .project_base_color = state.project_base_color.value_or(DefaultProjectBaseColor(state.root)),
       .settings = state.settings,
-      .sidebar_policies = PersistedSidebarPolicies(state.sidebar_policies),
       .commit_draft = {},
       .branch_review = ToPersistedBranchReviewState(state.branch_review),
   };

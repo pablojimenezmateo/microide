@@ -134,7 +134,6 @@ void TestCommitDraftPersistenceRoundTrip() {
   PersistedProjectConfigState config{
       .project_base_color = std::nullopt,
       .settings = {},
-      .sidebar_policies = {},
       .commit_draft =
           PersistedCommitDraftState{
               .head_oid = "abc123",

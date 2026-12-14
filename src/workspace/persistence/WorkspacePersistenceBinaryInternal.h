@@ -42,7 +42,6 @@ enum class ProjectConfigTag : std::uint16_t {
   ColorschemeName = 5,
   ProjectBaseColor = 6,
   Setting = 7,
-  SidebarPolicy = 8,
   CommitDraft = 9,
   BranchReviewState = 10,
 };
@@ -738,28 +737,6 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
         }
         return true;
       });
-}
-
-[[maybe_unused]] bool EncodeSidebarPolicy(const PersistedSidebarViewPolicy& policy,
-                                          std::vector<std::byte>* out) {
-  if (out == nullptr) {
-    return false;
-  }
-  out->clear();
-  PrimitiveWriter writer(out);
-  return writer.WriteString(policy.view_id) && writer.WriteBool(policy.hidden) &&
-         writer.WriteI32(policy.order);
-}
-
-[[maybe_unused]] bool DecodeSidebarPolicy(std::span<const std::byte> input,
-                                          PersistedSidebarViewPolicy* policy) {
-  if (policy == nullptr) {
-    return false;
-  }
-  *policy = PersistedSidebarViewPolicy{};
-  PrimitiveReader reader(input);
-  return reader.ReadString(&policy->view_id) && reader.ReadBool(&policy->hidden) &&
-         reader.ReadI32(&policy->order) && reader.remaining() == 0;
 }
 
 [[maybe_unused]] bool EncodeCommitDraft(const PersistedCommitDraftState& draft,

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <string_view>
 
 #include "workspace/WorkspaceCommandParsing.h"
@@ -14,12 +13,15 @@ std::span<const SidebarViewSpec> BuiltinSidebarViewSpecs() {
   static const auto kSpecs = std::to_array<SidebarViewSpec>({
       SidebarViewSpec{"agents", "Agents", SidebarMode::Agents, true},
       SidebarViewSpec{"tree", "Files", SidebarMode::Tree},
-      SidebarViewSpec{"search", "Search", SidebarMode::Search, false, ActionId::ProjectSearch},
-      SidebarViewSpec{"git", "Changes", SidebarMode::Git},
-      SidebarViewSpec{"problems", "Problems", SidebarMode::Problems},
-      SidebarViewSpec{"tests", "Tests", SidebarMode::Tests},
-      SidebarViewSpec{"outline", "Outline", SidebarMode::Outline},
-      SidebarViewSpec{"notes", kNotesPlaceName, SidebarMode::Notes},
+      SidebarViewSpec{"search", "Search", SidebarMode::Search, false, ActionId::ProjectSearch, "sidebar.rail.search"},
+      SidebarViewSpec{"git", "Changes", SidebarMode::Git, false, ActionId::SidebarShow, "sidebar.rail.changes"},
+      SidebarViewSpec{"problems", "Problems", SidebarMode::Problems, false, ActionId::SidebarShow,
+                      "sidebar.rail.problems"},
+      SidebarViewSpec{"tests", "Tests", SidebarMode::Tests, false, ActionId::SidebarShow, "sidebar.rail.tests"},
+      SidebarViewSpec{"outline", "Outline", SidebarMode::Outline, false, ActionId::SidebarShow,
+                      "sidebar.rail.outline"},
+      SidebarViewSpec{"notes", kNotesPlaceName, SidebarMode::Notes, false, ActionId::SidebarShow,
+                      "sidebar.rail.notes"},
       SidebarViewSpec{"host-changes", "Changed on Host", SidebarMode::HostChanges,
                       true},
       SidebarViewSpec{"host", "Host", SidebarMode::Host, true},
@@ -126,66 +128,39 @@ SidebarViewRequest ParseSidebarViewRequest(const std::vector<std::string>& args,
   return request;
 }
 
-OrderedSidebarViewList OrderedSidebarViews(const plugin::PluginHost& plugin_host,
-                                           const std::vector<SidebarViewPolicy>& policies) {
-  struct ResolvedPolicy {
-    bool hidden;
-    int order;
-  };
-  const auto resolve = [&](std::string_view id) -> ResolvedPolicy {
-    for (const SidebarViewPolicy& p : policies) {
-      if (p.view_id == id) {
-        return ResolvedPolicy{p.hidden, p.order};
-      }
-    }
-    return ResolvedPolicy{false, std::numeric_limits<int>::max()};
-  };
+namespace {
 
-  struct Ordered {
-    SidebarViewInfo info;
-    int order;
-    std::size_t index;
-  };
+template <typename Keep>
+OrderedSidebarViewList ListedSidebarViews(const plugin::PluginHost& plugin_host, Keep&& keep) {
   const auto builtins = BuiltinSidebarViewSpecs();
   const auto& plugin_providers = plugin_host.SidebarProviders();
-  util::SmallVector<Ordered, 16> ordered;
-  ordered.reserve(builtins.size() + plugin_providers.size());
-  const auto consider = [&](SidebarViewInfo info) {
-    const ResolvedPolicy policy = resolve(info.id);
-    if (policy.hidden) {
-      return;
-    }
-    ordered.push_back(Ordered{info, policy.order, ordered.size()});
-  };
+  OrderedSidebarViewList result;
+  result.reserve(builtins.size() + plugin_providers.size());
   for (const SidebarViewSpec& spec : builtins) {
-    if (!spec.contextual) {
-      consider(SidebarViewInfo{.id = spec.id, .label = spec.label, .mode = spec.mode});
+    if (!spec.contextual && keep(spec.id)) {
+      result.push_back(SidebarViewInfo{.id = spec.id, .label = spec.label, .mode = spec.mode});
     }
   }
   for (const auto& provider : plugin_providers) {
-    consider(SidebarViewInfo{
-        .id = provider.id, .label = provider.label, .mode = SidebarMode::Plugin});
-  }
-  std::sort(ordered.begin(), ordered.end(), [](const Ordered& a, const Ordered& b) {
-    return a.order != b.order ? a.order < b.order : a.index < b.index;
-  });
-
-  OrderedSidebarViewList result;
-  result.reserve(ordered.size());
-  for (const Ordered& entry : ordered) {
-    result.push_back(entry.info);
+    if (keep(provider.id)) {
+      result.push_back(SidebarViewInfo{.id = provider.id, .label = provider.label, .mode = SidebarMode::Plugin});
+    }
   }
   return result;
 }
 
-SidebarViewPolicy EffectiveSidebarViewPolicy(std::string_view view_id,
-                                              const std::vector<SidebarViewPolicy>& policies) {
-  for (const SidebarViewPolicy& p : policies) {
-    if (p.view_id == view_id) {
-      return p;
-    }
-  }
-  return SidebarViewPolicy{std::string(view_id), false, std::numeric_limits<int>::max()};
+}
+
+OrderedSidebarViewList OrderedSidebarViews(const plugin::PluginHost& plugin_host) {
+  return ListedSidebarViews(plugin_host, [](std::string_view) { return true; });
+}
+
+OrderedSidebarViewList RailSidebarViews(const plugin::PluginHost& plugin_host,
+                                        std::span<const std::string_view> hidden,
+                                        std::string_view shown_view_id) {
+  return ListedSidebarViews(plugin_host, [&](std::string_view id) {
+    return id == shown_view_id || std::ranges::find(hidden, id) == hidden.end();
+  });
 }
 
 }

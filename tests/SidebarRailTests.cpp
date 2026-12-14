@@ -20,9 +20,13 @@ using workspace::SidebarViewInfo;
 std::vector<SidebarViewInfo> OrderedViewsWithPlugins(int plugins) {
   static const std::vector<std::string> kIds{"todo", "tasks", "journal", "bookmarks", "timeline", "docker"};
   std::vector<SidebarViewInfo> views{
-      {.id = "agents", .label = "Agents", .mode = SidebarMode::Agents},
       {.id = "tree", .label = "Files", .mode = SidebarMode::Tree},
       {.id = "search", .label = "Search", .mode = SidebarMode::Search},
+      {.id = "git", .label = "Changes", .mode = SidebarMode::Git},
+      {.id = "problems", .label = "Problems", .mode = SidebarMode::Problems},
+      {.id = "tests", .label = "Tests", .mode = SidebarMode::Tests},
+      {.id = "outline", .label = "Outline", .mode = SidebarMode::Outline},
+      {.id = "notes", .label = "Notes", .mode = SidebarMode::Notes},
   };
   for (int i = 0; i < plugins; ++i) {
     views.push_back(SidebarViewInfo{.id = kIds[static_cast<std::size_t>(i)],

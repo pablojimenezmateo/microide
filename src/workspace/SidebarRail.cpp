@@ -1,5 +1,6 @@
 #include "workspace/SidebarRail.h"
 
+#include <algorithm>
 #include <array>
 
 #include "workspace/UiMetrics.h"
@@ -38,8 +39,11 @@ SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
   }
   util::InlineVector<RailItem, kMaxRailViews> ranked;
   std::size_t places = 0;
+  const auto listed = [&](std::string_view id) {
+    return std::ranges::any_of(ordered_views, [id](const SidebarViewInfo& view) { return view.id == id; });
+  };
   for (const SidebarMode mode : kRailPlaceModes) {
-    if (const SidebarViewSpec* spec = FindBuiltinSidebarView(mode); spec != nullptr) {
+    if (const SidebarViewSpec* spec = FindBuiltinSidebarView(mode); spec != nullptr && listed(spec->id)) {
       ranked.push_back(RailItem{.kind = RailItemKind::Place, .view_id = spec->id, .label = spec->label, .mode = mode});
       ++places;
     }

@@ -19,6 +19,7 @@ struct SidebarViewSpec {
   SidebarMode mode = SidebarMode::None;
   bool contextual = false;
   ActionId opened_by = ActionId::SidebarShow;
+  std::string_view rail_setting = {};
 };
 
 struct SidebarViewInfo {
@@ -51,19 +52,24 @@ inline SidebarMode SidebarModeForViewId(std::string_view view_id,
 SidebarViewRequest ParseSidebarViewRequest(const std::vector<std::string>& args,
                                           const plugin::PluginHost& plugin_host);
 
-struct SidebarViewPolicy {
-  std::string view_id;
-  bool hidden = false;
-  int order = 0;
-};
-
 using OrderedSidebarViewList = util::SmallVector<SidebarViewInfo, 16>;
+using HiddenRailPlaces = util::SmallVector<std::string_view, 8>;
 
-OrderedSidebarViewList OrderedSidebarViews(const plugin::PluginHost& plugin_host,
-                                           const std::vector<SidebarViewPolicy>& policies);
+OrderedSidebarViewList OrderedSidebarViews(const plugin::PluginHost& plugin_host);
 
-SidebarViewPolicy EffectiveSidebarViewPolicy(
-    std::string_view view_id,
-    const std::vector<SidebarViewPolicy>& policies);
+template <typename SettingShown>
+HiddenRailPlaces HiddenRailPlacesFromSettings(SettingShown&& shown) {
+  HiddenRailPlaces hidden;
+  for (const SidebarViewSpec& spec : BuiltinSidebarViewSpecs()) {
+    if (!spec.rail_setting.empty() && !shown(spec.rail_setting)) {
+      hidden.push_back(spec.id);
+    }
+  }
+  return hidden;
+}
+
+OrderedSidebarViewList RailSidebarViews(const plugin::PluginHost& plugin_host,
+                                        std::span<const std::string_view> hidden,
+                                        std::string_view shown_view_id);
 
 }

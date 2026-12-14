@@ -525,6 +525,8 @@ workspace::SidebarRailLayout PaintGalleryRail(const GalleryContext& context, con
       {.id = "git", .label = "Changes", .mode = workspace::SidebarMode::Git},
       {.id = "problems", .label = "Problems", .mode = workspace::SidebarMode::Problems},
       {.id = "tests", .label = "Tests", .mode = workspace::SidebarMode::Tests},
+      {.id = "outline", .label = "Outline", .mode = workspace::SidebarMode::Outline},
+      {.id = "notes", .label = "Notes", .mode = workspace::SidebarMode::Notes},
       {.id = "deploy", .label = "Deploy", .mode = workspace::SidebarMode::Plugin},
       {.id = "journal", .label = "Journal", .mode = workspace::SidebarMode::Plugin},
   };

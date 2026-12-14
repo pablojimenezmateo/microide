@@ -247,7 +247,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      PersistedProjectConfigState persisted{
                          .project_base_color = std::nullopt,
                          .settings = {},
-                         .sidebar_policies = {},
                          .commit_draft = std::nullopt,
                          .branch_review = ToPersistedBranchReviewState(service),
                      };
@@ -359,7 +358,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      PersistedProjectConfigState persisted{
                          .project_base_color = std::nullopt,
                          .settings = {},
-                         .sidebar_policies = {},
                          .commit_draft = std::nullopt,
                          .branch_review = ToPersistedBranchReviewState(service),
                      };
@@ -390,7 +388,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      PersistedProjectConfigState persisted{
                          .project_base_color = std::nullopt,
                          .settings = {},
-                         .sidebar_policies = {},
                          .commit_draft = std::nullopt,
                          .branch_review = ToPersistedBranchReviewState(service),
                      };

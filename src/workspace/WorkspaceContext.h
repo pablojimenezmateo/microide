@@ -3,8 +3,10 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <string_view>
 
 #include "platform/SubprocessSandbox.h"
+#include "util/SmallVector.h"
 #include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/state/WorkspaceLiveDockState.h"
 #include "workspace/state/WorkspaceInteractionState.h"
@@ -28,6 +30,7 @@ struct WorkspaceContext {
   std::vector<std::string> disabled_keybinding_ids;
   std::vector<std::string> disabled_plugin_ids;
   std::set<std::string> transient_setting_keys;
+  util::SmallVector<std::string_view, 8> hidden_rail_places;
   AgentStatusState agent_status;
   LiveDockState live_dock;
 

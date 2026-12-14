@@ -52,7 +52,7 @@ While the user drags the sidebar or debug pane divider, the terminal sessions in
 - **THEN** each visible terminal session receives exactly one resize, after the release
 
 ### Requirement: The sidebar is a rail of places and one panel
-The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the selected place. The rail SHALL list Files, Search, Changes, Outline, Problems, Tests and Notes; then a divider and each plugin sidebar view, in the order and visibility of the sidebar view policies; then Settings at the bottom. Items that do not fit the rail's height SHALL move into a ⋯ rail item, lowest rank first.
+The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the selected place. The rail SHALL list Files, Search, Changes, Outline, Problems, Tests and Notes, leaving out each place whose `sidebar.rail.<place>` setting is off unless it is the place shown; then a divider and each plugin sidebar view, in registration order; then Settings at the bottom. Files has no such setting. Items that do not fit the rail's height SHALL move into a ⋯ rail item, lowest rank first.
 
 #### Scenario: Place glyphs and plugin tiles
 - **WHEN** the rail is drawn with one plugin view registered
@@ -73,6 +73,18 @@ The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the s
 #### Scenario: The Notes item
 - **WHEN** the user clicks the Notes item on the rail
 - **THEN** the panel shows the Notes place, the Notes item carries the accent bar, and the item never shows a badge
+
+#### Scenario: A hidden place
+- **WHEN** the user turns off the rail settings of Problems and Tests
+- **THEN** neither has a rail item, a badge or a ⋯ entry, the places after them move up, and errors and test runs are still collected
+
+#### Scenario: A hidden place opened another way
+- **WHEN** Problems is hidden and the user presses Ctrl+Shift+M, picks View › Problems or picks Problems in the palette
+- **THEN** the panel shows Problems and its rail item is present while it is shown, and leaves the rail when another place is shown
+
+#### Scenario: Hiding the place shown
+- **WHEN** the user turns off the rail setting of the place the panel shows, or a project is restored showing a hidden place
+- **THEN** the panel keeps showing it and its rail item stays until another place is shown
 
 ### Requirement: Every place is reachable by name from the View menu and the palette
 The View menu SHALL list one row per built-in place, in rail order: Files, Search, Changes, Outline, Problems, Tests and Notes. Each row SHALL be named for its place, show the place's chord where it has one, and be checked while that place is the one shown. The command palette SHALL list each place by the same name. Ctrl+Alt+N SHALL show the Notes place, as Ctrl+Alt+O shows Outline.

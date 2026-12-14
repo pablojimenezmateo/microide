@@ -44,7 +44,6 @@ using microide::workspace::PersistedMruState;
 using microide::workspace::PersistedProjectConfigState;
 using microide::workspace::PersistedRecentFile;
 using microide::workspace::PersistedProjectSessionState;
-using microide::workspace::PersistedSidebarViewPolicy;
 using microide::workspace::PersistedUserConfigState;
 using microide::workspace::PersistedWorkspaceSessionState;
 
@@ -139,7 +138,6 @@ void TestPersistedStateUserAndProjectConfigRecordRoundTrip() {
       .colorscheme_name = "sunrise",
       .project_base_color = SDL_Color{0x12, 0x34, 0x56, 0x78},
       .settings = {{"editor.wrap", "word"}},
-      .sidebar_policies = {PersistedSidebarViewPolicy{.view_id = "explorer", .hidden = false, .order = 3}},
       .commit_draft = std::nullopt,
       .branch_review = {},
   };
@@ -155,9 +153,18 @@ void TestPersistedStateUserAndProjectConfigRecordRoundTrip() {
          "project config project base color should round-trip");
   Expect(decoded_project.settings.size() == 1 && decoded_project.settings[0].second == "word",
          "project config settings should round-trip");
-  Expect(decoded_project.sidebar_policies.size() == 1 &&
-             decoded_project.sidebar_policies[0].order == 3,
-         "project config sidebar policy should round-trip");
+
+  constexpr std::uint16_t kRetiredSidebarPolicyTag = 8;
+  std::vector<std::byte> retired_policy;
+  microide::persistence::PrimitiveWriter policy_writer(&retired_policy);
+  Expect(policy_writer.WriteString("git") && policy_writer.WriteBool(true) && policy_writer.WriteI32(0),
+         "a sidebar policy as older versions wrote it");
+  std::vector<std::byte> older_project = encoded_project;
+  Expect(microide::persistence::AppendTaggedRecord(kRetiredSidebarPolicyTag, retired_policy, &older_project),
+         "an older project config carries a sidebar policy record");
+  PersistedProjectConfigState decoded_older;
+  Expect(DecodeProjectConfigRecord(older_project, &decoded_older) && decoded_older.settings == project.settings,
+         "a retired sidebar policy record is skipped and the rest of the project config still loads");
 }
 
 
@@ -240,11 +247,6 @@ void TestPersistedStateConfigRecordsRoundTripRandomContent() {
       project.settings.emplace_back("p" + std::to_string(round) + "." + std::to_string(i),
                                     random_string(6, true));
     }
-    const std::size_t policies = next(4);
-    for (std::size_t i = 0; i < policies; ++i) {
-      project.sidebar_policies.push_back(PersistedSidebarViewPolicy{
-          .view_id = random_string(3, false), .hidden = next(2) == 0, .order = static_cast<int>(next(50))});
-    }
     std::vector<std::byte> encoded_project;
     Expect(EncodeProjectConfigRecord(project, &encoded_project), "project config encodes");
     PersistedProjectConfigState decoded_project;
@@ -259,16 +261,6 @@ void TestPersistedStateConfigRecordsRoundTripRandomContent() {
            "base color round-trips");
     Expect(decoded_project.settings == project.settings,
            ("round " + std::to_string(round) + ": project settings round-trip byte for byte").c_str());
-    Expect(decoded_project.sidebar_policies.size() == project.sidebar_policies.size(),
-           "sidebar policy count round-trips");
-    for (std::size_t i = 0; i < project.sidebar_policies.size() &&
-                            i < decoded_project.sidebar_policies.size();
-         ++i) {
-      Expect(decoded_project.sidebar_policies[i].view_id == project.sidebar_policies[i].view_id &&
-                 decoded_project.sidebar_policies[i].hidden == project.sidebar_policies[i].hidden &&
-                 decoded_project.sidebar_policies[i].order == project.sidebar_policies[i].order,
-             "sidebar policy round-trips");
-    }
   }
 }
 
@@ -1538,7 +1530,6 @@ void TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags() {
       .colorscheme_name = {},
       .project_base_color = std::nullopt,
       .settings = {},
-      .sidebar_policies = {},
       .commit_draft = std::nullopt,
       .branch_review = {},
   };
@@ -1587,7 +1578,6 @@ void TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags() {
       .colorscheme_name = {},
       .project_base_color = std::nullopt,
       .settings = {{"editor.tab_size", "2"}},
-      .sidebar_policies = {},
       .commit_draft = std::nullopt,
       .branch_review = {},
   };

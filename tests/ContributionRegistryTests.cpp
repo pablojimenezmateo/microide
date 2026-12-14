@@ -22,8 +22,10 @@
 #include "workspace/registries/WorkspaceThemeRegistry.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace microide::tests {
@@ -55,7 +57,6 @@ using microide::workspace::StatusTone;
 using microide::workspace::WorkspaceFileIconRegistry;
 using microide::workspace::WorkspaceThemeRegistry;
 using microide::workspace::SettingType;
-using microide::workspace::SidebarViewPolicy;
 
 void TestKeybindingRegistryBuiltinsNonEmpty() {
   Expect(!BuiltinKeybindingSpecs().empty(),
@@ -1066,51 +1067,50 @@ return ide.plugin({
          "unknown extension should resolve to no icon");
 }
 
-void TestSidebarOrderedViewsNoPolicy() {
+void TestSidebarOrderedViewsListEveryPlace() {
   PluginHost host;
-  const auto ordered = OrderedSidebarViews(host, {});
+  const auto ordered = OrderedSidebarViews(host);
   const auto all = microide::workspace::SidebarViews(host);
   const auto listed = std::count_if(all.begin(), all.end(), [](const auto& view) {
     const auto* spec = microide::workspace::FindBuiltinSidebarView(view.id);
     return spec == nullptr || !spec->contextual;
   });
   Expect(ordered.size() == static_cast<std::size_t>(listed) && listed + 4 == static_cast<long>(all.size()),
-         "with no policies all views should appear, Agents, Changed on Host, Host and Conflicts on request only");
+         "every place is listed, Agents, Changed on Host, Host and Conflicts on request only");
 }
 
-void TestSidebarHideView() {
+void TestSidebarRailLeavesOffAHiddenPlaceUnlessItIsShown() {
   PluginHost host;
-  std::vector<SidebarViewPolicy> policies;
-  policies.push_back(SidebarViewPolicy{"git", true, 0});
-  const auto ordered = OrderedSidebarViews(host, policies);
-  const bool has_git = std::any_of(ordered.begin(), ordered.end(),
-                                    [](const auto& v) { return v.id == "git"; });
-  Expect(!has_git, "hidden view should not appear in ordered list");
+  const auto ids = [](const auto& views) {
+    std::vector<std::string_view> out;
+    for (const auto& view : views) {
+      out.push_back(view.id);
+    }
+    return out;
+  };
+  const std::array<std::string_view, 2> hidden = {"problems", "tests"};
+  Expect(ids(microide::workspace::RailSidebarViews(host, hidden, "tree")) ==
+             std::vector<std::string_view>{"tree", "search", "git", "outline", "notes"},
+         "hidden places leave the rail and the places after them move up");
+  Expect(ids(microide::workspace::RailSidebarViews(host, hidden, "tests")) ==
+             std::vector<std::string_view>{"tree", "search", "git", "tests", "outline", "notes"},
+         "a hidden place is on the rail, in its place, while it is the one shown");
 }
 
-void TestSidebarUnpolicedViewsKeepRegistrationOrder() {
-  PluginHost host;
-  const auto baseline = OrderedSidebarViews(host, {});
-  Expect(baseline.size() > 1, "the built-in view set should have more than one view");
-  std::vector<SidebarViewPolicy> policies;
-  policies.push_back(SidebarViewPolicy{std::string(baseline.back().id), false, 0});
-  const auto ordered = OrderedSidebarViews(host, policies);
-  Expect(ordered.size() == baseline.size(), "pinning a view must not drop any");
-  Expect(ordered.front().id == baseline.back().id, "the pinned view should sort first");
-  for (std::size_t i = 0; i + 1 < baseline.size(); ++i) {
-    Expect(ordered[i + 1].id == baseline[i].id,
-           "unpoliced views must keep their registration order behind the pinned one");
+void TestSidebarHiddenRailPlacesComeFromTheirSettings() {
+  const auto hidden = microide::workspace::HiddenRailPlacesFromSettings(
+      [](std::string_view id) { return id != "sidebar.rail.problems" && id != "sidebar.rail.tests"; });
+  Expect(std::vector<std::string_view>(hidden.begin(), hidden.end()) ==
+             std::vector<std::string_view>{"problems", "tests"},
+         "a place whose rail setting is off is hidden");
+  for (const auto& spec : microide::workspace::BuiltinSidebarViewSpecs()) {
+    if (!spec.rail_setting.empty()) {
+      Expect(microide::workspace::FindBuiltinSettingSpec(spec.rail_setting) != nullptr,
+             "every rail setting is a registered setting: " + std::string(spec.rail_setting));
+    }
   }
-}
-
-void TestSidebarReorderViews() {
-  PluginHost host;
-  std::vector<SidebarViewPolicy> policies;
-  policies.push_back(SidebarViewPolicy{"git", false, 0});
-  policies.push_back(SidebarViewPolicy{"tree", false, 1});
-  const auto ordered = OrderedSidebarViews(host, policies);
-  Expect(!ordered.empty(), "should have views");
-  Expect(ordered.front().id == "git", "git should be first due to order=0");
+  Expect(microide::workspace::FindBuiltinSidebarView("tree")->rail_setting.empty(),
+         "Files has no rail setting, so the rail is never empty");
 }
 
 void TestPluginBoolSettingDefaults() {
@@ -1602,11 +1602,11 @@ void RegisterContributionRegistryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "StatusRegistry/Enrichment", TestPluginStatusItemEnrichment);
   AddTest(tests, "ThemeRegistry/PluginContributions", TestPluginContributedTheme);
   AddTest(tests, "FileIconRegistry/PluginContributions", TestPluginFileIconTheme);
-  AddTest(tests, "SidebarRegistry/OrderedNoPolicy", TestSidebarOrderedViewsNoPolicy);
-  AddTest(tests, "SidebarRegistry/HideView", TestSidebarHideView);
-  AddTest(tests, "SidebarRegistry/UnpolicedViewsKeepRegistrationOrder",
-          TestSidebarUnpolicedViewsKeepRegistrationOrder);
-  AddTest(tests, "SidebarRegistry/ReorderViews", TestSidebarReorderViews);
+  AddTest(tests, "SidebarRegistry/OrderedViewsListEveryPlace", TestSidebarOrderedViewsListEveryPlace);
+  AddTest(tests, "SidebarRegistry/RailLeavesOffAHiddenPlaceUnlessItIsShown",
+          TestSidebarRailLeavesOffAHiddenPlaceUnlessItIsShown);
+  AddTest(tests, "SidebarRegistry/HiddenRailPlacesComeFromTheirSettings",
+          TestSidebarHiddenRailPlacesComeFromTheirSettings);
   AddTest(tests, "SettingsRegistry/GetCallback", TestPluginSettingsGetCallback);
   AddTest(tests, "SettingsRegistry/SnapshotCacheInvalidation",
           TestPluginSettingsSnapshotCacheInvalidation);
