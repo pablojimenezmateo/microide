@@ -260,6 +260,14 @@ void TestRightClickOnANoteOffersItsActions() {
   Expect(Access::TreeContextMenuTarget(fixture.flow.shell) == TreeContextTargetKind::NoteRow &&
              Access::TreeContextMenuPath(fixture.flow.shell) == fixture.GeneralFolder() / "ideas.md",
          "a right click on a note opens the note's menu");
+  std::vector<std::string> keyed;
+  for (const workspace::MenuItemSpec& item : workspace::WorkspaceTreeContextMenuItems(TreeContextTargetKind::NoteRow)) {
+    if (!item.separator && !item.accelerator.empty()) {
+      keyed.push_back(std::string(item.label) + " " + std::string(item.accelerator));
+    }
+  }
+  Expect(keyed == std::vector<std::string>{"Rename… F2", "Delete Delete"},
+         "the note's menu shows the keys of Rename and Delete, as Keyboard Shortcuts lists them");
   Expect(Access::ExecuteActionFromMenu(fixture.flow.shell, ActionId::RenameNote), "Rename runs from the menu");
   Expect(Access::PromptSurfaceInput(fixture.flow.shell) == "ideas", "on the clicked note");
   (void)fixture.Key(SDLK_ESCAPE);

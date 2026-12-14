@@ -617,8 +617,8 @@ std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKin
   });
 
   static const auto kNoteRowItems = std::to_array<MenuItemSpec>({
-      MenuItem(ActionId::RenameNote, "Rename…"),
-      MenuItem(ActionId::DeleteNote, "Delete"),
+      MenuItem(ActionId::RenameNote, "Rename…", "F2"),
+      MenuItem(ActionId::DeleteNote, "Delete", "Delete"),
       MenuSeparator(),
       MenuItem(ActionId::NewNote),
   });
