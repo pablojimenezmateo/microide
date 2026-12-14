@@ -235,8 +235,8 @@ void PaintSettingsRow(const SettingsPainter& p, const SettingsOverlayViewModel& 
     }
   }
   const float control_left = SettingsControlLeft(row);
-  const float text_x = row.row_rect.x + 12.0f;
-  const float text_width = std::max(0.0f, row.label_right - 8.0f - text_x);
+  const float text_x = SettingsRowTextX(row);
+  const float text_width = SettingsRowTextWidth(row);
   p.text.DrawStringOn(p.renderer, text_x, row.row_rect.y + 6.0f, theme.text_primary, background,
                       p.Truncate(row.label, text_width));
   p.text.DrawStringOn(p.renderer, text_x, row.row_rect.y + 6.0f + line_height, theme.text_muted, background,

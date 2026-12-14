@@ -1043,6 +1043,17 @@
         .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_)
         .value_picker.scrollbar;
   }
+  static std::vector<std::pair<std::string, float>> SettingsShownDescriptionOverflow(WorkspaceShell& shell) {
+    const auto layout = shell.CurrentWorkspaceLayout();
+    const SettingsOverlayViewModel vm =
+        RenderViewModelBuilder(shell.context_)
+            .BuildSettingsOverlay(*layout, shell.settings_view_service_, shell.text_renderer_);
+    std::vector<std::pair<std::string, float>> rows;
+    for (const SettingsRowViewModel& row : vm.rows) {
+      rows.emplace_back(row.id, shell.text_renderer_.MeasureWidth(row.description) - SettingsRowTextWidth(row));
+    }
+    return rows;
+  }
   static void SetSettingsOverlayQueryAndRefresh(WorkspaceShell& shell, std::string query) {
     shell.settings_view_service_.SetQuery(std::move(query));
     shell.RefreshSettingsOverlayCatalog();

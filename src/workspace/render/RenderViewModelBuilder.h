@@ -497,6 +497,12 @@ struct SettingsRowViewModel {
   bool modified = false;
 };
 
+inline float SettingsRowTextX(const SettingsRowViewModel& row) { return row.row_rect.x + 12.0f; }
+
+inline float SettingsRowTextWidth(const SettingsRowViewModel& row) {
+  return std::max(0.0f, row.label_right - 8.0f - SettingsRowTextX(row));
+}
+
 struct SettingsPickerItemViewModel {
   std::string_view text;
   SDL_FRect rect{};

@@ -925,8 +925,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "sidebar.rail.search",
           .label = "Search",
-          .description = "Show Search on the sidebar rail. Off, it still opens from View › Search and the "
-                         "command palette, and its rail item shows while it is the place shown.",
+          .description = "Show Search on the rail. Off, the View menu and the palette open it.",
           .type = SettingType::Bool,
           .scope = SettingScope::Project,
           .default_bool = true,
@@ -937,8 +936,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "sidebar.rail.changes",
           .label = "Changes",
-          .description = "Show Changes on the sidebar rail. Off, it still opens from View › Changes and the "
-                         "command palette, and its rail item shows while it is the place shown. Ctrl+Shift+G still shows it.",
+          .description = "Show Changes on the rail. Off, Ctrl+Shift+G, the View menu and the palette open it.",
           .type = SettingType::Bool,
           .scope = SettingScope::Project,
           .default_bool = true,
@@ -949,8 +947,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "sidebar.rail.outline",
           .label = "Outline",
-          .description = "Show Outline on the sidebar rail. Off, it still opens from View › Outline and the "
-                         "command palette, and its rail item shows while it is the place shown. Ctrl+Alt+O still shows it.",
+          .description = "Show Outline on the rail. Off, Ctrl+Alt+O, the View menu and the palette open it.",
           .type = SettingType::Bool,
           .scope = SettingScope::Project,
           .default_bool = true,
@@ -961,8 +958,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "sidebar.rail.problems",
           .label = "Problems",
-          .description = "Show Problems on the sidebar rail. Off, it still opens from View › Problems and the "
-                         "command palette, and its rail item shows while it is the place shown. Ctrl+Shift+M still shows it, and its errors are still collected.",
+          .description = "Show Problems on the rail. Off, errors are still collected; Ctrl+Shift+M opens it.",
           .type = SettingType::Bool,
           .scope = SettingScope::Project,
           .default_bool = true,
@@ -973,8 +969,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "sidebar.rail.tests",
           .label = "Tests",
-          .description = "Show Tests on the sidebar rail. Off, it still opens from View › Tests and the "
-                         "command palette, and its rail item shows while it is the place shown. Its test runs are still collected.",
+          .description = "Show Tests on the rail. Off, test runs are still collected; the View menu opens it.",
           .type = SettingType::Bool,
           .scope = SettingScope::Project,
           .default_bool = true,
@@ -985,8 +980,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "sidebar.rail.notes",
           .label = "Notes",
-          .description = "Show Notes on the sidebar rail. Off, it still opens from View › Notes and the "
-                         "command palette, and its rail item shows while it is the place shown. Ctrl+Alt+N still shows it.",
+          .description = "Show Notes on the rail. Off, Ctrl+Alt+N, the View menu and the palette open it.",
           .type = SettingType::Bool,
           .scope = SettingScope::Project,
           .default_bool = true,

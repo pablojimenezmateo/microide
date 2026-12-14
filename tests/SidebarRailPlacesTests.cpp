@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace microide::tests {
@@ -67,6 +68,20 @@ void TestHidingTheShownPlaceChangesNothingUntilItIsLeft() {
   Expect(RailPlaces(flow).back() == "tests", "Notes leaves the rail once it is left");
 }
 
+void TestEveryRailSettingDescriptionFitsItsRowAt1280() {
+  FlowFixture flow{"main.c", "int main;\n", 1280, 720};
+  Access::OpenSettingsTab(flow.shell);
+  Access::SetSettingsOverlayQueryAndRefresh(flow.shell, "sidebar.rail");
+  flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+  (void)flow.shell.ConsumePendingRenderInvalidation();
+  const std::vector<std::pair<std::string, float>> rows = Access::SettingsShownDescriptionOverflow(flow.shell);
+  Expect(rows.size() == 6, "the filter shows the six rail settings: " + std::to_string(rows.size()));
+  for (const auto& [id, overflow] : rows) {
+    Expect(id.starts_with("sidebar.rail.") && overflow <= 0.0f,
+           id + "'s description fits its row at 1280 px wide, over by " + std::to_string(overflow));
+  }
+}
+
 }
 
 void RegisterSidebarRailPlacesTests(std::vector<TestCase>& tests) {
@@ -74,6 +89,8 @@ void RegisterSidebarRailPlacesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SidebarRailPlaces/AHiddenPlaceIsOnTheRailWhileItIsShown", TestAHiddenPlaceIsOnTheRailWhileItIsShown);
   AddTest(tests, "SidebarRailPlaces/HidingTheShownPlaceChangesNothingUntilItIsLeft",
           TestHidingTheShownPlaceChangesNothingUntilItIsLeft);
+  AddTest(tests, "SidebarRailPlaces/EveryRailSettingDescriptionFitsItsRowAt1280",
+          TestEveryRailSettingDescriptionFitsItsRowAt1280);
 }
 
 }
