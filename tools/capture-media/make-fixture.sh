@@ -41,6 +41,11 @@ cat > .gitignore <<'EOF'
 /build/
 EOF
 
+cat > .clangd <<'EOF'
+CompileFlags:
+  Add: [-I../include]
+EOF
+
 cat > README.md <<'EOF'
 # taskflow
 
