@@ -5,6 +5,7 @@
 #include "workspace/render/GitSidebarPaint.h"
 #include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/SidebarMetrics.h"
 
 #include "workspace/ProjectSearchPanelLayout.h"
 #include "workspace/git/GitSidebarHeaderLayout.h"
@@ -504,6 +505,9 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverSidebar(
     const SidebarMode sidebar_mode = ActiveSidebarMode();
     if (const PanelHeader header = SidebarPanelHeader(layout); Contains(header.row, x, y)) {
       return header.ControlAt(x, y).has_value() ? CursorKind::Pointer : CursorKind::Default;
+    }
+    if (sidebar_mode == SidebarMode::Notes && Contains(NotesFilterRect(layout.sidebar), x, y)) {
+      return CursorKind::Text;
     }
     if (sidebar_mode == SidebarMode::Search) {
       for (const auto& field : project_search_panel::SidebarSearchFieldRects(

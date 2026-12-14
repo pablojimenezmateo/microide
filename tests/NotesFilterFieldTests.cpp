@@ -155,6 +155,8 @@ void TestTheUiQueryNamesTheFilterField() {
              static_cast<int>(rect->w) == static_cast<int>(drawn.w),
          "the ui query names the Notes filter where it is drawn");
   Expect(!(*field())["active"].AsBool(), "not active before it is clicked");
+  Expect(Access::CursorKindAtIsText(fixture.flow.shell, rect->x + rect->w / 2.0f, rect->y + rect->h / 2.0f),
+         "the pointer over the filter is the text cursor, as over every other field");
   (void)fixture.flow.Click(*rect);
   (void)fixture.Type("road");
   const std::optional<util::JsonValue> typed = field();
