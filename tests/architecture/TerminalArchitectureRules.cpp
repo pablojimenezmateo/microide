@@ -211,7 +211,7 @@ RuleResult CheckTerminalSessionSplitTranslationUnits(const std::filesystem::path
   RuleResult result;
   result.label = "TerminalSession split translation units stay named";
   result.hard_fail = true;
-  const std::array<std::string_view, 9> allowed = {
+  const std::array<std::string_view, 10> allowed = {
       "TerminalSessionOutput.cpp",
       "TerminalSessionCsi.cpp",
       "TerminalSessionSgr.cpp",
@@ -221,6 +221,7 @@ RuleResult CheckTerminalSessionSplitTranslationUnits(const std::filesystem::path
       "TerminalSessionScreen.cpp",
       "TerminalSessionInputEncoding.cpp",
       "TerminalSessionHost.cpp",
+      "TerminalSessionHostHistory.cpp",
   };
   for (const auto& entry : std::filesystem::directory_iterator(repo_root / "src/terminal")) {
     if (!entry.is_regular_file() || entry.path().extension() != ".cpp") {

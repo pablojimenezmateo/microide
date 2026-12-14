@@ -874,7 +874,7 @@ void RemoteHostSession::Run() {
         const auto client = connection_->client();
         connection_->Replace(nullptr);
         if (client != nullptr) {
-          client->peer().Fail("disconnected");
+          client->peer().Fail(kUserDisconnectReason);
         }
         Report(State::Disconnected, "disconnected");
         break;

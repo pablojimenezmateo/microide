@@ -1,6 +1,8 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -14,6 +16,8 @@
 #include "workspace/state/WorkspaceProjectState.h"
 
 namespace microide::workspace {
+
+class StatusBarModelService;
 
 struct TerminalAlertTarget {
   std::size_t project = 0;
@@ -76,6 +80,10 @@ class TerminalPanelService {
   static bool HasHostOpenInFlight(const ProjectWorkspaceState& state);
 
   static bool HasUnseenTerminalActivity(const ProjectWorkspaceState& state);
+  static std::optional<std::chrono::milliseconds> HostDetachDelay(const ProjectWorkspaceState& current,
+                                                                  const ProjectCatalogState& catalog);
+  static bool PublishHostOutageNews(ProjectWorkspaceState& current, ProjectCatalogState& catalog,
+                                    StatusBarModelService& status_bar, std::uint64_t now_ms);
   static std::optional<TerminalAlertTarget> NextAlert(std::span<const ProjectWorkspaceState* const> projects,
                                                       std::size_t active);
   static std::size_t StartPendingHostPanes(ProjectWorkspaceState& state);

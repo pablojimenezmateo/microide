@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "project/remote/RemoteConnection.h"
+#include "project/remote/RemotePeer.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
 #include "terminal/TerminalHostWire.h"
@@ -35,6 +36,16 @@ util::JsonValue AttachParams(std::uint64_t handle,
   return util::JsonValue(std::move(params));
 }
 
+std::string_view PlainOutageCause(std::string_view reason) {
+  if (reason == kLinkDeadReason) {
+    return "it stopped answering";
+  }
+  if (reason == kUserDisconnectReason) {
+    return "you disconnected";
+  }
+  return "the connection closed";
+}
+
 }
 
 std::shared_ptr<RemoteTerminalChannel> RemoteTerminalChannel::Open(
@@ -44,7 +55,8 @@ std::shared_ptr<RemoteTerminalChannel> RemoteTerminalChannel::Open(
   if (client == nullptr || !client->connected()) {
     return nullptr;
   }
-  auto channel = std::make_shared<RemoteTerminalChannel>(client, session, std::move(host_to_local));
+  auto channel =
+      std::make_shared<RemoteTerminalChannel>(client, session, std::move(host_to_local), request.host_label);
   session.ReattachHost(channel);
   if (!request.attach.empty()) {
     if (client->hello().daemon_epoch == request.attach.epoch) {
@@ -263,8 +275,11 @@ std::shared_ptr<RemoteServerClient> RemoteTerminalChannel::Client() const {
 
 RemoteTerminalChannel::RemoteTerminalChannel(std::shared_ptr<RemoteServerClient> client,
                                              terminal::TerminalSession& session,
-                                             HostToLocal host_to_local)
-    : host_to_local_(std::move(host_to_local)), client_(std::move(client)), session_(&session) {}
+                                             HostToLocal host_to_local, std::string host_label)
+    : host_to_local_(std::move(host_to_local)),
+      host_label_(std::move(host_label)),
+      client_(std::move(client)),
+      session_(&session) {}
 
 RemoteTerminalChannel::~RemoteTerminalChannel() { Close(); }
 
@@ -293,6 +308,9 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
     }
     credit_bytes_ = std::max<std::size_t>(credit_bytes, 4096);
     input.swap(pending_input_);
+    if (session_->host_status().detached) {
+      input.clear();
+    }
     if (!input.empty()) {
       client->peer().SendContent(FrameType::TermInput, handle, input, Lane::Interactive);
     }
@@ -314,7 +332,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
       std::lock_guard lock(channel->mutex_);
       channel->attached_ = false;
       if (channel->session_ != nullptr) {
-        channel->session_->HostEnded(terminal::HostEnd::LinkLost, reason);
+        channel->session_->HostEnded(terminal::HostEnd::LinkLost, PlainOutageCause(reason));
       }
     }
   };
@@ -332,7 +350,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
 void RemoteTerminalChannel::OpenFailed(const std::string& error) {
   std::lock_guard lock(mutex_);
   if (session_ != nullptr) {
-    session_->HostEnded(terminal::HostEnd::LinkLost, "could not open a terminal on the host: " + error);
+    session_->HostEnded(terminal::HostEnd::OpenFailed, "could not open a terminal on the host: " + error);
   }
 }
 

@@ -1,15 +1,16 @@
 #include "terminal/TerminalSession.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <utility>
 
 #include "platform/ProcessLauncher.h"
+#include "terminal/TerminalHostStatusLine.h"
 #include "terminal/TerminalInternalConstants.h"
 #include "util/StringUtil.h"
 
 namespace microide::terminal {
-
-namespace {
 
 std::string GapText(std::uint64_t count) {
   return "\xe2\x8b\xaf " + std::to_string(count) + (count == 1 ? " line" : " lines") +
@@ -31,12 +32,64 @@ TerminalLine MakeStatusLine(std::string_view text, bool dim) {
   return line;
 }
 
+namespace {
+
+std::string OutageDuration(std::chrono::steady_clock::duration gone) {
+  const std::int64_t seconds =
+      std::max<std::int64_t>(1, std::chrono::duration_cast<std::chrono::seconds>(gone).count());
+  if (seconds < 60) {
+    return std::to_string(seconds) + " s";
+  }
+  const std::int64_t minutes = seconds / 60;
+  if (minutes < 60) {
+    return std::to_string(minutes) + " min" +
+           (seconds % 60 != 0 ? " " + std::to_string(seconds % 60) + " s" : std::string());
+  }
+  return std::to_string(minutes / 60) + " h" +
+         (minutes % 60 != 0 ? " " + std::to_string(minutes % 60) + " min" : std::string());
+}
+
+std::string OutageText(std::string_view host, const TerminalHostOutage& outage,
+                       std::chrono::steady_clock::duration gone) {
+  std::string text = "[";
+  text += host.empty() ? std::string_view("the host") : host;
+  text += " was unreachable for ";
+  text += OutageDuration(gone);
+  if (!outage.cause.empty()) {
+    text += ": ";
+    text += outage.cause;
+  }
+  if (outage.typed) {
+    text += "; what you typed meanwhile was not sent";
+  }
+  text += ']';
+  return text;
+}
+
+bool HostDetachedAt(const TerminalHostMode& host, std::chrono::steady_clock::time_point now) {
+  return host.channel != nullptr && host.link_down &&
+         (!host.outage.has_value() || now - host.outage->lost_at >= host.detach_grace);
+}
+
 void InsertHostRule(std::deque<TerminalLine>& lines, TerminalHostMode& host,
                     std::uint64_t trim_total, std::size_t& cursor_row, TerminalLine line) {
   const std::size_t at = lines.size() - std::min(host.screen_lines, lines.size());
   host.history.AddGap(trim_total + at, 0);
   lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), std::move(line));
   ++cursor_row;
+}
+
+void EndHostOutage(std::deque<TerminalLine>& lines, TerminalHostMode& host, std::uint64_t trim_total,
+                   std::size_t& cursor_row, std::chrono::steady_clock::time_point now) {
+  if (!host.outage.has_value()) {
+    return;
+  }
+  const auto gone = now - host.outage->lost_at;
+  if (gone >= host.detach_grace) {
+    const std::string label = host.channel != nullptr ? host.channel->host_label() : std::string();
+    InsertHostRule(lines, host, trim_total, cursor_row, MakeStatusLine(OutageText(label, *host.outage, gone), false));
+  }
+  host.outage.reset();
 }
 
 }
@@ -77,6 +130,7 @@ bool TerminalSession::StartOnHost(const HostTerminalSource& source,
     host_.primary_stash_screen_lines = 0;
     host_.mirrored = false;
     host_.link_down = false;
+    host_.outage.reset();
     host_.next_input_seq = 1;
     stop_requested_ = false;
     if (!ready) {
@@ -126,6 +180,7 @@ void TerminalSession::StopHost(const std::shared_ptr<TerminalHostChannel>& chann
   host_.pending.reset();
   host_.detached_identity = {};
   host_.link_down = false;
+  host_.outage.reset();
   host_.announce_reattach = false;
 }
 
@@ -216,14 +271,41 @@ void TerminalSession::DetachFromHost() {
   PushWakeEvent();
 }
 
-bool TerminalSession::host_shell_exited() const {
+HostStatus TerminalSession::host_status() const {
   std::scoped_lock lock(mutex_);
-  return host_.channel != nullptr && host_.mirrored && !running_ && !host_.link_down;
+  const auto now = std::chrono::steady_clock::now();
+  HostStatus status{.link_down = host_.channel != nullptr && host_.link_down,
+                    .detached = HostDetachedAt(host_, now),
+                    .shell_exited = host_.channel != nullptr && host_.mirrored && !running_ && !host_.link_down};
+  if (status.link_down && !status.detached && host_.outage.has_value()) {
+    status.detach_in = std::max(std::chrono::milliseconds(1),
+                                std::chrono::ceil<std::chrono::milliseconds>(host_.outage->lost_at +
+                                                                            host_.detach_grace - now));
+  }
+  return status;
 }
 
-bool TerminalSession::host_link_down() const {
-  std::scoped_lock lock(mutex_);
-  return host_.channel != nullptr && host_.link_down;
+HostOutageNews TerminalSession::ConsumeHostOutageNews() {
+  HostOutageNews news;
+  std::shared_ptr<TerminalHostChannel> channel;
+  {
+    std::scoped_lock lock(mutex_);
+    if (!host_.outage.has_value()) {
+      return news;
+    }
+    if (HostDetachedAt(host_, std::chrono::steady_clock::now()) && !host_.outage->detached_seen) {
+      host_.outage->detached_seen = true;
+      news.detached = true;
+    }
+    news.typing_off = std::exchange(host_.outage->typing_off_pending, false);
+    if (news.typing_off) {
+      channel = host_.channel;
+    }
+  }
+  if (channel != nullptr) {
+    news.host = channel->host_label();
+  }
+  return news;
 }
 
 void TerminalSession::NoteHostReattached() {
@@ -260,8 +342,26 @@ bool TerminalSession::SendToHost(TerminalInputEvent event) {
     if (host_.channel == nullptr) {
       return false;
     }
-    channel = host_.channel;
-    event.seq = host_.next_input_seq++;
+    const bool typing = event.kind == TerminalInputEvent::Kind::Key ||
+                        event.kind == TerminalInputEvent::Kind::Paste ||
+                        event.kind == TerminalInputEvent::Kind::Bytes;
+    if (typing && host_.link_down && host_.outage.has_value()) {
+      host_.outage->typed = true;
+    }
+    if (HostDetachedAt(host_, std::chrono::steady_clock::now())) {
+      if (!typing || !host_.outage.has_value() || host_.outage->typing_off_noted) {
+        return true;
+      }
+      host_.outage->typing_off_noted = true;
+      host_.outage->typing_off_pending = true;
+    } else {
+      channel = host_.channel;
+      event.seq = host_.next_input_seq++;
+    }
+  }
+  if (channel == nullptr) {
+    PushWakeEvent();
+    return true;
   }
   channel->Send(event);
   const std::optional<std::chrono::milliseconds> round_trip = channel->RoundTrip();
@@ -453,6 +553,7 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
     }
     cursor_row_ = lines_.size() - host_.screen_lines + frame.cursor_row;
     cursor_column_ = frame.cursor_column;
+    EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, std::chrono::steady_clock::now());
     if (host_.announce_reattach && frame.has(TerminalHostFrame::kReset)) {
       host_.announce_reattach = false;
       if (!alternate) {
@@ -512,21 +613,34 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
 }
 
 void TerminalSession::HostEnded(HostEnd end, std::string_view reason) {
-  const bool link_lost = end == HostEnd::LinkLost;
   {
     std::scoped_lock lock(mutex_);
-    if (host_.channel == nullptr || (link_lost ? !running_ : !host_.link_down)) {
+    const bool gone = end == HostEnd::TerminalGone;
+    if (host_.channel == nullptr || (gone ? !host_.link_down : !running_)) {
       return;
     }
+    const auto now = std::chrono::steady_clock::now();
     running_ = false;
-    host_.link_down = link_lost;
-    if (!link_lost) {
-      program_status_.DropTransient();
-    }
     prediction_.WithdrawAndClear(PredictionViewLocked());
-    const std::string line = link_lost ? "[connection to the host lost: " + std::string(reason) + "]"
-                                       : "[" + std::string(reason) + ": the shell ended; Enter starts a new one]";
-    InsertHostRule(lines_, host_, scrollback_trim_total_, cursor_row_, MakeStatusLine(line, false));
+    switch (end) {
+      case HostEnd::LinkLost:
+        host_.link_down = true;
+        host_.outage = TerminalHostOutage{.lost_at = now, .cause = std::string(reason)};
+        break;
+      case HostEnd::OpenFailed:
+        host_.link_down = true;
+        host_.outage.reset();
+        InsertHostRule(lines_, host_, scrollback_trim_total_, cursor_row_,
+                       MakeStatusLine("[" + std::string(reason) + "]", false));
+        break;
+      case HostEnd::TerminalGone:
+        EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, now);
+        host_.link_down = false;
+        program_status_.DropTransient();
+        InsertHostRule(lines_, host_, scrollback_trim_total_, cursor_row_,
+                       MakeStatusLine("[" + std::string(reason) + ": the shell ended; Enter starts a new one]", false));
+        break;
+    }
     AdvanceSnapshotGenerationLocked();
   }
   PushWakeEvent();
@@ -547,185 +661,11 @@ void TerminalSession::ReattachHost(std::shared_ptr<TerminalHostChannel> channel)
     host_.channel = std::move(channel);
     host_.next_input_seq = 1;
     running_ = host_.channel != nullptr;
+    EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, std::chrono::steady_clock::now());
     host_.link_down = false;
     AdvanceSnapshotGenerationLocked();
   }
   PushWakeEvent();
-}
-
-void TerminalSession::RequestOlderHostHistory() {
-  constexpr std::size_t kPageLines = 500;
-  std::shared_ptr<TerminalHostChannel> channel;
-  std::uint64_t before = 0;
-  std::size_t count = 0;
-  {
-    std::scoped_lock lock(mutex_);
-    if (host_.channel == nullptr || !host_.mirrored || use_alternate_screen_ ||
-        host_.history.in_flight || host_.history.exhausted || host_.history.first_line == 0) {
-      return;
-    }
-    const std::size_t keep = max_scrollback_lines_ + host_.screen_lines;
-    if (lines_.size() >= keep) {
-      return;
-    }
-    count = std::min(kPageLines, keep - lines_.size());
-    before = host_.history.first_line;
-    channel = host_.channel;
-    host_.history.in_flight = true;
-  }
-  const bool sent = channel->FetchHistory(
-      before, count, [this](std::uint64_t first, std::vector<TerminalLine> lines) {
-        PrependHostHistory(first, std::move(lines));
-      });
-  if (!sent) {
-    std::scoped_lock lock(mutex_);
-    host_.history.in_flight = false;
-  }
-}
-
-void TerminalSession::PrependHostHistory(std::uint64_t first, std::vector<TerminalLine> lines) {
-  {
-    std::scoped_lock lock(mutex_);
-    host_.history.in_flight = false;
-    if (lines.empty()) {
-      host_.history.exhausted = true;
-      return;
-    }
-    if (use_alternate_screen_ || first + lines.size() != host_.history.first_line ||
-        lines.size() > scrollback_trim_total_) {
-      return;
-    }
-    const std::size_t count = lines.size();
-    lines_.insert(lines_.begin(), std::make_move_iterator(lines.begin()),
-                  std::make_move_iterator(lines.end()));
-    scrollback_trim_total_ -= count;
-    cursor_row_ += count;
-    host_.history.first_line = first;
-    AdvanceSnapshotGenerationLocked();
-  }
-  PushWakeEvent();
-}
-
-void TerminalSession::RequestHostGapFill(std::size_t first_row, std::size_t rows) {
-  constexpr std::size_t kPageLines = 500;
-  std::shared_ptr<TerminalHostChannel> channel;
-  std::uint64_t gap_id = 0;
-  std::uint64_t before = 0;
-  std::size_t count = 0;
-  {
-    std::scoped_lock lock(mutex_);
-    if (host_.channel == nullptr || !host_.mirrored || use_alternate_screen_) {
-      return;
-    }
-    const std::size_t keep = max_scrollback_lines_ + host_.screen_lines;
-    if (lines_.size() >= keep) {
-      return;
-    }
-    const std::uint64_t first = scrollback_trim_total_ + first_row;
-    const std::uint64_t end = first + rows;
-    for (TerminalHostHistory::Gap& gap : host_.history.gaps) {
-      if (gap.row >= end) {
-        break;
-      }
-      if (gap.row < first || gap.count == 0 || gap.unfillable) {
-        continue;
-      }
-      if (gap.fill_in_flight) {
-        return;
-      }
-      before = host_.history.HostIndexOfRow(gap.row, scrollback_trim_total_) + gap.count;
-      count = static_cast<std::size_t>(
-          std::min<std::uint64_t>({gap.count, kPageLines, keep - lines_.size()}));
-      gap.fill_in_flight = true;
-      gap_id = gap.id;
-      channel = host_.channel;
-      break;
-    }
-  }
-  if (channel == nullptr) {
-    return;
-  }
-  const bool sent = channel->FetchHistory(
-      before, count, [this, gap_id, before](std::uint64_t first, std::vector<TerminalLine> lines) {
-        FillHostGap(gap_id, before, first, std::move(lines));
-      });
-  if (!sent) {
-    std::scoped_lock lock(mutex_);
-    for (TerminalHostHistory::Gap& gap : host_.history.gaps) {
-      if (gap.id == gap_id) {
-        gap.fill_in_flight = false;
-      }
-    }
-  }
-}
-
-void TerminalSession::FillHostGap(std::uint64_t gap_id, std::uint64_t before, std::uint64_t first,
-                                  std::vector<TerminalLine> lines) {
-  {
-    std::scoped_lock lock(mutex_);
-    const auto gap_it =
-        std::find_if(host_.history.gaps.begin(), host_.history.gaps.end(),
-                     [gap_id](const TerminalHostHistory::Gap& gap) { return gap.id == gap_id; });
-    if (gap_it == host_.history.gaps.end()) {
-      return;
-    }
-    gap_it->fill_in_flight = false;
-    if (lines.empty()) {
-      gap_it->unfillable = true;
-      return;
-    }
-    const std::uint64_t gap_end =
-        host_.history.HostIndexOfRow(gap_it->row, scrollback_trim_total_) + gap_it->count;
-    if (use_alternate_screen_ || before != gap_end || first + lines.size() != gap_end ||
-        lines.size() > gap_it->count) {
-      return;
-    }
-    const std::size_t at = static_cast<std::size_t>(gap_it->row - scrollback_trim_total_);
-    const std::uint64_t gap_row = gap_it->row;
-    const std::size_t count = lines.size();
-    std::uint64_t added = 0;
-    if (count == gap_it->count) {
-      lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(at));
-      lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(at),
-                    std::make_move_iterator(lines.begin()), std::make_move_iterator(lines.end()));
-      added = count - 1;
-      host_.history.gaps.erase(gap_it);
-    } else {
-      gap_it->count -= count;
-      lines_[at] = MakeStatusLine(GapText(gap_it->count), true);
-      lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(at + 1),
-                    std::make_move_iterator(lines.begin()), std::make_move_iterator(lines.end()));
-      added = count;
-    }
-    for (TerminalHostHistory::Gap& gap : host_.history.gaps) {
-      if (gap.row > gap_row) {
-        gap.row += added;
-      }
-    }
-    cursor_row_ += added;
-    host_.history.RecordRowShift(gap_row, added);
-    AdvanceSnapshotGenerationLocked();
-  }
-  PushWakeEvent();
-}
-
-std::uint64_t TerminalSession::RowShiftSequence() const {
-  std::scoped_lock lock(mutex_);
-  return host_.history.row_shift_sequence;
-}
-
-bool TerminalSession::RowShiftsSince(std::uint64_t sequence,
-                                     std::vector<TerminalHostHistory::RowShift>& out) const {
-  std::scoped_lock lock(mutex_);
-  out.clear();
-  const std::uint64_t held_from = host_.history.row_shift_sequence - host_.history.row_shifts.size();
-  if (sequence < held_from) {
-    return false;
-  }
-  for (std::uint64_t i = sequence - held_from; i < host_.history.row_shifts.size(); ++i) {
-    out.push_back(host_.history.row_shifts[static_cast<std::size_t>(i)]);
-  }
-  return true;
 }
 
 void TerminalSession::SetOutputObserver(std::function<void()> observer) {
@@ -745,109 +685,6 @@ bool TerminalSession::HasUnreadOutput() const {
     backend = backend_;
   }
   return backend != nullptr && backend->HasUnreadOutput();
-}
-
-std::uint64_t TerminalSession::CaptureHostHistory(std::uint64_t before, std::size_t count,
-                                                  std::vector<TerminalLine>& out) const {
-  std::scoped_lock lock(mutex_);
-  out.clear();
-  const std::deque<TerminalLine>& primary = use_alternate_screen_ ? primary_screen_.lines : lines_;
-  const std::uint64_t held_end = scrollback_trim_total_ + primary.size();
-  const std::uint64_t end = std::min(before, held_end);
-  if (end <= scrollback_trim_total_) {
-    return end;
-  }
-  const std::uint64_t first =
-      std::max<std::uint64_t>(scrollback_trim_total_, end > count ? end - count : 0);
-  out.reserve(static_cast<std::size_t>(end - first));
-  for (std::uint64_t absolute = first; absolute < end; ++absolute) {
-    TerminalLine& line = out.emplace_back(primary[static_cast<std::size_t>(absolute - scrollback_trim_total_)]);
-    for (TerminalCell& cell : line.cells) {
-      cell.extra = 0;
-    }
-  }
-  return first;
-}
-
-void TerminalSession::CaptureForHost(std::uint64_t from, std::size_t max_lines_before_screen,
-                                     std::uint64_t known_program_status_generation, HostCapture& out) {
-  std::scoped_lock lock(mutex_);
-  TerminalHostFrame& header = out.header;
-  header.rows = static_cast<std::uint32_t>(std::max<std::size_t>(1, rows_));
-  header.columns = static_cast<std::uint32_t>(std::max<std::size_t>(1, columns_));
-  header.flags = 0;
-  const auto flag = [&](std::uint16_t bit, bool on) {
-    if (on) {
-      header.flags |= bit;
-    }
-  };
-  flag(TerminalHostFrame::kAlternateScreen, use_alternate_screen_);
-  flag(TerminalHostFrame::kCursorVisible, cursor_visible_);
-  flag(TerminalHostFrame::kReverseVideo, screen_reverse_video_);
-  flag(TerminalHostFrame::kCursorBlinking, cursor_blinking_);
-  flag(TerminalHostFrame::kMouseNormal, mouse_.normal);
-  flag(TerminalHostFrame::kMouseDrag, mouse_.drag);
-  flag(TerminalHostFrame::kMouseAny, mouse_.any);
-  header.flags |= TerminalHostFrame::PointerShapeFlags(mouse_.pointer_shape);
-  flag(TerminalHostFrame::kFocusEvents, focus_event_mode_);
-  flag(TerminalHostFrame::kRunning, running_);
-  flag(TerminalHostFrame::kBell, pending_host_bell_);
-  pending_host_bell_ = false;
-  header.cursor_shape = cursor_shape_;
-
-  const std::size_t screen_row = PrimaryScreenTopLocked();
-  const std::uint64_t screen_top = use_alternate_screen_ ? 0 : scrollback_trim_total_ + screen_row;
-  header.screen_top = screen_top;
-  header.cursor_row = static_cast<std::uint32_t>(std::min<std::size_t>(
-      cursor_row_ >= screen_row ? cursor_row_ - screen_row : 0, header.rows - 1));
-  header.cursor_column =
-      static_cast<std::uint32_t>(std::min<std::size_t>(cursor_column_, header.columns - 1));
-  header.title = program_title_;
-  header.exit_code = static_cast<std::uint32_t>(failed_exit_code_);
-  header.working_directory = reported_working_directory_.string();
-  header.clipboard = std::move(pending_clipboard_text_);
-  pending_clipboard_text_.reset();
-  header.notification.reset();
-  if (pending_notification_) {
-    header.notification = TerminalHostNotification{.title = std::move(pending_notification_->title),
-                                                   .body = std::move(pending_notification_->body)};
-    pending_notification_.reset();
-  }
-  header.program_status = program_status_.ChangedSince(known_program_status_generation, out.program_status_generation);
-
-  std::uint64_t first = use_alternate_screen_ ? 0 : std::max(from, scrollback_trim_total_);
-  if (!use_alternate_screen_ && screen_top - std::min(first, screen_top) > max_lines_before_screen) {
-    first = screen_top - max_lines_before_screen;
-  }
-  first = std::min(first, screen_top);
-  const std::size_t begin = use_alternate_screen_
-                                ? 0
-                                : static_cast<std::size_t>(first - scrollback_trim_total_);
-  out.first_line = first;
-  out.lines.resize(lines_.size() - begin);
-  for (std::size_t i = begin; i < lines_.size(); ++i) {
-    TerminalLine& dest = out.lines[i - begin];
-    dest.cells.assign(lines_[i].cells.begin(), lines_[i].cells.end());
-    dest.wrapped_from_previous = lines_[i].wrapped_from_previous;
-  }
-  out.generation = snapshot_generation_.value();
-  out.output_count = output_count_;
-
-  header.extras.clear();
-  if (extras_.size() != 0) {
-    std::vector<bool> seen(TerminalCellExtraTable::kMaxEntries + 1, false);
-    for (const TerminalLine& line : out.lines) {
-      for (const TerminalCell& cell : line.cells) {
-        if (cell.extra != 0 && !seen[cell.extra]) {
-          seen[cell.extra] = true;
-          header.extras.push_back(TerminalHostCellExtra{.id = cell.extra,
-                                                        .uri = std::string(extras_.Uri(cell.extra)),
-                                                        .underline_color = extras_.UnderlineColor(cell.extra)});
-        }
-      }
-    }
-    std::ranges::sort(header.extras, {}, &TerminalHostCellExtra::id);
-  }
 }
 
 }

@@ -485,6 +485,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/terminal/TerminalPredictionOverlay.cpp
   src/terminal/TerminalSessionCsi.cpp
   src/terminal/TerminalSessionHost.cpp
+  src/terminal/TerminalSessionHostHistory.cpp
   src/platform/TerminalLifeTrace.cpp
   src/terminal/TerminalSessionInput.cpp
   src/terminal/TerminalSessionInputEncoding.cpp
@@ -2098,6 +2099,7 @@ if(MICROIDE_FUZZ)
   src/terminal/TerminalHostWire.cpp
   src/terminal/TerminalSessionCsi.cpp
   src/terminal/TerminalSessionHost.cpp
+  src/terminal/TerminalSessionHostHistory.cpp
   src/platform/TerminalLifeTrace.cpp
   src/util/Log.cpp  # TerminalLifeTrace's line (TerminalBackend calls it)
     src/terminal/TerminalSessionSgr.cpp

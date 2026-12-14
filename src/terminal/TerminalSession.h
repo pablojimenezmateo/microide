@@ -141,8 +141,8 @@ class TerminalSession {
   std::uint64_t host_handle() const;
   HostReattach host_reattach() const;
   void DetachFromHost();
-  bool host_shell_exited() const;
-  bool host_link_down() const;
+  HostStatus host_status() const;
+  HostOutageNews ConsumeHostOutageNews();
 
   bool ApplyHostFrame(TerminalHostFrame frame);
   void HostEnded(HostEnd end, std::string_view reason);

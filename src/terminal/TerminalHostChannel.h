@@ -39,6 +39,7 @@ enum class HostReattach : std::uint8_t {
 enum class HostEnd : std::uint8_t {
   LinkLost,
   TerminalGone,
+  OpenFailed,
 };
 
 class TerminalHostChannel {
@@ -52,6 +53,7 @@ class TerminalHostChannel {
   virtual std::uint64_t handle() const { return identity().handle; }
   virtual HostReattach reattach() const { return HostReattach::None; }
   virtual std::optional<std::chrono::milliseconds> RoundTrip() const { return std::nullopt; }
+  virtual std::string host_label() const { return {}; }
   using HistoryDone = std::function<void(std::uint64_t first, std::vector<TerminalLine> lines)>;
   virtual bool FetchHistory(std::uint64_t before, std::size_t count, HistoryDone done) {
     (void)before;
@@ -73,6 +75,7 @@ class HostTerminalSource {
     std::size_t credit_bytes = 0;
     std::size_t prefetch_lines = 0;
     HostIdentity attach;
+    std::string host_label;
   };
 
   virtual ~HostTerminalSource() = default;

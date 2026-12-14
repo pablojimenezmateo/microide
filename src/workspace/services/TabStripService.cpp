@@ -512,7 +512,7 @@ std::string TerminalTabLabel(const ProjectWorkspaceState& state, const TerminalT
     label = "Terminal";
   }
   label.insert(0, TerminalLabelPrefix(state, pane, mixed));
-  if (pane.session.host_link_down()) {
+  if (pane.session.host_status().detached) {
     label += kDetachedSuffix;
   }
   return label;
@@ -553,7 +553,7 @@ std::uint64_t FoldTerminalTitleLabel(std::uint64_t hash, const ProjectWorkspaceS
   hash = tab.FoldTitle(hash);
   hash = util::Fnv1aBytes(hash, pane.label_prefix);
   hash = util::Fnv1aValue(hash, (TerminalsAreMixed(state) ? 1u : 0u) | (pane.session.is_host_terminal() ? 2u : 0u) |
-                                    (pane.session.host_link_down() ? 4u : 0u));
+                                    (pane.session.host_status().detached ? 4u : 0u));
   return util::Fnv1aBytes(hash, state.launcher().description());
 }
 
@@ -576,7 +576,7 @@ std::uint64_t TabStripService::ComputeBottomPanelTabsFingerprint(
     hash = HashMix(hash, pane != nullptr && pane->session.is_host_terminal() ? std::uint64_t{1}
                                                                             : std::uint64_t{0});
     hash = HashMix(hash, TerminalTabMarksAttention(*terminal_tab) ? std::uint64_t{1} : std::uint64_t{0});
-    hash = HashMix(hash, pane != nullptr && pane->session.host_link_down() ? std::uint64_t{1} : std::uint64_t{0});
+    hash = HashMix(hash, pane != nullptr && pane->session.host_status().detached ? std::uint64_t{1} : std::uint64_t{0});
   }
   hash = HashMix(hash, static_cast<std::uint64_t>(state.panel.content));
   hash = HashMix(hash, std::string_view{state.panel.output.channel_id});
@@ -622,7 +622,7 @@ const std::vector<BottomPanelTabModel>& TabStripService::BuildBottomPanelTabs(
     }
 
     std::string label = TerminalTabLabel(state, *terminal_tab, *pane, mixed);
-    const bool detached = pane->session.host_link_down();
+    const bool detached = pane->session.host_status().detached;
     tabs.push_back(BottomPanelTabModel{
         .kind = BottomPanelTabKind::Terminal,
         .terminal_index = i,

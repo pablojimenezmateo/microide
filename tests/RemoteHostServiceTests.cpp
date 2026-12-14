@@ -430,6 +430,7 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
   Expect(WorkspaceShellTestAccess::TerminalTabLauncher(shell, 0).is_local(), "and runs here");
   Expect(WorkspaceShellTestAccess::SwitchProject(shell, remote_index), "back to the remote project");
 
+  TerminalSessionTestAccess::SetDetachGrace(host_session, std::chrono::milliseconds(300));
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect"), "disconnect");
   Expect(WaitUntil(
              [&] {
@@ -439,7 +440,26 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
              std::chrono::seconds(10), std::chrono::milliseconds(5)),
          "the host terminal shows its link ended");
   Expect(local_session.running(), "the local one is not the host's to end");
-  Expect(host_session.host_link_down(), "the host terminal's link is down, its shell detached");
+  if (!host_session.host_status().detached) {
+    const WorkspaceShell::IdleWaitState wait = shell.CurrentIdleWaitState();
+    Expect(wait.hint != WorkspaceShell::IdleHint::Idle && wait.caret_remaining_ms <= 300,
+           "a down link bounds the idle wait by what is left of the grace");
+  }
+  Expect(WaitUntil(
+             [&] {
+               return WorkspaceShellTestAccess::HandleScheduledWake(shell).handled && host_session.host_status().detached;
+             },
+             std::chrono::seconds(10), std::chrono::milliseconds(20)),
+         "the grace's end is a scheduled wake that shows the tab detached");
+  host_session.SendBytes("typed while away");
+  Pump(shell);
+  WorkspaceShellTestAccess::RefreshStatusBar(shell);
+  {
+    const std::string notice =
+        WorkspaceShellTestAccess::StatusBarSegmentText(shell, workspace::StatusBarSegmentId::Message);
+    Expect(notice.starts_with("Typing is off in ") && notice.ends_with(" is back"),
+           "typing into a detached host terminal says it is off: '" + notice + "'");
+  }
   {
     const std::vector<std::string> strip = WorkspaceShellTestAccess::BottomPanelTerminalLabels(shell);
     Expect(host_tab < strip.size() && strip[host_tab].ends_with(" \xc2\xb7 detached") &&

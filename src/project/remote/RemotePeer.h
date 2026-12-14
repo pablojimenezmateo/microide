@@ -17,6 +17,9 @@
 
 namespace microide::project::remote {
 
+inline constexpr std::string_view kLinkDeadReason = "link dead: no answer to three pings";
+inline constexpr std::string_view kUserDisconnectReason = "disconnected";
+
 class RemotePeer {
  public:
   struct RpcError {

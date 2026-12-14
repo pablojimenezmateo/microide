@@ -3,6 +3,7 @@
 #include "terminal/TerminalSession.h"
 
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -138,6 +139,11 @@ struct TerminalSessionTestAccess {
     session.host_.screen_lines = session.lines_.size();
     session.host_.alternate = false;
     session.running_ = true;
+  }
+
+  static void SetDetachGrace(microide::terminal::TerminalSession& session, std::chrono::milliseconds grace) {
+    std::scoped_lock lock(session.mutex_);
+    session.host_.detach_grace = grace;
   }
 
   static bool SynchronizedOutput(const microide::terminal::TerminalSession& session) {

@@ -10,9 +10,37 @@
 #include "terminal/TerminalSession.h"
 #include "workspace/TabReorder.h"
 #include "workspace/WorkspaceFileDrop.h"
+#include "workspace/services/StatusBarModelService.h"
 #include "util/StringUtil.h"
 
 namespace microide::workspace {
+
+namespace {
+
+template <typename Current, typename Catalog, typename Visit>
+void ForEachOpenProjectPane(Current& current, Catalog& catalog, Visit&& visit) {
+  const auto panes_of = [&](auto& state) {
+    for (auto& tab : state.terminal_tabs) {
+      if (tab == nullptr) {
+        continue;
+      }
+      for (auto& pane : tab->panes) {
+        if (pane != nullptr) {
+          visit(*tab, *pane);
+        }
+      }
+    }
+  };
+  panes_of(current);
+  for (std::size_t i = 0; i < catalog.entries.size(); ++i) {
+    if (auto* background = catalog.entries[i].get();
+        background != nullptr && i != catalog.active_index && background != &current) {
+      panes_of(*background);
+    }
+  }
+}
+
+}
 
 TerminalPanelService::TerminalPanelService(ProjectWorkspaceState& state, Operations operations)
     : state_(state), operations_(std::move(operations)) {}
@@ -278,6 +306,33 @@ bool TerminalPanelService::HasUnseenTerminalActivity(const ProjectWorkspaceState
   });
 }
 
+std::optional<std::chrono::milliseconds> TerminalPanelService::HostDetachDelay(
+    const ProjectWorkspaceState& current, const ProjectCatalogState& catalog) {
+  std::optional<std::chrono::milliseconds> soonest;
+  ForEachOpenProjectPane(current, catalog, [&](const TerminalTabState&, const TerminalPaneState& pane) {
+    if (const auto delay = pane.session.host_status().detach_in; delay.has_value() && (!soonest || *delay < *soonest)) {
+      soonest = delay;
+    }
+  });
+  return soonest;
+}
+
+bool TerminalPanelService::PublishHostOutageNews(ProjectWorkspaceState& current, ProjectCatalogState& catalog,
+                                                 StatusBarModelService& status_bar, std::uint64_t now_ms) {
+  bool frame = false;
+  ForEachOpenProjectPane(current, catalog, [&](const TerminalTabState& tab, TerminalPaneState& pane) {
+    const terminal::HostOutageNews news = pane.session.ConsumeHostOutageNews();
+    frame = frame || news.detached || news.typing_off;
+    if (news.typing_off) {
+      const std::string title = tab.Title();
+      status_bar.PostMessage("Typing is off in " + (title.empty() ? std::string("Terminal") : title) + " until " +
+                                 (news.host.empty() ? std::string("the host") : news.host) + " is back",
+                             StatusTone::Default, now_ms);
+    }
+  });
+  return frame;
+}
+
 std::optional<TerminalAlertTarget> TerminalPanelService::NextAlert(
     std::span<const ProjectWorkspaceState* const> projects, std::size_t active) {
   if (active >= projects.size() || projects[active] == nullptr) {
@@ -326,7 +381,7 @@ void TerminalPanelService::ReleaseHostTerminals(ProjectWorkspaceState& state) co
     if (!pane.session.is_host_terminal()) {
       return;
     }
-    if (!keep || pane.session.host_shell_exited()) {
+    if (!keep || pane.session.host_status().shell_exited) {
       pane.session.Stop();
     } else {
       pane.session.DetachFromHost();

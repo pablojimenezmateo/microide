@@ -323,7 +323,7 @@ std::chrono::milliseconds RemotePeer::HandleTick() {
     next = std::chrono::milliseconds(heartbeat_.NextTickDelayMs(now_ms));
   }
   if (dead) {
-    transport_.Fail("link dead: no answer to three pings");
+    transport_.Fail(kLinkDeadReason);
     return next;
   }
   if (!stamp.has_value()) {

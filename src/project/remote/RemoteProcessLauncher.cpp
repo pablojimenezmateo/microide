@@ -322,6 +322,7 @@ std::shared_ptr<terminal::TerminalHostChannel> RemoteProcessLauncher::OpenTermin
   OpenRequest host_request = request;
   host_request.credit_bytes = options_.terminal_credit_bytes;
   host_request.prefetch_lines = options_.terminal_prefetch_lines;
+  host_request.host_label = options_.host_label;
   host_request.working_directory =
       map_.host_root().empty() ? std::filesystem::path()
                                : map_.ToHost(request.working_directory).value_or(std::filesystem::path());

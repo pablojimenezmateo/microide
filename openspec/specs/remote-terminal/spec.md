@@ -171,3 +171,18 @@ The `server/status` reply SHALL list the server's live terminals — handle, the
 - **WHEN** the host runs a server whose `server/status` reply carries no terminal listing
 - **THEN** the row reports the reattaches alone and nothing is listed as unclaimed
 
+
+### Requirement: An outage is shown once, at its end, and a long one stops typing
+A host terminal whose link drops SHALL be detached only once the link has been down for the detach grace (2 s), measured from when the client noticed the drop, with one timed wake at that moment and no polling. Before the grace ends nothing changes: the tab keeps its label, and keys and pastes are held and sent on return as before. From the grace's end the tab SHALL read `<label> · detached`, keys and pastes SHALL be dropped rather than queued, the ones held since the drop SHALL be dropped at return, and the first dropped key of the outage SHALL post one status-bar notice, *"Typing is off in <tab> until <host> is back"*. No line SHALL be written when the link drops. When a detached terminal's link returns, one line SHALL be written: *"[<host> was unreachable for <duration>: <cause>]"*, the cause being *it stopped answering* (missed pings), *the connection closed* (the transport ended) or *you disconnected*, followed by *"; what you typed meanwhile was not sent"* when typing was dropped, the duration as `42 s`, `3 min 10 s` or `2 h 5 min`. When the terminal does not come back, the outage's line SHALL come first and the existing line saying the shell ended after it. A terminal that fails to open SHALL still say so at once. Local terminals SHALL be unaffected, and there SHALL be no setting.
+
+#### Scenario: A blip
+- **WHEN** the link drops and returns within the grace while the user types
+- **THEN** the tab never reads detached, what was typed runs on return, and no line is written
+
+#### Scenario: A long outage
+- **WHEN** the link stops answering for a minute while the user keeps typing
+- **THEN** the tab reads detached from the grace's end, one notice says typing is off, nothing typed during the outage is sent, and on return one line says the host was unreachable for 1 min, that it stopped answering, and that what was typed was not sent
+
+#### Scenario: The terminal is gone on return
+- **WHEN** a detached terminal's server restarted while the link was down
+- **THEN** the outage's line comes first, then the line saying the shell ended and Enter starts a new one

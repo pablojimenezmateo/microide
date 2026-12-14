@@ -344,8 +344,8 @@ void TestHostTerminalSurvivesADroppedConnection() {
     first->peer().Fail("link dropped");
     Expect(WaitUntil([&] { return !session.running(); }, std::chrono::seconds(5)),
            "the dropped link shows as an ended session");
-    Expect(ScreenText(session).find("connection to the host lost") != std::string::npos,
-           "and says why");
+    Expect(ScreenText(session).find("unreachable") == std::string::npos,
+           "an outage writes its line when it ends, not when it starts");
     TerminalSessionTestAccess::EnterHostMode(session, nullptr);
   }
 
@@ -439,6 +439,7 @@ void TestWarmReattachKeepsTheMirrorAndDuplicatesNothing() {
 
   TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 6, 60);
+  TerminalSessionTestAccess::SetDetachGrace(session, std::chrono::milliseconds(0));
   auto first = Connect(dir);
   auto channel = remote::RemoteTerminalChannel::Open(
       first, terminal::HostTerminalSource::OpenRequest{.working_directory = root, .shell = {"sh"}},
@@ -464,8 +465,9 @@ void TestWarmReattachKeepsTheMirrorAndDuplicatesNothing() {
     Expect(text.find(line) != std::string::npos && text.find(line) == text.rfind(line),
            std::string("exactly one '") + line + "':\n" + text);
   }
-  Expect(text.find("connection to the host lost") != std::string::npos,
-         "the kept scrollback still says where the link dropped");
+  Expect(text.find("[the host was unreachable for ") != std::string::npos &&
+             text.find("the connection closed]") != std::string::npos,
+         "the kept scrollback says where the link dropped and for how long:\n" + text);
   TypeLine(session, "echo again-$((1+1))");
   Expect(WaitForText(session, "again-2"), "and it takes input on the new connection");
   session.Stop();
@@ -636,7 +638,7 @@ void TestServerStatusListsTerminalsAcrossRoots() {
   auto exited_channel = open(a, exited, root_a);
   TypeLine(exited, "exit");
   Expect(WaitUntil([&] { return !exited.running(); }, std::chrono::seconds(10)), "the second shell exits");
-  Expect(exited.host_shell_exited(), "and the session knows its shell ended (not its link)");
+  Expect(exited.host_status().shell_exited, "and the session knows its shell ended (not its link)");
 
   std::uint64_t detached_handle = 0;
   {
@@ -648,7 +650,7 @@ void TestServerStatusListsTerminalsAcrossRoots() {
     detached_handle = left_channel->handle();
     b->peer().Fail("link dropped");
     Expect(WaitUntil([&] { return !left.running(); }, std::chrono::seconds(5)), "its link is gone");
-    Expect(!left.host_shell_exited(), "a lost link is not an exited shell");
+    Expect(!left.host_status().shell_exited, "a lost link is not an exited shell");
     TerminalSessionTestAccess::EnterHostMode(left, nullptr);
   }
 
@@ -990,6 +992,7 @@ void TestALiveTerminalWhoseServerRestartedEndsAndSaysWhy() {
   Expect(before.has_value() && before->pid.has_value(), "the server's pid is known: " + error);
   TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 80);
+  TerminalSessionTestAccess::SetDetachGrace(session, std::chrono::milliseconds(0));
   auto channel = remote::RemoteTerminalChannel::Open(
       first, terminal::HostTerminalSource::OpenRequest{.working_directory = root, .shell = {"sh"}}, session,
       identity);
@@ -999,7 +1002,7 @@ void TestALiveTerminalWhoseServerRestartedEndsAndSaysWhy() {
   Expect(WaitForText(session, "before-2"), [&] { return "the shell runs:\n" + ScreenText(session); });
 
   ::kill(static_cast<pid_t>(before.value_or(remote::ServerStatus{}).pid.value_or(0)), SIGKILL);
-  Expect(WaitUntil([&] { return session.host_link_down(); }, std::chrono::seconds(10)),
+  Expect(WaitUntil([&] { return session.host_status().detached; }, std::chrono::seconds(10)),
          "the server's death drops the link");
   Expect(WaitUntil([&] {
            const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
@@ -1012,11 +1015,15 @@ void TestALiveTerminalWhoseServerRestartedEndsAndSaysWhy() {
   StartServer(dir);
   auto second = Connect(dir);
   channel->Reattach(second);
-  Expect(WaitUntil([&] { return !session.host_link_down() && session.host_shell_exited(); },
+  Expect(WaitUntil([&] { return !session.host_status().detached && session.host_status().shell_exited; },
                    std::chrono::seconds(10)),
          [&] { return "an ended shell, not a detached one:\n" + ScreenText(session); });
-  Expect(ScreenText(session).find("the host's server restarted") != std::string::npos,
-         [&] { return "and it says why:\n" + ScreenText(session); });
+  const std::string ended = ScreenText(session);
+  const std::size_t outage_line = ended.find("[the host was unreachable for ");
+  const std::size_t ended_line = ended.find("the host's server restarted");
+  Expect(ended_line != std::string::npos, [&] { return "and it says why:\n" + ended; });
+  Expect(outage_line != std::string::npos && outage_line < ended_line,
+         [&] { return "after the outage's own line:\n" + ended; });
   Expect(channel->identity().empty() && channel->reattach() == terminal::HostReattach::ServerRestarted,
          "it claims nothing on the new server");
   session.Stop();
@@ -1058,6 +1065,89 @@ void TestAPendingHostTerminalStartsOnceConnected() {
   session.Stop();
 }
 
+
+void TestABlipLeavesTheTerminalAsItWas() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path root = dir.scratch() / "project";
+  std::filesystem::create_directories(root);
+  const auto identity = [](const std::filesystem::path& path) { return path; };
+  TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  TerminalSessionTestAccess::SetDetachGrace(session, std::chrono::seconds(30));
+  auto first = Connect(dir);
+  auto channel = remote::RemoteTerminalChannel::Open(
+      first,
+      terminal::HostTerminalSource::OpenRequest{.working_directory = root, .shell = {"sh"}, .host_label = "devbox"},
+      session, identity);
+  Expect(channel != nullptr, "the terminal opens");
+  TerminalSessionTestAccess::EnterHostMode(session, channel);
+  TypeLine(session, "echo before-$((1+1))");
+  Expect(WaitForText(session, "before-2"), [&] { return "the shell runs:\n" + ScreenText(session); });
+
+  first->peer().Fail(remote::kLinkDeadReason);
+  Expect(WaitUntil([&] { return !session.running(); }, std::chrono::seconds(5)), "the link drops");
+  TypeLine(session, "echo blip-$((2*3))");
+  const terminal::HostOutageNews blip = session.ConsumeHostOutageNews();
+  Expect(!session.host_status().detached && !blip.detached && !blip.typing_off,
+         "a blip does not detach the tab or stop typing");
+  channel->Reattach(Connect(dir));
+  Expect(WaitForText(session, "blip-6"), [&] { return "what was typed during the blip runs:\n" + ScreenText(session); });
+  Expect(ScreenText(session).find("unreachable") == std::string::npos,
+         [&] { return "and a blip leaves no line:\n" + ScreenText(session); });
+  session.Stop();
+}
+
+void TestALongOutageDropsTypingAndSaysSoAtItsEnd() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path root = dir.scratch() / "project";
+  std::filesystem::create_directories(root);
+  const auto identity = [](const std::filesystem::path& path) { return path; };
+  TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  TerminalSessionTestAccess::SetDetachGrace(session, std::chrono::milliseconds(200));
+  auto first = Connect(dir);
+  auto channel = remote::RemoteTerminalChannel::Open(
+      first,
+      terminal::HostTerminalSource::OpenRequest{.working_directory = root, .shell = {"sh"}, .host_label = "devbox"},
+      session, identity);
+  Expect(channel != nullptr, "the terminal opens");
+  TerminalSessionTestAccess::EnterHostMode(session, channel);
+  TypeLine(session, "echo before-$((1+1))");
+  Expect(WaitForText(session, "before-2"), [&] { return "the shell runs:\n" + ScreenText(session); });
+
+  first->peer().Fail(remote::kLinkDeadReason);
+  Expect(WaitUntil([&] { return !session.running(); }, std::chrono::seconds(5)), "the link drops");
+  TypeLine(session, "echo early-$((1+2))");
+  const std::optional<std::chrono::milliseconds> delay = session.host_status().detach_in;
+  Expect(delay.has_value() && *delay <= std::chrono::milliseconds(200), "the detach is due at the grace's end");
+  Expect(WaitUntil([&] { return session.host_status().detached; }, std::chrono::seconds(5)),
+         "an outage past the grace detaches the tab");
+  Expect(!session.host_status().detach_in.has_value(), "and no wake is owed for it any more");
+  Expect(session.ConsumeHostOutageNews().detached && !session.ConsumeHostOutageNews().detached,
+         "the detach is seen once");
+  TypeLine(session, "echo late-$((2+2))");
+  const terminal::HostOutageNews typed = session.ConsumeHostOutageNews();
+  Expect(typed.typing_off && typed.host == "devbox", "the first dropped key asks for the notice, naming the host");
+  TypeLine(session, "echo later-$((3+3))");
+  Expect(!session.ConsumeHostOutageNews().typing_off, "and only once per outage");
+
+  channel->Reattach(Connect(dir));
+  Expect(WaitUntil([&] { return session.running() && !session.host_status().detached; }, std::chrono::seconds(10)),
+         "the link returns");
+  TypeLine(session, "echo after-$((4+4))");
+  Expect(WaitForText(session, "after-8"), [&] { return "typing works again on return:\n" + ScreenText(session); });
+  const std::string text = ScreenText(session);
+  for (const char* dropped : {"early-3", "late-4", "later-6"}) {
+    Expect(text.find(dropped) == std::string::npos,
+           std::string("typing held or made during the outage is not sent: ") + dropped + "\n" + text);
+  }
+  const std::string line = "[devbox was unreachable for 1 s: it stopped answering; what you typed meanwhile was not sent]";
+  Expect(text.find(line) != std::string::npos && text.find(line) == text.rfind(line),
+         "one line at the outage's end says how long, why, and what was lost:\n" + text);
+  session.Stop();
+}
 
 void TestAMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession() {
   int fds[2];
@@ -1131,6 +1221,9 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
           TestScrollingUpFetchesOlderHostHistory);
   AddTest(tests, "RemoteTerminal/TwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping",
           TestTwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping);
+  AddTest(tests, "RemoteTerminal/ABlipLeavesTheTerminalAsItWas", TestABlipLeavesTheTerminalAsItWas);
+  AddTest(tests, "RemoteTerminal/ALongOutageDropsTypingAndSaysSoAtItsEnd",
+          TestALongOutageDropsTypingAndSaysSoAtItsEnd);
   AddTest(tests, "RemoteTerminal/AMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession",
           TestAMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession);
 }

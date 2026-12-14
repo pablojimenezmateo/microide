@@ -2315,9 +2315,24 @@ nothing but reattaches to report it is a transient "Reattached to build-box: N
 terminals". The reason a terminal started fresh names the host's
 `KillUserProcesses` when the server reports it. While a link is down a host
 terminal's tab reads `<label> · detached`, its title in the secondary colour
-(`TerminalSession::host_link_down`, `BottomPanelTabModel::detached`); the
-`[connection to the host lost: …]` line stays in its scrollback, and the badge
+(`TerminalSession::host_detached`, `BottomPanelTabModel::detached`), and the badge
 goes on reattach.
+
+**Revised (2026-12-14): an outage is shown at its end, and only a long one.** A
+blip (the link back within `kHostDetachGrace`, 2 s) changes nothing: no badge, no
+line, and keys typed during it are held and sent on return. Past the grace the tab
+reads detached (one timed wake, `TerminalPanelService::HostDetachDelay` in
+`NextAnimationDelayMs`), keys and pastes are dropped instead of queued -- a queue
+replayed minutes later into whatever program then has the terminal is worse than
+nothing -- the ones held since the drop are dropped at return
+(`RemoteTerminalChannel::Attached` asks `TerminalSession::EndHostOutage`), and the
+first dropped key posts *"Typing is off in <tab> until <host> is back"* once per
+outage. The scrollback gets one line when the outage ends, not when it starts:
+*"[build-box was unreachable for 42 s: it stopped answering; what you typed
+meanwhile was not sent]"*, the cause mapped from the transport's reason
+(`kLinkDeadReason`, `kUserDisconnectReason`, anything else is "the connection
+closed"). A terminal that does not come back gets that line, then the shell-ended
+line.
 
 **Revised (2026-11-02): unclaimed terminals are reopened, not offered.** A host
 terminal of the project's root that no tab claims and no client is attached to

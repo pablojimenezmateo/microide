@@ -37,7 +37,8 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   void Reattach(std::shared_ptr<RemoteServerClient> client) override;
 
   RemoteTerminalChannel(std::shared_ptr<RemoteServerClient> client,
-                        terminal::TerminalSession& session, HostToLocal host_to_local);
+                        terminal::TerminalSession& session, HostToLocal host_to_local,
+                        std::string host_label = {});
   ~RemoteTerminalChannel() override;
 
   void Send(const terminal::TerminalInputEvent& event) override;
@@ -47,6 +48,7 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   terminal::HostIdentity identity() const override;
   terminal::HostReattach reattach() const override;
   std::optional<std::chrono::milliseconds> RoundTrip() const override;
+  std::string host_label() const override { return host_label_; }
   bool FetchHistory(std::uint64_t before, std::size_t count, HistoryDone done) override;
 
   std::uint64_t handle() const override;
@@ -69,6 +71,7 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   std::shared_ptr<RemoteServerClient> Client() const;
 
   HostToLocal host_to_local_;
+  const std::string host_label_;
 
   mutable std::mutex mutex_;
   std::shared_ptr<RemoteServerClient> client_;

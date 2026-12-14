@@ -576,6 +576,10 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
       background->host_terminals_unrecorded = background->host_terminals_unrecorded || host_terminal_unrecorded;
     }
   }
+  if (TerminalPanelService::PublishHostOutageNews(context_.current_project_state, context_.project_catalog,
+                                                  status_bar_model_service_, SDL_GetTicks())) {
+    RequestPreparedFrame();
+  }
   SyncTerminalFocusState();
   if (had_terminal_tabs) {
     (void)ReloadProjectIfFilesChanged();

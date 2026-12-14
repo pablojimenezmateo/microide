@@ -508,6 +508,14 @@ std::optional<Uint32> WorkspaceShell::NextAnimationDelayMs() const {
       next_delay = change_delay_ms;
     }
   }
+  if (const auto detach_delay =
+          TerminalPanelService::HostDetachDelay(context_.current_project_state, context_.project_catalog);
+      detach_delay.has_value()) {
+    const auto detach_delay_ms = static_cast<Uint32>(detach_delay->count());
+    if (!next_delay.has_value() || detach_delay_ms < *next_delay) {
+      next_delay = detach_delay_ms;
+    }
+  }
   if (const auto message_delay = status_bar_model_service_.MessageDelayMs(SDL_GetTicks());
       message_delay.has_value()) {
     const Uint32 message_delay_ms = static_cast<Uint32>(*message_delay);
@@ -724,6 +732,10 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
     } else if (notification_service_.DismissKey(kStateWriteFailedNotificationKey)) {
       RequestPreparedFrame();
     }
+  }
+  if (TerminalPanelService::PublishHostOutageNews(context_.current_project_state, context_.project_catalog,
+                                                  status_bar_model_service_, SDL_GetTicks())) {
+    RequestPreparedFrame();
   }
   const bool toast_expired = notification_service_.ExpireDue(SDL_GetTicks());
   if (status_bar_model_service_.ExpireMessage(SDL_GetTicks()) || toast_expired) {

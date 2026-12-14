@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -21,6 +22,30 @@ struct TerminalHostRequests {
   std::optional<TerminalHostEdit> edit;
 };
 
+struct TerminalHostOutage {
+  std::chrono::steady_clock::time_point lost_at;
+  std::string cause;
+  bool typed = false;
+  bool typing_off_noted = false;
+  bool typing_off_pending = false;
+  bool detached_seen = false;
+};
+
+struct HostStatus {
+  bool link_down = false;
+  bool detached = false;
+  bool shell_exited = false;
+  std::optional<std::chrono::milliseconds> detach_in;
+};
+
+struct HostOutageNews {
+  bool detached = false;
+  bool typing_off = false;
+  std::string host;
+};
+
+inline constexpr std::chrono::milliseconds kHostDetachGrace{2000};
+
 struct TerminalHostMode {
   std::shared_ptr<TerminalHostChannel> channel;
   std::uint64_t next_input_seq = 1;
@@ -41,6 +66,8 @@ struct TerminalHostMode {
   std::optional<PendingStart> pending;
   HostIdentity detached_identity;
   bool link_down = false;
+  std::optional<TerminalHostOutage> outage;
+  std::chrono::milliseconds detach_grace = kHostDetachGrace;
   TerminalHostRequests requests;
   bool announce_reattach = false;
 };
