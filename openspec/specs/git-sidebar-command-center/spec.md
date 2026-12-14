@@ -63,3 +63,37 @@ The Git sidebar render path SHALL consume prebuilt section and row view models. 
 #### Scenario: Sidebar repaints without state change
 - **WHEN** the Git sidebar repaints with no repository snapshot, selection, or layout change
 - **THEN** render code SHALL reuse prebuilt row text and action flags rather than materializing new Git labels
+
+### Requirement: A Refresh Keeps The Reader's Place Without Hiding New Rows
+When the Changes list refreshes, its selection SHALL stay on the same entry (the same path in the same section) when that entry is still listed. A refresh SHALL NOT move what the user is looking at. A list at its top before a refresh SHALL be at its top after it: rows that arrive above the selection push the content down and the selection is not scrolled back into place. A list scrolled away from its top SHALL keep the selected entry on its screen line, or, when the selection is off screen, the line at the top of the view at the top. When the selected entry is no longer listed, the selection SHALL fall back to the first entry without scrolling the list; the next selection key reveals it. The scroll moves only when the list became too short to keep it.
+
+#### Scenario: A change arrives above a selection in a list at its top
+- **WHEN** the Changes list is at its top with an Outgoing file selected, and a file in the working tree changes
+- **THEN** the list stays at its top, the new Unstaged section and its row are in view above the Outgoing section, and the Outgoing file stays selected
+
+#### Scenario: A change arrives above the row the user scrolled to
+- **WHEN** the user has scrolled the Changes list down to a selected row and twelve changes arrive above it
+- **THEN** the selected row stays on the screen line it was on
+
+#### Scenario: The user scrolled away from the selection
+- **WHEN** the user has scrolled the Changes list so that the selected row is off screen, and changes arrive above it
+- **THEN** the line at the top of the view stays at the top, and the view is not pulled back to the selection
+
+#### Scenario: The selected row goes away
+- **WHEN** the selected row's change is reverted, staged or discarded, or its Changed on Host row is cleared
+- **THEN** the first entry is selected and the view does not move: a list at its top stays at its top, and a scrolled list keeps the line at its top
+
+### Requirement: A Sidebar View Scrolls Only While It Is Shown
+The sidebar views share one scroll position. A view's refresh or selection change while another view is shown, or while the sidebar is closed, SHALL NOT move it: diagnostics arriving, a test run, a plugin or outline refresh, a Changes refresh, or the Files tree following the active editor scroll only their own view, and only while it is shown. Switching to a view starts it at its top and then reveals its selection (the Files view starts at its top only); when the sidebar opens again on the view it was showing, that view's selection SHALL be on screen.
+
+#### Scenario: Diagnostics arrive while the Files view is shown
+- **WHEN** the Files view is scrolled down and a language server publishes diagnostics
+- **THEN** the Files view stays where it was
+
+#### Scenario: A file is opened from a scrolled Changes list
+- **WHEN** the Changes list is scrolled down and the user opens a file
+- **THEN** the Changes list stays where it was, though the Files tree selects the file
+
+#### Scenario: The sidebar opens on a view whose selection moved while it was closed
+- **WHEN** the sidebar is closed, the active editor changes to a file far down the Files tree, and the sidebar opens again
+- **THEN** the Files view shows the selected file

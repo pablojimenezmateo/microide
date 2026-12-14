@@ -5,6 +5,7 @@
 #include "editor/TextBuffer.h"
 #include "project/GitCompareService.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
@@ -283,28 +284,32 @@ void TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry() {
          "the discard context-menu action should open a confirmation prompt");
 }
 
-void TestWorkspaceShellGitRefreshKeepsTheSelectedRowInPlace() {
+struct GitListFixture {
   TemporaryDirectory temp_dir;
-  const std::filesystem::path root = temp_dir.path() / "repo";
-  const auto name = [](char prefix, int i) {
+  std::filesystem::path root = temp_dir.path() / "repo";
+  WorkspaceShell shell;
+
+  static std::string Name(char prefix, int i) {
     return std::string(1, prefix) + (i < 10 ? "0" : "") + std::to_string(i) + ".txt";
-  };
-  for (int i = 0; i < 40; ++i) {
-    WriteFile(root / name('a', i), "a\n");
-    WriteFile(root / name('z', i), "z\n");
-  }
-  InitializeGitRepo(root);
-  CommitAll(root, "anchor fixture", "anchor fixture");
-  for (int i = 0; i < 40; ++i) {
-    WriteFile(root / name('z', i), "changed\n");
   }
 
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::ShowGitSidebar(shell);
-  Expect(WaitForGitSidebarEntryCount(shell, 40), "forty changed files are listed");
-  const auto entry_of = [&](const std::string& file) {
+  GitListFixture() {
+    for (int i = 0; i < 40; ++i) {
+      WriteFile(root / Name('a', i), "a\n");
+      WriteFile(root / Name('z', i), "z\n");
+    }
+    InitializeGitRepo(root);
+    CommitAll(root, "anchor fixture", "anchor fixture");
+    for (int i = 0; i < 40; ++i) {
+      WriteFile(root / Name('z', i), "changed\n");
+    }
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    WorkspaceShellTestAccess::ShowGitSidebar(shell);
+    Expect(WaitForGitSidebarEntryCount(shell, 40), "forty changed files are listed");
+  }
+
+  std::size_t EntryOf(const std::string& file) {
     const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(shell);
     for (std::size_t i = 0; i < entries.size(); ++i) {
       if (entries[i].relative_path == file) {
@@ -312,30 +317,156 @@ void TestWorkspaceShellGitRefreshKeepsTheSelectedRowInPlace() {
       }
     }
     return entries.size();
-  };
-  const auto row_on_screen = [&](const std::string& file) {
+  }
+
+  int RowOnScreen(const std::string& file) {
     const std::vector<std::string> labels = WorkspaceShellTestAccess::GitSidebarLineLabels(shell);
     const auto line = std::ranges::find(labels, file);
     return line == labels.end() ? -1
                                 : static_cast<int>(std::distance(labels.begin(), line)) -
                                       WorkspaceShellTestAccess::SidebarScrollRow(shell);
-  };
-  const std::string target = name('z', 30);
-  WorkspaceShellTestAccess::RevealGitSidebarEntry(shell, entry_of(target));
-  WorkspaceShellTestAccess::SetSidebarScrollRow(shell, WorkspaceShellTestAccess::SidebarScrollRow(shell) + 6);
-  const int before = row_on_screen(target);
-  Expect(before >= 0 && WorkspaceShellTestAccess::SidebarScrollRow(shell) > 0,
+  }
+
+  std::string TopLabel() {
+    const std::vector<std::string> labels = WorkspaceShellTestAccess::GitSidebarLineLabels(shell);
+    const auto top = static_cast<std::size_t>(WorkspaceShellTestAccess::SidebarScrollRow(shell));
+    return top < labels.size() ? labels[top] : std::string();
+  }
+
+  int ScrollRow() const { return WorkspaceShellTestAccess::SidebarScrollRow(shell); }
+
+  void ChangeTwelveAbove(std::size_t listed = 52) {
+    for (int i = 0; i < 12; ++i) {
+      WriteFile(root / Name('a', i), "changed\n");
+    }
+    WorkspaceShellTestAccess::RefreshGitSidebar(shell);
+    Expect(WaitForGitSidebarEntryCount(shell, listed), "twelve more changes land above the selection");
+  }
+};
+
+void TestWorkspaceShellGitRefreshKeepsTheSelectedRowInPlace() {
+  GitListFixture f;
+  const std::string target = GitListFixture::Name('z', 30);
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(target));
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, WorkspaceShellTestAccess::SidebarScrollRow(f.shell) + 6);
+  const int before = f.RowOnScreen(target);
+  Expect(before >= 0 && WorkspaceShellTestAccess::SidebarScrollRow(f.shell) > 0,
          "the selected row is on screen in a scrolled list: row " + std::to_string(before));
 
-  for (int i = 0; i < 12; ++i) {
-    WriteFile(root / name('a', i), "changed\n");
-  }
-  WorkspaceShellTestAccess::RefreshGitSidebar(shell);
-  Expect(WaitForGitSidebarEntryCount(shell, 52), "twelve more changes land above it");
-  Expect(WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell) == entry_of(target), "the selection is kept");
-  Expect(row_on_screen(target) == before,
+  f.ChangeTwelveAbove();
+  Expect(WorkspaceShellTestAccess::GitSidebarSelectedIndex(f.shell) == f.EntryOf(target), "the selection is kept");
+  Expect(f.RowOnScreen(target) == before,
          "the selected row stays where it was on screen: " + std::to_string(before) + " -> " +
-             std::to_string(row_on_screen(target)));
+             std::to_string(f.RowOnScreen(target)));
+}
+
+void TestWorkspaceShellGitRefreshKeepsTheTopLineWhileTheSelectionIsElsewhere() {
+  GitListFixture f;
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(GitListFixture::Name('z', 3)));
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 10);
+  const std::string before = f.TopLabel();
+  Expect(f.RowOnScreen(GitListFixture::Name('z', 3)) < 0 && !before.empty(),
+         "the user scrolled down past the selected row, reading from " + before);
+
+  f.ChangeTwelveAbove();
+  Expect(f.TopLabel() == before, "the line they read from stays at the top: " + before + " -> " + f.TopLabel());
+  Expect(f.RowOnScreen(GitListFixture::Name('z', 3)) < 0, "the view is not pulled back to the selection");
+}
+
+void TestWorkspaceShellGitRefreshAtTheTopShowsWhatArrivesAbove() {
+  GitListFixture f;
+  const std::string target = GitListFixture::Name('z', 3);
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(target));
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 0 && f.RowOnScreen(target) >= 0,
+         "the list is at its top with a row near it selected");
+
+  f.ChangeTwelveAbove();
+  Expect(WorkspaceShellTestAccess::GitSidebarSelectedIndex(f.shell) == f.EntryOf(target),
+         "the selection is kept, wherever it now is");
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 0,
+         "a list at its top stays at its top: scroll row " +
+             std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
+  Expect(f.RowOnScreen(GitListFixture::Name('a', 0)) >= 0, "so the first change that arrived above is in view");
+}
+
+void TestWorkspaceShellGitSelectionThatGoesAwayLeavesAScrolledListWhereItWas() {
+  GitListFixture f;
+  const std::string target = GitListFixture::Name('z', 30);
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(target));
+  const std::string before = f.TopLabel();
+  Expect(f.ScrollRow() > 0, "the list is scrolled down to the selected row, reading from " + before);
+
+  WriteFile(f.root / target, "z\n");
+  WorkspaceShellTestAccess::RefreshGitSidebar(f.shell);
+  Expect(WaitForGitSidebarEntryCount(f.shell, 39), "the selected change is reverted and its row goes");
+  Expect(WorkspaceShellTestAccess::GitSidebarSelectedIndex(f.shell) == 0, "the selection falls back to the first entry");
+  Expect(f.TopLabel() == before,
+         "and the view does not move: the line at its top stays there: " + before + " -> " + f.TopLabel());
+}
+
+void TestWorkspaceShellGitSelectionThatGoesAwayAtTheTopStaysAtTheTop() {
+  GitListFixture f;
+  const std::string target = GitListFixture::Name('z', 3);
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(target));
+  Expect(f.ScrollRow() == 0, "the list is at its top with a row near it selected");
+
+  WriteFile(f.root / target, "z\n");
+  WorkspaceShellTestAccess::RefreshGitSidebar(f.shell);
+  Expect(WaitForGitSidebarEntryCount(f.shell, 39), "the selected change is reverted and its row goes");
+  Expect(WorkspaceShellTestAccess::GitSidebarSelectedIndex(f.shell) == 0 && f.ScrollRow() == 0,
+         "the selection falls back to the first entry and the list stays at its top: scroll row " +
+             std::to_string(f.ScrollRow()));
+  f.ChangeTwelveAbove(51);
+  Expect(f.RowOnScreen(GitListFixture::Name('a', 0)) >= 0, "so a change that arrives next is in view");
+}
+
+void TestWorkspaceShellDiagnosticsLeaveTheFilesViewScrollAlone() {
+  GitListFixture f;
+  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 10);
+  workspace::LspClient::Diagnostic diagnostic;
+  diagnostic.range = {.start = {.line = 0, .character = 0}, .end = {.line = 0, .character = 1}};
+  diagnostic.message = "unused";
+  WorkspaceShellTestAccess::PublishLspDiagnostics(f.shell, f.root / GitListFixture::Name('a', 0), {diagnostic});
+  Expect(f.ScrollRow() == 10,
+         "diagnostics arriving do not scroll the Files view: scroll row " + std::to_string(f.ScrollRow()));
+}
+
+void TestWorkspaceShellSwitchingTabsLeavesTheChangesViewScrollAlone() {
+  GitListFixture f;
+  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.root / GitListFixture::Name('a', 0));
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.root / GitListFixture::Name('z', 0));
+  WorkspaceShellTestAccess::ShowGitSidebar(f.shell);
+  Expect(WaitForGitSidebarEntryCount(f.shell, 40), "two files are open and Changes is shown");
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(GitListFixture::Name('z', 30)));
+  const int before = f.ScrollRow();
+  Expect(before > 0, "the Changes list is scrolled down");
+  WorkspaceShellTestAccess::ActivateTab(f.shell, 0);
+  Expect(f.ScrollRow() == before, "switching tabs does not scroll the Changes list to where the file is in Files: " +
+                                      std::to_string(before) + " -> " + std::to_string(f.ScrollRow()));
+}
+
+void TestWorkspaceShellReopeningTheSidebarShowsTheSelection() {
+  GitListFixture f;
+  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-toggle"), "the sidebar closes");
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.root / GitListFixture::Name('z', 39));
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-toggle"), "and opens again");
+  Expect(f.ScrollRow() > 0, "on the Files view, scrolled to the file that became selected while it was closed");
+}
+
+void TestWorkspaceShellGitRefreshLeavesAnotherViewsScrollAlone() {
+  GitListFixture f;
+  const std::string target = GitListFixture::Name('z', 30);
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(target));
+  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 5);
+
+  f.ChangeTwelveAbove();
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 5,
+         "a refresh of the hidden Changes list does not scroll the Files view: scroll row " +
+             std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
 }
 
 void TestWorkspaceShellOpeningGitSidebarEntryAlsoInvalidatesSidebarSelection() {
@@ -1986,6 +2117,22 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/GitSidebarLeftClickDoesNotFireActions",
           TestWorkspaceShellGitSidebarLeftClickDoesNotFireActions);
   AddTest(tests, "WorkspaceShell/GitRefreshKeepsTheSelectedRowInPlace", TestWorkspaceShellGitRefreshKeepsTheSelectedRowInPlace);
+  AddTest(tests, "WorkspaceShell/GitRefreshKeepsTheTopLineWhileTheSelectionIsElsewhere",
+          TestWorkspaceShellGitRefreshKeepsTheTopLineWhileTheSelectionIsElsewhere);
+  AddTest(tests, "WorkspaceShell/GitRefreshAtTheTopShowsWhatArrivesAbove",
+          TestWorkspaceShellGitRefreshAtTheTopShowsWhatArrivesAbove);
+  AddTest(tests, "WorkspaceShell/GitSelectionThatGoesAwayLeavesAScrolledListWhereItWas",
+          TestWorkspaceShellGitSelectionThatGoesAwayLeavesAScrolledListWhereItWas);
+  AddTest(tests, "WorkspaceShell/GitSelectionThatGoesAwayAtTheTopStaysAtTheTop",
+          TestWorkspaceShellGitSelectionThatGoesAwayAtTheTopStaysAtTheTop);
+  AddTest(tests, "WorkspaceShell/DiagnosticsLeaveTheFilesViewScrollAlone",
+          TestWorkspaceShellDiagnosticsLeaveTheFilesViewScrollAlone);
+  AddTest(tests, "WorkspaceShell/SwitchingTabsLeavesTheChangesViewScrollAlone",
+          TestWorkspaceShellSwitchingTabsLeavesTheChangesViewScrollAlone);
+  AddTest(tests, "WorkspaceShell/ReopeningTheSidebarShowsTheSelection",
+          TestWorkspaceShellReopeningTheSidebarShowsTheSelection);
+  AddTest(tests, "WorkspaceShell/GitRefreshLeavesAnotherViewsScrollAlone",
+          TestWorkspaceShellGitRefreshLeavesAnotherViewsScrollAlone);
   AddTest(tests, "WorkspaceShell/GitSidebarContextMenuActionsActOnSelectedEntry",
           TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry);
   AddTest(tests, "WorkspaceShell/OpeningGitSidebarEntryAlsoInvalidatesSidebarSelection",

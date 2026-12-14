@@ -189,6 +189,7 @@ void SidebarCoordinator::Toggle() {
   state_.sidebar.temporary = false;
   state_.sidebar.prev_view_id.clear();
   state_.surface.focus = FocusTarget::Sidebar;
+  RevealShownSelection();
   if (!was_visible) {
     operations_.request_frame();
   }

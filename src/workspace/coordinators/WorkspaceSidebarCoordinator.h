@@ -127,6 +127,7 @@ class SidebarCoordinator {
   void RevealSelectedProblemsLine();
   void RevealSelectedTestsLine();
   void RevealSelectedPluginLine();
+  void RevealShownSelection();
   void MoveGitSelection(int delta);
   bool TypeNavigateGit(char typed, std::uint64_t now_ns);
   void MoveProblemsSelection(int delta);
@@ -170,10 +171,24 @@ class SidebarCoordinator {
   SidebarMode ActiveSidebarMode() const;
   void RecomputePluginSidebarPlaceholder();
   void ScrollGitSectionToTop(GitSidebarEntry::Section section);
-  std::optional<int> SelectedGitLineOnScreen();
-  void KeepSelectedGitLineOnScreen(std::optional<int> row);
+  struct GitLineKey {
+    GitSidebarLine::Kind kind = GitSidebarLine::Kind::Empty;
+    GitSidebarEntry::Section section = GitSidebarEntry::Section::Changed;
+    std::string key;
+  };
+  struct GitListPlace {
+    bool shown = false;
+    bool at_top = false;
+    std::optional<int> selected_row;
+    std::optional<GitLineKey> top_line;
+  };
+  GitListPlace CurrentGitListPlace();
+  void RestoreGitListPlace(const GitListPlace& place, bool selection_kept);
+  void KeepSelectedGitLineOnScreen(int row);
+  void KeepGitLineAtTop(const GitLineKey& top_line);
   std::optional<ScrollableListLayout> SidebarListLayout(
       std::size_t count, const std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)>& compute_layout);
+  bool ListShown(SidebarMode mode) const;
   void RevealListSelection(
       std::size_t count, std::size_t selected_index,
       const std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)>& compute_layout);

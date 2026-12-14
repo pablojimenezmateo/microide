@@ -1884,6 +1884,11 @@ void TestOpenFolderOnHostEditsTheHostTree() {
              },
              std::chrono::seconds(10), std::chrono::milliseconds(10)),
          "and the cleared view is empty");
+  Expect(WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell) == 0 &&
+             WorkspaceShellTestAccess::SidebarScrollRow(shell) == 0,
+         "the selection whose row went falls back to the first entry, shown at the list's start: entry " +
+             std::to_string(WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell)) + " of " +
+             std::to_string(WorkspaceShellTestAccess::GitSidebarEntries(shell).size()));
 
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-file-history"), "File History is accepted");
