@@ -516,7 +516,6 @@ struct SettingsPickerViewModel {
 struct SettingsOverlayViewModel {
   bool visible = false;
   SDL_FRect rect{};
-  SDL_FRect header_rect{};
   SDL_FRect filter_rect{};
   SDL_FRect left_pane_rect{};
   SDL_FRect right_pane_rect{};
@@ -532,7 +531,6 @@ struct SettingsOverlayViewModel {
   std::array<SettingsScopeSegmentViewModel, 2> scope_segments{};
   SDL_FRect modified_only_rect{};
   bool modified_only = false;
-  std::string_view title;
   std::string_view query;
   std::string_view query_display() const {
     return query_display_owned ? std::string_view(query_display_storage) : query_display_view;
@@ -566,11 +564,10 @@ struct ShortcutRowViewModel {
 struct ShortcutsTabViewModel {
   bool visible = false;
   SDL_FRect rect{};
-  SDL_FRect header_rect{};
   SDL_FRect filter_rect{};
+  SDL_FRect count_rect{};
   SDL_FRect columns_rect{};
   SDL_FRect list_rect{};
-  std::string_view title = "Keyboard Shortcuts";
   std::string_view filter_placeholder = "Type a command, a key such as ctrl+k, or a view";
   bool query_empty = true;
   std::string query_display;

@@ -414,9 +414,12 @@ Diagnosing "text renders as blocks":
   `SettingsViewService` and view model rather than ad-hoc render or plugin-owned surfaces.
   Settings is an editor tab kind (one per project, opened or focused by `settings`, closed by
   Ctrl+W, persisted with the session); it lays out in its group's pane, and Escape there
-  clears the filter rather than closing anything. Its header picks the scope the view
-  shows and writes (User or Project; a user-scoped setting always reads and writes the
-  user layer) and holds a Modified only toggle. A row is its name, a one-line
+  clears the filter rather than closing anything. A tool tab does not repeat its name: the
+  tab and the breadcrumb already say it, so neither tool tab has a header row, and its
+  first row is its filter, with the view's lone controls at the filter's right. In
+  Settings those are the Modified only toggle and the scope pick-one, User or Project
+  (the scope the view shows and writes; a user-scoped setting always reads and writes
+  the user layer). A row is its name, a one-line
   description and its control; a row whose shown value differs from the default has a
   neutral dot and a reset glyph, and reset brings the shown scope back to the default.
   A category shows how many rows it holds under the filter. The view model is rebuilt
@@ -427,7 +430,8 @@ Diagnosing "text renders as blocks":
   plus `registries/ViewKeyBindings.h`, the keys a sidebar view handles itself. Its filter
   always holds the keyboard; it matches the label and the when-context as text and the
   chord as a prefix that ends on a key boundary, so `ctrl+k` lists Ctrl+K and its chords
-  but not Ctrl+Kp. Enter runs nothing: it is a reference, not a palette. A view key the
+  but not Ctrl+Kp. Enter runs nothing: it is a reference, not a palette. Its count ("1 of
+  159 shortcuts") sits at the right of the filter. A view key the
   sidebar coordinator gains or loses is a row added to or removed from that table.
 - About is a confirm prompt on the existing prompt surface, not a dialog of its own: its
   message is the version, build date, SDL version, video driver, UI scale and any

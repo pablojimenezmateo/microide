@@ -52,7 +52,7 @@ struct SettingsPainter {
   }
 };
 
-void PaintSettingsHeaderControls(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
+void PaintSettingsFilterControls(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
   const SettingsOverlayViewModel& vm = card.vm;
   for (std::size_t index = 0; index < vm.scope_segments.size(); ++index) {
     const SettingsScopeSegmentViewModel& segment = vm.scope_segments[index];
@@ -63,18 +63,6 @@ void PaintSettingsHeaderControls(const SettingsPainter& p, const PreparedFrameSt
   const render::PaintElement element(p.renderer, vm.modified_only_rect, "settings-modified-only");
   DrawTextToggle(p.text, p.renderer, p.theme, vm.modified_only_rect, kSettingsModifiedOnlyLabel,
                  TextActionState{.hovered = card.modified_only_hovered, .on = vm.modified_only});
-}
-
-void PaintSettingsHeader(const SettingsPainter& p, const SettingsOverlayViewModel& vm) {
-  if (vm.header_rect.h <= 0.0f) {
-    return;
-  }
-  const render::Theme& theme = p.theme;
-  p.Fill(vm.header_rect, theme.chrome_background);
-  p.FillHairline(MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
-         theme.border);
-  p.text.DrawStringOn(p.renderer, vm.header_rect.x + 14.0f, vm.header_rect.y + 11.0f, theme.accent,
-                      theme.chrome_background, p.Truncate(vm.title, std::max(0.0f, vm.header_rect.w - 2.0f * 14.0f)));
 }
 
 void PaintSettingsFilter(const SettingsPainter& p, const SettingsOverlayViewModel& vm) {
@@ -119,9 +107,8 @@ void PaintSettingsFooter(const SettingsPainter& p, const SettingsOverlayViewMode
 void PaintSettingsFrame(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
   const SettingsOverlayViewModel& vm = card.vm;
   p.Fill(vm.rect, p.theme.surface_background);
-  PaintSettingsHeader(p, vm);
   PaintSettingsFilter(p, vm);
-  PaintSettingsHeaderControls(p, card);
+  PaintSettingsFilterControls(p, card);
   PaintSettingsFooter(p, vm);
 }
 

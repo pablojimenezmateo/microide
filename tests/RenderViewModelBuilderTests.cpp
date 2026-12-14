@@ -1378,8 +1378,7 @@ void TestSettingsBandsAreLaidOutOnlyWhereTheyFit() {
     short_views += vm.rect.h < kSettingsTallEnoughForEveryBand ? 1 : 0;
     const std::string view = std::to_string(static_cast<int>(vm.rect.h)) + " px Settings view";
     const float bottom = vm.rect.y + vm.rect.h;
-    std::vector<std::pair<std::string, SDL_FRect>> bands{{"header", vm.header_rect},
-                                                         {"filter", vm.filter_rect},
+    std::vector<std::pair<std::string, SDL_FRect>> bands{{"filter", vm.filter_rect},
                                                          {"modified only", vm.modified_only_rect},
                                                          {"footer", vm.footer_rect}};
     for (const auto& segment : vm.scope_segments) {
@@ -1394,8 +1393,7 @@ void TestSettingsBandsAreLaidOutOnlyWhereTheyFit() {
     const auto overlaps = [](const SDL_FRect& a, const SDL_FRect& b) {
       return a.h > 0.0f && b.h > 0.0f && a.y < b.y + b.h - 0.5f && b.y < a.y + a.h - 0.5f;
     };
-    Expect(!overlaps(vm.footer_rect, vm.filter_rect) && !overlaps(vm.footer_rect, vm.header_rect),
-           "the footer of a " + view + " covers neither the header nor the filter");
+    Expect(!overlaps(vm.footer_rect, vm.filter_rect), "the footer of a " + view + " does not cover the filter");
   }
   Expect(short_views > 3, "the sweep reaches views too short for every band (" + std::to_string(short_views) + ")");
 }

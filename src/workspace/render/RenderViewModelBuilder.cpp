@@ -1930,7 +1930,6 @@ StatusBarViewModel RenderViewModelBuilder::BuildStatusBar(const WorkspaceLayout&
 namespace {
 
 constexpr float kSettingsPad = ui::kGapL;
-constexpr float kSettingsHeaderH = 38.0f;
 constexpr float kSettingsFilterH = 26.0f;
 constexpr float kSettingsFilterTextInset = ui::kGapM;
 constexpr float kSettingsCatRowH = 28.0f;
@@ -1971,7 +1970,6 @@ constexpr float kSettingsControlGap = ui::kGapM;
 constexpr float kShortcutsMinLabelWidth = 9.0f * ui::kRowHeight;
 constexpr float kShortcutsMaxChordWidth = 11.0f * ui::kRowHeight;
 constexpr float kShortcutsMaxWhenWidth = 16.0f * ui::kRowHeight;
-constexpr float kSettingsTitleInset = ui::kGapL + 2.0f * ui::kGapXs;
 constexpr float kSettingsMinLabelW = 48.0f;
 
 class SettingsControlPlacer {
@@ -2116,18 +2114,26 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
   const auto fitted = [bottom](const SDL_FRect& band) {
     return band.y + band.h <= bottom ? band : MakeRect(band.x, band.y, band.w, 0.0f);
   };
-  const SDL_FRect header = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, ui::kHeaderHeight);
-  const SDL_FRect filter = MakeRect(vm.rect.x + pad, header.y + header.h + ui::kGapS,
-                                    std::max(0.0f, vm.rect.w - 2.0f * pad), ui::kControlHeight);
+  const editor::SingleLineEditor& editor = service.QueryEditor();
+  vm.query_empty = editor.text().empty();
+  const std::size_t total = service.Rows().size();
+  vm.match_count = static_cast<int>(service.Matches().size());
+  const std::string numbers =
+      vm.query_empty ? std::to_string(total) : std::to_string(vm.match_count) + " of " + std::to_string(total);
+  const float inner_w = std::max(0.0f, vm.rect.w - 2.0f * pad);
+  const float count_room = std::max(0.0f, inner_w * 0.5f - ui::kGapL);
+  vm.count_text = FitCountText(text_renderer, numbers, "shortcuts", count_room);
+  const float count_w = std::min(text_renderer.MeasureWidth(vm.count_text), count_room);
+  const float field_w = count_w > 0.0f ? inner_w - count_w - ui::kGapL : inner_w;
+  const SDL_FRect filter = MakeRect(vm.rect.x + pad, vm.rect.y + ui::kGapS, field_w, ui::kControlHeight);
+  const SDL_FRect count = MakeRect(filter.x + filter.w + ui::kGapL, filter.y, count_w, ui::kControlHeight);
   const SDL_FRect columns = MakeRect(vm.rect.x, filter.y + filter.h + ui::kGapS, vm.rect.w, ui::kRowHeight);
-  vm.header_rect = fitted(header);
   vm.filter_rect = fitted(filter);
+  vm.count_rect = fitted(count);
   vm.columns_rect = fitted(columns);
   const float list_top = std::min(bottom, columns.y + columns.h);
   vm.list_rect = MakeRect(vm.rect.x, list_top, vm.rect.w, std::max(0.0f, bottom - list_top));
 
-  const editor::SingleLineEditor& editor = service.QueryEditor();
-  vm.query_empty = editor.text().empty();
   if (!vm.query_empty) {
     const float available = std::max(0.0f, vm.filter_rect.w - 2.0f * ui::kGapM);
     if (text_renderer.MeasureWidth(editor.text()) <= available) {
@@ -2141,12 +2147,6 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
     }
   }
 
-  const std::size_t total = service.Rows().size();
-  vm.match_count = static_cast<int>(service.Matches().size());
-  const std::string numbers =
-      vm.query_empty ? std::to_string(total) : std::to_string(vm.match_count) + " of " + std::to_string(total);
-  const float count_room = vm.header_rect.w - 2.0f * pad - text_renderer.MeasureWidth(vm.title) - ui::kGapL;
-  vm.count_text = FitCountText(text_renderer, numbers, "shortcuts", count_room);
 
   const float content_w = std::max(0.0f, vm.rect.w - 2.0f * pad - ui::kGapL);
   const float column_gap = ui::kGapL;
@@ -2201,17 +2201,12 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
   vm.visible = true;
   vm.rect = *placement;
   const float view_bottom = vm.rect.y + vm.rect.h;
-  const SDL_FRect header = MakeRect(vm.rect.x, vm.rect.y, vm.rect.w, kSettingsHeaderH);
-  const SDL_FRect filter = MakeRect(vm.rect.x + kSettingsPad, header.y + header.h + 4.0f,
-                                    vm.rect.w - 2.0f * kSettingsPad, kSettingsFilterH);
+  const SDL_FRect filter = MakeRect(vm.rect.x + kSettingsPad, vm.rect.y + ui::kGapM, vm.rect.w - 2.0f * kSettingsPad,
+                                    kSettingsFilterH);
   const SDL_FRect footer = MakeRect(vm.rect.x + 1.0f, view_bottom - kSettingsFooterH - 1.0f, vm.rect.w - 2.0f,
                                     kSettingsFooterH);
-  const bool header_fits = header.y + header.h <= view_bottom;
   const bool filter_fits = filter.y + filter.h <= view_bottom;
-  const float lowest_band = filter_fits ? filter.y + filter.h : header_fits ? header.y + header.h : vm.rect.y;
-  if (header_fits) {
-    vm.header_rect = header;
-  }
+  const float lowest_band = filter_fits ? filter.y + filter.h : vm.rect.y;
   if (filter_fits) {
     vm.filter_rect = filter;
   }
@@ -2222,6 +2217,30 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
   vm.footer_hint = "Tab pane · Up/Down move · Enter edit";
 
   vm.modified_only = service.ModifiedOnly();
+  {
+    constexpr std::array<std::pair<SettingScope, std::string_view>, 2> kScopes{
+        {{SettingScope::User, "User"}, {SettingScope::Project, "Project"}}};
+    std::array<float, kScopes.size()> widths{};
+    float scopes_w = 0.0f;
+    for (std::size_t i = 0; i < kScopes.size(); ++i) {
+      widths[i] = text_renderer.MeasureWidth(kScopes[i].second) + 2.0f * ui::kGapL;
+      scopes_w += widths[i];
+    }
+    if (filter_fits && vm.filter_rect.w - scopes_w - ui::kGapL >= scopes_w) {
+      vm.filter_rect.w -= scopes_w + ui::kGapL;
+      float x = vm.filter_rect.x + vm.filter_rect.w + ui::kGapL;
+      for (std::size_t i = 0; i < kScopes.size(); ++i) {
+        vm.scope_segments[i] = SettingsScopeSegmentViewModel{
+            .scope = kScopes[i].first,
+            .label = kScopes[i].second,
+            .rect = MakeRect(x, vm.filter_rect.y + (vm.filter_rect.h - ui::kControlHeight) * 0.5f, widths[i],
+                             ui::kControlHeight),
+            .chosen = service.WriteScope() == kScopes[i].first,
+        };
+        x += widths[i];
+      }
+    }
+  }
   if (const float toggle_w = text_renderer.MeasureWidth(kSettingsModifiedOnlyLabel) + 2.0f * ui::kGapL;
       filter_fits && vm.filter_rect.w - toggle_w - ui::kGapM >= toggle_w) {
     vm.filter_rect.w -= toggle_w + ui::kGapM;
@@ -2245,30 +2264,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     }
   }
 
-  vm.title = "Settings";
   vm.filter_placeholder = "Type to filter settings…";
-  {
-    constexpr std::array<std::pair<SettingScope, std::string_view>, 2> kScopes{
-        {{SettingScope::User, "User"}, {SettingScope::Project, "Project"}}};
-    float right = vm.header_rect.x + vm.header_rect.w - kSettingsPad;
-    for (std::size_t i = kScopes.size(); i-- > 0;) {
-      const float w = text_renderer.MeasureWidth(kScopes[i].second) + 2.0f * ui::kGapL;
-      right -= w;
-      vm.scope_segments[i] = SettingsScopeSegmentViewModel{
-          .scope = kScopes[i].first,
-          .label = kScopes[i].second,
-          .rect = MakeRect(right, vm.header_rect.y + (vm.header_rect.h - ui::kControlHeight) * 0.5f, w,
-                           ui::kControlHeight),
-          .chosen = service.WriteScope() == kScopes[i].first,
-      };
-    }
-    const float title_right = vm.header_rect.x + kSettingsTitleInset + text_renderer.MeasureWidth(vm.title);
-    if (!header_fits || right < title_right + ui::kGapL) {
-      for (SettingsScopeSegmentViewModel& segment : vm.scope_segments) {
-        segment.rect = {};
-      }
-    }
-  }
 
   const float content_top = filter.y + filter.h + 8.0f;
   const float content_bottom = footer.y - kSettingsPad;

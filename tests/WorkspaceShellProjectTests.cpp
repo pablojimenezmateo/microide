@@ -5626,6 +5626,62 @@ void TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter() {
   Expect(ShortcutsTabCount(shell) == 1, "a second Keyboard Shortcuts focuses the open tab");
 }
 
+std::vector<microide::render::RecordedDraw> RecordFrame(WorkspaceShell& shell, SoftwareCanvas& canvas) {
+  std::vector<microide::render::RecordedDraw> draws;
+  {
+    const microide::render::DrawRecorder recorder(draws, true);
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  }
+  return draws;
+}
+
+std::vector<std::string> TextsDrawnInside(const std::vector<microide::render::RecordedDraw>& draws,
+                                          const SDL_FRect& area) {
+  std::vector<std::string> texts;
+  for (const microide::render::RecordedDraw& draw : draws) {
+    const bool is_text = draw.extent.h == 1.0f && !draw.what.starts_with("fill at ") &&
+                         !draw.what.starts_with("outline at ") && !draw.what.starts_with("shape at ");
+    if (is_text && draw.extent.x >= area.x && draw.extent.x < area.x + area.w && draw.extent.y >= area.y &&
+        draw.extent.y < area.y + area.h) {
+      texts.push_back(draw.what.substr(0, draw.what.find(" at ")));
+    }
+  }
+  return texts;
+}
+
+void TestWorkspaceShellAToolTabDoesNotRepeatItsName() {
+  namespace ui = workspace::ui;
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::OpenKeyboardShortcuts, {}),
+         "Keyboard Shortcuts is handled");
+  const auto shortcuts_frame = RecordFrame(shell, canvas);
+  const workspace::ShortcutsTabViewModel& shortcuts = WorkspaceShellTestAccess::ShortcutsTabVm(shell);
+  const std::vector<std::string> in_shortcuts = TextsDrawnInside(shortcuts_frame, shortcuts.rect);
+  Expect(!in_shortcuts.empty(), "the recorder sees the tab's text");
+  Expect(std::ranges::find(in_shortcuts, "Keyboard Shortcuts") == in_shortcuts.end(),
+         "the tab and its breadcrumb name it; its view does not say it again");
+  const std::string count = std::to_string(WorkspaceShellTestAccess::ShortcutsView(shell).Rows().size()) + " shortcuts";
+  Expect(std::ranges::find(in_shortcuts, count) != in_shortcuts.end(), "the count is still drawn: " + count);
+  Expect(shortcuts.count_rect.w > 0.0f && shortcuts.count_rect.y == shortcuts.filter_rect.y &&
+             shortcuts.count_rect.x >= shortcuts.filter_rect.x + shortcuts.filter_rect.w,
+         "the count sits at the right of the filter row");
+  Expect(shortcuts.filter_rect.y < shortcuts.rect.y + ui::kHeaderHeight,
+         "the filter row is the view's first row, with no header above it");
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::OpenSettings, {}),
+         "Settings is handled");
+  const auto settings_frame = RecordFrame(shell, canvas);
+  const SDL_FRect settings = WorkspaceShellTestAccess::SettingsViewRect(shell);
+  const std::vector<std::string> in_settings = TextsDrawnInside(settings_frame, settings);
+  Expect(std::ranges::find(in_settings, "Settings") == in_settings.end(),
+         "the Settings view does not repeat its tab's name");
+  Expect(std::ranges::find(in_settings, "User") != in_settings.end() &&
+             std::ranges::find(in_settings, "Project") != in_settings.end(),
+         "the scope's User and Project are still drawn");
+}
+
 bool LiesWithinHeightOf(const SDL_FRect& inner, const SDL_FRect& outer) {
   return inner.y >= outer.y && inner.y + inner.h <= outer.y + outer.h;
 }
@@ -5654,7 +5710,7 @@ void TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBelowItself() {
       }
       shortest = std::min(shortest, vm.rect.h);
       const std::string at = " at a " + std::to_string(vm.rect.h) + " px tall tab";
-      for (const SDL_FRect& band : {vm.header_rect, vm.filter_rect, vm.columns_rect, vm.list_rect}) {
+      for (const SDL_FRect& band : {vm.filter_rect, vm.count_rect, vm.columns_rect, vm.list_rect}) {
         Expect(band.h == 0.0f || LiesWithinHeightOf(band, vm.rect), "every band laid out lies inside the tab" + at);
       }
       for (const workspace::ShortcutRowViewModel& row : vm.rows) {
@@ -9450,6 +9506,7 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSettingsFontPickerScrollbarIsGrabbable);
   AddTest(tests, "WorkspaceShell/AboutVersionInfoListsOneFactPerLine", TestAboutVersionInfoListsOneFactPerLine);
   AddTest(tests, "WorkspaceShell/AboutCopiesItsVersionInfo", TestWorkspaceShellAboutCopiesItsVersionInfo);
+  AddTest(tests, "WorkspaceShell/AToolTabDoesNotRepeatItsName", TestWorkspaceShellAToolTabDoesNotRepeatItsName);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",
           TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabDrawsNothingBelowItself",

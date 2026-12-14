@@ -140,8 +140,6 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
     {
       Key key(style);
       key.Add(vm.rect)
-          .Add(vm.header_rect)
-          .Add(vm.title)
           .Add(vm.filter_rect)
           .Add(static_cast<int>(vm.focused_pane))
           .Add(vm.query_empty)

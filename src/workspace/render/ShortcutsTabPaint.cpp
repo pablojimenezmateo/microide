@@ -41,25 +41,14 @@ void DrawFitted(const render::TextRenderer& text, SDL_Renderer* renderer, float 
 
 bool Laid(const SDL_FRect& band) { return band.h > 0.0f; }
 
-void PaintShortcutsHeader(SDL_Renderer* renderer, const ShortcutsTabViewModel& vm, const render::Theme& theme,
-                          const render::TextRenderer& text) {
-  FillRect(renderer, vm.header_rect, theme.chrome_background);
-  render::FillHairline(renderer, MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
-               theme.border);
-  const float pad = ui::kGapL;
-  const float inner_w = vm.header_rect.w - 2.0f * pad;
-  const float count_w = std::min(text.MeasureWidth(vm.count_text), inner_w);
-  const float count_x = vm.header_rect.x + vm.header_rect.w - pad - count_w;
-  DrawFitted(text, renderer, vm.header_rect.x + pad, TextY(vm.header_rect, text),
-             count_x - ui::kGapL - vm.header_rect.x - pad, theme.text_primary, theme.chrome_background, vm.title);
-  DrawFitted(text, renderer, count_x, TextY(vm.header_rect, text), count_w, theme.text_muted,
-             theme.chrome_background, vm.count_text);
-}
-
 void PaintShortcutsFilter(SDL_Renderer* renderer, const PreparedFrameState::ShortcutsTabPaint& tab,
                           const render::Theme& theme, const render::TextRenderer& text) {
   const ShortcutsTabViewModel& vm = tab.vm;
   DrawTextFieldFrame(renderer, theme, vm.filter_rect, tab.filter_focused);
+  if (Laid(vm.count_rect)) {
+    DrawFitted(text, renderer, vm.count_rect.x, TextY(vm.count_rect, text), vm.count_rect.w, theme.text_muted,
+               theme.surface_background, vm.count_text);
+  }
   const float filter_x = vm.filter_rect.x + ui::kGapM;
   const float filter_w = vm.filter_rect.w - 2.0f * ui::kGapM;
   DrawFitted(text, renderer, filter_x, TextY(vm.filter_rect, text), filter_w,
@@ -91,9 +80,6 @@ void PaintShortcutsFrame(SDL_Renderer* renderer, const PreparedFrameState::Short
                          const render::Theme& theme, const render::TextRenderer& text) {
   const ShortcutsTabViewModel& vm = tab.vm;
   FillRect(renderer, vm.rect, theme.surface_background);
-  if (Laid(vm.header_rect)) {
-    PaintShortcutsHeader(renderer, vm, theme, text);
-  }
   if (Laid(vm.filter_rect)) {
     PaintShortcutsFilter(renderer, tab, theme, text);
   }
@@ -156,8 +142,8 @@ void PrepareShortcutsTabFrame(PreparedFrameState& frame, ShortcutsTabInputs inpu
     unit(vm.rect, PaintFingerprint{}
                       .Add(style)
                       .Add(vm.rect)
-                      .Add(vm.header_rect)
                       .Add(vm.filter_rect)
+                      .Add(vm.count_rect)
                       .Add(vm.columns_rect)
                       .Add(vm.list_rect)
                       .Add(vm.count_text)
