@@ -697,7 +697,9 @@ void NotesService::AppendOtherProjects(std::vector<plugin::PluginHost::SidebarIt
   }
   rows.push_back(plugin::PluginHost::SidebarItem{.label = std::string(kOtherProjectsSectionLabel),
                                                  .id = std::string(kOtherProjectsSectionId),
-                                                 .depth = 0});
+                                                 .depth = 0,
+                                                 .collapsible = true,
+                                                 .collapsed = false});
   for (const SearchHit& hit : search_.results.others) {
     std::string detail = hit.project_label;
     if (hit.line.has_value()) {

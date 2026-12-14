@@ -588,6 +588,10 @@ void TestAnotherProjectsMatchesAreListedWithTheirProject() {
            }
            return all;
          }());
+  Expect(rows[2].collapsible == rows[0].collapsible && rows[2].collapsed == rows[0].collapsed,
+         "the Other projects header is drawn like the section header above it, so its label lines up");
+  Expect(!fixture.Service().ActivateRow(rows[2], workspace::KeyboardAfterOpen::StaysInPlace),
+         "and, like the others under a filter, it does not fold");
   Expect(rows[3].detail == "Server" && rows[3].path == projects / "server-1a2b" / "deploy.md",
          "a name match is labelled with its recent project's name");
   Expect(rows[4].detail == "Server \xC2\xB7 first deploy the api", "a content match adds its line: " + rows[4].detail);
