@@ -242,14 +242,27 @@ class PollStopSignal {
   bool stopped_ = false;
 };
 
+struct FilterSpec {
+  std::vector<std::string> exclude_globs;
+  std::function<bool(std::string_view relative)> tracked_files;
+
+  project::ProjectTraversalFilter Make(const std::filesystem::path& root) const {
+    project::ProjectTraversalFilter filter(root, exclude_globs);
+    if (tracked_files) {
+      filter.IncludeTrackedFiles(tracked_files);
+    }
+    return filter;
+  }
+};
+
 detail::FileIndexSnapshot BuildPollSnapshot(const std::filesystem::path& root,
-                                            const std::vector<std::string>& exclude_globs,
+                                            const FilterSpec& filter_spec,
                                             std::uint64_t* out_directory_signature = nullptr) {
   util::PerformanceTrace::Scope perf_scope("watch::BuildPollSnapshot");
   util::AddPerformanceCounter(util::PerfCounterId::FileWatcherPollScans);
   detail::FileIndexSnapshot result;
   std::uint64_t directory_signature = 0;
-  project::ProjectTraversalFilter filter(root, exclude_globs);
+  project::ProjectTraversalFilter filter = filter_spec.Make(root);
   DirectoryVisitor sign_directory;
   if (out_directory_signature != nullptr) {
     sign_directory = [&directory_signature](std::string_view directory) {
@@ -272,14 +285,14 @@ detail::FileIndexSnapshot BuildPollSnapshot(const std::filesystem::path& root,
 }
 
 void RunPollFallbackWorker(const std::filesystem::path& root,
-                           const std::vector<std::string>& exclude_globs,
+                           const FilterSpec& filter_spec,
                            std::size_t entry_budget,
                            std::chrono::milliseconds poll_interval,
                            PollStopSignal& stop_poll,
                            const FileIndexWatcher::Callback& callback) {
   std::uint64_t directory_signature = 0;
   detail::FileIndexSnapshot snapshot =
-      BuildPollSnapshot(root, exclude_globs, &directory_signature);
+      BuildPollSnapshot(root, filter_spec, &directory_signature);
   if (stop_poll.stopped()) {
     return;
   }
@@ -309,7 +322,7 @@ void RunPollFallbackWorker(const std::filesystem::path& root,
 
     std::uint64_t current_directory_signature = 0;
     detail::FileIndexSnapshot current =
-        BuildPollSnapshot(root, exclude_globs, &current_directory_signature);
+        BuildPollSnapshot(root, filter_spec, &current_directory_signature);
     std::vector<IndexUpdateBatch::Change> changes =
         detail::BuildPollSnapshotDiff(snapshot, current);
     snapshot = std::move(current);
@@ -371,7 +384,7 @@ struct FileIndexWatcher::Impl {
   std::atomic<bool> is_native{false};
   std::filesystem::path root;
   FileIndexWatcher::Callback callback;
-  std::vector<std::string> exclude_globs;
+  FilterSpec filter_spec;
   std::size_t entry_budget = platform::kTreeTraversalEntryBudget;
   bool warned_fallback = false;
 
@@ -545,7 +558,7 @@ struct FileIndexWatcher::Impl {
     native_active = true;
     setup_thread = std::thread([this]() {
       util::NameCurrentThread("index-setup");
-      project::ProjectTraversalFilter filter(root, exclude_globs);
+      project::ProjectTraversalFilter filter = filter_spec.Make(root);
       util::PerformanceTrace::Scope perf_scope("watch::NativeSetupWalk");
       IndexUpdateBatch initial;
       initial.is_initial = true;
@@ -572,8 +585,7 @@ struct FileIndexWatcher::Impl {
   }
 
   struct DrainCycle {
-    explicit DrainCycle(const std::filesystem::path& root, const std::vector<std::string>& exclude_globs)
-        : filter(root, exclude_globs) {}
+    explicit DrainCycle(project::ProjectTraversalFilter cycle_filter) : filter(std::move(cycle_filter)) {}
 
     std::vector<IndexUpdateBatch::Change> changes;
     bool overflow_detected = false;
@@ -606,7 +618,7 @@ struct FileIndexWatcher::Impl {
         continue;
       }
 
-      DrainCycle cycle(root, exclude_globs);
+      DrainCycle cycle(filter_spec.Make(root));
       DrainInotifyEvents(cycle);
       if (cycle.overflow_detected) {
         ResyncTree();
@@ -691,7 +703,7 @@ struct FileIndexWatcher::Impl {
     }
     FlushFileEvents(cycle);
     if ((ev.mask & (IN_CREATE | IN_MOVED_TO)) != 0) {
-      project::ProjectTraversalFilter filter(root, exclude_globs);
+      project::ProjectTraversalFilter filter = filter_spec.Make(root);
       if (!ShouldSkipWatchedDirectory(abs_path, &filter)) {
         cycle.structure_changed = true;
       }
@@ -781,7 +793,7 @@ struct FileIndexWatcher::Impl {
   }
 
   void ResyncTree() {
-    project::ProjectTraversalFilter recovery_filter(root, exclude_globs);
+    project::ProjectTraversalFilter recovery_filter = filter_spec.Make(root);
     IndexUpdateBatch resync;
     resync.is_initial = true;
     resync.tree_structure_changed = true;
@@ -809,7 +821,7 @@ struct FileIndexWatcher::Impl {
     stop_poll.Reset();
     poll_worker = std::thread([this]() {
       util::NameCurrentThread("index-poll");
-      RunPollFallbackWorker(root, exclude_globs, entry_budget, poll_interval, stop_poll, callback);
+      RunPollFallbackWorker(root, filter_spec, entry_budget, poll_interval, stop_poll, callback);
     });
   }
 
@@ -826,7 +838,11 @@ void FileIndexWatcher::SetCallback(Callback callback) {
 }
 
 void FileIndexWatcher::SetExcludeGlobs(std::vector<std::string> globs) {
-  impl_->exclude_globs = std::move(globs);
+  impl_->filter_spec.exclude_globs = std::move(globs);
+}
+
+void FileIndexWatcher::SetTrackedFiles(std::function<bool(std::string_view relative)> tracked) {
+  impl_->filter_spec.tracked_files = std::move(tracked);
 }
 
 void FileIndexWatcher::SetEntryBudget(std::size_t max_entries) {

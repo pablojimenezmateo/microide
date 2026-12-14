@@ -150,7 +150,7 @@ void RemoteServer::InstallTreeHandlers(Connection& connection) {
                      std::optional<WorkspaceTree::Manifest> manifest =
                          tree->tree.BuildManifest(&error, cancelled);
                      if (manifest.has_value() && tree->watch) {
-                       tree->watch->SetPolledPaths(tree->tree.UnwatchedMembers());
+                       tree->watch->FollowMembersOf(tree->tree);
                      }
                      std::vector<std::string> chunks;
                      if (manifest.has_value()) {
@@ -226,7 +226,7 @@ void RemoteServer::InstallWatchHandlers(Connection& connection) {
               }
               tree->queue.PostLatest("watch", [this, tree]() { PublishWatchBatch(*tree); });
             });
-        tree->watch->SetPolledPaths(tree->tree.UnwatchedMembers());
+        tree->watch->FollowMembersOf(tree->tree);
         tree->published_head.SetProjectRoot(tree->tree.root());
         tree->watch_mode.store(tree->watch->native() ? WatchMode::Native : WatchMode::Polling);
       }
@@ -425,7 +425,7 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
     return;
   }
   if (tree.tree.last_update_relisted() && tree.watch) {
-    tree.watch->SetPolledPaths(tree.tree.UnwatchedMembers());
+    tree.watch->FollowMembersOf(tree.tree);
   }
   std::shared_ptr<const std::vector<remote::ManifestRow>> current = std::move(manifest->rows);
   const auto encode = [&current](const std::vector<remote::ManifestRow>& baseline,

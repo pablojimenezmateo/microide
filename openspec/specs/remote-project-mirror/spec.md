@@ -15,6 +15,10 @@ Opening `[user@]host[:port]:/path` SHALL open a local mirror of the host directo
 - **WHEN** a process on the host rewrites a tracked file (truncate-in-place or temp-and-rename)
 - **THEN** the mirror's copy holds the new bytes within about half a second on that link, without any action in the editor
 
+#### Scenario: A host process writes a tracked file the host ignores
+- **WHEN** a process on the host rewrites a file git tracks though the host's `.gitignore` matches it (a force-added fixture or config)
+- **THEN** the mirror's copy holds the new bytes as it would for any other tracked file: git's ignore rules do not apply to a file git tracks, so the host server's file watch reports its events, at no cost while it does not change
+
 ### Requirement: A save lands locally and is pushed under compare-and-swap
 A save in a remote project SHALL write the mirror first and return, then push the bytes to the host with the mirror's recorded base hash as the precondition. The push SHALL never overwrite a host version the mirror had not seen. While the project is disconnected (deliberately or by a dead link) a save SHALL still succeed locally, be journaled, and be replayed in order on the next Ready.
 

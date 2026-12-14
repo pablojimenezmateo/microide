@@ -57,6 +57,11 @@ class WorkspaceTree {
     return unwatched_members_;
   }
 
+  std::vector<std::string> IgnoredMembers() const {
+    std::lock_guard lock(mutex_);
+    return ignored_members_;
+  }
+
   const std::filesystem::path& root() const { return root_; }
   std::size_t manifest_files() const { return manifest_files_.load(std::memory_order_relaxed); }
   std::size_t hashed_files() const { return hashed_files_.load(std::memory_order_relaxed); }
@@ -112,6 +117,7 @@ class WorkspaceTree {
   std::vector<std::string> submodule_roots_;
   std::vector<std::string> unpopulated_gitlinks_;
   std::vector<std::string> unwatched_members_;
+  std::vector<std::string> ignored_members_;
   std::unordered_map<std::string, std::vector<std::string>> link_followers_;
   bool built_ = false;
   bool last_update_relisted_ = false;

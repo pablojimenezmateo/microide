@@ -34,6 +34,7 @@ class WorkspaceWatch {
   bool native() const { return watcher_.IsNative(); }
 
   void SetPolledPaths(std::vector<std::string> relative_paths);
+  void FollowMembersOf(const WorkspaceTree& tree);
 
  private:
   void OnBatch(platform::IndexUpdateBatch batch);
@@ -59,6 +60,8 @@ class WorkspaceWatch {
   bool has_pending_ = false;
   bool stop_ = false;
   std::thread thread_;
+  mutable std::mutex ignored_mutex_;
+  std::vector<std::string> ignored_members_;
   platform::FileIndexWatcher watcher_;
 };
 

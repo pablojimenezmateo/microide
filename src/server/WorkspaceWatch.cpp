@@ -1,6 +1,9 @@
 #include "server/WorkspaceWatch.h"
 #include "util/ThreadName.h"
 
+#include <algorithm>
+#include <functional>
+#include <string_view>
 #include <utility>
 
 #include <sys/stat.h>
@@ -15,6 +18,10 @@ WorkspaceWatch::WorkspaceWatch(std::filesystem::path root, Options options,
     Run();
   });
   watcher_.SetCallback([this](platform::IndexUpdateBatch batch) { OnBatch(std::move(batch)); });
+  watcher_.SetTrackedFiles([this](std::string_view relative) {
+    std::lock_guard lock(ignored_mutex_);
+    return std::binary_search(ignored_members_.begin(), ignored_members_.end(), relative, std::less<>{});
+  });
   (void)watcher_.Watch(root);
 }
 
@@ -60,6 +67,14 @@ WorkspaceWatch::Polled WorkspaceWatch::StatPolled(const std::filesystem::path& r
   }
   polled.path = std::move(path);
   return polled;
+}
+
+void WorkspaceWatch::FollowMembersOf(const WorkspaceTree& tree) {
+  SetPolledPaths(tree.UnwatchedMembers());
+  std::vector<std::string> ignored = tree.IgnoredMembers();
+  std::sort(ignored.begin(), ignored.end());
+  std::lock_guard lock(ignored_mutex_);
+  ignored_members_ = std::move(ignored);
 }
 
 void WorkspaceWatch::SetPolledPaths(std::vector<std::string> relative_paths) {

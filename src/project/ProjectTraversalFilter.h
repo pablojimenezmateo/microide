@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -21,6 +22,10 @@ class ProjectTraversalFilter {
   bool Includes(const std::filesystem::path& path, platform::PathType type);
   bool Includes(std::string_view path_native, platform::PathType type);
 
+  void IncludeTrackedFiles(std::function<bool(std::string_view relative)> tracked) {
+    tracked_files_ = std::move(tracked);
+  }
+
   bool ShouldSkipDirectory(const std::filesystem::path& path) {
     return !Includes(path, platform::PathType::Directory);
   }
@@ -40,6 +45,7 @@ class ProjectTraversalFilter {
 
   std::filesystem::path root_;
   std::string root_native_;
+  std::function<bool(std::string_view relative)> tracked_files_;
   std::shared_ptr<const IgnoreMatcher> root_matcher_;
   std::unordered_map<std::string, DirectoryState, util::TransparentStringHash,
                      std::equal_to<>>

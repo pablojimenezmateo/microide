@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <string_view>
 #include <map>
 #include <memory>
 #include <string>
@@ -45,6 +46,8 @@ class FileIndexWatcher {
   void SetCallback(Callback callback);
 
   void SetExcludeGlobs(std::vector<std::string> globs);
+
+  void SetTrackedFiles(std::function<bool(std::string_view relative)> tracked);
 
   void SetEntryBudget(std::size_t max_entries);
 

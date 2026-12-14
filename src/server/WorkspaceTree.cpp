@@ -545,11 +545,17 @@ void WorkspaceTree::CollectUnwatchedMembersLocked() {
     pruned.emplace(directory, result);
     return result;
   };
+  ignored_members_.clear();
   for (const ManifestRow& row : *last_rows_) {
+    if (row.kind == ManifestEntryKind::Submodule) {
+      continue;
+    }
     const std::size_t slash = row.path.rfind('/');
-    if (slash != std::string::npos && row.kind != ManifestEntryKind::Submodule &&
-        is_pruned(row.path.substr(0, slash))) {
+    if (slash != std::string::npos && is_pruned(row.path.substr(0, slash))) {
       unwatched_members_.push_back(row.path);
+    } else if (row.kind == ManifestEntryKind::File &&
+               !filter.Includes(root_ / row.path, platform::PathType::RegularFile)) {
+      ignored_members_.push_back(row.path);
     }
   }
 }

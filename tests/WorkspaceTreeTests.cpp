@@ -469,6 +469,61 @@ void TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes() {
 }
 
 
+void TestWorkspaceWatchReportsTrackedFilesItsFilterIgnores() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  InitializeGitRepo(root);
+  WriteFile(root / ".gitignore", "/corpus/*\n!/corpus/seed_*\n");
+  WriteFile(root / "corpus/seed_a.md", "seed\n");
+  WriteFile(root / "corpus/kept.md", "base\n");
+  CommitAll(root, "init", "seed");
+  Expect(RunGitCommand(root, {"add", "-f", "corpus/kept.md"}) == 0, "the index takes the ignored file");
+  CommitAll(root, "force", "kept");
+  WriteFile(root / "corpus/untracked.md", "ignored and untracked\n");
+  WorkspaceTree tree(root, WorkspaceTree::Options{.racy_window_ns = 0});
+  std::string error;
+  const auto manifest = tree.BuildManifest(&error);
+  const ManifestRow* before = manifest.has_value() ? Find(*manifest, "corpus/kept.md") : nullptr;
+  Expect(before != nullptr, "a tracked file that .gitignore matches is content: " + error);
+  const util::ContentHash base = before != nullptr ? before->hash : util::ContentHash{};
+  Expect(tree.IgnoredMembers() == std::vector<std::string>{"corpus/kept.md"},
+         "and the one member the watch's ignore filter would drop");
+  Expect(tree.UnwatchedMembers().empty(), "its directory is watched, so nothing is polled for it");
+
+  std::mutex mutex;
+  std::vector<std::string> touched;
+  bool listed = false;
+  server::WorkspaceWatch watch(root,
+                               server::WorkspaceWatch::Options{.quiet = std::chrono::milliseconds(10),
+                                                               .max_delay = std::chrono::milliseconds(50)},
+                               [&](WorkspaceTree::Changes changes) {
+                                 std::lock_guard lock(mutex);
+                                 listed = listed || changes.full;
+                                 touched.insert(touched.end(), changes.touched.begin(), changes.touched.end());
+                               });
+  watch.FollowMembersOf(tree);
+  const auto seen = [&](std::string_view path) {
+    std::lock_guard lock(mutex);
+    return std::find(touched.begin(), touched.end(), path) != touched.end();
+  };
+  Expect(WaitUntil(
+             [&] {
+               std::lock_guard lock(mutex);
+               return listed;
+             },
+             std::chrono::seconds(10), std::chrono::milliseconds(10)),
+         "the watch's startup listing arrives once its directories are watched");
+  WriteFile(root / "corpus/untracked.md", "still ignored\n");
+  WriteFile(root / "corpus/kept.md", "base\nan agent's edit\n");
+  Expect(WaitUntil([&] { return seen("corpus/kept.md"); }, std::chrono::seconds(10), std::chrono::milliseconds(10)),
+         "the host's edit to it is reported by its event");
+  Expect(!seen("corpus/untracked.md"), "an ignored file git does not track stays unreported");
+
+  const auto after = tree.UpdateManifest(WorkspaceTree::Changes{.touched = {"corpus/kept.md"}}, &error);
+  const ManifestRow* row = after.has_value() ? Find(*after, "corpus/kept.md") : nullptr;
+  Expect(row != nullptr && row->hash != base, "and the next manifest carries its new content: " + error);
+}
+
 void TestWorkspaceWatchTheStartupListingAsksForARelist() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "repo";
@@ -595,6 +650,8 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
           TestWorkspaceWatchAGitignoreEditAsksForARelist);
   AddTest(tests, "WorkspaceWatch/PollsTrackedFilesItsFilterPrunes",
           TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes);
+  AddTest(tests, "WorkspaceWatch/ReportsTrackedFilesItsFilterIgnores",
+          TestWorkspaceWatchReportsTrackedFilesItsFilterIgnores);
 }
 
 }

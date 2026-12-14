@@ -78,7 +78,10 @@ bool ProjectTraversalFilter::IncludesNormalized(std::string_view normalized_text
     }
   }
 
-  return !matcher.IgnoredEntryNormalized(relative, is_directory);
+  if (!matcher.IgnoredEntryNormalized(relative, is_directory)) {
+    return true;
+  }
+  return !is_directory && tracked_files_ && tracked_files_(relative);
 }
 
 ProjectTraversalFilter::DirectoryState* ProjectTraversalFilter::StateForParentDirectoryText(
