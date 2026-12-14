@@ -94,6 +94,18 @@ When the language contract declares that its language continues lists (Markdown 
 - **WHEN** the caret is at the end of a Markdown line `- ` and the user presses Enter
 - **THEN** the line SHALL become empty and no new item SHALL be inserted
 
+### Requirement: Tab Nests A Markdown List Item
+
+Where Enter continues lists, Tab with the caret right after a list item's marker, or after its task box, SHALL indent the whole item one step (the indent unit: spaces at soft tabs, a tab otherwise) and keep the caret after the marker. A nested numbered item SHALL restart at `1`, keeping its delimiter. Tab anywhere else SHALL insert its spaces as before. It is one undo step for every caret, and switched off with smart indent.
+
+#### Scenario: Tab nests a freshly continued item
+- **WHEN** the caret is at the end of a Markdown line `- ` and the user presses Tab, with an indent of 2 spaces
+- **THEN** the line SHALL be `  - ` with the caret at its end, and one undo SHALL restore `- `
+
+#### Scenario: A nested numbered item restarts
+- **WHEN** the caret is right after the marker of `3. three` and the user presses Tab
+- **THEN** the line SHALL be `  1. three`
+
 ### Requirement: Pair And Indent Hot Paths Stay Within Per-Path Performance Budgets
 
 Bracket-match scan, auto-close pair insert, surround-with-pair, smart indent on Enter, and dedent-on-close SHALL each fit within their committed harness budgets and SHALL avoid per-keystroke heap allocation beyond the existing applied-edit pipeline. Bracket-match pair resolution SHALL be cached per `(viewport_pointer, layout_revision, primary_caret_line, primary_caret_column)` so consecutive frames with no caret movement do not re-scan. Auto-close, surround, smart indent, and dedent-on-close transformations SHALL produce exactly one applied edit per typed event so the existing edit pipeline amortizes their cost. Each path SHALL have a dedicated harness scenario committed under `tests/perf/baselines/`.

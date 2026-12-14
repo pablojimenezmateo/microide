@@ -114,4 +114,23 @@ inline std::optional<MarkdownListContinuation> ContinueMarkdownList(std::string_
       .erase_from = column, .erase_to = markdown_list_detail::SkipBlanks(line, column), .text = std::move(text)};
 }
 
+inline std::optional<std::string> NestMarkdownListItem(std::string_view line, std::size_t column,
+                                                       std::string_view indent_step) {
+  const std::optional<MarkdownListItem> item = ParseMarkdownListItem(line);
+  if (!item.has_value() || column != item->content_start) {
+    return std::nullopt;
+  }
+  std::string prefix(indent_step);
+  prefix.append(line.substr(0, item->indent));
+  if (item->marker.ordered) {
+    prefix.push_back('1');
+    prefix.push_back(item->marker.delimiter);
+  } else {
+    prefix.append(line.substr(item->indent, item->marker.width));
+  }
+  const std::size_t after_marker = item->indent + item->marker.width;
+  prefix.append(line.substr(after_marker, item->content_start - after_marker));
+  return prefix;
+}
+
 }

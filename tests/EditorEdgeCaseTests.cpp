@@ -398,6 +398,73 @@ void TestEveryCaretContinuesItsOwnList() {
   Expect(JoinLines(viewport) == "- a\n1. b\n- \n", "in one undo step: " + JoinLines(viewport));
 }
 
+struct TabbedList {
+  std::string text;
+  std::size_t caret_column = 0;
+};
+
+TabbedList AfterTab(std::string_view content, std::size_t column, bool soft_tabs = true,
+                    LanguageContractView contract = MarkdownLists()) {
+  TextViewport viewport;
+  viewport.LoadContent(std::string(content), "/tmp/ec-list-tab.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(contract);
+  viewport.SetSoftTabs(soft_tabs);
+  viewport.SetIndentWidth(2);
+  viewport.MoveCursorTo(0, column);
+  viewport.InsertTab();
+  return TabbedList{JoinLines(viewport), viewport.cursor_column()};
+}
+
+void TestTabNestsAListItemFromRightAfterItsMarker() {
+  const TabbedList bullet = AfterTab("- one\n", 2);
+  Expect(bullet.text == "  - one\n" && bullet.caret_column == 4,
+         "Tab after a bullet's marker nests the item, the caret after the marker: " + bullet.text);
+  Expect(AfterTab("- \n", 2).text == "  - \n", "a freshly continued empty item nests too");
+  Expect(AfterTab("- [ ] task\n", 6).text == "  - [ ] task\n", "after a task's box the task nests with its box");
+  const TabbedList ordered = AfterTab("3. three\n", 3);
+  Expect(ordered.text == "  1. three\n" && ordered.caret_column == 5,
+         "a nested ordered item restarts at 1: " + ordered.text);
+  Expect(AfterTab("  * deep\n", 4).text == "    * deep\n", "a nested item nests one step further");
+  Expect(AfterTab("- one\n", 2, false).text == "\t- one\n", "with hard tabs the step is a tab");
+  Expect(AfterTab("- one\n", 5).text == "- one \n", "Tab elsewhere in the item inserts its spaces");
+  Expect(AfterTab("- one\n", 1).text == "-  one\n", "and so does Tab inside the marker");
+  LanguageContractView off = MarkdownLists();
+  off.smart_indent_enabled = false;
+  Expect(AfterTab("- one\n", 2, true, off).text == "-   one\n", "with smart indent off Tab only inserts spaces");
+}
+
+void TestTabNestingIsOneUndoStep() {
+  TextViewport viewport;
+  viewport.LoadContent("1. one\n", "/tmp/ec-list-tab-undo.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(2);
+  viewport.MoveCursorTo(0, 3);
+  viewport.InsertTab();
+  Expect(JoinLines(viewport) == "  1. one\n", "Tab nests the item: " + JoinLines(viewport));
+  viewport.Undo();
+  Expect(JoinLines(viewport) == "1. one\n" && viewport.cursor_column() == 3,
+         "one undo takes the nesting back, the caret after the marker: " + JoinLines(viewport));
+}
+
+void TestEveryCaretNestsItsOwnItem() {
+  TextViewport viewport;
+  viewport.LoadContent("- a\n2. b\nplain\n", "/tmp/ec-list-tab-mc.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(2);
+  viewport.MoveCursorTo(0, 2);
+  viewport.SetSecondaryCarets({{1, 3}, {2, 0}});
+  viewport.InsertTab();
+  Expect(JoinLines(viewport) == "  - a\n  1. b\n  plain\n",
+         "each caret after a marker nests its item, any other caret inserts its spaces: " + JoinLines(viewport));
+  viewport.Undo();
+  Expect(JoinLines(viewport) == "- a\n2. b\nplain\n", "in one undo step: " + JoinLines(viewport));
+}
+
 void TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn() {
   TextViewport viewport;
   viewport.LoadContent("- one\n", "/tmp/ec-list-off.md");
@@ -1438,6 +1505,9 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorEdgeCase/ToggleTaskDoesNothingOffATask", TestToggleTaskDoesNothingOffATask);
   AddTest(tests, "EditorEdgeCase/ListContinuationIsOneUndoStep", TestListContinuationIsOneUndoStep);
   AddTest(tests, "EditorEdgeCase/EveryCaretContinuesItsOwnList", TestEveryCaretContinuesItsOwnList);
+  AddTest(tests, "EditorEdgeCase/TabNestsAListItemFromRightAfterItsMarker", TestTabNestsAListItemFromRightAfterItsMarker);
+  AddTest(tests, "EditorEdgeCase/TabNestingIsOneUndoStep", TestTabNestingIsOneUndoStep);
+  AddTest(tests, "EditorEdgeCase/EveryCaretNestsItsOwnItem", TestEveryCaretNestsItsOwnItem);
   AddTest(tests, "EditorEdgeCase/ListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn",
           TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn);
   AddTest(tests, "EditorEdgeCase/MultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt",

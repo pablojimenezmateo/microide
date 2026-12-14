@@ -184,6 +184,21 @@ std::optional<SelectionRange> TextViewport::ListContinuationRange(std::size_t li
   return SelectionRange{TextPosition{line, continuation->erase_from}, TextPosition{line, continuation->erase_to}};
 }
 
+std::optional<SelectionRange> TextViewport::ListNestRange(std::size_t line, std::size_t column,
+                                                         std::string& text) const {
+  const LanguageContractView& contract = language_contract_view();
+  if (!contract.smart_indent_enabled || !contract.continues_lists || line >= document_->lines.size()) {
+    return std::nullopt;
+  }
+  const std::string indent_step = soft_tabs_ ? std::string(std::max<std::size_t>(1, indent_width_), ' ') : "\t";
+  std::optional<std::string> prefix = NestMarkdownListItem(document_->lines[line], column, indent_step);
+  if (!prefix.has_value()) {
+    return std::nullopt;
+  }
+  text = std::move(*prefix);
+  return SelectionRange{TextPosition{line, 0}, TextPosition{line, column}};
+}
+
 std::optional<std::string> TextViewport::DocCommentContinuation(std::string_view line,
                                                                 std::size_t column,
                                                                 const std::string& base_indent) const {

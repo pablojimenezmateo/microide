@@ -98,6 +98,15 @@ void TextViewport::InsertNewline() {
 void TextViewport::InsertTab() {
   SyncCaretsIfDocumentChangedElsewhere();
 
+  if (!has_multiple_carets() && !has_selection() && cursor_line_ < document_->lines.size()) {
+    std::string prefix;
+    const std::size_t column = TextLayout::ClampTextColumn(document_->lines[cursor_line_], cursor_column_);
+    if (const std::optional<SelectionRange> nest = ListNestRange(cursor_line_, column, prefix)) {
+      (void)ApplyRangeEdit(*nest, prefix, true);
+      return;
+    }
+  }
+
   if (!soft_tabs_) {
     InsertCharacter('\t');
     return;

@@ -212,6 +212,14 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
     return std::string(remainder == 0 ? safe_indent_width : safe_indent_width - remainder, ' ');
   };
 
+  const auto plan_list_nest = [&](std::size_t line, std::size_t column) -> std::optional<PlannedCaretEdit> {
+    std::string prefix;
+    if (const std::optional<SelectionRange> nest = ListNestRange(line, column, prefix)) {
+      return PlannedCaretEdit{*nest, std::move(prefix), std::nullopt};
+    }
+    return std::nullopt;
+  };
+
   const auto plan_edit = [&](std::size_t line, std::size_t column,
                              const std::optional<SelectionRange>& selection,
                              std::string_view caret_insert)
@@ -235,9 +243,17 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
     }
     switch (kind) {
       case MultiCaretEditKind::SoftTab:
+        if (std::optional<PlannedCaretEdit> nest = plan_list_nest(line, column)) {
+          return nest;
+        }
         return PlannedCaretEdit{SelectionRange{TextPosition{line, column}, TextPosition{line, column}},
                                 soft_tab_at(line, column), std::nullopt};
       case MultiCaretEditKind::Insert: {
+        if (caret_insert == "\t") {
+          if (std::optional<PlannedCaretEdit> nest = plan_list_nest(line, column)) {
+            return nest;
+          }
+        }
         if (caret_insert == "\n") {
           std::string list_text;
           if (const std::optional<SelectionRange> list = ListContinuationRange(line, column, list_text)) {
