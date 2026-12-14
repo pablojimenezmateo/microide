@@ -603,6 +603,9 @@ void PersistenceCoordinator::RestoreSessionLayout(
   }
   state.sidebar.scroll_row = std::max(0, persisted_session.sidebar_scroll_row);
   state.sidebar.dock_expanded = persisted_session.dock_expanded;
+  state.sidebar.dock_share = std::isfinite(persisted_session.dock_share)
+                                 ? std::clamp(persisted_session.dock_share, 0.0f, 1.0f)
+                                 : kSidebarDockDefaultShare;
   if (!persisted_session.sidebar_view_id.empty()) {
     state.sidebar.view_id = IsRetiredSidebarViewId(persisted_session.sidebar_view_id)
                                 ? std::string(kDefaultSidebarViewId)
@@ -657,6 +660,7 @@ void PersistenceCoordinator::SaveSessionState() {
   persisted_session.sidebar_scroll_row = state.sidebar.scroll_row;
   persisted_session.sidebar_view_id = state.sidebar.view_id;
   persisted_session.dock_expanded = state.sidebar.dock_expanded;
+  persisted_session.dock_share = state.sidebar.dock_share;
   persisted_session.panel_maximized = state.panel.maximized;
   if (operations_.capture_terminal_layout) {
     persisted_session.terminal_layout = operations_.capture_terminal_layout();

@@ -124,6 +124,7 @@ enum class ProjectSessionTag : std::uint16_t {
   DockExpanded = 25,
   RightPaneCollapsedSections = 26,
   NotesCollapsedSections = 27,
+  DockShare = 28,
 };
 
 enum class TerminalTabTag : std::uint16_t {

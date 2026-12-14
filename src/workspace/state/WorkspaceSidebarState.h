@@ -253,6 +253,7 @@ struct SidebarState {
   float width = kWorkspaceDefaultSidebarWidth;
   int scroll_row = 0;
   bool dock_expanded = false;
+  float dock_share = kSidebarDockDefaultShare;
   std::string dock_selected;
   GitSidebarState git;
   ProblemsSidebarState problems;

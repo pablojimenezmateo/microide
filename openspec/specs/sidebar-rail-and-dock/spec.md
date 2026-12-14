@@ -61,7 +61,11 @@ The Changes item SHALL show a badge with the working-tree change count plus conf
 ### Requirement: The live dock shows what is happening
 The sidebar SHALL end in a live dock when, and only when, a program status record exists in any open project or the current project's host is connected.
 
-Folded, it SHALL be one `kHeaderHeight` line; expanded, it SHALL show the Agents roster (`program-status-agents`) and, for a connected host, the host's rows. The expanded dock SHALL take at most 40 % of the sidebar's height and scroll inside. Folded or expanded SHALL persist per project, and clicking the dock's header line SHALL toggle it.
+Folded, it SHALL be one `kHeaderHeight` line; expanded, it SHALL show the Agents roster (`program-status-agents`) and, for a connected host, the host's rows. The expanded dock SHALL take at most its share of the sidebar's height, 40 % until the user drags it, and scroll inside: a wheel over it and a drag of its scrollbar scroll it alone, and a selection that moves on its own is scrolled into view. The top edge of the expanded dock SHALL be a divider: a hit pad wider than its hairline, the vertical resize cursor, and `divider:dock` in the `ui` query. Dragging it SHALL set the dock's share of the sidebar; a double click SHALL restore 40 %. The dock SHALL never be taller than its rows need, never shorter than its header and one row, and SHALL always leave the place above it its header and three whole rows of its list. Folded or expanded, and the share, SHALL persist per project, and clicking the dock's header line SHALL toggle it.
+
+#### Scenario: Giving the dock more room
+- **WHEN** twelve agents report in a 1440x900 window and the user drags the dock's top edge up to the middle of the sidebar
+- **THEN** the dock takes half the sidebar and shows more of the roster, the place above keeps at least its header and three whole rows of its list, no terminal is resized, and the project restores the dock at half the sidebar after a restart
 
 #### Scenario: Folded line
 - **WHEN** the dock is folded with one record working and a connected host

@@ -7,6 +7,7 @@
 namespace microide::workspace {
 
 inline constexpr float kSidebarListTopGap = ui::kGapM;
+inline constexpr float kSidebarListTopOffset = ui::kHeaderHeight + kSidebarListTopGap;
 
 inline constexpr float kSidebarInset = ui::kGapL;
 inline constexpr float kSidebarRowInset = ui::kGapS;
@@ -27,7 +28,7 @@ inline constexpr float SidebarRowLabelOffset(int depth, bool marked) {
 }
 
 inline float SidebarListTop(const SDL_FRect& sidebar_rect) {
-  return sidebar_rect.y + ui::kHeaderHeight + kSidebarListTopGap;
+  return sidebar_rect.y + kSidebarListTopOffset;
 }
 
 inline SDL_FRect NotesFilterRect(const SDL_FRect& sidebar_rect) {

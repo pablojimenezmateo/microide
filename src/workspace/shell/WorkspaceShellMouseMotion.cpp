@@ -176,6 +176,16 @@ std::optional<bool> WorkspaceShell::MotionDuringDrag(const SDL_Event& event, con
       return true;
     }
 
+    if (context_.interaction_state.drag_target == DragTarget::SidebarDockDivider) {
+      const float share = SidebarDockShareAt(drag_layout, static_cast<float>(event.motion.y));
+      if (share != context_.current_project_state.sidebar.dock_share) {
+        context_.current_project_state.sidebar.dock_share = share;
+        NoteLayoutInputsChanged();
+        EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+      }
+      return true;
+    }
+
     if (context_.interaction_state.drag_target == DragTarget::RightPaneDivider) {
       const float window_width = CurrentWindowRect().has_value() ? CurrentWindowRect()->w : 0.0f;
       const float resolved_sidebar_width = context_.current_project_state.sidebar.visible

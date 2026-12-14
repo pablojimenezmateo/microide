@@ -25,6 +25,7 @@ enum class DragTarget {
   MergeRightDivider,
   SidebarScrollbar,
   SidebarDockScrollbar,
+  SidebarDockDivider,
   BottomPanelScrollbar,
   DebugPaneScrollbar,
   OverlayScrollbar,
@@ -46,6 +47,7 @@ inline bool IsDividerDrag(DragTarget target) {
     case DragTarget::SidebarDivider:
     case DragTarget::RightPaneDivider:
     case DragTarget::BottomPanelDivider:
+    case DragTarget::SidebarDockDivider:
     case DragTarget::EditorSplitDivider:
     case DragTarget::TerminalPaneDivider:
     case DragTarget::CompareDivider:

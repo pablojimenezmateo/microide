@@ -189,7 +189,8 @@ WorkspaceShell::WindowAction WorkspaceShell::ConsumeWindowAction() {
 
 WorkspaceShell::CursorKind WorkspaceShell::CursorKindForPosition(float x, float y) const {
   if (const DragTarget target = context_.interaction_state.drag_target; IsDividerDrag(target)) {
-    return target == DragTarget::BottomPanelDivider ? CursorKind::NsResize : CursorKind::EwResize;
+    return target == DragTarget::BottomPanelDivider || target == DragTarget::SidebarDockDivider ? CursorKind::NsResize
+                                                                                                : CursorKind::EwResize;
   }
 
   const auto window_rect = CurrentWindowRect();
@@ -409,6 +410,9 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverChrome(f
   if (context_.current_project_state.sidebar.visible &&
       Contains(SidebarResizeCursorRect(layout), x, y)) {
     return CursorKind::EwResize;
+  }
+  if (!context_.current_project_state.overlay.visible && Contains(SidebarDockResizeHitRect(layout), x, y)) {
+    return CursorKind::NsResize;
   }
   if (OverFloatingSidebarPanel(layout, x, y)) {
     return CursorKindOverSidebar(x, y, layout).value_or(CursorKind::Default);

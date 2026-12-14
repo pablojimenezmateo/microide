@@ -7,6 +7,7 @@
 #include "TerminalSessionTestAccess.h"
 #include "WorkspaceShellEventHelpers.h"
 #include "util/JsonValue.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/TerminalAttention.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/services/AgentStatusService.h"
@@ -14,7 +15,9 @@
 #include "workspace/services/LiveDockService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
+#include <algorithm>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -180,12 +183,90 @@ void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
   f.Paint();
   const workspace::WorkspaceLayout short_layout = WorkspaceShellTestAccess::CurrentLayout(f.shell);
   const float side = short_layout.sidebar_rail.h;
-  Expect(short_layout.sidebar_dock.h <= side * workspace::kSidebarDockMaxShare + 0.01f &&
+  Expect(short_layout.sidebar_dock.h <= workspace::SidebarDockCap(side, workspace::kSidebarDockDefaultShare) + 0.01f &&
              short_layout.sidebar.h + short_layout.sidebar_dock.h == side,
          "a short window caps the dock at 40% of the side column");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "dock-toggle") &&
              !WorkspaceShellTestAccess::LiveDockExpanded(f.shell),
          "dock-toggle folds it again");
+}
+
+void TestTheLiveDocksTopEdgeSetsItsShareOfTheSidebar() {
+  namespace ui = microide::workspace::ui;
+  AgentsFixture f;
+  f.Report(f.Session(0), "state=working:app=builder");
+  f.Report(f.Session(1), "state=working:app=agent");
+  constexpr int kShort = 260;
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kShort);
+  SoftwareCanvas canvas(kWidth, kShort);
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "the builder's terminal is shown");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "dock-toggle"), "dock-toggle expands the dock");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(f.shell);
+  const auto layout = [&]() { return WorkspaceShellTestAccess::CurrentLayout(f.shell); };
+  const float side = layout().sidebar_rail.h;
+  const float needed = ui::kHeaderHeight + static_cast<float>(dock.line_count) * ui::kRowHeight;
+  const float above_least = (workspace::SidebarListTop(layout().sidebar) - layout().sidebar.y) + 3.0f * ui::kRowHeight;
+  const float at_default = layout().sidebar_dock.h;
+  Expect(at_default < needed && at_default < std::min(needed, side - above_least),
+         "the window leaves the default share less than the roster needs and room to grow: dock " +
+             std::to_string(at_default) + ", needs " + std::to_string(needed) + ", side " + std::to_string(side));
+
+  bool named = false;
+  {
+    const util::JsonValue ui_query = WorkspaceShellTestAccess::ControlUi(f.shell);
+    for (const util::JsonValue& element : ui_query["elements"].AsArray()) {
+      named = named || element["name"].AsString() == "divider:dock";
+    }
+  }
+  Expect(named, "the ui query names the dock's top edge divider:dock");
+  const std::optional<SDL_FRect> handle = workspace::SidebarDockResizeHitRect(layout());
+  Expect(handle->h > 1.0f, "the expanded dock has a handle");
+  Expect(handle->y < layout().sidebar_dock.y && handle->y + handle->h > layout().sidebar_dock.y,
+         "the handle's pad straddles the dock's top edge");
+  const float grab_x = handle->x + handle->w * 0.5f;
+  const float grab_y = handle->y + handle->h * 0.5f;
+  Expect(WorkspaceShellTestAccess::CursorKindAtIs(f.shell, grab_x, grab_y, microide::workspace::CursorKind::NsResize),
+         "the pointer over the edge shows the vertical resize cursor");
+  const auto settled = [&](const char* what, const workspace::RenderInvalidation& redraw) {
+    const auto diff = f.DiffWithFullRepaint(canvas, kWidth, kShort, redraw);
+    Expect(diff.identical(), std::string(what) + " paints what a full repaint paints; " + DescribePixelDiff(diff));
+  };
+  const auto drag_to = [&](float y) {
+    SDL_Event motion = MouseMotionEvent(grab_x, y);
+    motion.motion.state = SDL_BUTTON_LMASK;
+    return DispatchEvents(f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, grab_x,
+                                                     layout().sidebar_dock.y),
+                                    motion, MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, grab_x, y)});
+  };
+
+  (void)f.shell.ConsumePendingRenderInvalidation();
+  settled("dragging the edge up", drag_to(layout().sidebar_dock.y - 6.0f));
+  Expect(layout().sidebar_dock.h > at_default, "dragging the edge up gives the dock more room: " +
+                                                   std::to_string(layout().sidebar_dock.h));
+  Expect(WorkspaceShellTestAccess::LiveDockExpanded(f.shell), "a press on the edge does not fold the dock");
+
+  settled("dragging the edge to the top", drag_to(0.0f));
+  Expect(layout().sidebar.h >= above_least - 0.01f,
+         "the place above keeps its header and three whole rows of its list: " + std::to_string(layout().sidebar.h) +
+             " for " + std::to_string(above_least));
+  Expect(layout().sidebar_dock.h <= needed + 0.01f, "the dock grows no taller than its rows need");
+
+  settled("dragging the edge to the bottom", drag_to(static_cast<float>(kShort)));
+  Expect(layout().sidebar_dock.h == ui::kHeaderHeight + ui::kRowHeight,
+         "the dock keeps its header and one row: " + std::to_string(layout().sidebar_dock.h));
+  Expect(dock.scroll_row <= workspace::SidebarDockList(layout().sidebar_dock, dock.wrap, dock.scroll_row).max_scroll,
+         "the roster's scroll is clamped to the smaller dock");
+
+  const float handle_y = layout().sidebar_dock.y;
+  SDL_Event double_down = MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, grab_x, handle_y);
+  double_down.button.clicks = 2;
+  settled("a double click on the edge",
+          DispatchEvents(f.shell, {double_down, MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, grab_x, handle_y)}));
+  Expect(WorkspaceShellTestAccess::CurrentProjectState(f.shell).sidebar.dock_share == workspace::kSidebarDockDefaultShare &&
+             layout().sidebar_dock.h == at_default,
+         "a double click restores the default share");
 }
 
 void TestTheExpandedLiveDockScrollsByWheelAndScrollbar() {
@@ -649,6 +730,8 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
           TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou);
   AddTest(tests, "WorkspaceShell/LiveDock/ExpandedListsTheRosterUpToFortyPercent",
           TestTheExpandedLiveDockListsTheRosterUpToFortyPercent);
+  AddTest(tests, "WorkspaceShell/LiveDock/TopEdgeSetsItsShareOfTheSidebar",
+          TestTheLiveDocksTopEdgeSetsItsShareOfTheSidebar);
   AddTest(tests, "WorkspaceShell/LiveDock/ScrollsByWheelAndScrollbar",
           TestTheExpandedLiveDockScrollsByWheelAndScrollbar);
   AddTest(tests, "WorkspaceShell/Agents/AFinishedAgentDimsOnceSeenAndStays", TestAFinishedAgentDimsOnceSeenAndStays);

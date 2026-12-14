@@ -536,7 +536,7 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
     if (const std::optional<WorkspaceLayout> side =
             LiveDockService::Expanded(context_) ? CurrentWorkspaceLayout() : std::nullopt;
         side.has_value()) {
-      const float max_height = side->sidebar_rail.h * kSidebarDockMaxShare;
+      const float max_height = side->sidebar_dock_cap;
       const std::uint64_t wrap_inputs = PaintFingerprint()
                                             .Add(docked.revision)
                                             .Add(side->sidebar.w)

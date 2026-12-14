@@ -239,6 +239,8 @@ bool EncodeProjectSessionRecord(const PersistedProjectSessionState& state,
                     [&](PrimitiveWriter& w) { return w.WriteString(state.sidebar_view_id); }, out) ||
       !AppendRecord(ProjectSessionTag::DockExpanded,
                     [&](PrimitiveWriter& w) { return w.WriteBool(state.dock_expanded); }, out) ||
+      !AppendRecord(ProjectSessionTag::DockShare,
+                    [&](PrimitiveWriter& w) { return w.WriteF32(state.dock_share); }, out) ||
       !AppendRecord(ProjectSessionTag::PanelMaximized,
                     [&](PrimitiveWriter& w) { return w.WriteBool(state.panel_maximized); }, out) ||
       !AppendRecord(ProjectSessionTag::ActiveTerminalTab,
@@ -371,6 +373,8 @@ bool DecodeProjectSessionRecord(std::span<const std::byte> input,
                    return reader.ReadString(&state->sidebar_view_id) && reader.remaining() == 0;
                  case ProjectSessionTag::DockExpanded:
                    return reader.ReadBool(&state->dock_expanded) && reader.remaining() == 0;
+                 case ProjectSessionTag::DockShare:
+                   return reader.ReadF32(&state->dock_share) && reader.remaining() == 0;
                  case ProjectSessionTag::PanelMaximized:
                    return reader.ReadBool(&state->panel_maximized) && reader.remaining() == 0;
                  case ProjectSessionTag::ActiveTerminalTab:

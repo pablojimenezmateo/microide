@@ -252,6 +252,19 @@ std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, co
     }
   }
 
+  if (event.button.button == SDL_BUTTON_LEFT && !MenuSurfaceCapturingMouse() &&
+      !context_.current_project_state.overlay.visible &&
+      Contains(SidebarDockResizeHitRect(layout), event.button.x, event.button.y)) {
+    if (event.button.clicks >= 2) {
+      context_.current_project_state.sidebar.dock_share = kSidebarDockDefaultShare;
+      ClearDragState();
+      NoteLayoutInputsChanged();
+    } else {
+      context_.interaction_state.drag_target = DragTarget::SidebarDockDivider;
+    }
+    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+    return true;
+  }
 
   if (MakeChromeMouseCoordinator().HandleButtonDown(event, layout)) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });

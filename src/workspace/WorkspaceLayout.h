@@ -38,7 +38,8 @@ struct LayoutModeInputs {
 };
 
 inline constexpr float kWorkspaceMinEditorAreaWidth = 280.0f;
-inline constexpr float kSidebarDockMaxShare = 0.4f;
+inline constexpr float kSidebarDockDefaultShare = 0.4f;
+inline constexpr int kSidebarDockRowsLeftAbove = 3;
 inline constexpr float kWorkspaceMinEditorAreaHeight = 120.0f;
 
 struct WorkspaceLayoutInputs {
@@ -57,6 +58,7 @@ struct WorkspaceLayoutInputs {
   float editor_area_min_width = kWorkspaceMinEditorAreaWidth;
   float editor_area_min_height = kWorkspaceMinEditorAreaHeight;
   float sidebar_dock_height = 0.0f;
+  float sidebar_dock_share = kSidebarDockDefaultShare;
   bool compact_sidebar_panel_open = false;
   bool host_banner = false;
 
@@ -74,6 +76,7 @@ struct WorkspaceLayout {
   SDL_FRect sidebar_rail{};
   SDL_FRect sidebar{};
   SDL_FRect sidebar_dock{};
+  float sidebar_dock_cap = 0.0f;
   bool sidebar_floats = false;
   SDL_FRect editor_area{};
   SDL_FRect right_pane{};
@@ -435,6 +438,9 @@ SDL_FRect RightPaneResizeCursorRect(const WorkspaceLayout& layout);
 SDL_FRect SidebarResizeHitRect(const WorkspaceLayout& layout);
 SDL_FRect BottomPanelResizeHitRect(const WorkspaceLayout& layout);
 SDL_FRect RightPaneResizeHitRect(const WorkspaceLayout& layout);
+float SidebarDockCap(float side_pane_height, float share);
+float SidebarDockShareAt(const WorkspaceLayout& layout, float pointer_y);
+SDL_FRect SidebarDockResizeHitRect(const WorkspaceLayout& layout);
 SDL_FRect VerticalScrollbarHitRect(const ScrollbarGeometry& geometry);
 SDL_FRect TabCloseHitRect(const SDL_FRect& close_visual_rect, const SDL_FRect& tab_rect);
 SDL_FRect EmptyTabStripPlaceholderRect(const SDL_FRect& tab_strip);

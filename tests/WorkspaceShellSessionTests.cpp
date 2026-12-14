@@ -416,9 +416,11 @@ void TestWorkspaceShellTheLiveDockKeepsItsFoldPerProjectAcrossARestart() {
   ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
 
   for (const bool expanded : {true, false}) {
+    const float share = expanded ? 0.7f : 0.25f;
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
     WorkspaceShellTestAccess::CurrentProjectState(shell).sidebar.dock_expanded = expanded;
+    WorkspaceShellTestAccess::CurrentProjectState(shell).sidebar.dock_share = share;
     WorkspaceShellTestAccess::SaveSessionState(shell);
 
     WorkspaceShell restored;
@@ -426,6 +428,8 @@ void TestWorkspaceShellTheLiveDockKeepsItsFoldPerProjectAcrossARestart() {
     Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
     Expect(WorkspaceShellTestAccess::CurrentProjectState(restored).sidebar.dock_expanded == expanded,
            std::string("a dock saved ") + (expanded ? "expanded" : "folded") + " restores that way");
+    Expect(WorkspaceShellTestAccess::CurrentProjectState(restored).sidebar.dock_share == share,
+           "and keeps the share of the sidebar it was dragged to");
   }
 }
 

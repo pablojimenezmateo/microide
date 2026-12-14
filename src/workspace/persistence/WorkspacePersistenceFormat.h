@@ -132,6 +132,7 @@ struct PersistedProjectSessionState {
   int sidebar_scroll_row = 0;
   std::string sidebar_view_id;
   bool dock_expanded = false;
+  float dock_share = kSidebarDockDefaultShare;
   bool panel_maximized = false;
   TerminalLayoutRecord terminal_layout;
   std::vector<PersistedEditorTabState> closed_editors;

@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "util/PerformanceCounters.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 
@@ -113,8 +114,9 @@ WorkspaceLayout ComputeLayout(const WorkspaceLayoutInputs& inputs) {
                             : sidebar_floats ? std::min(sidebar_span - rail_width,
                                                         std::max(0.0f, window_width - rail_width - kDivider))
                                              : sidebar_span - rail_width;
+  layout.sidebar_dock_cap = SidebarDockCap(side_pane_height, inputs.sidebar_dock_share);
   const float dock_height =
-      panel_shown ? std::clamp(std::min(inputs.sidebar_dock_height, side_pane_height * kSidebarDockMaxShare), 0.0f,
+      panel_shown ? std::clamp(std::min(inputs.sidebar_dock_height, layout.sidebar_dock_cap), 0.0f,
                                side_pane_height)
                   : 0.0f;
   layout.sidebar = MakeRect(rail_width, sidebar_top, panel_width, side_pane_height - dock_height);
@@ -574,6 +576,31 @@ SDL_FRect RightPaneResizeHitRect(const WorkspaceLayout& layout) {
 
 SDL_FRect BottomPanelResizeHitRect(const WorkspaceLayout& layout) {
   return BottomPanelResizeCursorRect(layout);
+}
+
+float SidebarDockCap(float side_pane_height, float share) {
+  const float least = ui::kHeaderHeight + ui::kRowHeight;
+  const float most = std::max(least, side_pane_height - kSidebarListTopOffset -
+                                         static_cast<float>(kSidebarDockRowsLeftAbove) * ui::kRowHeight);
+  return std::clamp(side_pane_height * share, least, most);
+}
+
+float SidebarDockShareAt(const WorkspaceLayout& layout, float pointer_y) {
+  const float side_pane_height = layout.sidebar.h + layout.sidebar_dock.h;
+  if (side_pane_height <= 0.0f) {
+    return kSidebarDockDefaultShare;
+  }
+  const float side_pane_bottom = layout.sidebar_dock.y + layout.sidebar_dock.h;
+  return SidebarDockCap(side_pane_height, (side_pane_bottom - pointer_y) / side_pane_height) / side_pane_height;
+}
+
+SDL_FRect SidebarDockResizeHitRect(const WorkspaceLayout& layout) {
+  const SDL_FRect& dock = layout.sidebar_dock;
+  if (dock.w <= 0.0f || dock.h <= ui::kHeaderHeight) {
+    return MakeRect(0.0f, 0.0f, 0.0f, 0.0f);
+  }
+  return MakeRect(dock.x, dock.y - kResizeHandleThickness * 0.5f - kWorkspaceResizeHandleCursorInflate, dock.w,
+                  kResizeHandleThickness + kDivider + kWorkspaceResizeHandleCursorInflate * 2.0f);
 }
 
 SDL_FRect WindowControlButtonHitRect(const SDL_FRect& button_rect) {
@@ -1363,7 +1390,7 @@ bool operator==(const WorkspaceLayout& lhs, const WorkspaceLayout& rhs) noexcept
          RectsEqual(lhs.menu_bar, rhs.menu_bar) && RectsEqual(lhs.project_tab_strip, rhs.project_tab_strip) &&
          RectsEqual(lhs.host_banner, rhs.host_banner) && RectsEqual(lhs.tab_strip, rhs.tab_strip) &&
          RectsEqual(lhs.bottom_panel, rhs.bottom_panel) &&
-         RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar_rail, rhs.sidebar_rail) && RectsEqual(lhs.sidebar_dock, rhs.sidebar_dock) && lhs.sidebar_floats == rhs.sidebar_floats &&
+         RectsEqual(lhs.content, rhs.content) && RectsEqual(lhs.sidebar_rail, rhs.sidebar_rail) && RectsEqual(lhs.sidebar_dock, rhs.sidebar_dock) && lhs.sidebar_dock_cap == rhs.sidebar_dock_cap && lhs.sidebar_floats == rhs.sidebar_floats &&
          RectsEqual(lhs.sidebar, rhs.sidebar) &&
          RectsEqual(lhs.editor_area, rhs.editor_area) && RectsEqual(lhs.right_pane, rhs.right_pane) &&
          RectsEqual(lhs.breadcrumb, rhs.breadcrumb) && RectsEqual(lhs.editor_surface, rhs.editor_surface) &&

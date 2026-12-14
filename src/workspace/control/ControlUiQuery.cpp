@@ -309,6 +309,9 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
     AddControlUiElement(elements, control_ui_kind::kDivider, "sidebar",
                         SidebarResizeHitRect(*layout));
   }
+  if (const SDL_FRect dock_divider = SidebarDockResizeHitRect(*layout); HasArea(dock_divider)) {
+    AddControlUiElement(elements, control_ui_kind::kDivider, "dock", dock_divider);
+  }
   if (HasArea(layout->bottom_panel)) {
     AddControlUiElement(elements, control_ui_kind::kDivider, "panel",
                         BottomPanelResizeHitRect(*layout));
