@@ -742,7 +742,7 @@ void WorkspaceShell::ApplyProjectReplaceOutcome(ProjectReplaceOutcome outcome) {
         auto& tab = group.open_tabs[i];
         const bool compare_side_of_file =
             tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
-            tab.compare->right_editable &&
+            CompareRightSideIsALiveBuffer(*tab.compare) &&
             util::SameAsNormalizedPath(tab.compare->right_viewport.path(), change.absolute_path);
         if (!compare_side_of_file &&
             (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value())) {

@@ -109,7 +109,7 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
   };
   const auto matches_compare = [&](const TabEntry& tab) {
     return tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
-           tab.compare->right_editable &&
+           CompareRightSideIsALiveBuffer(*tab.compare) &&
            util::SameAsNormalizedPath(tab.compare->right_viewport.path(), normalized_path);
   };
   bool any_match = false;
