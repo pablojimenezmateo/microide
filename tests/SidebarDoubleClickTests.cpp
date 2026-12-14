@@ -60,6 +60,31 @@ void TestADoubleClickOnAFileGivesTheEditorTheKeyboard() {
   Expect(Focus(flow) == FocusTarget::Sidebar, "a double click on a folder opens nothing and keeps the keyboard");
 }
 
+void TestEnterOnAFileGivesTheEditorTheKeyboard() {
+  FlowFixture flow{"main.c", "int main;\n", [](const std::filesystem::path& root) {
+                     WriteFile(root / "other.c", "int other;\n");
+                     WriteFile(root / "lib" / "deep.c", "int deep;\n");
+                   }};
+  Settle(flow);
+  (void)flow.Click(Row(flow, "row:tree/other.c"));
+  Settle(flow);
+  Expect(Focus(flow) == FocusTarget::Sidebar, "a click keeps the keyboard in Files");
+  (void)DispatchEvents(flow.shell, {KeyDownEvent(SDLK_RETURN)});
+  Settle(flow);
+  Expect(Access::ActiveEditor(flow.shell).path().filename() == "other.c" && Focus(flow) == FocusTarget::Editor,
+         "Enter on a file row opens it and gives the editor the keyboard");
+
+  (void)flow.Click(Row(flow, "row:tree/lib"));
+  Settle(flow);
+  const auto lib_expanded = [&flow] { return flow.ElementRect("row:tree/deep.c").has_value(); };
+  const bool before = lib_expanded();
+  Expect(Focus(flow) == FocusTarget::Sidebar, "a click on a folder keeps the keyboard in Files");
+  (void)DispatchEvents(flow.shell, {KeyDownEvent(SDLK_RETURN)});
+  Settle(flow);
+  Expect(lib_expanded() != before && Focus(flow) == FocusTarget::Sidebar,
+         "Enter on a folder toggles it and keeps the keyboard in Files");
+}
+
 void TestADoubleClickOnANoteGivesTheEditorTheKeyboard() {
   TemporaryDirectory data;
   ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
@@ -112,6 +137,9 @@ void TestADoubleClickOnAChangeGivesItsDiffTheKeyboard() {
          "a click opens the diff and keeps the keyboard in Changes");
   (void)flow.Click(Row(flow, "row:git/base.txt"), 2);
   Expect(Focus(flow) == FocusTarget::Editor, "a double click gives the diff the keyboard");
+  Access::CurrentProjectState(flow.shell).surface.focus = FocusTarget::Sidebar;
+  (void)DispatchEvents(flow.shell, {KeyDownEvent(SDLK_RETURN)});
+  Expect(Focus(flow) == FocusTarget::Editor, "Enter on a change gives its diff the keyboard");
 
   workspace::ProjectWorkspaceState& state = Access::CurrentProjectState(flow.shell);
   state.panel.content = workspace::PanelContentKind::Output;
@@ -129,6 +157,8 @@ void TestADoubleClickOnAChangeGivesItsDiffTheKeyboard() {
 void RegisterSidebarDoubleClickTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SidebarDoubleClick/ADoubleClickOnAFileGivesTheEditorTheKeyboard",
           TestADoubleClickOnAFileGivesTheEditorTheKeyboard);
+  AddTest(tests, "SidebarDoubleClick/EnterOnAFileGivesTheEditorTheKeyboard",
+          TestEnterOnAFileGivesTheEditorTheKeyboard);
   AddTest(tests, "SidebarDoubleClick/ADoubleClickOnANoteGivesTheEditorTheKeyboard",
           TestADoubleClickOnANoteGivesTheEditorTheKeyboard);
   AddTest(tests, "SidebarDoubleClick/ADoubleClickOnAnOutlineSymbolGivesTheEditorTheKeyboard",

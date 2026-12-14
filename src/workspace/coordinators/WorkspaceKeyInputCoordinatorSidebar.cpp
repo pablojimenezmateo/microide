@@ -383,7 +383,7 @@ bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
       return true;
     case SDLK_RETURN:
     case SDLK_KP_ENTER:
-      services_.sidebar.ActivateTreeSelection(KeyboardAfterOpen::StaysInPlace);
+      services_.sidebar.ActivateTreeSelection(KeyboardAfterOpen::MovesToTheEditor);
       return true;
     default:
       break;

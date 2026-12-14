@@ -21,12 +21,20 @@ The sidebar and the right-hand debug pane SHALL run from below the menu bar (and
 - **WHEN** the debug pane and the bottom panel are both visible
 - **THEN** the debug pane runs to the status bar and the panel ends at the debug pane's left divider
 
-### Requirement: A click on a row keeps the keyboard in its list, a double click gives it to the editor
-In Files, Changes, Notes, Outline and plugin lists, a click on a row that opens something SHALL open it and keep the keyboard in the list, unless a maximized panel covers the editor column or the sidebar floats; then the editor SHALL get the keyboard. A double click on such a row SHALL open it and give the editor the keyboard. The second click counts only on the row the first click selected. A row that opens nothing (a folder, a section header) SHALL behave as before.
+### Requirement: A click on a row keeps the keyboard in its list; Enter or a double click gives it to the editor
+In Files, Changes, Notes, Outline and plugin lists, a click on a row that opens something SHALL open it and keep the keyboard in the list, unless a maximized panel covers the editor column or the sidebar floats; then the editor SHALL get the keyboard. Enter or a double click on such a row SHALL open it and give the editor the keyboard. The second click counts only on the row the first click selected. A row that opens nothing (a folder, a section header) SHALL behave as before.
 
 #### Scenario: A double click on a file
 - **WHEN** the user double-clicks the Files row of `main.c`
 - **THEN** `main.c` is open and the editor has the keyboard
+
+#### Scenario: Enter on a file
+- **WHEN** the user selects the Files row of `main.c` and presses Enter
+- **THEN** `main.c` is open and the editor has the keyboard
+
+#### Scenario: Enter on a folder
+- **WHEN** the user selects the Files row of a folder and presses Enter
+- **THEN** the folder toggles and the keyboard stays in Files
 
 #### Scenario: A click on a change
 - **WHEN** the user clicks a Changes entry
