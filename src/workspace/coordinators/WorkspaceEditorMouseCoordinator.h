@@ -20,6 +20,7 @@ class EditorMouseCoordinator {
     std::function<WorkspaceShell::EditorPaneLayouts(const WorkspaceLayout&)>
         compute_editor_pane_layouts;
     std::function<editor::TextViewport*()> active_editor_viewport;
+    std::function<editor::TextViewport*()> active_editable_viewport;
     std::function<editor::TextViewport*(const WorkspaceShell::EditorPaneLayout&)>
         viewport_for_pane;
     std::function<ScrollSurfaceLayout(const SDL_FRect&,

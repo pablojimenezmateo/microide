@@ -6371,6 +6371,46 @@ void TestWorkspaceShellMiddleClickOnAToolTabPastesIntoNoHiddenBuffer() {
          "a middle click on the Settings tab pastes nothing into the buffer behind it (soak 3f4a5a06d599)");
 }
 
+void TestWorkspaceShellMouseEditsLeaveTheWelcomeSurfaceAlone() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "main.txt";
+  WriteFile(file, "hello world\n");
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "open the project");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "open main.txt"), "open main.txt");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const SDL_FRect pane = WorkspaceShellTestAccess::ActiveEditorPaneRect(shell);
+  Expect(pane.w > 0.0f && pane.h > 0.0f, "the file's pane is where the welcome text will show");
+  const auto& group = WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group();
+  WorkspaceShellTestAccess::CloseTab(shell, group.active_tab_index);
+  WorkspaceShellTestAccess::SetPrimarySelectionTextReader(
+      shell, []() -> std::optional<std::string> { return std::string("\t\tpasted"); });
+  Expect(!group.has_active_tab() && group.welcome_surface.viewport.is_placeholder(),
+         "the empty group shows its welcome text");
+  const std::string welcome = group.welcome_surface.viewport.SerializeText();
+
+  Expect(SendMouseDown(shell, pane.x + pane.w * 0.5f, pane.y + pane.h * 0.75f, SDL_BUTTON_MIDDLE),
+         "the middle click lands on the welcome text");
+  (void)SendMouseUp(shell, pane.x + pane.w * 0.5f, pane.y + pane.h * 0.75f, SDL_BUTTON_MIDDLE);
+
+  Expect(group.welcome_surface.viewport.is_placeholder() && !group.welcome_surface.viewport.dirty() &&
+             group.welcome_surface.viewport.SerializeText() == welcome,
+         "a middle click on the welcome text pastes nothing into it (soak 3f4a5a06d599, rr: 36 tabs pasted there, then "
+         "a Settings tab opened over the unsaved buffer): '" +
+             group.welcome_surface.viewport.SerializeText() + "'");
+
+  WorkspaceShellTestAccess::ArmTextDrag(
+      shell,
+      microide::editor::SelectionRange{microide::editor::TextPosition{0, 0}, microide::editor::TextPosition{0, 8}},
+      microide::editor::TextPosition{2, 0});
+  (void)WorkspaceShellTestAccess::FinishTextDrag(shell, false);
+  Expect(group.welcome_surface.viewport.is_placeholder() && !group.welcome_surface.viewport.dirty() &&
+             group.welcome_surface.viewport.SerializeText() == welcome,
+         "nor does dropping a drag of its text move it: '" + group.welcome_surface.viewport.SerializeText() + "'");
+}
+
 void TestWorkspaceShellTextInputSurfaceTracksEditorOverlayAndPrompt() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -9355,6 +9395,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellEditorSelectionWritesPrimaryBufferAndMiddleClickPastes);
   AddTest(tests, "WorkspaceShell/MiddleClickOnAToolTabPastesIntoNoHiddenBuffer",
           TestWorkspaceShellMiddleClickOnAToolTabPastesIntoNoHiddenBuffer);
+  AddTest(tests, "WorkspaceShell/MouseEditsLeaveTheWelcomeSurfaceAlone",
+          TestWorkspaceShellMouseEditsLeaveTheWelcomeSurfaceAlone);
   AddTest(tests, "WorkspaceShell/TextInputSurfaceTracksEditorOverlayAndPrompt",
           TestWorkspaceShellTextInputSurfaceTracksEditorOverlayAndPrompt);
   AddTest(tests, "WorkspaceShell/SidebarModeTabsSwitchView",

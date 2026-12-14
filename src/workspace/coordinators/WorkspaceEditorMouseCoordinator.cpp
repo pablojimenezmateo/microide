@@ -424,7 +424,9 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     return true;
   }
   if (event.button.button == SDL_BUTTON_MIDDLE) {
-    if (const std::optional<std::string> text = operations_.read_primary_selection_text();
+    if (const std::optional<std::string> text = viewport == operations_.active_editable_viewport()
+                                                    ? operations_.read_primary_selection_text()
+                                                    : std::nullopt;
         text.has_value()) {
       viewport->InsertText(*text);
       operations_.reset_caret_blink();
@@ -594,7 +596,8 @@ bool EditorMouseCoordinator::FinishTextDrag(bool copy) {
     return true;
   }
   if (interaction_state_.text_drag_viewport != static_cast<const void*>(viewport) ||
-      interaction_state_.text_drag_content_revision != viewport->content_revision()) {
+      interaction_state_.text_drag_content_revision != viewport->content_revision() ||
+      viewport != operations_.active_editable_viewport()) {
     operations_.request_frame();
     return true;
   }
@@ -663,6 +666,7 @@ EditorMouseCoordinator& WorkspaceShell::MakeEditorMouseCoordinator() {
           .compute_editor_pane_layouts =
               [this](const WorkspaceLayout& layout) { return ComputeEditorPaneLayouts(layout); },
           .active_editor_viewport = [this]() { return ActiveEditorViewport(); },
+          .active_editable_viewport = [this]() { return ActiveEditableViewport(); },
           .viewport_for_pane =
               [this](const EditorPaneLayout& pane) { return ViewportForPane(pane); },
           .compute_editor_scroll_layout =
