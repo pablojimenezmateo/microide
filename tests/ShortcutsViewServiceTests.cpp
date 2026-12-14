@@ -3,6 +3,7 @@
 #include "plugin/PluginHost.h"
 #include "workspace/registries/ViewKeyBindings.h"
 #include "workspace/registries/WorkspaceKeybindingRegistry.h"
+#include "workspace/registries/WorkspaceMenuRegistry.h"
 #include "workspace/services/ShortcutsViewService.h"
 
 #include <algorithm>
@@ -87,6 +88,24 @@ void TestCtrlKListsTheBindingsThatStartWithCtrlK() {
   Expect(view.Matches().size() == ctrl_k_rows, "ctrl+k lists every binding that starts with Ctrl+K");
 }
 
+void TestPlacesAreNamedAsTheViewMenuNamesThem() {
+  const std::vector<ShortcutRow> rows = BuiltinRows();
+  for (const microide::workspace::MenuItemSpec& place : microide::workspace::WorkspacePlaceMenuItems()) {
+    const std::string view_id(place.args[0]);
+    Expect(std::none_of(rows.begin(), rows.end(),
+                        [&](const ShortcutRow& row) { return row.label.ends_with("(" + view_id + ")"); }),
+           "no row names a place by its id: " + view_id);
+    if (place.accelerator.empty()) {
+      continue;
+    }
+    const auto row = std::find_if(rows.begin(), rows.end(),
+                                  [&](const ShortcutRow& candidate) { return candidate.chord == place.accelerator; });
+    Expect(row != rows.end() && row->label.ends_with("(" + std::string(place.label) + ")"),
+           "the " + std::string(place.accelerator) + " row names its place as the View menu does: " +
+               (row != rows.end() ? row->label : std::string("no row")));
+  }
+}
+
 void TestChordFilterRespectsKeyBoundaries() {
   const ShortcutRow ctrl_k{.label = "A", .chord = "Ctrl+K Ctrl+T", .when = ""};
   const ShortcutRow ctrl_kp{.label = "B", .chord = "Ctrl+Kp", .when = ""};
@@ -132,6 +151,7 @@ void RegisterShortcutsViewServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ShortcutsView/ChordFilterRespectsKeyBoundaries", TestChordFilterRespectsKeyBoundaries);
   AddTest(tests, "ShortcutsView/FilterMatchesLabelAndContext", TestFilterMatchesLabelAndContext);
   AddTest(tests, "ShortcutsView/SelectionFollowsTheVisibleWindow", TestSelectionFollowsTheVisibleWindow);
+  AddTest(tests, "ShortcutsView/PlacesAreNamedAsTheViewMenuNamesThem", TestPlacesAreNamedAsTheViewMenuNamesThem);
 }
 
 }

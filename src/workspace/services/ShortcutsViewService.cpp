@@ -7,6 +7,7 @@
 #include "util/StringUtil.h"
 #include "workspace/registries/ViewKeyBindings.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
+#include "workspace/registries/WorkspaceMenuRegistry.h"
 
 namespace microide::workspace {
 
@@ -36,10 +37,17 @@ std::string BindingLabel(const ResolvedKeybinding& binding) {
     label = binding.id;
   }
   if (!binding.args.empty()) {
+    const std::string_view place = spec != nullptr && spec->id == ActionId::SidebarShow && binding.args.size() == 1
+                                       ? WorkspacePlaceName(binding.args[0])
+                                       : std::string_view{};
     label += " (";
-    for (std::size_t i = 0; i < binding.args.size(); ++i) {
-      label += i == 0 ? "" : " ";
-      label += binding.args[i];
+    if (!place.empty()) {
+      label += place;
+    } else {
+      for (std::size_t i = 0; i < binding.args.size(); ++i) {
+        label += i == 0 ? "" : " ";
+        label += binding.args[i];
+      }
     }
     label += ")";
   }

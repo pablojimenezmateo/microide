@@ -505,6 +505,15 @@ std::span<const MenuItemSpec> WorkspacePlaceMenuItems() {
   return {first, last};
 }
 
+std::string_view WorkspacePlaceName(std::string_view view_id) {
+  for (const MenuItemSpec& place : WorkspacePlaceMenuItems()) {
+    if (place.args[0] == view_id) {
+      return place.label;
+    }
+  }
+  return {};
+}
+
 const MenuSpec* FindWorkspaceMenuSpec(MenuId id) {
   const auto menus = WorkspaceMenuSpecs();
   const auto it =

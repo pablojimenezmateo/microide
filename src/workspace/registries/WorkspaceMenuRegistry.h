@@ -85,6 +85,7 @@ void AppendMenuItemsInContext(std::span<const MenuItemSpec> items, const MenuCon
 std::span<const MenuSpec> WorkspaceMenuSpecs();
 const MenuSpec* FindWorkspaceMenuSpec(MenuId id);
 std::span<const MenuItemSpec> WorkspacePlaceMenuItems();
+std::string_view WorkspacePlaceName(std::string_view view_id);
 std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKind target);
 bool IsLspDrivenMenuAction(ActionId id);
 std::string_view LspMenuActionFeatureId(ActionId id);
