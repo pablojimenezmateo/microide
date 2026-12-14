@@ -13,6 +13,7 @@
 #include "workspace/ProjectSearchPanelLayout.h"
 #include "workspace/SidebarMetrics.h"
 #include "render/DrawRecorder.h"
+#include "render/PaintElement.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/lsp/WorkspaceLspManager.h"
 #include "workspace/ProjectRootPresence.h"
@@ -5629,6 +5630,37 @@ void TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBelowItself() {
          "the sweep reaches a tab too short for its header, filter, columns and a row (" + std::to_string(shortest) + ")");
 }
 
+void TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBesideItself() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenShortcutsTab(shell);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const workspace::ShortcutsTabViewModel& vm = WorkspaceShellTestAccess::ShortcutsTabVm(shell);
+  const bool was = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  float narrowest = vm.rect.w;
+  for (int width = 1280; width >= 120; width -= 7) {
+    WorkspaceShellTestAccess::SetWindowSize(shell, width, 720);
+    (void)render::TakePaintOverruns();
+    WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+    if (!vm.visible) {
+      continue;
+    }
+    narrowest = std::min(narrowest, vm.rect.w);
+    for (const render::PaintOverrun& overrun : render::TakePaintOverruns()) {
+      Expect(overrun.element != "shortcuts-tab",
+             "the shortcuts tab draws only inside itself at a " + std::to_string(vm.rect.w) +
+                 " px wide tab (soak 3165c5a06244: QA-OVERRUN element=shortcuts-tab, the match count drawn left of "
+                 "a narrow pane): drew from x " + std::to_string(overrun.draw_logical.x) + ", the tab starts at " +
+                 std::to_string(overrun.element_logical.x));
+    }
+  }
+  render::SetPaintOverrunRecording(was);
+  Expect(narrowest < WorkspaceShellTestAccess::ChromeTextWidth(shell, vm.count_text),
+         "the sweep reaches a tab narrower than its match count (" + std::to_string(narrowest) + ")");
+}
+
 void TestWorkspaceShellKeyboardShortcutsTabIsKeyboardAndMouseNavigable() {
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
@@ -9350,6 +9382,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabDrawsNothingBelowItself",
           TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBelowItself);
+  AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabDrawsNothingBesideItself",
+          TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBesideItself);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabIsKeyboardAndMouseNavigable",
           TestWorkspaceShellKeyboardShortcutsTabIsKeyboardAndMouseNavigable);
   AddTest(tests, "WorkspaceShell/ASettledShortcutsFrameReusesItsViewModel",

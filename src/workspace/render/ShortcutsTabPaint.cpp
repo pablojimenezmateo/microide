@@ -47,12 +47,13 @@ void PaintShortcutsHeader(SDL_Renderer* renderer, const ShortcutsTabViewModel& v
   render::FillHairline(renderer, MakeRect(vm.header_rect.x, vm.header_rect.y + vm.header_rect.h - 1.0f, vm.header_rect.w, 1.0f),
                theme.border);
   const float pad = ui::kGapL;
-  const float count_w = text.MeasureWidth(vm.count_text);
+  const float inner_w = vm.header_rect.w - 2.0f * pad;
+  const float count_w = std::min(text.MeasureWidth(vm.count_text), inner_w);
   const float count_x = vm.header_rect.x + vm.header_rect.w - pad - count_w;
   DrawFitted(text, renderer, vm.header_rect.x + pad, TextY(vm.header_rect, text),
              count_x - ui::kGapL - vm.header_rect.x - pad, theme.text_primary, theme.chrome_background, vm.title);
-  text.DrawStringOn(renderer, count_x, TextY(vm.header_rect, text), theme.text_muted, theme.chrome_background,
-                    vm.count_text);
+  DrawFitted(text, renderer, count_x, TextY(vm.header_rect, text), count_w, theme.text_muted,
+             theme.chrome_background, vm.count_text);
 }
 
 void PaintShortcutsFilter(SDL_Renderer* renderer, const PreparedFrameState::ShortcutsTabPaint& tab,
