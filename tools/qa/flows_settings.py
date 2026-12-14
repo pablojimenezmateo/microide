@@ -271,6 +271,11 @@ def _control(app: q.App, setting: str, part: str) -> dict | None:
     return next((e for e in app.elements("button") if e["name"] == f"button:setting/{setting}/{part}"), None)
 
 
+def _choice_items(app: q.App) -> list[dict]:
+    """The rows of an open choice's value menu, in order."""
+    return app.elements("menu-item", prefix="menu-item:Values/")
+
+
 def flow_settings_controls(app: q.App) -> None:
     """Each kind of row control by pointer: a checkbox, a stepper held at both
     bounds, a segmented enum, a text value edited in place, the font picker's
@@ -318,20 +323,33 @@ def flow_settings_controls(app: q.App) -> None:
                        f"the stepper stops at the minimum ({_value(app, 'editor.tab_size')})")
             app.send("set-setting", "editor.tab_size", spec["default"])
 
-    # A segmented enum: clicking the value steps to the next option and wraps.
+    # A choice: clicking the value opens a menu of its values in order; choosing
+    # one sets it and closes the menu, and Escape closes it leaving the value.
     row = _row(app, "editor.autosave")
     if app.expect(row is not None, "editor.autosave is listed"):
         spec = next(r for r in app.query("settings") if r["id"] == "editor.autosave")
         value = _control(app, "editor.autosave", "value")
         if app.expect(value is not None, "an enum row has a value control"):
-            seen = []
-            for _ in range(len(spec["enumValues"])):
-                app.click(*app.center(value))
-                step(app, "click the enum value", 0.2)
-                seen.append(_value(app, "editor.autosave"))
+            app.click(*app.center(value))
+            step(app, "click the choice value", 0.2)
+            offered = [e.get("label") for e in _choice_items(app)]
+            app.expect(offered == spec["enumValues"],
+                       f"clicking the value opens a menu of every option in order ({offered})")
+            app.key("Escape")
+            step(app, "Escape the value menu", 0.2)
+            app.expect(not _choice_items(app) and _value(app, "editor.autosave") == spec["default"],
+                       f"Escape closes the menu and leaves the value ({_value(app, 'editor.autosave')})")
+            for choice in spec["enumValues"][1:] + [spec["default"]]:
                 value = _control(app, "editor.autosave", "value") or value
-            app.expect(seen == spec["enumValues"][1:] + [spec["default"]],
-                       f"clicking the value walks every option in order and wraps ({seen})")
+                app.click(*app.center(value))
+                app.settle(0.2)
+                item = next((e for e in _choice_items(app) if e.get("label") == choice), None)
+                if not app.expect(item is not None, f"the value menu offers {choice}"):
+                    break
+                app.click(*app.center(item))
+                step(app, f"choose {choice}", 0.2)
+                app.expect(_value(app, "editor.autosave") == choice and not _choice_items(app),
+                           f"choosing {choice} sets it and closes the menu ({_value(app, 'editor.autosave')})")
             app.send("set-setting", "editor.autosave", spec["default"])
 
     # A text value: click, type, Enter writes it; Escape abandons an edit.

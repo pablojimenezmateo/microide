@@ -97,11 +97,23 @@ def flow_git_view_keys(app: q.App) -> None:
         app.click(*app.center(staged))
         app.settle(0.2)
         app.send("focus", "sidebar")
+    changed = {path.rsplit("/", 1)[-1] for path in _porcelain(app)}
+    listed = [r["name"] for r in _git_rows(app) if r["name"].rsplit("/", 1)[-1] in changed]
+    at = next((i for i, name in enumerate(listed) if name.endswith("/" + selected)), None)
+    successor = listed[at + 1].rsplit("/", 1)[-1] if at is not None and at + 1 < len(listed) else None
     choose_from_context_menu_by_keys(app, "Unstage")
     app.wait_until(lambda: _porcelain(app).get(f"keys/{selected}", "") == " M", 5.0, f"Unstage {selected}")
     step(app, "Shift+F10, Unstage", 0.3)
     app.expect(_porcelain(app).get(f"keys/{selected}", "") == " M", f"Unstage unstages it again ({_porcelain(app)})")
+    after_unstage = (_git_selected(app) or "").rsplit("/", 1)[-1]
+    app.expect(successor is not None and after_unstage == successor,
+               f"the selection goes to the row that took the unstaged one's place ({successor} -> {after_unstage})")
+    unstaged = next((r for r in _git_rows(app) if r["name"].endswith("/" + selected)), None)
+    if app.expect(unstaged is not None, f"{selected} is listed under Changes again"):
+        app.click(*app.center(unstaged))
+        app.settle(0.2)
     app.send("focus", "sidebar")
+    app.expect((_git_selected(app) or "").endswith("/" + selected), f"selecting {selected} again ({_git_selected(app)})")
     choose_from_context_menu_by_keys(app, "Open Changes")
     app.wait_until(lambda: q.loaded_diff(app.active_tab()), 5.0, "Open Changes to open the diff")
     step(app, "Shift+F10, Open Changes", 0.3)

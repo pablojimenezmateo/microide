@@ -400,15 +400,25 @@ def flow_settings(app: q.App) -> None:
                f"the filter keeps Word Wrap ({[r['name'] for r in rows][:6]})")
     app.expect(len(rows) < 8, f"and drops most rows ({len(rows)})")
     before = app.element("setting:editor.wrap").get("label")
-    # A boolean is a checkbox or an on/off value control, whichever the row draws.
+    # A boolean is a checkbox, toggled by a click; a choice is a value control,
+    # whose click opens a menu of its values where the other one is chosen.
     control = next((e["name"] for e in app.elements("button", prefix="button:setting/editor.wrap/")
                     if e["name"].endswith(("/checkbox", "/value"))), None)
     app.expect(control is not None, "Word Wrap has a control to click")
     if control:
         app.click_named(control)
     step(app, "click the Word Wrap control", 0.3)
+    if control and control.endswith("/value"):
+        values = app.elements("menu-item", prefix="menu-item:Values/")
+        current = next((r["value"] for r in app.query("settings") if r["id"] == "editor.wrap"), None)
+        other = next((e for e in values if e.get("label") != current), None)
+        if app.expect(len(values) >= 2 and other is not None,
+                      f"clicking the value opens its menu ({[e.get('label') for e in values]})"):
+            app.click(*app.center(other))
+            step(app, "choose the other Word Wrap value", 0.3)
+        app.expect(not app.elements("menu-item", prefix="menu-item:Values/"), "choosing a value closes the menu")
     after = app.element("setting:editor.wrap").get("label")
-    app.expect(before != after, f"clicking the control toggles Word Wrap ({before} -> {after})")
+    app.expect(before != after, f"the control changes Word Wrap ({before} -> {after})")
     # The click moved the keyboard to the rows (where Space steps the selected
     # setting); back to the filter box, as a person would, before typing.
     app.click_named("field:settings/filter")

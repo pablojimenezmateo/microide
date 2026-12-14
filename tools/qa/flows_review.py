@@ -92,8 +92,8 @@ def flow_review_marks(app: q.App) -> None:
     app.expect(tab.get("kind") == "compare" and tab.get("leftLabel") == "main",
                f"it opens a diff against main ({tab.get('kind')}, {tab.get('leftLabel')!r})")
     messages = [n.get("message", "") for n in app.query("notifications")]
-    app.expect(any("review-branch main" in m and "one.txt" in m and "two.txt" in m for m in messages),
-               f"and says which files it opened ({messages})")
+    app.expect("Reviewing 2 files changed from main" in messages,
+               f"and says, in a sentence, how many files it opened and against what ({messages})")
     # Its diffs take review marks too (TD-2026-10-22-381): they used to refuse
     # with "Not a branch review".
     reply = app.send("mark-branch-hunk-reviewed")

@@ -345,7 +345,7 @@ void TestAFrozenMasterTheSessionDidNotRecordIsLeftAlone() {
   session.connection()->client()->peer().Fail("the master froze");
   Expect(WaitUntil([&] { return log.Error().find("microide did not start it") != std::string::npos; },
                    std::chrono::seconds(10)),
-         "the session says which ssh process holds the socket: " + log.Error());
+         [&] { return "the session says which ssh process holds the socket: " + log.Error(); });
   Expect(::kill(frozen, 0) == 0, "and does not end a process it has no record of");
   Expect(!std::filesystem::exists(control.string() + ".strays"),
          "nor opens a connection beside it");
