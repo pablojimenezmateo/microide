@@ -64,7 +64,7 @@ WorkspaceShell::VisibleMenuBarItems WorkspaceShell::ComputeVisibleMenuBarItems(
       util::AddPerformanceCounter(util::PerfCounterId::WorkspaceMenuBarLabelMeasures);
       raw_width = text_renderer_.MeasureWidth(spec.label);
     }
-    const float width = std::clamp(raw_width + 28.0f, 56.0f, 116.0f);
+    const float width = std::max(raw_width + 28.0f, 56.0f);
     measured.emplace_back(spec.id, width);
     total_x += width + 4.0f;
   }

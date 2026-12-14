@@ -2672,6 +2672,32 @@ void TestTogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh() {
   fixture.ExpectFresh(fixture.Click(*toggle_after), "Toggle Base (hidden)");
 }
 
+void TestAMenuBarItemIsAsWideAsItsLabel() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "notes\n", 1440, 900);
+  (void)TestAccess::ExecuteCommandLine(fixture.shell, "set-setting ui.scale 0.75");
+  (void)TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.font_family \"DejaVu Sans\"");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  const float label = TestAccess::ChromeTextWidth(fixture.shell, "Terminal");
+  Expect(label > 96.0f,
+         "a proportional chrome font laid out on its widest advance makes Terminal wider than the old 116 px item "
+         "can hold, as the soak's Liberation Sans did (measured " + std::to_string(label) + ")");
+  const std::optional<SDL_FRect> terminal =
+      TestAccess::MenuBarItemRect(fixture.shell, workspace::WorkspaceShell::MenuId::Terminal);
+  Expect(terminal.has_value(), "the Terminal menu stays on the bar at 1440 px");
+  if (!terminal.has_value()) {
+    return;
+  }
+  Expect(terminal->w >= label + 20.0f,
+         "a menu bar item holds its whole label between its paddings, so the label is never drawn past the item "
+         "(soak 50cba6d0a0a6, x1622: QA-OVERRUN element=menu-bar-item): item " + std::to_string(terminal->w) +
+             " px for a " + std::to_string(label) + " px label");
+}
+
 void TestAMergeToolbarButtonLosesItsHoverWhenThePointerLeaves() {
   FlowFixture fixture("notes.txt", "notes\n", 1440, 600);
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting ui.scale 1.1"), "a fractional ui scale");
@@ -12655,6 +12681,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheMergeEditorsColumnsPaintInsideThemselves", TestTheMergeEditorsColumnsPaintInsideThemselves);
   AddTest(tests, "QaFlowRegression/AMergeToolbarButtonLosesItsHoverWhenThePointerLeaves",
           TestAMergeToolbarButtonLosesItsHoverWhenThePointerLeaves);
+  AddTest(tests, "QaFlowRegression/AMenuBarItemIsAsWideAsItsLabel", TestAMenuBarItemIsAsWideAsItsLabel);
   AddTest(tests, "QaFlowRegression/AboutOverTheDebugPaneRepaintsWhenItCloses",
           TestAboutOverTheDebugPaneRepaintsWhenItCloses);
   AddTest(tests, "QaFlowRegression/ASettingsRowValueClickRepaintsTheRows", TestASettingsRowValueClickRepaintsTheRows);

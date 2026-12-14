@@ -406,6 +406,9 @@
   static float TextCharWidth(WorkspaceShell& shell) { return shell.editor_text_renderer_.CharWidth(); }
   static float TextLineHeight(WorkspaceShell& shell) { return shell.editor_text_renderer_.LineHeight(); }
   static float ChromeTextLineHeight(WorkspaceShell& shell) { return shell.text_renderer_.LineHeight(); }
+  static float ChromeTextWidth(WorkspaceShell& shell, std::string_view text) {
+    return shell.text_renderer_.MeasureWidth(text);
+  }
   static std::size_t LiveTextBackendCount(WorkspaceShell& shell) {
     return shell.text_renderer_.backend_pool()->LiveBackendCount();
   }
