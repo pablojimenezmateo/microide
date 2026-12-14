@@ -4,6 +4,7 @@
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/registries/WorkspaceKeybindingRegistry.h"
 #include "workspace/registries/WorkspaceMenuRegistry.h"
+#include "workspace/registries/ViewKeyBindings.h"
 
 #include <algorithm>
 #include <span>
@@ -81,6 +82,12 @@ std::vector<const KeybindingSpec*> BindingsForItem(const MenuItemSpec& item) {
   return matches;
 }
 
+bool DocumentedAsAViewKey(const MenuItemSpec& item, std::string_view accelerator) {
+  return std::ranges::any_of(microide::workspace::kViewKeyBindings, [&](const auto& view_key) {
+    return view_key.action == item.action && view_key.chord == accelerator;
+  });
+}
+
 void ForEachMenuItem(const std::function<void(std::string_view, const MenuItemSpec&)>& visit) {
   for (const MenuSpec& menu : WorkspaceMenuSpecs()) {
     for (const MenuItemSpec& item : menu.items) {
@@ -92,7 +99,8 @@ void ForEachMenuItem(const std::function<void(std::string_view, const MenuItemSp
   for (const TreeContextTargetKind target :
        {TreeContextTargetKind::File, TreeContextTargetKind::Directory,
         TreeContextTargetKind::Root, TreeContextTargetKind::Background,
-        TreeContextTargetKind::BreakpointLine, TreeContextTargetKind::GitEntry}) {
+        TreeContextTargetKind::BreakpointLine, TreeContextTargetKind::GitEntry,
+        TreeContextTargetKind::NoteRow, TreeContextTargetKind::NotesSection}) {
     for (const MenuItemSpec& item : WorkspaceTreeContextMenuItems(target)) {
       if (!item.separator) {
         visit("tree context", item);
@@ -109,6 +117,9 @@ void TestMenuAcceleratorsMatchTheirKeybindings() {
       return;
     }
     const std::vector<const KeybindingSpec*> bindings = BindingsForItem(item);
+    if (bindings.empty() && DocumentedAsAViewKey(item, accelerator)) {
+      return;
+    }
     if (bindings.empty()) {
       mismatches += "\n  ";
       mismatches += menu;

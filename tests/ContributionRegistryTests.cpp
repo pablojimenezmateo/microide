@@ -1113,6 +1113,25 @@ void TestSidebarHiddenRailPlacesComeFromTheirSettings() {
          "Files has no rail setting, so the rail is never empty");
 }
 
+void TestRenameAndDeleteRowsShowTheirViewKeys() {
+  using microide::workspace::TreeContextTargetKind;
+  for (const TreeContextTargetKind target :
+       {TreeContextTargetKind::File, TreeContextTargetKind::Directory, TreeContextTargetKind::NoteRow}) {
+    std::vector<std::string> keys;
+    for (const auto& item : microide::workspace::WorkspaceTreeContextMenuItems(target)) {
+      const bool renames = item.action == microide::workspace::ActionId::RenamePath ||
+                           item.action == microide::workspace::ActionId::RenameNote;
+      const bool deletes = item.action == microide::workspace::ActionId::DeletePath ||
+                           item.action == microide::workspace::ActionId::DeleteNote;
+      if (!item.separator && (renames || deletes)) {
+        keys.emplace_back(item.accelerator);
+      }
+    }
+    Expect(keys == std::vector<std::string>{"F2", "Delete"},
+           "a row menu's Rename and Delete show F2 and Delete, the keys that do them in the list");
+  }
+}
+
 void TestPluginBoolSettingDefaults() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -1586,6 +1605,7 @@ void RegisterContributionRegistryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SettingsRegistry/DefaultValue", TestDefaultSettingValue);
   AddTest(tests, "SettingsRegistry/PluginDeclare", TestPluginContributedSettingsDeclare);
   AddTest(tests, "MenuRegistry/PluginContributions", TestPluginContributedMenuEntries);
+  AddTest(tests, "MenuRegistry/RenameAndDeleteRowsShowTheirViewKeys", TestRenameAndDeleteRowsShowTheirViewKeys);
   AddTest(tests, "KeybindingRegistry/PluginContributions",
           TestPluginContributedKeybindings);
   AddTest(tests, "KeybindingRegistry/ResolveSkipsBuiltinCollision",
