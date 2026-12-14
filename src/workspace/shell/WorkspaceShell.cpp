@@ -119,6 +119,9 @@ const MenuSpec* WorkspaceShell::FindMenuSpec(MenuId id) {
 }
 
 std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
+  if (id == MenuId::SettingChoice) {
+    return settings_view_service_.ChoiceMenuItems();
+  }
   if (id == MenuId::SidebarMode) {
     const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
     const SidebarRailLayout rail = layout.has_value() ? SidebarRail(*layout) : SidebarRailLayout{};
@@ -348,6 +351,16 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
 }
 
 bool WorkspaceShell::ExecuteCustomMenuItem(MenuId id, std::size_t item_index) {
+  if (id == MenuId::SettingChoice) {
+    const std::string* value = settings_view_service_.ChoiceMenuValue(item_index);
+    if (value == nullptr) {
+      return false;
+    }
+    WriteSettingInViewScope(settings_view_service_.ChoiceMenuSetting(), *value);
+    RefreshSettingsOverlayCatalog();
+    RequestPreparedFrame();
+    return true;
+  }
   if (id != MenuId::GitOutgoingBase) {
     return false;
   }

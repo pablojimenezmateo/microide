@@ -1279,6 +1279,9 @@
     return shell.context_.current_project_state.surface.focus == WorkspaceShell::FocusTarget::Overlay;
   }
   static bool MenuBarOpen(const WorkspaceShell& shell) { return shell.context_.menu_state.menu_bar_open; }
+  static std::optional<SDL_FRect> ActiveMenuAnchorRect(const WorkspaceShell& shell) {
+    return shell.context_.menu_state.active_menu_anchor_rect;
+  }
   static util::JsonValue ControlUi(WorkspaceShell& shell) {
     return ControlUiQuery::Build(shell.context_, shell.MakeControlUiOperations());
   }

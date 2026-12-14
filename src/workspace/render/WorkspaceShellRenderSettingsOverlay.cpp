@@ -248,6 +248,15 @@ void PaintSettingsRow(const SettingsPainter& p, const SettingsOverlayViewModel& 
   PaintSettingsControl(p, row, control_left, background, pointer_part);
 }
 
+PreparedFrameState::SettingsControlPart ControlPartOfRow(const PreparedFrameState::SettingsCardPaint& card,
+                                                        int row_index) {
+  if (row_index == card.pointer_row) {
+    return card.pointer_part;
+  }
+  return row_index == card.open_choice_row ? PreparedFrameState::SettingsControlPart::Choice
+                                           : PreparedFrameState::SettingsControlPart::None;
+}
+
 void PaintSettingsRows(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
   const SettingsOverlayViewModel& vm = card.vm;
   p.Fill(vm.right_pane_rect, p.theme.surface_background);
@@ -269,8 +278,7 @@ void PaintSettingsRows(const SettingsPainter& p, const PreparedFrameState::Setti
     }
     const render::PaintElement element(p.renderer, unit, "settings-row");
     PaintSettingsRow(p, vm, row, static_cast<int>(row_index) == card.hovered_row, values_focused,
-                     static_cast<int>(row_index) == card.pointer_row ? card.pointer_part
-                                                                     : PreparedFrameState::SettingsControlPart::None);
+                     ControlPartOfRow(card, static_cast<int>(row_index)));
   }
 }
 

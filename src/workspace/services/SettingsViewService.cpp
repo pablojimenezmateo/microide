@@ -1,6 +1,7 @@
 #include "workspace/services/SettingsViewService.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <system_error>
@@ -276,6 +277,11 @@ void SettingsViewService::RebuildSettingsRows(
         row.control_kind = SettingsControlKind::TextEdit;
         break;
     }
+    if (row.control_kind == SettingsControlKind::Choice) {
+      row.choices.assign(setting.enum_values.begin(), setting.enum_values.end());
+    } else {
+      row.choices.clear();
+    }
     row.modified = modified;
     row.editable = true;
   }
@@ -439,6 +445,36 @@ void SettingsViewService::CycleFocusedPane(int delta) {
   int pane = static_cast<int>(focused_pane_) + delta;
   pane = ((pane % kPaneCount) + kPaneCount) % kPaneCount;
   focused_pane_ = static_cast<SettingsPane>(pane);
+}
+
+void SettingsViewService::OpenChoiceMenu(const SettingsOverlayRow& row) {
+  choice_menu_setting_ = row.id;
+  choice_menu_current_ = row.value;
+  choice_menu_values_ = row.choices;
+  choice_menu_items_.clear();
+  choice_menu_items_.reserve(choice_menu_values_.size());
+  for (const std::string& value : choice_menu_values_) {
+    choice_menu_items_.push_back(MenuItemSpec{
+        .action = ActionId::SetSetting,
+        .label = value,
+        .accelerator = {},
+        .args = std::array<std::string_view, 2>{choice_menu_setting_, value},
+        .arg_count = 2,
+        .separator = false,
+        .checkable = true,
+        .submenu = MenuId::None,
+        .command_name = {},
+    });
+  }
+}
+
+bool SettingsViewService::ChoiceMenuItemChecked(const MenuItemSpec& item) const {
+  return item.action == ActionId::SetSetting && item.arg_count == 2 && item.args[0] == choice_menu_setting_ &&
+         item.args[1] == choice_menu_current_;
+}
+
+const std::string* SettingsViewService::ChoiceMenuValue(std::size_t index) const {
+  return index < choice_menu_values_.size() ? &choice_menu_values_[index] : nullptr;
 }
 
 }

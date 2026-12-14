@@ -457,6 +457,9 @@ bool WorkspaceShell::IsMenuItemChecked(const MenuItemSpec& item) const {
   if (item.action == ActionId::SidebarToggle) {
     return context_.current_project_state.sidebar.visible;
   }
+  if (item.action == ActionId::SetSetting) {
+    return settings_view_service_.ChoiceMenuItemChecked(item);
+  }
   if (item.action == ActionId::DebugPaneToggle) {
     return context_.current_project_state.debug_pane.visible;
   }

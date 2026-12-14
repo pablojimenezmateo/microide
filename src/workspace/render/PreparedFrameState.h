@@ -721,6 +721,7 @@ struct PreparedFrameState {
     int hovered_row = -1;
     int pointer_row = -1;
     SettingsControlPart pointer_part = SettingsControlPart::None;
+    int open_choice_row = -1;
     int hovered_scope = -1;
     bool modified_only_hovered = false;
     bool scrollbar_active = false;

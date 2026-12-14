@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string_view>
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
@@ -21,6 +22,7 @@ struct SettingsCardInputs {
   bool scrollbar_dragged = false;
   bool category_scrollbar_dragged = false;
   bool picker_scrollbar_dragged = false;
+  std::string_view open_choice;
   std::function<void(const SDL_FRect&)> damage;
 };
 

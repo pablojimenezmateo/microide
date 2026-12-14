@@ -127,6 +127,7 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
   card.hovered_row = -1;
   card.pointer_row = -1;
   card.pointer_part = PreparedFrameState::SettingsControlPart::None;
+  card.open_choice_row = -1;
   card.hovered_scope = -1;
   card.modified_only_hovered = false;
   card.scrollbar_active = inputs.scrollbar_dragged;
@@ -234,10 +235,14 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
         if (hovered) {
           card.hovered_row = static_cast<int>(index);
         }
-        const PreparedFrameState::SettingsControlPart part = ControlPartUnder(row.control, inputs);
+        PreparedFrameState::SettingsControlPart part = ControlPartUnder(row.control, inputs);
         if (part != PreparedFrameState::SettingsControlPart::None) {
           card.pointer_row = static_cast<int>(index);
           card.pointer_part = part;
+        } else if (row.control.kind == SettingsControlKind::Choice && !inputs.open_choice.empty() &&
+                   row.id == inputs.open_choice) {
+          card.open_choice_row = static_cast<int>(index);
+          part = PreparedFrameState::SettingsControlPart::Choice;
         }
         SDL_FRect rect = row.row_rect;
         if (!row.group_subheader.empty()) {

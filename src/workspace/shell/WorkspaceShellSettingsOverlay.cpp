@@ -1,6 +1,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 
+#include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 #include "workspace/services/TerminalPanelService.h"
 
 #include <algorithm>
@@ -835,8 +836,13 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
     } else if (Contains(row.control.inc_rect, mx, my)) {
       StepSetting(row.id, true);
     } else if (Contains(row.control.value_rect, mx, my)) {
-      if (row.control.kind == SettingsControlKind::Choice) {
-        StepSetting(row.id, left);
+      if (row.control.kind == SettingsControlKind::Choice && left) {
+        if (const SettingsOverlayRow* selected = settings_view_service_.SelectedSettingRow(); selected != nullptr) {
+          settings_view_service_.OpenChoiceMenu(*selected);
+          MakeMenuCoordinator().OpenAnchoredMenu(MenuId::SettingChoice, row.control.value_rect);
+        }
+      } else if (row.control.kind == SettingsControlKind::Choice) {
+        StepSetting(row.id, false);
       } else if (row.control.kind == SettingsControlKind::TextEdit && left) {
         BeginSettingValueEdit(row.id);
       }

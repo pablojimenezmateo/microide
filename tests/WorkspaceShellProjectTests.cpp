@@ -5745,6 +5745,74 @@ void TestWorkspaceShellSettingsSteppersAndChoicesAreUnboxed() {
          "the pointer on a choice fills the choice, and the stepper's fill goes");
 }
 
+void TestWorkspaceShellASettingsChoiceOpensItsValues() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::OpenSettings, {}),
+         "Settings is handled");
+  (void)RecordFrame(shell, canvas);
+  const auto row_of = [&](std::string_view id) -> const workspace::SettingsRowViewModel* {
+    for (const auto& row : WorkspaceShellTestAccess::SettingsCardVm(shell).rows) {
+      if (row.id == id) {
+        return &row;
+      }
+    }
+    return nullptr;
+  };
+  const workspace::SettingsRowViewModel* wrap = row_of("editor.wrap");
+  Expect(wrap != nullptr && wrap->control.kind == workspace::SettingsControlKind::Choice,
+         "Word Wrap is a choice on the first page");
+  const SDL_FRect pick = wrap->control.value_rect;
+  const int wrap_row = wrap->row_in_category;
+  const std::string before = WorkspaceShellTestAccess::GetSettingValue(shell, "editor.wrap").value_or("off");
+  const std::string other = before == "off" ? "word" : "off";
+  const auto fills_on = [](const std::vector<microide::render::RecordedDraw>& draws, const SDL_FRect& rect) {
+    return std::ranges::count_if(draws, [&](const microide::render::RecordedDraw& draw) {
+      return draw.what.starts_with("fill at ") && draw.extent.x == rect.x && draw.extent.y == rect.y &&
+             draw.extent.w == rect.w && draw.extent.h == rect.h;
+    });
+  };
+
+  (void)DispatchEvents(shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, pick.x + 4.0f, pick.y + 4.0f),
+                               MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, pick.x + 4.0f, pick.y + 4.0f)});
+  Expect(WorkspaceShellTestAccess::MenuBarOpen(shell) &&
+             WorkspaceShellTestAccess::ActiveMenuId(shell) == WorkspaceShell::MenuId::SettingChoice,
+         "a click on a choice opens its values");
+  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.wrap").value_or("off") == before,
+         "and changes nothing yet");
+  Expect(WorkspaceShellTestAccess::MenuItemCheckedByLabel(shell, WorkspaceShell::MenuId::SettingChoice, before) ==
+                 std::optional<bool>(true) &&
+             WorkspaceShellTestAccess::MenuItemCheckedByLabel(shell, WorkspaceShell::MenuId::SettingChoice, other) ==
+                 std::optional<bool>(false),
+         "every value is listed, the current one checked");
+  (void)DispatchEvents(shell, {MouseMotionEvent(4.0f, 700.0f)});
+  Expect(fills_on(RecordFrame(shell, canvas), pick) == 1, "the open choice stays filled with the pointer away");
+
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE) && !WorkspaceShellTestAccess::MenuBarOpen(shell),
+         "Escape closes the values");
+  Expect(fills_on(RecordFrame(shell, canvas), pick) == 0, "and the choice is at rest again");
+
+  WorkspaceShellTestAccess::SetSettingsOverlaySelectedRow(shell, wrap_row);
+  Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE) &&
+             WorkspaceShellTestAccess::ActiveMenuId(shell) == WorkspaceShell::MenuId::SettingChoice,
+         "Enter on a choice opens its values too");
+  const std::optional<SDL_FRect> popup = WorkspaceShellTestAccess::ActiveMenuAnchorRect(shell);
+  Expect(popup.has_value() && popup->x == pick.x && popup->y == pick.y,
+         "anchored to the choice, as a click would be");
+  const auto& items = WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::SettingChoice);
+  const auto other_index = std::ranges::find(items, other) - items.begin();
+  WorkspaceShellTestAccess::SetActiveMenuItemIndexForTest(shell, static_cast<int>(other_index));
+  Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE) && !WorkspaceShellTestAccess::MenuBarOpen(shell),
+         "Enter takes the value and closes the menu");
+  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.wrap") == std::optional<std::string>(other),
+         "the picked value is written: " +
+             WorkspaceShellTestAccess::GetSettingValue(shell, "editor.wrap").value_or("(none)"));
+  (void)RecordFrame(shell, canvas);
+  const workspace::SettingsRowViewModel* after = row_of("editor.wrap");
+  Expect(after != nullptr && after->control.shown_value == other, "the choice shows it");
+}
+
 bool LiesWithinHeightOf(const SDL_FRect& inner, const SDL_FRect& outer) {
   return inner.y >= outer.y && inner.y + inner.h <= outer.y + outer.h;
 }
@@ -9595,6 +9663,7 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AboutCopiesItsVersionInfo", TestWorkspaceShellAboutCopiesItsVersionInfo);
   AddTest(tests, "WorkspaceShell/AToolTabDoesNotRepeatItsName", TestWorkspaceShellAToolTabDoesNotRepeatItsName);
   AddTest(tests, "WorkspaceShell/SettingsSteppersAndChoicesAreUnboxed", TestWorkspaceShellSettingsSteppersAndChoicesAreUnboxed);
+  AddTest(tests, "WorkspaceShell/ASettingsChoiceOpensItsValues", TestWorkspaceShellASettingsChoiceOpensItsValues);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",
           TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabDrawsNothingBelowItself",

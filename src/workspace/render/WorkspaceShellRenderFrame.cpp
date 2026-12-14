@@ -2815,6 +2815,10 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
                         .scrollbar_dragged = drag == DragTarget::SettingsScrollbar,
                         .category_scrollbar_dragged = drag == DragTarget::SettingsCategoryScrollbar,
                         .picker_scrollbar_dragged = drag == DragTarget::SettingsPickerScrollbar,
+                        .open_choice = context_.menu_state.menu_bar_open &&
+                                               context_.menu_state.active_menu_id == MenuId::SettingChoice
+                                           ? std::string_view(settings_view_service_.ChoiceMenuSetting())
+                                           : std::string_view(),
                         .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
                     });
 }

@@ -2,11 +2,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "editor/SingleLineEditor.h"
+#include "workspace/registries/WorkspaceMenuRegistry.h"
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
 
 namespace microide::workspace {
@@ -41,6 +43,7 @@ struct SettingsOverlayRow {
   bool modified = false;
   bool editable = false;
   bool suggests_fonts = false;
+  std::vector<std::string> choices;
 };
 
 class SettingsViewService {
@@ -121,6 +124,12 @@ class SettingsViewService {
   const SettingsOverlayRow* RowAtVisibleIndex(int category, int row_in_category) const;
   const SettingsOverlayRow* SelectedSettingRow() const;
 
+  void OpenChoiceMenu(const SettingsOverlayRow& row);
+  const std::string& ChoiceMenuSetting() const { return choice_menu_setting_; }
+  std::span<const MenuItemSpec> ChoiceMenuItems() const { return choice_menu_items_; }
+  bool ChoiceMenuItemChecked(const MenuItemSpec& item) const;
+  const std::string* ChoiceMenuValue(std::size_t index) const;
+
  private:
   bool RowMatchesQuery(std::string_view label, std::string_view detail,
                        std::string_view description = {}) const;
@@ -158,6 +167,10 @@ class SettingsViewService {
   int selected_category_ = 0;
   int selected_row_ = 0;
   SettingsPane focused_pane_ = SettingsPane::Filter;
+  std::string choice_menu_setting_;
+  std::string choice_menu_current_;
+  std::vector<std::string> choice_menu_values_;
+  std::vector<MenuItemSpec> choice_menu_items_;
 };
 
 }

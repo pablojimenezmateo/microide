@@ -478,6 +478,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSpec{MenuId::PanelHeaderOverflow, "More Actions", {}},
       MenuSpec{MenuId::TabHeaderOverflow, "More Actions", {}},
       MenuSpec{MenuId::GitOutgoingBase, "Outgoing Base", {}},
+      MenuSpec{MenuId::SettingChoice, "Values", {}},
       MenuSpec{MenuId::Terminal, "Terminal", kTerminalItems},
       MenuSpec{MenuId::Debug, "Debug", kDebugItems},
       MenuSpec{MenuId::Help, "Help", kHelpItems},

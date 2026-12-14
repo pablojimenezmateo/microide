@@ -353,6 +353,40 @@ GalleryCell ChoiceCell(std::string name, bool hovered, bool on_selected_row) {
                      }};
 }
 
+GalleryCell OpenChoiceCell() {
+  static constexpr workspace::MenuItemSpec kValues[] = {
+      {.label = "regular", .checkable = true},
+      {.label = "compact", .checkable = true},
+  };
+  float menu_height = 2.0f * workspace::kPopupInset;
+  for (const workspace::MenuItemSpec& item : kValues) {
+    menu_height += workspace::PopupRowHeight(item);
+  }
+  return GalleryCell{
+      .name = "open",
+      .width = 120.0f,
+      .height = ui::kControlHeight + menu_height,
+      .paint = [menu_height](const GalleryContext& context, const SDL_FRect& cell) {
+        const std::string_view label = "compact";
+        const SDL_FRect choice{cell.x, cell.y, workspace::ChoiceWidth(context.text, label, cell.w),
+                               ui::kControlHeight};
+        workspace::detail::FillRect(context.renderer, cell, context.theme.surface_background);
+        workspace::detail::DrawChoice(context.text, context.renderer, context.theme, choice, label, true,
+                                      context.theme.surface_background);
+        const auto frame = std::make_unique<workspace::PreparedFrameState>();
+        workspace::MenuPopupPaint& popup = frame->menu_popups[0];
+        popup.visible = true;
+        popup.rect = SDL_FRect{cell.x, cell.y + ui::kControlHeight, cell.w, menu_height};
+        workspace::ForEachPopupRow(kValues, popup.rect, [&](std::size_t index, const SDL_FRect& rect) {
+          workspace::MenuRowPaint row{.rect = rect, .enabled = true, .checked = index == 1, .hovered = index == 0};
+          popup.SetLabel(row, kValues[index].label);
+          popup.rows.push_back(row);
+          return true;
+        });
+        workspace::PaintMenuPopups(context.renderer, *frame, context.theme, context.text);
+      }};
+}
+
 GallerySection StepperAndChoiceSection() {
   return GallerySection{
       .title = "Steppers and choices: glyph-button chevrons, a hover fill above the row, no border",
@@ -363,6 +397,7 @@ GallerySection StepperAndChoiceSection() {
           ChoiceCell("choice", false, false),
           ChoiceCell("hover", true, false),
           ChoiceCell("hover, selected", true, true),
+          OpenChoiceCell(),
       }};
 }
 

@@ -12,6 +12,7 @@
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
+#include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/coordinators/WorkspacePanelMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceSidebarMouseCoordinator.h"
 #include "workspace/services/CompareMergeService.h"
@@ -588,6 +589,21 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
                     row != nullptr) {
                   if (row->control_kind == SettingsControlKind::TextEdit) {
                     BeginSettingValueEdit(row->id);
+                  } else if (row->control_kind == SettingsControlKind::Choice) {
+                    EnsureSettingsSelectionVisible();
+                    const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
+                    if (!layout.has_value()) {
+                      return;
+                    }
+                    const SettingsOverlayViewModel vm = RenderViewModelBuilder(context_).BuildSettingsOverlay(
+                        *layout, settings_view_service_, text_renderer_);
+                    for (const SettingsRowViewModel& shown : vm.rows) {
+                      if (shown.id == row->id) {
+                        settings_view_service_.OpenChoiceMenu(*row);
+                        MakeMenuCoordinator().OpenAnchoredMenu(MenuId::SettingChoice, shown.control.value_rect);
+                        return;
+                      }
+                    }
                   } else {
                     StepSetting(row->id, true);
                     RefreshSettingsOverlayCatalog();
