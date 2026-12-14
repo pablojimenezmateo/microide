@@ -134,6 +134,29 @@ takes the cached overlay by reference. Measure first with a perf scenario that
 opens a tracked file with blame on and blinks the caret; there is none today (the
 harness fixtures are not git repositories, so `BlameableBuffer` rejects them).
 
+### TD-2026-12-14-466 — the host server's poll of members under skipped directories is cut at 4,096 paths without a word.
+
+The host server watches a remote project with inotify, but not inside a directory
+its traversal filter skips: one `.gitignore` excludes, or one of the default skip
+names (`build/`, `bin/`, `obj/`, `out/`, `dist/`, `target/`, `node_modules/`,
+`.cache/`, ...). A file git tracks under such a directory is stat-polled every two
+seconds instead (`WorkspaceTree::UnwatchedMembers`, `WorkspaceWatch::SetPolledPaths`).
+`SetPolledPaths` keeps the first `kMaxPolledPaths` (4,096) of them and drops the
+rest: their host edits never reach the mirror, and nothing says so. The project
+reads Ready, nothing pending, no conflict row -- the same silent divergence the
+J fix (tracked files the ignore rules match in watched directories, now followed
+by their events) removed for the other case.
+
+This repository polls one such member. A project that tracks a vendored tree or a
+committed `bin/`, `out/` or `dist/` crosses the cap, and the poll's cost grows with
+the list well before it does (the poll version of the J fix cost 0.23-0.26 % idle
+CPU for 3,092 paths, against a 0.2 % budget).
+
+The fix is open: either watch a skipped directory that holds tracked members (its
+events then pass the tracked-file predicate the J fix added, at no idle cost), or,
+if the watch must stay off it, the server reports the cut and the client shows it.
+Measure the member count on a large real repository first.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and
