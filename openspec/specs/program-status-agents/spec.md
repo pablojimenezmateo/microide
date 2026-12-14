@@ -50,11 +50,15 @@ attach.
 
 ### Requirement: The Agents view lists who needs the user across projects
 
-The sidebar's live dock (`sidebar-rail-and-dock`) SHALL hold an Agents roster listing every terminal pane with a record in every open project, grouped by project and marked local or remote as the project tab is. Groups holding a pane that needs the user SHALL sort first; rows SHALL sort blocked, unseen error, unseen done, working, idle, seen error, seen done. A row's title SHALL wrap at word boundaries to the sidebar's width, with its description wrapped below it, so no part of either is cut off. Activating a row SHALL bring its project forward, show its terminal tab and focus its pane. The folded dock SHALL show how many records need the user.
+The sidebar's live dock (`sidebar-rail-and-dock`) SHALL hold an Agents roster listing every terminal pane with a record in every open project, grouped by project and marked local or remote as the project tab is. Groups holding a pane that needs the user SHALL sort first; rows SHALL sort blocked, unseen error, unseen done, working, idle, seen error, seen done. A row's title SHALL wrap at word boundaries to the sidebar's width, with its description wrapped below it, so no part of either is cut off. A row SHALL be named by the program's own title or app name when its records give one, and otherwise by its terminal tab's title as the tab strip shows it (with the host prefix when local and host terminals mix); when two or more of a project's terminal tabs show the same title, each such row SHALL add its place among them in tab order, "taskflow · 2 of 3", while a title no other tab shows stays bare. The tabs themselves SHALL NOT change. Activating a row SHALL bring its project forward, show its terminal tab and focus its pane. The folded dock SHALL show how many records need the user.
 
 #### Scenario: A long report stays readable in a narrow sidebar
 - **WHEN** an agent reports a message longer than the sidebar is wide and the dock is expanded
 - **THEN** its row shows the title, then every word of the message on the lines below it, and clicking any of those lines activates the row
+
+#### Scenario: Two terminals with one title
+- **WHEN** two terminal tabs of a project are both titled `taskflow` and each runs an agent that reports no app name
+- **THEN** their rows read `taskflow · 1 of 2` and `taskflow · 2 of 2` in tab order; renaming the second tab to `server` makes the rows read `taskflow` and `server`
 
 #### Scenario: A blocked agent in a background project
 - **WHEN** a terminal in a project that is not in front reports `blocked`

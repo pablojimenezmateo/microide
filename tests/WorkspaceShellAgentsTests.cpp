@@ -176,6 +176,28 @@ void TestEveryNeedsYouCountCountsTheRecordsTheRosterShows() {
          "the group header counts the same two records, not the one terminal they share:\n" + f.Outline());
 }
 
+void TestATerminalsRosterLabelIsItsTabTitleToldApartByPosition() {
+  AgentsFixture f;
+  auto& tabs = WorkspaceShellTestAccess::CurrentProjectState(f.shell).terminal_tabs;
+  tabs[0]->name = "taskflow";
+  tabs[1]->name = "taskflow";
+  f.Report(f.Session(0), "state=working");
+  f.Report(f.Session(1), "state=working");
+  f.Paint();
+  Expect(f.Outline() == "alpha\n  taskflow \xc2\xb7 1 of 2 [working]\n  taskflow \xc2\xb7 2 of 2 [working]\n",
+         "two terminals with one title are told apart by their place among the tabs:\n" + f.Outline());
+
+  tabs[1]->name = "server";
+  f.Paint();
+  Expect(f.Outline() == "alpha\n  taskflow [working]\n  server [working]\n",
+         "a renamed tab renames its row, and a title no other tab has stays bare:\n" + f.Outline());
+
+  f.Report(f.Session(1), "state=working:app=builder");
+  f.Paint();
+  Expect(f.Outline() == "alpha\n  taskflow [working]\n  builder [working]\n",
+         "a program's own name still wins over the tab's title:\n" + f.Outline());
+}
+
 void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
   AgentsFixture f;
   f.Report(f.Session(0), "state=working:app=builder");
@@ -741,6 +763,8 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/LiveDock/CompactModeShowsTheDockAsARailBadge", TestCompactModeShowsTheDockAsARailBadge);
   AddTest(tests, "WorkspaceShell/LiveDock/FoldsToOneLineThatCountsWhoNeedsYou",
           TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou);
+  AddTest(tests, "WorkspaceShell/Agents/ATerminalsRosterLabelIsItsTabTitleToldApartByPosition",
+          TestATerminalsRosterLabelIsItsTabTitleToldApartByPosition);
   AddTest(tests, "WorkspaceShell/LiveDock/EveryNeedsYouCountCountsTheRecordsTheRosterShows",
           TestEveryNeedsYouCountCountsTheRecordsTheRosterShows);
   AddTest(tests, "WorkspaceShell/LiveDock/ExpandedListsTheRosterUpToFortyPercent",

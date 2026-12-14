@@ -455,16 +455,19 @@ bool TerminalSession::SnapshotLineRangeIfChanged(std::size_t start_row,
   return true;
 }
 
-std::string TerminalSession::Title() const {
-  std::scoped_lock lock(mutex_);
+std::string_view TerminalSession::TitleLocked() const {
   if (!program_title_.empty()) {
     return program_title_;
   }
   if (!launch_command_.empty()) {
     return launch_command_;
   }
-  return std::string(util::PathLeafView(
-      (reported_working_directory_.empty() ? working_directory_ : reported_working_directory_).native()));
+  return util::PathLeafView(
+      (reported_working_directory_.empty() ? working_directory_ : reported_working_directory_).native());
+}
+
+std::string TerminalSession::Title() const {
+  return VisitTitle([](std::string_view title) { return std::string(title); });
 }
 
 int TerminalSession::failed_exit_code() const {

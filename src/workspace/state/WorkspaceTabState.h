@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "compare/BranchReviewStateTypes.h"
+#include "util/Fnv1a.h"
 #include "platform/ProcessLauncher.h"
 #include "project/GitCompareService.h"
 #include "project/NotesLibrary.h"
@@ -630,6 +631,15 @@ struct TerminalTabState {
     }
     const TerminalPaneState* pane = active();
     return pane != nullptr ? pane->session.Title() : std::string();
+  }
+  std::uint64_t FoldTitle(std::uint64_t hash) const {
+    if (!name.empty()) {
+      return util::Fnv1aBytes(hash, name);
+    }
+    const TerminalPaneState* pane = active();
+    return pane != nullptr
+               ? pane->session.VisitTitle([hash](std::string_view title) { return util::Fnv1aBytes(hash, title); })
+               : hash;
   }
 
   bool InsertPane(std::size_t index, std::unique_ptr<TerminalPaneState> pane) {

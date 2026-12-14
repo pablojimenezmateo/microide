@@ -9,6 +9,8 @@
 #include "util/Fnv1a.h"
 #include "util/Parse.h"
 #include "workspace/WorkspaceContext.h"
+#include "workspace/WorkspaceUiText.h"
+#include "workspace/services/TabStripService.h"
 #include "workspace/state/WorkspaceAgentState.h"
 
 namespace microide::workspace {
@@ -82,7 +84,13 @@ std::size_t HeadlineIndex(const std::vector<ProgramStatusRecord>& records, std::
   return best;
 }
 
-std::string PaneLabel(const TerminalPaneState& pane, std::size_t tab) {
+std::string TabTitleLabel(const ProjectWorkspaceState& state, std::size_t tab) {
+  const TerminalTabState* terminal = tab < state.terminal_tabs.size() ? state.terminal_tabs[tab].get() : nullptr;
+  const TerminalPaneState* pane = terminal != nullptr ? terminal->active() : nullptr;
+  return pane != nullptr ? TerminalTitleLabel(state, *terminal, *pane) : std::string();
+}
+
+std::string PaneLabel(const ProjectWorkspaceState& state, const TerminalPaneState& pane, std::size_t tab) {
   const std::vector<ProgramStatusRecord>& records = pane.program_status;
   if (!records.empty() && records.front().id.empty() && !records.front().title.empty()) {
     return records.front().title;
@@ -92,7 +100,19 @@ std::string PaneLabel(const TerminalPaneState& pane, std::size_t tab) {
       return std::string(app);
     }
   }
-  return "Terminal " + std::to_string(tab + 1);
+  std::string label = TabTitleLabel(state, tab);
+  std::size_t same = 0;
+  std::size_t position = 0;
+  for (std::size_t other = 0; other < state.terminal_tabs.size(); ++other) {
+    if (other == tab || TabTitleLabel(state, other) == label) {
+      ++same;
+      position = other == tab ? same : position;
+    }
+  }
+  if (same > 1) {
+    AppendHintSegment(label, std::to_string(position).append(" of ").append(std::to_string(same)));
+  }
+  return label;
 }
 
 std::string ChildLabel(const ProgramStatusRecord& record) {
@@ -301,6 +321,10 @@ std::uint64_t AgentStatusService::Fingerprint() const {
     if (!any) {
       continue;
     }
+    for (const auto& terminal : state->terminal_tabs) {
+      const TerminalPaneState* pane = terminal != nullptr ? terminal->active() : nullptr;
+      hash = pane != nullptr ? FoldTerminalTitleLabel(hash, *state, *terminal, *pane) : util::Fnv1aValue(hash, 0u);
+    }
     hash = util::Fnv1aValue(hash, i);
     hash = state->id.FoldIdentity(hash);
     hash = util::Fnv1aValue(hash, state->id.IsRemote()
@@ -392,7 +416,7 @@ std::vector<SidebarItem> AgentStatusService::Rows() const {
       const std::string pane_id = RowOfPane(pane);
       SidebarItem& row = rows.emplace_back();
       row.id = pane_id;
-      row.label = PaneLabel(pane, ref.location.tab);
+      row.label = PaneLabel(*group.state, pane, ref.location.tab);
       row.detail = Detail(headline);
       row.depth = 1;
       row.status = StatusOf(headline.state);

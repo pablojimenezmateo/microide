@@ -283,5 +283,9 @@ class TabStripService {
 };
 
 std::string TerminalPaneLabelPrefix(const ProjectWorkspaceState& state, const TerminalPaneState& pane);
+std::string TerminalTitleLabel(const ProjectWorkspaceState& state, const TerminalTabState& tab,
+                               const TerminalPaneState& pane);
+std::uint64_t FoldTerminalTitleLabel(std::uint64_t hash, const ProjectWorkspaceState& state,
+                                     const TerminalTabState& tab, const TerminalPaneState& pane);
 
 }

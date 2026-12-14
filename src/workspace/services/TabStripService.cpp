@@ -543,6 +543,20 @@ std::string TerminalPaneLabelPrefix(const ProjectWorkspaceState& state, const Te
   return TerminalLabelPrefix(state, pane, TerminalsAreMixed(state));
 }
 
+std::string TerminalTitleLabel(const ProjectWorkspaceState& state, const TerminalTabState& tab,
+                               const TerminalPaneState& pane) {
+  return TerminalTabLabel(state, tab, pane, TerminalsAreMixed(state));
+}
+
+std::uint64_t FoldTerminalTitleLabel(std::uint64_t hash, const ProjectWorkspaceState& state,
+                                     const TerminalTabState& tab, const TerminalPaneState& pane) {
+  hash = tab.FoldTitle(hash);
+  hash = util::Fnv1aBytes(hash, pane.label_prefix);
+  hash = util::Fnv1aValue(hash, (TerminalsAreMixed(state) ? 1u : 0u) | (pane.session.is_host_terminal() ? 2u : 0u) |
+                                    (pane.session.host_link_down() ? 4u : 0u));
+  return util::Fnv1aBytes(hash, state.launcher().description());
+}
+
 std::uint64_t TabStripService::ComputeBottomPanelTabsFingerprint(
     const ProjectWorkspaceState& state,
     std::span<const WorkspaceOutputChannels::ChannelInfo> channels) const {

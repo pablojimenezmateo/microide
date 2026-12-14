@@ -10,7 +10,7 @@
 #include "terminal/TerminalHostChannel.h"
 #include "terminal/TerminalHostHistory.h"
 #include "terminal/TerminalHostMode.h"
-#include "terminal/TerminalHostWire.h"
+#include "terminal/TerminalHostCapture.h"
 #include "terminal/TerminalInput.h"
 #include "terminal/TerminalPredictionOverlay.h"
 #include "terminal/TerminalLineBufferPool.h"
@@ -30,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace microide::tests {
@@ -85,6 +86,11 @@ class TerminalSession {
                          TerminalSearchScratch& scratch,
                          std::vector<TerminalSearchMatch>& out) const;
   std::string Title() const;
+  template <typename Visit>
+  decltype(auto) VisitTitle(Visit&& visit) const {
+    std::scoped_lock lock(mutex_);
+    return std::forward<Visit>(visit)(TitleLocked());
+  }
   int failed_exit_code() const;
   std::size_t rows() const;
   std::size_t columns() const;
@@ -154,14 +160,7 @@ class TerminalSession {
   void SetPredictionMode(TerminalPredictionOverlay::Mode mode);
   std::size_t PendingPredictions() const;
 
-  struct HostCapture {
-    TerminalHostFrame header;
-    std::uint64_t first_line = 0;
-    std::vector<TerminalLine> lines;
-    std::uint64_t generation = 0;
-    std::uint64_t output_count = 0;
-    std::uint64_t program_status_generation = 0;
-  };
+  using HostCapture = TerminalHostCapture;
   void CaptureForHost(std::uint64_t from, std::size_t max_lines_before_screen,
                       std::uint64_t known_program_status_generation, HostCapture& out);
   std::uint64_t CaptureHostHistory(std::uint64_t before, std::size_t count,
@@ -171,6 +170,7 @@ class TerminalSession {
   std::uint64_t OutputCount() const;
 
  private:
+  std::string_view TitleLocked() const;
   enum class EscapeMode {
     None,
     AfterEscape,
