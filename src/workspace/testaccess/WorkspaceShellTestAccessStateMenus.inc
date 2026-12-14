@@ -837,6 +837,9 @@
     }
     return SettingScope::Project;
   }
+  static const SettingsOverlayViewModel& SettingsCardVm(const WorkspaceShell& shell) {
+    return shell.frame_state_.settings_card.vm;
+  }
   static const void* SettingsCardRowsData(const WorkspaceShell& shell) {
     return shell.frame_state_.settings_card.vm.rows.data();
   }

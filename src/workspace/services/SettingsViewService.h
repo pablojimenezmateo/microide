@@ -15,7 +15,7 @@ enum class SettingsControlKind {
   None,
   Checkbox,
   Stepper,
-  Segmented,
+  Choice,
   TextEdit,
 };
 

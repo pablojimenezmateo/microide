@@ -53,6 +53,24 @@ class Key {
 
 constexpr std::uint64_t kCardSeed = 0x73657474696e6773ull;
 
+PreparedFrameState::SettingsControlPart ControlPartUnder(const SettingsControlViewModel& control,
+                                                         const SettingsCardInputs& inputs) {
+  using Part = PreparedFrameState::SettingsControlPart;
+  switch (control.kind) {
+    case SettingsControlKind::Stepper:
+      return inputs.pointer_over(control.dec_rect)   ? Part::Decrease
+             : inputs.pointer_over(control.inc_rect) ? Part::Increase
+                                                     : Part::None;
+    case SettingsControlKind::Choice:
+      return inputs.pointer_over(control.value_rect) ? Part::Choice : Part::None;
+    case SettingsControlKind::None:
+    case SettingsControlKind::Checkbox:
+    case SettingsControlKind::TextEdit:
+      return Part::None;
+  }
+  return Part::None;
+}
+
 std::uint64_t RowKey(const SettingsRowViewModel& row, std::uint64_t style, bool hovered, bool pane_focused) {
   const SettingsControlViewModel& control = row.control;
   Key key(style);
@@ -107,6 +125,8 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
   PreparedFrameState::SettingsCardPaint& card = frame.settings_card;
   card.hovered_category = -1;
   card.hovered_row = -1;
+  card.pointer_row = -1;
+  card.pointer_part = PreparedFrameState::SettingsControlPart::None;
   card.hovered_scope = -1;
   card.modified_only_hovered = false;
   card.scrollbar_active = inputs.scrollbar_dragged;
@@ -214,6 +234,11 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
         if (hovered) {
           card.hovered_row = static_cast<int>(index);
         }
+        const PreparedFrameState::SettingsControlPart part = ControlPartUnder(row.control, inputs);
+        if (part != PreparedFrameState::SettingsControlPart::None) {
+          card.pointer_row = static_cast<int>(index);
+          card.pointer_part = part;
+        }
         SDL_FRect rect = row.row_rect;
         if (!row.group_subheader.empty()) {
           rect.y -= line_height;
@@ -223,7 +248,7 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
         if (!SDL_GetRectIntersectionFloat(&rect, &vm.right_pane_rect, &shown)) {
           continue;
         }
-        unit(shown, RowKey(row, style, hovered, values_focused));
+        unit(shown, Key(RowKey(row, style, hovered, values_focused)).Add(static_cast<int>(part)).value());
       }
     }
   }

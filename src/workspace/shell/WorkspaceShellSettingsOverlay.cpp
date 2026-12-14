@@ -828,7 +828,7 @@ bool WorkspaceShell::HandleSettingsOverlayButtonDown(const SDL_Event& event,
     } else if (Contains(row.control.inc_rect, mx, my)) {
       StepSetting(row.id, true);
     } else if (Contains(row.control.value_rect, mx, my)) {
-      if (row.control.kind == SettingsControlKind::Segmented) {
+      if (row.control.kind == SettingsControlKind::Choice) {
         StepSetting(row.id, left);
       } else if (row.control.kind == SettingsControlKind::TextEdit && left) {
         BeginSettingValueEdit(row.id);

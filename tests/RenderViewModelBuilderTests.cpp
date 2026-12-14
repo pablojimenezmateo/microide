@@ -1807,7 +1807,7 @@ void TestSettingsOverlayRowKeepsItsControlsInsideItAtAnyWidth() {
     return a.w <= 0.0f || b.w <= 0.0f || a.x + a.w <= b.x + 0.01f || b.x + b.w <= a.x + 0.01f ||
            a.y + a.h <= b.y + 0.01f || b.y + b.h <= a.y + 0.01f;
   };
-  const std::vector<SettingsControlKind> kinds = {SettingsControlKind::Checkbox, SettingsControlKind::Segmented,
+  const std::vector<SettingsControlKind> kinds = {SettingsControlKind::Checkbox, SettingsControlKind::Choice,
                                                   SettingsControlKind::TextEdit, SettingsControlKind::Stepper};
   for (const float window_w : {1280.0f, 800.0f, 640.0f, 360.0f, 300.0f}) {
     WorkspaceContext context;
@@ -1884,7 +1884,7 @@ void TestSettingsOverlayControlValueIsPrecomputed() {
   segmented_row.label = "Line Endings";
   segmented_row.value = "lf";
   segmented_row.value_display = "LF";
-  segmented_row.control_kind = microide::workspace::SettingsControlKind::Segmented;
+  segmented_row.control_kind = microide::workspace::SettingsControlKind::Choice;
 
   service.RebuildSettingsRows({}, {}, {}, {empty_text_row, segmented_row});
   service.SetSelectedCategory(0);

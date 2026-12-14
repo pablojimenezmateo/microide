@@ -265,7 +265,7 @@ void SettingsViewService::RebuildSettingsRows(
         row.control_kind = SettingsControlKind::Checkbox;
         break;
       case SettingType::Enum:
-        row.control_kind = setting.enum_values.size() <= 4 ? SettingsControlKind::Segmented
+        row.control_kind = setting.enum_values.size() <= 4 ? SettingsControlKind::Choice
                                                            : SettingsControlKind::Stepper;
         break;
       case SettingType::Int:

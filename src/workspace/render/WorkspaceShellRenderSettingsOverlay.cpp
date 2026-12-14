@@ -15,22 +15,6 @@ using namespace detail;
 
 namespace {
 
-void DrawStepperArrow(SDL_Renderer* renderer, const SDL_FRect& rect, bool left, SDL_Color color) {
-  if (renderer == nullptr) {
-    return;
-  }
-  render::SetDrawColor(renderer, color);
-  const float cx = std::floor(rect.x + rect.w * 0.5f);
-  const float cy = std::floor(rect.y + rect.h * 0.5f);
-  if (left) {
-    render::RenderClipStableLine(renderer, cx + 3.0f, cy - 4.0f, cx - 3.0f, cy);
-    render::RenderClipStableLine(renderer, cx - 3.0f, cy, cx + 3.0f, cy + 4.0f);
-  } else {
-    render::RenderClipStableLine(renderer, cx - 3.0f, cy - 4.0f, cx + 3.0f, cy);
-    render::RenderClipStableLine(renderer, cx + 3.0f, cy, cx - 3.0f, cy + 4.0f);
-  }
-}
-
 void DrawFocusRing(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   if (renderer == nullptr) {
     return;
@@ -170,7 +154,7 @@ float SettingsControlLeft(const SettingsRowViewModel& row) {
   switch (control.kind) {
     case SettingsControlKind::Checkbox:
       return control.checkbox_rect.x;
-    case SettingsControlKind::Segmented:
+    case SettingsControlKind::Choice:
     case SettingsControlKind::TextEdit:
       return control.value_rect.x;
     case SettingsControlKind::Stepper:
@@ -182,7 +166,8 @@ float SettingsControlLeft(const SettingsRowViewModel& row) {
 }
 
 void PaintSettingsControl(const SettingsPainter& p, const SettingsRowViewModel& row, float control_left,
-                          SDL_Color background) {
+                          SDL_Color background, PreparedFrameState::SettingsControlPart pointer_part) {
+  using Part = PreparedFrameState::SettingsControlPart;
   const render::Theme& theme = p.theme;
   const SettingsControlViewModel& control = row.control;
   const float line_height = p.text.LineHeight();
@@ -193,21 +178,19 @@ void PaintSettingsControl(const SettingsPainter& p, const SettingsRowViewModel& 
         DrawCheckGlyph(p.renderer, control.checkbox_rect, theme.accent);
       }
       break;
-    case SettingsControlKind::Segmented:
-      p.Fill(control.value_rect, theme.chrome_background);
-      p.Outline(control.value_rect, theme.border);
-      DrawCenteredTextOn(p.text, p.renderer, control.value_rect, theme.accent, theme.chrome_background,
-                         control.shown_value);
+    case SettingsControlKind::Choice:
+      DrawChoice(p.text, p.renderer, theme, control.value_rect, control.shown_value, pointer_part == Part::Choice,
+                 background);
       break;
     case SettingsControlKind::Stepper:
-      p.Outline(control.dec_rect, theme.border);
-      DrawStepperArrow(p.renderer, control.dec_rect, true, theme.text_primary);
-      p.Fill(control.value_rect, theme.chrome_background);
-      p.Outline(control.value_rect, theme.border);
-      DrawCenteredTextOn(p.text, p.renderer, control.value_rect, theme.accent, theme.chrome_background,
-                         control.shown_value);
-      p.Outline(control.inc_rect, theme.border);
-      DrawStepperArrow(p.renderer, control.inc_rect, false, theme.text_primary);
+      DrawStepper(p.text, p.renderer, theme,
+                  StepperPaint{.decrease = control.dec_rect,
+                               .value = control.value_rect,
+                               .increase = control.inc_rect,
+                               .shown = control.shown_value,
+                               .decrease_hovered = pointer_part == Part::Decrease,
+                               .increase_hovered = pointer_part == Part::Increase},
+                  background);
       break;
     case SettingsControlKind::TextEdit: {
       p.Fill(control.value_rect, theme.chrome_background);
@@ -235,7 +218,7 @@ void PaintSettingsControl(const SettingsPainter& p, const SettingsRowViewModel& 
 }
 
 void PaintSettingsRow(const SettingsPainter& p, const SettingsOverlayViewModel& vm, const SettingsRowViewModel& row,
-                      bool hovered, bool values_focused) {
+                      bool hovered, bool values_focused, PreparedFrameState::SettingsControlPart pointer_part) {
   const render::Theme& theme = p.theme;
   const float line_height = p.text.LineHeight();
   if (!row.group_subheader.empty() && row.row_rect.y - line_height >= vm.right_pane_rect.y - 0.5f) {
@@ -262,7 +245,7 @@ void PaintSettingsRow(const SettingsPainter& p, const SettingsOverlayViewModel& 
     DrawDirtyDotGlyph(p.renderer, row.dot_rect, theme.text_muted);
     DrawDiscardGlyph(p.renderer, row.reset_rect, theme.text_muted);
   }
-  PaintSettingsControl(p, row, control_left, background);
+  PaintSettingsControl(p, row, control_left, background, pointer_part);
 }
 
 void PaintSettingsRows(const SettingsPainter& p, const PreparedFrameState::SettingsCardPaint& card) {
@@ -285,7 +268,9 @@ void PaintSettingsRows(const SettingsPainter& p, const PreparedFrameState::Setti
       unit.h += p.text.LineHeight();
     }
     const render::PaintElement element(p.renderer, unit, "settings-row");
-    PaintSettingsRow(p, vm, row, static_cast<int>(row_index) == card.hovered_row, values_focused);
+    PaintSettingsRow(p, vm, row, static_cast<int>(row_index) == card.hovered_row, values_focused,
+                     static_cast<int>(row_index) == card.pointer_row ? card.pointer_part
+                                                                     : PreparedFrameState::SettingsControlPart::None);
   }
 }
 

@@ -315,6 +315,57 @@ GallerySection PickOneSection() {
                         }};
 }
 
+GalleryCell StepperCell(std::string name, bool decrease_hovered, bool on_hovered_row) {
+  return GalleryCell{.name = std::move(name),
+                     .width = 2.0f * ui::kGlyphButtonWidth + 60.0f,
+                     .height = ui::kControlHeight,
+                     .paint = [decrease_hovered, on_hovered_row](const GalleryContext& context, const SDL_FRect& cell) {
+                       const SDL_Color row = on_hovered_row ? context.theme.row_highlight
+                                                            : context.theme.surface_background;
+                       workspace::detail::FillRect(context.renderer, cell, row);
+                       workspace::detail::DrawStepper(
+                           context.text, context.renderer, context.theme,
+                           workspace::detail::StepperPaint{
+                               .decrease = SDL_FRect{cell.x, cell.y, ui::kGlyphButtonWidth, cell.h},
+                               .value = SDL_FRect{cell.x + ui::kGlyphButtonWidth, cell.y,
+                                                  cell.w - 2.0f * ui::kGlyphButtonWidth, cell.h},
+                               .increase = SDL_FRect{cell.x + cell.w - ui::kGlyphButtonWidth, cell.y,
+                                                     ui::kGlyphButtonWidth, cell.h},
+                               .shown = "4",
+                               .decrease_hovered = decrease_hovered},
+                           row);
+                     }};
+}
+
+GalleryCell ChoiceCell(std::string name, bool hovered, bool on_selected_row) {
+  return GalleryCell{.name = std::move(name),
+                     .width = 120.0f,
+                     .height = ui::kControlHeight,
+                     .paint = [hovered, on_selected_row](const GalleryContext& context, const SDL_FRect& cell) {
+                       const SDL_Color row = on_selected_row ? context.theme.selection_strong
+                                                             : context.theme.surface_background;
+                       workspace::detail::FillRect(context.renderer, cell, row);
+                       const std::string_view label = "compact";
+                       const SDL_FRect rect{cell.x, cell.y,
+                                            workspace::ChoiceWidth(context.text, label, cell.w), cell.h};
+                       workspace::detail::DrawChoice(context.text, context.renderer, context.theme, rect, label,
+                                                     hovered, row);
+                     }};
+}
+
+GallerySection StepperAndChoiceSection() {
+  return GallerySection{
+      .title = "Steppers and choices: glyph-button chevrons, a hover fill above the row, no border",
+      .cells = {
+          StepperCell("stepper", false, false),
+          StepperCell("hover", true, false),
+          StepperCell("hover, row", true, true),
+          ChoiceCell("choice", false, false),
+          ChoiceCell("hover", true, false),
+          ChoiceCell("hover, selected", true, true),
+      }};
+}
+
 GallerySection GlyphButtonSection() {
   using Glyph = workspace::ToolbarGlyph;
   const std::pair<Glyph, const char*> glyphs[] = {
@@ -1149,6 +1200,7 @@ std::vector<GallerySection> GallerySections(const Theme& theme) {
   std::vector<GallerySection> sections;
   sections.push_back(TextActionSection());
   sections.push_back(PickOneSection());
+  sections.push_back(StepperAndChoiceSection());
   sections.push_back(GlyphButtonSection());
   sections.push_back(GlyphSection(theme));
   sections.push_back(GallerySection{

@@ -5682,6 +5682,67 @@ void TestWorkspaceShellAToolTabDoesNotRepeatItsName() {
          "the scope's User and Project are still drawn");
 }
 
+bool DrawFrames(const microide::render::RecordedDraw& draw, const SDL_FRect& rect) {
+  return std::abs(draw.extent.x - rect.x) <= 1.0f && std::abs(draw.extent.y - rect.y) <= 1.0f &&
+         std::abs(draw.extent.w - rect.w) <= 2.0f && std::abs(draw.extent.h - rect.h) <= 2.0f;
+}
+
+void TestWorkspaceShellSettingsSteppersAndChoicesAreUnboxed() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::OpenSettings, {}),
+         "Settings is handled");
+  const auto first = RecordFrame(shell, canvas);
+  const auto row_of = [&](std::string_view id) -> const workspace::SettingsRowViewModel* {
+    for (const auto& row : WorkspaceShellTestAccess::SettingsCardVm(shell).rows) {
+      if (row.id == id) {
+        return &row;
+      }
+    }
+    return nullptr;
+  };
+  const workspace::SettingsRowViewModel* stepper = row_of("editor.tab_size");
+  const workspace::SettingsRowViewModel* choice = row_of("editor.wrap");
+  Expect(stepper != nullptr && stepper->control.kind == workspace::SettingsControlKind::Stepper,
+         "Tab Size is a stepper on the first page");
+  Expect(choice != nullptr && choice->control.kind == workspace::SettingsControlKind::Choice,
+         "Word Wrap is a choice on the first page");
+  const SDL_FRect dec = stepper->control.dec_rect;
+  const SDL_FRect inc = stepper->control.inc_rect;
+  const SDL_FRect value = stepper->control.value_rect;
+  const SDL_FRect pick = choice->control.value_rect;
+  for (const microide::render::RecordedDraw& draw : first) {
+    if (!draw.what.starts_with("outline at ")) {
+      continue;
+    }
+    for (const SDL_FRect& part : {dec, inc, value, pick}) {
+      Expect(!DrawFrames(draw, part), "a stepper or choice draws no border: " + draw.what);
+    }
+  }
+  Expect(pick.w < 132.0f, "a choice is as wide as its label and its chevron, not a fixed box");
+
+  const auto fills_in = [](const std::vector<microide::render::RecordedDraw>& draws, const SDL_FRect& rect) {
+    std::size_t fills = 0;
+    for (const microide::render::RecordedDraw& draw : draws) {
+      fills += draw.what.starts_with("fill at ") && draw.extent.x == rect.x && draw.extent.y == rect.y &&
+                       draw.extent.w == rect.w && draw.extent.h == rect.h
+                   ? 1
+                   : 0;
+    }
+    return fills;
+  };
+  Expect(fills_in(first, inc) == 0, "at rest the increase chevron has no fill");
+  (void)DispatchEvents(shell, {MouseMotionEvent(inc.x + inc.w * 0.5f, inc.y + inc.h * 0.5f)});
+  const auto hovered = RecordFrame(shell, canvas);
+  Expect(fills_in(hovered, inc) == 1, "the pointer on the increase chevron fills it");
+  Expect(fills_in(hovered, dec) == 0, "and only it");
+  (void)DispatchEvents(shell, {MouseMotionEvent(pick.x + pick.w * 0.5f, pick.y + pick.h * 0.5f)});
+  const auto on_choice = RecordFrame(shell, canvas);
+  Expect(fills_in(on_choice, pick) == 1 && fills_in(on_choice, inc) == 0,
+         "the pointer on a choice fills the choice, and the stepper's fill goes");
+}
+
 bool LiesWithinHeightOf(const SDL_FRect& inner, const SDL_FRect& outer) {
   return inner.y >= outer.y && inner.y + inner.h <= outer.y + outer.h;
 }
@@ -9507,6 +9568,7 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AboutVersionInfoListsOneFactPerLine", TestAboutVersionInfoListsOneFactPerLine);
   AddTest(tests, "WorkspaceShell/AboutCopiesItsVersionInfo", TestWorkspaceShellAboutCopiesItsVersionInfo);
   AddTest(tests, "WorkspaceShell/AToolTabDoesNotRepeatItsName", TestWorkspaceShellAToolTabDoesNotRepeatItsName);
+  AddTest(tests, "WorkspaceShell/SettingsSteppersAndChoicesAreUnboxed", TestWorkspaceShellSettingsSteppersAndChoicesAreUnboxed);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",
           TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabDrawsNothingBelowItself",

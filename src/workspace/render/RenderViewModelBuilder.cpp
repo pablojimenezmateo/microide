@@ -24,6 +24,7 @@
 #include "util/StringUtil.h"
 
 #include "workspace/persistence/RecentsService.h"
+#include "workspace/render/ChoiceGeometry.h"
 #include "workspace/render/KindLetter.h"
 #include "workspace/ToolbarTooltip.h"
 #include "workspace/render/SingleLineViewMetrics.h"
@@ -1937,8 +1938,6 @@ constexpr float kSettingsRowPadTop = 6.0f;
 constexpr float kSettingsRowPadBottom = ui::kGapM;
 constexpr float kSettingsScrollbarMargin = ui::kGapL + ui::kGapS;
 constexpr float kSettingsFooterH = 24.0f;
-constexpr float kSettingsBtnW = 24.0f;
-constexpr float kSettingsBtnH = 22.0f;
 constexpr float kSettingsValueSlotW = 100.0f;
 constexpr float kSettingsSegW = 132.0f;
 constexpr float kSettingsTextEditW = 180.0f;
@@ -2024,12 +2023,13 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
       control.checkbox_on = !util::IsFalseyToken(row.value);
       break;
     }
-    case SettingsControlKind::Segmented: {
-      control.value_rect = placer.Place(kSettingsSegW, kSettingsBtnH);
+    case SettingsControlKind::Choice: {
+      control.value_rect =
+          placer.Place(ChoiceWidth(text_renderer, row.value_display, kSettingsSegW), ui::kControlHeight);
       break;
     }
     case SettingsControlKind::TextEdit: {
-      control.value_rect = placer.Place(kSettingsTextEditW, kSettingsBtnH);
+      control.value_rect = placer.Place(kSettingsTextEditW, ui::kControlHeight);
       if (service.EditingValue() && service.EditingRowId() == row.id) {
         control.editing = true;
         control.display_value = service.ValueEditor().text();
@@ -2038,8 +2038,8 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
       break;
     }
     case SettingsControlKind::Stepper: {
-      const SDL_FRect strip = placer.Place(2.0f * kSettingsBtnW + kSettingsValueSlotW, kSettingsBtnH);
-      const float button_w = std::min(kSettingsBtnW, strip.w * 0.5f);
+      const SDL_FRect strip = placer.Place(2.0f * ui::kGlyphButtonWidth + kSettingsValueSlotW, ui::kGlyphButtonHeight);
+      const float button_w = std::min(ui::kGlyphButtonWidth, strip.w * 0.5f);
       control.dec_rect = MakeRect(strip.x, strip.y, button_w, strip.h);
       control.inc_rect = MakeRect(strip.x + strip.w - button_w, strip.y, button_w, strip.h);
       control.value_rect = MakeRect(strip.x + button_w, strip.y, strip.w - 2.0f * button_w, strip.h);
@@ -2049,13 +2049,14 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
       break;
   }
 
-  if (control.kind == SettingsControlKind::Segmented || control.kind == SettingsControlKind::Stepper ||
+  if (control.kind == SettingsControlKind::Choice || control.kind == SettingsControlKind::Stepper ||
       control.kind == SettingsControlKind::TextEdit) {
     control.value_is_placeholder =
         control.kind == SettingsControlKind::TextEdit && control.display_value.empty() && !control.editing;
     control.shown_value = text_renderer.TruncateToWidth(
         control.value_is_placeholder ? std::string_view("(default)") : std::string_view(control.display_value),
-        control.value_rect.w - 12.0f);
+        control.kind == SettingsControlKind::Choice ? ChoiceLabelRoom(control.value_rect.w)
+                                                    : control.value_rect.w - 12.0f);
     if (control.editing) {
       const std::size_t caret = std::min(control.edit_caret, control.display_value.size());
       control.caret_offset_x = text_renderer.MeasureWidth(control.display_value.substr(0, caret));
@@ -2373,7 +2374,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     if (controls_below) {
       const float band_top = head_top + row_h - kSettingsRowPadBottom + kSettingsControlGap;
       const SettingsControlPlacer below_text = LayoutSettingsRowControls(
-          rvm, row, SettingsControlPlacer(band_top, kSettingsBtnH, text_x, content_right), service, text_renderer);
+          rvm, row, SettingsControlPlacer(band_top, ui::kControlHeight, text_x, content_right), service, text_renderer);
       row_h = below_text.bottom() + kSettingsRowPadBottom - head_top;
     }
     rvm.row_rect.h = row_h;

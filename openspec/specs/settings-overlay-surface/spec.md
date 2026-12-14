@@ -21,7 +21,7 @@ MicroIDE SHALL expose a host-owned Settings view reachable from the menu bar (He
 
 ### Requirement: Overlay Lists All Settings With Type-Aware Editors
 
-The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_host)` under its category (built-in categories, then plugins), with a category list showing each category's count of matching rows. The view SHALL NOT repeat its tab's name in a header of its own; its first row SHALL be the filter. A pick-one control at the filter row's right SHALL select the write scope (User or Project) for the whole view, its chosen segment marked with the accent bar; rows SHALL NOT carry a per-row scope button. A newly opened Settings view SHALL start on User, and a scope the user picks SHALL hold for as long as that tab stays open. Each entry SHALL render its name, a one-line description, and a type-aware editor: toggle for `Bool`, integer stepper for `Int`, numeric stepper for `Float`, dropdown for `Enum`, and single-line text input for `String`. A row whose effective value differs from its default SHALL show a neutral dot and a reset glyph, and SHALL NOT show the accent bar. A Modified only filter SHALL list just those rows.
+The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_host)` under its category (built-in categories, then plugins), with a category list showing each category's count of matching rows. The view SHALL NOT repeat its tab's name in a header of its own; its first row SHALL be the filter. A pick-one control at the filter row's right SHALL select the write scope (User or Project) for the whole view, its chosen segment marked with the accent bar; rows SHALL NOT carry a per-row scope button. A newly opened Settings view SHALL start on User, and a scope the user picks SHALL hold for as long as that tab stays open. Each entry SHALL render its name, a one-line description, and a type-aware editor: toggle for `Bool`, integer stepper for `Int`, numeric stepper for `Float`, a choice for `Enum`, and single-line text input for `String`. A stepper SHALL be a left and a right chevron glyph button around its value, and a choice SHALL be its value as a plain text action followed by a down chevron, as wide as its label; neither SHALL draw a border. Only the text input, which the user types into, SHALL keep a frame. A row whose effective value differs from its default SHALL show a neutral dot and a reset glyph, and SHALL NOT show the accent bar. A Modified only filter SHALL list just those rows.
 
 #### Scenario: Built-in setting renders with the right editor
 - **WHEN** a built-in setting of type `Bool` is rendered
@@ -33,7 +33,11 @@ The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_hos
 
 #### Scenario: Enum setting shows declared values only
 - **WHEN** a setting of type `Enum` is rendered
-- **THEN** the dropdown SHALL list exactly the declared `enum_values`, SHALL preselect the current value, and the view SHALL NOT accept arbitrary text input for that setting
+- **THEN** the choice SHALL offer exactly the declared `enum_values`, SHALL show the current value, and the view SHALL NOT accept arbitrary text input for that setting
+
+#### Scenario: Steppers and choices are unboxed
+- **WHEN** the Editor category shows Tab Size and Word Wrap
+- **THEN** Tab Size SHALL read as a left chevron, its value and a right chevron with no border, Word Wrap SHALL read as its value and a down chevron with no border, and the chevron or choice under the pointer SHALL fill
 
 #### Scenario: Reset to default
 - **WHEN** the user activates a modified row's reset glyph

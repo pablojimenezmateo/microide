@@ -11,6 +11,7 @@
 #include "workspace/StatusTone.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceUiText.h"
+#include "workspace/render/ChoiceGeometry.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 #include "workspace/render/TabStripAnimation.h"
 #include "workspace/render/TonePaint.h"
@@ -671,6 +672,67 @@ inline void DrawChevronGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, Glyp
   const float toward = direction == GlyphDirection::Left ? -2.0f : 2.0f;
   pen.Line(c.x - toward, c.y - 4.0f, c.x + toward, c.y);
   pen.Line(c.x - toward, c.y + 4.0f, c.x + toward, c.y);
+}
+
+inline SDL_Color InRowControlHoverFill(const render::Theme& theme, SDL_Color row_background) {
+  return render::BlendColors(row_background, theme.text_primary, 0.1f);
+}
+
+inline void DrawInRowChevronButton(SDL_Renderer* renderer,
+                                   const render::Theme& theme,
+                                   const SDL_FRect& rect,
+                                   GlyphDirection direction,
+                                   bool hovered,
+                                   SDL_Color row_background) {
+  if (rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  if (hovered) {
+    FillRect(renderer, rect, InRowControlHoverFill(theme, row_background));
+  }
+  DrawChevronGlyph(renderer, rect, direction, hovered ? theme.text_primary : theme.text_secondary);
+}
+
+struct StepperPaint {
+  SDL_FRect decrease{};
+  SDL_FRect value{};
+  SDL_FRect increase{};
+  std::string_view shown;
+  bool decrease_hovered = false;
+  bool increase_hovered = false;
+};
+
+inline void DrawStepper(const render::TextRenderer& text_renderer,
+                        SDL_Renderer* renderer,
+                        const render::Theme& theme,
+                        const StepperPaint& stepper,
+                        SDL_Color row_background) {
+  DrawInRowChevronButton(renderer, theme, stepper.decrease, GlyphDirection::Left, stepper.decrease_hovered,
+                         row_background);
+  DrawActionLabel(text_renderer, renderer, stepper.value, theme.text_primary, stepper.shown);
+  DrawInRowChevronButton(renderer, theme, stepper.increase, GlyphDirection::Right, stepper.increase_hovered,
+                         row_background);
+}
+
+inline void DrawChoice(const render::TextRenderer& text_renderer,
+                       SDL_Renderer* renderer,
+                       const render::Theme& theme,
+                       const SDL_FRect& rect,
+                       std::string_view label,
+                       bool hovered,
+                       SDL_Color row_background) {
+  if (rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  if (hovered) {
+    FillRect(renderer, rect, InRowControlHoverFill(theme, row_background));
+  }
+  const float chevron_w = std::min(kChoiceChevronSlot, rect.w);
+  const std::string_view fitted = text_renderer.TruncateToWidthEphemeralView(label, ChoiceLabelRoom(rect.w));
+  const float y = rect.y + std::floor(std::max(0.0f, rect.h - text_renderer.LineHeight()) * 0.5f);
+  text_renderer.DrawString(renderer, rect.x + kChoiceLabelInset, y, theme.accent, fitted);
+  DrawChevronGlyph(renderer, SDL_FRect{rect.x + rect.w - chevron_w, rect.y, chevron_w, rect.h}, GlyphDirection::Down,
+                   hovered ? theme.text_primary : theme.text_secondary);
 }
 
 inline void DrawErrorGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {

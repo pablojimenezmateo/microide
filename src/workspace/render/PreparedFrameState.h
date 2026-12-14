@@ -707,12 +707,15 @@ struct PreparedFrameState {
   };
   TerminalGridPaint terminal_grid;
 
+  enum class SettingsControlPart : std::uint8_t { None, Decrease, Increase, Choice };
   struct SettingsCardPaint {
     SettingsOverlayViewModel vm;
     std::uint64_t vm_key = 0;
     bool vm_built = false;
     int hovered_category = -1;
     int hovered_row = -1;
+    int pointer_row = -1;
+    SettingsControlPart pointer_part = SettingsControlPart::None;
     int hovered_scope = -1;
     bool modified_only_hovered = false;
     bool scrollbar_active = false;
