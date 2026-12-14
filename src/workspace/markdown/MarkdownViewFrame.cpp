@@ -171,9 +171,9 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
       continue;
     }
     const SDL_FRect content = MarkdownViewContentRect(pane);
+    const MarkdownLayoutMetrics metrics = MarkdownViewMetrics(*inputs.ui, *inputs.code, *service, content.w);
     if (const editor::TextViewport* source = SourceViewport(state, tab.path); source != nullptr) {
-      service->Show(tab.stable_id, MarkdownViewSourceOf(*source),
-                    MarkdownViewMetrics(*inputs.ui, *inputs.code, *service, content.w), content.h);
+      service->Show(tab.stable_id, MarkdownViewSourceOf(*source), metrics, content.h);
       service->Follow(tab.stable_id, source->VisualRowLineIndex(source->scroll_line()));
     }
     view.shown = true;
@@ -181,6 +181,9 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
     view.rect = pane;
     view.content = content;
     view.layout = service->SharedLayout(tab.stable_id);
+    if (view.layout != nullptr && !view.layout->metrics.SameFacesAs(metrics)) {
+      view.layout.reset();
+    }
     view.scroll = service->Scroll(tab.stable_id);
     view.hovered_link = service->HoveredLink(tab.stable_id);
     view.heading1 = service->HeadingFaces().level1.get();

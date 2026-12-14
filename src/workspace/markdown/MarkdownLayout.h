@@ -46,6 +46,7 @@ struct MarkdownLayoutMetrics {
   float edge = 0.0f;
 
   const MarkdownFaceMetrics& Face(MarkdownFace face) const;
+  bool SameFacesAs(const MarkdownLayoutMetrics& other) const;
   bool operator==(const MarkdownLayoutMetrics&) const = default;
 };
 

@@ -514,6 +514,12 @@ float MarkdownFaceMetrics::Cell(bool bold, bool italic) const {
   return styled > 0.0f ? styled : cell;
 }
 
+bool MarkdownLayoutMetrics::SameFacesAs(const MarkdownLayoutMetrics& other) const {
+  MarkdownLayoutMetrics at_other_width = *this;
+  at_other_width.width = other.width;
+  return at_other_width == other;
+}
+
 const MarkdownFaceMetrics& MarkdownLayoutMetrics::Face(MarkdownFace face) const {
   switch (face) {
     case MarkdownFace::Ui:

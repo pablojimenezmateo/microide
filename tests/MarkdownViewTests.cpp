@@ -657,10 +657,12 @@ std::vector<render::PaintOverrun> OverrunsOfARender(PaintFixture& p, int width, 
 
 void ExpectNoOverrun(const std::vector<render::PaintOverrun>& overruns, const std::string& what) {
   for (const render::PaintOverrun& overrun : overruns) {
-    Expect(false, what + ": " + overrun.element + " drew " + std::to_string(overrun.draw_logical.w) +
-                      " wide at x " + std::to_string(overrun.draw_logical.x) + ", outside its " +
-                      std::to_string(overrun.element_logical.w) + " at x " +
-                      std::to_string(overrun.element_logical.x));
+    Expect(false, what + ": " + overrun.element + " drew " + std::to_string(overrun.draw_logical.w) + "x" +
+                      std::to_string(overrun.draw_logical.h) + " at " + std::to_string(overrun.draw_logical.x) + "," +
+                      std::to_string(overrun.draw_logical.y) + ", outside its " +
+                      std::to_string(overrun.element_logical.w) + "x" + std::to_string(overrun.element_logical.h) +
+                      " at " + std::to_string(overrun.element_logical.x) + "," +
+                      std::to_string(overrun.element_logical.y));
   }
 }
 
@@ -677,6 +679,25 @@ void TestANarrowedViewPaintsInsideItsRowsBeforeItsReflow() {
   ExpectNoOverrun(overruns, "a view narrowed before its reflow lands");
   p.Settle();
   Expect(p.View().layout->metrics.width == std::floor(p.View().content.w), "the reflow for the new width lands");
+}
+
+void TestAViewPaintsInsideItsRowsWhenItsFacesChangeBeforeItsReflow() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  PaintFixture p(1.5f);
+  const float line_before = p.View().layout->metrics.ui.line;
+  Expect(line_before != std::floor(line_before), "at 1.5 a line is a fractional number of logical pixels");
+  p.f.shell.SetWindowPresentationState(WorkspaceShell::WindowPresentationState{
+      .logical_width = PaintFixture::kWidth, .logical_height = PaintFixture::kHeight, .scale_x = 1.0f, .scale_y = 1.0f});
+  const std::vector<render::PaintOverrun> overruns = OverrunsOfARender(p, PaintFixture::kWidth, PaintFixture::kHeight);
+  Expect(p.View().layout == nullptr || p.View().layout->metrics.ui.line != line_before,
+         "the frame after the faces change shows no rows laid out for the old faces");
+  ExpectNoOverrun(overruns, "a view whose faces changed before its reflow lands");
+  p.Settle();
+  Expect(p.View().layout != nullptr && p.View().layout->metrics.ui.line != line_before,
+         "the reflow for the new faces lands");
+  ExpectNoOverrun(OverrunsOfARender(p, PaintFixture::kWidth, PaintFixture::kHeight), "the reflowed view");
 }
 
 void TestATableWiderThanTheViewStaysInsideItsRows() {
@@ -1295,6 +1316,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/ASettledViewDerivesNoDamage", TestASettledViewDerivesNoDamage);
   AddTest(tests, "MarkdownView/ANarrowedViewPaintsInsideItsRowsBeforeItsReflow",
           TestANarrowedViewPaintsInsideItsRowsBeforeItsReflow);
+  AddTest(tests, "MarkdownView/AViewPaintsInsideItsRowsWhenItsFacesChangeBeforeItsReflow",
+          TestAViewPaintsInsideItsRowsWhenItsFacesChangeBeforeItsReflow);
   AddTest(tests, "MarkdownView/ATableWiderThanTheViewStaysInsideItsRows", TestATableWiderThanTheViewStaysInsideItsRows);
   AddTest(tests, "MarkdownView/TheWheelAndKeysScrollTheView", TestTheWheelAndKeysScrollTheView);
   AddTest(tests, "MarkdownView/TheViewFollowsTheSourceOneWay", TestTheViewFollowsTheSourceOneWay);
