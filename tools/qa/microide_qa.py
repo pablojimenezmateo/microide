@@ -2276,9 +2276,10 @@ class App:
         """An xdotool chord: "ctrl+shift+f", "Escape", "alt+Up"; a two-step chord
         is its steps separated by a space: "ctrl+k ctrl+o"."""
         steps = chord.split()
-        if any(step.rsplit("+", 1)[-1] in _ACTIVATING_KEYS for step in steps):
+        keys = [step.rsplit("+", 1)[-1] or "plus" for step in steps]
+        if any(key in _ACTIVATING_KEYS for key in keys):
             self._guard_activation()
-        elif any(step in _STEPPING_KEYS for step in steps):
+        elif any(key in _STEPPING_KEYS for key in keys):
             self._guard_activation(stepping=True)
         self._record({"key": chord})
         if self.wayland:
@@ -2535,6 +2536,8 @@ class App:
         so a typed command line never ran."""
         if "\n" in text or " " in text:
             self._guard_activation()
+        elif not _STEPPING_CHARS.isdisjoint(text):
+            self._guard_activation(stepping=True)
         self._record({"type": text})
         if self.wayland:
             # Key by key, as typed: `key <char>` is a key press with its text, so
@@ -3436,10 +3439,15 @@ _OVERLAP_KINDS = {"button", "sidebar-view", "debug-section", "panel-tab"}
 _FLOATING_PREFIX = "button:notification/"
 # The keys that choose an open menu's highlighted row (App.activation_guard).
 _ACTIVATING_KEYS = {"Return", "KP_Enter", "Enter", "space"}
-# The bare keys that step the Settings overlay's selected setting (Left/Right:
-# settings_step_selected): they turned `control.enabled` off and cut the driver's
-# own channel -- "no control socket to connect to", soak e02c374fd3ee.
-_STEPPING_KEYS = {"Left", "Right", "KP_Left", "KP_Right"}
+# The keys that step or reset the Settings view's selected setting, with or
+# without modifiers -- the value pane reads the key alone (settings_step_selected,
+# settings_reset_selected): they turned `control.enabled` off and cut the driver's
+# own channel -- "no control socket to connect to", soak e02c374fd3ee. Bare
+# Left/Right were guarded and ctrl+Right, shift+Right and the typed `=` of a shell
+# line were not.
+_STEPPING_KEYS = {"Left", "Right", "KP_Left", "KP_Right", "equal", "plus", "minus", "KP_Add", "KP_Subtract",
+                  "Delete", "KP_Delete"}
+_STEPPING_CHARS = frozenset("=+-")
 # Floating cards over the editor's CONTENT, and the content controls they float
 # over: the debug toolbar is a card over the text ("the editor stays usable
 # underneath"), and a code lens is part of that text -- it scrolls under the card

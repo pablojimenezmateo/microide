@@ -190,6 +190,13 @@ SETTING_STEP_OFF_KEYS = ("Down", "Up", "shift+Tab", "Down", "Up", "shift+Tab", "
 
 
 def _forbidden_setting_selected(ui: dict[str, Any]) -> bool:
+    """Whether the Settings view's selected row -- what a key steps, toggles or
+    resets -- is a forbidden setting. `settings.selected` names it even scrolled
+    out of view, where it has no element: the elements alone missed
+    `control.enabled` selected below the pane's last row, and a key switched the
+    driver's channel off (soak e02c374fd3ee)."""
+    if (ui.get("settings") or {}).get("selected") in FORBIDDEN_SETTINGS:
+        return True
     return any(element.get("kind") == "setting" and element.get("selected")
                and element.get("name", "").removeprefix("setting:") in FORBIDDEN_SETTINGS
                for element in ui.get("elements", []))

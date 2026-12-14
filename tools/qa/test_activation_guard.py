@@ -59,10 +59,31 @@ class ActivationGuardTests(unittest.TestCase):
         self.assertEqual(app.recorded, [{"key": "Escape"}, {"key": "Right"}])
         self.assertEqual(app.asked, [True])
 
-    def test_a_modified_arrow_is_not_a_step(self) -> None:
+    def test_a_modified_arrow_asks_as_a_step(self) -> None:
+        # The Settings value pane reads the key alone: ctrl+Right and shift+Right
+        # stepped `control.enabled` off (soak e02c374fd3ee).
+        for chord in ("ctrl+Right", "shift+Right", "ctrl+Left"):
+            app = _app([True])
+            app.key(chord)
+            self.assertEqual(app.recorded, [{"key": "Escape"}, {"key": chord}])
+            self.assertEqual(app.asked, [True])
+
+    def test_every_key_that_steps_or_resets_a_setting_asks(self) -> None:
+        for chord in ("equal", "plus", "minus", "KP_Add", "KP_Subtract", "Delete", "ctrl+plus"):
+            app = _app([True])
+            app.key(chord)
+            self.assertEqual(app.asked, [True], chord)
+
+    def test_typed_text_that_steps_a_setting_asks_as_a_step(self) -> None:
         app = _app([True])
-        app.key("ctrl+Right")
-        self.assertEqual(app.recorded, [{"key": "ctrl+Right"}])
+        app.type("a=b")
+        self.assertEqual(app.recorded[0], {"key": "Escape"})
+        self.assertEqual(app.asked, [True])
+
+    def test_typed_letters_are_not_asked_about(self) -> None:
+        app = _app([True])
+        app.type("abc")
+        self.assertEqual(app.asked, [])
 
     def test_a_harmless_selection_is_left_alone(self) -> None:
         app = _app([False])
@@ -84,6 +105,13 @@ class MonkeyGuardTests(unittest.TestCase):
         monkey = self._monkey(ui)
         self.assertTrue(monkey._activation_chooses_forbidden(stepping=True))
         self.assertTrue(monkey._activation_chooses_forbidden())
+
+    def test_control_enabled_selected_out_of_view_is_forbidden(self) -> None:
+        # Scrolled below the pane's last row, the selected row has no element;
+        # `settings.selected` still names it (soak e02c374fd3ee).
+        ui = {"menu": {"open": False}, "settings": {"selected": "control.enabled"}, "elements": [
+            {"kind": "setting", "name": "setting:editor.wrap", "selected": False}]}
+        self.assertTrue(self._monkey(ui)._activation_chooses_forbidden(stepping=True))
 
     def test_another_setting_selected_may_be_stepped(self) -> None:
         ui = {"menu": {"open": False}, "elements": [
