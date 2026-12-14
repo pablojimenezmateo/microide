@@ -20,6 +20,7 @@
 #include "project/remote/RemoteServerPaths.h"
 #include "project/remote/ServerStatusText.h"
 #include "server/RemoteServer.h"
+#include "server/ServerLogLine.h"
 #include "terminal/TerminalHostWire.h"
 #include "util/CoverageProfile.h"
 #include "util/JsonFormat.h"
@@ -131,8 +132,7 @@ void InstallLogFile(const std::filesystem::path& path) {
     if (fd < 0) {
       return;
     }
-    std::string line(message);
-    line.push_back('\n');
+    const std::string line = microide::server::TimestampedLogLine(message, std::time(nullptr));
     const ssize_t written = ::write(fd, line.data(), line.size());
     (void)written;
     ::close(fd);

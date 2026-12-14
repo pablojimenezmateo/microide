@@ -105,3 +105,10 @@ While `remote.roam_session` is on, a client SHALL leave on the host, for each re
 #### Scenario: An older host server
 - **WHEN** the host's server does not list the `state` capability
 - **THEN** nothing is left, nothing is offered, and no error is shown
+
+### Requirement: Every host server log line carries its local time
+Each line the host server writes to `server.log` SHALL start with the host's local date and time to the second in a sortable form, `2026-12-14 22:31:05`, then a space and the message. It SHALL cost one clock read and one local-time conversion per line, with no new dependency.
+
+#### Scenario: Reading when a connection closed
+- **WHEN** the user opens Show Host Server Log after a link dropped
+- **THEN** the line saying the connection closed starts with the local time it was written

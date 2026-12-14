@@ -9,6 +9,7 @@
 #include "project/remote/RemotePeer.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
+#include "server/ServerLogLine.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "project/remote/RemoteWorkspace.h"
 #include "server/GitStatusSampler.h"
@@ -26,6 +27,8 @@
 #include <iterator>
 #include <condition_variable>
 #include <map>
+#include <regex>
+#include <ctime>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -413,6 +416,35 @@ void TestPollingStatusDoesNotKeepAnOnDemandServerAlive() {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
   Expect(gone, "polled with status every 100 ms, the on-demand server still idles out");
+}
+
+void TestEveryServerLogLineStartsWithItsLocalTime() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path path = dir.path() / "server.log";
+  Expect(WaitUntil(
+             [&] {
+               std::error_code error;
+               return std::filesystem::file_size(path, error) > 0 && !error;
+             },
+             std::chrono::seconds(10)),
+         "the server writes its log");
+  std::ifstream log(path);
+  const std::regex stamped(R"(^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} .+)");
+  std::size_t lines = 0;
+  for (std::string line; std::getline(log, line);) {
+    ++lines;
+    Expect(std::regex_match(line, stamped), "a log line starts with the local date and time: '" + line + "'");
+  }
+  Expect(lines > 0, "starting the server logs at least where it listens");
+  const std::time_t noon = 1'765'800'000;
+  std::tm local{};
+  localtime_r(&noon, &local);
+  char expected[32];
+  std::strftime(expected, sizeof(expected), "%Y-%m-%d %H:%M:%S", &local);
+  Expect(server::TimestampedLogLine("the peer stopped reading", noon) ==
+             std::string(expected) + " the peer stopped reading\n",
+         "the stamp is the local time to the second, then the message, then a newline");
 }
 
 void TestWorkspaceStateIsKeptForTheNextClient() {
@@ -1091,6 +1123,7 @@ void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteServer/ListeningPortsSourcesAgreeOnTheLiveHost",
           TestListeningPortsSourcesAgreeOnTheLiveHost);
   AddTest(tests, "RemoteServer/PortsSubscribePushesANewListener", TestPortsSubscribePushesANewListener);
+  AddTest(tests, "RemoteServer/EveryServerLogLineStartsWithItsLocalTime", TestEveryServerLogLineStartsWithItsLocalTime);
   AddTest(tests, "RemoteServer/APortTakenOverBetweenSamplesGetsItsOwner",
           TestAPortTakenOverBetweenSamplesGetsItsOwner);
   AddTest(tests, "RemoteServer/AClientReleasedOnItsOwnThreadIsDestroyedElsewhere",
