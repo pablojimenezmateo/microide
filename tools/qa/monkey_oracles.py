@@ -1077,6 +1077,7 @@ class ResourceOracle:
         self.pid: int | None = None
         self.samples: list[dict[str, int]] = []
         self.reported: set[str] = set()
+        self.last_panes = 0
         # Files for a leak finding's bundle: what the app's children are and what
         # its descriptors point at. The counts alone said "grew by 108" and
         # nothing about what (soak d1e39df0281e, 6da9bc4a526a).
@@ -1365,20 +1366,26 @@ class ResourceOracle:
             children = sum(len(_task_children(task)) for task in (base / "task").iterdir())
         except (OSError, ValueError, KeyError):
             return None
+        panes = self._terminal_panes()
+        if panes is not None:
+            self.last_panes = panes
         sample = {"fds": fds, "threads": threads, "rss_kb": rss, "children": children,
-                  "panes": self._terminal_panes()}
+                  "panes": self.last_panes}
         self.samples.append(sample)
         if self.baseline is None:
             self.baseline = sample
             self.baseline_threads = self._thread_names(pid)
         return sample
 
-    def _terminal_panes(self) -> int:
+    def _terminal_panes(self) -> int | None:
         """The terminal panes open in EVERY open project: one left in the background
         keeps its shells running, and `terminals` answers for the active project
         alone (soak 2d33d0bc377e: 70 shells of the project just switched away from
         read as a leak). A binary from before `projects` counted them answers
-        `terminals` only."""
+        `terminals` only. None when the app does not answer: the panes it had
+        are still open, so `sample` keeps the last count (soak d1e39df0281e:
+        a run that stopped answering with 84 panes open read none, and its
+        shells and reader threads read as leaked)."""
         try:
             projects = self.app.query("projects")
             counted = [p["terminalPanes"] for p in projects
@@ -1387,8 +1394,8 @@ class ResourceOracle:
             if counted:
                 return sum(counted)
             tabs = self.app.query("terminals")
-        except Exception:  # noqa: BLE001 - a busy app: count none, the budgets stay strict
-            return 0
+        except Exception:  # noqa: BLE001 - no answer: the caller keeps the last one
+            return None
         tabs = tabs if isinstance(tabs, list) else tabs.get("tabs", [])
         return sum(max(1, len(tab.get("panes", []))) for tab in tabs)
 

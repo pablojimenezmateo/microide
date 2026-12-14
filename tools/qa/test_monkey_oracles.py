@@ -722,6 +722,23 @@ class ResourceOracleTests(unittest.TestCase):
         oracle.check()
         self.assertEqual(oracle.check(), [])
 
+    def test_an_unanswered_pane_count_keeps_the_last_answer(self) -> None:
+        # Soak d1e39df0281e / bdea62052550 again: a terminal-profile run with 84
+        # panes open stopped answering queries at its end, the count read 0, and
+        # its shells and reader threads were reported as leaked.
+        app = mock.Mock()
+        app.proc.poll.return_value = None
+        app.pid = os.getpid()
+        app.query.side_effect = [[{"terminalPanes": 84}], RuntimeError("no control socket to connect to")]
+        oracle = monkey_oracles.ResourceOracle(app)
+        self.assertEqual(oracle.sample()["panes"], 84)
+        self.assertEqual(oracle.sample()["panes"], 84, "the panes still open, not none")
+
+    def test_panes_are_counted_from_terminals_when_projects_is_not_a_list(self) -> None:
+        app = mock.Mock()
+        app.query.side_effect = lambda name: None if name == "projects" else [{"panes": [1, 2]}, {"panes": []}]
+        self.assertEqual(monkey_oracles.ResourceOracle(app)._terminal_panes(), 3)
+
     def test_growth_past_the_open_panes_is_reported(self) -> None:
         start = {"fds": 33, "threads": 50, "children": 1, "rss_kb": 1, "panes": 1}
         leaky = {"fds": 33 + 3 * 10 + 400, "threads": 60, "children": 11, "rss_kb": 1, "panes": 11}
