@@ -187,6 +187,9 @@
     }
     return std::make_pair(selection->start, selection->end);
   }
+  static const std::string& PreparedPromptRefusal(const WorkspaceShell& shell) {
+    return shell.frame_state_.prompt_dialog.refusal;
+  }
   static std::string PromptSurfaceTitle(const WorkspaceShell& shell) {
     return std::string(shell.PromptSurfaceTitle());
   }

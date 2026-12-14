@@ -152,6 +152,17 @@ A position within a counted set SHALL be written `N of M` in every user-visible 
 - **WHEN** the second of five changes is selected in a review and the first of three conflicts in a merge
 - **THEN** the headers read `Change 2 of 5` and `Conflict 1 of 3`
 
+### Requirement: A prompt that refuses its input says why under the field
+A prompt that cannot accept what was typed SHALL stay open with the text kept, SHALL say why on its own line under the field in the error tone, and SHALL draw the field's border in the error tone. Both SHALL clear as soon as the text changes. A refusal SHALL NOT be a toast and SHALL NOT be silent. This holds for every prompt that refuses input: a path's name (new file, new folder, rename), a note's name, Save As and the outgoing base ref.
+
+#### Scenario: Renaming onto an existing file
+- **WHEN** the user renames `a.txt` to `b.txt` and `b.txt` exists
+- **THEN** the prompt stays open with `b.txt` in the field, an error-tone line under the field says the rename could not be done, and typing another character removes the line and the error border
+
+#### Scenario: An empty name
+- **WHEN** the user confirms a new-file prompt with nothing typed
+- **THEN** the prompt stays open and the line under the field reads `Type a name`
+
 ### Requirement: Chrome is built from catalogued components
 Workspace chrome SHALL be composed from catalogued components, each with one owner and one paint. A surface that needs something the catalog lacks SHALL add a component, not a one-off. `guidelines/ui-shell.md` SHALL document the vocabulary above and each component with its states and tokens.
 

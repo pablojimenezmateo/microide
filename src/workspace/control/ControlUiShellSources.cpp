@@ -1366,6 +1366,9 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
     if (!dirty) {
       prompt["detail"] = util::JsonValue(std::string(PromptSurfaceDetail()));
       prompt["input"] = util::JsonValue(context_.prompts.surface.input.text());
+      if (const std::string_view refusal = ShownPromptRefusal(context_.prompts.surface); !refusal.empty()) {
+        prompt["refusal"] = util::JsonValue(std::string(refusal));
+      }
     }
     root["prompt"] = util::JsonValue(std::move(prompt));
   }

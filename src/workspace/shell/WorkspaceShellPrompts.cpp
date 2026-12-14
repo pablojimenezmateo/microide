@@ -18,6 +18,8 @@
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "workspace/render/TextInputVisual.h"
+#include "workspace/actions/WorkspaceActionServices.h"
+#include "workspace/actions/WorkspaceActionRequests.h"
 
 namespace microide::workspace {
 
@@ -565,6 +567,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       context_.prompts.surface.action == PromptSurfaceState::Action::SetGitOutgoingBaseRef) {
     const std::string ref = context_.prompts.surface.input.text();
     if (ref.empty()) {
+      MakePromptSurfaceService().RefuseInput("Type a branch, tag or commit");
       return;
     }
     MakePromptSurfaceService().DismissPromptSurface(false);
@@ -597,10 +600,21 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
   if (context_.prompts.surface_visible &&
       context_.prompts.surface.action == PromptSurfaceState::Action::SaveAs) {
     const std::string typed = context_.prompts.surface.input.text();
-    MakePromptSurfaceService().DismissPromptSurface(true);
-    if (!typed.empty()) {
-      ActionCoordinator(MakeActionContext()).Execute(ActionId::Save, {typed}, ActionSource::Shortcut);
+    if (typed.empty()) {
+      MakePromptSurfaceService().RefuseInput("Type a file name");
+      return;
     }
+    WorkspaceActionContext& actions = MakeActionContext();
+    if (!actions.HasProjectRoot()) {
+      MakePromptSurfaceService().RefuseInput("No active project");
+      return;
+    }
+    std::string refusal;
+    if (!actions.SaveTabAs(actions.ActiveTabIndex(), NormalizeCommandPath(actions.ProjectRoot(), typed), &refusal)) {
+      MakePromptSurfaceService().RefuseInput(refusal.empty() ? "Save failed" : std::move(refusal));
+      return;
+    }
+    MakePromptSurfaceService().DismissPromptSurface(true);
     return;
   }
   if (context_.prompts.surface_visible &&
@@ -649,8 +663,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       MakePromptSurfaceService().DismissPromptSurface(true);
       return;
     }
-    surface.detail = NotesService::DescribeRefusal(refusal, name);
-    RequestPreparedFrame();
+    MakePromptSurfaceService().RefuseInput(NotesService::DescribeRefusal(refusal, name));
     return;
   }
   if (context_.prompts.surface_visible &&

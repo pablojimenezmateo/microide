@@ -2955,6 +2955,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
                                       !visual->displayed_text.empty()
                                   ? visual->displayed_text
                                   : std::string(surface.input.text());
+          prompt.refusal = ShownPromptRefusal(surface);
         }
         prompt.selected = surface.selected_button;
         const auto labels = PromptSurfaceActionLabels();

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "compare/BranchReviewStateTypes.h"
@@ -90,6 +91,8 @@ struct PromptSurfaceState {
   std::optional<editor::SelectionRange> in_place_anchor;
   editor::SingleLineEditor input;
   std::string detail;
+  std::string refusal;
+  std::string refused_input;
   std::string command_name;
   std::string provider_id;
   std::string request_id;
@@ -103,6 +106,11 @@ struct PromptSurfaceState {
   std::optional<compare::BranchReviewHunkIdentity> review_hunk;
   std::optional<compare::BranchReviewHunkIdentity> review_replaced_hunk;
 };
+
+inline std::string_view ShownPromptRefusal(const PromptSurfaceState& surface) {
+  return !surface.refusal.empty() && surface.input.text() == surface.refused_input ? std::string_view(surface.refusal)
+                                                                                    : std::string_view{};
+}
 
 struct PromptState {
   bool dirty_visible = false;

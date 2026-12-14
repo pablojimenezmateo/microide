@@ -6,7 +6,9 @@
 #include <string_view>
 
 #include "render/PaintElement.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/render/TonePaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 namespace microide::workspace {
@@ -88,9 +90,15 @@ void PaintPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
 
   if (prompt.text_input) {
     const SDL_FRect input_rect = prompt.geometry.input;
-    DrawTextFieldFrame(renderer, theme, input_rect, true);
+    const SDL_Color refused = ToneForeground(theme, StatusTone::Error, theme.accent);
+    FillRect(renderer, input_rect, theme.surface_background);
+    OutlineRect(renderer, input_rect, prompt.refusal.empty() ? theme.accent : refused);
     DrawSingleLineTextTail(text_renderer, renderer, input_rect.x + 6.0f, input_rect.y + 4.0f,
                            std::max(1.0f, input_rect.w - 12.0f), theme.surface_text, prompt.input_text);
+    if (!prompt.refusal.empty() && !prompt.geometry.in_place) {
+      DrawTextOn(text_renderer, renderer, input_rect.x, input_rect.y + input_rect.h + ui::kGapS, refused,
+                 theme.overlay_background, text_renderer.TruncateToWidthEphemeralView(prompt.refusal, input_rect.w));
+    }
   }
 
   DrawPromptActions(renderer, theme, text_renderer, prompt, buttons);

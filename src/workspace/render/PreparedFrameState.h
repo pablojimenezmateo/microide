@@ -531,6 +531,7 @@ struct PreparedFrameState {
     std::string detail;
     bool text_input = false;
     std::string input_text;
+    std::string refusal;
     std::size_t button_count = 0;
     std::array<std::string_view, 4> labels{};
     std::array<bool, 4> hovered{};
@@ -1008,7 +1009,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::DebugToolbarPaint& 
 }
 
 inline std::uint64_t FingerprintOf(const PreparedFrameState::PromptDialogPaint& dialog) {
-  const auto& [shown, title, message, detail, text_input, input_text, button_count, labels, hovered,
+  const auto& [shown, title, message, detail, text_input, input_text, refusal, button_count, labels, hovered,
                selected, geometry] = dialog;
   PaintFingerprint key;
   key.Add(shown);
@@ -1016,7 +1017,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PromptDialogPaint& 
     return key.value();
   }
   key.Add(std::string_view(title)).Add(std::string_view(message)).Add(std::string_view(detail));
-  key.Add(text_input).Add(std::string_view(input_text)).Add(button_count).Add(selected);
+  key.Add(text_input).Add(std::string_view(input_text)).Add(std::string_view(refusal)).Add(button_count).Add(selected);
   for (std::size_t i = 0; i < labels.size(); ++i) {
     key.Add(labels[i]).Add(hovered[i]);
   }

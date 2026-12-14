@@ -164,8 +164,8 @@ void TestEachRefusalIsShownInThePrompt() {
     (void)fixture.Key(SDLK_RETURN);
     fixture.Settle();
     Expect(Access::PromptSurfaceVisible(fixture.flow.shell), "a refused name keeps the prompt open: " + refused.name);
-    Expect(Access::PromptSurfaceDetail(fixture.flow.shell) == NotesService::DescribeRefusal(refused.refusal, refused.name),
-           "and the prompt says why: " + Access::PromptSurfaceDetail(fixture.flow.shell));
+    const std::string shown(microide::workspace::ShownPromptRefusal(Access::CurrentPromptSurface(fixture.flow.shell)));
+    Expect(shown == NotesService::DescribeRefusal(refused.refusal, refused.name), "and the prompt says why: " + shown);
     (void)fixture.Key(SDLK_ESCAPE);
   }
   Expect(fixture.Rows() == std::vector<std::string>{"project", "  plan", "  alpha", "General", "  ideas"},

@@ -197,6 +197,8 @@ void PromptSurfaceService::OpenPromptSurface(PromptSurfaceState::Action action,
     (void)prompts_.surface.input.SelectAll();
   }
   prompts_.surface.detail.clear();
+  prompts_.surface.refusal.clear();
+  prompts_.surface.refused_input.clear();
   prompts_.surface.provider_id.clear();
   prompts_.surface.request_id.clear();
   prompts_.surface.tool_call_id.clear();
@@ -209,6 +211,12 @@ void PromptSurfaceService::OpenPromptSurface(PromptSurfaceState::Action action,
   prompts_.surface.button_count = 2;
   prompts_.surface.selected_button = 0;
   state_.surface.focus = FocusTarget::Overlay;
+  operations_.request_frame();
+}
+
+void PromptSurfaceService::RefuseInput(std::string why) {
+  prompts_.surface.refusal = std::move(why);
+  prompts_.surface.refused_input = prompts_.surface.input.text();
   operations_.request_frame();
 }
 
@@ -240,6 +248,8 @@ void PromptSurfaceService::OpenExternalUrlPrompt(std::string url) {
   prompts_.surface.path.clear();
   prompts_.surface.input.SetText({});
   prompts_.surface.detail = std::move(url);
+  prompts_.surface.refusal.clear();
+  prompts_.surface.refused_input.clear();
   prompts_.surface.provider_id.clear();
   prompts_.surface.request_id.clear();
   prompts_.surface.tool_call_id.clear();

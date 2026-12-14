@@ -51,6 +51,7 @@ class PromptSurfaceService {
     std::optional<compare::BranchReviewHunkIdentity> replaced_hunk;
     std::string detail;
   };
+  void RefuseInput(std::string why);
   void OpenReviewCommentPrompt(ReviewCommentPrompt prompt);
   void OpenExternalUrlPrompt(std::string url);
   void OpenConfirmCommandPrompt(std::string command_line, std::string question);

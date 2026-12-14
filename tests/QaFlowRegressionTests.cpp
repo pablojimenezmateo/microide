@@ -12370,9 +12370,52 @@ void TestAPromptOpenedFromTheFloatingPanelKeepsItOpen() {
   Expect(width_under_the_prompt > 0.0f, "the panel the prompt was opened from stays open under it");
 }
 
+void TestAPromptThatRefusesItsInputSaysWhyUnderTheField() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("a.txt", "one\n", [](const std::filesystem::path& root) { WriteFile(root / "b.txt", "two\n"); });
+  TestAccess::PrepareRenamePrompt(fixture.shell, fixture.file, "b.txt");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the rename prompt opening");
+  Expect(TestAccess::PreparedPromptRefusal(fixture.shell).empty(), "a prompt opens with nothing refused");
+
+  TestAccess::ConfirmPromptSurface(fixture.shell);
+  Expect(TestAccess::PromptSurfaceVisible(fixture.shell) && TestAccess::PromptSurfaceInput(fixture.shell) == "b.txt",
+         "a refused name keeps the prompt open with the typed text");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the refusal appearing");
+  const std::string refusal = TestAccess::PreparedPromptRefusal(fixture.shell);
+  Expect(refusal.starts_with("Could not rename"), "the refusal is painted under the field: '" + refusal + "'");
+  Expect(std::filesystem::exists(fixture.file), "and nothing was renamed");
+  Expect(TestAccess::ControlUi(fixture.shell)["prompt"]["refusal"].AsString() == refusal,
+         "the ui query reports the refusal it shows");
+
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("x")}), "typing after the refusal");
+  Expect(TestAccess::PreparedPromptRefusal(fixture.shell).empty(), "changing the text clears the refusal");
+  Expect(TestAccess::ControlUi(fixture.shell)["prompt"]["refusal"].IsNull(),
+         "and the ui query no longer reports it");
+
+  TestAccess::SetPromptSurfaceInput(fixture.shell, "");
+  TestAccess::ConfirmPromptSurface(fixture.shell);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "an empty name refused");
+  Expect(TestAccess::PromptSurfaceVisible(fixture.shell) && TestAccess::PreparedPromptRefusal(fixture.shell) == "Type a name",
+         "an empty name is refused with what to do, not ignored");
+
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
+  Expect(TestAccess::ExecuteAction(fixture.shell, workspace::ActionId::SaveAs, {}), "Save As opens its prompt");
+  TestAccess::SetPromptSurfaceInput(fixture.shell, "b.txt");
+  TestAccess::ConfirmPromptSurface(fixture.shell);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "Save As refused");
+  const std::string save_as = TestAccess::PreparedPromptRefusal(fixture.shell);
+  Expect(TestAccess::PromptSurfaceVisible(fixture.shell) && save_as.find("already exists") != std::string::npos,
+         "Save As onto an existing file stays open and says why under the field: '" + save_as + "'");
+  Expect(ReadFile(fixture.root / "b.txt") == "two\n", "and the existing file is untouched");
+}
+
 void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AFloatingSidebarPanelKeepsThePointerFromTheTerminalUnderIt",
           TestAFloatingSidebarPanelKeepsThePointerFromTheTerminalUnderIt);
+  AddTest(tests, "QaFlowRegression/APromptThatRefusesItsInputSaysWhyUnderTheField",
+          TestAPromptThatRefusesItsInputSaysWhyUnderTheField);
   AddTest(tests, "QaFlowRegression/APromptOpenedFromTheFloatingPanelKeepsItOpen",
           TestAPromptOpenedFromTheFloatingPanelKeepsItOpen);
   AddTest(tests, "QaFlowRegression/ACompareEditRestartsItsSyntaxWalkAtTheEditedLine",

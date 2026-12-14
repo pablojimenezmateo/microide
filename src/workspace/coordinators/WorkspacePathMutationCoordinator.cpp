@@ -53,11 +53,13 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
 
   if (state.kind == PromptSurfaceState::Kind::TextInput) {
     if (state.input.text().empty()) {
+      prompt_surfaces_.RefuseInput("Type a name");
       return;
     }
 
     std::filesystem::path typed_path(state.input.text());
     if (typed_path.is_absolute()) {
+      prompt_surfaces_.RefuseInput("Type a name inside the folder, not a full path");
       return;
     }
 
@@ -72,6 +74,7 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
     }
 
     if (!PathEqualsOrWithin(destination, CurrentProjectState().root)) {
+      prompt_surfaces_.RefuseInput("That name leads outside the project");
       return;
     }
 
@@ -88,17 +91,14 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
         CurrentProjectState().write_gate().ApplyTreeOp(op);
 
     if (!result.ok) {
-      if (operations_.notify) {
-        const char* verb = state.action == PromptSurfaceState::Action::CreateFile  ? "create file"
-                           : state.action == PromptSurfaceState::Action::CreateDirectory
-                               ? "create folder"
-                               : "rename";
-        std::string message = std::string("Could not ") + verb;
-        if (!result.error_message.empty()) {
-          message += ": " + result.error_message;
-        }
-        operations_.notify(NotificationService::Tone::Error, std::move(message));
+      const char* verb = state.action == PromptSurfaceState::Action::CreateFile        ? "create the file"
+                         : state.action == PromptSurfaceState::Action::CreateDirectory ? "create the folder"
+                                                                                        : "rename";
+      std::string refusal = std::string("Could not ") + verb;
+      if (!result.error_message.empty()) {
+        refusal += ": " + result.error_message;
       }
+      prompt_surfaces_.RefuseInput(std::move(refusal));
       return;
     }
 
