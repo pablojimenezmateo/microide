@@ -54,9 +54,30 @@ SDL_Texture* TextureOf(const MarkdownLayout& layout, const MarkdownRow& row, ren
   return entry == nullptr ? nullptr : entry->texture;
 }
 
-std::uint64_t RowFingerprint(const PreparedFrameState::MarkdownViewPaint& view, std::uint64_t style,
-                             std::uint64_t generation, std::size_t index, float top, const SDL_Texture* texture) {
+std::optional<PreparedFrameState::MarkdownCodeActionsPaint> LayOutCodeActions(
+    const PreparedFrameState::MarkdownViewPaint& view, const render::TextRenderer& ui, std::size_t index, float top) {
   const MarkdownRow& row = view.layout->rows[index];
+  const float pad = ui::kGapM;
+  const float paste_width = std::ceil(ui.MeasureWidth(kMarkdownPasteCodeLabel)) + 2.0f * pad;
+  const float copy_width = std::ceil(ui.MeasureWidth(kMarkdownCopyCodeLabel)) + 2.0f * pad;
+  const float block_right = view.content.x + std::min(row.right, view.content.w);
+  const float right = block_right - view.layout->metrics.code_pad + pad;
+  const SDL_FRect paste{right - paste_width, top, paste_width, row.height};
+  const SDL_FRect copy{paste.x - ui::kGapS - copy_width, top, copy_width, row.height};
+  if (copy.x < view.content.x + row.left) {
+    return std::nullopt;
+  }
+  return PreparedFrameState::MarkdownCodeActionsPaint{.row = index, .block = row.block, .copy = copy, .paste = paste};
+}
+
+std::uint64_t RowFingerprint(const PreparedFrameState::MarkdownViewPaint& view, std::uint64_t style,
+                             std::uint64_t generation, std::size_t index, float top, const SDL_Texture* texture,
+                             const PreparedFrameState::MarkdownCodeActionsPaint* actions) {
+  const MarkdownRow& row = view.layout->rows[index];
+  MarkdownCodeActionKind hovered_action = MarkdownCodeActionKind::None;
+  if (row.kind == MarkdownRowKind::CodeActions && view.hovered_action.block == row.block) {
+    hovered_action = view.hovered_action.kind;
+  }
   std::uint32_t hovered = 0;
   for (std::uint32_t s = 0; s < row.span_count && view.hovered_link != 0; ++s) {
     if (view.layout->spans[row.first_span + s].link == view.hovered_link) {
@@ -69,6 +90,10 @@ std::uint64_t RowFingerprint(const PreparedFrameState::MarkdownViewPaint& view, 
       .Add(index)
       .Add(top)
       .Add(hovered)
+      .Add(static_cast<std::uint8_t>(hovered_action))
+      .Add(row.kind == MarkdownRowKind::CodeActions && view.terminal_ready)
+      .Add(actions != nullptr ? actions->copy : SDL_FRect{})
+      .Add(actions != nullptr ? actions->paste : SDL_FRect{})
       .Add(reinterpret_cast<std::uintptr_t>(texture))
       .value();
 }
@@ -151,6 +176,8 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
     }
   }
   service->Retain(live);
+  const TerminalPaneState* terminal = state.active_terminal_pane();
+  const bool terminal_ready = terminal != nullptr && terminal->session.running();
   service->SyncHeadingFaces(*inputs.ui, inputs.renderer, inputs.scale_x, inputs.scale_y);
   const std::uint64_t style = PaintFingerprint{}
                                   .Add(render::ThemeToken(*inputs.theme))
@@ -187,6 +214,9 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
     }
     view.scroll = service->Scroll(tab.stable_id);
     view.hovered_link = service->HoveredLink(tab.stable_id);
+    view.hovered_action = service->HoveredCodeAction(tab.stable_id);
+    view.terminal_ready = terminal_ready;
+    view.code_actions.clear();
     view.heading1 = service->HeadingFaces().level1.get();
     view.heading2 = service->HeadingFaces().level2.get();
     view.first_row = 0;
@@ -206,6 +236,14 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
       const MarkdownRow& row = rows[view.end_row];
       const float top = content.y + row.y - view.scroll;
       SDL_Texture* texture = TextureOf(*view.layout, row, inputs.textures);
+      const PreparedFrameState::MarkdownCodeActionsPaint* actions = nullptr;
+      if (row.kind == MarkdownRowKind::CodeActions) {
+        if (std::optional<PreparedFrameState::MarkdownCodeActionsPaint> laid_out =
+                LayOutCodeActions(view, *inputs.ui, view.end_row, top)) {
+          view.code_actions.push_back(*laid_out);
+          actions = &view.code_actions.back();
+        }
+      }
       view.textures.push_back(texture);
       if (row.kind == MarkdownRowKind::Image && texture == nullptr && inputs.textures != nullptr &&
           !inputs.textures->Requested(view.layout->images[row.image_slot].key)) {
@@ -215,7 +253,7 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
                            std::min(pane.y + pane.h, top + row.height) - std::max(pane.y, top)};
       if (band.h > 0.0f) {
         units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, band),
-                                            .fingerprint = RowFingerprint(view, style, generation, view.end_row, top, texture)});
+                                            .fingerprint = RowFingerprint(view, style, generation, view.end_row, top, texture, actions)});
       }
       ++view.end_row;
     }
@@ -242,6 +280,17 @@ std::optional<MarkdownViewHit> HitMarkdownView(const PreparedFrameState& frame, 
       continue;
     }
     const bool in_content = view.layout != nullptr && SDL_PointInRectFloat(&point, &view.content);
+    for (const PreparedFrameState::MarkdownCodeActionsPaint& actions : view.code_actions) {
+      if (!in_content) {
+        break;
+      }
+      const MarkdownCodeActionKind kind = SDL_PointInRectFloat(&point, &actions.copy)    ? MarkdownCodeActionKind::Copy
+                                          : SDL_PointInRectFloat(&point, &actions.paste) ? MarkdownCodeActionKind::PasteToTerminal
+                                                                                          : MarkdownCodeActionKind::None;
+      if (kind != MarkdownCodeActionKind::None) {
+        return MarkdownViewHit{.group = g, .id = view.id, .link = 0, .action = {.block = actions.block, .kind = kind}};
+      }
+    }
     return MarkdownViewHit{
         .group = g,
         .id = view.id,

@@ -1,3 +1,4 @@
+#include "workspace/actions/WorkspaceActionServices.h"
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/state/ToolTab.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -494,6 +495,8 @@ MarkdownViewService& WorkspaceShell::MakeMarkdownViewService() {
               status_bar_model_service_.HoldMessage(destination);
               RequestPreparedFrame();
             },
+        .copy_text = [this](std::string_view text) { return MakeActionContext().WriteClipboardText(text); },
+        .type_into_terminal = [this](std::string text) { return MakeActionContext().TypeIntoActiveTerminal(std::move(text)); },
     });
     glue_->markdown_view_service->SetWakeChannel(project_file_event_type_);
   }

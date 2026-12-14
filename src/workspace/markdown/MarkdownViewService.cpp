@@ -363,10 +363,53 @@ bool MarkdownViewService::SetHoveredLink(ViewId id, std::uint32_t link) {
 void MarkdownViewService::KeepHoverOn(std::span<const ViewId> shown, std::optional<ViewId> closing) {
   for (const auto& [id, view] : views_) {
     const bool kept = std::find(shown.begin(), shown.end(), id) != shown.end() && closing != id;
-    if (view.hovered_link != 0 && !kept) {
+    if ((view.hovered_link != 0 || view.hovered_action.kind != MarkdownCodeActionKind::None) && !kept) {
       (void)SetHoveredLink(0, 0);
+      (void)SetHoveredCodeAction(0, MarkdownCodeAction{});
       return;
     }
+  }
+}
+
+MarkdownCodeAction MarkdownViewService::HoveredCodeAction(ViewId id) const {
+  const auto found = views_.find(id);
+  return found == views_.end() ? MarkdownCodeAction{} : found->second.hovered_action;
+}
+
+bool MarkdownViewService::SetHoveredCodeAction(ViewId id, MarkdownCodeAction action) {
+  bool changed = false;
+  for (auto& [view_id, view] : views_) {
+    const MarkdownCodeAction wanted = view_id == id ? action : MarkdownCodeAction{};
+    changed = changed || view.hovered_action != wanted;
+    view.hovered_action = wanted;
+  }
+  return changed;
+}
+
+void MarkdownViewService::RunCodeAction(ViewId id, MarkdownCodeAction action) {
+  const auto found = views_.find(id);
+  if (found == views_.end() || found->second.layout == nullptr || found->second.layout->document == nullptr) {
+    return;
+  }
+  const MarkdownDocument& document = *found->second.layout->document;
+  if (action.block >= document.blocks.size() || document.blocks[action.block].kind != MarkdownBlockKind::Code) {
+    return;
+  }
+  std::string code = document.BlockText(document.blocks[action.block]);
+  while (!code.empty() && (code.back() == '\n' || code.back() == '\r')) {
+    code.pop_back();
+  }
+  switch (action.kind) {
+    case MarkdownCodeActionKind::Copy:
+      hooks_.post_status(hooks_.copy_text && hooks_.copy_text(code) ? "Copied the code block" : "Could not copy the code block");
+      return;
+    case MarkdownCodeActionKind::PasteToTerminal:
+      if (!hooks_.type_into_terminal || !hooks_.type_into_terminal(std::move(code))) {
+        hooks_.post_status("No terminal is running to take the code");
+      }
+      return;
+    case MarkdownCodeActionKind::None:
+      return;
   }
 }
 

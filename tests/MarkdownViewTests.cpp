@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "TerminalSessionTestAccess.h"
 #include "WorkspaceShellEventHelpers.h"
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
@@ -636,7 +637,7 @@ void TestMarkdownViewRowDamageFollowsEveryStateTransition() {
     std::mt19937 rng(seed);
     for (int step = 0; step < 40; ++step) {
       std::string op;
-      switch (rng() % 5) {
+      switch (rng() % 6) {
         case 0:
           p.Service().ScrollBy(p.ViewId(), static_cast<float>(static_cast<int>(rng() % 400) - 150));
           op = "scroll the view";
@@ -661,6 +662,19 @@ void TestMarkdownViewRowDamageFollowsEveryStateTransition() {
           p.Source().SetScrollLine(rng() % p.Source().line_count());
           op = "scroll the source";
           break;
+        case 4: {
+          const std::vector<PreparedFrameState::MarkdownCodeActionsPaint>& shown = p.View().code_actions;
+          const microide::workspace::MarkdownCodeAction action =
+              shown.empty() || rng() % 3 == 0
+                  ? microide::workspace::MarkdownCodeAction{}
+                  : microide::workspace::MarkdownCodeAction{.block = shown[rng() % shown.size()].block,
+                                       .kind = rng() % 2 == 0 ? microide::workspace::MarkdownCodeActionKind::Copy
+                                                              : microide::workspace::MarkdownCodeActionKind::PasteToTerminal};
+          p.Service().SetHoveredCodeAction(p.ViewId(), action);
+          op = "hover code action " + std::to_string(static_cast<int>(action.kind)) + " of block " +
+               std::to_string(action.block);
+          break;
+        }
         default:
           Expect(WorkspaceShellTestAccess::ExecuteCommandLine(p.f.shell, "toggle-theme"), "the theme toggles");
           op = "toggle the theme";
@@ -1363,6 +1377,86 @@ void TestTheUiQueryReadsTheViewsRows() {
   p.Settle([&] { return label_of("row:markdown/1/0") == "Links seen"; });
 }
 
+
+struct CodeFixture {
+  static constexpr int kWidth = 1600;
+  static constexpr int kHeight = 900;
+  ViewFixture f;
+  SoftwareCanvas canvas{kWidth, kHeight};
+  std::filesystem::path doc = f.root / "run.md";
+  std::vector<std::string> copied;
+
+  CodeFixture() {
+    WriteFile(doc, "# Run\n\n```sh\necho one\necho two\n\n```\n\nAfter.\n");
+    WorkspaceShellTestAccess::SetClipboardTextWriter(f.shell, [this](std::string_view text) {
+      copied.emplace_back(text);
+      return true;
+    });
+    WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kHeight);
+    WorkspaceShellTestAccess::OpenFile(f.shell, doc);
+    Expect(f.Toggle(), "the view opens");
+    Settle([&] { return View().layout != nullptr && View().code_actions.size() == 1; });
+  }
+
+  const PreparedFrameState::MarkdownViewPaint& View() { return WorkspaceShellTestAccess::MarkdownViewPaintOf(f.shell, 1); }
+  MarkdownViewService& Service() { return *WorkspaceShellTestAccess::MarkdownViews(f.shell); }
+
+  workspace::RenderInvalidation Settle(const std::function<bool()>& done) {
+    return PrepareShellUntil(f.shell, canvas, kWidth, kHeight, done);
+  }
+
+  static SDL_FPoint Middle(const SDL_FRect& rect) { return SDL_FPoint{rect.x + rect.w * 0.5f, rect.y + rect.h * 0.5f}; }
+
+  void Click(const SDL_FPoint& at) {
+    (void)DispatchEvents(f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, at.x, at.y),
+                                   MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, at.x, at.y)});
+    Settle([] { return true; });
+  }
+
+  std::string Message() {
+    return WorkspaceShellTestAccess::StatusBarSegmentText(f.shell, microide::workspace::StatusBarSegmentId::Message);
+  }
+};
+
+void TestACodeBlockIsCopiedWithoutAFinalNewline() {
+  CodeFixture p;
+  const SDL_FPoint copy = CodeFixture::Middle(p.View().code_actions.front().copy);
+  Expect(WorkspaceShellTestAccess::CursorKindAtIsPointer(p.f.shell, copy.x, copy.y), "the pointer over Copy is a hand");
+  p.Click(copy);
+  Expect(p.copied == std::vector<std::string>{"echo one\necho two"},
+         "Copy takes the block's lines and no final newline: " + (p.copied.empty() ? std::string() : p.copied.back()));
+  Expect(p.Message() == "Copied the code block", "and says so: " + p.Message());
+  bool listed = false;
+  const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(p.f.shell);
+  for (const util::JsonValue& element : ui["elements"].AsArray()) {
+    listed = listed || (element["name"].AsString().starts_with("button:markdown/1/code/") &&
+                        element["name"].AsString().ends_with("/paste") && element["label"].AsString() == "Paste to terminal" &&
+                        !element["enabled"].AsBool(true));
+  }
+  Expect(listed, "the ui query lists the block's actions, the paste one unavailable with no terminal");
+}
+
+void TestACodeBlockIsPastedIntoTheRunningTerminal() {
+  CodeFixture p;
+  Expect(!p.View().terminal_ready, "with no terminal the paste action is shown unavailable");
+  p.Click(CodeFixture::Middle(p.View().code_actions.front().paste));
+  Expect(p.Message() == "No terminal is running to take the code", "and a click says why: " + p.Message());
+
+  WorkspaceShellTestAccess::EnsureTerminalTab(p.f.shell);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(p.f.shell);
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  TerminalSessionTestAccess::SetRunning(session, true);
+  p.Settle([&] { return p.View().terminal_ready && p.View().code_actions.size() == 1; });
+  p.Click(CodeFixture::Middle(p.View().code_actions.front().paste));
+  const std::string sent = TerminalSessionTestAccess::SentBytes(session);
+  Expect(sent.find("echo one") != std::string::npos && sent.find("echo two") != std::string::npos,
+         "the block goes to the terminal through its paste: " + sent);
+  const std::size_t after_last_line = sent.rfind("echo two") + std::string_view("echo two").size();
+  Expect(sent.find_first_of("\r\n", after_last_line) == std::string::npos,
+         "with no final newline, so nothing runs before the user says so: " + sent);
+  Expect(p.copied.empty(), "pasting into the terminal leaves the clipboard alone");
+}
+
 }
 
 void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
@@ -1409,6 +1503,9 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/ClickingALinkOpensWhatItPointsAt", TestClickingALinkOpensWhatItPointsAt);
   AddTest(tests, "MarkdownView/TheUiQueryReadsTheViewsRows", TestTheUiQueryReadsTheViewsRows);
   AddTest(tests, "MarkdownView/MovingToAnotherLinkAndClickingIt", TestMovingToAnotherLinkAndClickingIt);
+  AddTest(tests, "MarkdownView/ACodeBlockIsCopiedWithoutAFinalNewline", TestACodeBlockIsCopiedWithoutAFinalNewline);
+  AddTest(tests, "MarkdownView/ACodeBlockIsPastedIntoTheRunningTerminal",
+          TestACodeBlockIsPastedIntoTheRunningTerminal);
 }
 
 }

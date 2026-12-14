@@ -507,6 +507,10 @@ bool WorkspaceShell::MotionHover(const SDL_Event& event, const WorkspaceLayout& 
     hover_visual_changed = glue_->markdown_view_service->SetHoveredLink(hit.has_value() ? hit->id : 0,
                                                                          hit.has_value() ? hit->link : 0) ||
                            hover_visual_changed;
+    hover_visual_changed =
+        glue_->markdown_view_service->SetHoveredCodeAction(hit.has_value() ? hit->id : 0,
+                                                           hit.has_value() ? hit->action : MarkdownCodeAction{}) ||
+        hover_visual_changed;
   }
 
   if (hover_visual_changed) {

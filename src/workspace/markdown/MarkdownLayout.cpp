@@ -344,6 +344,9 @@ class Builder {
   void LayOutCode(const MarkdownBlock& block) {
     const float inner = std::max(0.0f, ContentWidth() - 2.0f * metrics_.code_pad);
     const std::size_t first = layout_.rows.size();
+    if (block.kind == MarkdownBlockKind::Code) {
+      PushRow(MarkdownRowKind::CodeActions, MarkdownFace::Ui, metrics_.ui.line);
+    }
     for (std::uint32_t l = 0; l < block.line_count; ++l) {
       wrapper_.Pieces(doc_.text, doc_.text.lines[block.first_line + l], MarkdownFace::Code, false);
       wrapper_.Wrap(inner, wrapped_);

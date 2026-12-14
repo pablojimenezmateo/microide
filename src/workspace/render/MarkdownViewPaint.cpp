@@ -204,6 +204,7 @@ void PaintRow(const RowPen& pen, const MarkdownRow& row, SDL_Texture* texture) {
                    pen.theme.border);
       PaintQuoteBars(pen, row);
       return;
+    case MarkdownRowKind::CodeActions:
     case MarkdownRowKind::Code:
       pen.Fill(SDL_FRect{pen.x0 + row.left, pen.top, row.right - row.left, row.height}, pen.theme.surface_raised);
       break;
@@ -225,6 +226,23 @@ void PaintRow(const RowPen& pen, const MarkdownRow& row, SDL_Texture* texture) {
   PaintSpans(pen, row);
 }
 
+void PaintCodeActions(const RowPen& pen, std::size_t row) {
+  for (const PreparedFrameState::MarkdownCodeActionsPaint& actions : pen.view.code_actions) {
+    if (actions.row != row) {
+      continue;
+    }
+    const bool on_block = pen.view.hovered_action.block == actions.block;
+    DrawTextAction(pen.faces.ui, pen.renderer, pen.theme, actions.copy, kMarkdownCopyCodeLabel,
+                   TextActionState{.enabled = true,
+                                   .hovered = on_block && pen.view.hovered_action.kind == MarkdownCodeActionKind::Copy});
+    DrawTextAction(pen.faces.ui, pen.renderer, pen.theme, actions.paste, kMarkdownPasteCodeLabel,
+                   TextActionState{.enabled = pen.view.terminal_ready,
+                                   .hovered = on_block && pen.view.hovered_action.kind ==
+                                                              MarkdownCodeActionKind::PasteToTerminal});
+    return;
+  }
+}
+
 void PaintView(SDL_Renderer* renderer, const PreparedFrameState::MarkdownViewPaint& view, const render::Theme& theme,
                const Faces& faces) {
   const render::PaintElement pane(renderer, view.rect, "markdown-view", theme.surface_background);
@@ -243,6 +261,9 @@ void PaintView(SDL_Renderer* renderer, const PreparedFrameState::MarkdownViewPai
     const render::PaintElement element(renderer, SDL_FRect{view.rect.x, pen.top, view.rect.w, row.height},
                                        "markdown-view-row");
     PaintRow(pen, row, r - view.first_row < view.textures.size() ? view.textures[r - view.first_row] : nullptr);
+    if (row.kind == MarkdownRowKind::CodeActions) {
+      PaintCodeActions(pen, r);
+    }
   }
 }
 

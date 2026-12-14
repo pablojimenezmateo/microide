@@ -82,6 +82,7 @@ struct MarkdownSpan {
 
 enum class MarkdownRowKind : std::uint8_t {
   Text,
+  CodeActions,
   Code,
   Rule,
   Image,
@@ -112,6 +113,22 @@ struct MarkdownRow {
   std::uint32_t image_slot = 0;
   float image_width = 0.0f;
   float image_height = 0.0f;
+};
+
+enum class MarkdownCodeActionKind : std::uint8_t {
+  None,
+  Copy,
+  PasteToTerminal,
+};
+
+inline constexpr std::string_view kMarkdownCopyCodeLabel = "Copy";
+inline constexpr std::string_view kMarkdownPasteCodeLabel = "Paste to terminal";
+
+struct MarkdownCodeAction {
+  std::uint32_t block = 0;
+  MarkdownCodeActionKind kind = MarkdownCodeActionKind::None;
+
+  bool operator==(const MarkdownCodeAction&) const = default;
 };
 
 struct MarkdownLayout {

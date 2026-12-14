@@ -56,6 +56,8 @@ class MarkdownViewService {
     std::function<void(const std::filesystem::path&)> open_with_desktop;
     std::function<void(std::string_view)> post_status;
     std::function<void(std::string_view)> show_destination;
+    std::function<bool(std::string_view)> copy_text;
+    std::function<bool(std::string)> type_into_terminal;
   };
 
   struct Source {
@@ -103,6 +105,9 @@ class MarkdownViewService {
   void FollowFromSource(const editor::TextViewport& source, MarkdownScope scope, std::string_view destination,
                         std::function<void(std::size_t line)> reveal_line);
   void KeepHoverOn(std::span<const ViewId> shown, std::optional<ViewId> closing = std::nullopt);
+  [[nodiscard]] MarkdownCodeAction HoveredCodeAction(ViewId id) const;
+  bool SetHoveredCodeAction(ViewId id, MarkdownCodeAction action);
+  void RunCodeAction(ViewId id, MarkdownCodeAction action);
 
   void SyncHeadingFaces(const render::TextRenderer& ui, SDL_Renderer* renderer, float scale_x, float scale_y);
   [[nodiscard]] const MarkdownHeadingFaces& HeadingFaces() const { return heading_faces_; }
@@ -135,6 +140,7 @@ class MarkdownViewService {
     std::optional<std::size_t> followed_line;
     bool scrolled_by_user = false;
     std::uint32_t hovered_link = 0;
+    MarkdownCodeAction hovered_action;
   };
 
   static std::string_view DestinationOf(const View& view, std::uint32_t link);

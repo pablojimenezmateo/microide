@@ -38,6 +38,7 @@ struct MarkdownViewHit {
   std::size_t group = 0;
   std::uint64_t id = 0;
   std::uint32_t link = 0;
+  MarkdownCodeAction action;
 };
 
 bool AnyMarkdownViewTab(const ProjectWorkspaceState& state);

@@ -226,3 +226,10 @@ A reading view whose tab is not the visible tab of its group SHALL NOT parse, la
 #### Scenario: Projects that never open a view
 - **WHEN** a session never toggles a reading view
 - **THEN** no Markdown block is parsed, no heading face is loaded and no image is decoded for one
+
+### Requirement: A code block can be copied or pasted into the terminal
+A code block in the reading view (not the front matter) SHALL begin with a row that shows two plain text actions at its right, always shown: Copy, and Paste to terminal. Copy SHALL put the block's lines on the clipboard. Paste to terminal SHALL type them into the running terminal through the terminal's paste, so a shell that brackets pastes takes them as one paste, and SHALL reveal the terminal. Neither SHALL add a final newline, and a blank line ending the block SHALL be left out, so nothing runs before the user presses Enter. With no terminal running, Paste to terminal SHALL be shown unavailable, and a click SHALL say "No terminal is running to take the code". The actions SHALL cost nothing while the view is idle, and are listed by the control channel's `ui` query as `button:markdown/<group>/code/<block>/copy` and `/paste`.
+
+#### Scenario: Pasting a two-line block
+- **WHEN** the user clicks Paste to terminal on a block of `echo one` and `echo two` while a terminal runs
+- **THEN** the terminal receives both lines and no line break after `echo two`, and the clipboard is untouched

@@ -738,6 +738,12 @@ struct PreparedFrameState {
   };
   ShortcutsTabPaint shortcuts_tab;
 
+  struct MarkdownCodeActionsPaint {
+    std::size_t row = 0;
+    std::uint32_t block = 0;
+    SDL_FRect copy{};
+    SDL_FRect paste{};
+  };
   struct MarkdownViewPaint {
     bool shown = false;
     std::uint64_t id = 0;
@@ -748,6 +754,9 @@ struct PreparedFrameState {
     std::size_t first_row = 0;
     std::size_t end_row = 0;
     std::uint32_t hovered_link = 0;
+    MarkdownCodeAction hovered_action;
+    bool terminal_ready = false;
+    std::vector<MarkdownCodeActionsPaint> code_actions;
     const render::TextRenderer* heading1 = nullptr;
     const render::TextRenderer* heading2 = nullptr;
     std::vector<SDL_Texture*> textures;

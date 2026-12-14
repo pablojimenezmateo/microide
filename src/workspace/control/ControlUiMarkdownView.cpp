@@ -46,6 +46,18 @@ void AddMarkdownViewControlUiElements(ControlUiElements& out, std::size_t group,
       out.back().active = r - view.first_row < view.textures.size() && view.textures[r - view.first_row] != nullptr;
     }
   }
+  for (const PreparedFrameState::MarkdownCodeActionsPaint& actions : view.code_actions) {
+    const std::string block = prefix + "code/" + std::to_string(actions.block) + "/";
+    AddControlUiElement(out, control_ui_kind::kButton, block + "copy", VisiblePart(actions.copy, view.rect),
+                        std::string(kMarkdownCopyCodeLabel));
+    out.back().enabled = true;
+    out.back().active = view.hovered_action == MarkdownCodeAction{actions.block, MarkdownCodeActionKind::Copy};
+    AddControlUiElement(out, control_ui_kind::kButton, block + "paste", VisiblePart(actions.paste, view.rect),
+                        std::string(kMarkdownPasteCodeLabel));
+    out.back().enabled = view.terminal_ready;
+    out.back().active =
+        view.hovered_action == MarkdownCodeAction{actions.block, MarkdownCodeActionKind::PasteToTerminal};
+  }
 }
 
 }

@@ -287,7 +287,8 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
 
   if (const std::optional<MarkdownViewHit> hit = HitMarkdownView(frame_state_, x, y);
       hit.has_value() && !context_.current_project_state.overlay.visible) {
-    return hit->link != 0 ? CursorKind::Pointer : CursorKind::Default;
+    return hit->link != 0 || hit->action.kind != MarkdownCodeActionKind::None ? CursorKind::Pointer
+                                                                               : CursorKind::Default;
   }
   if (const ShortcutsTabViewModel& shortcuts = frame_state_.shortcuts_tab.vm;
       shortcuts.visible && !context_.current_project_state.overlay.visible && Contains(shortcuts.rect, x, y)) {

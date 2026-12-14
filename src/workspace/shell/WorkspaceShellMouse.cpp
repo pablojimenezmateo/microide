@@ -210,7 +210,9 @@ std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, co
   if (const std::optional<MarkdownViewHit> hit = HitMarkdownView(frame_state_, event.button.x, event.button.y);
       hit.has_value() && !context_.current_project_state.overlay.visible) {
     (void)MakeEditorTabService().FocusEditorGroupAt(hit->group);
-    if (event.button.button == SDL_BUTTON_LEFT && hit->link != 0) {
+    if (event.button.button == SDL_BUTTON_LEFT && hit->action.kind != MarkdownCodeActionKind::None) {
+      MakeMarkdownViewService().RunCodeAction(hit->id, hit->action);
+    } else if (event.button.button == SDL_BUTTON_LEFT && hit->link != 0) {
       MakeMarkdownViewService().Activate(hit->id, hit->link);
     }
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
