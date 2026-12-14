@@ -1132,6 +1132,34 @@ void TestRenameAndDeleteRowsShowTheirViewKeys() {
   }
 }
 
+void TestCutCopyPasteRowsShowTheirViewKeys() {
+  using microide::workspace::ActionId;
+  using microide::workspace::TreeContextTargetKind;
+  for (const TreeContextTargetKind target : {TreeContextTargetKind::File, TreeContextTargetKind::Directory}) {
+    std::vector<std::string> keys;
+    for (const auto& item : microide::workspace::WorkspaceTreeContextMenuItems(target)) {
+      if (!item.separator && (item.action == ActionId::TreeCut || item.action == ActionId::TreeCopy ||
+                              item.action == ActionId::TreePaste)) {
+        keys.emplace_back(item.accelerator);
+      }
+    }
+    Expect(keys == std::vector<std::string>{"Ctrl+X", "Ctrl+C", "Ctrl+V"},
+           "a file or folder menu's Cut, Copy and Paste show the keys that do them on the selected row");
+  }
+  const auto paste_key = [](TreeContextTargetKind target) {
+    for (const auto& item : microide::workspace::WorkspaceTreeContextMenuItems(target)) {
+      if (!item.separator && item.action == ActionId::TreePaste) {
+        return std::string(item.accelerator);
+      }
+    }
+    return std::string("no Paste row");
+  };
+  Expect(paste_key(TreeContextTargetKind::Root) == "Ctrl+V",
+         "the root row's menu opens on the selected root, where Ctrl+V pastes too");
+  Expect(paste_key(TreeContextTargetKind::Background).empty(),
+         "the background menu pastes into the root whatever is selected, which Ctrl+V does not, so it shows no key");
+}
+
 void TestPluginBoolSettingDefaults() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -1606,6 +1634,7 @@ void RegisterContributionRegistryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SettingsRegistry/PluginDeclare", TestPluginContributedSettingsDeclare);
   AddTest(tests, "MenuRegistry/PluginContributions", TestPluginContributedMenuEntries);
   AddTest(tests, "MenuRegistry/RenameAndDeleteRowsShowTheirViewKeys", TestRenameAndDeleteRowsShowTheirViewKeys);
+  AddTest(tests, "MenuRegistry/CutCopyPasteRowsShowTheirViewKeys", TestCutCopyPasteRowsShowTheirViewKeys);
   AddTest(tests, "KeybindingRegistry/PluginContributions",
           TestPluginContributedKeybindings);
   AddTest(tests, "KeybindingRegistry/ResolveSkipsBuiltinCollision",
