@@ -47,6 +47,18 @@ The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_hos
 - **WHEN** the user turns on Modified only
 - **THEN** only rows whose effective value differs from the default are listed, and the category counts reflect that filter
 
+### Requirement: Font Pickers List Fixed-Width Latin Families
+
+The pickers of `editor.font_family` and `terminal.font_family` SHALL list only the installed families that are fixed width (fontconfig spacing mono or charcell) and draw every ASCII letter, built when a picker first opens and never at idle. The setting SHALL stay a free string: a typed or saved family outside the list SHALL still apply and show as the current value. `editor.font_family` sets the editor and the interface; its description SHALL say so and name the terminal's own setting.
+
+#### Scenario: An emoji font that claims mono
+- **WHEN** fontconfig reports `Noto Color Emoji` with spacing mono
+- **THEN** the picker SHALL NOT list it, because it draws no ASCII letter
+
+#### Scenario: A saved proportional family
+- **WHEN** `editor.font_family` holds a proportional family from before
+- **THEN** that family SHALL still apply and show as the current value
+
 ### Requirement: Overlay Provides Search And Filter
 
 The overlay SHALL include a single-line search input that filters the visible settings by case-insensitive substring match on `id`, `label`, and `description`.

@@ -37,7 +37,7 @@ class TextRenderer {
                          float presentation_scale_y = 1.0f);
   bool SetFontPointSize(float points);
   bool SetFontFamily(std::string_view family);
-  std::vector<std::string> AvailableFontFamilies() const;
+  std::vector<std::string> FixedWidthFontFamilies() const;
   float CharWidth() const;
   float LineHeight() const;
   TextClipPadding ClipPadding() const;

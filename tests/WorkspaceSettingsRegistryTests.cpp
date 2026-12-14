@@ -73,6 +73,22 @@ void TestSettingsCatalogIncludesPolishKeys() {
   }
 }
 
+void TestTheFontSettingSaysItSetsTheEditorAndTheInterface() {
+  const SettingSpec* editor_font = FindBuiltinSettingSpec("editor.font_family");
+  const SettingSpec* terminal_font = FindBuiltinSettingSpec("terminal.font_family");
+  Expect(editor_font != nullptr && terminal_font != nullptr, "both font settings exist");
+  if (editor_font == nullptr || terminal_font == nullptr) {
+    return;
+  }
+  Expect(editor_font->description.find("editor") != std::string_view::npos &&
+             editor_font->description.find("interface") != std::string_view::npos &&
+             editor_font->description.find("terminal") != std::string_view::npos,
+         "the font setting names the editor, the interface and the terminal's own setting: " +
+             std::string(editor_font->description));
+  Expect(editor_font->group == "Editor \u2192 Font", "it keeps its group");
+  Expect(editor_font->suggests_fonts && terminal_font->suggests_fonts, "both pick from the same family list");
+}
+
 void TestSettingsCatalogProjectTabHideToggle() {
   const SettingSpec* spec = FindBuiltinSettingSpec("chrome.project_tabs.hide_when_single");
   Expect(spec != nullptr, "project-tab hide toggle should be registered");
@@ -637,6 +653,8 @@ void RegisterWorkspaceSettingsRegistryTests(std::vector<TestCase>& tests) {
           TestSettingsOverlayPaneCyclingWrapsAllPanes);
   AddTest(tests, "WorkspaceSettingsRegistry/IncludesPolishKeys",
           TestSettingsCatalogIncludesPolishKeys);
+  AddTest(tests, "SettingsCatalog/TheFontSettingSaysItSetsTheEditorAndTheInterface",
+          TestTheFontSettingSaysItSetsTheEditorAndTheInterface);
   AddTest(tests, "WorkspaceSettingsRegistry/SaveDefaultsAndDedup",
           TestSettingsCatalogSaveDefaultsAndDedup);
   AddTest(tests, "WorkspaceSettingsRegistry/ProjectTabHideToggle",

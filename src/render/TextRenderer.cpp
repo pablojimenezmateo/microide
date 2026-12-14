@@ -103,8 +103,8 @@ const TextRenderer& TextRenderer::Face(FontStyle style) const {
   return *face;
 }
 
-std::vector<std::string> TextRenderer::AvailableFontFamilies() const {
-  return backend_->AvailableFontFamilies();
+std::vector<std::string> TextRenderer::FixedWidthFontFamilies() const {
+  return backend_->FixedWidthFontFamilies();
 }
 
 float TextRenderer::CharWidth() const {

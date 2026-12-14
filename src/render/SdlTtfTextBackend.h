@@ -35,7 +35,7 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   void SetFontPointSize(float points) override;
   bool SetFontFamily(std::string_view family) override;
   bool SetFontStyle(FontStyle style) override;
-  std::vector<std::string> AvailableFontFamilies() const override;
+  std::vector<std::string> FixedWidthFontFamilies() const override;
   static std::filesystem::path StyledFaceFile(const std::filesystem::path& regular, FontStyle style);
   static std::string FontDisplayNameFromStemForTesting(std::string_view stem);
   static std::filesystem::path FaceCoveringCodepointForTesting(char32_t codepoint);

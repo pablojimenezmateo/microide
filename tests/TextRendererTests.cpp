@@ -1277,7 +1277,7 @@ void TestSdlTtfAFragmentOfAFamilyNameIsNoFamily() {
   const float base_char_width = renderer.CharWidth();
   Expect(!renderer.SetFontFamily("x"), "a one-letter fragment names no family");
   Expect(std::abs(renderer.CharWidth() - base_char_width) <= 0.01f, "and the font stays as it was");
-  const std::vector<std::string> families = renderer.AvailableFontFamilies();
+  const std::vector<std::string> families = renderer.FixedWidthFontFamilies();
   for (const std::string& family : families) {
     std::string letters;
     for (const char c : family) {
@@ -1316,7 +1316,7 @@ void TestSdlTtfRepeatedFontFamilySwapsStayFunctional() {
   Expect(renderer.BackendName() == "sdl3_ttf",
          "font-family swap test should exercise the SDL_ttf backend");
 
-  const std::vector<std::string> families = renderer.AvailableFontFamilies();
+  const std::vector<std::string> families = renderer.FixedWidthFontFamilies();
   std::vector<std::string> cycle = {"", "DejaVu Sans Mono", "Liberation Mono", ""};
   for (std::size_t i = 0; i < families.size() && i < 6; ++i) {
     cycle.push_back(families[i]);
@@ -1333,17 +1333,25 @@ void TestSdlTtfRepeatedFontFamilySwapsStayFunctional() {
   renderer.SetFontFamily("");
 }
 
-void TestSdlTtfAvailableFontFamiliesWellFormed() {
+void TestSdlTtfFixedWidthFontFamiliesDrawLatinAtOneWidth() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
   microide::render::TextRenderer renderer;
   renderer.EnsureInitialized(canvas.renderer());
   Expect(renderer.BackendName() == "sdl3_ttf",
          "font enumeration test should exercise the SDL_ttf backend");
-  const std::vector<std::string> families = renderer.AvailableFontFamilies();
+  const std::vector<std::string> families = renderer.FixedWidthFontFamilies();
   for (const std::string& family : families) {
     Expect(!family.empty(), "enumerated font families must be non-empty names");
+    Expect(family.find("Emoji") == std::string::npos, "an emoji font that claims mono is not listed: " + family);
+    Expect(renderer.SetFontFamily(family) || renderer.CharWidth() > 0.0f, "a listed family opens: " + family);
+    const float narrow = renderer.MeasureWidth("iiii");
+    const float wide = renderer.MeasureWidth("WWWW");
+    Expect(narrow > 0.0f && std::abs(narrow - wide) <= 0.5f,
+           "a listed family draws Latin letters at one width: " + family + " (iiii " + std::to_string(narrow) +
+               ", WWWW " + std::to_string(wide) + ")");
   }
+  renderer.SetFontFamily("");
 }
 
 void TestSdlTtfFontDisplayNameCollapsesWeightVariants() {
@@ -3690,8 +3698,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           "TextRenderer SDL_ttf repeated font-family swaps stay functional",
           TestSdlTtfRepeatedFontFamilySwapsStayFunctional);
   AddTest(tests,
-          "TextRenderer SDL_ttf AvailableFontFamilies well-formed",
-          TestSdlTtfAvailableFontFamiliesWellFormed);
+          "TextRenderer SDL_ttf FixedWidthFontFamilies draw Latin at one width",
+          TestSdlTtfFixedWidthFontFamiliesDrawLatinAtOneWidth);
   AddTest(tests,
           "TextRenderer SDL_ttf font display name collapses weight variants",
           TestSdlTtfFontDisplayNameCollapsesWeightVariants);

@@ -60,7 +60,7 @@ class TextRendererBackend {
     (void) style;
     return false;
   }
-  virtual std::vector<std::string> AvailableFontFamilies() const { return {}; }
+  virtual std::vector<std::string> FixedWidthFontFamilies() const { return {}; }
   virtual float CharWidth() const = 0;
   virtual float LineHeight() const = 0;
   virtual TextClipPadding ClipPadding() const { return {}; }

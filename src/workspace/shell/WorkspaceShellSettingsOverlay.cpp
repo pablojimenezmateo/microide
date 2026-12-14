@@ -458,7 +458,7 @@ bool WorkspaceShell::ResetSettingToDefault(std::string_view id) {
 
 const std::vector<std::string>& WorkspaceShell::CachedFontFamilies() {
   if (!font_families_cached_) {
-    cached_font_families_ = text_renderer_.AvailableFontFamilies();
+    cached_font_families_ = text_renderer_.FixedWidthFontFamilies();
     font_families_cached_ = true;
   }
   return cached_font_families_;

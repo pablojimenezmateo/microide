@@ -777,19 +777,55 @@ std::vector<std::filesystem::path> SdlTtfTextBackend::FontSearchRoots() {
   return roots;
 }
 
-std::vector<std::string> SdlTtfTextBackend::AvailableFontFamilies() const {
+namespace {
+
+constexpr std::string_view kLatinLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+#if MICROIDE_HAS_FONTCONFIG
+bool FaceIsFixedWidthLatin(FcPattern* face) {
+  int spacing = FC_PROPORTIONAL;
+  if (FcPatternGetInteger(face, FC_SPACING, 0, &spacing) != FcResultMatch ||
+      (spacing != FC_MONO && spacing != FC_CHARCELL)) {
+    return false;
+  }
+  FcCharSet* charset = nullptr;
+  if (FcPatternGetCharSet(face, FC_CHARSET, 0, &charset) != FcResultMatch || charset == nullptr) {
+    return false;
+  }
+  return std::ranges::all_of(kLatinLetters, [charset](char letter) {
+    return FcCharSetHasChar(charset, static_cast<FcChar32>(letter)) != FcFalse;
+  });
+}
+#else
+bool FileIsFixedWidthLatin(const std::filesystem::path& path) {
+  TTF_Font* font = TTF_OpenFont(path.string().c_str(), 12.0f);
+  if (font == nullptr) {
+    return false;
+  }
+  const bool fixed_width_latin =
+      TTF_FontIsFixedWidth(font) && std::ranges::all_of(kLatinLetters, [font](char letter) {
+        return TTF_FontHasGlyph(font, static_cast<Uint32>(letter));
+      });
+  TTF_CloseFont(font);
+  return fixed_width_latin;
+}
+#endif
+
+}
+
+std::vector<std::string> SdlTtfTextBackend::FixedWidthFontFamilies() const {
   std::vector<std::string> families;
 #if MICROIDE_HAS_FONTCONFIG
   if (FcConfig* config = FcInitLoadConfigAndFonts()) {
     FcPattern* pattern = FcPatternCreate();
-    FcObjectSet* object_set = FcObjectSetBuild(FC_FAMILY, nullptr);
+    FcObjectSet* object_set = FcObjectSetBuild(FC_FAMILY, FC_SPACING, FC_CHARSET, nullptr);
     if (pattern != nullptr && object_set != nullptr) {
       if (FcFontSet* set = FcFontList(config, pattern, object_set)) {
         families.reserve(static_cast<std::size_t>(set->nfont));
         for (int i = 0; i < set->nfont; ++i) {
           FcChar8* family = nullptr;
-          if (FcPatternGetString(set->fonts[i], FC_FAMILY, 0, &family) == FcResultMatch &&
-              family != nullptr) {
+          if (FaceIsFixedWidthLatin(set->fonts[i]) &&
+              FcPatternGetString(set->fonts[i], FC_FAMILY, 0, &family) == FcResultMatch && family != nullptr) {
             families.emplace_back(reinterpret_cast<const char*>(family));
           }
         }
@@ -818,7 +854,7 @@ std::vector<std::string> SdlTtfTextBackend::AvailableFontFamilies() const {
       }
       const std::filesystem::path& path = it->path();
       const std::string ext = NormalizeFontToken(path.extension().string());
-      if (ext != "ttf" && ext != "otf") {
+      if ((ext != "ttf" && ext != "otf") || !FileIsFixedWidthLatin(path)) {
         continue;
       }
       std::string name = FontDisplayNameFromStem(path.stem().string());
