@@ -15,6 +15,7 @@
 #include "platform/Filesystem.h"
 
 #include <chrono>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <thread>
@@ -802,6 +803,40 @@ void TestWorkspaceShellBannerKeepMyEditsThenSaveWritesTheBuffer() {
   Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 0, "its own write raises no banner");
 }
 
+void TestWorkspaceShellACompareFollowsAFileItsWriterKeepsOpen() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path log = root / "service.log";
+  WriteFile(log, "started\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "open the project");
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, log, "HEAD", "HEAD"),
+         "a working-tree compare of the log opens");
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  DrainProjectChanges(shell);
+
+  std::ofstream writer(log, std::ios::app);
+  writer << "request served\n" << std::flush;
+  const auto shown = [&shell]() {
+    return WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.SerializeDocumentText();
+  };
+  (void)WaitUntil([&]() { return shown() == "started\nrequest served\n"; }, std::chrono::seconds(5),
+                  std::chrono::milliseconds(10),
+                  [&]() {
+                    (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+                    WorkspaceShellTestAccess::FlushPendingFileReads(shell);
+                  });
+  Expect(!WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.dirty() &&
+             shown() == "started\nrequest served\n",
+         "the clean side shows what its writer appended without closing the file: " + shown());
+}
+
 void TestWorkspaceShellBannerCompareShowsDiskBesideTheBuffer() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1411,6 +1446,8 @@ void RegisterExternalRepoChangeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellExternalChangeReloadsAnOpenFileTheProjectDoesNotTrack);
   AddTest(tests, "ExternalRepoChange/AChangeReachesADiffOpenWithNoProject",
           TestWorkspaceShellAChangeReachesADiffOpenWithNoProject);
+  AddTest(tests, "ExternalRepoChange/ACompareFollowsAFileItsWriterKeepsOpen",
+          TestWorkspaceShellACompareFollowsAFileItsWriterKeepsOpen);
   AddTest(tests, "ExternalRepoChange/AChangeKeepsAFileCompareAFileCompare",
           TestWorkspaceShellAChangeKeepsAFileCompareAFileCompare);
   AddTest(tests, "ExternalRepoChange/ReachesAFileOpenOnlyInADiff",

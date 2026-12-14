@@ -6,7 +6,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -32,6 +34,10 @@ struct Reports {
     return changed.wait_for(lock, std::chrono::seconds(5), [&]() {
       return std::find(paths.begin(), paths.end(), path) != paths.end();
     });
+  }
+  std::size_t CountOf(const std::filesystem::path& path) {
+    std::lock_guard lock(mutex);
+    return static_cast<std::size_t>(std::count(paths.begin(), paths.end(), path));
   }
   bool Holds(const std::filesystem::path& path) {
     std::lock_guard lock(mutex);
@@ -137,6 +143,39 @@ void TestOpenFileWatcherFollowsADeepDirectoryBackDown() {
   Expect(reports.WaitFor(file), "the file is reported once its directory exists");
 }
 
+
+void TestOpenFileWatcherReportsAFileItsWriterKeepsOpen() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path file = temp_dir.path() / "service.log";
+  WriteFile(file, "started\n");
+  Reports reports;
+  OpenFileWatcher watcher(reports.Callback());
+  watcher.SetFiles(3, {file});
+  std::ofstream writer(file, std::ios::app);
+  writer << "one more line\n" << std::flush;
+  Expect(reports.WaitFor(file), "a write is reported though its writer has not closed the file");
+}
+
+void TestOpenFileWatcherReportsAWriterThatNeverPausesInFewBatches() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path file = temp_dir.path() / "busy.log";
+  WriteFile(file, "started\n");
+  Reports reports;
+  OpenFileWatcher watcher(reports.Callback());
+  watcher.SetFiles(4, {file});
+  std::ofstream writer(file, std::ios::app);
+  constexpr int kWrites = 150;
+  bool reported_while_writing = false;
+  for (int write = 0; write < kWrites; ++write) {
+    writer << "line " << write << "\n" << std::flush;
+    reported_while_writing = reported_while_writing || reports.Holds(file);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  Expect(reported_while_writing, "a file that keeps growing is reported before its writer pauses");
+  const std::size_t batches = reports.CountOf(file);
+  Expect(batches < kWrites / 20, "its writes are reported in a few batches, not one each: " + std::to_string(batches));
+}
+
 }
 
 void RegisterOpenFileWatcherTests(std::vector<TestCase>& tests) {
@@ -150,6 +189,9 @@ void RegisterOpenFileWatcherTests(std::vector<TestCase>& tests) {
           TestOpenFileWatcherWaitsForADirectoryThatIsGoneWhenArmed);
   AddTest(tests, "OpenFileWatcher/FollowsADeepDirectoryBackDown",
           TestOpenFileWatcherFollowsADeepDirectoryBackDown);
+  AddTest(tests, "OpenFileWatcher/ReportsAFileItsWriterKeepsOpen", TestOpenFileWatcherReportsAFileItsWriterKeepsOpen);
+  AddTest(tests, "OpenFileWatcher/ReportsAWriterThatNeverPausesInFewBatches",
+          TestOpenFileWatcherReportsAWriterThatNeverPausesInFewBatches);
 }
 
 }

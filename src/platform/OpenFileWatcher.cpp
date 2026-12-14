@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <iterator>
 #include <system_error>
@@ -19,9 +20,35 @@
 namespace microide::platform {
 namespace {
 
-constexpr std::uint32_t kMask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_CREATE |
+constexpr std::uint32_t kMask = IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_MOVED_FROM | IN_CREATE |
                                 IN_DELETE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF |
                                 IN_ONLYDIR;
+
+using Clock = std::chrono::steady_clock;
+constexpr auto kWritesSettle = std::chrono::milliseconds(100);
+constexpr auto kLongestUnreportedWrites = std::chrono::seconds(1);
+
+struct OpenWrite {
+  std::filesystem::path reported;
+  Clock::time_point first;
+  Clock::time_point last;
+
+  Clock::time_point Due() const { return std::min(last + kWritesSettle, first + kLongestUnreportedWrites); }
+};
+
+int MillisecondsUntilADue(const std::vector<OpenWrite>& open_writes, Clock::time_point now) {
+  if (open_writes.empty()) {
+    return -1;
+  }
+  Clock::time_point due = open_writes.front().Due();
+  for (const OpenWrite& write : open_writes) {
+    due = std::min(due, write.Due());
+  }
+  if (due <= now) {
+    return 0;
+  }
+  return static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(due - now).count());
+}
 
 }
 
@@ -180,8 +207,9 @@ void OpenFileWatcher::WorkerMain() {
       pollfd{.fd = control_pipe_[0], .events = POLLIN, .revents = 0},
   }};
   alignas(inotify_event) std::array<char, 16 * 1024> buffer{};
+  std::vector<OpenWrite> open_writes;
   while (true) {
-    if (poll(poll_fds.data(), poll_fds.size(), -1) < 0) {
+    if (poll(poll_fds.data(), poll_fds.size(), MillisecondsUntilADue(open_writes, Clock::now())) < 0) {
       if (errno == EINTR) {
         continue;
       }
@@ -190,16 +218,26 @@ void OpenFileWatcher::WorkerMain() {
     if ((poll_fds[1].revents & (POLLIN | POLLHUP)) != 0) {
       return;
     }
-    if ((poll_fds[0].revents & POLLIN) == 0) {
-      continue;
-    }
     std::vector<std::filesystem::path> changed;
-    const auto note = [&changed](const std::filesystem::path& path) {
+    const auto note = [&changed, &open_writes](const std::filesystem::path& path) {
+      std::erase_if(open_writes, [&path](const OpenWrite& write) { return write.reported == path; });
       if (std::find(changed.begin(), changed.end(), path) == changed.end()) {
         changed.push_back(path);
       }
     };
-    {
+    const auto note_write = [&changed, &open_writes](const std::filesystem::path& path, Clock::time_point now) {
+      if (std::find(changed.begin(), changed.end(), path) != changed.end()) {
+        return;
+      }
+      const auto pending = std::find_if(open_writes.begin(), open_writes.end(),
+                                        [&path](const OpenWrite& write) { return write.reported == path; });
+      if (pending == open_writes.end()) {
+        open_writes.push_back(OpenWrite{.reported = path, .first = now, .last = now});
+      } else {
+        pending->last = now;
+      }
+    };
+    if ((poll_fds[0].revents & POLLIN) != 0) {
       std::lock_guard lock(mutex_);
       bool rearm_waiting = false;
       while (true) {
@@ -243,8 +281,15 @@ void OpenFileWatcher::WorkerMain() {
             continue;
           }
           const std::string_view name(event->name, strnlen(event->name, event->len));
+          const bool only_written = event->mask == IN_MODIFY;
+          const Clock::time_point now = Clock::now();
           for (const Entry& entry : found->second) {
-            if (entry.name == name) {
+            if (entry.name != name) {
+              continue;
+            }
+            if (only_written) {
+              note_write(entry.reported, now);
+            } else {
               note(entry.reported);
             }
           }
@@ -253,6 +298,16 @@ void OpenFileWatcher::WorkerMain() {
       if (rearm_waiting) {
         RearmWaitingLocked(changed);
       }
+    }
+    const Clock::time_point now = Clock::now();
+    std::vector<std::filesystem::path> settled;
+    for (const OpenWrite& write : open_writes) {
+      if (write.Due() <= now) {
+        settled.push_back(write.reported);
+      }
+    }
+    for (const std::filesystem::path& path : settled) {
+      note(path);
     }
     if (!changed.empty() && callback_) {
       callback_(std::move(changed));
