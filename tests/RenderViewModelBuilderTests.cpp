@@ -1400,6 +1400,38 @@ void TestSettingsBandsAreLaidOutOnlyWhereTheyFit() {
   Expect(short_views > 3, "the sweep reaches views too short for every band (" + std::to_string(short_views) + ")");
 }
 
+void TestSettingsEmptyStateIsShownOnlyWhereItFits() {
+  WorkspaceContext context;
+  RenderViewModelBuilder builder(context);
+  TextRenderer text_renderer;
+  SettingsViewService service;
+  service.OpenSettings();
+  ShowSettingsTab(context);
+  service.RebuildSettingsRows({}, {}, {}, {});
+  int left_out = 0;
+  int shown = 0;
+  for (float panel = 500.0f; panel <= 860.0f; panel += 2.0f) {
+    const auto layout = ComputeLayout(1024.0f, 900.0f, false, true, 240.0f, panel, LayoutModeInputs{}, true);
+    const auto vm = builder.BuildSettingsOverlay(layout, service, text_renderer);
+    if (!vm.visible) {
+      continue;
+    }
+    if (vm.empty_label.empty()) {
+      ++left_out;
+      continue;
+    }
+    ++shown;
+    const float label_bottom = vm.left_pane_rect.y + microide::workspace::ui::kGapS + text_renderer.LineHeight();
+    const float bottom = vm.rect.y + vm.rect.h;
+    Expect(label_bottom <= bottom + 0.5f,
+           "the empty state of a " + std::to_string(static_cast<int>(vm.rect.h)) +
+               " px Settings view ends inside it: " + std::to_string(label_bottom) + ", the view ends at " +
+               std::to_string(bottom) + " (soak 402ddf9fc4af: it was drawn over the panel's tab row)");
+  }
+  Expect(left_out > 0 && shown > 0, "the sweep reaches views that leave it out (" + std::to_string(left_out) +
+                                        ") and views that show it (" + std::to_string(shown) + ")");
+}
+
 void TestSettingsFontPickerStaysInsideWhenItsRowScrollsAway() {
   WorkspaceContext context;
   RenderViewModelBuilder builder(context);
@@ -2491,6 +2523,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestSettingsOverlaySectionHeaderAndSubsections);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayFontPickerBuildsScrollbarOnOverflow",
           TestSettingsOverlayFontPickerBuildsScrollbarOnOverflow);
+  AddTest(tests, "RenderViewModelBuilder/SettingsEmptyStateIsShownOnlyWhereItFits",
+          TestSettingsEmptyStateIsShownOnlyWhereItFits);
   AddTest(tests, "RenderViewModelBuilder/SettingsBandsAreLaidOutOnlyWhereTheyFit",
           TestSettingsBandsAreLaidOutOnlyWhereTheyFit);
   AddTest(tests, "RenderViewModelBuilder/SettingsSectionHeaderStaysInsideAShortView",
