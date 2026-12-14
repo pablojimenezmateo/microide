@@ -3,6 +3,7 @@
 #include "WorkspaceShellEventHelpers.h"
 #include "support/FlowFixture.h"
 #include "project/NotesLibrary.h"
+#include "util/JsonValue.h"
 #include "workspace/SidebarMetrics.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NotesService.h"
@@ -136,6 +137,31 @@ void TestANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder() {
          "and never to the current project's");
 }
 
+void TestTheUiQueryNamesTheFilterField() {
+  NotesFilterFixture fixture;
+  const auto field = [&fixture]() -> std::optional<util::JsonValue> {
+    const util::JsonValue ui = Access::ControlUi(fixture.flow.shell);
+    for (const util::JsonValue& element : ui["elements"].AsArray()) {
+      if (element["name"].AsString() == "field:notes/filter") {
+        return element;
+      }
+    }
+    return std::nullopt;
+  };
+  const std::optional<SDL_FRect> rect = fixture.flow.ElementRect("field:notes/filter");
+  const SDL_FRect drawn = fixture.Field();
+  Expect(rect.has_value() && static_cast<int>(rect->x) == static_cast<int>(drawn.x) &&
+             static_cast<int>(rect->y) == static_cast<int>(drawn.y) &&
+             static_cast<int>(rect->w) == static_cast<int>(drawn.w),
+         "the ui query names the Notes filter where it is drawn");
+  Expect(!(*field())["active"].AsBool(), "not active before it is clicked");
+  (void)fixture.flow.Click(*rect);
+  (void)fixture.Type("road");
+  const std::optional<util::JsonValue> typed = field();
+  Expect(typed.has_value() && (*typed)["label"].AsString() == "road" && (*typed)["active"].AsBool(),
+         "it carries the typed text, and is active while it has the keyboard");
+}
+
 void TestTheListStartsUnderTheField() {
   NotesFilterFixture fixture;
   const SDL_FRect field = fixture.Field();
@@ -254,6 +280,7 @@ void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesFilterField/DownLeavesTheFieldAndUpOnTheFirstRowReturns",
           TestDownLeavesTheFieldAndUpOnTheFirstRowReturns);
   AddTest(tests, "NotesFilterField/TheListStartsUnderTheField", TestTheListStartsUnderTheField);
+  AddTest(tests, "NotesFilterField/TheUiQueryNamesTheFilterField", TestTheUiQueryNamesTheFilterField);
   AddTest(tests, "NotesFilterField/ClickingARowLeavesTheField", TestClickingARowLeavesTheField);
   AddTest(tests, "NotesFilterField/EnterInTheFieldOpensTheFirstMatch", TestEnterInTheFieldOpensTheFirstMatch);
   AddTest(tests, "NotesFilterField/EnterInAnEmptyFieldMovesIntoTheList", TestEnterInAnEmptyFieldMovesIntoTheList);

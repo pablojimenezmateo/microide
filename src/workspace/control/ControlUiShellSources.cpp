@@ -1,5 +1,6 @@
 #include "workspace/services/LiveDockService.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/SidebarMetrics.h"
 #include "workspace/render/SidebarDockPaint.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -1052,6 +1053,12 @@ void WorkspaceShell::ControlUiFields(const WorkspaceLayout& layout, ControlUiEle
     AddControlUiElement(out, kButton, "search/hidden", project_search_panel::HiddenButtonRect(layout.sidebar));
     AddControlUiElement(out, kButton, "search/scope", project_search_panel::ScopeButtonRect(layout.sidebar));
     AddControlUiElement(out, kButton, "search/replace-all", project_search_panel::ReplaceAllButtonRect(layout.sidebar));
+    return;
+  }
+  if (mode == SidebarMode::Notes) {
+    const NotesFilterState& filter = context_.current_project_state.sidebar.notes_filter;
+    AddControlUiElement(out, kField, "notes/filter", NotesFilterRect(layout.sidebar), filter.query.text());
+    out.back().active = filter.editing;
     return;
   }
   if (mode != SidebarMode::Git) {
