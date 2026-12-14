@@ -328,7 +328,9 @@ and closes the menu without running its action, so a sweep can click every row
 (Quit and Close Project included); `tools/qa`'s `menu-clicks` scenario does.
 
 Beyond the elements, `ui` carries state no element does. `windowTitle` is the
-title the last prepared frame gave the window (`● file — project — microide`). With an overlay open,
+title the last prepared frame gave the window (`● file — project — microide`). While the Settings tab
+shows, `settings` is `{selected: <setting id> | null}`: the row a key steps, toggles or resets, named
+even when it is scrolled out of view and so has no `setting:` element. With an overlay open,
 `overlay` adds `query` (its text field, with the picker's mode prefix: `>sort`, `:12`), `count` (rows in the
 list), `kind` for a quick pick (`launch-config`, `color-theme`, `document-symbol`, `workspace-symbol`,
 `go-to-line`, `language-mode`, `recent-editor`, `command-choices`) and `selected`

@@ -972,6 +972,41 @@ void TestUiQueryNamesSettingsRows() {
   Expect(before != after, "clicking " + checkbox->name + " should toggle " + id);
 }
 
+void TestUiQueryReportsTheSelectedSettingScrolledOutOfView() {
+  UiFixture fixture;
+  TestAccess::OpenSettingsTab(fixture.shell);
+  int category = 0;
+  while (category < 64) {
+    TestAccess::SetSettingsOverlayCategory(fixture.shell, category);
+    if (TestAccess::SettingsOverlayMaxScroll(fixture.shell) > 0) {
+      break;
+    }
+    ++category;
+  }
+  Expect(TestAccess::SettingsOverlayMaxScroll(fixture.shell) > 0, "a Settings category is taller than its pane");
+  TestAccess::SetSettingsOverlaySelectedRow(fixture.shell, 0);
+  TestAccess::SetSettingsOverlayScrollRow(fixture.shell, 0);
+  std::string shown_id;
+  for (const UiElement& element : Elements(TestAccess::ControlUi(fixture.shell))) {
+    if (element.name.starts_with("setting:") && element.selected.value_or(false)) {
+      shown_id = element.name.substr(std::string_view("setting:").size());
+    }
+  }
+  Expect(!shown_id.empty(), "the first row is drawn selected");
+
+  TestAccess::SetSettingsOverlayScrollRow(fixture.shell, TestAccess::SettingsOverlayMaxScroll(fixture.shell));
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  bool drawn = false;
+  for (const UiElement& element : Elements(ui)) {
+    drawn = drawn || element.name == "setting:" + shown_id;
+  }
+  Expect(!drawn, "scrolled to the end, the selected row is out of view");
+  Expect(ui.HasKey("settings") && ui["settings"]["selected"].IsString() &&
+             ui["settings"]["selected"].AsString() == shown_id,
+         "the reply still names the selected setting, which a key would change: the soak's driver missed "
+         "control.enabled selected out of view and a key switched its channel off (soak e02c374fd3ee)");
+}
+
 void TestUiQueryNamesASettingsRowTallerThanThePane() {
   UiFixture fixture;
   TestAccess::OpenSettingsTab(fixture.shell);
@@ -1273,6 +1308,8 @@ void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlUiQuery/NamesOverlayRows", TestUiQueryNamesOverlayRows);
   AddTest(tests, "ControlUiQuery/NamesPromptButtons", TestUiQueryNamesPromptButtons);
   AddTest(tests, "ControlUiQuery/NamesSettingsRows", TestUiQueryNamesSettingsRows);
+  AddTest(tests, "ControlUiQuery/ReportsTheSelectedSettingScrolledOutOfView",
+          TestUiQueryReportsTheSelectedSettingScrolledOutOfView);
   AddTest(tests, "ControlUiQuery/NamesASettingsRowTallerThanThePane",
           TestUiQueryNamesASettingsRowTallerThanThePane);
   AddTest(tests, "ControlUiQuery/ReportsTheLastAction", TestUiQueryReportsTheLastAction);

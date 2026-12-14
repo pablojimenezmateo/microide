@@ -1290,6 +1290,12 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
       util::JsonValue(!state.sidebar.git.refreshing && !automatic_git_refresh_pacer_.pending() &&
                       !git_repository_service_.IsRefreshing() && !git_repository_service_.CurrentSummary().stale);
   root["git"] = util::JsonValue(std::move(git));
+  if (RenderViewModelBuilder(context_).ToolTabSurface(layout, TabEntry::Kind::Settings).has_value()) {
+    const SettingsOverlayRow* selected = settings_view_service_.SelectedSettingRow();
+    util::JsonObject settings;
+    settings["selected"] = selected == nullptr ? util::JsonValue(nullptr) : util::JsonValue(selected->id);
+    root["settings"] = util::JsonValue(std::move(settings));
+  }
   const editor::WelcomeViewModel* welcome_model = nullptr;
   const editor::WelcomeLayout* welcome_layout = nullptr;
   if (ProbeWelcomeSurface(&welcome_model, &welcome_layout)) {
