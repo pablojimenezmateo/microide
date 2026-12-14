@@ -36,10 +36,12 @@ SDL_FRect RowAnchor(const ScrollableListLayout& list, int row) {
 }
 
 SidebarMouseCoordinator::SidebarMouseCoordinator(ProjectWorkspaceState& state,
+                                                 LiveDockState& dock,
                                                  InteractionState& interaction_state,
                                                  Services services,
                                                  Operations operations)
     : state_(state),
+      dock_(dock),
       interaction_state_(interaction_state),
       services_(services),
       operations_(std::move(operations)) {}

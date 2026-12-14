@@ -225,7 +225,8 @@ std::optional<bool> WorkspaceShell::MotionDuringDrag(const SDL_Event& event, con
       return true;
     }
 
-    if (context_.interaction_state.drag_target == DragTarget::SidebarScrollbar) {
+    if (context_.interaction_state.drag_target == DragTarget::SidebarScrollbar ||
+        context_.interaction_state.drag_target == DragTarget::SidebarDockScrollbar) {
       const bool handled = MakeSidebarMouseCoordinator().HandleDrag(event, drag_layout);
       if (handled) {
         EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });

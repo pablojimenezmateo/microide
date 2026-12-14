@@ -1,6 +1,7 @@
 #include <memory>
 
 #include "workspace/render/GitSidebarPaint.h"
+#include "workspace/render/SidebarDockPaint.h"
 #include "workspace/render/SidebarListPaint.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/TerminalPanelService.h"
@@ -15,6 +16,7 @@
 #include "workspace/coordinators/WorkspaceSidebarMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 #include "workspace/services/PromptSurfaceService.h"
+#include "workspace/services/LiveDockService.h"
 #include "workspace/services/SidebarService.h"
 
 namespace microide::workspace {
@@ -24,7 +26,7 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
     return *glue_->sidebar_mouse_coordinator;
   }
   glue_->sidebar_mouse_coordinator = std::make_unique<SidebarMouseCoordinator>(
-      context_.current_project_state, context_.interaction_state,
+      context_.current_project_state, context_.live_dock, context_.interaction_state,
       SidebarMouseCoordinator::Services{
           .sidebar = MakeSidebarService(),
           .menus = MakeMenuCoordinator(),
@@ -115,6 +117,11 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
           .compute_tree_sidebar_list_layout =
               [this](const SDL_FRect& rect, std::size_t count) {
                 return ComputeTreeSidebarListLayout(rect, count);
+              },
+          .sidebar_dock_list =
+              [this](const SDL_FRect& dock) {
+                return SidebarDockList(dock, LiveDockService::Expanded(context_) ? context_.live_dock.wrap : nullptr,
+                                       context_.live_dock.scroll_row);
               },
           .compute_editor_group_rects =
               [this](const WorkspaceLayout& layout) { return ComputeEditorGroupRectsForState(layout); },

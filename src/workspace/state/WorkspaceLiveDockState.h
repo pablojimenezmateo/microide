@@ -28,6 +28,7 @@ struct LiveDockState {
   std::string selected_row;
   std::size_t selected_index = static_cast<std::size_t>(-1);
   int scroll_row = 0;
+  std::string revealed_row;
 };
 
 }

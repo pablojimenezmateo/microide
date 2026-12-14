@@ -24,6 +24,7 @@ enum class DragTarget {
   MergeLeftDivider,
   MergeRightDivider,
   SidebarScrollbar,
+  SidebarDockScrollbar,
   BottomPanelScrollbar,
   DebugPaneScrollbar,
   OverlayScrollbar,

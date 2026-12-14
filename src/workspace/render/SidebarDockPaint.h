@@ -33,6 +33,7 @@ struct SidebarDockInputs {
   std::shared_ptr<const ScrollableListWrap> wrap;
   std::size_t selected_index = static_cast<std::size_t>(-1);
   int scroll_row = 0;
+  bool scrollbar_active = false;
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;
   std::function<bool(const SDL_FRect&)> pointer_over;

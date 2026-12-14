@@ -99,6 +99,7 @@ void PrepareSidebarDockFrame(PreparedFrameState& frame, const SidebarDockInputs&
                               .row_count = count,
                               .selected_index = inputs.selected_index,
                               .row_at = [rows](std::size_t i) { return PluginSidebarListRow((*rows)[i]); },
+                              .scrollbar_active = inputs.scrollbar_active,
                               .theme = inputs.theme,
                               .text_renderer = inputs.text_renderer,
                               .pointer_over = inputs.pointer_over,

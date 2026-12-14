@@ -2410,6 +2410,10 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
           .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
           .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
       });
+  if (sidebar_vm.visible && LiveDockService::Expanded(context_) && context_.live_dock.wrap != nullptr) {
+    LiveDockService(context_).FitScroll(
+        SidebarDockList(layout.sidebar_dock, context_.live_dock.wrap, context_.live_dock.scroll_row));
+  }
   const LiveDockState& dock = context_.live_dock;
   PrepareSidebarDockFrame(frame_state_,
                           SidebarDockInputs{
@@ -2422,6 +2426,8 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
                               .wrap = dock.wrap,
                               .selected_index = dock.selected_index,
                               .scroll_row = dock.scroll_row,
+                              .scrollbar_active =
+                                  context_.interaction_state.drag_target == DragTarget::SidebarDockScrollbar,
                               .theme = &theme_,
                               .text_renderer = &text_renderer_,
                               .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },

@@ -523,6 +523,9 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
                             ScrollableListItemRect(list, index), item.label);
         out.back().active = index == dock.selected_index;
       }
+      if (list.scrollbar.has_value()) {
+        AddControlUiScrollbar(out, "dock", *list.scrollbar);
+      }
     }
   }
   if (!UiRectHasArea(layout.sidebar)) {

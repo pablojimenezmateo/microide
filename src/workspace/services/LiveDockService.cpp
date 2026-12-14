@@ -1,5 +1,6 @@
 #include "workspace/services/LiveDockService.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 
@@ -116,6 +117,20 @@ bool LiveDockService::Focus(std::string row) {
   }
   Select(std::move(row));
   return true;
+}
+
+void LiveDockService::FitScroll(ScrollableListLayout list) {
+  LiveDockState& dock = context_.live_dock;
+  dock.scroll_row = std::clamp(dock.scroll_row, 0, list.max_scroll);
+  if (dock.revealed_row == dock.selected_row) {
+    return;
+  }
+  dock.revealed_row = dock.selected_row;
+  if (dock.rows == nullptr || dock.selected_index >= dock.rows->size()) {
+    return;
+  }
+  list.scroll_row = dock.scroll_row;
+  dock.scroll_row = RevealScrollableListIndex(list, static_cast<int>(dock.selected_index));
 }
 
 void LiveDockService::Select(std::string row) {

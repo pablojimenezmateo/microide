@@ -188,6 +188,80 @@ void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
          "dock-toggle folds it again");
 }
 
+void TestTheExpandedLiveDockScrollsByWheelAndScrollbar() {
+  AgentsFixture f;
+  f.Report(f.Session(0), "state=working:app=builder");
+  f.Report(f.Session(1), "state=working:app=agent");
+  constexpr int kShort = 220;
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kShort);
+  SoftwareCanvas canvas(kWidth, kShort);
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 0), "the builder's terminal is shown");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "dock-toggle"), "dock-toggle expands the dock");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(f.shell);
+  const auto list = [&]() {
+    return workspace::SidebarDockList(WorkspaceShellTestAccess::CurrentLayout(f.shell).sidebar_dock, dock.wrap,
+                                      dock.scroll_row);
+  };
+  const int max_scroll = list().max_scroll;
+  Expect(max_scroll > 0 && list().scrollbar.has_value(),
+         "a short window leaves the roster more lines than the dock shows: max scroll " +
+             std::to_string(max_scroll));
+  if (max_scroll <= 0 || !list().scrollbar.has_value()) {
+    return;
+  }
+  const int panel_scroll = WorkspaceShellTestAccess::SidebarScrollRow(f.shell);
+  const SDL_FRect rows = list().list_rect;
+  const auto settled = [&](const char* what, const workspace::RenderInvalidation& redraw) {
+    const auto diff = f.DiffWithFullRepaint(canvas, kWidth, kShort, redraw);
+    Expect(diff.identical(), std::string(what) + " paints what a full repaint paints; " + DescribePixelDiff(diff));
+  };
+
+  (void)f.shell.ConsumePendingRenderInvalidation();
+  settled("the wheel",
+          DispatchEvents(f.shell, {MouseWheelEvent(rows.x + rows.w * 0.5f, rows.y + rows.h * 0.5f, -1.0f)}));
+  Expect(dock.scroll_row == max_scroll, "a wheel over the dock scrolls its roster to its end and no further: " +
+                                            std::to_string(dock.scroll_row) + " of " + std::to_string(max_scroll));
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == panel_scroll, "the panel above does not scroll");
+  settled("the wheel back",
+          DispatchEvents(f.shell, {MouseWheelEvent(rows.x + rows.w * 0.5f, rows.y + rows.h * 0.5f, 5.0f)}));
+  Expect(dock.scroll_row == 0, "a wheel back up returns it to the top: " + std::to_string(dock.scroll_row));
+
+  const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(f.shell);
+  bool reported = false;
+  for (const util::JsonValue& element : ui["elements"].AsArray()) {
+    reported = reported || element["name"].AsString() == "scrollbar:dock";
+  }
+  Expect(reported, "the ui query reports the dock's scrollbar, so the monkey reaches it");
+  const workspace::ScrollbarGeometry bar = *list().scrollbar;
+  const float grab_x = bar.thumb.x + bar.thumb.w * 0.5f;
+  const float grab_y = bar.thumb.y + bar.thumb.h * 0.5f;
+  SDL_Event drag = MouseMotionEvent(grab_x, bar.track.y + bar.track.h + 40.0f);
+  drag.motion.state = SDL_BUTTON_LMASK;
+  settled("the thumb drag",
+          DispatchEvents(f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, grab_x, grab_y), drag,
+                                   MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, grab_x, bar.track.y + bar.track.h + 40.0f)}));
+  Expect(dock.scroll_row == max_scroll, "dragging the thumb down scrolls the roster to its end: " +
+                                            std::to_string(dock.scroll_row));
+  Expect(f.Selected() == "builder", "a drag on the scrollbar picks no row: " + f.Selected());
+
+  settled("the wheel to the top",
+          DispatchEvents(f.shell, {MouseWheelEvent(rows.x + rows.w * 0.5f, rows.y + rows.h * 0.5f, 5.0f)}));
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(f.shell, 1), "the agent's terminal is shown");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(f.shell, canvas.renderer());
+  const SDL_FRect agent_row = workspace::ScrollableListItemRect(list(), dock.selected_index);
+  Expect(dock.selected_index < f.Rows().size() && f.Rows()[dock.selected_index].label == "agent" &&
+             agent_row.h > 0.0f && agent_row.y >= rows.y && agent_row.y + agent_row.h <= rows.y + rows.h + 0.5f,
+         "a selection that moves on its own scrolls into view: row at " + std::to_string(agent_row.y) +
+             ", the dock's rows are " + std::to_string(rows.y) + "+" + std::to_string(rows.h));
+
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kHeight);
+  f.Paint();
+  Expect(list().max_scroll == 0 && dock.scroll_row == 0,
+         "a dock tall enough for its roster is scrolled back to the top: " + std::to_string(dock.scroll_row));
+}
+
 void TestTheLiveDockRepaintsWhatChangesAndAClickActs() {
   AgentsFixture f;
   f.Report(f.Session(0), "state=working:app=builder");
@@ -575,6 +649,8 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
           TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou);
   AddTest(tests, "WorkspaceShell/LiveDock/ExpandedListsTheRosterUpToFortyPercent",
           TestTheExpandedLiveDockListsTheRosterUpToFortyPercent);
+  AddTest(tests, "WorkspaceShell/LiveDock/ScrollsByWheelAndScrollbar",
+          TestTheExpandedLiveDockScrollsByWheelAndScrollbar);
   AddTest(tests, "WorkspaceShell/Agents/AFinishedAgentDimsOnceSeenAndStays", TestAFinishedAgentDimsOnceSeenAndStays);
   AddTest(tests, "WorkspaceShell/Agents/ShowingAnAgentsTerminalHighlightsItsRow",
           TestShowingAnAgentsTerminalHighlightsItsRow);

@@ -13,6 +13,7 @@
 #include "workspace/state/WorkspaceMenuState.h"
 #include "workspace/state/WorkspaceProjectState.h"
 #include "workspace/state/WorkspaceInteractionState.h"
+#include "workspace/state/WorkspaceLiveDockState.h"
 
 namespace microide::workspace {
 
@@ -69,6 +70,7 @@ class SidebarMouseCoordinator {
     std::function<bool()> toggle_plugin_sidebar_item;
     std::function<PanelHeader(const WorkspaceLayout&)> panel_header;
     std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)> compute_tree_sidebar_list_layout;
+    std::function<ScrollableListLayout(const SDL_FRect&)> sidebar_dock_list;
     std::function<EditorGroupRectsLayout(const WorkspaceLayout&)> compute_editor_group_rects;
     std::function<EditorSplitRoom(std::size_t group, const SDL_FRect& area)> editor_split_room;
     std::function<std::optional<SDL_FRect>(const WorkspaceLayout&)> terminal_drop_rect;
@@ -81,6 +83,7 @@ class SidebarMouseCoordinator {
   };
 
   SidebarMouseCoordinator(ProjectWorkspaceState& state,
+                          LiveDockState& dock,
                           InteractionState& interaction_state,
                           Services services,
                           Operations operations);
@@ -94,6 +97,7 @@ class SidebarMouseCoordinator {
   bool HandleWheel(const SDL_Event& event,
                    const WorkspaceLayout& layout,
                    int vertical_ticks);
+  bool BeginDockScrollbarDrag(const WorkspaceLayout& layout, float x, float y);
 
  private:
   bool HandlePanelHeaderButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
@@ -123,6 +127,7 @@ class SidebarMouseCoordinator {
   ScrollableListLayout CurrentListLayout(const WorkspaceLayout& layout) const;
 
   ProjectWorkspaceState& state_;
+  LiveDockState& dock_;
   InteractionState& interaction_state_;
   Services services_;
   Operations operations_;

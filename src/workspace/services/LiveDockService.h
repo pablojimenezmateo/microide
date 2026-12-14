@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "workspace/UiMetrics.h"
+#include "workspace/WorkspaceLayout.h"
 
 namespace microide::workspace {
 
@@ -28,6 +29,7 @@ class LiveDockService {
   bool Focus(std::string row);
   void Select(std::string row);
   bool Toggle() { return SetExpanded(!Expanded(context_)); }
+  void FitScroll(ScrollableListLayout list);
 
  private:
   std::uint64_t Fingerprint() const;

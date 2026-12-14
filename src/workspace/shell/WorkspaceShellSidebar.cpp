@@ -3,6 +3,7 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
+#include "workspace/coordinators/WorkspaceSidebarMouseCoordinator.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/render/SidebarDockPaint.h"
@@ -213,6 +214,10 @@ void WorkspaceShell::RefreshDockHostRows() {
 }
 
 bool WorkspaceShell::ClickSidebarDock(const WorkspaceLayout& layout, float x, float y) {
+  if (MakeSidebarMouseCoordinator().BeginDockScrollbarDrag(layout, x, y)) {
+    RequestPreparedFrame();
+    return true;
+  }
   if (Contains(SidebarDockLineRect(layout.sidebar_dock), x, y)) {
     return ActionCoordinator(MakeActionContext()).Execute(ActionId::DockToggle, {}, ActionSource::Shortcut);
   }
