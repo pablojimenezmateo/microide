@@ -638,8 +638,10 @@ Three verbs let an agent (or a human via the control channel) bulk-open the
 diff/merge tabs needed to review changes. Each one switches to the **Source
 Control** view, dedupes against already-open tabs, and closes stale *clean* review
 tabs from a prior run (dirty/edited review and merge tabs are always kept). The
-reply `feedback` summarizes counts and lists the opened files, e.g.
-`review-conflicts: opened 3, reused 1, closed 1 — src/a.cpp, src/b.cpp, src/c.cpp`.
+reply `feedback` is the toast's sentence: how many files are open for review (the
+one file by name when there is one), then what the run closed or kept, e.g.
+`Reviewing 4 conflicted files; closed 1 from the last review`. The `ui` query's
+tabs list the files themselves.
 
 - `review-conflicts` — one **merge** tab per conflicted file in the working tree.
   **Non-mutating**: it never runs `git merge`. Run the merge yourself first, then

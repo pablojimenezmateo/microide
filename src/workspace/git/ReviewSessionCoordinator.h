@@ -15,6 +15,12 @@
 
 namespace microide::workspace {
 
+struct ReviewWording {
+  std::string many;
+  std::string one;
+  std::string none;
+};
+
 class ReviewSessionCoordinator {
  public:
   struct Operations {
@@ -41,11 +47,10 @@ class ReviewSessionCoordinator {
 
  private:
   ReviewOpenOutcome RunReviewSession(
-      std::string_view verb,
+      const ReviewWording& wording,
       const std::vector<std::filesystem::path>& targets,
       const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of,
-      const std::function<bool(const std::filesystem::path&)>& open_one,
-      std::string_view empty_message);
+      const std::function<bool(const std::filesystem::path&)>& open_one);
 
   ReviewOpenOutcome Dispatch(std::function<void()> gather,
                              std::function<ReviewOpenOutcome(ReviewSessionCoordinator&)> apply);

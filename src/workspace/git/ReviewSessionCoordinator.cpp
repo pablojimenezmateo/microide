@@ -26,39 +26,31 @@ std::string DisplayPath(const std::filesystem::path& path, const std::filesystem
   return path.generic_string();
 }
 
-std::string BuildReviewSummary(std::string_view verb,
+std::string BuildReviewSummary(const ReviewWording& wording,
                                const ReviewTabPlan& plan,
                                const std::vector<std::filesystem::path>& opened,
                                std::size_t not_opened,
-                               std::string_view empty_message,
                                const std::filesystem::path& root) {
-  std::string message(verb);
-  if (opened.empty() && plan.reused.empty()) {
-    message += ": ";
-    message.append(empty_message);
-    return message;
+  const std::size_t reviewing = opened.size() + plan.reused.size();
+  if (reviewing == 0) {
+    return wording.none;
   }
-  message += ": opened " + std::to_string(opened.size());
-  message += ", reused " + std::to_string(plan.reused.size());
-  message += ", closed " + std::to_string(plan.to_close.size());
+  std::string message = "Reviewing ";
+  if (reviewing == 1) {
+    message += DisplayPath(opened.empty() ? plan.reused.front() : opened.front(), root);
+    message += wording.one;
+  } else {
+    message += std::to_string(reviewing) + " " + wording.many;
+  }
+  if (!plan.to_close.empty()) {
+    message += "; closed " + std::to_string(plan.to_close.size()) + " from the last review";
+  }
   if (!plan.kept_dirty.empty()) {
-    message += ", kept " + std::to_string(plan.kept_dirty.size()) + " dirty";
+    message += "; kept " + std::to_string(plan.kept_dirty.size()) + " with unsaved changes";
   }
   if (not_opened > 0) {
-    message += ", " + std::to_string(not_opened) + " more not opened (review cap reached)";
-  }
-
-  bool first = true;
-  const auto append_file = [&](const std::filesystem::path& path) {
-    message += first ? " — " : ", ";
-    first = false;
-    message += DisplayPath(path, root);
-  };
-  for (const std::filesystem::path& path : opened) {
-    append_file(path);
-  }
-  for (const std::filesystem::path& path : plan.reused) {
-    append_file(path);
+    message += "; " + std::to_string(not_opened) + " more not opened, the review opens at most " +
+               std::to_string(ReviewSessionCoordinator::kMaxReviewSessionOpenTabs);
   }
   return message;
 }
@@ -71,11 +63,10 @@ ReviewSessionCoordinator::ReviewSessionCoordinator(ProjectWorkspaceState& state,
     : state_(state), compare_merge_(std::move(compare_merge)), operations_(std::move(operations)) {}
 
 ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
-    std::string_view verb,
+    const ReviewWording& wording,
     const std::vector<std::filesystem::path>& targets,
     const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of,
-    const std::function<bool(const std::filesystem::path&)>& open_one,
-    std::string_view empty_message) {
+    const std::function<bool(const std::filesystem::path&)>& open_one) {
   util::InvokeIfSet(operations_.show_git_sidebar);
 
   const std::vector<TabEntry>& tabs = state_.focused_group().open_tabs;
@@ -140,7 +131,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
   ReviewOpenOutcome outcome;
   outcome.ok = true;
   outcome.message =
-      BuildReviewSummary(verb, plan, opened, not_opened, empty_message, state_.root);
+      BuildReviewSummary(wording, plan, opened, not_opened, state_.root);
   return outcome;
 }
 
@@ -207,7 +198,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenConflictReview() {
                                    .message = "Could not read the working tree from git"};
         }
         return self.RunReviewSession(
-            "review-conflicts", *gathered->targets,
+            ReviewWording{.many = "conflicted files", .one = ", in conflict", .none = "No merge conflicts"},
+            *gathered->targets,
             [](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value() &&
                   tab.merge->incoming_path == tab.merge->output_path &&
@@ -218,8 +210,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenConflictReview() {
             },
             [&self, gathered](const std::filesystem::path& path) {
               return self.compare_merge_.diff_tabs().OpenGitConflictMerge(path, &gathered->prefetched);
-            },
-            "no merge conflicts");
+            });
       });
 }
 
@@ -235,7 +226,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
           const std::optional<project::GitBranchReference> base =
               project::ResolveGitBaseReference(root, *launcher);
           if (!base.has_value()) {
-            gathered->error = "review-branch: no base branch found (pass an explicit ref)";
+            gathered->error = "No base branch found (pass an explicit ref)";
             return;
           }
           gathered->ref = base->ref;
@@ -255,7 +246,10 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
         const std::string ref = gathered->ref;
         const std::string label = gathered->label;
         return self.RunReviewSession(
-            "review-branch " + label, gathered->targets.value_or(std::vector<std::filesystem::path>{}),
+            ReviewWording{.many = "files changed from " + label,
+                          .one = ", changed from " + label,
+                          .none = "No differences from " + label},
+            gathered->targets.value_or(std::vector<std::filesystem::path>{}),
             [ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == ref && tab.compare->right_ref == "WORKTREE") {
@@ -266,8 +260,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
             [&self, gathered, ref, label](const std::filesystem::path& path) {
               return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(
                   path, ref, label, DiffTabCoordinator::TabOpening::Background);
-            },
-            "no differences");
+            });
       });
 }
 
@@ -291,7 +284,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
       },
       [gathered, ref, left_ref, right_ref](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
         return self.RunReviewSession(
-            "review-commit " + ref, gathered->targets.value_or(std::vector<std::filesystem::path>{}),
+            ReviewWording{.many = "files changed in " + ref, .one = ", changed in " + ref, .none = "No changes in " + ref},
+            gathered->targets.value_or(std::vector<std::filesystem::path>{}),
             [left_ref, right_ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == left_ref && tab.compare->right_ref == right_ref) {
@@ -303,8 +297,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
               return self.compare_merge_.diff_tabs().OpenBranchHeadComparison(
                   path, left_ref, left_ref, right_ref, right_ref, &gathered->review_files,
                   DiffTabCoordinator::TabOpening::Background);
-            },
-            "no changes in commit");
+            });
       });
 }
 
@@ -316,12 +309,12 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
       [root, launcher, gathered] {
         const std::optional<std::string> checkpoint = project::ResolveGitReviewCheckpoint(root, *launcher);
         if (!checkpoint.has_value()) {
-          gathered->error = "review-checkpoint: no checkpoint marked yet (review-checkpoint-mark marks one)";
+          gathered->error = "No checkpoint marked yet (review-checkpoint-mark marks one)";
           return;
         }
         const project::GitSnapshotResult now = project::SnapshotGitWorkingTree(root, *launcher);
         if (!now.ok()) {
-          gathered->error = "review-checkpoint: " + now.error;
+          gathered->error = now.error;
           return;
         }
         gathered->ref = *checkpoint;
@@ -338,7 +331,10 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
         }
         const std::string ref = gathered->ref;
         return self.RunReviewSession(
-            "review-checkpoint", gathered->targets.value_or(std::vector<std::filesystem::path>{}),
+            ReviewWording{.many = "files changed since the checkpoint",
+                          .one = ", changed since the checkpoint",
+                          .none = "No changes since the checkpoint"},
+            gathered->targets.value_or(std::vector<std::filesystem::path>{}),
             [ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == ref && tab.compare->right_ref == "WORKTREE") {
@@ -349,8 +345,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
             [&self, gathered, ref](const std::filesystem::path& path) {
               return self.compare_merge_.diff_tabs().OpenWorkingTreeComparison(
                   path, ref, "checkpoint", DiffTabCoordinator::TabOpening::Background);
-            },
-            "no changes since the checkpoint");
+            });
       });
 }
 
@@ -362,7 +357,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::MarkCheckpoint() {
       [root, launcher, marked] { *marked = project::MarkGitReviewCheckpoint(root, *launcher); },
       [marked](ReviewSessionCoordinator&) -> ReviewOpenOutcome {
         if (!marked->ok()) {
-          return ReviewOpenOutcome{.ok = false, .message = "review-checkpoint-mark: " + marked->error};
+          return ReviewOpenOutcome{.ok = false, .message = marked->error};
         }
         return ReviewOpenOutcome{
             .ok = true,

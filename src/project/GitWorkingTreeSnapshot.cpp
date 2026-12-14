@@ -55,12 +55,12 @@ GitSnapshotResult SnapshotGitWorkingTree(const std::filesystem::path& repository
                                          const platform::ProcessLauncher& launcher) {
   const GitRepository repo(repository_root, launcher);
   if (!repo.IsValid()) {
-    return Failed("not a git repository");
+    return Failed("Not a git repository");
   }
   const auto git_dir = repo.Execute({"rev-parse", "--absolute-git-dir"});
   const std::string git_dir_path = git_dir.success() ? FirstLine(git_dir.output) : std::string();
   if (git_dir_path.empty()) {
-    return Failed("git could not name the repository's git directory");
+    return Failed("Git could not name the repository's git directory");
   }
   const std::string index = git_dir_path + "/microide-snapshot-index";
   (void)launcher.Run({"cp", "-n", "--", git_dir_path + "/index", index},
@@ -75,16 +75,16 @@ GitSnapshotResult SnapshotGitWorkingTree(const std::filesystem::path& repository
   const auto added = repo.ExecuteWithEnvironment({"add", "--all", "--ignore-errors"}, snapshot_index,
                                                  internal::kGitWriteTimeoutMs);
   if (!added.success() && (added.exit_code != 1 || added.timed_out)) {
-    return Failed("git could not read the working tree");
+    return Failed("Git could not read the working tree");
   }
   const bool has_head = repo.ExecuteSucceeds({"rev-parse", "--verify", "--quiet", "HEAD^{commit}"});
   if (!DropSaveTemporaries(repo, snapshot_index, has_head)) {
-    return Failed("git could not leave the app's save temporaries out of the snapshot");
+    return Failed("Git could not leave the app's save temporaries out of the snapshot");
   }
   const auto tree = repo.ExecuteWithEnvironment({"write-tree"}, snapshot_index, internal::kGitWriteTimeoutMs);
   const std::string tree_id = tree.success() ? FirstLine(tree.output) : std::string();
   if (tree_id.empty()) {
-    return Failed("git could not write the working tree's snapshot");
+    return Failed("Git could not write the working tree's snapshot");
   }
   std::vector<std::string> commit = {"-c", "user.name=microide", "-c", "user.email=microide@localhost",
                                      "commit-tree", tree_id, "-m", "microide working tree snapshot"};
@@ -94,7 +94,7 @@ GitSnapshotResult SnapshotGitWorkingTree(const std::filesystem::path& repository
   const auto committed = repo.Execute(commit);
   const std::string commit_id = committed.success() ? FirstLine(committed.output) : std::string();
   if (commit_id.empty()) {
-    return Failed("git could not record the working tree's snapshot");
+    return Failed("Git could not record the working tree's snapshot");
   }
   return GitSnapshotResult{.commit = commit_id, .error = {}};
 }
@@ -108,7 +108,7 @@ GitSnapshotResult MarkGitReviewCheckpoint(const std::filesystem::path& repositor
   const GitRepository repo(repository_root, launcher);
   if (!repo.ExecuteSucceeds({"update-ref", "-m", "microide: review checkpoint", std::string(kGitReviewCheckpointRef),
                              snapshot.commit})) {
-    return Failed("git could not record the checkpoint");
+    return Failed("Git could not record the checkpoint");
   }
   return snapshot;
 }

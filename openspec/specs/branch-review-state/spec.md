@@ -93,3 +93,10 @@ Review marker rendering SHALL consume prebuilt view-model fields. Render transla
 #### Scenario: File list shows reviewed markers
 - **WHEN** the branch review file list renders files with mixed review status
 - **THEN** the renderer SHALL paint reviewed, unreviewed, and changed-since-reviewed indicators from row view-model fields
+
+### Requirement: A Review Says What It Opened In One Sentence
+Opening a review (of a branch, a commit, the merge conflicts or the checkpoint) SHALL post one sentence in the toast voice: "Reviewing" and the number of files open for review, newly opened or kept from the last run, with what they changed from ("Reviewing 3 files changed from main"), or the one file by name when there is one ("Reviewing src/main.cpp, changed from main"). It SHALL then add, only when not zero, the tabs it closed from the last review, the tabs it kept for their unsaved changes, and the files it did not open past its cap. With nothing to review it SHALL say so ("No differences from main", "No changes in HEAD", "No merge conflicts", "No changes since the checkpoint"). No message SHALL carry a command id.
+
+#### Scenario: A rerun after a file stopped differing
+- **WHEN** a branch review of `feature` had two files open and the user runs it again after one of them matches `feature`
+- **THEN** the toast reads "Reviewing a.txt, changed from feature; closed 1 from the last review"

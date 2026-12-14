@@ -173,6 +173,8 @@ void TestReviewBranchOpensAndCleansCompareTabs() {
          "review-branch opens a compare tab per differing file");
   Expect(HasCompareTabFor(shell, repo_path / "a.txt"), "a.txt differs from feature");
   Expect(HasCompareTabFor(shell, repo_path / "b.txt"), "b.txt differs from feature");
+  Expect(TestAccess::CommandFeedbackText(shell) == "Reviewing 2 files changed from feature",
+         "the toast counts the files under review in a sentence: " + TestAccess::CommandFeedbackText(shell));
 
   WriteFile(repo_path / "b.txt", "b2\n");
   Expect(TestAccess::ExecuteCommandLine(shell, "review-branch feature"),
@@ -182,6 +184,8 @@ void TestReviewBranchOpensAndCleansCompareTabs() {
          "the no-longer-differing file's stale compare tab is closed on rerun");
   Expect(HasCompareTabFor(shell, repo_path / "a.txt"), "still-differing file's tab is kept");
   Expect(!HasCompareTabFor(shell, repo_path / "b.txt"), "stale compare tab was cleaned up");
+  Expect(TestAccess::CommandFeedbackText(shell) == "Reviewing a.txt, changed from feature; closed 1 from the last review",
+         "one file is named, and what the rerun closed is said: " + TestAccess::CommandFeedbackText(shell));
 }
 
 void TestReviewRunsItsGitOffTheShellThread() {
@@ -203,8 +207,7 @@ void TestReviewRunsItsGitOffTheShellThread() {
   TestAccess::FlushPendingFileReads(shell);
   Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == 1,
          "the compare tab opens when the git work lands");
-  Expect(TestAccess::CommandFeedbackText(shell).find("review-commit HEAD: opened 1") !=
-             std::string::npos,
+  Expect(TestAccess::CommandFeedbackText(shell) == "Reviewing a.txt, changed in HEAD",
          "and the summary is reported then: " + TestAccess::CommandFeedbackText(shell));
 }
 
@@ -294,7 +297,7 @@ void TestReviewCommitCapsOpenedTabs() {
   TestAccess::FlushPendingFileReads(shell);
   Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == cap,
          "review opens at most kMaxReviewSessionOpenTabs compare tabs");
-  Expect(TestAccess::CommandFeedbackText(shell).find("not opened") != std::string::npos,
+  Expect(TestAccess::CommandFeedbackText(shell).find(" more not opened, the review opens at most ") != std::string::npos,
          "the review summary reports the un-opened remainder as truncated");
 }
 
@@ -499,7 +502,7 @@ void TestReviewCheckpointShowsWhatChangedSinceItWasMarked() {
   TestAccess::SetProjectRoot(shell, repo_path);
   Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint"), "the command is accepted");
   TestAccess::FlushPendingFileReads(shell);
-  Expect(TestAccess::CommandFeedbackText(shell).find("no checkpoint marked") != std::string::npos,
+  Expect(TestAccess::CommandFeedbackText(shell).find("No checkpoint marked") == 0,
          "with no checkpoint it says so: " + TestAccess::CommandFeedbackText(shell));
 
   Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint-mark"), "marking is accepted");
@@ -513,7 +516,7 @@ void TestReviewCheckpointShowsWhatChangedSinceItWasMarked() {
   Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint"), "a review straight after the mark");
   TestAccess::FlushPendingFileReads(shell);
   Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == 0 &&
-             TestAccess::CommandFeedbackText(shell).find("no changes since the checkpoint") != std::string::npos,
+             TestAccess::CommandFeedbackText(shell) == "No changes since the checkpoint",
          "finds nothing changed: " + TestAccess::CommandFeedbackText(shell));
 
   WriteFile(repo_path / "committed.txt", "c2\n");
