@@ -943,11 +943,13 @@ class Suite:
 
     def git_row_in_section(self, section: str, name: str) -> dict | None:
         """The row `name` under the `section` header of Changes, wheeling the list
-        up until it shows: the same name can be a row of another section (a file
-        changed on the host is also an unstaged change), and the list keeps the
-        scroll of the last section shown."""
+        up until it shows or the list stops moving at its top: the same name can be
+        a row of another section (a file changed on the host is also an unstaged
+        change), and a refresh keeps the list's place, so it can start thousands
+        of rows down (Q leaves it at the host sections, past every local change)."""
         header = re.compile(r"^(Staged|Unstaged|Untracked|Outgoing|Conflicts|Host Conflicts|Changed on Host) \d+")
-        for _ in range(40):
+        shown_before = None
+        for _ in range(400):
             rows = self.app.elements("row", prefix="row:git/")
             current = None
             for row in rows:
@@ -956,9 +958,11 @@ class Suite:
                     current = match.group(1)
                 elif current == section and row["name"] == f"row:git/{name}":
                     return row
-            if not rows:
+            shown = [row["name"] for row in rows]
+            if not rows or shown == shown_before:
                 return None
-            self.app.wheel(*self.app.center(rows[0]), -10); self.app.settle(0.1)
+            shown_before = shown
+            self.app.wheel(*self.app.center(rows[0]), -30); self.app.settle(0.1)
         return None
 
     def conflict_rows(self) -> list[dict]:
