@@ -68,6 +68,12 @@ PidFile $STATE/sshd.pid
 SetEnv HOME=$HOST_HOME${LLVM_PROFILE_FILE:+ LLVM_PROFILE_FILE=$LLVM_PROFILE_FILE}
 EOF
   cat > "$STATE/ssh_config" <<EOF
+# A link held down: while \$STATE/link-down exists every new connection to either
+# alias fails at once, as an unreachable host does, so the remote suite can show the
+# editor a link that does not come back on its first attempt (group F).
+Match originalhost qa-local,qa-slow exec "test -e $STATE/link-down"
+  ProxyCommand false
+
 # The same host behind a far link: 60 ms each way (a 120 ms round trip), so the
 # remote suite exercises what only a slow link reaches (keystroke prediction).
 Host qa-slow

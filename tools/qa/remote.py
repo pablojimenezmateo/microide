@@ -38,7 +38,9 @@ What it checks, each as the user would see it, with the measured latencies:
                                 Keep Local puts the renamed copy on the host beside the
                                 host's edit
   F  link death                 the ssh master is killed; a save still lands after the
-                                automatic reconnect
+                                automatic reconnect, with no banner; a link held down
+                                shows the host banner, a save queues, and the banner's
+                                Reconnect lands it
   Z  data safety under faults   a push, a pull and a conflict resolution, each with the
                                 app SIGKILLed (and relaunched), the host's server SIGKILLed,
                                 or the ssh master killed, 0 and 150 ms after the action;
@@ -128,6 +130,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import subprocess
 import sys
 import time
@@ -373,6 +376,16 @@ class Suite:
     def type_line(self, text: str) -> None:
         self.app.send("goto", "1")
         self.app.send("type", text + "\n")
+
+    def both_sides(self, rel: str) -> dict:
+        """One differing file as each side holds it: its size, mtime and last
+        lines, which say which side is behind and by which write."""
+        local = self.mirror / rel
+        mine = {"size": local.stat().st_size, "mtime": round(local.stat().st_mtime, 2),
+                "tail": local.read_bytes()[-120:].decode(errors="replace")} if local.exists() else None
+        out = self.host.ssh(f"cd {self.host.root} && stat -c '%s %Y.%y' -- {shlex.quote(rel)} 2>/dev/null"
+                            f" && tail -c 120 -- {shlex.quote(rel)} 2>/dev/null; true")
+        return {"mirror": mine, "host": out[-260:]}
 
     def trees_equal(self):
         host, mirror = self.host.tree_hashes(), mirror_hashes(self.mirror)
@@ -1090,6 +1103,55 @@ class Suite:
                     with contextlib.suppress(ProcessLookupError):
                         os.kill(int(line.split()[0]), 9)
 
+    def link_down_marker(self) -> Path | None:
+        """The file that holds the loopback link down (tools/qa/local-sshd.sh's
+        `Match ... exec`), or None against a real host, which has no such switch."""
+        return Path(SSH_CONFIG).parent / "link-down" if SSH_CONFIG else None
+
+    def run_link_death(self) -> None:
+        """F: the ssh link dies under an open project. A link the editor rebuilds on
+        its first attempt only says "reconnecting" on the host segment and queues the
+        saves made meanwhile; one that stays down shows the host banner, whose
+        Reconnect brings the queued save to the host. (A lost link has posted no
+        notification since the host banner replaced it on 2026-12-11; F waited for
+        that row and failed on every run since.)"""
+        app, tok = self.app, self.token
+        # F's own preconditions: the edited file active and the editor focused.
+        # Q ends in the Conflicts view with the keyboard in the sidebar and its
+        # second file active, so the line below typed into the sidebar, the save
+        # pushed nothing, and the check waited out its 90 s (TD-2026-10-29-424).
+        app.send("open", EDIT_FILE); app.send("focus", "editor"); app.settle(0.3)
+        banner = lambda: next((e for e in app.elements("button", prefix="button:banner/Reconnect")), None)
+        self.inject("link")
+        self.type_line(f"QA-AFTER-DROP-{tok}"); app.send("save")
+        ok, dt = self.host_has(f"QA-AFTER-DROP-{tok}", 90)
+        self.record("F.save-after-link-death", bool(ok), f"on the host {dt:.2f}s after the kill")
+        msg, _, ready = self.wait_ready(60)
+        self.record("F.healed-link-shows-no-banner", ready and banner() is None, f"{msg} banner={banner()}")
+
+        marker = self.link_down_marker()
+        if marker is None:
+            self.info("F.held-down", "skipped: the link can be held down only on the loopback host")
+            app.check("F")
+            return
+        marker.touch()
+        try:
+            self.inject("link")
+            shown, dt = wait_for(banner, 30, 0.3)
+            self.record("F.lost-link-shows-the-host-banner", shown is not None, f"{dt:.1f}s remote={self.remote()}")
+            app.screenshot("F-host-banner")
+            self.type_line(f"QA-WHILE-DOWN-{tok}"); app.send("save"); app.settle(0.5)
+            state = self.remote()
+            self.record("F.save-while-down-is-queued", state.get("unsentPushes", 0) >= 1, f"remote={state}")
+        finally:
+            marker.unlink(missing_ok=True)
+        reply = app.send("banner-action", "Reconnect")
+        ok, dt = self.host_has(f"QA-WHILE-DOWN-{tok}", 60)
+        msg, _, ready = self.wait_ready(60)
+        self.record("F.banner-reconnect-lands-the-save", bool(reply.get("ok")) and bool(ok) and ready
+                    and banner() is None, f"reply={reply} {dt:.2f}s {msg} banner={banner()}")
+        app.check("F")
+
     def run_fault_matrix(self) -> None:
         """Z: every cell is an action, a fault a moment later, the recovery the user
         gets, and the checks for loss on both sides."""
@@ -1165,6 +1227,15 @@ class Suite:
                         app.send("revert-file")  # a crash-restored buffer the next cell must not type over
         app.check("Z")
 
+    def conflict_notices(self, key: str, timeout: float) -> tuple[list[dict], float]:
+        """The conflict row posted under `key`, waited for: the row is what the
+        user acts on. The count in `status` comes from the engine a refresh before
+        the shell posts the row, so a check that waited for the count and read the
+        rows once found none on a slow link, pressed nothing, and every later Y
+        step met the conflict it had left (2026-12-14)."""
+        rows, dt = wait_for(lambda: [n for n in self.notifs() if n["key"] == key] or None, timeout, 0.5)
+        return rows or [], dt
+
     def run_tree_conflicts(self) -> None:
         """Y: the one-sided and tree-operation conflicts, each as the user meets it
         on a real host (TD-2026-10-29-421). The local operations are made offline
@@ -1185,9 +1256,9 @@ class Suite:
         self.type_line(f"LOCAL-Y-{tok}"); app.send("save"); app.settle(0.3)
         host.ssh(f"cd {host.root}/qa && mkdir -p archive && mv y-{tok} archive/y-{tok}")
         app.send("remote-reconnect", host.name)
-        got, dt = wait_for(lambda: self.remote().get("conflicts") == 1 or None, 60, 0.5)
         key = f"remote.conflict.{self.mirror / rel}"
-        rows = [n for n in self.notifs() if n["key"] == key]
+        rows, dt = self.conflict_notices(key, 60)
+        got = self.remote().get("conflicts") == 1
         labels = [a["label"] for a in rows[0].get("actions", [])] if rows else []
         self.record("Y.archived-folder-is-a-one-sided-row",
                     bool(got) and len(rows) == 1 and labels == ["Keep Local", "Take Remote"]
@@ -1210,9 +1281,9 @@ class Suite:
         deleted = not (self.mirror / rel2).exists()
         host.ssh(f"cd {host.root} && sed -i '1i HOST-Y2-{tok}' {rel2}")
         app.send("remote-reconnect", host.name)
-        got, dt = wait_for(lambda: self.remote().get("conflicts") == 1 or None, 60, 0.5)
         key2 = f"remote.conflict.{self.mirror / rel2}"
-        rows = [n for n in self.notifs() if n["key"] == key2]
+        rows, dt = self.conflict_notices(key2, 60)
+        got = self.remote().get("conflicts") == 1
         labels = [a["label"] for a in rows[0].get("actions", [])] if rows else []
         self.record("Y.delete-of-a-host-edited-file-is-a-row",
                     deleted and bool(got) and len(rows) == 1 and labels == ["Keep Local", "Take Remote"]
@@ -1253,9 +1324,9 @@ class Suite:
         renamed = (self.mirror / new4).exists() and not (self.mirror / rel4).exists()
         host.ssh(f"cd {host.root} && sed -i '1i HOST-Y4-{tok}' {rel4}")
         app.send("remote-reconnect", host.name)
-        got, dt = wait_for(lambda: self.remote().get("conflicts") == 1 or None, 60, 0.5)
         key4 = f"remote.conflict.{self.mirror / new4}"
-        rows = [n for n in self.notifs() if n["key"] == key4]
+        rows, dt = self.conflict_notices(key4, 60)
+        got = self.remote().get("conflicts") == 1
         self.record("Y.rename-of-a-host-edited-file-parks",
                     renamed and bool(got) and len(rows) == 1
                     and f"renamed locally from {rel4}, which changed on {host.name}" in rows[0]["message"],
@@ -1608,37 +1679,7 @@ class Suite:
             self.run_blocked_save()
 
         if self.runs("F"):
-            # F's own preconditions: the edited file active and the editor focused.
-            # Q ends in the Conflicts view with the keyboard in the sidebar and its
-            # second file active, so the line below typed into the sidebar, the save
-            # pushed nothing, and the check waited out its 90 s (TD-2026-10-29-424).
-            app.send("open", EDIT_FILE); app.send("focus", "editor"); app.settle(0.3)
-            out = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True).stdout
-            masters = [int(l.split()[0]) for l in out.splitlines()[1:]
-                       if "ssh" in l and host.name in l and "ControlMaster" in l]
-            self.info("F.ssh-masters", str(masters))
-            # Rows already posted do not count: only one the kill causes. By
-            # posting number -- the list is a ring of 32, full by now, so its
-            # length stops telling old rows from new ones.
-            before = max((n.get("seq", 0) for n in self.recent_notifs()), default=0)
-            for pid in masters:
-                os.kill(pid, 9)
-            # From `recent`, not the rows up now: on a loopback host the editor
-            # rebuilt its master and reconnected inside one 0.3 s poll, so the row
-            # was posted and dismissed between two looks and the check timed out
-            # on a link that had dropped and come back exactly as it should.
-            def reconnect_row():
-                rows = self.recent_notifs()
-                return next((n for n in rows
-                             if n.get("seq", 0) > before and any(a["label"] == "Reconnect" for a in n["actions"])),
-                            None)
-            row, dt = wait_for(reconnect_row, 30, 0.3)
-            self.record("F.reconnecting-row", row is not None,
-                        f"{dt:.2f}s {json.dumps(row)[:200] if row else [n['message'] for n in self.recent_notifs()]}")
-            self.type_line(f"QA-AFTER-DROP-{tok}"); app.send("save")
-            ok, dt = self.host_has(f"QA-AFTER-DROP-{tok}", 90)
-            self.record("F.save-after-link-death", bool(ok), f"on the host {dt:.2f}s after the kill")
-            app.check("F")
+            self.run_link_death()
 
         if self.runs("Z"):
             self.run_fault_matrix()
@@ -1733,9 +1774,26 @@ class Suite:
             res, dt = wait_for(lambda: (lambda r: r if not r[2] else None)(self.trees_equal()), 30, 2.0)
             if res is None:
                 _, _, diff = self.trees_equal()
-                self.record("J.tree-equal-after-churn", False, f"{len(diff)} differ: {sorted(diff)[:15]}")
+                sides = {rel: self.both_sides(rel) for rel in sorted(diff)[:3]}
+                status = self.remote()
+                late, late_dt = wait_for(lambda: (lambda r: r if not r[2] else None)(self.trees_equal()), 180, 3.0)
+                after = "converged %.0fs later" % late_dt if late is not None else "still differs 180s later"
+                self.record("J.tree-equal-after-churn", False,
+                            f"{len(diff)} differ: {sorted(diff)[:15]}; {after}; remote={status}; sides={sides}")
             else:
                 self.record("J.tree-equal-after-churn", True, f"consistent {dt:.1f}s after the agents stopped")
+            # A file git tracks though .gitignore matches it (a force-added fixture, a
+            # committed config): the host's watch drops its events, so only the poll
+            # sees an edit. Unpolled, the mirror kept its first copy for good and J's
+            # tree check failed whenever an agent edited a fuzz corpus file (2026-12-14).
+            kept = f"qa/kept-{tok}.log"
+            host.ssh(f"mkdir -p {host.root}/qa && printf 'kept-*.log\\n' > {host.root}/qa/.gitignore && "
+                     f"echo base > {host.root}/{kept} && cd {host.root} && git add -f {kept}")
+            first, _ = self.mirror_has(kept, "base", 30)
+            host.ssh(f"echo HOST-KEPT-{tok} >> {host.root}/{kept}")
+            ok, dt = self.mirror_has(kept, f"HOST-KEPT-{tok}", 30)
+            self.record("J.ignored-tracked-file-follows-the-host", bool(first) and bool(ok),
+                        f"first copy={bool(first)}; the host's edit {dt:.1f}s")
             tab = self.active_tab()
             self.record("J.tab-clean", bool(tab and not tab["dirty"]), f"tab={tab}")
             app.screenshot("J-after-churn"); app.send("focus-group-right"); app.send("close-group"); app.check("J")

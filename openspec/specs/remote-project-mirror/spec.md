@@ -32,7 +32,11 @@ A save in a remote project SHALL write the mirror first and return, then push th
 
 #### Scenario: Save during a dead link
 - **WHEN** the ssh master is killed and the user saves before the client has reconnected
-- **THEN** a Reconnecting row with a Reconnect button appears, the client reconnects by itself, and the host file holds the save afterwards
+- **THEN** the host segment reads reconnecting, the client reconnects by itself, and the host file holds the save afterwards; a link back on the first attempt shows no banner and posts no row
+
+#### Scenario: Save while the link stays down
+- **WHEN** the ssh master is killed, the host stays unreachable while the user saves, and then becomes reachable again
+- **THEN** the `HostDisconnected` banner shows across the editor column, the save waits queued in the mirror, and the banner's Reconnect lands it on the host and takes the banner down
 
 ### Requirement: A host change under an open tab follows the editor's external-change contract
 When the mirror pulls a new version of a file that is open and CLEAN, the buffer SHALL reload silently and the change SHALL be counted into the aggregated "N files changed on host" notification. When the file is open and DIRTY, the buffer SHALL be kept, a `save` SHALL be refused naming the banner, and the editor's changed-on-disk banner SHALL offer Compare (the host's version beside the unsaved buffer in a compare tab), Reload (take the host's) and Keep my edits (keep the buffer, so the next save pushes it). Only a file that is open and dirty notifies individually; everything else is aggregated.
