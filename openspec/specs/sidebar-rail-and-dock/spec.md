@@ -66,6 +66,17 @@ The sidebar SHALL consist of a 40 logical px icon rail and a panel showing the s
 - **WHEN** the user clicks the Notes item on the rail
 - **THEN** the panel shows the Notes place, the Notes item carries the accent bar, and the item never shows a badge
 
+### Requirement: Every place is reachable by name from the View menu and the palette
+The View menu SHALL list one row per built-in place, in rail order: Files, Search, Changes, Outline, Problems, Tests and Notes. Each row SHALL be named for its place, show the place's chord where it has one, and be checked while that place is the one shown. The command palette SHALL list each place by the same name. Ctrl+Alt+N SHALL show the Notes place, as Ctrl+Alt+O shows Outline.
+
+#### Scenario: Notes from the keyboard
+- **WHEN** the user presses Ctrl+Alt+N with Files shown
+- **THEN** the panel shows the Notes place, and the View menu's Notes row is checked while its Files row is not
+
+#### Scenario: A place from the palette
+- **WHEN** the user types "problems" in the command palette and presses Enter
+- **THEN** the panel shows the Problems place
+
 ### Requirement: Rail badges come from kept counts
 The Changes item SHALL show a badge with the working-tree change count plus conflicts. The Problems item SHALL show the error count in the error tone. The Tests item SHALL show the failed-test count. A count of zero SHALL show no badge. Counts SHALL be read from values their producers keep up to date, never computed by scanning during a frame. A badge SHALL repaint only when its value or tone changes.
 

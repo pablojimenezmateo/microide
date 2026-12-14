@@ -4,6 +4,7 @@
 #include "support/FlowFixture.h"
 #include "project/NotesLibrary.h"
 #include "workspace/WorkspaceProjectPresentation.h"
+#include "workspace/registries/WorkspaceMenuRegistry.h"
 #include "workspace/services/NotesService.h"
 
 #include <chrono>
@@ -352,6 +353,33 @@ void TestAClickOnANoteLeavesTheKeyboardInThePlace() {
          "Enter opens the note and gives the editor the keyboard");
 }
 
+void TestEveryPlaceHasAViewMenuRowAndAPaletteEntry() {
+  NotesPlaceFixture fixture;
+  using workspace::WorkspaceShell;
+  std::vector<std::string> rows;
+  for (const workspace::MenuItemSpec& place : workspace::WorkspacePlaceMenuItems()) {
+    rows.push_back(std::string(place.label) + (place.accelerator.empty() ? "" : " " + std::string(place.accelerator)));
+  }
+  Expect(rows == std::vector<std::string>{"Files Ctrl+Shift+E", "Search", "Changes Ctrl+Shift+G", "Outline Ctrl+Alt+O",
+                                          "Problems Ctrl+Shift+M", "Tests", "Notes Ctrl+Alt+N"},
+         "the View menu lists every place in rail order, with its chord where it has one");
+  const auto view_id = [&fixture] { return Access::CurrentProjectState(fixture.flow.shell).sidebar.view_id; };
+  (void)DispatchEvents(fixture.flow.shell,
+                       {KeyDownEvent(SDLK_N, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT))});
+  fixture.Settle();
+  Expect(view_id() == "notes", "Ctrl+Alt+N shows the Notes place: " + view_id());
+  Expect(Access::MenuItemCheckedByLabel(fixture.flow.shell, WorkspaceShell::MenuId::View, "Notes") ==
+                 std::optional<bool>(true) &&
+             Access::MenuItemCheckedByLabel(fixture.flow.shell, WorkspaceShell::MenuId::View, "Files") ==
+                 std::optional<bool>(false),
+         "the row of the place shown is checked, and only that one");
+  Expect(Access::ExecuteAction(fixture.flow.shell, ActionId::OpenCommandPalette, {}), "the palette opens");
+  (void)DispatchEvents(fixture.flow.shell, {TextInputEvent("problems")});
+  (void)DispatchEvents(fixture.flow.shell, {KeyDownEvent(SDLK_RETURN)});
+  fixture.Settle();
+  Expect(view_id() == "problems", "the palette shows a place picked by its name: " + view_id());
+}
+
 void TestTheListSelectsTheOpenNotesRow() {
   NotesPlaceFixture fixture;
   fixture.ShowPlace();
@@ -411,6 +439,8 @@ void RegisterNotesPlaceActionsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesPlaceActions/AClickOnANoteLeavesTheKeyboardInThePlace",
           TestAClickOnANoteLeavesTheKeyboardInThePlace);
   AddTest(tests, "NotesPlaceActions/TheListSelectsTheOpenNotesRow", TestTheListSelectsTheOpenNotesRow);
+  AddTest(tests, "NotesPlaceActions/EveryPlaceHasAViewMenuRowAndAPaletteEntry",
+          TestEveryPlaceHasAViewMenuRowAndAPaletteEntry);
 }
 
 }

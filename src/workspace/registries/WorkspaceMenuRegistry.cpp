@@ -268,6 +268,16 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::PanelToggle, "Panel", "Ctrl+J", {}, 0, true),
       MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J"),
       MenuSeparator(),
+      MenuItem(ActionId::SidebarShow, "Files", "Ctrl+Shift+E", std::array<std::string_view, 2>{"tree", {}}, 1, true),
+      MenuItem(ActionId::SidebarShow, "Search", {}, std::array<std::string_view, 2>{"search", {}}, 1, true),
+      MenuItem(ActionId::SidebarShow, "Changes", "Ctrl+Shift+G", std::array<std::string_view, 2>{"git", {}}, 1, true),
+      MenuItem(ActionId::SidebarShow, "Outline", "Ctrl+Alt+O", std::array<std::string_view, 2>{"outline", {}}, 1,
+               true),
+      MenuItem(ActionId::SidebarShow, "Problems", "Ctrl+Shift+M", std::array<std::string_view, 2>{"problems", {}}, 1,
+               true),
+      MenuItem(ActionId::SidebarShow, "Tests", {}, std::array<std::string_view, 2>{"tests", {}}, 1, true),
+      MenuItem(ActionId::SidebarShow, "Notes", "Ctrl+Alt+N", std::array<std::string_view, 2>{"notes", {}}, 1, true),
+      MenuSeparator(),
       MenuItem(ActionId::Wrap, {}, "Alt+Z", {}, 0, true),
       MenuItem(ActionId::ToggleMarkdownView, "Reading View", "Ctrl+K V", {}, 0, true),
       MenuSeparator(),
@@ -485,6 +495,16 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
   static_assert(std::tuple_size_v<decltype(kMenus)> <= kMaxMenuBarItems,
                 "raise kMaxMenuBarItems: the menu-bar layout's inline storage is sized from it");
   return kMenus;
+}
+
+std::span<const MenuItemSpec> WorkspacePlaceMenuItems() {
+  const std::span<const MenuItemSpec> view = FindWorkspaceMenuSpec(MenuId::View)->items;
+  const auto is_place = [](const MenuItemSpec& item) {
+    return !item.separator && item.action == ActionId::SidebarShow && item.arg_count == 1;
+  };
+  const auto first = std::ranges::find_if(view, is_place);
+  const auto last = std::find_if_not(first, view.end(), is_place);
+  return {first, last};
 }
 
 const MenuSpec* FindWorkspaceMenuSpec(MenuId id) {

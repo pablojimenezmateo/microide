@@ -206,6 +206,16 @@ std::span<const KeybindingSpec> BuiltinKeybindingSpecs() {
           .command_name = {},
       },
       KeybindingSpec{
+          .id = "sidebar-notes",
+          .action = ActionId::SidebarShow,
+          .key = SDLK_N,
+          .modifiers = static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT),
+          .context = KeybindingContext::Global,
+          .args = {"notes", {}},
+          .arg_count = 1,
+          .command_name = {},
+      },
+      KeybindingSpec{
           .id = "file-finder",
           .action = ActionId::Files,
           .key = SDLK_P,

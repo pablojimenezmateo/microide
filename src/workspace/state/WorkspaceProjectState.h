@@ -395,6 +395,7 @@ struct CommandPaletteItem {
   std::string search_text;
   std::string command_name;
   ActionId action = ActionId::CodeActions;
+  std::string argument;
   std::string command_token;
   bool is_plugin = false;
   std::string_view refusal;

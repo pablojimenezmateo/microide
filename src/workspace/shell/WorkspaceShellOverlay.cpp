@@ -24,6 +24,7 @@ namespace microide::workspace {
 
 namespace {
 constexpr std::size_t kFileFinderRecentLimit = 8;
+constexpr std::string_view kSidebarPlaceDetail = "Sidebar place";
 }
 
 void WorkspaceShell::ShowOverlay(OverlayMode mode) {
@@ -377,6 +378,25 @@ void WorkspaceShell::OpenCommandPalette(std::string seed) {
     });
   }
 
+  for (const MenuItemSpec& place : WorkspacePlaceMenuItems()) {
+    std::string detail(kSidebarPlaceDetail);
+    AppendHintSegment(detail, place.accelerator);
+    std::string command_line = std::string(FindWorkspaceActionSpec(ActionId::SidebarShow)->command_name) + " " +
+                               std::string(place.args[0]);
+    palette.items.push_back(CommandPaletteItem{
+        .primary_label = std::string(place.label),
+        .secondary_label = std::move(detail),
+        .search_text = util::ToLowerAscii(std::string(place.label) + " " + command_line + " " +
+                                          std::string(place.accelerator)),
+        .command_name = std::move(command_line),
+        .action = ActionId::SidebarShow,
+        .argument = std::string(place.args[0]),
+        .command_token = {},
+        .is_plugin = false,
+        .refusal = availability.DisabledReason(ActionId::SidebarShow),
+    });
+  }
+
   for (const std::string& name : plugin_runtime_.Host().CommandNames()) {
     if (name.empty()) {
       continue;
@@ -504,7 +524,9 @@ void WorkspaceShell::ConfirmCommandPaletteSelection() {
       ExecuteCommandName(selected.command_token, {}, ActionSource::Menu, nullptr);
       return;
     }
-    ActionCoordinator(MakeActionContext()).Execute(selected.action, {}, ActionSource::Menu);
+    const std::vector<std::string> args =
+        selected.argument.empty() ? std::vector<std::string>{} : std::vector<std::string>{selected.argument};
+    ActionCoordinator(MakeActionContext()).Execute(selected.action, args, ActionSource::Menu);
     return;
   }
 
