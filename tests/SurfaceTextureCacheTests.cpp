@@ -4,6 +4,7 @@
 #include "support/TinyPng.h"
 
 #include "project/ProjectBackgroundExecutor.h"
+#include "render/RasterDecode.h"
 #include "render/SurfaceTextureCache.h"
 #include "util/Waker.h"
 
@@ -52,6 +53,40 @@ void TestFailedHashSetIsBounded() {
          "requesting > 2x the cap of distinct invalid images fills the bounded set to the cap");
 
   executor.Shutdown();
+}
+
+constexpr std::size_t kTinyPngIdatLengthAt = 33;
+
+void SetIdatLength(std::vector<std::byte>& png, std::uint32_t length) {
+  for (std::size_t i = 0; i < 4; ++i) {
+    png[kTinyPngIdatLengthAt + i] = static_cast<std::byte>(length >> (24 - 8 * i));
+  }
+}
+
+void TestAPngDecodesWhenEveryChunkFitsTheInput() {
+  std::vector<std::uint8_t> rgba;
+  int width = 0;
+  int height = 0;
+  Expect(render::DecodeRasterToRgba(TinyPng(), rgba, width, height), "a well-formed PNG decodes");
+  Expect(width == kTinyPngWidth && height == kTinyPngHeight &&
+             rgba.size() == static_cast<std::size_t>(kTinyPngWidth * kTinyPngHeight * 4),
+         "it decodes to its own size");
+}
+
+void TestAPngWhoseChunkClaimsMoreThanTheInputIsRejected() {
+  std::vector<std::byte> png = TinyPng();
+  Expect(static_cast<std::uint8_t>(png[kTinyPngIdatLengthAt + 3]) == 0x12, "the IDAT length sits where the test says");
+  const std::size_t after_header = kTinyPngIdatLengthAt + 8;
+  for (const std::uint32_t length : {static_cast<std::uint32_t>(png.size() - after_header + 1), 0x40000000u}) {
+    std::vector<std::byte> claimed = png;
+    SetIdatLength(claimed, length);
+    std::vector<std::uint8_t> rgba{1, 2, 3};
+    int width = 7;
+    int height = 7;
+    Expect(!render::DecodeRasterToRgba(claimed, rgba, width, height),
+           "a chunk longer than the bytes after its header is rejected: " + std::to_string(length));
+    Expect(rgba.empty() && width == 0 && height == 0, "a rejected PNG leaves nothing behind");
+  }
 }
 
 void TestPendingDecodedBytesAreBounded() {
@@ -283,6 +318,9 @@ void TestDecodeReportsTheEncodedSizeAndWakes() {
 }
 
 void RegisterSurfaceTextureCacheTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RasterDecode/APngDecodesWhenEveryChunkFitsTheInput", TestAPngDecodesWhenEveryChunkFitsTheInput);
+  AddTest(tests, "RasterDecode/APngWhoseChunkClaimsMoreThanTheInputIsRejected",
+          TestAPngWhoseChunkClaimsMoreThanTheInputIsRejected);
   AddTest(tests, "SurfaceTextureCache/VramBudgetEvictsLeastRecentlyUsed",
           TestVramBudgetEvictsLeastRecentlyUsed);
   AddTest(tests, "SurfaceTextureCache/UploadWithNoRendererDoesNotPermanentlySuppressTheImage",
