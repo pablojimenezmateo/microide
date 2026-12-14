@@ -1146,6 +1146,19 @@ inline void DrawCenteredTextOn(const render::TextRenderer& text_renderer,
   DrawText(text_renderer, renderer, x, y, foreground, text);
 }
 
+inline float PrimaryRowTextWidth(float text_x, float right_edge, bool has_secondary, float primary_width_fraction) {
+  const float max_width = std::max(0.0f, right_edge - text_x);
+  return has_secondary ? max_width * primary_width_fraction : max_width;
+}
+
+inline float TrailingRowTextPrimaryWidth(const render::TextRenderer& text_renderer, float text_x, float right_edge,
+                                         std::string_view secondary, float gap = 8.0f) {
+  const std::string_view trailing =
+      text_renderer.TruncateToWidthEphemeralView(secondary, std::max(0.0f, right_edge - text_x));
+  return trailing.empty() ? right_edge - text_x
+                          : std::floor(right_edge - text_renderer.MeasureWidth(trailing)) - gap - text_x;
+}
+
 inline void DrawPrimarySecondaryRowText(const render::TextRenderer& text_renderer,
                                         SDL_Renderer* renderer,
                                         const SDL_FRect& rect,
@@ -1160,9 +1173,8 @@ inline void DrawPrimarySecondaryRowText(const render::TextRenderer& text_rendere
                                         float gap = 8.0f) {
   const float text_y =
       rect.y + std::floor(std::max(0.0f, rect.h - text_renderer.LineHeight()) * 0.5f);
-  const float max_width = std::max(0.0f, right_edge - text_x);
   const std::string_view primary_text = text_renderer.TruncateToWidthEphemeralView(
-      primary, secondary.empty() ? max_width : max_width * primary_width_fraction);
+      primary, PrimaryRowTextWidth(text_x, right_edge, !secondary.empty(), primary_width_fraction));
   DrawTextOn(text_renderer, renderer, text_x, text_y, primary_color, background, primary_text);
   if (secondary.empty()) {
     return;
@@ -1202,7 +1214,7 @@ inline RowTextGap DrawTrailingRowText(const render::TextRenderer& text_renderer,
     DrawTextOn(text_renderer, renderer, free.right, text_y, secondary_color, background, trailing);
   }
   const std::string_view leading = text_renderer.TruncateToWidthEphemeralView(
-      primary, trailing.empty() ? right_edge - text_x : free.right - gap - text_x);
+      primary, TrailingRowTextPrimaryWidth(text_renderer, text_x, right_edge, secondary, gap));
   if (!leading.empty()) {
     free.left = text_x + text_renderer.MeasureWidth(leading);
     DrawTextOn(text_renderer, renderer, text_x, text_y, primary_color, background, leading);

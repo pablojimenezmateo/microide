@@ -83,6 +83,8 @@ SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item)
 
 namespace {
 
+constexpr float kPrimaryShareBesideSecondary = 0.62f;
+
 bool HasMarkSlot(const SidebarListRow& row) {
   return row.depth > 0 || row.collapsible || row.status != SidebarRowStatus::None ||
          row.glyph != SidebarRowGlyph::None || !row.kind_letter.empty();
@@ -296,11 +298,9 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
         painted.chevron = item.collapsible;
         painted.collapsed = item.collapsed;
       }
-      if (layout.wrap == nullptr) {
-        painted.primary_at = list.text.size();
-        list.text.append(item.primary);
-        painted.primary_length = item.primary.size();
-      }
+      painted.primary_at = list.text.size();
+      list.text.append(item.primary);
+      painted.primary_length = item.primary.size();
       if (layout.wrap == nullptr || item.trailing) {
         painted.secondary_at = list.text.size();
         list.text.append(item.secondary);
@@ -477,7 +477,7 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
     const std::string_view secondary = text.substr(row.secondary_at, row.secondary_length);
     if (!row.trailing) {
       DrawPrimarySecondaryRowText(text_renderer, renderer, row.rect, row.label_x, right_edge, primary_color,
-                                  secondary_color, background, primary, secondary, 0.62f);
+                                  secondary_color, background, primary, secondary, kPrimaryShareBesideSecondary);
       continue;
     }
     const RowTextGap gap = DrawTrailingRowText(text_renderer, renderer, row.rect, row.label_x, right_edge,
@@ -499,6 +499,38 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
     const render::PaintElement element(renderer, list.scrollbar->track, "sidebar-list-scrollbar");
     DrawScrollbar(renderer, theme, list.scrollbar->track, list.scrollbar->thumb, list.scrollbar->active);
   }
+}
+
+std::optional<CutRowLabel> CutSidebarListRowLabel(const PreparedFrameState::SidebarListPaint& list, SDL_FPoint point,
+                                                  const render::TextRenderer& text_renderer) {
+  if (!list.visible) {
+    return std::nullopt;
+  }
+  const auto row = std::ranges::find_if(list.rows, [point](const PreparedFrameState::SidebarListRowPaint& candidate) {
+    return SDL_PointInRectFloat(&point, &candidate.rect);
+  });
+  if (row == list.rows.end() || row->empty_layout.has_value() || row->primary_length == 0) {
+    return std::nullopt;
+  }
+  const std::string_view text = list.text;
+  const std::string_view primary = text.substr(row->primary_at, row->primary_length);
+  const std::string_view secondary = text.substr(row->secondary_at, row->secondary_length);
+  const float right_edge = row->rect.x + row->rect.w - kRowTextRightPadding;
+  bool cut = false;
+  if (row->line_count > 0) {
+    const float text_width =
+        std::max(0.0f, right_edge - row->label_x - TrailingReserve(secondary, row->trailing, text_renderer));
+    for (std::size_t i = row->first_line; i < row->first_line + row->line_count && !cut; ++i) {
+      const PreparedFrameState::SidebarListLinePaint& line = list.lines[i];
+      cut = !line.secondary && text_renderer.MeasureWidth(text.substr(line.at, line.length)) > text_width;
+    }
+  } else {
+    const float width = row->trailing
+                            ? TrailingRowTextPrimaryWidth(text_renderer, row->label_x, right_edge, secondary)
+                            : PrimaryRowTextWidth(row->label_x, right_edge, !secondary.empty(), kPrimaryShareBesideSecondary);
+    cut = text_renderer.MeasureWidth(primary) > width;
+  }
+  return cut ? std::optional<CutRowLabel>(CutRowLabel{.label = primary, .row = row->rect}) : std::nullopt;
 }
 
 }

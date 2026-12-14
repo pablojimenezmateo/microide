@@ -89,6 +89,14 @@ void PrepareSidebarListFrame(PreparedFrameState& frame, const SidebarListInputs&
 
 std::optional<ActionId> SidebarEmptyStateActionAt(const PreparedFrameState& frame, SDL_FPoint point);
 
+struct CutRowLabel {
+  std::string_view label;
+  SDL_FRect row{};
+};
+
+std::optional<CutRowLabel> CutSidebarListRowLabel(const PreparedFrameState::SidebarListPaint& list, SDL_FPoint point,
+                                                  const render::TextRenderer& text_renderer);
+
 void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::SidebarListPaint& list,
                           const render::Theme& theme, const render::TextRenderer& text_renderer);
 void PaintSidebarList(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,

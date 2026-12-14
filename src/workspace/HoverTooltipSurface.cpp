@@ -1,3 +1,4 @@
+#include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <algorithm>
@@ -313,6 +314,17 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
       found = ProjectSearchPanelTooltip(
           layout.sidebar, context_.current_project_state.overlay.workflow.project_search.options,
           ProjectSearchScopeExpanded(), x, y);
+    }
+    const InteractionState& interaction = context_.interaction_state;
+    const bool dragging = interaction.drag_target != DragTarget::None || interaction.path_drag.dragging;
+    for (const PreparedFrameState::SidebarListPaint* list : {&frame_state_.sidebar_list, &frame_state_.sidebar_dock.roster}) {
+      if (found || dragging) {
+        break;
+      }
+      if (const std::optional<CutRowLabel> cut = CutSidebarListRowLabel(*list, SDL_FPoint{x, y}, text_renderer_);
+          cut.has_value()) {
+        found = Hit(cut->label, cut->row);
+      }
     }
   }
 

@@ -164,6 +164,68 @@ void TestTheUiQueryNamesTheFilterField() {
          "it carries the typed text, and is active while it has the keyboard");
 }
 
+void TestACutNoteNameShowsWholeInATooltip() {
+  constexpr std::string_view kLong = "the-quarterly-planning-notes-for-the-infrastructure-migration";
+  TemporaryDirectory data;
+  ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
+  FlowFixture flow{"main.c", "int main;\n", [kLong](const std::filesystem::path&) {
+                     const std::filesystem::path general = NotesService::FolderOf(notes::Scope{});
+                     WriteFile(general / (std::string(kLong) + ".md"), "steps to ship\n");
+                     WriteFile(general / "ideas.md", "y");
+                   }};
+  Expect(Access::ExecuteCommandLine(flow.shell, "sidebar-show notes"), "the Notes place shows");
+  const auto settle = [&flow] {
+    Access::SettleFileWrites(flow.shell);
+    Access::FlushPendingFileReads(flow.shell);
+    flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+    (void)flow.shell.ConsumePendingRenderInvalidation();
+  };
+  settle();
+  const auto tooltip_over = [&](std::string_view label) {
+    const auto& items = Access::PluginSidebarItems(flow.shell);
+    const std::vector<SDL_FRect> rows = Access::PreparedSidebarListRowRects(flow.shell);
+    for (std::size_t index = 0; index < items.size() && index < rows.size(); ++index) {
+      if (items[index].label == label) {
+        Access::SetMousePositionForTest(flow.shell, rows[index].x + rows[index].w * 0.5f,
+                                        rows[index].y + rows[index].h * 0.5f);
+        return Access::HoveredTooltipLabel(flow.shell);
+      }
+    }
+    Expect(false, "the row " + std::string(label) + " is shown");
+    return std::string();
+  };
+  Expect(tooltip_over(kLong) == kLong, "a cut note name shows whole in a tooltip: " + tooltip_over(kLong));
+  Expect(tooltip_over("ideas").empty(), "a name that fits has no tooltip");
+
+  {
+    const std::vector<SDL_FRect> rows = Access::PreparedSidebarListRowRects(flow.shell);
+    const SDL_FRect& first = rows.back();
+    SDL_Event down = MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, first.x + 4.0f, first.y + first.h * 0.5f);
+    SDL_Event up = MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, first.x + 4.0f, first.y + first.h * 0.5f);
+    down.button.button = SDL_BUTTON_RIGHT;
+    up.button.button = SDL_BUTTON_RIGHT;
+    (void)DispatchEvents(flow.shell, {down, up});
+    settle();
+    Expect(Access::TreeContextMenuTarget(flow.shell) != workspace::TreeContextTargetKind::None,
+           "a right click opens a row's menu");
+    Expect(tooltip_over(kLong) != kLong, "no row tooltip while a context menu is open");
+    (void)DispatchEvents(flow.shell, {KeyDownEvent(SDLK_ESCAPE)});
+    settle();
+  }
+  Access::SetTransientDragTarget(flow.shell, workspace::DragTarget::SidebarScrollbar);
+  Expect(tooltip_over(kLong).empty(), "no row tooltip while a drag is active");
+  Access::SetTransientDragTarget(flow.shell, workspace::DragTarget::None);
+
+  (void)flow.Click(workspace::NotesFilterRect(Access::CurrentLayout(flow.shell).sidebar));
+  (void)DispatchEvents(flow.shell, {TextInputEvent("ship")});
+  settle();
+  Expect(!Access::PluginSidebarItems(flow.shell).empty() &&
+             Access::PluginSidebarItems(flow.shell).back().detail == "steps to ship",
+         "the filter lists the note with its matching line");
+  Expect(tooltip_over(kLong).empty(),
+         "a row with a match line wraps its name whole over its lines, so nothing is cut and no tooltip shows");
+}
+
 void TestTheListStartsUnderTheField() {
   NotesFilterFixture fixture;
   const SDL_FRect field = fixture.Field();
@@ -283,6 +345,7 @@ void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
           TestDownLeavesTheFieldAndUpOnTheFirstRowReturns);
   AddTest(tests, "NotesFilterField/TheListStartsUnderTheField", TestTheListStartsUnderTheField);
   AddTest(tests, "NotesFilterField/TheUiQueryNamesTheFilterField", TestTheUiQueryNamesTheFilterField);
+  AddTest(tests, "NotesFilterField/ACutNoteNameShowsWholeInATooltip", TestACutNoteNameShowsWholeInATooltip);
   AddTest(tests, "NotesFilterField/ClickingARowLeavesTheField", TestClickingARowLeavesTheField);
   AddTest(tests, "NotesFilterField/EnterInTheFieldOpensTheFirstMatch", TestEnterInTheFieldOpensTheFirstMatch);
   AddTest(tests, "NotesFilterField/EnterInAnEmptyFieldMovesIntoTheList", TestEnterInAnEmptyFieldMovesIntoTheList);
