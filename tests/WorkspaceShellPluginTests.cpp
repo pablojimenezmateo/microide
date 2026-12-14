@@ -7875,11 +7875,9 @@ return ide.plugin({
       [](const std::string& label) { return label.starts_with("Go to Definition ("); });
   Expect(plain_definition && !suffixed_definition,
          "Go to Definition is offered without an LSP suffix when a plugin serves it");
-  Expect(std::any_of(labels.begin(), labels.end(),
-                     [](const std::string& label) {
-                       return label.starts_with("Go to Type Definition (LSP: ");
-                     }),
-         "server-only navigation keeps its LSP readiness suffix");
+  Expect(WorkspaceShellTestAccess::MenuItemEnabledByLabel(shell, WorkspaceShell::MenuId::Go,
+                                                         "Go to Type Definition") == false,
+         "server-only navigation is greyed under its plain label while no server is ready");
   Expect(WorkspaceShellTestAccess::IsActionEnabled(shell, WorkspaceShell::ActionId::GoToDefinition),
          "Go to Definition is enabled with a plugin-only provider");
   Expect(!WorkspaceShellTestAccess::IsActionEnabled(shell,

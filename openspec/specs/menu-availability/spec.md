@@ -23,8 +23,23 @@ Every menu-bar and context-menu item SHALL declare a context predicate (whether 
 - **WHEN** the pointer rests on a greyed Save All with nothing unsaved
 - **THEN** the tooltip says why it cannot run, and the label reads only `Save All`
 
+#### Scenario: A language action waits for its server
+- **WHEN** the Go menu opens over a C++ file whose language server has not started
+- **THEN** Show Call Hierarchy is greyed, its label reads only `Show Call Hierarchy`, and its tooltip says the language server has not started
+
+### Requirement: A checked row names a state, a verb row carries no check
+A menu row that shows a check SHALL be named for the state it shows (Sidebar, Panel, Word Wrap, Reading View, Full Screen, Debug Pane) and its check SHALL follow that state. A row named with a verb SHALL carry no check; when the verb flips with the state, its label SHALL flip with it (Maximize Panel and Restore Panel, Enable Debugger and Disable Debugger). A row's accelerator SHALL be the primary chord the keybinding registry binds to its action, the same chord the Welcome page shows for it, and an action SHALL carry one name wherever it is offered (New Text File on Welcome and in the File menu).
+
+#### Scenario: The View menu shows what is on
+- **WHEN** the View menu opens with the sidebar shown, the panel hidden and a Markdown file open beside its reading view
+- **THEN** Sidebar and Reading View are checked, Panel is not, and none of the state rows is named with Toggle
+
+#### Scenario: Maximizing flips the row instead of checking it
+- **WHEN** the panel is maximized and the View menu opens
+- **THEN** the row reads Restore Panel and shows no check
+
 ### Requirement: The Debug menu follows the switch and the session
-While `debug.enabled` is false, the Debug menu SHALL show exactly one item, Enable Debugger, and no other command SHALL turn the switch on. With the debugger enabled and no session, the menu SHALL list Start Debugging, Select Launch Configuration…, Toggle Breakpoint, New Function Breakpoint… and Show Debug Pane. With a session, the menu SHALL list the step commands in the order of the debug pane toolbar.
+While `debug.enabled` is false, the Debug menu SHALL show exactly one item, Enable Debugger, and no other command SHALL turn the switch on. With the debugger enabled and no session, the menu SHALL list Start Debugging, Select Launch Configuration…, Toggle Breakpoint, New Function Breakpoint… and Debug Pane. With a session, the menu SHALL list the step commands in the order of the debug pane toolbar.
 
 #### Scenario: The debugger is switched off
 - **WHEN** `debug.enabled` is false and the Debug menu opens

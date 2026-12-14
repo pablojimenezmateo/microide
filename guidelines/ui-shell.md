@@ -389,6 +389,14 @@ Diagnosing "text renders as blocks":
   one writes the switch: Start Debugging and F5 refuse with their reason. (The control
   channel's transient enable for a headless debug command writes no user setting.) With a
   session the menu lists the step commands in the debug toolbar's order.
+- A checked menu row is named for the state it shows (Sidebar, Panel, Word Wrap, Reading View,
+  Full Screen, Debug Pane), and `IsMenuItemChecked` reads that state. A row named with a verb
+  carries no check; when the verb turns with the state the label turns with it (Maximize Panel
+  and Restore Panel, Enable Debugger and Disable Debugger). A language action whose server is not
+  ready keeps its plain label and is greyed with `LspMenuActionDisabledReason` as its tooltip.
+  A row's accelerator is the keybinding registry's primary chord for its action (its first
+  builtin binding), the chord Welcome shows too; `MenuAccelerators/MatchTheirKeybindings`
+  fails a row that leads with any other chord.
 - `ActionAvailability::DisabledReason` is the availability predicate: it names the first
   precondition that fails ("open a file first", "turn the debugger on first"), and
   `IsEnabled` is "no reason". A new `ActionId` case returns a reason, never a bare false.

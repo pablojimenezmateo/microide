@@ -230,7 +230,10 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
       if (!row.has_value() || row->separator || IsMenuItemEnabled(items[row->index])) {
         return {};
       }
-      return Hit(MakeActionAvailability().DisabledReason(items[row->index].action), row->rect);
+      const ActionId action = items[row->index].action;
+      const std::string_view lsp_reason =
+          LspMenuActionDisabledReason(action, PluginServesLspMenuAction(action), MenuLspReadiness());
+      return Hit(lsp_reason.empty() ? MakeActionAvailability().DisabledReason(action) : lsp_reason, row->rect);
     };
     TooltipHit found;
     if (menus.tree_context_menu.open) {

@@ -145,7 +145,7 @@ def flow_welcome(app: q.App) -> None:
     app.expect(bool(welcome.get("title")) and bool(welcome.get("detail")),
                f"the page names the folder and its path ({welcome})")
     links = _welcome_links(app)
-    starts = ["New File", "Open File…", "Find in Project…", "Command Palette…"]
+    starts = ["New Text File", "Open File…", "Find in Project…", "Command Palette…"]
     app.expect(all(name in links for name in starts), f"START lists its links ({sorted(links)})")
     app.expect(all(links[name].get("label") for name in starts if name in links),
                f"each START link shows its chord ({[(n, links[n].get('label')) for n in starts if n in links]})")

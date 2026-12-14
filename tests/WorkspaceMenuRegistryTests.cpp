@@ -141,7 +141,7 @@ void TestMenuRegistryDebugMenuLeadsWithEnableToggle() {
          "Debug menu's first item should be the enable/disable toggle");
   Expect(ResolvedMenuItemLabel(first) == "Enable Debugger",
          "Debug toggle should be labelled 'Enable Debugger'");
-  Expect(first.checkable, "Debug toggle should be a checkable item");
+  Expect(!first.checkable, "Enable Debugger is a verb, so it carries no check: its label flips instead");
   Expect(spec->items.size() > 1 && spec->items[1].separator,
          "a separator should follow the Debug enable toggle");
   Expect(FindWorkspaceActionSpec(ActionId::DebugToggleEnabled) != nullptr,

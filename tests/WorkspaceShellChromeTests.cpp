@@ -5313,6 +5313,94 @@ void TestViewMenuToggleReflectsBackingSetting() {
          "Word Wrap entry should report checked=false when its setting is off");
 }
 
+void TestMenuRowsNameTheirStateOrFlipTheirVerb() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "README.md", "# Notes\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "README.md");
+  const auto checked = [&](std::string_view label) {
+    return WorkspaceShellTestAccess::MenuItemCheckedByLabel(shell, WorkspaceShell::MenuId::View, label);
+  };
+  const auto run = [&](WorkspaceShell::ActionId id) {
+    Expect(WorkspaceShellTestAccess::ExecuteAction(shell, id, {}), "the action runs");
+  };
+
+  const std::vector<std::string> labels = WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::View);
+  for (const std::string_view old : {"Toggle Sidebar", "Toggle Panel", "Toggle Reading View", "Toggle Full Screen"}) {
+    Expect(std::ranges::find(labels, old) == labels.end(), "a checked row names its state, not Toggle: " + std::string(old));
+  }
+  for (const std::string_view state : {"Sidebar", "Panel", "Word Wrap", "Reading View", "Full Screen"}) {
+    Expect(checked(state).has_value(), "the View menu has a checkable row named " + std::string(state));
+  }
+
+  const std::optional<bool> sidebar = checked("Sidebar");
+  run(WorkspaceShell::ActionId::SidebarToggle);
+  Expect(checked("Sidebar").has_value() && checked("Sidebar") != sidebar, "Sidebar's check follows the sidebar");
+  const std::optional<bool> panel = checked("Panel");
+  run(WorkspaceShell::ActionId::PanelToggle);
+  Expect(checked("Panel").has_value() && checked("Panel") != panel, "Panel's check follows the panel");
+
+  Expect(checked("Reading View") == false, "no reading view is open yet");
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::Focus, {"editor"}),
+         "the editor takes the focus back from the sidebar");
+  run(WorkspaceShell::ActionId::ToggleMarkdownView);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const auto& state = WorkspaceShellTestAccess::CurrentProjectState(shell);
+  Expect(checked("Reading View") == true,
+         "Reading View is checked once the document's reading view is open: " + std::to_string(state.editor_groups.size()) +
+             " groups, focused " + std::to_string(state.focused_group_index) + ", notices " +
+             std::to_string(WorkspaceShellTestAccess::ActiveNotifications(shell).size()) +
+             (WorkspaceShellTestAccess::ActiveNotifications(shell).empty()
+                  ? std::string()
+                  : " '" + WorkspaceShellTestAccess::ActiveNotifications(shell).back().message + "'"));
+
+  Expect(checked("Full Screen") == false, "a windowed shell leaves Full Screen unchecked");
+  WorkspaceShellTestAccess::SetWindowChromeEnabled(shell, true, false, true);
+  Expect(checked("Full Screen") == true, "a full-screen window checks Full Screen");
+
+  Expect(checked("Maximize Panel") == false, "Maximize Panel is a verb, so it carries no check");
+  run(WorkspaceShell::ActionId::PanelToggleMaximized);
+  Expect(checked("Restore Panel") == false && !checked("Maximize Panel").has_value(),
+         "a maximized panel flips the row to Restore Panel, still without a check");
+}
+
+void TestALanguageActionThatCannotRunSaysWhyOnHover() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "main.cpp", "int main() { return 0; }\n");
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "main.cpp");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+
+  const std::vector<std::string> labels = WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::Go);
+  Expect(std::ranges::find(labels, "Show Call Hierarchy") != labels.end(),
+         "the Go menu row reads Show Call Hierarchy alone, whatever the server's state");
+  for (const std::string& label : labels) {
+    Expect(label.find("LSP") == std::string::npos, "no Go row carries the server's state in its label: " + label);
+  }
+
+  WorkspaceShellTestAccess::OpenMenuBarMenuForTest(shell, WorkspaceShell::MenuId::Go);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const std::optional<SDL_FRect> row =
+      WorkspaceShellTestAccess::PopupMenuItemRect(shell, WorkspaceShell::MenuId::Go, "Show Call Hierarchy");
+  Expect(row.has_value(), "the open Go menu lays out the row");
+  if (!row.has_value()) {
+    return;
+  }
+  WorkspaceShellTestAccess::SetMousePositionForTest(shell, row->x + row->w * 0.5f, row->y + row->h * 0.5f);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const std::string tooltip = WorkspaceShellTestAccess::HoveredTooltipLabel(shell);
+  Expect(tooltip == "the language server has not started", "the greyed row says why on hover: '" + tooltip + "'");
+}
+
 void TestEditorTabStripOverflowControlsScrollAndCount() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6364,6 +6452,9 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/BreakpointGutterMenu", TestWorkspaceShellBreakpointGutterMenu);
   AddTest(tests, "WorkspaceShell/ViewMenuToggleReflectsBackingSetting",
           TestViewMenuToggleReflectsBackingSetting);
+  AddTest(tests, "WorkspaceShell/MenuRowsNameTheirStateOrFlipTheirVerb", TestMenuRowsNameTheirStateOrFlipTheirVerb);
+  AddTest(tests, "WorkspaceShell/ALanguageActionThatCannotRunSaysWhyOnHover",
+          TestALanguageActionThatCannotRunSaysWhyOnHover);
   AddTest(tests, "WorkspaceShell/EditorTabStripOverflowControlsScrollAndCount",
           TestEditorTabStripOverflowControlsScrollAndCount);
   AddTest(tests, "WorkspaceShell/EditorTabStripUsesLeftGapWhenOnlyRightOverflowRemains",

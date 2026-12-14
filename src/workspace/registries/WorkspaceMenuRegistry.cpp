@@ -163,24 +163,25 @@ std::string_view LspMenuActionFeatureId(ActionId id) {
   }
 }
 
-bool IsLspMenuActionReady(const LspClient::ReadinessSnapshot& snapshot) {
-  return snapshot.state == LspClient::ReadinessSnapshot::State::Ready;
-}
-
-std::string_view LspDrivenMenuActionLabel(ActionId id,
-                                          std::string_view ready_label,
-                                          const LspClient::ReadinessSnapshot& snapshot,
-                                          std::string& scratch) {
-  if (!IsLspDrivenMenuAction(id) || IsLspMenuActionReady(snapshot)) {
-    return ready_label;
+std::string_view LspMenuActionDisabledReason(ActionId id,
+                                             bool served_by_plugin,
+                                             const LspClient::ReadinessSnapshot& snapshot) {
+  if (!IsLspDrivenMenuAction(id) || served_by_plugin) {
+    return {};
   }
-  std::string word_scratch;
-  const std::string_view word = LspReadinessText(snapshot, word_scratch);
-  scratch.assign(ready_label);
-  scratch += " (LSP: ";
-  scratch += word;
-  scratch += ")";
-  return scratch;
+  switch (snapshot.state) {
+    case LspClient::ReadinessSnapshot::State::Idle:
+      return "the language server has not started";
+    case LspClient::ReadinessSnapshot::State::Starting:
+      return "the language server is starting";
+    case LspClient::ReadinessSnapshot::State::Indexing:
+      return "the language server is indexing";
+    case LspClient::ReadinessSnapshot::State::Failed:
+      return "the language server failed to start";
+    case LspClient::ReadinessSnapshot::State::Ready:
+      return {};
+  }
+  return {};
 }
 
 std::span<const MenuSpec> WorkspaceMenuSpecs() {
@@ -262,12 +263,12 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::FormatDocument),
   });
   static const auto kViewItems = std::to_array<MenuItemSpec>({
-      MenuItem(ActionId::SidebarToggle, {}, {}, {}, 0, true),
-      MenuItem(ActionId::PanelToggle, {}, "Ctrl+J", {}, 0, true),
-      MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J", {}, 0, true),
+      MenuItem(ActionId::SidebarToggle, "Sidebar", {}, {}, 0, true),
+      MenuItem(ActionId::PanelToggle, "Panel", "Ctrl+J", {}, 0, true),
+      MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J"),
       MenuSeparator(),
       MenuItem(ActionId::Wrap, {}, "Alt+Z", {}, 0, true),
-      MenuItem(ActionId::ToggleMarkdownView, {}, "Ctrl+K V"),
+      MenuItem(ActionId::ToggleMarkdownView, "Reading View", "Ctrl+K V", {}, 0, true),
       MenuSeparator(),
       MenuItem(ActionId::UiScale, "Zoom In", "Ctrl+=", std::array<std::string_view, 2>{"up", {}},
                1),
@@ -278,7 +279,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSeparator(),
       MenuItem(ActionId::Colorscheme),
       MenuItem(ActionId::ToggleColorTheme),
-      MenuItem(ActionId::ToggleFullscreen),
+      MenuItem(ActionId::ToggleFullscreen, "Full Screen", {}, {}, 0, true),
   });
   static const auto kGoItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::NavigateBack, {}, "Alt+Left"),
@@ -378,13 +379,13 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::TerminalNextAlert, {}, "Ctrl+Shift+N"),
       MenuSeparator(),
       MenuItem(ActionId::TerminalToggle, {}, "Ctrl+`"),
-      MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J", {}, 0, true),
+      MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J"),
       MenuSeparator(),
       MenuItem(ActionId::CopyLastTerminalCommand),
       MenuItem(ActionId::TermClose),
   });
   static const auto kDebugItems = std::to_array<MenuItemSpec>({
-      MenuItem(ActionId::DebugToggleEnabled, {}, {}, {}, 0, true),
+      MenuItem(ActionId::DebugToggleEnabled),
       MenuSeparator(),
       MenuItem(ActionId::StartDebugging),
       MenuItem(ActionId::PickLaunchConfig),
@@ -404,7 +405,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::BreakpointToggle),
       MenuItem(ActionId::BreakpointFunctionAdd),
       MenuSeparator(),
-      MenuItem(ActionId::DebugPaneToggle, "Show Debug Pane", "Ctrl+Shift+D", {}, 0, true),
+      MenuItem(ActionId::DebugPaneToggle, "Debug Pane", "Ctrl+Shift+D", {}, 0, true),
       MenuItem(ActionId::DebugPaneShowCallStack, "Call Stack", "Ctrl+Shift+1"),
       MenuItem(ActionId::DebugPaneShowVariables, "Variables", "Ctrl+Shift+2"),
       MenuItem(ActionId::DebugPaneShowWatch, "Watch", "Ctrl+Shift+3"),
@@ -425,7 +426,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSeparator(),
       MenuItem(ActionId::TerminalSplit, {}, "Ctrl+Shift+\\"),
       MenuItem(ActionId::TerminalRelaunch),
-      MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J", {}, 0, true),
+      MenuItem(ActionId::PanelToggleMaximized, {}, "Ctrl+Shift+J"),
   });
   static const auto kEditorTabContextItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::CloseActiveTab, "Close"),

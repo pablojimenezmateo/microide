@@ -94,6 +94,17 @@ inline std::optional<TabLocation> FindMarkdownView(const ProjectWorkspaceState& 
   return std::nullopt;
 }
 
+inline bool ReadingViewShownForFocusedDocument(const ProjectWorkspaceState& state) {
+  const EditorGroup& group = state.focused_group();
+  if (!group.has_active_tab()) {
+    return false;
+  }
+  const TabEntry& tab = group.active_tab();
+  return tab.kind == TabEntry::Kind::MarkdownView ||
+         (tab.kind == TabEntry::Kind::Editor && !tab.path.empty() &&
+          FindMarkdownView(state, tab.path.lexically_normal()).has_value());
+}
+
 inline TabEntry MakeMarkdownViewTab(const std::filesystem::path& document) {
   TabEntry tab;
   tab.kind = TabEntry::Kind::MarkdownView;

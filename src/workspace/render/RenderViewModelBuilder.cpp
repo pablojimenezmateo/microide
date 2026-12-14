@@ -1870,7 +1870,7 @@ const editor::WelcomeViewModel& RenderViewModelBuilder::BuildWelcomeView(const W
   if (remote != nullptr) {
     AppendHintSegment(vm.detail, remote->host);
   }
-  vm.start_links = {link("New File", ActionId::Tab), link("Open File…", ActionId::Open),
+  vm.start_links = {link("New Text File", ActionId::Tab), link("Open File…", ActionId::Open),
                     link("Find in Project…", ActionId::ProjectSearch),
                     link("Command Palette…", ActionId::OpenCommandPalette)};
   vm.recents = BuildRecentFileRows(root, recents.ExistingRecentFilesFor(root, editor::kWelcomeRecentFileLimit));

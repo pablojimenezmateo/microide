@@ -132,6 +132,18 @@ void TestMenuAcceleratorsMatchTheirKeybindings() {
       }
       from = slash + 3;
     }
+    const std::string primary = FormatBindingKeys(*bindings.front());
+    if (any_match && accelerator.substr(0, accelerator.find(" / ")) != primary) {
+      mismatches += "\n  ";
+      mismatches += menu;
+      mismatches += " / ";
+      mismatches += ResolvedLabel(item);
+      mismatches += ": advertises \"";
+      mismatches += accelerator;
+      mismatches += "\" but leads with another chord than the registry's primary \"";
+      mismatches += primary;
+      mismatches += "\", the one Welcome and the palette show";
+    }
     if (!any_match) {
       mismatches += "\n  ";
       mismatches += menu;

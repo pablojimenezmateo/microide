@@ -387,6 +387,16 @@
     }
     return std::nullopt;
   }
+  static std::optional<bool> MenuItemEnabledByLabel(const WorkspaceShell& shell,
+                                                    WorkspaceShell::MenuId id,
+                                                    std::string_view label) {
+    for (const auto& item : shell.MenuItems(id)) {
+      if (!item.separator && shell.MenuItemLabel(item) == label) {
+        return shell.IsMenuItemEnabled(item);
+      }
+    }
+    return std::nullopt;
+  }
   static std::vector<std::string> MenuItemLabels(const WorkspaceShell& shell,
                                                  WorkspaceShell::MenuId id) {
     std::vector<std::string> labels;

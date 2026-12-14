@@ -49,8 +49,7 @@ using microide::workspace::FormatCommandCompletionToken;
 using microide::workspace::JoinCommandArguments;
 using microide::workspace::JoinShellCommandArguments;
 using microide::workspace::IsLspDrivenMenuAction;
-using microide::workspace::IsLspMenuActionReady;
-using microide::workspace::LspDrivenMenuActionLabel;
+using microide::workspace::LspMenuActionDisabledReason;
 using microide::workspace::MenuId;
 using microide::workspace::MenuSpec;
 using microide::workspace::ParseCommandLine;
@@ -609,22 +608,16 @@ void TestWorkspaceMenuRegistryLspAvailabilityLabels() {
              IsLspDrivenMenuAction(ActionId::FindReferences) &&
              !IsLspDrivenMenuAction(ActionId::Completion),
          "menu registry should only treat definition and references as LSP-gated actions");
-  Expect(!IsLspMenuActionReady(starting) && !IsLspMenuActionReady(indexing) &&
-             IsLspMenuActionReady(ready) && !IsLspMenuActionReady(failed),
-         "menu registry should only enable LSP-driven actions when the client is ready");
-  std::string scratch;
-  Expect(LspDrivenMenuActionLabel(ActionId::GoToDefinition, "Go to Definition", starting,
-                                  scratch) == "Go to Definition (LSP: Starting…)",
-         "menu registry should explain starting LSP state in disabled labels");
-  Expect(LspDrivenMenuActionLabel(ActionId::FindReferences, "Find References", indexing,
-                                  scratch) == "Find References (LSP: Indexing 42…)",
-         "menu registry should explain indexing LSP state in disabled labels");
-  Expect(LspDrivenMenuActionLabel(ActionId::GoToDefinition, "Go to Definition", ready,
-                                  scratch) == "Go to Definition",
-         "menu registry should keep the ready label unchanged");
-  Expect(LspDrivenMenuActionLabel(ActionId::FindReferences, "Find References", failed,
-                                  scratch) == "Find References (LSP: Failed)",
-         "menu registry should explain failed LSP state in disabled labels");
+  const auto reason = [](ActionId id, const Snapshot& snapshot, bool plugin = false) {
+    return std::string(LspMenuActionDisabledReason(id, plugin, snapshot));
+  };
+  Expect(reason(ActionId::GoToDefinition, starting) == "the language server is starting" &&
+             reason(ActionId::FindReferences, indexing) == "the language server is indexing" &&
+             reason(ActionId::GoToDefinition, failed) == "the language server failed to start",
+         "a language action that cannot run yet says why, for its tooltip, instead of in its label");
+  Expect(reason(ActionId::GoToDefinition, ready).empty() && reason(ActionId::Completion, starting).empty() &&
+             reason(ActionId::GoToDefinition, starting, true).empty(),
+         "a ready server, an action no server drives, or a plugin's provider leaves nothing to explain");
 
   std::string word_scratch;
   Expect(microide::workspace::LspReadinessText(indexing, word_scratch) == "Indexing 42…" &&

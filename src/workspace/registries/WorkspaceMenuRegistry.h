@@ -87,11 +87,9 @@ const MenuSpec* FindWorkspaceMenuSpec(MenuId id);
 std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKind target);
 bool IsLspDrivenMenuAction(ActionId id);
 std::string_view LspMenuActionFeatureId(ActionId id);
-bool IsLspMenuActionReady(const LspClient::ReadinessSnapshot& snapshot);
-std::string_view LspDrivenMenuActionLabel(ActionId id,
-                                          std::string_view ready_label,
-                                          const LspClient::ReadinessSnapshot& snapshot,
-                                          std::string& scratch);
+std::string_view LspMenuActionDisabledReason(ActionId id,
+                                             bool served_by_plugin,
+                                             const LspClient::ReadinessSnapshot& snapshot);
 
 MenuId ParseMenuId(std::string_view name);
 

@@ -911,7 +911,7 @@ void TestBuilderWelcomeViewProjectHomeShowsRecentFiles() {
 
   Expect(vm.kind == editor::WelcomeKind::ProjectHome, "an open project => ProjectHome variant");
   Expect(vm.title == "myproject", "the hero title should be the project folder name");
-  Expect(vm.start_links.size() == 4 && vm.start_links[0].label == "New File" &&
+  Expect(vm.start_links.size() == 4 && vm.start_links[0].label == "New Text File" &&
              vm.start_links[1].label == "Open File…" && vm.start_links[2].label == "Find in Project…",
          "ProjectHome starts with new, open and find links");
   Expect(vm.recents.size() == 1,

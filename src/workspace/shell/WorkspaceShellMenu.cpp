@@ -1,6 +1,7 @@
 #include "util/StringUtil.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/state/ToolTab.h"
 
 #include <algorithm>
 
@@ -318,6 +319,12 @@ std::string_view WorkspaceShell::MenuItemLabel(const MenuItemSpec& item) const {
     return context_.menu_state.tree_context_menu.breakpoint_enabled ? "Disable Breakpoint"
                                                                     : "Enable Breakpoint";
   }
+  if (item.action == ActionId::PanelToggleMaximized) {
+    return PanelCoversEditorColumn(context_.current_project_state) ? "Restore Panel" : "Maximize Panel";
+  }
+  if (item.action == ActionId::DebugToggleEnabled) {
+    return SettingFlagEnabled(GetSettingValue("debug.enabled")) ? "Disable Debugger" : "Enable Debugger";
+  }
   if (item.action == ActionId::GitStageToggleEntry) {
     const auto& git = context_.current_project_state.sidebar.git;
     const bool staged = git.selected_index < git.entries.size() &&
@@ -340,26 +347,13 @@ std::string_view WorkspaceShell::MenuItemLabel(const MenuItemSpec& item) const {
   }
   const ActionSpec* command_action =
       item.command_name.empty() ? nullptr : FindActionByCommand(item.command_name);
-  const ActionId effective_action =
-      command_action != nullptr ? command_action->id : item.action;
-
-  const auto lsp_label = [&](std::string_view ready_label) -> std::string_view {
-    if (PluginServesLspMenuAction(effective_action)) {
-      return ready_label;
-    }
-    thread_local std::string composed;
-    return LspDrivenMenuActionLabel(
-        effective_action, ready_label,
-        MenuLspReadiness(), composed);
-  };
 
   if (!item.label.empty()) {
-    return IsLspDrivenMenuAction(effective_action) ? lsp_label(item.label) : item.label;
+    return item.label;
   }
   if (!item.command_name.empty()) {
     if (command_action != nullptr && !command_action->label.empty()) {
-      return IsLspDrivenMenuAction(effective_action) ? lsp_label(command_action->label)
-                                                     : command_action->label;
+      return command_action->label;
     }
     if (command_action != nullptr && !command_action->command_name.empty()) {
       return command_action->command_name;
@@ -368,7 +362,7 @@ std::string_view WorkspaceShell::MenuItemLabel(const MenuItemSpec& item) const {
   }
   if (const ActionSpec* action = FindWorkspaceActionSpec(item.action); action != nullptr) {
     if (!action->label.empty()) {
-      return IsLspDrivenMenuAction(effective_action) ? lsp_label(action->label) : action->label;
+      return action->label;
     }
     if (!action->command_name.empty()) {
       return action->command_name;
@@ -427,8 +421,8 @@ bool WorkspaceShell::IsMenuItemEnabled(const MenuItemSpec& item,
     return plugin_runtime_.Host().HasCommand(item.command_name);
   }
 
-  if (IsLspDrivenMenuAction(effective_action) && !PluginServesLspMenuAction(effective_action) &&
-      !IsLspMenuActionReady(MenuLspReadiness())) {
+  if (!LspMenuActionDisabledReason(effective_action, PluginServesLspMenuAction(effective_action), MenuLspReadiness())
+           .empty()) {
     return false;
   }
 
@@ -466,9 +460,6 @@ bool WorkspaceShell::IsMenuItemChecked(const MenuItemSpec& item) const {
   if (item.action == ActionId::DebugPaneToggle) {
     return context_.current_project_state.debug_pane.visible;
   }
-  if (item.action == ActionId::DebugToggleEnabled) {
-    return SettingFlagEnabled(GetSettingValue("debug.enabled"));
-  }
   if (item.action == ActionId::Wrap) {
     return context_.current_project_state.editor_preferences.soft_wrap;
   }
@@ -478,8 +469,11 @@ bool WorkspaceShell::IsMenuItemChecked(const MenuItemSpec& item) const {
   if (item.action == ActionId::PanelToggle) {
     return BottomPanelVisible();
   }
-  if (item.action == ActionId::PanelToggleMaximized) {
-    return PanelCoversEditorColumn(context_.current_project_state);
+  if (item.action == ActionId::ToggleFullscreen) {
+    return CurrentWindowChromeState().fullscreen;
+  }
+  if (item.action == ActionId::ToggleMarkdownView) {
+    return ReadingViewShownForFocusedDocument(context_.current_project_state);
   }
   if (item.action == ActionId::ToggleLayoutMode) {
     return layout_mode_service_.CurrentMode() == LayoutMode::Compact;

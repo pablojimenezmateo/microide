@@ -216,16 +216,6 @@ std::span<const KeybindingSpec> BuiltinKeybindingSpecs() {
           .command_name = {},
       },
       KeybindingSpec{
-          .id = "command-palette-f1",
-          .action = ActionId::OpenCommandPalette,
-          .key = SDLK_F1,
-          .modifiers = SDL_KMOD_NONE,
-          .context = KeybindingContext::Global,
-          .args = {},
-          .arg_count = 0,
-          .command_name = {},
-      },
-      KeybindingSpec{
           .id = "focus-group-1",
           .action = ActionId::FocusEditorGroup,
           .key = SDLK_1,
@@ -388,6 +378,16 @@ std::span<const KeybindingSpec> BuiltinKeybindingSpecs() {
           .arg_count = 0,
           .command_name = {},
           .skips_terminal = true,
+      },
+      KeybindingSpec{
+          .id = "command-palette-f1",
+          .action = ActionId::OpenCommandPalette,
+          .key = SDLK_F1,
+          .modifiers = SDL_KMOD_NONE,
+          .context = KeybindingContext::Global,
+          .args = {},
+          .arg_count = 0,
+          .command_name = {},
       },
       KeybindingSpec{
           .id = "next-problem",
