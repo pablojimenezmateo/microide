@@ -62,7 +62,7 @@ void WorkspaceShell::ApplyEditorPreferences(editor::TextViewport& viewport,
                                               ResolvedIndent{.tab_size = preferences.tab_size,
                                                              .indent_width = preferences.indent_width,
                                                              .soft_tabs = preferences.soft_tabs}));
-  viewport.SetSoftWrap(preferences.soft_wrap);
+  viewport.SetSoftWrap(ResolvedSoftWrap(viewport, preferences.soft_wrap));
   viewport.SetSaveTrimTrailingWhitespace(
       editor_config->trim_trailing_whitespace.value_or(settings.trim_trailing_whitespace));
   viewport.SetSaveEnsureFinalNewline(

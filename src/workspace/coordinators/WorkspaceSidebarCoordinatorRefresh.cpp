@@ -576,6 +576,37 @@ void SidebarCoordinator::FollowOutlineCaret() {
   operations_.request_frame();
 }
 
+void SidebarCoordinator::FollowActiveNote() {
+  PluginSidebarState& list = state_.sidebar.plugin;
+  const editor::TextViewport* viewport =
+      state_.sidebar.visible && ActiveSidebarMode() == SidebarMode::Notes && operations_.active_editor_viewport
+          ? operations_.active_editor_viewport()
+          : nullptr;
+  if (viewport == nullptr) {
+    list.followed_note.clear();
+    return;
+  }
+  const std::filesystem::path& active = viewport->path();
+  if (!list.followed_note.empty() && active == list.followed_note) {
+    return;
+  }
+  const auto row = std::ranges::find_if(list.items, [&active](const plugin::PluginHost::SidebarItem& item) {
+    return item.depth > 0 && !item.empty_state && item.path == active;
+  });
+  if (row == list.items.end()) {
+    list.followed_note.clear();
+    return;
+  }
+  list.followed_note = active;
+  const auto index = static_cast<std::size_t>(row - list.items.begin());
+  if (index == list.selected_index) {
+    return;
+  }
+  list.selected_index = index;
+  RevealSelectedPluginLine();
+  operations_.request_frame();
+}
+
 namespace {
 
 std::string NotesPlaceholder(const ProjectWorkspaceState& state) {

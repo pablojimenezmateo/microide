@@ -2,6 +2,7 @@
 #include "workspace/PickerLayout.h"
 #include "workspace/PopupFrame.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/state/ToolTab.h"
@@ -12,6 +13,7 @@
 #include <string>
 
 #include "project/GitRepositoryMetadataTracker.h"
+#include "project/NotesLibrary.h"
 #include "project/GitMetadataSource.h"
 #include "util/PathMatch.h"
 #include "workspace/git/GitRepositoryService.h"
@@ -64,6 +66,10 @@ const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const 
     path = &active->merge->output_path;
     left = active->merge->incoming_label;
     right = active->merge->current_label;
+  } else if (active != nullptr && active->kind == TabEntry::Kind::MarkdownView &&
+             project::notes::IsInNotes(active->path)) {
+    mode = 4;
+    path = &active->path;
   } else if (active != nullptr && IsToolTab(active->kind)) {
     mode = 3;
     left = active->title;
@@ -73,6 +79,7 @@ const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const 
     if (viewport != nullptr) {
       path = &viewport->path();
       placeholder = viewport->is_placeholder();
+      mode = project::notes::IsInNotes(*path) ? 4 : 0;
     }
   }
 
@@ -94,6 +101,17 @@ const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const 
       cache.text = BreadcrumbText{};
       cache.text.label = left;
       break;
+    case 4:
+      if (const auto note = const_cast<WorkspaceShell*>(this)->MakeNotesService().LabelOf(*path)) {
+        cache.text = BreadcrumbText{.level_separator = kHierarchySeparator};
+        cache.text.label.append(kNotesPlaceName)
+            .append(kHierarchySeparator)
+            .append(note->section)
+            .append(kHierarchySeparator)
+            .append(note->name);
+        break;
+      }
+      [[fallthrough]];
     default: {
       std::string label = context_.current_project_state.launcher().DisplayPathOf(*path);
       if (label.empty()) {

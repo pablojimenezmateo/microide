@@ -472,6 +472,19 @@ inline bool TabEntryIsDirty(const TabEntry& tab) {
   return tab.kind == TabEntry::Kind::Editor && project::notes::IsInNotes(tab.path);
 }
 
+[[nodiscard]] inline bool TabShowsANote(const TabEntry& tab) {
+  return (tab.kind == TabEntry::Kind::Editor || tab.kind == TabEntry::Kind::MarkdownView) &&
+         project::notes::IsInNotes(tab.path);
+}
+
+[[nodiscard]] inline bool WrapIsTheTabsOwn(const editor::TextViewport& viewport) {
+  return project::notes::IsInNotes(viewport.path());
+}
+
+[[nodiscard]] inline bool ResolvedSoftWrap(const editor::TextViewport& viewport, bool preference) {
+  return viewport.own_soft_wrap().value_or(WrapIsTheTabsOwn(viewport) || preference);
+}
+
 [[nodiscard]] inline bool TabAutosavesRegardlessOfSetting(const TabEntry& tab) {
   return TabIsNote(tab);
 }

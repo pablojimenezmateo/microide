@@ -692,7 +692,8 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .commit_body_write_clipboard_text =
               [this](std::string_view text) { return WriteClipboardText(text); },
           .refresh_problems_sidebar = [this]() { return RefreshProblemsSidebar(); },
-          .open_selected_plugin_sidebar_item = [this]() { return OpenSelectedPluginSidebarItem(); },
+          .open_selected_plugin_sidebar_item =
+              [this]() { return OpenSelectedPluginSidebarItem(KeyboardAfterOpen::MovesToTheEditor); },
           .toggle_plugin_sidebar_item = [this]() { return ToggleSelectedPluginSidebarItem(); },
           .jump_compare_hunk = [this](int delta) { JumpCompareHunk(delta); },
           .stage_compare_hunk = [this]() { StageCompareHunk(); },

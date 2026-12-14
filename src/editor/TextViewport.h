@@ -198,6 +198,8 @@ class TextViewport {
   void SetOwnIndent(const IndentDetection& own) { own_indent_ = own; }
   const IndentDetection& own_indent() const { return own_indent_; }
   void SetSoftWrap(bool soft_wrap);
+  void SetOwnSoftWrap(std::optional<bool> own) { own_soft_wrap_ = own; }
+  const std::optional<bool>& own_soft_wrap() const { return own_soft_wrap_; }
   void SetFoldingModel(const FoldingModel* folding_model);
   bool soft_wrap() const { return soft_wrap_; }
   void MoveCursorVertical(int delta, bool extend_selection = false);
@@ -808,6 +810,7 @@ class TextViewport {
   bool soft_tabs_ = false;
   IndentDetection own_indent_;
   bool soft_wrap_ = false;
+  std::optional<bool> own_soft_wrap_;
   bool save_trim_trailing_whitespace_ = false;
   bool save_ensure_final_newline_ = false;
   std::optional<LineEnding> save_line_ending_override_;

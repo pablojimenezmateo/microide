@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace microide::tests {
@@ -38,6 +39,14 @@ void TestViewSingleKeyBindingsBecomeRows() {
   }
   Expect(HasRow(rows, "Rename…", "F2", "Files view focused"), "F2 renames in the Files view");
   Expect(HasRow(rows, "Run Test", "R", "Tests view focused"), "R runs the selected test in the Tests view");
+  for (const auto& [label, chord] : {std::pair{"Open Note", "Enter"}, std::pair{"Rename Note\u2026", "F2"},
+                                     std::pair{"Delete Note", "Delete"},
+                                     std::pair{"Go to the Filter from the First Row", "Up"}}) {
+    Expect(HasRow(rows, label, chord, "Notes view focused"), std::string("the Notes view lists ") + chord);
+  }
+  Expect(HasRow(rows, "Open Row Menu", "Shift+F10", "Files, Changes, Search, Problems, Tests or Notes view focused"),
+         "the row menu key names the Notes view");
+  Expect(HasRow(rows, "Open the First Match", "Enter", "Notes filter focused"), "Enter in the Notes filter is listed");
   Expect(std::is_sorted(rows.begin(), rows.end(),
                         [](const ShortcutRow& a, const ShortcutRow& b) { return a.label < b.label; }),
          "rows are listed by command");

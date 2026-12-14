@@ -176,9 +176,16 @@ ScrollableListLayout WorkspaceShell::ComputePluginSidebarListLayout(const SDL_FR
   const float top = NotesFilterShown(ActiveSidebarMode(), !context_.current_project_state.root.empty())
                         ? NotesListTop(sidebar_rect)
                         : SidebarListTop(sidebar_rect);
-  return ComputeScrollableListLayout(sidebar_rect, top, item_count,
-                                     context_.current_project_state.sidebar.scroll_row, kSidebarRowInset, ui::kRowHeight,
-                                     ui::kRowHeight - 2.0f);
+  const auto& wrap = context_.current_project_state.sidebar.plugin.wrap;
+  const bool wrapped = wrap != nullptr && wrap->item_first_line.size() == item_count + 1;
+  ScrollableListLayout list =
+      ComputeScrollableListLayout(sidebar_rect, top, wrapped ? wrap->lines.size() : item_count,
+                                  context_.current_project_state.sidebar.scroll_row, kSidebarRowInset, ui::kRowHeight,
+                                  ui::kRowHeight - 2.0f);
+  if (wrapped) {
+    list.wrap = wrap;
+  }
+  return list;
 }
 
 PanelHeader WorkspaceShell::SidebarPanelHeader(const WorkspaceLayout& layout) const {
@@ -386,9 +393,15 @@ NotesService& WorkspaceShell::MakeNotesService() {
                 return std::string();
               },
           .open_note =
-              [this](const std::filesystem::path& note) {
+              [this](const std::filesystem::path& note, KeyboardAfterOpen keyboard) {
                 OpenFile(note);
-                context_.current_project_state.surface.focus = FocusTarget::Editor;
+                if (keyboard == KeyboardAfterOpen::StaysInPlace) {
+                  const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
+                  context_.current_project_state.surface.focus = FocusAfterASidebarClickOpens(
+                      context_.current_project_state, layout.has_value() && layout->sidebar_floats);
+                } else {
+                  context_.current_project_state.surface.focus = FocusTarget::Editor;
+                }
               },
           .place_caret_at_end =
               [this](const std::filesystem::path& note) {

@@ -8,6 +8,7 @@
 #include "workspace/services/NotesService.h"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -141,6 +142,77 @@ void TestTheListStartsUnderTheField() {
   Expect(!rows.empty() && rows.front().y >= field.y + field.h, "the first row sits under the field");
 }
 
+
+void TestEnterInTheFieldOpensTheFirstMatch() {
+  NotesFilterFixture fixture;
+  (void)fixture.flow.Click(fixture.Field());
+  (void)fixture.Type("zzz");
+  fixture.flow.ExpectFresh(fixture.Key(SDLK_RETURN), "Enter with nothing listed");
+  Expect(fixture.Surface() == TextInputSurface::NotesFilter, "Enter does nothing when no note is listed");
+  (void)fixture.Key(SDLK_ESCAPE);
+  Expect(fixture.Surface() == TextInputSurface::NotesFilter, "Escape clears the field and stays in it");
+  (void)fixture.Type("a");
+  Expect(fixture.Rows() == std::vector<std::string>{"project", "plan", "roadmap", "General", "ideas"},
+         "the filter lists the project's notes first");
+  fixture.flow.ExpectFresh(fixture.Key(SDLK_RETURN), "Enter in the field");
+  Access::SettleFileWrites(fixture.flow.shell);
+  const std::filesystem::path root = Access::CurrentProjectState(fixture.flow.shell).root;
+  const std::filesystem::path plan =
+      NotesService::FolderOf(notes::Scope{.kind = notes::ScopeKind::Project,
+                                          .project_key = workspace::ProjectStateDirectoryName(root)}) /
+      "plan.md";
+  Expect(Access::ActiveEditor(fixture.flow.shell).path() == plan, "Enter opens the first note listed");
+  Expect(Access::CurrentProjectState(fixture.flow.shell).surface.focus == workspace::FocusTarget::Editor,
+         "and gives the editor the keyboard");
+}
+
+void TestEnterInAnEmptyFieldMovesIntoTheList() {
+  NotesFilterFixture fixture;
+  (void)fixture.flow.Click(fixture.Field());
+  fixture.flow.ExpectFresh(fixture.Key(SDLK_RETURN), "Enter in an empty field");
+  Expect(fixture.Surface() != TextInputSurface::NotesFilter, "Enter in an empty field moves into the list");
+  Expect(Access::ActiveEditor(fixture.flow.shell).path().filename() == "main.c", "and opens nothing");
+}
+
+void TestAContentMatchShowsItsLineUnderTheName() {
+  NotesFilterFixture fixture;
+  const std::filesystem::path general = NotesService::FolderOf(notes::Scope{});
+  WriteFile(general / "todo.md",
+            "a long line of a runbook that goes on and on before the content match has the word zebra and then "
+            "keeps going for quite a while longer so that it would fill four lines of a narrow sidebar\n");
+  Access::Notes(fixture.flow.shell).MarkListingStale();
+  fixture.flow.ExpectFresh(fixture.flow.Click(fixture.Field()), "a click in the field");
+  fixture.flow.ExpectFresh(fixture.Type("zebra"), "a filter that matches a note's content");
+  Expect(fixture.Rows() == std::vector<std::string>{"project", "General", "todo"}, "General lists todo");
+  const auto& list = Access::PreparedSidebarList(fixture.flow.shell);
+  const std::string_view text(list.text);
+  float name_y = -1.0f;
+  bool match_shown = false;
+  std::size_t match_lines = 0;
+  std::optional<SDL_FRect> last_match_line;
+  for (const auto& line : list.lines) {
+    const std::string_view shown = text.substr(line.at, line.length);
+    if (!line.secondary && shown == "todo") {
+      name_y = line.slot.y;
+    }
+    if (line.secondary && name_y >= 0.0f && line.slot.y > name_y) {
+      ++match_lines;
+      last_match_line = line.slot;
+      match_shown = match_shown || shown.find("zebra") != std::string_view::npos;
+    }
+  }
+  Expect(name_y >= 0.0f && match_shown,
+         "the matched text is painted on a line under the note's name at the default sidebar width");
+  Expect(match_lines <= 2, "a match takes at most two lines: " + std::to_string(match_lines));
+  fixture.flow.ExpectFresh(fixture.Settled(fixture.flow.Click(*last_match_line)), "a click on the match line");
+  Expect(Access::ActiveEditor(fixture.flow.shell).path() == general / "todo.md",
+         "a click on the match line opens the note");
+  const std::size_t rows = Access::PluginSidebarItems(fixture.flow.shell).size();
+  Access::SetPluginSidebarSelectedIndex(fixture.flow.shell, rows - 1);
+  fixture.flow.ExpectFresh(fixture.Key(SDLK_DOWN), "Down on the last row");
+  Expect(Access::PluginSidebarSelectedIndex(fixture.flow.shell) == rows - 1,
+         "the match line is part of the note's row, not a row of its own");
+}
 }
 
 void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
@@ -150,6 +222,9 @@ void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
           TestDownLeavesTheFieldAndUpOnTheFirstRowReturns);
   AddTest(tests, "NotesFilterField/TheListStartsUnderTheField", TestTheListStartsUnderTheField);
   AddTest(tests, "NotesFilterField/ClickingARowLeavesTheField", TestClickingARowLeavesTheField);
+  AddTest(tests, "NotesFilterField/EnterInTheFieldOpensTheFirstMatch", TestEnterInTheFieldOpensTheFirstMatch);
+  AddTest(tests, "NotesFilterField/EnterInAnEmptyFieldMovesIntoTheList", TestEnterInAnEmptyFieldMovesIntoTheList);
+  AddTest(tests, "NotesFilterField/AContentMatchShowsItsLineUnderTheName", TestAContentMatchShowsItsLineUnderTheName);
   AddTest(tests, "NotesOtherProjects/ANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder",
           TestANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder);
 }

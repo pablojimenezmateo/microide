@@ -1999,10 +1999,19 @@ void WorkspaceActionContext::SetSoftTabs(bool enabled) {
 }
 
 bool WorkspaceActionContext::SoftWrapEnabled() const {
-  return state_.editor_preferences.soft_wrap;
+  const editor::TextViewport* viewport = services_.editor_tabs.ActiveEditorViewport();
+  return viewport != nullptr && WrapIsTheTabsOwn(*viewport) ? viewport->soft_wrap()
+                                                           : state_.editor_preferences.soft_wrap;
 }
 
 void WorkspaceActionContext::SetSoftWrap(bool enabled) {
+  if (editor::TextViewport* viewport = services_.editor_tabs.ActiveEditorViewport();
+      viewport != nullptr && WrapIsTheTabsOwn(*viewport)) {
+    viewport->SetOwnSoftWrap(enabled);
+    viewport->SetSoftWrap(enabled);
+    operations_.request_frame();
+    return;
+  }
   if (operations_.set_setting_value) {
     operations_.set_setting_value("editor.wrap", enabled ? "word" : "off");
   } else {

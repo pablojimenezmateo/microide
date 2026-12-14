@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -207,6 +208,10 @@ void TestDeleteTrashesTheNoteAndSelectsTheNextRow() {
   Expect(std::filesystem::exists(fixture.data.path() / "Trash" / "files" / "plan.md"), "for the desktop trash");
   Expect(fixture.Rows() == std::vector<std::string>{"project", "  alpha", "General", "  ideas"}, "its row is removed");
   Expect(fixture.SelectedRow() == "alpha", "and the next row is selected");
+  const auto& toasts = Access::ActiveNotifications(fixture.flow.shell);
+  Expect(toasts.size() == 1 && toasts.front().tone == workspace::NotificationService::Tone::Info &&
+             toasts.front().message == "Moved \u201cplan\u201d to the trash" && toasts.front().actions.empty(),
+         "one toast says where the note went, with no action");
 }
 
 void TestRenameAndDeleteNeedANoteRow() {
@@ -254,6 +259,112 @@ void TestTheHeaderOffersNewNote() {
          "and it asks for the note's name");
 }
 
+
+void TestANoteTabIsTitledByItsNameAndQualifiedByItsSection() {
+  NotesPlaceFixture fixture;
+  WriteNoteAged(fixture.GeneralFolder() / "plan.md", std::chrono::minutes(3));
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.ProjectFolder() / "alpha.md"), "a project note opens");
+  fixture.Settle();
+  Expect(Access::TabDisplayTitle(fixture.flow.shell, 1) == "alpha", "a note's tab reads its name, without .md");
+  Expect(Access::BreadcrumbLabel(fixture.flow.shell) == "Notes \u203a project \u203a alpha",
+         "its breadcrumb names the place, the section and the note: " + Access::BreadcrumbLabel(fixture.flow.shell));
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.ProjectFolder() / "plan.md"), "the project's plan opens");
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.GeneralFolder() / "plan.md"), "General's plan opens");
+  fixture.Settle();
+  Expect(Access::TabDisplayTitle(fixture.flow.shell, 2) == "plan \u2014 project" &&
+             Access::TabDisplayTitle(fixture.flow.shell, 3) == "plan \u2014 General",
+         "two notes of one name are told apart by their sections: " + Access::TabDisplayTitle(fixture.flow.shell, 2) +
+             ", " + Access::TabDisplayTitle(fixture.flow.shell, 3));
+  Expect(Access::BreadcrumbLabel(fixture.flow.shell) == "Notes \u203a General \u203a plan",
+         "General's breadcrumb: " + Access::BreadcrumbLabel(fixture.flow.shell));
+  Expect(Access::ExecuteAction(fixture.flow.shell, ActionId::ToggleMarkdownView, {}), "the note's reading view opens");
+  fixture.Settle();
+  Expect(Access::BreadcrumbLabel(fixture.flow.shell) == "Notes \u203a General \u203a plan",
+         "the reading view's breadcrumb agrees with its note's: " + Access::BreadcrumbLabel(fixture.flow.shell));
+  const auto& group = Access::CurrentProjectState(fixture.flow.shell).focused_group();
+  Expect(Access::TabDisplayTitle(fixture.flow.shell, group.active_tab_index).starts_with("plan"),
+         "and so does its tab: " + Access::TabDisplayTitle(fixture.flow.shell, group.active_tab_index));
+}
+
+void TestANoteWrapsItsWordsWhateverTheEditorsSetting() {
+  NotesPlaceFixture fixture;
+  Expect(Access::SetSettingValue(fixture.flow.shell, "editor.wrap", "off"), "the editor does not wrap");
+  Expect(!Access::ActiveEditor(fixture.flow.shell).soft_wrap(), "a project file does not wrap");
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.ProjectFolder() / "plan.md"), "a note opens");
+  fixture.Settle();
+  Expect(Access::ActiveEditor(fixture.flow.shell).soft_wrap(), "a note wraps its words");
+  Expect(Access::MenuItemCheckedByLabel(fixture.flow.shell, workspace::WorkspaceShell::MenuId::View, "Word Wrap") == std::optional<bool>(true),
+         "and View > Word Wrap says so");
+  Expect(Access::ExecuteMenuAction(fixture.flow.shell, ActionId::Wrap), "Word Wrap toggles");
+  Expect(!Access::ActiveEditor(fixture.flow.shell).soft_wrap(), "the note's tab stops wrapping");
+  Expect(!Access::SoftWrapEnabled(fixture.flow.shell), "and the editor's setting is untouched");
+  Expect(Access::SetSettingValue(fixture.flow.shell, "editor.font_size", "15"), "another editor setting changes");
+  Expect(!Access::ActiveEditor(fixture.flow.shell).soft_wrap(), "and the tab keeps its own choice");
+  Expect(Access::ExecuteMenuAction(fixture.flow.shell, ActionId::Wrap), "Word Wrap toggles back");
+  Expect(Access::ActiveEditor(fixture.flow.shell).soft_wrap(), "the note wraps again");
+  Access::OpenFile(fixture.flow.shell, fixture.flow.root / "main.c");
+  Expect(!Access::ActiveEditor(fixture.flow.shell).soft_wrap(), "while the project file still does not");
+}
+
+void TestAClickOnANoteLeavesTheKeyboardInThePlace() {
+  NotesPlaceFixture fixture;
+  fixture.ShowPlace();
+  fixture.FocusPlace();
+  const std::vector<SDL_FRect> rows = Access::PreparedSidebarListRowRects(fixture.flow.shell);
+  const std::size_t plan = fixture.RowOf("plan");
+  Expect(plan < rows.size(), "the note's row is painted");
+  (void)fixture.flow.Click(rows[plan]);
+  fixture.Settle();
+  Expect(fixture.ActiveTabPath() == fixture.ProjectFolder() / "plan.md", "a click opens the note");
+  Expect(Access::CurrentProjectState(fixture.flow.shell).surface.focus == workspace::FocusTarget::Sidebar,
+         "and the keyboard stays in the Notes place, as a click in Files leaves it");
+  (void)fixture.Key(SDLK_F2);
+  Expect(Access::PromptSurfaceTitle(fixture.flow.shell) == "Rename Note" &&
+             Access::PromptSurfaceInput(fixture.flow.shell) == "plan",
+         "so F2 renames the clicked note");
+  (void)fixture.Key(SDLK_ESCAPE);
+  fixture.Select("ideas");
+  fixture.FocusPlace();
+  (void)fixture.Key(SDLK_RETURN);
+  fixture.Settle();
+  Expect(fixture.ActiveTabPath() == fixture.GeneralFolder() / "ideas.md" &&
+             Access::CurrentProjectState(fixture.flow.shell).surface.focus == workspace::FocusTarget::Editor,
+         "Enter opens the note and gives the editor the keyboard");
+}
+
+void TestTheListSelectsTheOpenNotesRow() {
+  NotesPlaceFixture fixture;
+  fixture.ShowPlace();
+  fixture.Select("General");
+  const auto present = [&fixture] {
+    fixture.Settle();
+    Access::OnFramePresented(fixture.flow.shell);
+  };
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.GeneralFolder() / "ideas.md"), "ideas opens");
+  present();
+  Expect(fixture.SelectedRow() == "ideas", "opening a note selects its row: " + fixture.SelectedRow());
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.ProjectFolder() / "alpha.md"), "alpha opens");
+  present();
+  Expect(fixture.SelectedRow() == "alpha", "so does a switch to its tab: " + fixture.SelectedRow());
+  Expect(Access::ExecuteAction(fixture.flow.shell, ActionId::NewNote, {}), "New Note runs");
+  Expect(Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in project.",
+         "and targets the open note's section");
+  fixture.Name("draft");
+  present();
+  Expect(fixture.SelectedRow() == "draft", "a new note's row is selected: " + fixture.SelectedRow());
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "sidebar-show tree"), "Files shows");
+  present();
+  Access::OpenFile(fixture.flow.shell, fixture.GeneralFolder() / "ideas.md");
+  present();
+  fixture.ShowPlace();
+  present();
+  Expect(fixture.SelectedRow() == "ideas", "showing the place selects the open note's row: " + fixture.SelectedRow());
+  fixture.Select("plan");
+  present();
+  Expect(fixture.SelectedRow() == "plan", "a row the user moves to stays selected");
+  Expect(Access::ExecuteAction(fixture.flow.shell, ActionId::NewNote, {}), "New Note runs");
+  Expect(Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in project.", "in the selected row's section");
+}
 }
 
 void RegisterNotesPlaceActionsTests(std::vector<TestCase>& tests) {
@@ -271,6 +382,13 @@ void RegisterNotesPlaceActionsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesPlaceActions/RenameAndDeleteNeedANoteRow", TestRenameAndDeleteNeedANoteRow);
   AddTest(tests, "NotesPlaceActions/RightClickOnANoteOffersItsActions", TestRightClickOnANoteOffersItsActions);
   AddTest(tests, "NotesPlaceActions/TheHeaderOffersNewNote", TestTheHeaderOffersNewNote);
+  AddTest(tests, "NotesPlaceActions/ANoteTabIsTitledByItsNameAndQualifiedByItsSection",
+          TestANoteTabIsTitledByItsNameAndQualifiedByItsSection);
+  AddTest(tests, "NotesPlaceActions/ANoteWrapsItsWordsWhateverTheEditorsSetting",
+          TestANoteWrapsItsWordsWhateverTheEditorsSetting);
+  AddTest(tests, "NotesPlaceActions/AClickOnANoteLeavesTheKeyboardInThePlace",
+          TestAClickOnANoteLeavesTheKeyboardInThePlace);
+  AddTest(tests, "NotesPlaceActions/TheListSelectsTheOpenNotesRow", TestTheListSelectsTheOpenNotesRow);
 }
 
 }

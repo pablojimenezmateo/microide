@@ -52,6 +52,12 @@ void PruneEmptyDirectoriesBelow(project::FileWriteGate& gate,
 
 }
 
+bool SidebarCoordinator::SidebarFloats() const {
+  const std::optional<WorkspaceLayout> layout =
+      operations_.current_workspace_layout ? operations_.current_workspace_layout() : std::nullopt;
+  return layout.has_value() && layout->sidebar_floats;
+}
+
 void SidebarCoordinator::ActivateTreeSelection() {
   const std::optional<std::filesystem::path> opened = state_.directory_tree.ActivateSelection();
   RevealSelectedTreeLine();
@@ -59,11 +65,7 @@ void SidebarCoordinator::ActivateTreeSelection() {
     return;
   }
   operations_.open_file(*opened);
-  const std::optional<WorkspaceLayout> layout =
-      operations_.current_workspace_layout ? operations_.current_workspace_layout() : std::nullopt;
-  const bool panel_would_cover_the_file = layout.has_value() && layout->sidebar_floats;
-  state_.surface.focus = PanelCoversEditorColumn(state_) || panel_would_cover_the_file ? FocusTarget::Editor
-                                                                                      : FocusTarget::Sidebar;
+  state_.surface.focus = FocusAfterASidebarClickOpens(state_, SidebarFloats());
 }
 
 bool SidebarCoordinator::OpenEditorFileFromSidebar(
@@ -332,7 +334,8 @@ bool SidebarCoordinator::DispatchGitSidebarAction(const GitSidebarActionId actio
             entry->section == GitSidebarEntry::Section::HostConflicts ? SidebarMode::Conflicts : SidebarMode::HostChanges;
         return operations_.open_host_view_row != nullptr &&
                operations_.open_host_view_row(
-                   host_view, plugin::PluginHost::SidebarItem{.path = entry->path, .id = entry->relative_path});
+                   host_view, plugin::PluginHost::SidebarItem{.path = entry->path, .id = entry->relative_path},
+                   KeyboardAfterOpen::MovesToTheEditor);
       }
       if (entry->section == GitSidebarEntry::Section::Conflicts ||
           entry->conflicted) {
@@ -384,7 +387,7 @@ bool SidebarCoordinator::RunTestItem() {
   return operations_.run_tests({entry->id});
 }
 
-bool SidebarCoordinator::OpenPluginItem() {
+bool SidebarCoordinator::OpenPluginItem(KeyboardAfterOpen keyboard) {
   const plugin::PluginHost::SidebarItem* selected =
       SelectedListEntry(state_.sidebar.plugin.items, state_.sidebar.plugin.selected_index);
   if (selected == nullptr) {
@@ -393,7 +396,7 @@ bool SidebarCoordinator::OpenPluginItem() {
   const plugin::PluginHost::SidebarItem& item = *selected;
 
   if (const SidebarMode mode = ActiveSidebarMode(); IsHostOwnedItemView(mode)) {
-    return operations_.open_host_view_row && operations_.open_host_view_row(mode, item);
+    return operations_.open_host_view_row && operations_.open_host_view_row(mode, item, keyboard);
   }
 
   if (ActiveSidebarMode() == SidebarMode::Outline) {
@@ -421,7 +424,8 @@ bool SidebarCoordinator::OpenPluginItem() {
     RestorePrevious();
   }
   if (confirmed && !item.path.empty()) {
-    state_.surface.focus = FocusTarget::Editor;
+    state_.surface.focus = keyboard == KeyboardAfterOpen::MovesToTheEditor ? FocusTarget::Editor
+                                                                           : FocusAfterASidebarClickOpens(state_, SidebarFloats());
   }
   return confirmed;
 }

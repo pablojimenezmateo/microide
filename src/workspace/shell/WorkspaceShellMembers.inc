@@ -673,7 +673,7 @@
   const std::vector<GitSidebarLine>& BuildGitSidebarLines() const;
   bool ToggleGitSidebarDirectoryCollapsed(const std::string& tree_node_key);
   std::optional<std::size_t> SelectedGitSidebarLineIndex() const;
-  bool OpenSelectedPluginSidebarItem();
+  bool OpenSelectedPluginSidebarItem(KeyboardAfterOpen keyboard);
   bool ToggleSelectedPluginSidebarItem();
   void InitializeCommitWorkflowService();
   void InitializeGitOperationService();

@@ -35,11 +35,26 @@ Each section SHALL list its scope's notes as one flat list of note names, ordere
 - **THEN** the section lists `plan` only
 
 ### Requirement: Activating a row opens the note
-Clicking a note's row, or pressing Enter on the selected row, SHALL open that note. The rows SHALL be reachable and movable through with the keyboard as the other sidebar lists are.
+Clicking a note's row, or pressing Enter on the selected row, SHALL open that note. A click SHALL leave the keyboard in the Notes place, as a click in the Files place does; Enter SHALL give the editor the keyboard. The rows SHALL be reachable and movable through with the keyboard as the other sidebar lists are.
 
 #### Scenario: Enter on a row
 - **WHEN** the row of the General note `ideas` is selected and the user presses Enter
 - **THEN** `ideas` is open in the focused editor group and the editor has the keyboard
+
+#### Scenario: A click on a row
+- **WHEN** the user clicks the row of the note `plan` and presses F2
+- **THEN** `plan` is open, and the rename prompt asks for `plan`'s new name
+
+### Requirement: The list follows the open note
+While the Notes place is showing, the row of the active tab's note SHALL be the selected row: after a note is created, opened or renamed, after a switch to its tab, and when the place is shown. A row the user moves to SHALL stay selected until one of those happens. While the place is hidden no work SHALL be done on its behalf.
+
+#### Scenario: New Note from an open note
+- **WHEN** the project's note `notes` is the active tab, the General note `todo` was selected earlier, and the user runs New Note
+- **THEN** the row of `notes` is selected and the prompt says the note is created in the project
+
+#### Scenario: The place is shown again
+- **WHEN** the user switches the sidebar to Files, opens the General note `ideas` and shows the Notes place
+- **THEN** the row of `ideas` is selected
 
 ### Requirement: A note is created by naming it
 The New Note action SHALL ask for the note's name in the same name prompt the Files place uses for a new file. Enter SHALL create the note and open it; Escape SHALL create nothing. The note SHALL be created in the section that holds the selected row, or in the project's section when no row is selected, and the prompt SHALL say which. With no project open New Note SHALL be unavailable.
@@ -68,7 +83,7 @@ The selected note SHALL be renamed through the name prompt, with its current nam
 - **THEN** the row is removed, the next row is selected, and `plan.md` is in the desktop trash
 
 ### Requirement: One filter searches names and contents of both scopes
-The place SHALL have one filter field. While it holds text, each section SHALL list only the notes whose name contains the text, ignoring case, and the notes whose content contains it. A note matched by content SHALL show the first matching line under its name, trimmed around the match. Escape in the field SHALL clear it and restore the full lists.
+The place SHALL have one filter field. While it holds text, each section SHALL list only the notes whose name contains the text, ignoring case, and the notes whose content contains it. A note matched by content SHALL show the first matching line under its name, trimmed around the match and wrapped to the sidebar's width, as part of the note's row and not as a row of its own. Escape in the field SHALL clear it and restore the full lists.
 
 #### Scenario: A name match
 - **WHEN** the user types `road` and the project holds the note `roadmap`
@@ -81,6 +96,17 @@ The place SHALL have one filter field. While it holds text, each section SHALL l
 #### Scenario: Unwritten text is searched
 - **WHEN** the user types a word into an open note and filters for it before the note is written
 - **THEN** that note is listed
+
+### Requirement: Enter in the filter opens the first match
+While the filter field holds text, Enter SHALL open the first note listed at that moment, in the order of the sections, and give the editor the keyboard; it SHALL NOT wait for a content search to finish. With no note listed Enter SHALL do nothing. In an empty field Enter SHALL move into the list.
+
+#### Scenario: Enter opens the first match
+- **WHEN** the user types `road` into the filter, the project's section lists `roadmap` first, and the user presses Enter
+- **THEN** `roadmap` is open and the editor has the keyboard
+
+#### Scenario: Nothing matches
+- **WHEN** the filter matches no note and the user presses Enter
+- **THEN** nothing opens and the field keeps the keyboard
 
 ### Requirement: The filter also searches the other projects' notes
 While the filter holds text, the place SHALL show a third section, `Other projects`, under General, listing the notes of every other project's folder that match by name or content. Each SHALL be labelled with the name of the recent project with that key, or else the name part of the folder's key. While the filter is empty the section SHALL NOT be shown and no other project's folder SHALL be read.

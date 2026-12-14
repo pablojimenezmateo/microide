@@ -166,6 +166,28 @@ std::optional<NotesService::Scope> NotesService::CurrentProjectScope() const {
   return Scope{.kind = notes::ScopeKind::Project, .project_key = ProjectStateDirectoryName(root)};
 }
 
+std::string NotesService::SectionLabel(const Scope& scope) const {
+  if (scope.kind == notes::ScopeKind::General) {
+    return std::string(kGeneralSectionLabel);
+  }
+  if (CurrentProjectScope() == scope && operations_.project_label) {
+    return operations_.project_label();
+  }
+  std::string label = operations_.recent_project_label ? operations_.recent_project_label(scope.project_key) : "";
+  return label.empty() ? notes::ProjectKeyName(scope.project_key) : label;
+}
+
+std::optional<NotesService::NoteLabel> NotesService::LabelOf(const std::filesystem::path& note) const {
+  if (note.extension() != notes::kNoteExtension) {
+    return std::nullopt;
+  }
+  const std::optional<Scope> scope = notes::ScopeOf(note);
+  if (!scope.has_value()) {
+    return std::nullopt;
+  }
+  return NoteLabel{.section = SectionLabel(*scope), .name = NoteNameOf(note)};
+}
+
 NotesService::Scope NotesService::DefaultScope() const { return CurrentProjectScope().value_or(Scope{}); }
 
 NotesService::Scope NotesService::ScopeFor(const std::filesystem::path& target) const {
@@ -378,16 +400,16 @@ NotesService::NameRefusal NotesService::CreateNote(const Scope& scope, std::stri
         ArmWatch();
       }
       if (StillCurrent(scope) && operations_.open_note) {
-        operations_.open_note(note);
+        operations_.open_note(note, KeyboardAfterOpen::MovesToTheEditor);
       }
     };
   });
   return NameRefusal::None;
 }
 
-void NotesService::OpenNote(const std::filesystem::path& note) {
+void NotesService::OpenNote(const std::filesystem::path& note, KeyboardAfterOpen keyboard) {
   if (!RefuseWithoutAProject() && operations_.open_note) {
-    operations_.open_note(note);
+    operations_.open_note(note, keyboard);
   }
 }
 
@@ -417,7 +439,7 @@ void NotesService::OpenQuickNote(const Scope& scope) {
         return;
       }
       if (operations_.open_note) {
-        operations_.open_note(note);
+        operations_.open_note(note, KeyboardAfterOpen::MovesToTheEditor);
       }
       if (operations_.place_caret_at_end) {
         operations_.place_caret_at_end(note);
@@ -517,7 +539,9 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
                "Could not move the note " + Quoted(name) + " to the trash: " + result.error_message);
         return;
       }
-      if (!kept.empty()) {
+      if (kept.empty()) {
+        Notify(NotificationService::Tone::Info, "Moved " + Quoted(name) + " to the trash");
+      } else {
         Notify(NotificationService::Tone::Warning,
                "Could not move the attachment " + Quoted(kept.front()) + " of the note " + Quoted(name) +
                    " to the trash");
@@ -809,10 +833,7 @@ NotesService::SearchResults NotesService::RunSearch(const SearchInputs& inputs) 
 
 void NotesService::ApplySearch(SearchResults results) {
   for (SearchHit& hit : results.others) {
-    hit.project_label = operations_.recent_project_label ? operations_.recent_project_label(hit.project_key) : "";
-    if (hit.project_label.empty()) {
-      hit.project_label = notes::ProjectKeyName(hit.project_key);
-    }
+    hit.project_label = SectionLabel(Scope{.kind = notes::ScopeKind::Project, .project_key = hit.project_key});
   }
   search_.results = std::move(results);
   search_.complete = true;
@@ -829,8 +850,7 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   }
   const NotesSectionsState sections = filter_.empty() && operations_.sections ? operations_.sections()
                                                                               : NotesSectionsState{};
-  AppendSection(rows, project_, kProjectSectionId, operations_.project_label ? operations_.project_label() : "",
-                sections.project_collapsed);
+  AppendSection(rows, project_, kProjectSectionId, SectionLabel(*project_.scope), sections.project_collapsed);
   AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel), sections.general_collapsed);
   AppendOtherProjects(rows);
   const bool nothing_matches = !filter_.empty() && search_.complete &&
@@ -841,7 +861,7 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   return rows;
 }
 
-bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row) {
+bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row, KeyboardAfterOpen keyboard) {
   if (row.depth == 0) {
     if (!ToggleRow(row)) {
       return false;
@@ -854,7 +874,7 @@ bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row) {
   if (row.path.empty()) {
     return false;
   }
-  OpenNote(row.path);
+  OpenNote(row.path, keyboard);
   return true;
 }
 

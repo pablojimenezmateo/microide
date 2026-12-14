@@ -111,7 +111,8 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
               [this](const SDL_FRect& rect, std::size_t count) {
                 return ComputePluginSidebarListLayout(rect, count);
               },
-          .open_selected_plugin_sidebar_item = [this]() { return OpenSelectedPluginSidebarItem(); },
+          .open_selected_plugin_sidebar_item =
+              [this]() { return OpenSelectedPluginSidebarItem(KeyboardAfterOpen::StaysInPlace); },
           .toggle_plugin_sidebar_item = [this]() { return ToggleSelectedPluginSidebarItem(); },
           .panel_header = [this](const WorkspaceLayout& layout) { return SidebarPanelHeader(layout); },
           .compute_tree_sidebar_list_layout =

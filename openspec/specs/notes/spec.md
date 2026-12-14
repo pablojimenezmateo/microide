@@ -86,6 +86,20 @@ Opening a note SHALL open it in the editor as a text tab in the focused editor g
 - **WHEN** `ideas` is open in projects A and B, and the user edits it in A
 - **THEN** once the note is written, B's tab shows the same text without asking
 
+### Requirement: A note's tab and breadcrumb name the note, not its file
+A note's tab SHALL be titled with the note's name, without the `.md` suffix. When two open tabs would read the same, a note's tab SHALL be told apart by its section's label: the project's name, `General`, or for another project's note the label the `Other projects` section gives it; never by its folder's key. The note's breadcrumb SHALL read `Notes › <section> › <name>`, and its reading view's tab and breadcrumb SHALL read as the note's do.
+
+#### Scenario: Two notes of one name
+- **WHEN** the project `taskflow`'s note `todo` and the General note `todo` are both open in `taskflow`
+- **THEN** their tabs read `todo — taskflow` and `todo — General`, and the General one's breadcrumb reads `Notes › General › todo`
+
+### Requirement: A note wraps its words
+A note's tab SHALL open with word wrap on, whatever the editor's `editor.wrap` setting, and View > Word Wrap SHALL toggle wrap for that tab only.
+
+#### Scenario: A long sentence in a note
+- **WHEN** `editor.wrap` is `off` and the user opens a note and types a sentence wider than the editor
+- **THEN** the sentence wraps at the editor's edge, and a project file opened afterwards does not wrap
+
 ### Requirement: Notes save themselves
 A note with edits that are not yet on disk SHALL be written after the editor's autosave delay has passed without a further edit, whatever the value of `editor.autosave`. The write SHALL store the buffer as it is, without formatting or save-time fixes. Closing the note's tab, switching or closing its project, and quitting SHALL write it first and SHALL NOT ask whether to save it.
 
@@ -128,11 +142,11 @@ The Quick Note command SHALL open the note named `notes` of the current project,
 - **THEN** that tab is focused with the caret after the last character and no second tab opens
 
 ### Requirement: Deleting a note moves it to the trash
-Deleting a note SHALL move its file to the desktop trash, close its tab in every open project without a prompt, and remove it from the list. A note that could not be moved to the trash SHALL stay where it is, with the reason reported.
+Deleting a note SHALL move its file to the desktop trash, close its tab in every open project without a prompt, remove it from the list, and say in one notification that the note was moved to the trash. A note that could not be moved to the trash SHALL stay where it is, with the reason reported and no other notification.
 
 #### Scenario: Delete an open note
 - **WHEN** the user deletes a note that is open in a tab
-- **THEN** the tab closes, the file is in the desktop trash and can be restored from it, and the note is no longer listed
+- **THEN** the tab closes, the file is in the desktop trash and can be restored from it, the note is no longer listed, and one notification reads `Moved “plan” to the trash`
 
 #### Scenario: The trash is unavailable
 - **WHEN** moving the note to the trash fails

@@ -1,5 +1,6 @@
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <vector>
@@ -12,6 +13,22 @@
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 
 namespace microide::workspace {
+
+bool KeyInputCoordinator::OpenFirstListedNote() {
+  PluginSidebarState& list = state_.sidebar.plugin;
+  const auto note = std::ranges::find_if(list.items, [](const plugin::PluginHost::SidebarItem& row) {
+    return row.depth > 0 && !row.empty_state && !row.path.empty();
+  });
+  if (note == list.items.end()) {
+    return true;
+  }
+  list.selected_index = static_cast<std::size_t>(note - list.items.begin());
+  state_.sidebar.notes_filter.editing = false;
+  operations_.open_selected_plugin_sidebar_item();
+  operations_.request_frame();
+  return true;
+}
+
 bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
                                                SDL_Keymod modifiers) {
   const SidebarMode sidebar_mode = operations_.active_sidebar_mode();
@@ -35,9 +52,13 @@ bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
           operations_.request_frame();
         }
         return true;
-      case SDLK_DOWN:
       case SDLK_RETURN:
       case SDLK_KP_ENTER:
+        if (!state_.sidebar.notes_filter.query.text().empty()) {
+          return OpenFirstListedNote();
+        }
+        [[fallthrough]];
+      case SDLK_DOWN:
         state_.sidebar.notes_filter.editing = false;
         operations_.request_frame();
         return true;

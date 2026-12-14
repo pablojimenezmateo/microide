@@ -70,7 +70,7 @@ class NotesService {
     std::function<std::vector<OpenNoteSnapshot>(const std::function<bool(const std::filesystem::path& note)>& wanted)>
         open_note_texts;
     std::function<std::string(std::string_view project_key)> recent_project_label;
-    std::function<void(const std::filesystem::path& note)> open_note;
+    std::function<void(const std::filesystem::path& note, KeyboardAfterOpen keyboard)> open_note;
     std::function<void(const std::filesystem::path& note)> place_caret_at_end;
     std::function<void(const std::filesystem::path& from, const std::filesystem::path& to)> follow_rename;
     std::function<void(const std::filesystem::path& note)> close_deleted_note;
@@ -98,6 +98,13 @@ class NotesService {
   [[nodiscard]] static Target TargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu);
   [[nodiscard]] static std::string DescribeRefusal(NameRefusal refusal, std::string_view name);
 
+  struct NoteLabel {
+    std::string section;
+    std::string name;
+  };
+  [[nodiscard]] std::string SectionLabel(const Scope& scope) const;
+  [[nodiscard]] std::optional<NoteLabel> LabelOf(const std::filesystem::path& note) const;
+
   [[nodiscard]] std::optional<Scope> CurrentProjectScope() const;
   [[nodiscard]] Scope DefaultScope() const;
   [[nodiscard]] Scope ScopeFor(const std::filesystem::path& target) const;
@@ -112,7 +119,7 @@ class NotesService {
   [[nodiscard]] const std::vector<NoteEntry>* Listing(const Scope& scope) const;
 
   NameRefusal CreateNote(const Scope& scope, std::string_view name);
-  void OpenNote(const std::filesystem::path& note);
+  void OpenNote(const std::filesystem::path& note, KeyboardAfterOpen keyboard);
   void OpenQuickNote(const Scope& scope);
   NameRefusal RenameNote(const std::filesystem::path& note, std::string_view new_name);
   void DeleteNote(const std::filesystem::path& note);
@@ -123,7 +130,7 @@ class NotesService {
   void SetFilter(std::string query);
   [[nodiscard]] const std::string& Filter() const { return filter_; }
   [[nodiscard]] std::vector<plugin::PluginHost::SidebarItem> Rows();
-  bool ActivateRow(const plugin::PluginHost::SidebarItem& row);
+  bool ActivateRow(const plugin::PluginHost::SidebarItem& row, KeyboardAfterOpen keyboard);
   bool ToggleRow(const plugin::PluginHost::SidebarItem& row);
 
  private:

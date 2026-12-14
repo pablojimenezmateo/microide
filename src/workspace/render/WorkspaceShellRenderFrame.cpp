@@ -2620,7 +2620,6 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
     } else {
       inputs.row_count = plugin.items.size();
       inputs.selected_index = plugin.selected_index;
-      inputs.list = ComputePluginSidebarListLayout(layout.sidebar, inputs.row_count);
       inputs.row_at = [&plugin, mode](std::size_t i) {
         SidebarListRow row = PluginSidebarListRow(plugin.items[i]);
         if (row.empty_state && mode == SidebarMode::Notes) {
@@ -2628,6 +2627,22 @@ void WorkspaceShell::PrepareSidebarListSurface(FramePrepPass& pass) {
         }
         return row;
       };
+      auto& mutable_plugin = project_state.sidebar.plugin;
+      const bool lines_under_names =
+          mode == SidebarMode::Notes && std::ranges::any_of(plugin.items, [](const plugin::PluginHost::SidebarItem& item) {
+            return !item.detail.empty() && !item.detail_trailing;
+          });
+      if (!lines_under_names) {
+        mutable_plugin.wrap.reset();
+      } else {
+        const float row_width = ComputePluginSidebarListLayout(layout.sidebar, 0).row_width;
+        const std::uint64_t wrap_inputs = SidebarListWrapKey(inputs.row_count, inputs.row_at, row_width, text_renderer_);
+        if (wrap_inputs != mutable_plugin.wrap_inputs || mutable_plugin.wrap == nullptr) {
+          mutable_plugin.wrap_inputs = wrap_inputs;
+          mutable_plugin.wrap = WrapSidebarListRows(wrap_inputs, inputs.row_count, inputs.row_at, row_width, text_renderer_);
+        }
+      }
+      inputs.list = ComputePluginSidebarListLayout(layout.sidebar, inputs.row_count);
       inputs.empty_sentence = plugin.placeholder;
       if (NotesFilterShown(mode, !project_state.root.empty())) {
         const std::string& query = project_state.sidebar.notes_filter.query.text();

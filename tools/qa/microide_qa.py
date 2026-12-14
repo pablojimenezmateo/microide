@@ -3062,6 +3062,9 @@ class App:
                 title = tab.get("title", "\0")
                 for kind_prefix in ("compare: ", "merge: "):
                     title = title.removeprefix(kind_prefix)
+                if tab.get("note"):
+                    # A note's tab is named by the note, not its file: no ".md".
+                    title = title.removesuffix(".md")
                 shown = element.get("label", "")
                 if "↔" in title:
                     # ... or, with no file behind it (the clipboard against an
@@ -3166,6 +3169,8 @@ class App:
             path = buffer.get("path") or ""
             if active is not None and path:
                 name = path.rsplit("/", 1)[-1]
+                if buffer.get("note"):
+                    name = name.removesuffix(".md")
                 if not active.get("label", "").startswith(name):
                     out.append(("state", f"the active tab is labelled {active['label']!r}; its buffer is {name!r}"))
         indent = (elements.get("status:indent") or {}).get("label")

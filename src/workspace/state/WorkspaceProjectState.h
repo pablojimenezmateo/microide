@@ -974,6 +974,10 @@ inline bool PanelCoversEditorColumn(const ProjectWorkspaceState& state) {
   return state.panel.maximized && state.panel.content != PanelContentKind::None;
 }
 
+inline FocusTarget FocusAfterASidebarClickOpens(const ProjectWorkspaceState& state, bool sidebar_floats) {
+  return PanelCoversEditorColumn(state) || sidebar_floats ? FocusTarget::Editor : FocusTarget::Sidebar;
+}
+
 inline FocusTarget FocusAfterSidePaneCloses(const ProjectWorkspaceState& state) {
   return PanelCoversEditorColumn(state) ? FocusTarget::Panel : FocusTarget::Editor;
 }

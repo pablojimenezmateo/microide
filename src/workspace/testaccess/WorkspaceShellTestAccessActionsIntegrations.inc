@@ -617,7 +617,7 @@
     shell.context_.current_project_state.sidebar.plugin.selected_index = index;
   }
   static bool OpenSelectedPluginSidebarItem(WorkspaceShell& shell) {
-    return shell.OpenSelectedPluginSidebarItem();
+    return shell.OpenSelectedPluginSidebarItem(KeyboardAfterOpen::MovesToTheEditor);
   }
   static bool ShowSignatureHelp(WorkspaceShell& shell) {
     return shell.assist_service_.signature_help().Show(nullptr);

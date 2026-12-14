@@ -79,7 +79,8 @@ class SidebarCoordinator {
     std::function<bool(ActionId, const std::vector<std::string>&, ActionSource)> execute_action;
     std::function<bool()> open_commit_workflow;
     std::function<std::vector<plugin::PluginHost::SidebarItem>(SidebarMode mode)> host_view_rows;
-    std::function<bool(SidebarMode mode, const plugin::PluginHost::SidebarItem&)> open_host_view_row;
+    std::function<bool(SidebarMode mode, const plugin::PluginHost::SidebarItem&, KeyboardAfterOpen keyboard)>
+        open_host_view_row;
     std::function<bool(SidebarMode mode, const plugin::PluginHost::SidebarItem&)> end_host_view_row;
     std::function<bool(SidebarMode mode, const plugin::PluginHost::SidebarItem&)> toggle_host_view_row;
   };
@@ -111,6 +112,7 @@ class SidebarCoordinator {
   bool RefreshPlugin();
   bool RefreshOutline();
   void FollowOutlineCaret();
+  void FollowActiveNote();
   void RefreshHostView(std::string_view select_row = {});
   void RefreshHostSections();
   bool ShowGitSection(GitSidebarEntry::Section section);
@@ -133,7 +135,8 @@ class SidebarCoordinator {
   bool OpenProblemItem();
   bool OpenTestItem();
   bool RunTestItem();
-  bool OpenPluginItem();
+  bool OpenPluginItem(KeyboardAfterOpen keyboard);
+  [[nodiscard]] bool SidebarFloats() const;
   bool TogglePluginItem();
   bool EndPluginItem();
   bool StageAllGitEntries();

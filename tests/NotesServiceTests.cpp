@@ -118,7 +118,8 @@ struct ServiceFixture {
               const auto it = recent_labels.find(key);
               return it == recent_labels.end() ? std::string() : it->second;
             },
-        .open_note = [this](const std::filesystem::path& note) { record.opened.push_back(note); },
+        .open_note = [this](const std::filesystem::path& note,
+                            workspace::KeyboardAfterOpen) { record.opened.push_back(note); },
         .place_caret_at_end = {},
         .follow_rename = [this](const std::filesystem::path& from,
                                 const std::filesystem::path& to) { record.renamed.emplace_back(from, to); },
@@ -399,7 +400,7 @@ void TestRowsListTheProjectThenGeneral() {
   Expect(fixture.Service().ToggleRow(rows[2]), "a header toggles");
   rows = fixture.Service().Rows();
   Expect(rows.size() == 3 && rows[2].collapsed, "a collapsed section hides its notes");
-  Expect(fixture.Service().ActivateRow(rows[1]) && fixture.record.opened.back() == rows[1].path,
+  Expect(fixture.Service().ActivateRow(rows[1], workspace::KeyboardAfterOpen::MovesToTheEditor) && fixture.record.opened.back() == rows[1].path,
          "activating a note's row opens it");
 
   fixture.root.clear();
@@ -691,7 +692,7 @@ void TestWithNoProjectNothingTouchesAFile() {
   fixture.Service().OpenQuickNote(fixture.Service().DefaultScope());
   Expect(fixture.Service().CreateNote(notes::Scope{}, "plan") == NotesService::NameRefusal::None,
          "creating is refused by a notice, not a name refusal");
-  fixture.Service().OpenNote(general / "ideas.md");
+  fixture.Service().OpenNote(general / "ideas.md", workspace::KeyboardAfterOpen::MovesToTheEditor);
   fixture.Settle();
   Expect(FilesIn(general) == std::vector<std::string>{"ideas.md"}, "no note is created");
   Expect(fixture.record.opened.empty(), "no note opens");
@@ -1129,7 +1130,7 @@ void TestDeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText() {
   WriteFile(folder / "review.md", "\n");
   WriteFile(folder / "attachments" / "diagram.png", "a");
   WriteFile(folder / "attachments" / "orphan.png", "b");
-  fixture.Notes().OpenNote(folder / "review.md");
+  fixture.Notes().OpenNote(folder / "review.md", workspace::KeyboardAfterOpen::MovesToTheEditor);
   fixture.Settle();
   Expect(fixture.ActiveTab().path == folder / "review.md", "the other note is open");
   Access::ActiveEditor(*fixture.shell).InsertText("![](attachments/diagram.png)");

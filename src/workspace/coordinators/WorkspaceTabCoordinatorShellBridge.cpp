@@ -693,6 +693,13 @@ std::string_view TabLabelFallback(const TabEntry& tab) {
   return title;
 }
 
+std::string TabBaseTitle(const TabEntry& tab) {
+  if (TabShowsANote(tab)) {
+    return tab.path.stem().string();
+  }
+  return BuildWorkspaceTabDisplayTitle(TabLabelPath(tab), TabLabelFallback(tab));
+}
+
 }
 
 const TabEntry* WorkspaceShell::TabForLabels(std::size_t group_index, std::size_t index) const {
@@ -709,23 +716,27 @@ std::string WorkspaceShell::TabDisplayTitle(std::size_t group_index, std::size_t
   if (tab == nullptr) {
     return {};
   }
-  std::string title = BuildWorkspaceTabDisplayTitle(TabLabelPath(*tab), TabLabelFallback(*tab));
+  std::string title = TabBaseTitle(*tab);
   const std::filesystem::path& path = TabLabelPath(*tab);
   if (path.empty() || !path.has_parent_path()) {
     return title;
   }
   const auto& tabs = context_.current_project_state.editor_groups[group_index].open_tabs;
-  const std::filesystem::path filename = path.filename();
   for (std::size_t other = 0; other < tabs.size(); ++other) {
     if (other == index) {
       continue;
     }
     const std::filesystem::path& other_path = TabLabelPath(tabs[other]);
-    if (!other_path.empty() && other_path != path && other_path.filename() == filename) {
-      const std::string parent = path.parent_path().filename().string();
-      if (!parent.empty()) {
+    if (!other_path.empty() && other_path != path && TabBaseTitle(tabs[other]) == title) {
+      std::string qualifier = path.parent_path().filename().string();
+      if (TabShowsANote(*tab)) {
+        if (const auto label = const_cast<WorkspaceShell*>(this)->MakeNotesService().LabelOf(path)) {
+          qualifier = label->section;
+        }
+      }
+      if (!qualifier.empty()) {
         title += " \xe2\x80\x94 ";
-        title += parent;
+        title += qualifier;
       }
       break;
     }

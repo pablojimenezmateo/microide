@@ -33,6 +33,8 @@ struct OutgoingBaseChoice {
   std::string custom_ref;
 };
 
+enum class KeyboardAfterOpen : std::uint8_t { MovesToTheEditor, StaysInPlace };
+
 enum class SidebarMode {
   None,
   Tree,
@@ -219,6 +221,9 @@ struct PluginSidebarState {
   std::size_t selected_index = 0;
   std::string placeholder;
   std::size_t followed_caret_line = 0;
+  std::string followed_note;
+  std::uint64_t wrap_inputs = 0;
+  std::shared_ptr<const ScrollableListWrap> wrap;
 };
 
 struct NotesSectionsState {

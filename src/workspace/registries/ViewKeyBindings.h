@@ -11,7 +11,9 @@ struct ViewKeyBinding {
   std::string_view when;
 };
 
-inline constexpr std::string_view kEverySidebarList = "Files, Changes, Search, Problems or Tests view focused";
+inline constexpr std::string_view kEverySidebarList = "Files, Changes, Search, Problems, Tests or Notes view focused";
+inline constexpr std::string_view kNotesViewFocused = "Notes view focused";
+inline constexpr std::string_view kNotesFilterFocused = "Notes filter focused";
 
 inline constexpr std::array kViewKeyBindings{
     ViewKeyBinding{"Open Row Menu", "Shift+F10", kEverySidebarList},
@@ -32,6 +34,14 @@ inline constexpr std::array kViewKeyBindings{
     ViewKeyBinding{"Open Test", "Enter", "Tests view focused"},
     ViewKeyBinding{"Run Test", "R", "Tests view focused"},
     ViewKeyBinding{"Refresh Tests", "Shift+R", "Tests view focused"},
+    ViewKeyBinding{"Open Note", "Enter", kNotesViewFocused},
+    ViewKeyBinding{"Expand Section", "Right", kNotesViewFocused},
+    ViewKeyBinding{"Collapse Section", "Left", kNotesViewFocused},
+    ViewKeyBinding{"Rename Note…", "F2", kNotesViewFocused},
+    ViewKeyBinding{"Delete Note", "Delete", kNotesViewFocused},
+    ViewKeyBinding{"Go to the Filter from the First Row", "Up", kNotesViewFocused},
+    ViewKeyBinding{"Open the First Match", "Enter", kNotesFilterFocused},
+    ViewKeyBinding{"Clear the Filter", "Escape", kNotesFilterFocused},
 };
 
 }

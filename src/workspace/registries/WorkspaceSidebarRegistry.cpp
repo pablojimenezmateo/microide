@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "workspace/WorkspaceCommandParsing.h"
+#include "workspace/WorkspaceUiText.h"
 
 namespace microide::workspace {
 
@@ -18,7 +19,7 @@ std::span<const SidebarViewSpec> BuiltinSidebarViewSpecs() {
       SidebarViewSpec{"problems", "Problems", SidebarMode::Problems},
       SidebarViewSpec{"tests", "Tests", SidebarMode::Tests},
       SidebarViewSpec{"outline", "Outline", SidebarMode::Outline},
-      SidebarViewSpec{"notes", "Notes", SidebarMode::Notes},
+      SidebarViewSpec{"notes", kNotesPlaceName, SidebarMode::Notes},
       SidebarViewSpec{"host-changes", "Changed on Host", SidebarMode::HostChanges,
                       true},
       SidebarViewSpec{"host", "Host", SidebarMode::Host, true},

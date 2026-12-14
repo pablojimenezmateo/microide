@@ -55,7 +55,7 @@ std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std:
 std::vector<std::string> ListProjectKeys(const std::filesystem::path& projects_folder);
 std::string ProjectKeyName(std::string_view project_key);
 
-inline constexpr std::size_t kMatchLineWidth = 80;
+inline constexpr std::size_t kMatchLineWidth = 36;
 std::optional<std::string> FirstMatchingLine(std::string_view text, std::string_view query,
                                              std::size_t width = kMatchLineWidth);
 

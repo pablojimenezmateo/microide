@@ -461,7 +461,10 @@ bool WorkspaceShell::IsMenuItemChecked(const MenuItemSpec& item) const {
     return context_.current_project_state.debug_pane.visible;
   }
   if (item.action == ActionId::Wrap) {
-    return context_.current_project_state.editor_preferences.soft_wrap;
+    const editor::TextViewport* viewport = ActiveEditorViewport();
+    return viewport != nullptr && WrapIsTheTabsOwn(*viewport)
+               ? viewport->soft_wrap()
+               : context_.current_project_state.editor_preferences.soft_wrap;
   }
   if (item.action == ActionId::ToggleStatusBar) {
     return layout_mode_service_.StatusBarVisible();

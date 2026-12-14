@@ -48,6 +48,7 @@ inline std::string HomeAbbreviatedPath(const std::filesystem::path& path, std::s
 inline constexpr std::string_view kFactSeparator = " · ";
 inline constexpr std::string_view kHierarchySeparator = " › ";
 inline constexpr std::string_view kDirectionArrow = " → ";
+inline constexpr std::string_view kNotesPlaceName = "Notes";
 inline constexpr std::string_view kNotesNeedAProject = "Open a project to use notes";
 inline constexpr std::string_view kNotesFilterPlaceholder = "Filter notes";
 

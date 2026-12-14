@@ -404,11 +404,12 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
                                                         : hosts->HostChangeRows(context_.current_project_state.root);
               },
           .open_host_view_row =
-              [this, run_row_command](SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
+              [this, run_row_command](SidebarMode mode, const plugin::PluginHost::SidebarItem& item,
+                                      KeyboardAfterOpen keyboard) {
                 if (mode == SidebarMode::Notes) {
                   return item.empty_state ? ActionCoordinator(MakeActionContext())
                                                 .Execute(ActionId::NewNote, {}, ActionSource::Menu)
-                                          : MakeNotesService().ActivateRow(item);
+                                          : MakeNotesService().ActivateRow(item, keyboard);
                 }
                 RemoteHostService* hosts = glue_->remote_host_service.get();
                 if (hosts == nullptr) {
@@ -514,6 +515,7 @@ void WorkspaceShell::OnFramePresented() {
   lsp_service_.ConsumeDeferredBufferOpen();
   lsp_service_.MaybeRequestDocumentHighlights();
   MakeSidebarService().FollowOutlineCaret();
+  MakeSidebarService().FollowActiveNote();
   const bool notes_showing = frame_state_.sidebar_list.visible && ActiveSidebarMode() == SidebarMode::Notes;
   if (notes_showing || glue_->notes_service != nullptr) {
     MakeNotesService().SetShowing(notes_showing);
@@ -643,8 +645,8 @@ bool WorkspaceShell::RefreshTestsSidebarState() {
   return !context_.current_project_state.sidebar.tests.entries.empty();
 }
 
-bool WorkspaceShell::OpenSelectedPluginSidebarItem() {
-  return MakeSidebarService().OpenPluginItem();
+bool WorkspaceShell::OpenSelectedPluginSidebarItem(KeyboardAfterOpen keyboard) {
+  return MakeSidebarService().OpenPluginItem(keyboard);
 }
 
 bool WorkspaceShell::ToggleSelectedPluginSidebarItem() {
