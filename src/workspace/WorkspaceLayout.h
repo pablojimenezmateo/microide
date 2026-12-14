@@ -420,6 +420,7 @@ std::optional<std::size_t> BottomPanelLineIndexAtY(float text_y,
 int TailScrollRowForContent(std::size_t line_count, int visible_rows);
 int ClampScrollRowToContent(int scroll_row, std::size_t line_count, int visible_rows);
 SDL_FRect SidebarRailEdge(const WorkspaceLayout& layout);
+SDL_FRect TabStripBand(const WorkspaceLayout& layout);
 inline bool SidebarPanelShown(const WorkspaceLayout& layout) {
   return layout.sidebar.w > 0.0f && layout.sidebar.h > 0.0f;
 }

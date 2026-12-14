@@ -485,6 +485,10 @@ SDL_FRect SidebarRailEdge(const WorkspaceLayout& layout) {
   return MakeRect(layout.sidebar_rail.x + layout.sidebar_rail.w, layout.sidebar_rail.y, kDivider, layout.sidebar_rail.h);
 }
 
+SDL_FRect TabStripBand(const WorkspaceLayout& layout) {
+  return MakeRect(layout.full.x, layout.tab_strip.y, layout.full.w, layout.tab_strip.h);
+}
+
 std::optional<SDL_FRect> FloatingSidebarPanelRect(const WorkspaceLayout& layout) {
   if (!layout.sidebar_floats || layout.sidebar.w <= 0.0f) {
     return std::nullopt;

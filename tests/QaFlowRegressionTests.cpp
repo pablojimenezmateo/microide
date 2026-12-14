@@ -7522,6 +7522,66 @@ void TestAPromptCaretBlinkAtScaleThreeLeavesNoColumn() {
   }
 }
 
+void TestMaximizingThePanelAtScaleTwoRepaintsItsLeftEdge() {
+  constexpr int kWidth = 960;
+  constexpr int kHeight = 540;
+  constexpr float kScale = 2.0f;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "notes.txt", "alpha\nbeta\n");
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTab(shell, root, false, false), "the project should open");
+  TestAccess::SetWindowSize(shell, kWidth, kHeight);
+  TestAccess::OpenSingleEditorTab(shell, root / "notes.txt");
+  TestAccess::SetFocusEditor(shell);
+  Expect(TestAccess::ExecuteCommandLine(shell, "set-setting ui.layout_mode compact"), "compact layout");
+  TestAccess::SetSidebarVisible(shell, true);
+  TestAccess::ShowOutputChannelWithLines(shell, "test", 4);
+  if (!TestAccess::BottomPanelVisible(shell)) {
+    Expect(TestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::PanelToggle, {}), "the panel opens");
+  }
+  Expect(TestAccess::BottomPanelVisible(shell), "the panel shows under the editor");
+  Expect(TestAccess::CurrentLayout(shell).sidebar_floats,
+         "the sidebar floats over a rail, as in the soak's compact window: the editor starts past the rail's "
+         "edge, at x 41");
+  SoftwareCanvas canvas{static_cast<int>(kWidth * kScale), static_cast<int>(kHeight * kScale)};
+  Expect(SDL_SetRenderLogicalPresentation(canvas.renderer(), kWidth, kHeight, SDL_LOGICAL_PRESENTATION_STRETCH),
+         "the canvas should take a 2x presentation");
+  shell.SetWindowPresentationState(WorkspaceShell::WindowPresentationState{
+      .logical_width = kWidth, .logical_height = kHeight, .scale_x = kScale, .scale_y = kScale});
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+
+  workspace::RenderInvalidation redraw;
+  Expect(TestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::PanelToggleMaximized, {}),
+         "the panel maximizes");
+  redraw.Merge(shell.ConsumePendingRenderInvalidation());
+  const workspace::WorkspaceShell::FrameToken token = shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
+  redraw.Merge(shell.ConsumePendingRenderInvalidation());
+  Expect(!redraw.full, "maximizing the panel repaints what changed, not the window");
+  const render::TextClipPadding padding =
+      app::PadClipForPresentationScale(shell.PartialRedrawClipPadding(), kScale, kScale);
+  app::DirtyRegionAnalysis analysis;
+  std::vector<SDL_FRect> rects(redraw.rects.begin(), redraw.rects.end());
+  app::AnalyzeDirtyRegions(rects, padding, kWidth, kHeight, SDL_FPoint{kScale, kScale}, analysis);
+  for (const SDL_Rect& merged : analysis.merged_clip_rects) {
+    const SDL_Rect clip = render::AlignClipToDevicePixels(canvas.renderer(), merged);
+    SDL_SetRenderClipRect(canvas.renderer(), &clip);
+    shell.RenderClip(token, canvas.renderer(), kWidth, kHeight, app::DeviceClipHint(clip, kScale, kScale));
+  }
+  SDL_SetRenderClipRect(canvas.renderer(), nullptr);
+  SDL_FlushRenderer(canvas.renderer());
+  SDL_Surface* retained = SDL_DuplicateSurface(canvas.surface());
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+  SDL_FlushRenderer(canvas.renderer());
+  const render::PixelDiffResult diff = DiffSurfaces(retained, canvas.surface());
+  SDL_DestroySurface(retained);
+  Expect(diff.identical(), "maximizing the panel at scale 2 should paint what a full frame paints (soak "
+                           "f712391e08db, 7291150d494d: the column at logical x 40.5 kept the editor's colour); " +
+                               DescribePixelDiff(diff) + " (device pixels)");
+}
+
 void TestMergeToolbarStaysInsideANarrowPane() {
   FlowFixture fixture("notes.txt", "notes\n");
   const std::filesystem::path base = fixture.root / "base.txt";
@@ -12413,6 +12473,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAGitWakeWithProblemsInFrontRepaintsNothingInTheSidebar);
   AddTest(tests, "QaFlowRegression/TheGitViewsSelectionAndScrollRepaintTheirRows",
           TestTheGitViewsSelectionAndScrollRepaintTheirRows);
+  AddTest(tests, "QaFlowRegression/MaximizingThePanelAtScaleTwoRepaintsItsLeftEdge",
+          TestMaximizingThePanelAtScaleTwoRepaintsItsLeftEdge);
   AddTest(tests, "QaFlowRegression/APromptCaretBlinkAtScaleThreeLeavesNoColumn",
           TestAPromptCaretBlinkAtScaleThreeLeavesNoColumn);
   AddTest(tests, "QaFlowRegression/ACompareTabsActionsRepaintTheirRows", TestACompareTabsActionsRepaintTheirRows);

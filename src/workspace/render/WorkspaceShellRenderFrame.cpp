@@ -668,7 +668,7 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
     chrome_unit(MakeRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)), style, ChromePainter::Always);
   }
   for (const SDL_FRect& region : {layout.sidebar_rail, layout.bottom_panel, layout.editor_surface, layout.right_pane,
-                                  layout.status_bar, layout.tab_strip}) {
+                                  layout.status_bar, layout.tab_strip, TabStripBand(layout), layout.project_tab_strip}) {
     chrome_unit(region, 0, ChromePainter::Always);
   }
   {
@@ -3151,8 +3151,7 @@ void WorkspaceShell::RenderFrameBase(SDL_Renderer* renderer, const WorkspaceLayo
                             layout.project_tab_strip.w, kWorkspaceDividerThickness),
                    theme_.border);
   }
-  const SDL_FRect tab_strip_band =
-      MakeRect(layout.full.x, layout.tab_strip.y, layout.full.w, layout.tab_strip.h);
+  const SDL_FRect tab_strip_band = TabStripBand(layout);
   DrawFilledRect(renderer, tab_strip_band, theme_.chrome_background);
   render::FillHairline(renderer,
                  MakeRect(tab_strip_band.x,
