@@ -434,6 +434,64 @@ void TestTabNestsAListItemFromRightAfterItsMarker() {
   Expect(AfterTab("- one\n", 2, true, off).text == "-   one\n", "with smart indent off Tab only inserts spaces");
 }
 
+struct OutdentedList {
+  std::string text;
+  std::size_t caret_column = 0;
+};
+
+OutdentedList AfterOutdent(std::string_view content, std::size_t line, std::size_t column) {
+  TextViewport viewport;
+  viewport.LoadContent(std::string(content), "/tmp/ec-list-outdent.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(2);
+  viewport.MoveCursorTo(line, column);
+  (void)microide::editor::OutdentSelection(viewport);
+  return OutdentedList{JoinLines(viewport), viewport.cursor_column()};
+}
+
+void TestAMovedNumberedItemTakesTheNumberAfterItsSiblingAtTheNewLevel() {
+  const OutdentedList unnested = AfterOutdent("1. first\n2. second\n  1. sub\n  2. \n", 3, 5);
+  Expect(unnested.text == "1. first\n2. second\n  1. sub\n3. \n" && unnested.caret_column == 3,
+         "Shift+Tab takes the number after the previous sibling at the new level: " + unnested.text);
+  Expect(AfterOutdent("  4. only\n", 0, 5).text == "1. only\n", "with no sibling before it, the item becomes 1");
+  Expect(AfterOutdent("1. a\n  1. b\n2. c\n", 1, 5).text == "1. a\n2. b\n2. c\n",
+         "other lines are never renumbered");
+  const OutdentedList mid_text = AfterOutdent("1. a\n  1. bee\n", 1, 7);
+  Expect(mid_text.text == "1. a\n2. bee\n" && mid_text.caret_column == 5,
+         "from inside the text the caret keeps its place in the text: " + mid_text.text);
+  Expect(AfterOutdent("1. a\n  - x\n", 1, 4).text == "1. a\n- x\n", "a bullet only loses its indent");
+  Expect(AfterOutdent("1. a\n\n  5. b\n", 2, 5).text == "1. a\n\n2. b\n", "a blank line keeps the list");
+  Expect(AfterOutdent("- a\n  1. b\n", 1, 5).text == "- a\n1. b\n", "a bullet sibling starts the count at 1");
+
+  Expect(AfterTab("1. a\n", 3).text == "  1. a\n", "nesting with no sibling at the new level gives 1");
+  TextViewport viewport;
+  viewport.LoadContent("1. a\n  1. x\n2. b\n", "/tmp/ec-list-tab-sibling.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(2);
+  viewport.MoveCursorTo(2, 3);
+  viewport.InsertTab();
+  Expect(JoinLines(viewport) == "1. a\n  1. x\n  2. b\n",
+         "Tab follows the same rule: the nested item continues its new siblings: " + JoinLines(viewport));
+}
+
+void TestUnnestingIsOneUndoStep() {
+  TextViewport viewport;
+  viewport.LoadContent("1. a\n  1. b\n", "/tmp/ec-list-outdent-undo.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(2);
+  viewport.MoveCursorTo(1, 5);
+  (void)microide::editor::OutdentSelection(viewport);
+  Expect(JoinLines(viewport) == "1. a\n2. b\n", "Shift+Tab un-nests the item: " + JoinLines(viewport));
+  viewport.Undo();
+  Expect(JoinLines(viewport) == "1. a\n  1. b\n", "one undo takes it back: " + JoinLines(viewport));
+}
+
 void TestTabNestingIsOneUndoStep() {
   TextViewport viewport;
   viewport.LoadContent("1. one\n", "/tmp/ec-list-tab-undo.md");
@@ -1507,6 +1565,9 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorEdgeCase/EveryCaretContinuesItsOwnList", TestEveryCaretContinuesItsOwnList);
   AddTest(tests, "EditorEdgeCase/TabNestsAListItemFromRightAfterItsMarker", TestTabNestsAListItemFromRightAfterItsMarker);
   AddTest(tests, "EditorEdgeCase/TabNestingIsOneUndoStep", TestTabNestingIsOneUndoStep);
+  AddTest(tests, "EditorEdgeCase/AMovedNumberedItemTakesTheNumberAfterItsSiblingAtTheNewLevel",
+          TestAMovedNumberedItemTakesTheNumberAfterItsSiblingAtTheNewLevel);
+  AddTest(tests, "EditorEdgeCase/UnnestingIsOneUndoStep", TestUnnestingIsOneUndoStep);
   AddTest(tests, "EditorEdgeCase/EveryCaretNestsItsOwnItem", TestEveryCaretNestsItsOwnItem);
   AddTest(tests, "EditorEdgeCase/ListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn",
           TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn);

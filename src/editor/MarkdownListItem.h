@@ -114,23 +114,75 @@ inline std::optional<MarkdownListContinuation> ContinueMarkdownList(std::string_
       .erase_from = column, .erase_to = markdown_list_detail::SkipBlanks(line, column), .text = std::move(text)};
 }
 
-inline std::optional<std::string> NestMarkdownListItem(std::string_view line, std::size_t column,
+template <typename LineAt>
+std::uint64_t OrdinalAfterPreviousSibling(const LineAt& line_at, std::size_t line, std::size_t indent) {
+  for (std::size_t above = line; above-- > 0;) {
+    const std::string_view text = line_at(above);
+    const std::size_t lead = markdown_list_detail::SkipBlanks(text, 0);
+    if (lead == text.size() || lead > indent) {
+      continue;
+    }
+    const std::optional<MarkdownListItem> sibling = ParseMarkdownListItem(text);
+    if (lead < indent || !sibling.has_value() || !sibling->marker.ordered) {
+      return 1;
+    }
+    return static_cast<std::uint64_t>(sibling->marker.ordinal) + 1;
+  }
+  return 1;
+}
+
+struct MarkdownListPrefix {
+  std::size_t replace_to = 0;
+  std::string text;
+};
+
+inline MarkdownListPrefix MovedMarkdownListPrefix(std::string_view line, const MarkdownListItem& item,
+                                                  std::string_view indent, std::uint64_t ordinal) {
+  std::string text(indent);
+  if (item.marker.ordered) {
+    text.append(std::to_string(ordinal));
+    text.push_back(item.marker.delimiter);
+  } else {
+    text.append(line.substr(item.indent, item.marker.width));
+  }
+  const std::size_t after_marker = item.indent + item.marker.width;
+  text.append(line.substr(after_marker, item.content_start - after_marker));
+  return MarkdownListPrefix{.replace_to = item.content_start, .text = std::move(text)};
+}
+
+template <typename LineAt>
+std::optional<MarkdownListPrefix> NestMarkdownListItem(const LineAt& line_at, std::size_t line, std::size_t column,
                                                        std::string_view indent_step) {
-  const std::optional<MarkdownListItem> item = ParseMarkdownListItem(line);
+  const std::string_view text = line_at(line);
+  const std::optional<MarkdownListItem> item = ParseMarkdownListItem(text);
   if (!item.has_value() || column != item->content_start) {
     return std::nullopt;
   }
-  std::string prefix(indent_step);
-  prefix.append(line.substr(0, item->indent));
-  if (item->marker.ordered) {
-    prefix.push_back('1');
-    prefix.push_back(item->marker.delimiter);
-  } else {
-    prefix.append(line.substr(item->indent, item->marker.width));
+  std::string indent(indent_step);
+  indent.append(text.substr(0, item->indent));
+  const std::uint64_t ordinal = OrdinalAfterPreviousSibling(line_at, line, indent.size());
+  return MovedMarkdownListPrefix(text, *item, indent, ordinal);
+}
+
+template <typename LineAt>
+std::optional<MarkdownListPrefix> UnnestMarkdownListItem(const LineAt& line_at, std::size_t line,
+                                                         std::size_t indent_width) {
+  const std::string_view text = line_at(line);
+  const std::optional<MarkdownListItem> item = ParseMarkdownListItem(text);
+  if (!item.has_value() || !item->marker.ordered || item->indent == 0) {
+    return std::nullopt;
   }
-  const std::size_t after_marker = item->indent + item->marker.width;
-  prefix.append(line.substr(after_marker, item->content_start - after_marker));
-  return prefix;
+  std::size_t strip = 0;
+  if (text[0] == '\t') {
+    strip = 1;
+  } else {
+    while (strip < indent_width && strip < item->indent && text[strip] == ' ') {
+      ++strip;
+    }
+  }
+  const std::string_view indent = text.substr(strip, item->indent - strip);
+  const std::uint64_t ordinal = OrdinalAfterPreviousSibling(line_at, line, indent.size());
+  return MovedMarkdownListPrefix(text, *item, indent, ordinal);
 }
 
 }

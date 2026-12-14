@@ -96,15 +96,19 @@ When the language contract declares that its language continues lists (Markdown 
 
 ### Requirement: Tab Nests A Markdown List Item
 
-Where Enter continues lists, Tab with the caret right after a list item's marker, or after its task box, SHALL indent the whole item one step (the indent unit: spaces at soft tabs, a tab otherwise) and keep the caret after the marker. A nested numbered item SHALL restart at `1`, keeping its delimiter. Tab anywhere else SHALL insert its spaces as before. It is one undo step for every caret, and switched off with smart indent.
+Where Enter continues lists, Tab with the caret right after a list item's marker, or after its task box, SHALL indent the whole item one step (the indent unit: spaces at soft tabs, a tab otherwise) and keep the caret after the marker. A moved numbered item SHALL take the number after its previous sibling at its new level, or `1` with none, keeping its delimiter; Shift+Tab with no selection un-nests a numbered item by the same rule, keeping the caret's place in the text. No other line is renumbered. Tab anywhere else SHALL insert its spaces as before. It is one undo step for every caret, and switched off with smart indent.
 
 #### Scenario: Tab nests a freshly continued item
 - **WHEN** the caret is at the end of a Markdown line `- ` and the user presses Tab, with an indent of 2 spaces
 - **THEN** the line SHALL be `  - ` with the caret at its end, and one undo SHALL restore `- `
 
-#### Scenario: A nested numbered item restarts
+#### Scenario: A nested numbered item with no sibling starts at 1
 - **WHEN** the caret is right after the marker of `3. three` and the user presses Tab
 - **THEN** the line SHALL be `  1. three`
+
+#### Scenario: Shift+Tab continues the parent list
+- **WHEN** the lines are `1. first`, `2. second`, `  1. sub`, `  2. ` and the user presses Shift+Tab on the last
+- **THEN** the last line SHALL be `3. ` and no other line SHALL change
 
 ### Requirement: Pair And Indent Hot Paths Stay Within Per-Path Performance Budgets
 

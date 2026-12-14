@@ -221,6 +221,7 @@ class TextViewport {
   bool PasteText(std::string_view text, bool record_undo = true);
   void InsertNewline();
   void InsertTab();
+  bool UnnestListItem();
   void Backspace();
   void DeleteForward();
   bool Undo();

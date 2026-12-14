@@ -1141,6 +1141,9 @@ bool ApplyMixedTabKey(TextViewport& viewport) {
 }
 
 bool OutdentSelection(TextViewport& viewport) {
+  if (viewport.UnnestListItem()) {
+    return true;
+  }
   const std::size_t indent_width = viewport.indent_width() == 0 ? 4 : viewport.indent_width();
   return ReindentRegions(
       viewport, [&](std::string_view source, std::string* out) -> std::ptrdiff_t {

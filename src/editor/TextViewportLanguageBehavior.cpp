@@ -191,12 +191,37 @@ std::optional<SelectionRange> TextViewport::ListNestRange(std::size_t line, std:
     return std::nullopt;
   }
   const std::string indent_step = soft_tabs_ ? std::string(std::max<std::size_t>(1, indent_width_), ' ') : "\t";
-  std::optional<std::string> prefix = NestMarkdownListItem(document_->lines[line], column, indent_step);
+  std::optional<MarkdownListPrefix> prefix = NestMarkdownListItem(
+      [this](std::size_t at) { return std::string_view(document_->lines[at]); }, line, column, indent_step);
   if (!prefix.has_value()) {
     return std::nullopt;
   }
-  text = std::move(*prefix);
-  return SelectionRange{TextPosition{line, 0}, TextPosition{line, column}};
+  text = std::move(prefix->text);
+  return SelectionRange{TextPosition{line, 0}, TextPosition{line, prefix->replace_to}};
+}
+
+bool TextViewport::UnnestListItem() {
+  const LanguageContractView& contract = language_contract_view();
+  if (!contract.smart_indent_enabled || !contract.continues_lists || has_multiple_carets() || has_selection() ||
+      cursor_line_ >= document_->lines.size()) {
+    return false;
+  }
+  const std::size_t line = cursor_line_;
+  const std::optional<MarkdownListPrefix> prefix = UnnestMarkdownListItem(
+      [this](std::size_t at) { return std::string_view(document_->lines[at]); }, line,
+      std::max<std::size_t>(1, indent_width_ == 0 ? 4 : indent_width_));
+  if (!prefix.has_value()) {
+    return false;
+  }
+  const std::size_t column = TextLayout::ClampTextColumn(document_->lines[line], cursor_column_);
+  const std::size_t caret = column >= prefix->replace_to ? column - prefix->replace_to + prefix->text.size()
+                                                         : std::min(column, prefix->text.size());
+  if (!ApplyRangeEdit(SelectionRange{TextPosition{line, 0}, TextPosition{line, prefix->replace_to}}, prefix->text,
+                      true)) {
+    return false;
+  }
+  MoveCursorTo(line, caret);
+  return true;
 }
 
 std::optional<std::string> TextViewport::DocCommentContinuation(std::string_view line,
