@@ -286,7 +286,7 @@ std::string ControlChannelHelpText() {
       "\n"
       "Review / diff workflows (open tabs to review changes)\n"
       "----------------------------------------------------\n"
-      "These verbs switch to the Source Control view and bulk-open diff/merge tabs for\n"
+      "These verbs switch to the Changes view and bulk-open diff/merge tabs for\n"
       "review. They dedupe against already-open tabs and close stale (clean) review tabs\n"
       "from a prior run; dirty (edited) review/merge tabs are always kept. The reply\n"
       "feedback lists the files that were opened.\n"

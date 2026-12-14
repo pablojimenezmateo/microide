@@ -7,6 +7,7 @@
 #include "workspace/registries/WorkspaceMenuRegistry.h"
 #include "workspace/services/NotesService.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <optional>
@@ -363,6 +364,14 @@ void TestEveryPlaceHasAViewMenuRowAndAPaletteEntry() {
   Expect(rows == std::vector<std::string>{"Files Ctrl+Shift+E", "Search", "Changes Ctrl+Shift+G", "Outline Ctrl+Alt+O",
                                           "Problems Ctrl+Shift+M", "Tests", "Notes Ctrl+Alt+N"},
          "the View menu lists every place in rail order, with its chord where it has one");
+  std::size_t changes_rows = 0;
+  for (const workspace::MenuSpec& menu : workspace::WorkspaceMenuSpecs()) {
+    for (const workspace::MenuItemSpec& item : menu.items) {
+      changes_rows += !item.separator && item.action == ActionId::SidebarShow && item.arg_count == 1 &&
+                      item.args[0] == "git";
+    }
+  }
+  Expect(changes_rows == 1, "one command has one menu row: Changes is shown from View only");
   const auto view_id = [&fixture] { return Access::CurrentProjectState(fixture.flow.shell).sidebar.view_id; };
   (void)DispatchEvents(fixture.flow.shell,
                        {KeyDownEvent(SDLK_N, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT))});
@@ -374,6 +383,10 @@ void TestEveryPlaceHasAViewMenuRowAndAPaletteEntry() {
                  std::optional<bool>(false),
          "the row of the place shown is checked, and only that one");
   Expect(Access::ExecuteAction(fixture.flow.shell, ActionId::OpenCommandPalette, {}), "the palette opens");
+  const auto& palette = Access::CurrentProjectState(fixture.flow.shell).overlay.workflow.command_palette.items;
+  Expect(std::none_of(palette.begin(), palette.end(),
+                      [](const auto& item) { return item.primary_label.find("Source Control") != std::string::npos; }),
+         "the palette names the Changes place only as Changes");
   (void)DispatchEvents(fixture.flow.shell, {TextInputEvent("problems")});
   (void)DispatchEvents(fixture.flow.shell, {KeyDownEvent(SDLK_RETURN)});
   fixture.Settle();

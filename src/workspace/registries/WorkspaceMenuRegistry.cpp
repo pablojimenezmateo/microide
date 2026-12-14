@@ -321,8 +321,6 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuItem(ActionId::GoToPreviousDiagnostic, {}, "Shift+Alt+F8"),
   });
   static const auto kGitItems = std::to_array<MenuItemSpec>({
-      MenuItem(ActionId::SidebarShow, "Source Control Sidebar", "Ctrl+Shift+G",
-               std::array<std::string_view, 2>{"git", {}}, 1, false),
       MenuItem(ActionId::GitInit, "Initialize Repository"),
       MenuItem(ActionId::GitRefresh, "Refresh"),
       MenuSeparator(),
