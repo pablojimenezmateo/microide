@@ -259,6 +259,59 @@ bool SidebarCoordinator::SelectGitEntry(const GitSelectionKey& key) {
   return false;
 }
 
+void SidebarCoordinator::HandSelectionOnFromGitEntry(std::size_t entry_index) {
+  git_selection_handoff_.reset();
+  const GitSidebarState& git = state_.sidebar.git;
+  if (entry_index != git.selected_index || entry_index >= git.entries.size()) {
+    return;
+  }
+  std::vector<std::size_t> rows;
+  for (const GitSidebarLine& line : operations_.build_git_sidebar_lines()) {
+    if (line.kind == GitSidebarLine::Kind::Entry && line.entry_index >= 0 &&
+        static_cast<std::size_t>(line.entry_index) < git.entries.size()) {
+      rows.push_back(static_cast<std::size_t>(line.entry_index));
+    }
+  }
+  const auto at = std::find(rows.begin(), rows.end(), entry_index);
+  if (at == rows.end()) {
+    return;
+  }
+  const GitSidebarEntry::Section section = git.entries[entry_index].section;
+  const auto in_section = [&](std::size_t row) { return git.entries[row].section == section; };
+  auto successor = std::find_if(std::next(at), rows.end(), in_section);
+  if (successor == rows.end()) {
+    const auto before = std::find_if(std::make_reverse_iterator(at), rows.rend(), in_section);
+    successor = before != rows.rend()     ? std::prev(before.base())
+                : std::next(at) != rows.end() ? std::next(at)
+                : at != rows.begin()          ? std::prev(at)
+                                              : rows.end();
+  }
+  if (successor == rows.end()) {
+    return;
+  }
+  const GitSidebarEntry& next = git.entries[*successor];
+  git_selection_handoff_ = GitSelectionHandoff{
+      .leaving = CurrentGitSelection(),
+      .successor = GitSelectionKey{.path = std::string(SelectionKeyOf(next)), .section = next.section},
+  };
+}
+
+bool SidebarCoordinator::SelectHandedOnGitEntry(const GitSelectionKey& previous) {
+  if (!git_selection_handoff_.has_value()) {
+    return false;
+  }
+  const GitSelectionHandoff handoff = *git_selection_handoff_;
+  if (handoff.leaving.section != previous.section || handoff.leaving.path != previous.path) {
+    git_selection_handoff_.reset();
+    return false;
+  }
+  if (SelectGitEntry(previous)) {
+    return false;
+  }
+  git_selection_handoff_.reset();
+  return SelectGitEntry(handoff.successor);
+}
+
 bool SidebarCoordinator::ShowGitSection(GitSidebarEntry::Section section) {
   ShowGit();
   GitSidebarState& git = state_.sidebar.git;
@@ -289,6 +342,11 @@ void SidebarCoordinator::ApplyGitSnapshotKeepingSelection(
   }
 
   const bool git_view_shown = state_.sidebar.visible && ActiveSidebarMode() == SidebarMode::Git;
+  if (SelectHandedOnGitEntry(previous)) {
+    RestoreGitListPlace(place, false);
+    operations_.request_frame();
+    return;
+  }
   if (SelectGitEntry(previous)) {
     RestoreGitListPlace(place, true);
     if (git_view_shown) {

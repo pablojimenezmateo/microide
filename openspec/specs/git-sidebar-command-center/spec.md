@@ -97,3 +97,18 @@ The sidebar views share one scroll position. A view's refresh or selection chang
 #### Scenario: The sidebar opens on a view whose selection moved while it was closed
 - **WHEN** the sidebar is closed, the active editor changes to a file far down the Files tree, and the sidebar opens again
 - **THEN** the Files view shows the selected file
+
+### Requirement: Acting On The Selected Row Hands The Selection To The Row In Its Place
+When the user stages, unstages or discards the selected Changes row and the row leaves its section, the refresh SHALL select the row that took its place: the next row of that section, else the previous one, else the nearest row of a neighbouring section, as the list showed them. The view SHALL NOT move. A row that leaves by a refresh the user did not cause SHALL keep the fallback of a selection that is no longer listed.
+
+#### Scenario: Staging walks down a section
+- **WHEN** the list is scrolled to `z30.txt`, selected in Unstaged, and the user stages it
+- **THEN** `z31.txt` is selected and the line at the top of the view stays there
+
+#### Scenario: The last row hands back
+- **WHEN** the selected row is the last of its section and the user stages it
+- **THEN** the row before it is selected
+
+#### Scenario: A change from outside is not the user's act
+- **WHEN** the selected row's file is reverted outside the IDE
+- **THEN** the selection falls back to the first entry and the view does not move

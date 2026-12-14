@@ -422,6 +422,53 @@ void TestWorkspaceShellGitSelectionThatGoesAwayAtTheTopStaysAtTheTop() {
   Expect(f.RowOnScreen(GitListFixture::Name('a', 0)) >= 0, "so a change that arrives next is in view");
 }
 
+std::string SelectedGitFile(GitListFixture& f) {
+  const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(f.shell);
+  const std::size_t selected = WorkspaceShellTestAccess::GitSidebarSelectedIndex(f.shell);
+  return selected < entries.size() ? entries[selected].relative_path : std::string("none");
+}
+
+void ExpectTheSelectionHandsOnInPlace(GitListFixture& f, const std::string& acted_on, const std::string& successor,
+                                      std::size_t listed_unstaged, WorkspaceShell::ActionId action) {
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(acted_on));
+  const std::string top = f.TopLabel();
+  Expect(f.ScrollRow() > 0, "the list is scrolled down to " + acted_on + ", reading from " + top);
+
+  Expect(WorkspaceShellTestAccess::ExecuteContextMenuAction(f.shell, action), "the user acts on the selected row");
+  if (action == WorkspaceShell::ActionId::GitDiscardEntry) {
+    WorkspaceShellTestAccess::ConfirmPromptSurface(f.shell);
+  }
+  const auto unstaged = [&] {
+    const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(f.shell);
+    return static_cast<std::size_t>(std::ranges::count_if(entries, [](const WorkspaceShell::GitSidebarEntry& entry) {
+      return entry.section == WorkspaceShell::GitSidebarEntry::Section::Changed;
+    }));
+  };
+  WorkspaceShellTestAccess::SettleGitSidebarRefresh(f.shell);
+  Expect(unstaged() == listed_unstaged, acted_on + " leaves the unstaged section");
+  Expect(SelectedGitFile(f) == successor,
+         "the selection moves to the row that took its place, " + successor + ", not " + SelectedGitFile(f));
+  Expect(f.TopLabel() == top, "and the view does not move: " + top + " -> " + f.TopLabel());
+}
+
+void TestWorkspaceShellStagingTheSelectedRowSelectsTheNextRowInItsPlace() {
+  GitListFixture f;
+  ExpectTheSelectionHandsOnInPlace(f, GitListFixture::Name('z', 30), GitListFixture::Name('z', 31), 39,
+                                   WorkspaceShell::ActionId::GitStageToggleEntry);
+}
+
+void TestWorkspaceShellStagingTheLastRowOfASectionSelectsTheRowBefore() {
+  GitListFixture f;
+  ExpectTheSelectionHandsOnInPlace(f, GitListFixture::Name('z', 39), GitListFixture::Name('z', 38), 39,
+                                   WorkspaceShell::ActionId::GitStageToggleEntry);
+}
+
+void TestWorkspaceShellDiscardingTheSelectedRowSelectsTheNextRowInItsPlace() {
+  GitListFixture f;
+  ExpectTheSelectionHandsOnInPlace(f, GitListFixture::Name('z', 30), GitListFixture::Name('z', 31), 39,
+                                   WorkspaceShell::ActionId::GitDiscardEntry);
+}
+
 void TestWorkspaceShellDiagnosticsLeaveTheFilesViewScrollAlone() {
   GitListFixture f;
   WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
@@ -2160,6 +2207,12 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellGitSelectionThatGoesAwayLeavesAScrolledListWhereItWas);
   AddTest(tests, "WorkspaceShell/GitSelectionThatGoesAwayAtTheTopStaysAtTheTop",
           TestWorkspaceShellGitSelectionThatGoesAwayAtTheTopStaysAtTheTop);
+  AddTest(tests, "WorkspaceShell/StagingTheSelectedRowSelectsTheNextRowInItsPlace",
+          TestWorkspaceShellStagingTheSelectedRowSelectsTheNextRowInItsPlace);
+  AddTest(tests, "WorkspaceShell/StagingTheLastRowOfASectionSelectsTheRowBefore",
+          TestWorkspaceShellStagingTheLastRowOfASectionSelectsTheRowBefore);
+  AddTest(tests, "WorkspaceShell/DiscardingTheSelectedRowSelectsTheNextRowInItsPlace",
+          TestWorkspaceShellDiscardingTheSelectedRowSelectsTheNextRowInItsPlace);
   AddTest(tests, "WorkspaceShell/DiagnosticsLeaveTheFilesViewScrollAlone",
           TestWorkspaceShellDiagnosticsLeaveTheFilesViewScrollAlone);
   AddTest(tests, "WorkspaceShell/SwitchingTabsLeavesTheChangesViewScrollAlone",

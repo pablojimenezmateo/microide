@@ -159,8 +159,14 @@ class SidebarCoordinator {
     std::string path;
     GitSidebarEntry::Section section = GitSidebarEntry::Section::Changed;
   };
+  struct GitSelectionHandoff {
+    GitSelectionKey leaving;
+    GitSelectionKey successor;
+  };
   GitSelectionKey CurrentGitSelection() const;
   bool SelectGitEntry(const GitSelectionKey& key);
+  void HandSelectionOnFromGitEntry(std::size_t entry_index);
+  bool SelectHandedOnGitEntry(const GitSelectionKey& previous);
   void ApplyGitSnapshotKeepingSelection(GitSidebarState::RefreshSnapshot snapshot,
                                         const GitSelectionKey& previous);
   const GitSidebarEntry* GitEntry(std::size_t entry_index) const;
@@ -205,6 +211,7 @@ class SidebarCoordinator {
   std::filesystem::path& project_root_;
   WorkspacePluginRuntime& plugin_runtime_;
   Operations operations_;
+  std::optional<GitSelectionHandoff> git_selection_handoff_;
 };
 
 }

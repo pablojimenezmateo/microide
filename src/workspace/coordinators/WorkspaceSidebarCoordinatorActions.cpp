@@ -604,6 +604,7 @@ bool SidebarCoordinator::StageGitEntry(const std::size_t entry_index) {
     ReportGitOperationFailure("stage", *entry);
     return false;
   }
+  HandSelectionOnFromGitEntry(entry_index);
   operations_.invalidate_editor_blame_path(entry->path);
   RefreshProjectFiles();
   return true;
@@ -624,6 +625,7 @@ bool SidebarCoordinator::UnstageGitEntry(const std::size_t entry_index) {
     ReportGitOperationFailure("unstage", *entry);
     return false;
   }
+  HandSelectionOnFromGitEntry(entry_index);
   operations_.invalidate_editor_blame_path(entry->path);
   RefreshProjectFiles();
   return true;
@@ -675,6 +677,7 @@ bool SidebarCoordinator::DiscardGitEntry(const std::size_t entry_index,
     ReportGitOperationFailure("discard", *entry);
     return false;
   }
+  HandSelectionOnFromGitEntry(entry_index);
   operations_.invalidate_editor_blame_path(entry->path);
   ReconcileOpenTabsAfterPathDiscard(entry->path);
   RefreshProjectFiles();
