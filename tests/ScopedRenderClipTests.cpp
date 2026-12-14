@@ -241,6 +241,39 @@ void TestAFractionalPaneClipsAlikeUnderAnyDamage() {
   }
 }
 
+void TestAdjacentFillsTileASoftwareCanvasAtAFractionalScale() {
+  EnsureDummySdlVideoInitialized();
+  for (const float scale : {1.25f, 1.5f, 1.75f, 1.1f}) {
+    const float logical_w = 965.0f;
+    const int device_w = static_cast<int>(std::floor(logical_w * scale));
+    SoftwareCanvas canvas(device_w, 4);
+    SDL_Renderer* renderer = canvas.renderer();
+    Expect(SDL_SetRenderScale(renderer, scale, scale), "the canvas takes a render scale");
+    for (const float split : {730.0f, 677.0f, 448.4f, 101.3f}) {
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+      SDL_RenderClear(renderer);
+      SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+      const SDL_FRect left{0.0f, 0.0f, split, 2.0f};
+      SDL_RenderFillRect(renderer, &left);
+      SDL_SetRenderDrawColor(renderer, 0, 255, 0, 255);
+      const SDL_FRect right{split, 0.0f, logical_w - split, 2.0f};
+      SDL_RenderFillRect(renderer, &right);
+      int gaps = 0;
+      int first_gap = -1;
+      for (int x = 0; x < device_w; ++x) {
+        const SDL_Color pixel = canvas.PixelAt(x, 1);
+        if (pixel.r == 0 && pixel.g == 0) {
+          first_gap = gaps++ == 0 ? x : first_gap;
+        }
+      }
+      Expect(gaps == 0, "at " + std::to_string(scale) + " two fills meeting at " + std::to_string(split) +
+                            " leave " + std::to_string(gaps) + " device column(s) of " + std::to_string(device_w) +
+                            " unpainted (first " + std::to_string(first_gap) +
+                            "): a fill ending at the window's edge must reach its last column (soak 5fbfb0050e96)");
+    }
+  }
+}
+
 void TestPartialAndFullFramesClipASurfaceAlikeAtWideGrids() {
   EnsureDummySdlVideoInitialized();
   for (const float scale : {1.1f, 1.65f, 1.3f}) {
@@ -460,6 +493,8 @@ void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
           TestPartialAndFullFramesClipASurfaceAlikeAtWideGrids);
   AddTest(tests, "ScopedRenderClip/APaneClipReachesNoFurtherThanThePane",
           TestAPaneClipReachesNoFurtherThanThePane);
+  AddTest(tests, "ScopedRenderClip/AdjacentFillsTileASoftwareCanvasAtAFractionalScale",
+          TestAdjacentFillsTileASoftwareCanvasAtAFractionalScale);
   AddTest(tests, "ScopedRenderClip/AFractionalPaneClipsAlikeUnderAnyDamage",
           TestAFractionalPaneClipsAlikeUnderAnyDamage);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAt125",

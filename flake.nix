@@ -35,6 +35,7 @@
         patches = (old.patches or [ ]) ++ [
           ./cmake/patches/sdl3-vulkan-constant-buffer-overrun.patch
           ./cmake/patches/sdl3-clip-edges-round-to-device-pixels.patch
+          ./cmake/patches/sdl3-software-fill-edges-round-to-device-pixels.patch
         ];
       });
       sdlFor = pkgs: let sdl3 = sdl3For pkgs; in [ sdl3 (pkgs.sdl3-ttf.override { inherit sdl3; }) ];

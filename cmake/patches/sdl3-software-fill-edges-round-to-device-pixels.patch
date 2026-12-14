@@ -1,0 +1,29 @@
+--- a/src/render/software/SDL_render_sw.c
++++ b/src/render/software/SDL_render_sw.c
+@@ -254,18 +254,14 @@
+     cmd->data.draw.count = count;
+ 
+     for (i = 0; i < count; i++, verts++, rects++) {
+-        verts->x = (int)rects->x;
+-        verts->w = (int)rects->w;
+-        if (verts->w < 0) {
+-            verts->w = -verts->w;
+-            verts->x -= verts->w;
+-        }
+-        verts->y = (int)rects->y;
+-        verts->h = (int)rects->h;
+-        if (verts->h < 0) {
+-            verts->h = -verts->h;
+-            verts->y -= verts->h;
+-        }
++        const int x0 = (int)SDL_roundf(rects->x);
++        const int x1 = (int)SDL_roundf(rects->x + rects->w);
++        const int y0 = (int)SDL_roundf(rects->y);
++        const int y1 = (int)SDL_roundf(rects->y + rects->h);
++        verts->x = SDL_min(x0, x1);
++        verts->w = SDL_abs(x1 - x0);
++        verts->y = SDL_min(y0, y1);
++        verts->h = SDL_abs(y1 - y0);
+     }
+ 
+     return true;

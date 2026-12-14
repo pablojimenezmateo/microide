@@ -170,7 +170,7 @@ if(NOT MICROIDE_SERVER_ONLY)
       URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2.tar.gz
       URL_HASH SHA256=ef39a2e3f9a8a78296c40da701967dd1b0d0d6e267e483863ce70f8a03b4050c
       PATCH_COMMAND ${CMAKE_COMMAND}
-                    "-DPATCHES=${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sdl3-vulkan-constant-buffer-overrun.patch|${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sdl3-clip-edges-round-to-device-pixels.patch"
+                    "-DPATCHES=${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sdl3-vulkan-constant-buffer-overrun.patch|${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sdl3-clip-edges-round-to-device-pixels.patch|${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sdl3-software-fill-edges-round-to-device-pixels.patch"
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ApplyPatches.cmake
       FIND_PACKAGE_ARGS NAMES SDL3 CONFIG)
     FetchContent_MakeAvailable(microide_sdl3)
