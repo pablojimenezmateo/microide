@@ -383,6 +383,32 @@ void TestToggleRefusesADocumentThatIsNotMarkdown() {
          "the refusal says the reading view is for Markdown documents");
 }
 
+void TestAltXTogglesTheTaskOnTheCaretsLine() {
+  ViewFixture f;
+  WriteFile(f.plan, "# Plan\n- [ ] ship it\n");
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.plan);
+  editor::TextViewport& source = WorkspaceShellTestAccess::ActiveEditor(f.shell);
+  source.MoveCursorTo(1, 9);
+  Expect(SendKeyDown(f.shell, SDLK_X, SDL_KMOD_ALT), "Alt+X is handled in the editor");
+  Expect(source.lines()[1] == "- [x] ship it" && source.cursor_line() == 1 && source.cursor_column() == 9,
+         "the task is checked and the caret stays: " + std::string(source.lines()[1]));
+  Expect(SendKeyDown(f.shell, SDLK_X, SDL_KMOD_ALT) && source.lines()[1] == "- [ ] ship it",
+         "a second Alt+X unchecks it");
+}
+
+void TestToggleTaskRefusesALineThatIsNotATask() {
+  ViewFixture f;
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  editor::TextViewport& source = WorkspaceShellTestAccess::ActiveEditor(f.shell);
+  source.MoveCursorTo(2, 0);
+  Expect(!WorkspaceShellTestAccess::IsActionEnabled(f.shell, WorkspaceShell::ActionId::ToggleTask) &&
+             WorkspaceShellTestAccess::ActionDisabledReason(f.shell, WorkspaceShell::ActionId::ToggleTask) ==
+                 "no task item on the caret's line",
+         "Toggle Task is unavailable off a task, and says why");
+  (void)WorkspaceShellTestAccess::ExecuteActionFromMenu(f.shell, WorkspaceShell::ActionId::ToggleTask);
+  Expect(source.lines()[2] == "Some text.", "running it anyway leaves the line untouched");
+}
+
 void TestClosingTheLastSourceClosesTheView() {
   ViewFixture f;
   WorkspaceShellTestAccess::OpenFile(f.shell, f.plan);
@@ -1303,6 +1329,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/ToggleAtTheGroupCapUsesANeighbour", TestToggleAtTheGroupCapUsesANeighbour);
   AddTest(tests, "MarkdownView/ASecondToggleClosesTheView", TestASecondToggleClosesTheView);
   AddTest(tests, "MarkdownView/ToggleRefusesADocumentThatIsNotMarkdown", TestToggleRefusesADocumentThatIsNotMarkdown);
+  AddTest(tests, "MarkdownView/AltXTogglesTheTaskOnTheCaretsLine", TestAltXTogglesTheTaskOnTheCaretsLine);
+  AddTest(tests, "MarkdownView/ToggleTaskRefusesALineThatIsNotATask", TestToggleTaskRefusesALineThatIsNotATask);
   AddTest(tests, "MarkdownView/ClosingTheLastSourceClosesTheView", TestClosingTheLastSourceClosesTheView);
   AddTest(tests, "MarkdownView/TheViewFollowsItsSourceThroughARename", TestTheViewFollowsItsSourceThroughARename);
   AddTest(tests, "MarkdownView/ARestoredViewShowsASourceStillInTheBackground",

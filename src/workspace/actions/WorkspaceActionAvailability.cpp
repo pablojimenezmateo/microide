@@ -11,6 +11,7 @@
 #include <string_view>
 #include <utility>
 
+#include "editor/ShapingActions.h"
 #include "workspace/coordinators/WorkspaceTabCoordinator.h"
 #include "workspace/debug/DebugService.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
@@ -80,6 +81,7 @@ constexpr std::string_view kNoFinishedCommand = "no command has finished yet";
 constexpr std::string_view kNothingSelected = "nothing selected";
 constexpr std::string_view kNotAnEditor = "the active tab is not an editor";
 constexpr std::string_view kNotMarkdown = "the reading view is for Markdown documents";
+constexpr std::string_view kNoTaskOnTheLine = "no task item on the caret's line";
 constexpr std::string_view kNoClosedEditor = "no closed editor";
 constexpr std::string_view kMostGroupsOpen = "the most editor groups are open";
 constexpr std::string_view kNoRoomToSplit = "no room for another group";
@@ -712,6 +714,10 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::SortLinesAscending:
     case ActionId::SortLinesDescending:
       return first({editing(), setting(ShapingActionGateSettingKey(id))});
+    case ActionId::ToggleTask:
+      return first({editing(), Unless(active_editable_viewport != nullptr &&
+                                          editor::AnyCaretLineIsATask(*active_editable_viewport),
+                                      reason::kNoTaskOnTheLine)});
     case ActionId::ExpandSelection:
     case ActionId::ShrinkSelection:
     case ActionId::JumpToMatchingBracket:

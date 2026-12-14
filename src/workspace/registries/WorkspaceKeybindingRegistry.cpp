@@ -878,6 +878,16 @@ std::span<const KeybindingSpec> BuiltinKeybindingSpecs() {
           .command_name = {},
       },
       KeybindingSpec{
+          .id = "toggle-task",
+          .action = ActionId::ToggleTask,
+          .key = SDLK_X,
+          .modifiers = SDL_KMOD_ALT,
+          .context = KeybindingContext::Editor,
+          .args = {},
+          .arg_count = 0,
+          .command_name = {},
+      },
+      KeybindingSpec{
           .id = "toggle-line-comment",
           .action = ActionId::ToggleLineComment,
           .key = SDLK_SLASH,

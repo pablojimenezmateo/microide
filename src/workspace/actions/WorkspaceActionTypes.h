@@ -233,6 +233,7 @@ enum class ActionId {
   JumpToMatchingBracket,
   ToggleLineComment,
   ToggleBlockComment,
+  ToggleTask,
   MoveLineUp,
   MoveLineDown,
   ColumnSelectUp,

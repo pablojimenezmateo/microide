@@ -32,4 +32,7 @@ bool JoinLinesAtCarets(TextViewport& viewport);
 
 bool SortLines(TextViewport& viewport, bool ascending);
 
+[[nodiscard]] bool AnyCaretLineIsATask(const TextViewport& viewport);
+bool ToggleTasks(TextViewport& viewport);
+
 }

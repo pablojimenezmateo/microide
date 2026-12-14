@@ -1050,6 +1050,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `jump-to-matching-bracket`
 - `toggle-line-comment`
 - `toggle-block-comment`
+- `toggle-task`
 - `move-line-up`
 - `move-line-down`
 - `copy-line-down`

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "editor/MarkdownListItem.h"
 #include "editor/TextViewport.h"
 
 namespace microide::editor {
@@ -1215,6 +1216,50 @@ bool SortLines(TextViewport& viewport, bool ascending) {
     changed |= sort_region(region);
   }
   if (changed) restore();
+  viewport.EndUndoGroup();
+  return changed;
+}
+
+
+namespace {
+
+std::optional<std::size_t> TaskBoxOf(const TextBuffer& lines, std::size_t line) {
+  const std::optional<MarkdownListItem> item = ParseMarkdownListItem(lines[line]);
+  return item.has_value() ? item->task_box : std::nullopt;
+}
+
+}
+
+bool AnyCaretLineIsATask(const TextViewport& viewport) {
+  for (const LineRange& range : ResolveLineRanges(viewport)) {
+    for (std::size_t line = range.first; line <= range.last; ++line) {
+      if (TaskBoxOf(viewport.lines(), line).has_value()) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool ToggleTasks(TextViewport& viewport) {
+  const std::vector<LineRange> ranges = ResolveLineRanges(viewport);
+  const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
+  bool changed = false;
+  viewport.BeginUndoGroup();
+  for (const LineRange& range : ranges) {
+    for (std::size_t line = range.first; line <= range.last; ++line) {
+      const std::optional<std::size_t> box = TaskBoxOf(viewport.lines(), line);
+      if (!box.has_value()) {
+        continue;
+      }
+      const bool checked = viewport.lines()[line][*box + 1] != ' ';
+      changed |= viewport.ReplaceRange(SelectionRange{TextPosition{line, *box + 1}, TextPosition{line, *box + 2}},
+                                       checked ? " " : "x");
+    }
+  }
+  if (changed) {
+    RestoreCaretsAfterIndentEdit(viewport, snapshot, ranges, RegionColumnDeltas{});
+  }
   viewport.EndUndoGroup();
   return changed;
 }

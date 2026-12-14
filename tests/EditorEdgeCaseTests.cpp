@@ -300,6 +300,48 @@ void TestMultiCaretBackspaceAtColumnZeroJoinsEachLineOnce() {
          std::string("each caret should join its own line once: ") + JoinLines(viewport));
 }
 
+void TestToggleTaskFlipsEveryCaretsTaskInOneUndoStep() {
+  TextViewport viewport;
+  viewport.LoadContent("- [ ] a\n- [x] b\nplain\n  1. [X] c\n", "/tmp/ec-task.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.MoveCursorTo(0, 7);
+  viewport.SetSecondaryCarets({{1, 3}, {2, 2}, {3, 0}});
+  Expect(microide::editor::AnyCaretLineIsATask(viewport), "a caret sits on a task");
+  Expect(microide::editor::ToggleTasks(viewport), "the toggle applies");
+  Expect(JoinLines(viewport) == "- [x] a\n- [ ] b\nplain\n  1. [ ] c\n",
+         "each task flips and the plain line stays: " + JoinLines(viewport));
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 7 && viewport.secondary_carets().size() == 3,
+         "no caret moves");
+  viewport.Undo();
+  Expect(JoinLines(viewport) == "- [ ] a\n- [x] b\nplain\n  1. [X] c\n", "one undo step: " + JoinLines(viewport));
+}
+
+void TestToggleTaskFlipsTheSelectedLinesThatAreTasks() {
+  TextViewport viewport;
+  viewport.LoadContent("- [ ] a\n- b\n* [x] c\nnext\n", "/tmp/ec-task-sel.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.MoveCursorTo(0, 2);
+  viewport.MoveCursorTo(3, 0, true);
+  Expect(microide::editor::ToggleTasks(viewport), "the toggle applies");
+  Expect(JoinLines(viewport) == "- [x] a\n- b\n* [ ] c\nnext\n", "the selected tasks flip: " + JoinLines(viewport));
+  const std::optional<SelectionRange> selection = viewport.selection_range();
+  Expect(selection.has_value() && selection->start == TextPosition{0, 2} && selection->end == TextPosition{3, 0},
+         "the selection stays where it was");
+}
+
+void TestToggleTaskDoesNothingOffATask() {
+  TextViewport viewport;
+  viewport.LoadContent("- a\n[ ] b\n-[ ] c\n- [ ]d\n", "/tmp/ec-task-none.md");
+  viewport.SetViewportSize(10, 40);
+  for (std::size_t line = 0; line < 4; ++line) {
+    viewport.MoveCursorTo(line, 0);
+    Expect(!microide::editor::AnyCaretLineIsATask(viewport), "line " + std::to_string(line) + " is not a task");
+    Expect(!microide::editor::ToggleTasks(viewport), "and the toggle changes nothing");
+  }
+  Expect(JoinLines(viewport) == "- a\n[ ] b\n-[ ] c\n- [ ]d\n", "the text is untouched");
+  Expect(!viewport.Undo(), "and leaves no undo step");
+}
+
 LanguageContractView MarkdownLists() {
   LanguageContractView view;
   view.smart_indent_enabled = true;
@@ -1389,6 +1431,11 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorEdgeCase/MultiCaretDeleteSelectionsUndoRestoresText",
           TestMultiCaretDeleteSelectionsUndoRestoresText);
   AddTest(tests, "EditorEdgeCase/EnterContinuesAMarkdownList", TestEnterContinuesAMarkdownList);
+  AddTest(tests, "EditorEdgeCase/ToggleTaskFlipsEveryCaretsTaskInOneUndoStep",
+          TestToggleTaskFlipsEveryCaretsTaskInOneUndoStep);
+  AddTest(tests, "EditorEdgeCase/ToggleTaskFlipsTheSelectedLinesThatAreTasks",
+          TestToggleTaskFlipsTheSelectedLinesThatAreTasks);
+  AddTest(tests, "EditorEdgeCase/ToggleTaskDoesNothingOffATask", TestToggleTaskDoesNothingOffATask);
   AddTest(tests, "EditorEdgeCase/ListContinuationIsOneUndoStep", TestListContinuationIsOneUndoStep);
   AddTest(tests, "EditorEdgeCase/EveryCaretContinuesItsOwnList", TestEveryCaretContinuesItsOwnList);
   AddTest(tests, "EditorEdgeCase/ListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn",

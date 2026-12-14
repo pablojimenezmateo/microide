@@ -479,6 +479,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "Toggle Line Comment", "Ctrl+/"},
       ActionSpec{ActionId::ToggleBlockComment, "toggle-block-comment", "toggle-block-comment",
                  "Toggle Block Comment", "Shift+Alt+A"},
+      ActionSpec{ActionId::ToggleTask, "toggle-task", "toggle-task", "Toggle Task", "Alt+X"},
       ActionSpec{ActionId::MoveLineUp, "move-line-up", "move-line-up", "Move Line Up", "Alt+Up"},
       ActionSpec{ActionId::MoveLineDown, "move-line-down", "move-line-down", "Move Line Down",
                  "Alt+Down"},

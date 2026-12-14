@@ -221,6 +221,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSeparator(),
       MenuItem(ActionId::ToggleLineComment, {}, "Ctrl+/"),
       MenuItem(ActionId::ToggleBlockComment, {}, "Shift+Alt+A"),
+      MenuItem(ActionId::ToggleTask, {}, "Alt+X"),
       MenuItem(ActionId::JumpToMatchingBracket, {}, "Ctrl+Shift+\\"),
       MenuSeparator(),
       MenuItem(ActionId::MoveLineUp, {}, "Alt+Up"),

@@ -59,6 +59,7 @@ void TestBoundCommandsShowTheirChordAndContext() {
   Expect(std::any_of(rows.begin(), rows.end(),
                      [](const ShortcutRow& row) { return row.chord == "Ctrl+Shift+B" && row.label == "Quick Note"; }),
          "Quick Note's chord is listed");
+  Expect(HasRow(rows, "Toggle Task", "Alt+X", "Editor focused"), "Toggle Task's chord is listed for the editor");
   Expect(std::none_of(rows.begin(), rows.end(), [](const ShortcutRow& row) { return row.chord.empty(); }),
          "every row carries a chord");
   Expect(std::any_of(rows.begin(), rows.end(), [](const ShortcutRow& row) { return row.when == "Editor focused"; }),

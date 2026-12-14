@@ -26,6 +26,17 @@ The editor SHALL provide `Toggle Line Comment` and `Toggle Block Comment` action
 - **WHEN** the active editor tab has no resolved language contract or the contract declares no line comment marker
 - **THEN** `editor.toggleLineComment` SHALL be reported as not enabled by the action coordinator, and invoking it SHALL be a no-op
 
+### Requirement: Toggle Task Flips A Markdown Task Box
+`ActionId::ToggleTask` ("Toggle Task", `Alt+X`, listed in the Edit menu and the Keyboard Shortcuts view) SHALL flip `[ ]` to `[x]` and `[x]` or `[X]` to `[ ]` on every task list item among the caret lines and selected lines, as one undo step, leaving every caret and selection where it was. When no such line holds a task item the action SHALL be unavailable with the reason "no task item on the caret's line" and SHALL change nothing. A reading view is never edited by it.
+
+#### Scenario: Several carets on tasks
+- **WHEN** carets sit on `- [ ] a` and `- [x] b` and the user presses `Alt+X`
+- **THEN** the lines read `- [x] a` and `- [ ] b`, the carets have not moved, and one undo restores both
+
+#### Scenario: A line that is not a task
+- **WHEN** the caret is on `Some text.` and the user picks Toggle Task from the Edit menu
+- **THEN** the text is unchanged and the reason is shown
+
 ### Requirement: Move, Duplicate, And Delete Line Operations
 
 The editor SHALL provide line-shaping actions that operate on every active selection (line of caret when selection is empty) as one applied edit per command:

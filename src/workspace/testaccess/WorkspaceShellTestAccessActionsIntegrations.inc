@@ -336,6 +336,9 @@
   static bool IsActionEnabled(WorkspaceShell& shell, WorkspaceShell::ActionId id) {
     return shell.MakeActionAvailability().IsEnabled(id);
   }
+  static std::string ActionDisabledReason(WorkspaceShell& shell, WorkspaceShell::ActionId id) {
+    return std::string(shell.MakeActionAvailability().DisabledReason(id));
+  }
   static bool ExecutePasteClipboard(WorkspaceShell& shell) {
     return ActionCoordinator(shell.MakeActionContext()).Execute(
         WorkspaceShell::ActionId::PasteClipboard, {}, WorkspaceShell::ActionSource::Menu);

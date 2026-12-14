@@ -386,6 +386,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteEdit(ActionId id,
     case ActionId::JoinLines:
     case ActionId::SortLinesAscending:
     case ActionId::SortLinesDescending:
+    case ActionId::ToggleTask:
       return ExecuteSortLines(id, args, source, rejection_feedback);
     case ActionId::ExpandSelection:
     case ActionId::ShrinkSelection: {
@@ -619,6 +620,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSortLines(ActionId i
       break;
     case ActionId::SortLinesDescending:
       changed = editor::SortLines(*viewport, false);
+      break;
+    case ActionId::ToggleTask:
+      changed = editor::ToggleTasks(*viewport);
       break;
     default:
       break;
