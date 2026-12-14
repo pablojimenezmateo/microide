@@ -12,6 +12,7 @@ namespace microide::tests {
 namespace {
 
 using microide::editor::FoldingModel;
+using microide::editor::LanguageContractView;
 using microide::editor::SelectionRange;
 using microide::editor::TextPosition;
 using microide::editor::TextViewport;
@@ -296,6 +297,76 @@ void TestMultiCaretBackspaceAtColumnZeroJoinsEachLineOnce() {
   viewport.Backspace();
   Expect(JoinLines(viewport) == "aabb\nccdd\n",
          std::string("each caret should join its own line once: ") + JoinLines(viewport));
+}
+
+void TestMultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt() {
+  TextViewport viewport;
+  viewport.LoadContent("\"\"\n", "/tmp/ec-mc-bs-pair.md");
+  viewport.SetViewportSize(10, 40);
+  LanguageContractView pairs;
+  pairs.auto_close_pairs = {{"\"", "\""}};
+  pairs.auto_close_enabled = true;
+  viewport.SetLanguageContractView(pairs);
+  viewport.MoveCursorTo(0, 2);
+  viewport.SetSecondaryCarets({{0, 1}});
+
+  viewport.Backspace();
+  Expect(JoinLines(viewport) == "\n", "the pair and the quote after it go once: " + JoinLines(viewport));
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 0 && viewport.secondary_carets().empty(),
+         "the two carets meet at the start of the erased range as one");
+  viewport.Undo();
+  Expect(JoinLines(viewport) == "\"\"\n", "undo brings both quotes back: " + JoinLines(viewport));
+}
+
+void TestMultiCaretBackspaceLeavesEveryCaretInsideTheDocument() {
+  for (const std::string& content : {std::string(""), std::string("\n"), std::string("\n\n"), std::string("a\n"),
+                                    std::string("\na"), std::string("\n\n\n"), std::string("a\nb"),
+                                    std::string("ab\n\nc"), std::string("\"\"\n"), std::string("\"\""),
+                                    std::string("()\n"), std::string("    x\n")}) {
+    TextViewport probe;
+    probe.LoadContent(content, "/tmp/ec-mc-bs-bounds.md");
+    std::vector<TextPosition> positions;
+    for (std::size_t line = 0; line < probe.lines().LineCount(); ++line) {
+      for (std::size_t column = 0; column <= probe.lines().LineLength(line); ++column) {
+        positions.push_back({line, column});
+      }
+    }
+    for (const TextPosition primary : positions) {
+      for (const TextPosition secondary : positions) {
+        if (primary.line == secondary.line && primary.column == secondary.column) {
+          continue;
+        }
+        for (int presses = 1; presses <= 3; ++presses) {
+          TextViewport viewport;
+          viewport.LoadContent(content, "/tmp/ec-mc-bs-bounds.md");
+          viewport.SetViewportSize(10, 40);
+          LanguageContractView pairs;
+          pairs.auto_close_pairs = {{"(", ")"}, {"\"", "\""}};
+          pairs.auto_close_enabled = true;
+          viewport.SetLanguageContractView(pairs);
+          viewport.MoveCursorTo(primary.line, primary.column);
+          viewport.SetSecondaryCarets({secondary});
+          for (int press = 0; press < presses; ++press) {
+            viewport.Backspace();
+          }
+          std::vector<TextPosition> carets = viewport.secondary_carets();
+          carets.push_back({viewport.cursor_line(), viewport.cursor_column()});
+          for (const TextPosition caret : carets) {
+            const bool inside = caret.line < viewport.lines().LineCount() &&
+                                caret.column <= viewport.lines().LineLength(caret.line);
+            Expect(inside, "content '" + content + "' carets " + std::to_string(primary.line) + ":" +
+                               std::to_string(primary.column) + " and " + std::to_string(secondary.line) + ":" +
+                               std::to_string(secondary.column) + ", " + std::to_string(presses) +
+                               " Backspace(s): a caret is left at " + std::to_string(caret.line) + ":" +
+                               std::to_string(caret.column) + " in " +
+                               std::to_string(viewport.lines().LineCount()) +
+                               " line(s); one caret's erase reached into another's (QA monkey: a Backspace with a "
+                               "caret inside an auto-closed pair and one after it)");
+          }
+        }
+      }
+    }
+  }
 }
 
 FoldingModel::ComputeOptions CStyleFoldOptions() {
@@ -1239,6 +1310,10 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestBoxSelectionOverShortLineClampsToThatLine);
   AddTest(tests, "EditorEdgeCase/MultiCaretDeleteSelectionsUndoRestoresText",
           TestMultiCaretDeleteSelectionsUndoRestoresText);
+  AddTest(tests, "EditorEdgeCase/MultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt",
+          TestMultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt);
+  AddTest(tests, "EditorEdgeCase/MultiCaretBackspaceLeavesEveryCaretInsideTheDocument",
+          TestMultiCaretBackspaceLeavesEveryCaretInsideTheDocument);
   AddTest(tests, "EditorEdgeCase/MultiCaretBackspaceAtColumnZeroJoinsEachLineOnce",
           TestMultiCaretBackspaceAtColumnZeroJoinsEachLineOnce);
   AddTest(tests, "EditorEdgeCase/MultiCaretBareCaretsCopyEveryCaretsLine",

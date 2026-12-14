@@ -36,6 +36,43 @@ std::optional<SelectionRange> NormalizedSelection(const TextPosition& caret,
   return SelectionRange{caret, *anchor};
 }
 
+bool RemovesOnly(const std::optional<PlannedCaretEdit>& plan) {
+  return plan.has_value() && plan->replacement.empty() && !plan->landed_override.has_value();
+}
+
+bool RangesOverlap(const SelectionRange& lhs, const SelectionRange& rhs) {
+  return detail::PositionLess(lhs.start, rhs.end) && detail::PositionLess(rhs.start, lhs.end);
+}
+
+template <typename IsPrimary>
+void MergeOverlappingRemovals(std::vector<MultiCaretSite>& carets,
+                              std::vector<std::optional<PlannedCaretEdit>>& planned,
+                              const IsPrimary& is_primary) {
+  std::vector<MultiCaretSite> merged_carets;
+  std::vector<std::optional<PlannedCaretEdit>> merged_plans;
+  merged_carets.reserve(carets.size());
+  merged_plans.reserve(planned.size());
+  for (std::size_t i = 0; i < carets.size(); ++i) {
+    MultiCaretSite site = carets[i];
+    std::optional<PlannedCaretEdit> plan = std::move(planned[i]);
+    while (RemovesOnly(plan) && !merged_plans.empty() && RemovesOnly(merged_plans.back()) &&
+           RangesOverlap(merged_plans.back()->removed, plan->removed)) {
+      const SelectionRange& earlier = merged_plans.back()->removed;
+      plan->removed.start = std::min(earlier.start, plan->removed.start, detail::PositionLess);
+      plan->removed.end = std::max(earlier.end, plan->removed.end, detail::PositionLess);
+      if (is_primary(merged_carets.back())) {
+        site = merged_carets.back();
+      }
+      merged_carets.pop_back();
+      merged_plans.pop_back();
+    }
+    merged_carets.push_back(site);
+    merged_plans.push_back(std::move(plan));
+  }
+  carets = std::move(merged_carets);
+  planned = std::move(merged_plans);
+}
+
 }
 
 bool TextViewport::MultiCaretSelectionsOverlap() const {
@@ -291,6 +328,18 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
     return false;
   }
 
+  const TextPosition primary_before{cursor_line_, cursor_column_};
+  const std::optional<SelectionRange> primary_selection =
+      NormalizedSelection(primary_before, selection_anchor_);
+  const auto is_primary = [&](const MultiCaretSite& site) {
+    if (!(site.position == primary_before) || site.selection.has_value() != primary_selection.has_value()) {
+      return false;
+    }
+    return !site.selection.has_value() ||
+           (site.selection->start == primary_selection->start && site.selection->end == primary_selection->end);
+  };
+  MergeOverlappingRemovals(carets, planned, is_primary);
+
   detail::DisjointEditCapture capture(document_->lines);
   {
     std::vector<std::optional<detail::DisjointEditCapture::LineRange>> site_lines(planned.size());
@@ -304,21 +353,8 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   }
 
   const ViewState before_state = CaptureViewState();
-  const TextPosition primary_before{cursor_line_, cursor_column_};
-  const std::optional<SelectionRange> primary_selection =
-      NormalizedSelection(primary_before, selection_anchor_);
-  const std::size_t primary_index = static_cast<std::size_t>(
-      std::find_if(carets.begin(), carets.end(),
-                   [&](const MultiCaretSite& site) {
-                     if (!(site.position == primary_before) ||
-                         site.selection.has_value() != primary_selection.has_value()) {
-                       return false;
-                     }
-                     return !site.selection.has_value() ||
-                            (site.selection->start == primary_selection->start &&
-                             site.selection->end == primary_selection->end);
-                   }) -
-      carets.begin());
+  const std::size_t primary_index =
+      static_cast<std::size_t>(std::find_if(carets.begin(), carets.end(), is_primary) - carets.begin());
   std::vector<detail::MultiCaretRemapSite> sites(carets.size());
   bool changed = false;
   bool collapsed_no_op = false;
