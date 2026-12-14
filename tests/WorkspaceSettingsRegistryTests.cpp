@@ -81,10 +81,11 @@ void TestTheFontSettingSaysItSetsTheEditorAndTheInterface() {
     return;
   }
   Expect(editor_font->description.find("editor") != std::string_view::npos &&
-             editor_font->description.find("interface") != std::string_view::npos &&
-             editor_font->description.find("terminal") != std::string_view::npos,
-         "the font setting names the editor, the interface and the terminal's own setting: " +
-             std::string(editor_font->description));
+             editor_font->description.find("interface") != std::string_view::npos,
+         "the font setting names the editor and the interface: " + std::string(editor_font->description));
+  Expect(terminal_font->description.find("terminal") != std::string_view::npos &&
+             terminal_font->description.find("alone") != std::string_view::npos,
+         "the terminal's font says it sets the terminal alone: " + std::string(terminal_font->description));
   Expect(editor_font->group == "Editor \u2192 Font", "it keeps its group");
   Expect(editor_font->suggests_fonts && terminal_font->suggests_fonts, "both pick from the same family list");
 }

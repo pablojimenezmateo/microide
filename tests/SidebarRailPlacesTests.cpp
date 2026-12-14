@@ -82,6 +82,23 @@ void TestEveryRailSettingDescriptionFitsItsRowAt1280() {
   }
 }
 
+void TestBothFontDescriptionsFitTheirRowsAt1280() {
+  FlowFixture flow{"main.c", "int main;\n", 1280, 720};
+  Access::OpenSettingsTab(flow.shell);
+  for (const std::string_view id : {"editor.font_family", "terminal.font_family"}) {
+    Access::SetSettingsOverlayQueryAndRefresh(flow.shell, std::string(id));
+    flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+    (void)flow.shell.ConsumePendingRenderInvalidation();
+    const std::vector<std::pair<std::string, float>> rows = Access::SettingsShownDescriptionOverflow(flow.shell);
+    Expect(rows.size() == 1 && rows.front().first == id,
+           "the filter shows " + std::string(id) + ": " + std::to_string(rows.size()) + " rows");
+    for (const auto& [shown, overflow] : rows) {
+      Expect(overflow <= 0.0f, shown + "'s description fits beside its text field at 1280 px, over by " +
+                                   std::to_string(overflow));
+    }
+  }
+}
+
 }
 
 void RegisterSidebarRailPlacesTests(std::vector<TestCase>& tests) {
@@ -91,6 +108,8 @@ void RegisterSidebarRailPlacesTests(std::vector<TestCase>& tests) {
           TestHidingTheShownPlaceChangesNothingUntilItIsLeft);
   AddTest(tests, "SidebarRailPlaces/EveryRailSettingDescriptionFitsItsRowAt1280",
           TestEveryRailSettingDescriptionFitsItsRowAt1280);
+  AddTest(tests, "SettingsDescriptions/BothFontDescriptionsFitTheirRowsAt1280",
+          TestBothFontDescriptionsFitTheirRowsAt1280);
 }
 
 }

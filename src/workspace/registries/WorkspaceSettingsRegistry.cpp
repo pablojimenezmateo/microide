@@ -156,7 +156,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "editor.font_family",
           .label = "Font Family",
-          .description = "Font of the editor and the interface; the terminal has its own. Empty uses the default.",
+          .description = "Font of the editor and the interface. Empty uses the default.",
           .type = SettingType::String,
           .scope = SettingScope::User,
           .default_bool = false,
@@ -393,7 +393,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "terminal.font_family",
           .label = "Terminal Font",
-          .description = "Terminal font family. Empty uses the platform default monospace font.",
+          .description = "Font of the terminal alone. Empty uses the default.",
           .type = SettingType::String,
           .scope = SettingScope::User,
           .default_bool = false,
