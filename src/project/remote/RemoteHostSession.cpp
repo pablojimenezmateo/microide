@@ -5,12 +5,14 @@
 #include <system_error>
 #include <utility>
 
+#include "platform/HostPlatform.h"
 #include "platform/ProcessLauncher.h"
 #include "platform/RuntimePaths.h"
 #include "platform/Subprocess.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
+#include "util/Parse.h"
 #include "util/Sha256.h"
 #include "util/TextFileIO.h"
 #include "util/ThreadName.h"
@@ -522,15 +524,41 @@ std::string RemoteHostSession::HostArchitecture() {
   return host_architecture_;
 }
 
-bool RemoteHostSession::MasterAlive() {
+RemoteHostSession::MasterCheck RemoteHostSession::CheckMaster() {
   std::vector<std::string> argv = SshArgv(true);
   argv.insert(argv.end(), {"-O", "check", "--", config_.target.host});
-  return platform::LocalProcessLauncher()
-      .Run(argv, platform::SubprocessOptions{.capture_stdout = false,
-                                             .capture_stderr = false,
-                                             .silence_stderr = true,
-                                             .timeout_ms = 10000})
-      .success();
+  const platform::SubprocessResult result = platform::LocalProcessLauncher().Run(
+      argv, platform::SubprocessOptions{.capture_stdout = false,
+                                        .capture_stderr = true,
+                                        .timeout_ms = static_cast<int>(config_.master_check_timeout.count())});
+  if (result.timed_out) {
+    return MasterCheck::Hung;
+  }
+  if (!result.success()) {
+    return MasterCheck::Absent;
+  }
+  constexpr std::string_view kPidMark = "(pid=";
+  if (const std::size_t at = result.stderr_text.find(kPidMark); at != std::string::npos) {
+    const std::size_t from = at + kPidMark.size();
+    const std::string pid = result.stderr_text.substr(from, result.stderr_text.find(')', from) - from);
+    const std::filesystem::path record = control_path().string() + ".pid";
+    if (util::ParseInt(pid).has_value() && util::ReadTextFile(record).value_or(std::string()) != pid) {
+      (void)util::WriteTextFileAtomically(record, pid);
+    }
+  }
+  return MasterCheck::Answered;
+}
+
+bool RemoteHostSession::EndHungMaster() {
+  const std::filesystem::path record = control_path().string() + ".pid";
+  const std::optional<int> pid = util::ParseInt(util::ReadTextFile(record).value_or(std::string()));
+  if (!pid.has_value() || !platform::KillProcessWithArgument(*pid, control_path().string())) {
+    return false;
+  }
+  std::error_code ignored;
+  std::filesystem::remove(control_path(), ignored);
+  std::filesystem::remove(record, ignored);
+  return true;
 }
 
 bool RemoteHostSession::MasterResponds() {
@@ -555,11 +583,23 @@ void RemoteHostSession::CloseMaster() {
 }
 
 bool RemoteHostSession::EnsureMaster(bool reconnecting) {
-  if (MasterAlive()) {
-    if (MasterResponds()) {
-      return true;
-    }
-    CloseMaster();
+  switch (CheckMaster()) {
+    case MasterCheck::Answered:
+      if (MasterResponds()) {
+        return true;
+      }
+      CloseMaster();
+      break;
+    case MasterCheck::Hung:
+      if (!EndHungMaster()) {
+        Report(State::Disconnected, {},
+               "the ssh connection to " + config_.target.Display() + " at " + control_path().string() +
+                   " does not answer, and microide did not start it; end that ssh process to reconnect");
+        return false;
+      }
+      break;
+    case MasterCheck::Absent:
+      break;
   }
   return BringUpMaster(reconnecting);
 }

@@ -14,6 +14,14 @@
 # check` still passes and `ControlMaster=auto` still reuses it, but a command
 # through it hangs. `-O exit` closes the master, dead or not.
 #
+# A master brought up here is a process (its pid in "$ctl.master-pid", "-S $ctl"
+# in its argv) that lives while "$ctl" and the host's home exist, and `-O check` reports its pid as
+# OpenSSH does. A file "$ctl.hung" freezes it while it lives (a SIGSTOPped
+# master): `-O check`, `-O exit` and every command through it hang, and a new
+# `ControlMaster=auto` master finds the socket taken, connects without one and
+# leaves that connection behind (a line in "$ctl.strays"). Killing the process
+# unfreezes the path: its socket then refuses, and a new master replaces it.
+#
 # `-O forward|cancel -L spec` adds or removes the line `spec` in "$ctl.forwards"
 # (a forward needs the master; an identical second forward succeeds and adds
 # nothing, as OpenSSH's mux does).
@@ -38,13 +46,26 @@ while [ $# -gt 0 ]; do
   esac
 done
 shift  # the host
+master_pid=
+[ -e "$ctl.master-pid" ] && master_pid=$(cat "$ctl.master-pid")
+alive=no
+if [ -e "$ctl" ]; then
+  if [ -z "$master_pid" ] || kill -0 "$master_pid" 2>/dev/null; then
+    alive=yes
+  fi
+fi
+hung=no
+[ "$alive" = yes ] && [ -n "$master_pid" ] && [ -e "$ctl.hung" ] && hung=yes
 if [ "$check" = yes ]; then
-  [ -e "$ctl" ]
-  exit $?
+  [ "$hung" = yes ] && exec sleep 600
+  [ "$alive" = yes ] || exit 255
+  [ -n "$master_pid" ] && echo "Master running (pid=$master_pid)" >&2
+  exit 0
 fi
 if [ "$op" = exit ]; then
-  [ -e "$ctl" ] || exit 255
-  rm -f "$ctl" "$ctl.dead" "$ctl.forwards"
+  [ "$hung" = yes ] && exec sleep 600
+  [ "$alive" = yes ] || exit 255
+  rm -f "$ctl" "$ctl.dead" "$ctl.forwards" "$ctl.master-pid"
   exit 0
 fi
 if [ "$op" = forward ] || [ "$op" = cancel ]; then
@@ -69,12 +90,24 @@ if [ "$master" = yes ]; then
     echo "user@host: Permission denied (publickey)." > "${log:-/dev/stderr}"
     exit 255
   fi
-  [ -e "$ctl.dead" ] && exit 0  # ControlMaster=auto reuses the dead master
+  if [ "$hung" = yes ]; then
+    echo "ControlSocket $ctl already exists, disabling multiplexing" > "${log:-/dev/stderr}"
+    echo stray >> "$ctl.strays"
+    exit 0
+  fi
+  [ -e "$ctl.dead" ] && [ "$alive" = yes ] && exit 0  # ControlMaster=auto reuses the dead master
+  [ "$alive" = yes ] && [ -n "$master_pid" ] && exit 0  # and a live one
+  rm -f "$ctl.hung" "$ctl.dead"
   : > "$ctl"
   rm -f "$ctl.forwards"  # a new master holds no forwards
+  rm -f "$ctl.master-pid"
+  setsid -f sh -c 'echo $$ > "$2.master-pid"; while [ -e "$2" ] && [ -d "$3" ]; do sleep 0.2; done' \
+    fake-ssh-master -S "$ctl" "$FAKE_SSH_HOME" </dev/null >/dev/null 2>&1
+  while [ ! -s "$ctl.master-pid" ]; do sleep 0.01; done
   exit 0
 fi
-[ -e "$ctl" ] || { echo "ssh: no master at $ctl" >&2; exit 255; }
+[ "$alive" = yes ] || { echo "ssh: no master at $ctl" >&2; exit 255; }
+[ "$hung" = yes ] && exec sleep 600
 [ -e "$ctl.dead" ] && exec sleep 600
 HOME="$FAKE_SSH_HOME"
 export HOME

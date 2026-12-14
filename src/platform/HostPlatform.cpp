@@ -1,5 +1,8 @@
 #include "platform/HostPlatform.h"
 
+#include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include <clocale>
@@ -44,6 +47,22 @@ std::string UseUtf8CharacterLocale() {
 
 bool InterruptProcess(int pid) {
   return pid > 0 && kill(pid, SIGINT) == 0;
+}
+
+bool KillProcessWithArgument(int pid, std::string_view argument) {
+  if (pid <= 1 || argument.empty()) {
+    return false;
+  }
+  std::ifstream file("/proc/" + std::to_string(pid) + "/cmdline", std::ios::binary);
+  const std::string cmdline{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+  for (std::string_view rest = cmdline; !rest.empty();) {
+    const std::size_t end = std::min(rest.find('\0'), rest.size());
+    if (rest.substr(0, end) == argument) {
+      return kill(pid, SIGKILL) == 0;
+    }
+    rest.remove_prefix(std::min(end + 1, rest.size()));
+  }
+  return false;
 }
 
 std::filesystem::path ProcessWorkingDirectory(int pid) {

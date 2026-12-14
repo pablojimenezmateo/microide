@@ -85,6 +85,7 @@ class RemoteHostSession {
     std::chrono::milliseconds auth_poll{500};
     std::chrono::milliseconds auth_timeout{5 * 60 * 1000};
     std::chrono::milliseconds master_probe_timeout{15000};
+    std::chrono::milliseconds master_check_timeout{10000};
     std::shared_ptr<HostPortForwards> forwards;
   };
 
@@ -125,7 +126,10 @@ class RemoteHostSession {
 
   void Run();
   bool Attempt(bool reconnecting);
-  bool MasterAlive();
+  enum class MasterCheck : std::uint8_t { Answered, Absent, Hung };
+  MasterCheck CheckMaster();
+  bool MasterAlive() { return CheckMaster() == MasterCheck::Answered; }
+  bool EndHungMaster();
   bool MasterResponds();
   void CloseMaster();
   bool EnsureMaster(bool reconnecting);

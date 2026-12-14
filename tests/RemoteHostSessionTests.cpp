@@ -10,6 +10,9 @@
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "terminal/TerminalSession.h"
+#include "util/Parse.h"
+#include "util/StringUtil.h"
+#include "util/TextFileIO.h"
 
 #include <atomic>
 #include <chrono>
@@ -20,6 +23,7 @@
 #include <thread>
 #include <vector>
 
+#include <csignal>
 #include <sys/stat.h>
 
 namespace microide::tests {
@@ -286,6 +290,67 @@ void TestAMasterWhoseLinkDiedIsReplaced() {
   Expect(session.connection()->client() != client &&
              !std::filesystem::exists(control.string() + ".dead"),
          "the reconnect replaced the master instead of hanging on it");
+}
+
+int FakeMasterPid(const std::filesystem::path& control) {
+  return util::ParseInt(util::TrimAsciiWhitespaceView(util::ReadTextFile(control.string() + ".master-pid").value_or(std::string())))
+      .value_or(0);
+}
+
+bool ProcessGone(int pid) {
+  return WaitUntil([&] { return ::kill(pid, 0) != 0; }, std::chrono::seconds(5), std::chrono::milliseconds(10));
+}
+
+RemoteHostSession::Config QuickMasterProbes(RemoteHostSession::Config config) {
+  config.master_check_timeout = std::chrono::milliseconds(300);
+  config.master_probe_timeout = std::chrono::milliseconds(500);
+  return config;
+}
+
+void TestAFrozenMasterTheSessionUsedIsEndedAndReplaced() {
+  FakeHost host;
+  StateLog log;
+  RemoteHostSession session(QuickMasterProbes(host.Config()), log.Listener());
+  session.Connect();
+  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  const std::filesystem::path control = session.control_path();
+  const int frozen = FakeMasterPid(control);
+  Expect(frozen > 0 && util::ReadTextFile(control.string() + ".pid") == std::to_string(frozen),
+         "the session records the pid of the master it uses, beside its socket");
+
+  Touch(control.string() + ".hung");
+  const auto client = session.connection()->client();
+  client->peer().Fail("the master froze");
+  Expect(WaitUntil([&] { return log.Saw(State::Reconnecting); }, std::chrono::seconds(10)),
+         "the session notices and reconnects");
+  Expect(WaitForState(session, State::Ready), "through a new master: " + log.Error());
+  Expect(session.connection()->client() != client, "over a new connection");
+  Expect(ProcessGone(frozen), "the frozen master is ended");
+  Expect(FakeMasterPid(control) != frozen, "a new master holds the socket");
+  Expect(!std::filesystem::exists(control.string() + ".strays"),
+         "and no connection was opened beside the frozen one");
+}
+
+void TestAFrozenMasterTheSessionDidNotRecordIsLeftAlone() {
+  FakeHost host;
+  StateLog log;
+  RemoteHostSession session(QuickMasterProbes(host.Config()), log.Listener());
+  session.Connect();
+  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  const std::filesystem::path control = session.control_path();
+  const int frozen = FakeMasterPid(control);
+  std::filesystem::remove(control.string() + ".pid");
+
+  Touch(control.string() + ".hung");
+  session.connection()->client()->peer().Fail("the master froze");
+  Expect(WaitUntil([&] { return log.Error().find("microide did not start it") != std::string::npos; },
+                   std::chrono::seconds(10)),
+         "the session says which ssh process holds the socket: " + log.Error());
+  Expect(::kill(frozen, 0) == 0, "and does not end a process it has no record of");
+  Expect(!std::filesystem::exists(control.string() + ".strays"),
+         "nor opens a connection beside it");
+  ::kill(frozen, SIGKILL);
+  Expect(ProcessGone(frozen), "the test ends the fake master it froze");
 }
 
 void TestLinkDeathReconnectsAndTerminalsResume() {
@@ -584,6 +649,10 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
           TestNeedsAuthWaitsForTheInteractiveMaster);
   AddTest(tests, "RemoteHostSession/AMasterWhoseLinkDiedIsReplaced",
           TestAMasterWhoseLinkDiedIsReplaced);
+  AddTest(tests, "RemoteHostSession/AFrozenMasterTheSessionUsedIsEndedAndReplaced",
+          TestAFrozenMasterTheSessionUsedIsEndedAndReplaced);
+  AddTest(tests, "RemoteHostSession/AFrozenMasterTheSessionDidNotRecordIsLeftAlone",
+          TestAFrozenMasterTheSessionDidNotRecordIsLeftAlone);
   AddTest(tests, "RemoteHostSession/LinkDeathReconnectsAndTerminalsResume",
           TestLinkDeathReconnectsAndTerminalsResume);
   AddTest(tests, "RemoteHostSession/AReconnectRequestDoesNotHideALinkThatDied",

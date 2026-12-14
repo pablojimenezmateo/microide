@@ -1516,6 +1516,18 @@ manifest hash. So:
   without `ServerAliveInterval`, and that a still-attached channel keeps out of
   `ControlPersist`) passes the check while every channel on it hangs. A master that
   fails the probe is closed with `-O exit` and a new one is opened.
+  A master that does not answer `-O check` at all within 10 s (a stopped or
+  wedged ssh process) holds `<ctl>` against every probe and every new master: a
+  `ControlMaster=auto` bring-up then finds the socket taken, connects without
+  multiplexing and leaves that connection running, and the check after it hangs
+  again -- measured on loopback with a `SIGSTOP`ped master, each attempt took
+  ~35 s, never connected and left one more ssh process (2026-12-14). So every
+  master that answers is recorded as `<ctl>.pid` (from `-O check`'s `pid=`); one
+  that hangs is ended with `SIGKILL` only when that record names it and its argv
+  holds `<ctl>` (`KillProcessWithArgument`, so a reused pid is never hit), its
+  socket removed and a new master opened, ~10 s after the attempt starts. A hung
+  master with no record (never answered this app) is left alone, nothing is
+  brought up beside it, and the error names the socket.
 - **NeedsAuth** opens a terminal tab in the panel running the same command
   *without* `BatchMode` and *with* a pty: the user answers the prompt in the
   terminal they already have, including an unknown host key. The session watches

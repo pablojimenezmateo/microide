@@ -16,4 +16,6 @@ std::filesystem::path ProcessWorkingDirectory(int pid);
 
 bool InterruptProcess(int pid);
 
+bool KillProcessWithArgument(int pid, std::string_view argument);
+
 }
