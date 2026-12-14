@@ -66,7 +66,7 @@ class SidebarMouseCoordinator {
         compute_tests_sidebar_list_layout;
     std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)>
         compute_plugin_sidebar_list_layout;
-    std::function<bool()> open_selected_plugin_sidebar_item;
+    std::function<bool(KeyboardAfterOpen)> open_selected_plugin_sidebar_item;
     std::function<bool()> toggle_plugin_sidebar_item;
     std::function<PanelHeader(const WorkspaceLayout&)> panel_header;
     std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)> compute_tree_sidebar_list_layout;

@@ -107,7 +107,8 @@ bool SidebarMouseCoordinator::FinishPathDrag(bool copy) {
     return false;
   }
   if (!drag.dragging) {
-    services_.sidebar.ActivateTreeSelection();
+    services_.sidebar.ActivateTreeSelection(drag.double_click ? KeyboardAfterOpen::MovesToTheEditor
+                                                              : KeyboardAfterOpen::StaysInPlace);
     return true;
   }
   switch (drag.target) {

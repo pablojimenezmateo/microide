@@ -1350,6 +1350,7 @@ add_executable(microide_tests
   tests/NotesSaveTests.cpp
   tests/NotesFilterFieldTests.cpp
   tests/NotesPlaceActionsTests.cpp
+  tests/SidebarDoubleClickTests.cpp
   tests/NotesPlaceEmptyTests.cpp
   tests/NotesPlaceWatchTests.cpp
   tests/NotesControlTests.cpp

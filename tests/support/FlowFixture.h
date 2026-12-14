@@ -77,12 +77,18 @@ struct FlowFixture {
     return std::nullopt;
   }
 
-  workspace::RenderInvalidation Click(const SDL_FRect& rect) {
+  workspace::RenderInvalidation Click(const SDL_FRect& rect, Uint8 clicks = 1) {
     const float x = rect.x + rect.w / 2.0f;
     const float y = rect.y + rect.h / 2.0f;
-    return DispatchEvents(shell, {MouseMotionEvent(x, y),
-                                  MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
-                                  MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
+    SDL_Event down = MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y);
+    down.button.clicks = clicks;
+    return DispatchEvents(shell, {MouseMotionEvent(x, y), down, MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
+  }
+
+  workspace::RenderInvalidation DoubleClick(const SDL_FRect& rect) {
+    workspace::RenderInvalidation redraw = Click(rect, 1);
+    redraw.Merge(Click(rect, 2));
+    return redraw;
   }
 
   void ExpectFresh(const workspace::RenderInvalidation& redraw, const std::string& what) {

@@ -57,6 +57,7 @@ void RegisterSidebarRailTests(std::vector<TestCase>& tests);
 void RegisterNotesSaveTests(std::vector<TestCase>& tests);
 void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests);
 void RegisterNotesPlaceActionsTests(std::vector<TestCase>& tests);
+void RegisterSidebarDoubleClickTests(std::vector<TestCase>& tests);
 void RegisterNotesPlaceEmptyTests(std::vector<TestCase>& tests);
 void RegisterNotesPlaceWatchTests(std::vector<TestCase>& tests);
 void RegisterNotesControlTests(std::vector<TestCase>& tests);
@@ -264,6 +265,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterNotesSaveTests(tests);
   RegisterNotesFilterFieldTests(tests);
   RegisterNotesPlaceActionsTests(tests);
+  RegisterSidebarDoubleClickTests(tests);
   RegisterNotesPlaceEmptyTests(tests);
   RegisterNotesPlaceWatchTests(tests);
   RegisterNotesControlTests(tests);

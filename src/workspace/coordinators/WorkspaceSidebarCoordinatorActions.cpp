@@ -58,14 +58,19 @@ bool SidebarCoordinator::SidebarFloats() const {
   return layout.has_value() && layout->sidebar_floats;
 }
 
-void SidebarCoordinator::ActivateTreeSelection() {
+FocusTarget SidebarCoordinator::FocusAfterOpening(KeyboardAfterOpen keyboard) const {
+  return keyboard == KeyboardAfterOpen::MovesToTheEditor ? FocusTarget::Editor
+                                                         : FocusAfterASidebarClickOpens(state_, SidebarFloats());
+}
+
+void SidebarCoordinator::ActivateTreeSelection(KeyboardAfterOpen keyboard) {
   const std::optional<std::filesystem::path> opened = state_.directory_tree.ActivateSelection();
   RevealSelectedTreeLine();
   if (!opened.has_value()) {
     return;
   }
   operations_.open_file(*opened);
-  state_.surface.focus = FocusAfterASidebarClickOpens(state_, SidebarFloats());
+  state_.surface.focus = FocusAfterOpening(keyboard);
 }
 
 bool SidebarCoordinator::OpenEditorFileFromSidebar(
@@ -410,6 +415,7 @@ bool SidebarCoordinator::OpenPluginItem(KeyboardAfterOpen keyboard) {
       viewport->JumpCursorTo(item.line > 0 ? item.line - 1 : 0,
                              item.column > 0 ? item.column - 1 : 0);
     }
+    state_.surface.focus = FocusAfterOpening(keyboard);
     return true;
   }
 
@@ -424,8 +430,7 @@ bool SidebarCoordinator::OpenPluginItem(KeyboardAfterOpen keyboard) {
     RestorePrevious();
   }
   if (confirmed && !item.path.empty()) {
-    state_.surface.focus = keyboard == KeyboardAfterOpen::MovesToTheEditor ? FocusTarget::Editor
-                                                                           : FocusAfterASidebarClickOpens(state_, SidebarFloats());
+    state_.surface.focus = FocusAfterOpening(keyboard);
   }
   return confirmed;
 }

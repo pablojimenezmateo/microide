@@ -21,6 +21,21 @@ The sidebar and the right-hand debug pane SHALL run from below the menu bar (and
 - **WHEN** the debug pane and the bottom panel are both visible
 - **THEN** the debug pane runs to the status bar and the panel ends at the debug pane's left divider
 
+### Requirement: A click on a row keeps the keyboard in its list, a double click gives it to the editor
+In Files, Changes, Notes, Outline and plugin lists, a click on a row that opens something SHALL open it and keep the keyboard in the list, unless a maximized panel covers the editor column or the sidebar floats; then the editor SHALL get the keyboard. A double click on such a row SHALL open it and give the editor the keyboard. The second click counts only on the row the first click selected. A row that opens nothing (a folder, a section header) SHALL behave as before.
+
+#### Scenario: A double click on a file
+- **WHEN** the user double-clicks the Files row of `main.c`
+- **THEN** `main.c` is open and the editor has the keyboard
+
+#### Scenario: A click on a change
+- **WHEN** the user clicks a Changes entry
+- **THEN** its diff opens and the keyboard stays in Changes
+
+#### Scenario: Two clicks on two rows
+- **WHEN** the user clicks one row and, within the double-click interval, another
+- **THEN** the second row opens and the keyboard stays in the list
+
 ### Requirement: Dragging the sidebar resizes the terminal once
 While the user drags the sidebar or debug pane divider, the terminal sessions in the bottom panel SHALL keep their row and column counts. On release they SHALL be resized once to the panel's new size. Showing or hiding a side pane SHALL resize them once.
 

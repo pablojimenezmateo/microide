@@ -122,7 +122,7 @@ class SidebarCoordinator {
                                 std::vector<plugin::PluginHost::SidebarItem> items,
                                 std::string error_message);
   void RevealSelectedTreeLine();
-  void ActivateTreeSelection();
+  void ActivateTreeSelection(KeyboardAfterOpen keyboard);
   void RevealSelectedGitLine();
   void RevealSelectedProblemsLine();
   void RevealSelectedTestsLine();
@@ -137,6 +137,7 @@ class SidebarCoordinator {
   bool RunTestItem();
   bool OpenPluginItem(KeyboardAfterOpen keyboard);
   [[nodiscard]] bool SidebarFloats() const;
+  [[nodiscard]] FocusTarget FocusAfterOpening(KeyboardAfterOpen keyboard) const;
   bool TogglePluginItem();
   bool EndPluginItem();
   bool StageAllGitEntries();

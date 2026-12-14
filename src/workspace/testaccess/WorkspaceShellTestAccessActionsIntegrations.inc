@@ -505,6 +505,10 @@
   static void ExpandTreeSelection(WorkspaceShell& shell) {
     shell.context_.current_project_state.directory_tree.ExpandSelection();
   }
+  static void ApplyOutlineSymbols(WorkspaceShell& shell, const std::filesystem::path& path,
+                                  const std::vector<plugin::PluginHost::DocumentSymbolNode>& symbols) {
+    shell.MakeSidebarService().ApplyOutlineResult(path, {}, symbols);
+  }
   static std::optional<std::filesystem::path> ActivateTreeSelection(WorkspaceShell& shell) {
     return shell.context_.current_project_state.directory_tree.ActivateSelection();
   }

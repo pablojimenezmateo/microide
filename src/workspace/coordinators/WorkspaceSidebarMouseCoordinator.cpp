@@ -27,6 +27,11 @@ std::optional<TreeContextTargetKind> NotesMenuTarget(SidebarMode mode, const plu
   return mode == SidebarMode::Notes ? NotesService::TargetKindOf(item) : std::nullopt;
 }
 
+KeyboardAfterOpen KeyboardAfterAClick(const SDL_Event& event, bool on_the_selected_row) {
+  return event.button.clicks >= 2 && on_the_selected_row ? KeyboardAfterOpen::MovesToTheEditor
+                                                         : KeyboardAfterOpen::StaysInPlace;
+}
+
 SDL_FRect RowAnchor(const ScrollableListLayout& list, int row) {
   const int visible = std::max(0, row - list.scroll_row);
   const SDL_FRect rect = ScrollableListRowRect(list, visible);
@@ -357,6 +362,7 @@ bool SidebarMouseCoordinator::HandleGitButtonDown(const SDL_Event& event,
   if (!entry.has_value()) {
     return true;
   }
+  const bool on_the_selected_row = state_.sidebar.git.selected_index == *entry;
   state_.sidebar.git.selected_index = *entry;
   if (is_right) {
     services_.menus.OpenTreeContextMenu(TreeContextTargetKind::GitEntry, state_.sidebar.git.entries[state_.sidebar.git.selected_index].path, PointerAnchor(event));
@@ -364,7 +370,11 @@ bool SidebarMouseCoordinator::HandleGitButtonDown(const SDL_Event& event,
   }
   const bool opened = operations_.dispatch_git_sidebar_action(GitSidebarActionId::DefaultView,
                                                               state_.sidebar.git.selected_index);
-  state_.surface.focus = FocusTarget::Sidebar;
+  state_.surface.focus =
+      !opened ? FocusTarget::Sidebar
+      : KeyboardAfterAClick(event, on_the_selected_row) == KeyboardAfterOpen::MovesToTheEditor
+          ? FocusTarget::Editor
+          : FocusAfterASidebarClickOpens(state_, layout.sidebar_floats);
   return opened;
 }
 
@@ -436,6 +446,7 @@ bool SidebarMouseCoordinator::HandlePluginButtonDown(const SDL_Event& event,
     return true;
   }
 
+  const bool on_the_selected_row = state_.sidebar.plugin.selected_index == static_cast<std::size_t>(*item_index);
   state_.sidebar.plugin.selected_index = *item_index;
   services_.sidebar.RevealSelectedPluginLine();
   if (event.button.button == SDL_BUTTON_LEFT) {
@@ -448,7 +459,7 @@ bool SidebarMouseCoordinator::HandlePluginButtonDown(const SDL_Event& event,
         return true;
       }
     }
-    operations_.open_selected_plugin_sidebar_item();
+    operations_.open_selected_plugin_sidebar_item(KeyboardAfterAClick(event, on_the_selected_row));
   } else if (event.button.button == SDL_BUTTON_RIGHT) {
     const auto& item = state_.sidebar.plugin.items[static_cast<std::size_t>(*item_index)];
     if (const auto target = NotesMenuTarget(operations_.active_sidebar_mode(), item)) {
@@ -473,6 +484,7 @@ bool SidebarMouseCoordinator::HandleTreeButtonDown(const SDL_Event& event,
   const auto entry_index =
       ScrollableListItemAtY(list_layout, static_cast<float>(event.button.y), entries.size());
   if (entry_index.has_value()) {
+    const bool on_the_selected_row = state_.directory_tree.selected_index() == *entry_index;
     state_.directory_tree.SetSelectedIndex(*entry_index);
     const SDL_FRect row_rect = ScrollableListItemRect(list_layout, *entry_index);
     if (Contains(row_rect, event.button.x, event.button.y) &&
@@ -489,6 +501,7 @@ bool SidebarMouseCoordinator::HandleTreeButtonDown(const SDL_Event& event,
       const auto& entry = entries[*entry_index];
       interaction_state_.path_drag = PathDragState{
           .armed = true,
+          .double_click = KeyboardAfterAClick(event, on_the_selected_row) == KeyboardAfterOpen::MovesToTheEditor,
           .path = entry.path,
           .is_directory = entry.is_directory,
           .label = entry.label,

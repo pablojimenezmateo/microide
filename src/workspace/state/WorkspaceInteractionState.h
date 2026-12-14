@@ -110,6 +110,7 @@ struct PathDragState {
   enum class Target : std::uint8_t { None, EditorGroup, TreeFolder, Terminal };
   bool armed = false;
   bool dragging = false;
+  bool double_click = false;
   std::filesystem::path path;
   bool is_directory = false;
   std::string label;

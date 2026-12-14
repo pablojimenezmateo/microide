@@ -112,7 +112,7 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
                 return ComputePluginSidebarListLayout(rect, count);
               },
           .open_selected_plugin_sidebar_item =
-              [this]() { return OpenSelectedPluginSidebarItem(KeyboardAfterOpen::StaysInPlace); },
+              [this](KeyboardAfterOpen keyboard) { return OpenSelectedPluginSidebarItem(keyboard); },
           .toggle_plugin_sidebar_item = [this]() { return ToggleSelectedPluginSidebarItem(); },
           .panel_header = [this](const WorkspaceLayout& layout) { return SidebarPanelHeader(layout); },
           .compute_tree_sidebar_list_layout =
