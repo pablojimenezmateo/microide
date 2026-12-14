@@ -23,6 +23,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteRemote(ActionId id, 
     case ActionId::RemoteShowLog:
     case ActionId::RemoteShowStatus:
     case ActionId::RemoteStopServer:
+    case ActionId::RemoteRestartServer:
     case ActionId::RemoteAttachHostTerminals:
     case ActionId::RemoteCloseHostTerminals:
     case ActionId::RemoteEndHostProcess:
@@ -161,10 +162,24 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteRemote(ActionId id, 
           }
           return DispatchResult::Handled;
         }
-        case ActionId::RemoteStopServer: {
+        case ActionId::RemoteStopServer:
+        case ActionId::RemoteRestartServer: {
+          const bool restart = id == ActionId::RemoteRestartServer;
           const std::string host = host_arg();
-          if (host.empty() || !hosts->StopServer(host)) {
-            return reject(host.empty() ? "usage: remote-stop-server <host>" : "No remote host \"" + host + "\"");
+          const std::optional<ServerStopRequest> request = host.empty() ? std::nullopt : hosts->ServerStop(host, restart);
+          if (!request.has_value()) {
+            return reject(host.empty() ? std::string(restart ? "usage: remote-restart-server <host>"
+                                                             : "usage: remote-stop-server <host>")
+                                       : "No remote host \"" + host + "\"");
+          }
+          const std::optional<ServerEnds> ends = hosts->LiveServerEnds(host);
+          if (ends.has_value() && ends->nothing()) {
+            (void)hosts->StopServer(host);
+            return DispatchResult::Handled;
+          }
+          context_.OpenServerStopPrompt(*request, ServerStopBody(*request, ends));
+          if (!ends.has_value()) {
+            hosts->AskServerStatus(host);
           }
           return DispatchResult::Handled;
         }

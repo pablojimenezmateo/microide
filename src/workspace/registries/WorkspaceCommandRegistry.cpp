@@ -46,6 +46,8 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "Remote: Show Status", ""},
       ActionSpec{ActionId::RemoteStopServer, "remote-stop-server", "remote-stop-server [host]",
                  "Remote: Stop Host Server", ""},
+      ActionSpec{ActionId::RemoteRestartServer, "remote-restart-server", "remote-restart-server [host]",
+                 "Remote: Restart Host Server", ""},
       ActionSpec{ActionId::RemoteAttachHostTerminals, "remote-attach-terminals",
                  "remote-attach-terminals <host> <handle>...", "Remote: Attach Host Terminals", ""},
       ActionSpec{ActionId::RemoteCloseHostTerminals, "remote-close-terminals",

@@ -45,6 +45,7 @@ class WorkspacePluginRuntime;
 class WorkspaceTabStripChrome;
 class RemoteHostService;
 class NotesService;
+class PromptSurfaceService;
 
 enum class GitSidebarActionId;
 
@@ -208,6 +209,7 @@ class WorkspaceActionContext {
     WorkspacePluginRuntime& plugins;
     WorkspaceTabStripChrome& tab_strips;
     NotesService& notes;
+    PromptSurfaceService& prompt_surfaces;
   };
 
   WorkspaceActionContext(ProjectCatalogState& project_catalog,
@@ -329,6 +331,7 @@ class WorkspaceActionContext {
   bool SetTreeClipboard(const std::filesystem::path& path, bool cut);
   std::string PasteTreeClipboard(const std::filesystem::path& directory);
   void OpenDeletePathPrompt(const std::filesystem::path& path);
+  void OpenServerStopPrompt(ServerStopRequest request, std::string body);
   bool WriteClipboardText(std::string_view text) const;
   bool OpenExternalUrl(std::string_view url) const;
   bool WritePrimarySelectionText(std::string_view text) const;

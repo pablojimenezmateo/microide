@@ -340,6 +340,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .plugins = plugin_runtime_,
           .tab_strips = tab_strip_chrome_,
           .notes = MakeNotesService(),
+          .prompt_surfaces = MakePromptSurfaceService(),
       },
       WorkspaceActionContext::Operations{
           .reject_action =

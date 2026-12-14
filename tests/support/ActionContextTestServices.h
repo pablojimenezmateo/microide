@@ -26,6 +26,7 @@
 #include "workspace/services/EditorTabService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/NotificationService.h"
+#include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/QuickPickService.h"
 #include "workspace/services/ShortcutsViewService.h"
 #include "workspace/services/SidebarService.h"
@@ -56,7 +57,8 @@ struct ActionContextTestServices {
                         .persist = [this]() { ++review_persists; }}),
         debug_pane(state, {}),
         menu_coordinator(menus, {}),
-        clipboard(workspace::SystemClipboard::Backend{}) {}
+        clipboard(workspace::SystemClipboard::Backend{}),
+        prompt_surfaces(state, prompts, {.request_frame = [] {}}) {}
 
   workspace::WorkspaceActionContext::Services Services() {
     return {.assist = assist,
@@ -76,7 +78,8 @@ struct ActionContextTestServices {
             .clipboard = clipboard,
             .plugins = plugin_runtime,
             .tab_strips = tab_strips,
-            .notes = notes};
+            .notes = notes,
+            .prompt_surfaces = prompt_surfaces};
   }
 
   workspace::WorkspaceTabStripChrome tab_strips;
@@ -112,6 +115,7 @@ struct ActionContextTestServices {
   workspace::DebugPaneService debug_pane;
   workspace::MenuCoordinator menu_coordinator;
   workspace::SystemClipboard clipboard;
+  workspace::PromptSurfaceService prompt_surfaces;
 };
 
 }

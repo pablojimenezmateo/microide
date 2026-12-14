@@ -2385,7 +2385,7 @@ void RemoteHostService::AdviseAboutHostServer(const std::string& host,
                    "terminals and processes).",
         .sticky = true,
         .actions = {NotificationAction{.label = "Restart Server",
-                                       .id = ActionId::RemoteStopServer,
+                                       .id = ActionId::RemoteRestartServer,
                                        .args = {host}}},
     });
   }

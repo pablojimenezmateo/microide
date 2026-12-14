@@ -249,6 +249,8 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
     case PromptSurfaceState::Action::CommandArguments:
     case PromptSurfaceState::Action::ConfirmCommand:
       return PromptCommandTitle(context_.prompts.surface.command_name);
+    case PromptSurfaceState::Action::ConfirmStopServer:
+      return context_.prompts.surface.server_stop_title;
     case PromptSurfaceState::Action::ReviewComment:
       return "Review Comment";
     case PromptSurfaceState::Action::About:
@@ -316,6 +318,7 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
     case PromptSurfaceState::Action::ConfirmRenameSave:
     case PromptSurfaceState::Action::ConfirmProjectReplaceAll:
     case PromptSurfaceState::Action::ConfirmCommand:
+    case PromptSurfaceState::Action::ConfirmStopServer:
     case PromptSurfaceState::Action::ReviewComment:
     case PromptSurfaceState::Action::About:
       return context_.prompts.surface.detail;
@@ -435,6 +438,10 @@ std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() cons
       const std::string_view title = PromptCommandTitle(context_.prompts.surface.command_name);
       return {title.substr(0, title.find(' ')), "Cancel"};
     }
+    case PromptSurfaceState::Action::ConfirmStopServer: {
+      const std::optional<ServerStopRequest>& stop = context_.prompts.surface.server_stop;
+      return {ServerStopActionLabel(stop.has_value() && stop->restart), "Cancel"};
+    }
   }
   return {"OK", "Cancel"};
 }
@@ -492,6 +499,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       case Action::ConfirmProjectReplaceAll:
       case Action::CommandArguments:
       case Action::ConfirmCommand:
+      case Action::ConfirmStopServer:
       case Action::ReviewComment:
       case Action::About:
       case Action::NewNote:
@@ -642,6 +650,17 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     if (const std::string& feedback = context_.current_project_state.panel.feedback.text;
         !feedback.empty()) {
       Notify(ok ? NotificationService::Tone::Info : NotificationService::Tone::Error, feedback);
+    }
+    return;
+  }
+  if (context_.prompts.surface_visible &&
+      context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmStopServer) {
+    const std::string host = context_.prompts.surface.server_stop.has_value()
+                                 ? context_.prompts.surface.server_stop->host
+                                 : std::string();
+    MakePromptSurfaceService().DismissPromptSurface(true);
+    if (RemoteHostService* hosts = glue_->remote_host_service.get(); hosts != nullptr && !host.empty()) {
+      (void)hosts->StopServer(host);
     }
     return;
   }

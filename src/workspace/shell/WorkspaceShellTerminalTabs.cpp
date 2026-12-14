@@ -319,6 +319,11 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
           },
       .host_activity_updated =
           [this]() {
+            PromptSurfaceService& prompts = MakePromptSurfaceService();
+            if (const ServerStopRequest* stop = prompts.ShownServerStop();
+                stop != nullptr && glue_->remote_host_service != nullptr) {
+              prompts.SetServerStopBody(ServerStopBody(*stop, glue_->remote_host_service->ServerStopEnds(stop->host)));
+            }
             if (HostViewShown(context_.current_project_state.sidebar)) {
               MakeSidebarService().RefreshHostView();
             }

@@ -16,6 +16,7 @@ struct HostActivityInput {
   std::string host;
   std::string connection_state;
   std::string server_release;
+  std::string waiting_release;
   const project::remote::ServerStatus* status = nullptr;
   std::vector<std::string> own_roots;
   const std::set<std::string, std::less<>>* collapsed = nullptr;

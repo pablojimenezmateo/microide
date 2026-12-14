@@ -200,7 +200,9 @@ std::vector<Item> BuildHostActivityRows(const HostActivityInput& input) {
     }
     const std::string release = status != nullptr && !status->release.empty() ? status->release : input.server_release;
     std::string label = "Server" + (release.empty() ? std::string() : " " + release);
-    if (status != nullptr && status->uptime.has_value()) {
+    if (!input.waiting_release.empty()) {
+      label = WithState(std::move(label), "restart for " + input.waiting_release);
+    } else if (status != nullptr && status->uptime.has_value()) {
       label = WithState(std::move(label), "up " + remote::FormatAge(*status->uptime));
     }
     row("server", 1, std::move(label),

@@ -802,6 +802,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `remote-local-terminal`
 - `remote-status [host]`
 - `remote-stop-server [host]`
+- `remote-restart-server [host]`
 - `remote-attach-terminals <host> <handle>...`
 - `remote-close-terminals <host> <handle>...`
 - `remote-end-process <host> <handle>`

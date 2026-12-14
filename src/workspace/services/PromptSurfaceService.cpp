@@ -235,6 +235,29 @@ void PromptSurfaceService::OpenConfirmCommandPrompt(std::string command_line, st
   prompts_.surface.detail = std::move(question);
 }
 
+void PromptSurfaceService::OpenServerStopPrompt(ServerStopRequest request, std::string body) {
+  OpenPromptSurface(PromptSurfaceState::Action::ConfirmStopServer, PromptSurfaceState::Kind::Confirm, {}, {});
+  prompts_.surface.server_stop_title = ServerStopTitle(request);
+  prompts_.surface.server_stop = std::move(request);
+  prompts_.surface.detail = std::move(body);
+}
+
+const ServerStopRequest* PromptSurfaceService::ShownServerStop() const {
+  const PromptSurfaceState& surface = prompts_.surface;
+  return prompts_.surface_visible && surface.action == PromptSurfaceState::Action::ConfirmStopServer &&
+                 surface.server_stop.has_value()
+             ? &*surface.server_stop
+             : nullptr;
+}
+
+void PromptSurfaceService::SetServerStopBody(std::string body) {
+  if (ShownServerStop() == nullptr || prompts_.surface.detail == body) {
+    return;
+  }
+  prompts_.surface.detail = std::move(body);
+  operations_.request_frame();
+}
+
 void PromptSurfaceService::OpenExternalUrlPrompt(std::string url) {
   if (url.empty()) {
     return;

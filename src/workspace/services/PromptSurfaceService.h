@@ -55,6 +55,9 @@ class PromptSurfaceService {
   void OpenReviewCommentPrompt(ReviewCommentPrompt prompt);
   void OpenExternalUrlPrompt(std::string url);
   void OpenConfirmCommandPrompt(std::string command_line, std::string question);
+  void OpenServerStopPrompt(ServerStopRequest request, std::string body);
+  const ServerStopRequest* ShownServerStop() const;
+  void SetServerStopBody(std::string body);
 
  private:
   void ShowDirtyPrompt(DirtyPromptState prompt);

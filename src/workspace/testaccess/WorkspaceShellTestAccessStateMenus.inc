@@ -136,6 +136,12 @@
   static std::size_t PromptSurfaceLabelCount(const WorkspaceShell& shell) {
     return shell.PromptSurfaceActionLabels().size();
   }
+  static std::string PromptSurfaceActionLabel(const WorkspaceShell& shell, std::size_t index) {
+    return std::string(shell.PromptSurfaceActionLabels()[index]);
+  }
+  static int PromptSurfaceSelectedButton(const WorkspaceShell& shell) {
+    return shell.context_.prompts.surface.selected_button;
+  }
   static std::size_t PromptSurfaceButtonRectCount(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     return shell.PromptGeometry(layout).buttons.size();

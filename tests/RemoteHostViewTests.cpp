@@ -35,6 +35,7 @@ namespace remote = project::remote;
 using workspace::WorkspaceShell;
 using WorkspaceShellTestAccess = workspace::WorkspaceShell::TestAccess;
 using Item = plugin::PluginHost::SidebarItem;
+using workspace::ActionId;
 
 void Pump(WorkspaceShell& shell) {
   (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
@@ -296,6 +297,202 @@ void TestHostViewShowsAndEndsWhatTheHostRuns() {
   Expect(later.has_value() && later->activity_subscribers == 0, "and gains none while it stays hidden");
 }
 
+std::string ServerEpoch(const FakeSshHost& host, const std::filesystem::path& root) {
+  auto client = remote::RemoteServerClient::Create();
+  const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(host.server_dir()));
+  std::string error;
+  if (fd < 0 ||
+      !client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test", .root = root.string()}, &error)) {
+    return {};
+  }
+  std::string epoch = client->hello().daemon_epoch;
+  client->peer().Fail("done");
+  return epoch;
+}
+
+struct StopPromptShown {
+  bool visible = false;
+  std::string title;
+  std::string body;
+  std::string primary;
+  std::string cancel;
+  int selected = -1;
+};
+
+StopPromptShown ShownStopPrompt(WorkspaceShell& shell) {
+  if (!WorkspaceShellTestAccess::PromptSurfaceVisible(shell)) {
+    return {};
+  }
+  return StopPromptShown{.visible = true,
+                         .title = WorkspaceShellTestAccess::PromptSurfaceTitle(shell),
+                         .body = WorkspaceShellTestAccess::PromptSurfaceMessage(shell),
+                         .primary = WorkspaceShellTestAccess::PromptSurfaceActionLabel(shell, 0),
+                         .cancel = WorkspaceShellTestAccess::PromptSurfaceActionLabel(shell, 1),
+                         .selected = WorkspaceShellTestAccess::PromptSurfaceSelectedButton(shell)};
+}
+
+std::string Describe(const StopPromptShown& prompt) {
+  return prompt.visible ? "'" + prompt.title + "' / '" + prompt.body + "' [" + prompt.primary + " | " +
+                              prompt.cancel + "] selected " + std::to_string(prompt.selected)
+                        : std::string("no prompt");
+}
+
+void TestStoppingTheHostServerAsksWithWhatItEnds() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "stopping";
+  WriteFile(host_root / "a.txt", "a\n");
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  const std::string target = "dev@fake-stop-" + std::to_string(::getpid());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  terminal::TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+  Expect(PumpUntil(shell, [&] { return session.running() && session.host_identity().handle != 0; }),
+         "its terminal starts on the host");
+  const std::string epoch = session.host_identity().epoch;
+  workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
+  const std::string unknown = "This ends every terminal and process running on " + target + ".";
+
+  Expect(WorkspaceShellTestAccess::ExecuteMenuAction(shell, ActionId::RemoteStopServer), "Remote > Stop Host Server");
+  StopPromptShown prompt = ShownStopPrompt(shell);
+  Expect(prompt.visible && prompt.title == "Stop the microide server on " + target + "?" && prompt.body == unknown &&
+             prompt.primary == "Stop Server" && prompt.cancel == "Cancel" && prompt.selected == 0,
+         "the prompt is up at once, before the host has answered how much runs: " + Describe(prompt));
+  PressKey(shell, SDLK_ESCAPE);
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "Escape cancels");
+  Expect(PumpUntil(shell, [&] { return hosts.ServerStopEnds(target).has_value(); }),
+         "the host's answer still arrives");
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "an answer after the prompt closed opens nothing");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-stop-server " + target), "the palette's verb");
+  prompt = ShownStopPrompt(shell);
+  Expect(prompt.visible && prompt.body == unknown, "the Host list is hidden, so a count of earlier is not trusted: " +
+                                                       Describe(prompt));
+  Expect(PumpUntil(shell, [&] { return ShownStopPrompt(shell).body != unknown; }),
+         [&] { return "the answer arrives while the prompt is up: " + Describe(ShownStopPrompt(shell)); });
+  const StopPromptShown counted = ShownStopPrompt(shell);
+  Expect(counted.body == "This ends its 1 terminal." && counted.title == prompt.title &&
+             counted.primary == prompt.primary && counted.selected == prompt.selected,
+         "only the body changes, to what ends: " + Describe(counted));
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 1);
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "Cancel closes it");
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  Pump(shell);
+  Expect(session.running() && session.host_identity().epoch == epoch, "and the server and its terminal live on");
+
+  const auto shown = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "remote-status");
+  Expect(shown.ok && WorkspaceShellTestAccess::SidebarViewId(shell) == "host", "the Host view is shown");
+  Expect(PumpUntil(shell, [&] { return hosts.LiveServerEnds(target).has_value(); }), "its status is live");
+  Expect(SelectRow(shell, "server"), "the Server row");
+  PressKey(shell, SDLK_RETURN);
+  prompt = ShownStopPrompt(shell);
+  Expect(prompt.visible && prompt.title == "Stop the microide server on " + target + "?" &&
+             prompt.body == "This ends its 1 terminal.",
+         "opening the Server row asks with the Host list's live count, at once: " + Describe(prompt));
+  PressKey(shell, SDLK_ESCAPE);
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::RemoteRestartServer, {target}),
+         "the update notice's Restart Server");
+  prompt = ShownStopPrompt(shell);
+  Expect(prompt.visible && prompt.title == "Restart the microide server on " + target + "?" &&
+             prompt.body == "This ends its 1 terminal. microide then reconnects and starts it again." &&
+             prompt.primary == "Restart Server" && prompt.selected == 0,
+         "the restart says what it ends and what follows: " + Describe(prompt));
+  PressKey(shell, SDLK_RETURN);
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "Enter takes the selected Restart Server");
+  const auto segment = [&] {
+    return WorkspaceShellTestAccess::StatusBarSegmentText(shell, workspace::StatusBarSegmentId::Remote);
+  };
+  Expect(PumpUntil(
+             shell,
+             [&] {
+               const std::string now = ServerEpoch(host, host_root);
+               return !now.empty() && now != epoch && hosts.LiveServerEnds(target).has_value() && segment() == target;
+             },
+             std::chrono::seconds(60)),
+         [&] { return "microide reconnects by itself to a new server; the status bar reads '" + segment() + "'"; });
+}
+
+void TestStoppingAHostServerThatRunsNothingDoesNotAsk() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "idle";
+  WriteFile(host_root / "a.txt", "a\n");
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  const std::string target = "dev@fake-idle-" + std::to_string(::getpid());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  terminal::TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+  Expect(PumpUntil(shell, [&] { return session.running() && session.host_identity().handle != 0; }),
+         "its terminal starts on the host");
+  const std::string terminal_id = "terminal:" + std::to_string(session.host_identity().handle);
+  const auto shown = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "remote-status");
+  Expect(shown.ok && WorkspaceShellTestAccess::SidebarViewId(shell) == "host", "the Host view is shown");
+  Expect(PumpUntil(shell, [&] { return RowWithId(shell, terminal_id) != nullptr; }), "listing the terminal");
+  Expect(SelectRow(shell, terminal_id), "the terminal row");
+  PressKey(shell, SDLK_DELETE);
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
+  Expect(PumpUntil(shell,
+                   [&] {
+                     const std::optional<workspace::ServerEnds> ends = hosts.LiveServerEnds(target);
+                     return ends.has_value() && ends->nothing();
+                   }),
+         [&] { return "nothing runs on the host any more:" + Rows(shell); });
+  const auto server_epoch = [&] { return ServerEpoch(host, host_root); };
+  const std::string before = server_epoch();
+  Expect(!before.empty(), "the server answers before the stop");
+  Expect(WorkspaceShellTestAccess::ExecuteMenuAction(shell, ActionId::RemoteStopServer), "Remote > Stop Host Server");
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "with nothing to end, nothing is asked");
+  Expect(PumpUntil(shell, [&] { return server_epoch() != before; }, std::chrono::seconds(60)),
+         "the server stops at once");
+}
+
+void TestTheStopPromptSaysWhatEnds() {
+  using workspace::ServerEnds;
+  using workspace::ServerStopRequest;
+  const ServerStopRequest stop{.host = "dev@box"};
+  const ServerStopRequest restart{.host = "dev@box", .restart = true, .waiting_release = "3.2.0"};
+  Expect(workspace::ServerStopTitle(stop) == "Stop the microide server on dev@box?", "the stop's title");
+  Expect(workspace::ServerStopTitle(restart) == "Restart the microide server on dev@box to switch to 3.2.0?",
+         "the restart's title names the release it switches to");
+  Expect(workspace::ServerStopBody(stop, ServerEnds{.terminals = 5, .processes = 2}) ==
+             "This ends its 5 terminals and 2 processes.",
+         "both counts");
+  Expect(workspace::ServerStopBody(stop, ServerEnds{.terminals = 1, .processes = 1}) ==
+             "This ends its 1 terminal and 1 process.",
+         "singular forms");
+  Expect(workspace::ServerStopBody(stop, ServerEnds{.terminals = 3}) == "This ends its 3 terminals.",
+         "only the kind that runs");
+  Expect(workspace::ServerStopBody(stop, ServerEnds{.processes = 2}) == "This ends its 2 processes.",
+         "only processes");
+  Expect(workspace::ServerStopBody(stop, ServerEnds{}) == "Nothing is running on dev@box.", "nothing runs");
+  Expect(workspace::ServerStopBody(restart, std::nullopt) ==
+             "This ends every terminal and process running on dev@box. microide then reconnects and starts 3.2.0.",
+         "counts unknown, then what the restart does");
+  Expect(workspace::ServerStopActionLabel(false) == "Stop Server" && workspace::ServerStopActionLabel(true) ==
+                                                                         "Restart Server",
+         "the primary action says which");
+}
+
+void TestTheServerRowSaysARestartIsWaiting() {
+  const std::set<std::string, std::less<>> collapsed;
+  const auto server_row = [&](std::string waiting) {
+    const std::vector<Item> rows = workspace::BuildHostActivityRows(workspace::HostActivityInput{
+        .host = "box",
+        .connection_state = "connected",
+        .server_release = "3.1.4",
+        .waiting_release = std::move(waiting),
+        .collapsed = &collapsed,
+    });
+    const auto it = std::find_if(rows.begin(), rows.end(), [](const Item& row) { return row.id == "server"; });
+    return it != rows.end() ? it->label : std::string();
+  };
+  Expect(server_row("3.2.0") == "Server 3.1.4 \xc2\xb7 restart for 3.2.0",
+         "the row names the running release and what a restart brings: " + server_row("3.2.0"));
+  Expect(server_row("") == "Server 3.1.4", "with nothing waiting, it reads as before: " + server_row(""));
+}
+
 void TestHostRowsFromAnOlderServer() {
   const std::optional<util::JsonValue> json = util::ParseJson(R"({
     "release": "2.10.0", "daemon_epoch": "e",
@@ -519,6 +716,11 @@ void TestTheHostServiceWakesTheLoopWhenEverItWasMade() {
 }
 
 void RegisterRemoteHostViewTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteHostView/StoppingTheHostServerAsksWithWhatItEnds", TestStoppingTheHostServerAsksWithWhatItEnds);
+  AddTest(tests, "RemoteHostView/StoppingAHostServerThatRunsNothingDoesNotAsk",
+          TestStoppingAHostServerThatRunsNothingDoesNotAsk);
+  AddTest(tests, "RemoteHostView/TheServerRowSaysARestartIsWaiting", TestTheServerRowSaysARestartIsWaiting);
+  AddTest(tests, "RemoteHostView/TheStopPromptSaysWhatEnds", TestTheStopPromptSaysWhatEnds);
   AddTest(tests, "RemoteHostView/ShowsAndEndsWhatTheHostRuns", TestHostViewShowsAndEndsWhatTheHostRuns);
   AddTest(tests, "RemoteHostView/TheDockShowsTheHostAndSubscribesOnlyWhileExpanded",
           TestTheDockShowsTheHostAndSubscribesOnlyWhileExpanded);

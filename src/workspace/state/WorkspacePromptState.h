@@ -12,6 +12,7 @@
 #include "compare/CompareReviewTypes.h"
 #include "editor/EditTypes.h"
 #include "editor/SingleLineEditor.h"
+#include "workspace/RemoteServerStopText.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
 namespace microide::workspace {
@@ -82,6 +83,7 @@ struct PromptSurfaceState {
     About,
     NewNote,
     RenameNote,
+    ConfirmStopServer,
   };
 
   Kind kind = Kind::None;
@@ -105,6 +107,8 @@ struct PromptSurfaceState {
   compare::BranchReviewTargetIdentity review_target;
   std::optional<compare::BranchReviewHunkIdentity> review_hunk;
   std::optional<compare::BranchReviewHunkIdentity> review_replaced_hunk;
+  std::optional<ServerStopRequest> server_stop;
+  std::string server_stop_title;
 };
 
 inline std::string_view ShownPromptRefusal(const PromptSurfaceState& surface) {

@@ -69,7 +69,8 @@ What it checks, each as the user would see it, with the measured latencies:
                                 a click that reaches it, Ctrl+J/F5/Escape as its keys
   P  remote commands            status, the server log, the ssh command copied, a port
                                 forwarded and unforwarded, host changes listed and
-                                cleared, the server stopped and reconnected
+                                cleared, the server's stop prompt cancelled (the server
+                                and its shells stay) and then confirmed (a new server)
   T  host terminals restore     (remote-terminal-restore) checked on the HOST through
                                 `microide-server status` and pgrep, not only in the app:
      T1 three shells -- a loop, two with output, one split -- survive a quit; the
@@ -1914,12 +1915,44 @@ class Suite:
             self.record("P.clear-changes", bool(reply.get("ok")), f"reply={reply}")
             reply = app.send("remote-apply-deletes")
             self.info("P.apply-deletes", f"reply={reply}")
-            reply = app.send("remote-stop-server", host.name)
-            stopped = bool(reply.get("ok"))
+            self.new_terminal(f"echo QA-P-{tok}")
+
+            def live_shells() -> list[dict]:
+                return [t for t in self.host_status().get("terminals", [])
+                        if not t.get("exited") and int(t.get("pid", 0)) > 0]
+
+            running, _ = wait_for(lambda: live_shells() or None, 30, 0.3)
+            epoch = self.host_status().get("daemon_epoch")
+
+            def ask_to_stop(step: str) -> tuple[dict, dict | None]:
+                reply = app.send("remote-stop-server", host.name)
+                prompt, _ = wait_for(lambda: app.ui().get("prompt"), 5, 0.2)
+                self.record(f"P.{step}-asks-what-it-ends",
+                            bool(running) and bool(reply.get("ok")) and prompt is not None
+                            and prompt.get("title") == f"Stop the microide server on {host.name}?"
+                            and str(prompt.get("message", "")).startswith("This ends "),
+                            f"running={running} reply={reply} prompt={prompt}")
+                return reply, prompt
+
+            reply, prompt = ask_to_stop("cancel")
+            if prompt is not None:
+                app.key("Escape"); app.settle(0.5)
+            pids = sorted(int(t["pid"]) for t in running or [])
+            alive = self.host.ssh(" && ".join(f"kill -0 {pid}" for pid in pids) + " && echo alive") if pids else ""
+            self.record("P.cancel-keeps-the-server-and-its-shells",
+                        app.ui().get("prompt") is None and self.host_status().get("daemon_epoch") == epoch
+                        and sorted(int(t["pid"]) for t in live_shells()) == pids and "alive" in alive,
+                        f"prompt={app.ui().get('prompt')} epoch {epoch} -> {self.host_status().get('daemon_epoch')} "
+                        f"shells {pids} -> {[t['pid'] for t in live_shells()]} ({alive.strip()!r})")
+            reply, prompt = ask_to_stop("stop")
+            if prompt is not None:
+                app.click_named("button:prompt/Stop Server"); app.settle(0.5)
             reply2 = app.send("remote-reconnect", host.name)
             msg, dt, ready = self.wait_ready(120)
-            self.record("P.stop-server-then-reconnect", stopped and ready,
-                        f"stop={reply} reconnect={reply2} {msg} after {dt:.1f}s")
+            restarted = self.host_status().get("daemon_epoch")
+            self.record("P.stop-server-then-reconnect",
+                        ready and app.ui().get("prompt") is None and bool(restarted) and restarted != epoch,
+                        f"epoch {epoch} -> {restarted} reconnect={reply2} {msg} after {dt:.1f}s")
             app.check("P")
         self.info("notifications-at-end", str([(n["key"], n["message"]) for n in self.notifs()]))
 

@@ -32,6 +32,17 @@ const remote::ServerProcess* FindProcess(const remote::ServerStatus& status, std
   return it != status.processes->end() ? &*it : nullptr;
 }
 
+std::optional<ServerEnds> EndsOf(const remote::ServerStatus& status) {
+  if (!status.terminals.has_value() || !status.processes.has_value()) {
+    return std::nullopt;
+  }
+  const auto running = [](const auto& entries) {
+    return static_cast<std::size_t>(
+        std::count_if(entries.begin(), entries.end(), [](const auto& entry) { return !entry.exited; }));
+  };
+  return ServerEnds{.terminals = running(*status.terminals), .processes = running(*status.processes)};
+}
+
 }
 
 std::shared_ptr<remote::RemoteServerClient> RemoteHostService::ConnectedClient(std::string_view host) const {
@@ -41,6 +52,62 @@ std::shared_ptr<remote::RemoteServerClient> RemoteHostService::ConnectedClient(s
   }
   std::shared_ptr<remote::RemoteServerClient> client = session->connection()->client();
   return client != nullptr && client->connected() ? client : nullptr;
+}
+
+std::optional<ServerStopRequest> RemoteHostService::ServerStop(std::string_view host, bool restart) const {
+  const remote::RemoteHostSession* session = SessionFor(host);
+  if (session == nullptr) {
+    return std::nullopt;
+  }
+  return ServerStopRequest{.host = std::string(host),
+                           .restart = restart,
+                           .waiting_release = session->update_installed()
+                                                  ? session->config().release
+                                                  : std::string()};
+}
+
+std::optional<ServerEnds> RemoteHostService::LiveServerEnds(std::string_view host) const {
+  const std::shared_ptr<remote::RemoteServerClient> client = ConnectedClient(host);
+  const auto subscription = host_view_.subscriptions.find(host);
+  const auto status = last_status_.find(host);
+  if (client == nullptr || subscription == host_view_.subscriptions.end() ||
+      subscription->second.client.lock() != client || status == last_status_.end() ||
+      status->second.daemon_epoch != client->hello().daemon_epoch) {
+    return std::nullopt;
+  }
+  return EndsOf(status->second);
+}
+
+std::optional<ServerEnds> RemoteHostService::ServerStopEnds(std::string_view host) const {
+  if (std::optional<ServerEnds> live = LiveServerEnds(host); live.has_value()) {
+    return live;
+  }
+  const auto answer = stop_answers_.find(host);
+  const std::shared_ptr<remote::RemoteServerClient> client = ConnectedClient(host);
+  return answer != stop_answers_.end() && client != nullptr && answer->second.client.lock() == client
+             ? answer->second.ends
+             : std::nullopt;
+}
+
+void RemoteHostService::AskServerStatus(std::string_view host) {
+  if (const auto stale = stop_answers_.find(host); stale != stop_answers_.end()) {
+    stop_answers_.erase(stale);
+  }
+  std::shared_ptr<remote::RemoteServerClient> client = ConnectedClient(host);
+  if (client == nullptr) {
+    return;
+  }
+  work_.Post([this, client = std::move(client), host = std::string(host)]() {
+    std::string error;
+    const std::optional<remote::ServerStatus> status = client->Status(&error);
+    if (!status.has_value()) {
+      return;
+    }
+    mailbox_.Post([this, client, host, ends = EndsOf(*status)]() {
+      stop_answers_[host] = StopAnswer{.client = client, .ends = ends};
+      util::InvokeIfSet(operations_.host_activity_updated);
+    });
+  });
 }
 
 bool RemoteHostService::ShowHost(std::string_view host) {
@@ -181,6 +248,9 @@ void RemoteHostService::BuildHostRows() {
         if (const auto client = entry.project->session().connection()->client(); client != nullptr) {
           input.server_release = client->hello().release;
         }
+        if (entry.project->session().update_installed()) {
+          input.waiting_release = entry.project->session().config().release;
+        }
       }
     }
     if (const auto it = last_status_.find(host); it != last_status_.end()) {
@@ -251,10 +321,11 @@ std::optional<RemoteHostService::RowCommand> RemoteHostService::HostRowOpenComma
   switch (row->kind) {
     case HostRowId::Kind::Terminal:
       return RowCommand{.command_line = "remote-attach-terminals " + host + " " + std::to_string(row->handle)};
-    case HostRowId::Kind::Server:
-      return RowCommand{.command_line = "remote-stop-server " + host,
-                        .confirm = "Stop microide-server on " + view_host +
-                                   "? Its terminals and processes end with it; the next connect starts it again."};
+    case HostRowId::Kind::Server: {
+      const remote::RemoteHostSession* session = SessionFor(view_host);
+      const bool waiting = session != nullptr && session->update_installed();
+      return RowCommand{.command_line = (waiting ? "remote-restart-server " : "remote-stop-server ") + host};
+    }
     case HostRowId::Kind::Group:
     case HostRowId::Kind::Host:
     case HostRowId::Kind::Workspace:

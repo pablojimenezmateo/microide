@@ -2,6 +2,7 @@
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/actions/WorkspaceActionServices.h"
+#include "workspace/services/PromptSurfaceService.h"
 
 #include "workspace/services/AssistService.h"
 #include "workspace/services/NotesService.h"
@@ -397,6 +398,10 @@ void WorkspaceActionContext::OpenDeletePathPrompt(const std::filesystem::path& p
                                   PromptSurfaceState::Kind::Confirm, path, {});
 }
 
+void WorkspaceActionContext::OpenServerStopPrompt(ServerStopRequest request, std::string body) {
+  services_.prompt_surfaces.OpenServerStopPrompt(std::move(request), std::move(body));
+}
+
 bool WorkspaceActionContext::OpenExternalUrl(std::string_view url) const {
   return operations_.open_external_url && operations_.open_external_url(url);
 }
@@ -668,6 +673,7 @@ bool WorkspaceActionContext::OpenOptionalArgumentPicker(ActionId id) {
     case ActionId::RemoteShowLog:
     case ActionId::RemoteShowStatus:
     case ActionId::RemoteStopServer:
+    case ActionId::RemoteRestartServer:
     case ActionId::RemoteReconnect:
     case ActionId::RemoteDisconnect: {
       const ActionSpec* spec = FindWorkspaceActionSpec(id);

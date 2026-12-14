@@ -23,6 +23,7 @@ enum class ActionId {
   RemoteShowLog,
   RemoteShowStatus,
   RemoteStopServer,
+  RemoteRestartServer,
   RemoteAttachHostTerminals,
   RemoteCloseHostTerminals,
   RemoteEndHostProcess,

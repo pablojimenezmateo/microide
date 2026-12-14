@@ -494,6 +494,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::RemoteEndHostProcess:
     case ActionId::RemoteShowLog:
     case ActionId::RemoteStopServer:
+    case ActionId::RemoteRestartServer:
     case ActionId::RemoteDisconnect:
     case ActionId::RemoteReconnect:
     case ActionId::RemoteForwardPort: {

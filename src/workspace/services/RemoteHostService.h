@@ -30,6 +30,7 @@
 #include "util/MainThreadMailbox.h"
 #include "util/SerialWorkQueue.h"
 #include "workspace/services/NotificationService.h"
+#include "workspace/RemoteServerStopText.h"
 #include "workspace/services/StatusBarService.h"
 
 namespace microide::platform {
@@ -173,6 +174,10 @@ class RemoteHostService {
   void Disconnect(std::string_view host = {});
   void PersistMirrors();
   bool StopServer(std::string_view host);
+  std::optional<ServerStopRequest> ServerStop(std::string_view host, bool restart) const;
+  std::optional<ServerEnds> LiveServerEnds(std::string_view host) const;
+  std::optional<ServerEnds> ServerStopEnds(std::string_view host) const;
+  void AskServerStatus(std::string_view host);
   bool ShowLog(std::string_view host);
   bool ForwardPort(std::string_view host, std::uint16_t port);
   bool OpenHostLocalUrl(const platform::ProcessLauncher& launcher, std::string_view url);
@@ -340,6 +345,11 @@ class RemoteHostService {
   std::vector<std::string> update_offered_;
   std::filesystem::path fetching_copy_;
   std::map<std::string, project::remote::ServerStatus, std::less<>> last_status_;
+  struct StopAnswer {
+    std::weak_ptr<project::remote::RemoteServerClient> client;
+    std::optional<ServerEnds> ends;
+  };
+  std::map<std::string, StopAnswer, std::less<>> stop_answers_;
   struct HostView {
     bool visible = false;
     struct Subscription {

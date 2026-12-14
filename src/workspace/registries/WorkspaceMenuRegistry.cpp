@@ -78,6 +78,7 @@ bool MenuItemInContext(const MenuItemSpec& item, const MenuContext& context) {
       return context.remote_project && !context.host_connected;
     case ActionId::RemoteDisconnect:
     case ActionId::RemoteStopServer:
+    case ActionId::RemoteRestartServer:
     case ActionId::RemoteForwardPort:
     case ActionId::RemoteUnforwardPort:
       return context.remote_project && context.host_connected;
