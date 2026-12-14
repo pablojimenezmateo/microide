@@ -5199,10 +5199,41 @@ void TestWorkspaceShellASettledSettingsFrameReusesItsViewModel() {
   Expect(WorkspaceShellTestAccess::SettingsCardRowsData(shell) == built,
          "a frame with nothing changed reuses the Settings view model instead of rebuilding it");
 
-  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, workspace::SettingScope::User);
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, workspace::SettingScope::Project);
   render();
-  Expect(WorkspaceShellTestAccess::SettingsWriteScopeShown(shell) == workspace::SettingScope::User,
-         "changing the scope rebuilds the view, which shows the User segment chosen");
+  Expect(WorkspaceShellTestAccess::SettingsWriteScopeShown(shell) == workspace::SettingScope::Project,
+         "changing the scope rebuilds the view, which shows the Project segment chosen");
+}
+
+void TestWorkspaceShellANewSettingsTabWritesToTheUserLayer() {
+  using workspace::SettingScope;
+  TemporaryDirectory temp_dir;
+  ScopedAppHomes homes(temp_dir.path() / "state", temp_dir.path() / "config");
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "main.cpp", "int main() { return 0; }\n");
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "main.cpp");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto render = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  const auto shown = [&] {
+    render();
+    return WorkspaceShellTestAccess::SettingsWriteScopeShown(shell);
+  };
+
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  Expect(shown() == SettingScope::User, "a new Settings view opens on User, so a change lands in the user layer");
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, SettingScope::Project);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "main.cpp");
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  Expect(shown() == SettingScope::Project, "a picked scope holds while its tab lives, across a trip to another tab");
+
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::CloseActiveTab, {}),
+         "the Settings tab closes");
+  Expect(!WorkspaceShellTestAccess::SettingsViewShown(shell), "and is gone");
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  Expect(shown() == SettingScope::User, "a Settings tab opened again starts on User");
 }
 
 void TestWorkspaceShellSettingsPickerRowsBelowTheCardStillPick() {
@@ -9385,6 +9416,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTheSettingsTabTakesKeysAndClosesLikeATab);
   AddTest(tests, "WorkspaceShell/OpeningSettingsAgainFocusesItsTab",
           TestWorkspaceShellOpeningSettingsAgainFocusesItsTab);
+  AddTest(tests, "WorkspaceShell/ANewSettingsTabWritesToTheUserLayer",
+          TestWorkspaceShellANewSettingsTabWritesToTheUserLayer);
   AddTest(tests, "WorkspaceShell/SettingsWriteAndResetInTheChosenScope",
           TestWorkspaceShellSettingsWriteAndResetInTheChosenScope);
   AddTest(tests, "WorkspaceShell/ASettledSettingsFrameReusesItsViewModel",

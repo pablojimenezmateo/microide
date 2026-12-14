@@ -85,6 +85,7 @@ void TestSettingsStepperStopsAtTheBounds() {
 
   WorkspaceShell shell;
   shell.Initialize({});
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, microide::workspace::SettingScope::Project);
 
   const SettingSpec* tab = FindBuiltinSettingSpec("editor.tab_size");
   Expect(tab != nullptr && tab->type == SettingType::Int, "tab_size must be an int spec");

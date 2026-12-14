@@ -129,7 +129,7 @@ class SettingsViewService {
   std::uint64_t generation_ = 0;
   std::uint64_t catalog_inputs_ = 0;
   bool catalog_valid_ = false;
-  SettingScope write_scope_ = SettingScope::Project;
+  SettingScope write_scope_ = SettingScope::User;
   bool modified_only_ = false;
   std::string default_scratch_;
   std::string default_display_scratch_;

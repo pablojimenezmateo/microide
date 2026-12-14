@@ -21,11 +21,15 @@ MicroIDE SHALL expose a host-owned Settings view reachable from the menu bar (He
 
 ### Requirement: Overlay Lists All Settings With Type-Aware Editors
 
-The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_host)` under its category (built-in categories, then plugins), with a category list showing each category's count of matching rows. A header pick-one control SHALL select the write scope (User or Project) for the whole view, its chosen segment marked with the accent bar; rows SHALL NOT carry a per-row scope button. Each entry SHALL render its name, a one-line description, and a type-aware editor: toggle for `Bool`, integer stepper for `Int`, numeric stepper for `Float`, dropdown for `Enum`, and single-line text input for `String`. A row whose effective value differs from its default SHALL show a neutral dot and a reset glyph, and SHALL NOT show the accent bar. A Modified only filter SHALL list just those rows.
+The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_host)` under its category (built-in categories, then plugins), with a category list showing each category's count of matching rows. A header pick-one control SHALL select the write scope (User or Project) for the whole view, its chosen segment marked with the accent bar; rows SHALL NOT carry a per-row scope button. A newly opened Settings view SHALL start on User, and a scope the user picks SHALL hold for as long as that tab stays open. Each entry SHALL render its name, a one-line description, and a type-aware editor: toggle for `Bool`, integer stepper for `Int`, numeric stepper for `Float`, dropdown for `Enum`, and single-line text input for `String`. A row whose effective value differs from its default SHALL show a neutral dot and a reset glyph, and SHALL NOT show the accent bar. A Modified only filter SHALL list just those rows.
 
 #### Scenario: Built-in setting renders with the right editor
 - **WHEN** a built-in setting of type `Bool` is rendered
 - **THEN** the row SHALL render a toggle whose state reflects the current value, and changing the toggle SHALL persist immediately through `PersistenceService` in the selected scope
+
+#### Scenario: A new Settings view writes to the user layer
+- **WHEN** the Settings view opens after Project was chosen in a Settings tab that has since closed
+- **THEN** its scope control SHALL show User chosen, and a change SHALL persist in the user layer until the user picks Project in this tab
 
 #### Scenario: Enum setting shows declared values only
 - **WHEN** a setting of type `Enum` is rendered

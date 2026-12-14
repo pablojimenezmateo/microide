@@ -155,8 +155,12 @@ def flow_settings_scopes(app: q.App) -> None:
     if not _settings_row(app, "editor.tab_size", "tab size"):
         close_tool_tab(app)
         return
+    app.expect(app.element("button:settings/scope/User").get("active") is True,
+               "Settings opens on the User scope")
+    app.click_named("button:settings/scope/Project")
+    step(app, "pick the Project scope", 0.3)
     app.expect(app.element("button:settings/scope/Project").get("active") is True,
-               "Settings writes to the project unless told otherwise")
+               "the Project pick takes")
     app.click_named("button:setting/editor.tab_size/increment")
     step(app, "increment tab size", 0.3)
     app.expect(app.element("setting:editor.tab_size").get("label") == str(base + 1),

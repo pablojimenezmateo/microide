@@ -71,6 +71,7 @@ void SettingsViewService::OpenSettings() {
   selected_category_ = 0;
   selected_row_ = 0;
   focused_pane_ = SettingsPane::Filter;
+  write_scope_ = SettingScope::User;
   query_.clear();
   query_editor_.SetText("");
   CancelValueEdit();
