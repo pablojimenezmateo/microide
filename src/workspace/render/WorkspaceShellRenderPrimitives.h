@@ -1146,6 +1146,8 @@ inline void DrawCenteredTextOn(const render::TextRenderer& text_renderer,
   DrawText(text_renderer, renderer, x, y, foreground, text);
 }
 
+inline constexpr float kPrimaryShareBesideSecondary = 0.62f;
+
 inline float PrimaryRowTextWidth(float text_x, float right_edge, bool has_secondary, float primary_width_fraction) {
   const float max_width = std::max(0.0f, right_edge - text_x);
   return has_secondary ? max_width * primary_width_fraction : max_width;

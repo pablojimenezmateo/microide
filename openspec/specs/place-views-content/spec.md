@@ -47,3 +47,18 @@ The welcome page SHALL show the folder name, a dim line with path · branch (and
 #### Scenario: A fresh project
 - **WHEN** a project with no recent files opens to the welcome page
 - **THEN** the page shows the START links and no RECENT heading or empty sentence
+
+### Requirement: A cut row name shows whole in a tooltip
+When a sidebar row's name is cut to fit, hovering it SHALL show the whole name, and only the name, in a tooltip after the usual delay; a name that fits SHALL show none. It SHALL hold in Files, Changes, Notes, Outline, Tests, plugin lists and the dock's roster, judged by the painter's own width rule; Search rows SHALL NOT get one.
+
+#### Scenario: A long file name in a narrow sidebar
+- **WHEN** the pointer rests on a Files or Changes row whose file name ends in an ellipsis
+- **THEN** a tooltip shows the whole file name
+
+#### Scenario: A name that fits
+- **WHEN** the pointer rests on a row whose name is drawn whole
+- **THEN** no tooltip shows
+
+#### Scenario: A menu or a drag is active
+- **WHEN** a context menu is open or a drag is in progress
+- **THEN** no row tooltip shows, even over a cut name

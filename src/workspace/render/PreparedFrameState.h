@@ -130,6 +130,11 @@ struct GitPanelFieldLine {
   std::string_view text;
   SDL_FRect selection{};
 };
+struct CutRowLabel {
+  std::string_view label;
+  SDL_FRect row{};
+};
+
 struct GitPanelRowPaint {
   SDL_FRect rect{};
   GitSidebarLine::Kind kind = GitSidebarLine::Kind::Empty;

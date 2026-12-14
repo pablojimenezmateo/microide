@@ -83,7 +83,6 @@ SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item)
 
 namespace {
 
-constexpr float kPrimaryShareBesideSecondary = 0.62f;
 
 bool HasMarkSlot(const SidebarListRow& row) {
   return row.depth > 0 || row.collapsible || row.status != SidebarRowStatus::None ||

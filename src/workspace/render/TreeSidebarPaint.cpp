@@ -35,6 +35,27 @@ std::uint64_t ScrollbarKey(const PanelScrollbarPaint& bar, std::uint64_t style) 
   return MixRowKey(MixRowKeyRect(MixRowKeyRect(style, bar.track), bar.thumb), bar.active ? 1u : 2u);
 }
 
+struct TreeRowText {
+  float tree_x = 0.0f;
+  float label_x = 0.0f;
+  float label_width = 0.0f;
+  float marker_x = 0.0f;
+  float marker_width = 0.0f;
+};
+
+TreeRowText LayOutTreeRowText(const TreeSidebarRowPaint& row, std::string_view git_marker_text,
+                              const render::TextRenderer& tr) {
+  TreeRowText text;
+  const float right = row.rect.x + row.rect.w;
+  text.tree_x = row.rect.x + SidebarRowMarkOffset(row.indent);
+  text.label_x = SidebarRowLabelAfterMark(text.tree_x);
+  text.marker_width = git_marker_text.empty() ? 0.0f : tr.MeasureWidth(git_marker_text);
+  text.marker_x = right - text.marker_width - kSidebarRowLabelInset;
+  text.label_width = std::max(0.0f, (git_marker_text.empty() ? right : text.marker_x) - text.label_x -
+                                        kSidebarRowLabelInset);
+  return text;
+}
+
 void PaintTreeRow(SDL_Renderer* renderer, const TreeSidebarRowPaint& row, const render::Theme& theme,
                   const render::TextRenderer& tr) {
   const SDL_FRect& rect = row.rect;
@@ -43,15 +64,10 @@ void PaintTreeRow(SDL_Renderer* renderer, const TreeSidebarRowPaint& row, const 
   DrawSelectableRowBackground(renderer, theme, rect, theme.surface_background, emphasized, row.selected);
 
   const float right = rect.x + rect.w;
-  const float tree_x = rect.x + SidebarRowMarkOffset(row.indent);
-  const float label_x = SidebarRowLabelAfterMark(tree_x);
   const char git_marker = GitMarker(row.git_status);
   const bool has_git_marker = git_marker != ' ';
   const std::string_view git_marker_text = has_git_marker ? std::string_view(&git_marker, 1) : std::string_view{};
-  const float marker_width = has_git_marker ? tr.MeasureWidth(git_marker_text) : 0.0f;
-  const float marker_x = right - marker_width - kSidebarRowLabelInset;
-  const float label_width = has_git_marker ? std::max(0.0f, marker_x - label_x - kSidebarRowLabelInset)
-                                           : std::max(0.0f, right - label_x - kSidebarRowLabelInset);
+  const auto [tree_x, label_x, label_width, marker_x, marker_width] = LayOutTreeRowText(row, git_marker_text, tr);
 
   if (label_x <= right) {
     if (row.is_directory) {
@@ -75,6 +91,25 @@ void PaintTreeRow(SDL_Renderer* renderer, const TreeSidebarRowPaint& row, const 
   }
 }
 
+}
+
+std::optional<CutRowLabel> CutTreeSidebarRowLabel(const PreparedFrameState::TreeSidebarPaint& tree, SDL_FPoint point,
+                                                  const render::TextRenderer& text_renderer) {
+  if (!tree.visible) {
+    return std::nullopt;
+  }
+  const auto row = std::ranges::find_if(
+      tree.rows, [point](const TreeSidebarRowPaint& candidate) { return SDL_PointInRectFloat(&point, &candidate.rect); });
+  if (row == tree.rows.end() || row->label.empty()) {
+    return std::nullopt;
+  }
+  const char git_marker = GitMarker(row->git_status);
+  const std::string_view git_marker_text = git_marker != ' ' ? std::string_view(&git_marker, 1) : std::string_view{};
+  const float label_width = LayOutTreeRowText(*row, git_marker_text, text_renderer).label_width;
+  if (text_renderer.MeasureWidth(row->label) <= label_width) {
+    return std::nullopt;
+  }
+  return CutRowLabel{.label = row->label, .row = row->rect};
 }
 
 void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs& inputs) {

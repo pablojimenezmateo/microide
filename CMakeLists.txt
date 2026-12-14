@@ -1352,6 +1352,7 @@ add_executable(microide_tests
   tests/NotesPlaceActionsTests.cpp
   tests/SidebarDoubleClickTests.cpp
   tests/SidebarRailPlacesTests.cpp
+  tests/SidebarCutLabelTooltipTests.cpp
   tests/NotesPlaceEmptyTests.cpp
   tests/NotesPlaceWatchTests.cpp
   tests/NotesControlTests.cpp

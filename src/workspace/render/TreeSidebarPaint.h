@@ -32,6 +32,9 @@ struct TreeSidebarInputs {
 
 void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs& inputs);
 
+std::optional<CutRowLabel> CutTreeSidebarRowLabel(const PreparedFrameState::TreeSidebarPaint& tree, SDL_FPoint point,
+                                                  const render::TextRenderer& text_renderer);
+
 void PaintTreeSidebar(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
                       const render::TextRenderer& text_renderer);
 

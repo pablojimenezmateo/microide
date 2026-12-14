@@ -44,6 +44,9 @@ struct GitPanelInputs {
 
 void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& inputs);
 
+std::optional<CutRowLabel> CutGitSidebarRowLabel(const PreparedFrameState::GitPanelPaint& panel, SDL_FPoint point,
+                                                 const render::TextRenderer& text_renderer);
+
 void PaintGitPanel(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,
                    const render::TextRenderer& text_renderer);
 

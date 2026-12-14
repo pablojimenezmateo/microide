@@ -1,4 +1,3 @@
-#include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include <algorithm>
@@ -14,6 +13,9 @@
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/render/RenderViewModelBuilder.h"
+#include "workspace/render/GitSidebarPaint.h"
+#include "workspace/render/SidebarListPaint.h"
+#include "workspace/render/TreeSidebarPaint.h"
 #include "workspace/services/StatusBarService.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 
@@ -317,12 +319,19 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     }
     const InteractionState& interaction = context_.interaction_state;
     const bool dragging = interaction.drag_target != DragTarget::None || interaction.path_drag.dragging;
-    for (const PreparedFrameState::SidebarListPaint* list : {&frame_state_.sidebar_list, &frame_state_.sidebar_dock.roster}) {
-      if (found || dragging) {
-        break;
+    if (!found && !dragging) {
+      const SDL_FPoint point{x, y};
+      std::optional<CutRowLabel> cut = CutTreeSidebarRowLabel(frame_state_.tree_sidebar, point, text_renderer_);
+      if (!cut.has_value()) {
+        cut = CutGitSidebarRowLabel(frame_state_.git_panel, point, text_renderer_);
       }
-      if (const std::optional<CutRowLabel> cut = CutSidebarListRowLabel(*list, SDL_FPoint{x, y}, text_renderer_);
-          cut.has_value()) {
+      for (const PreparedFrameState::SidebarListPaint* list :
+           {&frame_state_.sidebar_list, &frame_state_.sidebar_dock.roster}) {
+        if (!cut.has_value()) {
+          cut = CutSidebarListRowLabel(*list, point, text_renderer_);
+        }
+      }
+      if (cut.has_value()) {
         found = Hit(cut->label, cut->row);
       }
     }

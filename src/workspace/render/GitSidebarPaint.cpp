@@ -275,11 +275,29 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
   }
 }
 
+constexpr float kGitEntryBadgeSlot = 18.0f;
+
+float GitRowLabelX(const GitPanelRowPaint& row) {
+  return SidebarRowLabelAfterMark(row.rect.x + SidebarRowMarkOffset(row.indent));
+}
+
+float GitDirectoryLabelWidth(const GitPanelRowPaint& row) {
+  return std::max(0.0f, row.rect.x + row.rect.w - GitRowLabelX(row) - kSidebarRowLabelInset);
+}
+
+float GitEntryNameX(const GitPanelRowPaint& row) {
+  return GitRowLabelX(row) + (GitMarker(row.status) != ' ' ? kGitEntryBadgeSlot : 0.0f);
+}
+
+float GitEntryNameRightEdge(const GitPanelRowPaint& row) {
+  return row.rect.x + row.rect.w - kSidebarRowLabelInset;
+}
+
 void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const render::Theme& theme,
                  const render::TextRenderer& tr) {
   const SDL_FRect& rect = row.rect;
   const float tree_x = rect.x + SidebarRowMarkOffset(row.indent);
-  const float label_x = SidebarRowLabelAfterMark(tree_x);
+  const float label_x = GitRowLabelX(row);
   const float right = rect.x + rect.w;
   switch (row.kind) {
     case GitSidebarLine::Kind::Header: {
@@ -320,7 +338,7 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
         return;
       }
       DrawChevron(renderer, tree_x, rect.y + rect.h * 0.5f, row.expanded, theme.text_muted);
-      const float label_width = std::max(0.0f, right - label_x - kSidebarRowLabelInset);
+      const float label_width = GitDirectoryLabelWidth(row);
       DrawVCenteredTextOn(tr, renderer, MakeRect(label_x, rect.y, label_width, rect.h), 0.0f, theme.text_primary,
                           row.hovered ? theme.row_highlight : theme.surface_background,
                           tr.TruncateToWidthEphemeralView(row.label, label_width));
@@ -330,21 +348,16 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
       const bool emphasized = row.selected || row.hovered;
       const SDL_Color background = emphasized ? theme.row_highlight : theme.surface_background;
       DrawSelectableRowBackground(renderer, theme, rect, theme.surface_background, emphasized, row.selected);
-      constexpr float kBadgeSlot = 18.0f;
-      float name_x = label_x;
       const char marker = GitMarker(row.status);
-      if (marker != ' ') {
-        if (label_x + kBadgeSlot <= right) {
-          DrawCenteredTextOn(tr, renderer, MakeRect(label_x, rect.y, kBadgeSlot, rect.h),
-                             row.selected ? theme.text_primary : GitMarkerColor(theme, row.status), background,
-                             std::string_view(&marker, 1));
-        }
-        name_x += kBadgeSlot;
+      if (marker != ' ' && label_x + kGitEntryBadgeSlot <= right) {
+        DrawCenteredTextOn(tr, renderer, MakeRect(label_x, rect.y, kGitEntryBadgeSlot, rect.h),
+                           row.selected ? theme.text_primary : GitMarkerColor(theme, row.status), background,
+                           std::string_view(&marker, 1));
       }
-      DrawPrimarySecondaryRowText(tr, renderer, rect, name_x, right - kSidebarRowLabelInset,
+      DrawPrimarySecondaryRowText(tr, renderer, rect, GitEntryNameX(row), GitEntryNameRightEdge(row),
                                   emphasized ? theme.text_primary : theme.text_secondary,
                                   emphasized ? theme.text_secondary : theme.text_muted, background, row.label,
-                                  row.detail, row.detail.empty() ? 1.0f : 0.62f);
+                                  row.detail, kPrimaryShareBesideSecondary);
       return;
     }
     case GitSidebarLine::Kind::Empty:
@@ -437,6 +450,35 @@ void DropHeadBelow(PreparedFrameState::GitPanelPaint& head, float bottom) {
   }
 }
 
+}
+
+std::optional<CutRowLabel> CutGitSidebarRowLabel(const PreparedFrameState::GitPanelPaint& panel, SDL_FPoint point,
+                                                 const render::TextRenderer& text_renderer) {
+  if (!panel.visible) {
+    return std::nullopt;
+  }
+  const auto row = std::ranges::find_if(
+      panel.rows, [point](const GitPanelRowPaint& candidate) { return SDL_PointInRectFloat(&point, &candidate.rect); });
+  if (row == panel.rows.end() || row->label.empty()) {
+    return std::nullopt;
+  }
+  float label_width = 0.0f;
+  switch (row->kind) {
+    case GitSidebarLine::Kind::Directory:
+      label_width = GitDirectoryLabelWidth(*row);
+      break;
+    case GitSidebarLine::Kind::Entry:
+      label_width = PrimaryRowTextWidth(GitEntryNameX(*row), GitEntryNameRightEdge(*row), !row->detail.empty(),
+                                        kPrimaryShareBesideSecondary);
+      break;
+    case GitSidebarLine::Kind::Header:
+    case GitSidebarLine::Kind::Empty:
+      return std::nullopt;
+  }
+  if (text_renderer.MeasureWidth(row->label) <= label_width) {
+    return std::nullopt;
+  }
+  return CutRowLabel{.label = row->label, .row = row->rect};
 }
 
 void PrepareGitPanelFrame(PreparedFrameState& frame, const GitPanelInputs& inputs) {
