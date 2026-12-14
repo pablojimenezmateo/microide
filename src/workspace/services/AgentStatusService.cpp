@@ -146,7 +146,7 @@ std::vector<GroupRef> OrderedGroups(const AgentProjects& projects) {
           .pane = &pane,
           .location = {.project = i, .tab = tab, .pane = index},
           .rank = UrgencyRank(pane.program_status[headline], pane.program_status_seen_serial)});
-      group.needing_you += TerminalPaneNeedsYou(pane) ? 1 : 0;
+      group.needing_you += TerminalPaneNeedsYouCount(pane);
     });
     if (group.panes.empty()) {
       continue;
@@ -332,9 +332,9 @@ void AgentStatusService::Recount() {
   for (std::size_t i = 0; i < projects.size(); ++i) {
     if (const ProjectWorkspaceState* project = projects.At(i); project != nullptr) {
       ForEachAgentPane(*project, [&](const TerminalPaneState& pane, std::size_t, std::size_t) {
+        state.needs_you += TerminalPaneNeedsYouCount(pane);
         for (const ProgramStatusRecord& record : pane.program_status) {
           ++state.records;
-          state.needs_you += ProgramRecordNeedsYou(record, pane.program_status_seen_serial) ? 1u : 0u;
           state.working += record.state == terminal::ProgramState::Working ? 1u : 0u;
         }
       });

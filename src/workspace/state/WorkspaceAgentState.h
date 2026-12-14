@@ -38,14 +38,15 @@ inline bool ProgramRecordNeedsYou(const terminal::ProgramStatusRecord& record, s
   return false;
 }
 
-inline bool TerminalPaneNeedsYou(const TerminalPaneState& pane) {
+inline std::uint32_t TerminalPaneNeedsYouCount(const TerminalPaneState& pane) {
+  std::uint32_t count = 0;
   for (const terminal::ProgramStatusRecord& record : pane.program_status) {
-    if (ProgramRecordNeedsYou(record, pane.program_status_seen_serial)) {
-      return true;
-    }
+    count += ProgramRecordNeedsYou(record, pane.program_status_seen_serial) ? 1u : 0u;
   }
-  return false;
+  return count;
 }
+
+inline bool TerminalPaneNeedsYou(const TerminalPaneState& pane) { return TerminalPaneNeedsYouCount(pane) > 0; }
 
 inline bool TerminalTabNeedsYou(const TerminalTabState& tab) {
   for (const auto& pane : tab.panes) {

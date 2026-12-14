@@ -163,6 +163,19 @@ void TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou() {
   Expect(!dock.present && layout.sidebar_dock.h == 0.0f, "clearing every record removes the dock");
 }
 
+void TestEveryNeedsYouCountCountsTheRecordsTheRosterShows() {
+  AgentsFixture f;
+  f.Report(f.Session(0), "state=blocked:kind=permission:app=agent");
+  f.Report(f.Session(0), "state=error:id=lint");
+  f.Report(f.Session(0), "state=working:id=build");
+  f.Paint();
+  const workspace::LiveDockState& dock = WorkspaceShellTestAccess::LiveDock(f.shell);
+  Expect(dock.folded_text == "2 need you", "the folded line counts the blocked and the failed record: " +
+                                               dock.folded_text);
+  Expect(f.Outline().starts_with("alpha [2 need you]\n"),
+         "the group header counts the same two records, not the one terminal they share:\n" + f.Outline());
+}
+
 void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
   AgentsFixture f;
   f.Report(f.Session(0), "state=working:app=builder");
@@ -728,6 +741,8 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/LiveDock/CompactModeShowsTheDockAsARailBadge", TestCompactModeShowsTheDockAsARailBadge);
   AddTest(tests, "WorkspaceShell/LiveDock/FoldsToOneLineThatCountsWhoNeedsYou",
           TestTheLiveDockFoldsToOneLineThatCountsWhoNeedsYou);
+  AddTest(tests, "WorkspaceShell/LiveDock/EveryNeedsYouCountCountsTheRecordsTheRosterShows",
+          TestEveryNeedsYouCountCountsTheRecordsTheRosterShows);
   AddTest(tests, "WorkspaceShell/LiveDock/ExpandedListsTheRosterUpToFortyPercent",
           TestTheExpandedLiveDockListsTheRosterUpToFortyPercent);
   AddTest(tests, "WorkspaceShell/LiveDock/TopEdgeSetsItsShareOfTheSidebar",
