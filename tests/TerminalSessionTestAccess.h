@@ -42,6 +42,11 @@ struct TerminalSessionTestAccess {
 #endif
   }
 
+  static void ForgetHost(microide::terminal::TerminalSession& session) {
+    std::scoped_lock lock(session.mutex_);
+    session.host_ = {};
+  }
+
   static bool AppendOutputAndDecideWake(microide::terminal::TerminalSession& session, std::string_view data) {
     std::scoped_lock lock(session.mutex_);
     session.AppendOutputLocked(data);

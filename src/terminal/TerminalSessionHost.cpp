@@ -6,15 +6,18 @@
 #include <utility>
 
 #include "platform/ProcessLauncher.h"
+#include "terminal/TerminalHostScrollback.h"
 #include "terminal/TerminalHostStatusLine.h"
 #include "terminal/TerminalInternalConstants.h"
 #include "util/StringUtil.h"
 
 namespace microide::terminal {
 
-std::string GapText(std::uint64_t count) {
-  return "\xe2\x8b\xaf " + std::to_string(count) + (count == 1 ? " line" : " lines") +
-         " not transferred \xe2\x8b\xaf";
+std::string GapText(const TerminalHostHistory::Gap& gap) {
+  const std::string_view why =
+      gap.unfillable ? " lost: output outran the connection" : " not received yet";
+  return "\xe2\x8b\xaf " + std::to_string(gap.count) + (gap.count == 1 ? " line" : " lines") +
+         std::string(why) + " \xe2\x8b\xaf";
 }
 
 TerminalLine MakeStatusLine(std::string_view text, bool dim) {
@@ -33,6 +36,34 @@ TerminalLine MakeStatusLine(std::string_view text, bool dim) {
 }
 
 namespace {
+
+std::uint64_t ScreenFingerprint(const std::deque<TerminalLine>& lines, const TerminalHostMode& host,
+                                std::size_t cursor_row, std::size_t cursor_column) {
+  constexpr std::uint64_t kPrime = 1099511628211ULL;
+  std::uint64_t hash = 14695981039346656037ULL;
+  const auto mix = [&](std::uint64_t value) {
+    for (int shift = 0; shift < 64; shift += 8) {
+      hash = (hash ^ ((value >> shift) & 0xffU)) * kPrime;
+    }
+  };
+  const std::size_t screen_from = lines.size() - std::min(host.screen_lines, lines.size());
+  mix(host.alternate ? 0 : host.screen_top);
+  mix(host.alternate ? 1 : 0);
+  mix(cursor_row >= screen_from ? cursor_row - screen_from : 0);
+  mix(cursor_column);
+  for (std::size_t row = screen_from; row < lines.size(); ++row) {
+    const TerminalLine& line = lines[row];
+    mix(line.cells.size() | (line.wrapped_from_previous ? std::uint64_t{1} << 63 : 0));
+    for (const TerminalCell& cell : line.cells) {
+      std::uint64_t bytes = cell.style.attrs;
+      for (std::uint8_t i = 0; i < cell.length; ++i) {
+        bytes = (bytes << 8) | static_cast<unsigned char>(cell.bytes[i]);
+      }
+      mix(bytes);
+    }
+  }
+  return hash;
+}
 
 std::string OutageDuration(std::chrono::steady_clock::duration gone) {
   const std::int64_t seconds =
@@ -132,6 +163,8 @@ bool TerminalSession::StartOnHost(const HostTerminalSource& source,
     host_.link_down = false;
     host_.outage.reset();
     host_.next_input_seq = 1;
+    host_.replay = request.attach.empty() ? TerminalHostReplay{}
+                                          : TerminalHostReplay{.state = TerminalHostReplay::State::Awaiting};
     stop_requested_ = false;
     if (!ready) {
       lines_ = {MakeStatusLine("[waiting for the host connection\xe2\x80\xa6]", false)};
@@ -230,6 +263,20 @@ HostIdentity TerminalSession::host_identity() const {
   return channel->identity();
 }
 
+std::uint64_t TerminalSession::host_screen_fingerprint() const {
+  std::scoped_lock lock(mutex_);
+  return host_.mirrored ? ScreenFingerprint(lines_, host_, cursor_row_, cursor_column_) : 0;
+}
+
+TerminalHostReplay TerminalSession::TakeHostReplay() {
+  std::scoped_lock lock(mutex_);
+  const TerminalHostReplay replay = host_.replay;
+  if (replay.state == TerminalHostReplay::State::Applied) {
+    host_.replay = {};
+  }
+  return replay;
+}
+
 std::uint64_t TerminalSession::host_handle() const {
   std::shared_ptr<TerminalHostChannel> channel;
   {
@@ -311,6 +358,7 @@ HostOutageNews TerminalSession::ConsumeHostOutageNews() {
 void TerminalSession::NoteHostReattached() {
   std::scoped_lock lock(mutex_);
   host_.announce_reattach = true;
+  host_.replay = TerminalHostReplay{.state = TerminalHostReplay::State::Awaiting};
 }
 
 TerminalPredictionOverlay::View TerminalSession::PredictionViewLocked() {
@@ -421,6 +469,12 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
       return InternExtraLocked(uri, underline_color);
     });
     const bool alternate = frame.has(TerminalHostFrame::kAlternateScreen);
+    if (host_.replay.state == TerminalHostReplay::State::Applied) {
+      host_.replay = {};
+    }
+    const bool replaying = host_.replay.state == TerminalHostReplay::State::Awaiting;
+    const std::uint64_t replay_before =
+        replaying && host_.mirrored ? ScreenFingerprint(lines_, host_, cursor_row_, cursor_column_) : 0;
     if (frame.has(TerminalHostFrame::kReset)) {
       prediction_.Clear();
       lines_.clear();
@@ -479,7 +533,7 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
             TerminalHostHistory::Gap& gap = host_.history.gaps.back();
             if (gap.count > back) {
               gap.count -= back;
-              lines_.back() = MakeStatusLine(GapText(gap.count), true);
+              lines_.back() = MakeStatusLine(GapText(gap), true);
               break;
             }
             back -= gap.count;
@@ -506,7 +560,12 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
             break;
           case TerminalHostRun::Kind::Gap:
             host_.history.AddGap(scrollback_trim_total_ + lines_.size(), run.count);
-            lines_.push_back(MakeStatusLine(GapText(run.count), true));
+            lines_.push_back(MakeStatusLine(GapText(host_.history.gaps.back()), true));
+            break;
+          case TerminalHostRun::Kind::Dropped:
+            DropHostRows(lines_, scrollback_trim_total_, host_.history, lines_.size());
+            host_.history.first_line += run.count;
+            host_.history.exhausted = true;
             break;
         }
         absolute += run.count;
@@ -535,25 +594,16 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
     rows_ = frame.rows;
     columns_ = frame.columns;
     if (!alternate) {
-      const std::size_t keep = max_scrollback_lines_ + host_.screen_lines;
-      if (lines_.size() > keep + keep / 4) {
-        const std::size_t trim = lines_.size() - keep;
-        lines_.erase(lines_.begin(), lines_.begin() + static_cast<std::ptrdiff_t>(trim));
-        scrollback_trim_total_ += trim;
-        std::uint64_t host_lines = trim;
-        std::erase_if(host_.history.gaps, [&](const TerminalHostHistory::Gap& gap) {
-          if (gap.row >= scrollback_trim_total_) {
-            return false;
-          }
-          host_lines = host_lines + gap.count - 1;
-          return true;
-        });
-        host_.history.first_line += host_lines;
-      }
+      TrimHostScrollback(lines_, scrollback_trim_total_, host_, max_scrollback_lines_);
     }
     cursor_row_ = lines_.size() - host_.screen_lines + frame.cursor_row;
     cursor_column_ = frame.cursor_column;
     EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, std::chrono::steady_clock::now());
+    if (replaying) {
+      host_.replay = TerminalHostReplay{.state = TerminalHostReplay::State::Applied,
+                                        .before = replay_before,
+                                        .after = ScreenFingerprint(lines_, host_, cursor_row_, cursor_column_)};
+    }
     if (host_.announce_reattach && frame.has(TerminalHostFrame::kReset)) {
       host_.announce_reattach = false;
       if (!alternate) {
@@ -660,6 +710,7 @@ void TerminalSession::ReattachHost(std::shared_ptr<TerminalHostChannel> channel)
     prediction_.WithdrawAndClear(PredictionViewLocked());
     host_.channel = std::move(channel);
     host_.next_input_seq = 1;
+    host_.replay = TerminalHostReplay{.state = TerminalHostReplay::State::Awaiting};
     running_ = host_.channel != nullptr;
     EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, std::chrono::steady_clock::now());
     host_.link_down = false;

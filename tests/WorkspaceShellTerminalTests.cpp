@@ -1495,7 +1495,7 @@ void TestWorkspaceShellTerminalGapOnScreenFillsAndTheSelectionFollows() {
   };
   const std::optional<std::size_t> kept = row_of("kept above");
   const std::optional<std::size_t> below = row_of("below the gap");
-  Expect(kept.has_value() && below.has_value() && row_of("lines not transferred").has_value(),
+  Expect(kept.has_value() && below.has_value() && row_of("lines not received yet").has_value(),
          "a rule between two real lines");
   if (!kept.has_value() || !below.has_value()) {
     return;
@@ -1506,7 +1506,7 @@ void TestWorkspaceShellTerminalGapOnScreenFillsAndTheSelectionFollows() {
   WorkspaceShellTestAccess::SetActiveTerminalSelectionForTest(
       shell, workspace::TerminalSelectionPoint{.row = *kept, .column = 0},
       workspace::TerminalSelectionPoint{.row = *below, .column = 13});
-  Expect(WorkspaceShellTestAccess::ActiveTerminalSelectedText(shell).find("lines not transferred") !=
+  Expect(WorkspaceShellTestAccess::ActiveTerminalSelectedText(shell).find("lines not received yet") !=
              std::string::npos,
          "before the fill the selection runs across the rule");
 
@@ -1516,12 +1516,12 @@ void TestWorkspaceShellTerminalGapOnScreenFillsAndTheSelectionFollows() {
     shell.Render(canvas.renderer(), 1280, 720);
     (void)shell.ConsumePendingRenderInvalidation();
   }
-  Expect(!row_of("lines not transferred").has_value(), "the rule's lines came in");
+  Expect(!row_of("lines not received yet").has_value(), "the rule's lines came in");
   const std::string selected = WorkspaceShellTestAccess::ActiveTerminalSelectedText(shell);
   Expect(selected.rfind("kept above", 0) == 0 && selected.find("flood 0") != std::string::npos &&
              selected.find("flood 299") != std::string::npos &&
              selected.find("below the gap") != std::string::npos &&
-             selected.find("lines not transferred") == std::string::npos,
+             selected.find("lines not received yet") == std::string::npos,
          "the selection followed its rows and copies the text the rule stood for: '" +
              selected.substr(0, 80) + "' ... '" +
              selected.substr(selected.size() > 80 ? selected.size() - 80 : 0) + "'");
@@ -3089,6 +3089,65 @@ void TestWorkspaceShellTerminalToggleAndPanelToggleKeys() {
   Expect(WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell) == 1, "previous wraps to the last");
 }
 
+void TestWorkspaceShellHostTerminalReplayIsNotUnseenOutput() {
+  SplitTerminalFixture fixture;
+  WorkspaceShell& shell = fixture.shell;
+  WorkspaceShellTestAccess::AddTerminalTab(shell);
+  TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 24, 80);
+  auto& background = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+  Mirror mirror(background, 3, 40);
+  const auto unseen = [&]() {
+    WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
+    return WorkspaceShellTestAccess::TerminalTabHasUnseenOutput(shell, 0);
+  };
+  const auto woken_unseen = [&]() {
+    TerminalSessionTestAccess::MarkOutputArrived(background);
+    return unseen();
+  };
+  const auto look_at_it = [&]() {
+    Expect(WorkspaceShellTestAccess::ActivateTerminalTab(shell, 0), "look at the tab");
+    fixture.PaintFrame();
+    Expect(WorkspaceShellTestAccess::ActivateTerminalTab(shell, 1), "and go back");
+  };
+  mirror.Write("agent waiting\r\n");
+  Expect(mirror.Sync(), "the first frame");
+  Expect(woken_unseen(), "its first output marks the tab");
+  look_at_it();
+  Expect(!unseen(), "seen");
+
+  background.ReattachHost(mirror.channel);
+  Expect(!woken_unseen(), "a link that comes back is not output");
+  mirror.builder.Reset();
+  Expect(mirror.Sync(), "the reattach replays the screen it had");
+  Expect(!woken_unseen(), "the replay of known lines is not new output");
+
+  const std::uint64_t seen_screen = background.host_screen_fingerprint();
+  TerminalSessionTestAccess::Reset(background, 3, 40);
+  TerminalSessionTestAccess::ForgetHost(background);
+  TerminalSessionTestAccess::EnterHostMode(background, mirror.channel);
+  WorkspaceShellTestAccess::SetTerminalTabSeenHostScreen(shell, 0, seen_screen);
+  background.NoteHostReattached();
+  mirror.builder.Reset();
+  Expect(mirror.Sync(), "after a restart an empty client is sent the same screen");
+  Expect(!woken_unseen(), "the screen recorded at the last save, shown again after a restart, is not new output");
+
+  background.ReattachHost(mirror.channel);
+  mirror.builder.Reset();
+  mirror.Write("finished while away\r\n");
+  Expect(mirror.Sync(), "a reattach after output the client never saw");
+  Expect(woken_unseen(), "output made while the client was away marks the tab");
+  look_at_it();
+
+  background.ReattachHost(mirror.channel);
+  mirror.builder.Reset();
+  for (int i = 0; i < 10; ++i) {
+    mirror.Write("scrolled " + std::to_string(i) + "\r\n");
+  }
+  mirror.Write("\x1b[2J\x1b[Hagent waiting\r\nfinished while away\r\n");
+  Expect(mirror.Sync(), "a reattach to the same screen text over a longer scrollback");
+  Expect(woken_unseen(), "lines that scrolled away while the client was gone are new output, though the screen reads the same");
+}
+
 void TestWorkspaceShellTerminalActivityDotMarksBackgroundOutput() {
   SplitTerminalFixture fixture;
   WorkspaceShell& shell = fixture.shell;
@@ -3560,6 +3619,8 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalToggleAndPanelToggleKeys);
   AddTest(tests, "WorkspaceShell/TerminalActivityDotMarksBackgroundOutput",
           TestWorkspaceShellTerminalActivityDotMarksBackgroundOutput);
+  AddTest(tests, "WorkspaceShell/HostTerminalReplayIsNotUnseenOutput",
+          TestWorkspaceShellHostTerminalReplayIsNotUnseenOutput);
   AddTest(tests, "WorkspaceShell/TerminalNotificationToastsFromABackgroundTab",
           TestWorkspaceShellTerminalNotificationToastsFromABackgroundTab);
   AddTest(tests, "WorkspaceShell/TerminalBellMarksABackgroundTab",

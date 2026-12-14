@@ -537,7 +537,8 @@ void TestPersistedStateProjectSessionTerminalLayoutRoundTrips() {
       .panes = {TerminalPaneRecord{.cwd = "/work/a", .command = ""},
                 TerminalPaneRecord{.cwd = "/work/b",
                                    .command = "htop",
-                                   .host = {.epoch = "1730000000-4242-ab", .handle = 17}}},
+                                   .host = {.epoch = "1730000000-4242-ab", .handle = 17},
+                                   .seen_host_screen = 0x1234abcd5678ef01ULL}},
       .weights = {0.3f, 0.7f},
       .active_pane = 1});
   session.terminal_layout.tabs.push_back(
@@ -558,6 +559,9 @@ void TestPersistedStateProjectSessionTerminalLayoutRoundTrips() {
                  microide::terminal::HostIdentity{.epoch = "1730000000-4242-ab", .handle = 17} &&
              layout.tabs[0].panes[0].host.empty() && layout.tabs[1].panes[0].host.empty(),
          "a host pane keeps its terminal; the others name none");
+  Expect(layout.tabs[0].panes[1].seen_host_screen == 0x1234abcd5678ef01ULL &&
+             layout.tabs[0].panes[0].seen_host_screen == 0,
+         "a host pane keeps the screen it was last seen with");
 
   PersistedProjectSessionState halves;
   halves.terminal_layout.tabs.push_back(TerminalTabRecord{

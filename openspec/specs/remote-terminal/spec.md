@@ -70,11 +70,27 @@ The server SHALL give its shells an `EDITOR` that hands the file a program runs 
 - **THEN** the screen after the next confirmed frame equals that frame byte for byte, with no leftover predicted cells
 
 ### Requirement: The host holds the authoritative scrollback and attach resumes from an offset
-Each host terminal SHALL keep its scrollback on the host, sized by `terminal.scrollback_lines`. Attach SHALL deliver the visible screen plus `remote.scrollback_prefetch_lines` (default 500) immediately and older history lazily through `term/scrollback`, keyed by the trim-total offset, with nothing duplicated. Lines dropped at the ring, by overflow while detached or by the credit window, SHALL be shown as a rule with the count. A shell that exited while detached SHALL keep its final output and exit status until a client has seen them.
+Each host terminal SHALL keep its scrollback on the host, sized by `terminal.scrollback_lines`. Attach SHALL deliver the visible screen plus `remote.scrollback_prefetch_lines` (default 500) immediately and older history lazily through `term/scrollback`, keyed by the trim-total offset, with nothing duplicated. Lines that pass the scrollback limit before a frame carries them SHALL be dropped as a local terminal drops them: no row and no rule, and the client SHALL drop the older lines it holds with them; a client asks for this with `drops_past_scrollback` in `term/open` and `term/attach`, so no protocol change is needed. Lines the credit window held back while the host still holds them SHALL be one dim rule, `⋯ N lines not received yet ⋯`, that loads them when it is scrolled into view, also when the client's scrollback is full, within that limit. When the host answers that it no longer holds them, the rule SHALL read `⋯ N lines lost: output outran the connection ⋯` and SHALL NOT be asked for again. A shell that exited while detached SHALL keep its final output and exit status until a client has seen them.
 
 #### Scenario: Reattach from a different machine shows history
 - **WHEN** a client with no local scrollback attaches to a terminal with 5,000 lines of history
 - **THEN** the screen and the last 500 lines paint within two round trips, and scrolling up fetches older pages without blocking the shell thread
+
+#### Scenario: A burst longer than the scrollback lands in one frame
+- **WHEN** `seq 1 5000` runs in a host terminal with 2,000 lines of scrollback and lands within one frame tick
+- **THEN** the terminal shows the last 2,000 lines and the screen with no rule, as a local terminal does
+
+#### Scenario: Lines held back by the credit window load when scrolled to
+- **WHEN** the credit window held back lines the host still holds, and the client's scrollback is full
+- **THEN** a `not received yet` rule stands in for them, and scrolling it into view replaces it with the lines
+
+#### Scenario: A newer client meets an older server
+- **WHEN** a client that sends `drops_past_scrollback` attaches to a server that does not know it
+- **THEN** the server ignores the field and sends the lines past the scrollback as a held-back run; the client shows its rule, and after the host answers it has none, the rule reads lost
+
+#### Scenario: An older client meets a newer server
+- **WHEN** a client that does not send `drops_past_scrollback` attaches to a newer server
+- **THEN** the server sends held-back runs as before and never the dropped run, so the older client decodes every frame
 
 #### Scenario: Reattach with a partial buffer duplicates nothing
 - **WHEN** a client that already holds lines up to offset N reattaches
@@ -134,11 +150,19 @@ Quitting microide and closing a remote project's tab SHALL leave every running h
 - **THEN** the host terminal is closed, as closing its tab would
 
 ### Requirement: Reopening reattaches each terminal to its host shell
-The project session SHALL record, for each host pane, the server epoch and the host terminal handle, in addition to the layout, directory and command it records today. On reopen, each such pane SHALL be pending until its connection is `Ready` and then SHALL cold-attach to its handle when the server's epoch equals the recorded one: the pane SHALL show the live screen plus `remote.scrollback_prefetch_lines` of history with a dim `reattached` rule beneath it, and older history fetched on scroll. When the epoch differs, or the server refuses the handle, the pane SHALL start a fresh shell in the recorded directory, and the per-host row (below) SHALL say how many terminals started fresh and why (the server restarted, or the terminal is gone, with the host's session-survival policy named when it explains the loss). A recorded terminal whose shell exited while detached SHALL reattach showing its final output and exit line, and SHALL relaunch with Enter. A session written without these records SHALL revive fresh shells as before.
+The project session SHALL record, for each host pane, the server epoch and the host terminal handle, in addition to the layout, directory and command it records today. On reopen, each such pane SHALL be pending until its connection is `Ready` and then SHALL cold-attach to its handle when the server's epoch equals the recorded one: the pane SHALL show the live screen plus `remote.scrollback_prefetch_lines` of history with a dim `reattached` rule beneath it, and older history fetched on scroll. When the epoch differs, or the server refuses the handle, the pane SHALL start a fresh shell in the recorded directory, and the per-host row (below) SHALL say how many terminals started fresh and why (the server restarted, or the terminal is gone, with the host's session-survival policy named when it explains the loss). A recorded terminal whose shell exited while detached SHALL reattach showing its final output and exit line, and SHALL relaunch with Enter. A session written without these records SHALL revive fresh shells as before. The session SHALL also record, for each host pane whose tab had no unseen output, a fingerprint of the screen it last showed. A background tab SHALL be marked as having unseen output only when the host screen differs from the one last seen: a reattach, after a link drop or a restart, that shows the recorded screen again SHALL NOT mark it, and output the host produced while the client was away SHALL, also when the screen reads the same but lines scrolled into the host's scrollback meanwhile. The fingerprint SHALL be taken when the session is saved and around a reattach's first frame, never per output chunk.
 
 #### Scenario: watch date comes back
 - **WHEN** the user runs `watch date` in a remote project's terminal, quits microide, waits a minute and reopens it
 - **THEN** the same tab, once the link is `Ready`, shows `watch` still updating with the current time, and scrolling up shows the lines printed before the quit
+
+#### Scenario: Quiet background terminals stay quiet across a restart
+- **WHEN** two host terminals print nothing while microide is closed, and it reopens with one of them not shown
+- **THEN** the terminal not shown carries no unseen-output mark
+
+#### Scenario: A background terminal that printed while microide was closed
+- **WHEN** an agent in a host terminal printed while microide was closed, and its tab is not shown on reopen
+- **THEN** that tab is marked as having unseen output
 
 #### Scenario: The host server restarted in between
 - **WHEN** the host server was stopped and started again between the quit and the reopen

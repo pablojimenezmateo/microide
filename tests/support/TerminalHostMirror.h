@@ -72,6 +72,7 @@ struct Mirror {
     TerminalSessionTestAccess::Reset(client, rows, columns);
     TerminalSessionTestAccess::SetRunning(host, true);
     TerminalSessionTestAccess::EnterHostMode(client, channel);
+    builder.set_drops_past_scrollback(true);
   }
   ~Mirror() { client.Stop(); }
 

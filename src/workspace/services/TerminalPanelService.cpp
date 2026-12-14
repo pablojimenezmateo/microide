@@ -208,6 +208,7 @@ void TerminalPanelService::OpenTerminalsForProjectInit() {
         if (pane == nullptr) {
           continue;
         }
+        pane->seen_host_screen = pane_record.seen_host_screen;
         if (tab == nullptr) {
           tab = MakeTerminalTab(std::move(pane));
         } else {
@@ -262,9 +263,12 @@ TerminalLayoutRecord TerminalPanelService::CaptureLayout(const ProjectWorkspaceS
       if (p == tab.active_pane) {
         record.active_pane = record.panes.size();
       }
-      record.panes.push_back(TerminalPaneRecord{.cwd = PaneWorkingDirectory(state, pane),
-                                                .command = pane.launch_command,
-                                                .host = pane.session.host_identity()});
+      const std::uint64_t shown_screen = pane.session.host_screen_fingerprint();
+      record.panes.push_back(TerminalPaneRecord{
+          .cwd = PaneWorkingDirectory(state, pane),
+          .command = pane.launch_command,
+          .host = pane.session.host_identity(),
+          .seen_host_screen = tab.has_unseen_output ? 0 : shown_screen != 0 ? shown_screen : pane.seen_host_screen});
     }
     if (record.panes.empty()) {
       continue;

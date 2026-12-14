@@ -93,7 +93,11 @@ bool EncodeTerminalTab(const TerminalTabRecord& tab, std::vector<std::byte>* out
          (!AppendRecord(TerminalPaneTag::HostEpoch,
                         [&](PrimitiveWriter& w) { return w.WriteString(pane.host.epoch); }, &payload) ||
           !AppendRecord(TerminalPaneTag::HostHandle,
-                        [&](PrimitiveWriter& w) { return w.WriteU64(pane.host.handle); }, &payload))) ||
+                        [&](PrimitiveWriter& w) { return w.WriteU64(pane.host.handle); }, &payload) ||
+          (pane.seen_host_screen != 0 &&
+           !AppendRecord(TerminalPaneTag::HostSeenScreen,
+                         [&](PrimitiveWriter& w) { return w.WriteU64(pane.seen_host_screen); },
+                         &payload)))) ||
         !AppendTaggedRecord(static_cast<std::uint16_t>(TerminalTabTag::Pane), payload, out)) {
       return false;
     }
@@ -134,6 +138,9 @@ bool DecodeTerminalTab(std::span<const std::byte> input, TerminalTabRecord* tab)
                         case TerminalPaneTag::HostHandle:
                           return field_reader.ReadU64(&pane.host.handle) &&
                                  field_reader.remaining() == 0;
+                        case TerminalPaneTag::HostSeenScreen:
+                          return field_reader.ReadU64(&pane.seen_host_screen) &&
+                                 field_reader.remaining() == 0;
                       }
                       return true;
                     })) {
@@ -142,6 +149,7 @@ bool DecodeTerminalTab(std::span<const std::byte> input, TerminalTabRecord* tab)
             if (pane.host.handle == 0 || pane.host.epoch.empty() ||
                 pane.host.epoch.size() > kMaxRecordedHostEpochBytes) {
               pane.host = {};
+              pane.seen_host_screen = 0;
             }
             tab->panes.push_back(std::move(pane));
             return true;

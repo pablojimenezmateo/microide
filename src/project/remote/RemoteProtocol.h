@@ -54,6 +54,8 @@ inline constexpr std::string_view kPortsSubscribe = "ports/subscribe";
 inline constexpr std::string_view kPortsListening = "ports/listening";
 }
 
+inline constexpr std::string_view kTermDropsPastScrollback = "drops_past_scrollback";
+
 struct Precondition {
   enum class Kind {
     Hash,

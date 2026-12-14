@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "terminal/TerminalHostScrollback.h"
 #include "terminal/TerminalHostStatusLine.h"
 
 namespace microide::terminal {
@@ -77,10 +78,6 @@ void TerminalSession::RequestHostGapFill(std::size_t first_row, std::size_t rows
     if (host_.channel == nullptr || !host_.mirrored || use_alternate_screen_) {
       return;
     }
-    const std::size_t keep = max_scrollback_lines_ + host_.screen_lines;
-    if (lines_.size() >= keep) {
-      return;
-    }
     const std::uint64_t first = scrollback_trim_total_ + first_row;
     const std::uint64_t end = first + rows;
     for (TerminalHostHistory::Gap& gap : host_.history.gaps) {
@@ -94,8 +91,7 @@ void TerminalSession::RequestHostGapFill(std::size_t first_row, std::size_t rows
         return;
       }
       before = host_.history.HostIndexOfRow(gap.row, scrollback_trim_total_) + gap.count;
-      count = static_cast<std::size_t>(
-          std::min<std::uint64_t>({gap.count, kPageLines, keep - lines_.size()}));
+      count = static_cast<std::size_t>(std::min<std::uint64_t>(gap.count, kPageLines));
       gap.fill_in_flight = true;
       gap_id = gap.id;
       channel = host_.channel;
@@ -132,39 +128,49 @@ void TerminalSession::FillHostGap(std::uint64_t gap_id, std::uint64_t before, st
     gap_it->fill_in_flight = false;
     if (lines.empty()) {
       gap_it->unfillable = true;
-      return;
-    }
-    const std::uint64_t gap_end =
-        host_.history.HostIndexOfRow(gap_it->row, scrollback_trim_total_) + gap_it->count;
-    if (use_alternate_screen_ || before != gap_end || first + lines.size() != gap_end ||
-        lines.size() > gap_it->count) {
-      return;
-    }
-    const std::size_t at = static_cast<std::size_t>(gap_it->row - scrollback_trim_total_);
-    const std::uint64_t gap_row = gap_it->row;
-    const std::size_t count = lines.size();
-    std::uint64_t added = 0;
-    if (count == gap_it->count) {
-      lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(at));
-      lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(at),
-                    std::make_move_iterator(lines.begin()), std::make_move_iterator(lines.end()));
-      added = count - 1;
-      host_.history.gaps.erase(gap_it);
-    } else {
-      gap_it->count -= count;
-      lines_[at] = MakeStatusLine(GapText(gap_it->count), true);
-      lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(at + 1),
-                    std::make_move_iterator(lines.begin()), std::make_move_iterator(lines.end()));
-      added = count;
-    }
-    for (TerminalHostHistory::Gap& gap : host_.history.gaps) {
-      if (gap.row > gap_row) {
-        gap.row += added;
+      std::deque<TerminalLine>& primary =
+          host_.alternate && host_.primary_stash.has_value() ? *host_.primary_stash : lines_;
+      const std::uint64_t row = gap_it->row - scrollback_trim_total_;
+      if (row < primary.size()) {
+        primary[static_cast<std::size_t>(row)] = MakeStatusLine(GapText(*gap_it), true);
+        AdvanceSnapshotGenerationLocked();
       }
+    } else {
+      const std::uint64_t gap_end =
+          host_.history.HostIndexOfRow(gap_it->row, scrollback_trim_total_) + gap_it->count;
+      if (use_alternate_screen_ || before != gap_end || first + lines.size() != gap_end ||
+          lines.size() > gap_it->count) {
+        return;
+      }
+      const std::size_t at = static_cast<std::size_t>(gap_it->row - scrollback_trim_total_);
+      const std::uint64_t gap_row = gap_it->row;
+      const std::size_t count = lines.size();
+      std::uint64_t added = 0;
+      if (count == gap_it->count) {
+        lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(at));
+        lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(at),
+                      std::make_move_iterator(lines.begin()), std::make_move_iterator(lines.end()));
+        added = count - 1;
+        host_.history.gaps.erase(gap_it);
+      } else {
+        gap_it->count -= count;
+        lines_[at] = MakeStatusLine(GapText(*gap_it), true);
+        lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(at + 1),
+                      std::make_move_iterator(lines.begin()), std::make_move_iterator(lines.end()));
+        added = count;
+      }
+      for (TerminalHostHistory::Gap& gap : host_.history.gaps) {
+        if (gap.row > gap_row) {
+          gap.row += added;
+        }
+      }
+      cursor_row_ += added;
+      host_.history.RecordRowShift(gap_row, added);
+      const std::size_t before_trim = lines_.size();
+      TrimHostScrollback(lines_, scrollback_trim_total_, host_, max_scrollback_lines_);
+      cursor_row_ -= before_trim - lines_.size();
+      AdvanceSnapshotGenerationLocked();
     }
-    cursor_row_ += added;
-    host_.history.RecordRowShift(gap_row, added);
-    AdvanceSnapshotGenerationLocked();
   }
   PushWakeEvent();
 }

@@ -5,10 +5,11 @@
 #include <string_view>
 
 #include "terminal/TerminalCell.h"
+#include "terminal/TerminalHostHistory.h"
 
 namespace microide::terminal {
 
-std::string GapText(std::uint64_t count);
+std::string GapText(const TerminalHostHistory::Gap& gap);
 TerminalLine MakeStatusLine(std::string_view text, bool dim);
 
 }

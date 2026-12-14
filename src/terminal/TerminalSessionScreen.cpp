@@ -496,7 +496,7 @@ void TerminalSession::ResetEmulationStateLocked() {
   use_alternate_screen_ = false;
   ResetTerminalModesLocked();
   reported_working_directory_.clear();
-  tab_stops_.clear();
+  tab_stops_.Clear();
 
   primary_screen_ = TerminalScreenState{};
   alternate_screen_ = TerminalScreenState{};
@@ -549,60 +549,6 @@ void TerminalSession::ReseedForStartLocked(const std::filesystem::path& working_
   ResetEmulationStateLocked();
   wake_event_pending_ = false;
   snapshot_generation_.Reset(1);
-}
-
-void TerminalSession::ResetTabStopsLocked() {
-  const std::size_t width = std::max<std::size_t>(1, columns_);
-  tab_stops_.assign(width, false);
-  for (std::size_t column = 8; column < width; column += 8) {
-    tab_stops_[column] = true;
-  }
-}
-
-void TerminalSession::ResizeTabStopsLocked() {
-  const std::size_t width = std::max<std::size_t>(1, columns_);
-  if (tab_stops_.empty()) {
-    ResetTabStopsLocked();
-    return;
-  }
-  const std::size_t old_size = tab_stops_.size();
-  tab_stops_.resize(width, false);
-  for (std::size_t column = 8; column < width; column += 8) {
-    if (column >= old_size) {
-      tab_stops_[column] = true;
-    }
-  }
-}
-
-std::size_t TerminalSession::NextTabStopLocked(std::size_t column) const {
-  const std::size_t width = std::max<std::size_t>(1, columns_);
-  if (column >= width - 1) {
-    return column;
-  }
-  if (tab_stops_.empty()) {
-    return std::min(((column / 8) + 1) * 8, width - 1);
-  }
-  for (std::size_t candidate = column + 1; candidate < width; ++candidate) {
-    if (candidate < tab_stops_.size() && tab_stops_[candidate]) {
-      return candidate;
-    }
-  }
-  return width - 1;
-}
-
-std::size_t TerminalSession::PreviousTabStopLocked(std::size_t column) const {
-  if (column == 0) {
-    return 0;
-  }
-  if (tab_stops_.empty()) {
-    return ((column - 1) / 8) * 8;
-  }
-  for (std::size_t candidate = column; candidate-- > 0;) {
-    if (candidate < tab_stops_.size() && tab_stops_[candidate]) {
-      return candidate;
-    }
-  }
-  return 0;
 }
 
 void TerminalSession::ClampScrollRegionLocked() {

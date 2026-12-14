@@ -345,8 +345,9 @@ std::optional<TerminalHostFrame> DecodeTerminalHostFrame(std::string_view bytes)
   for (TerminalHostRun& run : frame.scrollback) {
     const std::uint64_t kind = in.Le(1);
     run.count = in.Varint();
-    if (in.failed() || kind > static_cast<std::uint8_t>(TerminalHostRun::Kind::Gap) ||
-        run.count == 0 || run.count > moved - covered) {
+    const bool dropped = kind == static_cast<std::uint8_t>(TerminalHostRun::Kind::Dropped);
+    if (in.failed() || kind > static_cast<std::uint8_t>(TerminalHostRun::Kind::Dropped) ||
+        (dropped && covered != 0) || run.count == 0 || run.count > moved - covered) {
       return std::nullopt;
     }
     run.kind = static_cast<TerminalHostRun::Kind>(kind);

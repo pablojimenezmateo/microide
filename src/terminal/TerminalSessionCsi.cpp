@@ -189,19 +189,16 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
     case 'Z': {
       const std::size_t count = std::min(count_param(), std::max<std::size_t>(1, columns_));
       for (std::size_t i = 0; i < count; ++i) {
-        cursor_column_ = final == 'I' ? NextTabStopLocked(cursor_column_)
-                                      : PreviousTabStopLocked(cursor_column_);
+        cursor_column_ = final == 'I' ? tab_stops_.Next(cursor_column_, columns_)
+                                      : tab_stops_.Previous(cursor_column_);
       }
       return;
     }
     case 'g':
-      if (tab_stops_.empty()) {
-        ResetTabStopsLocked();
-      }
       if (!params.empty() && params.front() == 3) {
-        std::fill(tab_stops_.begin(), tab_stops_.end(), false);
-      } else if (cursor_column_ < tab_stops_.size()) {
-        tab_stops_[cursor_column_] = false;
+        tab_stops_.ClearAll(columns_);
+      } else {
+        tab_stops_.Set(cursor_column_, columns_, false);
       }
       return;
     case 'q':

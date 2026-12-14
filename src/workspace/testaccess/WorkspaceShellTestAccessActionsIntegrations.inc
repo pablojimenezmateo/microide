@@ -778,6 +778,10 @@
   static bool TerminalTabHasUnseenBell(const WorkspaceShell& shell, std::size_t tab_index) {
     return shell.context_.current_project_state.terminal_tabs[tab_index]->has_unseen_bell;
   }
+  static void SetTerminalTabSeenHostScreen(WorkspaceShell& shell, std::size_t tab_index, std::uint64_t screen) {
+    TerminalTabState& tab = *shell.context_.current_project_state.terminal_tabs[tab_index];
+    tab.panes[tab.active_pane]->seen_host_screen = screen;
+  }
   static bool TerminalTabHasUnseenOutput(const WorkspaceShell& shell, std::size_t tab_index) {
     return shell.context_.current_project_state.terminal_tabs[tab_index]->has_unseen_output;
   }

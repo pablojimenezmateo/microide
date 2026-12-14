@@ -16,6 +16,7 @@
 #include "terminal/TerminalLineBufferPool.h"
 #include "terminal/TerminalScreenState.h"
 #include "terminal/TerminalSearch.h"
+#include "terminal/TerminalTabStops.h"
 #include "util/KeyModifiers.h"
 #include "util/Revision.h"
 #include "util/Waker.h"
@@ -139,6 +140,8 @@ class TerminalSession {
   bool StartPendingOnHost(const platform::ProcessLauncher& launcher);
   HostIdentity host_identity() const;
   std::uint64_t host_handle() const;
+  std::uint64_t host_screen_fingerprint() const;
+  TerminalHostReplay TakeHostReplay();
   HostReattach host_reattach() const;
   void DetachFromHost();
   HostStatus host_status() const;
@@ -212,10 +215,6 @@ class TerminalSession {
   void HandlePrivateModeLocked(int mode, bool enabled);
   int QueryPrivateModeStateLocked(int mode) const;
   bool ConsumeWakeDecisionLocked();
-  void ResetTabStopsLocked();
-  void ResizeTabStopsLocked();
-  std::size_t NextTabStopLocked(std::size_t column) const;
-  std::size_t PreviousTabStopLocked(std::size_t column) const;
   void SendBytesLocked(std::string_view bytes);
   void FlushPendingReply();
   void EnsureCursorLineExistsLocked();
@@ -311,7 +310,7 @@ class TerminalSession {
   std::vector<std::uint8_t> kitty_keyboard_stack_;
   CursorShape cursor_shape_ = CursorShape::Block;
   bool cursor_blinking_ = true;
-  std::vector<bool> tab_stops_;
+  TerminalTabStops tab_stops_;
   std::filesystem::path reported_working_directory_;
   std::optional<std::string> pending_clipboard_text_;
   std::string pending_utf8_sequence_;

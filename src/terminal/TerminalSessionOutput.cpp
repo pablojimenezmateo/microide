@@ -87,7 +87,7 @@ void TerminalSession::ExecuteC0Locked(unsigned char byte) {
       charsets_.shifted_out = false;
       break;
     case '\t': {
-      cursor_column_ = NextTabStopLocked(cursor_column_);
+      cursor_column_ = tab_stops_.Next(cursor_column_, columns_);
       break;
     }
     default:
@@ -244,12 +244,7 @@ void TerminalSession::ConsumeAfterEscapeByteLocked(unsigned char byte) {
       RestoreCursorLocked();
       break;
     case 'H':
-      if (tab_stops_.empty()) {
-        ResetTabStopsLocked();
-      }
-      if (cursor_column_ < tab_stops_.size()) {
-        tab_stops_[cursor_column_] = true;
-      }
+      tab_stops_.Set(cursor_column_, columns_, true);
       break;
     case 'c':
       FullResetLocked();
@@ -276,7 +271,7 @@ void TerminalSession::ConsumeAfterEscapeByteLocked(unsigned char byte) {
 void TerminalSession::FullResetLocked() {
   SetAlternateScreenLocked(false, false);
   ResetTerminalModesLocked();
-  tab_stops_.clear();
+  tab_stops_.Clear();
   ResetScrollRegionLocked();
   cursor_row_ = PrimaryScreenTopLocked();
   cursor_column_ = 0;

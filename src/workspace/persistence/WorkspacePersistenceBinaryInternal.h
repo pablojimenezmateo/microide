@@ -137,6 +137,7 @@ enum class TerminalPaneTag : std::uint16_t {
   Command = 2,
   HostEpoch = 3,
   HostHandle = 4,
+  HostSeenScreen = 5,
 };
 
 enum class EditorGroupTag : std::uint16_t {

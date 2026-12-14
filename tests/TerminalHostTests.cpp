@@ -185,6 +185,15 @@ void TestHostFrameDecoderRefusesInconsistentFrames() {
   Expect(!DecodeTerminalHostFrame(encode(short_runs)).has_value(),
          "runs that do not cover the moved lines are refused");
 
+  TerminalHostFrame dropped_first = base;
+  dropped_first.scrollback = {{TerminalHostRun::Kind::Dropped, 1}, {TerminalHostRun::Kind::Gap, 1}};
+  Expect(DecodeTerminalHostFrame(encode(dropped_first)).has_value(), "dropped lines lead the runs");
+
+  TerminalHostFrame dropped_later = base;
+  dropped_later.scrollback = {{TerminalHostRun::Kind::Gap, 1}, {TerminalHostRun::Kind::Dropped, 1}};
+  Expect(!DecodeTerminalHostFrame(encode(dropped_later)).has_value(),
+         "dropped lines after kept ones are refused");
+
   TerminalHostFrame missing_lines = base;
   missing_lines.scrollback = {{TerminalHostRun::Kind::Lines, 2}};
   Expect(!DecodeTerminalHostFrame(encode(missing_lines)).has_value(),
@@ -406,7 +415,7 @@ void TestCreditWindowWithholdsScrollbackAsOneCountedGap() {
   const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
   bool saw_rule = false;
   for (const auto& line : lines) {
-    saw_rule = saw_rule || LineText(line).find("lines not transferred") != std::string::npos;
+    saw_rule = saw_rule || LineText(line).find("lines not received yet") != std::string::npos;
   }
   Expect(saw_rule, "the gap is drawn as one counted rule");
   const std::vector<TerminalLine> host_lines = mirror.host.SnapshotLines();
@@ -436,7 +445,7 @@ void TestAGapRuleOnScreenFillsWithTheHostLinesItWithheld() {
   const auto rule_row = [&]() -> std::optional<std::size_t> {
     const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
     for (std::size_t i = 0; i < lines.size(); ++i) {
-      if (LineText(lines[i]).find("lines not transferred") != std::string::npos) {
+      if (LineText(lines[i]).find("lines not received yet") != std::string::npos) {
         return i;
       }
     }
@@ -471,22 +480,141 @@ void TestAGapRuleOnScreenFillsWithTheHostLinesItWithheld() {
   Expect(mirror.channel->history_requests == 3, "with no rule on screen nothing is asked");
 }
 
+void TestABurstPastTheHostScrollbackInOneFrameLeavesNoRule() {
+  Mirror mirror(3, 20);
+  mirror.host.SetMaxScrollbackLines(200);
+  mirror.client.SetMaxScrollbackLines(200);
+  mirror.channel->history_source = &mirror.host;
+  Expect(mirror.Sync(), "sync");
+  mirror.Write("kept\r\n");
+  Expect(mirror.Sync(), "the first line arrives");
+  for (int i = 0; i < 600; ++i) {
+    mirror.Write("burst " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(), "the burst lands in one frame");
+  for (const auto& line : mirror.client.SnapshotLines()) {
+    Expect(LineText(line).find("\xe2\x8b\xaf") == std::string::npos,
+           "lines past the scrollback limit draw no rule, got '" + LineText(line) + "'");
+    Expect(LineText(line) != "kept", "and older lines go with them");
+  }
+  mirror.ExpectSame("the client holds what the host holds");
+}
+
+void TestAServerNotAskedToDropSendsTheLinesAsAGap() {
+  Mirror mirror(3, 20);
+  mirror.builder.set_drops_past_scrollback(false);
+  mirror.host.SetMaxScrollbackLines(200);
+  mirror.client.SetMaxScrollbackLines(200);
+  Expect(mirror.Sync(), "sync");
+  for (int i = 0; i < 600; ++i) {
+    mirror.Write("burst " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(), "the burst lands in one frame");
+  bool gap = false;
+  for (const auto& run : mirror.frame.scrollback) {
+    Expect(run.kind != TerminalHostRun::Kind::Dropped, "a client that did not ask gets no dropped run");
+    gap = gap || run.kind == TerminalHostRun::Kind::Gap;
+  }
+  Expect(gap, "it gets the gap an older server sends");
+}
+
+void TestANewerClientShowsAnOlderServersOverflowAsLost() {
+  Mirror mirror(3, 20);
+  mirror.builder.set_drops_past_scrollback(false);
+  mirror.host.SetMaxScrollbackLines(200);
+  mirror.client.SetMaxScrollbackLines(5000);
+  mirror.channel->history_source = &mirror.host;
+  Expect(mirror.Sync(), "sync");
+  for (int i = 0; i < 600; ++i) {
+    mirror.Write("burst " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(), "the burst lands in one frame, past the host's scrollback");
+  const auto rule_says = [&](std::string_view words) {
+    for (const auto& line : mirror.client.SnapshotLines()) {
+      if (LineText(line).find(words) != std::string::npos) {
+        return true;
+      }
+    }
+    return false;
+  };
+  Expect(rule_says("lines not received yet"), "the older server's gap is a rule the client offers to load");
+  const std::size_t held = mirror.client.SnapshotLines().size();
+  mirror.client.RequestHostGapFill(0, held);
+  Expect(mirror.channel->history_requests == 1, "scrolled to, it asks the host once");
+  Expect(rule_says("lines lost: output outran the connection") && !rule_says("not received yet"),
+         "the host holds none of them, so the rule says they are lost");
+  mirror.client.RequestHostGapFill(0, mirror.client.SnapshotLines().size());
+  Expect(mirror.channel->history_requests == 1, "and never asks again");
+}
+
+void TestAGapFillsWhenTheClientScrollbackIsFull() {
+  Mirror mirror(3, 20);
+  mirror.host.SetMaxScrollbackLines(200);
+  mirror.client.SetMaxScrollbackLines(200);
+  mirror.channel->history_source = &mirror.host;
+  Expect(mirror.Sync(), "sync");
+  for (int i = 0; i < 240; ++i) {
+    mirror.Write("old " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(), "the scrollback fills");
+  for (int i = 0; i < 20; ++i) {
+    mirror.Write("new " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(0), "a frame with no credit withholds the new lines");
+  const auto rule_row = [&]() -> std::optional<std::size_t> {
+    const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      if (LineText(lines[i]).find("lines not received yet") != std::string::npos) {
+        return i;
+      }
+    }
+    return std::nullopt;
+  };
+  Expect(rule_row().has_value(), "the withheld lines are one rule that says they can still come");
+  for (int pages = 0; pages < 4 && rule_row().has_value(); ++pages) {
+    mirror.client.RequestHostGapFill(*rule_row(), 3);
+  }
+  Expect(!rule_row().has_value(), "scrolled into view, the rule loads its lines though the scrollback is full");
+  const std::vector<TerminalLine> host_lines = mirror.host.SnapshotLines();
+  const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
+  Expect(lines.size() <= 200 + 3 + (200 + 3) / 4, "and the scrollback stays within its limit");
+  for (std::size_t i = 1; i <= 200 && i <= lines.size() && i <= host_lines.size(); ++i) {
+    Expect(LineText(lines[lines.size() - i]) == LineText(host_lines[host_lines.size() - i]),
+           "line " + std::to_string(i) + " from the bottom matches the host");
+  }
+}
+
 void TestAGapTheHostNoLongerHoldsIsAskedForOnce() {
   Mirror mirror(3, 20);
+  mirror.client.SetMaxScrollbackLines(5000);
   mirror.channel->history_source = &mirror.host;
   Expect(mirror.Sync(), "sync");
   for (int i = 0; i < 40; ++i) {
     mirror.Write("flood " + std::to_string(i) + "\r\n");
   }
   Expect(mirror.Sync(0), "the scrolled lines are withheld");
-  mirror.host.SetMaxScrollbackLines(0);
+  for (int i = 0; i < 250; ++i) {
+    mirror.Write("after " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(), "the lines after them arrive");
+  mirror.host.SetMaxScrollbackLines(200);
   mirror.Write("more\r\n");
   Expect(mirror.Sync(), "the next frame applies");
+  std::vector<TerminalLine> withheld;
+  mirror.host.CaptureHostHistory(40, 40, withheld);
+  Expect(withheld.empty(), "the host no longer holds the withheld lines");
   const std::size_t held = mirror.client.SnapshotLines().size();
   mirror.client.RequestHostGapFill(0, held);
   mirror.client.RequestHostGapFill(0, held);
   Expect(mirror.channel->history_requests == 1, "asked once, then known to be gone: " +
                                                      std::to_string(mirror.channel->history_requests));
+  bool says_lost = false;
+  for (const auto& line : mirror.client.SnapshotLines()) {
+    says_lost = says_lost || LineText(line).find("lines lost: output outran the connection") != std::string::npos;
+    Expect(LineText(line).find("not received yet") == std::string::npos,
+           "a rule the host cannot fill does not promise its lines");
+  }
+  Expect(says_lost, "the rule says the lines are lost and why");
 }
 
 void TestAGrowingScreenTakesBackHostLinesFromAGapRule() {
@@ -512,7 +640,7 @@ void TestAGrowingScreenTakesBackHostLinesFromAGapRule() {
   if (lines.size() < 8) {
     return;
   }
-  const std::string rule = std::to_string(withheld - 4) + " lines not transferred";
+  const std::string rule = std::to_string(withheld - 4) + " lines not received yet";
   bool rule_found = false;
   bool kept_found = false;
   for (const auto& line : lines) {
@@ -696,6 +824,14 @@ void TestModeChangeDuringABurstLeavesTheConfirmedScreenExact() {
 
 void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalHost/FrameRoundTripsEveryField", TestHostFrameRoundTripsEveryField);
+  AddTest(tests, "TerminalHost/ABurstPastTheHostScrollbackInOneFrameLeavesNoRule",
+          TestABurstPastTheHostScrollbackInOneFrameLeavesNoRule);
+  AddTest(tests, "TerminalHost/AServerNotAskedToDropSendsTheLinesAsAGap",
+          TestAServerNotAskedToDropSendsTheLinesAsAGap);
+  AddTest(tests, "TerminalHost/ANewerClientShowsAnOlderServersOverflowAsLost",
+          TestANewerClientShowsAnOlderServersOverflowAsLost);
+  AddTest(tests, "TerminalHost/AGapFillsWhenTheClientScrollbackIsFull",
+          TestAGapFillsWhenTheClientScrollbackIsFull);
   AddTest(tests, "TerminalHost/DecoderRefusesInconsistentFrames",
           TestHostFrameDecoderRefusesInconsistentFrames);
   AddTest(tests, "TerminalHost/DecodersBoundALineCountByWhatTheyExpect",

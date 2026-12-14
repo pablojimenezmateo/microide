@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "platform/ProcessLauncher.h"
+#include "project/remote/RemoteProtocol.h"
 #include "util/Log.h"
 #include "util/ThreadName.h"
 #include "util/ErrorOut.h"
@@ -97,6 +98,7 @@ std::optional<TerminalTable::OpenRequest> TerminalTable::ParseOpen(const util::J
       std::clamp<std::int64_t>(params["credit_bytes"].AsInt(0), 0, 16 * 1024 * 1024));
   request.prefetch_lines = static_cast<std::size_t>(
       std::clamp<std::int64_t>(params["prefetch_lines"].AsInt(0), 0, 100000));
+  request.drops_past_scrollback = params[project::remote::kTermDropsPastScrollback].AsBool(false);
   request.rows = static_cast<std::size_t>(rows);
   request.columns = static_cast<std::size_t>(columns);
   request.scrollback_lines = static_cast<std::size_t>(scrollback);
@@ -154,6 +156,7 @@ TerminalTable::OpenResult TerminalTable::Open(std::uint64_t connection, OpenRequ
     terminal->root = std::move(request.root);
     terminal->clients.push_back(
         Client{.connection = connection, .rows = request.rows, .columns = request.columns});
+    terminal->clients.back().builder.set_drops_past_scrollback(request.drops_past_scrollback);
   }
   Terminal* raw = terminal.get();
   terminal->session.SetOutputObserver([this, raw]() {
@@ -231,7 +234,8 @@ std::uint64_t TerminalTable::RequestEdit(std::uint64_t handle, terminal::Termina
   return connection;
 }
 
-bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, std::optional<Resume> resume) {
+bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, bool drops_past_scrollback,
+                           std::optional<Resume> resume) {
   {
     std::lock_guard lock(mutex_);
     const auto it = terminals_.find(handle);
@@ -251,6 +255,7 @@ bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, std::
     } else {
       client->builder.Reset();
     }
+    client->builder.set_drops_past_scrollback(drops_past_scrollback);
     client->seen_generation = 0;
   }
   Notify();

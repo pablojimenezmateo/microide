@@ -13,7 +13,7 @@
 namespace microide::terminal {
 
 struct TerminalHostRun {
-  enum class Kind : std::uint8_t { Promote, Lines, Gap };
+  enum class Kind : std::uint8_t { Promote, Lines, Gap, Dropped };
   Kind kind = Kind::Lines;
   std::uint64_t count = 0;
 };

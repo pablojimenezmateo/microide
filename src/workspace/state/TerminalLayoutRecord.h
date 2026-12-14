@@ -13,6 +13,7 @@ struct TerminalPaneRecord {
   std::filesystem::path cwd;
   std::string command;
   terminal::HostIdentity host;
+  std::uint64_t seen_host_screen = 0;
 };
 
 struct TerminalTabRecord {

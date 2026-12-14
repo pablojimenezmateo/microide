@@ -90,7 +90,7 @@ std::size_t TerminalHostFrameBuilder::Build(const TerminalSession::HostCapture& 
     };
     for (std::uint64_t absolute = previous; absolute < screen_top; ++absolute) {
       if (absolute < first) {
-        append(TerminalHostRun::Kind::Gap);
+        append(drops_past_scrollback_ ? TerminalHostRun::Kind::Dropped : TerminalHostRun::Kind::Gap);
         continue;
       }
       const TerminalLine& line = capture.lines[static_cast<std::size_t>(absolute - first)];

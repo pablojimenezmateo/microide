@@ -2,6 +2,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/CompareInput.h"
+#include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/git/BranchReviewStateBridge.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
@@ -24,6 +25,25 @@ namespace {
 std::size_t ResolvedScrollbackLines(const std::optional<std::string>& setting) {
   const int parsed = util::ParseIntOr(setting, 2000);
   return static_cast<std::size_t>(std::clamp(parsed, 200, 100000));
+}
+
+bool NewHostOutput(TerminalPaneState& pane) {
+  if (!pane.session.is_host_terminal()) {
+    return true;
+  }
+  const terminal::TerminalHostReplay replay = pane.session.TakeHostReplay();
+  switch (replay.state) {
+    case terminal::TerminalHostReplay::State::Awaiting:
+      return false;
+    case terminal::TerminalHostReplay::State::Applied: {
+      const std::uint64_t known = replay.before != 0 ? replay.before : pane.seen_host_screen;
+      pane.seen_host_screen = 0;
+      return replay.after != known;
+    }
+    case terminal::TerminalHostReplay::State::None:
+      break;
+  }
+  return true;
 }
 
 }
@@ -485,7 +505,8 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
             host_terminal_unrecorded = host_terminal_unrecorded || handle != 0;
           }
         }
-        if (output_arrived && !tab_on_screen && !tab->has_unseen_output) {
+        const bool new_output = output_arrived && NewHostOutput(*pane);
+        if (new_output && !tab_on_screen && !tab->has_unseen_output) {
           tab->has_unseen_output = true;
           marked = true;
         }

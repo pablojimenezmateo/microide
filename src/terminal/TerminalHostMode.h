@@ -46,6 +46,13 @@ struct HostOutageNews {
 
 inline constexpr std::chrono::milliseconds kHostDetachGrace{2000};
 
+struct TerminalHostReplay {
+  enum class State : std::uint8_t { None, Awaiting, Applied };
+  State state = State::None;
+  std::uint64_t before = 0;
+  std::uint64_t after = 0;
+};
+
 struct TerminalHostMode {
   std::shared_ptr<TerminalHostChannel> channel;
   std::uint64_t next_input_seq = 1;
@@ -70,6 +77,7 @@ struct TerminalHostMode {
   std::chrono::milliseconds detach_grace = kHostDetachGrace;
   TerminalHostRequests requests;
   bool announce_reattach = false;
+  TerminalHostReplay replay;
 };
 
 }

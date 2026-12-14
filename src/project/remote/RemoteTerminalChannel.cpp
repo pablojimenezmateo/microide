@@ -29,6 +29,7 @@ util::JsonValue AttachParams(std::uint64_t handle,
                              const std::optional<terminal::TerminalSession::HostResumePoint>& resume) {
   util::JsonObject params;
   params["handle"] = util::JsonValue(static_cast<std::int64_t>(handle));
+  params[kTermDropsPastScrollback] = util::JsonValue(true);
   if (resume.has_value()) {
     params["screen_top"] = util::JsonValue(static_cast<std::int64_t>(resume->screen_top));
     params["alternate"] = util::JsonValue(resume->alternate);
@@ -96,6 +97,7 @@ bool RemoteTerminalChannel::SendOpen(const std::shared_ptr<RemoteServerClient>& 
   params["rows"] = util::JsonValue(static_cast<std::int64_t>(request.rows));
   params["columns"] = util::JsonValue(static_cast<std::int64_t>(request.columns));
   params["scrollback_lines"] = util::JsonValue(static_cast<std::int64_t>(request.scrollback_lines));
+  params[kTermDropsPastScrollback] = util::JsonValue(true);
   if (request.credit_bytes != 0) {
     params["credit_bytes"] = util::JsonValue(static_cast<std::int64_t>(request.credit_bytes));
   }
@@ -391,7 +393,7 @@ void RemoteTerminalChannel::ApplyFrame(std::string_view bytes) {
     reattaching_ = true;
     received_bytes_ = 0;
     acked_bytes_ = 0;
-    client_->peer().Request(method::kTermAttach, HandleParams(handle_), Lane::Interactive,
+    client_->peer().Request(method::kTermAttach, AttachParams(handle_, std::nullopt), Lane::Interactive,
                             [](std::optional<util::JsonValue>, std::optional<RemotePeer::RpcError>) {});
   }
 }

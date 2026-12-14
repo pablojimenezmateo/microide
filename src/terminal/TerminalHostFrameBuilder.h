@@ -15,6 +15,7 @@ class TerminalHostFrameBuilder {
  public:
   void Reset();
   void Resume(std::uint64_t screen_top, bool alternate);
+  void set_drops_past_scrollback(bool drops) { drops_past_scrollback_ = drops; }
 
   std::uint64_t capture_from() const { return reset_ ? 0 : primary_top_; }
   std::size_t capture_lines_before_screen(std::size_t prefetch) const {
@@ -31,6 +32,7 @@ class TerminalHostFrameBuilder {
 
  private:
   bool reset_ = true;
+  bool drops_past_scrollback_ = false;
   bool alternate_ = false;
   std::uint64_t primary_top_ = 0;
   std::uint64_t shadow_top_ = 0;

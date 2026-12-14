@@ -512,7 +512,9 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                          .alternate = params["alternate"].AsBool(false)};
                    }
                    if (handle <= 0 ||
-                       !terminals_->Attach(connection.id, static_cast<std::uint64_t>(handle), resume)) {
+                       !terminals_->Attach(connection.id, static_cast<std::uint64_t>(handle),
+                                           params[remote::kTermDropsPastScrollback].AsBool(false),
+                                           resume)) {
                      connection.peer.ReplyError(id, remote::kErrorInvalidParams,
                                                 "no such terminal");
                      return;

@@ -602,6 +602,7 @@ struct TerminalPaneState {
   std::string label_prefix;
   bool reattach_unreported = false;
   std::uint64_t seen_host_handle = 0;
+  std::uint64_t seen_host_screen = 0;
   std::uint64_t serial = NextTerminalPaneSerial();
   std::vector<terminal::ProgramStatusRecord> program_status;
   std::uint64_t program_status_generation = 0;
