@@ -37,6 +37,11 @@ void RunMarkdownViewParsesOffTheShellThreadFixtures() {
          "the reading-view rule must flag the job run in place");
   Expect(!check_with("void F(){ queue.Post([&]{ Use(RunMarkdownViewJob(std::move(job))); }); }\n").violations.empty(),
          "the reading-view rule must flag the job posted anywhere but the view's executor hook");
+  Expect(!check_with("void F(){ auto line = RunMarkdownHeadingJob(std::move(materialize), slug); }\n").violations.empty(),
+         "the reading-view rule must flag the heading lookup run in place");
+  Expect(check_with("void F(){ hooks_.post_job([&]{ Use(RunMarkdownHeadingJob(std::move(m), slug)); }); }\n")
+             .violations.empty(),
+         "the reading-view rule must pass the heading lookup posted through the view's executor hook");
   const RuleResult clean = check_with(
       "void F(MarkdownViewService& s){ s.Show(id, source, metrics, h); }\n"
       "void G(){ auto l = LayOutTooLargeMarkdown(metrics); }\n"

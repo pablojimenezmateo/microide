@@ -765,7 +765,7 @@ bool EnclosedByCallTo(std::string_view text, const std::vector<bool>& is_code, s
 }
 
 std::size_t AppendJobRunsOutsidePostJob(RuleResult& result, const std::filesystem::path& path, const std::string& text) {
-  static const std::regex run(R"(\bRunMarkdownViewJob\s*\()");
+  static const std::regex run(R"(\bRunMarkdown(?:View|Heading)Job\s*\()");
   const std::vector<bool> is_code = BuildCodeMask(text);
   std::size_t posted = 0;
   for (auto it = std::sregex_iterator(text.begin(), text.end(), run); it != std::sregex_iterator(); ++it) {
@@ -833,7 +833,7 @@ RuleResult CheckMarkdownViewParsesOffTheShellThread(const std::filesystem::path&
     }
     const std::string text = normal == service.lexically_normal() ? service_text : ReadText(entry.path());
     if (text.find("LayOutMarkdown") == std::string::npos && text.find("MarkdownBlockParser") == std::string::npos &&
-        text.find("RunMarkdownViewJob") == std::string::npos) {
+        text.find("RunMarkdown") == std::string::npos) {
       continue;
     }
     AppendCodeMaskRegexViolations(

@@ -383,11 +383,53 @@ void MarkdownViewService::Activate(ViewId id, std::uint32_t link) {
   if (found == views_.end()) {
     return;
   }
-  View& view = found->second;
-  const std::string_view destination = DestinationOf(view, link);
+  const std::string_view destination = DestinationOf(found->second, link);
   if (destination.empty()) {
     return;
   }
+  Follow(found->second.place, destination, [this, id](std::string slug) {
+    const auto view = views_.find(id);
+    if (view != views_.end()) {
+      if (const std::optional<std::uint32_t> block = FindMarkdownHeading(*view->second.layout->document, slug)) {
+        if (const std::optional<float> top = view->second.layout->TopOfBlock(*block)) {
+          ScrollTo(id, *top);
+          hooks_.request_frame();
+          return;
+        }
+      }
+    }
+    ReportNoHeading(slug);
+  });
+}
+
+void MarkdownViewService::FollowFromSource(const editor::TextViewport& source, MarkdownScope scope,
+                                           std::string_view destination,
+                                           std::function<void(std::size_t line)> reveal_line) {
+  auto place = std::make_shared<const MarkdownPlace>(MarkdownPlace{.document = source.path(), .scope = std::move(scope)});
+  Follow(std::move(place), destination,
+         [this, &source, reveal = std::move(reveal_line)](std::string slug) mutable {
+           hooks_.post_job([this, materialize = MarkdownViewSourceOf(source).snapshot(), reveal = std::move(reveal),
+                            slug = std::move(slug), mailbox = mailbox_,
+                            alive = std::weak_ptr<int>(alive_)]() mutable {
+             const std::optional<std::size_t> line = RunMarkdownHeadingJob(std::move(materialize), slug);
+             mailbox->Post([this, alive = std::move(alive), reveal = std::move(reveal), slug = std::move(slug), line]() {
+               if (alive.lock() == nullptr) {
+                 return;
+               }
+               if (line.has_value()) {
+                 reveal(*line);
+               } else {
+                 ReportNoHeading(slug);
+               }
+             });
+           });
+         });
+}
+
+void MarkdownViewService::ReportNoHeading(std::string_view slug) { hooks_.post_status("No heading #" + std::string(slug)); }
+
+void MarkdownViewService::Follow(std::shared_ptr<const MarkdownPlace> place, std::string_view destination,
+                                 const HeadingJump& to_heading) {
   MarkdownLinkTarget target = ClassifyMarkdownLink(destination);
   switch (target.kind) {
     case MarkdownLinkKind::Web:
@@ -396,14 +438,7 @@ void MarkdownViewService::Activate(ViewId id, std::uint32_t link) {
       }
       return;
     case MarkdownLinkKind::Heading:
-      if (const std::optional<std::uint32_t> block = FindMarkdownHeading(*view.layout->document, target.text)) {
-        if (const std::optional<float> top = view.layout->TopOfBlock(*block)) {
-          ScrollTo(id, *top);
-          hooks_.request_frame();
-          return;
-        }
-      }
-      hooks_.post_status("No heading #" + target.text);
+      to_heading(std::move(target.text));
       return;
     case MarkdownLinkKind::Unsupported:
       hooks_.post_status("Links of this kind are not opened: " + std::string(destination));
@@ -411,7 +446,7 @@ void MarkdownViewService::Activate(ViewId id, std::uint32_t link) {
     case MarkdownLinkKind::File:
       break;
   }
-  hooks_.post_job([this, target = std::move(target), destination = std::string(destination), place = view.place,
+  hooks_.post_job([this, target = std::move(target), destination = std::string(destination), place = std::move(place),
                    mailbox = mailbox_, alive = std::weak_ptr<int>(alive_)]() mutable {
     MarkdownFileLink file = ResolveMarkdownFileLink(target.text, place->document, place->scope);
     mailbox->Post([this, alive = std::move(alive), target = std::move(target), destination = std::move(destination),

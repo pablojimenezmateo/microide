@@ -177,7 +177,18 @@ A link to a local file that is a program (it has an execute bit, or it is a laun
 
 #### Scenario: A link to a program
 - **WHEN** a cloned repository's README holds `[setup](tools/installer.AppImage)` and the user clicks it in the reading view
-- **THEN** nothing is started and a status message says the reading view does not start programs
+- **THEN** nothing is started and a status message says a link does not start programs
+
+### Requirement: Ctrl+click in the source follows a link as the view does
+Ctrl+click on a link in a Markdown source buffer (an inline link or image, an autolink, a bare web or mail URL, or a reference definition) SHALL do what clicking that link does in the reading view, through the same resolver, and SHALL never start a program; a heading link moves the caret to the heading. Where a definition provider serves the buffer, Ctrl+click on a file or heading link SHALL go to the definition instead; a web or mail URL still opens. The link SHALL be found when the user clicks, never while typing or painting.
+
+#### Scenario: A document link in the source
+- **WHEN** the user Ctrl+clicks `[guide](docs/guide.md)` in a README's source and no definition provider serves Markdown
+- **THEN** `docs/guide.md` opens as a source tab
+
+#### Scenario: Plain text
+- **WHEN** the user Ctrl+clicks a word that is not part of a link and no definition provider serves Markdown
+- **THEN** nothing opens and the caret moves to the click
 
 ### Requirement: Relative links resolve against the document, and a project note's against the project too
 A relative destination SHALL resolve against the folder of the document. In a project note, a destination that names no file there SHALL resolve against the project's root, so a note can point at project code. A destination that resolves outside the document's own tree (the notes scope, or the project root) SHALL NOT be opened or drawn, and clicking it SHALL say so.

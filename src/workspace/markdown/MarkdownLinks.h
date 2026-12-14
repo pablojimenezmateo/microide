@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -21,6 +22,14 @@ struct MarkdownLinkTarget {
 };
 
 MarkdownLinkTarget ClassifyMarkdownLink(std::string_view destination);
+
+struct MarkdownSourceLink {
+  std::size_t begin = 0;
+  std::size_t end = 0;
+  std::string destination;
+};
+
+std::optional<MarkdownSourceLink> MarkdownLinkAt(std::string_view line, std::size_t column);
 
 enum class MarkdownFileLinkKind { Text, Other, Program, NotFound, Outside };
 

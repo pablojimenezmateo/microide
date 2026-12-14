@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 
@@ -11,6 +12,7 @@
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/markdown/MarkdownScope.h"
 #include "workspace/render/PreparedFrameState.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
@@ -39,6 +41,7 @@ struct MarkdownViewHit {
 };
 
 bool AnyMarkdownViewTab(const ProjectWorkspaceState& state);
+MarkdownScope MarkdownScopeOf(const ProjectWorkspaceState& state, const std::filesystem::path& document);
 MarkdownLayoutMetrics MarkdownViewMetrics(const render::TextRenderer& ui, const render::TextRenderer& code,
                                           const MarkdownViewService& service, float content_width);
 SDL_FRect MarkdownViewContentRect(const SDL_FRect& pane);

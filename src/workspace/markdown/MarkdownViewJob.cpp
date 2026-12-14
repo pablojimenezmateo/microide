@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include "workspace/markdown/MarkdownLinks.h"
+
 namespace microide::workspace {
 
 namespace {
@@ -31,6 +33,13 @@ MarkdownViewJobResult RunMarkdownViewJob(MarkdownViewJob job) {
                                .parsed = std::move(parsed),
                                .layout = std::move(layout),
                                .image_loads = std::move(images.loads)};
+}
+
+
+std::optional<std::size_t> RunMarkdownHeadingJob(MarkdownMaterialize materialize, std::string_view slug) {
+  const std::shared_ptr<const MarkdownDocument> parsed = ParseMaterialized(std::move(materialize));
+  const std::optional<std::uint32_t> block = FindMarkdownHeading(*parsed, slug);
+  return block.has_value() ? std::optional<std::size_t>(parsed->blocks[*block].source_first) : std::nullopt;
 }
 
 }

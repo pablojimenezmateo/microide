@@ -29,6 +29,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <string_view>
 #include <vector>
 #include "WorkspaceShellEventHelpers.h"
 #include "support/RetainedRedraw.h"
@@ -7833,6 +7834,73 @@ return ide.plugin({
          "the caret lands on the definition (provider line/column are 1-based)");
 }
 
+void TestWorkspaceShellCtrlClickOnAMarkdownLinkPrefersADefinition() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path source = project_root / "README.md";
+  const std::filesystem::path target = project_root / "defined.md";
+  WriteFile(source, "# Readme\n[plan](plan.md) [web](https://example.com)\n");
+  WriteFile(project_root / "plan.md", "# Plan\n");
+  WriteFile(target, "# Defined\n");
+
+  WritePluginInit(
+      plugins_root, "mddefs",
+      R"(local ide = require("microide")
+return ide.plugin({
+  id = "mddefs",
+  setup = function(ctx)
+    ctx.definition.add({
+      id = "mddefs.markdown",
+      language_id = "markdown",
+      provide = function(buffer, position)
+        return { { path = (buffer.path:gsub("README%.md$", "defined.md")), line = 1, column = 1 } }
+      end
+    })
+  end
+})
+)");
+
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  std::vector<std::string> urls;
+  WorkspaceShellTestAccess::SetExternalUrlOpener(shell, [&urls](std::string_view url) {
+    urls.emplace_back(url);
+    return true;
+  });
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
+         "the markdown definition fixture opens its project");
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::RenderFrame(shell);
+  Expect(WorkspaceShellTestAccess::IsActionEnabled(shell, WorkspaceShell::ActionId::GoToDefinition),
+         "a provider offers definitions for Markdown");
+
+  const auto ctrl_click_column = [&](std::size_t column) {
+    const auto metrics = WorkspaceShellTestAccess::ActiveEditorMetrics(shell);
+    const float char_width = WorkspaceShellTestAccess::TextCharWidth(shell);
+    const float y = metrics.first_line_y + metrics.line_height * 1.5f;
+    const float x = metrics.text_x + char_width * (static_cast<float>(column) + 0.5f);
+    const ScopedHeldModifiers ctrl_mods(shell, SDL_KMOD_CTRL);
+    Expect(SendMouseDown(shell, x, y, SDL_BUTTON_LEFT), "Ctrl+click is handled by the editor");
+    (void)SendMouseUp(shell, x, y, SDL_BUTTON_LEFT);
+  };
+  ctrl_click_column(20);
+  Expect(urls == std::vector<std::string>{"https://example.com"},
+         "a web link opens even where a definition provider exists");
+  ctrl_click_column(2);
+  const bool navigated = WaitUntil(
+      [&] { return WorkspaceShellTestAccess::ActiveEditor(shell).path().lexically_normal() == target.lexically_normal(); },
+      std::chrono::seconds(2), std::chrono::milliseconds(2),
+      [&] { WorkspaceShellTestAccess::DrainPluginThreadActions(shell); });
+  Expect(navigated, "on a file link the definition wins over the link");
+}
+
 void TestWorkspaceShellGoMenuOffersPluginDefinitionWithoutLsp() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8161,6 +8229,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreEngagesLspForOpenDocument);
   AddTest(tests, "WorkspaceShell/CtrlClickGoesToDefinition",
           TestWorkspaceShellCtrlClickGoesToDefinition);
+  AddTest(tests, "WorkspaceShell/CtrlClickOnAMarkdownLinkPrefersADefinition",
+          TestWorkspaceShellCtrlClickOnAMarkdownLinkPrefersADefinition);
   AddTest(tests, "WorkspaceShell/GoMenuOffersPluginDefinitionWithoutLsp",
           TestWorkspaceShellGoMenuOffersPluginDefinitionWithoutLsp);
 }

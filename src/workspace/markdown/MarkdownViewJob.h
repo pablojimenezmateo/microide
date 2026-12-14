@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "workspace/markdown/MarkdownImages.h"
@@ -34,5 +37,7 @@ struct MarkdownViewJobResult {
 };
 
 MarkdownViewJobResult RunMarkdownViewJob(MarkdownViewJob job);
+
+std::optional<std::size_t> RunMarkdownHeadingJob(MarkdownMaterialize materialize, std::string_view slug);
 
 }

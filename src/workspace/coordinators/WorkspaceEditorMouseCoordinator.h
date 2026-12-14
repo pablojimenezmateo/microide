@@ -37,7 +37,7 @@ class EditorMouseCoordinator {
     std::function<void(EditorBannerAction, const std::filesystem::path&)> editor_banner_action;
     std::function<void(const std::filesystem::path&, std::size_t, const SDL_FRect&)>
         open_breakpoint_context_menu;
-    std::function<void()> go_to_definition;
+    std::function<void(const editor::TextViewport&, editor::TextPosition)> follow_link_or_definition;
   };
 
   EditorMouseCoordinator(ProjectWorkspaceState& state,

@@ -100,6 +100,8 @@ class MarkdownViewService {
   [[nodiscard]] std::uint32_t HoveredLink(ViewId id) const;
   bool SetHoveredLink(ViewId id, std::uint32_t link);
   void Activate(ViewId id, std::uint32_t link);
+  void FollowFromSource(const editor::TextViewport& source, MarkdownScope scope, std::string_view destination,
+                        std::function<void(std::size_t line)> reveal_line);
   void KeepHoverOn(std::span<const ViewId> shown, std::optional<ViewId> closing = std::nullopt);
 
   void SyncHeadingFaces(const render::TextRenderer& ui, SDL_Renderer* renderer, float scale_x, float scale_y);
@@ -136,6 +138,9 @@ class MarkdownViewService {
   };
 
   static std::string_view DestinationOf(const View& view, std::uint32_t link);
+  using HeadingJump = std::function<void(std::string slug)>;
+  void Follow(std::shared_ptr<const MarkdownPlace> place, std::string_view destination, const HeadingJump& to_heading);
+  void ReportNoHeading(std::string_view slug);
   void StartIfIdle(ViewId id, View& view);
   void Install(ViewId id, MarkdownViewJobResult result);
   void RememberImages(std::vector<MarkdownImageLoad> loads);

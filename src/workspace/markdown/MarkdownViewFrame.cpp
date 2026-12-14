@@ -45,21 +45,6 @@ MarkdownFaceMetrics FaceMetrics(const render::TextRenderer& face) {
                              .bold_italic_cell = face.Face(render::FontStyle::BoldItalic).CharWidth()};
 }
 
-MarkdownScope ScopeOf(const ProjectWorkspaceState& state, const std::filesystem::path& document) {
-  const std::filesystem::path root = state.root.lexically_normal();
-  if (const std::optional<project::notes::Scope> note = project::notes::ScopeOf(document)) {
-    const bool own_project = note->kind == project::notes::ScopeKind::Project && !root.empty() &&
-                             state.id.remote() == nullptr && note->project_key == ProjectStateDirectoryName(root);
-    return MarkdownScope{.local = true,
-                         .kind = MarkdownTreeKind::Notes,
-                         .tree = project::notes::ScopeFolder(project::notes::NotesRoot(), *note),
-                         .project_root = own_project ? root : std::filesystem::path{}};
-  }
-  if (!root.empty() && InsideTree(document, root)) {
-    return MarkdownScope{.local = state.id.remote() == nullptr, .kind = MarkdownTreeKind::Project, .tree = root};
-  }
-  return MarkdownScope{.local = true, .kind = MarkdownTreeKind::Folder, .tree = document.parent_path()};
-}
 
 SDL_Texture* TextureOf(const MarkdownLayout& layout, const MarkdownRow& row, render::SurfaceTextureCache* textures) {
   if (row.kind != MarkdownRowKind::Image || textures == nullptr || row.image_slot >= layout.images.size()) {
@@ -94,6 +79,22 @@ void ClearUnshown(PreparedFrameState& frame, std::size_t from) {
   }
 }
 
+}
+
+MarkdownScope MarkdownScopeOf(const ProjectWorkspaceState& state, const std::filesystem::path& document) {
+  const std::filesystem::path root = state.root.lexically_normal();
+  if (const std::optional<project::notes::Scope> note = project::notes::ScopeOf(document)) {
+    const bool own_project = note->kind == project::notes::ScopeKind::Project && !root.empty() &&
+                             state.id.remote() == nullptr && note->project_key == ProjectStateDirectoryName(root);
+    return MarkdownScope{.local = true,
+                         .kind = MarkdownTreeKind::Notes,
+                         .tree = project::notes::ScopeFolder(project::notes::NotesRoot(), *note),
+                         .project_root = own_project ? root : std::filesystem::path{}};
+  }
+  if (!root.empty() && InsideTree(document, root)) {
+    return MarkdownScope{.local = state.id.remote() == nullptr, .kind = MarkdownTreeKind::Project, .tree = root};
+  }
+  return MarkdownScope{.local = true, .kind = MarkdownTreeKind::Folder, .tree = document.parent_path()};
 }
 
 bool AnyMarkdownViewTab(const ProjectWorkspaceState& state) {
@@ -144,7 +145,7 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
       if (tab.kind == TabEntry::Kind::MarkdownView) {
         live.push_back(tab.stable_id);
         if (const std::filesystem::path* bound = service->Document(tab.stable_id); bound == nullptr || *bound != tab.path) {
-          service->Open(tab.stable_id, tab.path, ScopeOf(state, tab.path));
+          service->Open(tab.stable_id, tab.path, MarkdownScopeOf(state, tab.path));
         }
       }
     }

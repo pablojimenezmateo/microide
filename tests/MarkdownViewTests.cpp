@@ -1295,6 +1295,55 @@ void TestMovingToAnotherLinkAndClickingIt() {
                                   DescribePixelDiff(clicked));
 }
 
+void TestCtrlClickInTheSourceFollowsTheLinkLikeTheReadingView() {
+  ViewFixture f;
+  std::vector<std::string> urls;
+  WorkspaceShellTestAccess::SetExternalUrlOpener(f.shell, [&urls](std::string_view url) {
+    urls.emplace_back(url);
+    return true;
+  });
+  WriteFile(f.readme,
+            "# Readme\n\n[web](https://example.com) [plan](plan.md) [top](#readme) [run](tool.AppImage)\nplain words\n");
+  WriteFile(f.root / "tool.AppImage", "\x7f" "ELF\0\x01\x02"s);
+  constexpr int kWidth = 1280;
+  constexpr int kHeight = 720;
+  SoftwareCanvas canvas{kWidth, kHeight};
+  WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kHeight);
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  (void)PrepareShellUntil(f.shell, canvas, kWidth, kHeight, [] { return true; });
+  const auto ctrl_click = [&](std::size_t line, std::size_t column) {
+    const auto metrics = WorkspaceShellTestAccess::ActiveEditorMetrics(f.shell);
+    const float char_width = WorkspaceShellTestAccess::TextCharWidth(f.shell);
+    const float y = metrics.first_line_y + metrics.line_height * (static_cast<float>(line) + 0.5f);
+    const float x = metrics.text_x + char_width * (static_cast<float>(column) + 0.5f);
+    const ScopedHeldModifiers ctrl(f.shell, SDL_KMOD_CTRL);
+    Expect(SendMouseDown(f.shell, x, y, SDL_BUTTON_LEFT), "Ctrl+click is handled by the editor");
+    (void)SendMouseUp(f.shell, x, y, SDL_BUTTON_LEFT);
+  };
+  const auto settle = [&](const std::function<bool()>& done) {
+    (void)PrepareShellUntil(f.shell, canvas, kWidth, kHeight, done);
+    return done();
+  };
+  const auto message = [&] {
+    return WorkspaceShellTestAccess::StatusBarSegmentText(f.shell, microide::workspace::StatusBarSegmentId::Message);
+  };
+
+  ctrl_click(3, 0);
+  Expect(urls.empty(), "Ctrl+click on plain words opens nothing");
+  ctrl_click(2, 2);
+  Expect(urls == std::vector<std::string>{"https://example.com"}, "a web link goes to the desktop's browser");
+  ctrl_click(2, 70);
+  Expect(settle([&] { return message().find("does not start programs") != std::string::npos; }),
+         "a link to a program is refused: " + message());
+  ctrl_click(2, 45);
+  editor::TextViewport& source = WorkspaceShellTestAccess::ActiveEditor(f.shell);
+  Expect(settle([&] { return source.cursor_line() == 0; }), "a heading link moves the caret to the heading");
+  ctrl_click(2, 30);
+  Expect(settle([&] { return WorkspaceShellTestAccess::ActiveEditor(f.shell).path() == f.plan.lexically_normal(); }),
+         "a document link opens the document");
+  Expect(urls.size() == 1, "and nothing else was opened");
+}
+
 void TestTheUiQueryReadsTheViewsRows() {
   LinkFixture p;
   const auto label_of = [&](std::string_view name) -> std::optional<std::string> {
@@ -1331,6 +1380,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/ToggleRefusesADocumentThatIsNotMarkdown", TestToggleRefusesADocumentThatIsNotMarkdown);
   AddTest(tests, "MarkdownView/AltXTogglesTheTaskOnTheCaretsLine", TestAltXTogglesTheTaskOnTheCaretsLine);
   AddTest(tests, "MarkdownView/ToggleTaskRefusesALineThatIsNotATask", TestToggleTaskRefusesALineThatIsNotATask);
+  AddTest(tests, "MarkdownView/CtrlClickInTheSourceFollowsTheLinkLikeTheReadingView",
+          TestCtrlClickInTheSourceFollowsTheLinkLikeTheReadingView);
   AddTest(tests, "MarkdownView/ClosingTheLastSourceClosesTheView", TestClosingTheLastSourceClosesTheView);
   AddTest(tests, "MarkdownView/TheViewFollowsItsSourceThroughARename", TestTheViewFollowsItsSourceThroughARename);
   AddTest(tests, "MarkdownView/ARestoredViewShowsASourceStillInTheBackground",

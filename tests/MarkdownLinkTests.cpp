@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "util/TextFileIO.h"
@@ -192,6 +193,32 @@ void TestATabPathMatchesItsDocumentHoweverSpelled() {
          "not another file");
 }
 
+void TestMarkdownLinkAtFindsTheLinkUnderTheColumn() {
+  using microide::workspace::MarkdownLinkAt;
+  const auto at = [](std::string_view line, std::size_t column) {
+    return MarkdownLinkAt(line, column).value_or(microide::workspace::MarkdownSourceLink{}).destination;
+  };
+  const std::string_view inline_links = "see [the plan](docs/plan.md \"Plan\") and ![logo](<img/a b.png>) end";
+  Expect(at(inline_links, 4) == "docs/plan.md" && at(inline_links, 10) == "docs/plan.md" &&
+             at(inline_links, 20) == "docs/plan.md" && at(inline_links, 34) == "docs/plan.md",
+         "anywhere on an inline link, its title left out: " + at(inline_links, 10));
+  Expect(at(inline_links, 2).empty() && at(inline_links, 36).empty(), "not beside it");
+  Expect(at(inline_links, 42) == "img/a b.png", "an image with an angle-bracket destination");
+  Expect(at("[a [nested] b](x.md)", 1) == "x.md", "nested brackets in the text");
+  Expect(at("[w](https://en.wikipedia.org/wiki/A_(b))", 2) == "https://en.wikipedia.org/wiki/A_(b)",
+         "balanced parentheses in the destination");
+  const std::string_view bare = "go to https://example.com/a(b). or mailto:me@example.com, now";
+  Expect(at(bare, 8) == "https://example.com/a(b)", "a bare web URL without its trailing period: " + at(bare, 8));
+  Expect(at(bare, 40) == "mailto:me@example.com", "a mail URL without its comma");
+  Expect(at("<https://example.com/x> <me@example.com>", 3) == "https://example.com/x", "an autolink");
+  Expect(at("<https://example.com/x> <me@example.com>", 30) == "mailto:me@example.com", "an email autolink");
+  Expect(at("   [ref]: ../notes.md \"title\"", 12) == "../notes.md", "a reference definition");
+  Expect(at("`[x](y.md)` and `https://example.com`", 3).empty() && at("`[x](y.md)` and `https://example.com`", 20).empty(),
+         "nothing inside a code span");
+  Expect(at("\\[x](y.md)", 2).empty(), "an escaped bracket is no link");
+  Expect(at("https://example.com", 19).empty() && at("", 0).empty(), "past the end is nothing");
+}
+
 }
 
 void RegisterMarkdownLinkTests(std::vector<TestCase>& tests) {
@@ -202,6 +229,7 @@ void RegisterMarkdownLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownLink/ALinkNeverStartsAProgram", TestALinkNeverStartsAProgram);
   AddTest(tests, "MarkdownLink/AnUnresolvableSymlinkCountsAsOutside", TestAnUnresolvableSymlinkCountsAsOutside);
   AddTest(tests, "MarkdownLink/ATabPathMatchesItsDocumentHoweverSpelled", TestATabPathMatchesItsDocumentHoweverSpelled);
+  AddTest(tests, "MarkdownLink/LinkAtFindsTheLinkUnderTheColumn", TestMarkdownLinkAtFindsTheLinkUnderTheColumn);
 }
 
 }

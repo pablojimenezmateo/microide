@@ -27,6 +27,9 @@
 #include "workspace/WorkspaceLayout.h"
 #include "util/InvokeIfSet.h"
 #include "workspace/debug/DebugService.h"
+#include "workspace/markdown/MarkdownLinks.h"
+#include "workspace/markdown/MarkdownViewFrame.h"
+#include "workspace/markdown/MarkdownViewService.h"
 
 namespace microide::workspace {
 namespace {
@@ -418,9 +421,9 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   }
   operations_.reset_caret_blink();
   state_.surface.focus = FocusTarget::Editor;
-  if (ctrl_left_click && operations_.go_to_definition) {
+  if (ctrl_left_click && operations_.follow_link_or_definition) {
     operations_.request_frame();
-    operations_.go_to_definition();
+    operations_.follow_link_or_definition(*viewport, editor::TextPosition{hit.line, hit.column});
     return true;
   }
   if (event.button.button == SDL_BUTTON_MIDDLE) {
@@ -691,13 +694,30 @@ EditorMouseCoordinator& WorkspaceShell::MakeEditorMouseCoordinator() {
           .open_breakpoint_context_menu =
               [this](const std::filesystem::path& path, std::size_t line,
                      const SDL_FRect& anchor) { OpenBreakpointContextMenu(path, line, anchor); },
-          .go_to_definition =
-              [this]() {
-                if (!MakeActionAvailability().IsEnabled(ActionId::GoToDefinition)) {
+          .follow_link_or_definition =
+              [this](const editor::TextViewport& viewport, editor::TextPosition at) {
+                const bool definition = MakeActionAvailability().IsEnabled(ActionId::GoToDefinition);
+                if (std::optional<MarkdownSourceLink> link = viewport.language_id() == "markdown" &&
+                                                                     at.line < viewport.line_count()
+                                                                 ? MarkdownLinkAt(viewport.lines()[at.line], at.column)
+                                                                 : std::nullopt;
+                    link.has_value() &&
+                    (!definition || ClassifyMarkdownLink(link->destination).kind == MarkdownLinkKind::Web)) {
+                  MakeMarkdownViewService().FollowFromSource(
+                      viewport, MarkdownScopeOf(context_.current_project_state, viewport.path()), link->destination,
+                      [this, path = viewport.path()](std::size_t line) {
+                        editor::TextViewport* shown = ActiveEditorViewport();
+                        if (shown != nullptr && shown->path() == path) {
+                          shown->MoveCursorTo(line, 0);
+                          RequestPreparedFrame();
+                        }
+                      });
                   return;
                 }
-                ActionCoordinator(MakeActionContext())
-                    .Execute(ActionId::GoToDefinition, {}, ActionSource::Shortcut);
+                if (definition) {
+                  ActionCoordinator(MakeActionContext())
+                      .Execute(ActionId::GoToDefinition, {}, ActionSource::Shortcut);
+                }
               },
       });
   return *glue_->editor_mouse_coordinator;
