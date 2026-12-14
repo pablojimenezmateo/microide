@@ -1,5 +1,7 @@
 #include "workspace/markdown/MarkdownSyntax.h"
 
+#include "editor/MarkdownListItem.h"
+
 namespace microide::workspace::markdown_syntax {
 
 bool IsAsciiPunctuation(char c) {
@@ -131,26 +133,11 @@ std::optional<ListMarker> ParseListMarker(std::string_view line) {
     return std::nullopt;
   }
   const std::string_view body = line.substr(indent);
-  ListMarker marker{.indent = indent};
-  if (body[0] == '-' || body[0] == '*' || body[0] == '+') {
-    marker.width = 1;
-  } else {
-    std::size_t digits = 0;
-    std::uint32_t ordinal = 0;
-    while (digits < body.size() && digits < 9 && body[digits] >= '0' && body[digits] <= '9') {
-      ordinal = ordinal * 10 + static_cast<std::uint32_t>(body[digits] - '0');
-      ++digits;
-    }
-    if (digits == 0 || digits >= body.size() || (body[digits] != '.' && body[digits] != ')')) {
-      return std::nullopt;
-    }
-    marker.ordered = true;
-    marker.ordinal = ordinal;
-    marker.width = digits + 1;
-  }
-  if (marker.width < body.size() && body[marker.width] != ' ' && body[marker.width] != '\t') {
+  const std::optional<editor::MarkdownListMarker> matched = editor::MatchMarkdownListMarker(body);
+  if (!matched.has_value()) {
     return std::nullopt;
   }
+  ListMarker marker{.ordered = matched->ordered, .ordinal = matched->ordinal, .indent = indent, .width = matched->width};
   const std::size_t spaces = LeadingSpaces(body.substr(marker.width));
   const bool blank_rest = TrimRight(body.substr(marker.width)).empty();
   marker.content_offset = indent + marker.width + (blank_rest || spaces == 0 || spaces > 4 ? 1 : spaces);
@@ -159,16 +146,8 @@ std::optional<ListMarker> ParseListMarker(std::string_view line) {
 
 bool StartsListItem(std::string_view line) {
   const std::string_view body = TrimLeft(line);
-  if (body.size() >= 2 && (body[0] == '-' || body[0] == '*' || body[0] == '+') &&
-      (body[1] == ' ' || body[1] == '\t')) {
-    return true;
-  }
-  std::size_t digits = 0;
-  while (digits < body.size() && digits < 9 && body[digits] >= '0' && body[digits] <= '9') {
-    ++digits;
-  }
-  return digits > 0 && digits + 1 < body.size() && (body[digits] == '.' || body[digits] == ')') &&
-         (body[digits + 1] == ' ' || body[digits + 1] == '\t');
+  const std::optional<editor::MarkdownListMarker> marker = editor::MatchMarkdownListMarker(body);
+  return marker.has_value() && marker->width < body.size();
 }
 
 }

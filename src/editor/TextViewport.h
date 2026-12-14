@@ -691,6 +691,8 @@ class TextViewport {
   };
   std::optional<NewlineBraceSplit> ComputeNewlineBraceSplit(std::size_t line,
                                                             std::size_t column) const;
+  std::optional<SelectionRange> ListContinuationRange(std::size_t line, std::size_t column,
+                                                      std::string& text) const;
   bool InInsertionSuppressedScope(std::size_t line, std::size_t column) const;
   bool TryMultiCaretPairInsert(char ch);
   void InvalidateDerivedCaches(InvalidationReason reason);

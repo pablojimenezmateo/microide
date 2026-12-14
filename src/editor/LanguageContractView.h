@@ -21,6 +21,7 @@ struct LanguageContractView {
   bool auto_close_enabled = false;
   bool surround_enabled = false;
   bool smart_indent_enabled = false;
+  bool continues_lists = false;
   bool inhibit_pairs_in_strings = true;
   bool inhibit_pairs_in_comments = true;
 };

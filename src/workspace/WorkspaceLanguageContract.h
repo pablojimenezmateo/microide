@@ -43,6 +43,7 @@ struct LanguageContract {
   std::vector<std::string> dedent_on_close_chars;
   bool inhibit_pairs_in_strings = true;
   bool inhibit_pairs_in_comments = true;
+  bool continues_lists = false;
   std::vector<std::string> outline_regex_patterns;
   std::vector<LanguageSnippet> snippets;
 };

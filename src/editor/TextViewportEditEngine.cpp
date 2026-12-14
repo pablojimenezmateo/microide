@@ -79,6 +79,14 @@ void TextViewport::InsertNewline() {
   if (TryInsertNewlineSplitBraces()) {
     return;
   }
+  if (!has_selection() && cursor_line_ < document_->lines.size()) {
+    std::string list_text;
+    const std::size_t column = TextLayout::ClampTextColumn(document_->lines[cursor_line_], cursor_column_);
+    if (const std::optional<SelectionRange> list = ListContinuationRange(cursor_line_, column, list_text)) {
+      (void)ApplyRangeEdit(*list, list_text, true);
+      return;
+    }
+  }
   const SelectionRange range = selection_range().value_or(
       SelectionRange{TextPosition{cursor_line_, cursor_column_},
                      TextPosition{cursor_line_, cursor_column_}});

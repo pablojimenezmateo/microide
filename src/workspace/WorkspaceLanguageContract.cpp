@@ -140,6 +140,7 @@ std::unordered_map<std::string, LanguageContract> BuildDefaults() {
                         {"\"", "\""}, {"`", "`"}, {"*", "*"}, {"_", "_"}};
     c.line_comment = {};
     c.block_comment = {"<!--", "-->"};
+    c.continues_lists = true;
     add(std::move(c));
   }
   {
@@ -544,6 +545,7 @@ std::shared_ptr<const editor::LanguageContractView> WorkspaceLanguageContract::R
     view->block_comment_close = contract->block_comment.close;
     view->inhibit_pairs_in_strings = contract->inhibit_pairs_in_strings;
     view->inhibit_pairs_in_comments = contract->inhibit_pairs_in_comments;
+    view->continues_lists = contract->continues_lists;
   }
   view->auto_close_enabled = auto_close_enabled;
   view->surround_enabled = surround_enabled;

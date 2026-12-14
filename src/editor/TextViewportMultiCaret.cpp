@@ -239,6 +239,10 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
                                 soft_tab_at(line, column), std::nullopt};
       case MultiCaretEditKind::Insert: {
         if (caret_insert == "\n") {
+          std::string list_text;
+          if (const std::optional<SelectionRange> list = ListContinuationRange(line, column, list_text)) {
+            return PlannedCaretEdit{*list, std::move(list_text), std::nullopt};
+          }
           if (std::optional<NewlineBraceSplit> split = ComputeNewlineBraceSplit(line, column);
               split.has_value()) {
             return PlannedCaretEdit{

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "editor/MarkdownListItem.h"
 #include "editor/EditTypes.h"
 #include "editor/TextLayout.h"
 #include "util/StringUtil.h"
@@ -167,6 +168,20 @@ std::string TextViewport::AutoIndentForNewline(std::size_t line, std::size_t col
     }
   }
   return base_indent;
+}
+
+std::optional<SelectionRange> TextViewport::ListContinuationRange(std::size_t line, std::size_t column,
+                                                                 std::string& text) const {
+  const LanguageContractView& contract = language_contract_view();
+  if (!contract.smart_indent_enabled || !contract.continues_lists || line >= document_->lines.size()) {
+    return std::nullopt;
+  }
+  std::optional<MarkdownListContinuation> continuation = ContinueMarkdownList(document_->lines[line], column);
+  if (!continuation.has_value()) {
+    return std::nullopt;
+  }
+  text = std::move(continuation->text);
+  return SelectionRange{TextPosition{line, continuation->erase_from}, TextPosition{line, continuation->erase_to}};
 }
 
 std::optional<std::string> TextViewport::DocCommentContinuation(std::string_view line,

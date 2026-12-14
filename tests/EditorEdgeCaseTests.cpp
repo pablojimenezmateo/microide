@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -297,6 +298,83 @@ void TestMultiCaretBackspaceAtColumnZeroJoinsEachLineOnce() {
   viewport.Backspace();
   Expect(JoinLines(viewport) == "aabb\nccdd\n",
          std::string("each caret should join its own line once: ") + JoinLines(viewport));
+}
+
+LanguageContractView MarkdownLists() {
+  LanguageContractView view;
+  view.smart_indent_enabled = true;
+  view.continues_lists = true;
+  return view;
+}
+
+std::string AfterEnter(std::string_view content, std::size_t line, std::size_t column) {
+  TextViewport viewport;
+  viewport.LoadContent(std::string(content), "/tmp/ec-list.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.MoveCursorTo(line, column);
+  viewport.InsertNewline();
+  return JoinLines(viewport);
+}
+
+void TestEnterContinuesAMarkdownList() {
+  Expect(AfterEnter("- one\n", 0, 5) == "- one\n- \n", "a bullet continues: " + AfterEnter("- one\n", 0, 5));
+  Expect(AfterEnter("  * one\n", 0, 7) == "  * one\n  * \n", "with its indent and marker");
+  Expect(AfterEnter("+ one\n", 0, 5) == "+ one\n+ \n", "a plus continues");
+  Expect(AfterEnter("9. one\n", 0, 6) == "9. one\n10. \n", "a number continues as the next one");
+  Expect(AfterEnter("3) one\n", 0, 6) == "3) one\n4) \n", "with its delimiter");
+  Expect(AfterEnter("- [x] done\n", 0, 10) == "- [x] done\n- [ ] \n", "a task continues unchecked");
+  Expect(AfterEnter("- one two\n", 0, 5) == "- one\n- two\n", "Enter mid-item splits it");
+  Expect(AfterEnter("  - \n", 0, 4) == "\n", "Enter on a marker alone ends the list");
+  Expect(AfterEnter("- [ ] \n", 0, 6) == "\n", "and on an empty task too");
+  Expect(AfterEnter("-one\n", 0, 4) == "-one\n\n", "no marker without its space");
+  Expect(AfterEnter("- one\n", 0, 1) == "-\n one\n", "Enter inside the marker is a plain newline");
+}
+
+void TestListContinuationIsOneUndoStep() {
+  TextViewport viewport;
+  viewport.LoadContent("- one\n", "/tmp/ec-list-undo.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.MoveCursorTo(0, 5);
+  viewport.InsertNewline();
+  Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 2, "the caret lands after the new marker");
+  viewport.Undo();
+  Expect(JoinLines(viewport) == "- one\n", "one undo takes it back: " + JoinLines(viewport));
+}
+
+void TestEveryCaretContinuesItsOwnList() {
+  TextViewport viewport;
+  viewport.LoadContent("- a\n1. b\n- \n", "/tmp/ec-list-mc.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.MoveCursorTo(2, 2);
+  viewport.SetSecondaryCarets({{0, 3}, {1, 4}});
+  viewport.InsertNewline();
+  Expect(JoinLines(viewport) == "- a\n- \n1. b\n2. \n\n", "each caret continues or ends its list: " + JoinLines(viewport));
+  viewport.Undo();
+  Expect(JoinLines(viewport) == "- a\n1. b\n- \n", "in one undo step: " + JoinLines(viewport));
+}
+
+void TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn() {
+  TextViewport viewport;
+  viewport.LoadContent("- one\n", "/tmp/ec-list-off.md");
+  viewport.SetViewportSize(10, 40);
+  LanguageContractView off = MarkdownLists();
+  off.smart_indent_enabled = false;
+  viewport.SetLanguageContractView(off);
+  viewport.MoveCursorTo(0, 5);
+  viewport.InsertNewline();
+  Expect(JoinLines(viewport) == "- one\n\n", "smart indent off continues nothing: " + JoinLines(viewport));
+  TextViewport code;
+  code.LoadContent("- one\n", "/tmp/ec-list-code.txt");
+  code.SetViewportSize(10, 40);
+  LanguageContractView plain;
+  plain.smart_indent_enabled = true;
+  code.SetLanguageContractView(plain);
+  code.MoveCursorTo(0, 5);
+  code.InsertNewline();
+  Expect(JoinLines(code) == "- one\n\n", "a language without lists continues nothing: " + JoinLines(code));
 }
 
 void TestMultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt() {
@@ -1310,6 +1388,11 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestBoxSelectionOverShortLineClampsToThatLine);
   AddTest(tests, "EditorEdgeCase/MultiCaretDeleteSelectionsUndoRestoresText",
           TestMultiCaretDeleteSelectionsUndoRestoresText);
+  AddTest(tests, "EditorEdgeCase/EnterContinuesAMarkdownList", TestEnterContinuesAMarkdownList);
+  AddTest(tests, "EditorEdgeCase/ListContinuationIsOneUndoStep", TestListContinuationIsOneUndoStep);
+  AddTest(tests, "EditorEdgeCase/EveryCaretContinuesItsOwnList", TestEveryCaretContinuesItsOwnList);
+  AddTest(tests, "EditorEdgeCase/ListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn",
+          TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn);
   AddTest(tests, "EditorEdgeCase/MultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt",
           TestMultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt);
   AddTest(tests, "EditorEdgeCase/MultiCaretBackspaceLeavesEveryCaretInsideTheDocument",

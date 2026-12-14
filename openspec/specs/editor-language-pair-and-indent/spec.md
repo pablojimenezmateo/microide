@@ -82,6 +82,18 @@ On `InsertNewline`, when the active language contract declares an indent-after-o
 - **WHEN** the contract declares `}` as a dedent-on-close hint, the current line contains only the opener's indent plus one extra unit, and the user types `}`
 - **THEN** the line SHALL be reduced to the opener's indent followed by `}`, and the entire transformation (dedent + close insertion) SHALL be one applied edit
 
+### Requirement: Enter Continues Markdown Lists
+
+When the language contract declares that its language continues lists (Markdown does), Enter in the content of a list item (`-`, `*`, `+`, or a number with `.` or `)`, then a space) SHALL start a new item with the same indent and marker: a number becomes the next number and a task box an unchecked `[ ]`. Enter on an item with nothing after its marker SHALL remove the marker, ending the list. It is part of smart indent: one undo step for every caret, switched off by `editor.indent.smart.enabled`.
+
+#### Scenario: Enter continues a Markdown list
+- **WHEN** the user presses Enter at the end of a Markdown line `  - [x] done`
+- **THEN** the new line SHALL be `  - [ ] ` with the caret at its end, and one undo SHALL remove it
+
+#### Scenario: Enter on an empty item ends the list
+- **WHEN** the caret is at the end of a Markdown line `- ` and the user presses Enter
+- **THEN** the line SHALL become empty and no new item SHALL be inserted
+
 ### Requirement: Pair And Indent Hot Paths Stay Within Per-Path Performance Budgets
 
 Bracket-match scan, auto-close pair insert, surround-with-pair, smart indent on Enter, and dedent-on-close SHALL each fit within their committed harness budgets and SHALL avoid per-keystroke heap allocation beyond the existing applied-edit pipeline. Bracket-match pair resolution SHALL be cached per `(viewport_pointer, layout_revision, primary_caret_line, primary_caret_column)` so consecutive frames with no caret movement do not re-scan. Auto-close, surround, smart indent, and dedent-on-close transformations SHALL produce exactly one applied edit per typed event so the existing edit pipeline amortizes their cost. Each path SHALL have a dedicated harness scenario committed under `tests/perf/baselines/`.
