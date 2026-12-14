@@ -134,7 +134,7 @@ The host SHALL provide a built-in `outline` sidebar view registered in `Workspac
 
 #### Scenario: LSP-backed outline populates from documentSymbol
 - **WHEN** an editor tab whose language has an active LSP server is focused, and that server responds to `textDocument/documentSymbol`
-- **THEN** the outline view SHALL display the returned symbols as a tree, and SHALL refresh on a debounced timer after edits
+- **THEN** the outline view SHALL display the returned symbols as a tree, and SHALL ask again when the active tab changes or the listed file is saved or reloaded from disk, never per keystroke
 
 #### Scenario: Regex fallback covers languages without an LSP
 - **WHEN** an editor tab whose language has no active LSP server is focused, but the language declares a regex outline fallback

@@ -5323,6 +5323,73 @@ return ide.plugin({
          "confirming an outline row should move the caret to the symbol location");
 }
 
+void TestWorkspaceShellOutlineFollowsTheActiveTab() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path first = project_root / "first.lua";
+  const std::filesystem::path second = project_root / "second.lua";
+  WriteFile(first, "local a = 1\n");
+  WriteFile(second, "local b = 2\n");
+  WritePluginInit(
+      plugins_root, "outline-names",
+      R"(local ide = require("microide")
+return ide.plugin({
+  id = "outline-names",
+  setup = function(ctx)
+    local asked = 0
+    ctx.document_symbols.add({
+      id = "symbols", language_id = "lua",
+      provide = function(buffer)
+        asked = asked + 1
+        return { { name = buffer.path:match("[^/]+$") .. " " .. asked, kind = "function", line = 1, column = 1 } }
+      end,
+    })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenFile(shell, first);
+  WorkspaceShellTestAccess::OpenFile(shell, second);
+  WorkspaceShellTestAccess::ActivateTab(shell, 0);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show outline"), "the Outline shows");
+  const auto rows = [&shell] {
+    std::vector<std::string> labels;
+    for (const auto& item : WorkspaceShellTestAccess::PluginSidebarItems(shell)) {
+      labels.push_back(item.label);
+    }
+    return labels;
+  };
+  Expect(rows() == std::vector<std::string>{"first.lua 1"}, "the Outline lists the active file's symbols");
+
+  WorkspaceShellTestAccess::ActivateTab(shell, 1);
+  WorkspaceShellTestAccess::OnFramePresented(shell);
+  Expect(rows() == std::vector<std::string>{"second.lua 2"},
+         "switching tabs while the Outline shows lists the new active file's symbols");
+  WorkspaceShellTestAccess::OnFramePresented(shell);
+  Expect(rows() == std::vector<std::string>{"second.lua 2"}, "an unchanged active file asks for nothing again");
+
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
+  WorkspaceShellTestAccess::OnFramePresented(shell);
+  Expect(rows() == std::vector<std::string>{"second.lua 2"}, "a keystroke asks for nothing");
+  Expect(WorkspaceShellTestAccess::SaveTab(shell, 1), "the edited file saves");
+  WorkspaceShellTestAccess::OnFramePresented(shell);
+  Expect(rows() == std::vector<std::string>{"second.lua 3"}, "saving the listed file asks for its symbols again");
+
+  WriteFile(second, "local c = 3\nlocal d = 4\n");
+  WorkspaceShellTestAccess::ReloadCleanEditorTabsForPath(shell, second);
+  WorkspaceShellTestAccess::OnFramePresented(shell);
+  Expect(rows() == std::vector<std::string>{"second.lua 4"},
+         "reloading the listed file from disk asks for its symbols again");
+}
+
 void TestWorkspaceShellPluginsReloadFallsBackFromMissingActivePluginSidebar() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8082,6 +8149,7 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSignatureHelpPopupFromPluginProvider);
   AddTest(tests, "WorkspaceShell/OutlineSidebarFromDocumentSymbols",
           TestWorkspaceShellOutlineSidebarFromDocumentSymbols);
+  AddTest(tests, "WorkspaceShell/OutlineFollowsTheActiveTab", TestWorkspaceShellOutlineFollowsTheActiveTab);
   AddTest(tests, "WorkspaceShell/GoToSymbolInEditorPicksFromTheOutlineSymbols",
           TestWorkspaceShellGoToSymbolInEditorPicksFromTheOutlineSymbols);
   AddTest(tests, "WorkspaceShell/OutlineSidebarFromLspFallback",

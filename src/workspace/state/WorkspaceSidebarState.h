@@ -17,6 +17,7 @@
 #include "workspace/TypeNavigation.h"
 #include "plugin/PluginHost.h"
 #include "project/GitStatusService.h"
+#include "util/TextFileIO.h"
 #include "workspace/git/CommitWorkflowState.h"
 #include "workspace/WorkspaceLayout.h"
 
@@ -221,6 +222,8 @@ struct PluginSidebarState {
   std::size_t selected_index = 0;
   std::string placeholder;
   std::size_t followed_caret_line = 0;
+  std::filesystem::path outline_file;
+  util::FileSignature outline_file_on_disk;
   std::string followed_note;
   std::string followed_filter;
   std::uint64_t wrap_inputs = 0;

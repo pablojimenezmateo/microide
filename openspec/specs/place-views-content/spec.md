@@ -33,6 +33,14 @@ The Outline place SHALL show the document symbol hierarchy as a tree, with the d
 - **WHEN** the caret is inside `Scheduler::run`
 - **THEN** the `run()` row under `Scheduler` is selected
 
+#### Scenario: Another tab becomes active
+- **WHEN** the Outline is shown and another file's tab becomes active
+- **THEN** the Outline lists that file's symbols without being reopened, and asks for them once
+
+#### Scenario: The listed file is saved or reloaded
+- **WHEN** the listed file is saved, or reloaded after a change on disk
+- **THEN** the Outline asks for its symbols again; typing alone asks for nothing
+
 ### Requirement: The welcome page teaches by its links
 The welcome page SHALL show the folder name, a dim line with path · branch (and · host for a remote project), a START list of action links each with its key chord, and a RECENT list only when recent files exist. It SHALL NOT use filled action buttons or a separate shortcut list, and SHALL NOT show connection errors.
 

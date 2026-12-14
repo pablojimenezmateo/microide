@@ -467,6 +467,8 @@ bool SidebarCoordinator::RefreshOutline() {
 
   editor::TextViewport* viewport =
       operations_.active_editor_viewport ? operations_.active_editor_viewport() : nullptr;
+  state_.sidebar.plugin.outline_file = viewport != nullptr ? viewport->path() : std::filesystem::path{};
+  state_.sidebar.plugin.outline_file_on_disk = viewport != nullptr ? viewport->disk_signature() : util::FileSignature{};
   if (viewport == nullptr || viewport->path().empty()) {
     RecomputePluginSidebarPlaceholder();
     if (state_.sidebar.visible && ActiveSidebarMode() == SidebarMode::Outline) {
@@ -559,13 +561,36 @@ std::optional<std::size_t> OutlineItemContainingLine(const std::vector<plugin::P
   return innermost;
 }
 
+namespace {
+
+bool SameDiskState(const util::FileSignature& lhs, const util::FileSignature& rhs) {
+  return lhs.exists == rhs.exists && lhs.mtime_ticks == rhs.mtime_ticks && lhs.size == rhs.size;
+}
+
+bool OutlineListsTheFileAsShown(const PluginSidebarState& outline, const editor::TextViewport* viewport) {
+  if (viewport == nullptr) {
+    return outline.outline_file.empty();
+  }
+  return viewport->path() == outline.outline_file &&
+         SameDiskState(viewport->disk_signature(), outline.outline_file_on_disk);
+}
+
+}
+
 void SidebarCoordinator::FollowOutlineCaret() {
   PluginSidebarState& outline = state_.sidebar.plugin;
-  if (!state_.sidebar.visible || ActiveSidebarMode() != SidebarMode::Outline || outline.items.empty()) {
+  if (!state_.sidebar.visible || ActiveSidebarMode() != SidebarMode::Outline) {
     return;
   }
   const editor::TextViewport* viewport =
       operations_.active_editor_viewport ? operations_.active_editor_viewport() : nullptr;
+  if (!OutlineListsTheFileAsShown(outline, viewport)) {
+    RefreshOutline();
+    return;
+  }
+  if (outline.items.empty()) {
+    return;
+  }
   if (viewport == nullptr || viewport->path() != outline.items.front().path) {
     return;
   }
