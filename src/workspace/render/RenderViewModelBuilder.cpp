@@ -599,9 +599,6 @@ FrameSurfaceViewModel RenderViewModelBuilder::BuildFrameSurface(const WorkspaceL
       case EditorBannerState::Kind::ExternalChange:
         view_model.message = name + " changed on disk: reload it, or keep your edits and save over it?";
         break;
-      case EditorBannerState::Kind::ReloadedNotice:
-        view_model.message = "Reloaded " + name + " from disk";
-        break;
       case EditorBannerState::Kind::OpenFailed:
         view_model.message = banner->reason.empty() ? "Could not read " + name : std::string(banner->reason);
         break;

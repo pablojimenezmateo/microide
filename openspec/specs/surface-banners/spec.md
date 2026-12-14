@@ -9,11 +9,15 @@ use a banner instead of a toast.
 ## Requirements
 
 ### Requirement: Persistent states use the banner strip
-A state that lasts until something changes SHALL be shown as a banner on the surface it applies to, using the editor banner strip, and SHALL NOT be shown as a toast or a panel tab. Banner kinds SHALL include the existing file kinds (external change, reloaded notice, open failed, read-only) plus `HostDisconnected` and `MergeStale`. A banner SHALL leave when its cause clears and SHALL schedule no timed frames.
+A state that lasts until something changes SHALL be shown as a banner on the surface it applies to, using the editor banner strip, and SHALL NOT be shown as a toast or a panel tab. Banner kinds SHALL include the file kinds (external change, open failed, read-only) plus `HostDisconnected` and `MergeStale`. An event that changes nothing lasting SHALL NOT be a banner: a clean file reloaded from disk SHALL say "Reloaded <name> from disk" (or "Reloaded N files from disk") in the status bar's transient message, which shifts nothing and needs no dismissing. A banner SHALL leave when its cause clears and SHALL schedule no timed frames.
 
 #### Scenario: A file changes on disk
 - **WHEN** a file whose buffer has unsaved edits changes on disk
 - **THEN** the editor pane shows the banner with Compare, Reload and Keep my edits, and no Overwrite action
+
+#### Scenario: A clean file is rewritten on disk
+- **WHEN** a file with no unsaved edits is rewritten on disk and reloads
+- **THEN** the status bar's transient message reads "Reloaded <name> from disk", and no banner is shown
 
 #### Scenario: The merge result goes stale
 - **WHEN** the merge result file changes on disk after the merge opened

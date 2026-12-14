@@ -52,8 +52,6 @@ std::span<const EditorBannerButton> EditorBannerButtonsFor(EditorBannerState::Ki
       return kHostDisconnected;
     case EditorBannerState::Kind::HostInstallFailed:
       return kHostInstallFailed;
-    case EditorBannerState::Kind::ReloadedNotice:
-      break;
   }
   return {};
 }
@@ -80,8 +78,6 @@ StatusTone EditorBannerTone(EditorBannerState::Kind kind) {
     case EditorBannerState::Kind::HostDisconnected:
     case EditorBannerState::Kind::HostInstallFailed:
       return StatusTone::Error;
-    case EditorBannerState::Kind::ReloadedNotice:
-      break;
   }
   return StatusTone::Info;
 }

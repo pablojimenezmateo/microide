@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "project/ProjectFileScanner.h"
 #include "util/StringUtil.h"
@@ -43,6 +44,13 @@ inline std::string HomeAbbreviatedPath(const std::filesystem::path& path, std::s
     return text;
   }
   return "~" + text.substr(home.size());
+}
+
+inline std::string ReloadedFromDiskMessage(const std::vector<std::filesystem::path>& paths) {
+  if (paths.size() == 1) {
+    return "Reloaded " + paths.front().filename().string() + " from disk";
+  }
+  return "Reloaded " + std::to_string(paths.size()) + " files from disk";
 }
 
 inline constexpr std::string_view kFactSeparator = " · ";

@@ -11,6 +11,7 @@
 #include "workspace/services/EditorTabService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
+#include "workspace/WorkspaceUiText.h"
 
 namespace microide::workspace {
 
@@ -233,10 +234,9 @@ void WorkspaceShell::ApplyExternalFileChange(const std::filesystem::path& normal
   std::vector<std::filesystem::path> reloaded_paths;
   if (editor_tabs.ReloadCleanEditorTabsForPath(normalized_path, EditorReloadEchoGuard::AlreadyResolved,
                                                &reloaded_paths)) {
-    if (!under_edits) {
-      for (const std::filesystem::path& reloaded : reloaded_paths) {
-        SetEditorBanner(context_.current_project_state, EditorBannerState::Kind::ReloadedNotice, reloaded);
-      }
+    if (!under_edits && !reloaded_paths.empty()) {
+      status_bar_model_service_.PostMessage(ReloadedFromDiskMessage(reloaded_paths), StatusTone::Default,
+                                            SDL_GetTicks());
     }
     RequestPreparedFrame();
   }

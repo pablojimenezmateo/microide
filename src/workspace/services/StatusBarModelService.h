@@ -40,6 +40,7 @@ class StatusBarModelService {
   void PostMessage(std::string_view text, StatusTone tone, std::uint64_t now_ms);
   void HoldMessage(std::string_view text);
   [[nodiscard]] bool ExpireMessage(std::uint64_t now_ms);
+  std::string_view message_text() const { return message_.text; }
   std::optional<std::uint64_t> MessageDelayMs(std::uint64_t now_ms) const;
 
  private:

@@ -556,7 +556,7 @@ void TestWorkspaceShellIdenticalRewriteRaisesNoReloadNotice() {
   ForceDistinctModificationTime(file_path);
   DispatchAndApply(shell, BuildModifiedBatch(root, relative), "the identical-rewrite batch");
 
-  Expect(!WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, file_path),
+  Expect(!WorkspaceShellTestAccess::AnnouncedReloadOf(shell, file_path),
          "a byte-identical rewrite must not announce a reload of a file that did not change");
   Expect(!WorkspaceShellTestAccess::HasExternalChangeBanner(shell, file_path),
          "a byte-identical rewrite must not raise the external-change banner");
@@ -589,7 +589,7 @@ void TestWorkspaceShellIdenticalRewriteWithSplitViewsReadsOnce() {
   ForceDistinctModificationTime(file_path);
   DispatchAndApply(shell, BuildModifiedBatch(root, relative), "the identical-rewrite batch");
 
-  Expect(!WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, file_path),
+  Expect(!WorkspaceShellTestAccess::AnnouncedReloadOf(shell, file_path),
          "neither view announces a reload of a file that did not change");
   Expect(!WorkspaceShellTestAccess::HasExternalChangeBanner(shell, file_path),
          "neither view raises the external-change banner");
@@ -597,8 +597,8 @@ void TestWorkspaceShellIdenticalRewriteWithSplitViewsReadsOnce() {
   WriteFile(file_path, "SAME BYTES\n");
   ForceDistinctModificationTime(file_path);
   DispatchAndApply(shell, BuildModifiedBatch(root, relative), "the real-rewrite batch");
-  Expect(WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, file_path),
-         WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, file_path)
+  Expect(WorkspaceShellTestAccess::AnnouncedReloadOf(shell, file_path),
+         WorkspaceShellTestAccess::AnnouncedReloadOf(shell, file_path)
              ? std::string()
              : "a real external change still reaches a split view" +
                    ExternalChangeDiagnostics(shell, file_path));
@@ -663,7 +663,7 @@ void TestWorkspaceShellIdenticalRewriteConfirmsOffTheShellThread() {
 
   Expect(WorkspaceShellTestAccess::PostedFileReadCount(shell) == reads_before + 1,
          "the confirming read is posted to the reader thread, exactly once");
-  Expect(!WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, file_path) &&
+  Expect(!WorkspaceShellTestAccess::AnnouncedReloadOf(shell, file_path) &&
              !WorkspaceShellTestAccess::HasExternalChangeBanner(shell, file_path),
          "and the verdict it comes back with is still 'our own write'");
 
@@ -673,7 +673,7 @@ void TestWorkspaceShellIdenticalRewriteConfirmsOffTheShellThread() {
   DispatchAndApply(shell, BuildModifiedBatch(root, relative), "the resized batch");
   Expect(WorkspaceShellTestAccess::PostedFileReadCount(shell) == reads_after_confirm,
          "a size change is decided by the stat alone, with no read posted");
-  Expect(WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, file_path),
+  Expect(WorkspaceShellTestAccess::AnnouncedReloadOf(shell, file_path),
          "and it still reaches the clean buffer as a reload");
 
   WriteFile(file_path, "DIFFERENT LENGTH ENTIRELY\n");
@@ -980,8 +980,10 @@ void TestWorkspaceShellCleanReloadRaisesNotice() {
          "external change to a clean buffer should trigger a reload");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "clean updated",
          "clean buffers should silently reload from disk");
-  Expect(WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, file_path),
-         "a silent clean reload should surface a passive reloaded-from-disk notice");
+  Expect(WorkspaceShellTestAccess::AnnouncedReloadOf(shell, file_path),
+         "a clean reload says so in the status bar's passing message");
+  Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 0,
+         "and raises no banner: a reload is an event, not a state that lasts");
 }
 
 void TestWorkspaceShellAnEditedMergeResultDoesNotKeepTheFilesCleanTabStale() {
@@ -1049,7 +1051,7 @@ void TestWorkspaceShellChangeToASymlinkTargetReloadsTheLinksCleanBuffer() {
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "after the target changed",
          "a clean buffer opened through a symlink reloads when its target changes, got: " +
              std::string(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0]));
-  Expect(WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, link_path),
+  Expect(WorkspaceShellTestAccess::AnnouncedReloadOf(shell, link_path),
          "and says so, on the link's tab");
 }
 
@@ -1156,7 +1158,7 @@ void TestWorkspaceShellChangeReachesAViewOpenedThroughASymlinkedFolder() {
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "after",
          "a clean view opened through a symlinked folder reloads when its file changes, got: " +
              std::string(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0]));
-  Expect(WorkspaceShellTestAccess::HasReloadedNoticeBanner(shell, via_link),
+  Expect(WorkspaceShellTestAccess::AnnouncedReloadOf(shell, via_link),
          "and says so, on that view's tab");
 }
 

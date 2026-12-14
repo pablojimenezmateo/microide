@@ -1,5 +1,6 @@
 #pragma once
 
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/services/CompareMergeService.h"

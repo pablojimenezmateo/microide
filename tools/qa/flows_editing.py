@@ -12,7 +12,7 @@ from typing import Callable
 
 import microide_qa as q
 from flows_common import (dismiss, expect_cursors, expect_text, indent_unit, open_file, read,
-                          step, write)
+                          status_label, step, write)
 
 
 def flow_type_and_save(app: q.App) -> None:
@@ -422,11 +422,16 @@ def flow_unsaved_prompt(app: q.App) -> None:
 
 
 def flow_external_change(app: q.App) -> None:
-    """A file changed on disk: a clean buffer reloads; a dirty one shows the
-    banner, whose Reload, Keep and Overwrite do what they say."""
+    """A file changed on disk: a clean buffer reloads and the status bar says
+    so, with no banner; a dirty one shows the banner, whose Reload, Keep and
+    Overwrite do what they say."""
     open_file(app, "notes/disk.txt", "one\n")
     write(app, "notes/disk.txt", "two\n")
     app.wait_until(lambda: app.text() == "two\n", 6.0, "a clean buffer to reload from disk")
+    app.wait_until(lambda: status_label(app, "message") == "Reloaded disk.txt from disk", 3.0,
+                   "the status bar to say the clean reload")
+    app.expect(not app.elements("button", prefix="button:banner/"),
+               f"a clean reload shows no banner ({app.elements('button', prefix='button:banner/')})")
     step(app, "reloaded")
     app.click_text(1, 1)
     app.type("local ")

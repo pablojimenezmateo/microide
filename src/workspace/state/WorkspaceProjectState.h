@@ -520,7 +520,6 @@ struct WelcomeSurfaceState {
 struct EditorBannerState {
   enum class Kind {
     ExternalChange,
-    ReloadedNotice,
     OpenFailed,
     ReadOnly,
     MergeStaleIndex,

@@ -94,15 +94,8 @@
   static void ClearEditorBannersForTesting(WorkspaceShell& shell) {
     shell.context_.current_project_state.editor_banners.clear();
   }
-  static bool HasReloadedNoticeBanner(const WorkspaceShell& shell,
-                                      const std::filesystem::path& path) {
-    const std::filesystem::path normalized = path.lexically_normal();
-    for (const EditorBannerState& banner : shell.context_.current_project_state.editor_banners) {
-      if (banner.kind == EditorBannerState::Kind::ReloadedNotice && banner.path == normalized) {
-        return true;
-      }
-    }
-    return false;
+  static bool AnnouncedReloadOf(const WorkspaceShell& shell, const std::filesystem::path& path) {
+    return shell.status_bar_model_service_.message_text() == ReloadedFromDiskMessage({path});
   }
   static std::size_t EditorBannerCount(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.editor_banners.size();

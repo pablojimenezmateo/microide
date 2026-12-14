@@ -77,6 +77,11 @@ def indent_unit(app: q.App) -> str:
     return " " * buffer.get("tabSize", 4) if buffer.get("softTabs") else "\t"
 
 
+def status_label(app: q.App, segment: str) -> str:
+    element = next((e for e in app.elements("status") if e["name"] == f"status:{segment}"), None)
+    return (element or {}).get("label", "")
+
+
 def step(app: q.App, label: str, settle: float = 0.12) -> None:
     """Lets the frame land, then runs the oracles."""
     app.settle(settle)

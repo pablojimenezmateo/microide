@@ -14,12 +14,7 @@ import os
 from typing import Callable
 
 import microide_qa as q
-from flows_common import dismiss, open_file, read, step, titles, write
-
-
-def _status(app: q.App, segment: str) -> str:
-    element = next((e for e in app.elements("status") if e["name"] == f"status:{segment}"), None)
-    return (element or {}).get("label", "")
+from flows_common import dismiss, open_file, read, status_label, step, titles, write
 
 
 def _bytes(app: q.App, relative: str) -> bytes:
@@ -59,7 +54,7 @@ def flow_file_formats(app: q.App) -> None:
         app.expect(buffer.get("softTabs") == soft and (width is None or buffer.get("tabSize") == width),
                    f"{relative}: indentation detected as {'spaces' if soft else 'tabs'} {width or ''} "
                    f"(softTabs={buffer.get('softTabs')}, tabSize={buffer.get('tabSize')})")
-        shown = _status(app, "indent")
+        shown = status_label(app, "indent")
         app.expect(shown.startswith(label) if label else shown == "",
                    f"{relative}: the status bar says {label or 'nothing, the default'!r} ({shown!r})")
     # Enter after a detected two-space line indents by two -- after switching away
@@ -96,7 +91,7 @@ def flow_file_formats(app: q.App) -> None:
     write(app, "fmt/crlf.txt", "")
     (app.project / "fmt/crlf.txt").write_bytes(b"one\r\ntwo\r\nthree\r\n")
     open_file(app, "fmt/crlf.txt")
-    app.expect("CRLF" in _status(app, "line-ending"), f"the status bar says CRLF ({_status(app, 'line-ending')!r})")
+    app.expect("CRLF" in status_label(app, "line-ending"), f"the status bar says CRLF ({status_label(app, 'line-ending')!r})")
     app.expect("\r" not in app.text(), f"the buffer holds lines, not carriage returns ({app.text()!r})")
     app.key("ctrl+End")
     app.type("four\n")
@@ -107,7 +102,7 @@ def flow_file_formats(app: q.App) -> None:
     # A byte-order mark: shown, and kept by a save.
     (app.project / "fmt/bom.txt").write_bytes(b"\xef\xbb\xbfhello\nworld\n")
     open_file(app, "fmt/bom.txt")
-    app.expect("BOM" in _status(app, "encoding"), f"the status bar names the BOM ({_status(app, 'encoding')!r})")
+    app.expect("BOM" in status_label(app, "encoding"), f"the status bar names the BOM ({status_label(app, 'encoding')!r})")
     app.expect(app.text().startswith("hello"), f"the BOM is not text in the buffer ({app.text()[:8]!r})")
     app.key("ctrl+End")
     app.type("more")
@@ -119,8 +114,8 @@ def flow_file_formats(app: q.App) -> None:
     data = bytes(range(256)) * 4
     (app.project / "fmt/blob.bin").write_bytes(data)
     open_file(app, "fmt/blob.bin")
-    app.expect("Bytes" in _status(app, "encoding") or "binary" in _status(app, "encoding").lower(),
-               f"a binary file says it is shown as bytes ({_status(app, 'encoding')!r})")
+    app.expect("Bytes" in status_label(app, "encoding") or "binary" in status_label(app, "encoding").lower(),
+               f"a binary file says it is shown as bytes ({status_label(app, 'encoding')!r})")
     app.key("ctrl+Home")
     app.type("Z")
     _save(app, "save the binary file")

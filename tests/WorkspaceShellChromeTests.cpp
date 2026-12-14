@@ -6360,9 +6360,9 @@ void TestWorkspaceShellBannerStripIsATintedBarOfTextActions() {
     StatusTone tone;
   };
   const Case cases[] = {{"default", EditorBannerState::Kind::ExternalChange, StatusTone::Warning},
-                        {"default", EditorBannerState::Kind::ReloadedNotice, StatusTone::Info},
+                        {"default", EditorBannerState::Kind::HostDisconnected, StatusTone::Error},
                         {"light", EditorBannerState::Kind::ReadOnly, StatusTone::Warning},
-                        {"light", EditorBannerState::Kind::ReloadedNotice, StatusTone::Info}};
+                        {"light", EditorBannerState::Kind::HostDisconnected, StatusTone::Error}};
   Expect(microide::workspace::EditorBannerTone(EditorBannerState::Kind::OpenFailed) == StatusTone::Error,
          "a file that could not be read is the one error banner");
   for (const Case& entry : cases) {
@@ -6425,6 +6425,10 @@ void TestWorkspaceShellBannerStripIsATintedBarOfTextActions() {
       }
       strokes += draw.what.starts_with("outline at ") && draw.extent.w == 7.0f && draw.extent.h == 7.0f;
       typed = typed || draw.what.starts_with("x at ");
+    }
+    if (!microide::workspace::EditorBannerIsDismissible(entry.kind)) {
+      Expect(strokes == 0 && !typed, "a banner that cannot be dismissed draws no close control" + which);
+      continue;
     }
     Expect(dismiss.w > 0.0f && strokes == 2 && !typed,
            "the dismiss control is the close glyph's two strokes, not the letter x" + which + ": " +
