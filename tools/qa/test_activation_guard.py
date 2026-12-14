@@ -46,6 +46,28 @@ class ActivationGuardTests(unittest.TestCase):
         app.type("\n\n\n")
         self.assertEqual(app.recorded[0], {"key": "Escape"})
 
+    def test_every_typed_newline_is_guarded_on_its_own(self) -> None:
+        # The first Return toggled a harmless setting back to its default; with
+        # Modified only on its category left the list and the selection fell on
+        # Control's `control.enabled`, which the third Return switched off. The
+        # guard had asked once, before all three (soak e02c374fd3ee).
+        app = _app([False, False, True])
+        app.type("\n\n\n")
+        self.assertEqual(app.asked, [False, False, False])
+        self.assertEqual(app.recorded, [{"type": "\n"}, {"type": "\n"}, {"key": "Escape"}, {"type": "\n"}])
+
+    def test_each_guarded_key_of_a_typed_line_is_asked_about_as_its_kind(self) -> None:
+        app = _app([])
+        app.type("ls -l\n")
+        self.assertEqual(app.asked, [False, True, False])
+        self.assertEqual(app.recorded, [{"type": "ls "}, {"type": "-"}, {"type": "l\n"}])
+
+    def test_unguarded_typing_stays_one_action(self) -> None:
+        app = _app([])
+        app.activation_guard = None
+        app.type("a b\n")
+        self.assertEqual(app.recorded, [{"type": "a b\n"}])
+
     def test_keys_that_only_move_are_not_asked_about(self) -> None:
         app = _app([True])
         app.key("alt+Up")

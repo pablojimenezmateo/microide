@@ -2533,7 +2533,18 @@ class App:
     def type(self, text: str) -> None:
         """Types `text`. A newline is a Return press and a tab a Tab press: xdotool
         types '\n' as the Linefeed keysym, which no keyboard sends and SDL drops,
-        so a typed command line never ran."""
+        so a typed command line never ran.
+
+        Under an activation guard each key that activates or steps is checked on
+        its own, just before it: one check for a whole `\n\n\n` let the first Return
+        move the selection onto `control.enabled` and the third switch it off
+        (soak e02c374fd3ee)."""
+        if self.activation_guard is not None:
+            pieces = _guarded_pieces(text)
+            if len(pieces) > 1:
+                for piece in pieces:
+                    self.type(piece)
+                return
         if "\n" in text or " " in text:
             self._guard_activation()
         elif not _STEPPING_CHARS.isdisjoint(text):
@@ -3453,6 +3464,21 @@ _ACTIVATING_KEYS = {"Return", "KP_Enter", "Enter", "space"}
 _STEPPING_KEYS = {"Left", "Right", "KP_Left", "KP_Right", "equal", "plus", "minus", "KP_Add", "KP_Subtract",
                   "Delete", "KP_Delete"}
 _STEPPING_CHARS = frozenset("=+-")
+_GUARDED_CHARS = _STEPPING_CHARS | {"\n", " "}
+
+
+def _guarded_pieces(text: str) -> list[str]:
+    """`text` cut after each character the activation guard checks, so each piece
+    holds at most one, at its end: "ls -l\n" is "ls ", "-", "l\n"."""
+    pieces: list[str] = []
+    start = 0
+    for index, char in enumerate(text):
+        if char in _GUARDED_CHARS:
+            pieces.append(text[start:index + 1])
+            start = index + 1
+    if start < len(text):
+        pieces.append(text[start:])
+    return pieces
 # Floating cards over the editor's CONTENT, and the content controls they float
 # over: the debug toolbar is a card over the text ("the editor stays usable
 # underneath"), and a code lens is part of that text -- it scrolls under the card
