@@ -2152,7 +2152,7 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
   const float content_w = std::max(0.0f, vm.rect.w - 2.0f * pad - ui::kGapL);
   const float column_gap = ui::kGapL;
   vm.chord_width = std::clamp(content_w * 0.22f, 0.0f, kShortcutsMaxChordWidth);
-  vm.when_width = content_w >= 2.0f * kShortcutsMinLabelWidth ? std::clamp(content_w * 0.3f, 0.0f, kShortcutsMaxWhenWidth) : 0.0f;
+  vm.when_width = content_w >= 2.0f * kShortcutsMinLabelWidth ? std::clamp(content_w * 0.32f, 0.0f, kShortcutsMaxWhenWidth) : 0.0f;
   vm.label_width = std::max(0.0f, content_w - vm.chord_width - vm.when_width -
                                       (vm.when_width > 0.0f ? 2.0f : 1.0f) * column_gap);
   vm.chord_x = vm.rect.x + pad + vm.label_width + column_gap;

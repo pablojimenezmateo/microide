@@ -44,8 +44,9 @@ void TestViewSingleKeyBindingsBecomeRows() {
                                      std::pair{"Go to the Filter from the First Row", "Up"}}) {
     Expect(HasRow(rows, label, chord, "Notes view focused"), std::string("the Notes view lists ") + chord);
   }
-  Expect(HasRow(rows, "Open Row Menu", "Shift+F10", "Files, Changes, Search, Problems, Tests or Notes view focused"),
-         "the row menu key names the Notes view");
+  Expect(HasRow(rows, "Open Row Menu", "Shift+F10", "Sidebar list focused") &&
+             HasRow(rows, "Open Row Menu", "Menu", "Sidebar list focused"),
+         "the row menu keys serve every sidebar list, in words that fit the When column");
   Expect(HasRow(rows, "Open the First Match", "Enter", "Notes filter focused"), "Enter in the Notes filter is listed");
   Expect(std::is_sorted(rows.begin(), rows.end(),
                         [](const ShortcutRow& a, const ShortcutRow& b) { return a.label < b.label; }),

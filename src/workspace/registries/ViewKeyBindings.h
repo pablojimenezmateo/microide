@@ -11,7 +11,7 @@ struct ViewKeyBinding {
   std::string_view when;
 };
 
-inline constexpr std::string_view kEverySidebarList = "Files, Changes, Search, Problems, Tests or Notes view focused";
+inline constexpr std::string_view kEverySidebarList = "Sidebar list focused";
 inline constexpr std::string_view kNotesViewFocused = "Notes view focused";
 inline constexpr std::string_view kNotesFilterFocused = "Notes filter focused";
 

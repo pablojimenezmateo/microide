@@ -14,6 +14,8 @@
 #include "workspace/SidebarMetrics.h"
 #include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
+#include "render/TextRenderer.h"
+#include "workspace/services/ShortcutsViewService.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/lsp/WorkspaceLspManager.h"
 #include "workspace/ProjectRootPresence.h"
@@ -5787,6 +5789,30 @@ void TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBelowItself() {
          "the sweep reaches a tab too short for its header, filter, columns and a row (" + std::to_string(shortest) + ")");
 }
 
+void TestWorkspaceShellKeyboardShortcutsCellsFitTheirColumns() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenShortcutsTab(shell);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const workspace::ShortcutsTabViewModel& vm = WorkspaceShellTestAccess::ShortcutsTabVm(shell);
+  Expect(vm.visible && vm.when_width > 0.0f, "the table shows its When column");
+  const render::TextRenderer& text = WorkspaceShellTestAccess::ChromeText(shell);
+  std::string cut;
+  const auto check = [&](const std::string& cell, float width, std::string_view column) {
+    if (text.MeasureWidth(cell) > width && cut.find(cell) == std::string::npos) {
+      cut += "\n  " + std::string(column) + ": " + cell + " (" + std::to_string(text.MeasureWidth(cell)) + " of " +
+             std::to_string(width) + " px)";
+    }
+  };
+  for (const workspace::ShortcutRow& row : WorkspaceShellTestAccess::ShortcutsView(shell).Rows()) {
+    check(row.label, vm.label_width, "Command");
+    check(row.chord, vm.chord_width, "Key");
+    check(row.when, vm.when_width, "When");
+  }
+  Expect(cut.empty(), "every cell fits its column uncut at 1280x720; cut:" + cut);
+}
+
 void TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBesideItself() {
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
@@ -9575,6 +9601,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBelowItself);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabDrawsNothingBesideItself",
           TestWorkspaceShellKeyboardShortcutsTabDrawsNothingBesideItself);
+  AddTest(tests, "WorkspaceShell/KeyboardShortcutsCellsFitTheirColumns",
+          TestWorkspaceShellKeyboardShortcutsCellsFitTheirColumns);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabIsKeyboardAndMouseNavigable",
           TestWorkspaceShellKeyboardShortcutsTabIsKeyboardAndMouseNavigable);
   AddTest(tests, "WorkspaceShell/ASettledShortcutsFrameReusesItsViewModel",

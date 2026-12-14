@@ -879,6 +879,7 @@
   static void OpenShortcutsTab(WorkspaceShell& shell) { shell.OpenToolTab(TabEntry::Kind::Shortcuts); }
   static ShortcutsViewService& ShortcutsView(WorkspaceShell& shell) { return shell.shortcuts_view_service_; }
   static const ShortcutsTabViewModel& ShortcutsTabVm(WorkspaceShell& shell) { return shell.frame_state_.shortcuts_tab.vm; }
+  static const render::TextRenderer& ChromeText(WorkspaceShell& shell) { return shell.text_renderer_; }
   static void BeginSettingValueEdit(WorkspaceShell& shell, std::string_view id) {
     shell.BeginSettingValueEdit(id);
   }
