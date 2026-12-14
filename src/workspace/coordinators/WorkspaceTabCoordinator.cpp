@@ -84,6 +84,7 @@ void TabCoordinator::Activate(std::size_t index) {
       (void)LoadEditorTabForActivation(active_tab);
     }
     SyncActiveEditorTabMetadata();
+    FollowActiveFileInTree();
     state_.surface.focus = FocusTarget::Editor;
     operations_.reset_caret_blink();
     operations_.request_frame();
@@ -108,11 +109,9 @@ void TabCoordinator::Activate(std::size_t index) {
     operations_.reveal_active_compare_selection();
   } else if (tab.kind == TabEntry::Kind::Merge) {
     operations_.reveal_active_merge_selection();
-  } else if (tab.kind == TabEntry::Kind::Editor && !active_vp_path.empty()) {
+  } else if (tab.kind == TabEntry::Kind::Editor) {
     util::StartupTrace::Scope select_path_scope("TabCoordinator::Activate::SelectDirectoryPath");
-    if (state_.directory_tree.SelectPathIfVisible(active_vp_path)) {
-      operations_.reveal_selected_tree_sidebar_line();
-    }
+    FollowActiveFileInTree();
   }
   operations_.ensure_active_tab_visible();
   state_.surface.focus = FocusTarget::Editor;
@@ -217,12 +216,21 @@ void TabCoordinator::SyncActiveEditorTabMetadata() {
     tab.path = active_path;
     tab.title = EditorTabLabel(viewport, tab.untitled_number);
   }
-  if (!active_path.empty() && state_.directory_tree.SelectPathIfVisible(active_path)) {
+}
+
+void TabCoordinator::FollowActiveFileInTree() {
+  if (state_.focused_group().active_tab_index >= state_.focused_group().open_tabs.size()) {
+    return;
+  }
+  const TabEntry& tab = state_.focused_group().active_tab();
+  if (tab.kind != TabEntry::Kind::Editor || tab.path.empty()) {
+    return;
+  }
+  const std::filesystem::path active_path = tab.path.lexically_normal();
+  if (state_.directory_tree.SelectPathIfVisible(active_path) ||
+      (!state_.directory_tree.HasManuallyCollapsedAncestor(active_path) &&
+       state_.directory_tree.SelectPath(active_path))) {
     operations_.reveal_selected_tree_sidebar_line();
-  } else if (!active_path.empty() &&
-             !state_.directory_tree.HasManuallyCollapsedAncestor(active_path) &&
-             state_.directory_tree.SelectPath(active_path)) {
-      operations_.reveal_selected_tree_sidebar_line();
   }
 }
 

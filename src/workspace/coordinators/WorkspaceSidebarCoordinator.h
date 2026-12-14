@@ -127,7 +127,6 @@ class SidebarCoordinator {
   void RevealSelectedProblemsLine();
   void RevealSelectedTestsLine();
   void RevealSelectedPluginLine();
-  void RevealShownSelection();
   void MoveGitSelection(int delta);
   bool TypeNavigateGit(char typed, std::uint64_t now_ns);
   void MoveProblemsSelection(int delta);
@@ -166,6 +165,7 @@ class SidebarCoordinator {
   GitSelectionKey CurrentGitSelection() const;
   bool SelectGitEntry(const GitSelectionKey& key);
   void HandSelectionOnFromGitEntry(std::size_t entry_index);
+  void SelectFirstListedGitEntry();
   bool SelectHandedOnGitEntry(const GitSelectionKey& previous);
   void ApplyGitSnapshotKeepingSelection(GitSidebarState::RefreshSnapshot snapshot,
                                         const GitSelectionKey& previous);
@@ -183,7 +183,7 @@ class SidebarCoordinator {
     std::string key;
   };
   struct GitListPlace {
-    bool shown = false;
+    bool current_view = false;
     bool at_top = false;
     std::optional<int> selected_row;
     std::optional<GitLineKey> top_line;

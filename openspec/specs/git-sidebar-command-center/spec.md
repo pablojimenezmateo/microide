@@ -65,7 +65,7 @@ The Git sidebar render path SHALL consume prebuilt section and row view models. 
 - **THEN** render code SHALL reuse prebuilt row text and action flags rather than materializing new Git labels
 
 ### Requirement: A Refresh Keeps The Reader's Place Without Hiding New Rows
-When the Changes list refreshes, its selection SHALL stay on the same entry (the same path in the same section) when that entry is still listed. A refresh SHALL NOT move what the user is looking at. A list at its top before a refresh SHALL be at its top after it: rows that arrive above the selection push the content down and the selection is not scrolled back into place. A list scrolled away from its top SHALL keep the selected entry on its screen line, or, when the selection is off screen, the line at the top of the view at the top. When the selected entry is no longer listed, the selection SHALL fall back to the first entry without scrolling the list; the next selection key reveals it. The scroll moves only when the list became too short to keep it.
+When the Changes list refreshes, its selection SHALL stay on the same entry (the same path in the same section) when that entry is still listed. A refresh SHALL NOT move what the user is looking at. A list at its top before a refresh SHALL be at its top after it: rows that arrive above the selection push the content down and the selection is not scrolled back into place. A list scrolled away from its top SHALL keep the selected entry on its screen line, or, when the selection is off screen, the line at the top of the view at the top. When the selected entry is no longer listed, the selection SHALL fall back to the first entry row the list shows, without scrolling the list; the next selection key reveals it. The scroll moves only when the list became too short to keep it.
 
 #### Scenario: A change arrives above a selection in a list at its top
 - **WHEN** the Changes list is at its top with an Outgoing file selected, and a file in the working tree changes
@@ -81,10 +81,10 @@ When the Changes list refreshes, its selection SHALL stay on the same entry (the
 
 #### Scenario: The selected row goes away
 - **WHEN** the selected row's change is reverted, staged or discarded, or its Changed on Host row is cleared
-- **THEN** the first entry is selected and the view does not move: a list at its top stays at its top, and a scrolled list keeps the line at its top
+- **THEN** the first entry row shown is selected and the view does not move: a list at its top stays at its top, and a scrolled list keeps the line at its top
 
 ### Requirement: A Sidebar View Scrolls Only While It Is Shown
-The sidebar views share one scroll position. A view's refresh or selection change while another view is shown, or while the sidebar is closed, SHALL NOT move it: diagnostics arriving, a test run, a plugin or outline refresh, a Changes refresh, or the Files tree following the active editor scroll only their own view, and only while it is shown. Switching to a view starts it at its top and then reveals its selection (the Files view starts at its top only); when the sidebar opens again on the view it was showing, that view's selection SHALL be on screen.
+The sidebar views share one scroll position. A view's refresh or selection change while another view is shown, or while the sidebar is closed, SHALL NOT move it: diagnostics arriving, a test run, a plugin or outline refresh, a Changes refresh, or the Files tree following the active editor scroll only their own view, and only while it is shown. Switching to a view starts it at its top and then reveals its selection (the Files view starts at its top only). Closing the sidebar and opening it again on the same view SHALL show what it showed when it closed; a Changes refresh that arrives while it is closed keeps the line at the top of the view, as it does while the view is shown. The Files tree SHALL show the active file only when a tab becomes active or the user asks to reveal it: saving the active file, reloading it after a change on disk, or its content arriving SHALL NOT scroll the tree.
 
 #### Scenario: Diagnostics arrive while the Files view is shown
 - **WHEN** the Files view is scrolled down and a language server publishes diagnostics
@@ -94,9 +94,13 @@ The sidebar views share one scroll position. A view's refresh or selection chang
 - **WHEN** the Changes list is scrolled down and the user opens a file
 - **THEN** the Changes list stays where it was, though the Files tree selects the file
 
-#### Scenario: The sidebar opens on a view whose selection moved while it was closed
-- **WHEN** the sidebar is closed, the active editor changes to a file far down the Files tree, and the sidebar opens again
-- **THEN** the Files view shows the selected file
+#### Scenario: The active file is rewritten while the Files view is scrolled away from it
+- **WHEN** the Files view is scrolled so the active file is off screen and the file is saved, or rewritten outside the IDE and reloaded
+- **THEN** the Files view stays where it was; switching to that file's tab shows it in the tree
+
+#### Scenario: The sidebar closes and opens again
+- **WHEN** the Changes list is scrolled with its selection below the view, the sidebar closes, changes arrive above the view, and the sidebar opens again
+- **THEN** the list shows the same line at its top as when it closed
 
 ### Requirement: Acting On The Selected Row Hands The Selection To The Row In Its Place
 When the user stages, unstages or discards the selected Changes row and the row leaves its section, the refresh SHALL select the row that took its place: the next row of that section, else the previous one, else the nearest row of a neighbouring section, as the list showed them. The view SHALL NOT move. A row that leaves by a refresh the user did not cause SHALL keep the fallback of a selection that is no longer listed.
@@ -111,4 +115,4 @@ When the user stages, unstages or discards the selected Changes row and the row 
 
 #### Scenario: A change from outside is not the user's act
 - **WHEN** the selected row's file is reverted outside the IDE
-- **THEN** the selection falls back to the first entry and the view does not move
+- **THEN** the selection falls back to the first entry row shown and the view does not move

@@ -469,6 +469,49 @@ void TestWorkspaceShellDiscardingTheSelectedRowSelectsTheNextRowInItsPlace() {
                                    WorkspaceShell::ActionId::GitDiscardEntry);
 }
 
+void TestWorkspaceShellASelectionThatGoesAwayFallsBackToTheFirstRowShown() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  for (const char* file : {"CMakeLists.txt", "src/main.cpp", "src/util.cpp"}) {
+    WriteFile(root / file, "base\n");
+  }
+  InitializeGitRepo(root);
+  CommitAll(root, "fallback fixture", "fallback fixture");
+  for (const char* file : {"CMakeLists.txt", "src/main.cpp", "src/util.cpp"}) {
+    WriteFile(root / file, "changed\n");
+  }
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 3), "three changed files are listed");
+  const auto index_of = [&](std::string_view file) {
+    const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(shell);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (entries[i].relative_path == file) {
+        return i;
+      }
+    }
+    return entries.size();
+  };
+  const std::vector<std::string> labels = WorkspaceShellTestAccess::GitSidebarLineLabels(shell);
+  const auto first_file = std::ranges::find_if(labels, [](const std::string& label) {
+    return label == "main.cpp" || label == "CMakeLists.txt";
+  });
+  Expect(first_file != labels.end(), "a file row is listed");
+  const std::string first_shown = *first_file == "main.cpp" ? "src/main.cpp" : "CMakeLists.txt";
+
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(shell, index_of("src/util.cpp"));
+  WriteFile(root / "src/util.cpp", "base\n");
+  WorkspaceShellTestAccess::RefreshGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 2), "the selected change is reverted outside and its row goes");
+  const std::size_t selected = WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell);
+  const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(shell);
+  Expect(selected < entries.size() && entries[selected].relative_path == first_shown,
+         "the selection falls back to the first file row shown, " + first_shown + ", not " +
+             (selected < entries.size() ? entries[selected].relative_path : std::string("none")));
+}
+
 void TestWorkspaceShellDiagnosticsLeaveTheFilesViewScrollAlone() {
   GitListFixture f;
   WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
@@ -496,13 +539,53 @@ void TestWorkspaceShellSwitchingTabsLeavesTheChangesViewScrollAlone() {
                                       std::to_string(before) + " -> " + std::to_string(f.ScrollRow()));
 }
 
-void TestWorkspaceShellReopeningTheSidebarShowsTheSelection() {
+void TestWorkspaceShellReopeningTheSidebarShowsWhatItShowed() {
   GitListFixture f;
-  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(GitListFixture::Name('z', 39)));
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 4);
+  const std::string top = f.TopLabel();
+  const int scroll_row = f.ScrollRow();
+  Expect(scroll_row > 0, "the Changes list is scrolled, the selection below the view, reading from " + top);
+
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-toggle"), "the sidebar closes");
-  WorkspaceShellTestAccess::OpenFile(f.shell, f.root / GitListFixture::Name('z', 39));
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-toggle"), "and opens again");
-  Expect(f.ScrollRow() > 0, "on the Files view, scrolled to the file that became selected while it was closed");
+  Expect(f.ScrollRow() == scroll_row && f.TopLabel() == top,
+         "reopened, it shows what it showed: " + top + " -> " + f.TopLabel());
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-toggle"), "the sidebar closes");
+  f.ChangeTwelveAbove();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-toggle"), "and opens again");
+  Expect(f.TopLabel() == top,
+         "rows that arrived above while it was closed do not move what it shows: " + top + " -> " + f.TopLabel());
+}
+
+void TestWorkspaceShellTheActiveFileChangingLeavesTheFilesViewWhereItWas() {
+  GitListFixture f;
+  const std::filesystem::path active = f.root / GitListFixture::Name('z', 39);
+  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  WorkspaceShellTestAccess::OpenFile(f.shell, active);
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 3);
+
+  WriteFile(active, "rewritten outside\n");
+  WorkspaceShellTestAccess::ReloadCleanEditorTabsForPath(f.shell, active);
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 3,
+         "the active file reloaded from disk does not scroll the Files view to it: scroll row " +
+             std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
+
+  WorkspaceShellTestAccess::SaveSessionState(f.shell);
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 3,
+         "nor does the session save an edit schedules a few seconds later: scroll row " +
+             std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
+
+  Expect(WorkspaceShellTestAccess::SaveTab(f.shell, 0), "the active file is saved");
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 3,
+         "nor does saving it: scroll row " + std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
+
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.root / GitListFixture::Name('a', 0));
+  WorkspaceShellTestAccess::ActivateTab(f.shell, 0);
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) > 3,
+         "switching to its tab still shows it in the tree: scroll row " +
+             std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
 }
 
 void TestWorkspaceShellGitRefreshLeavesAnotherViewsScrollAlone() {
@@ -2213,12 +2296,16 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellStagingTheLastRowOfASectionSelectsTheRowBefore);
   AddTest(tests, "WorkspaceShell/DiscardingTheSelectedRowSelectsTheNextRowInItsPlace",
           TestWorkspaceShellDiscardingTheSelectedRowSelectsTheNextRowInItsPlace);
+  AddTest(tests, "WorkspaceShell/ASelectionThatGoesAwayFallsBackToTheFirstRowShown",
+          TestWorkspaceShellASelectionThatGoesAwayFallsBackToTheFirstRowShown);
   AddTest(tests, "WorkspaceShell/DiagnosticsLeaveTheFilesViewScrollAlone",
           TestWorkspaceShellDiagnosticsLeaveTheFilesViewScrollAlone);
   AddTest(tests, "WorkspaceShell/SwitchingTabsLeavesTheChangesViewScrollAlone",
           TestWorkspaceShellSwitchingTabsLeavesTheChangesViewScrollAlone);
-  AddTest(tests, "WorkspaceShell/ReopeningTheSidebarShowsTheSelection",
-          TestWorkspaceShellReopeningTheSidebarShowsTheSelection);
+  AddTest(tests, "WorkspaceShell/TheActiveFileChangingLeavesTheFilesViewWhereItWas",
+          TestWorkspaceShellTheActiveFileChangingLeavesTheFilesViewWhereItWas);
+  AddTest(tests, "WorkspaceShell/ReopeningTheSidebarShowsWhatItShowed",
+          TestWorkspaceShellReopeningTheSidebarShowsWhatItShowed);
   AddTest(tests, "WorkspaceShell/GitRefreshLeavesAnotherViewsScrollAlone",
           TestWorkspaceShellGitRefreshLeavesAnotherViewsScrollAlone);
   AddTest(tests, "WorkspaceShell/ADiffTabIsMarkedAndItsTooltipNamesBothSides",

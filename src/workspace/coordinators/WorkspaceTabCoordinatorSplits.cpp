@@ -250,6 +250,7 @@ bool TabCoordinator::ReopenActive() {
   ReloadEditorTabsForPath(reopen_path, true);
 
   SyncActiveEditorTabMetadata();
+  FollowActiveFileInTree();
   state_.surface.focus = FocusTarget::Editor;
   operations_.reset_caret_blink();
   operations_.request_frame();

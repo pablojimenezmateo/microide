@@ -98,6 +98,7 @@ class TabCoordinator {
   void SyncActiveEditorTab();
   bool ActivateCurrentTabAfterStateLoad();
   void SyncActiveEditorTabMetadata();
+  void FollowActiveFileInTree();
   using EchoGuard = EditorReloadEchoGuard;
   bool ReloadCleanEditorTabsForPath(const std::filesystem::path& path,
                                     EchoGuard echo_guard = EchoGuard::Check,

@@ -240,7 +240,7 @@ void SidebarCoordinator::RefreshHostSections() {
   if (SelectGitEntry(previous)) {
     RestoreGitListPlace(place, true);
   } else {
-    git.selected_index = 0;
+    SelectFirstListedGitEntry();
     RestoreGitListPlace(place, false);
   }
   if (state_.sidebar.visible && ActiveSidebarMode() == SidebarMode::Git) {
@@ -257,6 +257,18 @@ bool SidebarCoordinator::SelectGitEntry(const GitSelectionKey& key) {
     }
   }
   return false;
+}
+
+void SidebarCoordinator::SelectFirstListedGitEntry() {
+  GitSidebarState& git = state_.sidebar.git;
+  git.selected_index = 0;
+  for (const GitSidebarLine& line : operations_.build_git_sidebar_lines()) {
+    if (line.kind == GitSidebarLine::Kind::Entry && line.entry_index >= 0 &&
+        static_cast<std::size_t>(line.entry_index) < git.entries.size()) {
+      git.selected_index = static_cast<std::size_t>(line.entry_index);
+      return;
+    }
+  }
 }
 
 void SidebarCoordinator::HandSelectionOnFromGitEntry(std::size_t entry_index) {
@@ -355,6 +367,7 @@ void SidebarCoordinator::ApplyGitSnapshotKeepingSelection(
     return;
   }
 
+  SelectFirstListedGitEntry();
   RestoreGitListPlace(place, false);
   operations_.request_frame();
   if (git_view_shown) {
@@ -747,13 +760,13 @@ void SidebarCoordinator::RevealListSelection(
 }
 
 SidebarCoordinator::GitListPlace SidebarCoordinator::CurrentGitListPlace() {
-  if (!state_.sidebar.visible || ActiveSidebarMode() != SidebarMode::Git) {
+  if (ActiveSidebarMode() != SidebarMode::Git) {
     return {};
   }
   if (state_.sidebar.scroll_row == 0) {
-    return GitListPlace{.shown = true, .at_top = true};
+    return GitListPlace{.current_view = true, .at_top = true};
   }
-  GitListPlace place{.shown = true};
+  GitListPlace place{.current_view = true};
   const std::vector<GitSidebarLine>& lines = operations_.build_git_sidebar_lines();
   const auto list_layout = SidebarListLayout(lines.size(), operations_.compute_git_sidebar_list_layout);
   if (!list_layout.has_value() || list_layout->wrap != nullptr) {
@@ -761,7 +774,7 @@ SidebarCoordinator::GitListPlace SidebarCoordinator::CurrentGitListPlace() {
   }
   const auto line = operations_.selected_git_sidebar_line_index();
   const int row = line.has_value() ? static_cast<int>(*line) - list_layout->scroll_row : -1;
-  if (row >= 0 && row < list_layout->visible_rows) {
+  if (state_.sidebar.visible && row >= 0 && row < list_layout->visible_rows) {
     place.selected_row = row;
   }
   if (const auto top = static_cast<std::size_t>(list_layout->scroll_row); top < lines.size()) {
@@ -772,7 +785,7 @@ SidebarCoordinator::GitListPlace SidebarCoordinator::CurrentGitListPlace() {
 }
 
 void SidebarCoordinator::RestoreGitListPlace(const GitListPlace& place, bool selection_kept) {
-  if (!place.shown || place.at_top) {
+  if (!place.current_view || place.at_top) {
     return;
   }
   if (selection_kept && place.selected_row.has_value()) {
@@ -823,21 +836,6 @@ void SidebarCoordinator::ScrollGitSectionToTop(GitSidebarEntry::Section section)
 
 bool SidebarCoordinator::ListShown(SidebarMode mode) const {
   return state_.sidebar.visible && ActiveSidebarMode() == mode;
-}
-
-void SidebarCoordinator::RevealShownSelection() {
-  const SidebarMode mode = ActiveSidebarMode();
-  if (mode == SidebarMode::Tree) {
-    RevealSelectedTreeLine();
-  } else if (mode == SidebarMode::Git) {
-    RevealSelectedGitLine();
-  } else if (mode == SidebarMode::Problems) {
-    RevealSelectedProblemsLine();
-  } else if (mode == SidebarMode::Tests) {
-    RevealSelectedTestsLine();
-  } else if (UsesPluginItemSurface(mode)) {
-    RevealSelectedPluginLine();
-  }
 }
 
 void SidebarCoordinator::RevealSelectedTreeLine() {
