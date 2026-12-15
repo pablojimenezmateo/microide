@@ -1883,6 +1883,8 @@ if(MICROIDE_FUZZ)
     src/editor/DocumentSnapshot.cpp
     src/persistence/PersistedRecord.cpp
     src/util/Log.cpp  # AppendRecord's encode-failure line
+    src/workspace/persistence/SettingsStore.cpp
+    src/workspace/persistence/WorkspacePersistenceBinaryFormat.cpp
     src/workspace/persistence/WorkspacePersistenceBinaryFormatSessions.cpp
     tests/fuzz/ProjectSessionRecordFuzz.cpp
   )
@@ -2033,6 +2035,18 @@ if(MICROIDE_FUZZ)
     tests/fuzz/EditorConfigParseFuzz.cpp
   )
   microide_configure_fuzz_target(EditorConfigParseFuzz)
+
+  # A .theme file is the user's own, but it is often copied from elsewhere, and
+  # the parser is hand-rolled: a header, key and colour lines, refusal reasons
+  # that quote the offending text.
+  add_executable(ThemeFileParseFuzz
+    src/render/ColorMath.cpp
+    src/render/ThemeFile.cpp
+    src/util/StringUtil.cpp
+    tests/fuzz/ThemeFileParseFuzz.cpp
+  )
+  target_link_libraries(ThemeFileParseFuzz PRIVATE ${MICROIDE_KERNEL_LIBS})
+  microide_configure_fuzz_target(ThemeFileParseFuzz)
 
   # The notes attachment scanner reads every note of a scope when one is
   # deleted; what it returns is trashed, so it must only ever name a flat
