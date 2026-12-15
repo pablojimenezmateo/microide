@@ -15,7 +15,12 @@
 #include "workspace/services/LiveDockService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
+#if MICROIDE_PERF_HARNESS_BUILD
+#include "perf/AllocationCounter.h"
+#endif
+
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -194,8 +199,134 @@ void TestATerminalsRosterLabelIsItsTabTitleToldApartByPosition() {
 
   f.Report(f.Session(1), "state=working:app=builder");
   f.Paint();
-  Expect(f.Outline() == "alpha\n  taskflow [working]\n  builder [working]\n",
-         "a program's own name still wins over the tab's title:\n" + f.Outline());
+  Expect(f.Outline() == "alpha\n  taskflow [working]\n  server [working]\n",
+         "a tab the user renamed keeps its name over the program's app name:\n" + f.Outline());
+
+  f.Report(f.Session(1), "state=working:app=builder:title=" + std::string("UmVsZWFzZQ"));
+  f.Paint();
+  Expect(f.Outline() == "alpha\n  taskflow [working]\n  Release [working]\n",
+         "a title the record gives wins over everything:\n" + f.Outline());
+}
+
+void SetProgramTitle(AgentsFixture& f, std::size_t tab, std::string_view title) {
+  TerminalSessionTestAccess::AppendOutput(f.Session(tab), "\x1b]2;" + std::string(title) + "\x07");
+  WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(f.shell);
+}
+
+void TestAnAgentThatReportsAnAppNameInATabItTitledReadsAsTheTitle() {
+  AgentsFixture f;
+  SetProgramTitle(f, 0, "\xe2\x9c\xb3 Fix the parser");
+  f.Report(f.Session(0), "state=working:app=claude-code");
+  f.Report(f.Session(1), "state=working:app=claude-code");
+  f.Paint();
+  const std::string tab_title = WorkspaceShellTestAccess::CurrentProjectState(f.shell).terminal_tabs[0]->Title();
+  Expect(f.Outline() == "alpha\n  \xe2\x9c\xb3 Fix the parser [working]\n  claude-code [working]\n",
+         "the tab the program titled reads as that title, exactly as the tab shows it (" + tab_title +
+             "); the tab it did not title reads as its app:\n" + f.Outline());
+
+  SetProgramTitle(f, 0, "\xe2\x9c\xbb Fix the parser");
+  f.Paint();
+  Expect(f.Outline() == "alpha\n  \xe2\x9c\xbb Fix the parser [working]\n  claude-code [working]\n",
+         "a new title reaches the row without a new report, and the rows keep their order:\n" + f.Outline());
+}
+
+void TestATitleThatChangesTenTimesASecondRepaintsOnlyItsRow() {
+  AgentsFixture f;
+  SetProgramTitle(f, 0, "\xe2\xa0\x8b Fix the parser");
+  f.Report(f.Session(0), "state=working:app=claude-code");
+  f.Report(f.Session(1), "state=blocked:app=builder");
+  f.Paint();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(f.shell, "sidebar-show agents"), "the dock expands");
+  f.Paint();
+  (void)f.shell.ConsumePendingRenderInvalidation();
+  const SDL_FRect dock = WorkspaceShellTestAccess::CurrentLayout(f.shell).sidebar_dock;
+  const SDL_FRect row = f.RowRect(2);
+  (void)f.shell.ConsumePendingRenderInvalidation();
+  const std::string order = f.Outline();
+  const char* const spinner[] = {"\xe2\xa0\x99", "\xe2\xa0\xb9", "\xe2\xa0\xb8", "\xe2\xa0\xbc",
+                                 "\xe2\xa0\xb4", "\xe2\xa0\xa6", "\xe2\xa0\xa7", "\xe2\xa0\x87",
+                                 "\xe2\xa0\x8f", "\xe2\xa0\x8b"};
+  const auto overlaps = [](const SDL_FRect& a, const SDL_FRect& b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  };
+  const auto inside = [](const SDL_FRect& outer, const SDL_FRect& inner) {
+    return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w &&
+           inner.y + inner.h <= outer.y + outer.h;
+  };
+  const auto change = [&](std::size_t tab, const char* glyph) {
+    const std::string osc = "\x1b]2;" + std::string(glyph) + " Fix the parser\x07";
+    TerminalSessionTestAccess::AppendOutput(f.Session(tab), osc);
+    WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(f.shell);
+    const workspace::RenderInvalidation redraw = f.shell.ConsumePendingRenderInvalidation();
+    std::vector<SDL_FRect> painted;
+    f.PinCaret();
+    PaintInvalidation(f.shell, f.canvas, kWidth, kHeight, redraw, &painted);
+    return painted;
+  };
+  std::string strays;
+  for (const char* glyph : spinner) {
+    for (const SDL_FRect& rect : change(0, glyph)) {
+      if (overlaps(rect, dock) && !inside(row, rect) && !inside(rect, row) && strays.size() < 300) {
+        strays += " " + std::to_string(static_cast<int>(rect.x)) + "," + std::to_string(static_cast<int>(rect.y)) +
+                  " " + std::to_string(static_cast<int>(rect.w)) + "x" + std::to_string(static_cast<int>(rect.h));
+      }
+    }
+  }
+  Expect(strays.empty(), "a changing title repaints its row and nothing else in the dock:" + strays);
+  Expect(f.Outline() == "alpha [1 needs you]\n  builder [needs you]\n  \xe2\xa0\x8b Fix the parser [working]\n",
+         "the rows keep their order and the row reads the newest title:\n" + f.Outline() + "was\n" + order);
+  const SDL_FRect dock_after = WorkspaceShellTestAccess::CurrentLayout(f.shell).sidebar_dock;
+  Expect(dock_after.y == dock.y && dock_after.h == dock.h, "the dock keeps its layout");
+  const render::PixelDiffResult diff =
+      f.DiffWithFullRepaint(f.canvas, kWidth, kHeight, f.shell.ConsumePendingRenderInvalidation());
+  Expect(diff.count == 0, "the partial frames match a full repaint: " + DescribePixelDiff(diff));
+#if MICROIDE_PERF_HARNESS_BUILD
+  const auto allocations_per_change = [&](std::size_t tab) {
+    const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
+    for (const char* glyph : spinner) {
+      (void)change(tab, glyph);
+    }
+    return static_cast<double>(perf::Allocations::DeltaSince(before).allocations) / 10.0;
+  };
+  WorkspaceShellTestAccess::AddTerminalTab(f.shell);
+  TerminalSessionTestAccess::Reset(f.Session(2), 24, 80);
+  const double plain = allocations_per_change(2);
+  const double agent = allocations_per_change(0);
+  std::fprintf(stderr, "CHURN allocations per title change: agent tab %.1f, plain tab %.1f\n", agent, plain);
+#endif
+}
+
+void TestAgentsThatReadTheSameAreToldApartWhateverNamedThem() {
+  AgentsFixture f;
+  SetProgramTitle(f, 0, "claude-code");
+  f.Report(f.Session(0), "state=working:app=claude-code");
+  f.Report(f.Session(1), "state=blocked:app=claude-code");
+  f.Paint();
+  Expect(f.Outline() ==
+             "alpha [1 needs you]\n  claude-code \xc2\xb7 2 of 2 [needs you]\n  claude-code \xc2\xb7 1 of 2 [working]\n",
+         "a title and an app name that read the same are numbered in tab order, whatever the urgency order:\n" +
+             f.Outline());
+}
+
+void TestAnAgentsAlertNamesItAsItsRowDoes() {
+  AgentsFixture f;
+  workspace::ProjectWorkspaceState& state = WorkspaceShellTestAccess::CurrentProjectState(f.shell);
+  SetProgramTitle(f, 0, "Fix the parser");
+  const auto alert_of = [&](std::size_t tab, std::string_view payload) {
+    TerminalSessionTestAccess::AppendOutput(f.Session(tab), "\x1b]7501;" + std::string(payload) + "\x07");
+    const std::optional<workspace::AgentStatusAlert> alert =
+        workspace::AgentStatusService::CacheProgramStatus(state, tab, *state.terminal_tabs[tab]->active());
+    return alert.has_value() ? alert->title : std::string("<none>");
+  };
+  std::string title = alert_of(0, "state=blocked:app=claude-code");
+  Expect(title == "Fix the parser needs you", "a titled tab's agent is named by its title: " + title);
+  title = alert_of(1, "state=done:app=claude-code");
+  Expect(title == "claude-code finished", "an untitled tab's agent is named by its app: " + title);
+  SetProgramTitle(f, 1, "Fix the parser");
+  title = alert_of(1, "state=error:app=claude-code");
+  Expect(title == "Fix the parser \xc2\xb7 2 of 2 failed", "a name two agents share carries its place: " + title);
+  title = alert_of(1, "state=blocked:id=sub:title=" + std::string("U3RlcA"));
+  Expect(title == "Step needs you", "a child record keeps its own title: " + title);
 }
 
 void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
@@ -786,6 +917,13 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Agents/ARosterLeftBehindIsCurrentWhenItsProjectComesBack",
           TestARosterLeftBehindIsCurrentWhenItsProjectComesBack);
   AddTest(tests, "WorkspaceShell/Agents/AlertsAnnounceWithoutStickingABell", TestAgentAlertsAnnounceWithoutStickingABell);
+  AddTest(tests, "WorkspaceShell/Agents/AnAgentThatReportsAnAppNameInATabItTitledReadsAsTheTitle",
+          TestAnAgentThatReportsAnAppNameInATabItTitledReadsAsTheTitle);
+  AddTest(tests, "WorkspaceShell/Agents/AgentsThatReadTheSameAreToldApartWhateverNamedThem",
+          TestAgentsThatReadTheSameAreToldApartWhateverNamedThem);
+  AddTest(tests, "WorkspaceShell/Agents/AnAgentsAlertNamesItAsItsRowDoes", TestAnAgentsAlertNamesItAsItsRowDoes);
+  AddTest(tests, "WorkspaceShell/Agents/ATitleThatChangesTenTimesASecondRepaintsOnlyItsRow",
+          TestATitleThatChangesTenTimesASecondRepaintsOnlyItsRow);
   AddTest(tests, "WorkspaceShell/Agents/ASettledRosterRebuildsNothingAndRepaintsItsRows",
           TestASettledRosterRebuildsNothingAndRepaintsItsRows);
   AddTest(tests, "WorkspaceShell/Agents/TheControlChannelReportsAgentsAndTheirInvariant",

@@ -57,7 +57,10 @@ class AgentStatusService {
  public:
   explicit AgentStatusService(WorkspaceContext& context) : context_(context) {}
 
-  static std::optional<AgentStatusAlert> CacheProgramStatus(TerminalPaneState& pane);
+  static std::optional<AgentStatusAlert> CacheProgramStatus(const ProjectWorkspaceState& state, std::size_t tab,
+                                                            TerminalPaneState& pane);
+  static std::string AgentName(const ProjectWorkspaceState& state, std::size_t tab, const TerminalPaneState& pane);
+  static std::uint64_t FoldAgentNames(std::uint64_t hash, const AgentProjects& projects);
   static std::optional<std::uint64_t> RowSerial(std::string_view row_id);
   static std::string_view RowTarget(std::string_view row_id);
   static std::string RowOfTarget(std::string_view target);

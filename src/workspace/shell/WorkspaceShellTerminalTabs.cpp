@@ -516,8 +516,10 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
     }
     return *alert_setting;
   };
-  const auto drain = [&](const std::filesystem::path& root, std::vector<std::unique_ptr<TerminalTabState>>& tabs,
-                         std::optional<std::size_t> on_screen_index, std::string_view project_label) {
+  const auto drain = [&](ProjectWorkspaceState& state, std::optional<std::size_t> on_screen_index,
+                         std::string_view project_label) {
+    const std::filesystem::path& root = state.root;
+    std::vector<std::unique_ptr<TerminalTabState>>& tabs = state.terminal_tabs;
     bool marked = false;
     bool has_host_terminal = false;
     host_terminal_unrecorded = false;
@@ -549,7 +551,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
         const std::optional<terminal::TerminalSession::Notification> notification =
             pane->session.ConsumeNotification();
         const std::uint64_t program_status_before = pane->program_status_generation;
-        const std::optional<AgentStatusAlert> agent = AgentStatusService::CacheProgramStatus(*pane);
+        const std::optional<AgentStatusAlert> agent = AgentStatusService::CacheProgramStatus(state, index, *pane);
         program_status_changed = program_status_changed || pane->program_status_generation != program_status_before;
         if (bell || notification.has_value() || agent.has_value()) {
           const std::string terminal_label = pane->session.Title();
@@ -620,9 +622,8 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
     }
     return marked;
   };
-  badge_changed = drain(context_.current_project_state.root, context_.current_project_state.terminal_tabs,
-                        terminal_on_screen ? std::optional<std::size_t>(active_index) : std::nullopt,
-                        {});
+  badge_changed = drain(context_.current_project_state,
+                        terminal_on_screen ? std::optional<std::size_t>(active_index) : std::nullopt, {});
   if (host_terminal_unrecorded) {
     context_.current_project_state.host_terminals_unrecorded = true;
     session_flush_.Note(SDL_GetTicks());
@@ -631,7 +632,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   for (std::size_t i = 0; i < catalog.entries.size(); ++i) {
     if (ProjectWorkspaceState* background = catalog.entries[i].get();
         background != nullptr && i != catalog.active_index && background != &context_.current_project_state) {
-      (void)drain(background->root, background->terminal_tabs, std::nullopt, background->id.Label());
+      (void)drain(*background, std::nullopt, background->id.Label());
       background->host_terminals_unrecorded = background->host_terminals_unrecorded || host_terminal_unrecorded;
     }
   }

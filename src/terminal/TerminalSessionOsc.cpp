@@ -275,4 +275,9 @@ std::string TerminalSession::LinkUri(std::uint16_t extra) const {
   return std::string(extras_.Uri(extra));
 }
 
+bool TerminalSession::HasProgramTitle() const {
+  std::scoped_lock lock(mutex_);
+  return !program_title_.empty();
+}
+
 }

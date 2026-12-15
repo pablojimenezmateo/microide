@@ -84,35 +84,25 @@ std::size_t HeadlineIndex(const std::vector<ProgramStatusRecord>& records, std::
   return best;
 }
 
-std::string TabTitleLabel(const ProjectWorkspaceState& state, std::size_t tab) {
-  const TerminalTabState* terminal = tab < state.terminal_tabs.size() ? state.terminal_tabs[tab].get() : nullptr;
-  const TerminalPaneState* pane = terminal != nullptr ? terminal->active() : nullptr;
-  return pane != nullptr ? TerminalTitleLabel(state, *terminal, *pane) : std::string();
-}
-
-std::string PaneLabel(const ProjectWorkspaceState& state, const TerminalPaneState& pane, std::size_t tab) {
+std::string BaseAgentName(const ProjectWorkspaceState& state, std::size_t tab, const TerminalPaneState& pane) {
   const std::vector<ProgramStatusRecord>& records = pane.program_status;
   if (!records.empty() && records.front().id.empty() && !records.front().title.empty()) {
     return records.front().title;
+  }
+  const TerminalTabState* terminal = tab < state.terminal_tabs.size() ? state.terminal_tabs[tab].get() : nullptr;
+  const TerminalPaneState* shown = terminal != nullptr ? terminal->active() : nullptr;
+  if (shown == nullptr) {
+    return {};
+  }
+  if (!terminal->name.empty() || shown->session.HasProgramTitle()) {
+    return TerminalTitleLabel(state, *terminal, *shown);
   }
   for (std::size_t i = 0; i < records.size(); ++i) {
     if (const std::string_view app = terminal::EffectiveProgramApp(records, i); !app.empty()) {
       return std::string(app);
     }
   }
-  std::string label = TabTitleLabel(state, tab);
-  std::size_t same = 0;
-  std::size_t position = 0;
-  for (std::size_t other = 0; other < state.terminal_tabs.size(); ++other) {
-    if (other == tab || TabTitleLabel(state, other) == label) {
-      ++same;
-      position = other == tab ? same : position;
-    }
-  }
-  if (same > 1) {
-    AppendHintSegment(label, std::to_string(position).append(" of ").append(std::to_string(same)));
-  }
-  return label;
+  return TerminalTitleLabel(state, *terminal, *shown);
 }
 
 std::string ChildLabel(const ProgramStatusRecord& record) {
@@ -212,12 +202,49 @@ std::string_view AgentStatusService::StatePhrase(const ProgramStatusRecord& reco
   return {};
 }
 
-std::optional<AgentStatusAlert> AgentStatusService::CacheProgramStatus(TerminalPaneState& pane) {
+std::string AgentStatusService::AgentName(const ProjectWorkspaceState& state, std::size_t tab,
+                                          const TerminalPaneState& pane) {
+  std::string name = BaseAgentName(state, tab, pane);
+  std::size_t same = 0;
+  std::size_t position = 0;
+  ForEachAgentPane(state, [&](const TerminalPaneState& other, std::size_t other_tab, std::size_t) {
+    if (&other == &pane || BaseAgentName(state, other_tab, other) == name) {
+      ++same;
+      position = &other == &pane ? same : position;
+    }
+  });
+  if (same > 1) {
+    AppendHintSegment(name, std::to_string(position).append(" of ").append(std::to_string(same)));
+  }
+  return name;
+}
+
+std::uint64_t AgentStatusService::FoldAgentNames(std::uint64_t hash, const AgentProjects& projects) {
+  for (std::size_t i = 0; i < projects.size(); ++i) {
+    const ProjectWorkspaceState* state = projects.At(i);
+    if (state == nullptr) {
+      continue;
+    }
+    ForEachAgentPane(*state, [&](const TerminalPaneState&, std::size_t tab, std::size_t) {
+      const TerminalTabState& terminal = *state->terminal_tabs[tab];
+      const TerminalPaneState* shown = terminal.active();
+      hash = util::Fnv1aValue(hash, tab);
+      if (shown != nullptr) {
+        hash = FoldTerminalTitleLabel(hash, *state, terminal, *shown);
+        hash = util::Fnv1aValue(hash, shown->session.HasProgramTitle() ? 1u : 0u);
+      }
+    });
+  }
+  return hash;
+}
+
+std::optional<AgentStatusAlert> AgentStatusService::CacheProgramStatus(const ProjectWorkspaceState& state,
+                                                                       std::size_t tab, TerminalPaneState& pane) {
   if (pane.session.ProgramStatusGeneration() == pane.program_status_generation) {
     return std::nullopt;
   }
   std::vector<ProgramStatusRecord> next = pane.session.ProgramStatusSnapshot(&pane.program_status_generation);
-  std::optional<AgentStatusAlert> alert;
+  std::optional<std::size_t> alerting;
   int alert_rank = 3;
   for (std::size_t i = 0; i < next.size(); ++i) {
     const ProgramStatusRecord& record = next[i];
@@ -233,17 +260,20 @@ std::optional<AgentStatusAlert> AgentStatusService::CacheProgramStatus(TerminalP
       continue;
     }
     alert_rank = rank;
-    const std::string_view app = terminal::EffectiveProgramApp(next, i);
-    std::string who = !record.title.empty() ? record.title : app.empty() ? std::string("A program") : std::string(app);
-    const std::string_view verb = record.state == ProgramState::Blocked ? " needs you"
-                                  : record.state == ProgramState::Done  ? " finished"
-                                                                        : " failed";
-    std::string scratch;
-    alert = AgentStatusAlert{.title = std::move(who).append(verb),
-                             .body = record.msg.empty() ? std::string(StatePhrase(record, scratch)) : record.msg};
+    alerting = i;
   }
   pane.program_status = std::move(next);
-  return alert;
+  if (!alerting.has_value()) {
+    return std::nullopt;
+  }
+  const ProgramStatusRecord& record = pane.program_status[*alerting];
+  std::string who = !record.id.empty() && !record.title.empty() ? record.title : AgentName(state, tab, pane);
+  const std::string_view verb = record.state == ProgramState::Blocked ? " needs you"
+                                : record.state == ProgramState::Done  ? " finished"
+                                                                      : " failed";
+  std::string scratch;
+  return AgentStatusAlert{.title = std::move(who).append(verb),
+                          .body = record.msg.empty() ? std::string(StatePhrase(record, scratch)) : record.msg};
 }
 
 std::optional<std::uint64_t> AgentStatusService::RowSerial(std::string_view row_id) {
@@ -416,7 +446,7 @@ std::vector<SidebarItem> AgentStatusService::Rows() const {
       const std::string pane_id = RowOfPane(pane);
       SidebarItem& row = rows.emplace_back();
       row.id = pane_id;
-      row.label = PaneLabel(*group.state, pane, ref.location.tab);
+      row.label = AgentName(*group.state, ref.location.tab, pane);
       row.detail = Detail(headline);
       row.depth = 1;
       row.status = StatusOf(headline.state);

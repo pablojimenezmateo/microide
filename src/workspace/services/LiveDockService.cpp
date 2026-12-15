@@ -41,6 +41,9 @@ std::uint64_t LiveDockService::Fingerprint() const {
   hash = util::Fnv1aValue(hash, current.remote_status_revision);
   hash = util::Fnv1aValue(hash, context_.live_dock.host_revision);
   hash = util::Fnv1aValue(hash, HostConnected(current) ? 1u : 0u);
+  if (context_.agent_status.records > 0) {
+    hash = AgentStatusService::FoldAgentNames(hash, AgentStatusService::ProjectsOf(context_));
+  }
   return current.id.FoldIdentity(hash);
 }
 

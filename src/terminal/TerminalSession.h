@@ -87,6 +87,7 @@ class TerminalSession {
                          TerminalSearchScratch& scratch,
                          std::vector<TerminalSearchMatch>& out) const;
   std::string Title() const;
+  bool HasProgramTitle() const;
   template <typename Visit>
   decltype(auto) VisitTitle(Visit&& visit) const {
     std::scoped_lock lock(mutex_);
@@ -247,8 +248,7 @@ class TerminalSession {
   void ResetScreenLocked(bool fill_rows);
   void SetAlternateScreenLocked(bool enabled, bool clear);
   void TrimScrollbackLocked();
-  std::size_t CopyLineRangeIntoLocked(std::size_t start_row,
-                                      std::size_t max_lines,
+  std::size_t CopyLineRangeIntoLocked(std::size_t start_row, std::size_t max_lines,
                                       std::vector<TerminalLine>& out) const;
   void AdvanceSnapshotGenerationLocked();
   void ResetEmulationStateLocked();

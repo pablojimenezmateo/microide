@@ -50,7 +50,7 @@ attach.
 
 ### Requirement: The Agents view lists who needs the user across projects
 
-The sidebar's live dock (`sidebar-rail-and-dock`) SHALL hold an Agents roster listing every terminal pane with a record in every open project, grouped by project and marked local or remote as the project tab is. Groups holding a pane that needs the user SHALL sort first; rows SHALL sort blocked, unseen error, unseen done, working, idle, seen error, seen done. A row's title SHALL wrap at word boundaries to the sidebar's width, with its description wrapped below it, so no part of either is cut off. A row SHALL be named by the program's own title or app name when its records give one, and otherwise by its terminal tab's title as the tab strip shows it (with the host prefix when local and host terminals mix); when two or more of a project's terminal tabs show the same title, each such row SHALL add its place among them in tab order, "taskflow · 2 of 3", while a title no other tab shows stays bare. The tabs themselves SHALL NOT change. Activating a row SHALL bring its project forward, show its terminal tab and focus its pane. The folded dock SHALL show how many records need the user.
+The sidebar's live dock (`sidebar-rail-and-dock`) SHALL hold an Agents roster listing every terminal pane with a record in every open project, grouped by project and marked local or remote as the project tab is. Groups holding a pane that needs the user SHALL sort first; rows SHALL sort blocked, unseen error, unseen done, working, idle, seen error, seen done. A row's title SHALL wrap at word boundaries to the sidebar's width, with its description wrapped below it, so no part of either is cut off. A row SHALL be named, in this order, by the title its records give; else by its terminal tab's title as the tab strip shows it (with the host prefix when local and host terminals mix) when that title is not the default one, that is when the program set it or the user renamed the tab; else by the app name its records give; else by the tab's default title. When two or more of a project's rows would read the same by this rule, whatever step named them, each such row SHALL add its place among them in tab order, "taskflow · 2 of 3", while a name no other row has stays bare. A desktop alert SHALL name its agent the same way ("<name> needs you", "finished", "failed"), except that a child record with its own title is named by that title. The order of rows SHALL NOT depend on their names, so a title that changes never moves a row. The tabs themselves SHALL NOT change. Activating a row SHALL bring its project forward, show its terminal tab and focus its pane. The folded dock SHALL show how many records need the user.
 
 #### Scenario: A long report stays readable in a narrow sidebar
 - **WHEN** an agent reports a message longer than the sidebar is wide and the dock is expanded
@@ -59,6 +59,10 @@ The sidebar's live dock (`sidebar-rail-and-dock`) SHALL hold an Agents roster li
 #### Scenario: Two terminals with one title
 - **WHEN** two terminal tabs of a project are both titled `taskflow` and each runs an agent that reports no app name
 - **THEN** their rows read `taskflow · 1 of 2` and `taskflow · 2 of 2` in tab order; renaming the second tab to `server` makes the rows read `taskflow` and `server`
+
+#### Scenario: An agent that reports an app name in a tab it titled
+- **WHEN** two terminals run an agent that reports the app `claude-code` and no title, and the first agent sets its terminal's title to `Fix the parser` with OSC 2 while the second sets none
+- **THEN** the first row reads `Fix the parser` exactly as its tab shows it, the second reads `claude-code`, and when the first agent changes its title the row follows without moving
 
 #### Scenario: A blocked agent in a background project
 - **WHEN** a terminal in a project that is not in front reports `blocked`
