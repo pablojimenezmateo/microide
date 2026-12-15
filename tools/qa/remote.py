@@ -1505,15 +1505,46 @@ class Suite:
     def server_cost(self, pid: int | None) -> tuple[float, int] | None:
         return parse_cost(self.host.ssh(f"P={pid}; {COST_SCRIPT}")) if pid else None
 
-    def measure_live(self, name: str, work) -> None:
+    def client_thread_ns(self) -> dict[str, int]:
+        return {tid: ns for tid, (ns, _, _) in parse_sample(local_sample(self.app.proc.pid))[0].items()}
+
+    def shell_thread_ns(self) -> int:
+        return self.client_thread_ns().get(str(self.app.proc.pid), 0)
+
+    def wait_background_quiet(self, timeout: float = 30.0, window: float = 0.5, busy_ms: float = 10.0) -> float | None:
+        """Waits until the client's threads other than the shell's (mirror-sync,
+        index-watch, ...) spend at most `busy_ms` of CPU in a `window`: work left over
+        from an earlier scenario then cannot land in the next one's numbers."""
+        shell = str(self.app.proc.pid)
+
+        def background_ns() -> int:
+            return sum(ns for tid, ns in self.client_thread_ns().items() if tid != shell)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            before = background_ns()
+            time.sleep(window)
+            if (background_ns() - before) / 1e6 <= busy_ms:
+                return time.monotonic() - t0
+        return None
+
+    def measure_live(self, name: str, work, quiet_first: bool = False) -> None:
         """CPU seconds both sides spend on `work()`, its wall time, and both sides'
         peak RSS after it, as INFO lines: the numbers a change to the sync, the
-        watch or the terminal path moves."""
+        watch or the terminal path moves. `shell` is the client's shell thread
+        alone: the figure a budget on the terminal path is checked against, since
+        the process total also counts whatever background sync overlaps the window."""
+        if quiet_first:
+            quiet = self.wait_background_quiet()
+            if quiet is None:
+                self.record(f"X.{name}-quiet", False, "the client's background threads stayed busy for 30 s")
+                return
         pid = self.server_pid()
         client0, server0 = self.client_cost(), self.server_cost(pid)
+        shell0 = self.shell_thread_ns()
         t0 = time.monotonic()
         detail = work() or ""
         wall = time.monotonic() - t0
+        shell_cpu = (self.shell_thread_ns() - shell0) / 1e9
         client1, server1 = self.client_cost(), self.server_cost(self.server_pid())
         if not (client0 and client1 and server1):
             self.record(f"X.{name}-measured", False, f"a cost sample failed: {client0} {client1} {server1}")
@@ -1521,7 +1552,7 @@ class Suite:
         # A server that started inside the window (the first sync) cost all it has.
         server_cpu = server1[0] - (server0[0] if server0 and self.server_pid() == pid else 0.0)
         self.info(f"X.{name}", f"{wall:.1f}s wall; cpu client={client1[0] - client0[0]:.2f}s "
-                               f"server={server_cpu:.2f}s; peak rss client={client1[1] // 1024} MB "
+                               f"shell={shell_cpu:.2f}s server={server_cpu:.2f}s; peak rss client={client1[1] // 1024} MB "
                                f"server={server1[1] // 1024} MB {detail}")
 
     def run_live_cost_after_open(self) -> None:
@@ -1548,7 +1579,7 @@ class Suite:
                 "terminal-output", {"tab": len(self.app.query("terminals")) - 1, "pane": 0, "lines": 50}).get("text", ""),
                 120, 0.5)
             return f"(6.9 MB of output; done={bool(got)})"
-        self.measure_live("terminal-flood", flood)
+        self.measure_live("terminal-flood", flood, quiet_first=True)
         self.close_all_terminals()
 
     def run_all(self) -> None:
