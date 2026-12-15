@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -63,6 +64,7 @@ struct DiffSyntax;
 struct CompareBuildOptions {
   bool ignore_whitespace = false;
   bool refine_hunks = true;
+  std::size_t shortest_script_comparisons = 16'000'000;
   std::shared_ptr<const DiffSyntax> syntax;
   std::optional<bool> left_exists;
   std::optional<bool> right_exists;

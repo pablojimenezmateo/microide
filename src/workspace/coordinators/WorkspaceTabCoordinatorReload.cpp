@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <optional>
+#include <utility>
 
+#include "editor/ReloadLineMap.h"
 #include "util/PathMatch.h"
 #include "util/StringUtil.h"
 
@@ -140,9 +143,7 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
   operations_.apply_editor_preferences(reopened_view);
   operations_.apply_detected_indent_on_open(reopened_view);
 
-  std::size_t lsp_before_line_count = 0;
-  std::size_t lsp_first_changed_line = 0;
-  bool captured_lsp_before = false;
+  std::optional<std::pair<std::size_t, std::size_t>> lsp_before_lines_and_prefix;
   bool reloaded_any = false;
 
   const std::size_t focused_index = state_.clamped_focused_group_index();
@@ -150,11 +151,12 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
   const auto install = [&](EditorTabState& editor_state, const editor::TextViewport& source,
                            std::size_t cursor_line, std::size_t cursor_column,
                            std::size_t scroll_line, std::size_t horizontal_scroll,
-                           bool active_in_focused_group) {
+                           bool active_in_focused_group,
+                           const std::optional<editor::SelectionRange>& selection = std::nullopt) {
     editor::TextViewport restored_view = source;
     restored_view.SetViewportSize(editor_state.viewport.visible_lines(),
                                   editor_state.viewport.visible_columns());
-    restored_view.ApplyRestoredViewState(cursor_line, cursor_column, scroll_line, horizontal_scroll);
+    restored_view.ApplyRestoredViewState(cursor_line, cursor_column, scroll_line, horizontal_scroll, selection);
     editor_state.viewport = std::move(restored_view);
     editor_state.restore.path = normalized_path;
     editor_state.restore.cursor_line = editor_state.viewport.cursor_line();
@@ -195,22 +197,21 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
         continue;
       }
       reloaded_any = true;
-      if (!captured_lsp_before) {
-        const editor::TextBuffer& old_lines = editor_state.viewport.lines();
-        const editor::TextBuffer& new_lines = reopened_view.lines();
-        lsp_before_line_count = old_lines.size();
-        const std::size_t common = std::min(old_lines.size(), new_lines.size());
-        while (lsp_first_changed_line < common &&
-               old_lines.LineView(lsp_first_changed_line) ==
-                   new_lines.LineView(lsp_first_changed_line)) {
-          ++lsp_first_changed_line;
-        }
-        captured_lsp_before = true;
-      }
       const editor::TextViewport& current_view = editor_state.viewport;
-      install(editor_state, reopened_view, current_view.cursor_line(), current_view.cursor_column(),
-              current_view.scroll_line(), current_view.horizontal_scroll(),
-              is_focused_group && i == group.active_tab_index);
+      const editor::ReloadLineMap lines = editor::ReloadLineMap::Between(current_view.lines(), reopened_view.lines());
+      if (!lsp_before_lines_and_prefix.has_value()) {
+        lsp_before_lines_and_prefix.emplace(current_view.lines().size(), lines.unchanged_prefix());
+      }
+      const auto follow = [&](editor::TextPosition position) {
+        return editor::TextPosition{.line = lines.Map(position.line), .column = position.column};
+      };
+      const editor::TextPosition cursor = follow({.line = current_view.cursor_line(), .column = current_view.cursor_column()});
+      std::optional<editor::SelectionRange> selection;
+      if (current_view.selection_anchor().has_value() && current_view.selection_range().has_value()) {
+        selection = editor::SelectionRange{.start = follow(*current_view.selection_anchor()), .end = cursor};
+      }
+      install(editor_state, reopened_view, cursor.line, cursor.column, lines.Map(current_view.scroll_line()),
+              current_view.horizontal_scroll(), is_focused_group && i == group.active_tab_index, selection);
     }
   }
 
@@ -227,9 +228,9 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
     }
   }
 
-  if (captured_lsp_before && operations_.notify_lsp_buffer_reloaded) {
-    operations_.notify_lsp_buffer_reloaded(reopened_view, lsp_before_line_count,
-                                           lsp_first_changed_line);
+  if (lsp_before_lines_and_prefix.has_value() && operations_.notify_lsp_buffer_reloaded) {
+    operations_.notify_lsp_buffer_reloaded(reopened_view, lsp_before_lines_and_prefix->first,
+                                           lsp_before_lines_and_prefix->second);
   }
   return reloaded_any;
 }

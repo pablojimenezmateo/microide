@@ -551,6 +551,7 @@ set(MICROIDE_CORE_SOURCES
   src/editor/IndentGuides.cpp
   src/editor/LineIndentScan.cpp
   src/editor/RowDecorationBuilder.cpp
+  src/editor/ReloadLineMap.cpp
   src/editor/RuntimeSyntaxRegistry.cpp
   src/editor/ColumnSelection.cpp
   src/editor/ShapingActions.cpp
@@ -1478,6 +1479,7 @@ add_executable(microide_tests
   tests/TextViewportTests.cpp
   tests/TextLayoutTests.cpp
   tests/PieceTreeTests.cpp
+  tests/ReloadLineMapTests.cpp
   tests/EditorEssentialsTests.cpp
   tests/EditorWordMotionTests.cpp
   tests/TextViewportMultiCaretReferenceTests.cpp

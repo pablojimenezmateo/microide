@@ -112,6 +112,7 @@ void RegisterLineBlobTests(std::vector<TestCase>& tests);
 void RegisterTextViewportTests(std::vector<TestCase>& tests);
 void RegisterTextLayoutTests(std::vector<TestCase>& tests);
 void RegisterPieceTreeTests(std::vector<TestCase>& tests);
+void RegisterReloadLineMapTests(std::vector<TestCase>& tests);
 void RegisterMenuAcceleratorConsistencyTests(std::vector<TestCase>& tests);
 void RegisterCommandLabelConsistencyTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceMenuRegistryTests(std::vector<TestCase>& tests);
@@ -338,6 +339,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterTextViewportTests(tests);
   RegisterTextLayoutTests(tests);
   RegisterPieceTreeTests(tests);
+  RegisterReloadLineMapTests(tests);
   RegisterMenuAcceleratorConsistencyTests(tests);
   RegisterCommandLabelConsistencyTests(tests);
   RegisterWorkspaceMenuRegistryTests(tests);

@@ -370,8 +370,6 @@ constexpr std::size_t kMaxAnchoredFallbackDepth = 256;
 
 constexpr std::size_t kMaxShortestScriptEdits = 2048;
 
-constexpr std::size_t kMaxShortestScriptComparisons = 16'000'000;
-
 bool AppendShortestEditScriptOps(std::span<const std::string_view> left_lines,
                                  std::size_t left_begin,
                                  std::size_t left_end,
@@ -398,7 +396,7 @@ bool AppendShortestEditScriptOps(std::span<const std::string_view> left_lines,
                              right_lines[right_begin + static_cast<std::size_t>(y)], options);
   };
   std::int64_t edits = -1;
-  for (std::int64_t d = 0; d <= max_edits && edits < 0 && comparisons <= kMaxShortestScriptComparisons; ++d) {
+  for (std::int64_t d = 0; d <= max_edits && edits < 0 && comparisons <= options.shortest_script_comparisons; ++d) {
     trace.insert(trace.end(), furthest.begin() + (offset - d - 1), furthest.begin() + (offset + d + 2));
     for (std::int64_t k = -d; k <= d; k += 2) {
       std::int64_t x = k == -d || (k != d && x_at(k - 1) < x_at(k + 1)) ? x_at(k + 1) : x_at(k - 1) + 1;

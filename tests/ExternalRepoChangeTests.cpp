@@ -51,6 +51,53 @@ void TestWorkspaceShellExternalChangeReloadsCleanBuffer() {
          "clean buffers should reload from disk after an external change");
 }
 
+void TestWorkspaceShellAReloadKeepsTheCaretOnItsText() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "notes.txt";
+  std::string before;
+  for (int line = 0; line < 60; ++line) {
+    before += "line " + std::to_string(line) + "\n";
+  }
+  WriteFile(file_path, before);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  for (int attempt = 0; attempt < 20; ++attempt) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+  view.SetViewportSize(20, 80);
+  view.ApplyRestoredViewState(30, 3, 25, 0, editor::SelectionRange{.start = {.line = 28, .column = 0},
+                                                                   .end = {.line = 30, .column = 3}});
+  Expect(view.scroll_line() == 25 && view.selection_range().has_value(), "the caret, selection and top are set");
+
+  std::string after = "added a\nadded b\nadded c\nadded d\nadded e\n";
+  for (int line = 0; line < 60; ++line) {
+    if (line != 10) {
+      after += "line " + std::to_string(line) + "\n";
+    }
+  }
+  WriteFile(file_path, after);
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(1)), "the change reloads the clean buffer");
+  editor::TextViewport& reloaded = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(reloaded.lines()[0] == "added a", "the buffer holds the new text");
+  Expect(reloaded.cursor_line() == 34 && reloaded.cursor_column() == 3,
+         "the caret stays on its text, 'line 30': line " + std::to_string(reloaded.cursor_line()) + " column " +
+             std::to_string(reloaded.cursor_column()));
+  const std::optional<editor::SelectionRange> selection = reloaded.selection_range();
+  Expect(selection.has_value() && selection->start.line == 32 && selection->start.column == 0 &&
+             selection->end.line == 34 && selection->end.column == 3,
+         "the selection keeps 'line 28' to 'line 30'");
+  Expect(reloaded.scroll_line() == 29, "the view's top stays on 'line 25': top " +
+                                           std::to_string(reloaded.scroll_line()));
+}
+
 void TestWorkspaceShellExternalChangeReloadsAnOpenFileTheProjectDoesNotTrack() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1444,6 +1491,7 @@ void RegisterExternalRepoChangeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAutosaveFlushesNonFocusedGroupDirtyTab);
   AddTest(tests, "ExternalRepoChange/ReloadsCleanBuffer",
           TestWorkspaceShellExternalChangeReloadsCleanBuffer);
+  AddTest(tests, "ExternalRepoChange/AReloadKeepsTheCaretOnItsText", TestWorkspaceShellAReloadKeepsTheCaretOnItsText);
   AddTest(tests, "ExternalRepoChange/ReloadsAnOpenFileTheProjectDoesNotTrack",
           TestWorkspaceShellExternalChangeReloadsAnOpenFileTheProjectDoesNotTrack);
   AddTest(tests, "ExternalRepoChange/AChangeReachesADiffOpenWithNoProject",
