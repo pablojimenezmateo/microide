@@ -1982,6 +1982,8 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   {
     workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
     hosts.SetMachineNameForTesting("laptop-a");
+    WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
+    WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 5);
     WorkspaceShellTestAccess::OpenFile(shell, mirror / "agent.c");
     WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 4);
     WorkspaceShellTestAccess::SaveSessionState(shell);
@@ -2061,6 +2063,15 @@ void TestOpenFolderOnHostEditsTheHostTree() {
                },
                std::chrono::seconds(20), std::chrono::milliseconds(10)),
            "the file that was in front opens at its caret");
+    {
+      WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
+      const editor::TextViewport& behind = WorkspaceShellTestAccess::ActiveEditor(shell);
+      Expect(behind.cursor_line() == 0 && behind.cursor_column() == 5,
+             "a file behind it opens at the caret the other machine left: " + std::to_string(behind.cursor_line()) +
+                 ":" + std::to_string(behind.cursor_column()) + " in '" + std::string(behind.lines().LineView(0)) +
+                 "'");
+      WorkspaceShellTestAccess::OpenFile(shell, mirror / "agent.c");
+    }
     Expect(!offered().has_value() &&
                !WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open-session " + mirror.string()),
            "the offer is taken once");

@@ -1007,15 +1007,18 @@ bool RemoteHostService::OpenOfferedSession(const std::filesystem::path& root) {
   if (operations_.dismiss_notification) {
     operations_.dismiss_notification("remote.session." + root.string());
   }
+  if (!operations_.open_file_at) {
+    return true;
+  }
   const RoamingSession::File* front = nullptr;
   for (const RoamingSession::File& file : offer.files) {
     if (file.active) {
       front = &file;
-    } else if (operations_.open_file) {
-      operations_.open_file((root / file.path).lexically_normal());
+    } else {
+      operations_.open_file_at((root / file.path).lexically_normal(), file.line, file.column);
     }
   }
-  if (front != nullptr && operations_.open_file_at) {
+  if (front != nullptr) {
     operations_.open_file_at((root / front->path).lexically_normal(), front->line, front->column);
   }
   return true;
