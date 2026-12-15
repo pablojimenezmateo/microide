@@ -101,6 +101,13 @@ Opening a review (of a branch, a commit, the merge conflicts or the checkpoint) 
 - **WHEN** a branch review of `feature` had two files open and the user runs it again after one of them matches `feature`
 - **THEN** the toast reads "Reviewing a.txt, changed from feature; closed 1 from the last review"
 
+### Requirement: Starting A Review Replaces The Last One
+Starting a review SHALL close every diff tab another review opened (any tab stamped with a review kind that is not this review's kind and refs) whose content is saved. A tab with unsaved changes SHALL stay open and be counted in the review's sentence ("kept 1 with unsaved changes"). A tab of the same kind, refs and path SHALL be reused, not reopened. Closing a review's tabs SHALL NOT lose its marks or comments: they belong to the review's target, so running the review again shows them.
+
+#### Scenario: Branch, then checkpoint, then branch again
+- **WHEN** the user marks a file reviewed in a branch review of two files, runs Review Changes Since Checkpoint (one file changed since), then runs the branch review again
+- **THEN** the checkpoint review shows only its one tab and says "closed 2 from the last review", the branch review shows its two tabs again with the file still reviewed, and a branch tab with unsaved changes stays open through the next review and is counted
+
 ### Requirement: A Diff Tab Knows The Review That Opened It
 A review of a branch, a commit or the changes since the checkpoint SHALL stamp every diff tab it opens or keeps with its kind (branch, commit, checkpoint) and with the review's list of files. The tab SHALL keep both across a session restart: the kind is part of the tab's session record, and the list SHALL be collected again off the shell thread from the same source the review used (the working tree against the base, the commit's changes, the working tree against the checkpoint). The header, the file position and the file navigation SHALL read the stamp; a tab's kind SHALL NOT be inferred from its refs. A review's files SHALL be ordered as the Changes tree orders a section, folders before files and each level in byte order, through the one comparator both use; the review SHALL open its tabs in that order.
 

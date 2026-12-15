@@ -867,6 +867,94 @@ void TestAMarkMadeBeforeTheFirstGitRefreshSurvivesIt() {
          "the mark is still there: the review's target is its diff's refs, not the Changes view's base");
 }
 
+std::optional<std::size_t> ReviewTabIndexFor(const WorkspaceShell& shell,
+                                             const std::filesystem::path& absolute,
+                                             microide::compare::ReviewKind kind) {
+  const auto& tabs = TestAccess::OpenTabs(shell);
+  for (std::size_t i = 0; i < tabs.size(); ++i) {
+    if (tabs[i].kind == TabEntry::Kind::Compare && tabs[i].compare.has_value() &&
+        tabs[i].compare->review_kind == kind && tabs[i].compare->path == absolute.lexically_normal()) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+void TestStartingAReviewClosesTheLastReviewsCleanTabs() {
+  using microide::compare::ReviewKind;
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "a.cpp", "a1\n");
+  WriteFile(repo_path / "b.cpp", "b1\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-b", "feature"}, "create feature branch");
+  WriteFile(repo_path / "a.cpp", "a2\n");
+  WriteFile(repo_path / "b.cpp", "b2\n");
+  CommitAll(repo_path, "feature edits", "feature commit");
+
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint-mark"), "a checkpoint is marked");
+  TestAccess::FlushPendingFileReads(shell);
+  WriteFile(repo_path / "a.cpp", "a3\n");
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-branch main"), "the branch review opens");
+  TestAccess::FlushPendingFileReads(shell);
+  const std::optional<std::size_t> branch_a = ReviewTabIndexFor(shell, repo_path / "a.cpp", ReviewKind::Branch);
+  Expect(branch_a.has_value() && ReviewTabIndexFor(shell, repo_path / "b.cpp", ReviewKind::Branch).has_value(),
+         "the branch review opens a.cpp and b.cpp");
+  if (!branch_a.has_value()) {
+    return;
+  }
+  TestAccess::ActivateTab(shell, *branch_a);
+  TestAccess::SettleCompareLoads(shell);
+  Expect(TestAccess::ExecuteCommandLine(shell, "mark-branch-file-reviewed"), "a.cpp is marked reviewed");
+  Expect(microide::workspace::CompareFileFullyReviewed(TestAccess::ActiveCompare(shell)),
+         "a.cpp shows reviewed once marked: " + std::to_string(TestAccess::ActiveCompare(shell).review_reviewed_hunk_count) +
+             " of " + std::to_string(TestAccess::ActiveCompare(shell).model.hunks.size()));
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint"), "the checkpoint review opens");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == 1 &&
+             ReviewTabIndexFor(shell, repo_path / "a.cpp", ReviewKind::Checkpoint).has_value(),
+         "the checkpoint review shows only its own file; the branch review's clean tabs close");
+  Expect(TestAccess::CommandFeedbackText(shell).find("closed 2 from the last review") != std::string::npos,
+         "and it says how many it closed: " + TestAccess::CommandFeedbackText(shell));
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-branch main"), "the branch review opens again");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == 2,
+         "back to the branch review's two files, the checkpoint's tab closed");
+  const std::optional<std::size_t> again_a = ReviewTabIndexFor(shell, repo_path / "a.cpp", ReviewKind::Branch);
+  const std::optional<std::size_t> again_b = ReviewTabIndexFor(shell, repo_path / "b.cpp", ReviewKind::Branch);
+  if (!again_a.has_value() || !again_b.has_value()) {
+    Expect(false, "the branch review reopens both files");
+    return;
+  }
+  TestAccess::ActivateTab(shell, *again_a);
+  TestAccess::SettleCompareLoads(shell);
+  Expect(microide::workspace::CompareFileFullyReviewed(TestAccess::ActiveCompare(shell)),
+         "a.cpp's reviewed mark returns with the review: " +
+             std::to_string(TestAccess::ActiveCompare(shell).review_reviewed_hunk_count) + " of " +
+             std::to_string(TestAccess::ActiveCompare(shell).model.hunks.size()));
+
+  TestAccess::ActivateTab(shell, *again_b);
+  TestAccess::SettleCompareLoads(shell);
+  auto& b_compare = TestAccess::ActiveCompare(shell);
+  b_compare.right_viewport.SetReadOnly(false);
+  b_compare.right_viewport.InsertText("unsaved ");
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint"), "the checkpoint review opens again");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(ReviewTabIndexFor(shell, repo_path / "b.cpp", ReviewKind::Branch).has_value() &&
+             !ReviewTabIndexFor(shell, repo_path / "a.cpp", ReviewKind::Branch).has_value() &&
+             CountTabsOfKind(shell, TabEntry::Kind::Compare) == 2,
+         "a tab with unsaved changes stays open; the clean one closes");
+  Expect(TestAccess::CommandFeedbackText(shell).find("closed 1 from the last review; kept 1 with unsaved changes") !=
+             std::string::npos,
+         "and both are counted: " + TestAccess::CommandFeedbackText(shell));
+}
+
 void TestTheGitMenuGroupsTheReviewCommands() {
   WorkspaceShell shell;
   const std::vector<std::string> git_menu = TestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::Git);
@@ -884,6 +972,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/AReviewTabKeepsItsReviewAcrossARestart", TestAReviewTabKeepsItsReviewAcrossARestart);
   AddTest(tests, "ReviewSession/AMarkMadeBeforeTheFirstGitRefreshSurvivesIt",
           TestAMarkMadeBeforeTheFirstGitRefreshSurvivesIt);
+  AddTest(tests, "ReviewSession/StartingAReviewClosesTheLastReviewsCleanTabs",
+          TestStartingAReviewClosesTheLastReviewsCleanTabs);
   AddTest(tests, "ReviewSession/TheGitMenuGroupsTheReviewCommands", TestTheGitMenuGroupsTheReviewCommands);
   AddTest(tests, "ReviewSession/CommitPickListsRecentCommitsAndReviewsTheChosenOne",
           TestCommitPickListsRecentCommitsAndReviewsTheChosenOne);

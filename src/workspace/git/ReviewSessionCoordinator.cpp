@@ -115,11 +115,16 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
   existing.reserve(tabs.size());
   for (std::size_t i = 0; i < tabs.size(); ++i) {
     std::optional<std::filesystem::path> scoped = scoped_path_of(tabs[i]);
-    if (!scoped.has_value()) {
+    const bool of_another_review = !scoped.has_value() && tabs[i].compare.has_value() &&
+                                   tabs[i].compare->review_kind != compare::ReviewKind::None;
+    if (!scoped.has_value() && !of_another_review) {
       continue;
     }
     const bool dirty = operations_.tab_is_dirty && operations_.tab_is_dirty(i);
-    existing.push_back(ReviewTabRef{std::move(*scoped), i, dirty});
+    existing.push_back(ReviewTabRef{.path = scoped.has_value() ? std::move(*scoped) : tabs[i].compare->path,
+                                    .index = i,
+                                    .dirty = dirty,
+                                    .reusable = scoped.has_value()});
   }
 
   const ReviewTabPlan plan = ComputeReviewTabPlan(existing, targets);

@@ -11,6 +11,7 @@ struct ReviewTabRef {
   std::filesystem::path path;
   std::size_t index = 0;
   bool dirty = false;
+  bool reusable = true;
 };
 
 struct ReviewTabPlan {

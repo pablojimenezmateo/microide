@@ -11,7 +11,9 @@ ReviewTabPlan ComputeReviewTabPlan(std::span<const ReviewTabRef> existing,
 
   std::set<std::filesystem::path> existing_paths;
   for (const ReviewTabRef& tab : existing) {
-    existing_paths.insert(tab.path);
+    if (tab.reusable) {
+      existing_paths.insert(tab.path);
+    }
   }
 
   std::set<std::filesystem::path> target_paths;
@@ -29,7 +31,7 @@ ReviewTabPlan ComputeReviewTabPlan(std::span<const ReviewTabRef> existing,
   }
 
   for (const ReviewTabRef& tab : existing) {
-    if (target_paths.count(tab.path) != 0) {
+    if (tab.reusable && target_paths.count(tab.path) != 0) {
       continue;
     }
     if (tab.dirty) {
