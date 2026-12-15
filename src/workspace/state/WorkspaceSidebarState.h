@@ -149,6 +149,12 @@ struct ProblemsSidebarEntry {
   bool operator==(const ProblemsSidebarEntry&) const = default;
 };
 
+struct FollowedReviewTab {
+  std::filesystem::path path;
+  std::string left_ref;
+  std::string right_ref;
+};
+
 struct GitSidebarState {
   TypeNavigationState type_navigation;
   struct RefreshSnapshotEntry {
@@ -196,6 +202,7 @@ struct GitSidebarState {
   bool supports_mutations = true;
   std::string error;
   std::size_t selected_index = 0;
+  FollowedReviewTab followed_review_tab;
   std::uint64_t snapshot_generation = 0;
   std::uint64_t repository_marker_generation = 0;
   std::unordered_set<std::string> collapsed_directory_keys;

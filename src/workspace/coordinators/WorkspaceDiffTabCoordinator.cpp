@@ -35,14 +35,11 @@ void NotifyBufferOpenForEditableTab(const TabEntry& tab,
   }
 }
 
-void SelectFirstChangeOnOpen(TabEntry& tab) {
+void SelectEntryChangeOnOpen(TabEntry& tab) {
   if (tab.kind != TabEntry::Kind::Compare || !tab.compare.has_value()) {
     return;
   }
-  CompareTabState& compare_tab = *tab.compare;
-  compare_tab.selected_row = CompareFirstChangePresentationRow(compare_tab);
-  NormalizeCompareSelectionToModelRow(compare_tab);
-  SyncCompareCaretToSelectedRow(compare_tab);
+  EnterCompareTabAt(*tab.compare, tab.compare->entry_change);
 }
 
 std::size_t IndexOfReviewFile(const ReviewFileList& review_files,
@@ -167,7 +164,7 @@ bool DiffTabCoordinator::AddCompareTab(TabEntry tab, bool load_off_thread, TabOp
   operations_.sync_active_editor_tab();
   state_.focused_group().open_tabs.push_back(std::move(tab));
   if (!load_off_thread) {
-    SelectFirstChangeOnOpen(state_.focused_group().open_tabs.back());
+    SelectEntryChangeOnOpen(state_.focused_group().open_tabs.back());
   }
   if (opening == TabOpening::Foreground) {
     ActivateCompareTab(state_.focused_group().open_tabs.size() - 1, false);
@@ -660,7 +657,7 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
         NormalizeCompareSelectionToModelRow(compare);
         SyncCompareCaretToSelectedRow(compare);
       } else {
-        SelectFirstChangeOnOpen(tab);
+        SelectEntryChangeOnOpen(tab);
       }
       NotifyBufferOpenForEditableTab(tab, operations_);
       operations_.request_frame();

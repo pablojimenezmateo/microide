@@ -519,6 +519,9 @@
     (void)shell.status_bar_service_.SetSegment(id, std::move(value));
   }
   static void RefreshStatusBar(WorkspaceShell& shell) { shell.RefreshStatusBar(); }
+  static std::string StatusMessageText(const WorkspaceShell& shell) {
+    return std::string(shell.status_bar_model_service_.message_text());
+  }
   static void PostStatusMessage(WorkspaceShell& shell, std::string_view text, StatusTone tone, std::uint64_t posted_ms) {
     shell.status_bar_model_service_.PostMessage(text, tone, posted_ms);
     shell.RequestPreparedFrame();

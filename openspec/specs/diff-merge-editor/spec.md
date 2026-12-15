@@ -153,7 +153,7 @@ Compare tabs SHALL support structural highlighting of novel tokens inside change
 - **THEN** the compare tab SHALL show both the old-to-new path and mode-change metadata in the file summary
 
 ### Requirement: Diff Review Navigation And Copy Actions
-Compare tabs SHALL support next/previous changed file, next/previous hunk, open working-tree file at corresponding line, copy file path, copy hunk as patch, and copy file patch actions where the underlying target supports them. In a review, the next and previous hunk actions SHALL move among hunks that are not reviewed, wrapping, while any remain, and among all hunks once none remain, by the same rule as the merge header's arrows. The review header SHALL be one line: the path and sides, the position as "Change N of M" with the reviewed count, previous and next glyphs, and a Reviewed text toggle.
+Compare tabs SHALL support next/previous changed file, next/previous hunk, open working-tree file at corresponding line, copy file path, copy hunk as patch, and copy file patch actions where the underlying target supports them. In a review, the next and previous hunk actions SHALL move to the nearest hunk ahead that is not reviewed, and to the next hunk when every hunk ahead is reviewed; from a file's last hunk they SHALL go on to the review's next file (Previous: to the file before, at its last hunk). They SHALL NOT wrap. The review header SHALL be one line: the path and sides, the position as "Change N of M" with the reviewed count, previous and next glyphs, and a Reviewed text toggle.
 
 #### Scenario: Open corresponding line
 - **WHEN** the user invokes open-file on a visible added line in a working-tree compare

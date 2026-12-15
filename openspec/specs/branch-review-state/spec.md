@@ -108,6 +108,21 @@ Starting a review SHALL close every diff tab another review opened (any tab stam
 - **WHEN** the user marks a file reviewed in a branch review of two files, runs Review Changes Since Checkpoint (one file changed since), then runs the branch review again
 - **THEN** the checkpoint review shows only its one tab and says "closed 2 from the last review", the branch review shows its two tabs again with the file still reviewed, and a branch tab with unsaved changes stays open through the next review and is counted
 
+### Requirement: Stepping Through A Review Crosses Its Files
+Next File in Review and Previous File in Review SHALL show the review's next or previous file in the review's order, activating its tab or opening it, at its first change (Previous: at its last change). Next Change on a file's last change SHALL go to the next file's first change, and Previous Change on a file's first change to the previous file's last change. Nothing SHALL wrap: at either end the step stays and the status bar says "Last change in this review", "First change in this review", "Last file in this review" or "First file in this review"; a diff no review opened says "Last change in this file" or "First change in this file". A diff that is still loading SHALL show no change fact in its header, never "No changes". When a review's diff tab becomes active while Changes is the sidebar's view, the file's row in the review's section SHALL be selected and revealed only if out of view.
+
+#### Scenario: Next Change runs on into the next file
+- **WHEN** a branch review shows a.cpp (two changes) and b.cpp (one change), and the user presses Next Change on a.cpp's second change
+- **THEN** b.cpp shows with its change selected, a further Next Change stays there and the status bar says "Last change in this review", and Previous Change goes back to a.cpp's second change
+
+#### Scenario: The Changes view follows the review's tab
+- **WHEN** a review's diff tab becomes active while Changes is the sidebar's view
+- **THEN** the file's row in the review's section (Outgoing for a branch or commit review) is selected, and the list scrolls only if that row is out of view; a tab that became active while another view was shown leaves the Changes selection as it was
+
+#### Scenario: A loading diff claims no count
+- **WHEN** a review's tab is still loading its diff
+- **THEN** its header shows the review's kind and the file's position, and no change position or "No changes"
+
 ### Requirement: A Diff Tab Knows The Review That Opened It
 A review of a branch, a commit or the changes since the checkpoint SHALL stamp every diff tab it opens or keeps with its kind (branch, commit, checkpoint) and with the review's list of files. The tab SHALL keep both across a session restart: the kind is part of the tab's session record, and the list SHALL be collected again off the shell thread from the same source the review used (the working tree against the base, the commit's changes, the working tree against the checkpoint). The header, the file position and the file navigation SHALL read the stamp; a tab's kind SHALL NOT be inferred from its refs. A review's files SHALL be ordered as the Changes tree orders a section, folders before files and each level in byte order, through the one comparator both use; the review SHALL open its tabs in that order.
 

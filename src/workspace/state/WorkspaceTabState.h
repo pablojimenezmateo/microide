@@ -108,6 +108,8 @@ struct StartedSave {
   bool operator==(const StartedSave&) const = default;
 };
 
+enum class CompareEntryChange { First, Last };
+
 struct CompareTabState {
   editor::AsyncBufferWork pending_format_save;
   std::optional<StartedSave> save_writing;
@@ -179,6 +181,7 @@ struct CompareTabState {
   bool presentation_built_show_whitespace = false;
   bool load_pending = false;
   bool keep_view_on_load = false;
+  CompareEntryChange entry_change = CompareEntryChange::First;
   editor::AsyncBufferWork pending_load;
   bool refresh_owed = false;
   editor::AsyncBufferWork pending_refresh;

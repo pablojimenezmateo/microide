@@ -455,17 +455,35 @@ std::size_t CompareTabRightLineForModelRow(const CompareTabState& compare_tab,
   return compare_tab.right_viewport.line_count() - 1;
 }
 
-std::size_t CompareFirstChangePresentationRow(const CompareTabState& compare_tab) {
+std::size_t CompareHunkPresentationRow(const CompareTabState& compare_tab, std::size_t hunk_position) {
   if (compare_tab.model.hunks.empty()) {
     return 0;
   }
-  const compare::CompareHunk& first = compare_tab.model.hunks.front();
-  if (const auto presentation_row = CompareTabPresentationRowForHunk(compare_tab, first.index);
+  const compare::CompareHunk& hunk =
+      compare_tab.model.hunks[std::min(hunk_position, compare_tab.model.hunks.size() - 1)];
+  if (const auto presentation_row = CompareTabPresentationRowForHunk(compare_tab, hunk.index);
       presentation_row.has_value()) {
     return *presentation_row;
   }
   return compare::ComparePresentationRowForModelRow(compare_tab.presentation,
-                                                    static_cast<std::size_t>(first.start_row));
+                                                    static_cast<std::size_t>(hunk.start_row));
+}
+
+void SelectCompareHunk(CompareTabState& compare_tab, std::size_t hunk_position) {
+  compare_tab.selected_row = CompareHunkPresentationRow(compare_tab, hunk_position);
+  NormalizeCompareSelectionToModelRow(compare_tab);
+  SyncCompareCaretToSelectedRow(compare_tab);
+}
+
+void EnterCompareTabAt(CompareTabState& compare_tab, CompareEntryChange entry) {
+  if (compare_tab.load_pending) {
+    compare_tab.keep_view_on_load = false;
+    compare_tab.entry_change = entry;
+    return;
+  }
+  compare_tab.entry_change = CompareEntryChange::First;
+  const std::size_t count = compare_tab.model.hunks.size();
+  SelectCompareHunk(compare_tab, entry == CompareEntryChange::Last && count > 0 ? count - 1 : 0);
 }
 
 void SyncCompareCaretToSelectedRow(CompareTabState& compare_tab) {

@@ -44,6 +44,7 @@ class CompareInteractionCoordinator {
     std::function<void()> refresh_git_sidebar;
     std::function<void(const std::filesystem::path&)> request_compare_file_history;
     std::function<void(bool include_commits)> request_ref_list;
+    std::function<void(std::string_view)> post_status_message;
   };
 
   CompareInteractionCoordinator(ProjectWorkspaceState& state, Operations operations);
@@ -80,6 +81,8 @@ class CompareInteractionCoordinator {
   std::optional<bool> RunMergeHeaderAction(ActionId id);
 
  private:
+  bool OpenReviewFile(std::size_t index, CompareEntryChange entry);
+
   ProjectWorkspaceState& state_;
   Operations operations_;
 };

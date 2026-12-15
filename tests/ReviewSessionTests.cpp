@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
+#include "WorkspaceShellEventHelpers.h"
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 
@@ -7,6 +8,7 @@
 #include "project/GitRepository.h"
 #include "project/GitWorkingTreeSnapshot.h"
 #include "util/JsonValue.h"
+#include "workspace/git/CompareTabReview.h"
 #include "workspace/git/ReviewSessionCoordinator.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -955,6 +957,177 @@ void TestStartingAReviewClosesTheLastReviewsCleanTabs() {
          "and both are counted: " + TestAccess::CommandFeedbackText(shell));
 }
 
+struct TwoFileReview {
+  TemporaryDirectory temp_dir;
+  std::filesystem::path repo_path;
+  WorkspaceShell shell;
+};
+
+void OpenTwoFileReview(TwoFileReview& review, const std::string& command) {
+  review.repo_path = review.temp_dir.path() / "repo";
+  WriteFile(review.repo_path / "a.cpp", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n");
+  WriteFile(review.repo_path / "b.cpp", "b1\n");
+  InitializeGitRepo(review.repo_path);
+  CommitAll(review.repo_path, "base", "base commit");
+  RequireGitCommandSuccess(review.repo_path, {"checkout", "-b", "feature"}, "create feature branch");
+  WriteFile(review.repo_path / "a.cpp", "one\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\ntwelve\n");
+  WriteFile(review.repo_path / "b.cpp", "b2\n");
+  CommitAll(review.repo_path, "feature edits", "feature commit");
+  TestAccess::SetProjectRoot(review.shell, review.repo_path);
+  Expect(TestAccess::ExecuteCommandLine(review.shell, command), command + " opens the review");
+  TestAccess::FlushPendingFileReads(review.shell);
+  TestAccess::SettleCompareLoads(review.shell);
+}
+
+std::string ActiveFileAndChange(WorkspaceShell& shell) {
+  TestAccess::SettleCompareLoads(shell);
+  const microide::workspace::CompareTabState* active = TestAccess::ActiveCompareOrNull(shell);
+  if (active == nullptr) {
+    return "no diff";
+  }
+  return active->path.filename().string() + " change " +
+         std::to_string(microide::workspace::CompareTabSelectedHunkIndex(*active)) + " of " +
+         std::to_string(active->model.hunks.size());
+}
+
+void TestChangeStepsCrossTheReviewsFiles() {
+  TwoFileReview review;
+  OpenTwoFileReview(review, "review-branch main");
+  WorkspaceShell& shell = review.shell;
+  Expect(ActiveFileAndChange(shell) == "a.cpp change 0 of 2", "the review opens on a.cpp's first change: " +
+                                                                  ActiveFileAndChange(shell));
+  const auto step = [&](const char* command, const std::string& expected, const std::string& what) {
+    Expect(TestAccess::ExecuteCommandLine(shell, command), std::string(command) + " is accepted");
+    Expect(ActiveFileAndChange(shell) == expected, what + ": " + ActiveFileAndChange(shell));
+  };
+  step("diff-next-change", "a.cpp change 1 of 2", "Next Change moves within the file");
+  step("diff-next-change", "b.cpp change 0 of 1", "Next Change on a file's last change goes to the next file's first");
+  step("diff-next-change", "b.cpp change 0 of 1", "Next Change on the review's last change stays");
+  Expect(TestAccess::StatusMessageText(shell) == "Last change in this review",
+         "and says so: " + TestAccess::StatusMessageText(shell));
+  step("diff-previous-change", "a.cpp change 1 of 2", "Previous Change on a file's first change goes to the last of the file before");
+  step("diff-previous-change", "a.cpp change 0 of 2", "Previous Change moves within the file");
+  step("diff-previous-change", "a.cpp change 0 of 2", "Previous Change on the review's first change stays");
+  Expect(TestAccess::StatusMessageText(shell) == "First change in this review",
+         "and says so: " + TestAccess::StatusMessageText(shell));
+}
+
+void TestFileStepsWalkTheReviewAndSayWhereItEnds() {
+  for (const char* command : {"review-branch main", "review-commit"}) {
+    TwoFileReview review;
+    OpenTwoFileReview(review, command);
+    WorkspaceShell& shell = review.shell;
+    const std::string kind = command;
+    Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), kind + ": Next File is accepted");
+    Expect(ActiveFileAndChange(shell) == "b.cpp change 0 of 1",
+           kind + ": Next File shows the next file at its first change: " + ActiveFileAndChange(shell));
+    Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), kind + ": Next File at the end is accepted");
+    Expect(ActiveFileAndChange(shell) == "b.cpp change 0 of 1" &&
+               TestAccess::StatusMessageText(shell) == "Last file in this review",
+           kind + ": at the last file it stays and says so: " + TestAccess::StatusMessageText(shell));
+    Expect(TestAccess::ExecuteCommandLine(shell, "diff-previous-file"), kind + ": Previous File is accepted");
+    Expect(ActiveFileAndChange(shell) == "a.cpp change 1 of 2",
+           kind + ": Previous File shows the file before at its last change: " + ActiveFileAndChange(shell));
+    Expect(TestAccess::ExecuteCommandLine(shell, "diff-previous-file"), kind + ": Previous File at the start");
+    Expect(TestAccess::StatusMessageText(shell) == "First file in this review",
+           kind + ": at the first file it says so: " + TestAccess::StatusMessageText(shell));
+  }
+}
+
+void TestTheFileStepsHaveChords() {
+  EnsureDummySdlVideoInitialized();
+  TwoFileReview review;
+  OpenTwoFileReview(review, "review-branch main");
+  WorkspaceShell& shell = review.shell;
+  TestAccess::SetFocusEditor(shell);
+  Expect(microide::tests::SendKeyDown(shell, SDLK_RIGHTBRACKET, static_cast<SDL_Keymod>(SDL_KMOD_ALT | SDL_KMOD_SHIFT)),
+         "Shift+Alt+] runs");
+  Expect(ActiveFileAndChange(shell) == "b.cpp change 0 of 1", "Shift+Alt+] is Next File in Review: " +
+                                                                  ActiveFileAndChange(shell));
+  Expect(microide::tests::SendKeyDown(shell, SDLK_LEFTBRACKET, static_cast<SDL_Keymod>(SDL_KMOD_ALT | SDL_KMOD_SHIFT)),
+         "Shift+Alt+[ runs");
+  Expect(ActiveFileAndChange(shell) == "a.cpp change 1 of 2", "Shift+Alt+[ is Previous File in Review: " +
+                                                                  ActiveFileAndChange(shell));
+}
+
+std::string SelectedChangesRow(WorkspaceShell& shell) {
+  const auto& git = TestAccess::CurrentProjectState(shell).sidebar.git;
+  const std::size_t selected = TestAccess::GitSidebarSelectedIndex(shell);
+  if (selected >= git.entries.size()) {
+    return "nothing";
+  }
+  const auto& entry = git.entries[selected];
+  return entry.relative_path +
+         (entry.section == microide::workspace::GitSidebarEntry::Section::Outgoing ? " in Outgoing" : " elsewhere");
+}
+
+void TestAReviewTabSelectsItsRowInTheChangesView() {
+  TwoFileReview review;
+  OpenTwoFileReview(review, "review-branch main");
+  WorkspaceShell& shell = review.shell;
+  TestAccess::SettleGitSidebarRefresh(shell);
+  TestAccess::OnFramePresented(shell);
+  Expect(SelectedChangesRow(shell) == "a.cpp in Outgoing",
+         "the review shows Changes with its first file's row selected: " + SelectedChangesRow(shell));
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "Next File is accepted");
+  TestAccess::OnFramePresented(shell);
+  Expect(SelectedChangesRow(shell) == "b.cpp in Outgoing",
+         "the row follows the review tab that becomes active: " + SelectedChangesRow(shell));
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "sidebar-show tree"), "Files is shown");
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-previous-file"), "Previous File is accepted");
+  TestAccess::OnFramePresented(shell);
+  Expect(TestAccess::ExecuteCommandLine(shell, "sidebar-show git"), "Changes is shown again");
+  TestAccess::OnFramePresented(shell);
+  Expect(SelectedChangesRow(shell) == "b.cpp in Outgoing",
+         "a tab that became active while Changes was hidden leaves the row the view kept: " +
+             SelectedChangesRow(shell));
+}
+
+void TestAChangeStepOutsideAReviewStopsAtTheFile() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "a.cpp", "a1\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  WriteFile(repo_path / "a.cpp", "a2\n");
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  Expect(TestAccess::OpenWorkingTreeComparison(shell, repo_path / "a.cpp", "HEAD", "HEAD"), "a diff opens");
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-change"), "Next Change is accepted");
+  Expect(TestAccess::StatusMessageText(shell) == "Last change in this file",
+         "a diff no review opened ends at its own last change: " + TestAccess::StatusMessageText(shell));
+}
+
+void TestALoadingDiffClaimsNoChangeCount() {
+  TwoFileReview review;
+  review.repo_path = review.temp_dir.path() / "repo";
+  WriteFile(review.repo_path / "a.cpp", "a1\n");
+  WriteFile(review.repo_path / "b.cpp", "b1\n");
+  InitializeGitRepo(review.repo_path);
+  CommitAll(review.repo_path, "base", "base commit");
+  RequireGitCommandSuccess(review.repo_path, {"checkout", "-b", "feature"}, "create feature branch");
+  WriteFile(review.repo_path / "a.cpp", "a2\n");
+  WriteFile(review.repo_path / "b.cpp", "b2\n");
+  CommitAll(review.repo_path, "feature edits", "feature commit");
+  TestAccess::SetProjectRoot(review.shell, review.repo_path);
+  Expect(TestAccess::ExecuteCommandLine(review.shell, "review-branch main"), "the review opens");
+  TestAccess::FlushPendingFileReads(review.shell);
+  bool saw_loading = false;
+  for (const TabEntry& tab : TestAccess::OpenTabs(review.shell)) {
+    if (!tab.compare.has_value() || !tab.compare->load_pending) {
+      continue;
+    }
+    saw_loading = true;
+    std::array<char, microide::workspace::kCompareHeaderFactsBytes> buffer{};
+    const std::string facts(microide::workspace::CompareHeaderFacts(*tab.compare, buffer).facts);
+    Expect(facts.find("No changes") == std::string::npos && facts.find("Change") == std::string::npos,
+           "a diff still loading shows no change fact: " + facts);
+  }
+  Expect(saw_loading, "the review's other tab waits to load until it is shown");
+}
+
 void TestTheGitMenuGroupsTheReviewCommands() {
   WorkspaceShell shell;
   const std::vector<std::string> git_menu = TestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::Git);
@@ -974,6 +1147,12 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestAMarkMadeBeforeTheFirstGitRefreshSurvivesIt);
   AddTest(tests, "ReviewSession/StartingAReviewClosesTheLastReviewsCleanTabs",
           TestStartingAReviewClosesTheLastReviewsCleanTabs);
+  AddTest(tests, "ReviewSession/ChangeStepsCrossTheReviewsFiles", TestChangeStepsCrossTheReviewsFiles);
+  AddTest(tests, "ReviewSession/FileStepsWalkTheReviewAndSayWhereItEnds", TestFileStepsWalkTheReviewAndSayWhereItEnds);
+  AddTest(tests, "ReviewSession/TheFileStepsHaveChords", TestTheFileStepsHaveChords);
+  AddTest(tests, "ReviewSession/AReviewTabSelectsItsRowInTheChangesView", TestAReviewTabSelectsItsRowInTheChangesView);
+  AddTest(tests, "ReviewSession/AChangeStepOutsideAReviewStopsAtTheFile", TestAChangeStepOutsideAReviewStopsAtTheFile);
+  AddTest(tests, "ReviewSession/ALoadingDiffClaimsNoChangeCount", TestALoadingDiffClaimsNoChangeCount);
   AddTest(tests, "ReviewSession/TheGitMenuGroupsTheReviewCommands", TestTheGitMenuGroupsTheReviewCommands);
   AddTest(tests, "ReviewSession/CommitPickListsRecentCommitsAndReviewsTheChosenOne",
           TestCommitPickListsRecentCommitsAndReviewsTheChosenOne);

@@ -62,7 +62,9 @@ std::size_t ComparePresentationRowToVisualRow(const CompareTabState& compare_tab
 std::size_t CompareTabRightLineForModelRow(const CompareTabState& compare_tab,
                                            std::size_t model_row);
 
-std::size_t CompareFirstChangePresentationRow(const CompareTabState& compare_tab);
+std::size_t CompareHunkPresentationRow(const CompareTabState& compare_tab, std::size_t hunk_position);
+void SelectCompareHunk(CompareTabState& compare_tab, std::size_t hunk_position);
+void EnterCompareTabAt(CompareTabState& compare_tab, CompareEntryChange entry);
 
 void SyncCompareCaretToSelectedRow(CompareTabState& compare_tab);
 

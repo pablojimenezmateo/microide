@@ -113,6 +113,7 @@ class SidebarCoordinator {
   bool RefreshOutline();
   void FollowOutlineCaret();
   void FollowActiveNote();
+  void FollowActiveReviewFile();
   void RefreshHostView(std::string_view select_row = {});
   void RefreshHostSections();
   bool ShowGitSection(GitSidebarEntry::Section section);

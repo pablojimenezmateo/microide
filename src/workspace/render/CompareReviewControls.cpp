@@ -44,6 +44,9 @@ std::string_view CompareHeaderPosition(const CompareTabState& compare_tab,
     out = std::copy_n(text.data(), count, out);
   };
   const auto append_number = [&](std::size_t value) { out = std::to_chars(out, end, value).ptr; };
+  if (compare_tab.load_pending) {
+    return {};
+  }
   const std::size_t total = compare_tab.model.hunks.size();
   const int selected = CompareTabSelectedHunkIndex(compare_tab);
   if (total == 0) {

@@ -112,7 +112,7 @@ void RunDiffNextHunkLargeFile(ScenarioContext& context) {
   }
   const std::size_t selected_row_before = TA::ActiveCompare(context.Shell()).selected_row;
   const std::size_t first_hunk_row =
-      workspace::CompareFirstChangePresentationRow(TA::ActiveCompare(context.Shell()));
+      workspace::CompareHunkPresentationRow(TA::ActiveCompare(context.Shell()), 0);
   if (selected_row_before != first_hunk_row) {
     throw std::runtime_error(
         "diff_next_hunk_large_file: 40 previous-hunk jumps left the selection on row " +

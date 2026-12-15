@@ -340,6 +340,11 @@ CompareInteractionCoordinator WorkspaceShell::MakeCompareInteractionCoordinator(
               },
           .request_ref_list =
               [this](bool include_commits) { RequestComparePickerRefs(include_commits); },
+          .post_status_message =
+              [this](std::string_view text) {
+                status_bar_model_service_.PostMessage(text, StatusTone::Default, SDL_GetTicks());
+                RequestPreparedFrame();
+              },
       });
 }
 

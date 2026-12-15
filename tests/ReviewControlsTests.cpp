@@ -519,9 +519,9 @@ void TestNextSkipsReviewedChanges() {
 
   Expect(review.Previous() == 0, "Previous goes to the first change");
   Expect(review.Next() == 2, "Next skips the reviewed change");
-  Expect(review.Next() == 0, "Next wraps to the first change that is not reviewed");
-  Expect(review.Previous() == 2, "Previous wraps back to the last");
-  Expect(review.Previous() == 0, "and skips the reviewed change on the way back");
+  Expect(review.Next() == 2, "Next on the last change stays: nothing wraps");
+  Expect(review.Previous() == 0, "Previous skips the reviewed change on the way back");
+  Expect(review.Previous() == 0, "and Previous on the first change stays");
 }
 
 void TestNextWalksEveryChangeOnceAllAreReviewed() {

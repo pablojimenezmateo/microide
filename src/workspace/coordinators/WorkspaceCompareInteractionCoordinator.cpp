@@ -92,17 +92,42 @@ int CompareHunkStepAnchor(const CompareTabState& compare_tab, int delta) {
   return 0;
 }
 
-std::optional<std::size_t> NearestUnreviewedCompareHunk(const CompareTabState& compare_tab, int anchor, int delta) {
-  if (!CompareTabTakesReviewMarks(compare_tab)) {
+std::optional<std::size_t> NextCompareChange(const CompareTabState& compare_tab, int delta) {
+  const int count = static_cast<int>(compare_tab.model.hunks.size());
+  if (count == 0) {
     return std::nullopt;
   }
-  return NearestWantedIndexWrapping(compare_tab.model.hunks.size(), anchor, delta,
-                                    [&compare_tab](std::size_t position) {
-                                      return CompareHunkReviewStatus(compare_tab,
-                                                                     compare_tab.model.hunks[position].index) !=
-                                             compare::BranchReviewMarkerStatus::Reviewed;
-                                    });
+  const int anchor = CompareHunkStepAnchor(compare_tab, delta);
+  if (CompareTabTakesReviewMarks(compare_tab)) {
+    for (int position = anchor + delta; position >= 0 && position < count; position += delta) {
+      if (CompareHunkReviewStatus(compare_tab, compare_tab.model.hunks[static_cast<std::size_t>(position)].index) !=
+          compare::BranchReviewMarkerStatus::Reviewed) {
+        return static_cast<std::size_t>(position);
+      }
+    }
+  }
+  const int next = anchor + delta;
+  return next >= 0 && next < count ? std::optional<std::size_t>(static_cast<std::size_t>(next)) : std::nullopt;
 }
+
+bool IsPartOfAReview(const CompareTabState& compare_tab) {
+  return compare_tab.review_kind != compare::ReviewKind::None || compare_tab.review_files.size() > 1;
+}
+
+std::optional<std::size_t> NeighbourReviewFile(const CompareTabState& compare_tab, int delta) {
+  if (compare_tab.review_files.size() < 2) {
+    return std::nullopt;
+  }
+  const long long next = static_cast<long long>(compare_tab.review_file_index) + delta;
+  return next >= 0 && next < static_cast<long long>(compare_tab.review_files.size())
+             ? std::optional<std::size_t>(static_cast<std::size_t>(next))
+             : std::nullopt;
+}
+
+CompareEntryChange EntryChangeFor(int delta) {
+  return delta > 0 ? CompareEntryChange::First : CompareEntryChange::Last;
+}
+
 
 }
 
@@ -364,37 +389,44 @@ void CompareInteractionCoordinator::MoveCompareSelection(int delta) {
 
 void CompareInteractionCoordinator::JumpCompareHunk(int delta) {
   CompareTabState* compare_tab = operations_.active_compare_tab();
-  if (compare_tab == nullptr || compare_tab->model.hunks.empty() || delta == 0) {
+  if (compare_tab == nullptr || compare_tab->load_pending || delta == 0) {
     return;
   }
-
-  const int hunk_count = static_cast<int>(compare_tab->model.hunks.size());
-  const int anchor = CompareHunkStepAnchor(*compare_tab, delta);
-  const std::optional<std::size_t> unreviewed = NearestUnreviewedCompareHunk(*compare_tab, anchor, delta);
-  const std::size_t target_hunk =
-      unreviewed.value_or(static_cast<std::size_t>(std::clamp(anchor + delta, 0, hunk_count - 1)));
-  const int hunk_index = compare_tab->model.hunks[target_hunk].index;
-  if (const auto presentation_row = CompareTabPresentationRowForHunk(*compare_tab, hunk_index);
-      presentation_row.has_value()) {
-    compare_tab->selected_row = *presentation_row;
-  } else {
-    compare_tab->selected_row = compare::ComparePresentationRowForModelRow(
-        compare_tab->presentation, static_cast<std::size_t>(compare_tab->model.hunks[target_hunk].start_row));
+  if (const std::optional<std::size_t> target = NextCompareChange(*compare_tab, delta); target.has_value()) {
+      SelectCompareHunk(*compare_tab, *target);
+    operations_.reveal_active_compare_selection();
+    operations_.request_frame();
+    return;
   }
-  SyncCompareCaretToSelectedRow(*compare_tab);
-  operations_.reveal_active_compare_selection();
-  operations_.request_frame();
+  const std::string_view at_end =
+      IsPartOfAReview(*compare_tab)
+          ? (delta > 0 ? std::string_view("Last change in this review") : std::string_view("First change in this review"))
+          : (delta > 0 ? std::string_view("Last change in this file") : std::string_view("First change in this file"));
+  if (const std::optional<std::size_t> neighbour = NeighbourReviewFile(*compare_tab, delta);
+      neighbour.has_value() && OpenReviewFile(*neighbour, EntryChangeFor(delta))) {
+    return;
+  }
+  util::InvokeIfSet(operations_.post_status_message, at_end);
 }
 
 void CompareInteractionCoordinator::JumpCompareReviewFile(int delta) {
-  CompareTabState* compare_tab = operations_.active_compare_tab();
+  const CompareTabState* compare_tab = operations_.active_compare_tab();
   if (compare_tab == nullptr || compare_tab->review_files.size() < 2 || delta == 0) {
     return;
   }
-
-  std::size_t next_index = compare_tab->review_file_index;
-  if (!MoveSelectionIndex(compare_tab->review_files.size(), &next_index, delta)) {
+  const std::optional<std::size_t> neighbour = NeighbourReviewFile(*compare_tab, delta);
+  if (!neighbour.has_value()) {
+    util::InvokeIfSet(operations_.post_status_message,
+                      delta > 0 ? std::string_view("Last file in this review") : std::string_view("First file in this review"));
     return;
+  }
+  (void)OpenReviewFile(*neighbour, EntryChangeFor(delta));
+}
+
+bool CompareInteractionCoordinator::OpenReviewFile(std::size_t index, CompareEntryChange entry) {
+  const CompareTabState* compare_tab = operations_.active_compare_tab();
+  if (compare_tab == nullptr || index >= compare_tab->review_files.size()) {
+    return false;
   }
   const ReviewFileList review_files = compare_tab->review_files;
   const compare::CompareReviewMode review_mode = compare_tab->review_mode;
@@ -403,26 +435,24 @@ void CompareInteractionCoordinator::JumpCompareReviewFile(int delta) {
   const std::string left_label = compare_tab->left_label;
   const std::string right_ref = compare_tab->right_ref;
   const std::string right_label = compare_tab->right_label;
-  const std::filesystem::path next_path =
-      (state_.root / review_files[next_index]).lexically_normal();
-  if (review_mode == compare::CompareReviewMode::Branch) {
-    if (!operations_.open_branch_head_comparison(next_path, commit_hash, left_label, right_ref,
-                                                 right_label, &review_files)) {
-      return;
-    }
-  } else if (right_ref == "WORKTREE") {
-    if (!operations_.open_working_tree_comparison(next_path, commit_hash, left_label)) {
-      return;
-    }
-  } else {
-    return;
+  const std::filesystem::path path = (state_.root / review_files[index]).lexically_normal();
+  const bool opened = right_ref == "WORKTREE"
+                          ? operations_.open_working_tree_comparison(path, commit_hash, left_label)
+                          : operations_.open_branch_head_comparison(path, commit_hash, left_label, right_ref,
+                                                                    right_label, &review_files);
+  CompareTabState* active = opened ? operations_.active_compare_tab() : nullptr;
+  if (active == nullptr) {
+    return false;
   }
-  if (CompareTabState* active = operations_.active_compare_tab(); active != nullptr) {
-    active->review_file_index = next_index;
-    active->review_files = review_files;
-    active->review_mode = review_mode;
-    active->review_kind = review_kind;
-  }
+  active->review_file_index = index;
+  active->review_files = review_files;
+  active->review_mode = review_mode;
+  active->review_kind = review_kind;
+  RefreshCompareReviewHeader(*active);
+  EnterCompareTabAt(*active, entry);
+  operations_.reveal_active_compare_selection();
+  operations_.request_frame();
+  return true;
 }
 
 void CompareInteractionCoordinator::CopyComparePath() {

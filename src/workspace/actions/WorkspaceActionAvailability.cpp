@@ -764,7 +764,8 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::CompareNextChange:
     case ActionId::ComparePreviousChange: {
       const CompareTabState* tab = compare_tab();
-      return tab == nullptr ? reason::kOpenADiff : Unless(!tab->model.hunks.empty(), reason::kNoChanges);
+      return tab == nullptr ? reason::kOpenADiff
+                            : Unless(!tab->model.hunks.empty() || tab->review_files.size() > 1, reason::kNoChanges);
     }
     case ActionId::MarkBranchFileReviewed:
     case ActionId::UnmarkBranchFileReviewed:

@@ -10,6 +10,8 @@
 
 #include "editor/TextViewport.h"
 #include "util/PathMatch.h"
+#include <span>
+#include <array>
 #include "util/PerformanceCounters.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
@@ -646,6 +648,66 @@ void SidebarCoordinator::FollowOutlineCaret() {
   outline.selected_index = *symbol;
   RevealSelectedPluginLine();
   operations_.request_frame();
+}
+
+namespace {
+
+const CompareTabState* ActiveReviewTab(const ProjectWorkspaceState& state) {
+  const EditorGroup& group = state.focused_group();
+  if (group.active_tab_index >= group.open_tabs.size()) {
+    return nullptr;
+  }
+  const TabEntry& tab = group.open_tabs[group.active_tab_index];
+  if (tab.kind != TabEntry::Kind::Compare || !tab.compare.has_value() ||
+      (tab.compare->review_kind == compare::ReviewKind::None && tab.compare->review_files.size() < 2)) {
+    return nullptr;
+  }
+  return &*tab.compare;
+}
+
+std::span<const GitSidebarEntry::Section> ReviewSectionsInOrder(const CompareTabState& review) {
+  using Section = GitSidebarEntry::Section;
+  static constexpr std::array kCommittedFirst{Section::Outgoing, Section::Staged, Section::Changed, Section::Untracked,
+                                              Section::Conflicts};
+  static constexpr std::array kWorkingTreeFirst{Section::Staged, Section::Changed, Section::Untracked,
+                                                Section::Conflicts, Section::Outgoing};
+  return review.review_kind == compare::ReviewKind::Checkpoint ? std::span<const Section>(kWorkingTreeFirst)
+                                                               : std::span<const Section>(kCommittedFirst);
+}
+
+}
+
+void SidebarCoordinator::FollowActiveReviewFile() {
+  FollowedReviewTab& followed = state_.sidebar.git.followed_review_tab;
+  const CompareTabState* review = ActiveReviewTab(state_);
+  if (review == nullptr) {
+    followed = FollowedReviewTab{};
+    return;
+  }
+  if (followed.path == review->path && followed.left_ref == review->commit_hash &&
+      followed.right_ref == review->right_ref) {
+    return;
+  }
+  followed = FollowedReviewTab{.path = review->path, .left_ref = review->commit_hash, .right_ref = review->right_ref};
+  if (!ListShown(SidebarMode::Git)) {
+    return;
+  }
+  const std::vector<std::size_t> listed = VisibleGitEntries();
+  const GitSidebarState& git = state_.sidebar.git;
+  for (const GitSidebarEntry::Section section : ReviewSectionsInOrder(*review)) {
+    const auto row = std::ranges::find_if(listed, [&](std::size_t index) {
+      return git.entries[index].section == section && git.entries[index].path == review->path;
+    });
+    if (row == listed.end()) {
+      continue;
+    }
+    if (*row != git.selected_index) {
+      state_.sidebar.git.selected_index = *row;
+      RevealSelectedGitLine();
+      operations_.request_frame();
+    }
+    return;
+  }
 }
 
 void SidebarCoordinator::FollowActiveNote() {
