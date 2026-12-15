@@ -43,6 +43,7 @@ CompareControlGeometry MakeCompareControlGeometry(const SDL_FRect& surface, cons
 inline constexpr std::string_view kCompareNoteEditLabel = "Edit";
 inline constexpr std::string_view kCompareNoteDeleteLabel = "Delete";
 std::string_view CompareNoteCaption(const CompareTabState& compare_tab, int note_hunk);
+bool CompareNoteSent(const CompareTabState& compare_tab, int note_hunk);
 
 std::string_view CompareHunkToggleLabel(compare::BranchReviewMarkerStatus status);
 

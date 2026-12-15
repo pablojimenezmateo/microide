@@ -78,10 +78,12 @@ class BranchReviewStateService {
   bool HasNote(const BranchReviewStateQueryInput& input, BranchReviewNoteScope scope) const;
   std::optional<std::string> NoteText(const BranchReviewStateQueryInput& input,
                                       BranchReviewNoteScope scope) const;
+  const BranchReviewNote* Note(const BranchReviewStateQueryInput& input, BranchReviewNoteScope scope) const;
   std::string NotesAsReferences(const BranchReviewTargetIdentity& target,
                                 const std::filesystem::path& scope = {}) const;
   std::size_t NoteCount(const BranchReviewTargetIdentity& target,
                         const std::filesystem::path& scope = {}) const;
+  std::size_t MarkNotesSent(const BranchReviewTargetIdentity& target, const std::filesystem::path& scope = {});
 
   const BranchReviewTargetState* MostRecentTarget(const std::filesystem::path& repository_root) const;
 

@@ -126,17 +126,33 @@ compare::BranchReviewMarkerStatus CompareHunkReviewStatus(const CompareTabState&
   return compare_tab.review_hunk_markers[static_cast<std::size_t>(hunk)].status;
 }
 
-std::string_view CompareNoteCaption(const CompareTabState& compare_tab, int note_hunk) {
+bool CompareNoteSent(const CompareTabState& compare_tab, int note_hunk) {
   if (compare::IsCompareDetachedNoteHunk(note_hunk)) {
-    return "Comment (change gone), ";
+    const std::size_t index = compare::CompareDetachedNoteIndex(note_hunk);
+    return index < compare_tab.review_detached_notes.size() &&
+           compare_tab.review_detached_notes[index].sent_at_unix_ms != 0;
   }
   if (note_hunk == compare::kCompareFileNoteHunk) {
-    return "File comment: ";
+    return compare_tab.review_file_note_sent;
   }
-  return static_cast<std::size_t>(note_hunk) < compare_tab.review_hunk_markers.size() &&
-                 compare_tab.review_hunk_markers[static_cast<std::size_t>(note_hunk)].note_outdated
-             ? std::string_view("Comment (change edited since): ")
-             : std::string_view("Comment: ");
+  return note_hunk >= 0 && static_cast<std::size_t>(note_hunk) < compare_tab.review_hunk_markers.size() &&
+         compare_tab.review_hunk_markers[static_cast<std::size_t>(note_hunk)].note_sent;
+}
+
+std::string_view CompareNoteCaption(const CompareTabState& compare_tab, int note_hunk) {
+  const bool sent = CompareNoteSent(compare_tab, note_hunk);
+  if (compare::IsCompareDetachedNoteHunk(note_hunk)) {
+    return sent ? "Comment (change gone) \u00b7 sent, " : "Comment (change gone), ";
+  }
+  if (note_hunk == compare::kCompareFileNoteHunk) {
+    return sent ? "File comment \u00b7 sent: " : "File comment: ";
+  }
+  const bool outdated = static_cast<std::size_t>(note_hunk) < compare_tab.review_hunk_markers.size() &&
+                        compare_tab.review_hunk_markers[static_cast<std::size_t>(note_hunk)].note_outdated;
+  if (outdated) {
+    return sent ? "Comment (change edited since) \u00b7 sent: " : "Comment (change edited since): ";
+  }
+  return sent ? "Comment \u00b7 sent: " : "Comment: ";
 }
 
 bool CompareHunkHasNote(const CompareTabState& compare_tab, int hunk) {

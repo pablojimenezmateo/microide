@@ -125,6 +125,29 @@ void TestRoamingSessionTextRoundTripsAndIsNotTrusted() {
          "a list past the cap is cut at it");
 }
 
+void TestARoamingCommentKeepsItsSentStamp() {
+  using microide::compare::BranchReviewNoteScope;
+  using microide::compare::BranchReviewStateService;
+  using microide::compare::MakeBranchReviewTargetIdentity;
+  const std::filesystem::path work_mirror = "/home/work/repo";
+  const std::filesystem::path home_mirror = "/home/me/repo";
+  BranchReviewStateService work;
+  const auto review = MakeBranchReviewTargetIdentity(work_mirror, "origin/main", "HEAD", 1);
+  work.SetNote(review, BranchReviewNoteScope::File, "a.cpp", std::nullopt, "sent one");
+  Expect(work.MarkNotesSent(review) == 1, "the comment is sent");
+  work.SetNote(review, BranchReviewNoteScope::File, "b.cpp", std::nullopt, "unsent one");
+  const std::string text =
+      microide::workspace::EncodeRoamingReview(microide::workspace::ToPersistedBranchReviewState(work), work_mirror);
+  const auto theirs = microide::workspace::DecodeRoamingReview(text, home_mirror);
+  microide::workspace::PersistedBranchReviewState home_state;
+  Expect(theirs.has_value() && microide::workspace::MergeRoamingReview(*theirs, &home_state), "the review arrives");
+  BranchReviewStateService home;
+  microide::workspace::LoadBranchReviewStateFromPersisted(home_state, &home);
+  const auto home_review = MakeBranchReviewTargetIdentity(home_mirror, "origin/main", "HEAD", 0);
+  Expect(home.NoteCount(home_review) == 1 && home.NotesAsReferences(home_review) == "b.cpp: unsent one",
+         "the other machine sends only the comment not sent yet: " + home.NotesAsReferences(home_review));
+}
+
 void TestRoamingReviewMergesTheNewerCopyOfEachTarget() {
   using microide::compare::BranchReviewNoteScope;
   using microide::compare::BranchReviewStateService;
@@ -234,6 +257,7 @@ void TestRoamingReviewMergesTheNewerCopyOfEachTarget() {
 
 void RegisterRoamingSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RoamingSession/ReviewMergesTheNewerCopyOfEachTarget", TestRoamingReviewMergesTheNewerCopyOfEachTarget);
+  AddTest(tests, "RoamingSession/ACommentKeepsItsSentStamp", TestARoamingCommentKeepsItsSentStamp);
   AddTest(tests, "RoamingSession/CapturesTheProjectsOpenFiles", TestRoamingSessionCapturesTheProjectsOpenFiles);
   AddTest(tests, "RoamingSession/TextRoundTripsAndIsNotTrusted", TestRoamingSessionTextRoundTripsAndIsNotTrusted);
 }

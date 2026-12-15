@@ -39,6 +39,7 @@ struct BranchReviewHunkMarker {
   bool has_note = false;
   std::string note_text;
   bool note_outdated = false;
+  bool note_sent = false;
 };
 
 struct BranchReviewHunkIdentity {
@@ -69,6 +70,7 @@ struct BranchReviewNote {
   std::optional<BranchReviewHunkIdentity> hunk_identity;
   std::string text;
   std::uint64_t updated_at_unix_ms = 0;
+  std::uint64_t sent_at_unix_ms = 0;
 };
 
 struct BranchReviewTargetState {

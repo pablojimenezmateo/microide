@@ -1265,6 +1265,30 @@ void TestPersistedStateRecordAReviewTargetSavedWithAMergeBaseStillLoads() {
          "its target keeps its refs and time; the merge base is no part of it any more");
 }
 
+void TestPersistedStateRecordAReviewCommentKeepsItsSentStamp() {
+  PersistedProjectConfigState config;
+  microide::workspace::PersistedBranchReviewTarget target;
+  target.repository_root = "/repo";
+  target.base_commit = "main";
+  target.head_commit = "HEAD";
+  target.notes.push_back(microide::workspace::PersistedBranchReviewNote{
+      .scope = "file", .path = "a.cpp", .text = "sent one", .updated_at_unix_ms = 10, .sent_at_unix_ms = 42});
+  target.notes.push_back(microide::workspace::PersistedBranchReviewNote{
+      .scope = "file", .path = "b.cpp", .text = "unsent one", .updated_at_unix_ms = 11});
+  config.branch_review.targets.push_back(target);
+  std::vector<std::byte> encoded;
+  Expect(EncodeProjectConfigRecord(config, &encoded), "a config with two comments encodes");
+  PersistedProjectConfigState decoded;
+  Expect(DecodeProjectConfigRecord(encoded, &decoded) && decoded.branch_review.targets.size() == 1 &&
+             decoded.branch_review.targets[0].notes.size() == 2,
+         "and decodes");
+  if (decoded.branch_review.targets.size() == 1 && decoded.branch_review.targets[0].notes.size() == 2) {
+    const auto& notes = decoded.branch_review.targets[0].notes;
+    Expect(notes[0].sent_at_unix_ms == 42 && notes[1].sent_at_unix_ms == 0,
+           "a sent comment keeps its stamp and an unsent one has none");
+  }
+}
+
 void TestPersistedStateRecordDecodersSkipUnknownTags() {
   PersistedUserConfigState user{
       .ui_scale = 1.25f,
@@ -1794,6 +1818,8 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateProjectSessionRoundTripsTreeState);
   AddTest(tests, "PersistedStateRecord/AReadingViewIsARecordOfItsOwn", TestAReadingViewIsARecordOfItsOwn);
   AddTest(tests, "PersistedStateRecord/TheReadingViewSeedDecodes", TestTheReadingViewSeedDecodes);
+  AddTest(tests, "PersistedStateRecord/AReviewCommentKeepsItsSentStamp",
+          TestPersistedStateRecordAReviewCommentKeepsItsSentStamp);
   AddTest(tests, "PersistedStateRecord/AReviewTargetSavedWithAMergeBaseStillLoads",
           TestPersistedStateRecordAReviewTargetSavedWithAMergeBaseStillLoads);
   AddTest(tests, "PersistedStateRecord/DecodersSkipUnknownTags",

@@ -661,6 +661,30 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "the edited hunk reads changed, the other still reviewed");
                    }});
 
+  tests.push_back({"BranchReviewState/ASentCommentIsLeftOutUntilItIsEdited",
+                   [] {
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     BranchReviewStateService service;
+                     service.SetNote(target, BranchReviewNoteScope::File, "a.cpp", std::nullopt, "first");
+                     service.SetNote(target, BranchReviewNoteScope::File, "b.cpp", std::nullopt, "second");
+                     Expect(service.NoteCount(target) == 2, "two comments are waiting");
+                     Expect(service.MarkNotesSent(target, "a.cpp") == 1, "sending a.cpp's stamps one");
+                     Expect(service.NoteCount(target) == 1 && service.NotesAsReferences(target) == "b.cpp: second",
+                            "a sent comment is left out of the count and the text: " +
+                                service.NotesAsReferences(target));
+                     const std::uint64_t before = service.revision();
+                     Expect(service.MarkNotesSent(target) == 1 && service.revision() > before,
+                            "sending the rest stamps the other and is a change");
+                     Expect(service.MarkNotesSent(target) == 0 && service.NoteCount(target) == 0,
+                            "nothing is left to send");
+                     service.SetNote(target, BranchReviewNoteScope::File, "b.cpp", std::nullopt, "second");
+                     Expect(service.NoteCount(target) == 0, "saving the same text keeps it sent");
+                     service.SetNote(target, BranchReviewNoteScope::File, "a.cpp", std::nullopt, "first, edited");
+                     Expect(service.NotesAsReferences(target) == "a.cpp: first, edited",
+                            "editing a sent comment makes it unsent again");
+                   }});
+
   tests.push_back({"BranchReviewState/AHunkNoteFollowsItsChangeOrIsDetached",
                    [] {
                      const BranchReviewTargetIdentity target =

@@ -327,7 +327,10 @@ void BranchReviewStateService::SetNote(const BranchReviewTargetIdentity& target,
   const NoteKey key = MakeNoteKey(target, scope, path, hunk_identity);
   for (BranchReviewNote& note : target_state->notes) {
     if (key.Matches(note)) {
-      note.text = std::string(text);
+      if (note.text != text) {
+        note.text = std::string(text);
+        note.sent_at_unix_ms = 0;
+      }
       note.updated_at_unix_ms = NowUnixMs();
       PruneTarget(*target_state);
       return;
@@ -594,6 +597,7 @@ void BranchReviewStateService::ResolveHunkMarkers(
       marker.has_note = true;
       marker.note_outdated = placement->outdated;
       marker.note_text = note.text;
+      marker.note_sent = note.sent_at_unix_ms != 0;
     } else if (detached != nullptr) {
       detached->push_back(note);
     }
@@ -676,8 +680,29 @@ std::size_t BranchReviewStateService::NoteCount(const BranchReviewTargetIdentity
   }
   const std::filesystem::path normalized_scope = NormalizeReviewPath(target.repository_root, scope);
   return static_cast<std::size_t>(std::ranges::count_if(target_state->notes, [&](const BranchReviewNote& note) {
-    return NoteInScope(note.path, normalized_scope);
+    return note.sent_at_unix_ms == 0 && NoteInScope(note.path, normalized_scope);
   }));
+}
+
+std::size_t BranchReviewStateService::MarkNotesSent(const BranchReviewTargetIdentity& target,
+                                                    const std::filesystem::path& scope) {
+  BranchReviewTargetState* target_state = FindMutableTarget(target);
+  if (target_state == nullptr) {
+    return 0;
+  }
+  const std::filesystem::path normalized_scope = NormalizeReviewPath(target.repository_root, scope);
+  const std::uint64_t now = NowUnixMs();
+  std::size_t stamped = 0;
+  for (BranchReviewNote& note : target_state->notes) {
+    if (note.sent_at_unix_ms == 0 && NoteInScope(note.path, normalized_scope)) {
+      note.sent_at_unix_ms = now;
+      ++stamped;
+    }
+  }
+  if (stamped > 0) {
+    ++revision_;
+  }
+  return stamped;
 }
 
 const BranchReviewTargetState* BranchReviewStateService::MostRecentTarget(
@@ -711,7 +736,7 @@ std::string BranchReviewStateService::NotesAsReferences(const BranchReviewTarget
   std::vector<const BranchReviewNote*> notes;
   notes.reserve(target_state->notes.size());
   for (const BranchReviewNote& note : target_state->notes) {
-    if (NoteInScope(note.path, normalized_scope)) {
+    if (note.sent_at_unix_ms == 0 && NoteInScope(note.path, normalized_scope)) {
       notes.push_back(&note);
     }
   }
@@ -747,12 +772,12 @@ std::string BranchReviewStateService::NotesAsReferences(const BranchReviewTarget
   return text;
 }
 
-std::optional<std::string> BranchReviewStateService::NoteText(
+const BranchReviewNote* BranchReviewStateService::Note(
     const BranchReviewStateQueryInput& input,
     const BranchReviewNoteScope scope) const {
   const BranchReviewTargetState* target_state = FindTarget(input.target);
   if (target_state == nullptr) {
-    return std::nullopt;
+    return nullptr;
   }
   const std::filesystem::path normalized = NormalizeReviewPath(input.target.repository_root, input.path);
   std::optional<BranchReviewHunkIdentity> current_hunk;
@@ -766,14 +791,20 @@ std::optional<std::string> BranchReviewStateService::NoteText(
       continue;
     }
     if (scope == BranchReviewNoteScope::File && !note.hunk_identity.has_value()) {
-      return note.text;
+      return &note;
     }
     if (scope == BranchReviewNoteScope::Hunk && note.hunk_identity.has_value() &&
         current_hunk.has_value() && HunkIdentitiesEqual(*note.hunk_identity, *current_hunk)) {
-      return note.text;
+      return &note;
     }
   }
-  return std::nullopt;
+  return nullptr;
+}
+
+std::optional<std::string> BranchReviewStateService::NoteText(const BranchReviewStateQueryInput& input,
+                                                              const BranchReviewNoteScope scope) const {
+  const BranchReviewNote* note = Note(input, scope);
+  return note != nullptr ? std::optional<std::string>(note->text) : std::nullopt;
 }
 
 }

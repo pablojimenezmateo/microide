@@ -223,6 +223,10 @@ The project-scoped persisted artifact SHALL accept and round-trip typed branch r
 - **WHEN** a project's state holds review targets written while the target identity still carried a merge base (target record tag 4), including two targets of one review that differ only by it
 - **THEN** the reader SHALL skip tag 4 as a retired field, and the targets that are now one review SHALL load as one, its most recently changed copy kept, as a roaming merge decides
 
+#### Scenario: A note keeps when it was sent
+- **WHEN** a project saves a review note that was sent and one that was not, and reloads
+- **THEN** the sent note SHALL keep its sent time (note record tag 6, written only when the note was sent) and the other SHALL load as unsent; a reader without tag 6 SHALL skip it and read every note as unsent
+
 #### Scenario: Corrupt review record is rejected safely
 - **WHEN** a branch review record has an invalid length or malformed hunk identity
 - **THEN** the persisted-state reader SHALL fail the record or artifact according to structured error rules and SHALL NOT expose partially decoded review state

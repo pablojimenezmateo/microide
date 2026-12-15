@@ -175,9 +175,10 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter,
     const float caption_width = text.MeasureWidth(caption);
     const float text_limit = note.text_right_edge;
     if (caption_x + caption_width < text_limit) {
-      text.DrawStringOn(renderer, caption_x, y, theme.accent, block_fill, caption);
+      const bool sent = CompareNoteSent(*compare_tab, presentation_row->hunk_index);
+      text.DrawStringOn(renderer, caption_x, y, sent ? theme.text_muted : theme.accent, block_fill, caption);
       text.DrawStringOn(
-          renderer, caption_x + caption_width, y, theme.text_primary, block_fill,
+          renderer, caption_x + caption_width, y, sent ? theme.text_muted : theme.text_primary, block_fill,
           text.TruncateToWidthEphemeralView(presentation_row->summary_text, text_limit - caption_x - caption_width));
     }
     control_painter.DrawRowAction(

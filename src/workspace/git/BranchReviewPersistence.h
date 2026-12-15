@@ -34,6 +34,7 @@ struct PersistedBranchReviewNote {
   std::optional<PersistedBranchReviewHunkIdentity> hunk_identity;
   std::string text;
   std::uint64_t updated_at_unix_ms = 0;
+  std::uint64_t sent_at_unix_ms = 0;
 };
 
 struct PersistedBranchReviewTarget {

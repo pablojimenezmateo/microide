@@ -131,6 +131,7 @@ struct CompareTabState {
   CompareReviewHeaderState review_header;
   std::vector<compare::BranchReviewHunkMarker> review_hunk_markers;
   std::string review_file_note;
+  bool review_file_note_sent = false;
   std::vector<compare::BranchReviewNote> review_detached_notes;
   std::size_t review_reviewed_hunk_count = 0;
   bool review_file_reviewed = false;

@@ -366,6 +366,7 @@ class WorkspaceActionContext {
   bool ActiveTabIsCompare() const;
   bool ActiveTabIsBranchReview() const;
   std::string ReviewComments(const std::filesystem::path& scope) const;
+  void MarkReviewCommentsSent(const std::filesystem::path& scope);
   std::filesystem::path ReviewCommentMenuScope() const;
   bool ActiveTabIsMerge() const;
   void OpenBufferSearch(std::string query);

@@ -440,15 +440,8 @@ void TestCommentsAreHandedOverFromTheGitMenuAndTheGitView() {
   const std::vector<std::string> git_menu = TestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::Git);
   Expect(std::find(git_menu.begin(), git_menu.end(), "Copy Review Comments (2)") != git_menu.end(),
          "the Git menu offers the review's two comments");
-  Expect(TestAccess::ExecuteCommandLine(shell, "copy-review-comments") &&
-             copied == "calc.txt:3: first\ncalc.txt:25: second",
-         "the review's comments, as references: " + copied);
-
-  copied.clear();
-  Expect(!TestAccess::ExecuteCommandLine(shell, "copy-review-comments docs"),
+  Expect(!TestAccess::ExecuteCommandLine(shell, "copy-review-comments docs") && copied.empty(),
          "a path with no comments under it copies nothing, and says so");
-  Expect(TestAccess::ExecuteCommandLine(shell, "copy-review-comments calc.txt") && copied.find("calc.txt:3") == 0,
-         "a file's path narrows it to that file");
 
   TestAccess::ShowGitSidebar(shell);
   Expect(SettleGitSidebarRefresh(shell), "the git view settles");
@@ -479,6 +472,31 @@ void TestCommentsAreHandedOverFromTheGitMenuAndTheGitView() {
     (void)scene.fixture.Click(*item);
   }
   Expect(copied == "calc.txt:3: first\ncalc.txt:25: second", "and copies them: " + copied);
+
+  const std::vector<std::string> after_send = TestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::Git);
+  Expect(std::find(after_send.begin(), after_send.end(), "Copy Review Comments") != after_send.end(),
+         "once sent, the Git menu counts no comment");
+  copied.clear();
+  Expect(!TestAccess::ExecuteCommandLine(shell, "copy-review-comments") && copied.empty(),
+         "and a second copy sends nothing again");
+  const workspace::CompareTabState* review = nullptr;
+  for (const auto& tab : TestAccess::OpenTabs(shell)) {
+    if (tab.compare.has_value()) {
+      review = &*tab.compare;
+    }
+  }
+  Expect(review != nullptr && workspace::CompareNoteCaption(*review, 0) == "Comment \u00b7 sent: ",
+         "a sent comment's row says it was sent");
+  for (std::size_t i = 0; i < TestAccess::OpenTabs(shell).size(); ++i) {
+    if (TestAccess::OpenTabs(shell)[i].kind == workspace::TabEntry::Kind::Compare) {
+      TestAccess::ActivateTab(shell, i);
+    }
+  }
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-previous-change"), "the first change is selected");
+  Expect(TestAccess::ExecuteCommandLine(shell, "branch-review-comment first, again"), "the first comment is edited");
+  Expect(TestAccess::ExecuteCommandLine(shell, "copy-review-comments calc.txt") &&
+             copied == "calc.txt:3: first, again",
+         "an edited comment is unsent again, and a file's path narrows the copy to it: " + copied);
 }
 
 std::string LinesWhere(int count, const std::function<bool(int)>& changed) {

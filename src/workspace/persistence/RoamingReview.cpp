@@ -119,6 +119,9 @@ util::JsonValue TargetJson(const PersistedBranchReviewTarget& target) {
       }
       entry["text"] = util::JsonValue(note.text);
       entry["at"] = util::JsonValue(static_cast<std::int64_t>(note.updated_at_unix_ms));
+      if (note.sent_at_unix_ms != 0) {
+        entry["sent"] = util::JsonValue(static_cast<std::int64_t>(note.sent_at_unix_ms));
+      }
       notes.push_back(util::JsonValue(std::move(entry)));
     }
   }
@@ -178,6 +181,7 @@ std::optional<PersistedBranchReviewTarget> TargetFromJson(const util::JsonValue&
       note.path = *path;
       note.text = text.AsString();
       note.updated_at_unix_ms = Time(entry["at"]);
+      note.sent_at_unix_ms = Time(entry["sent"]);
       note.scope = "file";
       if (!entry["hunk"].IsNull()) {
         note.hunk_identity = HunkFromJson(entry["hunk"], *path);

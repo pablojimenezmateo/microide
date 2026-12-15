@@ -531,16 +531,17 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteTab(ActionId id,
           args.empty() ? context_.ReviewCommentMenuScope() : std::filesystem::path(args.front());
       std::string notes = context_.ReviewComments(scope);
       if (notes.empty()) {
-        return reject(scope.empty() ? "No review comments yet (Comment on a change in a review diff)"
-                                    : "No review comments under " + scope.filename().string());
+        return reject(scope.empty() ? std::string("No unsent review comments")
+                                    : "No unsent review comments under " + scope.filename().string());
       }
       if (id == ActionId::CopyBranchReviewNotes) {
-        context_.WriteClipboardText(notes);
-        return DispatchResult::Handled;
-      }
-      if (!context_.TypeIntoActiveTerminal(std::move(notes))) {
+        if (!context_.WriteClipboardText(notes)) {
+          return reject("Could not copy the review comments");
+        }
+      } else if (!context_.TypeIntoActiveTerminal(std::move(notes))) {
         return reject("No terminal is running to take the notes");
       }
+      context_.MarkReviewCommentsSent(scope);
       return DispatchResult::Handled;
     }
     case ActionId::EditBranchReviewNote: {

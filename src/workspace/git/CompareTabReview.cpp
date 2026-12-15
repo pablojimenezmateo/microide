@@ -220,6 +220,7 @@ void ApplyBranchReviewPresentationMarkers(
     compare_tab.review_reviewed_file_count = 0;
     compare_tab.review_hunk_markers.clear();
     compare_tab.review_file_note.clear();
+    compare_tab.review_file_note_sent = false;
     compare_tab.review_detached_notes.clear();
     if (std::exchange(compare_tab.review_notes_fingerprint, 0) != 0) {
       RebuildPresentationForNotes(compare_tab);
@@ -251,8 +252,9 @@ void ApplyBranchReviewPresentationMarkers(
       review_service.FileStatus(query) == compare::BranchReviewMarkerStatus::Reviewed;
   compare_tab.review_reviewed_file_count = CountReviewedFiles(compare_tab, review_service);
   const std::vector<compare::BranchReviewHunkMarker>& markers = compare_tab.review_hunk_markers;
-  compare_tab.review_file_note =
-      review_service.NoteText(query, compare::BranchReviewNoteScope::File).value_or(std::string());
+  const compare::BranchReviewNote* file_note = review_service.Note(query, compare::BranchReviewNoteScope::File);
+  compare_tab.review_file_note = file_note != nullptr ? file_note->text : std::string();
+  compare_tab.review_file_note_sent = file_note != nullptr && file_note->sent_at_unix_ms != 0;
 
   std::size_t reviewed = 0;
   std::uint64_t fingerprint = 0;

@@ -84,6 +84,7 @@ enum class BranchReviewNoteTag : std::uint16_t {
   HunkIdentity = 3,
   Text = 4,
   UpdatedAtUnixMs = 5,
+  SentAtUnixMs = 6,
 };
 
 enum class BranchReviewStateTag : std::uint16_t {
@@ -877,8 +878,15 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
                       [&](PrimitiveWriter& w) { return w.WriteString(note.text); }, &payload) ||
         !AppendRecord(BranchReviewNoteTag::UpdatedAtUnixMs,
                       [&](PrimitiveWriter& w) { return w.WriteI64(note.updated_at_unix_ms); },
-                      &payload) ||
-        !AppendTaggedRecord(static_cast<std::uint16_t>(BranchReviewTargetTag::Note), payload, out)) {
+                      &payload)) {
+      return false;
+    }
+    if (note.sent_at_unix_ms != 0 &&
+        !AppendRecord(BranchReviewNoteTag::SentAtUnixMs,
+                      [&](PrimitiveWriter& w) { return w.WriteI64(note.sent_at_unix_ms); }, &payload)) {
+      return false;
+    }
+    if (!AppendTaggedRecord(static_cast<std::uint16_t>(BranchReviewTargetTag::Note), payload, out)) {
       return false;
     }
   }
@@ -987,6 +995,11 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
                       return note_reader.ReadI64(&value) && note_reader.remaining() == 0 &&
                              value >= 0 &&
                              (note.updated_at_unix_ms = static_cast<std::uint64_t>(value), true);
+                    }
+                    case BranchReviewNoteTag::SentAtUnixMs: {
+                      std::int64_t value = 0;
+                      return note_reader.ReadI64(&value) && note_reader.remaining() == 0 && value >= 0 &&
+                             (note.sent_at_unix_ms = static_cast<std::uint64_t>(value), true);
                     }
                   }
                   return true;

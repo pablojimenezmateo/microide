@@ -935,6 +935,10 @@ std::string WorkspaceActionContext::ReviewComments(const std::filesystem::path& 
   return services_.compare_review.CommentsAsReferences(scope);
 }
 
+void WorkspaceActionContext::MarkReviewCommentsSent(const std::filesystem::path& scope) {
+  services_.compare_review.MarkCommentsSent(scope);
+}
+
 std::filesystem::path WorkspaceActionContext::ReviewCommentMenuScope() const {
   return workspace::ReviewCommentMenuScope(services_.menus.tree_context_menu());
 }

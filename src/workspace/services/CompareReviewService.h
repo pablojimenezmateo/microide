@@ -42,6 +42,7 @@ class CompareReviewService {
   void ChooseSidebarMarksTarget();
   std::size_t CommentCount(const std::filesystem::path& scope = {}) const;
   std::string CommentsAsReferences(const std::filesystem::path& scope = {}) const;
+  void MarkCommentsSent(const std::filesystem::path& scope);
 
  private:
   void MarksChanged();

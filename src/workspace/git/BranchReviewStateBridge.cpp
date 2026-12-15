@@ -70,6 +70,7 @@ PersistedBranchReviewTarget ToPersistedTarget(const compare::BranchReviewTargetS
                 : std::nullopt,
         .text = note.text,
         .updated_at_unix_ms = note.updated_at_unix_ms,
+        .sent_at_unix_ms = note.sent_at_unix_ms,
     });
   }
   return persisted;
@@ -114,6 +115,7 @@ compare::BranchReviewTargetState FromPersistedTarget(const PersistedBranchReview
         .hunk_identity = hunk_identity,
         .text = note.text,
         .updated_at_unix_ms = note.updated_at_unix_ms,
+        .sent_at_unix_ms = note.sent_at_unix_ms,
     });
   }
   return target_state;

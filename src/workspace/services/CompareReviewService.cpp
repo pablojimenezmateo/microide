@@ -288,6 +288,13 @@ std::size_t CompareReviewService::CommentCount(const std::filesystem::path& scop
   return ReviewCommentCount(state_, ActiveTab(), scope);
 }
 
+void CompareReviewService::MarkCommentsSent(const std::filesystem::path& scope) {
+  const std::optional<compare::BranchReviewTargetIdentity> target = ExportTarget();
+  if (target.has_value() && state_.branch_review.MarkNotesSent(*target, scope) > 0) {
+    MarksChanged();
+  }
+}
+
 std::string CompareReviewService::CommentsAsReferences(const std::filesystem::path& scope) const {
   const std::optional<compare::BranchReviewTargetIdentity> target = ExportTarget();
   return target.has_value() ? state_.branch_review.NotesAsReferences(*target, scope) : std::string();
