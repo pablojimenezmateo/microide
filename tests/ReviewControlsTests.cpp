@@ -482,6 +482,20 @@ void TestTheCommentPromptLeavesItsLinesInView() {
   }
 }
 
+void TestAClickBelowAShortDiffFocusesIt() {
+  ReviewScene scene(Lines(6), Lines(6, 2, 5));
+  WorkspaceShell& shell = scene.fixture.shell;
+  const workspace::CompareSurfaceLayout surface = TestAccess::ActiveCompareSurfaceLayout(shell);
+  const std::size_t rows = workspace::CompareTabVisualRowCount(scene.Tab());
+  Expect(static_cast<int>(rows) + 4 < surface.visible_rows, "the diff is short: " + std::to_string(rows) + " rows");
+  TestAccess::SetFocusSidebar(shell);
+  const float below_x = surface.right_x + surface.gutter_width + surface.right_width * 0.5f;
+  const float below_y = surface.rows_y + (static_cast<float>(rows) + 2.5f) * surface.line_height;
+  scene.fixture.ExpectFresh(scene.fixture.Click(SDL_FRect{below_x - 1.0f, below_y - 1.0f, 2.0f, 2.0f}),
+                            "a click under the last row");
+  Expect(TestAccess::FocusIsEditor(shell), "the click under a short diff gives the diff focus");
+}
+
 void TestALineCommentIsWrittenOnTheCaretsLines() {
   ReviewScene scene(Lines(30), LinesChangedFrom(30, 10, 13));
   WorkspaceShell& shell = scene.fixture.shell;
@@ -879,6 +893,7 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewControls/ACommentOutlivesItsChange", TestACommentOutlivesItsChange);
   AddTest(tests, "ReviewControls/ANarrowDiffKeepsTheMarkAndTheProgress", TestANarrowDiffKeepsTheMarkAndTheProgress);
   AddTest(tests, "ReviewControls/ALineCommentIsWrittenOnTheCaretsLines", TestALineCommentIsWrittenOnTheCaretsLines);
+  AddTest(tests, "ReviewControls/AClickBelowAShortDiffFocusesIt", TestAClickBelowAShortDiffFocusesIt);
   AddTest(tests, "ReviewControls/TheCommentPromptLeavesItsLinesInView", TestTheCommentPromptLeavesItsLinesInView);
   AddTest(tests, "ReviewControls/CommentsAreHandedOverFromTheGitMenuAndTheGitView",
           TestCommentsAreHandedOverFromTheGitMenuAndTheGitView);

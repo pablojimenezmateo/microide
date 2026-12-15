@@ -310,7 +310,7 @@ A run of whole deleted lines in one hunk whose text, indentation aside, reappear
 - **THEN** the lines SHALL be shown as removed and added
 
 ### Requirement: Diffs And Merges In A Split Stay In Their Pane
-With the editor split into groups, a compare or merge tab SHALL lay out, paint and take pointer input inside the pane of the group it belongs to, as an editor does; every other pane SHALL keep showing its own front tab, and a compare or merge in a pane without focus SHALL still be painted there. A click into such a pane SHALL focus it; the wheel SHALL scroll the pane under the pointer without moving focus. The find widget SHALL float over the focused pane. The debug toolbar SHALL float over the focused pane only while the debug pane is closed; while it is open the toolbar is in its header.
+With the editor split into groups, a compare or merge tab SHALL lay out, paint and take pointer input inside the pane of the group it belongs to, as an editor does; every other pane SHALL keep showing its own front tab, and a compare or merge in a pane without focus SHALL still be painted there. A click into such a pane SHALL focus it, also on the empty area below a short diff's last row; the wheel SHALL scroll the pane under the pointer without moving focus. The find widget SHALL float over the focused pane. The debug toolbar SHALL float over the focused pane only while the debug pane is closed; while it is open the toolbar is in its header.
 
 #### Scenario: A merge opened beside an editor
 - **WHEN** a merge tab is active in one group of a split and an editor in another

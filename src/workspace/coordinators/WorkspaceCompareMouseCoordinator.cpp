@@ -137,7 +137,11 @@ bool CompareMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   const std::optional<std::size_t> visual_row_hit = VisualRowAt(surface_layout, *compare_tab, event.button.y);
   if (!visual_row_hit.has_value()) {
     deactivate_right_side();
-    return false;
+    if (static_cast<float>(event.button.y) < surface_layout.rows_y) {
+      return false;
+    }
+    state_.surface.focus = FocusTarget::Editor;
+    return true;
   }
   const int visual_row = static_cast<int>(*visual_row_hit);
   const int clicked_row = visual_row - compare_tab->scroll_row;
