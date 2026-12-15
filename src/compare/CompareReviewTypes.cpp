@@ -120,20 +120,18 @@ BranchReviewTargetIdentity MakeBranchReviewTargetIdentity(
     std::filesystem::path repository_root,
     std::string_view base_commit,
     std::string_view head_commit,
-    std::string_view merge_base_commit,
     std::uint64_t snapshot_generation) {
   return BranchReviewTargetIdentity{
       .repository_root = std::move(repository_root),
       .base_commit = std::string(base_commit),
       .head_commit = std::string(head_commit),
-      .merge_base_commit = std::string(merge_base_commit),
       .snapshot_generation = snapshot_generation,
   };
 }
 
 bool BranchReviewTargetIdentity::operator==(const BranchReviewTargetIdentity& other) const {
   return repository_root == other.repository_root && base_commit == other.base_commit &&
-         head_commit == other.head_commit && merge_base_commit == other.merge_base_commit;
+         head_commit == other.head_commit;
 }
 
 }

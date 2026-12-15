@@ -108,11 +108,15 @@ Compare tabs SHALL declare one of four review modes: working-tree review, commit
 - **THEN** MicroIDE SHALL expose outgoing commits, aggregate changed files across the range, and per-file compare tabs associated with that base revision
 
 ### Requirement: Branch Review Target Identity Is Stable
-Branch review mode SHALL use an explicit target identity composed of repository root, resolved base commit, resolved head commit, merge-base commit when applicable, and repository snapshot generation when worktree or index content contributes to the review.
+Branch review mode SHALL key its review state by an explicit target identity: the repository root and the two refs of the diff as the review names them (a base and `WORKTREE`, a commit's parent and the commit, the checkpoint and `WORKTREE`). The identity SHALL be complete when the diff tab opens: it SHALL NOT include state that arrives later, such as the Changes view's base ref from a git refresh, so a mark made before that refresh is found again after it. A change to what the diff shows (a rebase, new commits on the base, an edit) SHALL be caught per file and per change by their content fingerprints, never by a change of identity.
 
-#### Scenario: Rebase changes review identity
-- **WHEN** the branch is rebased and resolved base/head commits change
-- **THEN** MicroIDE SHALL treat the branch review target as a new identity and SHALL invalidate stale review-derived state tied to the previous identity
+#### Scenario: A mark made before the first git refresh survives it
+- **WHEN** a user marks a file of a branch review reviewed before the Changes view's first refresh has finished, and the review's tab is later closed and the review started again
+- **THEN** the file SHALL show as reviewed
+
+#### Scenario: Rebase marks reviewed changes as changed since
+- **WHEN** the branch is rebased and a reviewed file's diff changes
+- **THEN** MicroIDE SHALL show that file or change as changed since reviewed, and SHALL keep the marks of what did not change
 
 ### Requirement: Diff Model And Presentation Are Separate
 Compare behavior SHALL separate semantic diff data from visible presentation state. Semantic data SHALL include file changes, hunks, old and new line ranges, mode changes, rename/copy metadata, binary metadata, and submodule metadata. Presentation state SHALL include collapsed regions, visible rows, inline highlights, syntax tokens, selection mapping, and scroll markers.

@@ -1,5 +1,7 @@
 #include "workspace/git/BranchReviewStateBridge.h"
 
+#include <algorithm>
+
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/persistence/RoamingReview.h"
 #include "workspace/state/WorkspaceProjectState.h"
@@ -38,7 +40,6 @@ PersistedBranchReviewTarget ToPersistedTarget(const compare::BranchReviewTargetS
       .repository_root = target_state.target.repository_root,
       .base_commit = target_state.target.base_commit,
       .head_commit = target_state.target.head_commit,
-      .merge_base_commit = target_state.target.merge_base_commit,
       .snapshot_generation = target_state.target.snapshot_generation,
       .last_accessed_unix_ms = target_state.last_accessed_unix_ms,
       .reviewed_files = {},
@@ -81,7 +82,6 @@ compare::BranchReviewTargetState FromPersistedTarget(const PersistedBranchReview
               .repository_root = persisted.repository_root,
               .base_commit = persisted.base_commit,
               .head_commit = persisted.head_commit,
-              .merge_base_commit = persisted.merge_base_commit,
               .snapshot_generation = persisted.snapshot_generation,
           },
       .reviewed_files = {},
@@ -135,9 +135,17 @@ void LoadBranchReviewStateFromPersisted(const PersistedBranchReviewState& persis
   if (service == nullptr) {
     return;
   }
-  service->targets().clear();
+  std::vector<compare::BranchReviewTargetState>& targets = service->targets();
+  targets.clear();
   for (const PersistedBranchReviewTarget& target : persisted.targets) {
-    service->targets().push_back(FromPersistedTarget(target));
+    compare::BranchReviewTargetState loaded = FromPersistedTarget(target);
+    const auto held = std::ranges::find_if(
+        targets, [&](const compare::BranchReviewTargetState& state) { return state.target == loaded.target; });
+    if (held == targets.end()) {
+      targets.push_back(std::move(loaded));
+    } else if (loaded.last_accessed_unix_ms > held->last_accessed_unix_ms) {
+      *held = std::move(loaded);
+    }
   }
 }
 
@@ -172,8 +180,7 @@ std::optional<compare::BranchReviewTargetIdentity> OutgoingBranchReviewTarget(
   if (!git_state.repo_available || git_state.base_ref.empty() || repository_root.empty()) {
     return std::nullopt;
   }
-  return compare::MakeBranchReviewTargetIdentity(repository_root, git_state.base_ref, "HEAD",
-                                                 git_state.base_ref, git_state.snapshot_generation);
+  return compare::MakeBranchReviewTargetIdentity(repository_root, git_state.base_ref, "HEAD", git_state.snapshot_generation);
 }
 
 }

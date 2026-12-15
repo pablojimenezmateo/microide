@@ -155,8 +155,7 @@ void ApplyCompareTabReviewMetadata(CompareTabState& compare_tab,
       compare::InferWorkingTreeStagingView(compare_tab.commit_hash, compare_tab.right_ref);
   if (CompareTabTakesReviewMarks(compare_tab)) {
     compare_tab.branch_target = compare::MakeBranchReviewTargetIdentity(
-        input.repository_root, compare_tab.commit_hash, compare_tab.right_ref,
-        input.merge_base_commit, input.snapshot_generation);
+        input.repository_root, compare_tab.commit_hash, compare_tab.right_ref, input.snapshot_generation);
   }
   if (!semantic_inputs_changed) {
     return;

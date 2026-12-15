@@ -1237,6 +1237,34 @@ void TestPersistedStateProjectSessionAcceptsLegacyChatRegistryTag() {
          "legacy chat records should not alter group state");
 }
 
+void TestPersistedStateRecordAReviewTargetSavedWithAMergeBaseStillLoads() {
+  const auto field = [](std::uint16_t tag, const auto& write, std::vector<std::byte>* out) {
+    std::vector<std::byte> payload;
+    microide::persistence::PrimitiveWriter writer(&payload);
+    return write(writer) && microide::persistence::AppendTaggedRecord(tag, payload, out);
+  };
+  std::vector<std::byte> target;
+  Expect(field(1, [](auto& w) { return w.WritePath(std::filesystem::path("/repo")); }, &target) &&
+             field(2, [](auto& w) { return w.WriteString("main"); }, &target) &&
+             field(3, [](auto& w) { return w.WriteString("WORKTREE"); }, &target) &&
+             field(4, [](auto& w) { return w.WriteString("refs/heads/main"); }, &target) &&
+             field(6, [](auto& w) { return w.WriteI64(20); }, &target),
+         "an old review target, merge base included, is written");
+  std::vector<std::byte> review_state;
+  Expect(microide::persistence::AppendTaggedRecord(1, target, &review_state), "the target goes in the review state");
+  std::vector<std::byte> config;
+  Expect(EncodeProjectConfigRecord(PersistedProjectConfigState{}, &config) &&
+             microide::persistence::AppendTaggedRecord(10, review_state, &config),
+         "the state goes in a project config");
+
+  PersistedProjectConfigState decoded;
+  Expect(DecodeProjectConfigRecord(config, &decoded), "the old record decodes");
+  Expect(decoded.branch_review.targets.size() == 1 && decoded.branch_review.targets[0].base_commit == "main" &&
+             decoded.branch_review.targets[0].head_commit == "WORKTREE" &&
+             decoded.branch_review.targets[0].last_accessed_unix_ms == 20,
+         "its target keeps its refs and time; the merge base is no part of it any more");
+}
+
 void TestPersistedStateRecordDecodersSkipUnknownTags() {
   PersistedUserConfigState user{
       .ui_scale = 1.25f,
@@ -1766,6 +1794,8 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateProjectSessionRoundTripsTreeState);
   AddTest(tests, "PersistedStateRecord/AReadingViewIsARecordOfItsOwn", TestAReadingViewIsARecordOfItsOwn);
   AddTest(tests, "PersistedStateRecord/TheReadingViewSeedDecodes", TestTheReadingViewSeedDecodes);
+  AddTest(tests, "PersistedStateRecord/AReviewTargetSavedWithAMergeBaseStillLoads",
+          TestPersistedStateRecordAReviewTargetSavedWithAMergeBaseStillLoads);
   AddTest(tests, "PersistedStateRecord/DecodersSkipUnknownTags",
           TestPersistedStateRecordDecodersSkipUnknownTags);
   AddTest(tests, "PersistedStateRecord/ProjectSessionDefaultsMissingOutgoingBaseChoiceToAuto",

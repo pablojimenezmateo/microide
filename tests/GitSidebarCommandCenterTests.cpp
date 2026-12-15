@@ -649,7 +649,7 @@ void TestGitSidebarCacheMatchesUncachedAcrossMutations() {
     GitSidebarState git = MakePopulatedGitState();
     BranchReviewStateService branch_review;
     const auto review_target = [&]() {
-      return MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD", git.base_ref,
+      return MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD",
                                             git.snapshot_generation);
     };
     for (int step = 0; step < 300; ++step) {
@@ -756,7 +756,7 @@ void TestGitSidebarCacheHitsAndBranchReviewRevision() {
 
   const std::string before = DigestCached(git, root, branch_review);
   branch_review.MarkFileReviewed(
-      MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD", git.base_ref,
+      MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD",
                                      git.snapshot_generation),
       "src/out.cpp");
   Expect(GitSidebarPresentationCacheMissesForTesting() == 1,

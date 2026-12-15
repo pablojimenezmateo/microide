@@ -145,7 +145,7 @@ void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
          using microide::compare::MakeBranchReviewTargetIdentity;
 
          BranchReviewStateService service;
-         const auto target = MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", "base", 3);
+         const auto target = MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 3);
          const std::filesystem::path kept("kept.cpp");
          const std::filesystem::path undone("undone.cpp");
 
@@ -185,7 +185,7 @@ void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
          compare_tab.review_mode = CompareReviewMode::Branch;
          compare_tab.path = std::filesystem::path("a.cpp");
          compare_tab.branch_target =
-             MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", "base", 3);
+             MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 3);
          compare_tab.model = BuildCompareModel("old line\n", "new line\n");
          compare_tab.semantic_file = InferCompareSemanticFileMetadata(
              CompareSemanticMetadataInput{
@@ -231,7 +231,7 @@ void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
          compare_tab.review_mode = CompareReviewMode::Branch;
          compare_tab.path = path;
          compare_tab.branch_target =
-             MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", "base", 3);
+             MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 3);
          compare_tab.model = BuildCompareModel("old line\n", "new line\n");
          RefreshCompareTabPresentation(compare_tab);
 
@@ -286,13 +286,13 @@ void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
                 "a presentation rebuild must invalidate the marker cache");
 
          compare_tab.branch_target =
-             MakeBranchReviewTargetIdentity("/repo", "other-base", "HEAD", "other-base", 3);
+             MakeBranchReviewTargetIdentity("/repo", "other-base", "HEAD", 3);
          ApplyBranchReviewPresentationMarkers(compare_tab, service);
          Expect(marked_rows() == 0,
                 "switching the branch target must invalidate the marker cache");
 
          compare_tab.branch_target =
-             MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", "base", 3);
+             MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 3);
          ApplyBranchReviewPresentationMarkers(compare_tab, service);
          Expect(marked_rows() == reviewed_rows, "switching back must re-resolve");
          for (auto& row : compare_tab.presentation.rows) {

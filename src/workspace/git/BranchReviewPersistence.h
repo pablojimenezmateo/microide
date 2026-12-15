@@ -40,7 +40,6 @@ struct PersistedBranchReviewTarget {
   std::filesystem::path repository_root;
   std::string base_commit;
   std::string head_commit;
-  std::string merge_base_commit;
   std::uint64_t snapshot_generation = 0;
   std::uint64_t last_accessed_unix_ms = 0;
   std::vector<PersistedBranchReviewFileEntry> reviewed_files;

@@ -436,7 +436,6 @@ void RunBranchReviewPresentationMarkers(ScenarioContext& context) {
   tab.branch_target.repository_root = "/repo";
   tab.branch_target.base_commit = "aaaaaaaaaaaa";
   tab.branch_target.head_commit = "bbbbbbbbbbbb";
-  tab.branch_target.merge_base_commit = "cccccccccccc";
   tab.branch_target.snapshot_generation = 1;
   tab.model = compare::BuildCompareModel(left, right);
   workspace::RefreshCompareTabPresentation(tab);

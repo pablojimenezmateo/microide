@@ -169,7 +169,7 @@ void TestMarkingAnOutgoingFileReviewedMarksItsRow() {
       TestAccess::CurrentProjectState(shell).sidebar.git, root);
   const auto describe = [](const microide::compare::BranchReviewTargetIdentity& t) {
     return t.repository_root.string() + " base=" + t.base_commit + " head=" + t.head_commit +
-           " merge-base=" + t.merge_base_commit + " gen=" + std::to_string(t.snapshot_generation);
+           " gen=" + std::to_string(t.snapshot_generation);
   };
   Expect(sidebar.has_value() && *sidebar == tab.branch_target,
          "the diff should mark the target the git view reads: tab {" + describe(tab.branch_target) +

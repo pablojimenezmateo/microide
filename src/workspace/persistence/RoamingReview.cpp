@@ -88,7 +88,6 @@ util::JsonValue TargetJson(const PersistedBranchReviewTarget& target) {
   util::JsonObject row;
   row["base"] = util::JsonValue(target.base_commit);
   row["head"] = util::JsonValue(target.head_commit);
-  row["merge_base"] = util::JsonValue(target.merge_base_commit);
   row["changed_at"] = util::JsonValue(static_cast<std::int64_t>(target.last_accessed_unix_ms));
   util::JsonArray files;
   for (const PersistedBranchReviewFileEntry& file : target.reviewed_files) {
@@ -131,7 +130,7 @@ util::JsonValue TargetJson(const PersistedBranchReviewTarget& target) {
 
 std::optional<PersistedBranchReviewTarget> TargetFromJson(const util::JsonValue& json,
                                                          const std::filesystem::path& root) {
-  if (!json.IsObject() || !IsRefText(json["base"]) || !IsRefText(json["head"]) || !IsRefText(json["merge_base"]) ||
+  if (!json.IsObject() || !IsRefText(json["base"]) || !IsRefText(json["head"]) ||
       json["base"].AsString().empty() || json["head"].AsString().empty()) {
     return std::nullopt;
   }
@@ -139,7 +138,6 @@ std::optional<PersistedBranchReviewTarget> TargetFromJson(const util::JsonValue&
   target.repository_root = root;
   target.base_commit = json["base"].AsString();
   target.head_commit = json["head"].AsString();
-  target.merge_base_commit = json["merge_base"].AsString();
   target.last_accessed_unix_ms = Time(json["changed_at"]);
   const auto path_of = [](const util::JsonValue& entry) -> std::optional<std::string> {
     const util::JsonValue& path = entry["path"];
@@ -196,7 +194,7 @@ std::optional<PersistedBranchReviewTarget> TargetFromJson(const util::JsonValue&
 
 bool SameTarget(const PersistedBranchReviewTarget& left, const PersistedBranchReviewTarget& right) {
   return left.repository_root == right.repository_root && left.base_commit == right.base_commit &&
-         left.head_commit == right.head_commit && left.merge_base_commit == right.merge_base_commit;
+         left.head_commit == right.head_commit;
 }
 
 }
@@ -216,8 +214,7 @@ std::string EncodeRoamingReview(const PersistedBranchReviewState& state, const s
     if (left->last_accessed_unix_ms != right->last_accessed_unix_ms) {
       return left->last_accessed_unix_ms > right->last_accessed_unix_ms;
     }
-    return std::tie(left->base_commit, left->head_commit, left->merge_base_commit) <
-           std::tie(right->base_commit, right->head_commit, right->merge_base_commit);
+    return std::tie(left->base_commit, left->head_commit) < std::tie(right->base_commit, right->head_commit);
   });
   std::string text = "{\"version\":" + std::to_string(kFormatVersion) + ",\"targets\":[";
   bool any = false;

@@ -24,7 +24,6 @@ struct CompareTabReviewRefreshInput {
   std::filesystem::path repository_root;
   std::optional<project::GitRepositoryEntry> git_entry;
   std::uint64_t snapshot_generation = 0;
-  std::string merge_base_commit;
   bool opened_from_commit_picker = false;
   bool content_changed = true;
 };

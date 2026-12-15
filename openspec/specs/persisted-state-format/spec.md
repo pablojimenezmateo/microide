@@ -219,6 +219,10 @@ The project-scoped persisted artifact SHALL accept and round-trip typed branch r
 - **WHEN** an older reader encounters branch review records it does not understand
 - **THEN** it SHALL skip them using the existing unknown-record compatibility rule and SHALL load the rest of the project state normally
 
+#### Scenario: A review target saved with a merge base still loads
+- **WHEN** a project's state holds review targets written while the target identity still carried a merge base (target record tag 4), including two targets of one review that differ only by it
+- **THEN** the reader SHALL skip tag 4 as a retired field, and the targets that are now one review SHALL load as one, its most recently changed copy kept, as a roaming merge decides
+
 #### Scenario: Corrupt review record is rejected safely
 - **WHEN** a branch review record has an invalid length or malformed hunk identity
 - **THEN** the persisted-state reader SHALL fail the record or artifact according to structured error rules and SHALL NOT expose partially decoded review state

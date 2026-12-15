@@ -58,7 +58,6 @@ struct BranchReviewTargetIdentity {
   std::filesystem::path repository_root;
   std::string base_commit;
   std::string head_commit;
-  std::string merge_base_commit;
   std::uint64_t snapshot_generation = 0;
 
   bool operator==(const BranchReviewTargetIdentity& other) const;
@@ -93,7 +92,6 @@ BranchReviewTargetIdentity MakeBranchReviewTargetIdentity(
     std::filesystem::path repository_root,
     std::string_view base_commit,
     std::string_view head_commit,
-    std::string_view merge_base_commit,
     std::uint64_t snapshot_generation);
 
 }

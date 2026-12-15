@@ -843,6 +843,30 @@ void TestAReviewTabKeepsItsReviewAcrossARestart() {
                   {"src/a.cpp", "README.md"});
 }
 
+void TestAMarkMadeBeforeTheFirstGitRefreshSurvivesIt() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "a.cpp", "a1\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-b", "feature"}, "create feature branch");
+  WriteFile(repo_path / "a.cpp", "a2\n");
+  CommitAll(repo_path, "feature edit", "feature commit");
+
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-branch main"), "the branch review opens");
+  TestAccess::FlushPendingFileReads(shell);
+  TestAccess::SettleCompareLoads(shell);
+  Expect(TestAccess::CurrentProjectState(shell).sidebar.git.base_ref.empty(),
+         "the Changes view has not refreshed yet, so its base ref is still unknown");
+  Expect(TestAccess::ExecuteCommandLine(shell, "mark-branch-file-reviewed"), "a.cpp is marked reviewed");
+  TestAccess::SettleGitSidebarRefresh(shell);
+  Expect(!TestAccess::CurrentProjectState(shell).sidebar.git.base_ref.empty(), "the refresh lands");
+  Expect(microide::workspace::CompareFileFullyReviewed(TestAccess::ActiveCompare(shell)),
+         "the mark is still there: the review's target is its diff's refs, not the Changes view's base");
+}
+
 void TestTheGitMenuGroupsTheReviewCommands() {
   WorkspaceShell shell;
   const std::vector<std::string> git_menu = TestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::Git);
@@ -858,6 +882,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/EveryReviewNamesItselfAndListsItsFilesInTreeOrder",
           TestEveryReviewNamesItselfAndListsItsFilesInTreeOrder);
   AddTest(tests, "ReviewSession/AReviewTabKeepsItsReviewAcrossARestart", TestAReviewTabKeepsItsReviewAcrossARestart);
+  AddTest(tests, "ReviewSession/AMarkMadeBeforeTheFirstGitRefreshSurvivesIt",
+          TestAMarkMadeBeforeTheFirstGitRefreshSurvivesIt);
   AddTest(tests, "ReviewSession/TheGitMenuGroupsTheReviewCommands", TestTheGitMenuGroupsTheReviewCommands);
   AddTest(tests, "ReviewSession/CommitPickListsRecentCommitsAndReviewsTheChosenOne",
           TestCommitPickListsRecentCommitsAndReviewsTheChosenOne);

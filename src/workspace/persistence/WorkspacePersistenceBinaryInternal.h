@@ -50,7 +50,7 @@ enum class BranchReviewTargetTag : std::uint16_t {
   RepositoryRoot = 1,
   BaseCommit = 2,
   HeadCommit = 3,
-  MergeBaseCommit = 4,
+  RetiredMergeBaseCommit = 4,
   SnapshotGeneration = 5,
   LastAccessedUnixMs = 6,
   ReviewedFile = 7,
@@ -820,8 +820,6 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
                     [&](PrimitiveWriter& w) { return w.WriteString(target.base_commit); }, out) ||
       !AppendRecord(BranchReviewTargetTag::HeadCommit,
                     [&](PrimitiveWriter& w) { return w.WriteString(target.head_commit); }, out) ||
-      !AppendRecord(BranchReviewTargetTag::MergeBaseCommit,
-                    [&](PrimitiveWriter& w) { return w.WriteString(target.merge_base_commit); }, out) ||
       !AppendRecord(BranchReviewTargetTag::SnapshotGeneration,
                     [&](PrimitiveWriter& w) { return w.WriteI64(target.snapshot_generation); }, out) ||
       !AppendRecord(BranchReviewTargetTag::LastAccessedUnixMs,
@@ -903,8 +901,8 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
             return reader.ReadString(&target->base_commit) && reader.remaining() == 0;
           case BranchReviewTargetTag::HeadCommit:
             return reader.ReadString(&target->head_commit) && reader.remaining() == 0;
-          case BranchReviewTargetTag::MergeBaseCommit:
-            return reader.ReadString(&target->merge_base_commit) && reader.remaining() == 0;
+          case BranchReviewTargetTag::RetiredMergeBaseCommit:
+            return true;
           case BranchReviewTargetTag::SnapshotGeneration: {
             std::int64_t value = 0;
             return reader.ReadI64(&value) && reader.remaining() == 0 && value >= 0 &&
