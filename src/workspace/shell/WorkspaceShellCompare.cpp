@@ -572,7 +572,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
   }
   compare::BranchReviewStateService& branch_review = context_.current_project_state.branch_review;
   const std::uint64_t marks_before = branch_review.revision();
-  ApplyBranchReviewPresentationMarkers(compare_tab, branch_review);
+  RefreshBranchReviewMarks(compare_tab, branch_review);
   if (branch_review.revision() != marks_before) {
     ApplyBranchReviewMarkersToEveryTab(context_.current_project_state.editor_groups, branch_review);
     RequestPreparedFrame();

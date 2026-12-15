@@ -1168,7 +1168,9 @@ struct LongAndExtraReview {
   WorkspaceShell shell;
 };
 
-void OpenLongAndExtraReview(LongAndExtraReview& review) {
+enum class ProjectWatch { Off, On };
+
+void OpenLongAndExtraReview(LongAndExtraReview& review, ProjectWatch watch = ProjectWatch::Off) {
   review.repo_path = review.temp_dir.path() / "repo";
   WriteFile(review.repo_path / "extra.cpp", NumberedLines("e", 12));
   WriteFile(review.repo_path / "long.cpp", NumberedLines("l", 20));
@@ -1179,7 +1181,12 @@ void OpenLongAndExtraReview(LongAndExtraReview& review) {
   WriteFile(review.repo_path / "long.cpp",
             WithLine(WithLine(WithLine(NumberedLines("l", 20), "l3", "L3"), "l9", "L9"), "l15", "L15"));
   CommitAll(review.repo_path, "feature edits", "feature commit");
-  TestAccess::SetProjectRoot(review.shell, review.repo_path);
+  if (watch == ProjectWatch::On) {
+    TestAccess::RegisterLifecycleWakeEvents(review.shell);
+    Expect(TestAccess::OpenProjectTab(review.shell, review.repo_path, false, false), "the project opens");
+  } else {
+    TestAccess::SetProjectRoot(review.shell, review.repo_path);
+  }
   Expect(TestAccess::ExecuteCommandLine(review.shell, "review-branch main"), "the branch review opens");
   TestAccess::FlushPendingFileReads(review.shell);
   TestAccess::SettleCompareLoads(review.shell);
@@ -1233,6 +1240,51 @@ void TestAMarkFollowsItsChangesTextOnEverySurface() {
   TestAccess::SettleCompareLoads(shell);
   Expect(ChangeMarks(shell) == "extra.cpp Ru-m toggle off",
          "extra.cpp keeps its old change's mark and its new change is unmarked: " + ChangeMarks(shell));
+}
+
+std::string RightLineOf(WorkspaceShell& shell, std::string_view name, std::size_t line) {
+  for (const auto& tab : TestAccess::OpenTabs(shell)) {
+    if (tab.compare.has_value() && tab.compare->path.filename() == name) {
+      const auto& lines = tab.compare->right_viewport.lines();
+      return line < lines.size() ? std::string(lines[line]) : std::string("<short>");
+    }
+  }
+  return "<no tab>";
+}
+
+void TestAnOutsideEditUnmarksAReviewedFileOnEverySurfaceAtOnce() {
+  LongAndExtraReview review;
+  WorkspaceShell& shell = review.shell;
+  OpenLongAndExtraReview(review, ProjectWatch::On);
+  MarkExtraWholeAndLongChangeByChange(shell);
+  Expect(ReviewedFacts(shell) == "Change 3 of 3 · 2 of 2 files reviewed | extra.cpp checked | long.cpp checked | "
+                                 "row extra.cpp checked | row long.cpp checked",
+         "both files read reviewed: " + ReviewedFacts(shell));
+  for (int attempt = 0; attempt < 20 && TestAccess::ReloadProjectIfFilesChanged(shell); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+
+  WriteFile(review.repo_path / "extra.cpp", WithLine(NumberedLines("e", 12), "e2", "E2 edited"));
+  CommitAll(review.repo_path, "agent edit", "the agent's commit while the review is open");
+  (void)WaitUntil([&]() { return RightLineOf(shell, "extra.cpp", 1) == "E2 edited"; }, std::chrono::seconds(10),
+                  std::chrono::milliseconds(10), [&]() {
+                    (void)TestAccess::ReloadProjectIfFilesChanged(shell);
+                    TestAccess::FlushPendingFileReads(shell);
+                    TestAccess::SettleCompareLoads(shell);
+                  });
+  Expect(RightLineOf(shell, "extra.cpp", 1) == "E2 edited",
+         "extra.cpp's diff, behind long.cpp's, shows the edit: " + RightLineOf(shell, "extra.cpp", 1));
+  TestAccess::SettleGitSidebarRefresh(shell);
+  Expect(ReviewedFacts(shell) == "Change 3 of 3 · 1 of 2 files reviewed | extra.cpp plain | long.cpp checked | "
+                                 "row extra.cpp plain | row long.cpp checked",
+         "before extra.cpp is shown, its tab, its row and long.cpp's count agree it is no longer reviewed: " +
+             ReviewedFacts(shell));
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-previous-file"), "back to extra.cpp");
+  TestAccess::SettleCompareLoads(shell);
+  Expect(ChangeMarks(shell) == "extra.cpp -m toggle off", "its edited change is unmarked: " + ChangeMarks(shell));
+  Expect(ReviewedFacts(shell) == "Change 1 of 1 · 1 of 2 files reviewed | extra.cpp plain | long.cpp checked | "
+                                 "row extra.cpp plain | row long.cpp checked",
+         "and with it in front every surface still agrees: " + ReviewedFacts(shell));
 }
 
 void TestARestoredReviewTabCarriesItsMarkUnopened() {
@@ -1382,6 +1434,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestAReviewedFileIsCheckedInItsTabItsRowAndTheHeader);
   AddTest(tests, "ReviewSession/AMarkFollowsItsChangesTextOnEverySurface", TestAMarkFollowsItsChangesTextOnEverySurface);
   AddTest(tests, "ReviewSession/ARestoredReviewTabCarriesItsMarkUnopened", TestARestoredReviewTabCarriesItsMarkUnopened);
+  AddTest(tests, "ReviewSession/AnOutsideEditUnmarksAReviewedFileOnEverySurfaceAtOnce",
+          TestAnOutsideEditUnmarksAReviewedFileOnEverySurfaceAtOnce);
   AddTest(tests, "ReviewSession/AChangesRowOfAReviewFileShowsTheReviewsTab",
           TestAChangesRowOfAReviewFileShowsTheReviewsTab);
   AddTest(tests, "ReviewSession/AChangeStepOutsideAReviewStopsAtTheFile", TestAChangeStepOutsideAReviewStopsAtTheFile);

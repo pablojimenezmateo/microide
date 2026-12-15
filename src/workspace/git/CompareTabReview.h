@@ -39,10 +39,11 @@ void RefreshCompareReviewHeader(CompareTabState& compare_tab);
 
 bool CompareTabTakesReviewMarks(const CompareTabState& compare_tab);
 
+void RefreshBranchReviewMarks(CompareTabState& compare_tab, compare::BranchReviewStateService& review_service);
 void ApplyBranchReviewPresentationMarkers(CompareTabState& compare_tab,
-                                          compare::BranchReviewStateService& review_service);
+                                          const compare::BranchReviewStateService& review_service);
 void ApplyBranchReviewMarkersToEveryTab(std::vector<EditorGroup>& groups,
-                                        compare::BranchReviewStateService& review_service);
+                                        const compare::BranchReviewStateService& review_service);
 void ShowStoredReviewMark(CompareTabState& compare_tab, const std::filesystem::path& repository_root,
                           const compare::BranchReviewStateService& review_service);
 

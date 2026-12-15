@@ -151,7 +151,6 @@ void CompareReviewService::MarksChanged() {
   ApplyBranchReviewMarkersToEveryTab(state_.editor_groups, state_.branch_review);
   util::InvokeIfSet(operations_.persist);
   util::InvokeIfSet(operations_.request_frame);
-  util::InvokeIfSet(operations_.request_frame);
 }
 
 void CompareReviewService::SetHunkReviewed(CompareTabState& compare_tab, int hunk, bool reviewed) {

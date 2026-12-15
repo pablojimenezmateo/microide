@@ -21,6 +21,10 @@ MicroIDE SHALL support local branch-review state that records reviewed files and
 - **WHEN** the user marks a file of three changes reviewed, then edits one change, adds a new change above the others, commits, and runs the review again
 - **THEN** the two unchanged changes SHALL show as reviewed at their new lines, the edited and the new change SHALL show as not reviewed, and the file's row, tab and header count SHALL show the file as not reviewed
 
+#### Scenario: An outside edit unmarks a file on every surface at once
+- **WHEN** a reviewed file of an open review is changed and committed outside the IDE while another file's diff is in front
+- **THEN** once the file's diff is reloaded, its tab, its Changes row and the other diff's file count SHALL show it as not reviewed before its diff is shown, and SHALL still agree when it is
+
 #### Scenario: A restored review tab carries its mark before it is opened
 - **WHEN** the IDE restarts with a review's tabs restored and one of their files reviewed
 - **THEN** that file's tab SHALL show the check before the tab is visited, and the other's SHALL NOT

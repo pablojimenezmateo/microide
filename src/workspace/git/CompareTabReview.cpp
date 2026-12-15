@@ -211,26 +211,23 @@ void ShowStoredReviewMark(CompareTabState& compare_tab, const std::filesystem::p
 }
 
 void ApplyBranchReviewMarkersToEveryTab(std::vector<EditorGroup>& groups,
-                                        compare::BranchReviewStateService& review_service) {
-  for (int pass = 0; pass < 2; ++pass) {
-    const std::uint64_t before = review_service.revision();
-    for (EditorGroup& group : groups) {
-      for (TabEntry& tab : group.open_tabs) {
-        if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
-          ApplyBranchReviewPresentationMarkers(*tab.compare, review_service);
-        }
+                                        const compare::BranchReviewStateService& review_service) {
+  for (EditorGroup& group : groups) {
+    for (TabEntry& tab : group.open_tabs) {
+      if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
+        ApplyBranchReviewPresentationMarkers(*tab.compare, review_service);
       }
-    }
-    if (review_service.revision() == before) {
-      return;
     }
   }
 }
 
 namespace {
 
-void WriteBackMovedLineNotes(CompareTabState& compare_tab, compare::BranchReviewStateService& review_service) {
-  for (compare::BranchReviewLineNotePlacement& placed : compare_tab.review_line_notes) {
+void WriteBackMovedLineNotes(const CompareTabState& compare_tab, compare::BranchReviewStateService& review_service) {
+  std::vector<compare::BranchReviewLineNotePlacement> placements;
+  review_service.ResolveLineNotes({.target = compare_tab.branch_target, .path = compare_tab.path, .model = &compare_tab.model},
+                                  &placements, nullptr);
+  for (const compare::BranchReviewLineNotePlacement& placed : placements) {
     if (placed.outdated || placed.hunk >= compare_tab.model.hunks.size()) {
       continue;
     }
@@ -242,9 +239,16 @@ void WriteBackMovedLineNotes(CompareTabState& compare_tab, compare::BranchReview
     }
     review_service.MoveLineNote(compare_tab.branch_target, compare_tab.path, placed.stored_hunk, placed.stored_span,
                                 current, placed.span);
-    placed.stored_hunk = current;
-    placed.stored_span = placed.span;
   }
+}
+
+bool ReviewMarkersAreCurrent(const CompareTabState& compare_tab,
+                             const compare::BranchReviewStateService& review_service) {
+  return compare_tab.review_markers_valid &&
+         compare_tab.review_markers_built_presentation_revision == compare_tab.presentation_revision &&
+         compare_tab.review_markers_built_review_revision == review_service.revision() &&
+         compare_tab.review_markers_built_target == compare_tab.branch_target &&
+         compare_tab.review_markers_built_files.SharesFilesWith(compare_tab.review_files);
 }
 
 std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
@@ -267,9 +271,17 @@ std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
 
 }
 
+void RefreshBranchReviewMarks(CompareTabState& compare_tab, compare::BranchReviewStateService& review_service) {
+  if (CompareTabTakesReviewMarks(compare_tab) && !ReviewMarkersAreCurrent(compare_tab, review_service)) {
+    review_service.ReconcileFileMark(compare_tab.branch_target, compare_tab.path, compare_tab.model);
+    WriteBackMovedLineNotes(compare_tab, review_service);
+  }
+  ApplyBranchReviewPresentationMarkers(compare_tab, review_service);
+}
+
 void ApplyBranchReviewPresentationMarkers(
     CompareTabState& compare_tab,
-    compare::BranchReviewStateService& review_service) {
+    const compare::BranchReviewStateService& review_service) {
   if (compare_tab.load_pending) {
     ShowStoredReviewMark(compare_tab, compare_tab.branch_target.repository_root, review_service);
     return;
@@ -289,15 +301,10 @@ void ApplyBranchReviewPresentationMarkers(
     }
     return;
   }
-  const std::uint64_t review_revision = review_service.revision();
-  if (compare_tab.review_markers_valid &&
-      compare_tab.review_markers_built_presentation_revision ==
-          compare_tab.presentation_revision &&
-      compare_tab.review_markers_built_review_revision == review_revision &&
-      compare_tab.review_markers_built_target == compare_tab.branch_target &&
-      compare_tab.review_markers_built_files.SharesFilesWith(compare_tab.review_files)) {
+  if (ReviewMarkersAreCurrent(compare_tab, review_service)) {
     return;
   }
+  const std::uint64_t review_revision = review_service.revision();
   compare_tab.review_markers_valid = true;
   compare_tab.review_markers_built_presentation_revision = compare_tab.presentation_revision;
   compare_tab.review_markers_built_review_revision = review_revision;
@@ -309,10 +316,8 @@ void ApplyBranchReviewPresentationMarkers(
       .path = compare_tab.path,
       .model = &compare_tab.model,
   };
-  review_service.ReconcileFileMark(compare_tab.branch_target, compare_tab.path, compare_tab.model);
   review_service.ResolveHunkMarkers(query, &compare_tab.review_hunk_markers, &compare_tab.review_detached_notes);
   review_service.ResolveLineNotes(query, &compare_tab.review_line_notes, &compare_tab.review_detached_notes);
-  WriteBackMovedLineNotes(compare_tab, review_service);
   compare_tab.review_file_reviewed =
       review_service.FileStatus(query) == compare::BranchReviewMarkerStatus::Reviewed;
   compare_tab.review_reviewed_file_count = CountReviewedFiles(compare_tab, review_service);
