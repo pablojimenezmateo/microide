@@ -5296,6 +5296,24 @@ void TestWorkspaceShellSettingsOverlayWheelScrolls() {
          "scrolling up should reduce the settings scroll row");
 }
 
+void TestWorkspaceShellTheFontSizeDescriptionFitsItsRowAt1280() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  WorkspaceShellTestAccess::SetSettingsOverlayQueryAndRefresh(shell, "editor.font_size");
+  const workspace::SettingsOverlayViewModel vm = WorkspaceShellTestAccess::BuildSettingsOverlayViewModel(shell);
+  const render::TextRenderer& text = WorkspaceShellTestAccess::ChromeText(shell);
+  bool found = false;
+  for (const workspace::SettingsRowViewModel& row : vm.rows) {
+    if (row.id == "editor.font_size") {
+      found = true;
+      Expect(text.MeasureWidth(row.description) <= workspace::SettingsRowTextWidth(row),
+             "the Font Size row's description is read whole at 1280, not cut: " + std::string(row.description));
+    }
+  }
+  Expect(found, "the Font Size row is laid out");
+}
+
 void TestWorkspaceShellSettingsClickOnTheHeaderMissesTheRowScrolledBeneathIt() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
@@ -9660,6 +9678,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSettingsOverlayWheelScrolls);
   AddTest(tests, "WorkspaceShell/SettingsClickOnTheHeaderMissesTheRowScrolledBeneathIt",
           TestWorkspaceShellSettingsClickOnTheHeaderMissesTheRowScrolledBeneathIt);
+  AddTest(tests, "WorkspaceShell/TheFontSizeDescriptionFitsItsRowAt1280",
+          TestWorkspaceShellTheFontSizeDescriptionFitsItsRowAt1280);
   AddTest(tests, "WorkspaceShell/DebugBreakpointsKeyboardNavigates",
           TestWorkspaceShellDebugBreakpointsKeyboardNavigates);
   AddTest(tests, "WorkspaceShell/DebugPaneKeysDoNotReachTheEditor",
