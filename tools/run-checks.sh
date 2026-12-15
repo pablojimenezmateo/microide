@@ -610,10 +610,15 @@ check_coverage() {
     LLVM_PROFILE_FILE=coverage-shell-%m.profraw ./microide/microide_tests
     LLVM_PROFILE_FILE=coverage-kernel-%m.profraw ./microide/microide_kernel_tests
     "$profdata" merge -sparse coverage-*.profraw -o coverage.profdata
+    # llvm-cov names each file relative to the common prefix of all of them, and
+    # check-coverage.py reads the area from the first part of that name. A file
+    # outside src/ -- the theme table the build generates under build/generated/
+    # -- moves the prefix up to the repo, every row then reads src/..., and every
+    # area comes out empty. Generated tables are build output, not code to cover.
     "$cov" report ./microide/microide_tests \
       -object ./microide/microide_kernel_tests \
       -instr-profile=coverage.profdata \
-      -ignore-filename-regex="(tests/|third_party/|_deps/|/usr/)" > coverage-report.txt
+      -ignore-filename-regex="(tests/|third_party/|_deps/|/usr/|/generated/)" > coverage-report.txt
     cd - >/dev/null
 
     tools/check-coverage.py '"$build_dir"'/coverage-report.txt '"$update"'
