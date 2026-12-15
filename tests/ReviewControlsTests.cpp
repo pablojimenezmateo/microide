@@ -786,7 +786,7 @@ void TestACommentOutlivesItsChange() {
 
   Expect(scene.NoteRows() == 2 && review.NoteCount(target) == 2, "both comments show");
   Expect(scene.Tab().review_hunk_markers[1].has_note && scene.Tab().review_hunk_markers[1].note_outdated &&
-             workspace::CompareNoteCaption(scene.Tab(), 1).find("edited since") != std::string_view::npos,
+             workspace::CompareNoteCaption(scene.Tab(), 1).find("code changed") != std::string_view::npos,
          "the one whose change was edited is under it, and says so");
   Expect(scene.Button("compare/note-detached-0/edit").has_value(), "the one whose change is gone has a row of its own");
 

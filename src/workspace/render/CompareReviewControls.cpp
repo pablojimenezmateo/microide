@@ -157,7 +157,7 @@ std::string_view CompareNoteCaption(const CompareTabState& compare_tab, int note
           : static_cast<std::size_t>(note_hunk) < compare_tab.review_hunk_markers.size() &&
                 compare_tab.review_hunk_markers[static_cast<std::size_t>(note_hunk)].note_outdated;
   if (outdated) {
-    return sent ? "Comment (change edited since) \u00b7 sent: " : "Comment (change edited since): ";
+    return sent ? "Comment \u00b7 code changed \u00b7 sent: " : "Comment \u00b7 code changed: ";
   }
   return sent ? "Comment \u00b7 sent: " : "Comment: ";
 }

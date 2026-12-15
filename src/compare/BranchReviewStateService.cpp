@@ -83,6 +83,14 @@ std::optional<NotePlacement> PlaceNote(const ModelHunkIndex& index, const Branch
       return NotePlacement{.hunk = hunk, .outdated = false};
     }
   }
+  const auto base_lines = [](int start, int count) { return std::pair{start, start + std::max(count, 1)}; };
+  const auto [first, end] = base_lines(identity.old_start, identity.old_count);
+  for (std::size_t hunk = 0; hunk < index.keys.size(); ++hunk) {
+    const auto [hunk_first, hunk_end] = base_lines(index.keys[hunk].old_start, index.keys[hunk].old_count);
+    if (hunk_first < end && first < hunk_end) {
+      return NotePlacement{.hunk = hunk, .outdated = true};
+    }
+  }
   return std::nullopt;
 }
 
@@ -744,8 +752,14 @@ void BranchReviewStateService::ResolveLineNotes(const BranchReviewStateQueryInpu
         span.first_offset = *found;
       } else {
         outdated = true;
-        span.first_offset = std::clamp(stored.first_offset, 0, std::max(0, side_lines - 1));
-        span.line_count = std::clamp(stored.line_count, 1, std::max(1, side_lines - span.first_offset));
+        const BranchReviewLineSide other =
+            stored.side == BranchReviewLineSide::New ? BranchReviewLineSide::Old : BranchReviewLineSide::New;
+        const int other_lines = BranchReviewHunkSideLineCount(*input.model, hunk, other);
+        const bool lines_gone = side_lines == 0 && other_lines > 0;
+        span.side = lines_gone ? other : stored.side;
+        const int shown_lines = lines_gone ? other_lines : side_lines;
+        span.first_offset = std::clamp(stored.first_offset, 0, std::max(0, shown_lines - 1));
+        span.line_count = std::clamp(stored.line_count, 1, std::max(1, shown_lines - span.first_offset));
       }
     }
     placed->push_back(BranchReviewLineNotePlacement{

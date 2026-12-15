@@ -228,7 +228,7 @@ void WriteBackMovedLineNotes(const CompareTabState& compare_tab, compare::Branch
   review_service.ResolveLineNotes({.target = compare_tab.branch_target, .path = compare_tab.path, .model = &compare_tab.model},
                                   &placements, nullptr);
   for (const compare::BranchReviewLineNotePlacement& placed : placements) {
-    if (placed.outdated || placed.hunk >= compare_tab.model.hunks.size()) {
+    if (placed.hunk >= compare_tab.model.hunks.size()) {
       continue;
     }
     const compare::BranchReviewHunkIdentity current = compare::ComputeBranchReviewHunkIdentity(

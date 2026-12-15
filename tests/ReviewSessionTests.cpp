@@ -1287,6 +1287,116 @@ void TestAnOutsideEditUnmarksAReviewedFileOnEverySurfaceAtOnce() {
          "and with it in front every surface still agrees: " + ReviewedFacts(shell));
 }
 
+void PutReviewCaretOnRightLine(microide::workspace::CompareTabState& tab, int line) {
+  tab.right_viewport.MoveCursorTo(static_cast<std::size_t>(line - 1), 0, false);
+  for (std::size_t row = 0; row < tab.model.rows.size(); ++row) {
+    if (tab.model.rows[row].right_line == line) {
+      tab.selected_row = microide::compare::ComparePresentationRowForModelRow(tab.presentation, row);
+    }
+  }
+}
+
+void CommentOnRightLine(WorkspaceShell& shell, int line, std::string_view text) {
+  microide::workspace::CompareTabState* tab = TestAccess::ActiveCompareOrNull(shell);
+  Expect(tab != nullptr, "a diff is in front to comment on");
+  PutReviewCaretOnRightLine(*tab, line);
+  Expect(TestAccess::ExecuteCommandLine(shell, "add-review-comment") && TestAccess::PromptSurfaceVisible(shell),
+         "the comment prompt opens on line " + std::to_string(line));
+  TestAccess::CurrentPromptSurface(shell).input.SetText(std::string(text));
+  TestAccess::ConfirmPromptSurface(shell);
+}
+
+std::string WhereTheCommentIsDrawn(WorkspaceShell& shell, std::string_view text) {
+  const microide::workspace::CompareTabState* tab = TestAccess::ActiveCompareOrNull(shell);
+  if (tab == nullptr) {
+    return "no diff";
+  }
+  for (std::size_t row = 0; row < tab->presentation.rows.size(); ++row) {
+    const microide::compare::ComparePresentationRow& shown = tab->presentation.rows[row];
+    if (shown.kind != microide::compare::ComparePresentationRowKind::ReviewNote || shown.summary_text.find(text) ==
+                                                                                       std::string::npos) {
+      continue;
+    }
+    int line = 0;
+    for (std::size_t above = row; above-- > 0 && line == 0;) {
+      const microide::compare::ComparePresentationRow& candidate = tab->presentation.rows[above];
+      if (candidate.kind == microide::compare::ComparePresentationRowKind::Model) {
+        line = tab->model.rows[candidate.model_row_index].right_line;
+      }
+    }
+    return "under line " + std::to_string(line) + ", " +
+           std::string(microide::workspace::CompareNoteCaption(*tab, shown.hunk_index));
+  }
+  return "not drawn";
+}
+
+std::string CopiedReviewComments(WorkspaceShell& shell) {
+  std::string copied = "nothing copied";
+  TestAccess::SetClipboardTextWriter(shell, [&](std::string_view text) {
+    copied = std::string(text);
+    return true;
+  });
+  (void)TestAccess::ExecuteCommandLine(shell, "copy-review-comments");
+  return copied;
+}
+
+void RerunTheReviewOnLong(LongAndExtraReview& review, const std::string& long_text) {
+  WriteFile(review.repo_path / "long.cpp", long_text);
+  CommitAll(review.repo_path, "agent edit", "the agent's commit after the comment");
+  Expect(TestAccess::ExecuteCommandLine(review.shell, "review-branch main"), "the review runs again");
+  TestAccess::FlushPendingFileReads(review.shell);
+  TestAccess::SettleCompareLoads(review.shell);
+  Expect(TestAccess::ExecuteCommandLine(review.shell, "diff-next-file"), "on to long.cpp");
+  TestAccess::SettleCompareLoads(review.shell);
+}
+
+void TestACommentWhoseCodeChangedStaysWhereItIsSent() {
+  struct Case {
+    const char* what;
+    std::string long_text;
+    std::string drawn;
+    std::string sent;
+    int edit_on_line = 0;
+  };
+  const std::string reviewed = WithLine(WithLine(WithLine(NumberedLines("l", 20), "l3", "L3"), "l9", "L9"), "l15", "L15");
+  const std::vector<Case> cases = {
+      {"its line edited", WithLine(reviewed, "L9", "L9 edited"), "under line 9, Comment \u00b7 code changed: ",
+       "long.cpp:9: Why L9?", 9},
+      {"its line deleted", std::string(reviewed).erase(reviewed.find("L9\n"), 3),
+       "under line 8, Comment \u00b7 code changed: ", "long.cpp (removed line 9): Why L9?"},
+      {"its line edited and moved down three", "header 1\nheader 2\nheader 3\n" + WithLine(reviewed, "L9", "L9 edited"),
+       "under line 12, Comment \u00b7 code changed: ", "long.cpp:12: Why L9?", 12},
+  };
+  for (const Case& c : cases) {
+    LongAndExtraReview review;
+    OpenLongAndExtraReview(review);
+    WorkspaceShell& shell = review.shell;
+    Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "on to long.cpp");
+    TestAccess::SettleCompareLoads(shell);
+    CommentOnRightLine(shell, 9, "Why L9?");
+    Expect(WhereTheCommentIsDrawn(shell, "Why L9?") == "under line 9, Comment: ",
+           std::string("the comment is drawn under its line: ") + WhereTheCommentIsDrawn(shell, "Why L9?"));
+
+    RerunTheReviewOnLong(review, c.long_text);
+    Expect(WhereTheCommentIsDrawn(shell, "Why L9?") == c.drawn,
+           std::string("with ") + c.what + ", the comment is drawn " + c.drawn + ": " +
+               WhereTheCommentIsDrawn(shell, "Why L9?"));
+    if (c.edit_on_line != 0) {
+      microide::workspace::CompareTabState* tab = TestAccess::ActiveCompareOrNull(shell);
+      Expect(tab != nullptr, "long.cpp is in front");
+      PutReviewCaretOnRightLine(*tab, c.edit_on_line);
+      Expect(TestAccess::ExecuteCommandLine(shell, "add-review-comment") && TestAccess::PromptSurfaceVisible(shell) &&
+                 TestAccess::CurrentPromptSurface(shell).input.text() == "Why L9?",
+             std::string("commenting on the line it is drawn at edits it: ") +
+                 std::string(TestAccess::CurrentPromptSurface(shell).input.text()));
+      (void)DispatchEvents(shell, {KeyDownEvent(SDLK_ESCAPE)});
+      Expect(!TestAccess::PromptSurfaceVisible(shell), "Escape closes the prompt unchanged");
+    }
+    const std::string sent = CopiedReviewComments(shell);
+    Expect(sent == c.sent, std::string("and it is sent with the line it is drawn at: ") + sent);
+  }
+}
+
 void TestARestoredReviewTabCarriesItsMarkUnopened() {
   TemporaryDirectory homes;
   const std::filesystem::path home = homes.path() / "home";
@@ -1434,6 +1544,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestAReviewedFileIsCheckedInItsTabItsRowAndTheHeader);
   AddTest(tests, "ReviewSession/AMarkFollowsItsChangesTextOnEverySurface", TestAMarkFollowsItsChangesTextOnEverySurface);
   AddTest(tests, "ReviewSession/ARestoredReviewTabCarriesItsMarkUnopened", TestARestoredReviewTabCarriesItsMarkUnopened);
+  AddTest(tests, "ReviewSession/ACommentWhoseCodeChangedStaysWhereItIsSent",
+          TestACommentWhoseCodeChangedStaysWhereItIsSent);
   AddTest(tests, "ReviewSession/AnOutsideEditUnmarksAReviewedFileOnEverySurfaceAtOnce",
           TestAnOutsideEditUnmarksAReviewedFileOnEverySurfaceAtOnce);
   AddTest(tests, "ReviewSession/AChangesRowOfAReviewFileShowsTheReviewsTab",

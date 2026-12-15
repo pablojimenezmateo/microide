@@ -63,7 +63,7 @@ A compare tab that takes review marks SHALL show, on the first row of the hunk u
 - **THEN** the note SHALL be attached to the hunk the prompt was opened on
 
 ### Requirement: A Comment Can Name Lines Of A Change
-A compare tab that takes review marks SHALL offer Add Review Comment from its context menu (a right-click anywhere in the diff's rows), from Ctrl+K C, and from the palette as "Git: Add Review Comment" (`add-review-comment`). It SHALL comment on the caret's line, or on the selected lines when the selection is in the caret's change, cut to that change; a change that only removes lines SHALL be commented on whole, on its removed lines. With the caret outside a change it SHALL open nothing and say "Put the caret in a change". The prompt's title SHALL name the lines ("Comment on lines 12-14", "Comment on line 12", "Comment on removed lines 3-4"). The prompt SHALL sit clear of the lines it comments on, above them or below them, whichever has room for it, so they stay in view while the comment is written. A change SHALL take any number of line comments beside its own note; the same lines again SHALL open their comment to edit, and an empty entry SHALL delete it. A line comment SHALL keep its change's identity, its side, its first line's offset in the change, its line count and a hash of its lines' text, and SHALL be shown as a row under its last line. It SHALL be placed on its change as a hunk note is, then at its offset when its lines' text is still there, else at the first offset in the change where that text is; when the text is nowhere in the change it SHALL stay at its offset, read "Comment (change edited since)", and when the change is gone it SHALL be detached as a hunk note is. A placement that finds the lines at different numbers SHALL write them back to the comment, without making a sent comment unsent; one that does not find them SHALL change nothing. A right-click inside the selection SHALL keep the selection; elsewhere it SHALL move the caret first.
+A compare tab that takes review marks SHALL offer Add Review Comment from its context menu (a right-click anywhere in the diff's rows), from Ctrl+K C, and from the palette as "Git: Add Review Comment" (`add-review-comment`). It SHALL comment on the caret's line, or on the selected lines when the selection is in the caret's change, cut to that change; a change that only removes lines SHALL be commented on whole, on its removed lines. With the caret outside a change it SHALL open nothing and say "Put the caret in a change". The prompt's title SHALL name the lines ("Comment on lines 12-14", "Comment on line 12", "Comment on removed lines 3-4"). The prompt SHALL sit clear of the lines it comments on, above them or below them, whichever has room for it, so they stay in view while the comment is written. A change SHALL take any number of line comments beside its own note; the same lines again SHALL open their comment to edit, and an empty entry SHALL delete it. A line comment SHALL keep its change's identity, its side, its first line's offset in the change, its line count and a hash of its lines' text, and SHALL be shown as a row under its last line. It SHALL be placed on its change as a hunk note is, then at its offset when its lines' text is still there, else at the first offset in the change where that text is; when the text is nowhere in the change it SHALL stay at its offset, on the change's other side when its own side has no lines left there, and read "Comment · code changed", and when no change is there any more it SHALL be detached as a hunk note is. A comment SHALL never be hidden, and SHALL be sent with the line it is drawn at: every placement that puts it somewhere other than its stored lines SHALL write that place back to the comment, keeping the text it was written on so it still reads "Comment · code changed", without making a sent comment unsent. A right-click inside the selection SHALL keep the selection; elsewhere it SHALL move the caret first.
 
 #### Scenario: A comment on three lines of a change
 - **WHEN** the user selects lines 11-13 of a change spanning lines 10-13, right-clicks in the selection and picks Add Review Comment
@@ -72,6 +72,10 @@ A compare tab that takes review marks SHALL offer Add Review Comment from its co
 #### Scenario: A line comment follows its text inside its change
 - **WHEN** a line is added to a change above a comment's lines
 - **THEN** the comment SHALL show under the same text at its new line, its stored lines SHALL be written back, and a sent comment SHALL stay sent
+
+#### Scenario: A comment whose code changed stays where it is sent
+- **WHEN** the line a comment was written on is edited, deleted, or edited while lines above it are added, and the review is run again
+- **THEN** the comment SHALL be drawn reading "Comment · code changed" under the line that replaced it (for a deleted line, under the removed line), the comment command on that line SHALL open it to edit, and Copy Review Comments SHALL name that line (`path:12: text`, or `path (removed line 9): text`)
 
 #### Scenario: A selection reaching out of the change is cut to it
 - **WHEN** the selection runs from a context line into a change and the caret is in the change
@@ -89,7 +93,7 @@ MicroIDE SHALL allow optional local notes attached to reviewed files or hunks. N
 - **THEN** the note SHALL be restored for the matching hunk identity
 
 #### Scenario: A note stays in sight when its hunk changes
-- **WHEN** the hunk a note was written on has different content at the same position
+- **WHEN** the hunk a note was written on has different content at the same position, or at another position where it covers the same lines of the base
 - **THEN** the note SHALL still show under that hunk, marked as written before the edit, and saving it SHALL re-attach it to the hunk as it stands without leaving a second note
 
 #### Scenario: A note follows a hunk whose lines moved
@@ -97,7 +101,7 @@ MicroIDE SHALL allow optional local notes attached to reviewed files or hunks. N
 - **THEN** the hunk's note SHALL show under the hunk at its new position
 
 #### Scenario: A note whose hunk is gone is detached, not hidden
-- **WHEN** no hunk of the file's diff matches a hunk note by position or by content
+- **WHEN** no hunk of the file's diff matches a hunk note by position, by content, or by the lines of the base it covers
 - **THEN** the note SHALL show at the top of the file's diff with its line, SHALL remain editable and deletable there, and SHALL be counted and exported with the review's other notes
 
 ### Requirement: Marking A File Reviewed Marks Its Hunks In One Pass
