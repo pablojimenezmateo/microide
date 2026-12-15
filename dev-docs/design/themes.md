@@ -1,0 +1,109 @@
+# Colour themes
+
+A colour theme is one text file that sets every colour microide paints. Nothing
+is derived from another theme and nothing is optional, so a file either paints
+exactly what it says or it is refused.
+
+## The file
+
+```
+dark My Theme
+# a comment line
+window_background        #080b11
+overlay_backdrop         #000000aa
+...
+```
+
+- The first line that is not blank or a comment is the header: the polarity,
+  then the display name. The polarity is one of `dark`, `light`,
+  `dark-contrast` and `light-contrast`. It decides which way `toggle-theme`
+  goes and which built-in stands in for the file when it is refused.
+- Every other line is `key colour`. A colour is `#rrggbb`, or `#rrggbbaa`
+  for a role drawn over something else. The terminal colours and the project
+  colours must be opaque.
+- A line starting with `#` is a comment; blank lines are skipped.
+- A file over 64 KiB is refused.
+
+### Keys
+
+All 78 keys are required:
+
+- Every `render::Theme` role by its field name, for example `window_background`,
+  `chrome_text`, `editor_background`, `syntax_keyword`, `diff_added`,
+  `diagnostic_error` and `breakpoint`. `selection_strong` is not a key: it is
+  `selection_fill` composited over `surface_background`.
+- `terminal.foreground`, `terminal.background`, `terminal.cursor`,
+  `terminal.selection`: the terminal's default text and background, its caret
+  and its selection.
+- `terminal.ansi0` … `terminal.ansi15`: the terminal's sixteen palette colours.
+  A cell coloured from the palette keeps the entry, not the colour, so a theme
+  switch recolours text already written (see `ui-design-system` spec).
+- `project.0` … `project.9`: the project colours. A project's root picks one by
+  a stable hash of its path (`ProjectColorIndex`); its tab badge and its accent
+  use that colour of the current theme.
+
+`assets/themes/dark.theme` is the reference: copy it to start a theme.
+
+### Refusal
+
+A missing key, an unknown key, a key set twice, a colour that does not parse, an
+alpha on an opaque key, or a bad header refuses the whole file. The reason names
+the line and the key, for example
+`Theme not loaded: ~/.config/microide/themes/mine.theme: line 16: unknown key 'boarder'`.
+Missing keys are counted, and the first one is named.
+
+The reason is a warning toast, told once:
+
+- when the file is picked (`colorscheme mine`, the picker, the setting), and the
+  current theme stays;
+- on `theme-reload`, for every refused file;
+- at startup only when the refused file is the saved theme. The built-in of the
+  file's polarity paints instead.
+
+## Where themes come from
+
+- **Built-ins.** `assets/themes/<id>.theme` for each id in
+  `MICROIDE_BUILTIN_THEME_IDS` (`CMakeLists.txt`), embedded at build time by
+  `cmake/EmbedThemes.cmake` into `BuiltinThemes.cpp`. A built-in that does not
+  parse aborts at startup, and `ThemeTests` parses every one. They come first, in
+  that fixed order.
+- **User themes.** `<config dir>/microide/themes/*.theme`
+  (`render::UserThemeDirectory()`; `~/.config/microide/themes/` on Linux). The id
+  is the file name without `.theme`, and they follow the built-ins, ordered by
+  display name. A user file with a built-in's id replaces that built-in in its
+  place; a refused one leaves the built-in.
+- **Not plugins.** `ctx.themes.add` was removed. A plugin calling it fails to load
+  with a message saying a theme is a file.
+
+`theme-reload` reads the folder again and re-applies the current theme, so an
+edited file shows without a restart.
+
+## The setting
+
+`editor.colorscheme` is a user setting, global to every project. It stores the
+id; the picker and the settings view show the display name. Older names still
+resolve: `default` and the old dark schemes map to `dark`, and `bubblegum`,
+`dukelight-tc` and `sunny-day` map to `light`. A user file with an old name is
+that file, not the mapping. An unknown id paints `dark`.
+
+`toggle-theme` goes to the theme of the other polarity used last in the session,
+or the built-in `dark` or `light` if none was.
+
+### Migration from project-local schemes
+
+Older versions saved the scheme in each project's config (tag 5) and a project
+colour (tag 6). On the first start with no user-level value, the front project's
+saved name, mapped, becomes the user-level value (`dark` if there is none); the
+project records are never read for it again, and the next project save drops
+both tags. A user-level value already present wins. See the
+`persisted-state-format` spec.
+
+## Code
+
+- `render/ThemeFile`: `ParseThemeFile`, `ParseHexColor`, the polarity.
+- `render/ThemeCatalog`: built-ins plus the user folder, refusals, `Resolve`,
+  legacy names.
+- `workspace/services/ThemeService`: the active theme, selection, reload,
+  toggle, the refusal toasts, and the project accent.
+- `workspace/persistence/WorkspacePersistenceCoordinatorConfig.cpp`: the setting
+  and the one-time migration.

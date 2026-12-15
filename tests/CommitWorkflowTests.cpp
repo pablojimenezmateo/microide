@@ -132,7 +132,6 @@ void TestWarningsRequireAcknowledgement() {
 
 void TestCommitDraftPersistenceRoundTrip() {
   PersistedProjectConfigState config{
-      .project_base_color = std::nullopt,
       .settings = {},
       .commit_draft =
           PersistedCommitDraftState{

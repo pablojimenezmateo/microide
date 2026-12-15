@@ -43,6 +43,7 @@ enum class ActionId {
   CancelSaveWait,
   Colorscheme,
   ToggleColorTheme,
+  ThemeReload,
   ToggleFullscreen,
   Completion,
   Compare,

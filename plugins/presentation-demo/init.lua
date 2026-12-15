@@ -1,13 +1,9 @@
 local ide = require("microide")
 
--- Dogfood example for the Phase D presentation surfaces. All three are
+-- Dogfood example for the Phase D presentation surfaces. Both are
 -- host-owned and data-only (no network, no subprocess), so this plugin can be
 -- copied into ~/.config/microide/plugins to exercise the surfaces:
 --
---   * THEMES: `ctx.themes.add` contributes a colour scheme as a highlight-group
---     style map. The host derives a full theme (with contrast correction) the
---     same way it loads a `.microide` file, and the scheme appears in the
---     colorscheme picker as "presentation.demo.midnight".
 --   * FILE ICONS: `ctx.file_icons.add` maps extensions / filenames to a built-in
 --     gutter-icon shape + colour, drawn in the file-tree leading slot.
 --   * RICH STATUS ITEMS: `ctx.status.add` items gain an icon, a tone-tinted
@@ -17,22 +13,6 @@ local ide = require("microide")
 return ide.plugin({
   id = "presentation.demo",
   setup = function(ctx)
-    -- A small dark theme. "default" sets the base fg,bg; the rest recolour
-    -- individual highlight groups.
-    ctx.themes.add({
-      id = "midnight",
-      label = "Midnight (demo)",
-      colors = {
-        ["default"] = "#cdd6f4,#11111b",
-        comment = "#6c7086",
-        statement = "#89b4fa",
-        type = "#f9e2af",
-        ["constant.string"] = "#a6e3a1",
-        constant = "#fab387",
-        preproc = "#cba6f7",
-      },
-    })
-
     -- File-type icons. Extension rules cover types; a filename rule covers a
     -- specific well-known file. Shapes come from the built-in vocabulary
     -- (dot/circle/diamond/triangle/bookmark/check/dash/square).

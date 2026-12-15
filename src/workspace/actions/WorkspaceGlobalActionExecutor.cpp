@@ -34,11 +34,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteGlobal(ActionId id,
         return DispatchResult::Handled;
       }
       if (request->list) {
-        context_.RefreshAvailableColorschemeNames();
         context_.ReportColorschemeNames();
         return DispatchResult::Handled;
       }
-      context_.RefreshAvailableColorschemeNames();
       if (!context_.ApplyColorscheme(request->name)) {
         return reject("Unknown colorscheme: " + request->name + " (colorscheme list)");
       }
@@ -47,13 +45,12 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteGlobal(ActionId id,
     case ActionId::ToggleFullscreen:
       context_.ToggleWindowFullscreen();
       return DispatchResult::Handled;
-    case ActionId::ToggleColorTheme: {
-      const bool currently_light = util::ToLowerAscii(std::string(
-                                       context_.CurrentColorschemeName())) == "light";
-      context_.RefreshAvailableColorschemeNames();
-      context_.ApplyColorscheme(currently_light ? "default" : "light");
+    case ActionId::ToggleColorTheme:
+      context_.ToggleColorTheme();
       return DispatchResult::Handled;
-    }
+    case ActionId::ThemeReload:
+      context_.ReloadThemes();
+      return DispatchResult::Handled;
     case ActionId::TabSize: {
       if (args.empty() && source != ActionSource::Command) {
         context_.OpenCommandPalette("tab-size ");

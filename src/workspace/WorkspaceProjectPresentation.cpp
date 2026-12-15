@@ -86,34 +86,6 @@ std::filesystem::path ProjectConfigStatePath(const std::filesystem::path& projec
   return state_dir.empty() ? std::filesystem::path{} : state_dir / "config";
 }
 
-SDL_Color ResolveProjectTabBadgeColor(const ProjectWorkspaceState& state,
-                                      const std::filesystem::path& project_root) {
-  if (state.project_base_color.has_value()) {
-    return *state.project_base_color;
-  }
-  return DefaultProjectBaseColor(project_root);
-}
-
-void HydrateProjectBaseColorFromConfig(ProjectWorkspaceState& state,
-                                       const PersistenceService& persistence_service) {
-  if (state.root.empty()) {
-    return;
-  }
-
-  const std::filesystem::path config_path = ProjectConfigStatePath(state.root);
-  PersistedProjectConfigState config{};
-  if (!config_path.empty() &&
-      persistence_service.LoadProjectConfig(config_path, &config) &&
-      config.project_base_color.has_value()) {
-    state.project_base_color = config.project_base_color;
-    return;
-  }
-
-  if (!state.project_base_color.has_value()) {
-    state.project_base_color = DefaultProjectBaseColor(state.root);
-  }
-}
-
 std::string RemoteStatusSummary(const editor::WelcomeRemoteStatus& status) {
   if (status.stages.empty()) {
     return "not connected yet";
@@ -211,23 +183,11 @@ BreadcrumbText BuildMergeBreadcrumb(const std::filesystem::path& project_root,
   return BuildTwoSideBreadcrumb(project_root, output_path, incoming_label, current_label, "merge");
 }
 
-SDL_Color DefaultProjectBaseColor(const std::filesystem::path& project_root) {
-  static constexpr std::array<SDL_Color, 10> kPalette = {
-      SDL_Color{0x7f, 0xc9, 0x7f, 0xff},
-      SDL_Color{0xbe, 0xae, 0xd4, 0xff},
-      SDL_Color{0xfd, 0xc0, 0x86, 0xff},
-      SDL_Color{0xff, 0xff, 0x99, 0xff},
-      SDL_Color{0x38, 0x6c, 0xb0, 0xff},
-      SDL_Color{0xf0, 0x02, 0x7f, 0xff},
-      SDL_Color{0xbf, 0x5b, 0x17, 0xff},
-      SDL_Color{0x66, 0x66, 0x66, 0xff},
-      SDL_Color{0x5a, 0x90, 0xca, 0xff},
-      SDL_Color{0xd8, 0x4d, 0xa0, 0xff},
-  };
+std::size_t ProjectColorIndex(const std::filesystem::path& project_root) {
   const std::uint64_t hash = util::PathTextNeedsNormalizing(project_root.native())
                                  ? StablePathHash(project_root.lexically_normal().string())
                                  : StablePathHash(project_root.native());
-  return kPalette[static_cast<std::size_t>(hash % kPalette.size())];
+  return static_cast<std::size_t>(hash % render::kProjectColorCount);
 }
 
 void ApplyProjectAccent(render::Theme& theme, SDL_Color accent) {
@@ -257,6 +217,7 @@ void ApplyProjectAccent(render::Theme& theme, SDL_Color accent) {
   const SDL_Color search_match_active = blend(theme.editor_background, accent, 0.42f);
   theme.search_match_active =
       SDL_Color{search_match_active.r, search_match_active.g, search_match_active.b, 0xa0};
+  theme.terminal_selection = theme.selection_fill;
 }
 
 }

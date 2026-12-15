@@ -27,6 +27,7 @@ namespace microide::workspace {
 class AssistService;
 class DebugService;
 class TerminalPanelService;
+class ThemeService;
 struct TerminalAlertTarget;
 struct AgentPaneLocation;
 class TabCoordinator;
@@ -199,6 +200,7 @@ class WorkspaceActionContext {
     QuickPickService& quick_pick;
     NotificationService& notifications;
     PersistenceCoordinator& persistence;
+    ThemeService& themes;
     const WorkspaceOutputChannels& output_channels;
     SidebarService& sidebar;
     CompareMergeService& compare_merge;
@@ -452,10 +454,10 @@ class WorkspaceActionContext {
   bool CompositionInFlight() const;
   bool ShowHoverAtCaret();
 
-  void RefreshAvailableColorschemeNames();
   void ReportColorschemeNames();
   bool ApplyColorscheme(std::string_view name);
-  std::string_view CurrentColorschemeName() const;
+  void ToggleColorTheme();
+  void ReloadThemes();
   void SetActiveBufferOwnIndent(std::optional<bool> soft_tabs, std::optional<std::size_t> width);
   void SetTabSize(std::size_t value);
   void SetIndentWidth(std::size_t value);

@@ -389,9 +389,9 @@
     return RegisterTableContribution(
         state, "theme registration requires an active plugin state",
         "failed to register theme",
-        [state](Impl* host, const PluginInstance* plugin, std::string* error_message) {
-          return presentation_interop::RegisterTheme(state, plugin->id, &host->themes,
-                                                     error_message);
+        [](Impl*, const PluginInstance*, std::string* error_message) {
+          return util::Fail(error_message,
+                            "ctx.themes.add was removed: a theme is a .theme file in the user's themes folder");
         });
   }
 
@@ -1166,7 +1166,6 @@
             .comment_markers = &comment_markers,
             .indent_rules = &indent_rules,
             .snippets = &snippets,
-            .themes = &themes,
             .file_icon_themes = &file_icon_themes,
         });
     RebuildContributionIdIndexes();

@@ -7,7 +7,7 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "render/Theme.h"
+#include "workspace/services/ThemeService.h"
 #include "workspace/persistence/PersistenceService.h"
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/WorkspaceContext.h"
@@ -45,21 +45,18 @@ class PersistenceCoordinator {
     std::function<void(const PersistedProjectSessionState&)> session_saved;
     std::function<std::vector<std::string>()> host_view_collapsed;
     std::function<void(const std::vector<std::string>&)> restore_host_view_collapsed;
-    std::function<std::vector<std::string>()> plugin_theme_names;
-    std::function<std::optional<render::Theme>(std::string_view)> resolve_plugin_theme;
   };
 
   PersistenceCoordinator(WorkspaceContext& context,
-                         render::Theme& theme,
-                         std::vector<std::string>& available_colorscheme_names,
-                         render::ThemeNameCatalog& theme_name_catalog,
+                         ThemeService& theme_service,
                          float& ui_scale,
                          SettingsStore& settings_store,
                          Operations operations);
 
-  void RefreshAvailableColorschemeNames();
-  const std::vector<std::string>& AvailableColorschemeNames() const { return available_colorscheme_names_; }
-  bool ApplyColorscheme(std::string_view name, bool persist, bool log_feedback);
+  bool ApplyColorscheme(std::string_view name, bool persist);
+  void ReapplyColorscheme();
+  void LoadThemes();
+  void ReloadThemes();
   bool ApplyUiScale(float scale, bool persist, bool log_feedback);
   bool RestoreUserConfig();
   void SaveUserConfig() const;
@@ -109,13 +106,12 @@ class PersistenceCoordinator {
   ProjectWorkspaceState& CurrentProjectState();
   const ProjectWorkspaceState& CurrentProjectState() const;
 
+  void AdoptLegacyColorschemeOnce(std::string_view legacy_name);
   void StripTransientSettings(
       std::vector<std::pair<std::string, std::string>>& settings) const;
 
   WorkspaceContext& context_;
-  render::Theme& theme_;
-  std::vector<std::string>& available_colorscheme_names_;
-  render::ThemeNameCatalog& theme_name_catalog_;
+  ThemeService& theme_service_;
   float& ui_scale_;
   SettingsStore& settings_store_;
   Operations operations_;

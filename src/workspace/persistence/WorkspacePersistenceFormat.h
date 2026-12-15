@@ -94,8 +94,7 @@ struct PersistedUserConfigState {
 };
 
 struct PersistedProjectConfigState {
-  std::string colorscheme_name = "default";
-  std::optional<SDL_Color> project_base_color;
+  std::string legacy_colorscheme_name;
   std::vector<std::pair<std::string, std::string>> settings;
   std::optional<PersistedCommitDraftState> commit_draft;
   PersistedBranchReviewState branch_review;

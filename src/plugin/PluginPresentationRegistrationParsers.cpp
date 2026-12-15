@@ -16,7 +16,6 @@ namespace {
 
 using lua_interop::ReadOptionalStringField;
 
-constexpr std::size_t kMaxThemeStyles = 512;
 constexpr std::size_t kMaxIconRules = 1024;
 
 std::optional<std::string> ReadHostNamespacedId(lua_State* state,
@@ -31,95 +30,6 @@ std::optional<std::string> ReadHostNamespacedId(lua_State* state,
   return std::string(plugin_id) + "." + *id_opt;
 }
 
-void ApplyColorString(std::string_view value, PluginHost::ContributedThemeStyle* style) {
-  const std::size_t comma = value.find(',');
-  const std::string_view fg = comma == std::string_view::npos ? value : value.substr(0, comma);
-  style->foreground = render::ParseThemeColor(fg);
-  if (comma != std::string_view::npos) {
-    style->background = render::ParseThemeColor(value.substr(comma + 1));
-  }
-}
-
-void ApplyColorTable(lua_State* state, PluginHost::ContributedThemeStyle* style) {
-  if (auto fg = ReadOptionalStringField(state, -1, "fg")) {
-    style->foreground = render::ParseThemeColor(*fg);
-  } else if (auto foreground = ReadOptionalStringField(state, -1, "foreground")) {
-    style->foreground = render::ParseThemeColor(*foreground);
-  }
-  if (auto bg = ReadOptionalStringField(state, -1, "bg")) {
-    style->background = render::ParseThemeColor(*bg);
-  } else if (auto background = ReadOptionalStringField(state, -1, "background")) {
-    style->background = render::ParseThemeColor(*background);
-  }
-  lua_interop::GetFieldProtected(state, -1, "reverse");
-  style->reverse = lua_toboolean(state, -1) != 0;
-  lua_pop(state, 1);
-}
-
-}
-
-bool RegisterTheme(lua_State* state,
-                   std::string_view plugin_id,
-                   std::vector<PluginHost::ContributedTheme>* themes,
-                   std::string* error_message) {
-  if (themes == nullptr) {
-    return false;
-  }
-  if (lua_type(state, 1) != LUA_TTABLE) {
-    return util::Fail(error_message, "theme registration expects a table argument");
-  }
-  auto full_id = ReadHostNamespacedId(state, plugin_id, error_message, "theme");
-  if (!full_id) {
-    return false;
-  }
-  PluginHost::ContributedTheme theme;
-  theme.id = std::move(*full_id);
-  theme.plugin_id = std::string(plugin_id);
-  theme.label = ReadOptionalStringField(state, 1, "label").value_or(theme.id);
-
-  lua_interop::GetFieldProtected(state, 1, "colors");
-  if (!lua_istable(state, -1)) {
-    lua_pop(state, 1);
-    lua_interop::GetFieldProtected(state, 1, "styles");
-  }
-  if (lua_istable(state, -1)) {
-    const int colors_index = lua_gettop(state);
-    lua_pushnil(state);
-    while (lua_next(state, colors_index) != 0) {
-      if (theme.styles.size() >= kMaxThemeStyles) {
-        lua_pop(state, 2);
-        break;
-      }
-      if (lua_type(state, -2) == LUA_TSTRING) {
-        PluginHost::ContributedThemeStyle style;
-        style.group = util::ToLowerAscii(lua_tostring(state, -2));
-        if (lua_isstring(state, -1)) {
-          ApplyColorString(lua_tostring(state, -1), &style);
-        } else if (lua_istable(state, -1)) {
-          ApplyColorTable(state, &style);
-        }
-        if (!style.group.empty() &&
-            (style.foreground.has_value() || style.background.has_value() || style.reverse)) {
-          theme.styles.push_back(std::move(style));
-        }
-      }
-      lua_pop(state, 1);
-    }
-  }
-  lua_pop(state, 1);
-
-  if (theme.styles.empty()) {
-    return util::Fail(error_message, "theme '" + theme.id + "' declares no colours");
-  }
-  const auto existing = std::find_if(
-      themes->begin(), themes->end(),
-      [&](const PluginHost::ContributedTheme& e) { return e.id == theme.id; });
-  if (existing != themes->end()) {
-    *existing = std::move(theme);
-  } else {
-    themes->push_back(std::move(theme));
-  }
-  return true;
 }
 
 bool RegisterFileIconTheme(lua_State* state,
@@ -170,7 +80,7 @@ bool RegisterFileIconTheme(lua_State* state,
           rule.match_filename = false;
         }
         rule.icon = icon.value_or(std::string{});
-        rule.color = render::ParseThemeColor(color.value_or(std::string{}))
+        rule.color = render::ParseHexColor(color.value_or(std::string{}))
                          .value_or(SDL_Color{0xcc, 0xcc, 0xcc, 0xff});
         if (!rule.matcher.empty() && !rule.icon.empty()) {
           theme.rules.push_back(std::move(rule));

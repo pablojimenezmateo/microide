@@ -1,9 +1,7 @@
-These `.microide` files were originally vendored from the legacy `micro/runtime/colorschemes/`
-tree before the repo was flattened.
+The built-in colour themes. Each `.theme` file is compiled into the binary at
+build time (`cmake/EmbedThemes.cmake`); the copies installed with the assets are
+there to copy from.
 
-`microide` loads them at runtime through `src/render/Theme.cpp` and maps the
-old Micro highlight groups onto the SDL shell theme.
-
-`default.microide` mirrors the built-in default returned for the special
-`default` colorscheme name. `microide-classic-dark.microide` preserves the
-previous built-in dark palette for users who prefer that look.
+A user theme is a `.theme` file in `$XDG_CONFIG_HOME/microide/themes/`
+(`~/.config/microide/themes/`); one with a built-in's name replaces it. The
+format is in `dev-docs/design/themes.md`.

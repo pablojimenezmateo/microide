@@ -353,7 +353,6 @@ struct PluginHost::Impl {
     std::vector<PluginHost::ContributedCommentMarkers> comment_markers;
     std::vector<PluginHost::ContributedIndentRules> indent_rules;
     std::vector<PluginHost::ContributedSnippet> snippets;
-    std::vector<PluginHost::ContributedTheme> themes;
     std::vector<PluginHost::ContributedFileIconTheme> file_icon_themes;
     std::vector<PluginHost::LoadedPlugin> loaded_plugins;
     std::vector<PluginHost::ContributedStatusItem> status_item_order;
@@ -417,7 +416,6 @@ struct PluginHost::Impl {
   std::vector<PluginHost::ContributedCommentMarkers> comment_markers;
   std::vector<PluginHost::ContributedIndentRules> indent_rules;
   std::vector<PluginHost::ContributedSnippet> snippets;
-  std::vector<PluginHost::ContributedTheme> themes;
   std::vector<PluginHost::ContributedFileIconTheme> file_icon_themes;
   std::vector<std::string> messages;
   std::vector<std::string> errors;
@@ -547,7 +545,6 @@ struct PluginHost::Impl {
     snapshot.comment_markers = comment_markers;
     snapshot.indent_rules = indent_rules;
     snapshot.snippets = snippets;
-    snapshot.themes = themes;
     snapshot.file_icon_themes = file_icon_themes;
     snapshot.loaded_plugins = ComputeLoadedPlugins();
     snapshot.status_item_order = status_item_order;

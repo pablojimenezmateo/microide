@@ -137,7 +137,6 @@ return ide.plugin({
     ctx.snippets.add({ id = "sn", language_id = LANG, prefix = "qa", label = "QA", body = "snippet" })
 
     -- ---- presentation ----------------------------------------------------
-    ctx.themes.add({ id = "th", label = "QA Theme", colors = { ["default"] = "#ffffff,#000000" } })
     ctx.file_icons.add({ id = "ic", rules = { { ext = "md", icon = "dot", color = "#ffffff" } } })
 
     -- ---- runtime publish seams (captured by the host callbacks) ----------
@@ -257,7 +256,6 @@ void TestPluginSurfaceCoverageRegistersEverySurface() {
   Expect(has(host.ContributedComments()), "comment surface should register");
   Expect(has(host.ContributedIndents()), "indent surface should register");
   Expect(has(host.ContributedSnippets()), "snippet surface should register");
-  Expect(has(host.ContributedThemes()), "theme surface should register");
   Expect(has(host.ContributedFileIconThemes()), "file-icon surface should register");
 
   std::string err;
@@ -335,7 +333,6 @@ void TestPluginSurfaceCoverageEmptyWithoutPlugins() {
   Expect(host.LoadedPluginCount() == 0, "no plugins should be loaded");
   Expect(host.Errors().empty(), "an empty plugin set produces no errors");
   Expect(host.CommandNames().empty(), "no commands without a plugin");
-  Expect(host.ContributedThemes().empty(), "no themes without a plugin");
   Expect(host.ContributedDebugAdapters().empty(), "no debug adapters without a plugin");
   Expect(host.ContributedCompletions().empty(), "no completions without a plugin");
   Expect(host.ContributedScmProviders().empty(), "no scm providers without a plugin");

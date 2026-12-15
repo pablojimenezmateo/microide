@@ -245,7 +245,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      service.MarkFileReviewed(target, std::filesystem::path("src/a.cpp"));
 
                      PersistedProjectConfigState persisted{
-                         .project_base_color = std::nullopt,
                          .settings = {},
                          .commit_draft = std::nullopt,
                          .branch_review = ToPersistedBranchReviewState(service),
@@ -356,7 +355,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      service.MarkHunkReviewed(target, identity);
 
                      PersistedProjectConfigState persisted{
-                         .project_base_color = std::nullopt,
                          .settings = {},
                          .commit_draft = std::nullopt,
                          .branch_review = ToPersistedBranchReviewState(service),
@@ -386,7 +384,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      service.MarkFileReviewed(target, std::filesystem::path(".gitignore"), kFingerprint);
 
                      PersistedProjectConfigState persisted{
-                         .project_base_color = std::nullopt,
                          .settings = {},
                          .commit_draft = std::nullopt,
                          .branch_review = ToPersistedBranchReviewState(service),

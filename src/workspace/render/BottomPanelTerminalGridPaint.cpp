@@ -37,9 +37,9 @@ std::uint64_t LineKey(const terminal::TerminalLine& line) {
 
 TerminalPaintPalette PanePalette(const TerminalGridPanePaint& pane, const render::Theme& theme) {
   return TerminalPaintPalette{
-      .foreground = theme.text_primary,
-      .background = theme.surface_background,
-      .selection = pane.selection_live ? theme.selection_fill : InactiveTerminalSelection(theme.selection_fill),
+      .foreground = theme.terminal_foreground,
+      .background = theme.terminal_background,
+      .selection = pane.selection_live ? theme.terminal_selection : InactiveTerminalSelection(theme.terminal_selection),
       .find_match = theme.search_match,
       .find_current = theme.search_match_active,
       .ansi = theme.terminal_ansi,
@@ -157,9 +157,9 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
   if (inputs.visible) {
     grid.visible = true;
     const render::Theme& theme = *inputs.theme;
-    std::uint64_t style = MixRowKey(kGridKeySeed, RowKeyColorBits(theme.text_primary));
-    style = MixRowKey(style, RowKeyColorBits(theme.surface_background));
-    style = MixRowKey(style, RowKeyColorBits(theme.selection_fill));
+    std::uint64_t style = MixRowKey(kGridKeySeed, RowKeyColorBits(theme.terminal_foreground));
+    style = MixRowKey(style, RowKeyColorBits(theme.terminal_background));
+    style = MixRowKey(style, RowKeyColorBits(theme.terminal_selection));
     style = MixRowKey(style, RowKeyColorBits(theme.search_match));
     style = MixRowKey(style, RowKeyColorBits(theme.search_match_active));
     for (const util::Rgba8 entry : theme.terminal_ansi) {
@@ -209,7 +209,7 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
         caret.bounds = bounds;
         caret_key = MixRowKey(style, static_cast<std::uint64_t>(caret.style) << 8 |
                                          static_cast<std::uint64_t>(caret.shape));
-        caret_key = MixRowKey(caret_key, RowKeyColorBits(theme.cursor));
+        caret_key = MixRowKey(caret_key, RowKeyColorBits(theme.terminal_cursor));
         caret_key = MixRowKey(caret_key, RowKeyFloatBits(caret.cell.x) | RowKeyFloatBits(caret.cell.w) << 32);
         if (caret.glyph != nullptr) {
           caret_key = MixRowKeyBytes(caret_key, reinterpret_cast<const char*>(caret.glyph),
@@ -317,13 +317,13 @@ void PaintTerminalGridCaret(SDL_Renderer* renderer, const PreparedFrameState& fr
   const bool block = caret.shape == terminal::TerminalCursorShape::Block;
   if (caret.style == TerminalCaretPaint::Style::Outline) {
     if (block) {
-      OutlineRect(renderer, caret.cell, theme.cursor);
+      OutlineRect(renderer, caret.cell, theme.terminal_cursor);
     } else {
-      FillRect(renderer, shape_rect, theme.cursor);
+      FillRect(renderer, shape_rect, theme.terminal_cursor);
     }
     return;
   }
-  FillRect(renderer, shape_rect, theme.cursor);
+  FillRect(renderer, shape_rect, theme.terminal_cursor);
   if (caret.glyph != nullptr) {
     terminal_text.DrawString(renderer, caret.cell.x, caret.cell.y + 1.0f,
                              ResolveTerminalCellColors(caret.glyph->style, PanePalette(pane, theme)).background,
@@ -340,9 +340,9 @@ void PaintTerminalGridPane(SDL_Renderer* renderer, const PreparedFrameState& fra
   }
   const TerminalGridPanePaint& pane = grid.panes[pane_index];
   const TerminalPaintPalette palette = PanePalette(pane, theme);
-  if (pane.reverse_video) {
+  {
     const render::PaintElement element(renderer, pane.body, "terminal-body");
-    FillRect(renderer, pane.body, theme.text_primary);
+    FillRect(renderer, pane.body, palette.base());
   }
   const render::ScopedRenderClip body_clip(renderer, pane.body);
   std::optional<SDL_Rect> clip;

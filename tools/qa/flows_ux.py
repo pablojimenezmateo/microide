@@ -954,7 +954,7 @@ def flow_recents_and_autosave(app: q.App) -> None:
 def flow_plugins_ui(app: q.App) -> None:
     """What the bundled demo plugins put on screen, driven as a user would: a
     status item whose click runs the plugin's command and updates it, a plugin
-    colour scheme picked from the palette, a plugin surface opened as a panel tab
+    surface opened as a panel tab
     and closed again, and a buffer carrying TODO/BUG markers the decoration
     plugins annotate."""
     status = None
@@ -999,15 +999,9 @@ def flow_plugins_ui(app: q.App) -> None:
         if palette_run(app, "surface-preview.hide", "surface"):
             step(app, "surface hidden", 0.4)
 
-    # No colour-theme picker (TD-2026-10-18-363): the plugin's scheme is listed
-    # and applied by name.
     listed = app.send("colorscheme", "list").get("feedback", "")
-    app.expect("midnight" in listed, f"the plugin's colour scheme is listed ({listed[:200]!r})")
-    applied = app.send("colorscheme", "presentation.demo.midnight")
-    step(app, "apply the plugin's scheme", 0.6)
-    app.expect(applied.get("ok") is True, f"the plugin's scheme applies ({applied})")
-    app.send("colorscheme", "dark")
-    step(app, "back to dark", 0.4)
+    app.expect("midnight" not in listed and "Dark (dark)" in listed,
+               f"colour themes are files, not plugin contributions ({listed[:200]!r})")
 
 
 def palette_run(app: q.App, command: str, hint: str) -> bool:

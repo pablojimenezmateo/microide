@@ -19,7 +19,6 @@
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/registries/WorkspaceStatusRegistry.h"
-#include "workspace/registries/WorkspaceThemeRegistry.h"
 
 #include <algorithm>
 #include <array>
@@ -55,7 +54,6 @@ using microide::workspace::SerializeSettingValue;
 using microide::workspace::StatusItemCache;
 using microide::workspace::StatusTone;
 using microide::workspace::WorkspaceFileIconRegistry;
-using microide::workspace::WorkspaceThemeRegistry;
 using microide::workspace::SettingType;
 
 void TestKeybindingRegistryBuiltinsNonEmpty() {
@@ -976,54 +974,6 @@ return ide.plugin({
   Expect(item.progress > 0.49f && item.progress < 0.51f, "progress should round-trip ~0.5");
 }
 
-void TestPluginContributedTheme() {
-#if !MICROIDE_HAS_LUA_PLUGINS
-  return;
-#endif
-  TemporaryDirectory temp;
-  const std::filesystem::path plugins_dir = temp.path() / "config" / "microide" / "plugins";
-  WriteFile(plugins_dir / "contrib-theme" / "init.lua", R"(
-local ide = require("microide")
-return ide.plugin({
-  id = "contrib.theme",
-  setup = function(ctx)
-    ctx.themes.add({
-      id = "noir",
-      label = "Noir",
-      colors = {
-        ["default"] = "#d0d0d0,#101014",
-        comment = "#6a9955",
-        statement = "#569cd6",
-      },
-    })
-  end,
-})
-)");
-
-  PluginHost host;
-  ScopedPluginConfigHomeEnv config_home(temp.path() / "config");
-  host.Reload(temp.path() / "project");
-  Expect(!host.ContributedThemes().empty(), "plugin should contribute a theme");
-  Expect(host.ContributedThemes().front().id == "contrib.theme.noir",
-         "theme id should be host-namespaced");
-
-  WorkspaceThemeRegistry registry;
-  registry.Rebuild(host);
-  Expect(registry.Contains("contrib.theme.noir"), "registry should contain the theme");
-  const auto names = registry.Names();
-  Expect(std::find(names.begin(), names.end(), "contrib.theme.noir") != names.end(),
-         "Names() should list the contributed theme");
-  Expect(registry.Label("contrib.theme.noir") == "Noir", "label should round-trip");
-
-  const auto theme = registry.Resolve("contrib.theme.noir");
-  Expect(theme.has_value(), "registry should resolve the theme");
-  Expect(theme->editor_background.r == 0x10 && theme->editor_background.g == 0x10 &&
-             theme->editor_background.b == 0x14,
-         "editor background should reflect the contributed default colour");
-  Expect(!registry.Resolve("contrib.theme.missing").has_value(),
-         "unknown theme id should resolve to nullopt");
-}
-
 void TestPluginFileIconTheme() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -1649,7 +1599,6 @@ void RegisterContributionRegistryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "StatusRegistry/CacheInvalidatesOnRevisionBump",
           TestStatusItemCacheInvalidatesOnRevisionBump);
   AddTest(tests, "StatusRegistry/Enrichment", TestPluginStatusItemEnrichment);
-  AddTest(tests, "ThemeRegistry/PluginContributions", TestPluginContributedTheme);
   AddTest(tests, "FileIconRegistry/PluginContributions", TestPluginFileIconTheme);
   AddTest(tests, "SidebarRegistry/OrderedViewsListEveryPlace", TestSidebarOrderedViewsListEveryPlace);
   AddTest(tests, "SidebarRegistry/RailLeavesOffAHiddenPlaceUnlessItIsShown",

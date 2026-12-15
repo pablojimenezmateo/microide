@@ -1340,10 +1340,6 @@ const std::vector<PluginHost::ContributedSnippet>& PluginHost::ContributedSnippe
   return impl_->published_.snippets;
 }
 
-const std::vector<PluginHost::ContributedTheme>& PluginHost::ContributedThemes() const {
-  return impl_->published_.themes;
-}
-
 const std::vector<PluginHost::ContributedFileIconTheme>& PluginHost::ContributedFileIconThemes()
     const {
   return impl_->published_.file_icon_themes;

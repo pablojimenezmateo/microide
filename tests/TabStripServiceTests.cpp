@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include "render/Theme.h"
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/services/TabStripService.h"
 #include "workspace/WorkspaceContext.h"
@@ -115,7 +116,7 @@ void TestScrollingATabStripRequestsItsRepaint() {
   WorkspaceTabStripChrome chrome;
   int strip_repaints = 0;
   int panel_repaints = 0;
-  chrome.Configure(context, tab_strip_service, layout_mode_service, output_channels,
+  chrome.Configure(context, render::MakeDefaultTheme(), tab_strip_service, layout_mode_service, output_channels,
                    WorkspaceTabStripChrome::Operations{
                        .request_bottom_panel_frame = [&]() { ++panel_repaints; },
                        .request_frame = [&]() { ++strip_repaints; },
@@ -310,7 +311,7 @@ struct ProjectStripHarness {
       context.project_catalog.entries.push_back(std::move(project));
     }
     context.current_project_state.root = context.project_catalog.entries[0]->root;
-    chrome.Configure(context, tab_strip_service, layout_mode_service, output_channels,
+    chrome.Configure(context, render::MakeDefaultTheme(), tab_strip_service, layout_mode_service, output_channels,
                      WorkspaceTabStripChrome::Operations{
                          .project_tab_display_title =
                              [this](std::size_t index) {
@@ -473,7 +474,7 @@ void TestHiddenEditorTabRowsReuseTheStripsTitles() {
     tab.title = tab.path.string();
     group.open_tabs.push_back(std::move(tab));
   }
-  chrome.Configure(context, tab_strip_service, layout_mode_service, output_channels,
+  chrome.Configure(context, render::MakeDefaultTheme(), tab_strip_service, layout_mode_service, output_channels,
                    WorkspaceTabStripChrome::Operations{
                        .editor_tab_display_title =
                            [&](std::size_t, std::size_t index) {

@@ -242,6 +242,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::Colorscheme:
     case ActionId::ToggleFullscreen:
     case ActionId::ToggleColorTheme:
+    case ActionId::ThemeReload:
     case ActionId::Files:
     case ActionId::OpenCommandPalette:
     case ActionId::FocusNotifications:

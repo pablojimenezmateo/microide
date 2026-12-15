@@ -442,7 +442,7 @@ std::optional<std::string> WorkspaceShell::GetSettingValue(std::string_view id) 
                                                                     : std::string("off"));
   }
   if (id == "editor.colorscheme") {
-    return SerializeSettingValue(context_.current_project_state.active_colorscheme_name);
+    return SerializeSettingValue(std::string(theme_service_.ActiveId()));
   }
 
   if (const std::string* resolved = settings_store_.Resolve(id); resolved != nullptr) {

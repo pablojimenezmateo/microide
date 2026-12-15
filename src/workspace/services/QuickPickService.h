@@ -45,7 +45,8 @@ class QuickPickService {
   void Fail(QuickPickKind kind, std::string reason);
 
   static QuickPickState LaunchConfigs(std::span<const LaunchConfig> configs);
-  static QuickPickState ColorThemes(std::span<const std::string> names, std::string_view active);
+  static QuickPickState ColorThemes(std::span<const std::string> ids, std::span<const std::string> display_names,
+                                    std::string_view active);
   static QuickPickState DocumentSymbolsLoading(QuickPickState::View view, std::string_view query);
   static std::vector<QuickPickItem> DocumentSymbolItems(
       std::span<const plugin::PluginHost::DocumentSymbolNode> symbols);

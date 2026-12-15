@@ -1,5 +1,7 @@
 #include "plugin/PluginLuaInterop.h"
 
+#include "render/ThemeFile.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -143,27 +145,6 @@ std::optional<lua_Integer> ReadOptionalIntegerField(lua_State* state,
   return value;
 }
 
-std::optional<SDL_Color> ParseHexColor(std::string_view text) {
-  if (text.size() == 7 && text.front() == '#') {
-    const auto rgb = util::DecodeHexColor(text);
-    if (!rgb) {
-      return std::nullopt;
-    }
-    return SDL_Color{(*rgb)[0], (*rgb)[1], (*rgb)[2], 255};
-  }
-  if (text.size() == 9 && text.front() == '#') {
-    const auto r = util::ParseHexByte(text[1], text[2]);
-    const auto g = util::ParseHexByte(text[3], text[4]);
-    const auto b = util::ParseHexByte(text[5], text[6]);
-    const auto a = util::ParseHexByte(text[7], text[8]);
-    if (!r || !g || !b || !a) {
-      return std::nullopt;
-    }
-    return SDL_Color{*r, *g, *b, *a};
-  }
-  return std::nullopt;
-}
-
 bool ReadOptionalColorField(lua_State* state, int table_index, const char* field, SDL_Color* out,
                             std::string* error_message) {
   GetFieldProtected(state, table_index, field);
@@ -172,7 +153,7 @@ bool ReadOptionalColorField(lua_State* state, int table_index, const char* field
     return true;
   }
   const bool is_str = lua_isstring(state, -1) != 0;
-  const auto color = is_str ? ParseHexColor(lua_tostring(state, -1)) : std::nullopt;
+  const auto color = is_str ? render::ParseHexColor(lua_tostring(state, -1)) : std::nullopt;
   lua_pop(state, 1);
   if (!color) {
     return util::Fail(error_message, std::string(field) + " must be #rrggbb or #rrggbbaa");

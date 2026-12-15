@@ -40,8 +40,9 @@ std::uint64_t MixCatalogText(std::uint64_t hash, std::string_view text) {
   return util::Fnv1aValue(util::Fnv1aBytes(hash, text), text.size());
 }
 
-std::uint64_t SettingsCatalogInputs(const WorkspaceContext& context, std::size_t plugin_reloads) {
-  std::uint64_t hash = util::Fnv1aValue(util::kFnv1aOffsetBasis, plugin_reloads);
+std::uint64_t SettingsCatalogInputs(const WorkspaceContext& context, std::size_t plugin_reloads,
+                                    std::uint64_t theme_generation) {
+  std::uint64_t hash = util::Fnv1aValue(util::Fnv1aValue(util::kFnv1aOffsetBasis, plugin_reloads), theme_generation);
   for (const auto* layer : {&context.user_settings, &context.current_project_state.settings}) {
     hash = util::Fnv1aValue(hash, layer->size());
     for (const auto& [id, value] : *layer) {
@@ -192,9 +193,8 @@ bool WorkspaceShell::WriteSettingValue(std::string_view id, std::string value,
       return false;
     }
     if (builtin->enum_source == SettingEnumSource::Colorschemes) {
-      MakePersistenceCoordinator().RefreshAvailableColorschemeNames();
-      if (std::find(available_colorscheme_names_.begin(), available_colorscheme_names_.end(), value) ==
-          available_colorscheme_names_.end()) {
+      const std::vector<std::string>& theme_ids = theme_service_.Ids();
+      if (std::find(theme_ids.begin(), theme_ids.end(), value) == theme_ids.end()) {
         return false;
       }
     }
@@ -247,13 +247,14 @@ void WorkspaceShell::RefreshSettingsOverlayCatalog() {
   if (!FindToolTab(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     return;
   }
-  const std::uint64_t inputs = SettingsCatalogInputs(context_, reload_plugins_invocation_count_);
+  const std::uint64_t inputs =
+      SettingsCatalogInputs(context_, reload_plugins_invocation_count_, theme_service_.Generation());
   if (settings_view_service_.CatalogBuiltFrom(inputs)) {
     return;
   }
   settings_view_service_.NoteCatalogBuiltFrom(inputs);
-  MakePersistenceCoordinator().RefreshAvailableColorschemeNames();
-  settings_view_service_.RebuildSettingsRows(AllSettingInfos(plugin_runtime_.Host(), available_colorscheme_names_),
+  settings_view_service_.RebuildSettingsRows(
+      AllSettingInfos(plugin_runtime_.Host(), {theme_service_.Ids(), theme_service_.DisplayNames()}),
                                                 context_.user_settings,
                                                 context_.current_project_state.settings,
                                                 BuildPluginToggleRows(plugin_runtime_.Host()));
@@ -423,9 +424,8 @@ void WorkspaceShell::ApplyCanonicalPreferenceSideEffects(std::string_view id) {
   auto& coordinator = MakePersistenceCoordinator();
   coordinator.MaterializeCanonicalPreferences();
   if (id == "editor.colorscheme") {
-    const std::string* stored = settings_store_.Resolve(id);
-    coordinator.ApplyColorscheme(stored != nullptr ? *stored : std::string("default"),
-                                 false, false);
+    const std::string* stored = settings_layer::Find(context_.user_settings, id);
+    (void)coordinator.ApplyColorscheme(stored != nullptr ? std::string_view(*stored) : std::string_view("dark"), false);
   }
 }
 
@@ -562,7 +562,7 @@ void WorkspaceShell::StepSetting(std::string_view id, bool forward) {
   if (const SettingSpec* spec = FindBuiltinSettingSpec(id); spec != nullptr) {
     const std::string current =
         viewed_value().value_or(SerializeSettingValue(DefaultSettingValue(*spec)));
-    WriteSettingInViewScope(id, NextSettingValue(*spec, current, direction, available_colorscheme_names_));
+    WriteSettingInViewScope(id, NextSettingValue(*spec, current, direction, theme_service_.Ids()));
     return;
   }
   const auto info = FindSettingInfo(id, plugin_runtime_.Host());

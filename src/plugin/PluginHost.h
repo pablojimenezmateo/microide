@@ -401,20 +401,6 @@ class PluginHost {
     std::string plugin_id;
   };
 
-  struct ContributedThemeStyle {
-    std::string group;
-    std::optional<SDL_Color> foreground;
-    std::optional<SDL_Color> background;
-    bool reverse = false;
-  };
-
-  struct ContributedTheme {
-    std::string id;
-    std::string label;
-    std::vector<ContributedThemeStyle> styles;
-    std::string plugin_id;
-  };
-
   struct ContributedFileIconRule {
     std::string matcher;
     bool match_filename = false;
@@ -695,7 +681,6 @@ class PluginHost {
   const std::vector<ContributedCommentMarkers>& ContributedComments() const;
   const std::vector<ContributedIndentRules>& ContributedIndents() const;
   const std::vector<ContributedSnippet>& ContributedSnippets() const;
-  const std::vector<ContributedTheme>& ContributedThemes() const;
   const std::vector<ContributedFileIconTheme>& ContributedFileIconThemes() const;
   static constexpr std::size_t kMaxRecordedLogEntries = 2048;
   const std::vector<std::string>& Messages() const;

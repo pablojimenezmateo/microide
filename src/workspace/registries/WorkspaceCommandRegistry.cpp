@@ -83,6 +83,8 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "Color Theme…", "Ctrl+K Ctrl+T"},
       ActionSpec{ActionId::ToggleColorTheme, "toggle-theme", "toggle-theme",
                  "Toggle Light/Dark Theme", ""},
+      ActionSpec{ActionId::ThemeReload, "theme-reload", "theme-reload",
+                 "Reload Color Themes", ""},
       ActionSpec{ActionId::ToggleFullscreen, "toggle-fullscreen", "toggle-fullscreen",
                  "Toggle Full Screen", ""},
       ActionSpec{ActionId::Completion, "completion", "completion", "Completions",

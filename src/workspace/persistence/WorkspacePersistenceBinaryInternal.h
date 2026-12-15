@@ -39,8 +39,8 @@ enum class UserConfigTag : std::uint16_t {
 
 enum class ProjectConfigTag : std::uint16_t {
   Schema = 1,
-  ColorschemeName = 5,
-  ProjectBaseColor = 6,
+  LegacyColorschemeName = 5,
+  LegacyProjectBaseColor = 6,
   Setting = 7,
   CommitDraft = 9,
   BranchReviewState = 10,

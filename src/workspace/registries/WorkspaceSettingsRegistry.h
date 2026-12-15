@@ -69,16 +69,21 @@ struct SettingInfo {
   SettingScope scope = SettingScope::Project;
   SettingValue default_value;
   std::vector<std::string> enum_values;
+  std::vector<std::string> enum_labels;
   std::string plugin_id;
   std::string group;
   bool suggests_fonts = false;
 };
 
-std::vector<SettingInfo> AllSettingInfos(const plugin::PluginHost& plugin_host,
-                                         std::span<const std::string> colorschemes = {});
+struct SettingEnumChoices {
+  std::span<const std::string> values;
+  std::span<const std::string> labels;
+};
+
+std::vector<SettingInfo> AllSettingInfos(const plugin::PluginHost& plugin_host, SettingEnumChoices colorschemes = {});
 std::optional<SettingInfo> FindSettingInfo(std::string_view id,
                                             const plugin::PluginHost& plugin_host,
-                                            std::span<const std::string> colorschemes = {});
+                                            SettingEnumChoices colorschemes = {});
 
 std::optional<SettingScope> FindSettingScope(std::string_view id,
                                              const plugin::PluginHost& plugin_host);

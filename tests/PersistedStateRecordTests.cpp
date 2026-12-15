@@ -135,8 +135,7 @@ void TestPersistedStateUserAndProjectConfigRecordRoundTrip() {
          "user config disabled plugins should round-trip");
 
   PersistedProjectConfigState project{
-      .colorscheme_name = "sunrise",
-      .project_base_color = SDL_Color{0x12, 0x34, 0x56, 0x78},
+      .legacy_colorscheme_name = "sunrise",
       .settings = {{"editor.wrap", "word"}},
       .commit_draft = std::nullopt,
       .branch_review = {},
@@ -147,12 +146,28 @@ void TestPersistedStateUserAndProjectConfigRecordRoundTrip() {
   PersistedProjectConfigState decoded_project;
   Expect(DecodeProjectConfigRecord(encoded_project, &decoded_project),
          "project config record decode should succeed");
-  Expect(decoded_project.project_base_color.has_value() &&
-             decoded_project.project_base_color->r == 0x12 &&
-             decoded_project.project_base_color->a == 0x78,
-         "project config project base color should round-trip");
+  Expect(decoded_project.legacy_colorscheme_name.empty(),
+         "a project config no longer writes a colour scheme: the scheme is one global setting");
   Expect(decoded_project.settings.size() == 1 && decoded_project.settings[0].second == "word",
          "project config settings should round-trip");
+
+  constexpr std::uint16_t kLegacyColorschemeTag = 5;
+  constexpr std::uint16_t kLegacyProjectBaseColorTag = 6;
+  std::vector<std::byte> legacy_name;
+  microide::persistence::PrimitiveWriter name_writer(&legacy_name);
+  std::vector<std::byte> legacy_color;
+  microide::persistence::PrimitiveWriter color_writer(&legacy_color);
+  Expect(name_writer.WriteString("dukelight-tc") && color_writer.WriteU8(0x12) && color_writer.WriteU8(0x34) &&
+             color_writer.WriteU8(0x56) && color_writer.WriteU8(0x78),
+         "a scheme name and a project colour as older versions wrote them");
+  std::vector<std::byte> with_legacy = encoded_project;
+  Expect(microide::persistence::AppendTaggedRecord(kLegacyColorschemeTag, legacy_name, &with_legacy) &&
+             microide::persistence::AppendTaggedRecord(kLegacyProjectBaseColorTag, legacy_color, &with_legacy),
+         "an older project config carries both records");
+  PersistedProjectConfigState decoded_legacy;
+  Expect(DecodeProjectConfigRecord(with_legacy, &decoded_legacy) &&
+             decoded_legacy.legacy_colorscheme_name == "dukelight-tc" && decoded_legacy.settings == project.settings,
+         "an older scheme name is read for the one-time migration, its project colour is skipped, the rest loads");
 
   constexpr std::uint16_t kRetiredSidebarPolicyTag = 8;
   std::vector<std::byte> retired_policy;
@@ -237,11 +252,6 @@ void TestPersistedStateConfigRecordsRoundTripRandomContent() {
     Expect(decoded.disabled_plugin_ids == user.disabled_plugin_ids, "disabled plugin ids round-trip");
 
     PersistedProjectConfigState project;
-    project.colorscheme_name = random_string(4, false);
-    if (next(2) == 0) {
-      project.project_base_color = SDL_Color{static_cast<Uint8>(next(256)), static_cast<Uint8>(next(256)),
-                                             static_cast<Uint8>(next(256)), static_cast<Uint8>(next(256))};
-    }
     const std::size_t project_settings = next(6);
     for (std::size_t i = 0; i < project_settings; ++i) {
       project.settings.emplace_back("p" + std::to_string(round) + "." + std::to_string(i),
@@ -251,14 +261,6 @@ void TestPersistedStateConfigRecordsRoundTripRandomContent() {
     Expect(EncodeProjectConfigRecord(project, &encoded_project), "project config encodes");
     PersistedProjectConfigState decoded_project;
     Expect(DecodeProjectConfigRecord(encoded_project, &decoded_project), "project config decodes");
-    Expect(decoded_project.colorscheme_name == project.colorscheme_name, "colorscheme round-trips");
-    Expect(decoded_project.project_base_color.has_value() == project.project_base_color.has_value() &&
-               (!project.project_base_color.has_value() ||
-                (decoded_project.project_base_color->r == project.project_base_color->r &&
-                 decoded_project.project_base_color->g == project.project_base_color->g &&
-                 decoded_project.project_base_color->b == project.project_base_color->b &&
-                 decoded_project.project_base_color->a == project.project_base_color->a)),
-           "base color round-trips");
     Expect(decoded_project.settings == project.settings,
            ("round " + std::to_string(round) + ": project settings round-trip byte for byte").c_str());
   }
@@ -285,7 +287,7 @@ void TestPersistedStateConfigRecordDropsOnlyTheInvalidSettingId() {
   Expect(bytes.find("has space") == std::string::npos, "an invalid id is not written");
 
   PersistedProjectConfigState project{
-      .colorscheme_name = "sunrise",
+      .legacy_colorscheme_name = {},
       .settings = {{"bad key", "1"}, {"editor.wrap", "word"}},
   };
   std::vector<std::byte> encoded_project;
@@ -1531,8 +1533,7 @@ void TestPersistedStateMruRecordRequiresSchema() {
 
 void TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags() {
   PersistedProjectConfigState base{
-      .colorscheme_name = {},
-      .project_base_color = std::nullopt,
+      .legacy_colorscheme_name = {},
       .settings = {},
       .commit_draft = std::nullopt,
       .branch_review = {},
@@ -1579,8 +1580,7 @@ void TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags() {
          "legacy EditorSoftTabs should migrate into editor.soft_tabs");
 
   PersistedProjectConfigState with_setting{
-      .colorscheme_name = {},
-      .project_base_color = std::nullopt,
+      .legacy_colorscheme_name = {},
       .settings = {{"editor.tab_size", "2"}},
       .commit_draft = std::nullopt,
       .branch_review = {},

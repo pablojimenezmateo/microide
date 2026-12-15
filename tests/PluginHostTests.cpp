@@ -4188,7 +4188,7 @@ return ide.plugin({
          "OnCursorMove must dispatch to a cursor_move subscriber");
 }
 
-void TestPluginHostThemeRegisterRejectsNonTableWithoutCrash() {
+void TestPluginHostTellsAPluginThatThemesAddWasRemoved() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
 #endif
@@ -4202,7 +4202,7 @@ void TestPluginHostThemeRegisterRejectsNonTableWithoutCrash() {
 return ide.plugin({
   id = "badtheme.sample",
   setup = function(ctx)
-    ctx.themes.add(42)
+    ctx.themes.add({ id = "noir", colors = { ["default"] = "#d0d0d0,#101014" } })
   end
 })
 )");
@@ -4215,13 +4215,11 @@ return ide.plugin({
   host.SetCallbacks(std::move(callbacks));
 
   host.Reload(project_root);
-  Expect(host.ContributedThemes().empty(),
-         "a non-table theme argument must not register a theme");
-  const bool mentions_table =
+  const bool names_the_removal =
       std::any_of(sink_errors.begin(), sink_errors.end(), [](const std::string& e) {
-        return e.find("table") != std::string::npos;
+        return e.find("ctx.themes.add was removed") != std::string::npos;
       });
-  Expect(mentions_table, "the rejection should surface a clear 'expects a table' error");
+  Expect(names_the_removal, "a plugin that still adds a theme is told the API was removed");
 }
 
 void TestPluginHostCompletionProviderFailureKeepsOthers() {
@@ -4441,8 +4439,8 @@ return ide.plugin({
 void RegisterPluginHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PluginHost/OperationsFollowTheProjectForProjectPaths",
           TestPluginOperationsFollowTheProjectForProjectPaths);
-  AddTest(tests, "PluginHost/ThemeRegisterRejectsNonTableWithoutCrash",
-          TestPluginHostThemeRegisterRejectsNonTableWithoutCrash);
+  AddTest(tests, "PluginHost/TellsAPluginThatThemesAddWasRemoved",
+          TestPluginHostTellsAPluginThatThemesAddWasRemoved);
   AddTest(tests, "PluginHost/BufferLifecycleInterestGate",
           TestPluginHostBufferLifecycleInterestGate);
   AddTest(tests, "PluginHost/FilesystemSandbox", TestPluginHostFilesystemSandbox);

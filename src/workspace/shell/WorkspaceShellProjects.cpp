@@ -70,8 +70,7 @@ ProjectCatalogService& WorkspaceShell::MakeProjectCatalogService() {
           .reset_transient_interaction_state = [this]() { ResetTransientInteractionState(); },
           .apply_colorscheme =
               [this]() {
-                MakePersistenceCoordinator().ApplyColorscheme(
-                    context_.current_project_state.active_colorscheme_name, false, false);
+                MakePersistenceCoordinator().ReapplyColorscheme();
               },
           .apply_editor_preferences_to_all_tabs =
               [this]() { ApplyEditorPreferencesToAllTabs(); },

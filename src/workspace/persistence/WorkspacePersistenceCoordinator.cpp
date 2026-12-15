@@ -15,16 +15,12 @@
 namespace microide::workspace {
 
 PersistenceCoordinator::PersistenceCoordinator(WorkspaceContext& context,
-                                               render::Theme& theme,
-                                               std::vector<std::string>& available_colorscheme_names,
-                                               render::ThemeNameCatalog& theme_name_catalog,
+                                               ThemeService& theme_service,
                                                float& ui_scale,
                                                SettingsStore& settings_store,
                                                Operations operations)
     : context_(context),
-      theme_(theme),
-      available_colorscheme_names_(available_colorscheme_names),
-      theme_name_catalog_(theme_name_catalog),
+      theme_service_(theme_service),
       ui_scale_(ui_scale),
       settings_store_(settings_store),
       operations_(std::move(operations)) {}
@@ -43,9 +39,7 @@ PersistenceCoordinator& WorkspaceShell::MakePersistenceCoordinator() {
   }
   glue_->persistence_coordinator = std::make_unique<PersistenceCoordinator>(
       context_,
-      theme_,
-      available_colorscheme_names_,
-      theme_name_catalog_,
+      theme_service_,
       ui_scale_,
       settings_store_,
       PersistenceCoordinator::Operations{
@@ -110,9 +104,6 @@ PersistenceCoordinator& WorkspaceShell::MakePersistenceCoordinator() {
                   MakeRemoteHostService().RestoreCollapsedHostGroups(ids);
                 }
               },
-          .plugin_theme_names = [this]() { return theme_registry_.Names(); },
-          .resolve_plugin_theme =
-              [this](std::string_view id) { return theme_registry_.Resolve(id); },
       });
   return *glue_->persistence_coordinator;
 }

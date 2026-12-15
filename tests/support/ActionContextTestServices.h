@@ -31,6 +31,7 @@
 #include "workspace/services/ShortcutsViewService.h"
 #include "workspace/services/SidebarService.h"
 #include "workspace/services/TerminalPanelService.h"
+#include "workspace/services/ThemeService.h"
 
 namespace microide::tests {
 
@@ -47,7 +48,7 @@ struct ActionContextTestServices {
                     .shortcuts_view = shortcuts_view,
                     .notes = notes},
                    {}),
-        persistence(workspace_context, theme, colorschemes, theme_names, ui_scale, settings, {}),
+        persistence(workspace_context, themes, ui_scale, settings, {}),
         sidebar(workspace::SidebarCoordinator(state, prompts, menus, project_root, plugin_runtime, {})),
         compare_merge(workspace::DiffTabCoordinator(state, {}),
                       workspace::CompareInteractionCoordinator(state, {})),
@@ -69,6 +70,7 @@ struct ActionContextTestServices {
             .quick_pick = quick_pick,
             .notifications = notifications,
             .persistence = persistence,
+            .themes = themes,
             .output_channels = output_channels,
             .sidebar = sidebar,
             .compare_merge = compare_merge,
@@ -88,8 +90,7 @@ struct ActionContextTestServices {
   workspace::TextInputState text_input_state;
   workspace::WorkspaceContext workspace_context;
   render::Theme theme;
-  std::vector<std::string> colorschemes;
-  render::ThemeNameCatalog theme_names;
+  workspace::ThemeService themes{theme, {}};
   workspace::SettingsStore settings;
   std::filesystem::path project_root;
   workspace::WorkspacePluginRuntime plugin_runtime;

@@ -1,3 +1,4 @@
+#include "workspace/services/ThemeService.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/services/TerminalPanelService.h"
@@ -1858,15 +1859,12 @@ void WorkspaceActionContext::InsertTextIntoActiveSurface(std::string text,
   }
 }
 
-void WorkspaceActionContext::RefreshAvailableColorschemeNames() {
-  services_.persistence.RefreshAvailableColorschemeNames();
-}
-
 void WorkspaceActionContext::ReportColorschemeNames() {
   std::string message = "Colour schemes:";
-  const std::vector<std::string>& names = services_.persistence.AvailableColorschemeNames();
-  for (std::size_t i = 0; i < names.size(); ++i) {
-    message += (i == 0 ? " " : ", ") + names[i];
+  const std::vector<std::string>& ids = services_.themes.Ids();
+  const std::vector<std::string>& names = services_.themes.DisplayNames();
+  for (std::size_t i = 0; i < ids.size(); ++i) {
+    message += (i == 0 ? " " : ", ") + names[i] + " (" + ids[i] + ")";
   }
   state_.panel.feedback.text = message;
   Notify(NotificationService::Tone::Info, std::move(message));
@@ -1928,15 +1926,21 @@ void WorkspaceActionContext::ToggleWindowFullscreen() {
 }
 
 bool WorkspaceActionContext::ApplyColorscheme(std::string_view name) {
-  if (!services_.persistence.ApplyColorscheme(name, true, true)) {
+  if (!services_.persistence.ApplyColorscheme(name, true)) {
     return false;
   }
   RequestLiveConfigRedraw();
   return true;
 }
 
-std::string_view WorkspaceActionContext::CurrentColorschemeName() const {
-  return state_.active_colorscheme_name;
+void WorkspaceActionContext::ToggleColorTheme() {
+  const std::string target(services_.themes.ToggleTarget());
+  (void)ApplyColorscheme(target);
+}
+
+void WorkspaceActionContext::ReloadThemes() {
+  services_.persistence.ReloadThemes();
+  RequestLiveConfigRedraw();
 }
 
 void WorkspaceActionContext::SetActiveBufferOwnIndent(std::optional<bool> soft_tabs,

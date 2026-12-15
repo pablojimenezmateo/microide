@@ -366,39 +366,7 @@ void TestFileIconCacheGateLeavesNoFootprintWhenDisabled() {
 
 }
 
-void TestThemeStyleMapRespectsCap() {
-#if MICROIDE_HAS_LUA_PLUGINS
-  std::string create_error;
-  auto runtime = microide::plugin::LuaRuntime::Create(&create_error);
-  Expect(runtime != nullptr, "lua runtime should create");
-  lua_State* state = runtime->state();
-
-  lua_newtable(state);
-  lua_pushstring(state, "big");
-  lua_setfield(state, -2, "id");
-  lua_newtable(state);
-  for (int i = 0; i < 2000; ++i) {
-    const std::string group = "grp" + std::to_string(i);
-    lua_pushstring(state, "#112233");
-    lua_setfield(state, -2, group.c_str());
-  }
-  lua_setfield(state, -2, "styles");
-
-  std::vector<microide::plugin::PluginHost::ContributedTheme> themes;
-  std::string error_message;
-  const bool ok = microide::plugin::presentation_interop::RegisterTheme(
-      state, "test.plugin", &themes, &error_message);
-  lua_pop(state, 1);
-
-  Expect(ok, "a valid (if oversized) theme table should register: " + error_message);
-  Expect(themes.size() == 1, "exactly one theme should be contributed");
-  Expect(themes.front().styles.size() <= 512,
-         "an oversized style map must be truncated to the retained-style cap (512)");
-#endif
-}
-
 void RegisterPluginPresentationAllocationTests(std::vector<TestCase>& tests) {
-  AddTest(tests, "PluginPresentation/ThemeStyleMapRespectsCap", TestThemeStyleMapRespectsCap);
   AddTest(tests, "PluginPresentation/FileIconRegistryWarmResolveIsAllocationFree",
           TestFileIconRegistryWarmResolveIsAllocationFree);
   AddTest(tests, "PluginPresentation/FileIconRegistryRevisionBumpsOnMutation",

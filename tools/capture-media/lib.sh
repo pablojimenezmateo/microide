@@ -25,7 +25,7 @@ else
   CM_W="${CM_W:-1440}"; CM_H="${CM_H:-900}"; CM_UI_SCALE="${CM_UI_SCALE:-1}"
 fi
 # The showcase ships the built-in default theme — what users see out of the box.
-CM_THEME="${CM_THEME:-default}"
+CM_THEME="${CM_THEME:-dark}"
 # Empty: Xvfb picks a free display (-displayfd). A fixed number that another
 # server already holds would pass the readiness check against THAT server and
 # capture someone else's screen.

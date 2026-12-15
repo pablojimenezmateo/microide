@@ -2,20 +2,18 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
-#include <string>
-#include <string_view>
 #include <type_traits>
-#include <vector>
 
 #include "render/ColorMath.h"
-#include "render/ThemeFile.h"
 #include "util/AnsiPalette.h"
 
 namespace microide::render {
+
+inline constexpr std::size_t kProjectColorCount = 10;
 
 struct Theme {
   SDL_Color window_background;
@@ -67,7 +65,12 @@ struct Theme {
   SDL_Color breakpoint_conditional;
   SDL_Color debug_execution_line;
   SDL_Color debug_execution_arrow;
+  SDL_Color terminal_foreground;
+  SDL_Color terminal_background;
+  SDL_Color terminal_cursor;
+  SDL_Color terminal_selection;
   util::AnsiPalette terminal_ansi;
+  std::array<SDL_Color, kProjectColorCount> project_colors;
 };
 
 inline std::uint64_t ThemeToken(const Theme& theme) {
@@ -83,33 +86,12 @@ inline std::uint64_t ThemeToken(const Theme& theme) {
   return token;
 }
 
-Theme MakeDefaultTheme();
-Theme MakeLightTheme();
-Theme BuildThemeFromStyles(const ThemeStyleMap& styles);
+const Theme& MakeDefaultTheme();
+const Theme& MakeLightTheme();
 
 inline SDL_Color FindScopeFill(const Theme& theme) {
   const SDL_Color selection = theme.selection_fill;
   return SDL_Color{selection.r, selection.g, selection.b, static_cast<Uint8>(selection.a / 2)};
 }
-std::filesystem::path FindThemeDirectory();
-std::vector<std::string> ListAvailableThemeNames(
-    const std::filesystem::path& theme_directory = {});
-
-class ThemeNameCatalog {
- public:
-  const std::vector<std::string>& Names(const std::filesystem::path& theme_directory = {});
-
- private:
-  std::vector<std::string> names_;
-  std::filesystem::path requested_directory_;
-  std::filesystem::path resolved_directory_;
-  std::filesystem::file_time_type resolved_mtime_{};
-  bool valid_ = false;
-};
-bool LoadThemeByName(std::string_view name,
-                     Theme& out_theme,
-                     std::string* resolved_name = nullptr,
-                     std::string* error = nullptr,
-                     const std::filesystem::path& theme_directory = {});
 
 }

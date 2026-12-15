@@ -56,7 +56,6 @@ struct ContributionLists {
   std::vector<PluginHost::ContributedCommentMarkers>* comment_markers = nullptr;
   std::vector<PluginHost::ContributedIndentRules>* indent_rules = nullptr;
   std::vector<PluginHost::ContributedSnippet>* snippets = nullptr;
-  std::vector<PluginHost::ContributedTheme>* themes = nullptr;
   std::vector<PluginHost::ContributedFileIconTheme>* file_icon_themes = nullptr;
 };
 

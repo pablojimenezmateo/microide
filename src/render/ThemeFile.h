@@ -1,33 +1,26 @@
 #pragma once
 
-#include <SDL3/SDL.h>
-
-#include <filesystem>
-#include <map>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
+
+#include "render/Theme.h"
 
 namespace microide::render {
 
-struct ThemeStyle {
-  std::optional<SDL_Color> foreground;
-  std::optional<SDL_Color> background;
-  bool reverse = false;
+enum class ThemePolarity : std::uint8_t { Dark, Light, DarkContrast, LightContrast };
+
+bool IsLightPolarity(ThemePolarity polarity);
+
+struct ThemeDefinition {
+  std::string display_name;
+  ThemePolarity polarity = ThemePolarity::Dark;
+  Theme theme{};
 };
 
-using ThemeStyleMap = std::map<std::string, ThemeStyle>;
-
-std::optional<SDL_Color> ParseThemeColor(std::string_view text);
-
-std::filesystem::path FindThemeFile(const std::filesystem::path& theme_directory,
-                                    std::string_view name);
-
-bool LoadThemeStyles(const std::filesystem::path& theme_directory,
-                     std::string_view name,
-                     ThemeStyleMap& styles,
-                     std::vector<std::string>& include_stack,
-                     std::string& error);
+std::optional<SDL_Color> ParseHexColor(std::string_view text);
+std::optional<ThemePolarity> ReadThemeFilePolarity(std::string_view text);
+std::optional<ThemeDefinition> ParseThemeFile(std::string_view text, std::string* error);
 
 }

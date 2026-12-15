@@ -6810,7 +6810,7 @@ void TestColorschemeListSaysWhichSchemesThereAre() {
   FlowFixture fixture("theme.txt", "x\n");
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "colorscheme list"), "colorscheme list should run");
   const std::string feedback = TestAccess::CommandFeedbackText(fixture.shell);
-  Expect(feedback.find("default") != std::string::npos && feedback.find("light") != std::string::npos,
+  Expect(feedback.find("Dark (dark)") != std::string::npos && feedback.find("Light (light)") != std::string::npos,
          "colorscheme list should name the schemes, said '" + feedback + "'");
 }
 

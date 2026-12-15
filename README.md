@@ -68,7 +68,8 @@ for what is actually measured, and what is not.
 - Undo/redo storing line-range patches rather than full-buffer snapshots; word-level undo coalescing
 - Durable writes with a save-time conflict guard and non-blocking external-change banner
 - Git blame shadow text — asynchronous, viewport-scoped, caret-local annotations with hover commit details
-- Project-local colorscheme, tab size, indent width, and soft-tabs preferences
+- One global colour theme, chosen from the built-in Dark and Light or a user `.theme` file
+  (`dev-docs/design/themes.md`); project-local tab size, indent width, and soft-tabs preferences
 - `.editorconfig` support: `indent_style`, `indent_size`, `tab_width`, `end_of_line`,
   `trim_trailing_whitespace`, and `insert_final_newline` are honored per file, with nearest-file
   and `root = true` precedence. It overrides both the configured indent and auto-detection, as in
@@ -821,6 +822,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `cancel-save-wait <id>`
 - `colorscheme [name|list]`
 - `toggle-theme`
+- `theme-reload`
 - `toggle-fullscreen`
 - `completion`
 - `insert-snippet`

@@ -18,7 +18,8 @@ namespace microide::workspace {
 namespace {
 
 const SettingEnumValue kColorschemeValues[] = {
-    {"default", "Default"},
+    {"dark", "Dark"},
+    {"light", "Light"},
 };
 
 const SettingEnumValue kRemotePredictValues[] = {
@@ -127,13 +128,13 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "editor.colorscheme",
           .label = "Color Scheme",
-          .description = "Active color scheme name.",
+          .description = "The colour theme of every window: a built-in or a .theme file in the themes folder.",
           .type = SettingType::Enum,
-          .scope = SettingScope::Project,
+          .scope = SettingScope::User,
           .default_bool = false,
           .default_int = 0,
           .default_float = 0.0f,
-          .default_string = "default",
+          .default_string = "dark",
           .enum_values = kColorschemeValues,
           .enum_source = SettingEnumSource::Colorschemes,
           .group = "Appearance",
@@ -1551,7 +1552,7 @@ bool ApplyCanonicalEditorPreference(EditorPreferences& prefs, std::string_view i
 
 namespace {
 
-SettingInfo SettingInfoForBuiltin(const SettingSpec& spec, std::span<const std::string> colorschemes) {
+SettingInfo SettingInfoForBuiltin(const SettingSpec& spec, SettingEnumChoices colorschemes) {
   SettingInfo info;
   info.id = std::string(spec.id);
   info.label = std::string(spec.label);
@@ -1561,8 +1562,9 @@ SettingInfo SettingInfoForBuiltin(const SettingSpec& spec, std::span<const std::
   info.default_value = DefaultSettingValue(spec);
   info.group = std::string(spec.group);
   info.suggests_fonts = spec.suggests_fonts;
-  if (spec.enum_source == SettingEnumSource::Colorschemes && !colorschemes.empty()) {
-    info.enum_values.assign(colorschemes.begin(), colorschemes.end());
+  if (spec.enum_source == SettingEnumSource::Colorschemes && !colorschemes.values.empty()) {
+    info.enum_values.assign(colorschemes.values.begin(), colorschemes.values.end());
+    info.enum_labels.assign(colorschemes.labels.begin(), colorschemes.labels.end());
     return info;
   }
   info.enum_values.reserve(spec.enum_values.size());
@@ -1617,7 +1619,7 @@ const plugin::PluginHost::ContributedSettingSpec* FindContributedSettingSpec(
 }
 
 std::vector<SettingInfo> AllSettingInfos(const plugin::PluginHost& plugin_host,
-                                         std::span<const std::string> colorschemes) {
+                                         SettingEnumChoices colorschemes) {
   const std::span<const SettingSpec> builtins = BuiltinSettingSpecs();
   const auto& contributions = plugin_host.ContributedSettings();
   std::vector<SettingInfo> infos;
@@ -1633,7 +1635,7 @@ std::vector<SettingInfo> AllSettingInfos(const plugin::PluginHost& plugin_host,
 
 std::optional<SettingInfo> FindSettingInfo(std::string_view id,
                                             const plugin::PluginHost& plugin_host,
-                                            std::span<const std::string> colorschemes) {
+                                            SettingEnumChoices colorschemes) {
   if (const SettingSpec* spec = FindBuiltinSettingSpec(id); spec != nullptr) {
     return SettingInfoForBuiltin(*spec, colorschemes);
   }

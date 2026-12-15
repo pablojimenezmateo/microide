@@ -23,10 +23,6 @@ struct WorkspaceTabTextModel {
 std::string ProjectStateDirectoryName(const std::filesystem::path& project_root);
 std::filesystem::path ProjectStateDirectory(const std::filesystem::path& project_root);
 std::filesystem::path ProjectConfigStatePath(const std::filesystem::path& project_root);
-SDL_Color ResolveProjectTabBadgeColor(const ProjectWorkspaceState& state,
-                                      const std::filesystem::path& project_root);
-void HydrateProjectBaseColorFromConfig(ProjectWorkspaceState& state,
-                                       const PersistenceService& persistence_service);
 std::string RemoteStatusSummary(const editor::WelcomeRemoteStatus& status);
 std::string BuildWorkspaceTabDisplayTitle(const std::filesystem::path& path, std::string_view fallback_title);
 std::string BuildWorkspaceTabTooltipLabel(const std::filesystem::path& project_root,
@@ -46,7 +42,7 @@ BreadcrumbText BuildMergeBreadcrumb(const std::filesystem::path& project_root,
                                    const std::filesystem::path& output_path,
                                    std::string_view incoming_label,
                                    std::string_view current_label);
-SDL_Color DefaultProjectBaseColor(const std::filesystem::path& project_root);
+std::size_t ProjectColorIndex(const std::filesystem::path& project_root);
 void ApplyProjectAccent(render::Theme& theme, SDL_Color accent);
 
 }

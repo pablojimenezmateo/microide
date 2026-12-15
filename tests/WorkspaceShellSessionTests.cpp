@@ -9,6 +9,8 @@
 #include "TestSupportSdl.h"
 
 #include "platform/AppDirectories.h"
+#include "render/BuiltinThemeText.h"
+#include "persistence/PersistedRecord.h"
 #include "persistence/PersistedRecordWriter.h"
 #include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
@@ -762,46 +764,161 @@ void TestWorkspaceShellRestoredProjectTabBadgeColorsHydrateOnStartup() {
   const std::filesystem::path second_root = temp_dir.path() / "beta-project";
   WriteFile(first_root / "README.md", "alpha\n");
   WriteFile(second_root / "README.md", "beta\n");
-
-  const std::filesystem::path home = temp_dir.path() / "home";
-  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
-  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
-  std::filesystem::create_directories(home);
-  std::filesystem::create_directories(xdg_state_home);
-  std::filesystem::create_directories(xdg_config_home);
-  ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
-
-  const SDL_Color color_a{0x12, 0x34, 0x56, 0xff};
-  const SDL_Color color_b{0xab, 0xcd, 0xef, 0xff};
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
   const auto colors_match = [](SDL_Color lhs, SDL_Color rhs) {
     return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
   };
+  const render::Theme& theme = render::MakeDefaultTheme();
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, first_root, false, false),
          "project badge restore fixture should open the first project");
-  WorkspaceShellTestAccess::SetProjectBaseColor(shell, color_a);
-  WorkspaceShellTestAccess::SaveConfigState(shell);
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, second_root, false, false),
          "project badge restore fixture should open the second project");
-  WorkspaceShellTestAccess::SetProjectBaseColor(shell, color_b);
-  WorkspaceShellTestAccess::SaveConfigState(shell);
   WorkspaceShellTestAccess::SaveWorkspaceSession(shell);
 
   WorkspaceShell restored;
   Expect(WorkspaceShellTestAccess::RestoreWorkspaceSession(restored),
          "workspace session restore should succeed for badge color hydration");
   WorkspaceShellTestAccess::SetWindowSize(restored, 1280, 720);
-  Expect(WorkspaceShellTestAccess::ProjectCount(restored) == 2,
-         "restored workspace should reopen both projects");
-  Expect(WorkspaceShellTestAccess::ActiveProjectIndex(restored) == 1,
-         "restored workspace should preserve the active project index");
-  Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(restored, 1), color_b),
-         "restored active project tab badge should use its persisted color");
-  Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(restored, 0), color_a),
-         "restored inactive project tab badge should hydrate its persisted color on startup");
+  Expect(WorkspaceShellTestAccess::ProjectCount(restored) == 2, "restored workspace should reopen both projects");
+  Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(restored, 1),
+                      theme.project_colors[workspace::ProjectColorIndex(second_root)]),
+         "a restored project's badge is the theme colour its root picks");
+  Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(restored, 0),
+                      theme.project_colors[workspace::ProjectColorIndex(first_root)]),
+         "a restored inactive project's badge too, without reading its config");
+}
+
+void PlantProjectConfigFromBeforeGlobalThemes(const std::filesystem::path& root, std::string_view scheme) {
+  std::vector<std::byte> body;
+  Expect(workspace::EncodeProjectConfigRecord(workspace::PersistedProjectConfigState{}, &body), "an empty project config encodes");
+  std::vector<std::byte> name;
+  microide::persistence::PrimitiveWriter writer(&name);
+  Expect(writer.WriteString(scheme), "the scheme name encodes");
+  constexpr std::uint16_t kLegacyColorschemeTag = 5;
+  Expect(microide::persistence::AppendTaggedRecord(kLegacyColorschemeTag, name, &body),
+         "the project config carries a scheme name as older versions wrote it");
+  Expect(microide::persistence::PersistedRecordWriter::WriteFile(workspace::ProjectConfigStatePath(root), body, 2u),
+         "the older project config is on disk");
+}
+
+std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::optional<std::string> user_level) {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "front-project";
+  WriteFile(root / "README.md", "front\n");
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+  if (!saved_in_project.empty()) {
+    PlantProjectConfigFromBeforeGlobalThemes(root.lexically_normal(), saved_in_project);
+  }
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  if (user_level.has_value()) {
+    WorkspaceShellTestAccess::SetRawUserSetting(shell, "editor.colorscheme", *user_level);
+    WorkspaceShellTestAccess::SaveUserConfig(shell);
+    WorkspaceShellTestAccess::LoadThemes(shell);
+  }
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, true, false), "the front project opens");
+  const std::string chosen = WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?");
+  const bool light_painted = WorkspaceShellTestAccess::PaintTheme(shell).editor_background.r ==
+                             render::MakeLightTheme().editor_background.r;
+  Expect(light_painted == (chosen == "light"), "the window paints the theme the setting names: " + chosen);
+  WorkspaceShellTestAccess::FlushPendingStateWrites(shell);
+  WorkspaceShell next_start;
+  Expect(WorkspaceShellTestAccess::RestoreUserConfig(next_start), "the user config was written");
+  WorkspaceShellTestAccess::LoadThemes(next_start);
+  Expect(WorkspaceShellTestAccess::GetSettingValue(next_start, "editor.colorscheme").value_or("?") == chosen,
+         "the choice is the global value from now on");
+  return chosen;
+}
+
+std::string DarkThemeText() {
+  for (const render::BuiltinThemeText& builtin : render::BuiltinThemeTexts()) {
+    if (builtin.id == "dark") {
+      return std::string(builtin.text);
+    }
+  }
+  return {};
+}
+
+std::size_t CountToastsWith(const WorkspaceShell& shell, std::string_view text) {
+  std::size_t count = 0;
+  for (const auto& notification : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
+    count += notification.message.find(text) != std::string::npos ? 1 : 0;
+  }
+  return count;
+}
+
+void TestThemeReloadAppliesAnEditedUserThemeAndTellsARefusedOneOnce() {
+  TemporaryDirectory temp_dir;
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  const std::filesystem::path config_home = temp_dir.path() / "xdg-config-home";
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", config_home);
+  const std::filesystem::path themes = config_home / "microide" / "themes";
+  std::string dark = DarkThemeText();
+  WriteFile(themes / "dark.theme", dark);
+  std::string broken = dark;
+  broken.replace(broken.find("dark Dark"), 9, "light Broken");
+  broken.replace(broken.find("border "), 7, "boarder ");
+  WriteFile(themes / "broken.theme", broken);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  Expect(CountToastsWith(shell, "broken.theme") == 0, "a refused theme that is not selected is not told at startup");
+  Expect(WorkspaceShellTestAccess::PaintTheme(shell).editor_background.r == 0x0f, "the user's dark is the dark built-in's copy");
+
+  std::string edited = dark;
+  edited.replace(edited.find("#0f131b"), 7, "#303030");
+  WriteFile(themes / "dark.theme", edited);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload"), "theme-reload runs");
+  Expect(WorkspaceShellTestAccess::PaintTheme(shell).editor_background.r == 0x30,
+         "theme-reload re-reads the folder and applies the edited role");
+  Expect(CountToastsWith(shell, "broken.theme: line 16: unknown key 'boarder'") == 1,
+         "theme-reload tells the refused file once, with its line and key");
+
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme broken");
+  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "dark",
+         "picking a refused theme keeps the current one");
+  Expect(CountToastsWith(shell, "broken.theme: line 16") >= 1, "and tells why it was refused");
+}
+
+void TestToggleThemeFlipsToTheLastUsedThemeOfTheOtherPolarity() {
+  TemporaryDirectory temp_dir;
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  const std::filesystem::path config_home = temp_dir.path() / "xdg-config-home";
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", config_home);
+  std::string dusk = DarkThemeText();
+  dusk.replace(dusk.find("dark Dark"), 9, "dark Dusk");
+  WriteFile(config_home / "microide" / "themes" / "dusk.theme", dusk);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  const auto active = [&] { return WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?"); };
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme dusk") && active() == "dusk", "dusk is picked");
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "toggle-theme");
+  Expect(active() == "light", "from a dark theme, toggle-theme goes to light: " + active());
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "toggle-theme");
+  Expect(active() == "dusk", "and back to the dark theme used last, not dark: " + active());
+}
+
+void TestAnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme() {
+  const std::string chosen = ColorschemeAfterOpening("dukelight-tc", std::nullopt);
+  Expect(chosen == "light", "an old light scheme saved in the front project gives light, got " + chosen);
+}
+
+void TestNoSavedSchemeGivesDark() {
+  const std::string chosen = ColorschemeAfterOpening({}, std::nullopt);
+  Expect(chosen == "dark", "with no saved scheme the global theme is dark, got " + chosen);
+}
+
+void TestAUserLevelSchemeWinsOverTheProjectRecord() {
+  const std::string chosen = ColorschemeAfterOpening("one-dark", std::string("light"));
+  Expect(chosen == "light", "a user-level value already present wins and the project record is ignored, got " + chosen);
 }
 
 void TestWorkspaceShellShutdownPreservesDistinctWorkspaceProjectRoots() {
@@ -4846,6 +4963,15 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellARestoredUnsavedBufferIsNotAutosaved);
   AddTest(tests, "WorkspaceShell/RestoredProjectTabBadgeColorsHydrateOnStartup",
           TestWorkspaceShellRestoredProjectTabBadgeColorsHydrateOnStartup);
+  AddTest(tests, "WorkspaceShell/Theme/AnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme",
+          TestAnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme);
+  AddTest(tests, "WorkspaceShell/Theme/NoSavedSchemeGivesDark", TestNoSavedSchemeGivesDark);
+  AddTest(tests, "WorkspaceShell/Theme/ThemeReloadAppliesAnEditedUserThemeAndTellsARefusedOneOnce",
+          TestThemeReloadAppliesAnEditedUserThemeAndTellsARefusedOneOnce);
+  AddTest(tests, "WorkspaceShell/Theme/ToggleThemeFlipsToTheLastUsedThemeOfTheOtherPolarity",
+          TestToggleThemeFlipsToTheLastUsedThemeOfTheOtherPolarity);
+  AddTest(tests, "WorkspaceShell/Theme/AUserLevelSchemeWinsOverTheProjectRecord",
+          TestAUserLevelSchemeWinsOverTheProjectRecord);
   AddTest(tests, "WorkspaceShell/TerminalLayoutRevivesAcrossSessions",
           TestWorkspaceShellTerminalLayoutRevivesAcrossSessions);
   AddTest(tests, "WorkspaceShell/ProjectSwitchKeepsAMaximizedPanel",

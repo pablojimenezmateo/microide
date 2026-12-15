@@ -19,7 +19,7 @@ namespace microide::workspace {
 
 CommandLineCoordinator::CommandLineCoordinator(
     ProjectWorkspaceState& state,
-    std::vector<std::string>& available_colorscheme_names,
+    const std::vector<std::string>& available_colorscheme_names,
     Operations operations)
     : state_(state),
       available_colorscheme_names_(available_colorscheme_names),

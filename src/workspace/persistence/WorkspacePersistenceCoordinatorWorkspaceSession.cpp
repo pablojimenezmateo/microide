@@ -85,9 +85,6 @@ bool PersistenceCoordinator::RestoreWorkspaceSession() {
     project_state->root_missing = root_missing;
     project_state->id = std::move(id);
     project_state->restore_persistence_on_activate = true;
-    if (operations_.persistence_service != nullptr) {
-      HydrateProjectBaseColorFromConfig(*project_state, *operations_.persistence_service);
-    }
     if (original_index <= persisted_session.active_project_index) {
       restored_active_index = context_.project_catalog.entries.size();
     }

@@ -663,7 +663,7 @@ void TestTheColourSchemeSettingOffersEveryScheme() {
     TestAccess::StepSetting(fixture.shell, "editor.colorscheme", true);
     seen.insert(TestAccess::GetSettingValue(fixture.shell, "editor.colorscheme").value_or(""));
   }
-  Expect(seen.contains("default") && seen.contains("light"),
+  Expect(seen.contains("dark") && seen.contains("light"),
          "stepping the row walks the schemes, saw " + std::to_string(seen.size()));
 }
 
@@ -671,7 +671,7 @@ void TestTheColorThemePickPreviewsRevertsAndApplies() {
   UxFixture fixture("theme.txt", "x\n");
   auto active = [&] { return TestAccess::GetSettingValue(fixture.shell, "editor.colorscheme").value_or(""); };
   auto overlay = [&] { return TestAccess::ControlUi(fixture.shell)["overlay"]; };
-  Expect(active() == "default", "the default scheme is in use");
+  Expect(active() == "dark", "the default scheme, dark, is in use");
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_K, SDL_KMOD_CTRL), KeyDownEvent(SDLK_T, SDL_KMOD_CTRL)});
   Expect(overlay()["visible"].AsBool() && overlay()["mode"].AsString() == "quick-pick" &&
              overlay()["kind"].AsString() == "color-theme",
@@ -679,7 +679,7 @@ void TestTheColorThemePickPreviewsRevertsAndApplies() {
   (void)DispatchEvents(fixture.shell, {TextInputEvent("light")});
   Expect(active() == "light", "typing a filter previews its top match, got " + active());
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
-  Expect(!overlay()["visible"].AsBool() && active() == "default", "Escape puts the scheme back, got " + active());
+  Expect(!overlay()["visible"].AsBool() && active() == "dark", "Escape puts the scheme back, got " + active());
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "colorscheme"), "a bare colorscheme opens the pick too");
   (void)DispatchEvents(fixture.shell, {TextInputEvent("light"), KeyDownEvent(SDLK_RETURN)});
   Expect(!overlay()["visible"].AsBool() && active() == "light", "Enter keeps the chosen scheme, got " + active());

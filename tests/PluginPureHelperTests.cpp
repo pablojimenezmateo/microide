@@ -6,13 +6,14 @@
 #include <string_view>
 #include <vector>
 
+#include "render/ThemeFile.h"
 #include "plugin/PluginLuaInterop.h"
 
 namespace microide::tests {
 namespace {
 
 using microide::plugin::lua_interop::IsValidIdentifier;
-using microide::plugin::lua_interop::ParseHexColor;
+using microide::render::ParseHexColor;
 
 void TestIdentifierRuleAcceptsExactlyItsAlphabet() {
   const std::vector<std::string> valid = {

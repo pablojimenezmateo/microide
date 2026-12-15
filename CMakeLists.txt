@@ -333,6 +333,24 @@ if(MICROIDE_ENABLE_LUA_PLUGINS)
   endif()
 endif()
 
+set(MICROIDE_BUILTIN_THEME_IDS dark light)
+set(MICROIDE_BUILTIN_THEME_FILES "")
+foreach(_theme_id IN LISTS MICROIDE_BUILTIN_THEME_IDS)
+  list(APPEND MICROIDE_BUILTIN_THEME_FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/themes/${_theme_id}.theme")
+endforeach()
+set(MICROIDE_BUILTIN_THEMES_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/generated/render/BuiltinThemes.cpp")
+add_custom_command(
+  OUTPUT "${MICROIDE_BUILTIN_THEMES_SOURCE}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DTHEME_IDS=${MICROIDE_BUILTIN_THEME_IDS}"
+          "-DTHEME_DIR=${CMAKE_CURRENT_SOURCE_DIR}/assets/themes"
+          "-DOUTPUT=${MICROIDE_BUILTIN_THEMES_SOURCE}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedThemes.cmake"
+  DEPENDS ${MICROIDE_BUILTIN_THEME_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedThemes.cmake"
+  VERBATIM)
+add_library(microide_builtin_themes OBJECT "${MICROIDE_BUILTIN_THEMES_SOURCE}")
+target_include_directories(microide_builtin_themes PRIVATE src)
+
 add_library(microide_runtime_syntax_generated OBJECT
   src/editor/RuntimeSyntaxGenerated.cpp
 )
@@ -621,6 +639,7 @@ set(MICROIDE_CORE_SOURCES
   src/render/ColorMath.cpp
   src/render/PixelDiff.cpp
   src/render/ThemeFile.cpp
+  src/render/ThemeCatalog.cpp
   src/render/PluginDisplayList.cpp
   src/render/PluginDisplayListRenderer.cpp
   src/render/RasterDecode.cpp
@@ -817,6 +836,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/services/AgentStatusService.cpp
   src/workspace/services/LiveDockService.cpp
   src/workspace/services/QuickPickService.cpp
+  src/workspace/services/ThemeService.cpp
   src/workspace/services/TerminalFindService.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormat.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormatSessions.cpp
@@ -883,7 +903,6 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/AboutInfo.cpp
   src/workspace/registries/WorkspaceStatusRegistry.cpp
   src/workspace/registries/WorkspaceSidebarRegistry.cpp
-  src/workspace/registries/WorkspaceThemeRegistry.cpp
   src/workspace/registries/WorkspaceFileIconRegistry.cpp
   src/workspace/lsp/LspClientTrace.cpp
   src/workspace/JsonRpcMessageFraming.cpp
@@ -1172,6 +1191,7 @@ add_executable(microide
   src/app/RedrawVerifier.cpp
   src/app/SceneTexturePresenter.cpp
   $<TARGET_OBJECTS:microide_runtime_syntax_generated>
+  $<TARGET_OBJECTS:microide_builtin_themes>
   $<TARGET_OBJECTS:microide_kernel>
   $<TARGET_OBJECTS:microide_core>
 )
@@ -1307,6 +1327,7 @@ add_executable(microide_tests
   src/app/RedrawTraceAccumulator.cpp
   src/app/RedrawVerifier.cpp
   $<TARGET_OBJECTS:microide_runtime_syntax_generated>
+  $<TARGET_OBJECTS:microide_builtin_themes>
   $<TARGET_OBJECTS:microide_kernel>
   $<TARGET_OBJECTS:microide_core>
   tests/ApplicationTests.cpp
@@ -1910,6 +1931,7 @@ if(MICROIDE_FUZZ)
     src/util/TextFileIO.cpp
     tests/fuzz/ViewportEditSequenceFuzz.cpp
     $<TARGET_OBJECTS:microide_runtime_syntax_generated>
+    $<TARGET_OBJECTS:microide_builtin_themes>
   )
   target_link_libraries(ViewportEditSequenceFuzz PRIVATE ${MICROIDE_KERNEL_LIBS})
   microide_configure_fuzz_target(ViewportEditSequenceFuzz)
@@ -1927,6 +1949,7 @@ if(MICROIDE_FUZZ)
     src/util/StringUtil.cpp
     tests/fuzz/MarkdownBlocksFuzz.cpp
     $<TARGET_OBJECTS:microide_runtime_syntax_generated>
+    $<TARGET_OBJECTS:microide_builtin_themes>
   )
   target_link_libraries(MarkdownBlocksFuzz PRIVATE ${MICROIDE_KERNEL_LIBS})
   microide_configure_fuzz_target(MarkdownBlocksFuzz)
@@ -2168,6 +2191,7 @@ if(MICROIDE_PERF_HARNESS_BUILD)
   add_executable(microide_perf
     src/app/DirtyRegionPolicy.cpp
     $<TARGET_OBJECTS:microide_runtime_syntax_generated>
+    $<TARGET_OBJECTS:microide_builtin_themes>
     $<TARGET_OBJECTS:microide_kernel>
   $<TARGET_OBJECTS:microide_core>
     tests/perf/AllocationCounter.cpp
@@ -2306,6 +2330,7 @@ endif()
 
 add_executable(microide_diff_bench
   $<TARGET_OBJECTS:microide_runtime_syntax_generated>
+  $<TARGET_OBJECTS:microide_builtin_themes>
   src/editor/BracketScanner.cpp
   src/editor/SmartSelect.cpp
   src/editor/BreakpointRender.cpp

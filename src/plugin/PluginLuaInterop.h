@@ -48,7 +48,6 @@ std::optional<lua_Integer> ReadOptionalIntegerField(lua_State* state,
                                                     int table_index,
                                                     const char* field);
 
-std::optional<SDL_Color> ParseHexColor(std::string_view text);
 
 bool ReadOptionalColorField(lua_State* state, int table_index, const char* field, SDL_Color* out,
                             std::string* error_message);

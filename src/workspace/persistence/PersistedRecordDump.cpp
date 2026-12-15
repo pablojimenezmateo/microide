@@ -50,7 +50,7 @@ void AppendUserConfigSummary(const workspace::PersistedUserConfigState& state,
 
 void AppendProjectConfigSummary(const workspace::PersistedProjectConfigState& state,
                                 std::ostringstream& stream) {
-  stream << "decoded.project_config.colorscheme_name: " << state.colorscheme_name << '\n';
+  stream << "decoded.project_config.legacy_colorscheme_name: " << state.legacy_colorscheme_name << '\n';
   stream << "decoded.project_config.settings_count: " << state.settings.size() << '\n';
 }
 

@@ -113,7 +113,7 @@ The current SDL shell already includes:
 - compare flows against `HEAD`, arbitrary commits, and base-branch outgoing files
 - a PTY-backed terminal panel with tabs, scrollback, selection, clipboard paste shortcuts, alternate-screen support, application cursor-key mode, origin mode, autowrap control, bracketed paste mode, basic device/cursor query replies, and common ANSI scroll-region handling
 - OSC 7501 program status: the kernel's `terminal/ProgramStatus` parses reports into a per-terminal record table (`ProgramStatusChannel` publishes an atomic generation, so a pane with nothing new costs one load per drain); host terminals send the whole table to each client only when it changed for that client (`TerminalHostFrameBuilder`); the workspace caches a pane's records with a never-reused pane serial and a seen mark, and `AgentStatusService` derives the Agents sidebar view, `agents-focus`, the needs-you tab marks and the desktop alerts from the pure needs-you functions in `state/WorkspaceAgentState.h`
-- project-local editor preferences, colorscheme persistence, and session restore
+- project-local editor preferences, one global colour theme (`dev-docs/design/themes.md`), and session restore
 - runtime syntax highlighting from an in-tree generated snapshot of the old syntax assets plus runtime-loaded plugin syntax contributions
 - a host-owned plugin runtime service for plugin lifecycle, syntax-asset reload bookkeeping,
   asset watching, and plugin output logging; all `lua_State` access runs on a dedicated plugin
@@ -183,9 +183,9 @@ The authoritative product thesis — including in-scope capabilities, priority o
 - delete actions must use the OS trash or recycle-bin flow and fail clearly if unsupported
 - the sidebar stays persistent across tab switches
 - a terminal tab should be open by default for loaded projects
-- colorscheme and editor preferences remain project-local
+- the colour theme is a user setting, global to every project; editor preferences remain project-local
 - compare, merge, search, git, and terminal workflows are built-in product features, not plugins
-- manual Lua plugins may extend the shell through narrow host-owned APIs such as commands, tree sidebars, file/process helpers, diagnostics publication, hover providers, host-loaded syntax data, editor decorations, content surfaces, ghost text, host-owned buffer edits, reactive editor events, language providers (definition/references/signature help/document symbols), and presentation contributions (themes, file-icon themes, status items) — but plugins emit data only (the host draws and owns input), and they do not replace built-in editing, search, git, compare, merge, or terminal workflows
+- manual Lua plugins may extend the shell through narrow host-owned APIs such as commands, tree sidebars, file/process helpers, diagnostics publication, hover providers, host-loaded syntax data, editor decorations, content surfaces, ghost text, host-owned buffer edits, reactive editor events, language providers (definition/references/signature help/document symbols), and presentation contributions (file-icon themes, status items; colour themes are files, not plugin contributions) — but plugins emit data only (the host draws and owns input), and they do not replace built-in editing, search, git, compare, merge, or terminal workflows
 - plugin dogfooding should continue to favor small repo-owned examples over widening the host API speculatively; add new plugin-facing seams only when a real plugin needs them
 
 ## Explicit Non-Goals

@@ -152,22 +152,8 @@ bool EncodeProjectConfigRecord(const PersistedProjectConfigState& state, std::ve
   }
   out->clear();
   if (!AppendRecord(ProjectConfigTag::Schema,
-                    [&](PrimitiveWriter& w) { return w.WriteU32(kSchemaVersion); }, out) ||
-      !AppendRecord(ProjectConfigTag::ColorschemeName,
-                    [&](PrimitiveWriter& w) { return w.WriteString(state.colorscheme_name); }, out)) {
+                    [&](PrimitiveWriter& w) { return w.WriteU32(kSchemaVersion); }, out)) {
     return false;
-  }
-  if (state.project_base_color.has_value()) {
-    if (!AppendRecord(ProjectConfigTag::ProjectBaseColor,
-                      [&](PrimitiveWriter& w) {
-                        return w.WriteU8(state.project_base_color->r) &&
-                               w.WriteU8(state.project_base_color->g) &&
-                               w.WriteU8(state.project_base_color->b) &&
-                               w.WriteU8(state.project_base_color->a);
-                      },
-                      out)) {
-      return false;
-    }
   }
   for (const auto& setting : state.settings) {
     if (!SettingsStore::IsValidSettingId(setting.first)) {
@@ -247,17 +233,10 @@ bool DecodeProjectConfigRecord(std::span<const std::byte> input, PersistedProjec
                    seen_schema = true;
                    return true;
                  }
-                 case ProjectConfigTag::ColorschemeName:
-                   return reader.ReadString(&state->colorscheme_name) && reader.remaining() == 0;
-                 case ProjectConfigTag::ProjectBaseColor: {
-                   SDL_Color color{};
-                   if (!reader.ReadU8(&color.r) || !reader.ReadU8(&color.g) || !reader.ReadU8(&color.b) ||
-                       !reader.ReadU8(&color.a) || reader.remaining() != 0) {
-                     return false;
-                   }
-                   state->project_base_color = color;
+                 case ProjectConfigTag::LegacyColorschemeName:
+                   return reader.ReadString(&state->legacy_colorscheme_name) && reader.remaining() == 0;
+                 case ProjectConfigTag::LegacyProjectBaseColor:
                    return true;
-                 }
                  case ProjectConfigTag::Setting:
                    return AppendSettingRecord(payload, &state->settings, &setting_index);
                 case ProjectConfigTag::CommitDraft: {

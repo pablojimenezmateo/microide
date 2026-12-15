@@ -79,6 +79,21 @@ The theme SHALL hold the terminal's sixteen palette colours (`terminal_ansi`). A
 - **WHEN** the tone helper resolves accent, info, warning, error and muted
 - **THEN** it reads `accent`, `diagnostic_info`, `diagnostic_warning`, `diagnostic_error` and `text_muted`
 
+### Requirement: A colour theme is one complete file
+A colour theme SHALL be one text file: a header line naming its polarity (`dark`, `light`, `dark-contrast` or `light-contrast`) and its display name, then one `key #rrggbb` or `key #rrggbbaa` line for every theme role, the terminal's foreground, background, cursor, selection and sixteen palette colours, and the ten project colours. Nothing SHALL be derived from another theme and nothing SHALL be optional: a file with a missing, unknown or repeated key, or a colour that does not parse, SHALL be refused whole, and the refusal SHALL name the file, the line and the key. The built-in themes SHALL be such files, embedded at build time. A user file in the user's themes folder SHALL be offered after the built-ins, by display name, and one named like a built-in SHALL replace it. The theme SHALL be a user setting, global to every project. Plugins SHALL NOT contribute colour themes.
+
+#### Scenario: A refused file
+- **WHEN** a user theme file repeats a key and the user picks it or runs `theme-reload`
+- **THEN** the current theme stays, and one toast names the file, the line and the key
+
+#### Scenario: A refused file at startup
+- **WHEN** the saved theme's file is refused at startup
+- **THEN** the built-in of the file's polarity paints, and the same toast says why; a refused file that is not the saved theme says nothing at startup
+
+#### Scenario: A project keeps its colour
+- **WHEN** a project's root picks one of the ten project colours
+- **THEN** it picks the same index as before themes held the colours, and the dark theme's ten are the colours it had
+
 ### Requirement: Marks are drawn, not typed
 Every mark that is not part of a sentence (a state, a severity, a disclosure, a close, a direction of sync, an overflow) SHALL be a glyph primitive from `WorkspaceShellRenderPrimitives.h`, never an image and never a font character. Font characters SHALL appear only in running text: letters, digits, `·`, `›`, `→` and `…`.
 

@@ -282,15 +282,7 @@ void WorkspaceShell::RebuildPhase4Registries() {
 
 void WorkspaceShell::RebuildPresentationRegistries() {
   const auto& host = plugin_runtime_.Host();
-  theme_registry_.Rebuild(host);
   file_icon_registry_.Rebuild(host);
-  auto& coordinator = MakePersistenceCoordinator();
-  coordinator.RefreshAvailableColorschemeNames();
-  const std::string& active = context_.current_project_state.active_colorscheme_name;
-  if (theme_registry_.Contains(active)) {
-    coordinator.ApplyColorscheme(active, false, false);
-    RequestPreparedFrame();
-  }
 }
 
 bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request) {

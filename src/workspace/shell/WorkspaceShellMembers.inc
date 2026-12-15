@@ -1244,7 +1244,6 @@
   TestController test_controller_;
   ScmRegistry scm_registry_;
   AnnotationRegistry annotation_registry_;
-  WorkspaceThemeRegistry theme_registry_;
   WorkspaceFileIconRegistry file_icon_registry_;
   VirtualDocumentRegistry virtual_document_registry_;
   PersistenceService persistence_service_;
@@ -1319,8 +1318,7 @@
   bool font_families_cached_ = false;
   bool quit_requested_ = false;
   WorkspaceStartupOptions startup_options_;
-  std::vector<std::string> available_colorscheme_names_;
-  render::ThemeNameCatalog theme_name_catalog_;
+  ThemeService theme_service_{theme_, {.tell_refusal = [this](std::string message) { Notify(NotificationService::Tone::Warning, std::move(message)); }}};
   float ui_scale_ = 1.0f;
   float presentation_scale_x_ = 1.0f;
   float presentation_scale_y_ = 1.0f;

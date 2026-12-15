@@ -13,11 +13,6 @@
 namespace microide::plugin::presentation_interop {
 
 #if MICROIDE_HAS_LUA_PLUGINS
-bool RegisterTheme(lua_State* state,
-                   std::string_view plugin_id,
-                   std::vector<PluginHost::ContributedTheme>* themes,
-                   std::string* error_message);
-
 bool RegisterFileIconTheme(lua_State* state,
                            std::string_view plugin_id,
                            std::vector<PluginHost::ContributedFileIconTheme>* themes,

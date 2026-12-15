@@ -9,11 +9,14 @@
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/WorkspaceProjectPresentation.h"
+#include "render/ThemeCatalog.h"
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
 
 namespace microide::workspace {
 
 namespace {
+
+constexpr std::string_view kColorschemeSetting = "editor.colorscheme";
 
 void DropDefaultValuedCanonicalOverrides(
     std::vector<std::pair<std::string, std::string>>& settings) {
@@ -53,60 +56,46 @@ void PersistenceCoordinator::MaterializeCanonicalPreferences() {
   }
 }
 
-void PersistenceCoordinator::RefreshAvailableColorschemeNames() {
-  available_colorscheme_names_ = theme_name_catalog_.Names();
-  if (operations_.plugin_theme_names) {
-    for (std::string& name : operations_.plugin_theme_names()) {
-      available_colorscheme_names_.push_back(std::move(name));
-    }
-    std::sort(available_colorscheme_names_.begin(), available_colorscheme_names_.end());
-    available_colorscheme_names_.erase(
-        std::unique(available_colorscheme_names_.begin(), available_colorscheme_names_.end()),
-        available_colorscheme_names_.end());
-  }
-}
-
-bool PersistenceCoordinator::ApplyColorscheme(std::string_view name,
-                                              bool persist,
-                                              bool log_feedback) {
-  (void)log_feedback;
-  render::Theme loaded_theme;
-  std::string resolved_name;
-  std::string error;
-  const std::string requested_name = name.empty() ? "default" : std::string(name);
-  bool resolved_from_plugin = false;
-  if (operations_.resolve_plugin_theme) {
-    if (auto plugin_theme = operations_.resolve_plugin_theme(requested_name)) {
-      loaded_theme = *plugin_theme;
-      resolved_name = requested_name;
-      resolved_from_plugin = true;
-    }
-  }
-  if (!resolved_from_plugin &&
-      !render::LoadThemeByName(requested_name, loaded_theme, &resolved_name, &error)) {
+bool PersistenceCoordinator::ApplyColorscheme(std::string_view name, bool persist) {
+  const ThemeService::Selection selection = theme_service_.Select(name);
+  if (selection == ThemeService::Selection::Unknown) {
     return false;
   }
-
-  auto& state = CurrentProjectState();
-  theme_ = loaded_theme;
-  state.active_colorscheme_name = resolved_name.empty() ? requested_name : resolved_name;
-  if (!state.project_base_color.has_value() && !state.root.empty()) {
-    state.project_base_color = DefaultProjectBaseColor(state.root);
-  }
-  if (state.project_base_color.has_value()) {
-    ApplyProjectAccent(theme_, *state.project_base_color);
-  }
-  if (std::find(available_colorscheme_names_.begin(),
-                available_colorscheme_names_.end(),
-                state.active_colorscheme_name) == available_colorscheme_names_.end()) {
-    available_colorscheme_names_.push_back(state.active_colorscheme_name);
-    std::sort(available_colorscheme_names_.begin(), available_colorscheme_names_.end());
-  }
-
-  if (persist) {
-    SaveConfigState();
+  theme_service_.Apply(CurrentProjectState().root);
+  if (persist && selection == ThemeService::Selection::Selected) {
+    settings_layer::Upsert(context_.user_settings, kColorschemeSetting, std::string(theme_service_.ActiveId()));
+    settings_store_.Reindex();
+    SaveUserConfig();
   }
   return true;
+}
+
+void PersistenceCoordinator::ReapplyColorscheme() {
+  theme_service_.Apply(CurrentProjectState().root);
+}
+
+void PersistenceCoordinator::LoadThemes() {
+  theme_service_.Load(render::UserThemeDirectory());
+  if (const std::string* chosen = settings_layer::Find(context_.user_settings, kColorschemeSetting)) {
+    theme_service_.SelectAtStartup(*chosen);
+  }
+  ReapplyColorscheme();
+}
+
+void PersistenceCoordinator::ReloadThemes() {
+  theme_service_.Reload();
+  ReapplyColorscheme();
+}
+
+void PersistenceCoordinator::AdoptLegacyColorschemeOnce(std::string_view legacy_name) {
+  if (settings_layer::Find(context_.user_settings, kColorschemeSetting) != nullptr) {
+    return;
+  }
+  const std::string adopted(theme_service_.CanonicalId(legacy_name.empty() ? std::string_view("dark") : legacy_name));
+  settings_layer::Upsert(context_.user_settings, kColorschemeSetting, adopted);
+  settings_store_.Reindex();
+  SaveUserConfig();
+  theme_service_.SelectAtStartup(adopted);
 }
 
 bool PersistenceCoordinator::ApplyUiScale(float scale,
@@ -190,24 +179,26 @@ bool PersistenceCoordinator::RestoreConfigState() {
     return false;
   }
 
-  const auto& current = CurrentProjectState();
-  PersistedProjectConfigState persisted_state{
-      .colorscheme_name = current.active_colorscheme_name,
-      .project_base_color = current.project_base_color,
-      .settings = {},
-      .commit_draft = std::nullopt,
-      .branch_review = {},
-  };
+  PersistedProjectConfigState persisted_state;
   if (!operations_.persistence_service->LoadProjectConfig(config_path, &persisted_state)) {
+    AdoptLegacyColorschemeOnce({});
+    ReapplyColorscheme();
     settings_store_.Reindex();
     MaterializeCanonicalPreferences();
     operations_.apply_editor_preferences_to_all_tabs();
     return false;
   }
 
+  if (const std::string* layered = settings_layer::Find(persisted_state.settings, kColorschemeSetting)) {
+    if (persisted_state.legacy_colorscheme_name.empty()) {
+      persisted_state.legacy_colorscheme_name = *layered;
+    }
+    settings_layer::Erase(persisted_state.settings, kColorschemeSetting);
+  }
+  AdoptLegacyColorschemeOnce(persisted_state.legacy_colorscheme_name);
+
   auto& mutable_current = CurrentProjectState();
   mutable_current.settings.clear();
-  mutable_current.project_base_color = persisted_state.project_base_color;
   mutable_current.sidebar.git.commit_workflow.loaded_persisted_draft = persisted_state.commit_draft;
   LoadBranchReviewStateFromPersisted(persisted_state.branch_review,
                                      &mutable_current.branch_review);
@@ -219,7 +210,7 @@ bool PersistenceCoordinator::RestoreConfigState() {
   settings_store_.Reindex();
   MaterializeCanonicalPreferences();
   operations_.apply_editor_preferences_to_all_tabs();
-  ApplyColorscheme(persisted_state.colorscheme_name, false, false);
+  ReapplyColorscheme();
   return true;
 }
 
@@ -234,8 +225,7 @@ void PersistenceCoordinator::SaveConfigState() const {
     return;
   }
   PersistedProjectConfigState persisted{
-      .colorscheme_name = state.active_colorscheme_name,
-      .project_base_color = state.project_base_color.value_or(DefaultProjectBaseColor(state.root)),
+      .legacy_colorscheme_name = {},
       .settings = state.settings,
       .commit_draft = {},
       .branch_review = ToPersistedBranchReviewState(state.branch_review),

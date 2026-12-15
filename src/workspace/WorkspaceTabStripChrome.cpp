@@ -41,21 +41,14 @@ std::uint64_t EditorTabsLabelFingerprint(
 
 namespace microide::workspace {
 
-namespace {
-
-SDL_Color ProjectTabBadgeColor(const ProjectWorkspaceState& state,
-                               const std::filesystem::path& root) {
-  return ResolveProjectTabBadgeColor(state, root);
-}
-
-}
-
 void WorkspaceTabStripChrome::Configure(WorkspaceContext& context,
+                                        const render::Theme& theme,
                                         TabStripService& tab_strip_service,
                                         LayoutModeService& layout_mode_service,
                                         WorkspaceOutputChannels& output_channels,
                                         Operations operations) {
   context_ = &context;
+  theme_ = &theme;
   tab_strip_service_ = &tab_strip_service;
   layout_mode_service_ = &layout_mode_service;
   output_channels_ = &output_channels;
@@ -79,15 +72,10 @@ std::uint64_t WorkspaceTabStripChrome::ComputeProjectStripFingerprint() const {
         !context_->current_project_state.root.empty() && i == catalog.active_index;
     const ProjectWorkspaceState* project = is_active_project ? &context_->current_project_state
                                                              : operations_.project_catalog_entry(i);
-    std::uint64_t color_key = 0;
-    if (project != nullptr && project->project_base_color.has_value()) {
-      const SDL_Color color = *project->project_base_color;
-      color_key = 1ull | (static_cast<std::uint64_t>(color.r) << 8) |
-                  (static_cast<std::uint64_t>(color.g) << 16) |
-                  (static_cast<std::uint64_t>(color.b) << 24) |
-                  (static_cast<std::uint64_t>(color.a) << 32);
-    }
-    fingerprint = util::Fnv1aValue(fingerprint, color_key);
+    const SDL_Color color = theme_->project_colors[ProjectColorIndex(root)];
+    fingerprint = util::Fnv1aValue(fingerprint, (static_cast<std::uint64_t>(color.r) << 8) |
+                                                    (static_cast<std::uint64_t>(color.g) << 16) |
+                                                    (static_cast<std::uint64_t>(color.b) << 24));
     fingerprint = util::Fnv1aValue(
         fingerprint,
         (!is_active_project && project != nullptr && TerminalPanelService::HasUnseenTerminalActivity(*project) ? 1u : 0u) |
@@ -146,8 +134,7 @@ WorkspaceTabStripChrome::RefreshProjectStripSources() const {
         sources.display_titles.back(), secondary_title, operations_.measure_width));
     sources.badge_styles.push_back(ProjectTabBadgeStyle{
         .text = tab_strip_service_->BuildProjectBadgeText(id.Label()),
-        .color = project != nullptr ? ProjectTabBadgeColor(*project, root)
-                                    : DefaultProjectBaseColor(root),
+        .color = theme_->project_colors[ProjectColorIndex(root)],
         .show_badge = layout_mode_service_->CurrentMode() != LayoutMode::Compact,
         .secondary_title = std::move(secondary_title),
         .remote_state = remote_state,

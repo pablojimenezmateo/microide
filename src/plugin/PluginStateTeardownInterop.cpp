@@ -179,7 +179,6 @@ void UnregisterContributionsForState(lua_State* state, const runtime_types::Plug
   EraseOwnedBy(*lists.comment_markers, plugin_id);
   EraseOwnedBy(*lists.indent_rules, plugin_id);
   EraseOwnedBy(*lists.snippets, plugin_id);
-  EraseOwnedBy(*lists.themes, plugin_id);
   lists.file_icon_themes->erase(std::remove_if(lists.file_icon_themes->begin(), lists.file_icon_themes->end(),
                                          [&](const PluginHost::ContributedFileIconTheme& e) {
                                            return e.plugin_id == plugin_id;

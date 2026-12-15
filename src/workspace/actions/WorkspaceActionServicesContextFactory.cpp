@@ -1,3 +1,4 @@
+#include "workspace/services/ThemeService.h"
 #include "workspace/services/LiveDockService.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -157,9 +158,8 @@ void WorkspaceActionContext::CycleSurfaceFocus(bool backward) {
 }
 
 void WorkspaceActionContext::OpenColorThemePicker() {
-  services_.persistence.RefreshAvailableColorschemeNames();
-  services_.quick_pick.Open(QuickPickService::ColorThemes(
-      services_.persistence.AvailableColorschemeNames(), state_.active_colorscheme_name));
+  services_.quick_pick.Open(QuickPickService::ColorThemes(services_.themes.Ids(), services_.themes.DisplayNames(),
+                                                          services_.themes.ActiveId()));
 }
 
 void WorkspaceActionContext::OpenDocumentSymbolPicker(std::string query) {
@@ -334,6 +334,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .quick_pick = quick_pick_service_,
           .notifications = notification_service_,
           .persistence = MakePersistenceCoordinator(),
+          .themes = theme_service_,
           .output_channels = output_channels_,
           .sidebar = MakeSidebarService(),
           .compare_merge = MakeCompareMergeService(),

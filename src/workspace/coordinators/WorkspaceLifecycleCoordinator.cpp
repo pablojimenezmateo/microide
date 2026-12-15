@@ -65,9 +65,8 @@ bool LifecycleCoordinator::Initialize(const std::filesystem::path& project_root)
   }
   util::InvokeIfSet(operations_.apply_startup_setting_overrides);
   {
-    util::StartupTrace::Scope refresh_colors_scope(
-        "WorkspaceShell::RefreshAvailableColorschemeNames");
-    services_.persistence.RefreshAvailableColorschemeNames();
+    util::StartupTrace::Scope load_themes_scope("WorkspaceShell::LoadThemes");
+    services_.persistence.LoadThemes();
   }
   {
     util::StartupTrace::Scope reset_state_scope("WorkspaceShell::ResetProjectScopedState");

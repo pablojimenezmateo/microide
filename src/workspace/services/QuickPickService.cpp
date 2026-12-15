@@ -271,24 +271,26 @@ QuickPickState QuickPickService::LaunchConfigs(std::span<const LaunchConfig> con
   return picker;
 }
 
-QuickPickState QuickPickService::ColorThemes(std::span<const std::string> names, std::string_view active) {
+QuickPickState QuickPickService::ColorThemes(std::span<const std::string> ids,
+                                             std::span<const std::string> display_names, std::string_view active) {
   QuickPickState picker;
   picker.kind = QuickPickKind::ColorTheme;
   picker.title = "Select Color Theme";
   picker.noun = "themes";
   picker.revert_value = std::string(active);
-  picker.items.reserve(names.size());
-  for (std::size_t i = 0; i < names.size(); ++i) {
-    const std::string& name = names[i];
-    if (name == active) {
+  picker.items.reserve(ids.size());
+  for (std::size_t i = 0; i < ids.size(); ++i) {
+    const std::string& id = ids[i];
+    const std::string& name = i < display_names.size() ? display_names[i] : id;
+    if (id == active) {
       picker.selected_index = i;
     }
     picker.items.push_back(QuickPickItem{
         .index = i,
-        .value = name,
+        .value = id,
         .primary_label = name,
-        .secondary_label = name == active ? "current" : "",
-        .search_text = util::ToLowerAscii(name),
+        .secondary_label = id == active ? "current" : "",
+        .search_text = util::ToLowerAscii(name + " " + id),
     });
   }
   return picker;

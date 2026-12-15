@@ -276,7 +276,7 @@ void WorkspaceShell::ResetProjectScopedState(bool show_welcome) {
 
   context_.current_project_state.sidebar.visible = !show_welcome;
   context_.current_project_state.surface.focus = show_welcome ? FocusTarget::Editor : FocusTarget::Sidebar;
-  persistence.ApplyColorscheme(context_.current_project_state.active_colorscheme_name, false, false);
+  persistence.ReapplyColorscheme();
   ApplyEditorPreferences(context_.current_project_state.focused_group().welcome_surface.viewport);
   if (show_welcome) {
     SetWelcomePlaceholder();
@@ -314,12 +314,10 @@ bool WorkspaceShell::InitializeCurrentProject(const project::ProjectId& id,
     }
   }
 
-  context_.current_project_state.project_base_color = DefaultProjectBaseColor(context_.current_project_state.root);
-
   {
     util::PerformanceTrace::Scope scope(
         "WorkspaceShell::InitializeCurrentProject::ApplyColorscheme");
-    persistence.ApplyColorscheme(context_.current_project_state.active_colorscheme_name, false, false);
+    persistence.ReapplyColorscheme();
   }
   {
     util::PerformanceTrace::Scope scope(

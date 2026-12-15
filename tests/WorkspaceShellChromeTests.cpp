@@ -10,6 +10,7 @@
 #include "TerminalSessionTestAccess.h"
 #include "render/DrawRecorder.h"
 #include "render/Theme.h"
+#include "workspace/WorkspaceProjectPresentation.h"
 #include "perf/AllocationCounter.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/BreadcrumbLayout.h"
@@ -1102,36 +1103,30 @@ void TestWorkspaceShellProjectTabBadgeColorStableAcrossSwitch() {
   const std::filesystem::path root_b = temp_dir.path() / "beta-project";
   WriteFile(root_a / "README.md", "alpha\n");
   WriteFile(root_b / "README.md", "beta\n");
-
-  const SDL_Color color_a{0x12, 0x34, 0x56, 0xff};
-  const SDL_Color color_b{0xab, 0xcd, 0xef, 0xff};
   const auto colors_match = [](SDL_Color lhs, SDL_Color rhs) {
     return lhs.r == rhs.r && lhs.g == rhs.g && lhs.b == rhs.b && lhs.a == rhs.a;
   };
+  const render::Theme& theme = render::MakeDefaultTheme();
+  const SDL_Color color_a = theme.project_colors[workspace::ProjectColorIndex(root_a)];
+  const SDL_Color color_b = theme.project_colors[workspace::ProjectColorIndex(root_b)];
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root_a, false, false),
          "project badge color fixture should open the first project");
-  WorkspaceShellTestAccess::SetProjectBaseColor(shell, color_a);
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root_b, false, false),
          "project badge color fixture should open the second project");
-  WorkspaceShellTestAccess::SetProjectBaseColor(shell, color_b);
 
   Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(shell, 1), color_b),
-         "active project tab badge should use the live project color");
+         "a project's badge is the theme's colour its root picks");
+  Expect(colors_match(WorkspaceShellTestAccess::PaintTheme(shell).project_colors[workspace::ProjectColorIndex(root_b)], color_b),
+         "the active project's accent comes from the same theme colour");
   Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false),
          "project badge color fixture should switch back to the first project");
   Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(shell, 0), color_a),
          "active project tab badge should keep its color after switching");
   Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(shell, 1), color_b),
-         "inactive project tab badge should keep its stored color");
-  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1, false),
-         "project badge color fixture should switch back to the second project");
-  Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(shell, 1), color_b),
-         "project tab badge color should remain stable when reactivated");
-  Expect(colors_match(WorkspaceShellTestAccess::ProjectTabBadgeColor(shell, 0), color_a),
-         "inactive project tab badge should remain stable after reactivation");
+         "inactive project tab badge should keep its color");
 }
 
 void TestWorkspaceShellSidebarRailListsThePlaces() {
@@ -6359,8 +6354,8 @@ void TestWorkspaceShellBannerStripIsATintedBarOfTextActions() {
     EditorBannerState::Kind kind;
     StatusTone tone;
   };
-  const Case cases[] = {{"default", EditorBannerState::Kind::ExternalChange, StatusTone::Warning},
-                        {"default", EditorBannerState::Kind::HostDisconnected, StatusTone::Error},
+  const Case cases[] = {{"dark", EditorBannerState::Kind::ExternalChange, StatusTone::Warning},
+                        {"dark", EditorBannerState::Kind::HostDisconnected, StatusTone::Error},
                         {"light", EditorBannerState::Kind::ReadOnly, StatusTone::Warning},
                         {"light", EditorBannerState::Kind::HostDisconnected, StatusTone::Error}};
   Expect(microide::workspace::EditorBannerTone(EditorBannerState::Kind::OpenFailed) == StatusTone::Error,

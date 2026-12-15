@@ -34,7 +34,6 @@ Plugins may contribute capabilities such as:
   surface; `level` is info/warning/error)
 - settings metadata
 - status items (rich: `icon`, `tone`, click `command`, `progress` — see below)
-- colour themes via `ctx.themes.add{ id, label, colors = {...} }` (see below)
 - file-icon themes via `ctx.file_icons.add{ id, rules = {...} }` (see below)
 - formatters
 - save participants
@@ -378,17 +377,13 @@ all drawing. They are parsed in `PluginPresentationRegistrationParsers` and sync
 into host-owned registries by `WorkspaceShell::RebuildPresentationRegistries()` on
 plugin load/reload (parallel to `RebuildPhase4Registries`).
 
-### `ctx.themes.add { id, label, colors = { … } }`
+### Colour themes are not a plugin surface
 
-Contributes a colour scheme as a highlight-group style map (the same vocabulary a
-`.microide` file uses: `default`, `comment`, `statement`, `type`, `constant`,
-`constant.string`, `preproc`, …). Each value is either `"#rrggbb"` /
-`"#fg,#bg"` / an ANSI-256 index / a named colour, or a table
-`{ fg = …, bg = …, reverse = true }`. The host derives a full `render::Theme` via
-`render::BuildThemeFromStyles` (identical contrast-correction to file themes) and
-caches it. The scheme is selectable in the colorscheme picker as
-`"<plugin>.<id>"`; selecting it routes through `PersistenceCoordinator::ApplyColorscheme`,
-which consults plugin themes before built-in/filesystem `.microide` schemes.
+A plugin does not ship colour themes. A theme is a complete `.theme` file in the
+user's themes folder (`$XDG_CONFIG_HOME/microide/themes/`, see
+`dev-docs/design/themes.md`); the host reads it, refuses an incomplete one, and
+owns every colour it paints. `ctx.themes.add` was removed: a plugin that still
+calls it gets a load error that says so.
 
 ### `ctx.file_icons.add { id, rules = { … } }`
 

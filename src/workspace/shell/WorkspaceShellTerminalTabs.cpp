@@ -502,9 +502,10 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   const std::size_t active_index = context_.current_project_state.active_terminal_tab_index;
   bool badge_changed = false;
   const terminal::TerminalColors terminal_colors{
-      .foreground = util::Rgba8{theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, 0xff},
-      .background = util::Rgba8{theme_.surface_background.r, theme_.surface_background.g,
-                                theme_.surface_background.b, 0xff},
+      .foreground = util::Rgba8{theme_.terminal_foreground.r, theme_.terminal_foreground.g,
+                                theme_.terminal_foreground.b, 0xff},
+      .background = util::Rgba8{theme_.terminal_background.r, theme_.terminal_background.g,
+                                theme_.terminal_background.b, 0xff},
       .ansi = theme_.terminal_ansi,
   };
   bool host_terminal_unrecorded = false;

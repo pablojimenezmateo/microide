@@ -44,6 +44,7 @@ struct SettingsOverlayRow {
   bool editable = false;
   bool suggests_fonts = false;
   std::vector<std::string> choices;
+  std::vector<std::string> choice_labels;
 };
 
 class SettingsViewService {
@@ -170,6 +171,7 @@ class SettingsViewService {
   std::string choice_menu_setting_;
   std::string choice_menu_current_;
   std::vector<std::string> choice_menu_values_;
+  std::vector<std::string> choice_menu_labels_;
   std::vector<MenuItemSpec> choice_menu_items_;
 };
 

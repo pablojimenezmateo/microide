@@ -74,6 +74,18 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Changed
 
+- **Colour themes are files, and one theme is global.** A theme is a `.theme`
+  file that sets all 78 colours: the roles, the terminal's colours and the ten
+  project colours. The built-ins are Dark and Light; put a file in
+  `~/.config/microide/themes/` to add one, or to replace a built-in by giving
+  it the same name, and run `theme-reload` (Reload Color Themes) after editing
+  it. A file with a missing, unknown or repeated key, or a bad colour, is
+  refused, and a toast names the file, the line and the key. The theme is now a
+  user setting for every project; on the first start, the scheme saved in the
+  front project becomes it, with the old names mapped to Dark or Light. The
+  picker shows theme names. A project keeps the colour it had. The 25 micro
+  colour schemes are gone, and plugins can no longer add a theme
+  (`ctx.themes.add` fails the plugin's load). Format: `dev-docs/design/themes.md`.
 - **The sidebar has a rail.** A 40-pixel strip on the window's left edge lists
   the places (Files, Search, Changes, Outline, Problems, Tests), then the
   plugin views as letter tiles, with Settings at the bottom; what does not fit

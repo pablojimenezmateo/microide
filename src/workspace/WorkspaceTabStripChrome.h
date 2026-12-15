@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "render/Theme.h"
 #include "workspace/registries/WorkspaceMenuRegistry.h"
 #include "workspace/services/TabStripService.h"
 #include "workspace/WorkspaceOutputChannels.h"
@@ -42,6 +43,7 @@ class WorkspaceTabStripChrome {
   WorkspaceTabStripChrome() = default;
 
   void Configure(WorkspaceContext& context,
+                 const render::Theme& theme,
                  TabStripService& tab_strip_service,
                  LayoutModeService& layout_mode_service,
                  WorkspaceOutputChannels& output_channels,
@@ -126,6 +128,7 @@ class WorkspaceTabStripChrome {
   mutable std::vector<MenuItemSpec> hidden_tab_menu_items_;
 
   WorkspaceContext* context_ = nullptr;
+  const render::Theme* theme_ = nullptr;
   TabStripService* tab_strip_service_ = nullptr;
   LayoutModeService* layout_mode_service_ = nullptr;
   WorkspaceOutputChannels* output_channels_ = nullptr;

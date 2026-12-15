@@ -176,7 +176,7 @@ CommandLineCoordinator& WorkspaceShell::MakeCommandLineCoordinator() {
   }
   glue_->command_line_coordinator = std::make_unique<CommandLineCoordinator>(
       context_.current_project_state,
-      available_colorscheme_names_,
+      theme_service_.Ids(),
       CommandLineCoordinator::Operations{
           .execute_action =
               [this](ActionId id, const std::vector<std::string>& args, ActionSource source) {
@@ -512,7 +512,7 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
               },
           .apply_colorscheme =
               [shell](std::string_view name, bool persist) {
-                (void)shell->MakePersistenceCoordinator().ApplyColorscheme(name, persist, false);
+                (void)shell->MakePersistenceCoordinator().ApplyColorscheme(name, persist);
                 shell->RequestPreparedFrame();
               },
           .reveal =
@@ -603,7 +603,7 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
 void WorkspaceShell::Bootstrapper::WireTabStrip() const {
   WorkspaceShell* const shell = &shell_;
   shell->tab_strip_chrome_.Configure(
-      shell->context_, shell->tab_strip_service_, shell->layout_mode_service_, shell->output_channels_,
+      shell->context_, shell->theme_, shell->tab_strip_service_, shell->layout_mode_service_, shell->output_channels_,
       WorkspaceTabStripChrome::Operations{
           .project_tab_display_title =
               [shell](std::size_t index) { return shell->ProjectTabDisplayTitle(index); },
@@ -812,7 +812,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
           .output_channels = &shell->output_channels_,
           .plugin_command_names = [shell]() { return shell->plugin_runtime_.Host().CommandNames(); },
           .settings =
-              [shell]() { return AllSettingInfos(shell->plugin_runtime_.Host(), shell->available_colorscheme_names_); },
+              [shell]() { return AllSettingInfos(shell->plugin_runtime_.Host(), {shell->theme_service_.Ids(), shell->theme_service_.DisplayNames()}); },
           .setting_value = [shell](std::string_view id) { return shell->GetSettingValue(id); },
           .persistence =
               [shell]() {

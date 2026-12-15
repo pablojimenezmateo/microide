@@ -2,6 +2,8 @@
 
 #include "util/AnsiPalette.h"
 #include "render/Theme.h"
+#include "render/BuiltinThemeText.h"
+#include "render/ThemeCatalog.h"
 #include "render/ThemeFile.h"
 #include "terminal/TerminalAnsiColors.h"
 #include "workspace/WorkspaceProjectPresentation.h"
@@ -9,9 +11,12 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
+#include <cstring>
+#include <optional>
+#include <utility>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -120,38 +125,39 @@ void ExpectDefaultThemeDecorationUnderlaysStayReadable() {
   ExpectReadableDecorationUnderlays(render::MakeDefaultTheme(), "default");
 }
 
+constexpr std::array<SDL_Color, 10> kProjectColorsBeforeThemes = {
+    SDL_Color{0x7f, 0xc9, 0x7f, 0xff}, SDL_Color{0xbe, 0xae, 0xd4, 0xff}, SDL_Color{0xfd, 0xc0, 0x86, 0xff},
+    SDL_Color{0xff, 0xff, 0x99, 0xff}, SDL_Color{0x38, 0x6c, 0xb0, 0xff}, SDL_Color{0xf0, 0x02, 0x7f, 0xff},
+    SDL_Color{0xbf, 0x5b, 0x17, 0xff}, SDL_Color{0x66, 0x66, 0x66, 0xff}, SDL_Color{0x5a, 0x90, 0xca, 0xff},
+    SDL_Color{0xd8, 0x4d, 0xa0, 0xff},
+};
+
+bool SameColor(SDL_Color a, SDL_Color b) {
+  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+
 void ExpectProjectAccentDecorationUnderlaysStayReadable() {
-  const std::vector<SDL_Color> accents = {
-      SDL_Color{0x7f, 0xc9, 0x7f, 0xff},
-      SDL_Color{0xbe, 0xae, 0xd4, 0xff},
-      SDL_Color{0xfd, 0xc0, 0x86, 0xff},
-      SDL_Color{0xff, 0xff, 0x99, 0xff},
-      SDL_Color{0x38, 0x6c, 0xb0, 0xff},
-      SDL_Color{0xf0, 0x02, 0x7f, 0xff},
-      SDL_Color{0xbf, 0x5b, 0x17, 0xff},
-      SDL_Color{0x66, 0x66, 0x66, 0xff},
-      SDL_Color{0x5a, 0x90, 0xca, 0xff},
-      SDL_Color{0xd8, 0x4d, 0xa0, 0xff},
-  };
-  for (std::size_t index = 0; index < accents.size(); ++index) {
+  for (std::size_t index = 0; index < render::kProjectColorCount; ++index) {
     render::Theme theme = render::MakeDefaultTheme();
-    workspace::ApplyProjectAccent(theme, accents[index]);
+    workspace::ApplyProjectAccent(theme, theme.project_colors[index]);
     ExpectReadableDecorationUnderlays(theme, "project accent " + std::to_string(index));
   }
 }
 
-void ExpectClassicDarkThemeAssetLoads() {
-  const std::filesystem::path theme_directory = TestRoot().parent_path() / "assets" / "themes";
-  render::Theme theme;
-  std::string resolved_name;
-  std::string error;
-  Expect(render::LoadThemeByName("microide-classic-dark", theme, &resolved_name, &error,
-                                 theme_directory),
-         "classic dark theme asset should load: " + error);
-  Expect(resolved_name == "microide-classic-dark",
-         "classic dark theme should resolve to its asset name");
-  ExpectContrastAtLeast("classic dark text primary", theme.text_primary, theme.editor_background,
-                        4.5f);
+void ExpectAProjectKeepsTheColourItHadBeforeThemesHeldIt() {
+  const render::Theme& dark = render::MakeDefaultTheme();
+  for (std::size_t index = 0; index < render::kProjectColorCount; ++index) {
+    Expect(SameColor(dark.project_colors[index], kProjectColorsBeforeThemes[index]),
+           "dark's project." + std::to_string(index) + " is the base it had before themes held them");
+  }
+  const std::pair<const char*, std::size_t> pinned[] = {
+      {"/home/user/src/microide", 5}, {"/srv/www/site", 9}, {"/tmp/scratch", 0}, {"C:/work/app", 0},
+  };
+  for (const auto& [root, index] : pinned) {
+    Expect(workspace::ProjectColorIndex(root) == index,
+           std::string(root) + " picks project." + std::to_string(index) + " as it did, got " +
+               std::to_string(workspace::ProjectColorIndex(root)));
+  }
 }
 
 void ExpectOverlayBackgroundsAreOpaque() {
@@ -159,15 +165,6 @@ void ExpectOverlayBackgroundsAreOpaque() {
          "the default theme's overlay background should be opaque");
   Expect(render::MakeLightTheme().overlay_background.a == SDL_ALPHA_OPAQUE,
          "the light theme's overlay background should be opaque");
-  Expect(render::BuildThemeFromStyles({}).overlay_background.a == SDL_ALPHA_OPAQUE,
-         "a colorscheme-derived overlay background should be opaque");
-  const std::filesystem::path theme_directory = TestRoot().parent_path() / "assets" / "themes";
-  render::Theme theme;
-  std::string error;
-  Expect(render::LoadThemeByName("microide-classic-dark", theme, nullptr, &error, theme_directory),
-         "classic dark theme asset should load: " + error);
-  Expect(theme.overlay_background.a == SDL_ALPHA_OPAQUE,
-         "a theme asset's overlay background should be opaque");
 }
 
 void ExpectAnsi256ColorClampsOutOfRangeIndices() {
@@ -184,225 +181,131 @@ void ExpectAnsi256ColorClampsOutOfRangeIndices() {
          "index 255 remains the top of the grayscale ramp (0xEE)");
 }
 
-void ExpectParseThemeColorRejectsOutOfRangeNumericTokens() {
-  const auto same = [](SDL_Color a, util::Rgba8 b) {
-    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-  };
-  const auto zero = render::ParseThemeColor("0");
-  Expect(zero.has_value() && same(*zero, util::Ansi256Color(0, util::kDarkAnsiPalette)),
-         "numeric token 0 resolves to palette index 0");
-  const auto max = render::ParseThemeColor("255");
-  Expect(max.has_value() && same(*max, util::Ansi256Color(255, util::kDarkAnsiPalette)),
-         "numeric token 255 resolves to palette index 255");
-  Expect(!render::ParseThemeColor("256").has_value(),
-         "numeric token 256 is out of range and must be rejected");
-  Expect(!render::ParseThemeColor("99999999999999999999").has_value(),
-         "an overflowing numeric token must be rejected, not folded to black");
+std::string BuiltinText(std::string_view id) {
+  for (const render::BuiltinThemeText& builtin : render::BuiltinThemeTexts()) {
+    if (builtin.id == id) {
+      return std::string(builtin.text);
+    }
+  }
+  return {};
 }
 
-void ExpectSelfIncludingThemeLoadsWithoutRecursion() {
-  const std::filesystem::path dir =
-      std::filesystem::temp_directory_path() / "microide_theme_cycle_test";
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
-  std::filesystem::create_directories(dir, ec);
-  Expect(!ec, "should be able to create a temp theme directory");
+std::string Replaced(std::string text, std::string_view from, std::string_view to) {
+  const std::size_t at = text.find(from);
+  Expect(at != std::string::npos, "the fixture text holds " + std::string(from));
+  return at == std::string::npos ? text : text.replace(at, from.size(), to);
+}
 
-  {
-    std::ofstream out(dir / "loop.microide");
-    out << "include \"loop\"\n";
-    out << "color-link default \"#ffffff,#101010\"\n";
-  }
+void ExpectTheBuiltInsAreCompleteFilesInAFixedOrder() {
+  const render::ThemeCatalog catalog = render::ThemeCatalog::Build({});
+  Expect(catalog.Refusals().empty(), "every built-in theme file is complete");
+  Expect(catalog.Entries().size() == 2 && catalog.Entries()[0].id == "dark" && catalog.Entries()[1].id == "light",
+         "the built-ins come in their fixed order: dark, light");
+  Expect(catalog.Entries()[0].definition.display_name == "Dark" &&
+             catalog.Entries()[0].definition.polarity == render::ThemePolarity::Dark,
+         "dark's header names it Dark, a dark theme");
+  Expect(catalog.Entries()[1].definition.display_name == "Light" &&
+             render::IsLightPolarity(catalog.Entries()[1].definition.polarity),
+         "light's header names it Light, a light theme");
+  Expect(std::memcmp(&catalog.Entries()[0].definition.theme, &render::MakeDefaultTheme(), sizeof(render::Theme)) == 0,
+         "MakeDefaultTheme is the dark file");
+  Expect(catalog.Entries()[0].definition.theme.terminal_ansi == util::kDarkAnsiPalette &&
+             catalog.Entries()[1].definition.theme.terminal_ansi == util::kLightAnsiPalette,
+         "each built-in carries its terminal palette");
+}
 
-  render::Theme theme;
-  std::string resolved_name;
+void ExpectAThemeFileIsCompleteOrRefusedWithTheLineAndKey() {
+  const std::string dark = BuiltinText("dark");
   std::string error;
-  const bool loaded = render::LoadThemeByName("loop", theme, &resolved_name, &error, dir);
-  std::filesystem::remove_all(dir, ec);
+  const std::optional<render::ThemeDefinition> parsed =
+      render::ParseThemeFile(Replaced(dark, "dark Dark", "light-contrast  My  Theme "), &error);
+  Expect(parsed.has_value() && parsed->display_name == "My  Theme" &&
+             parsed->polarity == render::ThemePolarity::LightContrast,
+         "a complete file parses, its header gives the polarity and the display name: " + error);
+  Expect(parsed.has_value() && parsed->theme.overlay_backdrop.a == 0xaa,
+         "a role written #rrggbbaa keeps its alpha");
 
-  Expect(loaded, "a self-including colorscheme should load: " + error);
-  Expect(resolved_name == "loop", "self-including colorscheme should resolve to its own name");
-  ExpectContrastAtLeast("self-include default text", theme.text_primary, theme.editor_background,
-                        4.5f);
-}
-
-void ExpectDeepThemeIncludeChainIsBounded() {
-  const std::filesystem::path dir =
-      std::filesystem::temp_directory_path() / "microide_theme_depth_test";
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
-  std::filesystem::create_directories(dir, ec);
-  Expect(!ec, "should be able to create a temp theme directory");
-  for (int i = 0; i < 30; ++i) {
-    std::ofstream out(dir / ("chain" + std::to_string(i) + ".microide"));
-    out << "include \"chain" << (i + 1) << "\"\n";
-    out << "color-link default \"#ffffff,#101010\"\n";
-  }
-  { std::ofstream out(dir / "chain30.microide"); out << "color-link default \"#ffffff,#101010\"\n"; }
-
-  render::Theme theme;
-  std::string resolved_name;
-  std::string error;
-  const bool loaded = render::LoadThemeByName("chain0", theme, &resolved_name, &error, dir);
-  std::filesystem::remove_all(dir, ec);
-  Expect(!loaded, "an over-deep include chain must fail to load");
-  Expect(error.find("too deep") != std::string::npos,
-         "the failure should name the include-depth limit: " + error);
-}
-
-void ExpectThemeIncludesCannotEscapeTheThemeDirectory() {
-  const std::filesystem::path root =
-      std::filesystem::temp_directory_path() / "microide_theme_escape_test";
-  std::error_code ec;
-  std::filesystem::remove_all(root, ec);
-  const std::filesystem::path themes = root / "themes";
-  const std::filesystem::path outside = root / "outside";
-  std::filesystem::create_directories(themes, ec);
-  std::filesystem::create_directories(outside, ec);
-  Expect(!ec, "should be able to create the temp theme directories");
-
-  { std::ofstream out(outside / "secret.microide"); out << "color-link default \"#abcdef\"\n"; }
-  { std::ofstream out(themes / "relative.microide"); out << "include \"../outside/secret\"\n"; }
-  {
-    std::ofstream out(themes / "absolute.microide");
-    out << "include \"" << (outside / "secret").generic_string() << "\"\n";
-  }
-  { std::ofstream out(themes / "plain.microide"); out << "color-link default \"#112233\"\n"; }
-
-  const auto load = [&](const char* name, std::string* error) {
-    render::ThemeStyleMap styles;
-    std::vector<std::string> include_stack;
-    return render::LoadThemeStyles(themes, name, styles, include_stack, *error);
+  const auto refused = [&](const std::string& text, std::string_view expected, std::string_view what) {
+    std::string reason;
+    Expect(!render::ParseThemeFile(text, &reason).has_value(), std::string(what) + " is refused");
+    Expect(reason.find(expected) != std::string::npos,
+           std::string(what) + ": the reason says \"" + std::string(expected) + "\", it says \"" + reason + "\"");
   };
-
-  std::string error;
-  Expect(!load("relative", &error), "a `..` include must not resolve outside the directory");
-  Expect(!load("absolute", &error), "an absolute include must not resolve outside the directory");
-  Expect(load("plain", &error), "an ordinary named colorscheme must still load");
-
-  std::filesystem::remove_all(root, ec);
+  refused(Replaced(dark, "accent                   #729ed8\n", ""), "missing key 'accent'", "a missing role");
+  refused(Replaced(dark, "border ", "boarder "), "line 16: unknown key 'boarder'", "an unknown key");
+  refused(dark + "cursor #ffffff\n", "'cursor' is set twice (first on line 27)", "a repeated key");
+  refused(Replaced(dark, "#d7deea", "#d7dexa"), "line 6: 'chrome_text' has a bad colour '#d7dexa'", "a bad colour");
+  refused(Replaced(dark, "#1f242c", "#1f242c80"), "'terminal.ansi0' has a bad colour '#1f242c80' (#rrggbb)",
+          "a terminal colour with alpha");
+  refused(Replaced(dark, "dark Dark", "dusk Dark"), "line 1: the first line names the theme", "an unknown polarity");
+  refused(Replaced(dark, "dark Dark", "dark"), "line 1: the first line names the theme", "a header with no name");
+  refused("# only a comment\n\n", "the file is empty", "an empty file");
 }
 
-void ExpectBuiltinLightThemeIsSelectableAndReadable() {
-  microide::render::Theme theme;
-  std::string resolved_name;
-  std::string error;
-  const bool loaded = microide::render::LoadThemeByName("light", theme, &resolved_name, &error);
-  Expect(loaded, "the built-in light theme should load: " + error);
-  Expect(resolved_name == "light", "light colorscheme should resolve to its own name");
+void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
+  TemporaryDirectory temp;
+  const std::filesystem::path dir = temp.path() / "themes";
+  const std::string dark = BuiltinText("dark");
+  WriteFile(dir / "dark.theme", Replaced(dark, "#0f131b", "#202020"));
+  WriteFile(dir / "zebra.theme", Replaced(dark, "dark Dark", "dark Aardvark"));
+  WriteFile(dir / "apple.theme", Replaced(dark, "dark Dark", "light Zest"));
+  WriteFile(dir / "broken.theme", Replaced(Replaced(dark, "dark Dark", "light Broken"), "border ", "boarder "));
+  WriteFile(dir / "light.theme", "light Light\nnope #000000\n");
+  WriteFile(dir / "notes.txt", "not a theme");
+  WriteFile(dir / "huge.theme", "dark Huge\n# " + std::string(70u * 1024, 'x') + "\n");
 
-  const auto brightness = [](SDL_Color c) {
-    return static_cast<int>(c.r) + static_cast<int>(c.g) + static_cast<int>(c.b);
-  };
-  Expect(brightness(theme.editor_background) > brightness(theme.text_primary) + 300,
-         "the light theme should have a bright background and dark text");
-  ExpectContrastAtLeast("light theme primary text", theme.text_primary, theme.editor_background,
-                        4.5f);
-
-  const std::vector<std::string> names = microide::render::ListAvailableThemeNames({});
-  Expect(std::find(names.begin(), names.end(), "light") != names.end(),
-         "the light theme should appear in the available colorscheme list");
-  Expect(std::find(names.begin(), names.end(), "default") != names.end(),
-         "the default theme should appear in the available colorscheme list");
-}
-
-void ExpectOversizedColorschemeFileIsRejected() {
-  const std::filesystem::path dir =
-      std::filesystem::temp_directory_path() / "microide_theme_oversize_test";
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
-  std::filesystem::create_directories(dir, ec);
-  Expect(!ec, "should be able to create a temp theme directory");
-
-  {
-    std::ofstream out(dir / "huge.microide");
-    out << "color-link default \"#ffffff,#101010\"\n";
-    out << "# " << std::string(5u * 1024 * 1024, 'x') << "\n";
+  const render::ThemeCatalog catalog = render::ThemeCatalog::Build(dir);
+  std::vector<std::string> ids;
+  for (const render::ThemeEntry& entry : catalog.Entries()) {
+    ids.push_back(entry.id);
   }
+  Expect(ids == std::vector<std::string>{"dark", "light", "zebra", "apple"},
+         "built-ins first in their order, then valid user themes by display name");
+  Expect(catalog.Find("dark")->definition.theme.editor_background.r == 0x20 && !catalog.Find("dark")->file.empty(),
+         "a user file with a built-in's name replaces it in place");
+  Expect(catalog.Find("light")->file.empty(), "a refused user file leaves its built-in in place");
+  Expect(catalog.Find("broken") == nullptr && catalog.FindRefusal("broken") != nullptr,
+         "a refused file is not offered");
+  Expect(catalog.FindRefusal("huge") != nullptr &&
+             catalog.FindRefusal("huge")->reason.find("larger than 64 KiB") != std::string::npos,
+         "a file over the size budget is refused for that");
+  Expect(render::DescribeThemeRefusal(*catalog.FindRefusal("broken")).find("broken.theme: line 16: unknown key 'boarder'") !=
+             std::string::npos,
+         "the message names the file, the line and the key");
 
-  render::Theme theme;
-  std::string resolved_name;
-  std::string error;
-  const bool loaded = render::LoadThemeByName("huge", theme, &resolved_name, &error, dir);
-  std::filesystem::remove_all(dir, ec);
-  Expect(!loaded, "an oversized colorscheme file must fail to load");
-  Expect(error.find("too large") != std::string::npos,
-         "the failure should name the file-size budget: " + error);
-}
-
-void ExpectThemeNameCatalogSeesDirectoryChanges() {
-  const std::filesystem::path dir =
-      std::filesystem::temp_directory_path() / "microide_theme_catalog_test";
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
-  std::filesystem::create_directories(dir, ec);
-  Expect(!ec, "should be able to create a temp theme directory");
-
-  const auto write_theme = [&](const char* name) {
-    std::ofstream out(dir / (std::string(name) + ".microide"));
-    out << "color-link default \"#ffffff,#101010\"\n";
-  };
-  const auto contains = [](const std::vector<std::string>& names, std::string_view name) {
-    return std::find(names.begin(), names.end(), name) != names.end();
-  };
-
-  write_theme("first");
-  render::ThemeNameCatalog catalog;
-  {
-    const std::vector<std::string>& names = catalog.Names(dir);
-    Expect(contains(names, "first"), "the catalog should list a theme file in the directory");
-    Expect(contains(names, "default") && contains(names, "light"),
-           "the catalog should always offer the built-in themes");
-    Expect(names == render::ListAvailableThemeNames(dir),
-           "the catalog should agree with the one-shot listing");
-  }
-
-  Expect(contains(catalog.Names(dir), "first"), "a memoized answer should be unchanged");
-
-  write_theme("second");
-  {
-    const std::vector<std::string>& names = catalog.Names(dir);
-    Expect(contains(names, "second"),
-           "a theme added after the first listing should appear on the next call");
-    Expect(contains(names, "first"), "the previously listed theme should still be there");
-  }
-
-  std::filesystem::remove(dir / "first.microide", ec);
-  Expect(!contains(catalog.Names(dir), "first"),
-         "a removed theme should drop out of the next listing");
-
-  Expect(!contains(catalog.Names({}), "second"),
-         "switching the requested directory should rescan rather than reuse the memo");
-
-  std::filesystem::remove_all(dir, ec);
+  Expect(catalog.Resolve("broken").id == "light", "a refused light theme falls back to light");
+  Expect(catalog.Resolve("gone").id == "dark", "an unknown name falls back to dark");
+  Expect(catalog.Resolve("default").id == "dark", "the old name default is dark");
+  Expect(catalog.Resolve("dukelight-tc").id == "light" && catalog.Resolve("sunny-day").id == "light" &&
+             catalog.Resolve("bubblegum").id == "light",
+         "the old light schemes map to light");
+  Expect(catalog.Resolve("one-dark").id == "dark" && catalog.Resolve("monokai").id == "dark",
+         "the old dark schemes map to dark");
+  WriteFile(dir / "monokai.theme", Replaced(dark, "dark Dark", "dark Monokai"));
+  Expect(render::ThemeCatalog::Build(dir).Resolve("monokai").id == "monokai",
+         "a user file with an old scheme's name is that theme, not the mapping");
 }
 
 }
 
 void RegisterThemeTests(std::vector<TestCase>& tests) {
-  AddTest(tests, "Theme oversized colorscheme file is rejected",
-          ExpectOversizedColorschemeFileIsRejected);
-  AddTest(tests, "Theme name catalog sees directory changes",
-          ExpectThemeNameCatalogSeesDirectoryChanges);
-  AddTest(tests, "Theme built-in light is selectable and readable",
-          ExpectBuiltinLightThemeIsSelectableAndReadable);
   AddTest(tests, "Theme ANSI 256 colour clamps out-of-range indices",
           ExpectAnsi256ColorClampsOutOfRangeIndices);
-  AddTest(tests, "Theme numeric colour tokens reject out-of-range values",
-          ExpectParseThemeColorRejectsOutOfRangeNumericTokens);
-  AddTest(tests, "Theme self-including colorscheme loads without recursion",
-          ExpectSelfIncludingThemeLoadsWithoutRecursion);
-  AddTest(tests, "Theme deep include chain is bounded", ExpectDeepThemeIncludeChainIsBounded);
-  AddTest(tests, "Theme includes cannot escape the theme directory",
-          ExpectThemeIncludesCannotEscapeTheThemeDirectory);
   AddTest(tests, "Theme default foregrounds preserve readable contrast",
           ExpectReadableDefaultThemeForegrounds);
   AddTest(tests, "Theme default decoration underlays stay readable",
           ExpectDefaultThemeDecorationUnderlaysStayReadable);
   AddTest(tests, "Theme project accent decoration underlays stay readable",
           ExpectProjectAccentDecorationUnderlaysStayReadable);
-  AddTest(tests, "Theme classic dark asset loads", ExpectClassicDarkThemeAssetLoads);
+  AddTest(tests, "Theme a project keeps the colour it had before themes held it",
+          ExpectAProjectKeepsTheColourItHadBeforeThemesHeldIt);
   AddTest(tests, "Theme overlay backgrounds are opaque", ExpectOverlayBackgroundsAreOpaque);
+  AddTest(tests, "Theme the built-ins are complete files in a fixed order",
+          ExpectTheBuiltInsAreCompleteFilesInAFixedOrder);
+  AddTest(tests, "Theme a file is complete or refused with the line and key",
+          ExpectAThemeFileIsCompleteOrRefusedWithTheLineAndKey);
+  AddTest(tests, "Theme user themes follow the built-ins and replace them by name",
+          ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName);
 }
 
 }

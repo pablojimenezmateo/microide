@@ -959,8 +959,6 @@ struct ProjectWorkspaceState {
   std::unique_ptr<LspManager> lsp_manager = std::make_unique<LspManager>();
   LspUiState lsp;
   std::unique_ptr<DapManager> dap_manager = std::make_unique<DapManager>();
-  std::string active_colorscheme_name = "default";
-  std::optional<SDL_Color> project_base_color;
   EditorPreferences editor_preferences;
   std::vector<std::pair<std::string, std::string>> settings;
   compare::BranchReviewStateService branch_review;

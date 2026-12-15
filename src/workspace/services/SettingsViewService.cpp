@@ -248,6 +248,10 @@ void SettingsViewService::RebuildSettingsRows(
       display = value_display_scratch_;
     }
     const bool modified = display != default_display;
+    if (const auto at = std::find(setting.enum_values.begin(), setting.enum_values.end(), value);
+        at != setting.enum_values.end() && !setting.enum_labels.empty()) {
+      display = setting.enum_labels[static_cast<std::size_t>(at - setting.enum_values.begin())];
+    }
     if (modified_only_ && !modified) {
       continue;
     }
@@ -279,8 +283,10 @@ void SettingsViewService::RebuildSettingsRows(
     }
     if (row.control_kind == SettingsControlKind::Choice) {
       row.choices.assign(setting.enum_values.begin(), setting.enum_values.end());
+      row.choice_labels.assign(setting.enum_labels.begin(), setting.enum_labels.end());
     } else {
       row.choices.clear();
+      row.choice_labels.clear();
     }
     row.modified = modified;
     row.editable = true;
@@ -451,12 +457,14 @@ void SettingsViewService::OpenChoiceMenu(const SettingsOverlayRow& row) {
   choice_menu_setting_ = row.id;
   choice_menu_current_ = row.value;
   choice_menu_values_ = row.choices;
+  choice_menu_labels_ = row.choice_labels.size() == row.choices.size() ? row.choice_labels : row.choices;
   choice_menu_items_.clear();
   choice_menu_items_.reserve(choice_menu_values_.size());
-  for (const std::string& value : choice_menu_values_) {
+  for (std::size_t index = 0; index < choice_menu_values_.size(); ++index) {
+    const std::string& value = choice_menu_values_[index];
     choice_menu_items_.push_back(MenuItemSpec{
         .action = ActionId::SetSetting,
-        .label = value,
+        .label = choice_menu_labels_[index],
         .accelerator = {},
         .args = std::array<std::string_view, 2>{choice_menu_setting_, value},
         .arg_count = 2,

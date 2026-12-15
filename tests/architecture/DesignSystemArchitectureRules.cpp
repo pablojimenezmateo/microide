@@ -69,10 +69,10 @@ constexpr LiteralRatchet kSizeRatchet{
 
 constexpr LiteralRatchet kColorRatchet{
     .label = "workspace chrome writes no more literal colours of its own than the cap",
-    .home = "src/render/Theme.cpp",
+    .home = "src/render/ColorMath.cpp",
     .pattern = ColorLiteralPattern,
     .home_matches_nothing =
-        "the theme source writes no literal colour; the pattern no longer matches a colour literal",
+        "the colour math writes no literal black or white; the pattern no longer matches a colour literal",
     .noun = "literal colours in src/workspace",
     .advice = "read a render::Theme role, or a tone through workspace/render/TonePaint.h",
 };

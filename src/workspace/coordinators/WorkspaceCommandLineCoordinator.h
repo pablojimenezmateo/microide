@@ -28,7 +28,7 @@ class CommandLineCoordinator {
   };
 
   CommandLineCoordinator(ProjectWorkspaceState& state,
-                         std::vector<std::string>& available_colorscheme_names,
+                         const std::vector<std::string>& available_colorscheme_names,
                          Operations operations);
 
   bool RejectAction(ActionSource source, std::string feedback);
@@ -40,7 +40,7 @@ class CommandLineCoordinator {
   void SetFeedback(std::string feedback);
 
   ProjectWorkspaceState& state_;
-  std::vector<std::string>& available_colorscheme_names_;
+  const std::vector<std::string>& available_colorscheme_names_;
   Operations operations_;
 };
 
