@@ -30,12 +30,15 @@
 #include <filesystem>
 #include <iterator>
 #include <fstream>
+#include <map>
 #include <string>
 #include <string_view>
 #include <thread>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -1305,7 +1308,26 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
 }
 
 std::uint16_t ProcessPortBase(std::uint16_t range_start) {
-  return static_cast<std::uint16_t>(range_start + (static_cast<unsigned>(::getpid()) % 100u) * 20u);
+  static std::map<std::uint16_t, std::uint16_t> claimed;
+  if (const auto known = claimed.find(range_start); known != claimed.end()) {
+    return known->second;
+  }
+  constexpr unsigned kRangeWidth = 20;
+  constexpr unsigned kRanges = 100;
+  for (unsigned range = 0; range < kRanges; ++range) {
+    const auto base = static_cast<std::uint16_t>(range_start + range * kRangeWidth);
+    const std::string lock = "/tmp/microide-test-ports-" + std::to_string(base) + ".lock";
+    const int fd = ::open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0) {
+      claimed.emplace(range_start, base);
+      return base;
+    }
+    if (fd >= 0) {
+      ::close(fd);
+    }
+  }
+  Expect(false, "every test port range from " + std::to_string(range_start) + " is held by another process");
+  return range_start;
 }
 
 std::pair<int, std::uint16_t> BindOnAChosenPort(std::uint16_t from) {
@@ -1338,6 +1360,33 @@ std::pair<int, std::uint16_t> ListenOnAChosenPort(std::uint16_t from) {
     port = bound;
   }
   return {-1, 0};
+}
+
+bool TerminalShows(terminal::TerminalSession& session, std::string_view text) {
+  constexpr std::size_t kLines = 200;
+  const std::size_t count = session.LineCount();
+  for (const terminal::TerminalLine& line : session.SnapshotLineRange(count > kLines ? count - kLines : 0, kLines)) {
+    std::string shown;
+    for (const terminal::TerminalCell& cell : line.cells) {
+      shown += cell.DisplayText();
+    }
+    if (shown.find(text) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void PrintBannerOnTheHost(WorkspaceShell& shell, terminal::TerminalSession& session, std::uint16_t port) {
+  session.SendBytes("printf '  Local:   http://localhost:%s/\\n' " + std::to_string(port) + "\r");
+  const std::string banner = "localhost:" + std::to_string(port) + "/";
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return TerminalShows(session, banner);
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "the host terminal printed " + banner);
 }
 
 void TestMentionsLocalPortReadsADevServersBanner() {
@@ -1380,7 +1429,7 @@ void TestAPortTheProjectsTerminalPrintedIsTheProjects() {
   };
   auto [server, port] = BindOnAChosenPort(ProcessPortBase(23000));
   Expect(server >= 0, "a free port");
-  TerminalSessionTestAccess::AppendOutput(terminal, "  Local:   http://localhost:" + std::to_string(port) + "/\r\n");
+  PrintBannerOnTheHost(shell, terminal, port);
   Expect(::listen(server, 1) == 0, "the server listens");
   auto [unprinted, unprinted_port] = ListenOnAChosenPort(static_cast<std::uint16_t>(port + 1));
   Expect(unprinted >= 0, "and a listener nobody printed");
