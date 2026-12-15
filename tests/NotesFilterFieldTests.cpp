@@ -8,6 +8,7 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NotesService.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -59,6 +60,56 @@ struct NotesFilterFixture {
     return redraw;
   }
 };
+
+std::vector<std::string> PickedNotes(workspace::WorkspaceShell& shell) {
+  std::vector<std::string> names;
+  for (const workspace::QuickPickItem& item : Access::QuickPick(shell).matches) {
+    names.push_back(item.primary_label);
+  }
+  std::ranges::sort(names);
+  return names;
+}
+
+void TestBangInQuickOpenFindsNotesAndEnterOpensOne() {
+  NotesFilterFixture fixture;
+  (void)fixture.Settled(DispatchEvents(fixture.flow.shell, {KeyDownEvent(SDLK_P, SDL_KMOD_CTRL)}));
+  fixture.flow.ExpectFresh(fixture.Type("!road"), "typing !road in Go to File");
+  const workspace::QuickPickState& picker = Access::QuickPick(fixture.flow.shell);
+  Expect(picker.kind == workspace::QuickPickKind::Note && PickedNotes(fixture.flow.shell) ==
+                                                              std::vector<std::string>{"roadmap"},
+         "! turns Quick Open into Go to Note, and the text after it finds the note");
+  Expect(!picker.matches.empty() && picker.matches.front().secondary_label == "project",
+         "the row names the place the note is in");
+  (void)fixture.Key(SDLK_RETURN);
+  Expect(Access::ActiveEditor(fixture.flow.shell).path().filename() == "roadmap.md", "Enter opens the note");
+}
+
+void TestTheNotePickerAndTheSidebarFilterNeverMoveEachOther() {
+  NotesFilterFixture fixture;
+  (void)fixture.flow.Click(fixture.Field());
+  (void)fixture.Type("plan");
+  const std::vector<std::string> filtered = fixture.Rows();
+  Expect(filtered == std::vector<std::string>{"project", "plan"}, "the sidebar filter lists its match");
+  (void)fixture.Settled(DispatchEvents(fixture.flow.shell, {KeyDownEvent(SDLK_P, SDL_KMOD_CTRL)}));
+  (void)fixture.Type("!");
+  Expect(Access::QuickPick(fixture.flow.shell).query.text() == "!" &&
+             PickedNotes(fixture.flow.shell) == std::vector<std::string>{"ideas", "plan", "roadmap"},
+         "Go to Note starts from its own empty query, not the sidebar's, and lists this project's notes: query '" +
+             Access::QuickPick(fixture.flow.shell).query.text() + "', " +
+             std::to_string(PickedNotes(fixture.flow.shell).size()) + " notes, " +
+             std::to_string(static_cast<int>(Access::QuickPick(fixture.flow.shell).kind)) + " kind");
+  (void)fixture.Type("road");
+  Expect(PickedNotes(fixture.flow.shell) == std::vector<std::string>{"roadmap"}, "it finds by what is typed in it");
+  Expect(Access::Notes(fixture.flow.shell).Filter() == "plan" && fixture.Rows() == filtered,
+         "and never moves the sidebar filter or its rows");
+  Access::Notes(fixture.flow.shell).SetFilter("ideas");
+  Access::FlushPendingFileReads(fixture.flow.shell);
+  Expect(PickedNotes(fixture.flow.shell) == std::vector<std::string>{"roadmap"} &&
+             Access::QuickPick(fixture.flow.shell).query.text() == "!road",
+         "the sidebar filter changing never moves the picker");
+  (void)fixture.Key(SDLK_ESCAPE);
+  Expect(Access::Notes(fixture.flow.shell).Filter() == "ideas", "closing the picker leaves the filter as it was");
+}
 
 void TestClickingTheFieldFiltersAsYouType() {
   NotesFilterFixture fixture;
@@ -340,6 +391,9 @@ void TestAContentMatchShowsItsLineUnderTheName() {
 
 void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesFilterField/ClickingTheFieldFiltersAsYouType", TestClickingTheFieldFiltersAsYouType);
+  AddTest(tests, "NotesFinder/BangInQuickOpenFindsNotesAndEnterOpensOne", TestBangInQuickOpenFindsNotesAndEnterOpensOne);
+  AddTest(tests, "NotesFinder/TheNotePickerAndTheSidebarFilterNeverMoveEachOther",
+          TestTheNotePickerAndTheSidebarFilterNeverMoveEachOther);
   AddTest(tests, "NotesFilterField/EscapeClearsTheFieldThenLeavesIt", TestEscapeClearsTheFieldThenLeavesIt);
   AddTest(tests, "NotesFilterField/DownLeavesTheFieldAndUpOnTheFirstRowReturns",
           TestDownLeavesTheFieldAndUpOnTheFirstRowReturns);

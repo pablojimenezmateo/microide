@@ -143,6 +143,7 @@ void QuickPickService::Preview() {
     case QuickPickKind::LanguageMode:
     case QuickPickKind::RecentEditor:
     case QuickPickKind::RunCommand:
+    case QuickPickKind::Note:
       break;
   }
 }
@@ -176,6 +177,9 @@ void QuickPickService::Accept() {
       break;
     case QuickPickKind::RunCommand:
       util::InvokeIfSet(operations_.run_command_line, item.value);
+      break;
+    case QuickPickKind::Note:
+      util::InvokeIfSet(operations_.open_note, std::filesystem::path(item.value));
       break;
     case QuickPickKind::GoToLine:
       if (view.has_value()) {
@@ -304,6 +308,16 @@ QuickPickState QuickPickService::WorkspaceSymbols(std::string_view query) {
   picker.noun = "symbols";
   picker.server_filtered = true;
   picker.query.SetText(WithQuickOpenPrefix(QuickOpenMode::WorkspaceSymbol, query));
+  return picker;
+}
+
+QuickPickState QuickPickService::Notes(std::string_view query) {
+  QuickPickState picker;
+  picker.kind = QuickPickKind::Note;
+  picker.title = "Go to Note";
+  picker.noun = "notes";
+  picker.server_filtered = true;
+  picker.query.SetText(WithQuickOpenPrefix(QuickOpenMode::Note, query));
   return picker;
 }
 

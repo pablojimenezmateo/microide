@@ -128,7 +128,14 @@ class NotesService {
   [[nodiscard]] bool MutationInFlight(const std::filesystem::path& note) const;
 
   void SetFilter(std::string query);
-  [[nodiscard]] const std::string& Filter() const { return filter_; }
+  [[nodiscard]] const std::string& Filter() const { return filter_.query; }
+  struct NoteMatch {
+    std::filesystem::path path;
+    std::string name;
+    std::string place;
+    std::string line;
+  };
+  void FindNotes(std::string query, std::function<void(std::vector<NoteMatch>)> deliver);
   [[nodiscard]] std::vector<plugin::PluginHost::SidebarItem> Rows();
   bool ActivateRow(const plugin::PluginHost::SidebarItem& row, KeyboardAfterOpen keyboard);
   bool ToggleRow(const plugin::PluginHost::SidebarItem& row);
@@ -159,15 +166,21 @@ class NotesService {
     MatchingLines general_lines;
     std::vector<SearchHit> others;
   };
-  struct Search {
+  struct NoteSearch {
+    std::string query;
     std::shared_ptr<std::atomic<std::uint64_t>> current = std::make_shared<std::atomic<std::uint64_t>>(0);
     bool complete = true;
     SearchResults results;
   };
   struct SearchInputs;
-  void StartSearch();
+  void StartSearch(NoteSearch& search);
   [[nodiscard]] static SearchResults RunSearch(const SearchInputs& inputs);
-  void ApplySearch(SearchResults results);
+  void ApplySearch(NoteSearch& search, SearchResults results);
+  void RestartSearches();
+  void ForEachMatch(const ScopeListing& listing, const NoteSearch& search,
+                    const std::function<void(const NoteEntry&, const std::string* line)>& emit) const;
+  [[nodiscard]] std::vector<NoteMatch> FoundNotes() const;
+  void DeliverFoundNotes();
   struct Watch;
   void ArmWatch();
   void Rescan();
@@ -195,8 +208,9 @@ class NotesService {
   ScopeListing general_;
   ScopeListing project_;
   std::vector<std::filesystem::path> in_flight_;
-  std::string filter_;
-  Search search_;
+  NoteSearch filter_;
+  NoteSearch finder_;
+  std::function<void(std::vector<NoteMatch>)> finder_deliver_;
   bool showing_ = false;
   bool watches_natively_ = false;
   std::shared_ptr<Watch> watch_;

@@ -54,7 +54,7 @@ builder, the caret and the click hit-test, so a field cannot be painted off its 
 target.
 
 The first character of the query is the mode (`state/QuickOpenMode.h`): `>` commands,
-none files, `@` symbols in the file, `#` workspace symbols, `:` a line. The prefix stays
+none files, `@` symbols in the file, `#` workspace symbols, `:` a line, `!` notes. The prefix stays
 in the input and each mode's matcher reads the text after it. Only a user edit (typing,
 Backspace, a paste) switches: when the edited query's first character names another
 mode, that mode opens with the text. Backspace on a bare prefix therefore returns to

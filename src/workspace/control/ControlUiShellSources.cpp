@@ -82,6 +82,7 @@ const char* QuickPickKindName(QuickPickKind kind) {
     case QuickPickKind::RecentEditor: return "recent-editor";
     case QuickPickKind::RunCommand: return "command-choices";
     case QuickPickKind::GoToLine: return "go-to-line";
+    case QuickPickKind::Note: return "note";
     case QuickPickKind::LaunchConfig: return "launch-config";
   }
   return "launch-config";

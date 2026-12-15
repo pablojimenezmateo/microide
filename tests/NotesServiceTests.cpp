@@ -562,6 +562,131 @@ void TestNoMatchWaitsForTheScan() {
   Expect(fixture.Service().Rows().empty(), "once nothing matched by name or text, no section is listed");
 }
 
+std::vector<std::string> NoteRowNames(const std::vector<plugin::PluginHost::SidebarItem>& rows) {
+  std::vector<std::string> names;
+  for (const plugin::PluginHost::SidebarItem& row : rows) {
+    if (row.depth == 1) {
+      names.push_back(row.label);
+    }
+  }
+  return names;
+}
+
+std::vector<std::string> FoundNames(const std::vector<NotesService::NoteMatch>& found) {
+  std::vector<std::string> names;
+  for (const NotesService::NoteMatch& match : found) {
+    names.push_back(match.name);
+  }
+  return names;
+}
+
+void TestTheFinderFindsWhatTheFilterFindsInItsOrder() {
+  ServiceFixture fixture;
+  const std::filesystem::path own = fixture.FolderOf(fixture.ProjectScope());
+  WriteFile(own / "invoices.md", "nothing\n");
+  WriteFile(own / "plan.md", "pay the invoice\n");
+  WriteFile(own / "milk.md", "milk\n");
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "Invoice for May\n");
+  WriteFile(own.parent_path() / "server-1a2b" / "elsewhere.md", "an invoice\n");
+  fixture.recent_labels.emplace("server-1a2b", "Server");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.Service().SetFilter("invoice");
+  fixture.Settle();
+  const std::vector<std::string> filtered = NoteRowNames(fixture.Service().Rows());
+  std::optional<std::vector<NotesService::NoteMatch>> found;
+  fixture.Service().FindNotes("invoice", [&found](std::vector<NotesService::NoteMatch> matches) {
+    found = std::move(matches);
+  });
+  Expect(!found.has_value(), "the finder's search reads notes off the calling thread, so nothing is found yet");
+  fixture.Settle();
+  Expect(found.has_value() && FoundNames(*found) == filtered && filtered.size() == 4,
+         "the finder finds the notes the filter lists, in the same order, this project's first");
+  if (found.has_value() && found->size() == 4) {
+    const auto plan = std::ranges::find_if(*found, [](const NotesService::NoteMatch& match) {
+      return match.name == "plan";
+    });
+    Expect(plan != found->end() && plan->place == "project" && plan->line == "pay the invoice" &&
+               plan->path == own / "plan.md",
+           "a content match carries its place and its line");
+    Expect((*found)[0].place == "project" && (*found)[1].place == "project" && (*found)[2].place == "General" &&
+               (*found)[3].place == "Server",
+           "this project's notes come first, then General's, then the other projects', each named");
+  }
+}
+
+void TestAnEmptyFinderQueryListsThisProjectsAndGeneralsNotesOnly() {
+  ServiceFixture fixture;
+  const std::filesystem::path own = fixture.FolderOf(fixture.ProjectScope());
+  WriteFile(own / "plan.md", "one\n");
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "two\n");
+  WriteFile(own.parent_path() / "server-1a2b" / "elsewhere.md", "three\n");
+  fixture.recent_labels.emplace("server-1a2b", "Server");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  std::optional<std::vector<NotesService::NoteMatch>> found;
+  fixture.Service().FindNotes("", [&found](std::vector<NotesService::NoteMatch> matches) {
+    found = std::move(matches);
+  });
+  fixture.Settle();
+  Expect(found.has_value() && FoundNames(*found) == std::vector<std::string>{"plan", "todo"},
+         "an empty query lists this project's notes and General's, and no other project's");
+  fixture.Service().FindNotes("three", [&found](std::vector<NotesService::NoteMatch> matches) {
+    found = std::move(matches);
+  });
+  fixture.Settle();
+  Expect(found.has_value() && FoundNames(*found) == std::vector<std::string>{"elsewhere"},
+         "while a query finds the other project's note");
+}
+
+void TestTheFinderAndTheFilterNeverMoveEachOther() {
+  ServiceFixture fixture;
+  const std::filesystem::path own = fixture.FolderOf(fixture.ProjectScope());
+  WriteFile(own / "alpha.md", "first\n");
+  WriteFile(own / "beta.md", "second\n");
+  (void)fixture.Service().Rows();
+  fixture.Settle();
+  fixture.Service().SetFilter("alpha");
+  fixture.Settle();
+  int deliveries = 0;
+  std::vector<std::string> found;
+  const auto keep = [&](std::vector<NotesService::NoteMatch> matches) {
+    ++deliveries;
+    found = FoundNames(matches);
+  };
+  const int listing_changes = fixture.record.listing_changes;
+  fixture.Service().FindNotes("beta", keep);
+  fixture.Settle();
+  Expect(found == std::vector<std::string>{"beta"}, "the finder finds by its own query");
+  Expect(fixture.Service().Filter() == "alpha" &&
+             NoteRowNames(fixture.Service().Rows()) == std::vector<std::string>{"alpha"} &&
+             fixture.record.listing_changes == listing_changes,
+         "and leaves the filter, its rows and the sidebar alone");
+  fixture.Service().SetFilter("bet");
+  fixture.Settle();
+  Expect(deliveries == 1 && found == std::vector<std::string>{"beta"},
+         "a new filter neither reruns nor changes what the finder found");
+  fixture.Service().FindNotes("", keep);
+  Expect(deliveries == 1, "even a query that needs no reading is delivered after the call, never inside it");
+  fixture.Settle();
+  std::ranges::sort(found);
+  Expect(deliveries == 2 && found == std::vector<std::string>{"alpha", "beta"} && fixture.Service().Filter() == "bet",
+         "an empty query finds both of this project's notes, and the filter keeps its text");
+}
+
+void TestTheFinderWaitsForTheListing() {
+  ServiceFixture fixture;
+  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "x\n");
+  WriteFile(fixture.FolderOf(notes::Scope{}) / "ideas.md", "y\n");
+  std::optional<std::vector<std::string>> found;
+  fixture.Service().FindNotes("", [&found](std::vector<NotesService::NoteMatch> matches) {
+    found = FoundNames(matches);
+  });
+  Expect(!found.has_value(), "before the notes are listed the finder delivers nothing");
+  fixture.Settle();
+  Expect(found == std::vector<std::string>{"plan", "ideas"}, "it delivers once they are");
+}
+
 void TestAnotherProjectsMatchesAreListedWithTheirProject() {
   ServiceFixture fixture;
   const std::filesystem::path projects = fixture.FolderOf(fixture.ProjectScope()).parent_path();
@@ -1435,6 +1560,12 @@ void TestCollapsedSectionsArePerProjectAndComeBackWithTheSession() {
 }
 
 void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesService/TheFinderFindsWhatTheFilterFindsInItsOrder",
+          TestTheFinderFindsWhatTheFilterFindsInItsOrder);
+  AddTest(tests, "NotesService/AnEmptyFinderQueryListsThisProjectsAndGeneralsNotesOnly",
+          TestAnEmptyFinderQueryListsThisProjectsAndGeneralsNotesOnly);
+  AddTest(tests, "NotesService/TheFinderAndTheFilterNeverMoveEachOther", TestTheFinderAndTheFilterNeverMoveEachOther);
+  AddTest(tests, "NotesService/TheFinderWaitsForTheListing", TestTheFinderWaitsForTheListing);
   AddTest(tests, "NotesService/ListingRunsOnTheWriteQueueNotTheCallingThread",
           TestListingRunsOnTheWriteQueueNotTheCallingThread);
   AddTest(tests, "NotesService/NothingIsReadBeforeTheListingIsWanted", TestNothingIsReadBeforeTheListingIsWanted);

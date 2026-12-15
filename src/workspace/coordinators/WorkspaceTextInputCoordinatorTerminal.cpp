@@ -343,6 +343,8 @@ TextInputCoordinator& WorkspaceShell::MakeTextInputCoordinator() {
                     return true;
                   case QuickOpenMode::Line:
                     return actions.OpenGoToLinePicker(rest);
+                  case QuickOpenMode::Note:
+                    return actions.OpenNotePicker(std::move(rest));
                 }
                 return false;
               },

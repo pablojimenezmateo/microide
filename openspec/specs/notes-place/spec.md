@@ -138,6 +138,17 @@ While the filter holds text, the place SHALL show a third section, `Other projec
 - **WHEN** the Notes place is shown with an empty filter
 - **THEN** no `Other projects` section is shown and no other project's notes folder is listed
 
+### Requirement: Go to Note finds what the filter finds
+Quick Open's `!` mode, also opened by the `Go to Note…` command (`notes-go [query]`), SHALL find notes with the same search the place's filter runs: by name and content, this project's notes first, then General's, then the other projects', in the order the place lists them. Each row SHALL show the note's name and, dimmed, its place and the matching line. Its query and the filter's SHALL be two independent values: typing in either SHALL never change the other's text or matches. With an empty query it SHALL list this project's notes and General's, and no other project's. Enter SHALL open the note as a click on its row does.
+
+#### Scenario: A note found from Quick Open
+- **WHEN** the Notes filter holds `plan` and the user types `!road` in Quick Open
+- **THEN** the picker lists `roadmap` under `project`, and the filter still holds `plan` with its rows unchanged
+
+#### Scenario: The filter does not seed the picker
+- **WHEN** the Notes filter holds `plan` and the user types `!` in Quick Open
+- **THEN** the picker's query is `!` and it lists this project's notes and General's, and none of another project
+
 ### Requirement: Another project's note opens in the current project
 A note opened from `Other projects` SHALL open as a tab of the current project and SHALL be written to its own project's notes folder.
 

@@ -904,6 +904,14 @@ void WorkspaceActionContext::OpenWorkspaceSymbolPicker(std::string query) {
   services_.quick_pick.Open(QuickPickService::WorkspaceSymbols(query));
 }
 
+bool WorkspaceActionContext::OpenNotePicker(std::string query) {
+  if (!HasProjectRoot()) {
+    return false;
+  }
+  services_.quick_pick.Open(QuickPickService::Notes(query));
+  return true;
+}
+
 bool WorkspaceActionContext::ShowCallHierarchy(bool incoming, std::string* error_message) {
   return operations_.show_call_hierarchy(incoming, error_message);
 }

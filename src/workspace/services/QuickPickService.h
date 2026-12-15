@@ -33,6 +33,7 @@ class QuickPickService {
     std::function<void(const std::string& language)> set_language;
     std::function<void(std::uint64_t stable_id)> activate_tab;
     std::function<void(const std::string& command_line)> run_command_line;
+    std::function<void(const std::filesystem::path& note)> open_note;
   };
 
   void Configure(QuickPickState& state, Operations operations);
@@ -53,6 +54,7 @@ class QuickPickService {
   static std::vector<QuickPickItem> DocumentSymbolItems(
       std::span<const plugin::PluginHost::DocumentSymbolNode> symbols);
   static QuickPickState WorkspaceSymbols(std::string_view query);
+  static QuickPickState Notes(std::string_view query);
   static QuickPickState GoToLine(QuickPickState::View view, std::size_t line_count, std::string_view spec);
   static QuickPickState RecentEditors(const EditorGroup& group, const std::filesystem::path& root, bool back);
   static QuickPickState CommandChoices(std::string title, std::string noun, std::vector<QuickPickItem> items);

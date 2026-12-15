@@ -68,6 +68,7 @@ void TestThePrefixNamesTheMode() {
   Expect(QuickOpenModeOfQuery("@init") == QuickOpenMode::DocumentSymbol, "@ is symbols in the file");
   Expect(QuickOpenModeOfQuery("#Widget") == QuickOpenMode::WorkspaceSymbol, "# is workspace symbols");
   Expect(QuickOpenModeOfQuery(":12") == QuickOpenMode::Line, ": is a line");
+  Expect(QuickOpenModeOfQuery("!plan") == QuickOpenMode::Note, "! is a note");
   Expect(QueryAfterQuickOpenPrefix(">sort", QuickOpenMode::Commands) == "sort", "the prefix is not matched");
   Expect(QueryAfterQuickOpenPrefix("sort", QuickOpenMode::Commands) == "sort", "an unprefixed query is kept");
   Expect(WithQuickOpenPrefix(QuickOpenMode::Commands, ">sort") == ">sort", "a seed is not prefixed twice");
@@ -101,6 +102,7 @@ void TestTypingAPrefixSwitchesAndBackspaceReturnsToFiles() {
   round_trip("@", "quick-pick", "document-symbol");
   round_trip("#", "quick-pick", "workspace-symbol");
   round_trip(":", "quick-pick", "go-to-line");
+  round_trip("!", "quick-pick", "note");
 }
 
 void TestReplacingThePrefixMovesBetweenModes() {
@@ -128,6 +130,9 @@ void TestOpenersSeedThePrefixWithoutSwitching() {
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "workspace-symbol Widget"), "workspace-symbol runs");
   ExpectShown(fixture.shell, "quick-pick", "workspace-symbol", "#Widget", "workspace-symbol Widget");
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "notes-go plan"), "Go to Note runs");
+  ExpectShown(fixture.shell, "quick-pick", "note", "!plan", "notes-go plan");
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_P, kCtrl)});
   ExpectShown(fixture.shell, "file-finder", "", "", "the next Ctrl+P opens on an empty query");

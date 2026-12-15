@@ -91,7 +91,8 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
 }
 
 NotesService::~NotesService() {
-  ++*search_.current;
+  ++*filter_.current;
+  ++*finder_.current;
   ++watch_->epoch;
   watch_->watcher.SetWakeCallback({});
   watch_->watcher.Clear();
@@ -254,9 +255,7 @@ void NotesService::SyncProjectListing() {
   if (showing_) {
     ArmWatch();
   }
-  if (!filter_.empty()) {
-    StartSearch();
-  }
+  RestartSearches();
 }
 
 void NotesService::EnsureListing() {
@@ -316,12 +315,13 @@ void NotesService::Load(ScopeListing& listing) {
       target.notes = std::move(found);
       target.loaded = true;
       target.loading = false;
-      if (changed && !filter_.empty()) {
-        StartSearch();
+      if (changed) {
+        RestartSearches();
       }
       if (changed && operations_.listing_changed) {
         operations_.listing_changed({});
       }
+      DeliverFoundNotes();
     };
   });
 }
@@ -665,7 +665,7 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
   if (collapsed || !listing.scope.has_value()) {
     return;
   }
-  if (filter_.empty() && listing.loaded && listing.notes.empty()) {
+  if (filter_.query.empty() && listing.loaded && listing.notes.empty()) {
     rows.push_back(plugin::PluginHost::SidebarItem{.label = std::string(kNoNotesYet),
                                                    .path = folder,
                                                    .id = std::string(id) + kEmptySectionSuffix,
@@ -673,26 +673,33 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
                                                    .empty_state = true});
     return;
   }
-  const MatchingLines& lines = &listing == &project_ ? search_.results.project_lines : search_.results.general_lines;
-  for (const NoteEntry& entry : listing.notes) {
-    const auto line = filter_.empty() ? lines.end() : lines.find(entry.name);
-    if (!filter_.empty() && line == lines.end() &&
-        util::FindCaseInsensitiveAscii(entry.name, filter_) == std::string_view::npos) {
-      continue;
-    }
+  ForEachMatch(listing, filter_, [&](const NoteEntry& entry, const std::string* line) {
     std::filesystem::path note = notes::NotePath(folder, entry.name);
     std::string row_id = note.string();
-    rows.push_back(plugin::PluginHost::SidebarItem{
-        .label = entry.name,
-        .detail = line == lines.end() ? std::string() : line->second,
-        .path = std::move(note),
-        .id = std::move(row_id),
-        .depth = 1});
+    rows.push_back(plugin::PluginHost::SidebarItem{.label = entry.name,
+                                                   .detail = line != nullptr ? *line : std::string(),
+                                                   .path = std::move(note),
+                                                   .id = std::move(row_id),
+                                                   .depth = 1});
+  });
+}
+
+void NotesService::ForEachMatch(const ScopeListing& listing, const NoteSearch& search,
+                                const std::function<void(const NoteEntry&, const std::string* line)>& emit) const {
+  const MatchingLines& lines = &listing == &project_ ? search.results.project_lines : search.results.general_lines;
+  for (const NoteEntry& entry : listing.notes) {
+    if (search.query.empty()) {
+      emit(entry, nullptr);
+    } else if (const auto line = lines.find(entry.name); line != lines.end()) {
+      emit(entry, &line->second);
+    } else if (util::FindCaseInsensitiveAscii(entry.name, search.query) != std::string_view::npos) {
+      emit(entry, nullptr);
+    }
   }
 }
 
 void NotesService::AppendOtherProjects(std::vector<plugin::PluginHost::SidebarItem>& rows) const {
-  if (filter_.empty() || search_.results.others.empty()) {
+  if (filter_.query.empty() || filter_.results.others.empty()) {
     return;
   }
   rows.push_back(plugin::PluginHost::SidebarItem{.label = std::string(kOtherProjectsSectionLabel),
@@ -700,7 +707,7 @@ void NotesService::AppendOtherProjects(std::vector<plugin::PluginHost::SidebarIt
                                                  .depth = 0,
                                                  .collapsible = true,
                                                  .collapsed = false});
-  for (const SearchHit& hit : search_.results.others) {
+  for (const SearchHit& hit : filter_.results.others) {
     std::string detail = hit.project_label;
     if (hit.line.has_value()) {
       detail.append(kFactSeparator).append(*hit.line);
@@ -711,13 +718,63 @@ void NotesService::AppendOtherProjects(std::vector<plugin::PluginHost::SidebarIt
 }
 
 void NotesService::SetFilter(std::string query) {
-  if (query == filter_) {
+  if (query == filter_.query) {
     return;
   }
-  filter_ = std::move(query);
-  StartSearch();
+  filter_.query = std::move(query);
+  StartSearch(filter_);
   if (operations_.listing_changed) {
     operations_.listing_changed({});
+  }
+}
+
+void NotesService::FindNotes(std::string query, std::function<void(std::vector<NoteMatch>)> deliver) {
+  EnsureListing();
+  finder_.query = std::move(query);
+  finder_deliver_ = std::move(deliver);
+  StartSearch(finder_);
+  Dispatch([this] { return std::function<void()>([this] { DeliverFoundNotes(); }); });
+}
+
+std::vector<NotesService::NoteMatch> NotesService::FoundNotes() const {
+  std::vector<NoteMatch> found;
+  for (const ScopeListing* listing : {&project_, &general_}) {
+    if (!listing->scope.has_value()) {
+      continue;
+    }
+    const std::string place =
+        listing == &project_ ? SectionLabel(*listing->scope) : std::string(kGeneralSectionLabel);
+    const std::filesystem::path folder = FolderOf(*listing->scope);
+    ForEachMatch(*listing, finder_, [&](const NoteEntry& entry, const std::string* line) {
+      found.push_back(NoteMatch{.path = notes::NotePath(folder, entry.name),
+                                .name = entry.name,
+                                .place = place,
+                                .line = line != nullptr ? *line : std::string()});
+    });
+  }
+  if (!finder_.query.empty()) {
+    for (const SearchHit& hit : finder_.results.others) {
+      found.push_back(NoteMatch{
+          .path = hit.path, .name = hit.name, .place = hit.project_label, .line = hit.line.value_or(std::string())});
+    }
+  }
+  return found;
+}
+
+void NotesService::DeliverFoundNotes() {
+  if (!finder_deliver_ || !finder_.complete || !project_.loaded || !general_.loaded) {
+    return;
+  }
+  const std::function<void(std::vector<NoteMatch>)> deliver = std::exchange(finder_deliver_, {});
+  deliver(FoundNotes());
+}
+
+void NotesService::RestartSearches() {
+  if (!filter_.query.empty()) {
+    StartSearch(filter_);
+  }
+  if (finder_deliver_) {
+    StartSearch(finder_);
   }
 }
 
@@ -735,20 +792,20 @@ struct NotesService::SearchInputs {
   std::function<bool(const std::filesystem::path&, std::string&)> read_note;
 };
 
-void NotesService::StartSearch() {
-  const std::uint64_t generation = ++*search_.current;
-  search_.results = {};
-  search_.complete = true;
-  if (filter_.empty() || !project_.scope.has_value() || !general_.scope.has_value()) {
+void NotesService::StartSearch(NoteSearch& search) {
+  const std::uint64_t generation = ++*search.current;
+  search.results = {};
+  search.complete = true;
+  if (search.query.empty() || !project_.scope.has_value() || !general_.scope.has_value()) {
     return;
   }
   const Scope project_scope = *project_.scope;
   const Scope general_scope = *general_.scope;
-  search_.complete = false;
+  search.complete = false;
   auto inputs = std::make_shared<SearchInputs>(SearchInputs{
-      .query = filter_,
+      .query = search.query,
       .generation = generation,
-      .current = search_.current,
+      .current = search.current,
       .project_folder = FolderOf(project_scope),
       .general_folder = FolderOf(general_scope),
       .projects_folder = FolderOf(project_scope).parent_path(),
@@ -766,12 +823,13 @@ void NotesService::StartSearch() {
   (void)reads_.Begin({
       .on_worker = [inputs, results](std::string&) { *results = RunSearch(*inputs); },
       .on_complete =
-          [this, alive = std::weak_ptr<int>(alive_), generation, results](project::FileReadService::Completion done) {
+          [this, &search, alive = std::weak_ptr<int>(alive_), generation,
+           results](project::FileReadService::Completion done) {
             if (alive.lock() == nullptr || done.status == project::FileReadService::Status::Cancelled ||
-                search_.current->load() != generation) {
+                search.current->load() != generation) {
               return;
             }
-            ApplySearch(std::move(*results));
+            ApplySearch(search, std::move(*results));
           },
       .read_path = false,
   });
@@ -833,13 +891,15 @@ NotesService::SearchResults NotesService::RunSearch(const SearchInputs& inputs) 
   return results;
 }
 
-void NotesService::ApplySearch(SearchResults results) {
+void NotesService::ApplySearch(NoteSearch& search, SearchResults results) {
   for (SearchHit& hit : results.others) {
     hit.project_label = SectionLabel(Scope{.kind = notes::ScopeKind::Project, .project_key = hit.project_key});
   }
-  search_.results = std::move(results);
-  search_.complete = true;
-  if (operations_.listing_changed) {
+  search.results = std::move(results);
+  search.complete = true;
+  if (&search == &finder_) {
+    DeliverFoundNotes();
+  } else if (operations_.listing_changed) {
     operations_.listing_changed({});
   }
 }
@@ -866,12 +926,12 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   if (!project_.scope.has_value()) {
     return rows;
   }
-  const NotesSectionsState sections = filter_.empty() && operations_.sections ? operations_.sections()
-                                                                              : NotesSectionsState{};
+  const NotesSectionsState sections =
+      filter_.query.empty() && operations_.sections ? operations_.sections() : NotesSectionsState{};
   AppendSection(rows, project_, kProjectSectionId, SectionLabel(*project_.scope), sections.project_collapsed);
   AppendSection(rows, general_, kGeneralSectionId, std::string(kGeneralSectionLabel), sections.general_collapsed);
   AppendOtherProjects(rows);
-  if (!filter_.empty() && search_.complete) {
+  if (!filter_.query.empty() && filter_.complete) {
     DropSectionsWithoutMatches(rows);
   }
   return rows;
@@ -895,7 +955,7 @@ bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row, Keybo
 }
 
 bool NotesService::ToggleRow(const plugin::PluginHost::SidebarItem& row) {
-  if (!operations_.sections || !filter_.empty()) {
+  if (!operations_.sections || !filter_.query.empty()) {
     return false;
   }
   NotesSectionsState& sections = operations_.sections();

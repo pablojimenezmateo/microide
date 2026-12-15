@@ -15,6 +15,7 @@ enum class QuickOpenMode : std::uint8_t {
   DocumentSymbol,
   WorkspaceSymbol,
   Line,
+  Note,
 };
 
 inline constexpr char QuickOpenPrefix(QuickOpenMode mode) {
@@ -27,6 +28,8 @@ inline constexpr char QuickOpenPrefix(QuickOpenMode mode) {
       return '#';
     case QuickOpenMode::Line:
       return ':';
+    case QuickOpenMode::Note:
+      return '!';
     case QuickOpenMode::Files:
       break;
   }
@@ -38,7 +41,7 @@ inline constexpr QuickOpenMode QuickOpenModeOfQuery(std::string_view query) {
     return QuickOpenMode::Files;
   }
   for (const QuickOpenMode mode : {QuickOpenMode::Commands, QuickOpenMode::DocumentSymbol,
-                                   QuickOpenMode::WorkspaceSymbol, QuickOpenMode::Line}) {
+                                   QuickOpenMode::WorkspaceSymbol, QuickOpenMode::Line, QuickOpenMode::Note}) {
     if (query.front() == QuickOpenPrefix(mode)) {
       return mode;
     }
@@ -71,6 +74,8 @@ inline constexpr std::optional<QuickOpenMode> QuickOpenModeOfKind(QuickPickKind 
       return QuickOpenMode::WorkspaceSymbol;
     case QuickPickKind::GoToLine:
       return QuickOpenMode::Line;
+    case QuickPickKind::Note:
+      return QuickOpenMode::Note;
     case QuickPickKind::LaunchConfig:
     case QuickPickKind::ColorTheme:
     case QuickPickKind::LanguageMode:

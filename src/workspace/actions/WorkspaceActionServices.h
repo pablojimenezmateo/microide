@@ -358,6 +358,7 @@ class WorkspaceActionContext {
   std::string OpenGitCommitWorkflow();
   bool FindLspReferences(std::string* error_message);
   void OpenWorkspaceSymbolPicker(std::string query);
+  bool OpenNotePicker(std::string query);
   bool ChangeLanguageMode(const std::string& language, std::string* error);
   bool ShowCallHierarchy(bool incoming, std::string* error_message);
   bool DiscoverTestsForActiveBuffer(std::string* error_message);

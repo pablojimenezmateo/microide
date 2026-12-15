@@ -46,6 +46,7 @@
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/lsp/LspViewportPositions.h"
 #include "workspace/SettingFlags.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/coordinators/WorkspaceChromeMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceEditorMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
@@ -546,6 +547,27 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
               },
           .requery =
               [shell](QuickPickKind kind, const std::string& query) {
+                if (kind == QuickPickKind::Note) {
+                  shell->MakeNotesService().FindNotes(query, [shell](std::vector<NotesService::NoteMatch> found) {
+                    std::vector<QuickPickItem> items;
+                    items.reserve(found.size());
+                    for (NotesService::NoteMatch& match : found) {
+                      std::string detail = std::move(match.place);
+                      if (!match.line.empty()) {
+                        detail.append(kFactSeparator).append(match.line);
+                      }
+                      items.push_back(QuickPickItem{
+                          .index = items.size(),
+                          .value = match.path.string(),
+                          .primary_label = std::move(match.name),
+                          .secondary_label = std::move(detail),
+                          .search_text = {},
+                      });
+                    }
+                    (void)shell->quick_pick_service_.DeliverItems(QuickPickKind::Note, std::move(items));
+                  });
+                  return;
+                }
                 if (kind != QuickPickKind::WorkspaceSymbol) {
                   return;
                 }
@@ -606,6 +628,10 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
                   args.push_back(parsed.tokens[i].text);
                 }
                 (void)shell->ExecuteCommandName(parsed.tokens.front().text, args, ActionSource::Command);
+              },
+          .open_note =
+              [shell](const std::filesystem::path& note) {
+                shell->MakeNotesService().OpenNote(note, KeyboardAfterOpen::MovesToTheEditor);
               },
       });
 }

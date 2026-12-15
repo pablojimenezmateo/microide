@@ -284,6 +284,7 @@ enum class QuickPickKind : std::uint8_t {
   RecentEditor,
   RunCommand,
   GoToLine,
+  Note,
 };
 
 struct QuickPickItem {

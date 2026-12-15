@@ -980,6 +980,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `notes-new`
 - `notes-rename`
 - `notes-delete`
+- `notes-go [query]`
 - `reopen`
 - `revert-file`
 - `reopen-closed-editor`

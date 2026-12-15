@@ -164,6 +164,7 @@ enum class ActionId {
   NewNote,
   RenameNote,
   DeleteNote,
+  GoToNote,
   SidebarWidth,
   SoftTabs,
   Wrap,

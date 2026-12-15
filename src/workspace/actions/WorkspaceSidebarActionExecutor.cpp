@@ -93,6 +93,11 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       context_.OpenNoteNamePrompt(PromptSurfaceState::Action::NewNote, NotesService::FolderOf(scope), {});
       return DispatchResult::Handled;
     }
+    case ActionId::GoToNote:
+      if (!context_.OpenNotePicker(JoinCommandArguments(args, 0))) {
+        return reject(std::string(kNotesNeedAProject));
+      }
+      return DispatchResult::Handled;
     case ActionId::RenameNote:
     case ActionId::DeleteNote: {
       if (context_.NotesTargetKind() != TreeContextTargetKind::NoteRow) {

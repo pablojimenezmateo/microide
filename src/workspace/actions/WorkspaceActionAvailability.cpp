@@ -462,6 +462,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::Tab:
     case ActionId::QuickNote:
     case ActionId::NewNote:
+    case ActionId::GoToNote:
     case ActionId::Term:
     case ActionId::TerminalFind:
     case ActionId::TerminalRename:

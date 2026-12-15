@@ -358,6 +358,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
       ActionSpec{ActionId::NewNote, "notes-new", "notes-new", "New Note…", ""},
       ActionSpec{ActionId::RenameNote, "notes-rename", "notes-rename", "Rename Note…", ""},
       ActionSpec{ActionId::DeleteNote, "notes-delete", "notes-delete", "Delete Note", ""},
+      ActionSpec{ActionId::GoToNote, "notes-go", "notes-go [query]", "Go to Note…", ""},
       ActionSpec{ActionId::RenamePath, "", "", "Rename…", ""},
       ActionSpec{ActionId::Reopen, "reopen", "reopen", "Reload from Disk", ""},
       ActionSpec{ActionId::RevertFile, "revert-file", "revert-file", "Revert File", ""},

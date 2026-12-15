@@ -9,7 +9,7 @@ cost of typing in it.
 ## Requirements
 
 ### Requirement: One picker serves every quick-open mode
-The command palette, Go to File, Go to Symbol in Editor, Go to Workspace Symbol and Go to Line SHALL be one picker surface with one layout and one paint. The first character of the query SHALL select the mode: `>` commands, no prefix files, `@` symbols in the active file, `#` workspace symbols, `:` line. Backspace on an empty query in a prefixed mode SHALL return to file mode. Each mode SHALL keep its existing data source, matcher and worker.
+The command palette, Go to File, Go to Symbol in Editor, Go to Workspace Symbol, Go to Line and Go to Note SHALL be one picker surface with one layout and one paint. The first character of the query SHALL select the mode: `>` commands, no prefix files, `@` symbols in the active file, `#` workspace symbols, `:` line, `!` notes (`notes-place`). Backspace on an empty query in a prefixed mode SHALL return to file mode. Each mode SHALL keep its existing data source, matcher and worker.
 
 #### Scenario: Typing a prefix switches mode
 - **WHEN** Go to File is open and the user types `>`
