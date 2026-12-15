@@ -51,6 +51,22 @@ int MenuCoordinator::FirstEnabledMenuItemIndex(MenuId id) const {
   return FirstEnabledIndex(operations_.menu_items(id), operations_.is_menu_item_enabled);
 }
 
+int MenuCoordinator::OpeningMenuItemIndex(MenuId id) const {
+  const std::span<const MenuItemSpec> items = operations_.menu_items(id);
+  const bool lists_values = !items.empty() && std::ranges::all_of(items, [](const MenuItemSpec& item) {
+    return item.separator || item.checkable;
+  });
+  if (lists_values) {
+    for (std::size_t i = 0; i < items.size(); ++i) {
+      if (!items[i].separator && operations_.is_menu_item_enabled(items[i]) &&
+          operations_.is_menu_item_checked(items[i])) {
+        return static_cast<int>(i);
+      }
+    }
+  }
+  return FirstEnabledMenuItemIndex(id);
+}
+
 int MenuCoordinator::NextEnabledMenuItemIndex(MenuId id, int current_index, int delta) const {
   return NextEnabledIndex(operations_.menu_items(id), current_index, delta,
                           operations_.is_menu_item_enabled);
@@ -74,7 +90,7 @@ void MenuCoordinator::OpenMenu(MenuId id, std::optional<SDL_FRect> anchor_rect) 
   CaptureMenuContext(menu_state_, operations_.menu_context());
   menu_state_.menu_bar_open = true;
   menu_state_.active_menu_id = id;
-  menu_state_.active_menu_item_index = FirstEnabledMenuItemIndex(id);
+  menu_state_.active_menu_item_index = OpeningMenuItemIndex(id);
   menu_state_.hovered_popup_row_index = -1;
   menu_state_.active_menu_anchor_rect = anchor_rect;
   CloseSubmenu();
@@ -108,7 +124,7 @@ void MenuCoordinator::CloseMenuOverflowPopup() {
 void MenuCoordinator::OpenSubmenu(MenuId id, const SDL_FRect& anchor_rect) {
   OweMenuFrame();
   menu_state_.active_submenu_id = id;
-  menu_state_.active_submenu_item_index = FirstEnabledMenuItemIndex(id);
+  menu_state_.active_submenu_item_index = OpeningMenuItemIndex(id);
   menu_state_.hovered_submenu_row_index = -1;
   menu_state_.active_submenu_anchor_rect = anchor_rect;
   OweMenuFrame();
@@ -282,6 +298,7 @@ MenuCoordinator& WorkspaceShell::MakeMenuCoordinator() {
           .menu_items = [this](MenuId id) { return MenuItems(id); },
           .is_menu_item_enabled =
               [this](const MenuItemSpec& item) { return IsMenuItemEnabled(item); },
+          .is_menu_item_checked = [this](const MenuItemSpec& item) { return IsMenuItemChecked(item); },
           .menu_context = [this] { return MakeActionAvailability().CurrentMenuContext(); },
           .overflow_menu_bar_items =
               [this]() -> MenuBarOverflowIds {

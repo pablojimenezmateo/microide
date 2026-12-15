@@ -5811,6 +5811,14 @@ void TestWorkspaceShellASettingsChoiceOpensItsValues() {
   (void)RecordFrame(shell, canvas);
   const workspace::SettingsRowViewModel* after = row_of("editor.wrap");
   Expect(after != nullptr && after->control.shown_value == other, "the choice shows it");
+
+  Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE) &&
+             WorkspaceShellTestAccess::ActiveMenuId(shell) == WorkspaceShell::MenuId::SettingChoice,
+         "Enter opens the values again");
+  Expect(WorkspaceShellTestAccess::ActiveMenuItemIndex(shell) == static_cast<int>(other_index),
+         "they open on the current value, " + other + ": highlighted item " +
+             std::to_string(WorkspaceShellTestAccess::ActiveMenuItemIndex(shell)) + " of " +
+             std::to_string(items.size()));
 }
 
 bool LiesWithinHeightOf(const SDL_FRect& inner, const SDL_FRect& outer) {

@@ -41,7 +41,7 @@ The Settings view SHALL list every entry returned by `AllSettingInfos(plugin_hos
 
 #### Scenario: A choice opens its values
 - **WHEN** the user clicks a choice, or presses Enter or Space on its selected row
-- **THEN** a menu anchored to the choice SHALL list every declared value with the current one checked, the choice SHALL stay filled while the menu is open, and picking a value SHALL write it in the selected scope and close the menu; Escape SHALL close it and change nothing, and Left and Right on the selected row SHALL still step through the values without opening it
+- **THEN** a menu anchored to the choice SHALL list every declared value with the current one checked and highlighted, so Enter keeps it and the arrows move from it, the choice SHALL stay filled while the menu is open, and picking a value SHALL write it in the selected scope and close the menu; Escape SHALL close it and change nothing, and Left and Right on the selected row SHALL still step through the values without opening it
 
 #### Scenario: Reset to default
 - **WHEN** the user activates a modified row's reset glyph

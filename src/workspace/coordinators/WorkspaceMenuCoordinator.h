@@ -18,6 +18,7 @@ class MenuCoordinator {
     std::function<void()> request_frame;
     std::function<std::span<const MenuItemSpec>(MenuId)> menu_items;
     std::function<bool(const MenuItemSpec&)> is_menu_item_enabled;
+    std::function<bool(const MenuItemSpec&)> is_menu_item_checked;
     std::function<MenuContext()> menu_context;
     std::function<MenuBarOverflowIds()> overflow_menu_bar_items;
     std::function<std::optional<SDL_FRect>()> menu_overflow_chevron_rect;
@@ -33,6 +34,7 @@ class MenuCoordinator {
   const TreeContextMenuState& tree_context_menu() const { return menu_state_.tree_context_menu; }
 
   int FirstEnabledMenuItemIndex(MenuId id) const;
+  int OpeningMenuItemIndex(MenuId id) const;
   int NextEnabledMenuItemIndex(MenuId id, int current_index, int delta) const;
   void OpenMenuBarMenu(MenuId id);
   void OpenAnchoredMenu(MenuId id, const SDL_FRect& anchor_rect);
