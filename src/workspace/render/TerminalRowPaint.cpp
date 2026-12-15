@@ -100,7 +100,7 @@ TerminalCellColors ResolveTerminalCellColors(const terminal::TerminalStyle& styl
     std::swap(colors.foreground, colors.background);
   }
   if (style.dim()) {
-    colors.foreground = render::BlendColors(colors.foreground, colors.background, 0.40f);
+    colors.foreground = render::TerminalDim(colors.foreground, colors.background);
   }
   if (style.hidden()) {
     colors.foreground = colors.background;

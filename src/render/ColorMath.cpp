@@ -85,4 +85,16 @@ SDL_Color EnsureContrast(SDL_Color foreground, SDL_Color background, float minim
   return best;
 }
 
+SDL_Color ToneWash(SDL_Color surface, SDL_Color tone) {
+  return BlendColors(surface, tone, 0.14f);
+}
+
+SDL_Color TerminalDim(SDL_Color foreground, SDL_Color background) {
+  return BlendColors(foreground, background, 0.40f);
+}
+
+SDL_Color PrimaryActionHoverFill(SDL_Color accent, SDL_Color text) {
+  return BlendColors(accent, text, 0.18f);
+}
+
 }

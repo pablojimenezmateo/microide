@@ -3,13 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iomanip>
 #include <sstream>
 
 #include "platform/AppDirectories.h"
+#include "render/Theme.h"
 #include "util/Fnv1a.h"
 #include "util/PathMatch.h"
 #include "util/Hex.h"
@@ -188,36 +188,6 @@ std::size_t ProjectColorIndex(const std::filesystem::path& project_root) {
                                  ? StablePathHash(project_root.lexically_normal().string())
                                  : StablePathHash(project_root.native());
   return static_cast<std::size_t>(hash % render::kProjectColorCount);
-}
-
-void ApplyProjectAccent(render::Theme& theme, SDL_Color accent) {
-  const auto blend = [&](SDL_Color base, SDL_Color tint, float amount) {
-    const float clamped_amount = std::clamp(amount, 0.0f, 1.0f);
-    const auto mix_component = [&](Uint8 base_component, Uint8 tint_component) {
-      return static_cast<Uint8>(
-          std::lround(static_cast<float>(base_component) * (1.0f - clamped_amount) +
-                      static_cast<float>(tint_component) * clamped_amount));
-    };
-    return SDL_Color{
-        mix_component(base.r, tint.r),
-        mix_component(base.g, tint.g),
-        mix_component(base.b, tint.b),
-        0xff,
-    };
-  };
-
-  theme.accent = blend(theme.accent, accent, 0.45f);
-  theme.chrome_active = blend(theme.chrome_background, accent, 0.14f);
-  theme.row_highlight = blend(theme.editor_background, accent, 0.10f);
-  const SDL_Color selection = blend(theme.editor_background, accent, 0.30f);
-  theme.selection_fill = SDL_Color{selection.r, selection.g, selection.b, 0xa8};
-  theme.selection_strong = render::CompositeOver(theme.selection_fill, theme.surface_background);
-  const SDL_Color search_match = blend(theme.editor_background, accent, 0.30f);
-  theme.search_match = SDL_Color{search_match.r, search_match.g, search_match.b, 0x8f};
-  const SDL_Color search_match_active = blend(theme.editor_background, accent, 0.42f);
-  theme.search_match_active =
-      SDL_Color{search_match_active.r, search_match_active.g, search_match_active.b, 0xa0};
-  theme.terminal_selection = theme.selection_fill;
 }
 
 }

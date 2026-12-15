@@ -13,8 +13,6 @@ struct ToneColors {
   SDL_Color background{};
 };
 
-inline constexpr float kToneBackgroundShare = 0.14f;
-
 inline SDL_Color ToneForeground(const render::Theme& theme, StatusTone tone, SDL_Color untoned) {
   switch (tone) {
     case StatusTone::Error:
@@ -39,7 +37,7 @@ inline ToneColors ToneOn(const render::Theme& theme, StatusTone tone, SDL_Color 
     return ToneColors{.foreground = foreground, .background = surface};
   }
   return ToneColors{.foreground = foreground,
-                    .background = render::BlendColors(surface, foreground, kToneBackgroundShare)};
+                    .background = render::ToneWash(surface, foreground)};
 }
 
 }

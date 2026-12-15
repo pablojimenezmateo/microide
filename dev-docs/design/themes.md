@@ -90,6 +90,34 @@ screen (`ThemeService::ActiveId`).
 `theme-reload` reads the folder again and re-applies the current theme, so an
 edited file shows without a restart.
 
+## The contrast gate
+
+`render::CheckThemeGate` (`src/render/ThemeGate.cpp`) holds every pair a theme
+must keep readable, each with its minimum WCAG ratio: text roles on each surface
+they are drawn on, the accent as text and as a fill, the gutter, syntax on the
+editor and on the selection and current-row washes, text on the find washes,
+each diagnostic and diff tone on its 14% wash, borders, raised surfaces, and the
+terminal palette. A `*-contrast` polarity is held to a second, stricter column.
+ThemeTests runs it on every built-in; a user file that fails it is refused at load
+like a file that does not parse, and the toast names the first failing pair:
+
+```
+Theme not loaded: dim.theme: fails the contrast check: no project open: text_muted on editor_background 1.82 < 4.50
+```
+
+With a folder open, the project's colour (`project.0` to `project.9`, picked by a
+hash of the root) is blended into `accent` and replaces `chrome_active`,
+`row_highlight`, `selection_fill`, `search_match`, `search_match_active` and
+`terminal.selection` (`render::ApplyProjectAccent`). A file's own values for
+those six apply only with no folder open. So the gate checks the file as written
+("no project open"), then once per project colour the pairs that read a rewritten
+role ("project 4: …"). To change a project window's selection or find washes,
+change `project.N`; each built-in file says so in its header comment.
+
+`microide_theme_check <file.theme>...` (built with the app) prints every failing
+pair, where the app names only the first: the loop for a palette is to edit the
+file, run the check, then shoot it with the gallery.
+
 ## The gallery
 
 `tools/qa/theme-gallery.py` shoots every theme over the same scenes and writes

@@ -74,6 +74,14 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Changed
 
+- **Every theme passes a contrast check.** Text, the accent, syntax, the
+  selection and find washes, each diagnostic and diff tone, borders and the
+  terminal palette are each held to a minimum contrast, stricter for a
+  high-contrast theme, and the check runs again under each of the ten project
+  colours, which tint the accent and the selection, current-row and find washes.
+  A theme file that fails is refused, and the message names the first pair, its
+  ratio and its minimum. Light is retuned to pass, and Dark's search washes and
+  six of its project colours are lighter.
 - **Themes are files, and one theme is global.** A theme is a `.theme`
   file that sets all 78 colours: the roles, the terminal's colours and the ten
   project colours. The built-ins are Dark and Light; put a file in

@@ -105,7 +105,7 @@ inline void DrawPrimaryAction(const render::TextRenderer& text_renderer,
   }
   FillRect(renderer, rect,
            !state.enabled  ? theme.surface_raised
-           : state.hovered ? render::BlendColors(theme.accent, theme.text_primary, 0.18f)
+           : state.hovered ? render::PrimaryActionHoverFill(theme.accent, theme.text_primary)
                            : theme.accent);
   DrawActionLabel(text_renderer, renderer, rect, state.enabled ? theme.chrome_background : theme.text_muted, label);
 }

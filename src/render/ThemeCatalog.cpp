@@ -2,10 +2,14 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <system_error>
+#include <vector>
 
 #include "platform/AppDirectories.h"
 #include "render/BuiltinThemeText.h"
+#include "render/ThemeGate.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 
@@ -69,6 +73,19 @@ ThemePolarity PolarityOrDark(std::string_view text) {
   return ReadThemeFilePolarity(text).value_or(ThemePolarity::Dark);
 }
 
+std::optional<ThemeDefinition> ParseAndGate(std::string_view text, std::string* reason) {
+  std::optional<ThemeDefinition> definition = ParseThemeFile(text, reason);
+  if (!definition.has_value()) {
+    return std::nullopt;
+  }
+  const std::vector<ThemeGateFailure> failures = CheckThemeGate(*definition);
+  if (failures.empty()) {
+    return definition;
+  }
+  *reason = "fails the contrast check: " + DescribeThemeGateFailure(failures.front());
+  return std::nullopt;
+}
+
 }
 
 ThemeCatalog ThemeCatalog::Build(const std::filesystem::path& user_directory) {
@@ -89,7 +106,7 @@ ThemeCatalog ThemeCatalog::Build(const std::filesystem::path& user_directory) {
     std::optional<std::string> text = ReadUserThemeText(file.path, &reason);
     std::optional<ThemeDefinition> definition;
     if (text.has_value()) {
-      definition = ParseThemeFile(*text, &reason);
+      definition = ParseAndGate(*text, &reason);
     }
     if (!definition.has_value()) {
       catalog.refusals_.push_back(ThemeRefusal{.id = std::move(file.id),

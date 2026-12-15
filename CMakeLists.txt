@@ -640,6 +640,8 @@ set(MICROIDE_CORE_SOURCES
   src/render/PixelDiff.cpp
   src/render/ThemeFile.cpp
   src/render/ThemeCatalog.cpp
+  src/render/ThemeGate.cpp
+  src/render/ProjectAccent.cpp
   src/render/PluginDisplayList.cpp
   src/render/PluginDisplayListRenderer.cpp
   src/render/RasterDecode.cpp
@@ -1120,6 +1122,20 @@ target_link_libraries(microide_kernel_link_probe PRIVATE ${MICROIDE_KERNEL_LIBS}
 # without one. The test asserts on each area's return value, so a probe hollowed out
 # to `return 0` fails here rather than passing.
 add_test(NAME microide_kernel_link_probe COMMAND microide_kernel_link_probe)
+
+# A theme file against the contrast gate: every failing pair with its ratio, where
+# the app refuses the file naming only the first. For iterating on a palette
+# (dev-docs/design/themes.md).
+add_executable(microide_theme_check
+  tools/theme-check/theme_check.cpp
+  src/render/ColorMath.cpp
+  src/render/ProjectAccent.cpp
+  src/render/ThemeFile.cpp
+  src/render/ThemeGate.cpp
+  $<TARGET_OBJECTS:microide_kernel>
+)
+target_include_directories(microide_theme_check PRIVATE src)
+target_link_libraries(microide_theme_check PRIVATE ${MICROIDE_KERNEL_LIBS})
 
 # SDL's Vulkan renderer once wrote the 1366th constant change in a command buffer
 # 32 bytes past its 64 KiB uniform buffer (cmake/patches/sdl3-vulkan-constant-

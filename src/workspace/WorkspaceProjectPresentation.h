@@ -1,7 +1,5 @@
 #pragma once
 
-#include <SDL3/SDL.h>
-
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -9,7 +7,6 @@
 
 #include "workspace/BreadcrumbLayout.h"
 #include "workspace/state/WorkspaceProjectState.h"
-#include "render/Theme.h"
 
 namespace microide::workspace {
 
@@ -43,6 +40,5 @@ BreadcrumbText BuildMergeBreadcrumb(const std::filesystem::path& project_root,
                                    std::string_view incoming_label,
                                    std::string_view current_label);
 std::size_t ProjectColorIndex(const std::filesystem::path& project_root);
-void ApplyProjectAccent(render::Theme& theme, SDL_Color accent);
 
 }

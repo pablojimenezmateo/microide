@@ -1,3 +1,13 @@
+# A microide colour theme (dev-docs/design/themes.md). A file in the themes folder
+# with this one's name replaces it, and Reload Themes applies an edit.
+#
+# selection_fill, search_match, search_match_active, row_highlight, chrome_active
+# and terminal.selection apply only with no folder open. With a project open they
+# are derived from that project's colour, one of project.0 to project.9, which
+# also tints accent: to change them in a project window, change project.N.
+#
+# A theme that fails the contrast check is refused, and the message names the
+# first pair that fails.
 dark Dark
 
 window_background        #080b11
@@ -21,8 +31,8 @@ text_muted               #8b98ab
 text_disabled            #657386
 row_highlight            #171f2b
 selection_fill           #294f73a8
-search_match             #3a435d68
-search_match_active      #55689192
+search_match             #4a58845d
+search_match_active      #6a7fb077
 bracket_match_background #3454738c
 cursor                   #f8fbff
 syntax_keyword           #ff7aa2
@@ -74,9 +84,9 @@ project.0                #7fc97f
 project.1                #beaed4
 project.2                #fdc086
 project.3                #ffff99
-project.4                #386cb0
-project.5                #f0027f
-project.6                #bf5b17
-project.7                #666666
-project.8                #5a90ca
-project.9                #d84da0
+project.4                #92a5f5
+project.5                #ff92a3
+project.6                #ea9b67
+project.7                #a8adb5
+project.8                #6fc3e0
+project.9                #e891d1

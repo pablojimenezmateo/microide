@@ -4,6 +4,7 @@
 #include <span>
 #include <utility>
 
+#include "render/ProjectAccent.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 
 namespace microide::workspace {
@@ -107,7 +108,7 @@ void ThemeService::PaintChosen(Moment moment) {
 void ThemeService::Apply(const std::filesystem::path& project_root) {
   theme_ = painted_.definition.theme;
   if (!project_root.empty()) {
-    ApplyProjectAccent(theme_, theme_.project_colors[ProjectColorIndex(project_root)]);
+    render::ApplyProjectAccent(theme_, theme_.project_colors[ProjectColorIndex(project_root)]);
   }
 }
 

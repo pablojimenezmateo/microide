@@ -835,13 +835,19 @@ std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::opti
   return chosen;
 }
 
-std::string DarkThemeText() {
+std::string BuiltinThemeFileText(std::string_view id) {
   for (const render::BuiltinThemeText& builtin : render::BuiltinThemeTexts()) {
-    if (builtin.id == "dark") {
+    if (builtin.id == id) {
       return std::string(builtin.text);
     }
   }
   return {};
+}
+
+std::string WithWindowBackground(std::string text, std::string_view colour) {
+  const std::size_t key = text.find("window_background");
+  const std::size_t value = text.find('#', key);
+  return key == std::string::npos ? text : text.replace(value, 7, colour);
 }
 
 std::size_t CountToastsWith(const WorkspaceShell& shell, std::string_view text) {
@@ -858,7 +864,7 @@ void TestThemeReloadAppliesAnEditedUserThemeAndTellsARefusedOneOnce() {
   const std::filesystem::path config_home = temp_dir.path() / "xdg-config-home";
   ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", config_home);
   const std::filesystem::path themes = config_home / "microide" / "themes";
-  std::string dark = DarkThemeText();
+  std::string dark = BuiltinThemeFileText("dark");
   WriteFile(themes / "dark.theme", dark);
   std::string broken = dark;
   broken.replace(broken.find("dark Dark"), 9, "light Broken");
@@ -869,21 +875,19 @@ void TestThemeReloadAppliesAnEditedUserThemeAndTellsARefusedOneOnce() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::LoadThemes(shell);
   Expect(CountToastsWith(shell, "broken.theme") == 0, "a refused theme that is not selected is not told at startup");
-  Expect(WorkspaceShellTestAccess::PaintTheme(shell).editor_background.r == 0x0f, "the user's dark is the dark built-in's copy");
+  Expect(WorkspaceShellTestAccess::PaintTheme(shell).window_background.r == 0x08, "the user's dark is the dark built-in's copy");
 
-  std::string edited = dark;
-  edited.replace(edited.find("#0f131b"), 7, "#303030");
-  WriteFile(themes / "dark.theme", edited);
+  WriteFile(themes / "dark.theme", WithWindowBackground(dark, "#303030"));
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload"), "theme-reload runs");
-  Expect(WorkspaceShellTestAccess::PaintTheme(shell).editor_background.r == 0x30,
+  Expect(WorkspaceShellTestAccess::PaintTheme(shell).window_background.r == 0x30,
          "theme-reload re-reads the folder and applies the edited role");
-  Expect(CountToastsWith(shell, "broken.theme: line 16: unknown key 'boarder'") == 1,
+  Expect(CountToastsWith(shell, "broken.theme: line 26: unknown key 'boarder'") == 1,
          "theme-reload tells the refused file once, with its line and key");
 
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme broken");
   Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "dark",
          "picking a refused theme keeps the current one");
-  Expect(CountToastsWith(shell, "broken.theme: line 16") >= 1, "and tells why it was refused");
+  Expect(CountToastsWith(shell, "broken.theme: line 26") >= 1, "and tells why it was refused");
 }
 
 struct ThemeFolderFixture {
@@ -893,12 +897,13 @@ struct ThemeFolderFixture {
   ScopedAppHomes scoped_app_homes{temp_dir.path() / "xdg-state-home", config_home};
   std::filesystem::path themes = config_home / "microide" / "themes";
 
-  void Write(std::string_view id, std::string_view header, std::string_view editor_background,
+  void Write(std::string_view id, std::string_view header, std::string_view window_background,
              std::string_view appended = {}) {
-    std::string text = DarkThemeText();
-    text.replace(text.find("dark Dark"), 9, header);
-    text.replace(text.find("#0f131b"), 7, editor_background);
-    WriteFile(themes / (std::string(id) + ".theme"), text + std::string(appended));
+    const bool light = header.starts_with("light");
+    std::string text = BuiltinThemeFileText(light ? "light" : "dark");
+    const std::string_view built_in_header = light ? "light Light" : "dark Dark";
+    text.replace(text.find(built_in_header), built_in_header.size(), header);
+    WriteFile(themes / (std::string(id) + ".theme"), WithWindowBackground(text, window_background) + std::string(appended));
   }
   void SaveChoice(std::string_view id) {
     WorkspaceShell writer;
@@ -908,8 +913,8 @@ struct ThemeFolderFixture {
   }
 };
 
-std::uint8_t PaintedEditorRed(const WorkspaceShell& shell) {
-  return WorkspaceShellTestAccess::PaintTheme(shell).editor_background.r;
+std::uint8_t PaintedWindowRed(const WorkspaceShell& shell) {
+  return WorkspaceShellTestAccess::PaintTheme(shell).window_background.r;
 }
 
 void TestReloadWithTheChosenThemeBrokenKeepsItsLastGoodColours() {
@@ -918,21 +923,21 @@ void TestReloadWithTheChosenThemeBrokenKeepsItsLastGoodColours() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::LoadThemes(shell);
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme moss") && PaintedEditorRed(shell) == 0x20,
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme moss") && PaintedWindowRed(shell) == 0x20,
          "moss is chosen and painted");
   folder.Write("moss", "dark Moss", "#202040", "bogus #000000\n");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload"), "theme-reload runs");
-  Expect(PaintedEditorRed(shell) == 0x20, "a typo in the chosen theme changes nothing on screen, painted " +
-                                              std::to_string(PaintedEditorRed(shell)));
+  Expect(PaintedWindowRed(shell) == 0x20, "a typo in the chosen theme changes nothing on screen, painted " +
+                                              std::to_string(PaintedWindowRed(shell)));
   Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "moss" &&
              WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme") == "Moss",
          "moss stays the theme in use, in the setting and the Settings row: " +
              WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme"));
-  Expect(CountToastsWith(shell, "Theme not loaded: moss.theme: line 83: unknown key 'bogus'") == 1,
+  Expect(CountToastsWith(shell, "Theme not loaded: moss.theme: line 93: unknown key 'bogus'") == 1,
          "the toast names the file alone, the line and the key");
   folder.Write("moss", "dark Moss", "#303050");
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
-  Expect(PaintedEditorRed(shell) == 0x30, "the fixed file applies on the next reload");
+  Expect(PaintedWindowRed(shell) == 0x30, "the fixed file applies on the next reload");
 }
 
 void TestReloadAppliesTheSavedThemeOnceItsFileIsBack() {
@@ -942,14 +947,14 @@ void TestReloadAppliesTheSavedThemeOnceItsFileIsBack() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   Expect(WorkspaceShellTestAccess::RestoreUserConfig(shell), "the saved choice is read");
   WorkspaceShellTestAccess::LoadThemes(shell);
-  Expect(PaintedEditorRed(shell) == render::MakeDefaultTheme().editor_background.r, "no paper file: Dark paints");
+  Expect(PaintedWindowRed(shell) == render::MakeDefaultTheme().window_background.r, "no paper file: Dark paints");
   Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "dark" &&
              WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme") == "Dark",
          "the setting and the Settings row name Dark, the theme on screen: " +
              WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme"));
   folder.Write("paper", "light Paper", "#fafaf0");
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
-  Expect(PaintedEditorRed(shell) == 0xfa, "with its file back, theme-reload paints the saved theme");
+  Expect(PaintedWindowRed(shell) == 0xfa, "with its file back, theme-reload paints the saved theme");
   Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "paper" &&
              WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme") == "Paper",
          "and the setting and the Settings row name it");
@@ -976,7 +981,7 @@ void TestCancellingThePickKeepsTheSavedTheme() {
   OpenThemePickAndCancel(shell, nullptr);
   folder.Write("paper", "light Paper", "#fafaf0");
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
-  Expect(PaintedEditorRed(shell) == 0xfa &&
+  Expect(PaintedWindowRed(shell) == 0xfa &&
              WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "paper",
          "a cancelled pick leaves paper the saved theme, painted once its file is back: " +
              WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?"));
@@ -1031,7 +1036,7 @@ void TestToggleThemeFlipsToTheLastUsedThemeOfTheOtherPolarity() {
   ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
   const std::filesystem::path config_home = temp_dir.path() / "xdg-config-home";
   ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", config_home);
-  std::string dusk = DarkThemeText();
+  std::string dusk = BuiltinThemeFileText("dark");
   dusk.replace(dusk.find("dark Dark"), 9, "dark Dusk");
   WriteFile(config_home / "microide" / "themes" / "dusk.theme", dusk);
 

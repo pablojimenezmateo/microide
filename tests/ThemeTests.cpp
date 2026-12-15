@@ -4,7 +4,9 @@
 #include "render/Theme.h"
 #include "render/BuiltinThemeText.h"
 #include "render/ThemeCatalog.h"
+#include "render/ProjectAccent.h"
 #include "render/ThemeFile.h"
+#include "render/ThemeGate.h"
 #include "terminal/TerminalAnsiColors.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 
@@ -125,31 +127,15 @@ void ExpectDefaultThemeDecorationUnderlaysStayReadable() {
   ExpectReadableDecorationUnderlays(render::MakeDefaultTheme(), "default");
 }
 
-constexpr std::array<SDL_Color, 10> kProjectColorsBeforeThemes = {
-    SDL_Color{0x7f, 0xc9, 0x7f, 0xff}, SDL_Color{0xbe, 0xae, 0xd4, 0xff}, SDL_Color{0xfd, 0xc0, 0x86, 0xff},
-    SDL_Color{0xff, 0xff, 0x99, 0xff}, SDL_Color{0x38, 0x6c, 0xb0, 0xff}, SDL_Color{0xf0, 0x02, 0x7f, 0xff},
-    SDL_Color{0xbf, 0x5b, 0x17, 0xff}, SDL_Color{0x66, 0x66, 0x66, 0xff}, SDL_Color{0x5a, 0x90, 0xca, 0xff},
-    SDL_Color{0xd8, 0x4d, 0xa0, 0xff},
-};
-
-bool SameColor(SDL_Color a, SDL_Color b) {
-  return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-}
-
 void ExpectProjectAccentDecorationUnderlaysStayReadable() {
   for (std::size_t index = 0; index < render::kProjectColorCount; ++index) {
     render::Theme theme = render::MakeDefaultTheme();
-    workspace::ApplyProjectAccent(theme, theme.project_colors[index]);
+    render::ApplyProjectAccent(theme, theme.project_colors[index]);
     ExpectReadableDecorationUnderlays(theme, "project accent " + std::to_string(index));
   }
 }
 
-void ExpectAProjectKeepsTheColourItHadBeforeThemesHeldIt() {
-  const render::Theme& dark = render::MakeDefaultTheme();
-  for (std::size_t index = 0; index < render::kProjectColorCount; ++index) {
-    Expect(SameColor(dark.project_colors[index], kProjectColorsBeforeThemes[index]),
-           "dark's project." + std::to_string(index) + " is the base it had before themes held them");
-  }
+void ExpectAProjectKeepsTheColourSlotItHad() {
   const std::pair<const char*, std::size_t> pinned[] = {
       {"/home/user/src/microide", 5}, {"/srv/www/site", 9}, {"/tmp/scratch", 0}, {"C:/work/app", 0},
   };
@@ -232,13 +218,13 @@ void ExpectAThemeFileIsCompleteOrRefusedWithTheLineAndKey() {
            std::string(what) + ": the reason says \"" + std::string(expected) + "\", it says \"" + reason + "\"");
   };
   refused(Replaced(dark, "accent                   #729ed8\n", ""), "missing key 'accent'", "a missing role");
-  refused(Replaced(dark, "border ", "boarder "), "line 16: unknown key 'boarder'", "an unknown key");
-  refused(dark + "cursor #ffffff\n", "'cursor' is set twice (first on line 27)", "a repeated key");
-  refused(Replaced(dark, "#d7deea", "#d7dexa"), "line 6: 'chrome_text' has a bad colour '#d7dexa'", "a bad colour");
+  refused(Replaced(dark, "border ", "boarder "), "line 26: unknown key 'boarder'", "an unknown key");
+  refused(dark + "cursor #ffffff\n", "'cursor' is set twice (first on line 37)", "a repeated key");
+  refused(Replaced(dark, "#d7deea", "#d7dexa"), "line 16: 'chrome_text' has a bad colour '#d7dexa'", "a bad colour");
   refused(Replaced(dark, "#1f242c", "#1f242c80"), "'terminal.ansi0' has a bad colour '#1f242c80' (#rrggbb)",
           "a terminal colour with alpha");
-  refused(Replaced(dark, "dark Dark", "dusk Dark"), "line 1: the first line names the theme", "an unknown polarity");
-  refused(Replaced(dark, "dark Dark", "dark"), "line 1: the first line names the theme", "a header with no name");
+  refused(Replaced(dark, "dark Dark", "dusk Dark"), "line 11: the first line names the theme", "an unknown polarity");
+  refused(Replaced(dark, "dark Dark", "dark"), "line 11: the first line names the theme", "a header with no name");
   refused("# only a comment\n\n", "the file is empty", "an empty file");
 }
 
@@ -246,9 +232,9 @@ void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
   TemporaryDirectory temp;
   const std::filesystem::path dir = temp.path() / "themes";
   const std::string dark = BuiltinText("dark");
-  WriteFile(dir / "dark.theme", Replaced(dark, "#0f131b", "#202020"));
+  WriteFile(dir / "dark.theme", Replaced(dark, "#080b11", "#0a0c10"));
   WriteFile(dir / "zebra.theme", Replaced(dark, "dark Dark", "dark Aardvark"));
-  WriteFile(dir / "apple.theme", Replaced(dark, "dark Dark", "light Zest"));
+  WriteFile(dir / "apple.theme", Replaced(BuiltinText("light"), "light Light", "light Zest"));
   WriteFile(dir / "broken.theme", Replaced(Replaced(dark, "dark Dark", "light Broken"), "border ", "boarder "));
   WriteFile(dir / "light.theme", "light Light\nnope #000000\n");
   WriteFile(dir / "notes.txt", "not a theme");
@@ -261,7 +247,7 @@ void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
   }
   Expect(ids == std::vector<std::string>{"dark", "light", "zebra", "apple"},
          "built-ins first in their order, then valid user themes by display name");
-  Expect(catalog.Find("dark")->definition.theme.editor_background.r == 0x20 && !catalog.Find("dark")->file.empty(),
+  Expect(catalog.Find("dark")->definition.theme.window_background.r == 0x0a && !catalog.Find("dark")->file.empty(),
          "a user file with a built-in's name replaces it in place");
   Expect(catalog.Find("light")->file.empty(), "a refused user file leaves its built-in in place");
   Expect(catalog.Find("broken") == nullptr && catalog.FindRefusal("broken") != nullptr,
@@ -269,7 +255,7 @@ void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
   Expect(catalog.FindRefusal("huge") != nullptr &&
              catalog.FindRefusal("huge")->reason.find("larger than 64 KiB") != std::string::npos,
          "a file over the size budget is refused for that");
-  Expect(render::DescribeThemeRefusal(*catalog.FindRefusal("broken")).find("broken.theme: line 16: unknown key 'boarder'") !=
+  Expect(render::DescribeThemeRefusal(*catalog.FindRefusal("broken")).find("broken.theme: line 26: unknown key 'boarder'") !=
              std::string::npos,
          "the message names the file, the line and the key");
 
@@ -286,9 +272,66 @@ void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
          "a user file with an old scheme's name is that theme, not the mapping");
 }
 
+void ExpectEveryBuiltInPassesTheContrastGate() {
+  for (const render::BuiltinThemeText& builtin : render::BuiltinThemeTexts()) {
+    std::string error;
+    const std::optional<render::ThemeDefinition> definition = render::ParseThemeFile(builtin.text, &error);
+    Expect(definition.has_value(), std::string(builtin.id) + " parses: " + error);
+    if (!definition.has_value()) {
+      continue;
+    }
+    std::string failing;
+    for (const render::ThemeGateFailure& failure : render::CheckThemeGate(*definition)) {
+      failing += "\n  " + render::DescribeThemeGateFailure(failure);
+    }
+    Expect(failing.empty(), std::string(builtin.id) + " passes the contrast gate, as written and with each project:" +
+                                failing);
+  }
+}
+
+void ExpectTheGateNamesThePairTheVariantAndTheColumn() {
+  const std::string dark = BuiltinText("dark");
+  const auto first_failure = [](const std::string& text) {
+    std::string error;
+    const std::optional<render::ThemeDefinition> definition = render::ParseThemeFile(text, &error);
+    Expect(definition.has_value(), "the fixture parses: " + error);
+    const std::vector<render::ThemeGateFailure> failures =
+        definition.has_value() ? render::CheckThemeGate(*definition) : std::vector<render::ThemeGateFailure>{};
+    return failures.empty() ? std::string("none") : render::DescribeThemeGateFailure(failures.front());
+  };
+  const std::string dim = first_failure(Replaced(dark, "text_muted               #8b98ab", "text_muted #3a4150"));
+  Expect(dim == "no project open: text_muted on editor_background 1.82 < 4.50",
+         "a role read as written names it with no project open: " + dim);
+  const std::string grey = first_failure(Replaced(dark, "project.4                #92a5f5", "project.4 #303030"));
+  Expect(grey == "project 4: accent on editor_background 3.49 < 4.50",
+         "a role a project rewrites names the project: " + grey);
+  const std::string sharp = first_failure(Replaced(dark, "dark Dark", "dark-contrast Sharp"));
+  Expect(sharp == "no project open: text_muted on editor_background 6.36 < 7.00",
+         "a high-contrast theme is held to the second column: " + sharp);
+}
+
+void ExpectAUserThemeFailingTheGateIsRefusedNamingThePair() {
+  TemporaryDirectory temp;
+  const std::filesystem::path dir = temp.path() / "themes";
+  WriteFile(dir / "dim.theme",
+            Replaced(Replaced(BuiltinText("dark"), "dark Dark", "dark Dim"), "text_muted               #8b98ab",
+                     "text_muted #3a4150"));
+  const render::ThemeCatalog catalog = render::ThemeCatalog::Build(dir);
+  Expect(catalog.Find("dim") == nullptr && catalog.FindRefusal("dim") != nullptr, "a file failing the gate is refused");
+  const std::string told = catalog.FindRefusal("dim") != nullptr ? render::DescribeThemeRefusal(*catalog.FindRefusal("dim")) : "";
+  Expect(told == "Theme not loaded: dim.theme: fails the contrast check: no project open: text_muted on "
+                 "editor_background 1.82 < 4.50",
+         "the message names the file and the first failing pair: " + told);
+}
+
 }
 
 void RegisterThemeTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "Theme every built-in passes the contrast gate", ExpectEveryBuiltInPassesTheContrastGate);
+  AddTest(tests, "Theme the gate names the pair, the variant and the column",
+          ExpectTheGateNamesThePairTheVariantAndTheColumn);
+  AddTest(tests, "Theme a user theme failing the gate is refused naming the pair",
+          ExpectAUserThemeFailingTheGateIsRefusedNamingThePair);
   AddTest(tests, "Theme ANSI 256 colour clamps out-of-range indices",
           ExpectAnsi256ColorClampsOutOfRangeIndices);
   AddTest(tests, "Theme default foregrounds preserve readable contrast",
@@ -297,8 +340,7 @@ void RegisterThemeTests(std::vector<TestCase>& tests) {
           ExpectDefaultThemeDecorationUnderlaysStayReadable);
   AddTest(tests, "Theme project accent decoration underlays stay readable",
           ExpectProjectAccentDecorationUnderlaysStayReadable);
-  AddTest(tests, "Theme a project keeps the colour it had before themes held it",
-          ExpectAProjectKeepsTheColourItHadBeforeThemesHeldIt);
+  AddTest(tests, "Theme a project keeps the colour slot it had", ExpectAProjectKeepsTheColourSlotItHad);
   AddTest(tests, "Theme overlay backgrounds are opaque", ExpectOverlayBackgroundsAreOpaque);
   AddTest(tests, "Theme the built-ins are complete files in a fixed order",
           ExpectTheBuiltInsAreCompleteFilesInAFixedOrder);
