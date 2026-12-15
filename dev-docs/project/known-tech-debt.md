@@ -157,6 +157,23 @@ events then pass the tracked-file predicate the J fix added, at no idle cost), o
 if the watch must stay off it, the server reports the cut and the client shows it.
 Measure the member count on a large real repository first.
 
+### TD-2026-12-15-467 — a theme switch paints the whole window twice.
+
+After `colorscheme <name>` (or `toggle-theme`) the frame that applies the switch
+repaints the whole window, and leaves a second whole-window damage rect queued, so
+the next frame repaints all of it again. Measured on main at 55f740059 and with the
+terminal palette batch alike, at 1280x720: the switch and its two frames take
+0.2-0.4 ms on the test canvas, the same with an empty terminal and with 100,001
+lines of coloured scrollback (no cell is touched; only what is on screen paints).
+It only happens on a switch, so it costs one frame per switch and nothing at idle.
+
+The fix: find who queues the second rect. Break on `RenderInvalidation::Add` for a
+window-sized rect during the frame after `ApplyColorscheme`. The likely source is
+a surface whose fingerprint reads the theme only when its prepared snapshot is
+rebuilt one frame late. Then make the switch derive its damage in the one frame.
+`ATerminalsSixteenColoursFollowTheTheme` is the harness to extend: render, consume
+the invalidation, and expect none left.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and
