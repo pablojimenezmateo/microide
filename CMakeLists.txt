@@ -333,7 +333,7 @@ if(MICROIDE_ENABLE_LUA_PLUGINS)
   endif()
 endif()
 
-set(MICROIDE_BUILTIN_THEME_IDS dark light dark-soft dark-contrast)
+set(MICROIDE_BUILTIN_THEME_IDS dark-soft dark light dark-contrast)
 set(MICROIDE_BUILTIN_THEME_FILES "")
 foreach(_theme_id IN LISTS MICROIDE_BUILTIN_THEME_IDS)
   list(APPEND MICROIDE_BUILTIN_THEME_FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/themes/${_theme_id}.theme")

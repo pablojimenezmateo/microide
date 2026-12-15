@@ -135,13 +135,13 @@ def flow_themes(app: q.App) -> None:
         step(app, " ".join(command), 0.5)
     row = next(r for r in app.query("settings") if r["id"] == "editor.colorscheme")
     themes = list(row.get("enumValues", []))
-    app.expect(themes[:4] == ["dark", "light", "dark-soft", "dark-contrast"],
-               f"the built-ins are offered first, in their order ({themes})")
+    app.expect(themes[:4] == ["dark-soft", "dark", "light", "dark-contrast"],
+               f"the built-ins are offered first, the default first ({themes})")
     for name in ("default", *themes, "dark"):
         app.send("colorscheme", name)
         step(app, f"colorscheme {name}", 0.5)
         value = next(r for r in app.query("settings") if r["id"] == "editor.colorscheme").get("value")
-        app.expect(value == ("dark" if name == "default" else name), f"colorscheme {name} applies ({value})")
+        app.expect(value == ("dark-soft" if name == "default" else name), f"colorscheme {name} applies ({value})")
     app.expect(app.alive(), "the app survives every theme switch")
 
 

@@ -2019,7 +2019,7 @@ void TestATerminalsSixteenColoursFollowTheTheme() {
     return pixel.r == color.r && pixel.g == color.g && pixel.b == color.b;
   };
   SDL_Color pixel = red_cell();
-  Expect(is(pixel, util::kDarkAnsiPalette[1]), "the default theme paints entry 1 with its red");
+  Expect(is(pixel, render::MakeDefaultTheme().terminal_ansi[1]), "the default theme paints entry 1 with its red");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme light"), "the light theme applies");
   pixel = red_cell();
   Expect(is(pixel, util::kLightAnsiPalette[1]),
@@ -2065,7 +2065,7 @@ void TestWorkspaceShellTerminalLinkUnderlineTakesTheLinksColour() {
   (void)SendMouseMotion(shell, first.x + 30.0f, first.y, 0);
   Expect(WorkspaceShellTestAccess::TerminalHoveredLink(shell).has_value(), "the link is hovered");
   shell.Render(canvas.renderer(), kWidth, kHeight);
-  const util::Rgba8 blue = util::kDarkAnsiPalette[4];
+  const util::Rgba8 blue = render::MakeDefaultTheme().terminal_ansi[4];
   std::size_t changed = 0;
   std::size_t index = 0;
   for (int y = y0; y < y1; ++y) {

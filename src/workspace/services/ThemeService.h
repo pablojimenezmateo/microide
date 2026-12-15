@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "render/Theme.h"
+#include "render/BuiltinThemeText.h"
 #include "render/ThemeCatalog.h"
 
 namespace microide::workspace {
@@ -51,10 +52,10 @@ class ThemeService {
   Operations operations_;
   std::filesystem::path user_directory_;
   render::ThemeCatalog catalog_ = render::ThemeCatalog::Build({});
-  std::string chosen_id_ = "dark";
+  std::string chosen_id_{render::kDefaultThemeId};
   render::ThemeEntry painted_ = catalog_.Resolve(chosen_id_);
   std::optional<render::ThemeEntry> before_preview_;
-  std::string last_dark_id_ = "dark";
+  std::string last_dark_id_{render::kDefaultThemeId};
   std::string last_light_id_ = "light";
   std::vector<std::string> ids_;
   std::vector<std::string> display_names_;

@@ -64,11 +64,11 @@ The reason is a warning toast, told once:
 - at startup only when the refused file is the saved theme. There are no last
   good colours then, so the first built-in of the file's polarity paints
   instead (`ThemeCatalog::FallbackFor`): High Contrast Dark for a
-  `dark-contrast` file, Dark or Light otherwise, and Light for a
+  `dark-contrast` file, Soft Dark or Light otherwise, and Light for a
   `light-contrast` file while there is no such built-in.
 
-A saved theme with no file paints Dark, and startup says so once:
-`Theme 'paper' was not found in the themes folder; using Dark.`
+A saved theme with no file paints the default, Soft Dark, and startup says so
+once: `Theme 'paper' was not found in the themes folder; using Soft Dark.`
 
 The saved choice is kept while another theme stands in for it, and
 `theme-reload` paints it as soon as its file loads. The setting's value, the
@@ -77,8 +77,9 @@ screen (`ThemeService::ActiveId`).
 
 ## Where themes come from
 
-- **Built-ins.** `dark` (Dark), `light` (Light), `dark-soft` (Soft Dark) and
-  `dark-contrast` (High Contrast Dark): `assets/themes/<id>.theme` for each id in
+- **Built-ins.** `dark-soft` (Soft Dark, the default), `dark` (Dark), `light`
+  (Light) and `dark-contrast` (High Contrast Dark): `assets/themes/<id>.theme`
+  for each id in
   `MICROIDE_BUILTIN_THEME_IDS` (`CMakeLists.txt`), embedded at build time by
   `cmake/EmbedThemes.cmake` into `BuiltinThemes.cpp`. A built-in that does not
   parse aborts at startup, and `ThemeTests` parses every one. They come first, in
@@ -151,13 +152,16 @@ theme) and `scene-<name>.png` (one scene across themes).
 ## The setting
 
 `editor.colorscheme` is a user setting, global to every project. It stores the
-id; the picker and the settings view show the display name. Older names still
-resolve: `default` and the old dark schemes map to `dark`, and `bubblegum`,
-`dukelight-tc` and `sunny-day` map to `light`. A user file with an old name is
-that file, not the mapping. An unknown id paints `dark`.
+id; the picker and the settings view show the display name. Its default is
+`dark-soft` (`render::kDefaultThemeId`), which is also the first built-in, so
+it is the first built-in of the dark polarity every dark fallback picks. Older
+names still resolve: `default` and the old dark schemes map to `dark-soft`, and
+`bubblegum`, `dukelight-tc` and `sunny-day` map to `light`; `dark` by its id is
+Dark. A user file with an old name is that file, not the mapping. An unknown id
+paints `dark-soft`.
 
 `toggle-theme` goes to the theme of the other polarity used last in the session,
-or the built-in `dark` or `light` if none was.
+or `dark-soft` or `light` if none was.
 
 The picker (Select Theme…) previews each theme as the selection moves without
 choosing it: Escape puts back the theme painted before the picker opened, and
@@ -167,7 +171,7 @@ only Enter changes the saved choice and the pair `toggle-theme` remembers.
 
 Older versions saved the scheme in each project's config (tag 5) and a project
 colour (tag 6). On the first start with no user-level value, the front project's
-saved name, mapped, becomes the user-level value (`dark` if there is none); the
+saved name, mapped, becomes the user-level value (`dark-soft` if there is none); the
 project records are never read for it again, and the next project save drops
 both tags. A user-level value already present wins. See the
 `persisted-state-format` spec.

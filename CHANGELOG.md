@@ -74,6 +74,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Changed
 
+- **Soft Dark is the default theme.** With no theme saved, microide now
+  starts in Soft Dark instead of Dark, and the old name `default` and the old
+  dark schemes map to it. Dark is still there under its name: a theme saved as
+  `dark` stays Dark. A saved theme whose file is gone falls back to Soft Dark.
+  The picker lists Soft Dark, Dark, Light, High Contrast Dark, then your own
+  themes.
 - **Soft Dark and High Contrast Dark.** Two more built-in themes: Soft Dark,
   a dark theme in softer greys, and High Contrast Dark on black, held to the
   stricter column of the contrast check. A high-contrast theme file that is

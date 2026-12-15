@@ -805,7 +805,10 @@ void PlantProjectConfigFromBeforeGlobalThemes(const std::filesystem::path& root,
          "the older project config is on disk");
 }
 
-std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::optional<std::string> user_level) {
+enum class UserConfigBefore { None, WithoutATheme };
+
+std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::optional<std::string> user_level,
+                                    UserConfigBefore before = UserConfigBefore::None) {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "front-project";
   WriteFile(root / "README.md", "front\n");
@@ -814,8 +817,17 @@ std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::opti
   if (!saved_in_project.empty()) {
     PlantProjectConfigFromBeforeGlobalThemes(root.lexically_normal(), saved_in_project);
   }
+  if (before == UserConfigBefore::WithoutATheme) {
+    WorkspaceShell writer;
+    WorkspaceShellTestAccess::SetRawUserSetting(writer, "editor.tab_size", "3");
+    WorkspaceShellTestAccess::SaveUserConfig(writer);
+    WorkspaceShellTestAccess::FlushPendingStateWrites(writer);
+  }
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  if (before == UserConfigBefore::WithoutATheme) {
+    Expect(WorkspaceShellTestAccess::RestoreUserConfig(shell), "the older user config is read");
+  }
   if (user_level.has_value()) {
     WorkspaceShellTestAccess::SetRawUserSetting(shell, "editor.colorscheme", *user_level);
     WorkspaceShellTestAccess::SaveUserConfig(shell);
@@ -875,7 +887,9 @@ void TestThemeReloadAppliesAnEditedUserThemeAndTellsARefusedOneOnce() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   WorkspaceShellTestAccess::LoadThemes(shell);
   Expect(CountToastsWith(shell, "broken.theme") == 0, "a refused theme that is not selected is not told at startup");
-  Expect(WorkspaceShellTestAccess::PaintTheme(shell).window_background.r == 0x08, "the user's dark is the dark built-in's copy");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme dark") &&
+             WorkspaceShellTestAccess::PaintTheme(shell).window_background.r == 0x08,
+         "the user's dark is the dark built-in's copy");
 
   WriteFile(themes / "dark.theme", WithWindowBackground(dark, "#303030"));
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload"), "theme-reload runs");
@@ -947,10 +961,11 @@ void TestReloadAppliesTheSavedThemeOnceItsFileIsBack() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   Expect(WorkspaceShellTestAccess::RestoreUserConfig(shell), "the saved choice is read");
   WorkspaceShellTestAccess::LoadThemes(shell);
-  Expect(PaintedWindowRed(shell) == render::MakeDefaultTheme().window_background.r, "no paper file: Dark paints");
-  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "dark" &&
-             WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme") == "Dark",
-         "the setting and the Settings row name Dark, the theme on screen: " +
+  Expect(PaintedWindowRed(shell) == render::MakeDefaultTheme().window_background.r,
+         "no paper file: the default, Soft Dark, paints");
+  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "dark-soft" &&
+             WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme") == "Soft Dark",
+         "the setting and the Settings row name Soft Dark, the theme on screen: " +
              WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme"));
   folder.Write("paper", "light Paper", "#fafaf0");
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
@@ -1016,7 +1031,7 @@ void TestAThemeKeptAfterARefusedReloadStaysInNameOrder() {
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme list");
   const std::string listed = WorkspaceShellTestAccess::CommandFeedbackText(shell);
-  Expect(listed == "Themes: Dark (dark), Light (light), Soft Dark (dark-soft), High Contrast Dark (dark-contrast), "
+  Expect(listed == "Themes: Soft Dark (dark-soft), Dark (dark), Light (light), High Contrast Dark (dark-contrast), "
                    "Moss (moss), Paper (paper)",
          "the kept theme keeps its place by name: " + listed);
 }
@@ -1028,7 +1043,7 @@ void TestASavedThemeWithNoFileSaysSoOnceAtStartup() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   Expect(WorkspaceShellTestAccess::RestoreUserConfig(shell), "the saved choice is read");
   WorkspaceShellTestAccess::LoadThemes(shell);
-  Expect(CountToastsWith(shell, "Theme 'paper' was not found in the themes folder; using Dark.") == 1,
+  Expect(CountToastsWith(shell, "Theme 'paper' was not found in the themes folder; using Soft Dark.") == 1,
          "a saved theme with no file is told once at startup");
 }
 
@@ -1057,9 +1072,57 @@ void TestAnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme() {
   Expect(chosen == "light", "an old light scheme saved in the front project gives light, got " + chosen);
 }
 
-void TestNoSavedSchemeGivesDark() {
+void TestNoSavedSchemeGivesSoftDark() {
   const std::string chosen = ColorschemeAfterOpening({}, std::nullopt);
-  Expect(chosen == "dark", "with no saved scheme the global theme is dark, got " + chosen);
+  Expect(chosen == "dark-soft", "with nothing saved the global theme is the default, dark-soft, got " + chosen);
+}
+
+void TestAnOldDarkSchemeInTheFrontProjectBecomesSoftDark() {
+  const std::string chosen = ColorschemeAfterOpening("monokai", std::nullopt);
+  Expect(chosen == "dark-soft", "an old dark scheme saved in the front project gives the default dark, got " + chosen);
+  const std::string named_default = ColorschemeAfterOpening("default", std::nullopt);
+  Expect(named_default == "dark-soft", "a project that saved \"default\" gives dark-soft, got " + named_default);
+}
+
+void TestAnOlderUserConfigWithoutAThemeAdoptsSoftDark() {
+  const std::string nothing = ColorschemeAfterOpening({}, std::nullopt, UserConfigBefore::WithoutATheme);
+  Expect(nothing == "dark-soft", "an older config with no theme line and a project with none gives dark-soft, got " +
+                                     nothing);
+  const std::string named_default = ColorschemeAfterOpening("default", std::nullopt, UserConfigBefore::WithoutATheme);
+  Expect(named_default == "dark-soft",
+         "an older config with no theme line and a project that saved default gives dark-soft, got " + named_default);
+}
+
+void TestALiteralDarkStaysDark() {
+  const std::string adopted = ColorschemeAfterOpening("dark", std::nullopt);
+  Expect(adopted == "dark", "a project that saved dark is adopted as Dark, not the default, got " + adopted);
+  const std::string saved = ColorschemeAfterOpening({}, std::string("dark"));
+  Expect(saved == "dark", "a user-level dark stays Dark, got " + saved);
+}
+
+void TestTheColorschemeDefaultIsSoftDark() {
+  ThemeFolderFixture folder;
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme light");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme default") &&
+             WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "dark-soft",
+         "colorscheme default picks Soft Dark: " +
+             WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?"));
+}
+
+void TestToggleFromLightWithNoDarkUsedGoesToSoftDark() {
+  ThemeFolderFixture folder;
+  folder.SaveChoice("light");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::RestoreUserConfig(shell), "the saved choice is read");
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  const auto active = [&] { return WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?"); };
+  Expect(active() == "light", "the saved light is painted: " + active());
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "toggle-theme");
+  Expect(active() == "dark-soft", "with no dark theme used yet, toggle-theme goes to the default dark: " + active());
 }
 
 void TestAUserLevelSchemeWinsOverTheProjectRecord() {
@@ -5111,7 +5174,15 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoredProjectTabBadgeColorsHydrateOnStartup);
   AddTest(tests, "WorkspaceShell/Theme/AnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme",
           TestAnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme);
-  AddTest(tests, "WorkspaceShell/Theme/NoSavedSchemeGivesDark", TestNoSavedSchemeGivesDark);
+  AddTest(tests, "WorkspaceShell/Theme/NoSavedSchemeGivesSoftDark", TestNoSavedSchemeGivesSoftDark);
+  AddTest(tests, "WorkspaceShell/Theme/AnOldDarkSchemeInTheFrontProjectBecomesSoftDark",
+          TestAnOldDarkSchemeInTheFrontProjectBecomesSoftDark);
+  AddTest(tests, "WorkspaceShell/Theme/ALiteralDarkStaysDark", TestALiteralDarkStaysDark);
+  AddTest(tests, "WorkspaceShell/Theme/AnOlderUserConfigWithoutAThemeAdoptsSoftDark",
+          TestAnOlderUserConfigWithoutAThemeAdoptsSoftDark);
+  AddTest(tests, "WorkspaceShell/Theme/TheColorschemeDefaultIsSoftDark", TestTheColorschemeDefaultIsSoftDark);
+  AddTest(tests, "WorkspaceShell/Theme/ToggleFromLightWithNoDarkUsedGoesToSoftDark",
+          TestToggleFromLightWithNoDarkUsedGoesToSoftDark);
   AddTest(tests, "WorkspaceShell/Theme/ThemeReloadAppliesAnEditedUserThemeAndTellsARefusedOneOnce",
           TestThemeReloadAppliesAnEditedUserThemeAndTellsARefusedOneOnce);
   AddTest(tests, "WorkspaceShell/Theme/ToggleThemeFlipsToTheLastUsedThemeOfTheOtherPolarity",

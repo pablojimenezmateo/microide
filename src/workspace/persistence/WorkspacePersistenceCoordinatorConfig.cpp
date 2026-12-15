@@ -9,6 +9,7 @@
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/WorkspaceProjectPresentation.h"
+#include "render/BuiltinThemeText.h"
 #include "render/ThemeCatalog.h"
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
 
@@ -101,7 +102,7 @@ void PersistenceCoordinator::AdoptLegacyColorschemeOnce(std::string_view legacy_
   if (settings_layer::Find(context_.user_settings, kColorschemeSetting) != nullptr) {
     return;
   }
-  const std::string adopted(theme_service_.CanonicalId(legacy_name.empty() ? std::string_view("dark") : legacy_name));
+  const std::string adopted(theme_service_.CanonicalId(legacy_name.empty() ? render::kDefaultThemeId : legacy_name));
   settings_layer::Upsert(context_.user_settings, kColorschemeSetting, adopted);
   settings_store_.Reindex();
   SaveUserConfig();

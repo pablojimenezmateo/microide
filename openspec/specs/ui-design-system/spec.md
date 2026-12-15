@@ -80,7 +80,7 @@ The theme SHALL hold the terminal's sixteen palette colours (`terminal_ansi`). A
 - **THEN** it reads `accent`, `diagnostic_info`, `diagnostic_warning`, `diagnostic_error` and `text_muted`
 
 ### Requirement: A colour theme is one complete file
-A colour theme SHALL be one text file: a header line naming its polarity (`dark`, `light`, `dark-contrast` or `light-contrast`) and its display name, then one `key #rrggbb` or `key #rrggbbaa` line for every theme role, the terminal's foreground, background, cursor, selection and sixteen palette colours, and the ten project colours. Nothing SHALL be derived from another theme and nothing SHALL be optional: a file with a missing, unknown or repeated key, or a colour that does not parse, SHALL be refused whole, and the refusal SHALL name the file, the line and the key. The built-in themes SHALL be such files, embedded at build time. A user file in the user's themes folder SHALL be offered after the built-ins, by display name, and one named like a built-in SHALL replace it. The theme SHALL be a user setting, global to every project. Plugins SHALL NOT contribute colour themes.
+A colour theme SHALL be one text file: a header line naming its polarity (`dark`, `light`, `dark-contrast` or `light-contrast`) and its display name, then one `key #rrggbb` or `key #rrggbbaa` line for every theme role, the terminal's foreground, background, cursor, selection and sixteen palette colours, and the ten project colours. Nothing SHALL be derived from another theme and nothing SHALL be optional: a file with a missing, unknown or repeated key, or a colour that does not parse, SHALL be refused whole, and the refusal SHALL name the file, the line and the key. The built-in themes SHALL be such files, embedded at build time. A user file in the user's themes folder SHALL be offered after the built-ins, by display name, and one named like a built-in SHALL replace it. The built-ins SHALL be offered in the order Soft Dark, Dark, Light, High Contrast Dark. The theme SHALL be a user setting, global to every project, whose default SHALL be Soft Dark: with nothing saved, with the old name `default`, with an old dark scheme's name, and when the saved theme has no file. A theme saved by its id, `dark` included, SHALL stay that theme. Plugins SHALL NOT contribute colour themes.
 
 #### Scenario: A refused file
 - **WHEN** a user theme file repeats a key and the user picks it or runs `theme-reload`
@@ -100,7 +100,15 @@ A colour theme SHALL be one text file: a header line naming its polarity (`dark`
 
 #### Scenario: A saved theme with no file
 - **WHEN** the saved theme has no file at startup
-- **THEN** Dark paints, one toast says the theme was not found and Dark is used, the setting, the Settings row and the picker name Dark, and `theme-reload` paints the saved theme once its file is back
+- **THEN** Soft Dark paints, one toast says the theme was not found and Soft Dark is used, the setting, the Settings row and the picker name Soft Dark, and `theme-reload` paints the saved theme once its file is back
+
+#### Scenario: Nothing saved
+- **WHEN** the user's config has no theme and no project saved one
+- **THEN** Soft Dark paints, and `toggle-theme` from Light goes to Soft Dark when no dark theme was used in the session
+
+#### Scenario: Dark saved by its id
+- **WHEN** the user's config saved `dark`
+- **THEN** Dark paints, not Soft Dark
 
 #### Scenario: A project keeps its colour
 - **WHEN** a project's root picks one of the ten project colours

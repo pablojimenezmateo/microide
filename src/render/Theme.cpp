@@ -32,7 +32,7 @@ Theme ParseBuiltinTheme(std::string_view id) {
 }
 
 const Theme& MakeDefaultTheme() {
-  static const Theme theme = ParseBuiltinTheme("dark");
+  static const Theme theme = ParseBuiltinTheme(kDefaultThemeId);
   return theme;
 }
 

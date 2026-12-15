@@ -82,24 +82,22 @@ void ExpectTheBuiltInsAreCompleteFilesInAFixedOrder() {
     ids.push_back(entry.id);
     names.push_back(entry.definition.display_name);
   }
-  Expect(ids == std::vector<std::string>{"dark", "light", "dark-soft", "dark-contrast"},
-         "the built-ins come in their fixed order: dark, light, dark-soft, dark-contrast");
-  Expect(names == std::vector<std::string>{"Dark", "Light", "Soft Dark", "High Contrast Dark"},
+  Expect(ids == std::vector<std::string>{"dark-soft", "dark", "light", "dark-contrast"},
+         "the built-ins come in their fixed order, the default first: dark-soft, dark, light, dark-contrast");
+  Expect(names == std::vector<std::string>{"Soft Dark", "Dark", "Light", "High Contrast Dark"},
          "each built-in's header names it");
   Expect(catalog.Find("dark-soft")->definition.polarity == render::ThemePolarity::Dark &&
              catalog.Find("dark-contrast")->definition.polarity == render::ThemePolarity::DarkContrast,
          "Soft Dark is a dark theme and High Contrast Dark a dark-contrast one");
-  Expect(catalog.Entries()[0].definition.display_name == "Dark" &&
-             catalog.Entries()[0].definition.polarity == render::ThemePolarity::Dark,
-         "dark's header names it Dark, a dark theme");
-  Expect(catalog.Entries()[1].definition.display_name == "Light" &&
-             render::IsLightPolarity(catalog.Entries()[1].definition.polarity),
-         "light's header names it Light, a light theme");
-  Expect(std::memcmp(&catalog.Entries()[0].definition.theme, &render::MakeDefaultTheme(), sizeof(render::Theme)) == 0,
-         "MakeDefaultTheme is the dark file");
-  Expect(catalog.Entries()[0].definition.theme.terminal_ansi == util::kDarkAnsiPalette &&
-             catalog.Entries()[1].definition.theme.terminal_ansi == util::kLightAnsiPalette,
-         "each built-in carries its terminal palette");
+  Expect(catalog.Find("dark")->definition.polarity == render::ThemePolarity::Dark &&
+             render::IsLightPolarity(catalog.Find("light")->definition.polarity),
+         "Dark is a dark theme and Light a light one");
+  Expect(catalog.Entries()[0].id == render::kDefaultThemeId &&
+             std::memcmp(&catalog.Entries()[0].definition.theme, &render::MakeDefaultTheme(), sizeof(render::Theme)) == 0,
+         "the default theme is the first built-in, and MakeDefaultTheme is its file");
+  Expect(catalog.Find("dark")->definition.theme.terminal_ansi == util::kDarkAnsiPalette &&
+             catalog.Find("light")->definition.theme.terminal_ansi == util::kLightAnsiPalette,
+         "Dark and Light carry the terminal palettes the terminal used before themes held them");
 }
 
 void ExpectAThemeFileIsCompleteOrRefusedWithTheLineAndKey() {
@@ -148,7 +146,7 @@ void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
   for (const render::ThemeEntry& entry : catalog.Entries()) {
     ids.push_back(entry.id);
   }
-  Expect(ids == std::vector<std::string>{"dark", "light", "dark-soft", "dark-contrast", "zebra", "apple"},
+  Expect(ids == std::vector<std::string>{"dark-soft", "dark", "light", "dark-contrast", "zebra", "apple"},
          "built-ins first in their order, then valid user themes by display name");
   Expect(catalog.Find("dark")->definition.theme.window_background.r == 0x0a && !catalog.Find("dark")->file.empty(),
          "a user file with a built-in's name replaces it in place");
@@ -165,13 +163,14 @@ void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
   Expect(catalog.Resolve("broken").id == "light", "a refused light theme falls back to light");
   Expect(catalog.Resolve("sharp").id == "dark-contrast",
          "a refused high-contrast theme falls back to the high-contrast built-in, not to Dark");
-  Expect(catalog.Resolve("gone").id == "dark", "an unknown name falls back to dark");
-  Expect(catalog.Resolve("default").id == "dark", "the old name default is dark");
+  Expect(catalog.Resolve("gone").id == "dark-soft", "an unknown name falls back to the default, dark-soft");
+  Expect(catalog.Resolve("default").id == "dark-soft", "the old name default is the default, dark-soft");
+  Expect(catalog.Resolve("dark").id == "dark", "dark by its id is Dark");
   Expect(catalog.Resolve("dukelight-tc").id == "light" && catalog.Resolve("sunny-day").id == "light" &&
              catalog.Resolve("bubblegum").id == "light",
          "the old light schemes map to light");
-  Expect(catalog.Resolve("one-dark").id == "dark" && catalog.Resolve("monokai").id == "dark",
-         "the old dark schemes map to dark");
+  Expect(catalog.Resolve("one-dark").id == "dark-soft" && catalog.Resolve("monokai").id == "dark-soft",
+         "the old dark schemes map to the default dark, dark-soft");
   WriteFile(dir / "monokai.theme", Replaced(dark, "dark Dark", "dark Monokai"));
   Expect(render::ThemeCatalog::Build(dir).Resolve("monokai").id == "monokai",
          "a user file with an old scheme's name is that theme, not the mapping");

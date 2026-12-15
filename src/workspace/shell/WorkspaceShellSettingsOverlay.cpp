@@ -10,6 +10,7 @@
 #include <limits>
 #include <unordered_map>
 
+#include "render/BuiltinThemeText.h"
 #include "util/Fnv1a.h"
 #include "workspace/WorkspaceStartupOptions.h"
 #include "workspace/WorkspaceUiText.h"
@@ -425,7 +426,7 @@ void WorkspaceShell::ApplyCanonicalPreferenceSideEffects(std::string_view id) {
   coordinator.MaterializeCanonicalPreferences();
   if (id == "editor.colorscheme") {
     const std::string* stored = settings_layer::Find(context_.user_settings, id);
-    (void)coordinator.ApplyColorscheme(stored != nullptr ? std::string_view(*stored) : std::string_view("dark"), false);
+    (void)coordinator.ApplyColorscheme(stored != nullptr ? std::string_view(*stored) : render::kDefaultThemeId, false);
   }
 }
 

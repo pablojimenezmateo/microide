@@ -187,7 +187,7 @@ std::string_view LegacyThemeId(std::string_view name) {
     return "light";
   }
   if (in(kLegacyDarkThemes)) {
-    return "dark";
+    return kDefaultThemeId;
   }
   return {};
 }

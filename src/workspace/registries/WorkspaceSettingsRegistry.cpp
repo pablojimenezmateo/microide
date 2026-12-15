@@ -6,6 +6,7 @@
 #include <system_error>
 #include <unordered_map>
 
+#include "render/BuiltinThemeText.h"
 #include "util/StringUtil.h"
 #include "plugin/PluginHost.h"
 #include "util/Parse.h"
@@ -18,8 +19,10 @@ namespace microide::workspace {
 namespace {
 
 const SettingEnumValue kColorschemeValues[] = {
+    {render::kDefaultThemeId, "Soft Dark"},
     {"dark", "Dark"},
     {"light", "Light"},
+    {"dark-contrast", "High Contrast Dark"},
 };
 
 const SettingEnumValue kRemotePredictValues[] = {
@@ -134,7 +137,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
           .default_bool = false,
           .default_int = 0,
           .default_float = 0.0f,
-          .default_string = "dark",
+          .default_string = render::kDefaultThemeId,
           .enum_values = kColorschemeValues,
           .enum_source = SettingEnumSource::Colorschemes,
           .group = "Appearance",
