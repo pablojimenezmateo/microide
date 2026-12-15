@@ -214,3 +214,7 @@ A host terminal whose link drops SHALL be detached only once the link has been d
 #### Scenario: Enter while detached starts nothing
 - **WHEN** a host terminal is detached and the user presses Enter in it, or chooses Relaunch Terminal
 - **THEN** Enter is dropped like any other key, Relaunch is unavailable because its host is unreachable, and when the link returns the tab holds the same shell; only a shell that ended is replaced by a new one
+
+#### Scenario: A shell that ended says Enter starts a new one
+- **WHEN** a terminal's shell exits (a local shell, which Enter relaunches in the same directory)
+- **THEN** its last line reads `[process exited · Enter starts a new shell]`; a terminal that ran a command instead of a shell, such as a task, keeps the plain `[process exited]`

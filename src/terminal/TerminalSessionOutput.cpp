@@ -34,6 +34,13 @@ void TerminalSession::AbandonEscapeSequenceLocked() {
   osc_escape_pending_ = false;
 }
 
+namespace {
+
+constexpr std::string_view kProcessExited = "[process exited]";
+constexpr std::string_view kShellExited = "[process exited · Enter starts a new shell]";
+
+}
+
 void TerminalSession::EmitProcessExitMarkerLocked() {
   AbandonEscapeSequenceLocked();
   pending_utf8_sequence_.clear();
@@ -48,7 +55,7 @@ void TerminalSession::EmitProcessExitMarkerLocked() {
   }
   cursor_row_ = lines_.size() - 1;
   cursor_column_ = lines_.back().cells.size();
-  AppendOutputLocked("[process exited]");
+  AppendOutputLocked(launch_command_.empty() && !working_directory_.empty() ? kShellExited : kProcessExited);
   lines_.push_back(TerminalLine{});
   TrimScrollbackLocked();
   AdvanceSnapshotGenerationLocked();

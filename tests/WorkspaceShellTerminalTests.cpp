@@ -3570,14 +3570,15 @@ void TestWorkspaceShellTerminalRelaunchRestartsAnExitedPane() {
   TerminalSessionTestAccess::AppendOutput(session, "connection closed\r\n");
   TerminalSessionTestAccess::EmitProcessExitMarker(session);
   TerminalSessionTestAccess::SetRunning(session, false);
-  Expect(TerminalScreenText(session).find("[process exited]") != std::string::npos, "exit marker shown");
+  Expect(TerminalScreenText(session).find("[process exited · Enter starts a new shell]") != std::string::npos,
+         "the exit line says Enter starts a new shell");
 
   SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE);
   Expect(session.running(), "Enter in an exited pane relaunches it in place");
   Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == 1 &&
              WorkspaceShellTestAccess::TerminalPaneCount(shell) == 1,
          "relaunching reuses the pane: no new tab, no new pane");
-  Expect(TerminalScreenText(session).find("[process exited]") == std::string::npos,
+  Expect(TerminalScreenText(session).find("[process exited") == std::string::npos,
          "the relaunched session starts on a fresh screen");
   Expect(WorkspaceShellTestAccess::ActiveTerminalPaneLaunchDirectory(shell) == root.lexically_normal(),
          "the relaunch keeps the recorded directory");

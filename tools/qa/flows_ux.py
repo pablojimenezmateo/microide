@@ -899,8 +899,9 @@ def flow_terminal_keys(app: q.App) -> None:
     # and Enter relaunches it in place.
     app.type("exit\n")
     app.wait_until(lambda: active_pane().get("running") is False, 5.0, "exit to end the pane's shell")
-    app.wait_until(lambda: "[process exited]" in app.query("terminal-output").get("text", ""), 3.0,
-                   "the pane to say the process exited")
+    app.wait_until(lambda: "[process exited · Enter starts a new shell]" in
+                   app.query("terminal-output").get("text", ""), 3.0,
+                   "the pane to say the shell exited and that Enter starts a new one")
     app.key("Return")
     app.wait_until(lambda: active_pane().get("running") is True, 5.0, "Enter to relaunch the shell")
     app.type("echo relaunched-$((7*6))\n")

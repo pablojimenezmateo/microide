@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -2765,6 +2766,26 @@ void TestTerminalSessionProcessExitMarkerLeavesAlternateScreen() {
          "appending the marker onto (and evicting) the alt grid");
 }
 
+void TestTerminalSessionAShellThatExitsSaysEnterStartsANewOne() {
+  const auto exit_line = [](std::string_view command) {
+    microide::terminal::TerminalSession session;
+    Expect(session.StartPlaceholderForTesting(std::filesystem::temp_directory_path(), command), "the pane starts");
+    TerminalSessionTestAccess::EmitProcessExitMarker(session);
+    std::string joined;
+    for (const auto& line : session.SnapshotLines()) {
+      joined += LineText(line);
+    }
+    session.Stop();
+    return joined;
+  };
+  const std::string shell = exit_line("");
+  Expect(shell.find("[process exited · Enter starts a new shell]") != std::string::npos,
+         "a shell that exits says Enter starts a new one: " + shell);
+  const std::string task = exit_line("make check");
+  Expect(task.find("[process exited]") != std::string::npos && task.find("Enter") == std::string::npos,
+         "a command that exits keeps the plain line: " + task);
+}
+
 void TestTerminalSessionBasicForegroundBrightnessTracksBold() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
@@ -3101,6 +3122,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionAltScreenLineFeedBelowRegionDoesNotScroll);
   AddTest(tests, "TerminalSession/ProcessExitMarkerLeavesAlternateScreen",
           TestTerminalSessionProcessExitMarkerLeavesAlternateScreen);
+  AddTest(tests, "TerminalSession/AShellThatExitsSaysEnterStartsANewOne",
+          TestTerminalSessionAShellThatExitsSaysEnterStartsANewOne);
   AddTest(tests, "TerminalSession/BasicForegroundBrightnessTracksBold",
           TestTerminalSessionBasicForegroundBrightnessTracksBold);
   AddTest(tests, "TerminalSession/DecstbmIgnoresEqualMargins",
