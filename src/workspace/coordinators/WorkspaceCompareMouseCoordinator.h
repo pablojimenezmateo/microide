@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/git/CompareTabReview.h"
@@ -50,6 +51,7 @@ class CompareMouseCoordinator {
                           Operations operations);
 
   bool HandleButtonDown(const SDL_Event& event, const SDL_FRect& surface);
+  bool HandleContextClick(const SDL_Event& event, const SDL_FRect& surface);
   bool HandleDrag(const SDL_Event& event, const SDL_FRect& surface);
   bool HandleHoverMotion(const SDL_Event& event, const SDL_FRect& surface);
   bool HandleSelectionMotion(const SDL_Event& event, const SDL_FRect& surface);
@@ -60,6 +62,11 @@ class CompareMouseCoordinator {
                    int horizontal_ticks);
 
  private:
+  static std::optional<std::size_t> VisualRowAt(const workspace::CompareSurfaceLayout& surface_layout,
+                                                const CompareTabState& compare_tab, float y);
+  bool OpenContextMenuAt(const SDL_Event& event, CompareTabState& compare_tab,
+                         const workspace::CompareSurfaceLayout& surface_layout,
+                         std::optional<std::size_t> visual_row);
   struct ClampedLayout {
     workspace::CompareSurfaceLayout surface;
     ScrollSurfaceLayout scroll;

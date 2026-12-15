@@ -771,7 +771,8 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::UnmarkBranchFileReviewed:
     case ActionId::MarkBranchHunkReviewed:
     case ActionId::UnmarkBranchHunkReviewed:
-    case ActionId::EditBranchReviewNote: {
+    case ActionId::EditBranchReviewNote:
+    case ActionId::AddReviewComment: {
       const CompareTabState* tab = compare_tab();
       return tab == nullptr ? reason::kOpenADiff : Unless(CompareTabTakesReviewMarks(*tab), reason::kNotAReview);
     }

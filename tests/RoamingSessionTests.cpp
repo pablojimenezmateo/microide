@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "compare/BranchReviewStateService.h"
+#include "compare/CompareModel.h"
 #include "workspace/git/BranchReviewStateBridge.h"
 #include "workspace/persistence/RoamingReview.h"
 
@@ -148,6 +149,35 @@ void TestARoamingCommentKeepsItsSentStamp() {
          "the other machine sends only the comment not sent yet: " + home.NotesAsReferences(home_review));
 }
 
+void TestARoamingLineCommentKeepsItsLines() {
+  using microide::compare::BranchReviewLineSide;
+  using microide::compare::BranchReviewLineSpan;
+  using microide::compare::BranchReviewStateService;
+  using microide::compare::MakeBranchReviewTargetIdentity;
+  const std::filesystem::path work_mirror = "/home/work/repo";
+  const std::filesystem::path home_mirror = "/home/me/repo";
+  const auto model = microide::compare::BuildCompareModel("a\nb\nc\n", "a\nB1\nB2\nB3\nc\n");
+  BranchReviewStateService work;
+  const auto review = MakeBranchReviewTargetIdentity(work_mirror, "origin/main", "HEAD", 1);
+  work.SetLineNote(review, "a.cpp", microide::compare::ComputeBranchReviewHunkIdentity(model, 0, "a.cpp"),
+                   BranchReviewLineSpan{.side = BranchReviewLineSide::New,
+                                        .first_offset = 1,
+                                        .line_count = 2,
+                                        .lines_hash = microide::compare::HashBranchReviewHunkLines(
+                                            model, model.hunks[0], BranchReviewLineSide::New, 1, 2)},
+                   "these two");
+  const std::string text =
+      microide::workspace::EncodeRoamingReview(microide::workspace::ToPersistedBranchReviewState(work), work_mirror);
+  const auto theirs = microide::workspace::DecodeRoamingReview(text, home_mirror);
+  microide::workspace::PersistedBranchReviewState home_state;
+  Expect(theirs.has_value() && microide::workspace::MergeRoamingReview(*theirs, &home_state), "the review arrives");
+  BranchReviewStateService home;
+  microide::workspace::LoadBranchReviewStateFromPersisted(home_state, &home);
+  const auto home_review = MakeBranchReviewTargetIdentity(home_mirror, "origin/main", "HEAD", 0);
+  Expect(home.NotesAsReferences(home_review) == "a.cpp:3-4: these two",
+         "the other machine has the comment on the same lines: " + home.NotesAsReferences(home_review));
+}
+
 void TestRoamingReviewMergesTheNewerCopyOfEachTarget() {
   using microide::compare::BranchReviewNoteScope;
   using microide::compare::BranchReviewStateService;
@@ -258,6 +288,7 @@ void TestRoamingReviewMergesTheNewerCopyOfEachTarget() {
 void RegisterRoamingSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RoamingSession/ReviewMergesTheNewerCopyOfEachTarget", TestRoamingReviewMergesTheNewerCopyOfEachTarget);
   AddTest(tests, "RoamingSession/ACommentKeepsItsSentStamp", TestARoamingCommentKeepsItsSentStamp);
+  AddTest(tests, "RoamingSession/ALineCommentKeepsItsLines", TestARoamingLineCommentKeepsItsLines);
   AddTest(tests, "RoamingSession/CapturesTheProjectsOpenFiles", TestRoamingSessionCapturesTheProjectsOpenFiles);
   AddTest(tests, "RoamingSession/TextRoundTripsAndIsNotTrusted", TestRoamingSessionTextRoundTripsAndIsNotTrusted);
 }

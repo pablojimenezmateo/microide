@@ -48,6 +48,7 @@ struct NotePlace {
   std::optional<compare::BranchReviewHunkIdentity> identity;
   std::optional<compare::BranchReviewHunkIdentity> replaced;
   std::string text;
+  std::optional<compare::BranchReviewLineSpan> lines;
 };
 
 std::optional<NotePlace> ResolveNotePlace(const compare::BranchReviewStateService& review,
@@ -55,13 +56,23 @@ std::optional<NotePlace> ResolveNotePlace(const compare::BranchReviewStateServic
   if (note == compare::kCompareFileNoteHunk) {
     return NotePlace{.identity = std::nullopt, .replaced = std::nullopt, .text = compare_tab.review_file_note};
   }
+  if (compare::IsCompareLineNoteHunk(note)) {
+    const std::size_t index = compare::CompareLineNoteIndex(note);
+    if (index >= compare_tab.review_line_notes.size()) {
+      return std::nullopt;
+    }
+    const compare::BranchReviewLineNotePlacement& placed = compare_tab.review_line_notes[index];
+    return NotePlace{
+        .identity = placed.stored_hunk, .replaced = std::nullopt, .text = placed.text, .lines = placed.stored_span};
+  }
   if (compare::IsCompareDetachedNoteHunk(note)) {
     const std::size_t index = compare::CompareDetachedNoteIndex(note);
     if (index >= compare_tab.review_detached_notes.size()) {
       return std::nullopt;
     }
     const compare::BranchReviewNote& detached = compare_tab.review_detached_notes[index];
-    return NotePlace{.identity = detached.hunk_identity, .replaced = std::nullopt, .text = detached.text};
+    return NotePlace{
+        .identity = detached.hunk_identity, .replaced = std::nullopt, .text = detached.text, .lines = detached.lines};
   }
   if (static_cast<std::size_t>(note) >= compare_tab.model.hunks.size()) {
     return std::nullopt;
@@ -84,9 +95,31 @@ std::optional<NotePlace> ResolveNotePlace(const compare::BranchReviewStateServic
   return place;
 }
 
+std::string LineSpanText(int first, int count) {
+  return (count > 1 ? "lines " : "line ") + compare::BranchReviewLineRangeText(first, count);
+}
+
+std::string LineCommentTitle(const NotePlace& place) {
+  if (!place.identity.has_value() || !place.lines.has_value()) {
+    return {};
+  }
+  const bool old_side = place.lines->side == compare::BranchReviewLineSide::Old;
+  const int start = (old_side ? place.identity->old_start : place.identity->new_start) + place.lines->first_offset;
+  return std::string(old_side ? "Comment on removed " : "Comment on ") + LineSpanText(start, place.lines->line_count);
+}
+
 void WriteNote(compare::BranchReviewStateService& review, const compare::BranchReviewTargetIdentity& target,
                const std::filesystem::path& path, const std::optional<compare::BranchReviewHunkIdentity>& hunk,
-               const std::optional<compare::BranchReviewHunkIdentity>& replaced, std::string_view text) {
+               const std::optional<compare::BranchReviewHunkIdentity>& replaced, std::string_view text,
+               const std::optional<compare::BranchReviewLineSpan>& lines) {
+  if (lines.has_value() && hunk.has_value()) {
+    if (IsBlank(text)) {
+      review.DeleteLineNote(target, path, *hunk, *lines);
+    } else {
+      review.SetLineNote(target, path, *hunk, *lines, text);
+    }
+    return;
+  }
   const compare::BranchReviewNoteScope scope =
       hunk.has_value() ? compare::BranchReviewNoteScope::Hunk : compare::BranchReviewNoteScope::File;
   if (replaced.has_value()) {
@@ -163,7 +196,89 @@ void CompareReviewService::OpenCommentPrompt(CompareTabState& compare_tab, int n
       .target = compare_tab.branch_target,
       .hunk = std::move(place->identity),
       .replaced_hunk = std::move(place->replaced),
+      .lines = place->lines,
+      .title = place->lines.has_value() ? LineCommentTitle(*place) : std::string(),
       .detail = std::move(detail),
+  });
+}
+
+void CompareReviewService::OpenLineCommentPrompt() {
+  const auto say = [this](std::string_view text) {
+    if (operations_.post_status_message) {
+      operations_.post_status_message(text);
+    }
+  };
+  CompareTabState* compare_tab = ActiveReviewTab();
+  if (compare_tab == nullptr || !operations_.open_comment_prompt) {
+    say("Open a review diff");
+    return;
+  }
+  if (compare_tab->load_pending) {
+    say("The diff is still loading");
+    return;
+  }
+  const compare::CompareModel& model = compare_tab->model;
+  const std::size_t model_row = CompareTabSelectedModelRow(*compare_tab);
+  const int hunk_position = model_row < model.rows.size() ? model.rows[model_row].hunk : -1;
+  if (hunk_position < 0 || static_cast<std::size_t>(hunk_position) >= model.hunks.size()) {
+    say("Put the caret in a change");
+    return;
+  }
+  const compare::CompareHunk& hunk = model.hunks[static_cast<std::size_t>(hunk_position)];
+  const compare::BranchReviewHunkIdentity identity =
+      compare::ComputeBranchReviewHunkIdentity(model, hunk_position, compare_tab->path);
+  compare::BranchReviewLineSpan span;
+  int first = 0;
+  if (identity.new_count == 0) {
+    span.side = compare::BranchReviewLineSide::Old;
+    span.line_count = compare::BranchReviewHunkSideLineCount(model, hunk, span.side);
+    first = identity.old_start;
+  } else {
+    const std::optional<std::size_t> first_row =
+        compare::BranchReviewHunkSideRow(model, hunk, compare::BranchReviewLineSide::New, 0);
+    const int hunk_first = first_row.has_value() ? model.rows[*first_row].right_line : identity.new_start;
+    const int hunk_last = hunk_first + compare::BranchReviewHunkSideLineCount(model, hunk, span.side) - 1;
+    const int caret = std::clamp(model.rows[model_row].right_line > 0 ? model.rows[model_row].right_line : hunk_first,
+                                 hunk_first, hunk_last);
+    int last = caret;
+    first = caret;
+    const editor::TextViewport& viewport = compare_tab->right_viewport;
+    const int viewport_caret = static_cast<int>(viewport.cursor_line()) + 1;
+    if (const auto selection = viewport.selection_range();
+        selection.has_value() && viewport_caret >= hunk_first && viewport_caret <= hunk_last) {
+      const int selection_first = static_cast<int>(selection->start.line) + 1;
+      const bool ends_at_line_start = selection->end.column == 0 && selection->end.line > selection->start.line;
+      const int selection_last = static_cast<int>(selection->end.line) + (ends_at_line_start ? 0 : 1);
+      first = std::clamp(selection_first, hunk_first, hunk_last);
+      last = std::clamp(selection_last, hunk_first, hunk_last);
+    }
+    span.first_offset = first - hunk_first;
+    span.line_count = last - first + 1;
+  }
+  span.lines_hash = compare::HashBranchReviewHunkLines(model, hunk, span.side, span.first_offset, span.line_count);
+  NotePlace place{.identity = identity, .replaced = std::nullopt, .text = {}, .lines = span};
+  for (const compare::BranchReviewLineNotePlacement& placed : compare_tab->review_line_notes) {
+    if (placed.hunk == static_cast<std::size_t>(hunk_position) && placed.span.SamePlace(span)) {
+      place = NotePlace{.identity = placed.stored_hunk, .replaced = std::nullopt, .text = placed.text,
+                        .lines = placed.stored_span};
+      break;
+    }
+  }
+  const bool editing = !place.text.empty();
+  const bool removed = span.side == compare::BranchReviewLineSide::Old;
+  std::string where = std::string(removed ? "removed " : "") + LineSpanText(first, span.line_count);
+  std::string title = "Comment on " + where;
+  operations_.open_comment_prompt({
+      .path = compare_tab->path,
+      .text = std::move(place.text),
+      .target = compare_tab->branch_target,
+      .hunk = std::move(place.identity),
+      .replaced_hunk = std::nullopt,
+      .lines = place.lines,
+      .title = std::move(title),
+      .detail = std::string(editing ? "Edit the comment on " : "Comment on ") +
+                compare::NormalizeReviewPath(state_.root, compare_tab->path).generic_string() + ", " + where +
+                (editing ? ". Empty deletes it." : "."),
   });
 }
 
@@ -173,7 +288,7 @@ void CompareReviewService::CommitCommentPrompt() {
     return;
   }
   WriteNote(state_.branch_review, prompt.review_target, prompt.path, prompt.review_hunk, prompt.review_replaced_hunk,
-            prompt.input.text());
+            prompt.input.text(), prompt.review_lines);
   MarksChanged();
 }
 
@@ -185,7 +300,8 @@ void CompareReviewService::DeleteComment(CompareTabState& compare_tab, int note)
   if (!place.has_value()) {
     return;
   }
-  WriteNote(state_.branch_review, compare_tab.branch_target, compare_tab.path, place->identity, place->replaced, {});
+  WriteNote(state_.branch_review, compare_tab.branch_target, compare_tab.path, place->identity, place->replaced, {},
+            place->lines);
   MarksChanged();
 }
 
@@ -234,7 +350,7 @@ void CompareReviewService::EditSelectedNote(const std::string& note_text) {
     return;
   }
   WriteNote(state_.branch_review, compare_tab->branch_target, compare_tab->path, place->identity, place->replaced,
-            note_text);
+            note_text, place->lines);
   MarksChanged();
 }
 
@@ -319,6 +435,11 @@ CompareReviewService& WorkspaceShell::MakeCompareReviewService() {
           .open_comment_prompt =
               [this](PromptSurfaceService::ReviewCommentPrompt prompt) {
                 MakePromptSurfaceService().OpenReviewCommentPrompt(std::move(prompt));
+              },
+          .post_status_message =
+              [this](std::string_view text) {
+                status_bar_model_service_.PostMessage(text, StatusTone::Default, SDL_GetTicks());
+                RequestPreparedFrame();
               },
       });
   return *glue_->compare_review_service;

@@ -10,7 +10,18 @@
 
 namespace microide::compare {
 
+struct BranchReviewNoteKey {
+  BranchReviewNoteScope scope;
+  std::filesystem::path path;
+  std::optional<BranchReviewHunkIdentity> hunk_identity;
+  std::optional<BranchReviewLineSpan> lines;
+
+  bool Matches(const BranchReviewNote& note) const;
+};
+
 namespace {
+
+using NoteKey = BranchReviewNoteKey;
 
 bool PathsEqual(const std::filesystem::path& left, const std::filesystem::path& right) {
   MICROIDE_ASSERT_NORMALIZED_REVIEW_PATH(left);
@@ -120,18 +131,6 @@ BranchReviewHunkIdentity WithNormalizedPath(const std::filesystem::path& reposit
   };
 }
 
-struct NoteKey {
-  BranchReviewNoteScope scope;
-  std::filesystem::path path;
-  std::optional<BranchReviewHunkIdentity> hunk_identity;
-
-  bool Matches(const BranchReviewNote& note) const {
-    const bool same_hunk =
-        note.hunk_identity.has_value() == hunk_identity.has_value() &&
-        (!hunk_identity.has_value() || HunkIdentitiesEqual(*note.hunk_identity, *hunk_identity));
-    return note.scope == scope && PathsEqual(note.path, path) && same_hunk;
-  }
-};
 
 NoteKey MakeNoteKey(const BranchReviewTargetIdentity& target,
                     const BranchReviewNoteScope scope,
@@ -144,6 +143,15 @@ NoteKey MakeNoteKey(const BranchReviewTargetIdentity& target,
   return key;
 }
 
+}
+
+bool BranchReviewNoteKey::Matches(const BranchReviewNote& note) const {
+  const bool same_hunk =
+      note.hunk_identity.has_value() == hunk_identity.has_value() &&
+      (!hunk_identity.has_value() || HunkIdentitiesEqual(*note.hunk_identity, *hunk_identity));
+  const bool same_lines = note.lines.has_value() == lines.has_value() &&
+                          (!lines.has_value() || note.lines->SamePlace(*lines));
+  return note.scope == scope && PathsEqual(note.path, path) && same_hunk && same_lines;
 }
 
 std::uint64_t BranchReviewStateService::NowUnixMs() {
@@ -320,11 +328,53 @@ void BranchReviewStateService::SetNote(const BranchReviewTargetIdentity& target,
                                        const std::filesystem::path& path,
                                        const std::optional<BranchReviewHunkIdentity>& hunk_identity,
                                        const std::string_view text) {
+  PutNote(target, MakeNoteKey(target, scope, path, hunk_identity), text);
+}
+
+void BranchReviewStateService::SetLineNote(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
+                                           const BranchReviewHunkIdentity& hunk_identity,
+                                           const BranchReviewLineSpan& lines, std::string_view text) {
+  NoteKey key = MakeNoteKey(target, BranchReviewNoteScope::Line, path, hunk_identity);
+  key.lines = lines;
+  PutNote(target, key, text);
+}
+
+void BranchReviewStateService::DeleteLineNote(const BranchReviewTargetIdentity& target,
+                                              const std::filesystem::path& path,
+                                              const BranchReviewHunkIdentity& hunk_identity,
+                                              const BranchReviewLineSpan& lines) {
+  NoteKey key = MakeNoteKey(target, BranchReviewNoteScope::Line, path, hunk_identity);
+  key.lines = lines;
+  EraseNote(target, key);
+}
+
+void BranchReviewStateService::MoveLineNote(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
+                                            const BranchReviewHunkIdentity& from_hunk,
+                                            const BranchReviewLineSpan& from_lines,
+                                            const BranchReviewHunkIdentity& to_hunk,
+                                            const BranchReviewLineSpan& to_lines) {
+  BranchReviewTargetState* target_state = FindMutableTarget(target);
+  if (target_state == nullptr) {
+    return;
+  }
+  NoteKey key = MakeNoteKey(target, BranchReviewNoteScope::Line, path, from_hunk);
+  key.lines = from_lines;
+  for (BranchReviewNote& note : target_state->notes) {
+    if (key.Matches(note)) {
+      note.hunk_identity = WithNormalizedPath(target.repository_root, to_hunk);
+      note.lines = to_lines;
+      ++revision_;
+      return;
+    }
+  }
+}
+
+void BranchReviewStateService::PutNote(const BranchReviewTargetIdentity& target, const BranchReviewNoteKey& key,
+                                       std::string_view text) {
   BranchReviewTargetState* target_state = FindOrCreateTarget(target);
   if (target_state == nullptr) {
     return;
   }
-  const NoteKey key = MakeNoteKey(target, scope, path, hunk_identity);
   for (BranchReviewNote& note : target_state->notes) {
     if (key.Matches(note)) {
       if (note.text != text) {
@@ -337,9 +387,10 @@ void BranchReviewStateService::SetNote(const BranchReviewTargetIdentity& target,
     }
   }
   target_state->notes.push_back(BranchReviewNote{
-      .scope = scope,
+      .scope = key.scope,
       .path = key.path,
       .hunk_identity = key.hunk_identity,
+      .lines = key.lines,
       .text = std::string(text),
       .updated_at_unix_ms = NowUnixMs(),
   });
@@ -350,11 +401,14 @@ void BranchReviewStateService::DeleteNote(const BranchReviewTargetIdentity& targ
                                           const BranchReviewNoteScope scope,
                                           const std::filesystem::path& path,
                                           const std::optional<BranchReviewHunkIdentity>& hunk_identity) {
+  EraseNote(target, MakeNoteKey(target, scope, path, hunk_identity));
+}
+
+void BranchReviewStateService::EraseNote(const BranchReviewTargetIdentity& target, const BranchReviewNoteKey& key) {
   BranchReviewTargetState* target_state = FindMutableTarget(target);
   if (target_state == nullptr) {
     return;
   }
-  const NoteKey key = MakeNoteKey(target, scope, path, hunk_identity);
   auto& notes = target_state->notes;
   const std::size_t before = notes.size();
   notes.erase(std::remove_if(notes.begin(), notes.end(),
@@ -625,6 +679,67 @@ const BranchReviewNote* BranchReviewStateService::NoteOnHunk(const BranchReviewS
   return nullptr;
 }
 
+void BranchReviewStateService::ResolveLineNotes(const BranchReviewStateQueryInput& input,
+                                                std::vector<BranchReviewLineNotePlacement>* placed,
+                                                std::vector<BranchReviewNote>* detached) const {
+  placed->clear();
+  const BranchReviewTargetState* target_state = FindTarget(input.target);
+  if (target_state == nullptr || input.model == nullptr) {
+    return;
+  }
+  const std::filesystem::path normalized = NormalizeReviewPath(input.target.repository_root, input.path);
+  std::optional<ModelHunkIndex> index;
+  for (const BranchReviewNote& note : target_state->notes) {
+    if (note.scope != BranchReviewNoteScope::Line || !note.hunk_identity.has_value() || !note.lines.has_value() ||
+        !PathsEqual(note.path, normalized)) {
+      continue;
+    }
+    if (!index.has_value()) {
+      index = BuildModelHunkIndex(*input.model);
+    }
+    const std::optional<NotePlacement> hunk_place = PlaceNote(*index, *note.hunk_identity);
+    if (!hunk_place.has_value()) {
+      if (detached != nullptr) {
+        detached->push_back(note);
+      }
+      continue;
+    }
+    const CompareHunk& hunk = input.model->hunks[hunk_place->hunk];
+    const BranchReviewLineSpan& stored = *note.lines;
+    const int side_lines = BranchReviewHunkSideLineCount(*input.model, hunk, stored.side);
+    const auto matches_at = [&](int offset) {
+      return HashBranchReviewHunkLines(*input.model, hunk, stored.side, offset, stored.line_count) == stored.lines_hash;
+    };
+    BranchReviewLineSpan span = stored;
+    bool outdated = false;
+    if (!matches_at(stored.first_offset)) {
+      std::optional<int> found;
+      for (int offset = 0; offset + stored.line_count <= side_lines; ++offset) {
+        if (matches_at(offset)) {
+          found = offset;
+          break;
+        }
+      }
+      if (found.has_value()) {
+        span.first_offset = *found;
+      } else {
+        outdated = true;
+        span.first_offset = std::clamp(stored.first_offset, 0, std::max(0, side_lines - 1));
+        span.line_count = std::clamp(stored.line_count, 1, std::max(1, side_lines - span.first_offset));
+      }
+    }
+    placed->push_back(BranchReviewLineNotePlacement{
+        .hunk = hunk_place->hunk,
+        .span = span,
+        .outdated = outdated,
+        .text = note.text,
+        .sent = note.sent_at_unix_ms != 0,
+        .stored_hunk = *note.hunk_identity,
+        .stored_span = stored,
+    });
+  }
+}
+
 BranchReviewMarkerStatus BranchReviewStateService::HunkStatus(
     const BranchReviewStateQueryInput& input) const {
   if (input.model == nullptr || input.selected_hunk_index < 0) {
@@ -728,10 +843,7 @@ std::string BranchReviewStateService::NotesAsReferences(const BranchReviewTarget
   }
   const std::filesystem::path normalized_scope = NormalizeReviewPath(target.repository_root, scope);
   const auto line_of = [](const BranchReviewNote& note) {
-    if (note.scope != BranchReviewNoteScope::Hunk || !note.hunk_identity.has_value()) {
-      return 0;
-    }
-    return note.hunk_identity->new_count > 0 ? note.hunk_identity->new_start : note.hunk_identity->old_start;
+    return note.scope == BranchReviewNoteScope::File ? 0 : BranchReviewNoteFirstLine(note);
   };
   std::vector<const BranchReviewNote*> notes;
   notes.reserve(target_state->notes.size());
@@ -744,24 +856,32 @@ std::string BranchReviewStateService::NotesAsReferences(const BranchReviewTarget
     if (left->path != right->path) {
       return left->path.native() < right->path.native();
     }
-    return line_of(*left) < line_of(*right);
+    if (line_of(*left) != line_of(*right)) {
+      return line_of(*left) < line_of(*right);
+    }
+    return left->scope < right->scope;
   });
-  const auto span = [](int start, int count) {
-    return count > 1 ? std::to_string(start) + "-" + std::to_string(start + count - 1) : std::to_string(start);
-  };
   std::string text;
   for (const BranchReviewNote* note : notes) {
     if (!text.empty()) {
       text.push_back('\n');
     }
     text += note->path.generic_string();
-    if (note->scope == BranchReviewNoteScope::Hunk && note->hunk_identity.has_value()) {
+    if (note->scope == BranchReviewNoteScope::Line && note->hunk_identity.has_value() && note->lines.has_value()) {
+      const int first = BranchReviewNoteFirstLine(*note);
+      if (note->lines->side == BranchReviewLineSide::New) {
+        text += ":" + BranchReviewLineRangeText(first, note->lines->line_count);
+      } else {
+        text += " (removed " + std::string(note->lines->line_count > 1 ? "lines " : "line ") +
+                BranchReviewLineRangeText(first, note->lines->line_count) + ")";
+      }
+    } else if (note->scope == BranchReviewNoteScope::Hunk && note->hunk_identity.has_value()) {
       const BranchReviewHunkIdentity& hunk = *note->hunk_identity;
       if (hunk.new_count > 0) {
-        text += ":" + span(hunk.new_start, hunk.new_count);
+        text += ":" + BranchReviewLineRangeText(hunk.new_start, hunk.new_count);
       } else if (hunk.old_count > 0) {
         text += " (removed " + std::string(hunk.old_count > 1 ? "lines " : "line ") +
-                span(hunk.old_start, hunk.old_count) + ")";
+                BranchReviewLineRangeText(hunk.old_start, hunk.old_count) + ")";
       }
     }
     text += ": ";

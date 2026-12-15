@@ -17,6 +17,7 @@ enum class MenuId {
   TabHeaderOverflow,
   GitOutgoingBase,
   EditorContext,
+  DiffContext,
   EditorTabContext,
   Terminal,
   Debug,
@@ -39,7 +40,7 @@ constexpr bool IsHiddenTabsMenu(MenuId id) {
 constexpr bool IsMenuBarTopLevelMenu(MenuId id) {
   return id != MenuId::SidebarMode && id != MenuId::PanelHeaderOverflow && id != MenuId::TabHeaderOverflow &&
          id != MenuId::GitOutgoingBase && id != MenuId::SettingChoice &&
-         id != MenuId::EditorContext && id != MenuId::EditorTabContext &&
+         id != MenuId::EditorContext && id != MenuId::DiffContext && id != MenuId::EditorTabContext &&
          id != MenuId::TerminalContext && id != MenuId::TerminalTabContext &&
          id != MenuId::ProjectTabContext && !IsHiddenTabsMenu(id) && id != MenuId::None;
 }

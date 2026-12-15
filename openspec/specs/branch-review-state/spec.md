@@ -29,7 +29,7 @@ Branch review state SHALL be local project data. MicroIDE SHALL NOT require host
 - **THEN** reviewed markers and notes SHALL continue to work
 
 ### Requirement: Review Notes Leave The Review As References
-MicroIDE SHALL offer the notes of a review as text, one line per note ordered by path and then line: `path:start[-end]: text` for a hunk's note, naming the hunk's lines in the new file; `path (removed line[s] start[-end]): text` for a hunk that only removes lines; `path: text` for a file's note. Paths SHALL be relative to the repository, and a note's line breaks SHALL be flattened to spaces. `copy-review-comments [path]` SHALL put that text on the clipboard and `term-insert-review-comments [path]` SHALL type it into the running terminal as one paste. The review SHALL be the active compare tab's when it takes review marks, and otherwise the repository's review touched last. Both SHALL cover every file of the review, not only the active tab's, unless a path narrows them to that file or the files under that directory (matched by whole path components), and SHALL be unavailable when there are no such notes ("No unsent review comments"). Both SHALL take only the notes not sent yet, and a note SHALL be stamped sent only once its text has reached the clipboard or the terminal; editing a note's text SHALL make it unsent again, and saving the same text SHALL NOT. A sent note SHALL be drawn in the muted text colour and its row SHALL read "Comment · sent". The sent stamp SHALL persist with the note and roam with it. The Git menu SHALL offer both, labelled with the count of unsent notes, and the git view's context menu SHALL offer them for an entry, a directory, or the Outgoing header (the whole review).
+MicroIDE SHALL offer the notes of a review as text, one line per note ordered by path and then line (a change's note before a line comment starting on the same line): `path:start[-end]: text` for a hunk's note, naming the hunk's lines in the new file, and for a line comment, naming its lines where they are now; `path (removed line[s] start[-end]): text` for a hunk that only removes lines and for a comment on removed lines; `path: text` for a file's note. Paths SHALL be relative to the repository, and a note's line breaks SHALL be flattened to spaces. `copy-review-comments [path]` SHALL put that text on the clipboard and `term-insert-review-comments [path]` SHALL type it into the running terminal as one paste. The review SHALL be the active compare tab's when it takes review marks, and otherwise the repository's review touched last. Both SHALL cover every file of the review, not only the active tab's, unless a path narrows them to that file or the files under that directory (matched by whole path components), and SHALL be unavailable when there are no such notes ("No unsent review comments"). Both SHALL take only the notes not sent yet, and a note SHALL be stamped sent only once its text has reached the clipboard or the terminal; editing a note's text SHALL make it unsent again, and saving the same text SHALL NOT. A sent note SHALL be drawn in the muted text colour and its row SHALL read "Comment · sent". The sent stamp SHALL persist with the note and roam with it. The Git menu SHALL offer both, labelled with the count of unsent notes, and the git view's context menu SHALL offer them for an entry, a directory, or the Outgoing header (the whole review).
 
 #### Scenario: Notes on two files go back to the agent
 - **WHEN** the user notes a hunk in each of two files of a review and runs `term-insert-review-comments`
@@ -53,6 +53,25 @@ A compare tab that takes review marks SHALL show, on the first row of the hunk u
 #### Scenario: A comment keeps its hunk while the diff moves
 - **WHEN** the user opens Comment on one hunk and the selection moves to another before the comment is saved
 - **THEN** the note SHALL be attached to the hunk the prompt was opened on
+
+### Requirement: A Comment Can Name Lines Of A Change
+A compare tab that takes review marks SHALL offer Add Review Comment from its context menu (a right-click anywhere in the diff's rows), from Ctrl+K C, and from the palette as "Git: Add Review Comment" (`add-review-comment`). It SHALL comment on the caret's line, or on the selected lines when the selection is in the caret's change, cut to that change; a change that only removes lines SHALL be commented on whole, on its removed lines. With the caret outside a change it SHALL open nothing and say "Put the caret in a change". The prompt's title SHALL name the lines ("Comment on lines 12-14", "Comment on line 12", "Comment on removed lines 3-4"). A change SHALL take any number of line comments beside its own note; the same lines again SHALL open their comment to edit, and an empty entry SHALL delete it. A line comment SHALL keep its change's identity, its side, its first line's offset in the change, its line count and a hash of its lines' text, and SHALL be shown as a row under its last line. It SHALL be placed on its change as a hunk note is, then at its offset when its lines' text is still there, else at the first offset in the change where that text is; when the text is nowhere in the change it SHALL stay at its offset, read "Comment (change edited since)", and when the change is gone it SHALL be detached as a hunk note is. A placement that finds the lines at different numbers SHALL write them back to the comment, without making a sent comment unsent; one that does not find them SHALL change nothing. A right-click inside the selection SHALL keep the selection; elsewhere it SHALL move the caret first.
+
+#### Scenario: A comment on three lines of a change
+- **WHEN** the user selects lines 11-13 of a change spanning lines 10-13, right-clicks in the selection and picks Add Review Comment
+- **THEN** the prompt reads "Comment on lines 11-13", the comment is drawn under line 13, and Copy Review Comments gives `calc.txt:11-13: text`
+
+#### Scenario: A line comment follows its text inside its change
+- **WHEN** a line is added to a change above a comment's lines
+- **THEN** the comment SHALL show under the same text at its new line, its stored lines SHALL be written back, and a sent comment SHALL stay sent
+
+#### Scenario: A selection reaching out of the change is cut to it
+- **WHEN** the selection runs from a context line into a change and the caret is in the change
+- **THEN** the comment SHALL name only the change's lines the selection covers
+
+#### Scenario: The caret is outside every change
+- **WHEN** the user presses Ctrl+K C on a context line
+- **THEN** no prompt opens and the status bar says "Put the caret in a change"
 
 ### Requirement: Review Notes Attach To File Or Hunk Identity
 MicroIDE SHALL allow optional local notes attached to reviewed files or hunks. Notes SHALL be associated with the same repository/base/head/path/hunk identity used for reviewed markers.

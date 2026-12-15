@@ -24,6 +24,7 @@ compare::ComparePresentationOptions PresentationOptionsFromTab(const CompareTabS
       .hunk_markers = &compare_tab.review_hunk_markers,
       .file_note = compare_tab.review_file_note,
       .detached_notes = &compare_tab.review_detached_notes,
+      .line_notes = &compare_tab.review_line_notes,
   };
 }
 
@@ -190,6 +191,24 @@ bool CompareTabTakesReviewMarks(const CompareTabState& compare_tab) {
 
 namespace {
 
+void WriteBackMovedLineNotes(CompareTabState& compare_tab, compare::BranchReviewStateService& review_service) {
+  for (compare::BranchReviewLineNotePlacement& placed : compare_tab.review_line_notes) {
+    if (placed.outdated || placed.hunk >= compare_tab.model.hunks.size()) {
+      continue;
+    }
+    const compare::BranchReviewHunkIdentity current = compare::ComputeBranchReviewHunkIdentity(
+        compare_tab.model, static_cast<int>(placed.hunk),
+        compare::NormalizeReviewPath(compare_tab.branch_target.repository_root, compare_tab.path));
+    if (current == placed.stored_hunk && placed.span == placed.stored_span) {
+      continue;
+    }
+    review_service.MoveLineNote(compare_tab.branch_target, compare_tab.path, placed.stored_hunk, placed.stored_span,
+                                current, placed.span);
+    placed.stored_hunk = current;
+    placed.stored_span = placed.span;
+  }
+}
+
 std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
                                const compare::BranchReviewStateService& review_service) {
   if (compare_tab.review_files.empty()) {
@@ -212,7 +231,7 @@ std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
 
 void ApplyBranchReviewPresentationMarkers(
     CompareTabState& compare_tab,
-    const compare::BranchReviewStateService& review_service) {
+    compare::BranchReviewStateService& review_service) {
   if (!CompareTabTakesReviewMarks(compare_tab)) {
     compare_tab.review_markers_valid = false;
     compare_tab.review_reviewed_hunk_count = 0;
@@ -222,6 +241,7 @@ void ApplyBranchReviewPresentationMarkers(
     compare_tab.review_file_note.clear();
     compare_tab.review_file_note_sent = false;
     compare_tab.review_detached_notes.clear();
+    compare_tab.review_line_notes.clear();
     if (std::exchange(compare_tab.review_notes_fingerprint, 0) != 0) {
       RebuildPresentationForNotes(compare_tab);
     }
@@ -248,6 +268,8 @@ void ApplyBranchReviewPresentationMarkers(
       .model = &compare_tab.model,
   };
   review_service.ResolveHunkMarkers(query, &compare_tab.review_hunk_markers, &compare_tab.review_detached_notes);
+  review_service.ResolveLineNotes(query, &compare_tab.review_line_notes, &compare_tab.review_detached_notes);
+  WriteBackMovedLineNotes(compare_tab, review_service);
   compare_tab.review_file_reviewed =
       review_service.FileStatus(query) == compare::BranchReviewMarkerStatus::Reviewed;
   compare_tab.review_reviewed_file_count = CountReviewedFiles(compare_tab, review_service);
@@ -271,6 +293,13 @@ void ApplyBranchReviewPresentationMarkers(
   compare_tab.review_reviewed_hunk_count = reviewed;
   if (!compare_tab.review_file_note.empty()) {
     mix_note(~std::uint64_t{0}, compare_tab.review_file_note);
+  }
+  for (const compare::BranchReviewLineNotePlacement& line_note : compare_tab.review_line_notes) {
+    mix_note((static_cast<std::uint64_t>(line_note.hunk) << 40) ^
+                 (static_cast<std::uint64_t>(line_note.span.first_offset) << 20) ^
+                 static_cast<std::uint64_t>(line_note.span.line_count) ^ (line_note.outdated ? 1ULL << 62 : 0) ^
+                 (line_note.span.side == compare::BranchReviewLineSide::Old ? 1ULL << 61 : 0),
+             line_note.text);
   }
   for (const compare::BranchReviewNote& detached : compare_tab.review_detached_notes) {
     mix_note(~std::uint64_t{1} - static_cast<std::uint64_t>(detached.hunk_identity.has_value()
@@ -297,6 +326,7 @@ void ApplyBranchReviewPresentationMarkers(
     }
     compare::ComposeComparePresentationDisplaySummary(row);
   }
+  compare_tab.review_markers_built_review_revision = review_service.revision();
   RefreshCompareReviewHeader(compare_tab);
 }
 

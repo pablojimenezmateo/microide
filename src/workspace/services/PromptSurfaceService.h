@@ -49,6 +49,8 @@ class PromptSurfaceService {
     compare::BranchReviewTargetIdentity target;
     std::optional<compare::BranchReviewHunkIdentity> hunk;
     std::optional<compare::BranchReviewHunkIdentity> replaced_hunk;
+    std::optional<compare::BranchReviewLineSpan> lines;
+    std::string title;
     std::string detail;
   };
   void RefuseInput(std::string why);

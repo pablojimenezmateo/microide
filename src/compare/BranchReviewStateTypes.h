@@ -32,6 +32,24 @@ enum class BranchReviewMarkerStatus {
 enum class BranchReviewNoteScope {
   File,
   Hunk,
+  Line,
+};
+
+enum class BranchReviewLineSide : std::uint8_t {
+  Old,
+  New,
+};
+
+struct BranchReviewLineSpan {
+  BranchReviewLineSide side = BranchReviewLineSide::New;
+  int first_offset = 0;
+  int line_count = 1;
+  std::uint64_t lines_hash = 0;
+
+  bool SamePlace(const BranchReviewLineSpan& other) const {
+    return side == other.side && first_offset == other.first_offset && line_count == other.line_count;
+  }
+  bool operator==(const BranchReviewLineSpan&) const = default;
 };
 
 struct BranchReviewHunkMarker {
@@ -68,9 +86,23 @@ struct BranchReviewNote {
   BranchReviewNoteScope scope = BranchReviewNoteScope::File;
   std::filesystem::path path;
   std::optional<BranchReviewHunkIdentity> hunk_identity;
+  std::optional<BranchReviewLineSpan> lines;
   std::string text;
   std::uint64_t updated_at_unix_ms = 0;
   std::uint64_t sent_at_unix_ms = 0;
+};
+
+int BranchReviewNoteFirstLine(const BranchReviewNote& note);
+std::string BranchReviewLineRangeText(int first, int count);
+
+struct BranchReviewLineNotePlacement {
+  std::size_t hunk = 0;
+  BranchReviewLineSpan span;
+  bool outdated = false;
+  std::string text;
+  bool sent = false;
+  BranchReviewHunkIdentity stored_hunk;
+  BranchReviewLineSpan stored_span;
 };
 
 struct BranchReviewTargetState {
@@ -102,5 +134,11 @@ BranchReviewHunkIdentity ComputeBranchReviewHunkIdentity(const CompareModel& mod
 BranchReviewHunkIdentity ComputeBranchReviewHunkIdentity(const CompareModel& model,
                                                          const CompareHunk& hunk,
                                                          const std::filesystem::path& path);
+
+int BranchReviewHunkSideLineCount(const CompareModel& model, const CompareHunk& hunk, BranchReviewLineSide side);
+std::optional<std::size_t> BranchReviewHunkSideRow(const CompareModel& model, const CompareHunk& hunk,
+                                                   BranchReviewLineSide side, int offset);
+std::uint64_t HashBranchReviewHunkLines(const CompareModel& model, const CompareHunk& hunk, BranchReviewLineSide side,
+                                        int first_offset, int line_count);
 
 }

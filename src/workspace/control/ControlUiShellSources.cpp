@@ -765,7 +765,9 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
       const int note_hunk = control_row->row->hunk_index;
       const CompareNoteActionRects note = BuildCompareNoteActionRects(text_renderer, controls, row);
       const std::string prefix = "compare/note-" +
-                                 (note_hunk >= 0 ? std::to_string(note_hunk)
+                                 (compare::IsCompareLineNoteHunk(note_hunk)
+                                      ? "line-" + std::to_string(compare::CompareLineNoteIndex(note_hunk))
+                                  : note_hunk >= 0 ? std::to_string(note_hunk)
                                   : compare::IsCompareDetachedNoteHunk(note_hunk)
                                       ? "detached-" + std::to_string(compare::CompareDetachedNoteIndex(note_hunk))
                                       : std::string("file")) +

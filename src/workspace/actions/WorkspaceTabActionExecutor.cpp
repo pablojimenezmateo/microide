@@ -544,6 +544,13 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteTab(ActionId id,
       context_.MarkReviewCommentsSent(scope);
       return DispatchResult::Handled;
     }
+    case ActionId::AddReviewComment: {
+      if (!context_.ActiveTabIsBranchReview()) {
+        return reject(std::string(kNotABranchReview));
+      }
+      context_.AddReviewComment();
+      return DispatchResult::Handled;
+    }
     case ActionId::EditBranchReviewNote: {
       if (!context_.ActiveTabIsBranchReview()) {
         return reject(std::string(kNotABranchReview));

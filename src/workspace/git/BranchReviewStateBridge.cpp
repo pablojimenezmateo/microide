@@ -35,6 +35,18 @@ compare::BranchReviewHunkIdentity FromPersistedHunkIdentity(
   };
 }
 
+std::string PersistedNoteScope(compare::BranchReviewNoteScope scope) {
+  switch (scope) {
+    case compare::BranchReviewNoteScope::File:
+      return "file";
+    case compare::BranchReviewNoteScope::Hunk:
+      return "hunk";
+    case compare::BranchReviewNoteScope::Line:
+      return "line";
+  }
+  return "file";
+}
+
 PersistedBranchReviewTarget ToPersistedTarget(const compare::BranchReviewTargetState& target_state) {
   PersistedBranchReviewTarget persisted{
       .repository_root = target_state.target.repository_root,
@@ -61,13 +73,20 @@ PersistedBranchReviewTarget ToPersistedTarget(const compare::BranchReviewTargetS
   }
   for (const compare::BranchReviewNote& note : target_state.notes) {
     persisted.notes.push_back(PersistedBranchReviewNote{
-        .scope = note.scope == compare::BranchReviewNoteScope::File ? "file" : "hunk",
+        .scope = PersistedNoteScope(note.scope),
         .path = note.path,
         .hunk_identity =
             note.hunk_identity.has_value()
                 ? std::optional<PersistedBranchReviewHunkIdentity>(
                       ToPersistedHunkIdentity(*note.hunk_identity))
                 : std::nullopt,
+        .lines = note.lines.has_value()
+                     ? std::optional<PersistedBranchReviewLineSpan>(PersistedBranchReviewLineSpan{
+                           .old_side = note.lines->side == compare::BranchReviewLineSide::Old,
+                           .first_offset = note.lines->first_offset,
+                           .line_count = note.lines->line_count,
+                           .lines_hash = note.lines->lines_hash})
+                     : std::nullopt,
         .text = note.text,
         .updated_at_unix_ms = note.updated_at_unix_ms,
         .sent_at_unix_ms = note.sent_at_unix_ms,
@@ -108,11 +127,23 @@ compare::BranchReviewTargetState FromPersistedTarget(const PersistedBranchReview
     if (note.hunk_identity.has_value()) {
       hunk_identity = FromPersistedHunkIdentity(persisted.repository_root, *note.hunk_identity);
     }
+    const bool line_note = note.scope == "line";
+    if (line_note && (!hunk_identity.has_value() || !note.lines.has_value())) {
+      continue;
+    }
     target_state.notes.push_back(compare::BranchReviewNote{
-        .scope = note.scope == "hunk" ? compare::BranchReviewNoteScope::Hunk
-                                      : compare::BranchReviewNoteScope::File,
+        .scope = line_note            ? compare::BranchReviewNoteScope::Line
+                 : note.scope == "hunk" ? compare::BranchReviewNoteScope::Hunk
+                                        : compare::BranchReviewNoteScope::File,
         .path = compare::NormalizeReviewPath(persisted.repository_root, note.path),
         .hunk_identity = hunk_identity,
+        .lines = line_note ? std::optional<compare::BranchReviewLineSpan>(compare::BranchReviewLineSpan{
+                                 .side = note.lines->old_side ? compare::BranchReviewLineSide::Old
+                                                              : compare::BranchReviewLineSide::New,
+                                 .first_offset = note.lines->first_offset,
+                                 .line_count = note.lines->line_count,
+                                 .lines_hash = note.lines->lines_hash})
+                           : std::nullopt,
         .text = note.text,
         .updated_at_unix_ms = note.updated_at_unix_ms,
         .sent_at_unix_ms = note.sent_at_unix_ms,

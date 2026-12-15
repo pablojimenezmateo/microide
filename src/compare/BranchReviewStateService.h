@@ -18,6 +18,8 @@ struct BranchReviewStateQueryInput {
   int selected_hunk_index = -1;
 };
 
+struct BranchReviewNoteKey;
+
 class BranchReviewStateService {
  public:
   static constexpr std::size_t kMaxTargetsPerRepository = 12;
@@ -62,6 +64,14 @@ class BranchReviewStateService {
                   BranchReviewNoteScope scope,
                   const std::filesystem::path& path,
                   const std::optional<BranchReviewHunkIdentity>& hunk_identity);
+  void SetLineNote(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
+                   const BranchReviewHunkIdentity& hunk_identity, const BranchReviewLineSpan& lines,
+                   std::string_view text);
+  void DeleteLineNote(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
+                      const BranchReviewHunkIdentity& hunk_identity, const BranchReviewLineSpan& lines);
+  void MoveLineNote(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
+                    const BranchReviewHunkIdentity& from_hunk, const BranchReviewLineSpan& from_lines,
+                    const BranchReviewHunkIdentity& to_hunk, const BranchReviewLineSpan& to_lines);
 
   void ClearTarget(const BranchReviewTargetIdentity& target);
   void PruneForRepository(const std::filesystem::path& repository_root,
@@ -74,6 +84,8 @@ class BranchReviewStateService {
                           std::vector<BranchReviewHunkMarker>* out,
                           std::vector<BranchReviewNote>* detached = nullptr) const;
   const BranchReviewNote* NoteOnHunk(const BranchReviewStateQueryInput& input) const;
+  void ResolveLineNotes(const BranchReviewStateQueryInput& input, std::vector<BranchReviewLineNotePlacement>* placed,
+                        std::vector<BranchReviewNote>* detached) const;
 
   bool HasNote(const BranchReviewStateQueryInput& input, BranchReviewNoteScope scope) const;
   std::optional<std::string> NoteText(const BranchReviewStateQueryInput& input,
@@ -88,6 +100,8 @@ class BranchReviewStateService {
   const BranchReviewTargetState* MostRecentTarget(const std::filesystem::path& repository_root) const;
 
  private:
+  void PutNote(const BranchReviewTargetIdentity& target, const BranchReviewNoteKey& key, std::string_view text);
+  void EraseNote(const BranchReviewTargetIdentity& target, const BranchReviewNoteKey& key);
   static std::uint64_t NowUnixMs();
   BranchReviewTargetState* FindMutableTarget(const BranchReviewTargetIdentity& target);
   void TouchTarget(BranchReviewTargetState& target_state);

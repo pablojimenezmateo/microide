@@ -107,6 +107,8 @@ struct PromptSurfaceState {
   compare::BranchReviewTargetIdentity review_target;
   std::optional<compare::BranchReviewHunkIdentity> review_hunk;
   std::optional<compare::BranchReviewHunkIdentity> review_replaced_hunk;
+  std::optional<compare::BranchReviewLineSpan> review_lines;
+  std::string review_title;
   std::optional<ServerStopRequest> server_stop;
   std::string server_stop_title;
 };

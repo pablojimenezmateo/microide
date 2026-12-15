@@ -227,6 +227,10 @@ The project-scoped persisted artifact SHALL accept and round-trip typed branch r
 - **WHEN** a project saves a review note that was sent and one that was not, and reloads
 - **THEN** the sent note SHALL keep its sent time (note record tag 6, written only when the note was sent) and the other SHALL load as unsent; a reader without tag 6 SHALL skip it and read every note as unsent
 
+#### Scenario: A line comment keeps its lines
+- **WHEN** a project saves a review comment on lines of a change and reloads
+- **THEN** the note SHALL load with scope `line`, its change's identity and its lines (note record tag 7: side, first offset, line count and lines hash); a line note without its change or its lines SHALL be dropped, and a reader without tag 7 SHALL skip it
+
 #### Scenario: Corrupt review record is rejected safely
 - **WHEN** a branch review record has an invalid length or malformed hunk identity
 - **THEN** the persisted-state reader SHALL fail the record or artifact according to structured error rules and SHALL NOT expose partially decoded review state

@@ -1288,6 +1288,10 @@ void WorkspaceActionContext::EditBranchReviewNote(std::string note_text) {
   services_.compare_review.EditSelectedNote(note_text);
 }
 
+void WorkspaceActionContext::AddReviewComment() {
+  services_.compare_review.OpenLineCommentPrompt();
+}
+
 bool WorkspaceActionContext::ApplyGitSelectedRanges(GitRangeVerb verb) {
   return operations_.apply_git_selected_ranges != nullptr &&
          operations_.apply_git_selected_ranges(verb);

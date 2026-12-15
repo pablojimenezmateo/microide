@@ -887,6 +887,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `mark-branch-hunk-reviewed`
 - `unmark-branch-hunk-reviewed`
 - `clear-branch-review-state`
+- `add-review-comment`
 - `copy-review-comments [path]`
 - `term-insert-review-comments [path]`
 - `branch-review-comment <text>`

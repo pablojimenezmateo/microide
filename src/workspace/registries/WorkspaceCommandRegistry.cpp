@@ -201,6 +201,8 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
                  "unmark-branch-hunk-reviewed", "Unmark Branch Hunk Reviewed", ""},
       ActionSpec{ActionId::ClearBranchReviewState, "clear-branch-review-state",
                  "clear-branch-review-state", "Clear Branch Review State", ""},
+      ActionSpec{ActionId::AddReviewComment, "add-review-comment", "add-review-comment", "Git: Add Review Comment",
+                 ""},
       ActionSpec{ActionId::CopyBranchReviewNotes, "copy-review-comments", "copy-review-comments [path]",
                  "Git: Copy Review Comments", ""},
       ActionSpec{ActionId::TerminalInsertBranchReviewNotes, "term-insert-review-comments",

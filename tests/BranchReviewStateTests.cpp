@@ -685,6 +685,127 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "editing a sent comment makes it unsent again");
                    }});
 
+  tests.push_back({"BranchReviewState/ALineCommentFollowsItsLines",
+                   [] {
+                     using microide::compare::BranchReviewLineNotePlacement;
+                     using microide::compare::BranchReviewLineSide;
+                     using microide::compare::BranchReviewLineSpan;
+                     using microide::compare::HashBranchReviewHunkLines;
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const std::string base = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
+                     const auto written_on = BuildCompareModel(base, "a\nb\nC1\nC2\nC3\nf\ng\nh\ni\nj\n");
+                     const std::filesystem::path path("f.txt");
+                     const auto hunk = ComputeBranchReviewHunkIdentity(written_on, 0, path);
+                     const BranchReviewLineSpan span{
+                         .side = BranchReviewLineSide::New,
+                         .first_offset = 1,
+                         .line_count = 2,
+                         .lines_hash = HashBranchReviewHunkLines(written_on, written_on.hunks[0], BranchReviewLineSide::New, 1, 2)};
+                     BranchReviewStateService service;
+                     service.SetLineNote(target, path, hunk, span, "why C2 and C3?");
+                     service.SetNote(target, BranchReviewNoteScope::Hunk, path, hunk, "the change as a whole");
+                     service.SetLineNote(target, path, hunk,
+                                         BranchReviewLineSpan{.side = BranchReviewLineSide::New,
+                                                              .first_offset = 0,
+                                                              .line_count = 1,
+                                                              .lines_hash = HashBranchReviewHunkLines(
+                                                                  written_on, written_on.hunks[0], BranchReviewLineSide::New, 0, 1)},
+                                         "and C1");
+                     Expect(service.NoteCount(target) == 3, "a change takes several comments, each its own");
+                     service.SetLineNote(target, path, hunk, span, "why C2 and C3, really?");
+                     Expect(service.NoteCount(target) == 3, "the same lines again edit that comment");
+                     Expect(service.NotesAsReferences(target) ==
+                                "f.txt:3-5: the change as a whole\nf.txt:3: and C1\nf.txt:4-5: why C2 and C3, really?",
+                            "the comments name their lines: " + service.NotesAsReferences(target));
+
+                     std::vector<BranchReviewLineNotePlacement> placed;
+                     std::vector<microide::compare::BranchReviewNote> detached;
+                     const auto resolve = [&](const auto& model) {
+                       detached.clear();
+                       service.ResolveLineNotes({.target = target, .path = path, .model = &model}, &placed, &detached);
+                       for (const BranchReviewLineNotePlacement& one : placed) {
+                         if (one.text == "why C2 and C3, really?") {
+                           return std::optional<BranchReviewLineNotePlacement>(one);
+                         }
+                       }
+                       return std::optional<BranchReviewLineNotePlacement>();
+                     };
+                     auto at = resolve(written_on);
+                     Expect(placed.size() == 2 && at.has_value() && at->hunk == 0 && at->span.first_offset == 1 &&
+                                at->span.line_count == 2 && !at->outdated && detached.empty(),
+                            "on its lines, as written");
+
+                     const auto moved = BuildCompareModel(base, "new\na\nb\nC1\nC2\nC3\nf\ng\nh\ni\nj\n");
+                     at = resolve(moved);
+                     Expect(at.has_value() && at->hunk == 1 && at->span.first_offset == 1 && !at->outdated,
+                            "a line added above moved the change: the comment moved with it");
+
+                     const auto grown = BuildCompareModel(base, "a\nb\nC0\nC1\nC2\nC3\nf\ng\nh\ni\nj\n");
+                     at = resolve(grown);
+                     Expect(at.has_value() && at->hunk == 0 && at->span.first_offset == 2 && at->span.line_count == 2 &&
+                                !at->outdated,
+                            "a line added inside the change above its lines: found by their text");
+
+                     const auto edited = BuildCompareModel(base, "a\nb\nC1\nC2x\nC3\nf\ng\nh\ni\nj\n");
+                     at = resolve(edited);
+                     Expect(at.has_value() && at->hunk == 0 && at->outdated && at->span.first_offset == 1,
+                            "its lines were edited: kept where it was, flagged");
+
+                     at = resolve(BuildCompareModel(base, base));
+                     Expect(!at.has_value() && placed.empty() && detached.size() == 2,
+                            "the change is gone: the comments are detached");
+
+                     Expect(service.MarkNotesSent(target) == 3, "all three are sent");
+                     at = resolve(grown);
+                     service.MoveLineNote(target, path, at->stored_hunk, at->stored_span,
+                                          ComputeBranchReviewHunkIdentity(grown, 0, path), at->span);
+                     Expect(service.NoteCount(target) == 0, "writing a found place back keeps it sent");
+                     at = resolve(grown);
+                     Expect(at.has_value() && at->stored_span == at->span, "and stores the place it was found at");
+                     service.SetLineNote(target, path, ComputeBranchReviewHunkIdentity(grown, 0, path), at->span,
+                                         "moved");
+                     Expect(service.NotesAsReferences(target) == "f.txt:5-6: moved",
+                            "send names the lines it is on now: " + service.NotesAsReferences(target));
+                   }});
+
+  tests.push_back({"BranchReviewState/ACommentOnRemovedLinesSaysSo",
+                   [] {
+                     using microide::compare::BranchReviewLineSide;
+                     using microide::compare::BranchReviewLineSpan;
+                     using microide::compare::HashBranchReviewHunkLines;
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const auto model = BuildCompareModel("a\nb\nc\nd\ne\n", "a\nb\ne\n");
+                     const std::filesystem::path path("f.txt");
+                     BranchReviewStateService service;
+                     service.SetLineNote(
+                         target, path, ComputeBranchReviewHunkIdentity(model, 0, path),
+                         BranchReviewLineSpan{.side = BranchReviewLineSide::Old,
+                                              .first_offset = 0,
+                                              .line_count = 2,
+                                              .lines_hash = HashBranchReviewHunkLines(model, model.hunks[0],
+                                                                                      BranchReviewLineSide::Old, 0, 2)},
+                         "keep these");
+                     Expect(service.NotesAsReferences(target) == "f.txt (removed lines 3-4): keep these",
+                            "removed lines are named as removed: " + service.NotesAsReferences(target));
+
+                     PersistedProjectConfigState persisted{
+                         .legacy_colorscheme_name = {},
+                         .settings = {},
+                         .commit_draft = std::nullopt,
+                         .branch_review = ToPersistedBranchReviewState(service),
+                     };
+                     std::vector<std::byte> encoded;
+                     PersistedProjectConfigState decoded;
+                     Expect(EncodeProjectConfigRecord(persisted, &encoded) && DecodeProjectConfigRecord(encoded, &decoded),
+                            "a line comment saves and loads");
+                     BranchReviewStateService restored;
+                     LoadBranchReviewStateFromPersisted(decoded.branch_review, &restored);
+                     Expect(restored.NotesAsReferences(target) == "f.txt (removed lines 3-4): keep these",
+                            "and keeps its lines: " + restored.NotesAsReferences(target));
+                   }});
+
   tests.push_back({"BranchReviewState/AHunkNoteFollowsItsChangeOrIsDetached",
                    [] {
                      const BranchReviewTargetIdentity target =

@@ -22,6 +22,7 @@ class CompareReviewService {
     std::function<void()> persist;
     std::function<void()> request_frame;
     std::function<void(PromptSurfaceService::ReviewCommentPrompt)> open_comment_prompt;
+    std::function<void(std::string_view)> post_status_message;
   };
 
   CompareReviewService(ProjectWorkspaceState& state, const PromptState& prompts, Operations operations);
@@ -34,6 +35,7 @@ class CompareReviewService {
   void SetHunkReviewed(CompareTabState& compare_tab, int hunk, bool reviewed);
   void SetFileReviewed(CompareTabState& compare_tab, bool reviewed);
   void OpenCommentPrompt(CompareTabState& compare_tab, int note);
+  void OpenLineCommentPrompt();
   void CommitCommentPrompt();
   void DeleteComment(CompareTabState& compare_tab, int note);
   bool RunControl(CompareTabState& compare_tab, const CompareControlHit& hit);

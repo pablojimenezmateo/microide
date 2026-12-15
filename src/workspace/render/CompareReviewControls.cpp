@@ -127,6 +127,10 @@ compare::BranchReviewMarkerStatus CompareHunkReviewStatus(const CompareTabState&
 }
 
 bool CompareNoteSent(const CompareTabState& compare_tab, int note_hunk) {
+  if (compare::IsCompareLineNoteHunk(note_hunk)) {
+    const std::size_t index = compare::CompareLineNoteIndex(note_hunk);
+    return index < compare_tab.review_line_notes.size() && compare_tab.review_line_notes[index].sent;
+  }
   if (compare::IsCompareDetachedNoteHunk(note_hunk)) {
     const std::size_t index = compare::CompareDetachedNoteIndex(note_hunk);
     return index < compare_tab.review_detached_notes.size() &&
@@ -147,8 +151,12 @@ std::string_view CompareNoteCaption(const CompareTabState& compare_tab, int note
   if (note_hunk == compare::kCompareFileNoteHunk) {
     return sent ? "File comment \u00b7 sent: " : "File comment: ";
   }
-  const bool outdated = static_cast<std::size_t>(note_hunk) < compare_tab.review_hunk_markers.size() &&
-                        compare_tab.review_hunk_markers[static_cast<std::size_t>(note_hunk)].note_outdated;
+  const bool outdated =
+      compare::IsCompareLineNoteHunk(note_hunk)
+          ? compare::CompareLineNoteIndex(note_hunk) < compare_tab.review_line_notes.size() &&
+                compare_tab.review_line_notes[compare::CompareLineNoteIndex(note_hunk)].outdated
+          : static_cast<std::size_t>(note_hunk) < compare_tab.review_hunk_markers.size() &&
+                compare_tab.review_hunk_markers[static_cast<std::size_t>(note_hunk)].note_outdated;
   if (outdated) {
     return sent ? "Comment (change edited since) \u00b7 sent: " : "Comment (change edited since): ";
   }
@@ -224,6 +232,11 @@ int CompareHunkOfPresentationRow(const CompareTabState& compare_tab, std::size_t
     return -1;
   }
   if (row->kind == compare::ComparePresentationRowKind::ReviewNote) {
+    if (compare::IsCompareLineNoteHunk(row->hunk_index)) {
+      const std::size_t index = compare::CompareLineNoteIndex(row->hunk_index);
+      return index < compare_tab.review_line_notes.size() ? static_cast<int>(compare_tab.review_line_notes[index].hunk)
+                                                          : -1;
+    }
     return row->hunk_index;
   }
   if (row->kind != compare::ComparePresentationRowKind::Model ||

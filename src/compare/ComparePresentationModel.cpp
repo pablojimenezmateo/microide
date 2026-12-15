@@ -1,6 +1,9 @@
 #include "compare/ComparePresentationModel.h"
 
 #include <algorithm>
+#include <limits>
+#include <utility>
+#include <vector>
 
 #include "util/StringUtil.h"
 
@@ -156,9 +159,7 @@ void BuildComparePresentationModelInto(ComparePresentationModel& presentation,
       note.hunk_index = CompareDetachedNoteHunk(i);
       note.summary_text.assign("line ");
       if (detached.hunk_identity.has_value()) {
-        const BranchReviewHunkIdentity& hunk = *detached.hunk_identity;
-        util::AppendUnsigned(note.summary_text,
-                             static_cast<std::size_t>(std::max(0, hunk.new_count == 0 ? hunk.old_start : hunk.new_start)));
+        util::AppendUnsigned(note.summary_text, static_cast<std::size_t>(std::max(0, BranchReviewNoteFirstLine(detached))));
       }
       note.summary_text += ": ";
       note.summary_text += detached.text;
@@ -170,8 +171,37 @@ void BuildComparePresentationModelInto(ComparePresentationModel& presentation,
     return;
   }
 
+  std::vector<std::pair<std::size_t, std::size_t>> line_note_anchors;
+  if (options.line_notes != nullptr) {
+    line_note_anchors.reserve(options.line_notes->size());
+    for (std::size_t i = 0; i < options.line_notes->size(); ++i) {
+      const BranchReviewLineNotePlacement& placed = (*options.line_notes)[i];
+      if (placed.hunk >= model.hunks.size()) {
+        continue;
+      }
+      const CompareHunk& hunk = model.hunks[placed.hunk];
+      const std::optional<std::size_t> row = BranchReviewHunkSideRow(
+          model, hunk, placed.span.side, placed.span.first_offset + placed.span.line_count - 1);
+      line_note_anchors.emplace_back(row.value_or(static_cast<std::size_t>(std::max(0, hunk.end_row))), i);
+    }
+    std::ranges::sort(line_note_anchors);
+  }
+  std::size_t next_line_note = 0;
+  const auto claim_line_notes_through = [&](std::size_t index) {
+    while (next_line_note < line_note_anchors.size() && line_note_anchors[next_line_note].first <= index) {
+      const std::size_t i = line_note_anchors[next_line_note].second;
+      ComparePresentationRow& note = ClaimRow(presentation, cursor);
+      note.kind = ComparePresentationRowKind::ReviewNote;
+      note.hunk_index = CompareLineNoteHunk(i);
+      note.model_row_index = line_note_anchors[next_line_note].first;
+      note.summary_text.assign((*options.line_notes)[i].text);
+      ++next_line_note;
+    }
+  };
+
   const auto claim_model_row = [&](std::size_t index) {
     ClaimRow(presentation, cursor).model_row_index = index;
+    claim_line_notes_through(index);
     const int hunk = model.rows[index].hunk;
     if (hunk < 0 || options.hunk_markers == nullptr || static_cast<std::size_t>(hunk) >= options.hunk_markers->size() ||
         !(*options.hunk_markers)[static_cast<std::size_t>(hunk)].has_note ||
@@ -258,6 +288,7 @@ void BuildComparePresentationModelInto(ComparePresentationModel& presentation,
     claim_model_row(row_index);
     ++row_index;
   }
+  claim_line_notes_through(std::numeric_limits<std::size_t>::max());
 
   FinishPresentationRows(presentation, cursor);
 }

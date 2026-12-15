@@ -417,6 +417,120 @@ void TestAStagingDiffStepsButTakesNoMarks() {
          "and has no review controls");
 }
 
+std::string LinesChangedFrom(int count, int first, int last) {
+  std::string text;
+  for (int i = 1; i <= count; ++i) {
+    text += (i >= first && i <= last) ? "changed " + std::to_string(i) : "line " + std::to_string(i);
+    text += '\n';
+  }
+  return text;
+}
+
+void PutCaretOnRightLines(workspace::CompareTabState& tab, int first_line, int last_line) {
+  tab.right_viewport.MoveCursorTo(static_cast<std::size_t>(first_line - 1), 0, false);
+  if (last_line != first_line) {
+    tab.right_viewport.MoveCursorTo(static_cast<std::size_t>(last_line - 1), 4, true);
+  }
+  for (std::size_t row = 0; row < tab.model.rows.size(); ++row) {
+    if (tab.model.rows[row].right_line == last_line) {
+      tab.selected_row = compare::ComparePresentationRowForModelRow(tab.presentation, row);
+    }
+  }
+}
+
+void TestALineCommentIsWrittenOnTheCaretsLines() {
+  ReviewScene scene(Lines(30), LinesChangedFrom(30, 10, 13));
+  WorkspaceShell& shell = scene.fixture.shell;
+
+  PutCaretOnRightLines(scene.Tab(), 3, 3);
+  Expect(TestAccess::ExecuteCommandLine(shell, "add-review-comment") && !TestAccess::PromptSurfaceVisible(shell) &&
+             TestAccess::StatusMessageText(shell) == "Put the caret in a change",
+         "outside a change there are no lines to comment on: " + TestAccess::StatusMessageText(shell));
+
+  PutCaretOnRightLines(scene.Tab(), 11, 13);
+  const std::optional<SDL_FRect> row_12 = [&]() -> std::optional<SDL_FRect> {
+    const workspace::CompareTabState& tab = scene.Tab();
+    for (std::size_t row = 0; row < tab.model.rows.size(); ++row) {
+      if (tab.model.rows[row].right_line == 12) {
+        const std::size_t shown = compare::ComparePresentationRowForModelRow(tab.presentation, row);
+        return TestAccess::ActiveCompareRowRangeRect(shell, shown, shown + 1);
+      }
+    }
+    return std::nullopt;
+  }();
+  Expect(row_12.has_value(), "line 12 is on screen");
+  if (!row_12.has_value()) {
+    return;
+  }
+  SDL_Event down =
+      MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, row_12->x + row_12->w * 0.75f, row_12->y + row_12->h / 2.0f);
+  down.button.button = SDL_BUTTON_RIGHT;
+  SDL_Event up = down;
+  up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+  (void)DispatchEvents(shell, {down, up});
+  scene.fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the diff's context menu");
+  const std::optional<SDL_FRect> item = scene.fixture.ElementRect("menu-item:Diff/Add Review Comment");
+  Expect(item.has_value(), "a right-click in the selection offers a comment on it");
+  if (item.has_value()) {
+    scene.fixture.ExpectFresh(scene.fixture.Click(*item), "adding a comment from the menu");
+  }
+  Expect(TestAccess::PromptSurfaceVisible(shell) && TestAccess::PromptSurfaceTitle(shell) == "Comment on lines 11-13",
+         "the prompt names the selected lines: " + std::string(TestAccess::PromptSurfaceTitle(shell)));
+  scene.TypeComment("these three", "the comment on the selection");
+
+  const auto note_under = [&](std::string_view text) {
+    const workspace::CompareTabState& tab = scene.Tab();
+    for (std::size_t row = 1; row < tab.presentation.rows.size(); ++row) {
+      const compare::ComparePresentationRow& shown = tab.presentation.rows[row];
+      if (shown.kind == compare::ComparePresentationRowKind::ReviewNote && shown.summary_text == text) {
+        const compare::ComparePresentationRow& above = tab.presentation.rows[row - 1];
+        return above.kind == compare::ComparePresentationRowKind::Model ? tab.model.rows[above.model_row_index].right_line
+                                                                         : -1;
+      }
+    }
+    return 0;
+  };
+  Expect(note_under("these three") == 13, "the comment is drawn under its last line");
+
+  PutCaretOnRightLines(scene.Tab(), 12, 12);
+  scene.fixture.ExpectFresh(
+      DispatchEvents(shell, {KeyDownEvent(SDLK_K, SDL_KMOD_CTRL), KeyDownEvent(SDLK_C), TextInputEvent("c")}),
+      "Ctrl+K C");
+  Expect(TestAccess::PromptSurfaceVisible(shell) && TestAccess::PromptSurfaceTitle(shell) == "Comment on line 12" &&
+             TestAccess::CurrentPromptSurface(shell).input.text().empty(),
+         "the chord comments on the caret's line: " + std::string(TestAccess::PromptSurfaceTitle(shell)));
+  scene.TypeComment("just this one", "the comment on one line");
+  Expect(note_under("just this one") == 12 && note_under("these three") == 13 && scene.NoteRows() == 2,
+         "a change takes a comment per span, each under its own last line");
+
+  PutCaretOnRightLines(scene.Tab(), 11, 13);
+  Expect(TestAccess::ExecuteCommandLine(shell, "add-review-comment") &&
+             TestAccess::CurrentPromptSurface(shell).input.text() == "these three",
+         "the same lines again open their comment to edit it");
+  scene.TypeComment("these three, again", "editing the comment");
+  Expect(scene.NoteRows() == 2 && note_under("these three, again") == 13, "the edit replaced it");
+
+  scene.Tab().right_viewport.MoveCursorTo(7, 0, false);
+  scene.Tab().right_viewport.MoveCursorTo(10, 4, true);
+  PutCaretOnRightLines(scene.Tab(), 11, 11);
+  scene.Tab().right_viewport.MoveCursorTo(7, 0, false);
+  scene.Tab().right_viewport.MoveCursorTo(10, 4, true);
+  Expect(TestAccess::ExecuteCommandLine(shell, "add-review-comment") &&
+             TestAccess::PromptSurfaceTitle(shell) == "Comment on lines 10-11",
+         "a selection reaching out of the change is cut to it: " +
+             std::string(TestAccess::PromptSurfaceTitle(shell)));
+  scene.fixture.ExpectFresh(DispatchEvents(shell, {KeyDownEvent(SDLK_ESCAPE)}), "dismissing the prompt");
+
+  std::string copied;
+  TestAccess::SetClipboardTextWriter(shell, [&](std::string_view text) {
+    copied = std::string(text);
+    return true;
+  });
+  Expect(TestAccess::ExecuteCommandLine(shell, "copy-review-comments") &&
+             copied == "calc.txt:11-13: these three, again\ncalc.txt:12: just this one",
+         "the comments name their lines: " + copied);
+}
+
 void TestCommentsAreHandedOverFromTheGitMenuAndTheGitView() {
   ReviewScene scene;
   WorkspaceShell& shell = scene.fixture.shell;
@@ -720,6 +834,7 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewControls/ScrollingMovesTheHoveredChange", TestScrollingMovesTheHoveredChange);
   AddTest(tests, "ReviewControls/ACommentOutlivesItsChange", TestACommentOutlivesItsChange);
   AddTest(tests, "ReviewControls/ANarrowDiffKeepsTheMarkAndTheProgress", TestANarrowDiffKeepsTheMarkAndTheProgress);
+  AddTest(tests, "ReviewControls/ALineCommentIsWrittenOnTheCaretsLines", TestALineCommentIsWrittenOnTheCaretsLines);
   AddTest(tests, "ReviewControls/CommentsAreHandedOverFromTheGitMenuAndTheGitView",
           TestCommentsAreHandedOverFromTheGitMenuAndTheGitView);
   AddTest(tests, "ReviewControls/StatusBarCountsTheWorktrees", TestStatusBarCountsTheWorktrees);

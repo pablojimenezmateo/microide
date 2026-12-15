@@ -27,6 +27,12 @@ constexpr int CompareDetachedNoteHunk(std::size_t detached_index) {
 }
 constexpr bool IsCompareDetachedNoteHunk(int hunk) { return hunk <= -2; }
 constexpr std::size_t CompareDetachedNoteIndex(int hunk) { return static_cast<std::size_t>(-2 - hunk); }
+inline constexpr int kCompareLineNoteBase = 1 << 24;
+constexpr int CompareLineNoteHunk(std::size_t line_note_index) {
+  return kCompareLineNoteBase + static_cast<int>(line_note_index);
+}
+constexpr bool IsCompareLineNoteHunk(int hunk) { return hunk >= kCompareLineNoteBase; }
+constexpr std::size_t CompareLineNoteIndex(int hunk) { return static_cast<std::size_t>(hunk - kCompareLineNoteBase); }
 
 struct ComparePresentationRow {
   ComparePresentationRowKind kind = ComparePresentationRowKind::Model;
@@ -71,6 +77,7 @@ struct ComparePresentationOptions {
   const std::vector<BranchReviewHunkMarker>* hunk_markers = nullptr;
   std::string_view file_note;
   const std::vector<BranchReviewNote>* detached_notes = nullptr;
+  const std::vector<BranchReviewLineNotePlacement>* line_notes = nullptr;
 };
 
 struct ComparePresentationModel {

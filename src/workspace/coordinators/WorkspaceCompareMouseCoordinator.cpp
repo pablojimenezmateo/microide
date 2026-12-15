@@ -134,18 +134,13 @@ bool CompareMouseCoordinator::HandleButtonDown(const SDL_Event& event,
       operations_.request_frame();
     }
   };
-  const float row_offset_px = static_cast<float>(event.button.y) - surface_layout.rows_y;
-  if (row_offset_px < 0.0f) {
+  const std::optional<std::size_t> visual_row_hit = VisualRowAt(surface_layout, *compare_tab, event.button.y);
+  if (!visual_row_hit.has_value()) {
     deactivate_right_side();
     return false;
   }
-  const int clicked_row = static_cast<int>(row_offset_px / surface_layout.line_height);
-  const int visual_row = compare_tab->scroll_row + clicked_row;
-  if (clicked_row < 0 || visual_row < 0 ||
-      static_cast<std::size_t>(visual_row) >= CompareTabVisualRowCount(*compare_tab)) {
-    deactivate_right_side();
-    return false;
-  }
+  const int visual_row = static_cast<int>(*visual_row_hit);
+  const int clicked_row = visual_row - compare_tab->scroll_row;
 
   const std::size_t previous_selected_row = compare_tab->selected_row;
   const bool previous_right_view_active = compare_tab->right_view_active;
@@ -216,6 +211,68 @@ bool CompareMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   } else if (compare_tab->right_view_active != previous_right_view_active) {
     operations_.request_frame();
   }
+  state_.surface.focus = FocusTarget::Editor;
+  return true;
+}
+
+std::optional<std::size_t> CompareMouseCoordinator::VisualRowAt(const workspace::CompareSurfaceLayout& surface_layout,
+                                                                const CompareTabState& compare_tab, float y) {
+  const float row_offset_px = y - surface_layout.rows_y;
+  if (row_offset_px < 0.0f || surface_layout.line_height <= 0.0f) {
+    return std::nullopt;
+  }
+  const int visual_row = compare_tab.scroll_row + static_cast<int>(row_offset_px / surface_layout.line_height);
+  if (visual_row < 0 || static_cast<std::size_t>(visual_row) >= CompareTabVisualRowCount(compare_tab)) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(visual_row);
+}
+
+bool CompareMouseCoordinator::HandleContextClick(const SDL_Event& event, const SDL_FRect& surface) {
+  CompareTabState* compare_tab = ActiveCompareTab();
+  if (compare_tab == nullptr) {
+    return false;
+  }
+  const auto [surface_layout, scroll_layout] = ClampScrollToLayout(surface, *compare_tab);
+  operations_.sync_compare_viewport_scroll(*compare_tab);
+  if (Contains(operations_.compare_header(surface, *compare_tab).row, event.button.x, event.button.y) ||
+      (scroll_layout.vertical_scrollbar.has_value() &&
+       Contains(scroll_layout.vertical_scrollbar->track, event.button.x, event.button.y)) ||
+      (scroll_layout.horizontal_scrollbar.has_value() &&
+       Contains(scroll_layout.horizontal_scrollbar->track, event.button.x, event.button.y))) {
+    return true;
+  }
+  return OpenContextMenuAt(event, *compare_tab, surface_layout,
+                           VisualRowAt(surface_layout, *compare_tab, event.button.y));
+}
+
+bool CompareMouseCoordinator::OpenContextMenuAt(const SDL_Event& event, CompareTabState& compare_tab,
+                                                const workspace::CompareSurfaceLayout& surface_layout,
+                                                std::optional<std::size_t> visual_row) {
+  const bool on_right = event.button.x >= surface_layout.right_x;
+  bool keep_selection = !visual_row.has_value();
+  CompareRightPaneHit hit{};
+  if (on_right && visual_row.has_value()) {
+    const TextGridInteractionLayout right_interaction =
+        operations_.build_compare_right_interaction_layout(surface_layout, compare_tab);
+    hit = CompareRightPaneHitAt(compare_tab, *visual_row, TextGridVisualColumnAtX(right_interaction, event.button.x));
+    if (const auto selection = compare_tab.right_viewport.selection_range(); selection.has_value()) {
+      keep_selection = hit.line >= selection->start.line && hit.line <= selection->end.line;
+    }
+  }
+  if (!keep_selection) {
+    compare_tab.selected_row = CompareVisualRowToPresentationRow(compare_tab, *visual_row);
+    compare_tab.right_view_active = on_right;
+    if (on_right) {
+      compare_tab.right_viewport.MoveCursorToVisualColumn(hit.line, hit.visual_column, false);
+      operations_.sync_compare_selection_from_viewport(compare_tab, false);
+      operations_.reset_caret_blink();
+    }
+  }
+  services_.menus.OpenAnchoredMenu(
+      MenuId::DiffContext,
+      SDL_FRect{static_cast<float>(event.button.x), static_cast<float>(event.button.y), 1.0f, 1.0f});
+  operations_.request_frame();
   state_.surface.focus = FocusTarget::Editor;
   return true;
 }

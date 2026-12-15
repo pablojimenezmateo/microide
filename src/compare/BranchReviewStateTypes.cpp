@@ -164,4 +164,91 @@ BranchReviewHunkIdentity ComputeBranchReviewHunkIdentity(const CompareModel& mod
                                          path);
 }
 
+int BranchReviewNoteFirstLine(const BranchReviewNote& note) {
+  if (!note.hunk_identity.has_value()) {
+    return 0;
+  }
+  const BranchReviewHunkIdentity& hunk = *note.hunk_identity;
+  if (note.lines.has_value()) {
+    const int start = note.lines->side == BranchReviewLineSide::New ? hunk.new_start : hunk.old_start;
+    return start + note.lines->first_offset;
+  }
+  return hunk.new_count > 0 ? hunk.new_start : hunk.old_start;
+}
+
+std::string BranchReviewLineRangeText(int first, int count) {
+  return count > 1 ? std::to_string(first) + "-" + std::to_string(first + count - 1) : std::to_string(first);
+}
+
+namespace {
+
+int SideLineOf(const CompareRow& row, BranchReviewLineSide side) {
+  return side == BranchReviewLineSide::New ? row.right_line : row.left_line;
+}
+
+std::string_view SideTextOf(const CompareRow& row, BranchReviewLineSide side) {
+  return side == BranchReviewLineSide::New ? row.right_text : row.left_text;
+}
+
+template <typename Visit>
+void ForEachHunkSideRow(const CompareModel& model, const CompareHunk& hunk, BranchReviewLineSide side, Visit&& visit) {
+  int offset = 0;
+  for (int row = std::max(0, hunk.start_row); row <= hunk.end_row && static_cast<std::size_t>(row) < model.rows.size();
+       ++row) {
+    const CompareRow& compare_row = model.rows[static_cast<std::size_t>(row)];
+    if (SideLineOf(compare_row, side) > 0) {
+      if (!visit(offset, static_cast<std::size_t>(row), compare_row)) {
+        return;
+      }
+      ++offset;
+    }
+  }
+}
+
+}
+
+int BranchReviewHunkSideLineCount(const CompareModel& model, const CompareHunk& hunk, BranchReviewLineSide side) {
+  int count = 0;
+  ForEachHunkSideRow(model, hunk, side, [&count](int, std::size_t, const CompareRow&) {
+    ++count;
+    return true;
+  });
+  return count;
+}
+
+std::optional<std::size_t> BranchReviewHunkSideRow(const CompareModel& model, const CompareHunk& hunk,
+                                                   BranchReviewLineSide side, int offset) {
+  std::optional<std::size_t> found;
+  ForEachHunkSideRow(model, hunk, side, [&](int at, std::size_t row, const CompareRow&) {
+    if (at == offset) {
+      found = row;
+      return false;
+    }
+    return true;
+  });
+  return found;
+}
+
+std::uint64_t HashBranchReviewHunkLines(const CompareModel& model, const CompareHunk& hunk, BranchReviewLineSide side,
+                                        int first_offset, int line_count) {
+  if (first_offset < 0 || line_count <= 0) {
+    return 0;
+  }
+  std::uint64_t hash = kFnvOffsetBasis;
+  int taken = 0;
+  ForEachHunkSideRow(model, hunk, side, [&](int at, std::size_t, const CompareRow& row) {
+    if (at >= first_offset + line_count) {
+      return false;
+    }
+    if (at >= first_offset) {
+      const std::string_view text = SideTextOf(row, side);
+      HashInteger(&hash, text.size());
+      HashBytes(&hash, text);
+      ++taken;
+    }
+    return true;
+  });
+  return taken == line_count ? (hash | 1u) : 0;
+}
+
 }

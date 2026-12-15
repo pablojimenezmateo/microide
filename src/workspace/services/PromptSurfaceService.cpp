@@ -208,6 +208,8 @@ void PromptSurfaceService::OpenPromptSurface(PromptSurfaceState::Action action,
   prompts_.surface.review_target = {};
   prompts_.surface.review_hunk.reset();
   prompts_.surface.review_replaced_hunk.reset();
+  prompts_.surface.review_lines.reset();
+  prompts_.surface.review_title.clear();
   prompts_.surface.button_count = 2;
   prompts_.surface.selected_button = 0;
   state_.surface.focus = FocusTarget::Overlay;
@@ -226,6 +228,8 @@ void PromptSurfaceService::OpenReviewCommentPrompt(ReviewCommentPrompt prompt) {
   prompts_.surface.review_target = std::move(prompt.target);
   prompts_.surface.review_hunk = std::move(prompt.hunk);
   prompts_.surface.review_replaced_hunk = std::move(prompt.replaced_hunk);
+  prompts_.surface.review_lines = prompt.lines;
+  prompts_.surface.review_title = std::move(prompt.title);
   prompts_.surface.detail = std::move(prompt.detail);
 }
 

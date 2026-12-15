@@ -252,7 +252,8 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
     case PromptSurfaceState::Action::ConfirmStopServer:
       return context_.prompts.surface.server_stop_title;
     case PromptSurfaceState::Action::ReviewComment:
-      return "Review Comment";
+      return context_.prompts.surface.review_title.empty() ? std::string_view("Review Comment")
+                                                           : std::string_view(context_.prompts.surface.review_title);
     case PromptSurfaceState::Action::About:
       return "About microide";
     case PromptSurfaceState::Action::NewNote:

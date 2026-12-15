@@ -288,6 +288,7 @@ enum class ActionId {
   UnmarkBranchHunkReviewed,
   ClearBranchReviewState,
   EditBranchReviewNote,
+  AddReviewComment,
   CopyBranchReviewNotes,
   TerminalInsertBranchReviewNotes,
   CompareToggleIgnoreWhitespace,

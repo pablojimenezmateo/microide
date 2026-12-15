@@ -393,6 +393,7 @@ class WorkspaceActionContext {
   void UnmarkBranchHunkReviewed();
   [[nodiscard]] bool ClearBranchReviewState();
   void EditBranchReviewNote(std::string note_text);
+  void AddReviewComment();
   bool ApplyGitSelectedRanges(GitRangeVerb verb);
   void OpenMergeEditor(const std::filesystem::path& base_path,
                        const std::filesystem::path& incoming_path,

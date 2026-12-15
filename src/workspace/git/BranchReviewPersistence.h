@@ -28,10 +28,18 @@ struct PersistedBranchReviewHunkEntry {
   std::uint64_t reviewed_at_unix_ms = 0;
 };
 
+struct PersistedBranchReviewLineSpan {
+  bool old_side = false;
+  int first_offset = 0;
+  int line_count = 1;
+  std::uint64_t lines_hash = 0;
+};
+
 struct PersistedBranchReviewNote {
   std::string scope;
   std::filesystem::path path;
   std::optional<PersistedBranchReviewHunkIdentity> hunk_identity;
+  std::optional<PersistedBranchReviewLineSpan> lines;
   std::string text;
   std::uint64_t updated_at_unix_ms = 0;
   std::uint64_t sent_at_unix_ms = 0;

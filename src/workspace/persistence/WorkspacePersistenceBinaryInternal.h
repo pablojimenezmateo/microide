@@ -78,6 +78,8 @@ enum class BranchReviewHunkEntryTag : std::uint16_t {
   ReviewedAtUnixMs = 2,
 };
 
+inline constexpr std::int64_t kMaxLineSpanValue = 100'000'000;
+
 enum class BranchReviewNoteTag : std::uint16_t {
   Scope = 1,
   Path = 2,
@@ -85,6 +87,7 @@ enum class BranchReviewNoteTag : std::uint16_t {
   Text = 4,
   UpdatedAtUnixMs = 5,
   SentAtUnixMs = 6,
+  LineSpan = 7,
 };
 
 enum class BranchReviewStateTag : std::uint16_t {
@@ -881,6 +884,16 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
                       &payload)) {
       return false;
     }
+    if (note.lines.has_value() &&
+        !AppendRecord(BranchReviewNoteTag::LineSpan,
+                      [&](PrimitiveWriter& w) {
+                        return w.WriteI64(note.lines->old_side ? 1 : 0) && w.WriteI64(note.lines->first_offset) &&
+                               w.WriteI64(note.lines->line_count) &&
+                               w.WriteI64(static_cast<std::int64_t>(note.lines->lines_hash));
+                      },
+                      &payload)) {
+      return false;
+    }
     if (note.sent_at_unix_ms != 0 &&
         !AppendRecord(BranchReviewNoteTag::SentAtUnixMs,
                       [&](PrimitiveWriter& w) { return w.WriteI64(note.sent_at_unix_ms); }, &payload)) {
@@ -995,6 +1008,23 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
                       return note_reader.ReadI64(&value) && note_reader.remaining() == 0 &&
                              value >= 0 &&
                              (note.updated_at_unix_ms = static_cast<std::uint64_t>(value), true);
+                    }
+                    case BranchReviewNoteTag::LineSpan: {
+                      std::int64_t side = 0;
+                      std::int64_t offset = 0;
+                      std::int64_t count = 0;
+                      std::int64_t hash = 0;
+                      if (!note_reader.ReadI64(&side) || !note_reader.ReadI64(&offset) ||
+                          !note_reader.ReadI64(&count) || !note_reader.ReadI64(&hash) ||
+                          note_reader.remaining() != 0 || (side != 0 && side != 1) || offset < 0 ||
+                          offset > kMaxLineSpanValue || count < 1 || count > kMaxLineSpanValue) {
+                        return false;
+                      }
+                      note.lines = PersistedBranchReviewLineSpan{.old_side = side == 1,
+                                                                 .first_offset = static_cast<int>(offset),
+                                                                 .line_count = static_cast<int>(count),
+                                                                 .lines_hash = static_cast<std::uint64_t>(hash)};
+                      return true;
                     }
                     case BranchReviewNoteTag::SentAtUnixMs: {
                       std::int64_t value = 0;

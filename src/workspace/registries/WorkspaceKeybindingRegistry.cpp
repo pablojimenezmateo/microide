@@ -1469,6 +1469,18 @@ std::span<const KeybindingSpec> BuiltinKeybindingSpecs() {
           .command_name = {},
       },
       KeybindingSpec{
+          .id = "add-review-comment",
+          .action = ActionId::AddReviewComment,
+          .key = SDLK_C,
+          .modifiers = SDL_KMOD_NONE,
+          .context = KeybindingContext::Editor,
+          .args = {},
+          .arg_count = 0,
+          .command_name = {},
+          .leader_key = SDLK_K,
+          .leader_modifiers = SDL_KMOD_CTRL,
+      },
+      KeybindingSpec{
           .id = "diff-next-file",
           .action = ActionId::CompareNextReviewFile,
           .key = SDLK_RIGHTBRACKET,

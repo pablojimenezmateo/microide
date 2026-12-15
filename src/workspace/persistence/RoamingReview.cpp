@@ -51,6 +51,22 @@ std::optional<std::string> PortablePath(const std::filesystem::path& path) {
                                                                   : std::nullopt;
 }
 
+std::optional<PersistedBranchReviewLineSpan> LinesFromJson(const util::JsonValue& json) {
+  const util::JsonValue& side = json["side"];
+  const util::JsonValue& offset = json["offset"];
+  const util::JsonValue& count = json["count"];
+  const std::optional<std::uint64_t> hash = AsUnsigned(json["hash"]);
+  if (!side.IsString() || (side.AsString() != "old" && side.AsString() != "new") || !offset.IsInt() ||
+      offset.AsInt() < 0 || offset.AsInt() > 100'000'000 || !count.IsInt() || count.AsInt() < 1 ||
+      count.AsInt() > 100'000'000 || !hash.has_value()) {
+    return std::nullopt;
+  }
+  return PersistedBranchReviewLineSpan{.old_side = side.AsString() == "old",
+                                       .first_offset = static_cast<int>(offset.AsInt()),
+                                       .line_count = static_cast<int>(count.AsInt()),
+                                       .lines_hash = *hash};
+}
+
 util::JsonValue HunkJson(const PersistedBranchReviewHunkIdentity& hunk) {
   util::JsonArray lines;
   for (const int line : {hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count}) {
@@ -116,6 +132,14 @@ util::JsonValue TargetJson(const PersistedBranchReviewTarget& target) {
       entry["path"] = util::JsonValue(*path);
       if (note.hunk_identity.has_value()) {
         entry["hunk"] = HunkJson(*note.hunk_identity);
+      }
+      if (note.lines.has_value()) {
+        util::JsonObject lines;
+        lines["side"] = util::JsonValue(std::string(note.lines->old_side ? "old" : "new"));
+        lines["offset"] = util::JsonValue(static_cast<std::int64_t>(note.lines->first_offset));
+        lines["count"] = util::JsonValue(static_cast<std::int64_t>(note.lines->line_count));
+        lines["hash"] = Unsigned(note.lines->lines_hash);
+        entry["lines"] = util::JsonValue(std::move(lines));
       }
       entry["text"] = util::JsonValue(note.text);
       entry["at"] = util::JsonValue(static_cast<std::int64_t>(note.updated_at_unix_ms));
@@ -189,6 +213,13 @@ std::optional<PersistedBranchReviewTarget> TargetFromJson(const util::JsonValue&
           continue;
         }
         note.scope = "hunk";
+        if (!entry["lines"].IsNull()) {
+          note.lines = LinesFromJson(entry["lines"]);
+          if (!note.lines.has_value()) {
+            continue;
+          }
+          note.scope = "line";
+        }
       }
       target.notes.push_back(std::move(note));
     }

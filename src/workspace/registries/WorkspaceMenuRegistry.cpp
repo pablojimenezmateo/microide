@@ -264,6 +264,13 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSeparator(),
       MenuItem(ActionId::FormatDocument),
   });
+  static const auto kDiffContextItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::AddReviewComment, "Add Review Comment", "Ctrl+K C"),
+      MenuSeparator(),
+      MenuItem(ActionId::CutSelection),
+      MenuItem(ActionId::CopySelection),
+      MenuItem(ActionId::PasteClipboard),
+  });
   static const auto kViewItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::SidebarToggle, "Sidebar", {}, {}, 0, true),
       MenuItem(ActionId::PanelToggle, "Panel", "Ctrl+J", {}, 0, true),
@@ -488,6 +495,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs() {
       MenuSpec{MenuId::Debug, "Debug", kDebugItems},
       MenuSpec{MenuId::Help, "Help", kHelpItems},
       MenuSpec{MenuId::EditorContext, "Editor", kEditorContextItems},
+      MenuSpec{MenuId::DiffContext, "Diff", kDiffContextItems},
       MenuSpec{MenuId::EditorTabContext, "Tabs", kEditorTabContextItems},
       MenuSpec{MenuId::TerminalContext, "Terminal", kTerminalContextItems},
       MenuSpec{MenuId::TerminalTabContext, "Terminal", kTerminalTabContextItems},

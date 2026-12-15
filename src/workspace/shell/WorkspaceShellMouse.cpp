@@ -465,7 +465,16 @@ std::optional<bool> WorkspaceShell::MouseDownOpensContextMenu(const SDL_Event& e
     }
   }
 
-  if (event.button.button == SDL_BUTTON_RIGHT &&
+  if (event.button.button == SDL_BUTTON_RIGHT && ActiveTabIsCompare() &&
+      Contains(ActiveTabSurface(layout), event.button.x, event.button.y)) {
+    const bool handled = MakeCompareMouseCoordinator().HandleContextClick(event, ActiveTabSurface(layout));
+    if (handled) {
+      EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
+    }
+    return handled;
+  }
+
+  if (event.button.button == SDL_BUTTON_RIGHT && !ActiveTabIsCompare() &&
       Contains(layout.editor_surface, event.button.x, event.button.y) &&
       ActiveEditableViewport() != nullptr) {
     const bool retargeted_cursor = [&]() {

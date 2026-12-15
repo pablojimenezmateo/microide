@@ -38,7 +38,7 @@ void RefreshCompareReviewHeader(CompareTabState& compare_tab);
 bool CompareTabTakesReviewMarks(const CompareTabState& compare_tab);
 
 void ApplyBranchReviewPresentationMarkers(CompareTabState& compare_tab,
-                                          const compare::BranchReviewStateService& review_service);
+                                          compare::BranchReviewStateService& review_service);
 
 std::size_t CompareTabPresentationRowCount(const CompareTabState& compare_tab);
 std::size_t CompareTabSelectedModelRow(const CompareTabState& compare_tab);
