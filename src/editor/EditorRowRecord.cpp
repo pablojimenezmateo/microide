@@ -67,26 +67,45 @@ void DrawCaret(SDL_Renderer* renderer, float caret_x, float y, float line_height
 
 std::string_view EditorRowRecordPartName(std::size_t part) {
   constexpr std::array<std::string_view, EditorRowRecordFingerprint::kPartCount> kNames = {
-      "text", "gutter", "carets", "trailing", "blame"};
+      "text-place", "text-fills", "text-run-positions", "text-run-colors", "text-run-characters", "text-underlines",
+      "gutter",     "carets",     "trailing",           "blame"};
   return part < kNames.size() ? kNames[part] : std::string_view("?");
 }
 
 EditorRowRecordFingerprint FingerprintOf(const EditorRowRecord& record) {
   EditorRowRecordFingerprint out;
-  RecordHash text;
-  text.Add(record.y).Add(record.line_height).Add(static_cast<std::uint64_t>(record.text.fills.size()));
+  RecordHash place;
+  place.Add(record.y).Add(record.line_height);
+  out.parts[EditorRowRecordFingerprint::kTextPlace] = place.value();
+
+  RecordHash fills;
+  fills.Add(static_cast<std::uint64_t>(record.text.fills.size()));
   for (const DecoratedTextFill& fill : record.text.fills) {
-    text.Add(fill.rect).Add(fill.color);
+    fills.Add(fill.rect).Add(fill.color);
   }
-  text.Add(static_cast<std::uint64_t>(record.text.runs.size()));
+  out.parts[EditorRowRecordFingerprint::kTextFills] = fills.value();
+
+  RecordHash positions;
+  RecordHash colors;
+  RecordHash characters;
+  for (RecordHash* runs : {&positions, &colors, &characters}) {
+    runs->Add(static_cast<std::uint64_t>(record.text.runs.size()));
+  }
   for (const DecoratedTextRun& run : record.text.runs) {
-    text.Add(run.x).Add(run.y).Add(run.color).Add(run.text);
+    positions.Add(run.x).Add(run.y);
+    colors.Add(run.color);
+    characters.Add(run.text);
   }
-  text.Add(static_cast<std::uint64_t>(record.text.underlines.size()));
+  out.parts[EditorRowRecordFingerprint::kTextRunPositions] = positions.value();
+  out.parts[EditorRowRecordFingerprint::kTextRunColors] = colors.value();
+  out.parts[EditorRowRecordFingerprint::kTextRunCharacters] = characters.value();
+
+  RecordHash underlines;
+  underlines.Add(static_cast<std::uint64_t>(record.text.underlines.size()));
   for (const DecoratedUnderline& underline : record.text.underlines) {
-    text.Add(underline.rect).Add(underline.color);
+    underlines.Add(underline.rect).Add(underline.color);
   }
-  out.parts[EditorRowRecordFingerprint::kText] = text.value();
+  out.parts[EditorRowRecordFingerprint::kTextUnderlines] = underlines.value();
 
   RecordHash gutter;
   gutter.Add(record.y).Add(record.line_height).Add(record.gutter_x).Add(record.gutter_width);

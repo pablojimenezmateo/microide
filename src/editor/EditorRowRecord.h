@@ -92,7 +92,19 @@ struct EditorRowRecord {
 };
 
 struct EditorRowRecordFingerprint {
-  enum Part : std::size_t { kText, kGutter, kCarets, kTrailing, kBlame, kPartCount };
+  enum Part : std::size_t {
+    kTextPlace,
+    kTextFills,
+    kTextRunPositions,
+    kTextRunColors,
+    kTextRunCharacters,
+    kTextUnderlines,
+    kGutter,
+    kCarets,
+    kTrailing,
+    kBlame,
+    kPartCount
+  };
   std::array<std::uint64_t, kPartCount> parts{};
   bool operator==(const EditorRowRecordFingerprint&) const = default;
 };

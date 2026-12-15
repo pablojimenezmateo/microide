@@ -236,19 +236,19 @@ void TestARowRecordsFingerprintCoversEveryFieldItDraws() {
     std::function<void(Record&)> apply;
   };
   const std::vector<Change> changes = {
-      {"the row's y", Fingerprint::kText, [](Record& r) { r.y += 1.0f; }},
+      {"the row's y", Fingerprint::kTextPlace, [](Record& r) { r.y += 1.0f; }},
       {"the row's y, for the gutter", Fingerprint::kGutter, [](Record& r) { r.y += 1.0f; }},
-      {"the line height", Fingerprint::kText, [](Record& r) { r.line_height += 1.0f; }},
+      {"the line height", Fingerprint::kTextPlace, [](Record& r) { r.line_height += 1.0f; }},
       {"the line height, for the gutter", Fingerprint::kGutter, [](Record& r) { r.line_height += 1.0f; }},
-      {"a fill's rect", Fingerprint::kText, [](Record& r) { r.text.fills[0].rect.w += 1.0f; }},
-      {"a fill's color", Fingerprint::kText, [](Record& r) { r.text.fills[0].color.g = 9; }},
-      {"a fill removed", Fingerprint::kText, [](Record& r) { r.text.fills.clear(); }},
-      {"a run's x", Fingerprint::kText, [](Record& r) { r.text.runs[0].x += 1.0f; }},
-      {"a run's y", Fingerprint::kText, [](Record& r) { r.text.runs[0].y += 1.0f; }},
-      {"a run's color", Fingerprint::kText, [](Record& r) { r.text.runs[0].color.b = 1; }},
-      {"a run's text", Fingerprint::kText, [](Record& r) { r.text.runs[0].text = "int y;"; }},
-      {"an underline's rect", Fingerprint::kText, [](Record& r) { r.text.underlines[0].rect.x += 1.0f; }},
-      {"an underline's color", Fingerprint::kText, [](Record& r) { r.text.underlines[0].color.r = 1; }},
+      {"a fill's rect", Fingerprint::kTextFills, [](Record& r) { r.text.fills[0].rect.w += 1.0f; }},
+      {"a fill's color", Fingerprint::kTextFills, [](Record& r) { r.text.fills[0].color.g = 9; }},
+      {"a fill removed", Fingerprint::kTextFills, [](Record& r) { r.text.fills.clear(); }},
+      {"a run's x", Fingerprint::kTextRunPositions, [](Record& r) { r.text.runs[0].x += 1.0f; }},
+      {"a run's y", Fingerprint::kTextRunPositions, [](Record& r) { r.text.runs[0].y += 1.0f; }},
+      {"a run's color", Fingerprint::kTextRunColors, [](Record& r) { r.text.runs[0].color.b = 1; }},
+      {"a run's text", Fingerprint::kTextRunCharacters, [](Record& r) { r.text.runs[0].text = "int y;"; }},
+      {"an underline's rect", Fingerprint::kTextUnderlines, [](Record& r) { r.text.underlines[0].rect.x += 1.0f; }},
+      {"an underline's color", Fingerprint::kTextUnderlines, [](Record& r) { r.text.underlines[0].color.r = 1; }},
       {"the gutter's x", Fingerprint::kGutter, [](Record& r) { r.gutter_x += 1.0f; }},
       {"the gutter's width", Fingerprint::kGutter, [](Record& r) { r.gutter_width += 1.0f; }},
       {"the current line", Fingerprint::kGutter, [](Record& r) { r.on_current_line = true; }},
@@ -418,7 +418,7 @@ void TestAChangedDrawOutsideTheFramesDamageIsReported() {
     Fingerprint before;
     before.parts.fill(7);
     Fingerprint after = before;
-    after.parts[Fingerprint::kText] = 8;
+    after.parts[Fingerprint::kTextRunColors] = 8;
     workspace::CheckRowKeysAgainstRecords("rows", 1, key, std::array<Fingerprint, 1>{before}, lines, history);
     workspace::CheckRowKeysAgainstRecords("rows", 2, key, std::array<Fingerprint, 1>{after}, lines, history);
     return workspace::TakeStaleRowKeysOfAFrame(rendered);
@@ -463,7 +463,7 @@ void TestARowWhoseRecordChangedUnderAnUnchangedKeyIsReported() {
   const auto record = [](std::uint64_t text, std::uint64_t carets) {
     Fingerprint fingerprint;
     fingerprint.parts.fill(7);
-    fingerprint.parts[Fingerprint::kText] = text;
+    fingerprint.parts[Fingerprint::kTextRunColors] = text;
     fingerprint.parts[Fingerprint::kCarets] = carets;
     return fingerprint;
   };
