@@ -292,8 +292,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
   std::string input;
   std::size_t rows = 0;
   std::size_t columns = 0;
-  terminal::TerminalSession* session = nullptr;
-  bool reattached = false;
+  terminal::TerminalColors colors;
   {
     std::lock_guard lock(mutex_);
     if (session_ == nullptr || client_ != client) {
@@ -305,9 +304,9 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
     handle_ = handle;
     attached_ = true;
     fallback_.reset();
-    if (reattach_state_ == terminal::HostReattach::Pending) {
+    const bool reattached = reattach_state_ == terminal::HostReattach::Pending;
+    if (reattached) {
       reattach_state_ = terminal::HostReattach::Reattached;
-      reattached = true;
     }
     credit_bytes_ = std::max<std::size_t>(credit_bytes, 4096);
     input.swap(pending_input_);
@@ -321,7 +320,12 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
     columns = pending_columns_;
     sent_rows_ = rows;
     sent_columns_ = columns;
-    session = session_;
+    if (reattach) {
+      session_->ReattachHost(shared_from_this());
+    } else if (reattached) {
+      session_->NoteHostReattached();
+    }
+    colors = session_->Colors();
   }
   auto events = std::make_shared<RemoteServerClient::TerminalEvents>();
   const std::weak_ptr<RemoteTerminalChannel> weak = weak_from_this();
@@ -339,16 +343,11 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
       }
     }
   };
-  if (reattach) {
-    session->ReattachHost(shared_from_this());
-  } else if (reattached) {
-    session->NoteHostReattached();
-  }
   client->RegisterTerminal(handle, std::move(events));
   if (rows > 0) {
     SendResize(client, handle, rows, columns);
   }
-  SendColors(client, handle, session->Colors());
+  SendColors(client, handle, colors);
 }
 
 void RemoteTerminalChannel::OpenFailed(const std::string& error) {
