@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -32,6 +33,9 @@ struct SaveContinuation {
   bool switched_to_project = false;
   std::vector<std::filesystem::path> remaining_roots;
 };
+
+bool SaveContinuationTraceEnabled();
+void TraceSaveContinuation(std::string_view event, const SaveContinuation& continuation, std::string_view detail);
 
 class SaveContinuationQueue {
  public:

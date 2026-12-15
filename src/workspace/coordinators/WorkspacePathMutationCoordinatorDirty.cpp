@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <vector>
 
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "util/InvokeIfSet.h"
+#include "util/Log.h"
+#include "workspace/state/SaveContinuationState.h"
 #include "workspace/services/SidebarService.h"
 
 namespace microide::workspace {
@@ -239,6 +242,11 @@ bool PathMutationCoordinator::ResolveDirtyTabsForPath(
 }
 
 void PathMutationCoordinator::ResumeDeferredPathMutation(PromptSurfaceState pending) {
+  if (SaveContinuationTraceEnabled()) {
+    util::Log(std::format("microide save-continuation: resume path={} button={} surface_visible={} dirty_visible={}",
+                          pending.path.string(), pending.selected_button, context_.prompts.surface_visible ? 1 : 0,
+                          context_.prompts.dirty_visible ? 1 : 0));
+  }
   if (context_.prompts.surface_visible || context_.prompts.dirty_visible) {
     if (operations_.notify) {
       operations_.notify(NotificationService::Tone::Warning,

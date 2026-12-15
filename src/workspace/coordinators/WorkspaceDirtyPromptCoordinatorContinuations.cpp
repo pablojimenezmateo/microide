@@ -169,6 +169,9 @@ bool DirtyPromptCoordinator::CancelSaveContinuation(std::uint64_t id) {
 }
 
 void DirtyPromptCoordinator::RunContinuation(SaveContinuation continuation) {
+  TraceSaveContinuation("run", continuation,
+                        continuation.project_root == context_.current_project_state.root ? "project=same"
+                                                                                         : "project=switched");
   if (continuation.project_root != context_.current_project_state.root) {
     CancelContinuation(continuation, "the project was switched while it saved");
     return;
