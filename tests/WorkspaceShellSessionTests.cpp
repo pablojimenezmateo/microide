@@ -1323,7 +1323,7 @@ void TestWorkspaceShellRefreshReloadsCleanOpenEditorBuffers() {
          "tree refresh should preserve cursor state while reloading the buffer");
 }
 
-void TestWorkspaceShellReopenClearsFoldCollapseState() {
+void TestWorkspaceShellReopenKeepsAFoldWhoseOpenerSurvives() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = root / "notes.cpp";
@@ -1347,8 +1347,14 @@ void TestWorkspaceShellReopenClearsFoldCollapseState() {
   Expect(reopened_model != nullptr, "reopened editor should rebuild the folding model");
   Expect(!reopened_model->resolved_ranges().empty(),
          "reopened editor should still expose fold ranges");
-  Expect(!reopened_model->IsCollapsedAtOpener(0),
-         "reopening a clean editor should clear prior collapsed fold state");
+  Expect(reopened_model->IsCollapsedAtOpener(0),
+         "reopening a clean editor keeps a fold whose first line survived the change on disk");
+
+  WriteFile(source, "void g() {\n  refreshed();\n}\n");
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  auto* rewritten_model = WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell);
+  Expect(rewritten_model != nullptr && !rewritten_model->IsCollapsedAtOpener(0),
+         "and drops one whose first line was rewritten");
 }
 
 void TestWorkspaceShellCaretMovedIntoCollapsedFoldRevealsIt() {
@@ -1387,7 +1393,7 @@ void TestWorkspaceShellCaretMovedIntoCollapsedFoldRevealsIt() {
   Expect(!model->IsCollapsedAtOpener(0), "an edit inside the fold reveals it");
 }
 
-void TestWorkspaceShellRefreshClearsFoldCollapseState() {
+void TestWorkspaceShellRefreshKeepsAFoldWhoseOpenerSurvives() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = root / "notes.cpp";
@@ -1411,8 +1417,14 @@ void TestWorkspaceShellRefreshClearsFoldCollapseState() {
   Expect(refreshed_model != nullptr, "refreshed editor should rebuild the folding model");
   Expect(!refreshed_model->resolved_ranges().empty(),
          "refreshed editor should still expose fold ranges");
-  Expect(!refreshed_model->IsCollapsedAtOpener(0),
-         "tree refresh should clear prior collapsed fold state");
+  Expect(refreshed_model->IsCollapsedAtOpener(0),
+         "a tree refresh keeps a fold whose first line survived the change on disk");
+
+  WriteFile(source, "void g() {\n  refreshed();\n}\n");
+  Expect(WorkspaceShellTestAccess::ExecuteTreeRefresh(shell), "a second tree refresh executes");
+  auto* rewritten_model = WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell);
+  Expect(rewritten_model != nullptr && !rewritten_model->IsCollapsedAtOpener(0),
+         "and drops one whose first line was rewritten");
 }
 
 void TestWorkspaceShellEditorEditInvalidatesFoldingFingerprint() {
@@ -4676,12 +4688,12 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellReopenFileReloadsCleanEditorTab);
   AddTest(tests, "WorkspaceShell/RefreshReloadsCleanOpenEditorBuffers",
           TestWorkspaceShellRefreshReloadsCleanOpenEditorBuffers);
-  AddTest(tests, "WorkspaceShell/ReopenClearsFoldCollapseState",
-          TestWorkspaceShellReopenClearsFoldCollapseState);
+  AddTest(tests, "WorkspaceShell/ReopenKeepsAFoldWhoseOpenerSurvives",
+          TestWorkspaceShellReopenKeepsAFoldWhoseOpenerSurvives);
   AddTest(tests, "WorkspaceShell/CaretMovedIntoCollapsedFoldRevealsIt",
           TestWorkspaceShellCaretMovedIntoCollapsedFoldRevealsIt);
-  AddTest(tests, "WorkspaceShell/RefreshClearsFoldCollapseState",
-          TestWorkspaceShellRefreshClearsFoldCollapseState);
+  AddTest(tests, "WorkspaceShell/RefreshKeepsAFoldWhoseOpenerSurvives",
+          TestWorkspaceShellRefreshKeepsAFoldWhoseOpenerSurvives);
   AddTest(tests, "WorkspaceShell/EditorEditInvalidatesFoldingFingerprint",
           TestWorkspaceShellEditorEditInvalidatesFoldingFingerprint);
   AddTest(tests, "WorkspaceShell/EnsureActiveFoldingModelFreshBinding",
