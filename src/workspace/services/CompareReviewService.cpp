@@ -249,7 +249,7 @@ void CompareReviewService::OpenLineCommentPrompt() {
   const std::size_t model_row = CompareTabSelectedModelRow(*compare_tab);
   const int hunk_position = model_row < model.rows.size() ? model.rows[model_row].hunk : -1;
   if (hunk_position < 0 || static_cast<std::size_t>(hunk_position) >= model.hunks.size()) {
-    say("Put the caret in a change");
+    say("Review comments go on changed lines");
     return;
   }
   const compare::CompareHunk& hunk = model.hunks[static_cast<std::size_t>(hunk_position)];

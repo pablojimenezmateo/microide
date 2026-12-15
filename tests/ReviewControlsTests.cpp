@@ -498,13 +498,42 @@ void TestAClickBelowAShortDiffFocusesIt() {
   Expect(TestAccess::FocusIsEditor(shell), "the click under a short diff gives the diff focus");
 }
 
+void TestAddReviewCommentOffAChangeSaysWhereCommentsGo() {
+  ReviewScene scene(Lines(30), LinesChangedFrom(30, 10, 13));
+  WorkspaceShell& shell = scene.fixture.shell;
+  TestAccess::SetFocusSidebar(shell);
+  const std::optional<SDL_FRect> line_3 = RightLinesRect(shell, scene.Tab(), 3, 3);
+  Expect(line_3.has_value(), "line 3 is on screen");
+  if (!line_3.has_value()) {
+    return;
+  }
+  const workspace::CompareSurfaceLayout surface = TestAccess::ActiveCompareSurfaceLayout(shell);
+  const float right_text_x = surface.right_x + surface.gutter_width + 8.0f;
+  scene.fixture.ExpectFresh(
+      scene.fixture.Click(SDL_FRect{right_text_x, line_3->y + line_3->h / 2.0f - 1.0f, 2.0f, 2.0f}),
+      "a click on unchanged line 3 of the editable side");
+  Expect(TestAccess::FocusIsEditor(shell) && scene.Tab().right_viewport.cursor_line() == 2,
+         "the click puts the caret on line 3 of the editable side");
+  const std::string before = scene.Tab().right_viewport.SerializeDocumentText();
+  scene.fixture.ExpectFresh(
+      DispatchEvents(shell, {KeyDownEvent(SDLK_K, SDL_KMOD_CTRL), KeyDownEvent(SDLK_C), TextInputEvent("c")}),
+      "Ctrl+K C off a change");
+  const std::string message = TestAccess::StatusBarSegmentText(shell, workspace::StatusBarSegmentId::Message);
+  Expect(!TestAccess::PromptSurfaceVisible(shell) && message == "Review comments go on changed lines" &&
+             TestAccess::StatusBarSegmentVisible(shell, workspace::StatusBarSegmentId::Message),
+         "a comment off a change says where comments go, on the status bar: '" + message + "'");
+  Expect(scene.Tab().right_viewport.SerializeDocumentText() == before,
+         "and the chord's key types nothing into the file");
+  Expect(TestAccess::FocusIsEditor(shell), "the diff keeps the keyboard");
+}
+
 void TestALineCommentIsWrittenOnTheCaretsLines() {
   ReviewScene scene(Lines(30), LinesChangedFrom(30, 10, 13));
   WorkspaceShell& shell = scene.fixture.shell;
 
   PutCaretOnRightLines(scene.Tab(), 3, 3);
   Expect(TestAccess::ExecuteCommandLine(shell, "add-review-comment") && !TestAccess::PromptSurfaceVisible(shell) &&
-             TestAccess::StatusMessageText(shell) == "Put the caret in a change",
+             TestAccess::StatusMessageText(shell) == "Review comments go on changed lines",
          "outside a change there are no lines to comment on: " + TestAccess::StatusMessageText(shell));
 
   PutCaretOnRightLines(scene.Tab(), 11, 13);
@@ -894,6 +923,8 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewControls/ScrollingMovesTheHoveredChange", TestScrollingMovesTheHoveredChange);
   AddTest(tests, "ReviewControls/ACommentOutlivesItsChange", TestACommentOutlivesItsChange);
   AddTest(tests, "ReviewControls/ANarrowDiffKeepsTheMarkAndTheProgress", TestANarrowDiffKeepsTheMarkAndTheProgress);
+  AddTest(tests, "ReviewControls/AddReviewCommentOffAChangeSaysWhereCommentsGo",
+          TestAddReviewCommentOffAChangeSaysWhereCommentsGo);
   AddTest(tests, "ReviewControls/ALineCommentIsWrittenOnTheCaretsLines", TestALineCommentIsWrittenOnTheCaretsLines);
   AddTest(tests, "ReviewControls/AClickBelowAShortDiffFocusesIt", TestAClickBelowAShortDiffFocusesIt);
   AddTest(tests, "ReviewControls/TheCommentPromptLeavesItsLinesInView", TestTheCommentPromptLeavesItsLinesInView);
