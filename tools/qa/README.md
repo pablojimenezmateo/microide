@@ -605,3 +605,4 @@ assumptions (a column off by one, a key a focused terminal owns).
 | `remote.py`, `agents.py` | the remote-project scenarios against a real ssh host (on demand) |
 | `local-sshd.sh`, `slow-link.py` | a loopback sshd as the current user for `remote.py`, and its `qa-slow` alias: the same host behind a 60 ms each-way link (`MQA_SLOW_LINK_DELAY_MS`) |
 | `weston.sh` | unpacks weston for the Wayland backend |
+| `theme-gallery.py`, `plugins/qa-gallery/` | every colour theme over a fixed set of scenes, as contact sheets (on demand; `dev-docs/design/themes.md` § The gallery) |

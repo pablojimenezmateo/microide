@@ -90,6 +90,30 @@ screen (`ThemeService::ActiveId`).
 `theme-reload` reads the folder again and re-applies the current theme, so an
 edited file shows without a restart.
 
+## The gallery
+
+`tools/qa/theme-gallery.py` shoots every theme over the same scenes and writes
+contact sheets: the editor with syntax, a selection, find and a diagnostic of
+each severity; a diff and a merge; Changes; the command palette; a menu; a toast
+of each tone; a hover card; Settings; the markdown reading view; and a terminal
+running a 16-colour, 256-colour and true-colour test with bold, dim, italic,
+underline, inverse and strike.
+
+```sh
+tools/qa/theme-gallery.py                                    # every theme, every scene
+tools/qa/theme-gallery.py --theme-file ~/try/dark-soft.theme --theme dark-soft --scene editor
+```
+
+Each scene starts its own app (private Xvfb, config and HOME) on capture-media's
+taskflow fixture, then shoots it once per theme. A `--theme-file` goes into that
+app's themes folder and loads through `theme-reload`, the path a user's file takes,
+so a palette is tried on the built binary without a rebuild; a refused file stops
+the run with the app's reason. The toasts, the diagnostics and the hover card come
+from the QA-only `qa-gallery` plugin (a scripted language server for the card), so
+no clangd is needed and every theme shows the same marks. The output is
+`build/theme-gallery/`: `<scene>/<theme>.png`, `theme-<id>.png` (every scene in one
+theme) and `scene-<name>.png` (one scene across themes).
+
 ## The setting
 
 `editor.colorscheme` is a user setting, global to every project. It stores the
