@@ -186,12 +186,17 @@ bool RemotePeer::IsCancelled(std::uint64_t id) const {
   return incoming_cancelled_.count(id) != 0;
 }
 
+std::chrono::steady_clock::time_point RemotePeer::last_heard() const {
+  return epoch_ + std::chrono::steady_clock::duration(last_heard_since_epoch_.load(std::memory_order_relaxed));
+}
+
 std::optional<std::int64_t> RemotePeer::rtt_ms() const {
   std::lock_guard lock(mutex_);
   return heartbeat_.rtt_ms();
 }
 
 void RemotePeer::HandleFrame(Frame frame) {
+  last_heard_since_epoch_.store((std::chrono::steady_clock::now() - epoch_).count(), std::memory_order_relaxed);
   if (IsContentFrameType(frame.type)) {
     if (content_handler_) {
       content_handler_(frame.type, frame.id, std::move(frame.payload));

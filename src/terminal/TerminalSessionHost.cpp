@@ -115,10 +115,10 @@ void EndHostOutage(std::deque<TerminalLine>& lines, TerminalHostMode& host, std:
   if (!host.outage.has_value()) {
     return;
   }
-  const auto gone = now - host.outage->lost_at;
-  if (gone >= host.detach_grace) {
+  if (now - host.outage->lost_at >= host.detach_grace) {
     const std::string label = host.channel != nullptr ? host.channel->host_label() : std::string();
-    InsertHostRule(lines, host, trim_total, cursor_row, MakeStatusLine(OutageText(label, *host.outage, gone), false));
+    InsertHostRule(lines, host, trim_total, cursor_row,
+                   MakeStatusLine(OutageText(label, *host.outage, now - host.outage->last_heard), false));
   }
   host.outage.reset();
 }
@@ -663,7 +663,8 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
   return consistent;
 }
 
-void TerminalSession::HostEnded(HostEnd end, std::string_view reason) {
+void TerminalSession::HostEnded(HostEnd end, std::string_view reason,
+                                std::optional<std::chrono::steady_clock::time_point> last_heard) {
   {
     std::scoped_lock lock(mutex_);
     const bool gone = end == HostEnd::TerminalGone;
@@ -676,7 +677,8 @@ void TerminalSession::HostEnded(HostEnd end, std::string_view reason) {
     switch (end) {
       case HostEnd::LinkLost:
         host_.link_down = true;
-        host_.outage = TerminalHostOutage{.lost_at = now, .cause = std::string(reason)};
+        host_.outage = TerminalHostOutage{
+            .lost_at = now, .last_heard = std::min(last_heard.value_or(now), now), .cause = std::string(reason)};
         break;
       case HostEnd::OpenFailed:
         host_.link_down = true;

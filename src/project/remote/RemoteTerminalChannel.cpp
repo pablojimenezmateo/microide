@@ -1,6 +1,7 @@
 #include "project/remote/RemoteTerminalChannel.h"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 #include "project/remote/RemoteConnection.h"
@@ -329,12 +330,12 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
       channel->ApplyFrame(bytes);
     }
   };
-  events->lost = [weak](std::string_view reason) {
+  events->lost = [weak](std::string_view reason, std::chrono::steady_clock::time_point last_heard) {
     if (const auto channel = weak.lock()) {
       std::lock_guard lock(channel->mutex_);
       channel->attached_ = false;
       if (channel->session_ != nullptr) {
-        channel->session_->HostEnded(terminal::HostEnd::LinkLost, PlainOutageCause(reason));
+        channel->session_->HostEnded(terminal::HostEnd::LinkLost, PlainOutageCause(reason), last_heard);
       }
     }
   };

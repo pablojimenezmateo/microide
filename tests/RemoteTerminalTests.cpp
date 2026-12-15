@@ -2,6 +2,7 @@
 #include "RemoteServerTestSupport.h"
 #include "TerminalSessionTestAccess.h"
 #include "support/DelayRelay.h"
+#include "support/TerminalHostMirror.h"
 
 #include "platform/UnixSocket.h"
 #include "project/remote/RemoteConnection.h"
@@ -1098,6 +1099,21 @@ void TestABlipLeavesTheTerminalAsItWas() {
   session.Stop();
 }
 
+void TestAnOutageCountsFromTheHostsLastAnswer() {
+  TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 6, 60);
+  TerminalSessionTestAccess::SetDetachGrace(session, std::chrono::milliseconds(0));
+  const auto channel = std::make_shared<RecordingChannel>();
+  TerminalSessionTestAccess::EnterHostMode(session, channel);
+  session.HostEnded(terminal::HostEnd::LinkLost, "it stopped answering",
+                    std::chrono::steady_clock::now() - std::chrono::seconds(18));
+  session.ReattachHost(channel);
+  const std::string text = ScreenText(session);
+  Expect(text.find("[the host was unreachable for 18 s: it stopped answering]") != std::string::npos,
+         "an outage found 8 s after the host's last answer is counted from that answer:\n" + text);
+  session.Stop();
+}
+
 void TestALongOutageDropsTypingAndSaysSoAtItsEnd() {
   ShortServerDir dir;
   StartServer(dir);
@@ -1222,6 +1238,7 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminal/TwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping",
           TestTwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping);
   AddTest(tests, "RemoteTerminal/ABlipLeavesTheTerminalAsItWas", TestABlipLeavesTheTerminalAsItWas);
+  AddTest(tests, "RemoteTerminal/AnOutageCountsFromTheHostsLastAnswer", TestAnOutageCountsFromTheHostsLastAnswer);
   AddTest(tests, "RemoteTerminal/ALongOutageDropsTypingAndSaysSoAtItsEnd",
           TestALongOutageDropsTypingAndSaysSoAtItsEnd);
   AddTest(tests, "RemoteTerminal/AMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession",

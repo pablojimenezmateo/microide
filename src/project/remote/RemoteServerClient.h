@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
@@ -97,7 +98,7 @@ class RemoteServerClient {
 
   struct TerminalEvents {
     std::function<void(std::string_view frame)> frame;
-    std::function<void(std::string_view reason)> lost;
+    std::function<void(std::string_view reason, std::chrono::steady_clock::time_point last_heard)> lost;
   };
   void RegisterTerminal(std::uint64_t handle, std::shared_ptr<TerminalEvents> events);
   void UnregisterTerminal(std::uint64_t handle);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -77,6 +78,7 @@ class RemotePeer {
   bool IsCancelled(std::uint64_t id) const;
   std::size_t pending_request_count() const;
   std::optional<std::int64_t> rtt_ms() const;
+  std::chrono::steady_clock::time_point last_heard() const;
   std::size_t bulk_window() const { return transport_.bulk_window(); }
   void SetFixedBulkWindow(std::size_t bytes) { transport_.SetFixedBulkWindow(bytes); }
 
@@ -96,6 +98,7 @@ class RemotePeer {
   RemoteFrameTransport transport_;
   bool send_pings_ = false;
   std::chrono::steady_clock::time_point epoch_ = std::chrono::steady_clock::now();
+  std::atomic<std::chrono::steady_clock::rep> last_heard_since_epoch_{0};
 
   mutable std::mutex mutex_;
   std::uint64_t next_request_id_ = 1;

@@ -24,6 +24,7 @@ struct TerminalHostRequests {
 
 struct TerminalHostOutage {
   std::chrono::steady_clock::time_point lost_at;
+  std::chrono::steady_clock::time_point last_heard;
   std::string cause;
   bool typed = false;
   bool typing_off_noted = false;

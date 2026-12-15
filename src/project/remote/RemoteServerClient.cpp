@@ -179,9 +179,10 @@ void RemoteServerClient::InstallRouting() {
       std::lock_guard lock(mutex_);
       terminals.swap(terminals_);
     }
+    const std::chrono::steady_clock::time_point last_heard = peer_.last_heard();
     for (auto& [handle, events] : terminals) {
       (void)handle;
-      util::InvokeIfSet(events->lost, reason);
+      util::InvokeIfSet(events->lost, reason, last_heard);
     }
     if (connected_ && closed_handler_) {
       closed_handler_(reason);

@@ -148,7 +148,8 @@ class TerminalSession {
   HostOutageNews ConsumeHostOutageNews();
 
   bool ApplyHostFrame(TerminalHostFrame frame);
-  void HostEnded(HostEnd end, std::string_view reason);
+  void HostEnded(HostEnd end, std::string_view reason,
+                 std::optional<std::chrono::steady_clock::time_point> last_heard = {});
   struct HostResumePoint {
     std::uint64_t screen_top = 0;
     bool alternate = false;

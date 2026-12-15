@@ -230,6 +230,25 @@ void TestRequestsAndErrorsRoundTrip() {
          "unknown method is an error reply");
 }
 
+void TestLastHeardIsWhenTheOtherSideLastAnswered() {
+  Pair pair;
+  remote::RemotePeer server;
+  server.OnRequest("echo", [&server](std::uint64_t id, const util::JsonValue& params) {
+    server.Reply(id, params);
+  });
+  remote::RemotePeer client;
+  Expect(server.Start(pair.b, pair.b, {}) && client.Start(pair.a, pair.a, {}), "start");
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  const auto asked = std::chrono::steady_clock::now();
+  Expect(client.last_heard() < asked, "nothing heard yet");
+  Result echoed;
+  Expect(client.Request("echo", util::JsonValue(nullptr), remote::Lane::Interactive, echoed.Handler()) != 0,
+         "the request is sent");
+  Expect(WaitUntil([&]() { return echoed.done.load(); }), "answered");
+  Expect(client.last_heard() >= asked && client.last_heard() <= std::chrono::steady_clock::now(),
+         "the answer's arrival is when the other side was last heard");
+}
+
 void TestMalformedBodyIsRejectedAndTheConnectionContinues() {
   Pair pair;
   remote::RemotePeer server;
@@ -356,6 +375,7 @@ void TestHeartbeatMeasuresRttAndDetectsADeadPeer() {
 }
 
 void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemotePeer/LastHeardIsWhenTheOtherSideLastAnswered", TestLastHeardIsWhenTheOtherSideLastAnswered);
   AddTest(tests, "RemotePeer/HeartbeatDeclaresDeathAfterThreeMisses",
           TestHeartbeatDeclaresDeathAfterThreeMisses);
   AddTest(tests, "RemotePeer/HeartbeatSleepsUntilItsNextDeadline", TestHeartbeatSleepsUntilItsNextDeadline);
