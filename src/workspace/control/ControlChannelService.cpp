@@ -1040,6 +1040,13 @@ util::JsonValue ControlChannelService::BuildSettings() const {
         values.push_back(util::JsonValue(enum_value));
       }
       row["enumValues"] = util::JsonValue(std::move(values));
+      if (!info.enum_labels.empty()) {
+        util::JsonArray labels;
+        for (const std::string& enum_label : info.enum_labels) {
+          labels.push_back(util::JsonValue(enum_label));
+        }
+        row["enumLabels"] = util::JsonValue(std::move(labels));
+      }
     }
     if (const SettingSpec* spec = FindBuiltinSettingSpec(info.id); spec != nullptr) {
       if (spec->type == SettingType::Int) {

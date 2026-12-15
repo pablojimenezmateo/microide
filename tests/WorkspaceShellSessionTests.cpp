@@ -1093,6 +1093,41 @@ void TestAnOlderUserConfigWithoutAThemeAdoptsSoftDark() {
          "an older config with no theme line and a project that saved default gives dark-soft, got " + named_default);
 }
 
+void TestTheSettingsQueryNamesEachThemeAsTheRowShowsIt() {
+  ThemeFolderFixture folder;
+  folder.Write("moss", "dark Moss", "#202040");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  const util::JsonValue settings = WorkspaceShellTestAccess::ControlQuery(shell, "settings");
+  const util::JsonValue* row = nullptr;
+  for (const util::JsonValue& candidate : settings.AsArray()) {
+    if (candidate["id"].AsString() == "editor.colorscheme") {
+      row = &candidate;
+    }
+  }
+  Expect(row != nullptr, "the settings query lists editor.colorscheme");
+  if (row == nullptr) {
+    return;
+  }
+  std::vector<std::string> values;
+  std::vector<std::string> labels;
+  for (const util::JsonValue& value : (*row)["enumValues"].AsArray()) {
+    values.push_back(value.AsString());
+  }
+  for (const util::JsonValue& label : (*row)["enumLabels"].AsArray()) {
+    labels.push_back(label.AsString());
+  }
+  Expect(values == std::vector<std::string>{"dark-soft", "dark", "light", "dark-contrast", "moss"} &&
+             labels == std::vector<std::string>{"Soft Dark", "Dark", "Light", "High Contrast Dark", "Moss"},
+         "enumLabels names each theme as the Settings row shows it, in enumValues' order");
+  const auto current = std::find(values.begin(), values.end(), (*row)["value"].AsString());
+  const std::size_t at = static_cast<std::size_t>(current - values.begin());
+  Expect(at < labels.size() &&
+             WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme") == labels[at],
+         "the label for the current value is the one the Settings row paints");
+}
+
 void TestALiteralDarkStaysDark() {
   const std::string adopted = ColorschemeAfterOpening("dark", std::nullopt);
   Expect(adopted == "dark", "a project that saved dark is adopted as Dark, not the default, got " + adopted);
@@ -5178,6 +5213,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Theme/AnOldDarkSchemeInTheFrontProjectBecomesSoftDark",
           TestAnOldDarkSchemeInTheFrontProjectBecomesSoftDark);
   AddTest(tests, "WorkspaceShell/Theme/ALiteralDarkStaysDark", TestALiteralDarkStaysDark);
+  AddTest(tests, "WorkspaceShell/Theme/TheSettingsQueryNamesEachThemeAsTheRowShowsIt",
+          TestTheSettingsQueryNamesEachThemeAsTheRowShowsIt);
   AddTest(tests, "WorkspaceShell/Theme/AnOlderUserConfigWithoutAThemeAdoptsSoftDark",
           TestAnOlderUserConfigWithoutAThemeAdoptsSoftDark);
   AddTest(tests, "WorkspaceShell/Theme/TheColorschemeDefaultIsSoftDark", TestTheColorschemeDefaultIsSoftDark);

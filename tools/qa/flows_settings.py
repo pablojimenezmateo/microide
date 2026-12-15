@@ -92,14 +92,19 @@ def _same_value(kind: str, got: str | None, want: str) -> bool:
     return got == want
 
 
-def _display_matches(kind: str, label: str, value: str) -> bool:
-    """The Settings row paints an enum by its label ("On focus change" for
-    on_focus_change) and a number as text; a checkbox as on/off."""
+def _display_matches(row: dict, label: str) -> bool:
+    """The Settings row paints an enum by its label: the one the app reports in
+    enumLabels (a theme's display name), else the value spelled out ("On focus
+    change" for on_focus_change). A number as text; a checkbox as on/off."""
+    kind, value = row["type"], str(row["value"])
     if kind == "bool":
         return label == ("on" if value == "true" else "off")
     if kind in ("int", "float"):
         return _same_value(kind, label, value)
     if kind == "enum":
+        values, labels = row.get("enumValues", []), row.get("enumLabels")
+        if labels and value in values:
+            return label == labels[values.index(value)]
         return re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") == value
     return label == value
 
@@ -249,7 +254,7 @@ def flow_settings_sweep(app: q.App) -> None:
         element = next((e for e in app.elements("setting") if e["name"] == f"setting:{row['id']}"), None)
         if not app.expect(element is not None, f"Settings lists {row['id']} when filtered by its id"):
             continue
-        app.expect(_display_matches(row["type"], str(element.get("label", "")), str(row["value"])),
+        app.expect(_display_matches(row, str(element.get("label", ""))),
                    f"the {row['id']} row shows its value ({element.get('label')!r} for {row['value']!r})")
     app.check("every row filtered")
     app.key("Escape")

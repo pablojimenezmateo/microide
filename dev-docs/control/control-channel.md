@@ -257,10 +257,12 @@ active}`, in creation order.
 **Settings.** `settings` lists every registered setting, built-in and
 plugin-contributed, with its current value: `{id, label, description, type
 (bool|int|float|string|enum), scope (user|project), plugin?, group, default,
-value, enumValues?, min?, max?, step?, suggestsFonts?}`. `value` is the resolved
-value as `set-setting` would write it; a driver sweeping the catalogue takes what
-to set from `type` (both booleans, every `enumValues` entry, the ends of a
-numeric range).
+value, enumValues?, enumLabels?, min?, max?, step?, suggestsFonts?}`. `value` is
+the resolved value as `set-setting` would write it; a driver sweeping the
+catalogue takes what to set from `type` (both booleans, every `enumValues` entry,
+the ends of a numeric range). `enumLabels`, when present, is what the Settings row
+and the picker show for each `enumValues` entry, in the same order (the theme
+setting's display names, read from the theme files).
 
 **Keybindings.** `keybindings` lists the resolved bindings in dispatch order:
 `{id, chord, context, skipsTerminal, plugin, command}` (`command`: the command the
