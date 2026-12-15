@@ -962,10 +962,14 @@ void RemoteHostService::OnRoamingSession(const std::filesystem::path& tree, cons
     entry.roaming_left_files = RoamingSessionFileList(*roaming);
     return;
   }
-  if (fingerprint == entry.roaming_offered || fingerprint == entry.roaming_left) {
+  if (fingerprint == entry.roaming_left) {
     return;
   }
-  entry.roaming_offered = std::move(fingerprint);
+  std::string offer = roaming->client + '\n' + fingerprint;
+  if (offer == entry.roaming_offered) {
+    return;
+  }
+  entry.roaming_offered = std::move(offer);
   const std::uint64_t now = static_cast<std::uint64_t>(
       std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
           .count());
