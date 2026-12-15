@@ -469,7 +469,9 @@ void TestTheCommentPromptLeavesItsLinesInView() {
     }
     const SDL_FRect window = TestAccess::CurrentLayout(shell).full;
     Expect(OverlapVertically(workspace::CenteredPromptGeometry(window, 2).dialog, *lines),
-           "the fixture puts the lines where a centred prompt would cover them");
+           "the fixture puts the lines where a centred prompt would cover them: lines " + std::to_string(lines->y) + "+" +
+               std::to_string(lines->h) + ", window " + std::to_string(window.h) + ", scroll " +
+               std::to_string(scene.Tab().scroll_row));
     Expect(TestAccess::ExecuteCommandLine(shell, "add-review-comment") && TestAccess::PromptSurfaceVisible(shell),
            "the comment prompt opens");
     const SDL_FRect dialog = TestAccess::PromptGeometry(shell).dialog;
