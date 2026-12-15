@@ -154,6 +154,31 @@ void TestANoteSavesItselfWithAutosaveOff() {
          "the source file is still unsaved and untouched");
 }
 
+void TestAFileInTheNotesThatIsNotANoteIsAnOrdinaryFile() {
+  for (const std::string_view relative : {"attachments/clip.txt", "notes.md.txt", "old/x.md"}) {
+    NotesFixture fixture;
+    const std::string name(relative);
+    const std::filesystem::path file = fixture.note.parent_path() / relative;
+    WriteFile(file, "first\n");
+    Expect(TA::SetSettingValue(fixture.shell, "editor.wrap", "off"), "the editor does not wrap");
+    Expect(TA::SetSettingValue(fixture.shell, "editor.save.trim_trailing_whitespace", "true"), "trimming is on");
+    const std::size_t tab = fixture.OpenTab(file);
+    Expect(TA::TabDisplayTitle(fixture.shell, tab) == file.filename().string(),
+           name + " keeps its whole file name: " + TA::TabDisplayTitle(fixture.shell, tab));
+    Expect(!TA::ActiveEditor(fixture.shell).soft_wrap(), name + " follows the editor's wrap setting");
+    fixture.TypeAtStart("typed  \n");
+    TA::MaybeArmAutosaveTimer(fixture.shell);
+    Expect(!TA::AutosaveArmed(fixture.shell), name + " does not save itself with autosave off");
+    Expect(workspace::TabCountsAsUnsaved(fixture.Tab(tab)), name + " is unsaved work");
+    Expect(fixture.UiShowsADirtyElement("tab"), name + "'s tab shows the unsaved dot");
+    TA::RequestCloseTab(fixture.shell, tab);
+    Expect(TA::DirtyPromptVisible(fixture.shell), "closing " + name + " asks first");
+    Expect(ReadFile(file) == "first\n", name + " is untouched while the question is open");
+    TA::ConfirmDirtyPrompt(fixture.shell, 0);
+    Expect(ReadFile(file) == "typed\nfirst\n", name + " saved from the question gets the save-time fixes: " + ReadFile(file));
+  }
+}
+
 void TestANoteIsWrittenAsTypedEvenWithSaveTransforms() {
   NotesFixture fixture;
   Expect(TA::SetSettingValue(fixture.shell, "editor.save.trim_trailing_whitespace", "true"), "trimming is on");
@@ -249,6 +274,8 @@ void RegisterNotesSaveTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSave/AModifiedNoteIsNotUnsavedWorkButAModifiedSourceIs",
           TestAModifiedNoteIsNotUnsavedWorkButAModifiedSourceIs);
   AddTest(tests, "NotesSave/ANoteSavesItselfWithAutosaveOff", TestANoteSavesItselfWithAutosaveOff);
+  AddTest(tests, "NotesSave/AFileInTheNotesThatIsNotANoteIsAnOrdinaryFile",
+          TestAFileInTheNotesThatIsNotANoteIsAnOrdinaryFile);
   AddTest(tests, "NotesSave/ANoteIsWrittenAsTypedEvenWithSaveTransforms",
           TestANoteIsWrittenAsTypedEvenWithSaveTransforms);
   AddTest(tests, "NotesSave/ClosingAModifiedNoteWritesItWithoutAPrompt",

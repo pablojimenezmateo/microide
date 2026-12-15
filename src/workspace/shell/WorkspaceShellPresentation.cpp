@@ -67,7 +67,7 @@ const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const 
     left = active->merge->incoming_label;
     right = active->merge->current_label;
   } else if (active != nullptr && active->kind == TabEntry::Kind::MarkdownView &&
-             project::notes::IsInNotes(active->path)) {
+             project::notes::IsNote(active->path)) {
     mode = 4;
     path = &active->path;
   } else if (active != nullptr && IsToolTab(active->kind)) {
@@ -79,7 +79,7 @@ const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const 
     if (viewport != nullptr) {
       path = &viewport->path();
       placeholder = viewport->is_placeholder();
-      mode = project::notes::IsInNotes(*path) ? 4 : 0;
+      mode = project::notes::IsNote(*path) ? 4 : 0;
     }
   }
 

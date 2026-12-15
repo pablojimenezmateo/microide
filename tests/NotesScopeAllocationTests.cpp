@@ -25,20 +25,22 @@ void TestIsInNotesAllocatesNothingOnNormalPaths() {
       root.parent_path() / "notes-old" / "general" / "plan.md",
   };
   int in_notes = 0;
+  int notes_found = 0;
 #if MICROIDE_PERF_HARNESS_BUILD
   const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
 #endif
   for (int round = 0; round < 64; ++round) {
     for (const std::filesystem::path& path : paths) {
       in_notes += notes::IsInNotes(path) ? 1 : 0;
+      notes_found += notes::IsNote(path) ? 1 : 0;
     }
   }
 #if MICROIDE_PERF_HARNESS_BUILD
   const perf::AllocationDelta delta = perf::Allocations::DeltaSince(before);
   Expect(delta.allocations == 0,
-         "IsInNotes on a normal path allocates nothing, got " + std::to_string(delta.allocations));
+         "IsInNotes and IsNote on a normal path allocate nothing, got " + std::to_string(delta.allocations));
 #endif
-  Expect(in_notes == 64 * 2, "the two notes are recognised and the two other paths are not");
+  Expect(in_notes == 64 * 2 && notes_found == 64 * 2, "the two notes are recognised and the two other paths are not");
 }
 
 void TestScopeOfRejectsAProjectFileWithoutAllocating() {

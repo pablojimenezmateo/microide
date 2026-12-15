@@ -470,16 +470,16 @@ inline bool TabEntryIsDirty(const TabEntry& tab) {
 }
 
 [[nodiscard]] inline bool TabIsNote(const TabEntry& tab) {
-  return tab.kind == TabEntry::Kind::Editor && project::notes::IsInNotes(tab.path);
+  return tab.kind == TabEntry::Kind::Editor && project::notes::IsNote(tab.path);
 }
 
 [[nodiscard]] inline bool TabShowsANote(const TabEntry& tab) {
   return (tab.kind == TabEntry::Kind::Editor || tab.kind == TabEntry::Kind::MarkdownView) &&
-         project::notes::IsInNotes(tab.path);
+         project::notes::IsNote(tab.path);
 }
 
 [[nodiscard]] inline bool WrapIsTheTabsOwn(const editor::TextViewport& viewport) {
-  return project::notes::IsInNotes(viewport.path());
+  return project::notes::IsNote(viewport.path());
 }
 
 [[nodiscard]] inline bool ResolvedSoftWrap(const editor::TextViewport& viewport, bool preference) {

@@ -47,7 +47,7 @@ util::JsonValue BuildControlBufferJson(const editor::TextViewport* viewport, con
   object["path"] = util::JsonValue(viewport->path().generic_string());
   object["language"] = util::JsonValue(viewport->language_id());
   object["dirty"] = util::JsonValue(viewport->dirty());
-  object["note"] = util::JsonValue(project::notes::IsInNotes(viewport->path()));
+  object["note"] = util::JsonValue(project::notes::IsNote(viewport->path()));
   object["writeFailed"] = util::JsonValue(viewport->last_write_failed());
   object["readOnly"] = util::JsonValue(viewport->read_only());
   object["softWrap"] = util::JsonValue(viewport->soft_wrap());

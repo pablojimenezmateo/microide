@@ -178,7 +178,7 @@ std::string NotesService::SectionLabel(const Scope& scope) const {
 }
 
 std::optional<NotesService::NoteLabel> NotesService::LabelOf(const std::filesystem::path& note) const {
-  if (note.extension() != notes::kNoteExtension) {
+  if (!notes::IsNote(note)) {
     return std::nullopt;
   }
   const std::optional<Scope> scope = notes::ScopeOf(note);
@@ -755,7 +755,7 @@ void NotesService::StartSearch() {
       .own_key = project_scope.project_key,
       .open_notes = operations_.open_note_texts
                         ? operations_.open_note_texts([](const std::filesystem::path& note) {
-                            return note.extension() == notes::kNoteExtension && notes::ScopeOf(note).has_value();
+                            return notes::IsNote(note);
                           })
                         : std::vector<OpenNoteSnapshot>{},
       .list_scope = io_.list_scope,

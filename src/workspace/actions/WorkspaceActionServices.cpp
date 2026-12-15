@@ -1808,7 +1808,7 @@ bool WorkspaceActionContext::PasteClipboardImageIntoNote() {
     return false;
   }
   const editor::TextViewport* viewport = operations_.active_editable_viewport();
-  if (viewport == nullptr || !project::notes::IsInNotes(viewport->path())) {
+  if (viewport == nullptr || !project::notes::IsNote(viewport->path())) {
     return false;
   }
   std::optional<std::string> png = services_.clipboard.ReadPng();

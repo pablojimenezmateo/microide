@@ -92,6 +92,7 @@ A note's tab SHALL be titled with the note's name, without the `.md` suffix. Whe
 #### Scenario: A file in the notes that is not a note
 - **WHEN** a file kept in the notes folder that is not a note, such as `attachments/empty.txt`, opens in a tab
 - **THEN** its tab keeps its file name, extension included: `empty.txt`
+- **AND** it saves and wraps as an ordinary file: it follows `editor.autosave` and `editor.wrap`, shows the unsaved dot, asks before closing unsaved and gets the save-time fixes; `notes.md.txt` and `old/x.md` in a scope's subfolder are such files
 
 #### Scenario: Two notes of one name
 - **WHEN** the project `taskflow`'s note `todo` and the General note `todo` are both open in `taskflow`

@@ -127,7 +127,7 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
               [this](const std::filesystem::path& path, std::string_view reason) {
                 Notify(NotificationService::Request{
                     .tone = NotificationService::Tone::Error,
-                    .key = project::notes::IsInNotes(path) ? TabCoordinator::NoteWriteFailureKey(path) : std::string(),
+                    .key = project::notes::IsNote(path) ? TabCoordinator::NoteWriteFailureKey(path) : std::string(),
                     .message = TabCoordinator::SaveFailureMessage(path, reason),
                 });
               },
@@ -476,7 +476,7 @@ Uint64 WorkspaceShell::AutosaveDelayMs() const {
 void WorkspaceShell::MaybeArmAutosaveTimer() {
   const bool saves_every_tab = GetSettingValue("editor.autosave").value_or("off") == "after_delay";
   const editor::TextViewport* viewport = ActiveEditableViewport();
-  if (!saves_every_tab && (viewport == nullptr || !project::notes::IsInNotes(viewport->path()))) {
+  if (!saves_every_tab && (viewport == nullptr || !project::notes::IsNote(viewport->path()))) {
     autosave_armed_ = autosave_armed_ && AnyModifiedNote(context_.current_project_state);
     autosave_last_viewport_ = nullptr;
     return;
@@ -699,7 +699,7 @@ std::string_view TabLabelFallback(const TabEntry& tab) {
 }
 
 std::string TabBaseTitle(const TabEntry& tab) {
-  if (TabShowsANote(tab) && tab.path.extension() == project::notes::kNoteExtension) {
+  if (TabShowsANote(tab)) {
     return tab.path.stem().string();
   }
   return BuildWorkspaceTabDisplayTitle(TabLabelPath(tab), TabLabelFallback(tab));

@@ -230,7 +230,7 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
     const std::string reason = util::DescribeWriteError(written.result.error);
     landed_save_failures_.push_back(SaveFailureMessage(prepared.path, reason));
     const bool note_already_failed =
-        viewport != nullptr && viewport->last_write_failed() && project::notes::IsInNotes(prepared.path);
+        viewport != nullptr && viewport->last_write_failed() && project::notes::IsNote(prepared.path);
     if (!note_already_failed) {
       util::InvokeIfSet(operations_.notify_save_failed, prepared.path, reason);
     }
@@ -242,7 +242,7 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
   if (viewport != nullptr) {
     viewport->NoteSaveLanded();
     const util::FileSignature signature = written.result.signature;
-    const bool recovers_a_note = wrote && viewport->last_write_failed() && project::notes::IsInNotes(prepared.path);
+    const bool recovers_a_note = wrote && viewport->last_write_failed() && project::notes::IsNote(prepared.path);
     applied = viewport->ApplyWrittenSave(prepared, std::move(written));
     if (recovers_a_note) {
       util::InvokeIfSet(operations_.note_write_recovered, prepared.path);

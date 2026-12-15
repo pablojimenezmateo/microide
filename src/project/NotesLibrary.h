@@ -36,6 +36,8 @@ std::filesystem::path NotePath(const std::filesystem::path& scope_folder, std::s
 std::optional<Scope> ScopeOf(const std::filesystem::path& path, const std::filesystem::path& notes_root);
 std::optional<Scope> ScopeOf(const std::filesystem::path& path);
 bool IsInNotes(const std::filesystem::path& path);
+bool IsNoteFileName(std::string_view file_name);
+bool IsNote(const std::filesystem::path& path);
 
 struct NoteEntry {
   std::string name;

@@ -270,6 +270,22 @@ std::optional<ScopeView> LocateScopeInNormalPath(std::string_view path, std::str
   return ScopeView{.kind = ScopeKind::Project, .project_key = key};
 }
 
+std::size_t ScopeFolderEnd(std::string_view path, std::string_view normal_root, const ScopeView& scope) {
+  if (scope.kind == ScopeKind::Project) {
+    return static_cast<std::size_t>(scope.project_key.data() - path.data()) + scope.project_key.size();
+  }
+  return normal_root.size() + 1 + kGeneralFolder.size();
+}
+
+bool IsNoteInNormalPath(std::string_view path, std::string_view normal_root) {
+  const std::optional<ScopeView> scope = LocateScopeInNormalPath(path, normal_root);
+  if (!scope.has_value()) {
+    return false;
+  }
+  const std::string_view rest = path.substr(ScopeFolderEnd(path, normal_root, *scope));
+  return rest.size() > 1 && rest.front() == '/' && IsNoteFileName(rest.substr(1));
+}
+
 std::optional<Scope> ToScope(std::optional<ScopeView> view) {
   if (!view.has_value()) {
     return std::nullopt;
@@ -427,6 +443,18 @@ bool IsInNotes(const std::filesystem::path& path) {
          });
 }
 
+bool IsNoteFileName(std::string_view file_name) {
+  return file_name.size() > kNoteExtension.size() && !file_name.starts_with('.') &&
+         file_name.find('/') == std::string_view::npos && file_name.ends_with(kNoteExtension);
+}
+
+bool IsNote(const std::filesystem::path& path) {
+  const std::filesystem::path& root = NotesRoot();
+  return !root.empty() && WithNormalAbsolutePath(path.native(), [&root](std::string_view normal) {
+           return IsNoteInNormalPath(normal, root.native());
+         });
+}
+
 NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> scope_listing) {
   if (name.empty()) {
     return NameRefusal::Empty;
@@ -538,7 +566,7 @@ std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std:
     }
     const std::filesystem::path& path = it->path();
     const std::string file_name = path.filename().string();
-    if (file_name.starts_with('.') || path.extension() != kNoteExtension) {
+    if (!IsNoteFileName(file_name)) {
       continue;
     }
     std::error_code entry_error;

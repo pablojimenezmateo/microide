@@ -427,7 +427,7 @@ std::size_t LspService::NotifyWatchedFileChanges(
 
 LspClient* LspService::LspClientForViewport(const editor::TextViewport& viewport,
                                             std::string* language_id) {
-  if (project::notes::IsInNotes(viewport.path()) ||
+  if (project::notes::IsNote(viewport.path()) ||
       (operations_.get_setting_value && !LspMasterEnabled(operations_.get_setting_value))) {
     if (language_id != nullptr) {
       language_id->clear();

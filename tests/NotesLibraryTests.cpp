@@ -84,6 +84,26 @@ void TestScopeOfRecognisesNotesAndAttachmentsOnly() {
   Expect(!notes::ScopeOf(kRoot / "general" / "plan.md", {}).has_value(), "no root recognises nothing");
 }
 
+void TestANoteIsAMarkdownFileDirectlyInItsScopesFolder() {
+  const std::filesystem::path project = kRoot / "projects" / "app-1";
+  Expect(notes::IsNoteFileName("plan.md") && !notes::IsNoteFileName("notes.md.txt") &&
+             !notes::IsNoteFileName(".hidden.md") && !notes::IsNoteFileName(".md") && !notes::IsNoteFileName("old/x.md"),
+         "a note's file name is a visible <name>.md");
+  ScopedEnvVar data_home("XDG_DATA_HOME", kRoot.parent_path().parent_path().string());
+  Expect(notes::NotesRoot() == kRoot, "the notes root is the test's");
+  Expect(notes::IsNote(kRoot / "general" / "plan.md") && notes::IsNote(project / "plan.md"),
+         "a note directly in General's or a project's folder is a note");
+  Expect(notes::IsNote(kRoot / "general" / "old" / ".." / "plan.md"), "a path is normalised first");
+  Expect(!notes::IsNote(project / "attachments" / "empty.txt"), "an attachment is not a note");
+  Expect(!notes::IsNote(kRoot / "general" / "notes.md.txt"), "a file named past .md is not a note");
+  Expect(!notes::IsNote(kRoot / "general" / "old" / "x.md"), "a .md in a scope's subfolder is not a note");
+  Expect(!notes::IsNote(project / "attachments" / "readme.md"), "nor is one among the attachments");
+  Expect(!notes::IsNote(kRoot / "general" / ".hidden.md"), "a hidden file is not a note");
+  Expect(!notes::IsNote(kRoot / "general"), "a scope's folder is not a note");
+  Expect(!notes::IsNote(kRoot / "projects" / "app-1.md"), "projects/ holds folders, not notes");
+  Expect(!notes::IsNote("/home/u/src/app/README.md"), "a project file is not a note");
+}
+
 void TestScopeOfNormalisesNonNormalPaths() {
   Expect(notes::ScopeOf(kRoot / "general" / "." / "plan.md", kRoot) == Scope{}, "a dot component is normalised");
   Expect(notes::ScopeOf("/home/u/.local/share/microide//notes/general/plan.md", kRoot) == Scope{},
@@ -466,6 +486,8 @@ void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesLibrary/ScopeFoldersAndNotePaths", TestScopeFoldersAndNotePaths);
   AddTest(tests, "NotesLibrary/ScopeOfRecognisesNotesAndAttachmentsOnly", TestScopeOfRecognisesNotesAndAttachmentsOnly);
   AddTest(tests, "NotesLibrary/ScopeOfNormalisesNonNormalPaths", TestScopeOfNormalisesNonNormalPaths);
+  AddTest(tests, "NotesLibrary/ANoteIsAMarkdownFileDirectlyInItsScopesFolder",
+          TestANoteIsAMarkdownFileDirectlyInItsScopesFolder);
   AddTest(tests, "NotesLibrary/NotesRootFollowsTheDataHome", TestNotesRootFollowsTheDataHome);
   AddTest(tests, "NotesLibrary/ValidateNoteNameRefusals", TestValidateNoteNameRefusals);
   AddTest(tests, "NotesLibrary/ListScopeListsMarkdownNotesNewestFirst", TestListScopeListsMarkdownNotesNewestFirst);
