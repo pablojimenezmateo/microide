@@ -75,6 +75,7 @@ class DiffTabCoordinator {
   std::optional<std::size_t> FindOpenPlainCompareTabIndex(
       const std::filesystem::path& left_path, const std::filesystem::path& right_path) const;
   void OpenComparison(const project::GitCommitEntry& commit);
+  bool ShowFileInOpenReview(const std::filesystem::path& path);
   bool OpenPlainComparison(CompareInput left, CompareInput right);
   bool OpenMergeEditor(const std::filesystem::path& base_path,
                        const std::filesystem::path& incoming_path,

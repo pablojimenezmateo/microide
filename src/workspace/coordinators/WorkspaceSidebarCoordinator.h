@@ -21,11 +21,17 @@
 
 namespace microide::workspace {
 
+class CompareMergeService;
+
 std::optional<std::size_t> OutlineItemContainingLine(const std::vector<plugin::PluginHost::SidebarItem>& items,
                                                      std::size_t line);
 
 class SidebarCoordinator {
  public:
+  struct Services {
+    CompareMergeService& compare_merge;
+  };
+
   struct Operations {
     std::function<void()> close_tree_context_menu;
     std::function<bool(const std::filesystem::path&, bool, bool)> open_project_tab;
@@ -90,6 +96,7 @@ class SidebarCoordinator {
                      MenuSurfaceState& menu_state,
                      std::filesystem::path& project_root,
                      WorkspacePluginRuntime& plugin_runtime,
+                     Services services,
                      Operations operations);
 
   bool ShowMode(SidebarMode mode, bool temporary = false);
@@ -208,6 +215,7 @@ class SidebarCoordinator {
   MenuSurfaceState& menu_state_;
   std::filesystem::path& project_root_;
   WorkspacePluginRuntime& plugin_runtime_;
+  Services services_;
   Operations operations_;
   std::optional<GitSelectionHandoff> git_selection_handoff_;
 };

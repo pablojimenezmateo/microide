@@ -12,6 +12,7 @@
 
 #include "editor/TextViewport.h"
 #include "project/FileWriteGate.h"
+#include "workspace/services/CompareMergeService.h"
 #include "project/GitStatusService.h"
 #include "util/PathMatch.h"
 #include "workspace/SelectionMovement.h"
@@ -303,6 +304,12 @@ bool SidebarCoordinator::DispatchGitSidebarAction(const GitSidebarActionId actio
       if (!availability.diff) {
         ReportDisabledGitAction(action, entry_index);
         return false;
+      }
+      if ((entry->section == GitSidebarEntry::Section::Outgoing ||
+           entry->section == GitSidebarEntry::Section::Changed) &&
+          services_.compare_merge.diff_tabs().ShowFileInOpenReview(entry->path)) {
+        state_.surface.focus = FocusTarget::Editor;
+        return true;
       }
       if (entry->section == GitSidebarEntry::Section::Outgoing) {
         if (state_.sidebar.git.base_ref.empty()) {

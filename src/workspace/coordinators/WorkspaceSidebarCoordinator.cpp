@@ -9,6 +9,7 @@
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
 #include "workspace/services/EditorTabService.h"
+#include "workspace/services/CompareMergeService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/RemoteHostService.h"
@@ -32,12 +33,14 @@ SidebarCoordinator::SidebarCoordinator(ProjectWorkspaceState& state,
                                        MenuSurfaceState& menu_state,
                                        std::filesystem::path& project_root,
                                        WorkspacePluginRuntime& plugin_runtime,
+                                       Services services,
                                        Operations operations)
     : state_(state),
       prompts_(prompts),
       menu_state_(menu_state),
       project_root_(project_root),
       plugin_runtime_(plugin_runtime),
+      services_(services),
       operations_(std::move(operations)) {}
 
 SidebarMode SidebarCoordinator::ActiveSidebarMode() const {
@@ -305,6 +308,7 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
   return SidebarCoordinator(
       context_.current_project_state, context_.prompts, context_.menu_state,
       context_.current_project_state.root, plugin_runtime_,
+      SidebarCoordinator::Services{.compare_merge = MakeCompareMergeService()},
       SidebarCoordinator::Operations{
           .close_tree_context_menu = [this]() { MakeMenuCoordinator().CloseTreeContextMenu(); },
           .open_project_tab =

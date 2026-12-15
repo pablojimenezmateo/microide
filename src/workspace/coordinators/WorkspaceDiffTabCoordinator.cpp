@@ -266,6 +266,59 @@ void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
   operations_.dismiss_overlay(true);
 }
 
+bool DiffTabCoordinator::ShowFileInOpenReview(const std::filesystem::path& path) {
+  const std::filesystem::path normalized_path = util::NormalizedPath(path);
+  const std::optional<std::string> relative = util::RelativePathWithin(normalized_path, state_.root);
+  if (!relative.has_value()) {
+    return false;
+  }
+  const std::filesystem::path file = std::filesystem::path(*relative).lexically_normal();
+  EditorGroup& group = state_.focused_group();
+  const auto holds_file = [&file](const TabEntry& tab) {
+    return tab.compare.has_value() && tab.compare->review_kind != compare::ReviewKind::None &&
+           tab.compare->review_files.IndexOf(file).has_value();
+  };
+  const TabEntry* review_tab =
+      group.has_active_tab() && holds_file(group.open_tabs[group.active_tab_index])
+          ? &group.open_tabs[group.active_tab_index]
+          : nullptr;
+  if (review_tab == nullptr) {
+    const auto found = std::ranges::find_if(group.open_tabs, holds_file);
+    review_tab = found == group.open_tabs.end() ? nullptr : &*found;
+  }
+  if (review_tab == nullptr) {
+    return false;
+  }
+  const CompareTabState& review = *review_tab->compare;
+  const compare::ReviewKind kind = review.review_kind;
+  const ReviewFileList files = review.review_files;
+  const std::string left_ref = review.commit_hash;
+  const std::string left_label = review.left_label;
+  const std::string right_ref = review.right_ref;
+  const std::string right_label = review.right_label;
+  std::optional<std::size_t> index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
+  if (index.has_value()) {
+    ActivateCompareTab(*index, false);
+  } else {
+    const bool opened = right_ref == "WORKTREE"
+                            ? OpenWorkingTreeComparison(normalized_path, left_ref, left_label)
+                            : OpenBranchHeadComparison(normalized_path, left_ref, left_label, right_ref, right_label,
+                                                       &files);
+    index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
+    if (!opened || !index.has_value()) {
+      return false;
+    }
+  }
+  CompareTabState& shown = *state_.focused_group().open_tabs[*index].compare;
+  if (shown.review_kind == compare::ReviewKind::None) {
+    shown.review_kind = kind;
+    shown.review_files = files;
+    shown.review_file_index = *files.IndexOf(file);
+    RefreshCompareReviewHeader(shown);
+  }
+  return true;
+}
+
 bool DiffTabCoordinator::ReloadActiveMerge() {
   EditorGroup& group = state_.focused_group();
   if (!group.has_active_tab()) {

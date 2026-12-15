@@ -1264,6 +1264,54 @@ void TestARestoredReviewTabCarriesItsMarkUnopened() {
          "both review tabs carry their check without being opened: " + ReviewedFacts(restored));
 }
 
+std::string DiffTabsOf(WorkspaceShell& shell, std::string_view name) {
+  std::string tabs;
+  const auto& open = TestAccess::OpenTabs(shell);
+  for (std::size_t index = 0; index < open.size(); ++index) {
+    const auto& tab = open[index];
+    if (!tab.compare.has_value() || tab.compare->path.filename() != name) {
+      continue;
+    }
+    tabs += std::string(tabs.empty() ? "" : " + ") + tab.compare->commit_hash + "→" + tab.compare->right_ref +
+            (tab.compare->review_kind == microide::compare::ReviewKind::Branch ? " of the review" : " alone") +
+            (index == TestAccess::ActiveTabIndex(shell) ? " active" : "");
+  }
+  return tabs.empty() ? "none" : tabs;
+}
+
+std::size_t OutgoingEntryIndex(WorkspaceShell& shell, std::string_view name) {
+  const auto& entries = TestAccess::CurrentProjectState(shell).sidebar.git.entries;
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    if (entries[index].section == microide::workspace::GitSidebarEntry::Section::Outgoing &&
+        std::filesystem::path(entries[index].relative_path).filename() == name) {
+      return index;
+    }
+  }
+  return entries.size();
+}
+
+void TestAChangesRowOfAReviewFileShowsTheReviewsTab() {
+  TwoFileReview review;
+  OpenTwoFileReview(review, "review-branch main");
+  WorkspaceShell& shell = review.shell;
+  TestAccess::SettleGitSidebarRefresh(shell);
+  const std::size_t b_row = OutgoingEntryIndex(shell, "b.cpp");
+  Expect(b_row < TestAccess::CurrentProjectState(shell).sidebar.git.entries.size(), "b.cpp has an Outgoing row");
+  Expect(TestAccess::OpenGitSidebarEntry(shell, b_row), "clicking b.cpp's row opens something");
+  TestAccess::SettleCompareLoads(shell);
+  Expect(DiffTabsOf(shell, "b.cpp") == "main→WORKTREE of the review active",
+         "the row activates the review's tab for b.cpp, and opens no second one: " + DiffTabsOf(shell, "b.cpp"));
+
+  TestAccess::CloseTab(shell, TestAccess::ActiveTabIndex(shell));
+  Expect(DiffTabsOf(shell, "b.cpp") == "none", "b.cpp's review tab is closed");
+  Expect(TestAccess::OpenGitSidebarEntry(shell, OutgoingEntryIndex(shell, "b.cpp")), "clicking the row again opens it");
+  TestAccess::SettleCompareLoads(shell);
+  Expect(DiffTabsOf(shell, "b.cpp") == "main→WORKTREE of the review active",
+         "the row opens the review's diff for b.cpp: " + DiffTabsOf(shell, "b.cpp"));
+  Expect(ReviewedFacts(shell).starts_with("Change 1 of 1 · 0 of 2 files reviewed"),
+         "and it is part of the review: its header counts the review's files: " + ReviewedFacts(shell));
+}
+
 void TestAChangeStepOutsideAReviewStopsAtTheFile() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -1334,6 +1382,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestAReviewedFileIsCheckedInItsTabItsRowAndTheHeader);
   AddTest(tests, "ReviewSession/AMarkFollowsItsChangesTextOnEverySurface", TestAMarkFollowsItsChangesTextOnEverySurface);
   AddTest(tests, "ReviewSession/ARestoredReviewTabCarriesItsMarkUnopened", TestARestoredReviewTabCarriesItsMarkUnopened);
+  AddTest(tests, "ReviewSession/AChangesRowOfAReviewFileShowsTheReviewsTab",
+          TestAChangesRowOfAReviewFileShowsTheReviewsTab);
   AddTest(tests, "ReviewSession/AChangeStepOutsideAReviewStopsAtTheFile", TestAChangeStepOutsideAReviewStopsAtTheFile);
   AddTest(tests, "ReviewSession/ALoadingDiffClaimsNoChangeCount", TestALoadingDiffClaimsNoChangeCount);
   AddTest(tests, "ReviewSession/TheGitMenuGroupsTheReviewCommands", TestTheGitMenuGroupsTheReviewCommands);

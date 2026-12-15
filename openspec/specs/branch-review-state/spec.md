@@ -129,6 +129,10 @@ Review marker rendering SHALL consume prebuilt view-model fields. Render transla
 - **WHEN** the branch review file list renders files with mixed review status
 - **THEN** the renderer SHALL paint reviewed and unreviewed indicators from row view-model fields
 
+#### Scenario: A review file's Changes row shows the review's tab
+- **WHEN** a branch review is open and the user opens a review file's row in Changes
+- **THEN** MicroIDE SHALL activate that file's review tab, or open the review's diff of the file if its tab was closed, and SHALL NOT open a second diff of the file
+
 ### Requirement: A Review Says What It Opened In One Sentence
 Opening a review (of a branch, a commit, the merge conflicts or the checkpoint) SHALL post one sentence in the toast voice: "Reviewing" and the number of files open for review, newly opened or kept from the last run, with what they changed from ("Reviewing 3 files changed from main"), or the one file by name when there is one ("Reviewing src/main.cpp, changed from main"). It SHALL then add, only when not zero, the tabs it closed from the last review, the tabs it kept for their unsaved changes, and the files it did not open past its cap. With nothing to review it SHALL say so ("No differences from main", "No changes in HEAD", "No merge conflicts", "No changes since the checkpoint"). No message SHALL carry a command id.
 
