@@ -102,6 +102,10 @@ The sidebar views share one scroll position. A view's refresh or selection chang
 - **WHEN** the Files view is scrolled so the active file is off screen and the file is saved, or rewritten outside the IDE and reloaded
 - **THEN** the Files view stays where it was; switching to that file's tab shows it in the tree
 
+#### Scenario: A file opened in a new tab is shown in the Files tree
+- **WHEN** the Files view is shown and a file not yet open is opened from quick open, search results or go to definition
+- **THEN** its tab becomes active and the Files view selects the file and scrolls to show it, as switching to its tab does
+
 #### Scenario: The sidebar closes and opens again
 - **WHEN** the Changes list is scrolled with its selection below the view, the sidebar closes, changes arrive above the view, and the sidebar opens again
 - **THEN** the list shows the same line at its top as when it closed

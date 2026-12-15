@@ -365,14 +365,6 @@ bool TabCoordinator::OpenFileInNewTab(const std::filesystem::path& path) {
                                         tab.path == normalized_path;
                                });
 
-  {
-    util::PerformanceTrace::Scope select_path_scope(
-        "TabCoordinator::OpenFileInNewTab::SelectDirectoryPath");
-    if (!state_.directory_tree.SelectPathIfVisible(normalized_path)) {
-      state_.directory_tree.SelectPath(normalized_path);
-    }
-  }
-
   if (existing != state_.focused_group().open_tabs.end()) {
     const std::size_t existing_index =
         static_cast<std::size_t>(std::distance(state_.focused_group().open_tabs.begin(), existing));
@@ -416,6 +408,7 @@ bool TabCoordinator::OpenFileInNewTab(const std::filesystem::path& path) {
     editor_state.pending_load.Arm(read_id, editor_state.viewport.content_revision());
   }
   state_.focused_group().active_tab_index = state_.focused_group().open_tabs.size() - 1;
+  FollowActiveFileInTree();
   operations_.ensure_active_tab_visible();
   state_.surface.focus = FocusTarget::Editor;
   operations_.reset_caret_blink();

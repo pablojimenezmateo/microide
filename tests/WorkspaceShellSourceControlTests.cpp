@@ -621,6 +621,16 @@ void TestWorkspaceShellTheActiveFileChangingLeavesTheFilesViewWhereItWas() {
              std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
 }
 
+void TestWorkspaceShellAFileOpenedInANewTabIsShownInTheFilesView() {
+  GitListFixture f;
+  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 0);
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.root / GitListFixture::Name('z', 39));
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) > 0,
+         "a file opened from quick open, search or a definition is shown in the Files view: scroll row " +
+             std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
+}
+
 void TestWorkspaceShellGitRefreshLeavesAnotherViewsScrollAlone() {
   GitListFixture f;
   const std::string target = GitListFixture::Name('z', 30);
@@ -2335,6 +2345,8 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellDiagnosticsLeaveTheFilesViewScrollAlone);
   AddTest(tests, "WorkspaceShell/SwitchingTabsLeavesTheChangesViewScrollAlone",
           TestWorkspaceShellSwitchingTabsLeavesTheChangesViewScrollAlone);
+  AddTest(tests, "WorkspaceShell/AFileOpenedInANewTabIsShownInTheFilesView",
+          TestWorkspaceShellAFileOpenedInANewTabIsShownInTheFilesView);
   AddTest(tests, "WorkspaceShell/TheActiveFileChangingLeavesTheFilesViewWhereItWas",
           TestWorkspaceShellTheActiveFileChangingLeavesTheFilesViewWhereItWas);
   AddTest(tests, "WorkspaceShell/ReopeningTheSidebarShowsWhatItShowed",
