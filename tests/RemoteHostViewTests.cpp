@@ -413,6 +413,58 @@ void TestStoppingTheHostServerAsksWithWhatItEnds() {
          [&] { return "microide reconnects by itself to a new server; the status bar reads '" + segment() + "'"; });
 }
 
+void TestAStoppedServerStaysStoppedUntilReconnect() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "stopped";
+  WriteFile(host_root / "a.txt", "a\n");
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  const std::string target = "dev@fake-stopped-" + std::to_string(::getpid());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  terminal::TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+  Expect(PumpUntil(shell, [&] { return session.running() && session.host_identity().handle != 0; }),
+         "its terminal starts on the host");
+  const std::string epoch = session.host_identity().epoch;
+  workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
+  using State = project::remote::RemoteHostSession::State;
+  const auto state = [&] {
+    const auto snapshot = hosts.SnapshotOf(mirror);
+    return snapshot.has_value() ? snapshot->state : State::Connecting;
+  };
+  const auto said = [&] {
+    const editor::WelcomeRemoteStatus status = hosts.ProjectStatusOf(mirror);
+    return status.stages.empty() ? std::string() : status.stages.front().text;
+  };
+  Expect(PumpUntil(shell, [&] { return state() == State::Ready; }), "the project is connected");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-stop-server " + target), "Stop Host Server");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 0);
+  Expect(PumpUntil(shell, [&] { return ServerEpoch(host, host_root).empty() && state() == State::Disconnected; },
+                   std::chrono::seconds(30)),
+         [&] { return "the server stops and the project is disconnected, saying '" + said() + "'"; });
+  Expect(said() == "You stopped the server; Reconnect starts it", "the project says why and what brings it back: '" +
+                                                                    said() + "'");
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+  while (std::chrono::steady_clock::now() < until) {
+    Pump(shell);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  Expect(state() == State::Disconnected && ServerEpoch(host, host_root).empty(),
+         "nothing reconnects and starts the server again by itself");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "Reconnect");
+  Expect(PumpUntil(
+             shell,
+             [&] {
+               const std::string now = ServerEpoch(host, host_root);
+               return state() == State::Ready && !now.empty() && now != epoch;
+             },
+             std::chrono::seconds(60)),
+         [&] { return "Reconnect starts a new server and connects to it, saying '" + said() + "'"; });
+}
+
 void TestStoppingAHostServerThatRunsNothingDoesNotAsk() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "idle";
@@ -717,6 +769,7 @@ void TestTheHostServiceWakesTheLoopWhenEverItWasMade() {
 
 void RegisterRemoteHostViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostView/StoppingTheHostServerAsksWithWhatItEnds", TestStoppingTheHostServerAsksWithWhatItEnds);
+  AddTest(tests, "RemoteHostView/AStoppedServerStaysStoppedUntilReconnect", TestAStoppedServerStaysStoppedUntilReconnect);
   AddTest(tests, "RemoteHostView/StoppingAHostServerThatRunsNothingDoesNotAsk",
           TestStoppingAHostServerThatRunsNothingDoesNotAsk);
   AddTest(tests, "RemoteHostView/TheServerRowSaysARestartIsWaiting", TestTheServerRowSaysARestartIsWaiting);

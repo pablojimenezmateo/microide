@@ -659,9 +659,11 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     const std::string host = context_.prompts.surface.server_stop.has_value()
                                  ? context_.prompts.surface.server_stop->host
                                  : std::string();
+    const bool restart =
+        context_.prompts.surface.server_stop.has_value() && context_.prompts.surface.server_stop->restart;
     MakePromptSurfaceService().DismissPromptSurface(true);
     if (RemoteHostService* hosts = glue_->remote_host_service.get(); hosts != nullptr && !host.empty()) {
-      (void)hosts->StopServer(host);
+      (void)hosts->StopServer(host, restart);
     }
     return;
   }

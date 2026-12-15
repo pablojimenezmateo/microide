@@ -1980,6 +1980,19 @@ class Suite:
             reply, prompt = ask_to_stop("stop")
             if prompt is not None:
                 app.click_named("button:prompt/Stop Server"); app.settle(0.5)
+            stopped, _ = wait_for(lambda: (self.remote().get("state") == "disconnected"
+                                           and not self.host_status().get("daemon_epoch")) or None, 30, 0.5)
+            seen_states: set[str] = set()
+            if stopped:
+                deadline = time.time() + 6
+                while time.time() < deadline:
+                    seen_states.add(str(self.remote().get("state")))
+                    time.sleep(0.5)
+            self.record("P.stop-server-stays-disconnected-until-reconnect",
+                        bool(stopped) and seen_states == {"disconnected"}
+                        and not self.host_status().get("daemon_epoch"),
+                        f"stopped={bool(stopped)} states over 6 s {sorted(seen_states)} "
+                        f"server={self.host_status().get('daemon_epoch')}")
             reply2 = app.send("remote-reconnect", host.name)
             msg, dt, ready = self.wait_ready(120)
             restarted = self.host_status().get("daemon_epoch")

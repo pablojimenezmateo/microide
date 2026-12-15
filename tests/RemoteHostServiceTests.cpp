@@ -1739,6 +1739,15 @@ void TestProjectHomeStatusBlockFollowsTheConnection() {
   Expect(failed.link_down && failed.link_error == "Connection refused", "the link is down, and the banner says why");
   const editor::WelcomeRemoteStatus left = block(State::Disconnected);
   Expect(!left.link_down, "a disconnect the user asked for raises no banner");
+  Expect(left.stages.size() == 1 && left.stages[0].text == "disconnected", "and reads disconnected");
+  const editor::WelcomeRemoteStatus stopped = workspace::RemoteHostService::StatusBlock(
+      "box", "/srv/app",
+      project::remote::RemoteHostSession::Status{
+          .state = State::Disconnected, .message = "You stopped the server; Reconnect starts it", .error = {}},
+      sync, "2.13.0");
+  Expect(stopped.stages.size() == 1 && stopped.stages[0].text == "You stopped the server; Reconnect starts it" &&
+             stopped.retry && !stopped.link_down,
+         "a disconnect for a stopped server says what brings it back, and raises no banner");
   Expect(block(State::Offline).link_down, "an offline host does, with or without an error");
   const editor::WelcomeRemoteStatus starting = block(State::StartingServer);
   Expect(starting.stages.size() == 2 && starting.stages[0].state == Stage::Done &&

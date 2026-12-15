@@ -177,9 +177,9 @@ class RemoteHostService {
   bool Reconnect(std::string_view host);
   bool ShowSignInTerminal(std::string_view host);
   bool AwaitsSignIn() const;
-  void Disconnect(std::string_view host = {});
+  void Disconnect(std::string_view host = {}, std::string_view reason = {});
   void PersistMirrors();
-  bool StopServer(std::string_view host);
+  bool StopServer(std::string_view host, bool restart);
   std::optional<ServerStopRequest> ServerStop(std::string_view host, bool restart) const;
   std::optional<ServerEnds> LiveServerEnds(std::string_view host) const;
   std::optional<ServerEnds> ServerStopEnds(std::string_view host) const;

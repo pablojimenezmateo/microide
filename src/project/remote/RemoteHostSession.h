@@ -103,7 +103,7 @@ class RemoteHostSession {
   RemoteHostSession& operator=(const RemoteHostSession&) = delete;
 
   void Connect();
-  void Disconnect();
+  void Disconnect(std::string reason = {});
   Status status() const;
   const Config& config() const { return config_; }
   const std::shared_ptr<RemoteConnection>& connection() const { return connection_; }
@@ -167,6 +167,7 @@ class RemoteHostSession {
   mutable std::mutex mutex_;
   std::condition_variable wake_;
   Wake pending_ = Wake::None;
+  std::string disconnect_reason_;
   Status status_;
   std::thread thread_;
 };

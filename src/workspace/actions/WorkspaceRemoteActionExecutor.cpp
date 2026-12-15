@@ -174,7 +174,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteRemote(ActionId id, 
           }
           const std::optional<ServerEnds> ends = hosts->LiveServerEnds(host);
           if (ends.has_value() && ends->nothing()) {
-            (void)hosts->StopServer(host);
+            (void)hosts->StopServer(host, restart);
             return DispatchResult::Handled;
           }
           context_.OpenServerStopPrompt(*request, ServerStopBody(*request, ends));

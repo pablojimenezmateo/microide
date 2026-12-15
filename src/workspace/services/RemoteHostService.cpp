@@ -30,6 +30,8 @@
 namespace microide::workspace {
 namespace {
 
+constexpr std::string_view kServerStoppedByUser = "You stopped the server; Reconnect starts it";
+
 namespace remote = project::remote;
 using State = remote::RemoteHostSession::State;
 
@@ -606,7 +608,9 @@ editor::WelcomeRemoteStatus RemoteHostService::StatusBlock(std::string_view host
       return block;
     case State::Offline:
     case State::Disconnected:
-      stage(state.error.empty() ? "disconnected" : "not connected",
+      stage(!state.error.empty()                                         ? "not connected"
+            : state.state == State::Disconnected && !state.message.empty() ? state.message
+                                                                         : "disconnected",
             state.error.empty() ? Stage::Attention : Stage::Failed);
       block.retry = true;
       block.link_down = state.state == State::Offline || !state.error.empty();
@@ -1594,11 +1598,11 @@ bool RemoteHostService::Reconnect(std::string_view host) {
   return found;
 }
 
-void RemoteHostService::Disconnect(std::string_view host) {
+void RemoteHostService::Disconnect(std::string_view host, std::string_view reason) {
   for (auto& [tree, project] : projects_) {
     (void)tree;
     if (!project.closed && (host.empty() || project.host == host)) {
-      project.project->session().Disconnect();
+      project.project->session().Disconnect(std::string(reason));
     }
   }
 }
@@ -1714,10 +1718,13 @@ std::vector<project::ProjectId> RemoteHostService::RecentFolders() const {
   return folders;
 }
 
-bool RemoteHostService::StopServer(std::string_view host) {
+bool RemoteHostService::StopServer(std::string_view host, bool restart) {
   remote::RemoteHostSession* session = SessionFor(host);
   if (session == nullptr) {
     return false;
+  }
+  if (!restart) {
+    Disconnect(host, kServerStoppedByUser);
   }
   const std::string key(host);
   work_.Post([this, session, key]() {

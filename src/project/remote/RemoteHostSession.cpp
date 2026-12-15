@@ -392,13 +392,14 @@ void RemoteHostSession::Connect() {
   wake_.notify_all();
 }
 
-void RemoteHostSession::Disconnect() {
+void RemoteHostSession::Disconnect(std::string reason) {
   {
     std::lock_guard lock(mutex_);
     if (pending_ == Wake::Stop) {
       return;
     }
     pending_ = Wake::Disconnect;
+    disconnect_reason_ = std::move(reason);
   }
   wake_.notify_all();
 }
@@ -916,7 +917,12 @@ void RemoteHostSession::Run() {
         if (client != nullptr) {
           client->peer().Fail(kUserDisconnectReason);
         }
-        Report(State::Disconnected, "disconnected");
+        std::string reason;
+        {
+          std::lock_guard lock(mutex_);
+          reason = std::exchange(disconnect_reason_, std::string());
+        }
+        Report(State::Disconnected, reason.empty() ? std::string(kUserDisconnectReason) : std::move(reason));
         break;
       }
       case Wake::LinkDied: {
