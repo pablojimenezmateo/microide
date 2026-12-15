@@ -1213,12 +1213,15 @@ add_executable(microide
   $<TARGET_OBJECTS:microide_core>
 )
 
+# Every binary in CMAKE_RUNTIME_OUTPUT_DIRECTORY reads the assets beside it. The
+# tests depend on this copy too: when only they were built, they found no assets,
+# fell back to a system font, and measured text in a font the app never ships.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
-  set(MICROIDE_RUNTIME_ASSET_DIR "$<TARGET_FILE_DIR:microide>/assets")
-  add_custom_command(TARGET microide POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
+  add_custom_target(microide_runtime_assets
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/assets"
-            "${MICROIDE_RUNTIME_ASSET_DIR}")
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/assets")
+  add_dependencies(microide microide_runtime_assets)
 endif()
 
 if(NOT MICROIDE_SDL3_TTF_TARGET STREQUAL "")
@@ -1647,6 +1650,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     SKIP_PRECOMPILE_HEADERS ON)
 endif()
 target_link_libraries(microide_tests PRIVATE ${MICROIDE_SDL3_TARGET} ${MICROIDE_KERNEL_LIBS})
+if(TARGET microide_runtime_assets)
+  add_dependencies(microide_tests microide_runtime_assets)
+endif()
 if(NOT MICROIDE_LUA_TARGET STREQUAL "")
   target_link_libraries(microide_tests PRIVATE ${MICROIDE_LUA_TARGET})
 endif()
@@ -2247,6 +2253,9 @@ if(MICROIDE_PERF_HARNESS_BUILD)
     tests/perf/PerfGateCanaryScenario.cpp
     tests/perf/PerfMain.cpp
   )
+  if(TARGET microide_runtime_assets)
+    add_dependencies(microide_perf microide_runtime_assets)
+  endif()
 
   if(NOT MICROIDE_SDL3_TTF_TARGET STREQUAL "")
     target_sources(microide_perf PRIVATE

@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <filesystem>
+#include <system_error>
 #include <memory>
 #include <optional>
 #include <string>
@@ -365,6 +366,17 @@ std::size_t CountPixelDifferencesInRect(SDL_Surface* lhs,
     }
   }
   return differences;
+}
+
+void TestTheTestBinaryMeasuresTextInTheFontTheAppShips() {
+  std::error_code ec;
+  const std::filesystem::path beside = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path() / "assets";
+  const std::filesystem::path resolved = platform::ResolveBundledAssetDirectory();
+  Expect(!resolved.empty() && std::filesystem::equivalent(resolved, beside, ec) && !ec,
+         "the test binary reads the assets built beside it, not whichever other build left some nearby: resolved '" +
+             resolved.string() + "', beside '" + beside.string() + "'");
+  Expect(std::filesystem::exists(beside / "fonts" / "JetBrainsMono-Regular.ttf", ec),
+         "and they hold the bundled font, so every test measures text in the font the app ships");
 }
 
 void TestSdlTtfAsciiUiLabelsDoNotIntroduceExtraGlyphGaps() {
@@ -3580,6 +3592,8 @@ void TestAStickyBandThatCannotSettleTakesItsSmallerSize() {
 }
 
 void RegisterTextRendererTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextRenderer/TheTestBinaryMeasuresTextInTheFontTheAppShips",
+          TestTheTestBinaryMeasuresTextInTheFontTheAppShips);
   AddTest(tests, "TextRenderer clip-stable line keeps its pixels under a clip",
           TestClipStableLineKeepsItsPixelsUnderAClip);
   AddTest(tests, "TextRenderer/AGlyphNoFallbackHasIsFoundWithFontconfig", TestAGlyphNoFallbackHasIsFoundWithFontconfig);

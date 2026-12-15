@@ -409,6 +409,23 @@ bwrap's user namespace `/tmp` reads as owned by uid 65534, and the remote server
 refuses a socket directory below it, so the remote tests fail there for that
 alone, which is why no test lane runs under it.
 
+### A test binary without assets beside it measures text in a system font
+
+Only the `microide` target used to copy `assets/` next to the binaries. A lane
+that builds just the test binaries (CI's tests, perf-tests, hardened and coverage)
+had no bundled font in reach, so `SdlTtfTextBackend::LocateFontFile` fell back to
+the system DejaVu Sans Mono, 2 px a line shorter than the JetBrains Mono the app
+ships, and every test measured text in a font no user sees. No local lane could
+fail: the asset search's `../../microide/assets` candidate reaches from any build
+directory into the full build's `build/microide/assets`, so every local run
+borrowed the shipped font. It surfaced on 2b2f76687 as
+ReviewControls/TheCommentPromptLeavesItsLinesInView failing only in those CI jobs
+(lines 14-16 at y 202 + 50 there, 212 + 56 here) while the sanitizer presets,
+which build every target, passed. Closed by `microide_runtime_assets`, a copy
+target that microide, microide_tests and microide_perf depend on, and held by
+TextRenderer/TheTestBinaryMeasuresTextInTheFontTheAppShips: the asset directory
+the test binary resolves must be the one beside it, holding the bundled font.
+
 ### `git checkout <file>` on a `git mv`'d file restores pre-rewrite content
 
 During a large move, `git checkout` on a moved file restores the version from the
