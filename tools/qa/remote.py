@@ -1819,10 +1819,12 @@ class Suite:
                 stage = app.wait_for("menu-item:context/Stage", 5.0)
                 app.click(*app.center(stage))
                 status, dt = wait_for(lambda: (lambda o: o if o.startswith("M ") else None)(
-                    host.ssh(f"cd {host.root} && git status --porcelain -- {EDIT_FILE}")), 20, 0.5)
-                # A failure names git's own words (the row says only "see git
-                # output"): on 2026-11-19 one slow-link pass in three failed here
-                # and left nothing to tell a held index.lock from anything else.
+                    host.ssh(f"cd {host.root} && git --no-optional-locks status --porcelain -- {EDIT_FILE}")),
+                    20, 0.5)
+                # The probe takes no optional lock: a plain `git status` refreshes
+                # the index under index.lock, and the app's `git add`, still
+                # crossing the slow link, failed on it (one pass in three, from
+                # 2026-11-19). The app's toast now says git's own words.
                 why = "" if status is not None else (
                     f"; said={[n['message'] for n in self.recent_notifs()][-3:]}"
                     f"; git output={self.git_output()}; host locks="

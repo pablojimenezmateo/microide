@@ -117,10 +117,13 @@ def close_tool_tab(app: q.App) -> None:
 # flow modules.
 
 def git_run(app: q.App, *args: str) -> subprocess.CompletedProcess:
-    """`git` in the project, for a caller that needs the exit status."""
+    """`git` in the project, for a caller that needs the exit status. Without
+    optional locks: a probing `status` would otherwise refresh the index under
+    index.lock and fail the app's own git action that lands meanwhile."""
     assert app.project is not None
     app.outside_change_pending = True  # read-only ones too: cheaper than telling them apart
-    return subprocess.run(["git", "-C", str(app.project), *args], capture_output=True, text=True, check=False)
+    return subprocess.run(["git", "--no-optional-locks", "-C", str(app.project), *args], capture_output=True,
+                          text=True, check=False)
 
 
 def git(app: q.App, *args: str) -> str:

@@ -41,8 +41,8 @@ def palette(app: q.App, query: str, label: str | None = None) -> bool:
 
 def git(app: q.App, *args: str) -> str:
     assert app.project is not None
-    return subprocess.run(["git", *args], cwd=app.project, capture_output=True, text=True,
-                          check=False).stdout.strip()
+    return subprocess.run(["git", "--no-optional-locks", *args], cwd=app.project, capture_output=True,
+                          text=True, check=False).stdout.strip()
 
 
 # ---- editing ---------------------------------------------------------------
