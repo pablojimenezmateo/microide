@@ -70,6 +70,10 @@ Workspace render functions SHALL consume explicit POD-like view-model structs pr
 - **WHEN** a surface is migrated to derived damage
 - **THEN** its render function reads nothing but its snapshot and immutable resources, and the lint enforces it for that surface
 
+#### Scenario: A snapshot read between frames owns its text
+- **WHEN** code that runs between frames (a hover, a tooltip, a click's hit test, the cursor, the control channel's ui query) reads the last prepared frame
+- **THEN** every snapshot field it reads either owns its text (copied into the snapshot, or static text held as `util::StaticText`), names the owning handle in the snapshot that keeps its text alive, or is read for geometry only, so that an input event that rebuilds the state the frame was prepared from (opening a file rebuilds the Files tree, staging rebuilds Changes) leaves nothing the next hover reads dangling; the lint requires every such read to be classified and checks the owning and kept-alive classes
+
 ### Requirement: Active Editor Viewport Has A Single Owner
 
 The active editor viewport SHALL be owned exclusively by the active editor tab. There SHALL be no project-level or shell-level fallback viewport for normal editor operations.

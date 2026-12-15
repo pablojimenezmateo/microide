@@ -253,7 +253,7 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
         const render::TextRenderer& tr = *inputs.text_renderer;
         row.label_width = tr.MeasureWidth(row.label);
         if (line.offers_init) {
-          constexpr std::string_view kInitialize = "Initialize Repository";
+          constexpr util::StaticText kInitialize = "Initialize Repository";
           row.empty_action = EmptyStateAction{
               .action = ActionId::GitInit, .label = kInitialize, .label_width = tr.MeasureWidth(kInitialize)};
         }

@@ -1160,6 +1160,7 @@ void RunAllRuleFixtures() {
   RunSideNameRuleFixtures();
   RunDesignSystemRuleFixtures();
   RunDerivedSurfacePaintRuleFixtures();
+  RunBetweenFrameReadRuleFixtures();
   RunEditorRowDrawRuleFixtures();
   RunDrawRecorderRuleFixtures();
   RunKernelWindowingLibraryRuleFixtures();

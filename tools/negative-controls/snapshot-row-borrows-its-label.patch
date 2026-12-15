@@ -1,0 +1,11 @@
+diff --git a/src/workspace/render/PreparedFrameState.h b/src/workspace/render/PreparedFrameState.h
+--- a/src/workspace/render/PreparedFrameState.h
++++ b/src/workspace/render/PreparedFrameState.h
+@@ -245,6 +245,7 @@
+   SDL_FRect rect{};
+   std::size_t label_at = 0;
+   std::size_t label_size = 0;
++  std::string_view label;
+   float indent = 0.0f;
+   bool is_directory = false;
+   bool expanded = false;

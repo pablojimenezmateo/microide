@@ -48,6 +48,7 @@ void RunRemoteProjectLoadRuleFixtures();
 void RunHintSeparatorRuleFixtures();
 void RunSideNameRuleFixtures();
 void RunDerivedSurfacePaintRuleFixtures();
+void RunBetweenFrameReadRuleFixtures();
 void RunEditorRowDrawRuleFixtures();
 void RunDrawRecorderRuleFixtures();
 

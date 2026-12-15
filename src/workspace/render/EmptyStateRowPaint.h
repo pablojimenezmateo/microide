@@ -19,7 +19,7 @@ void PaintEmptyStateRow(SDL_Renderer* renderer, const render::Theme& theme, cons
 
 struct EmptyStateOffer {
   ActionId action{};
-  std::string_view label;
+  util::StaticText label;
 };
 
 void PrepareEmptyState(PreparedEmptyState& out, const SDL_FRect& area, std::string_view sentence,

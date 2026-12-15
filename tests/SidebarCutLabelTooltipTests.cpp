@@ -20,6 +20,7 @@ struct CutLabelFixture {
   FlowFixture flow{"main.c", "int main;\n", [](const std::filesystem::path& root) {
                      WriteFile(root / kLongName, "one\n");
                      WriteFile(root / "x.txt", "one\n");
+                     WriteFile(root / "lib" / "deep.c", "int deep;\n");
                      InitializeGitRepo(root);
                      CommitAll(root, "base", "base");
                      WriteFile(root / kLongName, "two\n");
@@ -61,7 +62,52 @@ void TestACutChangedFileNameShowsWholeInATooltip() {
   Expect(fixture.TooltipOver(row) == kLongName, "a cut changed-file name shows whole: " + fixture.TooltipOver(row));
   Expect(fixture.TooltipOver("row:git/x.txt").empty(), "a name that fits has no tooltip");
 }
+void TestAFileRowTooltipBetweenFramesReadsTheFramesOwnText() {
+  CutLabelFixture fixture;
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "sidebar-show tree"), "the Files place shows");
+  fixture.Settle();
+  const std::string long_row = "row:tree/" + std::string(kLongName);
+  const std::optional<SDL_FRect> folder_rect = fixture.flow.ElementRect("row:tree/lib");
+  const std::optional<SDL_FRect> short_rect = fixture.flow.ElementRect("row:tree/x.txt");
+  const std::optional<SDL_FRect> long_rect = fixture.flow.ElementRect(long_row);
+  Expect(folder_rect.has_value() && short_rect.has_value() && long_rect.has_value(),
+         "the folder and both file rows are shown");
+  if (!folder_rect.has_value() || !short_rect.has_value() || !long_rect.has_value()) {
+    return;
+  }
+  (void)fixture.flow.DoubleClick(*folder_rect);
+  const auto tooltip_at = [&](const SDL_FRect& rect) {
+    Access::SetMousePositionForTest(fixture.flow.shell, rect.x + rect.w * 0.5f, rect.y + rect.h * 0.5f);
+    return Access::HoveredTooltipLabel(fixture.flow.shell);
+  };
+  Expect(tooltip_at(*short_rect).empty(),
+         "after expanding a folder rebuilt the tree, a hover before the next frame reads the frame's own row text");
+  Expect(tooltip_at(*long_rect) == kLongName,
+         "the cut name still shows whole from the frame's own text: " + tooltip_at(*long_rect));
+}
 
+void TestAChangesRowTooltipAfterStagingReadsTheFramesOwnText() {
+  CutLabelFixture fixture;
+  Access::ShowGitSidebar(fixture.flow.shell);
+  Expect(WaitForGitSidebarEntryCount(fixture.flow.shell, 2), "Changes lists both edits");
+  fixture.Settle();
+  const std::optional<SDL_FRect> long_rect = fixture.flow.ElementRect("row:git/" + std::string(kLongName));
+  const std::optional<SDL_FRect> short_rect = fixture.flow.ElementRect("row:git/x.txt");
+  Expect(short_rect.has_value() && long_rect.has_value(), "both changed rows are shown");
+  if (!short_rect.has_value() || !long_rect.has_value()) {
+    return;
+  }
+  Expect(Access::StageGitSidebarEntry(fixture.flow.shell, 1), "the second change stages");
+  Expect(SettleGitSidebarRefresh(fixture.flow.shell), "the Changes list rebuilds after staging");
+  const auto tooltip_at = [&](const SDL_FRect& rect) {
+    Access::SetMousePositionForTest(fixture.flow.shell, rect.x + rect.w * 0.5f, rect.y + rect.h * 0.5f);
+    return Access::HoveredTooltipLabel(fixture.flow.shell);
+  };
+  Expect(tooltip_at(*short_rect).empty(),
+         "after staging rebuilt the list, a hover before the next frame reads the frame's own row text");
+  Expect(tooltip_at(*long_rect) == kLongName,
+         "the cut changed-file name still shows whole from the frame's own text: " + tooltip_at(*long_rect));
+}
 
 void TestACutDetailShowsTheWholeRowInATooltip() {
   FlowFixture flow{"main.c", "int add;\nint run;\n"};
@@ -97,6 +143,10 @@ void RegisterSidebarCutLabelTooltipTests(std::vector<TestCase>& tests) {
           TestACutDetailShowsTheWholeRowInATooltip);
   AddTest(tests, "SidebarCutLabelTooltip/ACutChangedFileNameShowsWholeInATooltip",
           TestACutChangedFileNameShowsWholeInATooltip);
+  AddTest(tests, "SidebarCutLabelTooltip/AFileRowTooltipBetweenFramesReadsTheFramesOwnText",
+          TestAFileRowTooltipBetweenFramesReadsTheFramesOwnText);
+  AddTest(tests, "SidebarCutLabelTooltip/AChangesRowTooltipAfterStagingReadsTheFramesOwnText",
+          TestAChangesRowTooltipAfterStagingReadsTheFramesOwnText);
 }
 
 }

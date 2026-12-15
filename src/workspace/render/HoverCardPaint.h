@@ -13,6 +13,7 @@
 #include "render/SurfacePrimitives.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "util/StaticText.h"
 #include "util/StringUtil.h"
 
 namespace microide::workspace {
@@ -36,7 +37,7 @@ struct CardFillPaint {
 
 struct CardButtonPaint {
   SDL_FRect rect{};
-  std::string_view label;
+  util::StaticText label;
   bool hovered = false;
 };
 

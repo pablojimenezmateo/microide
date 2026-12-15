@@ -487,7 +487,8 @@ void WorkspaceShell::LayOutEditorHoverCard(const EditorHoverPopupLayout& popup, 
   if (popup.primary_action_rect.has_value()) {
     card.button = CardButtonPaint{
         .rect = *popup.primary_action_rect,
-        .label = popup.kind == EditorHoverTarget::Kind::Diagnostic ? "Quick Fix" : "Copy SHA",
+        .label = popup.kind == EditorHoverTarget::Kind::Diagnostic ? util::StaticText("Quick Fix")
+                                                                   : util::StaticText("Copy SHA"),
         .hovered = last_mouse_position_valid_ && EditorHoverPopupPrimaryActionHovered(last_mouse_x_, last_mouse_y_),
     };
     if (popup.kind == EditorHoverTarget::Kind::Diagnostic) {

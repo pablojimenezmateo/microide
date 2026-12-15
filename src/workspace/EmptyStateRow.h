@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "util/StaticText.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
 
 #include <optional>
@@ -12,7 +13,7 @@ namespace microide::workspace {
 
 struct EmptyStateAction {
   ActionId action{};
-  std::string_view label;
+  util::StaticText label;
   float label_width = 0.0f;
 };
 

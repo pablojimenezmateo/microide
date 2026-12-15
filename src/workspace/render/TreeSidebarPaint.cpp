@@ -18,8 +18,8 @@ using namespace detail;
 
 namespace {
 
-std::uint64_t RowKey(const TreeSidebarRowPaint& row, std::uint64_t style) {
-  std::uint64_t key = MixRowKeyText(MixRowKeyRect(style, row.rect), row.label);
+std::uint64_t RowKey(const TreeSidebarRowPaint& row, std::string_view label, std::uint64_t style) {
+  std::uint64_t key = MixRowKeyText(MixRowKeyRect(style, row.rect), label);
   key = MixRowKey(key, RowKeyFloatBits(row.indent));
   key = MixRowKey(key, (row.is_directory ? 1u : 0u) | (row.expanded ? 2u : 0u) | (row.selected ? 4u : 0u) |
                            (row.hovered ? 8u : 0u) | (row.muted ? 16u : 0u) | (row.has_icon ? 32u : 0u) |
@@ -56,8 +56,8 @@ TreeRowText LayOutTreeRowText(const TreeSidebarRowPaint& row, std::string_view g
   return text;
 }
 
-void PaintTreeRow(SDL_Renderer* renderer, const TreeSidebarRowPaint& row, const render::Theme& theme,
-                  const render::TextRenderer& tr) {
+void PaintTreeRow(SDL_Renderer* renderer, const TreeSidebarRowPaint& row, std::string_view label,
+                  const render::Theme& theme, const render::TextRenderer& tr) {
   const SDL_FRect& rect = row.rect;
   const bool emphasized = row.selected || row.hovered;
   const SDL_Color background = emphasized ? theme.row_highlight : theme.surface_background;
@@ -83,7 +83,7 @@ void PaintTreeRow(SDL_Renderer* renderer, const TreeSidebarRowPaint& row, const 
                         row.selected ? theme.text_primary
                                      : (row.muted ? theme.text_muted
                                                   : (row.is_directory ? theme.text_primary : theme.text_secondary)),
-                        background, tr.TruncateToWidthEphemeralView(row.label, label_width));
+                        background, tr.TruncateToWidthEphemeralView(label, label_width));
   }
   if (has_git_marker && marker_x >= rect.x) {
     DrawVCenteredTextOn(tr, renderer, MakeRect(marker_x, rect.y, marker_width, rect.h), 0.0f,
@@ -100,22 +100,24 @@ std::optional<CutRowLabel> CutTreeSidebarRowLabel(const PreparedFrameState::Tree
   }
   const auto row = std::ranges::find_if(
       tree.rows, [point](const TreeSidebarRowPaint& candidate) { return SDL_PointInRectFloat(&point, &candidate.rect); });
-  if (row == tree.rows.end() || row->label.empty()) {
+  if (row == tree.rows.end() || row->label_size == 0) {
     return std::nullopt;
   }
   const char git_marker = GitMarker(row->git_status);
   const std::string_view git_marker_text = git_marker != ' ' ? std::string_view(&git_marker, 1) : std::string_view{};
   const float label_width = LayOutTreeRowText(*row, git_marker_text, text_renderer).label_width;
-  if (text_renderer.MeasureWidth(row->label) <= label_width) {
+  const std::string_view label = tree.Label(*row);
+  if (text_renderer.MeasureWidth(label) <= label_width) {
     return std::nullopt;
   }
-  return CutRowLabel{.label = row->label, .row = row->rect};
+  return CutRowLabel{.label = label, .row = row->rect};
 }
 
 void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs& inputs) {
   PreparedFrameState::TreeSidebarPaint& tree = frame.tree_sidebar;
   tree.visible = false;
   tree.rows.clear();
+  tree.text.clear();
   tree.scrollbar.reset();
   std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::SidebarTree);
   if (inputs.visible) {
@@ -131,7 +133,8 @@ void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs&
       const project::TreeEntry& entry = inputs.entries[entry_index];
       TreeSidebarRowPaint row{
           .rect = ScrollableListRowRect(list, visible),
-          .label = entry.label,
+          .label_at = tree.text.size(),
+          .label_size = entry.label.size(),
           .indent = static_cast<float>(entry.depth) * kWorkspaceSidebarTreeIndentWidth,
           .is_directory = entry.is_directory,
           .expanded = entry.expanded,
@@ -149,6 +152,7 @@ void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs&
           row.icon_color = icon->color;
         }
       }
+      tree.text += entry.label;
       tree.rows.push_back(row);
     }
     if (const auto geometry = MakeVerticalScrollbarGeometry(list.list_rect, static_cast<float>(inputs.entries.size()),
@@ -179,7 +183,7 @@ void PrepareTreeSidebarFrame(PreparedFrameState& frame, const TreeSidebarInputs&
     unit(tree.scrollbar.has_value() ? tree.scrollbar->track : SDL_FRect{},
          tree.scrollbar.has_value() ? ScrollbarKey(*tree.scrollbar, style) : 0);
     for (const TreeSidebarRowPaint& row : tree.rows) {
-      unit(row.rect, RowKey(row, style));
+      unit(row.rect, RowKey(row, tree.Label(row), style));
     }
   }
   frame.derived_damage.Commit(DerivedSurface::SidebarTree, inputs.damage);
@@ -193,7 +197,7 @@ void PaintTreeSidebar(SDL_Renderer* renderer, const PreparedFrameState& frame, c
   }
   for (const TreeSidebarRowPaint& row : tree.rows) {
     const render::PaintElement element(renderer, row.rect, "tree-row");
-    PaintTreeRow(renderer, row, theme, text_renderer);
+    PaintTreeRow(renderer, row, tree.Label(row), theme, text_renderer);
   }
   if (tree.scrollbar.has_value()) {
     const render::PaintElement element(renderer, tree.scrollbar->track, "tree-scrollbar");

@@ -1430,6 +1430,7 @@ add_executable(microide_tests
   tests/architecture/WorkspaceServiceArchitectureRules.cpp
   tests/architecture/WorkspaceViewModelArchitectureRules.cpp
   tests/architecture/DerivedDamageArchitectureRules.cpp
+  tests/architecture/PreparedSnapshotArchitectureRules.cpp
   tests/architecture/WorkspaceFileSizeArchitectureRules.cpp
   tests/architecture/PluginArchitectureRules.cpp
   tests/architecture/KernelArchitectureRules.cpp
@@ -1590,6 +1591,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     tests/architecture/WorkspaceServiceArchitectureRules.cpp
     tests/architecture/WorkspaceViewModelArchitectureRules.cpp
     tests/architecture/DerivedDamageArchitectureRules.cpp
+    tests/architecture/PreparedSnapshotArchitectureRules.cpp
     tests/architecture/WorkspaceFileSizeArchitectureRules.cpp
     tests/architecture/PluginArchitectureRules.cpp
     tests/architecture/KernelArchitectureRules.cpp

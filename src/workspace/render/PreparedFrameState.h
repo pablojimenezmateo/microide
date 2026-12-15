@@ -243,7 +243,8 @@ struct SearchSidebarRowPaint {
 };
 struct TreeSidebarRowPaint {
   SDL_FRect rect{};
-  std::string_view label;
+  std::size_t label_at = 0;
+  std::size_t label_size = 0;
   float indent = 0.0f;
   bool is_directory = false;
   bool expanded = false;
@@ -808,7 +809,12 @@ struct PreparedFrameState {
   struct TreeSidebarPaint {
     bool visible = false;
     std::vector<TreeSidebarRowPaint> rows;
+    std::string text;
     std::optional<PanelScrollbarPaint> scrollbar;
+
+    std::string_view Label(const TreeSidebarRowPaint& row) const {
+      return std::string_view(text).substr(row.label_at, row.label_size);
+    }
   };
   TreeSidebarPaint tree_sidebar;
   struct SidebarListRowPaint {
@@ -1202,7 +1208,7 @@ inline std::uint64_t FingerprintOf(const GitPanelRowPaint& row, std::uint64_t st
       .Add(empty_layout.row)
       .Add(empty_layout.sentence)
       .Add(empty_layout.action.value_or(SDL_FRect{}))
-      .Add(empty_action.has_value() ? empty_action->label : std::string_view{})
+      .Add(empty_action.has_value() ? empty_action->label.view() : std::string_view{})
       .Add(empty_action_hovered)
       .Add(style)
       .value();
