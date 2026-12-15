@@ -501,10 +501,12 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
       context_.current_project_state.panel.content == PanelContentKind::Terminal;
   const std::size_t active_index = context_.current_project_state.active_terminal_tab_index;
   bool badge_changed = false;
-  const util::Rgba8 default_foreground{theme_.text_primary.r, theme_.text_primary.g,
-                                       theme_.text_primary.b, 0xff};
-  const util::Rgba8 default_background{theme_.surface_background.r, theme_.surface_background.g,
-                                       theme_.surface_background.b, 0xff};
+  const terminal::TerminalColors terminal_colors{
+      .foreground = util::Rgba8{theme_.text_primary.r, theme_.text_primary.g, theme_.text_primary.b, 0xff},
+      .background = util::Rgba8{theme_.surface_background.r, theme_.surface_background.g,
+                                theme_.surface_background.b, 0xff},
+      .ansi = theme_.terminal_ansi,
+  };
   bool host_terminal_unrecorded = false;
   bool program_status_changed = false;
   InteractionState& interaction = context_.interaction_state;
@@ -533,7 +535,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
         if (pane == nullptr) {
           continue;
         }
-        pane->session.SetDefaultColors(default_foreground, default_background);
+        pane->session.SetColors(terminal_colors);
         const bool output_arrived = pane->session.ConsumeWakeEvent();
         if (pane->launcher == nullptr) {
           if (const std::uint64_t handle = pane->session.host_handle(); handle != pane->seen_host_handle) {

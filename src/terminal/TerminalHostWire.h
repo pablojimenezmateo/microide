@@ -106,4 +106,7 @@ std::optional<std::vector<TerminalLine>> DecodeTerminalLines(std::string_view by
 void EncodeTerminalInputEvent(std::string& out, const TerminalInputEvent& event);
 bool DecodeTerminalInputEvents(std::string_view bytes, std::vector<TerminalInputEvent>& out);
 
+std::string EncodeTerminalColors(const TerminalColors& colors);
+std::optional<TerminalColors> DecodeTerminalColors(std::string_view text);
+
 }

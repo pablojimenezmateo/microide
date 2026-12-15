@@ -68,6 +68,13 @@ Workspace chrome SHALL take every colour from a `render::Theme` role. Tones (inf
 - **WHEN** a warning banner is painted
 - **THEN** its background and text come from the one tone helper applied to `diagnostic_warning`, under every colour scheme
 
+### Requirement: A terminal's sixteen colours are the theme's
+The theme SHALL hold the terminal's sixteen palette colours (`terminal_ansi`). A cell a program colours with SGR 30–37, 40–47, 90–97, 100–107 or a 256-colour index below 16 SHALL keep the palette entry, not its colour, so that the screen and the scrollback take the current theme's colours at paint and a theme switch recolours text already written without rewriting a cell. Indices 16–255 SHALL keep the xterm cube and grey ramp, and a direct (truecolor) colour SHALL stay as the program sent it. OSC 4, 10 and 11 queries SHALL be answered from the theme.
+
+#### Scenario: Text written before a theme switch
+- **WHEN** a program prints red text under the dark theme and the user switches to the light theme
+- **THEN** that text, on screen and in the scrollback, paints with the light theme's red, and no cell is rewritten
+
 #### Scenario: The tone roles
 - **WHEN** the tone helper resolves accent, info, warning, error and muted
 - **THEN** it reads `accent`, `diagnostic_info`, `diagnostic_warning`, `diagnostic_error` and `text_muted`

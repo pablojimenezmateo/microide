@@ -176,7 +176,7 @@ void TerminalSession::HandleOscSequenceLocked(std::string_view sequence) {
 
   if (command == "10" || command == "11" || command == "12") {
     if (payload.find('?') != std::string_view::npos) {
-      const util::Rgba8 color = command == "11" ? default_background_ : default_foreground_;
+      const util::Rgba8 color = command == "11" ? colors_.background : colors_.foreground;
       SendBytesLocked("\x1b]" + std::string(command) + ";" + FormatOscRgbReply(color) + "\x1b\\");
     }
     return;
@@ -189,7 +189,7 @@ void TerminalSession::HandleOscSequenceLocked(std::string_view sequence) {
       const int index = static_cast<int>(std::clamp<std::int64_t>(
           util::ParseInt64(payload.substr(0, inner)).value_or(0), 0, 255));
       SendBytesLocked("\x1b]4;" + std::to_string(index) + ";" +
-                      FormatOscRgbReply(util::Ansi256Color(index)) + "\x1b\\");
+                      FormatOscRgbReply(util::Ansi256Color(index, colors_.ansi)) + "\x1b\\");
     }
     return;
   }
@@ -278,6 +278,32 @@ std::string TerminalSession::LinkUri(std::uint16_t extra) const {
 bool TerminalSession::HasProgramTitle() const {
   std::scoped_lock lock(mutex_);
   return !program_title_.empty();
+}
+
+void TerminalSession::SetColors(const TerminalColors& colors) {
+  std::shared_ptr<TerminalHostChannel> host;
+  {
+    std::scoped_lock lock(mutex_);
+    if (colors_ == colors) {
+      return;
+    }
+    const bool was_dark = util::IsDarkColor(colors_.background);
+    colors_ = colors;
+    host = host_.channel;
+    if (host == nullptr && color_scheme_updates_ && util::IsDarkColor(colors_.background) != was_dark) {
+      SendBytesLocked(util::IsDarkColor(colors_.background) ? "\x1b[?997;1n" : "\x1b[?997;2n");
+    }
+  }
+  if (host != nullptr) {
+    host->SetColors(colors);
+    return;
+  }
+  FlushPendingReply();
+}
+
+TerminalColors TerminalSession::Colors() const {
+  std::scoped_lock lock(mutex_);
+  return colors_;
 }
 
 }

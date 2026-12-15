@@ -29,6 +29,7 @@ inline constexpr std::string_view kOpCancel = "op/cancel";
 inline constexpr std::string_view kTermOpen = "term/open";
 inline constexpr std::string_view kTermAttach = "term/attach";
 inline constexpr std::string_view kTermResize = "term/resize";
+inline constexpr std::string_view kTermColors = "term/colors";
 inline constexpr std::string_view kTermClose = "term/close";
 inline constexpr std::string_view kTermDetach = "term/detach";
 inline constexpr std::string_view kTermAck = "term/ack";

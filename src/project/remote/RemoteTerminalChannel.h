@@ -43,6 +43,7 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
 
   void Send(const terminal::TerminalInputEvent& event) override;
   void Resize(std::size_t rows, std::size_t columns) override;
+  void SetColors(const terminal::TerminalColors& colors) override;
   void Close() override;
   void Detach() override;
   terminal::HostIdentity identity() const override;
@@ -68,6 +69,8 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   void ApplyFrame(std::string_view bytes);
   static void SendResize(const std::shared_ptr<RemoteServerClient>& client, std::uint64_t handle,
                          std::size_t rows, std::size_t columns);
+  static void SendColors(const std::shared_ptr<RemoteServerClient>& client, std::uint64_t handle,
+                         const terminal::TerminalColors& colors);
   std::shared_ptr<RemoteServerClient> Client() const;
 
   HostToLocal host_to_local_;

@@ -18,7 +18,7 @@ std::uint8_t ClampColorComponent(int value) {
   return static_cast<std::uint8_t>(std::clamp(value, 0, 255));
 }
 
-std::optional<util::Rgba8> ParseExtendedSgrColor(const std::vector<std::vector<int>>& groups,
+std::optional<TerminalColor> ParseExtendedSgrColor(const std::vector<std::vector<int>>& groups,
                                                std::size_t& gi) {
   const std::vector<int>& leading = groups[gi];
   std::vector<int> seq;
@@ -43,7 +43,9 @@ std::optional<util::Rgba8> ParseExtendedSgrColor(const std::vector<std::vector<i
   }
   const int space = seq.front();
   if (space == 5 && seq.size() >= 2) {
-    return util::Ansi256Color(seq[1]);
+    const int index = seq[1];
+    return index >= 16 && index <= 255 ? TerminalColor(util::Ansi256Color(index, util::kDarkAnsiPalette))
+                                       : TerminalColor::Palette(index >= 0 && index < 16 ? index : 0);
   }
   if (space == 2 && seq.size() >= 4) {
     const std::size_t n = seq.size();
@@ -71,7 +73,7 @@ bool detail::ApplySgrParameters(TerminalStyle& style, TerminalColor& underline_c
       case 1:
         style.set(cell_attr::kBold, true);
         if (style.has_basic_foreground()) {
-          style.foreground = util::BasicAnsiColor(style.basic_foreground_index(), true);
+          style.foreground = TerminalColor::Palette(style.basic_foreground_index() + 8);
         }
         break;
       case 2:
@@ -112,7 +114,7 @@ bool detail::ApplySgrParameters(TerminalStyle& style, TerminalColor& underline_c
         style.set(cell_attr::kBold, false);
         style.set(cell_attr::kDim, false);
         if (style.has_basic_foreground()) {
-          style.foreground = util::BasicAnsiColor(style.basic_foreground_index(), false);
+          style.foreground = TerminalColor::Palette(style.basic_foreground_index());
         }
         break;
       case 23:
@@ -164,14 +166,14 @@ bool detail::ApplySgrParameters(TerminalStyle& style, TerminalColor& underline_c
       default:
         if (code >= 30 && code <= 37) {
           style.set_basic_foreground(code - 30);
-          style.foreground = util::BasicAnsiColor(code - 30, style.bold());
+          style.foreground = TerminalColor::Palette(code - 30 + (style.bold() ? 8 : 0));
         } else if (code >= 40 && code <= 47) {
-          style.background = util::BasicAnsiColor(code - 40, false);
+          style.background = TerminalColor::Palette(code - 40);
         } else if (code >= 90 && code <= 97) {
           style.clear_basic_foreground();
-          style.foreground = util::BasicAnsiColor(code - 90, true);
+          style.foreground = TerminalColor::Palette(code - 90 + 8);
         } else if (code >= 100 && code <= 107) {
-          style.background = util::BasicAnsiColor(code - 100, true);
+          style.background = TerminalColor::Palette(code - 100 + 8);
         }
         break;
     }

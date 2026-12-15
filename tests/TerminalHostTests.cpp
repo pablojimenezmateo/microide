@@ -231,6 +231,38 @@ void TestHostFrameDecoderRefusesInconsistentFrames() {
          "a screen that grew upward carries no runs");
 }
 
+void TestAPaletteEntryCrossesTheWireAsAnEntry() {
+  std::vector<TerminalLine> lines(1);
+  lines[0].cells.resize(3);
+  lines[0].cells[0].style.foreground = terminal::TerminalColor::Palette(9);
+  lines[0].cells[1].style.background = terminal::TerminalColor::Palette(4);
+  lines[0].cells[2].style.foreground = terminal::TerminalColor(util::Rgba8{0x01, 0x02, 0x03, 0xff});
+  std::string page;
+  terminal::EncodeTerminalLines(page, lines);
+  const std::optional<std::vector<TerminalLine>> decoded = terminal::DecodeTerminalLines(page, 1);
+  Expect(decoded.has_value() && decoded->size() == 1 && (*decoded)[0].cells.size() == 3,
+         "the line decodes");
+  if (!decoded.has_value() || decoded->empty() || (*decoded)[0].cells.size() != 3) {
+    return;
+  }
+  const std::vector<terminal::TerminalCell>& cells = (*decoded)[0].cells;
+  Expect(cells[0].style.foreground == terminal::TerminalColor::Palette(9) &&
+             cells[1].style.background == terminal::TerminalColor::Palette(4),
+         "a palette entry arrives as the entry, for the client's theme to colour");
+  Expect(cells[2].style.foreground == terminal::TerminalColor(util::Rgba8{0x01, 0x02, 0x03, 0xff}),
+         "a direct colour arrives as sent");
+
+  terminal::TerminalColors colors;
+  colors.foreground = util::Rgba8{0x12, 0x34, 0x56, 0xff};
+  colors.ansi[15] = util::Rgba8{0xfe, 0xdc, 0xba, 0xff};
+  const std::string text = terminal::EncodeTerminalColors(colors);
+  Expect(terminal::DecodeTerminalColors(text) == std::optional<terminal::TerminalColors>(colors),
+         "the theme's terminal colours round-trip: " + text);
+  Expect(!terminal::DecodeTerminalColors(text.substr(1)).has_value() &&
+             !terminal::DecodeTerminalColors(std::string(text.size(), 'g')).has_value(),
+         "a short or malformed colour list is refused");
+}
+
 void TestHostDecodersBoundALineCountByWhatTheyExpect() {
   std::vector<TerminalLine> three(3);
   three[1].cells.resize(2);
@@ -836,6 +868,7 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
           TestHostFrameDecoderRefusesInconsistentFrames);
   AddTest(tests, "TerminalHost/DecodersBoundALineCountByWhatTheyExpect",
           TestHostDecodersBoundALineCountByWhatTheyExpect);
+  AddTest(tests, "TerminalHost/APaletteEntryCrossesTheWireAsAnEntry", TestAPaletteEntryCrossesTheWireAsAnEntry);
   AddTest(tests, "TerminalHost/InputEventsRoundTrip", TestInputEventsRoundTrip);
   AddTest(tests, "TerminalHost/ClientMirrorsTheHostAsItScrolls", TestClientMirrorsTheHostAsItScrolls);
   AddTest(tests, "TerminalHost/ClientMirrorsReverseVideo", TestClientMirrorsReverseVideo);

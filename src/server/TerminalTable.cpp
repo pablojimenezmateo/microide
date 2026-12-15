@@ -332,6 +332,20 @@ void TerminalTable::Resize(std::uint64_t connection, std::uint64_t handle, std::
   Notify();
 }
 
+void TerminalTable::SetColors(std::uint64_t connection, std::uint64_t handle,
+                              const terminal::TerminalColors& colors) {
+  std::shared_ptr<Terminal> terminal;
+  {
+    std::lock_guard lock(mutex_);
+    const auto it = terminals_.find(handle);
+    if (it == terminals_.end() || it->second->FindClient(connection) == nullptr) {
+      return;
+    }
+    terminal = it->second;
+  }
+  terminal->session.SetColors(colors);
+}
+
 void TerminalTable::Ack(std::uint64_t connection, std::uint64_t handle,
                         std::uint64_t received_bytes) {
   {

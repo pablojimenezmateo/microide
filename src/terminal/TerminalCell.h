@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "util/AnsiPalette.h"
 #include "util/Rgba8.h"
 
 namespace microide::terminal {
@@ -40,22 +41,48 @@ class TerminalColor {
   constexpr TerminalColor() = default;
   constexpr TerminalColor(std::nullopt_t) {}  // NOLINT(google-explicit-constructor)
   constexpr TerminalColor(util::Rgba8 color)  // NOLINT(google-explicit-constructor)
-      : value_{color.r, color.g, color.b, 0xff} {}
+      : value_{color.r, color.g, color.b, kRgb} {}
 
-  constexpr bool has_value() const { return value_.a != 0; }
-  constexpr explicit operator bool() const { return has_value(); }
-  constexpr const util::Rgba8& operator*() const { return value_; }
-  constexpr const util::Rgba8* operator->() const { return &value_; }
-  constexpr util::Rgba8 value_or(util::Rgba8 fallback) const {
-    return has_value() ? value_ : fallback;
+  static constexpr TerminalColor Palette(int index) {
+    TerminalColor color;
+    color.value_ = util::Rgba8{static_cast<std::uint8_t>(index & 0x0f), 0, 0, kPaletteEntry};
+    return color;
   }
+  static constexpr TerminalColor FromWire(util::Rgba8 wire) {
+    TerminalColor color;
+    if (wire.a == kPaletteEntry) {
+      color = Palette(wire.r);
+    } else if (wire.a != kDefault.a) {
+      color = TerminalColor(wire);
+    }
+    return color;
+  }
+
+  constexpr bool has_value() const { return value_.a != kDefault.a; }
+  constexpr explicit operator bool() const { return has_value(); }
+  constexpr bool is_palette() const { return value_.a == kPaletteEntry; }
+  constexpr int palette_index() const { return value_.r; }
+  constexpr util::Rgba8 Resolve(const util::AnsiPalette& palette) const {
+    return is_palette() ? palette[value_.r] : value_;
+  }
+  constexpr util::Rgba8 wire() const { return value_; }
   constexpr void reset() { value_ = kDefault; }
 
   friend constexpr bool operator==(const TerminalColor&, const TerminalColor&) = default;
 
  private:
+  static constexpr std::uint8_t kRgb = 0xff;
+  static constexpr std::uint8_t kPaletteEntry = 0x01;
   static constexpr util::Rgba8 kDefault{0, 0, 0, 0};
   util::Rgba8 value_ = kDefault;
+};
+
+struct TerminalColors {
+  util::Rgba8 foreground{0xf5, 0xf7, 0xfa, 0xff};
+  util::Rgba8 background{0x1f, 0x24, 0x2c, 0xff};
+  util::AnsiPalette ansi = util::kDarkAnsiPalette;
+
+  friend constexpr bool operator==(const TerminalColors&, const TerminalColors&) = default;
 };
 
 struct TerminalStyle {

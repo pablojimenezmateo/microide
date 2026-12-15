@@ -112,7 +112,8 @@ class TerminalSession {
   bool WantsMouseMotionCapture(bool buttons_down) const;
   bool WantsFocusEvents() const;
   std::optional<std::string> ConsumePendingClipboardText();
-  void SetDefaultColors(util::Rgba8 foreground, util::Rgba8 background);
+  void SetColors(const TerminalColors& colors);
+  TerminalColors Colors() const;
   bool ConsumeBell();
   using Notification = TerminalHostNotification;
   std::optional<Notification> ConsumeNotification();
@@ -303,8 +304,7 @@ class TerminalSession {
   bool screen_reverse_video_ = false;
   bool synchronized_output_ = false;
   bool color_scheme_updates_ = false;
-  util::Rgba8 default_foreground_ = util::Rgba8{0xf5, 0xf7, 0xfa, 0xff};
-  util::Rgba8 default_background_ = util::Rgba8{0x1f, 0x24, 0x2c, 0xff};
+  TerminalColors colors_;
   int sync_suppressed_wakes_ = 0;
   bool sync_frame_completed_ = false;
   std::uint8_t kitty_keyboard_flags_ = 0;

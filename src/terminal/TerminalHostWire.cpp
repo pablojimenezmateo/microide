@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <limits>
+#include <tuple>
 
 #include "util/ByteCodec.h"
+#include "util/Hex.h"
 
 namespace microide::terminal {
 namespace {
@@ -69,17 +71,19 @@ std::optional<std::vector<ProgramStatusRecord>> GetProgramStatus(ByteReader& in)
   return records;
 }
 
-void PutRgba(std::string& out, const util::Rgba8& color) {
+void PutColor(std::string& out, TerminalColor terminal_color) {
+  const util::Rgba8 color = terminal_color.wire();
   out.push_back(static_cast<char>(color.r));
   out.push_back(static_cast<char>(color.g));
   out.push_back(static_cast<char>(color.b));
   out.push_back(static_cast<char>(color.a));
 }
 
-util::Rgba8 GetRgba(ByteReader& in) {
+TerminalColor GetColor(ByteReader& in) {
   const std::uint64_t value = in.Le(4);
-  return util::Rgba8{static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8),
-                     static_cast<std::uint8_t>(value >> 16), static_cast<std::uint8_t>(value >> 24)};
+  return TerminalColor::FromWire(util::Rgba8{static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8),
+                                             static_cast<std::uint8_t>(value >> 16),
+                                             static_cast<std::uint8_t>(value >> 24)});
 }
 
 void PutRunStyle(std::string& out, const TerminalCell& cell) {
@@ -89,10 +93,10 @@ void PutRunStyle(std::string& out, const TerminalCell& cell) {
                                   (style.background ? kHasBackground : 0) |
                                   (cell.extra != 0 ? kHasExtra : 0)));
   if (style.foreground) {
-    PutRgba(out, *style.foreground);
+    PutColor(out, style.foreground);
   }
   if (style.background) {
-    PutRgba(out, *style.background);
+    PutColor(out, style.background);
   }
   if (cell.extra != 0) {
     PutVarint(out, cell.extra);
@@ -104,10 +108,10 @@ void GetRunStyle(ByteReader& in, TerminalCell& cell) {
   style.attrs = static_cast<std::uint16_t>(in.Varint());
   const std::uint64_t colors = in.Le(1);
   if ((colors & kHasForeground) != 0) {
-    style.foreground = GetRgba(in);
+    style.foreground = GetColor(in);
   }
   if ((colors & kHasBackground) != 0) {
-    style.background = GetRgba(in);
+    style.background = GetColor(in);
   }
   if ((colors & kHasExtra) != 0) {
     const std::uint64_t extra = in.Varint();
@@ -285,7 +289,7 @@ void EncodeTerminalHostFrame(std::string& out, const TerminalHostFrame& frame) {
     for (const TerminalHostCellExtra& extra : frame.extras) {
       if (extra.underline_color.has_value()) {
         PutVarint(out, extra.id);
-        PutRgba(out, *extra.underline_color);
+        PutColor(out, extra.underline_color);
       }
     }
   }
@@ -426,7 +430,7 @@ std::optional<TerminalHostFrame> DecodeTerminalHostFrame(std::string_view bytes)
       if (in.failed() || found == frame.extras.end() || found->id != id) {
         return std::nullopt;
       }
-      found->underline_color = GetRgba(in);
+      found->underline_color = GetColor(in);
     }
   }
   if ((present & kHasEdit) != 0) {
@@ -564,6 +568,51 @@ bool DecodeTerminalInputEvents(std::string_view bytes, std::vector<TerminalInput
     out.push_back(std::move(event));
   }
   return true;
+}
+
+
+namespace {
+
+constexpr std::size_t kTerminalColorCount = 2 + std::tuple_size_v<util::AnsiPalette>;
+
+template <class Colors, class Visit>
+void ForEachTerminalColor(Colors& colors, Visit&& visit) {
+  visit(colors.foreground);
+  visit(colors.background);
+  for (auto& entry : colors.ansi) {
+    visit(entry);
+  }
+}
+
+}
+
+std::string EncodeTerminalColors(const TerminalColors& colors) {
+  std::string out;
+  out.reserve(kTerminalColorCount * 6);
+  ForEachTerminalColor(colors, [&](const util::Rgba8& color) {
+    util::AppendHexByte(out, color.r);
+    util::AppendHexByte(out, color.g);
+    util::AppendHexByte(out, color.b);
+  });
+  return out;
+}
+
+std::optional<TerminalColors> DecodeTerminalColors(std::string_view text) {
+  if (text.size() != kTerminalColorCount * 6) {
+    return std::nullopt;
+  }
+  TerminalColors colors;
+  bool valid = true;
+  std::size_t at = 0;
+  ForEachTerminalColor(colors, [&](util::Rgba8& color) {
+    const auto red = util::ParseHexByte(text[at], text[at + 1]);
+    const auto green = util::ParseHexByte(text[at + 2], text[at + 3]);
+    const auto blue = util::ParseHexByte(text[at + 4], text[at + 5]);
+    at += 6;
+    valid = valid && red && green && blue;
+    color = util::Rgba8{red.value_or(0), green.value_or(0), blue.value_or(0), 0xff};
+  });
+  return valid ? std::optional<TerminalColors>(colors) : std::nullopt;
 }
 
 }

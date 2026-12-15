@@ -6,6 +6,7 @@
 
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
+#include "render/SdlConvert.h"
 #include "render/ScopedRenderClip.h"
 #include "workspace/render/BottomPanelTerminalGridPaint.h"
 #include "workspace/render/EditorRowUnits.h"
@@ -41,6 +42,7 @@ TerminalPaintPalette PanePalette(const TerminalGridPanePaint& pane, const render
       .selection = pane.selection_live ? theme.selection_fill : InactiveTerminalSelection(theme.selection_fill),
       .find_match = theme.search_match,
       .find_current = theme.search_match_active,
+      .ansi = theme.terminal_ansi,
       .reverse_video = pane.reverse_video,
   };
 }
@@ -160,6 +162,9 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
     style = MixRowKey(style, RowKeyColorBits(theme.selection_fill));
     style = MixRowKey(style, RowKeyColorBits(theme.search_match));
     style = MixRowKey(style, RowKeyColorBits(theme.search_match_active));
+    for (const util::Rgba8 entry : theme.terminal_ansi) {
+      style = MixRowKey(style, RowKeyColorBits(render::ToSdlColor(entry)));
+    }
     style = MixRowKey(style, inputs.text_metrics);
     style = MixRowKey(style, RowKeyFloatBits(inputs.char_width));
     for (const TerminalGridPaneInputs& pane : inputs.panes) {
@@ -218,7 +223,7 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
       std::uint64_t pane_style = MixRowKey(style, pane.reverse_video ? 1u : 2u);
       pane_style = MixRowKey(pane_style, RowKeyFloatBits(pane.text_x) | RowKeyFloatBits(pane.text_width) << 32);
       for (const terminal::TerminalUnderlineColor& underline : pane.underline_colors) {
-        const util::Rgba8 color = underline.color.value_or(util::Rgba8{0, 0, 0, 0});
+        const util::Rgba8 color = underline.color.wire();
         pane_style = MixRowKey(pane_style, static_cast<std::uint64_t>(underline.extra) << 32 |
                                                static_cast<std::uint64_t>(color.r) << 24 |
                                                static_cast<std::uint64_t>(color.g) << 16 |

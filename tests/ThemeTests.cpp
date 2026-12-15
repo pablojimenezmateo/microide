@@ -172,14 +172,14 @@ void ExpectOverlayBackgroundsAreOpaque() {
 
 void ExpectAnsi256ColorClampsOutOfRangeIndices() {
   using microide::util::Ansi256Color;
-  const util::Rgba8 fallback = Ansi256Color(-1);
-  Expect(Ansi256Color(256) == fallback,
+  const util::Rgba8 fallback = Ansi256Color(-1, util::kDarkAnsiPalette);
+  Expect(Ansi256Color(256, util::kDarkAnsiPalette) == fallback,
          "index 256 is out of range and must not wrap into the grayscale ramp");
-  Expect(Ansi256Color(300) == fallback,
+  Expect(Ansi256Color(300, util::kDarkAnsiPalette) == fallback,
          "index 300 is out of range and must clamp to the fallback colour");
-  Expect(Ansi256Color(1'000'000) == fallback,
+  Expect(Ansi256Color(1'000'000, util::kDarkAnsiPalette) == fallback,
          "a very large index must clamp rather than overflow the ramp math");
-  const util::Rgba8 last_gray = Ansi256Color(255);
+  const util::Rgba8 last_gray = Ansi256Color(255, util::kDarkAnsiPalette);
   Expect(last_gray.r == 238 && last_gray.g == 238 && last_gray.b == 238,
          "index 255 remains the top of the grayscale ramp (0xEE)");
 }
@@ -189,10 +189,10 @@ void ExpectParseThemeColorRejectsOutOfRangeNumericTokens() {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
   };
   const auto zero = render::ParseThemeColor("0");
-  Expect(zero.has_value() && same(*zero, util::Ansi256Color(0)),
+  Expect(zero.has_value() && same(*zero, util::Ansi256Color(0, util::kDarkAnsiPalette)),
          "numeric token 0 resolves to palette index 0");
   const auto max = render::ParseThemeColor("255");
-  Expect(max.has_value() && same(*max, util::Ansi256Color(255)),
+  Expect(max.has_value() && same(*max, util::Ansi256Color(255, util::kDarkAnsiPalette)),
          "numeric token 255 resolves to palette index 255");
   Expect(!render::ParseThemeColor("256").has_value(),
          "numeric token 256 is out of range and must be rejected");

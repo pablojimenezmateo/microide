@@ -866,6 +866,7 @@ void TestTerminalSessionReportsWorkingDirectoryAndColors() {
 
 void TestTerminalSessionAnswersModernTuiQueries() {
   using microide::terminal::TerminalSession;
+  using microide::terminal::TerminalColors;
   using microide::util::Rgba8;
   TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 80);
@@ -881,27 +882,40 @@ void TestTerminalSessionAnswersModernTuiQueries() {
          "XTVERSION is answered with DCS > | name version ST: " + version);
   Expect(reply_to("\x1b[>q").rfind("\x1bP>|microide ", 0) == 0, "with the parameter omitted too");
 
-  session.SetDefaultColors(Rgba8{0x20, 0x20, 0x20, 0xff}, Rgba8{0xff, 0xff, 0xff, 0xff});
+  session.SetColors(
+      TerminalColors{.foreground = Rgba8{0x20, 0x20, 0x20, 0xff}, .background = Rgba8{0xff, 0xff, 0xff, 0xff}});
   Expect(reply_to("\x1b]11;?\x1b\\") == "\x1b]11;rgb:ffff/ffff/ffff\x1b\\",
          "OSC 11 reports the host's (light) background: " + reply_to("\x1b]11;?\x1b\\"));
   Expect(reply_to("\x1b]10;?\x07") == "\x1b]10;rgb:2020/2020/2020\x1b\\",
          "OSC 10 reports the host's foreground");
 
+  TerminalColors themed;
+  themed.ansi[1] = Rgba8{0xab, 0xcd, 0xef, 0xff};
+  session.SetColors(themed);
+  Expect(reply_to("\x1b]4;1;?\x07") == "\x1b]4;1;rgb:abab/cdcd/efef\x1b\\",
+         "OSC 4 reports the theme's palette entry: " + reply_to("\x1b]4;1;?\x07"));
+  Expect(reply_to("\x1b]4;100;?\x07") == "\x1b]4;100;rgb:8787/8787/0000\x1b\\",
+         "and the xterm cube past entry 15");
+  session.SetColors(
+      TerminalColors{.foreground = Rgba8{0x20, 0x20, 0x20, 0xff}, .background = Rgba8{0xff, 0xff, 0xff, 0xff}});
   Expect(reply_to("\x1b[?2031$p") == "\x1b[?2031;2$y", "2031 is a known mode, reset");
   Expect(reply_to("\x1b[?996n") == "\x1b[?997;2n", "a white background is light");
   Expect(reply_to("\x1b[?2031h").empty(), "enabling reports nothing by itself");
   Expect(reply_to("\x1b[?2031$p") == "\x1b[?2031;1$y", "and the mode now reads set");
   TerminalSessionTestAccess::ClearSentBytes(session);
-  session.SetDefaultColors(Rgba8{0xee, 0xee, 0xee, 0xff}, Rgba8{0x10, 0x10, 0x10, 0xff});
+  session.SetColors(
+      TerminalColors{.foreground = Rgba8{0xee, 0xee, 0xee, 0xff}, .background = Rgba8{0x10, 0x10, 0x10, 0xff}});
   Expect(TerminalSessionTestAccess::SentBytes(session) == "\x1b[?997;1n",
          "a switch to a dark theme is reported to a subscribed program");
   TerminalSessionTestAccess::ClearSentBytes(session);
-  session.SetDefaultColors(Rgba8{0xef, 0xee, 0xee, 0xff}, Rgba8{0x11, 0x10, 0x10, 0xff});
+  session.SetColors(
+      TerminalColors{.foreground = Rgba8{0xef, 0xee, 0xee, 0xff}, .background = Rgba8{0x11, 0x10, 0x10, 0xff}});
   Expect(TerminalSessionTestAccess::SentBytes(session).empty(),
          "a colour change that stays dark is not a scheme flip");
   Expect(reply_to("\x1b[?2031l").empty(), "unsubscribe");
   TerminalSessionTestAccess::ClearSentBytes(session);
-  session.SetDefaultColors(Rgba8{0, 0, 0, 0xff}, Rgba8{0xff, 0xff, 0xff, 0xff});
+  session.SetColors(
+      TerminalColors{.foreground = Rgba8{0, 0, 0, 0xff}, .background = Rgba8{0xff, 0xff, 0xff, 0xff}});
   Expect(TerminalSessionTestAccess::SentBytes(session).empty(),
          "and an unsubscribed program is not told");
 }
@@ -999,8 +1013,8 @@ void TestTerminalSessionKeepsUnderlineShapesAndColours() {
              c[1].extra == c[0].extra,
          "4:4 is dotted, the colour stays on the pen and the cells share its entry");
   Expect(c[2].style.underline_variant() == TerminalUnderlineVariant::Dashed &&
-             color_of(2) == TerminalColor(microide::util::Ansi256Color(2)),
-         "4:5 is dashed; the colon form of 58 takes a palette index");
+             color_of(2) == TerminalColor::Palette(2),
+         "4:5 is dashed; the colon form of 58 takes a palette entry, kept as one");
   Expect(c[3].style.underline() && c[3].extra == 0, "59 drops the colour");
   Expect(!c[4].style.underline() && c[4].style.underline_variant() == TerminalUnderlineVariant::Straight,
          "24 ends the underline and its shape");
@@ -1445,8 +1459,7 @@ void TestTerminalSessionParsesColonTruecolorAndUnderlineStyles() {
          "colon-SGR fixture should render a cell");
   const auto& cell = lines[0].cells[0];
   Expect(cell.ascii_character() == 'Z', "the glyph after colon-SGR should still render");
-  Expect(cell.style.foreground.has_value() && cell.style.foreground->r == 10 &&
-             cell.style.foreground->g == 20 && cell.style.foreground->b == 30,
+  Expect(cell.style.foreground == microide::terminal::TerminalColor(microide::util::Rgba8{10, 20, 30, 0xff}),
          "colon-form 38:2:r:g:b should set a direct RGB foreground");
   Expect(cell.style.double_underline() && !cell.style.underline(),
          "colon-form 4:2 should select double underline");
@@ -2787,6 +2800,29 @@ void TestTerminalSessionAShellThatExitsSaysEnterStartsANewOne() {
          "a command that exits keeps the plain line: " + task);
 }
 
+void TestTerminalSessionKeepsTheSixteenColoursAsPaletteEntries() {
+  using microide::terminal::TerminalColor;
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 16);
+  TerminalSessionTestAccess::AppendOutput(
+      session, "\x1b[31mA\x1b[91mB\x1b[0;41mC\x1b[0;38;5;3mD\x1b[38;5;100mE\x1b[38;2;1;2;3mF\x1b[0;103mG");
+  const auto lines = session.SnapshotLines();
+  Expect(!lines.empty() && lines[0].cells.size() >= 7, "A to G land on the first row");
+  if (lines.empty() || lines[0].cells.size() < 7) {
+    return;
+  }
+  const auto& cells = lines[0].cells;
+  Expect(cells[0].style.foreground == TerminalColor::Palette(1) && cells[1].style.foreground == TerminalColor::Palette(9),
+         "SGR 31 and 91 keep entries 1 and 9, for the theme to colour at paint");
+  Expect(cells[2].style.background == TerminalColor::Palette(1) && cells[6].style.background == TerminalColor::Palette(11),
+         "SGR 41 and 103 keep background entries 1 and 11");
+  Expect(cells[3].style.foreground == TerminalColor::Palette(3), "38;5;3 is entry 3 too");
+  Expect(cells[4].style.foreground == TerminalColor(microide::util::Rgba8{0x87, 0x87, 0x00, 0xff}) &&
+             !cells[4].style.foreground.is_palette(),
+         "38;5;100 is the xterm cube's colour, which no theme changes");
+  Expect(cells[5].style.foreground == TerminalColor(microide::util::Rgba8{1, 2, 3, 0xff}), "truecolor stays as sent");
+}
+
 void TestTerminalSessionBasicForegroundBrightnessTracksBold() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
@@ -2796,10 +2832,8 @@ void TestTerminalSessionBasicForegroundBrightnessTracksBold() {
   const auto lines = session.SnapshotLines();
   Expect(!lines.empty() && lines[0].cells.size() >= 4, "A,B,C,D land on the first row");
   const auto color_of = [&](std::size_t col) { return lines[0].cells[col].style.foreground; };
-  const auto same = [](microide::terminal::TerminalColor lhs,
-                       microide::terminal::TerminalColor rhs) {
-    return lhs.has_value() && rhs.has_value() && lhs->r == rhs->r && lhs->g == rhs->g &&
-           lhs->b == rhs->b;
+  const auto same = [](microide::terminal::TerminalColor lhs, microide::terminal::TerminalColor rhs) {
+    return lhs.has_value() && lhs == rhs;
   };
   Expect(color_of(0).has_value() && color_of(3).has_value(), "foreground colors were applied");
   Expect(same(color_of(0), color_of(1)),
@@ -2807,10 +2841,10 @@ void TestTerminalSessionBasicForegroundBrightnessTracksBold() {
   Expect(same(color_of(2), color_of(3)),
          "SGR 22 reverts a bold-brightened basic foreground to the plain (dark) shade");
   Expect(!same(color_of(0), color_of(3)), "bright red must differ from dark red");
-  Expect(color_of(3) == microide::util::BasicAnsiColor(1, false),
-         "a plain SGR 31 foreground is exactly the shared palette's dark red");
-  Expect(color_of(0) == microide::util::BasicAnsiColor(1, true),
-         "a bold SGR 31 foreground is exactly the shared palette's bright red");
+  Expect(color_of(3) == microide::terminal::TerminalColor::Palette(1),
+         "a plain SGR 31 foreground is the theme's palette entry 1, red");
+  Expect(color_of(0) == microide::terminal::TerminalColor::Palette(9),
+         "a bold SGR 31 foreground is the theme's palette entry 9, bright red");
 }
 
 void TestTerminalSessionPrimaryScreenScrollRegionScrollsOnlyRegion() {
@@ -3153,6 +3187,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionAShellThatExitsSaysEnterStartsANewOne);
   AddTest(tests, "TerminalSession/BasicForegroundBrightnessTracksBold",
           TestTerminalSessionBasicForegroundBrightnessTracksBold);
+  AddTest(tests, "TerminalSession/KeepsTheSixteenColoursAsPaletteEntries",
+          TestTerminalSessionKeepsTheSixteenColoursAsPaletteEntries);
   AddTest(tests, "TerminalSession/DecstbmIgnoresEqualMargins",
           TestTerminalSessionDecstbmIgnoresEqualMargins);
   AddTest(tests, "TerminalSession/DecstbmIgnoresInvertedMargins",

@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <initializer_list>
 #include <memory>
@@ -1995,6 +1996,44 @@ void TestWorkspaceShellTerminalLinkUnderlinesOnHover() {
   Expect(!WorkspaceShellTestAccess::TerminalHoveredLink(shell).has_value(), "and none off a link");
 }
 
+void TestATerminalsSixteenColoursFollowTheTheme() {
+  EnsureDummySdlVideoInitialized();
+  static constexpr int kWidth = 1280;
+  static constexpr int kHeight = 720;
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, temp_dir.path());
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[41m    \x1b[0m");
+  const std::vector<terminal::TerminalLine> written = session.SnapshotLines();
+  SoftwareCanvas canvas(kWidth, kHeight);
+  const auto red_cell = [&] {
+    shell.Render(canvas.renderer(), kWidth, kHeight);
+    const SDL_FPoint cell = WorkspaceShellTestAccess::TerminalCellPoint(shell, 0, 1);
+    return canvas.PixelAt(static_cast<int>(cell.x) + 2, static_cast<int>(cell.y) + 2);
+  };
+  const auto is = [](SDL_Color pixel, util::Rgba8 color) {
+    return pixel.r == color.r && pixel.g == color.g && pixel.b == color.b;
+  };
+  SDL_Color pixel = red_cell();
+  Expect(is(pixel, util::kDarkAnsiPalette[1]), "the default theme paints entry 1 with its red");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme light"), "the light theme applies");
+  pixel = red_cell();
+  Expect(is(pixel, util::kLightAnsiPalette[1]),
+         "the same cell, written before the switch, now paints with the light theme's red: " +
+             std::to_string(pixel.r) + "," + std::to_string(pixel.g) + "," + std::to_string(pixel.b));
+  const std::vector<terminal::TerminalLine> after = session.SnapshotLines();
+  const auto same_cells = [](const terminal::TerminalLine& lhs, const terminal::TerminalLine& rhs) {
+    return lhs.cells.size() == rhs.cells.size() &&
+           std::memcmp(lhs.cells.data(), rhs.cells.data(), lhs.cells.size() * sizeof(terminal::TerminalCell)) == 0;
+  };
+  Expect(after.size() == written.size() && std::equal(after.begin(), after.end(), written.begin(), same_cells),
+         "and the switch rewrote no cell");
+}
+
 void TestWorkspaceShellTerminalLinkUnderlineTakesTheLinksColour() {
   EnsureDummySdlVideoInitialized();
   static constexpr int kWidth = 1280;
@@ -2026,7 +2065,7 @@ void TestWorkspaceShellTerminalLinkUnderlineTakesTheLinksColour() {
   (void)SendMouseMotion(shell, first.x + 30.0f, first.y, 0);
   Expect(WorkspaceShellTestAccess::TerminalHoveredLink(shell).has_value(), "the link is hovered");
   shell.Render(canvas.renderer(), kWidth, kHeight);
-  const util::Rgba8 blue = util::BasicAnsiColor(4, false);
+  const util::Rgba8 blue = util::kDarkAnsiPalette[4];
   std::size_t changed = 0;
   std::size_t index = 0;
   for (int y = y0; y < y1; ++y) {
@@ -3758,6 +3797,8 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/TerminalLinkUnderlinesOnHover", TestWorkspaceShellTerminalLinkUnderlinesOnHover);
   AddTest(tests, "WorkspaceShell/TerminalLinkUnderlineTakesTheLinksColour",
           TestWorkspaceShellTerminalLinkUnderlineTakesTheLinksColour);
+  AddTest(tests, "WorkspaceShell/ATerminalsSixteenColoursFollowTheTheme",
+          TestATerminalsSixteenColoursFollowTheTheme);
   AddTest(tests, "WorkspaceShell/FileDroppedOnTheTerminalTypesItsPath",
           TestWorkspaceShellFileDroppedOnTheTerminalTypesItsPath);
   AddTest(tests, "WorkspaceShell/ImagePastedIntoTheTerminalTypesItsPath",

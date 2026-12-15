@@ -135,6 +135,44 @@ void TestHostTerminalRunsTheShellOnTheHost() {
   session.Stop();
 }
 
+void TestAHostTerminalAnswersColourQueriesFromTheClientsTheme() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path host = dir.scratch() / "host" / "project";
+  const std::filesystem::path mirror = dir.scratch() / "mirror" / "project";
+  std::filesystem::create_directories(host);
+  std::filesystem::create_directories(mirror);
+  auto client = Connect(dir);
+  const remote::RemoteProcessLauncher launcher(client, remote::RemotePathMap(mirror, host),
+                                               {.host_paths_readable_locally = true});
+  TerminalSession session;
+  Expect(session.Start(launcher, mirror, {}, "sh"), "the host terminal starts");
+  TypeLine(session, "echo READY-$((1+1))");
+  Expect(WaitForText(session, "READY-2"), "the shell runs");
+  terminal::TerminalColors colors;
+  colors.background = util::Rgba8{0x12, 0x34, 0x56, 0xff};
+  colors.ansi[1] = util::Rgba8{0xab, 0xcd, 0xef, 0xff};
+  session.SetColors(colors);
+  const auto ask = [&](std::string_view query, std::string_view expected) {
+    return WaitUntil(
+        [&] {
+          TypeLine(session, "stty -echo -icanon min 0 time 10; printf '\\033]" + std::string(query) +
+                                "\\033\\\\'; r=$(dd bs=64 count=1 2>/dev/null); stty sane; echo \"GOT${r#*rgb:}\" | "
+                                "tr -d '\\033\\\\'");
+          return WaitUntil([&] { return ScreenText(session).find("GOT" + std::string(expected)) != std::string::npos; },
+                           std::chrono::seconds(3), std::chrono::milliseconds(20));
+        },
+        std::chrono::seconds(20), std::chrono::milliseconds(10));
+  };
+  Expect(ask("11;?", "1212/3434/5656"), [&] {
+    return std::string("OSC 11 on the host answers the client's background:\n" + ScreenText(session));
+  });
+  Expect(ask("4;1;?", "abab/cdcd/efef"), [&] {
+    return std::string("OSC 4 on the host answers the client's palette:\n" + ScreenText(session));
+  });
+  session.Stop();
+}
+
 void TestHostTerminalCarriesProgramStatusToTheClient() {
   ShortServerDir dir;
   StartServer(dir);
@@ -1223,6 +1261,8 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
           TestHostTerminalEditorFallsBackAndIsAbandoned);
   AddTest(tests, "RemoteTerminal/HostTerminalRunsTheShellOnTheHost",
           TestHostTerminalRunsTheShellOnTheHost);
+  AddTest(tests, "RemoteTerminal/AHostTerminalAnswersColourQueriesFromTheClientsTheme",
+          TestAHostTerminalAnswersColourQueriesFromTheClientsTheme);
   AddTest(tests, "RemoteTerminal/HostTerminalCarriesProgramStatusToTheClient",
           TestHostTerminalCarriesProgramStatusToTheClient);
   AddTest(tests, "RemoteTerminal/ALiveTerminalWhoseServerRestartedEndsAndSaysWhy",

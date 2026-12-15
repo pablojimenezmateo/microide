@@ -281,7 +281,7 @@ void TerminalSession::HandlePrivateCsiLocked(char final, char intermediate,
   }
   for (const int mode : params) {
     if (mode == 996) {
-      SendBytesLocked(util::IsDarkColor(default_background_) ? "\x1b[?997;1n" : "\x1b[?997;2n");
+      SendBytesLocked(util::IsDarkColor(colors_.background) ? "\x1b[?997;1n" : "\x1b[?997;2n");
     } else if (mode == 6) {
       SendBytesLocked(CursorPositionReport(true, cursor_row_, cursor_column_,
                                            AddressingOriginRowLocked(), columns_));

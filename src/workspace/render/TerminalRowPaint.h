@@ -25,6 +25,7 @@ struct TerminalPaintPalette {
   SDL_Color selection{};
   SDL_Color find_match{};
   SDL_Color find_current{};
+  util::AnsiPalette ansi = util::kDarkAnsiPalette;
   bool reverse_video = false;
 
   SDL_Color base() const { return reverse_video ? foreground : background; }

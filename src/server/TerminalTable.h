@@ -73,6 +73,7 @@ class TerminalTable {
   void Input(std::uint64_t connection, std::uint64_t handle,
              const std::vector<terminal::TerminalInputEvent>& events);
   void Resize(std::uint64_t connection, std::uint64_t handle, std::size_t rows, std::size_t columns);
+  void SetColors(std::uint64_t connection, std::uint64_t handle, const terminal::TerminalColors& colors);
   void Ack(std::uint64_t connection, std::uint64_t handle, std::uint64_t received_bytes);
   bool History(std::uint64_t handle, std::uint64_t before, std::size_t count,
                std::uint64_t* first, std::vector<terminal::TerminalLine>& lines);

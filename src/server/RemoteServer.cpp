@@ -535,6 +535,14 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                                              static_cast<std::size_t>(columns));
                         }
                       });
+  peer.OnNotification(remote::method::kTermColors,
+                      [this, &connection, handle_of](std::uint64_t, const util::JsonValue& params) {
+                        if (const std::optional<terminal::TerminalColors> colors =
+                                terminal::DecodeTerminalColors(params["colors"].AsString());
+                            colors.has_value()) {
+                          terminals_->SetColors(connection.id, handle_of(params), *colors);
+                        }
+                      });
   peer.OnRequest("term/scrollback", [this, &connection, handle_of](std::uint64_t id,
                                                                     const util::JsonValue& params) {
     const std::int64_t before = params["before"].AsInt(-1);

@@ -91,9 +91,9 @@ SDL_FRect TerminalCursorShapeRect(SDL_FRect cell, terminal::TerminalCursorShape 
 TerminalCellColors ResolveTerminalCellColors(const terminal::TerminalStyle& style,
                                              const TerminalPaintPalette& palette) {
   TerminalCellColors colors{
-      .foreground = style.foreground.has_value() ? render::ToSdlColor(*style.foreground)
+      .foreground = style.foreground.has_value() ? render::ToSdlColor(style.foreground.Resolve(palette.ansi))
                                                  : palette.foreground,
-      .background = style.background.has_value() ? render::ToSdlColor(*style.background)
+      .background = style.background.has_value() ? render::ToSdlColor(style.background.Resolve(palette.ansi))
                                                  : palette.background,
   };
   if (style.inverse() != palette.reverse_video) {
@@ -254,7 +254,7 @@ void PlanTerminalRow(const terminal::TerminalLine& line,
       }
       if (const terminal::TerminalColor color = terminal::FindUnderlineColor(underline_colors, cell.extra);
           color.has_value() && !cell.style.hidden()) {
-        stroke.underline_color = SDL_Color{color->r, color->g, color->b, 0xff};
+        stroke.underline_color = render::ToSdlColor(color.Resolve(palette.ansi));
       }
     }
     return stroke;

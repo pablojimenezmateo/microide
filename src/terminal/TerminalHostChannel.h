@@ -47,6 +47,7 @@ class TerminalHostChannel {
   virtual ~TerminalHostChannel() = default;
   virtual void Send(const TerminalInputEvent& event) = 0;
   virtual void Resize(std::size_t rows, std::size_t columns) = 0;
+  virtual void SetColors(const TerminalColors&) {}
   virtual void Close() = 0;
   virtual void Detach() = 0;
   virtual HostIdentity identity() const { return {}; }

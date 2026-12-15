@@ -262,6 +262,7 @@ Theme BuildThemeFromStyles(const ThemeStyleMap& styles) {
       ResolveForeground(styles, "debug-execution-line", theme.debug_execution_line);
   theme.debug_execution_arrow =
       ResolveForeground(styles, "debug-execution-arrow", theme.debug_execution_arrow);
+  theme.terminal_ansi = IsLight(default_background) ? util::kLightAnsiPalette : util::kDarkAnsiPalette;
   return theme;
 }
 
@@ -315,6 +316,7 @@ Theme MakeDefaultTheme() {
       .breakpoint_conditional = SDL_Color{0xe8, 0xc4, 0x4c, 0xff},
       .debug_execution_line = SDL_Color{0x3a, 0x44, 0x22, 0x80},
       .debug_execution_arrow = SDL_Color{0xe8, 0xc5, 0x6d, 0xff},
+      .terminal_ansi = util::kDarkAnsiPalette,
   };
   theme.selection_strong = CompositeOver(theme.selection_fill, theme.surface_background);
   return theme;
@@ -370,6 +372,7 @@ Theme MakeLightTheme() {
       .breakpoint_conditional = SDL_Color{0xc6, 0x99, 0x1e, 0xff},
       .debug_execution_line = SDL_Color{0xe8, 0xf0, 0xc8, 0xb4},
       .debug_execution_arrow = SDL_Color{0xb4, 0x83, 0x11, 0xff},
+      .terminal_ansi = util::kLightAnsiPalette,
   };
   theme.selection_strong = CompositeOver(theme.selection_fill, theme.surface_background);
   return theme;

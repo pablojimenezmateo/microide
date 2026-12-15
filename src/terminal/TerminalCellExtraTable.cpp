@@ -9,13 +9,13 @@ constexpr std::size_t kColorBytes = 4;
 }
 
 std::string TerminalCellExtraTable::KeyOf(std::string_view uri, TerminalColor underline_color) {
-  const util::Rgba8 color = underline_color.value_or(util::Rgba8{0, 0, 0, 0});
+  const util::Rgba8 color = underline_color.wire();
   std::string key;
   key.reserve(kColorBytes + uri.size());
   key.push_back(static_cast<char>(color.r));
   key.push_back(static_cast<char>(color.g));
   key.push_back(static_cast<char>(color.b));
-  key.push_back(static_cast<char>(underline_color.has_value() ? 1 : 0));
+  key.push_back(static_cast<char>(color.a));
   key.append(uri);
   return key;
 }

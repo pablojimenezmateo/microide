@@ -38,7 +38,7 @@ std::optional<SDL_Color> ParseThemeColor(std::string_view text) {
     if (!index || *index < 0 || *index > 255) {
       return std::nullopt;
     }
-    return ToSdlColor(util::Ansi256Color(*index));
+    return ToSdlColor(util::Ansi256Color(*index, util::kDarkAnsiPalette));
   }
 
   if (token == "black") {

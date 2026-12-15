@@ -13,6 +13,7 @@
 
 #include "render/ColorMath.h"
 #include "render/ThemeFile.h"
+#include "util/AnsiPalette.h"
 
 namespace microide::render {
 
@@ -66,6 +67,7 @@ struct Theme {
   SDL_Color breakpoint_conditional;
   SDL_Color debug_execution_line;
   SDL_Color debug_execution_arrow;
+  util::AnsiPalette terminal_ansi;
 };
 
 inline std::uint64_t ThemeToken(const Theme& theme) {

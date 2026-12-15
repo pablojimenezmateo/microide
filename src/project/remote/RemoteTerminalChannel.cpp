@@ -348,6 +348,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
   if (rows > 0) {
     SendResize(client, handle, rows, columns);
   }
+  SendColors(client, handle, session->Colors());
 }
 
 void RemoteTerminalChannel::OpenFailed(const std::string& error) {
@@ -424,6 +425,28 @@ void RemoteTerminalChannel::SendResize(const std::shared_ptr<RemoteServerClient>
                                        std::size_t columns) {
   client->peer().Notify(method::kTermResize,
                         HandleParams(handle, {{"rows", rows}, {"columns", columns}}));
+}
+
+void RemoteTerminalChannel::SendColors(const std::shared_ptr<RemoteServerClient>& client,
+                                       std::uint64_t handle, const terminal::TerminalColors& colors) {
+  util::JsonObject params;
+  params["handle"] = util::JsonValue(static_cast<std::int64_t>(handle));
+  params["colors"] = util::JsonValue(terminal::EncodeTerminalColors(colors));
+  client->peer().Notify(method::kTermColors, util::JsonValue(std::move(params)));
+}
+
+void RemoteTerminalChannel::SetColors(const terminal::TerminalColors& colors) {
+  std::shared_ptr<RemoteServerClient> client;
+  std::uint64_t handle = 0;
+  {
+    std::lock_guard lock(mutex_);
+    if (session_ == nullptr || !attached_) {
+      return;
+    }
+    client = client_;
+    handle = handle_;
+  }
+  SendColors(client, handle, colors);
 }
 
 void RemoteTerminalChannel::Resize(std::size_t rows, std::size_t columns) {
