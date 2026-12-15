@@ -44,6 +44,10 @@ External file changes SHALL NOT silently overwrite dirty editor, compare-right, 
 - **WHEN** a clean editor buffer reloads because lines were inserted or removed above or around the caret
 - **THEN** the caret, the selection's ends and the view's top line SHALL stay on the lines of text they were on, found by a line diff of the old and new buffer: a line that survives keeps its text and column, a rewritten line keeps its place within its replacement, and a deleted line moves to the nearest line that survives, the following one on a tie. The diff SHALL be bounded so the reload stays fast: past 20,000 changed lines (both sides together, after the common start and end) the changed middle keeps its line numbers while the common start and end still follow their text
 
+#### Scenario: A reload carries breakpoints and folds with their text
+- **WHEN** a clean editor buffer reloads with breakpoints set in its file and folds collapsed
+- **THEN** each breakpoint SHALL move by the same line map as the caret, a breakpoint whose line was deleted going to the nearest surviving line, and two that land on one line becoming one; a collapsed fold whose first line survives SHALL stay collapsed at that line, and one whose first line was rewritten or deleted SHALL be dropped
+
 #### Scenario: Dirty buffer changed externally
 - **WHEN** an open dirty buffer changes on disk
 - **THEN** MicroIDE SHALL keep the in-memory edits, show an external-change conflict prompt, and SHALL NOT overwrite either version silently

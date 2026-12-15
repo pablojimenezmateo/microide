@@ -19,6 +19,7 @@
 
 namespace microide::editor {
 struct AppliedEdit;
+class ReloadLineMap;
 class TextViewport;
 }
 
@@ -68,6 +69,7 @@ class DebugService {
   bool ShiftBreakpointsForAppliedEdit(const std::filesystem::path& path,
                                       const editor::AppliedEdit& edit);
   bool ShiftBreakpointsForViewportEdit(const editor::TextViewport& viewport);
+  bool FollowBreakpointsThroughReload(const std::filesystem::path& path, const editor::ReloadLineMap& lines);
 
   void Continue();
   void StepOver();

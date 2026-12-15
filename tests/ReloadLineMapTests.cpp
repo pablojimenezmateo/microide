@@ -50,6 +50,8 @@ void TestAReplacedLineStaysAtItsPlaceInTheHunk() {
   const TextBuffer after_buffer = Buffer(after);
   const ReloadLineMap map = ReloadLineMap::Between(before_buffer, after_buffer);
   Expect(map.Map(4) == 4 && map.Map(5) == 5, "a rewritten line is where its replacement is");
+  Expect(!map.Survivor(4).has_value() && map.Survivor(3) == 3 && map.Survivor(6) == 6,
+         "a rewritten line has no survivor; the lines around it do");
   std::vector<std::string> shorter = Numbered(10);
   shorter.erase(shorter.begin() + 4, shorter.begin() + 7);
   shorter.insert(shorter.begin() + 4, "one line for three");

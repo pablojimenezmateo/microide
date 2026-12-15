@@ -72,6 +72,19 @@ ReloadLineMap ReloadLineMap::Between(const TextBuffer& before, const TextBuffer&
   return map;
 }
 
+std::optional<std::size_t> ReloadLineMap::Survivor(std::size_t before_line) const {
+  const auto next = std::upper_bound(runs_.begin(), runs_.end(), before_line,
+                                     [](std::size_t line, const Run& run) { return line < run.before; });
+  if (next == runs_.begin()) {
+    return std::nullopt;
+  }
+  const Run& run = *std::prev(next);
+  if (before_line >= run.before + run.length) {
+    return std::nullopt;
+  }
+  return run.after + (before_line - run.before);
+}
+
 std::size_t ReloadLineMap::Map(std::size_t before_line) const {
   const auto next = std::upper_bound(runs_.begin(), runs_.end(), before_line,
                                      [](std::size_t line, const Run& run) { return line < run.before; });

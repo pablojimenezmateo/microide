@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace microide::editor {
@@ -14,6 +15,8 @@ class ReloadLineMap {
   static ReloadLineMap Between(const TextBuffer& before, const TextBuffer& after);
 
   std::size_t Map(std::size_t before_line) const;
+  std::optional<std::size_t> Survivor(std::size_t before_line) const;
+  std::size_t before_size() const { return before_size_; }
   bool diffed() const { return diffed_; }
   std::size_t unchanged_prefix() const { return unchanged_prefix_; }
 

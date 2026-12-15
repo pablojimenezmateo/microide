@@ -143,6 +143,16 @@ bool DebugService::ShiftBreakpointsForAppliedEdit(const std::filesystem::path& p
   return true;
 }
 
+bool DebugService::FollowBreakpointsThroughReload(const std::filesystem::path& path,
+                                                  const editor::ReloadLineMap& lines) {
+  if (path.empty() || !CurrentProjectState().breakpoint_store.FollowReload(path, lines)) {
+    return false;
+  }
+  SyncBreakpointsPanel();
+  ResendBreakpointsForFile(path);
+  return true;
+}
+
 bool DebugService::ShiftBreakpointsForViewportEdit(const editor::TextViewport& viewport) {
   const std::filesystem::path& path = viewport.path();
   if (path.empty()) {

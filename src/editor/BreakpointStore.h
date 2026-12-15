@@ -16,6 +16,7 @@
 namespace microide::editor {
 
 struct AppliedEdit;
+class ReloadLineMap;
 
 struct Breakpoint {
   std::size_t line = 0;
@@ -81,6 +82,7 @@ class BreakpointStore {
   void ResetVerification();
 
   bool ShiftForAppliedEdit(const std::filesystem::path& path, const AppliedEdit& edit);
+  bool FollowReload(const std::filesystem::path& path, const ReloadLineMap& lines);
 
   void ReplaceAll(std::vector<FileBreakpoints> files);
 

@@ -74,6 +74,10 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
                 lsp_service_.SyncLspForBufferChange(
                     viewport, {before_line_count, first_changed_line});
               },
+          .follow_breakpoints_through_reload =
+              [this](const std::filesystem::path& path, const editor::ReloadLineMap& lines) {
+                (void)debug_service_.FollowBreakpointsThroughReload(path, lines);
+              },
           .count_open_buffer_views =
               [this](const std::filesystem::path& path) { return CountOpenBufferViews(path); },
           .open_buffer_view_counts = [this]() { return OpenBufferViewCounts(); },

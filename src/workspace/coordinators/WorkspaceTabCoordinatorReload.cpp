@@ -143,7 +143,7 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
   operations_.apply_editor_preferences(reopened_view);
   operations_.apply_detected_indent_on_open(reopened_view);
 
-  std::optional<std::pair<std::size_t, std::size_t>> lsp_before_lines_and_prefix;
+  std::optional<editor::ReloadLineMap> first_map;
   bool reloaded_any = false;
 
   const std::size_t focused_index = state_.clamped_focused_group_index();
@@ -152,7 +152,8 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
                            std::size_t cursor_line, std::size_t cursor_column,
                            std::size_t scroll_line, std::size_t horizontal_scroll,
                            bool active_in_focused_group,
-                           const std::optional<editor::SelectionRange>& selection = std::nullopt) {
+                           const std::optional<editor::SelectionRange>& selection,
+                           std::vector<std::size_t> collapsed_fold_openers) {
     editor::TextViewport restored_view = source;
     restored_view.SetViewportSize(editor_state.viewport.visible_lines(),
                                   editor_state.viewport.visible_columns());
@@ -165,6 +166,7 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
     editor_state.restore.horizontal_scroll = editor_state.viewport.horizontal_scroll();
     editor_state.content = EditorTabState::Content::Ready;
     editor_state.folding_model->Clear();
+    editor_state.restore.collapsed_fold_openers = std::move(collapsed_fold_openers);
     if (active_in_focused_group) {
       SyncActiveEditorTabMetadata();
       operations_.request_frame();
@@ -199,8 +201,20 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
       reloaded_any = true;
       const editor::TextViewport& current_view = editor_state.viewport;
       const editor::ReloadLineMap lines = editor::ReloadLineMap::Between(current_view.lines(), reopened_view.lines());
-      if (!lsp_before_lines_and_prefix.has_value()) {
-        lsp_before_lines_and_prefix.emplace(current_view.lines().size(), lines.unchanged_prefix());
+      if (!first_map.has_value()) {
+        first_map = lines;
+      }
+      std::vector<std::size_t> collapsed_fold_openers;
+      const auto keep_folded = [&](std::size_t opener_line) {
+        if (const std::optional<std::size_t> opener = lines.Survivor(opener_line)) {
+          collapsed_fold_openers.push_back(*opener);
+        }
+      };
+      for (const editor::FoldRange& fold : editor_state.folding_model->collapsed_ranges()) {
+        keep_folded(fold.opener_line);
+      }
+      for (const std::size_t opener_line : editor_state.restore.collapsed_fold_openers) {
+        keep_folded(opener_line);
       }
       const auto follow = [&](editor::TextPosition position) {
         return editor::TextPosition{.line = lines.Map(position.line), .column = position.column};
@@ -211,7 +225,8 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
         selection = editor::SelectionRange{.start = follow(*current_view.selection_anchor()), .end = cursor};
       }
       install(editor_state, reopened_view, cursor.line, cursor.column, lines.Map(current_view.scroll_line()),
-              current_view.horizontal_scroll(), is_focused_group && i == group.active_tab_index, selection);
+              current_view.horizontal_scroll(), is_focused_group && i == group.active_tab_index, selection,
+              std::move(collapsed_fold_openers));
     }
   }
 
@@ -223,14 +238,17 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
       EditorTabState& editor_state = *group.open_tabs[i].editor_state;
       const auto restore = editor_state.restore;
       install(editor_state, source, restore.cursor_line, restore.cursor_column, restore.scroll_line,
-              restore.horizontal_scroll, g == focused_index && i == group.active_tab_index);
+              restore.horizontal_scroll, g == focused_index && i == group.active_tab_index, std::nullopt,
+              restore.collapsed_fold_openers);
       reloaded_any = true;
     }
   }
 
-  if (lsp_before_lines_and_prefix.has_value() && operations_.notify_lsp_buffer_reloaded) {
-    operations_.notify_lsp_buffer_reloaded(reopened_view, lsp_before_lines_and_prefix->first,
-                                           lsp_before_lines_and_prefix->second);
+  if (first_map.has_value() && operations_.follow_breakpoints_through_reload) {
+    operations_.follow_breakpoints_through_reload(normalized_path, *first_map);
+  }
+  if (first_map.has_value() && operations_.notify_lsp_buffer_reloaded) {
+    operations_.notify_lsp_buffer_reloaded(reopened_view, first_map->before_size(), first_map->unchanged_prefix());
   }
   return reloaded_any;
 }

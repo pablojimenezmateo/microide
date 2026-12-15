@@ -18,6 +18,10 @@
 #include "workspace/SavePreparation.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
+namespace microide::editor {
+class ReloadLineMap;
+}
+
 namespace microide::workspace {
 
 class TabCoordinator {
@@ -30,6 +34,7 @@ class TabCoordinator {
     std::function<void(const std::filesystem::path&)> notify_lsp_buffer_close;
     std::function<void(const editor::TextViewport&, std::size_t, std::size_t)>
         notify_lsp_buffer_reloaded;
+    std::function<void(const std::filesystem::path&, const editor::ReloadLineMap&)> follow_breakpoints_through_reload;
     std::function<std::size_t(const std::filesystem::path&)> count_open_buffer_views;
     std::function<std::unordered_map<std::string, std::size_t>()> open_buffer_view_counts;
     std::function<SavePreparation(const std::filesystem::path&,

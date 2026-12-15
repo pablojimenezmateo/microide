@@ -5,11 +5,31 @@
 #include <utility>
 
 #include "editor/EditTypes.h"
+#include "editor/ReloadLineMap.h"
 #include "util/PathMatch.h"
 
 namespace microide::editor {
 
 namespace {
+
+template <typename NextLine>
+bool MoveLines(std::vector<Breakpoint>& breakpoints, const NextLine& next_line) {
+  bool changed = false;
+  for (Breakpoint& breakpoint : breakpoints) {
+    const std::size_t next = next_line(breakpoint.line);
+    changed = changed || next != breakpoint.line;
+    breakpoint.line = next;
+  }
+  if (!changed) {
+    return false;
+  }
+  std::stable_sort(breakpoints.begin(), breakpoints.end(),
+                   [](const Breakpoint& a, const Breakpoint& b) { return a.line < b.line; });
+  breakpoints.erase(std::unique(breakpoints.begin(), breakpoints.end(),
+                                [](const Breakpoint& a, const Breakpoint& b) { return a.line == b.line; }),
+                    breakpoints.end());
+  return true;
+}
 
 template <typename Breakpoints>
 auto LowerBoundLine(Breakpoints& breakpoints, std::size_t line) {
@@ -357,33 +377,29 @@ bool BreakpointStore::ShiftForAppliedEdit(const std::filesystem::path& path,
   const std::ptrdiff_t delta =
       static_cast<std::ptrdiff_t>(new_end_line) - static_cast<std::ptrdiff_t>(e);
 
-  std::vector<Breakpoint>& breakpoints = entry_it->second.breakpoints;
-  bool changed = false;
-  for (Breakpoint& bp : breakpoints) {
-    const std::size_t line = bp.line;
-    std::size_t next = line;
-    if (line <= s) {
-      next = line;
-    } else if (line > e) {
-      const std::ptrdiff_t shifted = static_cast<std::ptrdiff_t>(line) + delta;
-      next = shifted < 0 ? 0 : static_cast<std::size_t>(shifted);
-    } else {
-      next = new_end_line;
-    }
-    if (next != line) {
-      bp.line = next;
-      changed = true;
-    }
-  }
-  if (!changed) {
+  if (!MoveLines(entry_it->second.breakpoints, [&](std::size_t line) {
+        if (line <= s) {
+          return line;
+        }
+        if (line > e) {
+          const std::ptrdiff_t shifted = static_cast<std::ptrdiff_t>(line) + delta;
+          return shifted < 0 ? std::size_t{0} : static_cast<std::size_t>(shifted);
+        }
+        return new_end_line;
+      })) {
     return false;
   }
-  std::stable_sort(breakpoints.begin(), breakpoints.end(),
-                   [](const Breakpoint& a, const Breakpoint& b) { return a.line < b.line; });
-  breakpoints.erase(
-      std::unique(breakpoints.begin(), breakpoints.end(),
-                  [](const Breakpoint& a, const Breakpoint& b) { return a.line == b.line; }),
-      breakpoints.end());
+  revision_.Bump();
+  return true;
+}
+
+bool BreakpointStore::FollowReload(const std::filesystem::path& path, const ReloadLineMap& lines) {
+  std::string key_scratch;
+  const auto entry_it = by_path_.find(PathKeyView(path, key_scratch));
+  if (entry_it == by_path_.end() ||
+      !MoveLines(entry_it->second.breakpoints, [&](std::size_t line) { return lines.Map(line); })) {
+    return false;
+  }
   revision_.Bump();
   return true;
 }

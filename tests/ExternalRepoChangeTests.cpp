@@ -10,6 +10,8 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
+#include "editor/BreakpointStore.h"
+#include "editor/FoldingModel.h"
 #include "editor/TextBuffer.h"
 #include "platform/FileIndexWatcher.h"
 #include "platform/Filesystem.h"
@@ -96,6 +98,55 @@ void TestWorkspaceShellAReloadKeepsTheCaretOnItsText() {
          "the selection keeps 'line 28' to 'line 30'");
   Expect(reloaded.scroll_line() == 29, "the view's top stays on 'line 25': top " +
                                            std::to_string(reloaded.scroll_line()));
+}
+
+void TestWorkspaceShellAReloadCarriesBreakpointsAndFoldsWithTheirText() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "funcs.cpp";
+  WriteFile(file_path,
+            "int a() {\n  return 1;\n}\nint b() {\n  return 2;\n}\nint c() {\n  return 3;\n}\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  for (int attempt = 0; attempt < 20; ++attempt) {
+    if (!WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell)) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  editor::BreakpointStore& breakpoints = WorkspaceShellTestAccess::BreakpointStore(shell);
+  for (const std::size_t line : {1UL, 4UL, 7UL}) {
+    breakpoints.Set(file_path, line);
+  }
+  editor::FoldingModel* folds = WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell);
+  Expect(folds != nullptr && folds->Collapse(3) && folds->Collapse(6), "b's and c's bodies are folded");
+
+  WriteFile(file_path, "// x\n// y\nint a() {\n}\nint b() {\n  return 2;\n}\nint c2() {\n  return 3;\n}\n");
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(1)), "the change reloads the clean buffer");
+  const auto lines_with_breakpoints = [&] {
+    std::vector<std::size_t> lines;
+    if (const auto* file = breakpoints.FindByPath(file_path)) {
+      for (const editor::Breakpoint& breakpoint : *file) {
+        lines.push_back(breakpoint.line);
+      }
+    }
+    return lines;
+  };
+  const std::vector<std::size_t> after = lines_with_breakpoints();
+  Expect(after == std::vector<std::size_t>{3, 5, 8},
+         [&] {
+           std::string all;
+           for (const std::size_t line : after) {
+             all += " " + std::to_string(line);
+           }
+           return "the breakpoints follow their text, and the deleted line's moves to the line after it:" + all;
+         }());
+  folds = WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell);
+  Expect(folds != nullptr && folds->IsCollapsedAtOpener(4), "b's fold, whose first line survived, stays folded there");
+  Expect(!folds->IsCollapsedAtOpener(7), "c's fold, whose first line was rewritten, is dropped");
 }
 
 void TestWorkspaceShellExternalChangeReloadsAnOpenFileTheProjectDoesNotTrack() {
@@ -1492,6 +1543,8 @@ void RegisterExternalRepoChangeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ExternalRepoChange/ReloadsCleanBuffer",
           TestWorkspaceShellExternalChangeReloadsCleanBuffer);
   AddTest(tests, "ExternalRepoChange/AReloadKeepsTheCaretOnItsText", TestWorkspaceShellAReloadKeepsTheCaretOnItsText);
+  AddTest(tests, "ExternalRepoChange/AReloadCarriesBreakpointsAndFoldsWithTheirText",
+          TestWorkspaceShellAReloadCarriesBreakpointsAndFoldsWithTheirText);
   AddTest(tests, "ExternalRepoChange/ReloadsAnOpenFileTheProjectDoesNotTrack",
           TestWorkspaceShellExternalChangeReloadsAnOpenFileTheProjectDoesNotTrack);
   AddTest(tests, "ExternalRepoChange/AChangeReachesADiffOpenWithNoProject",
