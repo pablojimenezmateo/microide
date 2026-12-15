@@ -15,7 +15,7 @@
 int main() {
   microide::terminal::TerminalSession session;
   session.SetWakeChannel(0);
-  const microide::util::Rgba8 red = microide::util::BasicAnsiColor(1, false);
+  const microide::util::Rgba8 red = microide::util::Ansi256Color(1, microide::util::kDarkAnsiPalette);
   const bool wake_delivered = microide::util::PushWake(0);
   (void)microide::util::ConsumeOwedWake();
   microide::util::IncrementBackgroundTaskCount();
