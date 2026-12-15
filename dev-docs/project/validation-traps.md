@@ -425,6 +425,8 @@ which build every target, passed. Closed by `microide_runtime_assets`, a copy
 target that microide, microide_tests and microide_perf depend on, and held by
 TextRenderer/TheTestBinaryMeasuresTextInTheFontTheAppShips: the asset directory
 the test binary resolves must be the one beside it, holding the bundled font.
+The `../../microide/assets` candidate is gone too, so no build can borrow another's
+assets again (RuntimePaths/DoNotBorrowASiblingBuildsAssets).
 
 ### `git checkout <file>` on a `git mv`'d file restores pre-rewrite content
 

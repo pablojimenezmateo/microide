@@ -81,7 +81,8 @@ The package installs the binary to `/usr/bin/microide` and runtime assets to
 
 If `SDL3_ttf` is available at configure time, `microide` looks for
 `assets/fonts/JetBrainsMono-Regular.ttf` (copied to `build/microide/assets/` by
-CMake), then common system font locations, and finally falls back to the SDL
+CMake's `microide_runtime_assets`, which `microide`, `microide_tests` and
+`microide_perf` depend on, so each binary reads the assets beside it), then common system font locations, and finally falls back to the SDL
 debug-text backend if neither is found.
 
 ## Test

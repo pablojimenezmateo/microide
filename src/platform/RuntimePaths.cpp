@@ -38,7 +38,6 @@ std::filesystem::path ResolveBundledAssetDirectoryForBasePath(
       base_path / ".." / "share" / "microide" / "assets",
       base_path / ".." / "Resources" / "assets",
       base_path / ".." / ".." / "Resources" / "assets",
-      base_path / ".." / ".." / "microide" / "assets",
   };
 
   for (const auto& candidate : candidates) {
