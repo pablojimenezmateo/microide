@@ -699,7 +699,7 @@ std::string_view TabLabelFallback(const TabEntry& tab) {
 }
 
 std::string TabBaseTitle(const TabEntry& tab) {
-  if (TabShowsANote(tab)) {
+  if (TabShowsANote(tab) && tab.path.extension() == project::notes::kNoteExtension) {
     return tab.path.stem().string();
   }
   return BuildWorkspaceTabDisplayTitle(TabLabelPath(tab), TabLabelFallback(tab));

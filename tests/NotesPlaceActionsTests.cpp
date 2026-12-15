@@ -296,6 +296,13 @@ void TestANoteTabIsTitledByItsNameAndQualifiedByItsSection() {
   Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.ProjectFolder() / "alpha.md"), "a project note opens");
   fixture.Settle();
   Expect(Access::TabDisplayTitle(fixture.flow.shell, 1) == "alpha", "a note's tab reads its name, without .md");
+  WriteFile(fixture.ProjectFolder() / "attachments" / "empty.txt", "");
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.ProjectFolder() / "attachments" / "empty.txt"),
+         "a file kept beside the notes opens");
+  fixture.Settle();
+  Expect(Access::TabDisplayTitle(fixture.flow.shell, 2) == "empty.txt",
+         "a file in the notes that is not a note keeps its extension: " + Access::TabDisplayTitle(fixture.flow.shell, 2));
+  Access::CloseTab(fixture.flow.shell, 2);
   Expect(Access::BreadcrumbLabel(fixture.flow.shell) == "Notes \u203a project \u203a alpha",
          "its breadcrumb names the place, the section and the note: " + Access::BreadcrumbLabel(fixture.flow.shell));
   Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.ProjectFolder() / "plan.md"), "the project's plan opens");
