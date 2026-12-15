@@ -1123,20 +1123,6 @@ target_link_libraries(microide_kernel_link_probe PRIVATE ${MICROIDE_KERNEL_LIBS}
 # to `return 0` fails here rather than passing.
 add_test(NAME microide_kernel_link_probe COMMAND microide_kernel_link_probe)
 
-# A theme file against the contrast gate: every failing pair with its ratio, where
-# the app refuses the file naming only the first. For iterating on a palette
-# (dev-docs/design/themes.md).
-add_executable(microide_theme_check
-  tools/theme-check/theme_check.cpp
-  src/render/ColorMath.cpp
-  src/render/ProjectAccent.cpp
-  src/render/ThemeFile.cpp
-  src/render/ThemeGate.cpp
-  $<TARGET_OBJECTS:microide_kernel>
-)
-target_include_directories(microide_theme_check PRIVATE src)
-target_link_libraries(microide_theme_check PRIVATE ${MICROIDE_KERNEL_LIBS})
-
 # SDL's Vulkan renderer once wrote the 1366th constant change in a command buffer
 # 32 bytes past its 64 KiB uniform buffer (cmake/patches/sdl3-vulkan-constant-
 # buffer-overrun.patch; dev-docs/platform/sdl-vulkan-constant-buffer-overrun.md).
@@ -1147,6 +1133,21 @@ target_link_libraries(microide_theme_check PRIVATE ${MICROIDE_KERNEL_LIBS})
 # and what their globals and threads held then reads as leaks in modules no
 # longer there to name or suppress.
 if(NOT MICROIDE_SERVER_ONLY)
+  # A theme file against the contrast gate: every failing pair with its ratio, the
+  # lines the app's Details channel shows, without starting the app. For iterating
+  # on a palette (dev-docs/design/themes.md). render/Theme.h names SDL_Color, so it
+  # needs SDL's headers, which a server-only build does not configure.
+  add_executable(microide_theme_check
+    tools/theme-check/theme_check.cpp
+    src/render/ColorMath.cpp
+    src/render/ProjectAccent.cpp
+    src/render/ThemeFile.cpp
+    src/render/ThemeGate.cpp
+    $<TARGET_OBJECTS:microide_kernel>
+  )
+  target_include_directories(microide_theme_check PRIVATE src)
+  target_link_libraries(microide_theme_check PRIVATE ${MICROIDE_KERNEL_LIBS} SDL3::Headers)
+
   add_executable(microide_sdl_vulkan_probe tools/sdl/vulkan_constant_buffer_probe.cpp)
   target_link_libraries(microide_sdl_vulkan_probe PRIVATE ${MICROIDE_SDL3_TARGET})
   add_test(NAME microide_sdl_vulkan_probe

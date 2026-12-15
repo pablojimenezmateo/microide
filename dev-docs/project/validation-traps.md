@@ -394,6 +394,19 @@ whole time.
   first connect installs (and so also tests the install of) this build.
 - A fix split across two binaries is only verified where both are current.
 
+### A header the dev PC has system-wide builds in every local lane and fails only in CI
+
+The dev PC has `libsdl3-dev`, so `/usr/include/SDL3` is on every compiler's
+default path; CI builds SDL from source and has no system copy. A target that
+includes an SDL header without linking an SDL target (`SDL3::Headers` at least)
+therefore builds in every local lane and fails only in CI: `microide_theme_check`
+did, and on 96371e92e clang-build, asan, ubsan and tsan all stopped compiling it,
+so none of them ran a test. Hiding the system copy shows CI's view locally:
+`bwrap --dev-bind / / --tmpfs /usr/include/SDL3 --tmpfs /usr/include/SDL3_ttf`
+around a build makes the same include fail. Around the build only: under bwrap's
+user namespace `/tmp` reads as owned by uid 65534, and the remote server refuses
+a socket directory below it, so the remote tests fail there for that alone.
+
 ### `git checkout <file>` on a `git mv`'d file restores pre-rewrite content
 
 During a large move, `git checkout` on a moved file restores the version from the
