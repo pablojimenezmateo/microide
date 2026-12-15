@@ -371,6 +371,17 @@ PromptSurfaceGeometry WorkspaceShell::PromptGeometry(const WorkspaceLayout& layo
                                    pane);
     }
   }
+  if (surface.action == PromptSurfaceState::Action::ReviewComment && surface.review_rows.has_value()) {
+    if (const CompareTabState* compare_tab = ActiveCompareTab(); compare_tab != nullptr) {
+      const std::size_t first =
+          compare::ComparePresentationRowForModelRow(compare_tab->presentation, surface.review_rows->first);
+      const std::size_t last =
+          compare::ComparePresentationRowForModelRow(compare_tab->presentation, surface.review_rows->last);
+      if (const std::optional<SDL_FRect> rows = CurrentCompareRowRangeRect(first, last + 1); rows.has_value()) {
+        return PromptGeometryClearOf(layout.full, surface.button_count, *rows);
+      }
+    }
+  }
   return CenteredPromptGeometry(layout.full, surface.button_count);
 }
 

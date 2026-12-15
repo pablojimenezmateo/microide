@@ -50,6 +50,7 @@ class PromptSurfaceService {
     std::optional<compare::BranchReviewHunkIdentity> hunk;
     std::optional<compare::BranchReviewHunkIdentity> replaced_hunk;
     std::optional<compare::BranchReviewLineSpan> lines;
+    std::optional<PromptModelRows> rows;
     std::string title;
     std::string detail;
   };

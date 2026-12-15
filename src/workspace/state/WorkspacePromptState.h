@@ -2,6 +2,7 @@
 
 #include <optional>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -44,6 +45,11 @@ struct DirtyPromptState {
   std::uint64_t tab_id = 0;
   std::vector<std::uint64_t> target_tab_ids;
   std::vector<std::uint64_t> dirty_tab_ids;
+};
+
+struct PromptModelRows {
+  std::size_t first = 0;
+  std::size_t last = 0;
 };
 
 struct PromptSurfaceState {
@@ -108,6 +114,7 @@ struct PromptSurfaceState {
   std::optional<compare::BranchReviewHunkIdentity> review_hunk;
   std::optional<compare::BranchReviewHunkIdentity> review_replaced_hunk;
   std::optional<compare::BranchReviewLineSpan> review_lines;
+  std::optional<PromptModelRows> review_rows;
   std::string review_title;
   std::optional<ServerStopRequest> server_stop;
   std::string server_stop_title;

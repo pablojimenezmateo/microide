@@ -800,12 +800,11 @@ EditorBannerButtonLayout ComputeEditorBannerButtonRects(const SDL_FRect& strip,
   return layout;
 }
 
-PromptSurfaceGeometry CenteredPromptGeometry(const SDL_FRect& full, int button_count) {
+namespace {
+
+PromptSurfaceGeometry PromptGeometryOfDialog(const SDL_FRect& dialog, int button_count) {
   PromptSurfaceGeometry geometry;
-  const float width = std::min(kPromptSurfaceWidth, full.w - 32.0f);
-  const float height = std::min(kPromptSurfaceHeight, full.h - 32.0f);
-  geometry.dialog = MakeRect(full.x + std::floor((full.w - width) * 0.5f),
-                             full.y + std::floor((full.h - height) * 0.5f), width, height);
+  geometry.dialog = dialog;
   geometry.input =
       MakeRect(geometry.dialog.x + 16.0f, geometry.dialog.y + 98.0f, geometry.dialog.w - 32.0f, kPromptSurfaceInputHeight);
   const int resolved_count = std::max(1, button_count);
@@ -813,6 +812,32 @@ PromptSurfaceGeometry CenteredPromptGeometry(const SDL_FRect& full, int button_c
   LayOutDialogFooter(geometry.dialog, resolved_count, kPromptSurfaceButtonWidth, kPromptSurfaceButtonHeight,
                      kPromptSurfaceButtonGap, [&](const SDL_FRect& rect) { geometry.buttons.push_back(rect); });
   return geometry;
+}
+
+}
+
+PromptSurfaceGeometry CenteredPromptGeometry(const SDL_FRect& full, int button_count) {
+  const float width = std::min(kPromptSurfaceWidth, full.w - 32.0f);
+  const float height = std::min(kPromptSurfaceHeight, full.h - 32.0f);
+  return PromptGeometryOfDialog(MakeRect(full.x + std::floor((full.w - width) * 0.5f),
+                                         full.y + std::floor((full.h - height) * 0.5f), width, height),
+                                button_count);
+}
+
+PromptSurfaceGeometry PromptGeometryClearOf(const SDL_FRect& full, int button_count, const SDL_FRect& keep_clear) {
+  PromptSurfaceGeometry centered = CenteredPromptGeometry(full, button_count);
+  SDL_FRect dialog = centered.dialog;
+  const float clear_top = keep_clear.y;
+  const float clear_bottom = keep_clear.y + keep_clear.h;
+  if (dialog.y >= clear_bottom || dialog.y + dialog.h <= clear_top) {
+    return centered;
+  }
+  const float room_above = clear_top - full.y - ui::kGapM;
+  const float room_below = full.y + full.h - clear_bottom - ui::kGapM;
+  const bool above = room_above >= dialog.h || (room_below < dialog.h && room_above >= room_below);
+  dialog.y = above ? std::max(full.y, clear_top - ui::kGapM - dialog.h)
+                   : std::min(full.y + full.h - dialog.h, clear_bottom + ui::kGapM);
+  return PromptGeometryOfDialog(dialog, button_count);
 }
 
 PromptSurfaceGeometry InPlacePromptGeometry(const SDL_FRect& symbol, float text_line_height, float input_text_width,

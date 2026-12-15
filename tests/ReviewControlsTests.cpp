@@ -438,6 +438,50 @@ void PutCaretOnRightLines(workspace::CompareTabState& tab, int first_line, int l
   }
 }
 
+std::optional<SDL_FRect> RightLinesRect(WorkspaceShell& shell, const workspace::CompareTabState& tab, int first,
+                                        int last) {
+  std::optional<std::size_t> top;
+  std::optional<std::size_t> bottom;
+  for (std::size_t row = 0; row < tab.model.rows.size(); ++row) {
+    const int line = tab.model.rows[row].right_line;
+    if (line == first) {
+      top = compare::ComparePresentationRowForModelRow(tab.presentation, row);
+    }
+    if (line == last) {
+      bottom = compare::ComparePresentationRowForModelRow(tab.presentation, row);
+    }
+  }
+  return top.has_value() && bottom.has_value() ? TestAccess::ActiveCompareRowRangeRect(shell, *top, *bottom + 1)
+                                               : std::nullopt;
+}
+
+bool OverlapVertically(const SDL_FRect& a, const SDL_FRect& b) { return a.y < b.y + b.h && b.y < a.y + a.h; }
+
+void TestTheCommentPromptLeavesItsLinesInView() {
+  for (const auto& [first, last] : {std::pair{14, 16}, std::pair{20, 22}}) {
+    ReviewScene scene(Lines(40), LinesChangedFrom(40, first, last));
+    WorkspaceShell& shell = scene.fixture.shell;
+    PutCaretOnRightLines(scene.Tab(), first, last);
+    const std::optional<SDL_FRect> lines = RightLinesRect(shell, scene.Tab(), first, last);
+    Expect(lines.has_value(), "the commented lines are on screen");
+    if (!lines.has_value()) {
+      return;
+    }
+    const SDL_FRect window = TestAccess::CurrentLayout(shell).full;
+    Expect(OverlapVertically(workspace::CenteredPromptGeometry(window, 2).dialog, *lines),
+           "the fixture puts the lines where a centred prompt would cover them");
+    Expect(TestAccess::ExecuteCommandLine(shell, "add-review-comment") && TestAccess::PromptSurfaceVisible(shell),
+           "the comment prompt opens");
+    const SDL_FRect dialog = TestAccess::PromptGeometry(shell).dialog;
+    Expect(!OverlapVertically(dialog, *lines),
+           "the prompt sits clear of lines " + std::to_string(first) + "-" + std::to_string(last) + ": dialog " +
+               std::to_string(dialog.y) + "+" + std::to_string(dialog.h) + ", lines " + std::to_string(lines->y) + "+" +
+               std::to_string(lines->h));
+    Expect(dialog.y >= window.y && dialog.y + dialog.h <= window.y + window.h, "and inside the window");
+    scene.fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the placed prompt");
+  }
+}
+
 void TestALineCommentIsWrittenOnTheCaretsLines() {
   ReviewScene scene(Lines(30), LinesChangedFrom(30, 10, 13));
   WorkspaceShell& shell = scene.fixture.shell;
@@ -835,6 +879,7 @@ void RegisterReviewControlsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewControls/ACommentOutlivesItsChange", TestACommentOutlivesItsChange);
   AddTest(tests, "ReviewControls/ANarrowDiffKeepsTheMarkAndTheProgress", TestANarrowDiffKeepsTheMarkAndTheProgress);
   AddTest(tests, "ReviewControls/ALineCommentIsWrittenOnTheCaretsLines", TestALineCommentIsWrittenOnTheCaretsLines);
+  AddTest(tests, "ReviewControls/TheCommentPromptLeavesItsLinesInView", TestTheCommentPromptLeavesItsLinesInView);
   AddTest(tests, "ReviewControls/CommentsAreHandedOverFromTheGitMenuAndTheGitView",
           TestCommentsAreHandedOverFromTheGitMenuAndTheGitView);
   AddTest(tests, "ReviewControls/StatusBarCountsTheWorktrees", TestStatusBarCountsTheWorktrees);

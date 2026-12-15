@@ -172,6 +172,40 @@ void CompareReviewService::SetFileReviewed(CompareTabState& compare_tab, bool re
   MarksChanged();
 }
 
+namespace {
+
+std::optional<PromptModelRows> CommentedRows(const compare::CompareModel& model, int hunk_index,
+                                             const std::optional<compare::BranchReviewLineSpan>& lines) {
+  if (hunk_index < 0 || static_cast<std::size_t>(hunk_index) >= model.hunks.size()) {
+    return std::nullopt;
+  }
+  const compare::CompareHunk& hunk = model.hunks[static_cast<std::size_t>(hunk_index)];
+  const PromptModelRows whole{.first = static_cast<std::size_t>(hunk.start_row),
+                              .last = static_cast<std::size_t>(hunk.end_row)};
+  if (!lines.has_value()) {
+    return whole;
+  }
+  const std::optional<std::size_t> first =
+      compare::BranchReviewHunkSideRow(model, hunk, lines->side, lines->first_offset);
+  const std::optional<std::size_t> last =
+      compare::BranchReviewHunkSideRow(model, hunk, lines->side, lines->first_offset + lines->line_count - 1);
+  return first.has_value() && last.has_value() ? PromptModelRows{.first = *first, .last = *last} : whole;
+}
+
+std::optional<PromptModelRows> CommentedRowsOfNote(const CompareTabState& compare_tab, int note) {
+  if (compare::IsCompareLineNoteHunk(note)) {
+    const std::size_t index = compare::CompareLineNoteIndex(note);
+    if (index >= compare_tab.review_line_notes.size()) {
+      return std::nullopt;
+    }
+    const compare::BranchReviewLineNotePlacement& placed = compare_tab.review_line_notes[index];
+    return CommentedRows(compare_tab.model, static_cast<int>(placed.hunk), placed.span);
+  }
+  return CommentedRows(compare_tab.model, note, std::nullopt);
+}
+
+}
+
 void CompareReviewService::OpenCommentPrompt(CompareTabState& compare_tab, int note) {
   if (!CompareTabTakesReviewMarks(compare_tab) || !operations_.open_comment_prompt) {
     return;
@@ -191,6 +225,7 @@ void CompareReviewService::OpenCommentPrompt(CompareTabState& compare_tab, int n
       .hunk = std::move(place->identity),
       .replaced_hunk = std::move(place->replaced),
       .lines = place->lines,
+      .rows = CommentedRowsOfNote(compare_tab, note),
       .title = place->lines.has_value() ? LineCommentTitle(*place) : std::string(),
       .detail = std::move(detail),
   });
@@ -269,6 +304,7 @@ void CompareReviewService::OpenLineCommentPrompt() {
       .hunk = std::move(place.identity),
       .replaced_hunk = std::nullopt,
       .lines = place.lines,
+      .rows = CommentedRows(model, hunk_position, span),
       .title = std::move(title),
       .detail = std::string(editing ? "Edit the comment on " : "Comment on ") +
                 compare::NormalizeReviewPath(state_.root, compare_tab->path).generic_string() + ", " + where +

@@ -469,6 +469,7 @@ struct PromptSurfaceGeometry {
   bool in_place = false;
 };
 PromptSurfaceGeometry CenteredPromptGeometry(const SDL_FRect& full, int button_count);
+PromptSurfaceGeometry PromptGeometryClearOf(const SDL_FRect& full, int button_count, const SDL_FRect& keep_clear);
 PromptSurfaceGeometry InPlacePromptGeometry(const SDL_FRect& symbol, float text_line_height, float input_text_width,
                                             float reach_text_width, const SDL_FRect& bounds);
 TextGridInteractionLayout ComputeTextGridInteractionLayout(
