@@ -9,6 +9,7 @@
 #include "project/GitWorkingTreeSnapshot.h"
 #include "util/JsonValue.h"
 #include "workspace/git/CompareTabReview.h"
+#include "workspace/git/WorkspaceGitSidebarPresentation.h"
 #include "workspace/git/ReviewSessionCoordinator.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -1085,6 +1086,53 @@ void TestAReviewTabSelectsItsRowInTheChangesView() {
              SelectedChangesRow(shell));
 }
 
+std::string ReviewedFacts(WorkspaceShell& shell) {
+  EnsureDummySdlVideoInitialized();
+  TestAccess::SetWindowSize(shell, 1280, 800);
+  SoftwareCanvas canvas(1280, 800);
+  TestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const microide::workspace::CompareTabState* active = TestAccess::ActiveCompareOrNull(shell);
+  std::array<char, microide::workspace::kComparePositionBytes> buffer{};
+  std::string facts = active == nullptr ? std::string("no diff")
+                                        : std::string(microide::workspace::CompareHeaderPosition(*active, buffer));
+  for (const auto& tab : TestAccess::VisibleEditorTabs(shell)) {
+    const auto& entry = TestAccess::OpenTabs(shell)[tab.index];
+    if (entry.compare.has_value()) {
+      facts += " | " + entry.compare->path.filename().string() +
+               (tab.leading_glyph == microide::workspace::StripTabGlyph::Reviewed ? " checked" : " plain");
+    }
+  }
+  const auto& project = TestAccess::CurrentProjectState(shell);
+  const auto& presentation =
+      microide::workspace::CachedGitSidebarPresentation(project.sidebar.git, project.root, project.branch_review);
+  for (const auto& line : presentation.lines) {
+    if (line.kind == microide::workspace::GitSidebarLine::Kind::Entry) {
+      facts += " | row " + line.label + (line.reviewed ? " checked" : " plain");
+    }
+  }
+  return facts;
+}
+
+void TestAReviewedFileIsCheckedInItsTabItsRowAndTheHeader() {
+  TwoFileReview review;
+  OpenTwoFileReview(review, "review-branch main");
+  WorkspaceShell& shell = review.shell;
+  TestAccess::SettleGitSidebarRefresh(shell);
+  Expect(ReviewedFacts(shell) == "Change 1 of 2 · 0 of 2 files reviewed | a.cpp plain | b.cpp plain | row a.cpp plain | "
+                                 "row b.cpp plain",
+         "nothing is reviewed yet: " + ReviewedFacts(shell));
+  Expect(TestAccess::ExecuteCommandLine(shell, "mark-branch-file-reviewed"), "a.cpp is marked reviewed");
+  Expect(ReviewedFacts(shell) == "Change 1 of 2 · 1 of 2 files reviewed | a.cpp checked | b.cpp plain | "
+                                 "row a.cpp checked | row b.cpp plain",
+         "a.cpp's tab and row carry the check and the header counts files: " + ReviewedFacts(shell));
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "Next File is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  TestAccess::SettleCompareLoads(shell);
+  Expect(ReviewedFacts(shell) == "Change 1 of 1 · 1 of 2 files reviewed | a.cpp checked | b.cpp plain | "
+                                 "row a.cpp checked | row b.cpp plain",
+         "b.cpp's header counts the review's files too: " + ReviewedFacts(shell));
+}
+
 void TestAChangeStepOutsideAReviewStopsAtTheFile() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -1151,6 +1199,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/FileStepsWalkTheReviewAndSayWhereItEnds", TestFileStepsWalkTheReviewAndSayWhereItEnds);
   AddTest(tests, "ReviewSession/TheFileStepsHaveChords", TestTheFileStepsHaveChords);
   AddTest(tests, "ReviewSession/AReviewTabSelectsItsRowInTheChangesView", TestAReviewTabSelectsItsRowInTheChangesView);
+  AddTest(tests, "ReviewSession/AReviewedFileIsCheckedInItsTabItsRowAndTheHeader",
+          TestAReviewedFileIsCheckedInItsTabItsRowAndTheHeader);
   AddTest(tests, "ReviewSession/AChangeStepOutsideAReviewStopsAtTheFile", TestAChangeStepOutsideAReviewStopsAtTheFile);
   AddTest(tests, "ReviewSession/ALoadingDiffClaimsNoChangeCount", TestALoadingDiffClaimsNoChangeCount);
   AddTest(tests, "ReviewSession/TheGitMenuGroupsTheReviewCommands", TestTheGitMenuGroupsTheReviewCommands);

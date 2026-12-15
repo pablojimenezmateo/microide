@@ -7,6 +7,7 @@
 #include "workspace/render/TextInputVisual.h"
 #include "workspace/services/LiveDockService.h"
 #include "workspace/services/AgentStatusService.h"
+#include "workspace/services/CompareReviewService.h"
 #include "workspace/services/SidebarService.h"
 
 #include "workspace/BreadcrumbLayout.h"
@@ -503,6 +504,7 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
   }
   MakeEditorTabService().ReconcileActiveCaretsWithDocuments();
   MakeEditorTabService().ObserveNavigationLocation();
+  MakeCompareReviewService().ChooseSidebarMarksTarget();
   text_renderer_.EnsureInitialized(renderer, presentation_scale_x_, presentation_scale_y_);
   editor_text_renderer_.EnsureInitialized(renderer, presentation_scale_x_, presentation_scale_y_);
   if (BottomPanelShowsTerminal()) {

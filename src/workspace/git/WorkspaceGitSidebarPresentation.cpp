@@ -76,16 +76,7 @@ void EmitGitSidebarTreeLines(const GitSidebarTreeNode& node,
     }
     const GitSidebarRowViewModel* row = keyed->row;
     std::string leaf = FileLeafLabel(*row, keyed->key);
-    std::string display_label;
-    if (!row->review_marker_label.empty()) {
-      display_label.reserve(row->review_marker_label.size() + leaf.size() + 3);
-      display_label += "[";
-      display_label += row->review_marker_label;
-      display_label += "] ";
-      display_label += leaf;
-    } else {
-      display_label = leaf;
-    }
+    std::string display_label = leaf;
     lines->push_back(GitSidebarLine{
         .kind = GitSidebarLine::Kind::Entry,
         .section = section,
@@ -94,6 +85,7 @@ void EmitGitSidebarTreeLines(const GitSidebarTreeNode& node,
         .tree_node_key = {},
         .depth = depth,
         .entry_index = row->entry_index,
+        .reviewed = row->reviewed,
     });
   }
 }
@@ -265,6 +257,7 @@ struct GitSidebarPresentationKey {
   bool commit_open = false;
   bool commit_in_flight = false;
   std::uint64_t review_revision = 0;
+  std::optional<compare::BranchReviewTargetIdentity> review_marks_target;
   std::string base_ref;
   std::string base_label;
   std::string error;
@@ -288,6 +281,7 @@ GitSidebarPresentationKey CaptureGitSidebarPresentationKey(
       .commit_open = git.commit_workflow.open,
       .commit_in_flight = git.commit_workflow.operation_in_flight,
       .review_revision = branch_review.revision(),
+      .review_marks_target = git.review_marks_target,
       .base_ref = git.base_ref,
       .base_label = git.base_label,
       .error = git.error,
@@ -309,7 +303,8 @@ bool GitSidebarPresentationKeyMatches(const GitSidebarPresentationKey& key,
          key.supports_mutations == git.supports_mutations &&
          key.commit_open == git.commit_workflow.open &&
          key.commit_in_flight == git.commit_workflow.operation_in_flight &&
-         key.review_revision == branch_review.revision() && key.base_ref == git.base_ref &&
+         key.review_revision == branch_review.revision() && key.review_marks_target == git.review_marks_target &&
+         key.base_ref == git.base_ref &&
          key.base_label == git.base_label && key.error == git.error &&
          key.refresh_error == git.refresh_error && key.root == root &&
          key.collapsed == git.collapsed_directory_keys;
@@ -336,7 +331,7 @@ std::shared_ptr<const GitSidebarPresentation> SharedGitSidebarPresentation(
     return cache.presentation;
   }
   ++g_git_sidebar_cache_misses;
-  GitSidebarViewModel view_model = BuildGitSidebarViewModel(git, root, branch_review);
+  GitSidebarViewModel view_model = BuildGitSidebarViewModel(git, branch_review);
   std::vector<GitSidebarLine> lines =
       BuildGitSidebarLines(view_model, &git.collapsed_directory_keys);
   cache.key = CaptureGitSidebarPresentationKey(git, root, branch_review);

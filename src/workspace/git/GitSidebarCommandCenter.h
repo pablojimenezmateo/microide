@@ -51,9 +51,9 @@ struct GitSidebarRowViewModel {
   std::string relative_path;
   std::string primary_label;
   std::string secondary_label;
-  std::string review_marker_label;
   std::string primary_action_label;
   project::GitFileStatus status = project::GitFileStatus::Clean;
+  bool reviewed = false;
 };
 
 struct GitSidebarSectionViewModel {
@@ -111,7 +111,6 @@ std::string BuildGitStaleBanner(bool snapshot_stale, bool refreshing);
 std::string BuildGitRefreshErrorBanner(std::string_view refresh_error);
 
 GitSidebarViewModel BuildGitSidebarViewModel(const GitSidebarState& git_state,
-                                             const std::filesystem::path& repository_root,
                                              const compare::BranchReviewStateService& branch_review);
 
 std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry,

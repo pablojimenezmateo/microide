@@ -581,6 +581,10 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     shown = [&lines, &entries = state.sidebar.git.entries](std::size_t index) {
       const GitSidebarLine& line = lines[index];
       std::string text = line.display_label.empty() ? line.label : line.display_label;
+      if (line.reviewed) {
+        text += kFactSeparator;
+        text += "reviewed";
+      }
       if (!line.count.empty()) {
         text += " " + line.count;
       }

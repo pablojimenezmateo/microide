@@ -451,10 +451,8 @@ std::string BuildGitUpstreamSummary(const GitSidebarState& git_state) {
 
 GitSidebarViewModel BuildGitSidebarViewModel(
     const GitSidebarState& git_state,
-    const std::filesystem::path& repository_root,
     const compare::BranchReviewStateService& branch_review) {
-  const std::optional<compare::BranchReviewTargetIdentity> review_target =
-      OutgoingBranchReviewTarget(git_state, repository_root);
+  const std::optional<compare::BranchReviewTargetIdentity>& review_target = git_state.review_marks_target;
   GitSidebarViewModel view_model;
   view_model.refreshing = git_state.refreshing;
   view_model.branch_button_label =
@@ -532,24 +530,20 @@ GitSidebarViewModel BuildGitSidebarViewModel(
               : BuildGitSidebarEntryTextModel(entry.relative_path, entry.section == GitSidebarEntry::Section::Staged);
       const GitSidebarActionAvailability actions = GitSidebarActionAvailabilityForEntry(
           entry, git_state.repo_available, git_state.supports_mutations);
-      std::string review_marker_label;
-      if (review_target.has_value() && entry.section == GitSidebarEntry::Section::Outgoing) {
-        const compare::BranchReviewStateQueryInput query{
-            .target = *review_target,
-            .path = entry.relative_path,
-        };
-        review_marker_label =
-            compare::BranchReviewMarkerLabel(branch_review.FileStatus(query));
-      }
+      const bool reviewed =
+          review_target.has_value() && !IsHostSection(entry.section) &&
+          branch_review.FileStatus(compare::BranchReviewStateQueryInput{.target = *review_target,
+                                                                        .path = entry.relative_path}) ==
+              compare::BranchReviewMarkerStatus::Reviewed;
       section_vm.rows.push_back(GitSidebarRowViewModel{
           .entry_index = static_cast<int>(i),
           .row_kind = RowKindFromSection(entry.section),
           .relative_path = entry.relative_path,
           .primary_label = std::move(text_model.primary_label),
           .secondary_label = std::move(text_model.secondary_label),
-          .review_marker_label = std::move(review_marker_label),
           .primary_action_label = GitSidebarPrimaryActionLabel(entry, actions),
           .status = entry.status,
+          .reviewed = reviewed,
       });
     }
 

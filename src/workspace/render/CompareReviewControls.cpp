@@ -61,11 +61,12 @@ std::string_view CompareHeaderPosition(const CompareTabState& compare_tab,
     append_number(total);
   }
   if (total > 0 && CompareTabTakesReviewMarks(compare_tab)) {
+    const std::size_t files = std::max<std::size_t>(compare_tab.review_files.size(), 1);
     append(kFactSeparator);
-    append_number(compare_tab.review_reviewed_hunk_count);
+    append_number(compare_tab.review_reviewed_file_count);
     append(" of ");
-    append_number(total);
-    append(" reviewed");
+    append_number(files);
+    append(files == 1 ? " file reviewed" : " files reviewed");
   }
   return std::string_view(buffer.data(), static_cast<std::size_t>(out - buffer.data()));
 }

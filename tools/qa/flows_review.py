@@ -78,10 +78,10 @@ def flow_review_marks(app: q.App) -> None:
     step(app, "hunk unmarked", 0.4)
 
     app.send("mark-branch-file-reviewed")
-    app.wait_until(lambda: _row_label(app, "row:git/one.txt").startswith("[reviewed]"), 3.0,
+    app.wait_until(lambda: _row_label(app, "row:git/one.txt").endswith(" · reviewed"), 3.0,
                    "the file's reviewed marker on its row")
     app.send("unmark-branch-file-reviewed")
-    app.wait_until(lambda: not _row_label(app, "row:git/one.txt").startswith("["), 3.0,
+    app.wait_until(lambda: not _row_label(app, "row:git/one.txt").endswith(" · reviewed"), 3.0,
                    "the file's marker to go")
     step(app, "file unmarked", 0.3)
 
@@ -107,12 +107,12 @@ def flow_review_marks(app: q.App) -> None:
     app.click_named("row:git/two.txt")
     app.wait_until(lambda: q.loaded_diff(_diff_tab(app)), 5.0, "two.txt's outgoing diff")
     app.send("mark-branch-hunk-reviewed")  # two.txt's one hunk
-    app.wait_until(lambda: _row_label(app, "row:git/two.txt").startswith("[reviewed]"), 3.0,
+    app.wait_until(lambda: _row_label(app, "row:git/two.txt").endswith(" · reviewed"), 3.0,
                    "the row marker once every hunk is reviewed")
-    app.expect(_row_label(app, "row:git/two.txt").startswith("[reviewed]"),
+    app.expect(_row_label(app, "row:git/two.txt").endswith(" · reviewed"),
                f"a file with every hunk reviewed shows as reviewed ({_row_label(app, 'row:git/two.txt')!r})")
     app.send("unmark-branch-hunk-reviewed")
-    app.wait_until(lambda: not _row_label(app, "row:git/two.txt").startswith("["), 3.0,
+    app.wait_until(lambda: not _row_label(app, "row:git/two.txt").endswith(" · reviewed"), 3.0,
                    "unmarking the hunk to take the file's marker back")
 
 

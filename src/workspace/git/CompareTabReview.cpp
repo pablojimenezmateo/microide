@@ -188,12 +188,36 @@ bool CompareTabTakesReviewMarks(const CompareTabState& compare_tab) {
          base != ":0" && base != "INDEX";
 }
 
+namespace {
+
+std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
+                               const compare::BranchReviewStateService& review_service) {
+  if (compare_tab.review_files.empty()) {
+    return compare_tab.review_file_reviewed ? 1 : 0;
+  }
+  std::size_t reviewed = 0;
+  for (std::size_t index = 0; index < compare_tab.review_files.size(); ++index) {
+    const bool own = index == compare_tab.review_file_index;
+    reviewed += (own ? compare_tab.review_file_reviewed
+                     : review_service.FileStatus(compare::BranchReviewStateQueryInput{
+                           .target = compare_tab.branch_target, .path = compare_tab.review_files[index]}) ==
+                           compare::BranchReviewMarkerStatus::Reviewed)
+                    ? 1
+                    : 0;
+  }
+  return reviewed;
+}
+
+}
+
 void ApplyBranchReviewPresentationMarkers(
     CompareTabState& compare_tab,
     const compare::BranchReviewStateService& review_service) {
   if (!CompareTabTakesReviewMarks(compare_tab)) {
     compare_tab.review_markers_valid = false;
     compare_tab.review_reviewed_hunk_count = 0;
+    compare_tab.review_file_reviewed = false;
+    compare_tab.review_reviewed_file_count = 0;
     compare_tab.review_hunk_markers.clear();
     compare_tab.review_file_note.clear();
     compare_tab.review_detached_notes.clear();
@@ -207,13 +231,15 @@ void ApplyBranchReviewPresentationMarkers(
       compare_tab.review_markers_built_presentation_revision ==
           compare_tab.presentation_revision &&
       compare_tab.review_markers_built_review_revision == review_revision &&
-      compare_tab.review_markers_built_target == compare_tab.branch_target) {
+      compare_tab.review_markers_built_target == compare_tab.branch_target &&
+      compare_tab.review_markers_built_files.SharesFilesWith(compare_tab.review_files)) {
     return;
   }
   compare_tab.review_markers_valid = true;
   compare_tab.review_markers_built_presentation_revision = compare_tab.presentation_revision;
   compare_tab.review_markers_built_review_revision = review_revision;
   compare_tab.review_markers_built_target = compare_tab.branch_target;
+  compare_tab.review_markers_built_files = compare_tab.review_files;
 
   const compare::BranchReviewStateQueryInput query{
       .target = compare_tab.branch_target,
@@ -221,6 +247,9 @@ void ApplyBranchReviewPresentationMarkers(
       .model = &compare_tab.model,
   };
   review_service.ResolveHunkMarkers(query, &compare_tab.review_hunk_markers, &compare_tab.review_detached_notes);
+  compare_tab.review_file_reviewed =
+      review_service.FileStatus(query) == compare::BranchReviewMarkerStatus::Reviewed;
+  compare_tab.review_reviewed_file_count = CountReviewedFiles(compare_tab, review_service);
   const std::vector<compare::BranchReviewHunkMarker>& markers = compare_tab.review_hunk_markers;
   compare_tab.review_file_note =
       review_service.NoteText(query, compare::BranchReviewNoteScope::File).value_or(std::string());

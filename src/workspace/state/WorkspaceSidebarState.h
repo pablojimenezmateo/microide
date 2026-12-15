@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "compare/CompareReviewTypes.h"
 #include "editor/DiagnosticsStore.h"
 #include "editor/SingleLineEditor.h"
 #include "workspace/TypeNavigation.h"
@@ -124,6 +125,7 @@ struct GitSidebarLine {
   int depth = 0;
   int entry_index = -1;
   bool offers_init = false;
+  bool reviewed = false;
 };
 
 struct GitSidebarLineKey {
@@ -203,6 +205,7 @@ struct GitSidebarState {
   std::string error;
   std::size_t selected_index = 0;
   FollowedReviewTab followed_review_tab;
+  std::optional<compare::BranchReviewTargetIdentity> review_marks_target;
   std::uint64_t snapshot_generation = 0;
   std::uint64_t repository_marker_generation = 0;
   std::unordered_set<std::string> collapsed_directory_keys;

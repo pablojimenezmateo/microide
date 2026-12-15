@@ -23,6 +23,9 @@ constexpr float kProjectTabBadgeWidth = 24.0f;
 constexpr float kTabStripOverflowReserve = 32.0f;
 
 StripTabGlyph EditorTabGlyph(const TabEntry& tab) {
+  if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() && tab.compare->review_file_reviewed) {
+    return StripTabGlyph::Reviewed;
+  }
   if (tab.kind == TabEntry::Kind::Compare || tab.kind == TabEntry::Kind::Merge) {
     return StripTabGlyph::Changes;
   }
@@ -31,6 +34,14 @@ StripTabGlyph EditorTabGlyph(const TabEntry& tab) {
     return StripTabGlyph::Note;
   }
   return tab.kind == TabEntry::Kind::MarkdownView ? StripTabGlyph::ReadingView : StripTabGlyph::None;
+}
+
+const std::vector<VisibleStripTab>& WithLeadingGlyphs(std::vector<VisibleStripTab>& tabs, const EditorGroup& group) {
+  for (VisibleStripTab& tab : tabs) {
+    tab.leading_glyph =
+        tab.index < group.open_tabs.size() ? EditorTabGlyph(group.open_tabs[tab.index]) : StripTabGlyph::None;
+  }
+  return tabs;
 }
 
 float OverflowButtonWidthForHiddenCount(std::size_t hidden_count) {
@@ -369,7 +380,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleEditorTabs(
   if (visible_cache.valid && visible_cache.geometry_version == geometry.version &&
       visible_cache.active_tab_index == group.active_tab_index &&
       visible_cache.tab_scroll_index == group.tab_scroll_index && strip_matches()) {
-    return visible_cache.tabs;
+    return WithLeadingGlyphs(visible_cache.tabs, group);
   }
 
   const float tab_y = tab_strip.y + 2.0f;
@@ -390,10 +401,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleEditorTabs(
         return ComputeEditorTabOverflowControls(tab_strip, laid_out, group);
       });
 
-  for (VisibleStripTab& tab : tabs) {
-    tab.leading_glyph =
-        tab.index < group.open_tabs.size() ? EditorTabGlyph(group.open_tabs[tab.index]) : StripTabGlyph::None;
-  }
+  WithLeadingGlyphs(tabs, group);
   visible_cache.geometry_version = geometry.version;
   visible_cache.strip = tab_strip;
   visible_cache.active_tab_index = group.active_tab_index;

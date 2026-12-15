@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "compare/CompareModel.h"
 #include "workspace/state/ReviewFileList.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
@@ -98,7 +99,7 @@ void TestGitSidebarViewModelGrouping() {
 
   const BranchReviewStateService branch_review;
   const GitSidebarViewModel view_model =
-      BuildGitSidebarViewModel(git_state, std::filesystem::path{"/tmp/project"}, branch_review);
+      BuildGitSidebarViewModel(git_state, branch_review);
   const auto row_actions = [&](const auto& row) {
     return GitSidebarActionAvailabilityForEntry(git_state.entries[row.entry_index],
                                                 git_state.repo_available,
@@ -261,7 +262,7 @@ void TestHostSectionsFollowTheGitSectionsInTheHostsOrder() {
   };
   const BranchReviewStateService branch_review;
   const GitSidebarViewModel view_model =
-      BuildGitSidebarViewModel(git_state, std::filesystem::path{"/mirror"}, branch_review);
+      BuildGitSidebarViewModel(git_state, branch_review);
   std::vector<Section> order;
   for (const auto& section : view_model.sections) {
     order.push_back(section.section);
@@ -289,7 +290,7 @@ void TestHostSectionsFollowTheGitSectionsInTheHostsOrder() {
   git_state.repo_available = false;
   git_state.entries.erase(git_state.entries.begin());
   const GitSidebarViewModel off_git =
-      BuildGitSidebarViewModel(git_state, std::filesystem::path{"/mirror"}, branch_review);
+      BuildGitSidebarViewModel(git_state, branch_review);
   Expect(off_git.sections.size() == 3 && off_git.sections[0].empty_label == "Not a git repository." &&
              off_git.sections[1].section == Section::HostConflicts,
          "a mirror that is not a git repository still lists its host sections");
@@ -344,47 +345,40 @@ void TestGitSidebarTreeGroupingMatchesPathAlgebra() {
   Expect(expected.size() > 20, "the fixture must actually produce a tree, not one flat row");
 }
 
-void TestGitSidebarEntryDisplayLabelCarriesReviewMarker() {
-  using microide::workspace::GitSidebarRowViewModel;
-  using microide::workspace::GitSidebarSectionViewModel;
-
-  GitSidebarViewModel view_model;
-  GitSidebarSectionViewModel section;
-  section.section = GitSidebarEntry::Section::Changed;
-  section.header_label = "Changed";
-  section.header_count = "2";
-  GitSidebarRowViewModel marked;
-  marked.entry_index = 0;
-  marked.relative_path = "src/marked.cpp";
-  marked.primary_label = "marked.cpp";
-  marked.review_marker_label = "M";
-  GitSidebarRowViewModel plain;
-  plain.entry_index = 1;
-  plain.relative_path = "src/plain.cpp";
-  plain.primary_label = "plain.cpp";
-  section.rows = {marked, plain};
-  view_model.sections = {section};
-
-  const auto lines = BuildGitSidebarLines(view_model);
-  const microide::workspace::GitSidebarLine* marked_line = nullptr;
-  const microide::workspace::GitSidebarLine* plain_line = nullptr;
-  for (const auto& line : lines) {
-    if (line.kind != GitSidebarLineKind::Entry) {
-      continue;
+void TestAReviewedFileIsCheckedInEverySectionItHasARow() {
+  using Section = GitSidebarEntry::Section;
+  GitSidebarState git_state;
+  git_state.repo_available = true;
+  git_state.entries = {
+      GitSidebarEntry{.section = Section::Changed, .path = "/repo/src/a.cpp", .relative_path = "src/a.cpp",
+                      .status = GitFileStatus::Modified},
+      GitSidebarEntry{.section = Section::Changed, .path = "/repo/src/b.cpp", .relative_path = "src/b.cpp",
+                      .status = GitFileStatus::Modified},
+      GitSidebarEntry{.section = Section::Outgoing, .path = "/repo/src/a.cpp", .relative_path = "src/a.cpp",
+                      .status = GitFileStatus::Modified},
+  };
+  const auto target = microide::compare::MakeBranchReviewTargetIdentity("/repo", "base", "head", 1);
+  BranchReviewStateService branch_review;
+  branch_review.SetFileReviewed(target, "src/a.cpp", microide::compare::BuildCompareModel("a\n", "b\n"), true);
+  const auto checked_rows = [&] {
+    std::string rows;
+    for (const auto& line :
+         microide::workspace::BuildGitSidebarLines(BuildGitSidebarViewModel(git_state, branch_review))) {
+      if (line.kind == GitSidebarLineKind::Entry) {
+        rows += std::to_string(static_cast<int>(line.section)) + ":" + line.display_label +
+                (line.reviewed ? "+ " : "- ");
+      }
     }
-    if (line.entry_index == 0) {
-      marked_line = &line;
-    } else if (line.entry_index == 1) {
-      plain_line = &line;
-    }
-  }
-  Expect(marked_line != nullptr && plain_line != nullptr, "both entry rows should be built");
-  Expect(marked_line->display_label == "[M] marked.cpp",
-         "a review-marked row precomputes the bracketed marker prefix in display_label");
-  Expect(marked_line->label == "marked.cpp",
-         "the plain label stays the leaf name (used for navigation/selection)");
-  Expect(plain_line->display_label == "plain.cpp",
-         "a marker-less row's display_label equals its leaf label");
+    return rows;
+  };
+  const std::string changed = std::to_string(static_cast<int>(Section::Changed));
+  const std::string outgoing = std::to_string(static_cast<int>(Section::Outgoing));
+  Expect(checked_rows() == changed + ":a.cpp- " + changed + ":b.cpp- " + outgoing + ":a.cpp- ",
+         "with no review chosen no row is checked: " + checked_rows());
+  git_state.review_marks_target = target;
+  Expect(checked_rows() == changed + ":a.cpp+ " + changed + ":b.cpp- " + outgoing + ":a.cpp+ ",
+         "the reviewed file is checked in every section it has a row in, and its label stays the plain name: " +
+             checked_rows());
 }
 
 void TestConflictRowsDisableDirectStageUnstage() {
@@ -504,7 +498,7 @@ void TestCommitReadySummaryAppearsWithoutConflicts() {
 
   const BranchReviewStateService branch_review;
   const GitSidebarViewModel view_model =
-      BuildGitSidebarViewModel(git_state, std::filesystem::path{"/tmp/project"}, branch_review);
+      BuildGitSidebarViewModel(git_state, branch_review);
   Expect(view_model.commit_summary_line == "Commit ready · Git: Commit…",
          "staged changes without conflicts should surface commit readiness");
   Expect(view_model.selection_action_line.find("Shift+F10 stage") != std::string::npos &&
@@ -520,7 +514,7 @@ void TestRefreshingDoesNotReplaceUnstagedEmptyLabel() {
 
   const BranchReviewStateService branch_review;
   const GitSidebarViewModel view_model =
-      BuildGitSidebarViewModel(git_state, std::filesystem::path{"/tmp/project"}, branch_review);
+      BuildGitSidebarViewModel(git_state, branch_review);
   Expect(view_model.stale_banner.empty(),
          "refreshing should move snapshot activity off the summary banner");
   Expect(!view_model.sections.empty() && !view_model.sections[0].show_header &&
@@ -572,7 +566,7 @@ std::string DigestPresentation(const GitSidebarViewModel& vm,
       add("row_path", row.relative_path);
       add("row_primary", row.primary_label);
       add("row_secondary", row.secondary_label);
-      add("row_marker", row.review_marker_label);
+      add("row_reviewed", row.reviewed ? "1" : "0");
       add("row_action", row.primary_action_label);
       add("row_status", std::to_string(static_cast<int>(row.status)));
     }
@@ -586,13 +580,13 @@ std::string DigestPresentation(const GitSidebarViewModel& vm,
     addb("line_expanded", line.expanded);
     add("line_depth", std::to_string(line.depth));
     add("line_entry", std::to_string(line.entry_index));
+    addb("line_reviewed", line.reviewed);
   }
   return d;
 }
 
-std::string DigestUncached(const GitSidebarState& git, const std::filesystem::path& root,
-                           const BranchReviewStateService& branch_review) {
-  const GitSidebarViewModel vm = BuildGitSidebarViewModel(git, root, branch_review);
+std::string DigestUncached(const GitSidebarState& git, const BranchReviewStateService& branch_review) {
+  const GitSidebarViewModel vm = BuildGitSidebarViewModel(git, branch_review);
   const std::vector<GitSidebarLine> lines =
       BuildGitSidebarLines(vm, &git.collapsed_directory_keys);
   return DigestPresentation(vm, lines);
@@ -653,7 +647,7 @@ void TestGitSidebarCacheMatchesUncachedAcrossMutations() {
                                             git.snapshot_generation);
     };
     for (int step = 0; step < 300; ++step) {
-      Expect(DigestCached(git, root, branch_review) == DigestUncached(git, root, branch_review),
+      Expect(DigestCached(git, root, branch_review) == DigestUncached(git, branch_review),
              "cached presentation must equal a fresh build after every mutation");
       switch (rng.Below(16)) {
         case 0: git.refreshing = !git.refreshing; break;
@@ -754,19 +748,20 @@ void TestGitSidebarCacheHitsAndBranchReviewRevision() {
   Expect(GitSidebarPresentationCacheMissesForTesting() == 1, "unchanged state should miss once");
   Expect(GitSidebarPresentationCacheHitsForTesting() == 5, "repeat calls should all hit");
 
+  const auto target = MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD", git.snapshot_generation);
+  git.review_marks_target = target;
+  (void)CachedGitSidebarPresentation(git, root, branch_review);
+  Expect(GitSidebarPresentationCacheMissesForTesting() == 2, "choosing the review whose marks show is a new key");
   const std::string before = DigestCached(git, root, branch_review);
-  branch_review.MarkFileReviewed(
-      MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD",
-                                     git.snapshot_generation),
-      "src/out.cpp");
-  Expect(GitSidebarPresentationCacheMissesForTesting() == 1,
+  branch_review.MarkFileReviewed(target, "src/out.cpp");
+  Expect(GitSidebarPresentationCacheMissesForTesting() == 2,
          "the mutation itself must not touch the cache");
   const std::string after = DigestCached(git, root, branch_review);
-  Expect(GitSidebarPresentationCacheMissesForTesting() == 2,
+  Expect(GitSidebarPresentationCacheMissesForTesting() == 3,
          "a branch-review revision bump must invalidate the git sidebar cache");
   Expect(before != after,
          "reviewing the Outgoing file must change the rendered presentation");
-  Expect(DigestCached(git, root, branch_review) == DigestUncached(git, root, branch_review),
+  Expect(DigestCached(git, root, branch_review) == DigestUncached(git, branch_review),
          "post-review cached output must still match a fresh build");
 }
 
@@ -785,7 +780,7 @@ void TestTheChangesTreeAndAReviewListFilesInOneOrder() {
                                                 .status = GitFileStatus::Modified});
   }
   const BranchReviewStateService branch_review;
-  const GitSidebarViewModel view_model = BuildGitSidebarViewModel(git_state, std::filesystem::path{"/repo"}, branch_review);
+  const GitSidebarViewModel view_model = BuildGitSidebarViewModel(git_state, branch_review);
   std::vector<std::string> tree;
   for (const auto& line : microide::workspace::BuildGitSidebarLines(view_model)) {
     if (line.kind == GitSidebarLineKind::Entry) {
@@ -817,8 +812,8 @@ void RegisterGitSidebarCommandCenterTests(std::vector<TestCase>& tests) {
           TestHostSectionsFollowTheGitSectionsInTheHostsOrder);
   AddTest(tests, "GitSidebarCommandCenter/TreeGroupingMatchesPathAlgebra",
           TestGitSidebarTreeGroupingMatchesPathAlgebra);
-  AddTest(tests, "GitSidebarCommandCenter/EntryDisplayLabelCarriesReviewMarker",
-          TestGitSidebarEntryDisplayLabelCarriesReviewMarker);
+  AddTest(tests, "GitSidebarCommandCenter/AReviewedFileIsCheckedInEverySectionItHasARow",
+          TestAReviewedFileIsCheckedInEverySectionItHasARow);
   AddTest(tests, "GitSidebarCommandCenter/ConflictRowsDisableStageUnstage",
           TestConflictRowsDisableDirectStageUnstage);
   AddTest(tests, "GitSidebarCommandCenter/ConflictDefaultViewRoutesToMerge",

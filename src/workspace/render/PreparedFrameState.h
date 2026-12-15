@@ -145,6 +145,7 @@ struct GitPanelRowPaint {
   float indent = 0.0f;
   bool expanded = false;
   project::GitFileStatus status = project::GitFileStatus::Clean;
+  bool reviewed = false;
   bool selected = false;
   bool hovered = false;
   SDL_FRect base_button{};
@@ -1180,7 +1181,7 @@ inline std::uint64_t FingerprintOf(const GitPanelTextPaint& line, std::uint64_t 
 }
 
 inline std::uint64_t FingerprintOf(const GitPanelRowPaint& row, std::uint64_t style) {
-  const auto& [rect, kind, label, count, detail, indent, expanded, status, selected, hovered, base_button,
+  const auto& [rect, kind, label, count, detail, indent, expanded, status, reviewed, selected, hovered, base_button,
                base_button_hovered, base_menu_open, stage_all, discard_all, stage_all_enabled, discard_all_enabled,
                stage_all_hovered, discard_all_hovered, label_width, empty_layout, empty_action,
                empty_action_hovered] = row;
@@ -1193,6 +1194,7 @@ inline std::uint64_t FingerprintOf(const GitPanelRowPaint& row, std::uint64_t st
       .Add(indent)
       .Add(expanded)
       .Add(status)
+      .Add(reviewed)
       .Add(selected)
       .Add(hovered)
       .Add(base_button)

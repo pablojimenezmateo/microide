@@ -245,6 +245,7 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
         row.label = line.display_label;
         row.detail = IsHostSection(line.section) ? std::string_view(row_vm->secondary_label) : std::string_view{};
         row.status = row_vm->status;
+        row.reviewed = line.reviewed;
         row.selected = static_cast<std::size_t>(line.entry_index) == inputs.selected_entry;
         row.hovered = inputs.pointer_over(row.rect);
         break;
@@ -349,9 +350,12 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
       const SDL_Color background = emphasized ? theme.row_highlight : theme.surface_background;
       DrawSelectableRowBackground(renderer, theme, rect, theme.surface_background, emphasized, row.selected);
       const char marker = GitMarker(row.status);
+      const SDL_Color marker_color = row.selected ? theme.text_primary : GitMarkerColor(theme, row.status);
+      if (row.reviewed && label_x <= right) {
+        DrawCheckGlyph(renderer, MakeRect(tree_x, rect.y, kWorkspaceSidebarTreeChevronSlotWidth, rect.h), marker_color);
+      }
       if (marker != ' ' && label_x + kGitEntryBadgeSlot <= right) {
-        DrawCenteredTextOn(tr, renderer, MakeRect(label_x, rect.y, kGitEntryBadgeSlot, rect.h),
-                           row.selected ? theme.text_primary : GitMarkerColor(theme, row.status), background,
+        DrawCenteredTextOn(tr, renderer, MakeRect(label_x, rect.y, kGitEntryBadgeSlot, rect.h), marker_color, background,
                            std::string_view(&marker, 1));
       }
       DrawPrimarySecondaryRowText(tr, renderer, rect, GitEntryNameX(row), GitEntryNameRightEdge(row),

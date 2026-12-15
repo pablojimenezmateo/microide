@@ -318,17 +318,17 @@ def flow_branch_review(app: q.App) -> None:
     app.wait_until(lambda: q.loaded_diff(app.active_tab()), 5.0, "r1.txt's diff")
     step(app, "outgoing diff", 0.3)
     app.expect(app.send("mark-branch-file-reviewed").get("ok") is True, "marking the outgoing diff runs")
-    app.wait_until(lambda: _git_labels(app).get("row:git/r1.txt", "").startswith("["), 3.0,
+    app.wait_until(lambda: _git_labels(app).get("row:git/r1.txt", "").endswith(" · reviewed"), 3.0,
                    f"the reviewed marker on r1.txt's row ({_git_labels(app)})")
-    app.expect(not _git_labels(app).get("row:git/r2.txt", "").startswith("["), "r2.txt stays unmarked")
+    app.expect(not _git_labels(app).get("row:git/r2.txt", "").endswith(" · reviewed"), "r2.txt stays unmarked")
     app.restart()
     app.key("ctrl+shift+g")
-    app.wait_until(lambda: _git_labels(app).get("row:git/r1.txt", "").startswith("["), 5.0,
+    app.wait_until(lambda: _git_labels(app).get("row:git/r1.txt", "").endswith(" · reviewed"), 5.0,
                    f"the mark survives a restart ({_git_labels(app)})")
     app.click_named("row:git/r1.txt")
     app.wait_until(lambda: q.loaded_diff(app.active_tab()), 5.0, "r1.txt's diff again")
     app.send("clear-branch-review-state")
-    app.wait_until(lambda: not _git_labels(app).get("row:git/r1.txt", "[").startswith("["), 3.0,
+    app.wait_until(lambda: not _git_labels(app).get("row:git/r1.txt", "[").endswith(" · reviewed"), 3.0,
                    f"clearing removes the marker ({_git_labels(app)})")
 
 

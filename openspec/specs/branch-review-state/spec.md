@@ -40,11 +40,11 @@ MicroIDE SHALL offer the notes of a review as text, one line per note ordered by
 - **THEN** Copy Review Comments SHALL be enabled, show the note count, and copy that review's notes
 
 ### Requirement: Review Marks And Notes Are Made On The Diff
-A compare tab that takes review marks SHALL show, on the first row of the hunk under the pointer or holding the selection, a button that marks it reviewed (or unmarks it when it is reviewed) and, while the hunk has no note, a Comment button; a marked hunk SHALL keep a badge naming its status on that row. A hunk's note SHALL show as a row under its last row (a file's note at the top) with Edit and Delete buttons. Comment and Edit SHALL open a one-line prompt seeded with the note that writes the note of the review, file and hunk identity the prompt was opened on, whatever the diff's selection or content does while it is open; an empty entry SHALL delete the note. The compare header SHALL show the review's reviewed-hunk count and a button that marks every hunk of the file reviewed (or unmarks them), and every compare tab with changes SHALL offer Previous Change and Next Change buttons. Buttons SHALL be laid out by one function each that paint, click, hover, cursor shape and the control channel's `ui` query share.
+A compare tab that takes review marks SHALL show, on the first row of the hunk under the pointer or holding the selection, a button that marks it reviewed (or unmarks it when it is reviewed) and, while the hunk has no note, a Comment button; a marked hunk SHALL keep a badge naming its status on that row. A hunk's note SHALL show as a row under its last row (a file's note at the top) with Edit and Delete buttons. Comment and Edit SHALL open a one-line prompt seeded with the note that writes the note of the review, file and hunk identity the prompt was opened on, whatever the diff's selection or content does while it is open; an empty entry SHALL delete the note. The compare header SHALL show how many of the review's files are reviewed and a button that marks every hunk of the file reviewed (or unmarks them); a change's own mark SHALL show only in its gutter, and every compare tab with changes SHALL offer Previous Change and Next Change buttons. Buttons SHALL be laid out by one function each that paint, click, hover, cursor shape and the control channel's `ui` query share.
 
 #### Scenario: A hunk is marked from the diff
 - **WHEN** the user clicks Mark Reviewed on a hunk
-- **THEN** the hunk SHALL be marked reviewed, its row SHALL show the Reviewed badge, and the header count SHALL include it
+- **THEN** the hunk SHALL be marked reviewed and its row SHALL show the Reviewed badge, and the header's count of reviewed files SHALL NOT change until the file is reviewed
 
 #### Scenario: A comment keeps its hunk while the diff moves
 - **WHEN** the user opens Comment on one hunk and the selection moves to another before the comment is saved
@@ -88,7 +88,15 @@ MicroIDE SHALL support clearing review state for the active branch-review target
 - **THEN** MicroIDE SHALL prune oldest obsolete records by review-target key while preserving current target state
 
 ### Requirement: Review Markers Render From View Models
-Review marker rendering SHALL consume prebuilt view-model fields. Render translation units SHALL NOT query persistence, Git state, or review services during paint.
+Review marker rendering SHALL consume prebuilt view-model fields. Render translation units SHALL NOT query persistence, Git state, or review services during paint. A file is reviewed when its file mark is Reviewed (a file changed since it was reviewed is not). A reviewed file SHALL show a drawn check in its diff tab's leading slot in place of the diff glyph, and on its Changes row left of the status letter, in every section where the file has a row, in the colour of the status letter. The Changes rows SHALL show the marks of the review of the active diff tab, otherwise of the project's most recent review.
+
+#### Scenario: A reviewed file is checked in its tab, its row and the header
+- **WHEN** a branch review shows a.cpp and b.cpp and the user marks a.cpp reviewed
+- **THEN** a.cpp's tab and its Outgoing row show the check, b.cpp's do not, and both files' headers read "1 of 2 files reviewed"
+
+#### Scenario: A file with rows in two sections is checked in both
+- **WHEN** a reviewed file is listed under Changed and under Outgoing
+- **THEN** both rows show the check, and the row's text stays the file's name
 
 #### Scenario: File list shows reviewed markers
 - **WHEN** the branch review file list renders files with mixed review status
@@ -131,11 +139,11 @@ A review of a branch, a commit or the changes since the checkpoint SHALL stamp e
 - **THEN** the review opens `src/a.cpp`, `src/b.cpp`, `README.md` in that order, every tab lists those three files in that order, and after a restart the restored tabs still say "Branch review" and list the same files
 
 ### Requirement: A Review's Header Names The Review
-A diff tab's header SHALL be one line of facts, kept whole from the most important: the kind of review and its refs ("Branch review · main → Working tree", "Commit review · a1b2c3d", "Checkpoint review · checkpoint → Working tree", the working side named as the pane title names it), the file's position in the review ("File 2 of 4", when the review has more than one file), the change's position ("Change 1 of 3"), then the review counts in the same "N of M" form ("0 of 3 reviewed") and the file's facts (binary, rename, mode, line endings). The header SHALL NOT repeat the file's name: the tab and the path line above it already show it. A fact that does not fit SHALL be left out, never cut, and the review's kind SHALL be drawn as the primary text. A diff that no review opened SHALL name its lens: "Working tree · staged", "· unstaged" or "· staged and unstaged" ("combined" SHALL NOT appear).
+A diff tab's header SHALL be one line of facts, kept whole from the most important: the kind of review and its refs ("Branch review · main → Working tree", "Commit review · a1b2c3d", "Checkpoint review · checkpoint → Working tree", the working side named as the pane title names it), the file's position in the review ("File 2 of 4", when the review has more than one file), the change's position ("Change 1 of 3"), then the review counts in the same "N of M" form ("0 of 3 files reviewed", "0 of 1 file reviewed") and the file's facts (binary, rename, mode, line endings). The header SHALL NOT repeat the file's name: the tab and the path line above it already show it. A fact that does not fit SHALL be left out, never cut, and the review's kind SHALL be drawn as the primary text. A diff that no review opened SHALL name its lens: "Working tree · staged", "· unstaged" or "· staged and unstaged" ("combined" SHALL NOT appear).
 
 #### Scenario: A branch review's header, wide and narrow
 - **WHEN** the first change of the first of four files of a branch review of `main` is selected, nothing reviewed yet
-- **THEN** the header reads "Branch review · main → Working tree · File 1 of 4 · Change 1 of 1 · 0 of 1 reviewed", and in a pane too narrow for all of it the reviewed count, then the change, then the file position are left out whole, the kind and range last
+- **THEN** the header reads "Branch review · main → Working tree · File 1 of 4 · Change 1 of 1 · 0 of 4 files reviewed", and in a pane too narrow for all of it the reviewed count, then the change, then the file position are left out whole, the kind and range last
 
 ### Requirement: The Review Commands Are One Group With One Name Each
 The Git menu SHALL offer the reviews as one group: Review Branch, Review Commit…, Review Changes Since Checkpoint and Mark Review Checkpoint, followed by Copy Review Comments and Send Review Comments to Terminal. The command palette SHALL list each under the same name with the "Git: " prefix every Git command carries, and SHALL list one entry per command: the commit picker is the palette's way to review a commit, and `review-commit [commit]` stays a typed and control command without a palette entry of its own. Marking the checkpoint SHALL say "Review checkpoint marked: Review Changes Since Checkpoint shows what changes from here", and a checkpoint review with none marked SHALL say "No checkpoint marked yet (Mark Review Checkpoint marks one)".

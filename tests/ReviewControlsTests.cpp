@@ -286,7 +286,8 @@ void TestHunkButtonsMarkAndUnmarkAChange() {
          "the change is marked reviewed");
   std::array<char, workspace::kComparePositionBytes> position_buffer{};
   const std::string position(workspace::CompareHeaderPosition(scene.Tab(), position_buffer));
-  Expect(position == "Change 1 of 2 \u00b7 1 of 2 reviewed", "the header counts it: " + position);
+  Expect(position == "Change 1 of 2 \u00b7 0 of 1 file reviewed",
+         "a change's mark shows in its gutter; the header counts reviewed files: " + position);
   Expect(TestAccess::IsActionEnabled(scene.fixture.shell, WorkspaceShell::ActionId::UnmarkBranchHunkReviewed),
          "and the palette can take it back");
 

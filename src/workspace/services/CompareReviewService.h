@@ -39,6 +39,7 @@ class CompareReviewService {
   bool RunControl(CompareTabState& compare_tab, const CompareControlHit& hit);
 
   std::optional<compare::BranchReviewTargetIdentity> ExportTarget() const;
+  void ChooseSidebarMarksTarget();
   std::size_t CommentCount(const std::filesystem::path& scope = {}) const;
   std::string CommentsAsReferences(const std::filesystem::path& scope = {}) const;
 

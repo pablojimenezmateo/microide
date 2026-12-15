@@ -31,6 +31,7 @@ class ReviewFileList {
   [[nodiscard]] const std::filesystem::path& operator[](std::size_t index) const { return paths()[index]; }
   [[nodiscard]] const std::filesystem::path* begin() const { return paths().data(); }
   [[nodiscard]] const std::filesystem::path* end() const { return paths().data() + paths().size(); }
+  [[nodiscard]] bool SharesFilesWith(const ReviewFileList& other) const { return files_ == other.files_; }
   [[nodiscard]] std::optional<std::size_t> IndexOf(const std::filesystem::path& relative_path) const {
     const auto found = std::find(begin(), end(), relative_path);
     return found == end() ? std::nullopt : std::optional(static_cast<std::size_t>(found - begin()));

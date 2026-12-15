@@ -277,6 +277,13 @@ std::optional<compare::BranchReviewTargetIdentity> CompareReviewService::ExportT
   return ReviewExportTarget(state_, ActiveTab());
 }
 
+void CompareReviewService::ChooseSidebarMarksTarget() {
+  std::optional<compare::BranchReviewTargetIdentity> target = ExportTarget();
+  if (state_.sidebar.git.review_marks_target != target) {
+    state_.sidebar.git.review_marks_target = std::move(target);
+  }
+}
+
 std::size_t CompareReviewService::CommentCount(const std::filesystem::path& scope) const {
   return ReviewCommentCount(state_, ActiveTab(), scope);
 }

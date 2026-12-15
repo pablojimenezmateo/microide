@@ -174,17 +174,21 @@ void TestMarkingAnOutgoingFileReviewedMarksItsRow() {
   Expect(sidebar.has_value() && *sidebar == tab.branch_target,
          "the diff should mark the target the git view reads: tab {" + describe(tab.branch_target) +
              "} view {" + (sidebar ? describe(*sidebar) : std::string("none")) + "}");
+  {
+    SoftwareCanvas canvas(kWidth, kHeight);
+    TestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  }
   const auto& project = TestAccess::CurrentProjectState(shell);
   const microide::workspace::GitSidebarViewModel view =
-      microide::workspace::BuildGitSidebarViewModel(project.sidebar.git, root, project.branch_review);
+      microide::workspace::BuildGitSidebarViewModel(project.sidebar.git, project.branch_review);
   std::string markers;
   for (const auto& section : view.sections) {
     for (const auto& r : section.rows) {
-      markers += r.relative_path + "=[" + r.review_marker_label + "] ";
+      markers += r.relative_path + (r.reviewed ? "=checked " : "=plain ");
     }
   }
-  Expect(markers.find("r1.txt=[]") == std::string::npos && markers.find("r1.txt=[") != std::string::npos,
-         "the git view's row for r1.txt should carry the reviewed marker: " + markers);
+  Expect(markers.find("r1.txt=checked") != std::string::npos,
+         "the git view's row for r1.txt should carry the reviewed check: " + markers);
   std::string label;
   const util::JsonValue after = TestAccess::ControlUi(shell);
   for (const util::JsonValue& entry : after["elements"].AsArray()) {
@@ -192,8 +196,7 @@ void TestMarkingAnOutgoingFileReviewedMarksItsRow() {
       label = entry["label"].AsString();
     }
   }
-  Expect(label.size() > std::string("r1.txt").size() && label.ends_with("r1.txt") && label.front() == '[',
-         "the ui label of a reviewed row should carry its marker, not \"" + label + "\"");
+  Expect(label == "r1.txt · reviewed", "the ui label of a reviewed row says so, not \"" + label + "\"");
 }
 
 void TestTheGitViewReportsTheSelectedEntrysRow() {

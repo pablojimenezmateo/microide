@@ -133,6 +133,9 @@ struct CompareTabState {
   std::string review_file_note;
   std::vector<compare::BranchReviewNote> review_detached_notes;
   std::size_t review_reviewed_hunk_count = 0;
+  bool review_file_reviewed = false;
+  std::size_t review_reviewed_file_count = 0;
+  ReviewFileList review_markers_built_files;
   std::uint64_t review_notes_fingerprint = 0;
   compare::BranchReviewTargetIdentity review_markers_built_target;
   std::uint64_t review_markers_built_presentation_revision = 0;
