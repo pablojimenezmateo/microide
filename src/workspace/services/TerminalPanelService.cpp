@@ -598,10 +598,14 @@ bool TerminalPanelService::ActivatePaneAt(const WorkspaceLayout& layout, float x
   return true;
 }
 
+bool TerminalPanelService::CanRelaunch(const TerminalPaneState& pane) {
+  return !pane.session.running() && !pane.session.host_pending() &&
+         !pane.session.host_status().shell_returns_with_link && !pane.launch_working_directory.empty();
+}
+
 bool TerminalPanelService::RelaunchActivePane() {
   TerminalPaneState* pane = state_.active_terminal_pane();
-  if (pane == nullptr || pane->session.running() || pane->session.host_pending() ||
-      !operations_.relaunch_pane) {
+  if (pane == nullptr || !CanRelaunch(*pane) || !operations_.relaunch_pane) {
     return false;
   }
   if (!operations_.relaunch_pane(*pane)) {

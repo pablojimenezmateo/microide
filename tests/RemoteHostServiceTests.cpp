@@ -467,6 +467,37 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
            "the host tab's label says detached: '" + (host_tab < strip.size() ? strip[host_tab] : std::string()) +
                "'");
   }
+  {
+    const std::uint64_t handle = host_session.host_handle();
+    const std::size_t tabs = WorkspaceShellTestAccess::TerminalTabCount(shell);
+    Expect(WorkspaceShellTestAccess::ActivateTerminalTab(shell, host_tab), "the detached tab is active");
+    WorkspaceShellTestAccess::SetFocusPanel(shell);
+    Expect(!WorkspaceShellTestAccess::IsActionEnabled(shell, workspace::ActionId::TerminalRelaunch) &&
+               WorkspaceShellTestAccess::ActionDisabledReason(shell, workspace::ActionId::TerminalRelaunch) ==
+                   "the host is unreachable; the shell returns when it is back",
+           "Relaunch is unavailable on a detached tab, and says why: '" +
+               WorkspaceShellTestAccess::ActionDisabledReason(shell, workspace::ActionId::TerminalRelaunch) + "'");
+    SDL_Event enter{};
+    enter.type = SDL_EVENT_KEY_DOWN;
+    enter.key.key = SDLK_RETURN;
+    (void)shell.HandleEvent(enter);
+    Pump(shell);
+    Expect(!host_session.running() && host_session.host_handle() == handle &&
+               WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs,
+           "Enter on a detached tab starts nothing: handle " + std::to_string(host_session.host_handle()) + " was " +
+               std::to_string(handle));
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect"), "reconnect");
+    Expect(WaitUntil(
+               [&] {
+                 Pump(shell);
+                 return host_session.running();
+               },
+               std::chrono::seconds(20), std::chrono::milliseconds(5)),
+           "the tab gets its shell back");
+    Expect(host_session.host_handle() == handle && WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs,
+           "the same shell, in the same tab, and no tab added: handle " +
+               std::to_string(host_session.host_handle()) + " was " + std::to_string(handle));
+  }
   RemoveFakeMaster(target);
 }
 

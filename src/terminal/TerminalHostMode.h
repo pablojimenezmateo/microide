@@ -35,6 +35,7 @@ struct HostStatus {
   bool link_down = false;
   bool detached = false;
   bool shell_exited = false;
+  bool shell_returns_with_link = false;
   std::optional<std::chrono::milliseconds> detach_in;
 };
 

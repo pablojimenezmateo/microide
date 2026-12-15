@@ -210,3 +210,7 @@ A host terminal whose link drops SHALL be detached only once the link has been d
 #### Scenario: The terminal is gone on return
 - **WHEN** a detached terminal's server restarted while the link was down
 - **THEN** the outage's line comes first, then the line saying the shell ended and Enter starts a new one
+
+#### Scenario: Enter while detached starts nothing
+- **WHEN** a host terminal is detached and the user presses Enter in it, or chooses Relaunch Terminal
+- **THEN** Enter is dropped like any other key, Relaunch is unavailable because its host is unreachable, and when the link returns the tab holds the same shell; only a shell that ended is replaced by a new one

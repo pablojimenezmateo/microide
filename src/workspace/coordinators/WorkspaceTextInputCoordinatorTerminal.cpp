@@ -79,7 +79,7 @@ bool TextInputCoordinator::HandleTerminalKeyDown(const SDL_KeyboardEvent& event,
 
   if ((event.key == SDLK_RETURN || event.key == SDLK_KP_ENTER) &&
       (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) == 0 &&
-      !terminal_tab->session.running() && !terminal_tab->launch_working_directory.empty()) {
+      TerminalPanelService::CanRelaunch(*terminal_tab)) {
     services_.terminal_panel.RelaunchActivePane();
     return handled_with_panel_redraw();
   }

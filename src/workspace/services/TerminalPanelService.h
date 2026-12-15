@@ -78,6 +78,7 @@ class TerminalPanelService {
 
   void ReleaseHostTerminals(ProjectWorkspaceState& state) const;
   static bool HasHostOpenInFlight(const ProjectWorkspaceState& state);
+  static bool CanRelaunch(const TerminalPaneState& pane);
 
   static bool HasUnseenTerminalActivity(const ProjectWorkspaceState& state);
   static std::optional<std::chrono::milliseconds> HostDetachDelay(const ProjectWorkspaceState& current,

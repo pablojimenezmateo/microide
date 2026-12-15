@@ -323,7 +323,8 @@ HostStatus TerminalSession::host_status() const {
   const auto now = std::chrono::steady_clock::now();
   HostStatus status{.link_down = host_.channel != nullptr && host_.link_down,
                     .detached = HostDetachedAt(host_, now),
-                    .shell_exited = host_.channel != nullptr && host_.mirrored && !running_ && !host_.link_down};
+                    .shell_exited = host_.channel != nullptr && host_.mirrored && !running_ && !host_.link_down,
+                    .shell_returns_with_link = host_.channel != nullptr && host_.link_down && host_.outage.has_value()};
   if (status.link_down && !status.detached && host_.outage.has_value()) {
     status.detach_in = std::max(std::chrono::milliseconds(1),
                                 std::chrono::ceil<std::chrono::milliseconds>(host_.outage->lost_at +

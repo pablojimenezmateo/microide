@@ -176,6 +176,20 @@ void TestARemoteProjectOpensWithItsTerminal() {
   }
   Expect(ScreenText(second).find("TYPED-WHILE-PENDING") == std::string::npos,
          "what was typed while pending never reached a shell");
+
+  const std::uint64_t ended_handle = second.host_handle();
+  second.SendBytes("exit\n");
+  Expect(PumpUntil(shell, [&] { return second.host_status().shell_exited; }),
+         [&] { return "the second tab's shell ends on the host:\n" + ScreenText(second); });
+  Expect(WorkspaceShellTestAccess::ActivateTerminalTab(shell, 1), "its tab is active");
+  WorkspaceShellTestAccess::SetFocusPanel(shell);
+  SDL_Event enter{};
+  enter.type = SDL_EVENT_KEY_DOWN;
+  enter.key.key = SDLK_RETURN;
+  (void)shell.HandleEvent(enter);
+  Expect(PumpUntil(shell, [&] { return second.running() && second.host_handle() != ended_handle; }),
+         [&] { return "Enter on a host tab whose shell ended starts a new one there:\n" + ScreenText(second); });
+  Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == 2, "in the same tab");
 }
 
 void TestAHostTerminalStartsAtItsPanesSize() {

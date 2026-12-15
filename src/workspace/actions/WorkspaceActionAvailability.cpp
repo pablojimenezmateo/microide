@@ -77,6 +77,7 @@ constexpr std::string_view kOneTerminal = "only one terminal";
 constexpr std::string_view kNoAgentWaiting = "no agent is waiting";
 constexpr std::string_view kNoTerminalAlert = "no terminal wants attention";
 constexpr std::string_view kTerminalRunning = "the terminal is still running";
+constexpr std::string_view kHostUnreachable = "the host is unreachable; the shell returns when it is back";
 constexpr std::string_view kNoFinishedCommand = "no command has finished yet";
 constexpr std::string_view kNothingSelected = "nothing selected";
 constexpr std::string_view kNotAnEditor = "the active tab is not an editor";
@@ -547,11 +548,13 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
       return Unless(rang(state), reason::kNoTerminalAlert);
     }
     case ActionId::TerminalRelaunch:
-      return active_terminal_pane == nullptr ? reason::kNoTerminal
-                                             : Unless(!active_terminal_pane->session.running() &&
-                                                          !active_terminal_pane->session.host_pending() &&
-                                                          !active_terminal_pane->launch_working_directory.empty(),
-                                                      reason::kTerminalRunning);
+      if (active_terminal_pane == nullptr) {
+        return reason::kNoTerminal;
+      }
+      if (active_terminal_pane->session.host_status().shell_returns_with_link) {
+        return reason::kHostUnreachable;
+      }
+      return Unless(TerminalPanelService::CanRelaunch(*active_terminal_pane), reason::kTerminalRunning);
     case ActionId::CopyLastTerminalCommand:
       return Unless(TerminalPanelService::HasLastCommand(state), reason::kNoFinishedCommand);
     case ActionId::CopySelectionWithContext:
