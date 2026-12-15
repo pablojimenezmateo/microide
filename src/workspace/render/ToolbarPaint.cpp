@@ -133,9 +133,11 @@ void PaintToolbarButton(SDL_Renderer* renderer,
   if (button.hovered || button.active) {
     FillRect(renderer, button.rect, theme.row_highlight);
   }
-  const SDL_Color ink = !button.enabled ? theme.text_disabled
-                        : button.active  ? theme.text_primary
-                                         : theme.text_secondary;
+  const bool toggle = button.kind == ToolbarItemKind::Toggle;
+  const SDL_Color ink = !button.enabled                              ? theme.text_disabled
+                        : button.active || (toggle && button.hovered) ? theme.text_primary
+                        : toggle                                      ? theme.text_muted
+                                                                      : theme.text_secondary;
   DrawToolbarGlyph(renderer, button.glyph, button.rect, ink);
 }
 

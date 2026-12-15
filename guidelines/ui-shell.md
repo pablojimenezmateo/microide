@@ -122,9 +122,10 @@ Two styles, and no bordered box:
   in its header or prompt. A banner or a toast never holds one.
 - **Plain** (`DrawTextAction`): the label in the accent, a neutral fill only under
   the pointer. Everything else is this: banners, toasts, empty states, prompts.
-- An on/off **toggle** (`DrawTextToggle`, or a glyph button with `toggled`) shows "on"
-  as a neutral fill. A pick-one control marks its chosen segment with the accent bar
-  instead.
+- An on/off **toggle** (`DrawTextToggle`, or a glyph button of kind `Toggle`) shows
+  "on" as a neutral fill under primary ink and "off" in muted ink, so off reads as
+  off and not as a plain action's secondary ink. A pick-one control marks its chosen
+  segment with the accent bar instead.
 - There is no destructive style. A destructive action is a plain action whose label
   ends in "…" and that asks before it acts.
 - A value a row sets is a **stepper** (`DrawStepper`: a left and a right chevron glyph
@@ -149,7 +150,7 @@ lacks adds a component here, with one owner and one paint, not a one-off.
 | --- | --- | --- | --- |
 | text action: primary, plain, toggle | `ToolbarLayout` (`ToolbarItemKind::{Primary, Text, Toggle}`), painted by `render/ToolbarPaint` | `kControlHeight`; width is the label plus `2 * kGapL` | default, hover, disabled; a toggle also on |
 | pick-one segment | `DrawPickOneSegment` (`render/WorkspaceShellRenderPrimitives.h`); the Settings header's User / Project | `kControlHeight`; width is the label plus `2 * kGapL`; `kAccentBar` under the chosen segment | default, hover, chosen; the chosen label in `text_primary`, the others in `text_secondary` |
-| glyph button | `ToolbarLayout` (`ToolbarItemKind::Glyph`), painted by `render/ToolbarPaint` | `kGlyphButtonWidth` x `kGlyphButtonHeight` | default, hover, toggled, disabled |
+| glyph button | `ToolbarLayout` (`ToolbarItemKind::Glyph`, or `Toggle` for an on/off glyph such as a hunk's mark reviewed), painted by `render/ToolbarPaint` | `kGlyphButtonWidth` x `kGlyphButtonHeight` | default, hover, disabled; a toggle also off (muted) and on |
 | list row (chevron or status mark, label, detail, meter) | `render/SidebarListPaint` (`SidebarListRow`); the tree and Changes rows share its offsets (`SidebarMetrics.h`) | `kRowHeight`; `kSidebarRowInset`, `kSidebarRowLabelInset` | default, hover, selected, selected with focus, dimmed, a status colour |
 | section header | the list's paint (a collapsible `SidebarListRow`; Changes sections in `render/GitSidebarPaint`); its text through `DrawSectionHeaderText` | `kRowHeight`; `kGapS` before the count, `kGapL` before a detail | collapsed, expanded, hover; the label in `text_secondary`, a count after it and a detail (the Outgoing base) in `text_muted`; glyph actions at its right while hovered |
 | rail item and badge | `render/SidebarRailPaint` | `kRailWidth`, `kRailItemHeight`, `kAccentBar` | default, hover, active; a badge with a tone, in the item's top right corner, ending a pixel above the glyph's first inked row (each glyph declares its empty top rows in `RailGlyphEmptyTopRows`), its count centred on the fill by `TextRenderer::DrawCountInBand`; the places are Files, Search, Changes, Outline, Problems, Tests and Notes (`DrawNoteGlyph`), and Notes ranks lowest and carries no badge |

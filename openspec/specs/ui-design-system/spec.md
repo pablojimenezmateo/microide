@@ -185,11 +185,15 @@ Workspace chrome SHALL draw text actions in exactly two styles: a filled primary
 - **THEN** it is a plain text action or glyph whose label ends in `…`, it asks before it acts, and it has no style of its own
 
 ### Requirement: Toggles and pick-one controls
-An on/off toggle, text or glyph, SHALL show its on state as a neutral filled background. A pick-one control SHALL mark its chosen segment with the accent bar.
+An on/off toggle, text or glyph, SHALL show its on state as a neutral filled background under primary ink, and a glyph toggle SHALL draw its off state in muted ink, apart from a glyph action's secondary ink. A pick-one control SHALL mark its chosen segment with the accent bar.
 
 #### Scenario: An on/off toggle and a pick-one control
 - **WHEN** the merge header's Base toggle is on, and the settings scope is User
 - **THEN** Base has a neutral filled background, and User carries the accent bar
+
+#### Scenario: A hunk's mark that is off
+- **WHEN** a hunk of a review is not marked reviewed
+- **THEN** its mark control's check is drawn muted on no fill, and once marked it is drawn primary on the neutral fill
 
 ### Requirement: No bordered buttons
 Workspace chrome SHALL draw no bordered text button. The bordered style is deleted, and an architecture rule SHALL fail any unit under `src/workspace` that draws one, the primitives header included.

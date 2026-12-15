@@ -1561,6 +1561,49 @@ void TestABadgesCountFitsItsFillAndSitsInItsMiddle() {
   }
 }
 
+void TestAGlyphToggleDrawsOffMutedAndOnPrimary() {
+  EnsureDummySdlVideoInitialized();
+  const Theme theme = render::MakeDefaultTheme();
+  const TextRenderer text;
+  const auto inks = [&](workspace::ToolbarItemKind kind, bool active) {
+    SoftwareCanvas canvas(64, 64);
+    const SDL_FRect rect{8.0f, 8.0f, ui::kGlyphButtonWidth, ui::kControlHeight};
+    SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255);
+    SDL_RenderClear(canvas.renderer());
+    workspace::PaintToolbarButton(
+        canvas.renderer(),
+        workspace::ToolbarButtonPaint{.rect = rect, .glyph = workspace::ToolbarGlyph::Check, .kind = kind, .active = active},
+        theme, text);
+    std::vector<std::uint32_t> found;
+    for (int y = static_cast<int>(rect.y); y < static_cast<int>(rect.y + rect.h); ++y) {
+      for (int x = static_cast<int>(rect.x); x < static_cast<int>(rect.x + rect.w); ++x) {
+        const SDL_Color pixel = canvas.PixelAt(x, y);
+        const std::uint32_t packed = (std::uint32_t{pixel.r} << 16) | (std::uint32_t{pixel.g} << 8) | pixel.b;
+        if (std::ranges::find(found, packed) == found.end()) {
+          found.push_back(packed);
+        }
+      }
+    }
+    return found;
+  };
+  const auto pack = [](SDL_Color color) {
+    return (std::uint32_t{color.r} << 16) | (std::uint32_t{color.g} << 8) | color.b;
+  };
+  const auto holds = [](const std::vector<std::uint32_t>& colors, std::uint32_t color) {
+    return std::ranges::find(colors, color) != colors.end();
+  };
+  const std::vector<std::uint32_t> toggle_off = inks(workspace::ToolbarItemKind::Toggle, false);
+  const std::vector<std::uint32_t> toggle_on = inks(workspace::ToolbarItemKind::Toggle, true);
+  const std::vector<std::uint32_t> action = inks(workspace::ToolbarItemKind::Glyph, false);
+  Expect(holds(toggle_off, pack(theme.text_muted)) && !holds(toggle_off, pack(theme.text_secondary)) &&
+             !holds(toggle_off, pack(theme.row_highlight)),
+         "a glyph toggle that is off draws its glyph muted, on no fill");
+  Expect(holds(toggle_on, pack(theme.text_primary)) && holds(toggle_on, pack(theme.row_highlight)),
+         "a glyph toggle that is on draws its glyph primary on the neutral fill");
+  Expect(holds(action, pack(theme.text_secondary)) && !holds(action, pack(theme.text_muted)),
+         "a glyph action keeps its secondary ink");
+}
+
 void TestGalleryHoldsEveryGlyphPrimitive() {
   const std::set<std::string> defined = GlyphPrimitivesInTheHeader();
   Expect(defined.size() >= 20, "the glyph scan should find the primitives header's glyphs, found " +
@@ -1584,6 +1627,7 @@ void RegisterComponentGalleryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ComponentGallery/RendersEveryComponentInsideItsElement",
           TestGalleryRendersEveryComponentInsideItsElement);
   AddTest(tests, "ComponentGallery/HoldsEveryGlyphPrimitive", TestGalleryHoldsEveryGlyphPrimitive);
+  AddTest(tests, "ComponentGallery/AGlyphToggleDrawsOffMutedAndOnPrimary", TestAGlyphToggleDrawsOffMutedAndOnPrimary);
   AddTest(tests, "ComponentGallery/EveryRailGlyphDeclaresItsFirstInkedRow", TestEveryRailGlyphDeclaresItsFirstInkedRow);
   AddTest(tests, "ComponentGallery/ARailBadgeNeverCoversItsGlyph", TestARailBadgeNeverCoversItsGlyph);
   AddTest(tests, "ComponentGallery/ABadgesCountFitsItsFillAndSitsInItsMiddle",
