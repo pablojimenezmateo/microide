@@ -924,6 +924,7 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
            a.compare_divider_fraction == b.compare_divider_fraction &&
            a.compare_review_mode == b.compare_review_mode &&
            a.compare_staging_view == b.compare_staging_view &&
+           a.compare_review_kind == b.compare_review_kind &&
            a.utf8_bom == b.utf8_bom && a.disk_baseline == b.disk_baseline &&
            a.merge_base_path == b.merge_base_path &&
            a.merge_incoming_path == b.merge_incoming_path &&
@@ -1009,6 +1010,7 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
             tab.compare_divider_fraction = random_float();
             tab.compare_review_mode = random_string(2);
             tab.compare_staging_view = random_string(2);
+            tab.compare_review_kind = random_string(2);
             break;
           default:
             tab.kind = "merge";
@@ -1160,6 +1162,7 @@ void TestPersistedStateCompareTabReviewFieldsRoundTrip() {
   compare_tab.compare_right_ref = "WORKTREE";
   compare_tab.compare_review_mode = "commit";
   compare_tab.compare_staging_view = "staged";
+  compare_tab.compare_review_kind = "checkpoint";
 
   PersistedEditorGroupState group;
   group.active_tab_index = 0;
@@ -1181,6 +1184,10 @@ void TestPersistedStateCompareTabReviewFieldsRoundTrip() {
          "decoded persisted tab should preserve compare_review_mode");
   Expect(decoded_tab.compare_staging_view == "staged",
          "decoded persisted tab should preserve compare_staging_view");
+  Expect(decoded_tab.compare_review_kind == "checkpoint" &&
+             microide::compare::ParseReviewKind(decoded_tab.compare_review_kind) ==
+                 microide::compare::ReviewKind::Checkpoint,
+         "the review that opened the tab survives the session: " + decoded_tab.compare_review_kind);
 
   const CompareTabState rebuilt = rebuild_compare(decoded_tab);
   Expect(rebuilt.review_mode == CompareReviewMode::Commit,
@@ -1191,6 +1198,7 @@ void TestPersistedStateCompareTabReviewFieldsRoundTrip() {
   PersistedEditorTabState legacy_tab = compare_tab;
   legacy_tab.compare_review_mode.clear();
   legacy_tab.compare_staging_view.clear();
+  legacy_tab.compare_review_kind.clear();
   PersistedEditorGroupState legacy_group;
   legacy_group.tabs = {legacy_tab};
   PersistedProjectSessionState legacy_session;
@@ -1203,7 +1211,9 @@ void TestPersistedStateCompareTabReviewFieldsRoundTrip() {
          "legacy compare session should decode");
   const PersistedEditorTabState& decoded_legacy_tab = decoded_legacy.groups[0].tabs[0];
   Expect(decoded_legacy_tab.compare_review_mode.empty() &&
-             decoded_legacy_tab.compare_staging_view.empty(),
+             decoded_legacy_tab.compare_staging_view.empty() &&
+             microide::compare::ParseReviewKind(decoded_legacy_tab.compare_review_kind) ==
+                 microide::compare::ReviewKind::None,
          "absent review/staging tags decode to empty strings");
   const CompareTabState rebuilt_legacy = rebuild_compare(decoded_legacy_tab);
   Expect(rebuilt_legacy.review_mode == CompareReviewMode::WorkingTree &&

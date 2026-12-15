@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "compare/BranchReviewStateTypes.h"
+#include "project/GitCompareService.h"
 #include "util/PerformanceTrace.h"
 #include "util/StringUtil.h"
 #include "workspace/WorkspaceUiText.h"
@@ -40,10 +41,34 @@ void RebuildPresentationForNotes(CompareTabState& compare_tab) {
   RefreshCompareWrapLayoutForContent(compare_tab);
 }
 
-std::string CompareReviewHeaderModeLabel(compare::CompareReviewMode mode) {
-  switch (mode) {
+std::string ShortRef(std::string_view ref) {
+  return std::string(project::IsFullGitObjectId(ref) ? ref.substr(0, 7) : ref);
+}
+
+std::string CompareReviewHeaderKindLine(const CompareTabState& compare_tab) {
+  switch (compare_tab.review_kind) {
+    case compare::ReviewKind::Branch:
+      return "Branch review" + std::string(kFactSeparator) + compare_tab.left_label + std::string(kDirectionArrow) +
+             "Working tree";
+    case compare::ReviewKind::Commit:
+      return "Commit review" + std::string(kFactSeparator) + ShortRef(compare_tab.right_ref);
+    case compare::ReviewKind::Checkpoint:
+      return "Checkpoint review" + std::string(kFactSeparator) + "checkpoint" + std::string(kDirectionArrow) +
+             "Working tree";
+    case compare::ReviewKind::None:
+      break;
+  }
+  switch (compare_tab.review_mode) {
     case compare::CompareReviewMode::WorkingTree:
-      return "Working tree review";
+      switch (compare_tab.staging_view) {
+        case compare::WorkingTreeStagingView::Combined:
+          return "Working tree" + std::string(kFactSeparator) + "staged and unstaged";
+        case compare::WorkingTreeStagingView::Unstaged:
+          return "Working tree" + std::string(kFactSeparator) + "unstaged";
+        case compare::WorkingTreeStagingView::Staged:
+          return "Working tree" + std::string(kFactSeparator) + "staged";
+      }
+      break;
     case compare::CompareReviewMode::Commit:
       return "Commit review";
     case compare::CompareReviewMode::Branch:
@@ -51,21 +76,9 @@ std::string CompareReviewHeaderModeLabel(compare::CompareReviewMode mode) {
     case compare::CompareReviewMode::Conflict:
       return "Conflict review";
     case compare::CompareReviewMode::Plain:
-      return "Compare";
+      return compare_tab.left_label + "  ↔  " + compare_tab.right_label;
   }
-  return "Working tree review";
-}
-
-std::string CompareReviewHeaderStagingLabel(compare::WorkingTreeStagingView view) {
-  switch (view) {
-    case compare::WorkingTreeStagingView::Combined:
-      return "combined";
-    case compare::WorkingTreeStagingView::Unstaged:
-      return "unstaged";
-    case compare::WorkingTreeStagingView::Staged:
-      return "staged";
-  }
-  return "combined";
+  return "Working tree";
 }
 
 std::size_t GitEntrySignature(const std::optional<project::GitRepositoryEntry>& entry) {
@@ -288,41 +301,34 @@ void NormalizeCompareSelectionToModelRow(CompareTabState& compare_tab) {
 }
 
 void RefreshCompareReviewHeader(CompareTabState& compare_tab) {
-  const bool plain = compare_tab.review_mode == compare::CompareReviewMode::Plain;
-  std::string summary = plain
-                            ? compare_tab.left_label + "  ↔  " + compare_tab.right_label
-                            : CompareReviewHeaderModeLabel(compare_tab.review_mode);
-  if (compare_tab.review_mode == compare::CompareReviewMode::WorkingTree) {
-    summary += "  ·  ";
-    summary += CompareReviewHeaderStagingLabel(compare_tab.staging_view);
-  }
+  compare_tab.review_header.kind_line = CompareReviewHeaderKindLine(compare_tab);
+  std::string facts;
+  const auto add = [&facts](std::string_view fact) {
+    if (!facts.empty()) {
+      facts += kFactSeparator;
+    }
+    facts += fact;
+  };
   switch (compare_tab.semantic_file.file_kind) {
     case compare::CompareSemanticFileKind::Binary:
-      summary += "  ·  binary";
+      add("binary");
       break;
     case compare::CompareSemanticFileKind::Submodule:
-      summary += "  ·  submodule";
+      add("submodule");
       break;
     case compare::CompareSemanticFileKind::Text:
       break;
   }
   if (compare_tab.semantic_file.renamed) {
-    summary += "  ·  rename";
+    add("rename");
   }
   if (compare_tab.semantic_file.mode_changed) {
-    summary += "  ·  mode";
+    add("mode");
   }
   if (compare_tab.semantic_file.line_ending_only) {
-    summary += "  ·  line endings";
+    add("line endings");
   }
-  if (!plain) {
-    const std::string file_label = compare_tab.path.filename().string();
-    if (!file_label.empty()) {
-      summary += "  ·  ";
-      summary += file_label;
-    }
-  }
-  compare_tab.review_header.summary_line = std::move(summary);
+  compare_tab.review_header.summary_line = std::move(facts);
 }
 
 std::size_t CompareTabPresentationRowCount(const CompareTabState& compare_tab) {

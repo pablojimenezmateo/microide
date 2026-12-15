@@ -28,6 +28,29 @@ std::string CompareReviewModeLabel(CompareReviewMode mode) {
   return "working-tree";
 }
 
+std::string_view ReviewKindLabel(ReviewKind kind) {
+  switch (kind) {
+    case ReviewKind::None:
+      return {};
+    case ReviewKind::Branch:
+      return "branch";
+    case ReviewKind::Commit:
+      return "commit";
+    case ReviewKind::Checkpoint:
+      return "checkpoint";
+  }
+  return {};
+}
+
+ReviewKind ParseReviewKind(std::string_view label) {
+  for (const ReviewKind kind : {ReviewKind::Branch, ReviewKind::Commit, ReviewKind::Checkpoint}) {
+    if (label == ReviewKindLabel(kind)) {
+      return kind;
+    }
+  }
+  return ReviewKind::None;
+}
+
 std::string WorkingTreeStagingViewLabel(WorkingTreeStagingView view) {
   switch (view) {
     case WorkingTreeStagingView::Combined:

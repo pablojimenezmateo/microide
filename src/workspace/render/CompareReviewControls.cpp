@@ -60,9 +60,53 @@ std::string_view CompareHeaderPosition(const CompareTabState& compare_tab,
   if (total > 0 && CompareTabTakesReviewMarks(compare_tab)) {
     append(kFactSeparator);
     append_number(compare_tab.review_reviewed_hunk_count);
+    append(" of ");
+    append_number(total);
     append(" reviewed");
   }
   return std::string_view(buffer.data(), static_cast<std::size_t>(out - buffer.data()));
+}
+
+CompareHeaderFactsText CompareHeaderFacts(const CompareTabState& compare_tab,
+                                          std::array<char, kCompareHeaderFactsBytes>& buffer) {
+  char* out = buffer.data();
+  char* const end = buffer.data() + buffer.size();
+  const auto append = [&](std::string_view text) {
+    const std::size_t count = std::min<std::size_t>(text.size(), static_cast<std::size_t>(end - out));
+    out = std::copy_n(text.data(), count, out);
+  };
+  const auto append_fact = [&](std::string_view fact) {
+    if (fact.empty()) {
+      return;
+    }
+    if (out != buffer.data()) {
+      append(kFactSeparator);
+    }
+    append(fact);
+  };
+  append_fact(compare_tab.review_header.kind_line);
+  if (compare_tab.review_kind != compare::ReviewKind::None && compare_tab.review_files.size() > 1) {
+    std::array<char, 48> file_position{};
+    char* file_out = file_position.data();
+    char* const file_end = file_position.data() + file_position.size();
+    const auto file_append = [&](std::string_view text) {
+      file_out = std::copy_n(text.data(), std::min<std::size_t>(text.size(), static_cast<std::size_t>(file_end - file_out)),
+                             file_out);
+    };
+    file_append("File ");
+    file_out = std::to_chars(file_out, file_end, compare_tab.review_file_index + 1).ptr;
+    file_append(" of ");
+    file_out = std::to_chars(file_out, file_end, compare_tab.review_files.size()).ptr;
+    append_fact(std::string_view(file_position.data(), static_cast<std::size_t>(file_out - file_position.data())));
+  }
+  const std::size_t stable_length = static_cast<std::size_t>(out - buffer.data());
+  std::array<char, kComparePositionBytes> position{};
+  append_fact(CompareHeaderPosition(compare_tab, position));
+  append_fact(compare_tab.review_header.summary_line);
+  return CompareHeaderFactsText{
+      .facts = std::string_view(buffer.data(), static_cast<std::size_t>(out - buffer.data())),
+      .stable_length = stable_length,
+  };
 }
 
 bool CompareFileFullyReviewed(const CompareTabState& compare_tab) {
@@ -172,20 +216,21 @@ int CompareHunkOfPresentationRow(const CompareTabState& compare_tab, std::size_t
 CompareHeaderText LayOutCompareHeaderText(const render::TextRenderer& text_renderer,
                                           const SDL_FRect& status,
                                           const CompareTabState& compare_tab,
-                                          std::array<char, kComparePositionBytes>& position_buffer) {
-  CompareHeaderText text{.summary = compare_tab.review_header.summary_line,
-                         .position = CompareHeaderPosition(compare_tab, position_buffer)};
+                                          std::array<char, kCompareHeaderFactsBytes>& facts_buffer) {
+  const CompareHeaderFactsText composed = CompareHeaderFacts(compare_tab, facts_buffer);
+  CompareHeaderText text{
+      .facts = text_renderer.FitWholeSegmentsEphemeralView(composed.facts, kFactSeparator, status.w), .rect = status};
+  const bool whole_facts = text.facts.data() == composed.facts.data();
+  text.primary_length = whole_facts ? std::min(text.facts.size(), compare_tab.review_header.kind_line.size())
+                                    : text.facts.size();
+  text.stable_length = whole_facts ? std::min(text.facts.size(), composed.stable_length) : 0;
+  const float stable_width =
+      std::min(status.w, text_renderer.MeasureWidth(text.facts.substr(0, text.stable_length)));
+  text.stable_rect = SDL_FRect{status.x, status.y, stable_width, status.h};
+  const float text_width = std::min(status.w, text_renderer.MeasureWidth(text.facts));
+  text.changing_rect =
+      SDL_FRect{status.x + stable_width, status.y, std::max(0.0f, text_width - stable_width), status.h};
   text.text_y = status.y + std::floor((status.h - text_renderer.LineHeight()) * 0.5f);
-  const float position_width = std::min(text_renderer.MeasureWidth(text.position), status.w);
-  float summary_width = 0.0f;
-  if (!text.summary.empty()) {
-    const float room = std::max(0.0f, status.w - position_width - text_renderer.MeasureWidth(kFactSeparator));
-    summary_width = room > 0.0f ? std::min(text_renderer.MeasureWidth(text.summary), room) +
-                                      text_renderer.MeasureWidth(kFactSeparator)
-                                : 0.0f;
-  }
-  text.summary_rect = SDL_FRect{status.x, status.y, summary_width, status.h};
-  text.position_rect = SDL_FRect{status.x + summary_width, status.y, position_width, status.h};
   return text;
 }
 

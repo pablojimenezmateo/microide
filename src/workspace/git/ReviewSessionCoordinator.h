@@ -15,6 +15,11 @@
 
 namespace microide::workspace {
 
+struct ReviewStamp {
+  compare::ReviewKind kind = compare::ReviewKind::None;
+  ReviewFileList files;
+};
+
 struct ReviewWording {
   std::string many;
   std::string one;
@@ -48,9 +53,13 @@ class ReviewSessionCoordinator {
  private:
   ReviewOpenOutcome RunReviewSession(
       const ReviewWording& wording,
+      const ReviewStamp& stamp,
       const std::vector<std::filesystem::path>& targets,
       const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of,
       const std::function<bool(const std::filesystem::path&)>& open_one);
+
+  void StampReviewTabs(const ReviewStamp& stamp,
+                       const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of);
 
   ReviewOpenOutcome Dispatch(std::function<void()> gather,
                              std::function<ReviewOpenOutcome(ReviewSessionCoordinator&)> apply);

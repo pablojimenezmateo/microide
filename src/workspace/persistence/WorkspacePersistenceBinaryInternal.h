@@ -185,6 +185,7 @@ enum class EditorTabTag : std::uint16_t {
   DiskBaselineContent = 36,
   UntitledNumber = 37,
   MergeConflictSpan = 38,
+  CompareReviewKind = 39,
 };
 
 enum class WorkspaceSessionTag : std::uint16_t {
@@ -419,6 +420,8 @@ bool ReadStringRecord(EnumTag expected_tag,
                     [&](PrimitiveWriter& w) { return w.WriteString(tab.compare_review_mode); }, out) ||
       !AppendRecord(EditorTabTag::CompareStagingView,
                     [&](PrimitiveWriter& w) { return w.WriteString(tab.compare_staging_view); }, out) ||
+      !AppendRecord(EditorTabTag::CompareReviewKind,
+                    [&](PrimitiveWriter& w) { return w.WriteString(tab.compare_review_kind); }, out) ||
       !AppendRecord(EditorTabTag::MergeBasePath,
                     [&](PrimitiveWriter& w) { return w.WritePath(tab.merge_base_path); }, out) ||
       !AppendRecord(EditorTabTag::MergeIncomingPath,
@@ -623,6 +626,8 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
             return reader.ReadString(&tab->compare_review_mode) && reader.remaining() == 0;
           case EditorTabTag::CompareStagingView:
             return reader.ReadString(&tab->compare_staging_view) && reader.remaining() == 0;
+          case EditorTabTag::CompareReviewKind:
+            return reader.ReadString(&tab->compare_review_kind) && reader.remaining() == 0;
           case EditorTabTag::MergeBasePath:
             return reader.ReadPath(&tab->merge_base_path) && reader.remaining() == 0;
           case EditorTabTag::MergeIncomingPath:

@@ -6832,8 +6832,8 @@ void TestTypingOnTheDiffsWorkingSideNeverRunsReviewLetters() {
   Expect(TestAccess::OpenWorkingTreeComparison(shell, file, "HEAD", "HEAD"), "the diff should open");
   auto& compare = TestAccess::ActiveCompare(shell);
   Expect(compare.right_editable, "the working side should be editable");
-  Expect(compare.review_header.summary_line.starts_with("Working tree review"),
-         "a working-tree diff should open as one, header '" + compare.review_header.summary_line + "'");
+  Expect(compare.review_header.kind_line.starts_with("Working tree"),
+         "a working-tree diff should open as one, header '" + compare.review_header.kind_line + "'");
   compare.right_view_active = true;
   compare.right_viewport.MoveCursorTo(1, 12);
   TestAccess::SetFocusEditor(shell);

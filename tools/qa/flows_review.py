@@ -46,7 +46,7 @@ def flow_review_marks(app: q.App) -> None:
     """On an Outgoing file's diff: Mark Branch Hunk Reviewed draws the hunk's
     marker (the diff's pixels change, `reviewedHunks` counts it), a note marks it
     too (`notedHunks`), Unmark puts the diff back exactly; Mark / Unmark Branch
-    File Reviewed toggle the git row's marker. Review Diff Against Ref opens one
+    File Reviewed toggle the git row's marker. Review Branch opens one
     diff per changed file against the ref and says what it opened, and its diffs
     take marks; every hunk of a file reviewed marks the file's row."""
     app.send("set-setting", "editor.caret_blink.enabled", "false")
@@ -86,7 +86,7 @@ def flow_review_marks(app: q.App) -> None:
     step(app, "file unmarked", 0.3)
 
     reply = app.send("review-branch", "main")
-    app.expect(bool(reply.get("ok")), f"Review Diff Against Ref runs ({reply})")
+    app.expect(bool(reply.get("ok")), f"Review Branch runs ({reply})")
     step(app, "review against main", 0.6)
     tab = _diff_tab(app)
     app.expect(tab.get("kind") == "compare" and tab.get("leftLabel") == "main",

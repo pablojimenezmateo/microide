@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "compare/CompareModel.h"
@@ -25,6 +26,7 @@ struct CompareTabLoadRequest {
   bool right_held = false;
   compare::CompareBuildOptions build_options;
   std::optional<compare::CompareReviewMode> collect_review_files;
+  compare::ReviewKind collect_review_kind = compare::ReviewKind::None;
 
   [[nodiscard]] bool right_is_working_tree() const {
     return right_ref.empty() || right_ref == "WORKTREE";
@@ -44,6 +46,16 @@ struct CompareTabLoadResult {
 };
 
 TabEntry MakeCompareStandIn(CompareTabState state);
+
+struct ReviewFilesCollection {
+  std::vector<std::filesystem::path> files;
+  std::string error;
+};
+
+ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
+                                         const platform::ProcessLauncher& launcher,
+                                         compare::ReviewKind kind,
+                                         std::string_view ref);
 
 void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResult& result);
 

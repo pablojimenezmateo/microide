@@ -235,16 +235,14 @@ void PaintCompareHeader(const CompareControlPainter& control_painter,
   render::TextRenderer& text = control_painter.text;
   const CompareTabState& compare_tab = control_painter.compare_tab;
   PaintToolbar(renderer, header.toolbar, header.Items(), paint.pointer, paint.header_menu_open, theme, text);
-  std::array<char, kComparePositionBytes> position_buffer{};
-  const CompareHeaderText line = LayOutCompareHeaderText(text, header.status, compare_tab, position_buffer);
-  const float separator_width = text.MeasureWidth(kFactSeparator);
-  if (line.summary_rect.w > separator_width) {
-    text.DrawString(renderer, line.summary_rect.x, line.text_y, theme.text_primary,
-                    text.TruncateToWidthEphemeralView(line.summary, line.summary_rect.w - separator_width));
-    text.DrawString(renderer, line.position_rect.x - separator_width, line.text_y, theme.text_muted, kFactSeparator);
+  std::array<char, kCompareHeaderFactsBytes> facts_buffer{};
+  const CompareHeaderText line = LayOutCompareHeaderText(text, header.status, compare_tab, facts_buffer);
+  const std::string_view primary = line.facts.substr(0, line.primary_length);
+  text.DrawString(renderer, line.rect.x, line.text_y, theme.text_primary, primary);
+  if (primary.size() < line.facts.size()) {
+    text.DrawString(renderer, line.rect.x + text.MeasureWidth(primary), line.text_y, theme.text_secondary,
+                    line.facts.substr(primary.size()));
   }
-  text.DrawString(renderer, line.position_rect.x, line.text_y, theme.text_secondary,
-                  text.TruncateToWidthEphemeralView(line.position, line.position_rect.w));
 }
 
 void PaintCompareHunkControls(const CompareControlPainter& control_painter,

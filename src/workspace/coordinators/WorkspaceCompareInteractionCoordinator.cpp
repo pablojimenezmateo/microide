@@ -398,6 +398,7 @@ void CompareInteractionCoordinator::JumpCompareReviewFile(int delta) {
   }
   const ReviewFileList review_files = compare_tab->review_files;
   const compare::CompareReviewMode review_mode = compare_tab->review_mode;
+  const compare::ReviewKind review_kind = compare_tab->review_kind;
   const std::string commit_hash = compare_tab->commit_hash;
   const std::string left_label = compare_tab->left_label;
   const std::string right_ref = compare_tab->right_ref;
@@ -420,6 +421,7 @@ void CompareInteractionCoordinator::JumpCompareReviewFile(int delta) {
     active->review_file_index = next_index;
     active->review_files = review_files;
     active->review_mode = review_mode;
+    active->review_kind = review_kind;
   }
 }
 

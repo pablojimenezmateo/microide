@@ -12,6 +12,8 @@
 #include "project/GitCompareService.h"
 #include "project/GitStatusService.h"
 #include "util/PathMatch.h"
+#include "workspace/git/CompareTabLoad.h"
+#include "workspace/git/CompareTabReview.h"
 #include "workspace/git/ReviewTabPlan.h"
 #include "util/InvokeIfSet.h"
 
@@ -62,8 +64,47 @@ ReviewSessionCoordinator::ReviewSessionCoordinator(ProjectWorkspaceState& state,
                                                    Operations operations)
     : state_(state), compare_merge_(std::move(compare_merge)), operations_(std::move(operations)) {}
 
+namespace {
+
+std::vector<std::filesystem::path> AbsoluteTargets(const std::filesystem::path& root, const ReviewFileList& files) {
+  std::vector<std::filesystem::path> targets;
+  targets.reserve(files.size());
+  for (const std::filesystem::path& relative : files) {
+    targets.push_back((root / relative).lexically_normal());
+  }
+  return targets;
+}
+
+}
+
+void ReviewSessionCoordinator::StampReviewTabs(
+    const ReviewStamp& stamp,
+    const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of) {
+  if (stamp.kind == compare::ReviewKind::None) {
+    return;
+  }
+  for (TabEntry& tab : state_.focused_group().open_tabs) {
+    if (!tab.compare.has_value()) {
+      continue;
+    }
+    const std::optional<std::filesystem::path> scoped = scoped_path_of(tab);
+    const std::optional<std::string> relative =
+        scoped.has_value() ? util::RelativePathWithin(*scoped, state_.root) : std::nullopt;
+    const std::optional<std::size_t> index =
+        relative.has_value() ? stamp.files.IndexOf(std::filesystem::path(*relative).lexically_normal()) : std::nullopt;
+    if (!index.has_value()) {
+      continue;
+    }
+    tab.compare->review_kind = stamp.kind;
+    tab.compare->review_files = stamp.files;
+    tab.compare->review_file_index = *index;
+    RefreshCompareReviewHeader(*tab.compare);
+  }
+}
+
 ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
     const ReviewWording& wording,
+    const ReviewStamp& stamp,
     const std::vector<std::filesystem::path>& targets,
     const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of,
     const std::function<bool(const std::filesystem::path&)>& open_one) {
@@ -103,6 +144,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
     }
   }
   const std::size_t not_opened = plan.to_open.size() - attempted;
+  StampReviewTabs(stamp, scoped_path_of);
 
   if (!targets.empty() && operations_.activate_tab) {
     const std::filesystem::path first = targets.front().lexically_normal();
@@ -199,6 +241,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenConflictReview() {
         }
         return self.RunReviewSession(
             ReviewWording{.many = "conflicted files", .one = ", in conflict", .none = "No merge conflicts"},
+            ReviewStamp{},
             *gathered->targets,
             [](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value() &&
@@ -232,12 +275,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
           gathered->ref = base->ref;
           gathered->label = base->label;
         }
-        std::vector<std::filesystem::path> targets;
-        for (const project::GitBranchFileEntry& entry :
-             project::CollectGitWorkingTreeDiffFiles(root, *launcher, gathered->ref)) {
-          targets.push_back((root / entry.relative_path).lexically_normal());
-        }
-        gathered->targets = std::move(targets);
+        gathered->review_files =
+            ReviewFileList(CollectReviewFiles(root, *launcher, compare::ReviewKind::Branch, gathered->ref).files);
       },
       [gathered](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
         if (!gathered->error.empty()) {
@@ -249,7 +288,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
             ReviewWording{.many = "files changed from " + label,
                           .one = ", changed from " + label,
                           .none = "No differences from " + label},
-            gathered->targets.value_or(std::vector<std::filesystem::path>{}),
+            ReviewStamp{.kind = compare::ReviewKind::Branch, .files = gathered->review_files},
+            AbsoluteTargets(self.state_.root, gathered->review_files),
             [ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == ref && tab.compare->right_ref == "WORKTREE") {
@@ -273,19 +313,13 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
   auto gathered = std::make_shared<Gathered>();
   return Dispatch(
       [root, launcher, gathered, ref, left_ref, right_ref] {
-        std::vector<std::filesystem::path> changed = project::CollectGitCommitChangedFiles(root, *launcher, ref);
-        std::vector<std::filesystem::path> targets;
-        targets.reserve(changed.size());
-        for (const std::filesystem::path& relative : changed) {
-          targets.push_back((root / relative).lexically_normal());
-        }
-        gathered->targets = std::move(targets);
-        gathered->review_files = ReviewFileList(std::move(changed));
+        gathered->review_files = ReviewFileList(CollectReviewFiles(root, *launcher, compare::ReviewKind::Commit, ref).files);
       },
       [gathered, ref, left_ref, right_ref](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
         return self.RunReviewSession(
             ReviewWording{.many = "files changed in " + ref, .one = ", changed in " + ref, .none = "No changes in " + ref},
-            gathered->targets.value_or(std::vector<std::filesystem::path>{}),
+            ReviewStamp{.kind = compare::ReviewKind::Commit, .files = gathered->review_files},
+            AbsoluteTargets(self.state_.root, gathered->review_files),
             [left_ref, right_ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == left_ref && tab.compare->right_ref == right_ref) {
@@ -309,21 +343,16 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
       [root, launcher, gathered] {
         const std::optional<std::string> checkpoint = project::ResolveGitReviewCheckpoint(root, *launcher);
         if (!checkpoint.has_value()) {
-          gathered->error = "No checkpoint marked yet (review-checkpoint-mark marks one)";
+          gathered->error = "No checkpoint marked yet (Mark Review Checkpoint marks one)";
           return;
         }
-        const project::GitSnapshotResult now = project::SnapshotGitWorkingTree(root, *launcher);
-        if (!now.ok()) {
-          gathered->error = now.error;
+        ReviewFilesCollection changed = CollectReviewFiles(root, *launcher, compare::ReviewKind::Checkpoint, *checkpoint);
+        if (!changed.error.empty()) {
+          gathered->error = std::move(changed.error);
           return;
         }
         gathered->ref = *checkpoint;
-        std::vector<std::filesystem::path> targets;
-        for (const project::GitBranchFileEntry& entry :
-             project::CollectGitTreeDiffFiles(root, *launcher, *checkpoint, now.commit)) {
-          targets.push_back((root / entry.relative_path).lexically_normal());
-        }
-        gathered->targets = std::move(targets);
+        gathered->review_files = ReviewFileList(std::move(changed.files));
       },
       [gathered](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
         if (!gathered->error.empty()) {
@@ -334,7 +363,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
             ReviewWording{.many = "files changed since the checkpoint",
                           .one = ", changed since the checkpoint",
                           .none = "No changes since the checkpoint"},
-            gathered->targets.value_or(std::vector<std::filesystem::path>{}),
+            ReviewStamp{.kind = compare::ReviewKind::Checkpoint, .files = gathered->review_files},
+            AbsoluteTargets(self.state_.root, gathered->review_files),
             [ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == ref && tab.compare->right_ref == "WORKTREE") {
@@ -361,7 +391,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::MarkCheckpoint() {
         }
         return ReviewOpenOutcome{
             .ok = true,
-            .message = "Review checkpoint marked: review-checkpoint shows what changes from here"};
+            .message = "Review checkpoint marked: Review Changes Since Checkpoint shows what changes from here"};
       });
 }
 

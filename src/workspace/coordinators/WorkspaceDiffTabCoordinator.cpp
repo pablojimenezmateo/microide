@@ -576,7 +576,10 @@ bool DiffTabCoordinator::StartPendingCompareLoad(CompareTabState& compare_tab) {
       .right_ref = compare_tab.right_ref,
       .right_held = compare_tab.right_viewport.dirty(),
       .build_options = compare_tab.build_options,
-      .collect_review_files = OwedReviewFiles(compare_tab),
+      .collect_review_files =
+          compare_tab.review_kind == compare::ReviewKind::None ? OwedReviewFiles(compare_tab) : std::nullopt,
+      .collect_review_kind =
+          compare_tab.review_files.empty() ? compare_tab.review_kind : compare::ReviewKind::None,
   });
   if (id == 0) {
     return false;

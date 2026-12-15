@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace microide::compare {
@@ -16,6 +17,13 @@ enum class CompareReviewMode {
   Branch,
   Conflict,
   Plain,
+};
+
+enum class ReviewKind {
+  None,
+  Branch,
+  Commit,
+  Checkpoint,
 };
 
 enum class WorkingTreeStagingView {
@@ -73,6 +81,8 @@ struct CompareBuildOptions {
 std::string CompareReviewModeLabel(CompareReviewMode mode);
 std::string WorkingTreeStagingViewLabel(WorkingTreeStagingView view);
 CompareReviewMode ParseCompareReviewMode(std::string_view label);
+std::string_view ReviewKindLabel(ReviewKind kind);
+ReviewKind ParseReviewKind(std::string_view label);
 WorkingTreeStagingView ParseWorkingTreeStagingView(std::string_view label);
 CompareReviewMode InferCompareReviewMode(std::string_view left_ref,
                                          std::string_view right_ref,

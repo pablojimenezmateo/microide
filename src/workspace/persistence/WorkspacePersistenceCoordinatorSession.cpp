@@ -222,6 +222,7 @@ std::optional<TabEntry> PersistenceCoordinator::RestoreCompareTab(
   if (!persisted_tab.compare_staging_view.empty()) {
     compare_state.staging_view = compare::ParseWorkingTreeStagingView(persisted_tab.compare_staging_view);
   }
+  compare_state.review_kind = compare::ParseReviewKind(persisted_tab.compare_review_kind);
   compare_state.divider_fraction = persisted_tab.compare_divider_fraction;
   compare_state.persistable = true;
   std::optional<TabEntry> compare_tab = MakeCompareStandIn(std::move(compare_state));
@@ -833,6 +834,7 @@ PersistenceCoordinator::BuildPersistedCompareTabState(
   persisted_tab.compare_review_mode = compare::CompareReviewModeLabel(tab.compare->review_mode);
   persisted_tab.compare_staging_view =
       compare::WorkingTreeStagingViewLabel(tab.compare->staging_view);
+  persisted_tab.compare_review_kind = std::string(compare::ReviewKindLabel(tab.compare->review_kind));
   if (const editor::TextViewport* right = UnsavedCompareSide(tab); right != nullptr && !right->path().empty()) {
     if (FitsDirtySnapshotBudget(*right)) {
       persisted_tab.path = right->path().lexically_normal();

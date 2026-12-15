@@ -1311,13 +1311,20 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
     units.push_back(
         {SDL_FRect{area.x, area.y, area.w, std::max(0.0f, compare_surface.rows_y - 1.0f - area.y)}, band.value()});
     const CompareHeader compare_header = ComputeCompareHeader(area, compare);
-    std::array<char, kComparePositionBytes> position_buffer{};
+    std::array<char, kCompareHeaderFactsBytes> facts_buffer{};
     const CompareHeaderText header_text =
-        LayOutCompareHeaderText(text_renderer_, compare_header.status, compare, position_buffer);
-    units.push_back({header_text.summary_rect,
-                     PaintFingerprint().Add(surface_key.value()).Add(header_text.summary).value()});
-    units.push_back({header_text.position_rect,
-                     PaintFingerprint().Add(surface_key.value()).Add(header_text.position).value()});
+        LayOutCompareHeaderText(text_renderer_, compare_header.status, compare, facts_buffer);
+    units.push_back({header_text.stable_rect, PaintFingerprint()
+                                                  .Add(surface_key.value())
+                                                  .Add(header_text.facts.substr(0, header_text.stable_length))
+                                                  .Add(header_text.primary_length)
+                                                  .value()});
+    units.push_back({header_text.changing_rect, PaintFingerprint()
+                                                    .Add(surface_key.value())
+                                                    .Add(header_text.facts.substr(header_text.stable_length))
+                                                    .Add(header_text.primary_length)
+                                                    .Add(header_text.stable_rect.w)
+                                                    .value()});
     util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> header_buttons;
     PrepareToolbarPaint(header_buttons, compare_header.toolbar, compare_header.Items(), diff_paint.pointer,
                         diff_paint.header_menu_open);

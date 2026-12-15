@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "workspace/state/ReviewFileList.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
 
@@ -771,7 +772,44 @@ void TestGitSidebarCacheHitsAndBranchReviewRevision() {
 
 }
 
+void TestTheChangesTreeAndAReviewListFilesInOneOrder() {
+  GitSidebarState git_state;
+  git_state.repo_available = true;
+  using Section = GitSidebarEntry::Section;
+  const std::vector<std::string> paths = {"README.md", "src/main.cpp", "CMakeLists.txt", "src/x/y.cpp", "src/a.cpp",
+                                          "docs/z.md", "Zeta.txt"};
+  for (const std::string& path : paths) {
+    git_state.entries.push_back(GitSidebarEntry{.section = Section::Outgoing,
+                                                .path = "/repo/" + path,
+                                                .relative_path = path,
+                                                .status = GitFileStatus::Modified});
+  }
+  const BranchReviewStateService branch_review;
+  const GitSidebarViewModel view_model = BuildGitSidebarViewModel(git_state, std::filesystem::path{"/repo"}, branch_review);
+  std::vector<std::string> tree;
+  for (const auto& line : microide::workspace::BuildGitSidebarLines(view_model)) {
+    if (line.kind == GitSidebarLineKind::Entry) {
+      tree.push_back(git_state.entries[line.entry_index].relative_path);
+    }
+  }
+  const microide::workspace::ReviewFileList review(std::vector<std::filesystem::path>(paths.begin(), paths.end()));
+  std::vector<std::string> listed;
+  for (const std::filesystem::path& path : review) {
+    listed.push_back(path.generic_string());
+  }
+  const std::vector<std::string> expected = {"docs/z.md", "src/x/y.cpp", "src/a.cpp", "src/main.cpp",
+                                             "CMakeLists.txt", "README.md", "Zeta.txt"};
+  std::string text;
+  for (const std::string& path : listed) {
+    text += path + " ";
+  }
+  Expect(tree == expected, "the Changes tree lists folders before files, each level in byte order");
+  Expect(listed == tree, "a review lists its files in the order the Changes tree shows them: " + text);
+}
+
 void RegisterGitSidebarCommandCenterTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "GitSidebarCommandCenter/TheChangesTreeAndAReviewListFilesInOneOrder",
+          TestTheChangesTreeAndAReviewListFilesInOneOrder);
   AddTest(tests, "GitSidebarCommandCenter/SectionClassification",
           TestGitSidebarSectionClassification);
   AddTest(tests, "GitSidebarCommandCenter/ViewModelGrouping", TestGitSidebarViewModelGrouping);

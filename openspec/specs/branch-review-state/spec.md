@@ -100,3 +100,24 @@ Opening a review (of a branch, a commit, the merge conflicts or the checkpoint) 
 #### Scenario: A rerun after a file stopped differing
 - **WHEN** a branch review of `feature` had two files open and the user runs it again after one of them matches `feature`
 - **THEN** the toast reads "Reviewing a.txt, changed from feature; closed 1 from the last review"
+
+### Requirement: A Diff Tab Knows The Review That Opened It
+A review of a branch, a commit or the changes since the checkpoint SHALL stamp every diff tab it opens or keeps with its kind (branch, commit, checkpoint) and with the review's list of files. The tab SHALL keep both across a session restart: the kind is part of the tab's session record, and the list SHALL be collected again off the shell thread from the same source the review used (the working tree against the base, the commit's changes, the working tree against the checkpoint). The header, the file position and the file navigation SHALL read the stamp; a tab's kind SHALL NOT be inferred from its refs. A review's files SHALL be ordered as the Changes tree orders a section, folders before files and each level in byte order, through the one comparator both use; the review SHALL open its tabs in that order.
+
+#### Scenario: A branch review's files in tree order
+- **WHEN** the branch changes `README.md`, `src/b.cpp` and `src/a.cpp` and the user runs Review Branch against `main`
+- **THEN** the review opens `src/a.cpp`, `src/b.cpp`, `README.md` in that order, every tab lists those three files in that order, and after a restart the restored tabs still say "Branch review" and list the same files
+
+### Requirement: A Review's Header Names The Review
+A diff tab's header SHALL be one line of facts, kept whole from the most important: the kind of review and its refs ("Branch review · main → Working tree", "Commit review · a1b2c3d", "Checkpoint review · checkpoint → Working tree", the working side named as the pane title names it), the file's position in the review ("File 2 of 4", when the review has more than one file), the change's position ("Change 1 of 3"), then the review counts in the same "N of M" form ("0 of 3 reviewed") and the file's facts (binary, rename, mode, line endings). The header SHALL NOT repeat the file's name: the tab and the path line above it already show it. A fact that does not fit SHALL be left out, never cut, and the review's kind SHALL be drawn as the primary text. A diff that no review opened SHALL name its lens: "Working tree · staged", "· unstaged" or "· staged and unstaged" ("combined" SHALL NOT appear).
+
+#### Scenario: A branch review's header, wide and narrow
+- **WHEN** the first change of the first of four files of a branch review of `main` is selected, nothing reviewed yet
+- **THEN** the header reads "Branch review · main → Working tree · File 1 of 4 · Change 1 of 1 · 0 of 1 reviewed", and in a pane too narrow for all of it the reviewed count, then the change, then the file position are left out whole, the kind and range last
+
+### Requirement: The Review Commands Are One Group With One Name Each
+The Git menu SHALL offer the reviews as one group: Review Branch, Review Commit…, Review Changes Since Checkpoint and Mark Review Checkpoint, followed by Copy Review Comments and Send Review Comments to Terminal. The command palette SHALL list each under the same name with the "Git: " prefix every Git command carries, and SHALL list one entry per command: the commit picker is the palette's way to review a commit, and `review-commit [commit]` stays a typed and control command without a palette entry of its own. Marking the checkpoint SHALL say "Review checkpoint marked: Review Changes Since Checkpoint shows what changes from here", and a checkpoint review with none marked SHALL say "No checkpoint marked yet (Mark Review Checkpoint marks one)".
+
+#### Scenario: The Git menu's review group
+- **WHEN** the user opens the Git menu
+- **THEN** it shows Review Branch, Review Commit…, Review Changes Since Checkpoint and Mark Review Checkpoint together, and marking the checkpoint says "Review checkpoint marked: Review Changes Since Checkpoint shows what changes from here"

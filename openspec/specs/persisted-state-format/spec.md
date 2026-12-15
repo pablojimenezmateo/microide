@@ -272,3 +272,10 @@ A project session SHALL record an open reading view tab, with its group, its pos
 #### Scenario: A session read by a build without the reading view
 - **WHEN** a build that does not know the reading view's record tag reads a session that holds one
 - **THEN** it SHALL skip the record under the existing `Forward And Backward Compatibility Rules` and SHALL restore every other tab
+
+### Requirement: A review's diff tab persists the review that opened it
+A compare tab's session record SHALL carry, under a tag of its own, the kind of review that opened the tab (`branch`, `commit`, `checkpoint`, or empty for a diff no review opened). Restore SHALL give the tab that kind back; the review's file list is not recorded and SHALL be collected again when the tab loads.
+
+#### Scenario: A record from a build without the tag
+- **WHEN** a session saved by a build that does not write the review kind is restored
+- **THEN** its compare tabs SHALL restore as diffs no review opened, and every other field SHALL restore as before

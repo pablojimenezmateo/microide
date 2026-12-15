@@ -73,6 +73,7 @@ struct PersistedEditorTabState {
   float compare_divider_fraction = kWorkspaceDefaultCompareDividerFraction;
   std::string compare_review_mode;
   std::string compare_staging_view;
+  std::string compare_review_kind;
   std::filesystem::path merge_base_path;
   std::filesystem::path merge_incoming_path;
   std::filesystem::path merge_current_path;

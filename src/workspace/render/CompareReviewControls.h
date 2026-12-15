@@ -50,17 +50,27 @@ inline constexpr std::size_t kComparePositionBytes = 64;
 std::string_view CompareHeaderPosition(const CompareTabState& compare_tab,
                                        std::array<char, kComparePositionBytes>& buffer);
 
+inline constexpr std::size_t kCompareHeaderFactsBytes = 512;
+struct CompareHeaderFactsText {
+  std::string_view facts;
+  std::size_t stable_length = 0;
+};
+CompareHeaderFactsText CompareHeaderFacts(const CompareTabState& compare_tab,
+                                          std::array<char, kCompareHeaderFactsBytes>& buffer);
+
 struct CompareHeaderText {
-  std::string_view summary;
-  std::string_view position;
-  SDL_FRect summary_rect{};
-  SDL_FRect position_rect{};
+  std::string_view facts;
+  std::size_t primary_length = 0;
+  std::size_t stable_length = 0;
+  SDL_FRect rect{};
+  SDL_FRect stable_rect{};
+  SDL_FRect changing_rect{};
   float text_y = 0.0f;
 };
 CompareHeaderText LayOutCompareHeaderText(const render::TextRenderer& text_renderer,
                                           const SDL_FRect& status,
                                           const CompareTabState& compare_tab,
-                                          std::array<char, kComparePositionBytes>& position_buffer);
+                                          std::array<char, kCompareHeaderFactsBytes>& facts_buffer);
 
 bool CompareFileFullyReviewed(const CompareTabState& compare_tab);
 compare::BranchReviewMarkerStatus CompareHunkReviewStatus(const CompareTabState& compare_tab, int hunk);

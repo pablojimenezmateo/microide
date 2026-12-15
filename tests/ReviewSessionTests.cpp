@@ -8,9 +8,11 @@
 #include "project/GitWorkingTreeSnapshot.h"
 #include "util/JsonValue.h"
 #include "workspace/git/ReviewSessionCoordinator.h"
+#include "workspace/render/CompareReviewControls.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -704,7 +706,159 @@ void TestCommitPickListsRecentCommitsAndReviewsTheChosenOne() {
          "choosing one reviews exactly what that commit changed");
 }
 
+std::vector<std::string> RelativeTabPaths(const WorkspaceShell& shell,
+                                          const std::filesystem::path& root,
+                                          microide::compare::ReviewKind kind) {
+  std::vector<std::string> paths;
+  for (const TabEntry& tab : TestAccess::OpenTabs(shell)) {
+    if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() && tab.compare->review_kind == kind) {
+      paths.push_back(tab.compare->path.lexically_relative(root).generic_string());
+    }
+  }
+  return paths;
+}
+
+std::string Joined(const std::vector<std::string>& paths) {
+  std::string text;
+  for (const std::string& path : paths) {
+    text += (text.empty() ? "" : ", ") + path;
+  }
+  return text;
+}
+
+void ExpectAReviewOf(WorkspaceShell& shell,
+                     const std::filesystem::path& root,
+                     microide::compare::ReviewKind kind,
+                     const std::string& kind_line,
+                     const std::vector<std::string>& files) {
+  TestAccess::SettleCompareLoads(shell);
+  const std::vector<std::string> opened = RelativeTabPaths(shell, root, kind);
+  Expect(opened == files, kind_line + ": the review's tabs are its files, opened in the order the Changes tree lists "
+                          "them (folders first): " + Joined(opened));
+  for (const TabEntry& tab : TestAccess::OpenTabs(shell)) {
+    if (!tab.compare.has_value() || tab.compare->review_kind != kind) {
+      continue;
+    }
+    std::vector<std::string> listed;
+    for (const std::filesystem::path& path : tab.compare->review_files) {
+      listed.push_back(path.generic_string());
+    }
+    Expect(listed == files || (listed.empty() && tab.compare->load_pending),
+           kind_line + ": every tab of the review lists all of its files in that order, or collects them when it "
+                       "loads: " + Joined(listed));
+    Expect(tab.compare->review_header.kind_line == kind_line || tab.compare->load_pending,
+           "the header names the review that opened the tab: " + tab.compare->review_header.kind_line);
+  }
+  const microide::workspace::CompareTabState* active = TestAccess::ActiveCompareOrNull(shell);
+  std::vector<std::string> active_listed;
+  if (active != nullptr) {
+    for (const std::filesystem::path& path : active->review_files) {
+      active_listed.push_back(path.generic_string());
+    }
+  }
+  Expect(active_listed == files, kind_line + ": the shown tab lists the review's files: " + Joined(active_listed));
+  std::array<char, microide::workspace::kCompareHeaderFactsBytes> buffer{};
+  const std::string facts = active == nullptr ? std::string() : std::string(microide::workspace::CompareHeaderFacts(*active, buffer).facts);
+  Expect(facts.starts_with(kind_line + " · File 1 of " + std::to_string(files.size()) + " · Change 1 of 1"),
+         "the header's facts run from the review and its refs to the file and the change: " + facts +
+             (active == nullptr ? std::string(" (no active diff)")
+                                : " (left " + active->commit_hash + ", right " + active->right_ref +
+                                      ", load pending " + std::to_string(active->load_pending) + ", refresh owed " +
+                                      std::to_string(active->refresh_owed) + ")"));
+}
+
+void TestEveryReviewNamesItselfAndListsItsFilesInTreeOrder() {
+  using microide::compare::ReviewKind;
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "README.md", "r1\n");
+  WriteFile(repo_path / "src" / "b.cpp", "b1\n");
+  WriteFile(repo_path / "src" / "a.cpp", "a1\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-b", "feature"}, "create feature branch");
+  WriteFile(repo_path / "README.md", "r2\n");
+  WriteFile(repo_path / "src" / "b.cpp", "b2\n");
+  WriteFile(repo_path / "src" / "a.cpp", "a2\n");
+  CommitAll(repo_path, "feature edits", "feature commit");
+
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  const std::vector<std::string> all = {"src/a.cpp", "src/b.cpp", "README.md"};
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint-mark"), "marking is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(TestAccess::CommandFeedbackText(shell) ==
+             "Review checkpoint marked: Review Changes Since Checkpoint shows what changes from here",
+         "the mark names the command as the Git menu does: " + TestAccess::CommandFeedbackText(shell));
+  WriteFile(repo_path / "README.md", "r3\n");
+  WriteFile(repo_path / "src" / "a.cpp", "a3\n");
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-branch main"), "review-branch is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  ExpectAReviewOf(shell, repo_path, ReviewKind::Branch, "Branch review · main → Working tree", all);
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-commit"), "review-commit is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  ExpectAReviewOf(shell, repo_path, ReviewKind::Commit, "Commit review · HEAD", all);
+
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-checkpoint"), "review-checkpoint is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  ExpectAReviewOf(shell, repo_path, ReviewKind::Checkpoint, "Checkpoint review · checkpoint → Working tree",
+                  {"src/a.cpp", "README.md"});
+}
+
+void TestAReviewTabKeepsItsReviewAcrossARestart() {
+  using microide::compare::ReviewKind;
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  const std::filesystem::path home = temp_dir.path() / "home";
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(home);
+  std::filesystem::create_directories(xdg_state_home);
+  std::filesystem::create_directories(xdg_config_home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  WriteFile(repo_path / "README.md", "r1\n");
+  WriteFile(repo_path / "src" / "a.cpp", "a1\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-b", "feature"}, "create feature branch");
+  WriteFile(repo_path / "README.md", "r2\n");
+  WriteFile(repo_path / "src" / "a.cpp", "a2\n");
+  CommitAll(repo_path, "feature edits", "feature commit");
+
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-branch main"), "review-branch is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  TestAccess::SaveSessionState(shell);
+
+  WorkspaceShell restored;
+  TestAccess::SetProjectRoot(restored, repo_path);
+  Expect(TestAccess::RestoreSessionState(restored), "the session restores");
+  TestAccess::FlushPendingFileReads(restored);
+  ExpectAReviewOf(restored, repo_path, ReviewKind::Branch, "Branch review · main → Working tree",
+                  {"src/a.cpp", "README.md"});
+}
+
+void TestTheGitMenuGroupsTheReviewCommands() {
+  WorkspaceShell shell;
+  const std::vector<std::string> git_menu = TestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::Git);
+  const std::vector<std::string> group = {"Review Branch", "Review Commit…", "Review Changes Since Checkpoint",
+                                          "Mark Review Checkpoint"};
+  const auto first = std::find(git_menu.begin(), git_menu.end(), group.front());
+  Expect(first != git_menu.end() && static_cast<std::size_t>(git_menu.end() - first) >= group.size() &&
+             std::equal(group.begin(), group.end(), first),
+         "the Git menu starts every review from one group: " + Joined(git_menu));
+}
+
 void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "ReviewSession/EveryReviewNamesItselfAndListsItsFilesInTreeOrder",
+          TestEveryReviewNamesItselfAndListsItsFilesInTreeOrder);
+  AddTest(tests, "ReviewSession/AReviewTabKeepsItsReviewAcrossARestart", TestAReviewTabKeepsItsReviewAcrossARestart);
+  AddTest(tests, "ReviewSession/TheGitMenuGroupsTheReviewCommands", TestTheGitMenuGroupsTheReviewCommands);
   AddTest(tests, "ReviewSession/CommitPickListsRecentCommitsAndReviewsTheChosenOne",
           TestCommitPickListsRecentCommitsAndReviewsTheChosenOne);
   AddTest(tests, "ReviewSession/NotesAreHandedOverAsReferences", TestReviewNotesAreHandedOverAsReferences);

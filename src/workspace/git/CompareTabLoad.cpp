@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "project/GitCompareService.h"
+#include "project/GitWorkingTreeSnapshot.h"
 #include "util/TextFileIO.h"
 #include "workspace/render/CompareVisibleLayoutCache.h"
 
@@ -48,9 +49,48 @@ TabEntry MakeCompareStandIn(CompareTabState state) {
   return tab;
 }
 
+ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
+                                         const platform::ProcessLauncher& launcher,
+                                         const compare::ReviewKind kind,
+                                         const std::string_view ref) {
+  ReviewFilesCollection collection;
+  const auto take = [&collection](const std::vector<project::GitBranchFileEntry>& entries) {
+    collection.files.reserve(entries.size());
+    for (const project::GitBranchFileEntry& entry : entries) {
+      collection.files.push_back(entry.relative_path.lexically_normal());
+    }
+  };
+  switch (kind) {
+    case compare::ReviewKind::None:
+      break;
+    case compare::ReviewKind::Branch:
+      take(project::CollectGitWorkingTreeDiffFiles(root, launcher, ref));
+      break;
+    case compare::ReviewKind::Commit:
+      collection.files = project::CollectGitCommitChangedFiles(root, launcher, ref);
+      break;
+    case compare::ReviewKind::Checkpoint: {
+      const project::GitSnapshotResult now = project::SnapshotGitWorkingTree(root, launcher);
+      if (!now.ok()) {
+        collection.error = now.error;
+        break;
+      }
+      take(project::CollectGitTreeDiffFiles(root, launcher, ref, now.commit));
+      break;
+    }
+  }
+  return collection;
+}
+
 void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResult& result) {
   result.built_options = request.build_options;
-  if (request.collect_review_files == compare::CompareReviewMode::Commit) {
+  if (request.collect_review_kind != compare::ReviewKind::None) {
+    result.review_files =
+        CollectReviewFiles(request.root, *request.launcher, request.collect_review_kind,
+                           request.collect_review_kind == compare::ReviewKind::Commit ? request.right_ref
+                                                                                      : request.left_ref)
+            .files;
+  } else if (request.collect_review_files == compare::CompareReviewMode::Commit) {
     result.review_files = project::CollectGitCommitChangedFiles(request.root, *request.launcher, request.left_ref);
   } else if (request.collect_review_files == compare::CompareReviewMode::Branch) {
     std::vector<std::filesystem::path>& paths = result.review_files.emplace();

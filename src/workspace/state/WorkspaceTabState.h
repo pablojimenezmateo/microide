@@ -60,6 +60,7 @@ struct CompareHoverState {
 };
 
 struct CompareReviewHeaderState {
+  std::string kind_line;
   std::string summary_line;
 };
 
@@ -120,6 +121,7 @@ struct CompareTabState {
   std::string right_label;
   compare::CompareTextBuffer left_content = compare::EmptyCompareText();
   compare::CompareReviewMode review_mode = compare::CompareReviewMode::WorkingTree;
+  compare::ReviewKind review_kind = compare::ReviewKind::None;
   compare::WorkingTreeStagingView staging_view = compare::WorkingTreeStagingView::Combined;
   compare::BranchReviewTargetIdentity branch_target;
   compare::CompareSemanticFileMetadata semantic_file;

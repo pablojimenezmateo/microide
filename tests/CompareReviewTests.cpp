@@ -527,11 +527,15 @@ void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
                      CompareTabState compare_tab =
                          working_tree_tab(WorkingTreeStagingView::Combined);
                      RefreshCompareReviewHeader(compare_tab);
-                     Expect(compare_tab.review_header.summary_line.find("Working tree review") !=
-                                std::string::npos &&
-                                compare_tab.review_header.summary_line.find("combined") !=
-                                    std::string::npos,
-                            "working-tree header should expose the review mode and staging lens");
+                     Expect(compare_tab.review_header.kind_line == "Working tree \u00b7 staged and unstaged",
+                            "a working-tree diff names its staging lens in words, not as \"combined\": " +
+                                compare_tab.review_header.kind_line);
+                     compare_tab.review_kind = microide::compare::ReviewKind::Branch;
+                     compare_tab.left_label = "main";
+                     RefreshCompareReviewHeader(compare_tab);
+                     Expect(compare_tab.review_header.kind_line == "Branch review \u00b7 main \u2192 Working tree",
+                            "a tab a branch review opened names that review, not its staging lens: " +
+                                compare_tab.review_header.kind_line);
                    }});
 
   tests.push_back({"CompareReview/CombinedWorkingTreeOffersStageAndDiscard",
@@ -587,8 +591,7 @@ void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
                          });
 
                      RefreshCompareReviewHeader(compare_tab);
-                     Expect(compare_tab.review_header.summary_line.find("Commit review") !=
-                                std::string::npos,
+                     Expect(compare_tab.review_header.kind_line == "Commit review",
                             "commit compares should identify the review mode in the header");
                      Expect(!PatchApplyService::CanApplyPatchToCompareTab(
                                 compare_tab, PatchOperationKind::StageHunk) &&

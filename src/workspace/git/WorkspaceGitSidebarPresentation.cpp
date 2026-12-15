@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "util/PathMatch.h"
+#include "util/TreeOrder.h"
 
 namespace microide::workspace {
 
@@ -174,7 +175,7 @@ std::vector<GitSidebarLine> BuildGitSidebarLines(
     std::sort(sorted_rows.begin(), sorted_rows.end(),
               [](const KeyedRow& lhs, const KeyedRow& rhs) {
                 if (lhs.key != rhs.key) {
-                  return lhs.key < rhs.key;
+                  return util::TreeOrderLess(lhs.key, rhs.key);
                 }
                 return lhs.row->entry_index < rhs.row->entry_index;
               });

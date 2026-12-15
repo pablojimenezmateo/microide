@@ -536,8 +536,9 @@ The last four are the agent-facing ones (ported 2026-10-07 from the never-merged
   `ignoreWhitespace`, `showWhitespace`, `leftLabel`/`rightLabel`,
   `movedLeftLines`/`movedRightLines` (lines drawn as moved between hunks), in a branch
   review `reviewedHunks`/`notedHunks` (the hunks drawn marked reviewed or with a
-  note) and, inside a review of several files, `reviewFiles` and the 1-based
-  `reviewFileIndex`.
+  note), for a tab a review opened `reviewKind` (`branch`, `commit` or `checkpoint`)
+  and `header` (the review's name and refs, as the header draws it), and, inside a
+  review of several files, `reviewFiles` and the 1-based `reviewFileIndex`.
   `tabs` stays as the flat list the media scripts use.
 - `commands` lists the runnable command registry as `{command, usage, label}`, then the plugin-contributed commands (`plugin: true`).
 - `terminals` lists the terminal strip: per tab `{tab, active, unseenOutput,

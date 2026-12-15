@@ -119,6 +119,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
   rebuilt->compare->build_options.ignore_whitespace = compare_tab.build_options.ignore_whitespace;
   rebuilt->compare->show_whitespace = compare_tab.show_whitespace;
   rebuilt->compare->opened_from_commit_picker = compare_tab.opened_from_commit_picker;
+  rebuilt->compare->review_kind = compare_tab.review_kind;
   rebuilt->compare->review_files = compare_tab.review_files;
   rebuilt->compare->review_file_index = compare_tab.review_file_index;
   rebuilt->compare->presentation.collapse_state = compare_tab.presentation.collapse_state;

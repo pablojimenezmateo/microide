@@ -779,6 +779,10 @@ util::JsonValue BuildEditorTabJson(std::size_t index, const TabEntry& tab, bool 
       object["reviewedHunks"] = util::JsonValue(reviewed);
       object["notedHunks"] = util::JsonValue(noted);
     }
+    if (compare.review_kind != compare::ReviewKind::None) {
+      object["reviewKind"] = util::JsonValue(std::string(compare::ReviewKindLabel(compare.review_kind)));
+      object["header"] = util::JsonValue(compare.review_header.kind_line);
+    }
     if (!compare.review_files.empty()) {
       object["reviewFiles"] = util::JsonValue(static_cast<std::int64_t>(compare.review_files.size()));
       object["reviewFileIndex"] = util::JsonValue(static_cast<std::int64_t>(compare.review_file_index) + 1);
