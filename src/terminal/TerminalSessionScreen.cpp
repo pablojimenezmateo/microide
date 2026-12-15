@@ -207,6 +207,17 @@ void TerminalSession::AdvanceCursorRowLocked(bool wrapped_from_previous) {
   }
 }
 
+std::uint64_t TerminalSession::VisitCompletedLines(std::uint64_t from, std::size_t at_most,
+                                                   const std::function<void(const TerminalLine& line)>& visit) const {
+  std::scoped_lock lock(mutex_);
+  const std::uint64_t end = scrollback_trim_total_ + std::min(cursor_row_, lines_.size());
+  const std::uint64_t first = std::max({from, scrollback_trim_total_, end - std::min<std::uint64_t>(end, at_most)});
+  for (std::uint64_t line = first; line < end; ++line) {
+    visit(lines_[static_cast<std::size_t>(line - scrollback_trim_total_)]);
+  }
+  return end;
+}
+
 std::size_t TerminalSession::PrimaryScreenTopLocked() const {
   if (use_alternate_screen_) {
     return 0;

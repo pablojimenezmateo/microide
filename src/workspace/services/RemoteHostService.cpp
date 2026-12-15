@@ -33,6 +33,8 @@ namespace {
 namespace remote = project::remote;
 using State = remote::RemoteHostSession::State;
 
+constexpr auto kReannounceAfter = std::chrono::minutes(5);
+
 std::filesystem::path ControlDirectory() {
   if (const char* runtime = std::getenv("XDG_RUNTIME_DIR"); runtime != nullptr && runtime[0] == '/') {
     return std::filesystem::path(runtime) / "microide-ssh";
@@ -1916,6 +1918,7 @@ void RemoteHostService::OnHostPorts(const std::string& host,
     return;
   }
   for (const std::uint16_t gone : watch.baseline.ForgetGone(listening)) {
+    watch.unprinted.erase(gone);
     if (watch.auto_forwarded.count(gone) > 0) {
       (void)StopForward(host, gone, false);
     }
@@ -1927,7 +1930,6 @@ void RemoteHostService::OnHostPorts(const std::string& host,
   const bool any_program = setting("remote.auto_forward_ports_source").value_or("project") == "any";
   const bool notify = SettingFlagEnabled(setting("remote.auto_forward_ports_notify"), true);
   const auto now = std::chrono::steady_clock::now();
-  constexpr auto kReannounceAfter = std::chrono::minutes(5);
   std::erase_if(watch.announced, [&](const auto& item) { return now - item.second >= kReannounceAfter; });
   const auto known = forwards_.find(host);
   for (const std::uint16_t port : ports) {
@@ -1942,16 +1944,78 @@ void RemoteHostService::OnHostPorts(const std::string& host,
     std::string owner_root = owner != listening.roots.end() ? owner->second : std::string();
     if (owner_root.empty() && !any_program) {
       owner_root = ProjectPrintingPort(host, port);
+      if (owner_root.empty()) {
+        WaitForBanner(host, watch, port);
+        continue;
+      }
     }
     if (owner_root.empty() ? !any_program : !HasOpenProject(host, owner_root)) {
       continue;
     }
-    const bool announce = notify && !watch.announced.contains(port);
-    if (StartForward(host, port, std::nullopt, owner_root, announce)) {
-      watch.auto_forwarded.insert(port);
-      if (announce) {
-        watch.announced[port] = now;
+    ForwardAutomatically(host, watch, port, owner_root, notify);
+  }
+}
+
+void RemoteHostService::ForwardAutomatically(const std::string& host, PortWatch& watch, std::uint16_t port,
+                                             const std::string& owner_root, bool notify) {
+  const auto now = std::chrono::steady_clock::now();
+  const auto last = watch.announced.find(port);
+  const bool announce = notify && (last == watch.announced.end() || now - last->second >= kReannounceAfter);
+  if (StartForward(host, port, std::nullopt, owner_root, announce)) {
+    watch.auto_forwarded.insert(port);
+    if (announce) {
+      watch.announced[port] = now;
+    }
+  }
+}
+
+void RemoteHostService::WaitForBanner(const std::string& host, PortWatch& watch, std::uint16_t port) {
+  if (watch.unprinted.empty() && operations_.new_terminal_lines) {
+    for (const auto& [tree, entry] : projects_) {
+      if (!entry.closed && entry.host == host) {
+        operations_.new_terminal_lines(tree, true, banner_line_, [](std::string_view) {});
       }
+    }
+  }
+  watch.unprinted.insert(port);
+}
+
+bool RemoteHostService::WaitsForItsBanner(std::string_view host, std::uint16_t port) const {
+  const auto watched = port_watches_.find(host);
+  return watched != port_watches_.end() && watched->second.unprinted.contains(port);
+}
+
+void RemoteHostService::NoteProjectTerminalOutput(const std::filesystem::path& tree) {
+  const auto project = projects_.find(tree);
+  if (project == projects_.end() || project->second.closed) {
+    return;
+  }
+  const auto watched = port_watches_.find(project->second.host);
+  if (watched == port_watches_.end() || watched->second.unprinted.empty() || !operations_.new_terminal_lines) {
+    return;
+  }
+  PortWatch& watch = watched->second;
+  std::vector<std::uint16_t> printed;
+  operations_.new_terminal_lines(tree, false, banner_line_, [&](std::string_view line) {
+    for (const std::uint16_t port : watch.unprinted) {
+      if (MentionsLocalPort(line, port) && std::ranges::find(printed, port) == printed.end()) {
+        printed.push_back(port);
+      }
+    }
+  });
+  if (printed.empty()) {
+    return;
+  }
+  const auto setting = [&](std::string_view name) {
+    return operations_.setting ? operations_.setting(name) : std::optional<std::string>();
+  };
+  const bool forward = SettingFlagEnabled(setting("remote.auto_forward_ports"), true);
+  const bool notify = SettingFlagEnabled(setting("remote.auto_forward_ports_notify"), true);
+  const auto known = forwards_.find(project->second.host);
+  for (const std::uint16_t port : printed) {
+    watch.unprinted.erase(port);
+    if (forward && (known == forwards_.end() || !known->second->Find(port).has_value())) {
+      ForwardAutomatically(project->second.host, watch, port, project->second.host_root, notify);
     }
   }
 }

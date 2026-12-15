@@ -1554,6 +1554,40 @@ void TestARestartOfAForwardedPortKeepsItsForwardSilently() {
   ::close(first);
 }
 
+void TestAPortThatListensBeforeItsBannerIsForwardedWhenPrinted() {
+  PrintedPortHost fixture;
+  fixture.Connect();
+  auto [server, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 5));
+  Expect(server >= 0 && ::listen(server, 1) == 0, "a dev server listens before it prints where");
+  Expect(fixture.PumpUntil([&] { return WorkspaceShellTestAccess::RemoteHosts(fixture.shell).WaitsForItsBanner(
+                                            fixture.target, port); },
+                           std::chrono::seconds(30)),
+         "the host's sample finds it, and it waits for its banner");
+  Expect(!fixture.Forwarded(port), "unprinted, it is not forwarded yet");
+  fixture.Print(port);
+  Expect(fixture.PumpUntil([&] { return fixture.Forwarded(port) && fixture.Announced(port); }, std::chrono::seconds(30)),
+         "once the project's terminal prints it, it is forwarded as the project's and announced");
+  Expect(!WorkspaceShellTestAccess::RemoteHosts(fixture.shell).WaitsForItsBanner(fixture.target, port),
+         "and no longer waits");
+  ::close(server);
+}
+
+void TestAPortWaitingForItsBannerIsForgottenWhenItStopsListening() {
+  PrintedPortHost fixture;
+  fixture.Connect();
+  auto [server, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 18));
+  Expect(server >= 0 && ::listen(server, 1) == 0, "a program listens and prints nothing");
+  workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(fixture.shell);
+  Expect(fixture.PumpUntil([&] { return hosts.WaitsForItsBanner(fixture.target, port); }, std::chrono::seconds(30)),
+         "it waits for its banner");
+  ::close(server);
+  Expect(fixture.PumpUntil([&] { return !hosts.WaitsForItsBanner(fixture.target, port); }, std::chrono::seconds(30)),
+         "once it stops listening it is forgotten");
+  fixture.Print(port);
+  (void)fixture.PumpUntil([] { return false; }, std::chrono::seconds(1));
+  Expect(!fixture.Forwarded(port), "and a later banner forwards nothing that is not listening");
+}
+
 void TestAPortThatStartsListeningIsForwarded() {
   FakeSshHost host;
   WorkspaceShell shell;
@@ -2776,6 +2810,10 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestAListenerThatReplacesOneFromBeforeTheConnectionIsDecided);
   AddTest(tests, "RemoteHostService/ARestartOfAForwardedPortKeepsItsForwardSilently",
           TestARestartOfAForwardedPortKeepsItsForwardSilently);
+  AddTest(tests, "RemoteHostService/APortThatListensBeforeItsBannerIsForwardedWhenPrinted",
+          TestAPortThatListensBeforeItsBannerIsForwardedWhenPrinted);
+  AddTest(tests, "RemoteHostService/APortWaitingForItsBannerIsForgottenWhenItStopsListening",
+          TestAPortWaitingForItsBannerIsForgottenWhenItStopsListening);
   AddTest(tests, "RemoteHostService/APortTheProjectsTerminalPrintedIsTheProjects",
           TestAPortTheProjectsTerminalPrintedIsTheProjects);
   AddTest(tests, "RemoteHostService/ProjectHomeStatusBlockFollowsTheConnection",

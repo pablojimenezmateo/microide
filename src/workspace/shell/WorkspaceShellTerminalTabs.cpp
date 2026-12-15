@@ -8,6 +8,7 @@
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
 
 #include <algorithm>
+#include <limits>
 
 #include "util/Parse.h"
 #include "workspace/SettingFlags.h"
@@ -26,6 +27,8 @@ std::size_t ResolvedScrollbackLines(const std::optional<std::string>& setting) {
   const int parsed = util::ParseIntOr(setting, 2000);
   return static_cast<std::size_t>(std::clamp(parsed, 200, 100000));
 }
+
+constexpr std::size_t kBannerLines = 200;
 
 bool NewHostOutput(TerminalPaneState& pane) {
   if (!pane.session.is_host_terminal()) {
@@ -296,7 +299,6 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
             if (state == nullptr) {
               return;
             }
-            constexpr std::size_t kLines = 200;
             std::string text;
             for (const auto& tab : state->terminal_tabs) {
               for (const auto& pane : tab->panes) {
@@ -304,8 +306,8 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
                   continue;
                 }
                 const std::size_t count = pane->session.LineCount();
-                for (const terminal::TerminalLine& line :
-                     pane->session.SnapshotLineRange(count > kLines ? count - kLines : 0, kLines)) {
+                for (const terminal::TerminalLine& line : pane->session.SnapshotLineRange(
+                         count > kBannerLines ? count - kBannerLines : 0, kBannerLines)) {
                   text.clear();
                   for (const terminal::TerminalCell& cell : line.cells) {
                     text += cell.DisplayText();
@@ -314,6 +316,32 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
                     return;
                   }
                 }
+              }
+            }
+          },
+      .new_terminal_lines =
+          [this](const std::filesystem::path& root, bool from_now, std::string& scratch,
+                 const std::function<void(std::string_view line)>& visit) {
+            ProjectWorkspaceState* state = context_.ProjectStateForRoot(root);
+            if (state == nullptr) {
+              return;
+            }
+            const auto visit_text = [&scratch, &visit](const terminal::TerminalLine& line) {
+              scratch.clear();
+              for (const terminal::TerminalCell& cell : line.cells) {
+                scratch += cell.DisplayText();
+              }
+              visit(scratch);
+            };
+            for (const auto& tab : state->terminal_tabs) {
+              for (const auto& pane : tab->panes) {
+                if (pane == nullptr || pane->launcher != nullptr || !pane->session.is_host_terminal()) {
+                  continue;
+                }
+                pane->banner_scan_mark =
+                    from_now ? pane->session.VisitCompletedLines(std::numeric_limits<std::uint64_t>::max(), 0,
+                                                                 [](const terminal::TerminalLine&) {})
+                             : pane->session.VisitCompletedLines(pane->banner_scan_mark, kBannerLines, visit_text);
               }
             }
           },
@@ -491,6 +519,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   const auto drain = [&](const std::filesystem::path& root, std::vector<std::unique_ptr<TerminalTabState>>& tabs,
                          std::optional<std::size_t> on_screen_index, std::string_view project_label) {
     bool marked = false;
+    bool has_host_terminal = false;
     host_terminal_unrecorded = false;
     for (std::size_t index = 0; index < tabs.size(); ++index) {
       TerminalTabState* tab = tabs[index].get();
@@ -511,6 +540,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
           }
         }
         const bool new_output = output_arrived && NewHostOutput(*pane);
+        has_host_terminal = has_host_terminal || (pane->launcher == nullptr && pane->session.is_host_terminal());
         if (new_output && !tab_on_screen && !tab->has_unseen_output) {
           tab->has_unseen_output = true;
           marked = true;
@@ -584,6 +614,9 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
           }
         }
       }
+    }
+    if (has_host_terminal) {
+      MakeRemoteHostService().NoteProjectTerminalOutput(root);
     }
     return marked;
   };

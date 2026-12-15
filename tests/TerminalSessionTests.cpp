@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -3087,6 +3088,30 @@ void TestWideGlyphOnANarrowScreenStaysInsideTheMargin() {
   }
 }
 
+void TestVisitCompletedLinesVisitsEachLineOnceWhenItEnds() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 32);
+  std::vector<std::string> seen;
+  const auto collect = [&seen](const microide::terminal::TerminalLine& line) { seen.push_back(LineText(line)); };
+  std::uint64_t mark = session.VisitCompletedLines(std::numeric_limits<std::uint64_t>::max(), 0, collect);
+  Expect(seen.empty() && mark == 0, "from now on an empty screen visits nothing");
+  TerminalSessionTestAccess::AppendOutput(session, "one\r\ntw");
+  mark = session.VisitCompletedLines(mark, 200, collect);
+  Expect(seen == std::vector<std::string>{"one"}, "only the line the cursor left is visited");
+  TerminalSessionTestAccess::AppendOutput(session, "o\r\nthree\r\nfour\r\nfive\r\nsix\r\n");
+  mark = session.VisitCompletedLines(mark, 200, collect);
+  Expect(seen == std::vector<std::string>{"one", "two", "three", "four", "five", "six"},
+         "a line completed later is visited once, whole, and lines that scrolled off the screen too");
+  mark = session.VisitCompletedLines(mark, 200, collect);
+  Expect(seen.size() == 6, "nothing new, nothing visited");
+  seen.clear();
+  for (int i = 0; i < 10; ++i) {
+    TerminalSessionTestAccess::AppendOutput(session, "line " + std::to_string(i) + "\r\n");
+  }
+  mark = session.VisitCompletedLines(mark, 3, collect);
+  Expect(seen == std::vector<std::string>{"line 7", "line 8", "line 9"}, "at most the newest lines asked for");
+}
+
 void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalSession/StampsOsc8LinksOnGlyphs", TestTerminalSessionStampsOsc8LinksOnGlyphs);
   AddTest(tests, "TerminalSession/KeepsUnderlineShapesAndColours",
@@ -3122,6 +3147,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionAltScreenLineFeedBelowRegionDoesNotScroll);
   AddTest(tests, "TerminalSession/ProcessExitMarkerLeavesAlternateScreen",
           TestTerminalSessionProcessExitMarkerLeavesAlternateScreen);
+  AddTest(tests, "TerminalSession/VisitCompletedLinesVisitsEachLineOnceWhenItEnds",
+          TestVisitCompletedLinesVisitsEachLineOnceWhenItEnds);
   AddTest(tests, "TerminalSession/AShellThatExitsSaysEnterStartsANewOne",
           TestTerminalSessionAShellThatExitsSaysEnterStartsANewOne);
   AddTest(tests, "TerminalSession/BasicForegroundBrightnessTracksBold",

@@ -74,9 +74,9 @@ class TerminalSession {
   std::uint64_t ScrollbackTrimTotal() const;
   std::vector<TerminalLine> SnapshotLines() const;
   std::vector<TerminalLine> SnapshotLineRange(std::size_t start_row, std::size_t max_lines) const;
-  void SnapshotLineRangeInto(std::size_t start_row,
-                             std::size_t max_lines,
-                             std::vector<TerminalLine>& out) const;
+  void SnapshotLineRangeInto(std::size_t start_row, std::size_t max_lines, std::vector<TerminalLine>& out) const;
+  std::uint64_t VisitCompletedLines(std::uint64_t from, std::size_t at_most,
+                                    const std::function<void(const TerminalLine& line)>& visit) const;
   bool SnapshotLineRangeIfChanged(std::size_t start_row, std::size_t max_lines, std::uint64_t previous_generation,
                                   TerminalLineRangeSnapshot* snapshot, TerminalCursorSnapshot* cursor = nullptr) const;
   using SearchScan = TerminalSearchScan;

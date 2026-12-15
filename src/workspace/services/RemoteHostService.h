@@ -79,6 +79,9 @@ class RemoteHostService {
         type_into_host_terminal;
     std::function<void(const std::filesystem::path& root, const std::function<bool(std::string_view line)>& visit)>
         recent_terminal_lines;
+    std::function<void(const std::filesystem::path& root, bool from_now, std::string& scratch,
+                       const std::function<void(std::string_view line)>& visit)>
+        new_terminal_lines;
     std::function<void()> host_activity_updated;
     std::function<void(const std::filesystem::path& root)> git_status_pushed;
     std::function<void(std::string_view id, std::string_view label, std::string_view text)>
@@ -150,6 +153,8 @@ class RemoteHostService {
   bool FinishTerminalEdit(const std::filesystem::path& path);
   static constexpr std::uint64_t kMaxDroppedUploadBytes = 64u * 1024 * 1024;
   static bool MentionsLocalPort(std::string_view line, std::uint16_t port);
+  void NoteProjectTerminalOutput(const std::filesystem::path& tree);
+  [[nodiscard]] bool WaitsForItsBanner(std::string_view host, std::uint16_t port) const;
   static editor::WelcomeRemoteStatus StatusBlock(std::string_view host, std::string_view host_root,
                                                  const project::remote::RemoteHostSession::Status& state,
                                                  const project::remote::MirrorSyncEngine::Status& sync,
@@ -292,6 +297,7 @@ class RemoteHostService {
   struct PortWatch {
     std::weak_ptr<project::remote::RemoteServerClient> client;
     project::remote::PortBaseline baseline;
+    std::set<std::uint16_t> unprinted;
     std::set<std::uint16_t> auto_forwarded;
     std::map<std::uint16_t, std::chrono::steady_clock::time_point> announced;
     project::remote::PortRange ephemeral;
@@ -310,6 +316,9 @@ class RemoteHostService {
   void PublishBlockedRows(const std::filesystem::path& tree, Project& entry);
   void ListHostTerminals(const std::filesystem::path& tree, Project& entry);
   std::string ProjectPrintingPort(std::string_view host, std::uint16_t port) const;
+  void ForwardAutomatically(const std::string& host, PortWatch& watch, std::uint16_t port,
+                            const std::string& owner_root, bool notify);
+  void WaitForBanner(const std::string& host, PortWatch& watch, std::uint16_t port);
   void OnHostTerminals(const std::filesystem::path& tree,
                        const std::optional<project::remote::ServerStatus>& status);
   void DropUnclaimed(std::string_view host, const std::vector<std::uint64_t>& handles);
@@ -333,6 +342,7 @@ class RemoteHostService {
   std::map<std::string, std::shared_ptr<project::remote::HostPortForwards>, std::less<>> forwards_;
   std::map<std::string, PortWatch, std::less<>> port_watches_;
   project::remote::MirrorRoutingWriteGate local_project_write_gate_;
+  std::string banner_line_;
   std::map<std::filesystem::path, Project> projects_;
   std::set<std::filesystem::path> removing_;
   std::uint64_t open_generation_ = 0;
