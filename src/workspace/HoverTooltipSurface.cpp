@@ -14,6 +14,7 @@
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/render/GitSidebarPaint.h"
+#include "workspace/render/SettingsCardPaint.h"
 #include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/TreeSidebarPaint.h"
 #include "workspace/services/StatusBarService.h"
@@ -293,6 +294,13 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
         found = Hit(item.item.tooltip, item.rect);
         break;
       }
+    }
+  }
+
+  if (!found && !over_floating_sidebar) {
+    if (const std::optional<CutRowLabel> cut =
+            CutSettingsRowText(frame_state_.settings_card, settings_view_service_, SDL_FPoint{x, y}, text_renderer_)) {
+      found = Hit(std::string(cut->label) + std::string(kFactSeparator) + std::string(cut->detail), cut->row);
     }
   }
 

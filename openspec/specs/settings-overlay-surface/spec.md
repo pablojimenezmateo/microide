@@ -105,3 +105,14 @@ Settings overlay helper text SHALL use copy labels that match message intent. Te
 #### Scenario: Optional advice remains a tip
 - **WHEN** helper text recommends an optional workflow optimization
 - **THEN** the overlay SHALL label that text as `Tip`
+
+### Requirement: A cut setting shows whole in a tooltip
+When a setting row's label or description is cut to fit, hovering the row SHALL show its whole label and description, joined by the shared fact separator, in the shell's hover tooltip after the usual delay; a row whose label and description fit SHALL show none. It SHALL be judged by the painter's own text width for that row. The tooltip SHALL wrap a line wider than the window at word boundaries rather than cut it. Between a rebuild of the rows and the next frame, hovering SHALL show no setting tooltip rather than another row's text.
+
+#### Scenario: A long description in a narrow window
+- **WHEN** the pointer rests on the Autosave row, whose description ends in an ellipsis
+- **THEN** a tooltip shows "Autosave", the separator and the whole description, wrapped onto lines that fit the window
+
+#### Scenario: A setting that fits
+- **WHEN** the pointer rests on a row whose label and description are drawn whole
+- **THEN** no tooltip shows

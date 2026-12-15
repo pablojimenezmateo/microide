@@ -2813,6 +2813,7 @@ void WorkspaceShell::PrepareSettingsCardSurface(FramePrepPass& pass) {
   if (!card.vm_built || card.vm_key != vm_key) {
     card.vm = builder.BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
     card.vm_key = vm_key;
+    card.vm_service_generation = settings_view_service_.Generation();
     card.vm_built = true;
   }
   PrepareSettingsCardFrame(

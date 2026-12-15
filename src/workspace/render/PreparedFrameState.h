@@ -719,6 +719,7 @@ struct PreparedFrameState {
   struct SettingsCardPaint {
     SettingsOverlayViewModel vm;
     std::uint64_t vm_key = 0;
+    std::uint64_t vm_service_generation = 0;
     bool vm_built = false;
     int hovered_category = -1;
     int hovered_row = -1;

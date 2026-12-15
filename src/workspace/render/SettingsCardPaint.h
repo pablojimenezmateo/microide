@@ -30,4 +30,8 @@ std::uint64_t SettingsViewModelKey(const SettingsViewService& service, const std
                                    std::uint64_t metrics_generation);
 void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inputs);
 
+std::optional<CutRowLabel> CutSettingsRowText(const PreparedFrameState::SettingsCardPaint& card,
+                                              const SettingsViewService& service, SDL_FPoint point,
+                                              const render::TextRenderer& text_renderer);
+
 }

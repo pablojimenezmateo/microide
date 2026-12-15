@@ -260,4 +260,30 @@ void PrepareSettingsCardFrame(PreparedFrameState& frame, SettingsCardInputs inpu
   frame.derived_damage.Commit(DerivedSurface::SettingsCard, inputs.damage);
 }
 
+std::optional<CutRowLabel> CutSettingsRowText(const PreparedFrameState::SettingsCardPaint& card,
+                                              const SettingsViewService& service, SDL_FPoint point,
+                                              const render::TextRenderer& text_renderer) {
+  if (!card.vm_built || !card.vm.visible || card.vm_service_generation != service.Generation() ||
+      !SDL_PointInRectFloat(&point, &card.vm.right_pane_rect) ||
+      (card.vm.value_picker.visible && SDL_PointInRectFloat(&point, &card.vm.value_picker.rect))) {
+    return std::nullopt;
+  }
+  const auto row = std::ranges::find_if(card.vm.rows, [&](const SettingsRowViewModel& candidate) {
+    return SettingsRowShownIn(card.vm.right_pane_rect, candidate.row_rect) &&
+           SDL_PointInRectFloat(&point, &candidate.row_rect);
+  });
+  if (row == card.vm.rows.end()) {
+    return std::nullopt;
+  }
+  const SettingsOverlayRow* setting = service.RowAtVisibleIndex(service.SelectedCategory(), row->row_in_category);
+  if (setting == nullptr) {
+    return std::nullopt;
+  }
+  const float width = SettingsRowTextWidth(*row);
+  if (text_renderer.MeasureWidth(setting->label) <= width && text_renderer.MeasureWidth(setting->description) <= width) {
+    return std::nullopt;
+  }
+  return CutRowLabel{.label = setting->label, .detail = setting->description, .row = row->row_rect};
+}
+
 }

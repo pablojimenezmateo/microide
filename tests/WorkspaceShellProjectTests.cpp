@@ -5710,6 +5710,54 @@ bool DrawFrames(const microide::render::RecordedDraw& draw, const SDL_FRect& rec
          std::abs(draw.extent.w - rect.w) <= 2.0f && std::abs(draw.extent.h - rect.h) <= 2.0f;
 }
 
+void TestWorkspaceShellACutSettingDescriptionShowsWholeInATooltip() {
+  SoftwareCanvas canvas(900, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 900, 720);
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::OpenSettings, {}),
+         "Settings is handled");
+  (void)RecordFrame(shell, canvas);
+  const auto centre_of = [&](std::string_view id) -> std::optional<SDL_FPoint> {
+    for (const workspace::SettingsRowViewModel& row : WorkspaceShellTestAccess::SettingsCardVm(shell).rows) {
+      if (row.id == id) {
+        return SDL_FPoint{row.row_rect.x + row.row_rect.w * 0.25f, row.row_rect.y + row.row_rect.h * 0.5f};
+      }
+    }
+    return std::nullopt;
+  };
+  const auto tooltip_at = [&](SDL_FPoint point) {
+    WorkspaceShellTestAccess::SetMousePositionForTest(shell, point.x, point.y);
+    return WorkspaceShellTestAccess::HoveredTooltipLabel(shell);
+  };
+  const std::optional<SDL_FPoint> autosave = centre_of("editor.autosave");
+  const std::optional<SDL_FPoint> tab_size = centre_of("editor.tab_size");
+  Expect(autosave.has_value() && tab_size.has_value(), "Autosave and Tab Size are on the first page");
+  if (!autosave.has_value() || !tab_size.has_value()) {
+    return;
+  }
+  std::string description;
+  for (const workspace::SettingsRowViewModel& row : WorkspaceShellTestAccess::SettingsCardVm(shell).rows) {
+    if (row.id == "editor.autosave") {
+      description = std::string(row.label) + std::string(workspace::kFactSeparator) + std::string(row.description);
+    }
+  }
+  const std::string whole = tooltip_at(*autosave);
+  std::string joined = whole;
+  std::ranges::replace(joined, '\n', ' ');
+  Expect(joined == description && whole.find('\n') != std::string::npos,
+         "a cut setting description shows whole after its label, wrapped onto lines: " + whole);
+  const std::optional<SDL_FRect> card = WorkspaceShellTestAccess::HoveredTooltipRect(shell);
+  Expect(card.has_value() && card->x >= 0.0f && card->x + card->w <= 900.0f,
+         "the wrapped card fits the window");
+  Expect(tooltip_at(*tab_size).empty(), "a setting whose text fits has no tooltip: " + tooltip_at(*tab_size));
+  WorkspaceShellTestAccess::SetSettingsWriteScope(shell, workspace::SettingScope::User);
+  Expect(tooltip_at(*autosave).empty(),
+         "after the rows rebuilt, a hover before the next frame shows nothing rather than another row's text");
+  (void)RecordFrame(shell, canvas);
+  const std::optional<SDL_FPoint> rebuilt = centre_of("editor.autosave");
+  Expect(rebuilt.has_value() && tooltip_at(*rebuilt) == whole, "the next frame shows it again");
+}
+
 void TestWorkspaceShellSettingsSteppersAndChoicesAreUnboxed() {
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
@@ -9694,6 +9742,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AboutCopiesItsVersionInfo", TestWorkspaceShellAboutCopiesItsVersionInfo);
   AddTest(tests, "WorkspaceShell/AToolTabDoesNotRepeatItsName", TestWorkspaceShellAToolTabDoesNotRepeatItsName);
   AddTest(tests, "WorkspaceShell/SettingsSteppersAndChoicesAreUnboxed", TestWorkspaceShellSettingsSteppersAndChoicesAreUnboxed);
+  AddTest(tests, "WorkspaceShell/ACutSettingDescriptionShowsWholeInATooltip",
+          TestWorkspaceShellACutSettingDescriptionShowsWholeInATooltip);
   AddTest(tests, "WorkspaceShell/ASettingsChoiceOpensItsValues", TestWorkspaceShellASettingsChoiceOpensItsValues);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",
           TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
