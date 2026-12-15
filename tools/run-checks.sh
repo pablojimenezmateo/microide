@@ -133,13 +133,14 @@ run_logged() {
   return "${PIPESTATUS[0]}"
 }
 
-# A remote-server test fixture (`tests/RemoteServerTestSupport.h`, a /tmp/mip.*
+# A remote-server test fixture (`tests/RemoteServerTestSupport.h`, a $TMPDIR/mip.*
 # directory) records its test process's pid in owner.pid and stops its server in
 # its destructor. After ctest every test process has exited, so a fixture whose
 # owner is gone and whose directory still exists is a teardown leak — usually a
 # server kept alive by a host process or terminal the test never ended
-# (TD-2026-10-08-332). Owner-pid scoped, so a lane running concurrently in
-# another build tree is not mistaken for a leak. Reports, cleans up, fails.
+# (TD-2026-10-08-332). $TMPDIR is the lane's own (use_lane_temp_dir), so only
+# this lane's fixtures are scanned: a test run by hand in another session that
+# leaks one cannot fail this lane. Reports, cleans up, fails.
 check_leaked_fixtures() {
   local log="$1" leaked=0 dir owner
   shopt -s nullglob
@@ -931,9 +932,26 @@ check_temp_space() {
   fi
 }
 
+# Each run gets a TMPDIR of its own inside the shared one (still tmpfs, still a
+# short path for the AF_UNIX sockets the fixtures make), removed when the run
+# ends. Without it the leaked-fixture check scanned every mip.* on the machine,
+# and a fixture's ReapOrphanedFixtures reaped other sessions' directories.
+use_lane_temp_dir() {
+  LANE_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/mil.XXXXXX")" || return 1
+  export TMPDIR="$LANE_TMPDIR"
+  trap remove_lane_temp_dir EXIT
+}
+
+remove_lane_temp_dir() {
+  if [[ "${LANE_TMPDIR:-}" == */mil.?????? && -d "$LANE_TMPDIR" ]]; then
+    rm -rf -- "$LANE_TMPDIR"
+  fi
+}
+
 main() {
   [[ $# -ge 1 ]] || usage
   check_temp_space || exit 1
+  use_lane_temp_dir || exit 1
   case "$1" in
     tests) check_tests ;;
     asan)  check_sanitizer asan ;;
