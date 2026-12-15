@@ -254,7 +254,7 @@ void WorkspaceShell::RefreshSettingsOverlayCatalog() {
   }
   settings_view_service_.NoteCatalogBuiltFrom(inputs);
   settings_view_service_.RebuildSettingsRows(
-      AllSettingInfos(plugin_runtime_.Host(), {theme_service_.Ids(), theme_service_.DisplayNames()}),
+      AllSettingInfos(plugin_runtime_.Host(), {theme_service_.Ids(), theme_service_.DisplayNames(), theme_service_.ActiveId()}),
                                                 context_.user_settings,
                                                 context_.current_project_state.settings,
                                                 BuildPluginToggleRows(plugin_runtime_.Host()));

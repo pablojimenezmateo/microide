@@ -472,7 +472,7 @@ def flow_settings_persist(app: q.App) -> None:
 def flow_color_theme_pick(app: q.App) -> None:
     """Ctrl+K Ctrl+T opens a pick of the colour themes (TD-2026-10-18-363): moving
     the selection previews each, Escape puts the one in use back, Enter keeps the
-    chosen one, and View > Color Theme… opens the same pick."""
+    chosen one, and View > Select Theme… opens the same pick."""
     def current() -> str:
         return str(_value(app, "editor.colorscheme"))
 
@@ -494,8 +494,8 @@ def flow_color_theme_pick(app: q.App) -> None:
     app.expect(current() == before, f"Escape puts {before} back ({current()})")
     app.click_named("menu:View")
     step(app, "View menu", 0.3)
-    app.click_named("menu-item:View/Color Theme…")
-    step(app, "View > Color Theme…", 0.3)
+    app.click_named("menu-item:View/Select Theme…")
+    step(app, "View > Select Theme…", 0.3)
     app.expect(app.ui()["overlay"].get("kind") == "color-theme", "the View menu opens the same pick")
     app.type("light")
     app.key("Return")

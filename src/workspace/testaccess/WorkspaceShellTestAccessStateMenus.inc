@@ -876,6 +876,16 @@
     return it->second;
   }
   static void OpenSettingsTab(WorkspaceShell& shell) { shell.OpenToolTab(TabEntry::Kind::Settings); }
+  static std::string SettingsRowDisplay(WorkspaceShell& shell, std::string_view id) {
+    shell.OpenToolTab(TabEntry::Kind::Settings);
+    shell.RefreshSettingsOverlayCatalog();
+    for (const SettingsOverlayRow& row : shell.settings_view_service_.SettingsRows()) {
+      if (row.id == id) {
+        return row.value_display;
+      }
+    }
+    return {};
+  }
   static void OpenShortcutsTab(WorkspaceShell& shell) { shell.OpenToolTab(TabEntry::Kind::Shortcuts); }
   static ShortcutsViewService& ShortcutsView(WorkspaceShell& shell) { return shell.shortcuts_view_service_; }
   static const ShortcutsTabViewModel& ShortcutsTabVm(WorkspaceShell& shell) { return shell.frame_state_.shortcuts_tab.vm; }

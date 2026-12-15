@@ -1318,7 +1318,7 @@
   bool font_families_cached_ = false;
   bool quit_requested_ = false;
   WorkspaceStartupOptions startup_options_;
-  ThemeService theme_service_{theme_, {.tell_refusal = [this](std::string message) { Notify(NotificationService::Tone::Warning, std::move(message)); }}};
+  ThemeService theme_service_{theme_, {.tell = [this](std::string message) { Notify(NotificationService::Tone::Warning, std::move(message)); }}};
   float ui_scale_ = 1.0f;
   float presentation_scale_x_ = 1.0f;
   float presentation_scale_y_ = 1.0f;

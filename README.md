@@ -730,7 +730,7 @@ over. Compare, merge, and the git sidebar add their own single-key actions.
 | `Ctrl+K M` (or the status bar's language) | Change Language Mode: set the file's language by hand, Plain Text, or Auto Detect; highlighting, the language contract and the language server follow |
 | `Ctrl+T` | Search Workspace Symbols: a pick the language server filters as you type; Enter opens the symbol |
 | `Ctrl+Shift+O` (or `@` in Quick Open) | Go to Symbol in Editor: the file's symbols (plugin provider, else the language server), filtered as you type; each previews as it is selected, Escape puts the caret back |
-| `Ctrl+K Ctrl+T` | Pick a colour theme (View > Color Theme…): each previews as the selection moves, Escape puts the old one back |
+| `Ctrl+K Ctrl+T` | Pick a theme (View > Select Theme…): each previews as the selection moves, Escape puts the old one back |
 | `Ctrl+\` | Split the editor right |
 | `F9` | Toggle a breakpoint on the caret's line (debugger enabled) |
 | `F8` / `Shift+F8` | Next / previous problem across files (opens the file; wraps; the message shows as a toast) |

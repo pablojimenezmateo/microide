@@ -49,16 +49,28 @@ All 78 keys are required:
 A missing key, an unknown key, a key set twice, a colour that does not parse, an
 alpha on an opaque key, or a bad header refuses the whole file. The reason names
 the line and the key, for example
-`Theme not loaded: ~/.config/microide/themes/mine.theme: line 16: unknown key 'boarder'`.
+`Theme not loaded: mine.theme: line 16: unknown key 'boarder'`. The file is named
+alone: every user theme is in the one folder, and a full path pushes the line and
+key off the end of the toast.
 Missing keys are counted, and the first one is named.
 
 The reason is a warning toast, told once:
 
 - when the file is picked (`colorscheme mine`, the picker, the setting), and the
   current theme stays;
-- on `theme-reload`, for every refused file;
-- at startup only when the refused file is the saved theme. The built-in of the
-  file's polarity paints instead.
+- on `theme-reload`, for every refused file. If the refused file is the theme in
+  use, nothing on screen changes: its last good colours stay until the file
+  loads again (edit, reload, typo must not flip the window to another theme);
+- at startup only when the refused file is the saved theme. There are no last
+  good colours then, so the built-in of the file's polarity paints instead.
+
+A saved theme with no file paints Dark, and startup says so once:
+`Theme 'paper' was not found in the themes folder; using Dark.`
+
+The saved choice is kept while another theme stands in for it, and
+`theme-reload` paints it as soon as its file loads. The setting's value, the
+Settings row, the picker's current theme and the paint always name the theme on
+screen (`ThemeService::ActiveId`).
 
 ## Where themes come from
 

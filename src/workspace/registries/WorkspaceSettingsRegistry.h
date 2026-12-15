@@ -70,6 +70,7 @@ struct SettingInfo {
   SettingValue default_value;
   std::vector<std::string> enum_values;
   std::vector<std::string> enum_labels;
+  std::string value_in_effect;
   std::string plugin_id;
   std::string group;
   bool suggests_fonts = false;
@@ -78,6 +79,7 @@ struct SettingInfo {
 struct SettingEnumChoices {
   std::span<const std::string> values;
   std::span<const std::string> labels;
+  std::string_view in_effect;
 };
 
 std::vector<SettingInfo> AllSettingInfos(const plugin::PluginHost& plugin_host, SettingEnumChoices colorschemes = {});

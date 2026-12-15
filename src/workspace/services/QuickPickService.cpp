@@ -275,7 +275,7 @@ QuickPickState QuickPickService::ColorThemes(std::span<const std::string> ids,
                                              std::span<const std::string> display_names, std::string_view active) {
   QuickPickState picker;
   picker.kind = QuickPickKind::ColorTheme;
-  picker.title = "Select Color Theme";
+  picker.title = "Select Theme";
   picker.noun = "themes";
   picker.revert_value = std::string(active);
   picker.items.reserve(ids.size());

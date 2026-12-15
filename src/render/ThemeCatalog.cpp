@@ -169,7 +169,7 @@ std::string_view LegacyThemeId(std::string_view name) {
 }
 
 std::string DescribeThemeRefusal(const ThemeRefusal& refusal) {
-  const std::string where = refusal.file.empty() ? "built-in theme " + refusal.id : refusal.file.string();
+  const std::string where = refusal.file.empty() ? "built-in theme " + refusal.id : refusal.file.filename().string();
   return "Theme not loaded: " + where + ": " + refusal.reason;
 }
 

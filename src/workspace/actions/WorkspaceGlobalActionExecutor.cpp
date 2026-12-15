@@ -38,7 +38,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteGlobal(ActionId id,
         return DispatchResult::Handled;
       }
       if (!context_.ApplyColorscheme(request->name)) {
-        return reject("Unknown colorscheme: " + request->name + " (colorscheme list)");
+        return reject("Unknown theme: " + request->name + " (colorscheme list)");
       }
       return DispatchResult::Handled;
     }

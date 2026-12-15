@@ -241,7 +241,9 @@ void SettingsViewService::RebuildSettingsRows(
       CompactFloatInto(default_scratch_, &default_display_scratch_);
     }
     const std::string& default_display = is_float ? default_display_scratch_ : default_scratch_;
-    const std::string& value = shown_stored != nullptr ? *shown_stored : default_scratch_;
+    const std::string& value = !setting.value_in_effect.empty() ? setting.value_in_effect
+                               : shown_stored != nullptr        ? *shown_stored
+                                                                : default_scratch_;
     std::string_view display = value;
     if (is_float) {
       CompactFloatInto(value, &value_display_scratch_);

@@ -90,6 +90,14 @@ A colour theme SHALL be one text file: a header line naming its polarity (`dark`
 - **WHEN** the saved theme's file is refused at startup
 - **THEN** the built-in of the file's polarity paints, and the same toast says why; a refused file that is not the saved theme says nothing at startup
 
+#### Scenario: The theme in use breaks on reload
+- **WHEN** the theme in use is a user file, a line of it is broken, and the user runs `theme-reload`
+- **THEN** nothing on screen changes, the toast names the file alone, the line and the key, and the next `theme-reload` after the fix applies the file
+
+#### Scenario: A saved theme with no file
+- **WHEN** the saved theme has no file at startup
+- **THEN** Dark paints, one toast says the theme was not found and Dark is used, the setting, the Settings row and the picker name Dark, and `theme-reload` paints the saved theme once its file is back
+
 #### Scenario: A project keeps its colour
 - **WHEN** a project's root picks one of the ten project colours
 - **THEN** it picks the same index as before themes held the colours, and the dark theme's ten are the colours it had

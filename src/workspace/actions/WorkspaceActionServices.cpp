@@ -1860,7 +1860,7 @@ void WorkspaceActionContext::InsertTextIntoActiveSurface(std::string text,
 }
 
 void WorkspaceActionContext::ReportColorschemeNames() {
-  std::string message = "Colour schemes:";
+  std::string message = "Themes:";
   const std::vector<std::string>& ids = services_.themes.Ids();
   const std::vector<std::string>& names = services_.themes.DisplayNames();
   for (std::size_t i = 0; i < ids.size(); ++i) {

@@ -127,8 +127,8 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       },
       SettingSpec{
           .id = "editor.colorscheme",
-          .label = "Color Scheme",
-          .description = "The colour theme of every window: a built-in or a .theme file in the themes folder.",
+          .label = "Theme",
+          .description = "The theme of every window: a built-in, or a .theme file in the themes folder.",
           .type = SettingType::Enum,
           .scope = SettingScope::User,
           .default_bool = false,
@@ -1565,6 +1565,7 @@ SettingInfo SettingInfoForBuiltin(const SettingSpec& spec, SettingEnumChoices co
   if (spec.enum_source == SettingEnumSource::Colorschemes && !colorschemes.values.empty()) {
     info.enum_values.assign(colorschemes.values.begin(), colorschemes.values.end());
     info.enum_labels.assign(colorschemes.labels.begin(), colorschemes.labels.end());
+    info.value_in_effect = std::string(colorschemes.in_effect);
     return info;
   }
   info.enum_values.reserve(spec.enum_values.size());

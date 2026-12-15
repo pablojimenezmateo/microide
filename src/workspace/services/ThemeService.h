@@ -15,7 +15,7 @@ namespace microide::workspace {
 class ThemeService {
  public:
   struct Operations {
-    std::function<void(std::string)> tell_refusal;
+    std::function<void(std::string)> tell;
   };
 
   ThemeService(render::Theme& theme, Operations operations);
@@ -28,7 +28,7 @@ class ThemeService {
   void SelectAtStartup(std::string_view requested);
   void Apply(const std::filesystem::path& project_root);
 
-  std::string_view ActiveId() const { return active_id_; }
+  std::string_view ActiveId() const { return painted_.id; }
   std::string_view ToggleTarget() const;
   std::string_view CanonicalId(std::string_view requested) const;
   const std::vector<std::string>& Ids() const { return ids_; }
@@ -36,15 +36,19 @@ class ThemeService {
   std::uint64_t Generation() const { return generation_; }
 
  private:
-  void Activate(const render::ThemeEntry& entry);
+  enum class Moment { Startup, Reload };
+  void PaintChosen(Moment moment);
+  void Paint(const render::ThemeEntry& entry);
   void TellRefusal(const render::ThemeRefusal& refusal) const;
+  void Tell(std::string message) const;
   void RebuildChoices();
 
   render::Theme& theme_;
   Operations operations_;
   std::filesystem::path user_directory_;
   render::ThemeCatalog catalog_ = render::ThemeCatalog::Build({});
-  std::string active_id_ = "dark";
+  std::string chosen_id_ = "dark";
+  render::ThemeEntry painted_ = catalog_.Resolve(chosen_id_);
   std::string last_dark_id_ = "dark";
   std::string last_light_id_ = "light";
   std::vector<std::string> ids_;
