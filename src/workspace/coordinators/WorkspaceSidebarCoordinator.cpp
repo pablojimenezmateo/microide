@@ -88,8 +88,7 @@ void SidebarCoordinator::ParkShownPlace() {
   if (state_.sidebar.view_id.empty()) {
     return;
   }
-  std::erase_if(state_.sidebar.parked_places,
-                [this](const ParkedSidebarPlace& place) { return place.view_id == state_.sidebar.view_id; });
+  ForgetParkedPlace(state_.sidebar, state_.sidebar.view_id);
   ParkedSidebarPlace& place = state_.sidebar.parked_places.emplace_back(
       ParkedSidebarPlace{.view_id = state_.sidebar.view_id, .scroll_row = state_.sidebar.scroll_row});
   if (const GitListPlace git = CurrentGitListPlace(); git.current_view && !git.at_top) {

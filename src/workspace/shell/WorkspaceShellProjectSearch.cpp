@@ -16,6 +16,7 @@
 #include "workspace/WorkspaceProjectSearchPresentation.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/WorkspaceTextSearch.h"
+#include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "util/PerformanceCounters.h"
 #include "util/TextFileIO.h"
 
@@ -350,7 +351,11 @@ void WorkspaceShell::RefreshProjectSearch(ProjectSearchRerun rerun) {
     ++search.results_revision;
     search.selected_index = 0;
     search.truncated = false;
-    context_.current_project_state.sidebar.scroll_row = 0;
+    if (ActiveSidebarMode() == SidebarMode::Search) {
+      context_.current_project_state.sidebar.scroll_row = 0;
+    } else if (const SidebarViewSpec* view = FindBuiltinSidebarView(SidebarMode::Search); view != nullptr) {
+      ForgetParkedPlace(context_.current_project_state.sidebar, view->id);
+    }
   }
   search.rerun_in_place = in_place;
   search.index_incomplete = false;

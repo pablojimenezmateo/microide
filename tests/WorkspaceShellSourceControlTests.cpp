@@ -617,6 +617,49 @@ void TestWorkspaceShellSwitchingPlacesAndBackShowsWhatEachShowed() {
              f.TopLabel());
 }
 
+void TestWorkspaceShellSearchInBetweenLeavesEachViewWhereItWas() {
+  GitListFixture f;
+  const auto click_rail = [&](std::string_view view_id) {
+    const SDL_FRect item = WorkspaceShellTestAccess::SidebarModeTabRect(f.shell, view_id);
+    Expect(item.w > 0.0f, std::string("the rail shows ") + std::string(view_id));
+    const float x = item.x + item.w / 2.0f;
+    const float y = item.y + item.h / 2.0f;
+    (void)DispatchEvents(f.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
+                                   MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
+  };
+  const auto enter_search = [&](bool by_chord) {
+    if (by_chord) {
+      Expect(SendKeyDown(f.shell, SDLK_F, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)), "Ctrl+Shift+F");
+    } else {
+      click_rail("search");
+    }
+    Expect(WorkspaceShellTestAccess::SidebarViewId(f.shell) == "search", "Search is shown");
+  };
+
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(GitListFixture::Name('z', 39)));
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 4);
+  const std::string top = f.TopLabel();
+  const int changes_row = f.ScrollRow();
+  for (const bool by_chord : {false, false, true, true}) {
+    enter_search(by_chord);
+    click_rail("git");
+    Expect(f.ScrollRow() == changes_row && f.TopLabel() == top,
+           std::string("back from Search (") + (by_chord ? "chord" : "click") +
+               "), Changes shows what it showed: " + top + " -> " + f.TopLabel());
+  }
+
+  click_rail("tree");
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 7);
+  for (const bool by_chord : {false, false, true, true}) {
+    enter_search(by_chord);
+    click_rail("tree");
+    Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 7,
+           std::string("back from Search (") + (by_chord ? "chord" : "click") +
+               "), Files shows what it showed: scroll row " +
+               std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
+  }
+}
+
 void TestWorkspaceShellTheActiveFileChangingLeavesTheFilesViewWhereItWas() {
   GitListFixture f;
   const std::filesystem::path active = f.root / GitListFixture::Name('z', 39);
@@ -2374,6 +2417,8 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAFileOpenedInANewTabIsShownInTheFilesView);
   AddTest(tests, "WorkspaceShell/SwitchingPlacesAndBackShowsWhatEachShowed",
           TestWorkspaceShellSwitchingPlacesAndBackShowsWhatEachShowed);
+  AddTest(tests, "WorkspaceShell/SearchInBetweenLeavesEachViewWhereItWas",
+          TestWorkspaceShellSearchInBetweenLeavesEachViewWhereItWas);
   AddTest(tests, "WorkspaceShell/TheActiveFileChangingLeavesTheFilesViewWhereItWas",
           TestWorkspaceShellTheActiveFileChangingLeavesTheFilesViewWhereItWas);
   AddTest(tests, "WorkspaceShell/ReopeningTheSidebarShowsWhatItShowed",

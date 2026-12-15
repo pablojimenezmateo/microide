@@ -291,6 +291,10 @@ struct SidebarState {
   std::optional<TreeClipboard> tree_clipboard;
 };
 
+inline void ForgetParkedPlace(SidebarState& sidebar, std::string_view view_id) {
+  std::erase_if(sidebar.parked_places, [view_id](const ParkedSidebarPlace& place) { return place.view_id == view_id; });
+}
+
 inline bool SidebarShowsDetail(const SidebarState& sidebar) {
   return sidebar.visible && IsRetiredSidebarViewId(sidebar.view_id);
 }
