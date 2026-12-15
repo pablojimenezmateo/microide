@@ -55,7 +55,7 @@ int main() {
   };
   const Fact facts[] = {
       {session.SnapshotLines().size() == 1, "terminal: a fresh session has one line"},
-      {red.r == 0xc3, "ansi palette: basic color 1 is the expected red"},
+      {red == microide::util::kDarkAnsiPalette[1], "ansi palette: basic color 1 is the palette's red"},
       {!wake_delivered, "waker: a push with no registered channel reports undelivered"},
       {scanned.size() == 1, "file index: the one-file scan tree scanned as one file"},
   };
