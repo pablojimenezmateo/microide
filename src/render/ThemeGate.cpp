@@ -16,7 +16,7 @@
 namespace microide::render {
 namespace {
 
-enum class Level : std::uint8_t { Body, Secondary, Ansi8, Faint, Swatch, Border, RaisedBorder };
+enum class Level : std::uint8_t { Body, Secondary, Ansi8, OnMatch, Faint, OnActiveMatch, Swatch, Border, RaisedBorder };
 
 float Minimum(Level level, bool high_contrast) {
   switch (level) {
@@ -26,8 +26,12 @@ float Minimum(Level level, bool high_contrast) {
       return high_contrast ? 7.0f : 4.5f;
     case Level::Ansi8:
       return high_contrast ? 4.5f : 4.0f;
+    case Level::OnMatch:
+      return high_contrast ? 4.5f : 4.0f;
     case Level::Faint:
       return high_contrast ? 4.5f : 3.0f;
+    case Level::OnActiveMatch:
+      return high_contrast ? 4.5f : 2.9f;
     case Level::Swatch:
       return high_contrast ? 4.5f : 2.8f;
     case Level::Border:
@@ -170,12 +174,15 @@ void CheckEditorWashes(const Theme& t, Gate& gate) {
   for (const Named& role : SyntaxRoles(t)) {
     gate.Text(role, selection, Level::Faint);
     gate.Text(role, row, Level::Secondary);
+    gate.Text(role, match, Level::OnMatch);
+    gate.Text(role, active_match, Level::OnActiveMatch);
   }
   const Named primary{"text_primary", t.text_primary};
   for (const Named& wash : {selection, row, match}) {
     gate.Text(primary, wash, Level::Body);
   }
   gate.Text(primary, active_match, Level::Secondary);
+  gate.Text(primary, {"the selection_fill composite over surface_background", t.selection_strong}, Level::Secondary);
   gate.Apart(selection, editor, 1.4f);
   gate.Apart(match, editor, 1.3f);
   gate.Apart(active_match, editor, 1.3f);

@@ -99,9 +99,11 @@ edited file shows without a restart.
 `render::CheckThemeGate` (`src/render/ThemeGate.cpp`) holds every pair a theme
 must keep readable, each with its minimum WCAG ratio: text roles on each surface
 they are drawn on, the accent as text and as a fill, the gutter, syntax on the
-editor and on the selection and current-row washes, text on the find washes,
+editor and on the selection, current-row and find washes, text on those washes,
 each diagnostic and diff tone on its 14% wash, borders, raised surfaces, and the
 terminal palette. A `*-contrast` polarity is held to a second, stricter column.
+The gate holds minimums only: how strong a wash or fill may be is the theme's
+choice, and the text rules on the washes already keep them behind the text.
 ThemeTests runs it on every built-in; a user file that fails it is refused at load
 like a file that does not parse, and the toast names the first failing pair:
 
