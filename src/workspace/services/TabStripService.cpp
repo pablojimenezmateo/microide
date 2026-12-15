@@ -12,6 +12,7 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/UiMetrics.h"
 #include "util/Fnv1a.h"
+#include "project/NotesLibrary.h"
 #include "util/StringUtil.h"
 
 namespace microide::workspace {
@@ -21,14 +22,15 @@ constexpr float kBottomPanelHeaderButtonSize = 18.0f;
 constexpr float kProjectTabBadgeWidth = 24.0f;
 constexpr float kTabStripOverflowReserve = 32.0f;
 
-StripTabGlyph EditorTabGlyph(TabEntry::Kind kind) {
-  if (kind == TabEntry::Kind::MarkdownView) {
-    return StripTabGlyph::ReadingView;
-  }
-  if (kind == TabEntry::Kind::Compare || kind == TabEntry::Kind::Merge) {
+StripTabGlyph EditorTabGlyph(const TabEntry& tab) {
+  if (tab.kind == TabEntry::Kind::Compare || tab.kind == TabEntry::Kind::Merge) {
     return StripTabGlyph::Changes;
   }
-  return StripTabGlyph::None;
+  if ((tab.kind == TabEntry::Kind::Editor || tab.kind == TabEntry::Kind::MarkdownView) &&
+      project::notes::IsNote(tab.path)) {
+    return StripTabGlyph::Note;
+  }
+  return tab.kind == TabEntry::Kind::MarkdownView ? StripTabGlyph::ReadingView : StripTabGlyph::None;
 }
 
 float OverflowButtonWidthForHiddenCount(std::size_t hidden_count) {
@@ -269,7 +271,7 @@ void TabStripService::RefreshEditorGeometryCache(const EditorGroup& group,
     geometry.tooltip_labels.push_back(tooltip_label(i));
     geometry.widths.push_back(
         MeasureEditorTabWidth(geometry.display_titles.back(), measure_width) +
-        (EditorTabGlyph(group.open_tabs[i].kind) != StripTabGlyph::None ? kStripTabLeadingGlyphAdvance : 0.0f));
+        (EditorTabGlyph(group.open_tabs[i]) != StripTabGlyph::None ? kStripTabLeadingGlyphAdvance : 0.0f));
   }
   ++geometry.version;
   geometry.valid = true;
@@ -390,7 +392,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleEditorTabs(
 
   for (VisibleStripTab& tab : tabs) {
     tab.leading_glyph =
-        tab.index < group.open_tabs.size() ? EditorTabGlyph(group.open_tabs[tab.index].kind) : StripTabGlyph::None;
+        tab.index < group.open_tabs.size() ? EditorTabGlyph(group.open_tabs[tab.index]) : StripTabGlyph::None;
   }
   visible_cache.geometry_version = geometry.version;
   visible_cache.strip = tab_strip;

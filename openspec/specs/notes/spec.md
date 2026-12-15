@@ -87,7 +87,7 @@ Opening a note SHALL open it in the editor as a text tab in the focused editor g
 - **THEN** once the note is written, B's tab shows the same text without asking
 
 ### Requirement: A note's tab and breadcrumb name the note, not its file
-A note's tab SHALL be titled with the note's name, without the `.md` suffix. When two open tabs would read the same, a note's tab SHALL be told apart by its section's label: the project's name, `General`, or for another project's note the label the `Other projects` section gives it; never by its folder's key. The note's breadcrumb SHALL read `Notes › <section> › <name>`, and its reading view's tab and breadcrumb SHALL read as the note's do.
+A note's tab SHALL be titled with the note's name, without the `.md` suffix. When two open tabs would read the same, a note's tab SHALL be told apart by its section's label: the project's name, `General`, or for another project's note the label the `Other projects` section gives it; never by its folder's key. The note's breadcrumb SHALL read `Notes › <section> › <name>`, and its reading view's tab and breadcrumb SHALL read as the note's do. A note's tab and its reading view's tab SHALL carry the Notes mark, the rail's Notes glyph, in the tab's leading slot when the tab is wide enough to hold it; no other tab carries it, and a compare tab of a note keeps its Changes mark.
 
 #### Scenario: A file in the notes that is not a note
 - **WHEN** a file kept in the notes folder that is not a note, such as `attachments/empty.txt`, opens in a tab

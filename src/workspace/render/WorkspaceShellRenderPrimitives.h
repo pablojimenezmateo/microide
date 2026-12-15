@@ -1401,6 +1401,8 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
       DrawListGlyph(renderer, glyph, color);
     } else if (leading_glyph == StripTabGlyph::Changes) {
       DrawBranchGlyph(renderer, glyph, color);
+    } else if (leading_glyph == StripTabGlyph::Note) {
+      DrawNoteGlyph(renderer, glyph, color);
     } else {
       DrawReadingViewGlyph(renderer, glyph, color);
     }

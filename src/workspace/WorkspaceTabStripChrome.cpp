@@ -23,6 +23,8 @@ std::uint64_t EditorTabsLabelFingerprint(
         fingerprint, microide::workspace::TabCountsAsUnsaved(tab) ? 1u : 0u);
     fingerprint = microide::util::Fnv1aBytes(fingerprint, tab.title);
     fingerprint = microide::util::Fnv1aByte(fingerprint, 0u);
+    fingerprint = microide::util::Fnv1aByte(fingerprint, static_cast<std::uint8_t>(tab.kind));
+    fingerprint = microide::util::Fnv1aBytes(fingerprint, tab.path.native());
     if (tab.compare.has_value()) {
       fingerprint = microide::util::Fnv1aBytes(fingerprint, tab.compare->left_label);
       fingerprint = microide::util::Fnv1aBytes(fingerprint, tab.compare->right_label);

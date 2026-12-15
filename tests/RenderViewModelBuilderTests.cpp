@@ -1525,7 +1525,7 @@ void TestAStripTabNeverDrawsOutsideItself() {
   };
   using workspace::StripTabGlyph;
   const StripTabGlyph glyphs[] = {StripTabGlyph::None, StripTabGlyph::List, StripTabGlyph::ReadingView,
-                                  StripTabGlyph::Changes};
+                                  StripTabGlyph::Changes, StripTabGlyph::Note};
   std::string failures;
   for (const StripTabStyle& style : styles) {
     for (const StripTabGlyph glyph : glyphs) {

@@ -104,6 +104,10 @@
   static void SetDebugPaneWidth(WorkspaceShell& shell, float width) {
     shell.context_.current_project_state.debug_pane.width = width;
   }
+  static std::vector<WorkspaceShell::VisibleStripTab> VisibleEditorTabsOfGroup(WorkspaceShell& shell,
+                                                                               std::size_t group_index) {
+    return shell.tab_strip_chrome_.ComputeVisibleTabsForGroup(group_index, GroupTabStripRect(shell, group_index));
+  }
   static SDL_FRect GroupEditorTabRect(WorkspaceShell& shell, std::size_t group_index,
                                       std::size_t tab_index) {
     const SDL_FRect strip = GroupTabStripRect(shell, group_index);

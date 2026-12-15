@@ -9,6 +9,7 @@
 
 #include "project/FileWriteGate.h"
 #include "project/NotesLibrary.h"
+#include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 #include "util/JsonValue.h"
 #include "workspace/coordinators/WorkspaceTabCoordinator.h"
@@ -179,6 +180,60 @@ void TestAFileInTheNotesThatIsNotANoteIsAnOrdinaryFile() {
   }
 }
 
+void TestANoteTabCarriesTheNotesGlyphAndNoOtherTabDoes() {
+  using workspace::StripTabGlyph;
+  NotesFixture fixture;
+  const std::filesystem::path attachment = fixture.note.parent_path() / "attachments" / "clip.txt";
+  WriteFile(attachment, "clip\n");
+  (void)fixture.OpenTab(fixture.source);
+  (void)fixture.OpenTab(fixture.note);
+  (void)fixture.OpenTab(attachment);
+  std::vector<WorkspaceShell::VisibleStripTab> tabs = TA::VisibleEditorTabs(fixture.shell);
+  Expect(tabs.size() == 3 && tabs[0].leading_glyph == StripTabGlyph::None &&
+             tabs[1].leading_glyph == StripTabGlyph::Note && tabs[2].leading_glyph == StripTabGlyph::None,
+         "the note's tab, and only it, carries the Notes mark: " + std::to_string(tabs.size()));
+
+  TA::ActivateTab(fixture.shell, 1);
+  Expect(TA::ExecuteAction(fixture.shell, WorkspaceShell::ActionId::ToggleMarkdownView, {}), "its reading view opens");
+  const std::vector<workspace::EditorGroup>& groups = TA::CurrentProjectState(fixture.shell).editor_groups;
+  bool view_marked = false;
+  for (std::size_t group = 0; group < groups.size(); ++group) {
+    for (const WorkspaceShell::VisibleStripTab& tab : TA::VisibleEditorTabsOfGroup(fixture.shell, group)) {
+      if (tab.index < groups[group].open_tabs.size() &&
+          groups[group].open_tabs[tab.index].kind == workspace::TabEntry::Kind::MarkdownView) {
+        view_marked = tab.leading_glyph == StripTabGlyph::Note;
+      }
+    }
+  }
+  Expect(view_marked, "the note's reading view carries the Notes mark, not the reading-view mark");
+}
+
+void TestATabThatBecomesANoteByRenameRepaintsItsMark() {
+  NotesFixture fixture;
+  const std::filesystem::path folder = fixture.note.parent_path();
+  const std::filesystem::path draft = folder / "draft.txt";
+  WriteFile(draft, "draft\n");
+  Expect(TA::OpenProjectTab(fixture.shell, folder, false, false), "the notes folder opens as a project");
+  TA::SetWindowSize(fixture.shell, NotesFixture::kWidth, NotesFixture::kHeight);
+  const std::size_t tab = fixture.OpenTab(draft);
+  SoftwareCanvas canvas(NotesFixture::kWidth, NotesFixture::kHeight);
+  TA::NoteLayoutInputsChanged(fixture.shell);
+  fixture.shell.Render(canvas.renderer(), NotesFixture::kWidth, NotesFixture::kHeight);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  Expect(TA::VisibleEditorTabs(fixture.shell)[tab].leading_glyph == workspace::StripTabGlyph::None,
+         "a text file in the notes folder is a plain tab");
+
+  TA::PrepareRenamePrompt(fixture.shell, draft, "draft.md");
+  TA::ConfirmPromptSurface(fixture.shell);
+  Expect(std::filesystem::exists(fixture.note.parent_path() / "draft.md"), "the file is renamed to a note");
+  const workspace::RenderInvalidation redraw = fixture.shell.ConsumePendingRenderInvalidation();
+  const render::PixelDiffResult diff =
+      PaintAndDiffWithFullRepaint(fixture.shell, canvas, NotesFixture::kWidth, NotesFixture::kHeight, redraw);
+  Expect(diff.count == 0, "the next partial frame paints the mark: " + DescribePixelDiff(diff));
+  Expect(TA::VisibleEditorTabs(fixture.shell)[tab].leading_glyph == workspace::StripTabGlyph::Note,
+         "the renamed tab is a note's tab");
+}
+
 void TestANoteIsWrittenAsTypedEvenWithSaveTransforms() {
   NotesFixture fixture;
   Expect(TA::SetSettingValue(fixture.shell, "editor.save.trim_trailing_whitespace", "true"), "trimming is on");
@@ -274,6 +329,9 @@ void RegisterNotesSaveTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSave/AModifiedNoteIsNotUnsavedWorkButAModifiedSourceIs",
           TestAModifiedNoteIsNotUnsavedWorkButAModifiedSourceIs);
   AddTest(tests, "NotesSave/ANoteSavesItselfWithAutosaveOff", TestANoteSavesItselfWithAutosaveOff);
+  AddTest(tests, "NotesSave/ANoteTabCarriesTheNotesGlyphAndNoOtherTabDoes",
+          TestANoteTabCarriesTheNotesGlyphAndNoOtherTabDoes);
+  AddTest(tests, "NotesSave/ATabThatBecomesANoteByRenameRepaintsItsMark", TestATabThatBecomesANoteByRenameRepaintsItsMark);
   AddTest(tests, "NotesSave/AFileInTheNotesThatIsNotANoteIsAnOrdinaryFile",
           TestAFileInTheNotesThatIsNotANoteIsAnOrdinaryFile);
   AddTest(tests, "NotesSave/ANoteIsWrittenAsTypedEvenWithSaveTransforms",

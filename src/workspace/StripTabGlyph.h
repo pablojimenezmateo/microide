@@ -4,6 +4,6 @@
 
 namespace microide::workspace {
 
-enum class StripTabGlyph : std::uint8_t { None, List, ReadingView, Changes };
+enum class StripTabGlyph : std::uint8_t { None, List, ReadingView, Changes, Note };
 
 }
