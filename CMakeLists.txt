@@ -466,6 +466,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/RemotePathMap.cpp
   src/project/remote/RemotePeer.cpp
   src/project/remote/RemoteProcessLauncher.cpp
+  src/project/remote/PortBaseline.cpp
   src/project/remote/RemoteServerClient.cpp
   src/project/remote/RemoteConnection.cpp
   src/project/remote/RemoteHostSession.cpp
@@ -1685,6 +1686,7 @@ add_executable(microide_kernel_tests
   src/server/WorkspaceWatch.cpp
   tests/RemoteFrameTransportTests.cpp
   tests/RemotePeerTests.cpp
+  tests/RemotePortBaselineTests.cpp
   tests/RemoteServerTests.cpp
   tests/RemoteProcessTests.cpp
   tests/RemoteHostActivityTests.cpp

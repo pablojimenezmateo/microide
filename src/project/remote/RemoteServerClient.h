@@ -85,6 +85,7 @@ class RemoteServerClient {
   struct HostPorts {
     std::vector<std::uint16_t> ports;
     std::map<std::uint16_t, std::string> roots;
+    std::map<std::uint16_t, std::vector<std::uint64_t>> listeners;
   };
   using PortsHandler = std::function<void(const HostPorts& ports)>;
   std::optional<HostPorts> SubscribePorts(PortsHandler changed, std::string* error);

@@ -1904,24 +1904,18 @@ void RemoteHostService::PostHostPorts(const std::string& host, remote::RemoteSer
 
 bool RemoteHostService::PortsWatched(std::string_view host) const {
   const auto it = port_watches_.find(host);
-  return it != port_watches_.end() && it->second.baseline.has_value();
+  return it != port_watches_.end() && it->second.baseline.taken();
 }
 
 void RemoteHostService::OnHostPorts(const std::string& host,
                                     const remote::RemoteServerClient::HostPorts& listening) {
   const std::vector<std::uint16_t>& ports = listening.ports;
   PortWatch& watch = port_watches_[host];
-  if (!watch.baseline.has_value()) {
-    watch.baseline = std::set<std::uint16_t>(ports.begin(), ports.end());
+  if (!watch.baseline.taken()) {
+    watch.baseline.Take(listening);
     return;
   }
-  for (auto it = watch.baseline->begin(); it != watch.baseline->end();) {
-    if (std::binary_search(ports.begin(), ports.end(), *it)) {
-      ++it;
-      continue;
-    }
-    const std::uint16_t gone = *it;
-    it = watch.baseline->erase(it);
+  for (const std::uint16_t gone : watch.baseline.ForgetGone(listening)) {
     if (watch.auto_forwarded.count(gone) > 0) {
       (void)StopForward(host, gone, false);
     }
@@ -1937,7 +1931,8 @@ void RemoteHostService::OnHostPorts(const std::string& host,
   std::erase_if(watch.announced, [&](const auto& item) { return now - item.second >= kReannounceAfter; });
   const auto known = forwards_.find(host);
   for (const std::uint16_t port : ports) {
-    if (!watch.baseline->insert(port).second || port < 1024 || !forward || watch.ephemeral.Contains(port)) {
+    if (!watch.baseline.TakesTheForwardingDecision(port, listening) || port < 1024 || !forward ||
+        watch.ephemeral.Contains(port)) {
       continue;
     }
     if (known != forwards_.end() && known->second->Find(port).has_value()) {

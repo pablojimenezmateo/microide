@@ -37,6 +37,22 @@ RemoteServerClient::HostPorts PortsFromJson(const util::JsonValue& json) {
       }
     }
   }
+  if (json["listeners"].IsObject()) {
+    for (const auto& [key, inodes] : json["listeners"].AsObject()) {
+      const std::optional<int> port = util::ParseInt(key);
+      if (!port.has_value() || *port <= 0 || *port > 0xFFFF || !inodes.IsArray() ||
+          !std::binary_search(result.ports.begin(), result.ports.end(), static_cast<std::uint16_t>(*port))) {
+        continue;
+      }
+      std::vector<std::uint64_t>& identity = result.listeners[static_cast<std::uint16_t>(*port)];
+      for (const util::JsonValue& inode : inodes.AsArray()) {
+        if (inode.IsInt() && inode.AsInt() > 0) {
+          identity.push_back(static_cast<std::uint64_t>(inode.AsInt()));
+        }
+      }
+      std::sort(identity.begin(), identity.end());
+    }
+  }
   return result;
 }
 

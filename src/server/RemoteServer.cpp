@@ -806,12 +806,20 @@ void RemoteServer::DropActivitySubscriber(std::uint64_t connection_id) {
 
 namespace {
 
-util::JsonValue PortsJson(const std::vector<std::uint16_t>& ports,
+util::JsonValue PortsJson(const std::vector<Listener>& listeners,
                           const std::map<std::uint16_t, std::string>& roots) {
   util::JsonArray list;
-  list.reserve(ports.size());
-  for (const std::uint16_t port : ports) {
-    list.push_back(util::JsonValue(static_cast<std::int64_t>(port)));
+  util::JsonObject sockets;
+  for (auto first = listeners.begin(); first != listeners.end();) {
+    const auto last = std::find_if(first, listeners.end(),
+                                   [port = first->port](const Listener& listener) { return listener.port != port; });
+    util::JsonArray inodes;
+    for (auto listener = first; listener != last; ++listener) {
+      inodes.push_back(util::JsonValue(static_cast<std::int64_t>(listener->inode)));
+    }
+    list.push_back(util::JsonValue(static_cast<std::int64_t>(first->port)));
+    sockets[std::to_string(first->port)] = util::JsonValue(std::move(inodes));
+    first = last;
   }
   util::JsonObject owners;
   for (const auto& [port, root] : roots) {
@@ -820,6 +828,7 @@ util::JsonValue PortsJson(const std::vector<std::uint16_t>& ports,
   util::JsonObject object;
   object["ports"] = util::JsonValue(std::move(list));
   object["roots"] = util::JsonValue(std::move(owners));
+  object["listeners"] = util::JsonValue(std::move(sockets));
   return util::JsonValue(std::move(object));
 }
 
@@ -844,7 +853,6 @@ void RemoteServer::InstallPortHandlers(Connection& connection) {
   connection.peer.OnRequest(remote::method::kPortsSubscribe,
                             [this, &connection](std::uint64_t id, const util::JsonValue&) {
                               const std::vector<Listener> listeners = ListeningSockets();
-                              std::vector<std::uint16_t> ports = PortsOf(listeners);
                               std::map<std::uint16_t, std::string> roots =
                                   AttributeListeners(listeners, PortOwnerRoots());
                               {
@@ -857,7 +865,7 @@ void RemoteServer::InstallPortHandlers(Connection& connection) {
                                       "srv-ports", std::chrono::milliseconds(2000), [this]() { SamplePorts(); });
                                 }
                               }
-                              connection.peer.Reply(id, PortsJson(ports, roots));
+                              connection.peer.Reply(id, PortsJson(listeners, roots));
                             });
 }
 
@@ -888,7 +896,6 @@ void RemoteServer::SamplePorts() {
   util::JsonValue message;
   {
     std::lock_guard lock(ports_mutex_);
-    const std::vector<std::uint16_t> ports_before = PortsOf(listeners_last_);
     std::map<std::uint16_t, std::string> roots = port_roots_;
     for (auto it = roots.begin(); it != roots.end();) {
       const bool walked = std::any_of(changed.begin(), changed.end(),
@@ -897,12 +904,9 @@ void RemoteServer::SamplePorts() {
     }
     roots.merge(found);
     listeners_last_ = listeners;
-    if (ports == ports_before && roots == port_roots_) {
-      return;
-    }
     port_roots_ = std::move(roots);
     subscribers.assign(port_subscribers_.begin(), port_subscribers_.end());
-    message = PortsJson(ports, port_roots_);
+    message = PortsJson(listeners, port_roots_);
   }
   for (const std::uint64_t subscriber : subscribers) {
     WithPeer(subscriber, [&](remote::RemotePeer& peer) { peer.Notify(remote::method::kPortsListening, message); });

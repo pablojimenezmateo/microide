@@ -106,6 +106,17 @@ While `remote.roam_session` is on, a client SHALL leave on the host, for each re
 - **WHEN** the host's server does not list the `state` capability
 - **THEN** nothing is left, nothing is offered, and no error is shown
 
+### Requirement: A port that starts listening is decided once
+A port on the host SHALL be considered for automatic forwarding when a program starts listening on it after the connection, under `remote.auto_forward_ports` and `remote.auto_forward_ports_source`. A listener SHALL be told apart by its sockets, not only by its port number. A program that replaces a listener that was already there at connect, on the same port, SHALL be considered once, under the same rule as a port that starts listening. A port already considered SHALL NOT be considered again while it keeps listening: a forwarded port keeps its forward through its listener's restarts, without a new announcement, and a port the rule or the user decided against is not offered again. The server SHALL report listeners only when the set of listening sockets changes; a server that reports no sockets SHALL be handled by port number, as before.
+
+#### Scenario: A dev server that was running before the connection restarts
+- **WHEN** a dev server listens on port 3000 before the user connects, and after connecting it restarts on port 3000 from the project's terminal, printing `localhost:3000`
+- **THEN** port 3000 is forwarded as the project's, once
+
+#### Scenario: A forwarded dev server restarts on every save
+- **WHEN** a forwarded dev server restarts on its port again and again
+- **THEN** its forward stays and nothing is announced for the restarts
+
 ### Requirement: Every host server log line carries its local time
 Each line the host server writes to `server.log` SHALL start with the host's local date and time to the second in a sortable form, `2026-12-14 22:31:05`, then a space and the message. It SHALL cost one clock read and one local-time conversion per line, with no new dependency.
 

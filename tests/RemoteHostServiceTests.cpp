@@ -30,6 +30,8 @@
 #include <filesystem>
 #include <iterator>
 #include <fstream>
+#include <functional>
+#include <limits>
 #include <map>
 #include <string>
 #include <string_view>
@@ -1441,6 +1443,117 @@ void TestAPortTheProjectsTerminalPrintedIsTheProjects() {
   ::close(unprinted);
 }
 
+int BindSharingThePort(std::uint16_t port) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  const int on = 1;
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  address.sin_port = htons(port);
+  if (fd < 0 || ::setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &on, sizeof(on)) != 0 ||
+      ::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
+    if (fd >= 0) {
+      ::close(fd);
+    }
+    return -1;
+  }
+  return fd;
+}
+
+std::pair<int, std::uint16_t> BindSharingAChosenPort(std::uint16_t from) {
+  for (std::uint32_t port = from; port < 32000; ++port) {
+    if (const int fd = BindSharingThePort(static_cast<std::uint16_t>(port)); fd >= 0) {
+      return {fd, static_cast<std::uint16_t>(port)};
+    }
+  }
+  return {-1, 0};
+}
+
+struct PrintedPortHost {
+  FakeSshHost host;
+  WorkspaceShell shell;
+  std::string target = "dev@fake-restart-" + std::to_string(::getpid());
+  terminal::TerminalSession* terminal = nullptr;
+
+  void Connect() {
+    PointAtFakeHost(shell, host);
+    Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.auto_forward_ports", "true"),
+           "automatic forwards on, the default source");
+    const std::filesystem::path host_root = host.home / "src" / "restart";
+    WriteFile(host_root / "a.txt", "a\n");
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+           "connect");
+    terminal = &WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+    Expect(PumpUntil([&] { return WorkspaceShellTestAccess::RemoteHosts(shell).PortsWatched(target) &&
+                                  terminal->running() && terminal->is_host_terminal(); },
+                     std::chrono::seconds(30)),
+           "connected, ports watched, the project's host terminal up");
+  }
+
+  bool PumpUntil(const std::function<bool()>& predicate, std::chrono::milliseconds timeout) {
+    return WaitUntil(
+        [&] {
+          Pump(shell);
+          return predicate();
+        },
+        timeout, std::chrono::milliseconds(10));
+  }
+
+  void Print(std::uint16_t port) { PrintBannerOnTheHost(shell, *terminal, port); }
+
+  bool Forwarded(std::uint16_t port) {
+    return WorkspaceShellTestAccess::RemoteHosts(shell).CommandText(target, "port:" + std::to_string(port)).has_value();
+  }
+
+  bool Announced(std::uint16_t port) {
+    const std::string key = "remote.forward." + target + "." + std::to_string(port);
+    return std::ranges::any_of(WorkspaceShellTestAccess::ActiveNotifications(shell),
+                               [&key](const auto& row) { return row.key == key; });
+  }
+};
+
+void TestAListenerThatReplacesOneFromBeforeTheConnectionIsDecided() {
+  PrintedPortHost fixture;
+  auto [before, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 10));
+  Expect(before >= 0 && ::listen(before, 1) == 0, "a dev server listens before the connection");
+  fixture.Connect();
+  (void)fixture.PumpUntil([] { return false; }, std::chrono::seconds(3));
+  Expect(!fixture.Forwarded(port), "a port listening at connect is left alone");
+  const int after = BindSharingThePort(port);
+  Expect(after >= 0, "the dev server restarts on the same port");
+  fixture.Print(port);
+  Expect(::listen(after, 1) == 0, "and listens again, having printed where");
+  ::close(before);
+  Expect(fixture.PumpUntil([&] { return fixture.Forwarded(port); }, std::chrono::seconds(30)),
+         "the listener that replaced the one from before the connection is forwarded as the project's");
+  ::close(after);
+}
+
+void TestARestartOfAForwardedPortKeepsItsForwardSilently() {
+  PrintedPortHost fixture;
+  fixture.Connect();
+  auto [first, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 15));
+  Expect(first >= 0, "a dev server binds its port");
+  fixture.Print(port);
+  Expect(::listen(first, 1) == 0, "and listens, having printed where");
+  Expect(fixture.PumpUntil([&] { return fixture.Forwarded(port) && fixture.Announced(port); }, std::chrono::seconds(30)),
+         "it is forwarded and announced");
+  (void)WorkspaceShellTestAccess::ExpireNotificationsAt(fixture.shell, std::numeric_limits<std::uint64_t>::max());
+  Expect(!fixture.Announced(port), "the announcement is gone");
+  for (int restart = 0; restart < 3; ++restart) {
+    const int next = BindSharingThePort(port);
+    Expect(next >= 0 && ::listen(next, 1) == 0, "the dev server restarts on its port");
+    fixture.Print(port);
+    ::close(first);
+    first = next;
+    (void)fixture.PumpUntil([&] { return fixture.Announced(port) || !fixture.Forwarded(port); },
+                            std::chrono::milliseconds(2500));
+    Expect(fixture.Forwarded(port), "the forward is kept through restart " + std::to_string(restart + 1));
+    Expect(!fixture.Announced(port), "and nothing is shown for it");
+  }
+  ::close(first);
+}
+
 void TestAPortThatStartsListeningIsForwarded() {
   FakeSshHost host;
   WorkspaceShell shell;
@@ -2659,6 +2772,10 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostService/ASaveTheHostRefusesHasARowWithRetry", TestASaveTheHostRefusesHasARowWithRetry);
   AddTest(tests, "RemoteHostService/APortThatStartsListeningIsForwarded", TestAPortThatStartsListeningIsForwarded);
   AddTest(tests, "RemoteHostService/MentionsLocalPortReadsADevServersBanner", TestMentionsLocalPortReadsADevServersBanner);
+  AddTest(tests, "RemoteHostService/AListenerThatReplacesOneFromBeforeTheConnectionIsDecided",
+          TestAListenerThatReplacesOneFromBeforeTheConnectionIsDecided);
+  AddTest(tests, "RemoteHostService/ARestartOfAForwardedPortKeepsItsForwardSilently",
+          TestARestartOfAForwardedPortKeepsItsForwardSilently);
   AddTest(tests, "RemoteHostService/APortTheProjectsTerminalPrintedIsTheProjects",
           TestAPortTheProjectsTerminalPrintedIsTheProjects);
   AddTest(tests, "RemoteHostService/ProjectHomeStatusBlockFollowsTheConnection",

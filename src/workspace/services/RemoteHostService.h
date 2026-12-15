@@ -21,6 +21,7 @@
 #include "project/ProjectLocality.h"
 #include "project/remote/MirrorRoutingWriteGate.h"
 #include "project/remote/MirrorSyncEngine.h"
+#include "project/remote/PortBaseline.h"
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProtocol.h"
 #include "workspace/TerminalReuse.h"
@@ -290,7 +291,7 @@ class RemoteHostService {
   void OnHostPorts(const std::string& host, const project::remote::RemoteServerClient::HostPorts& listening);
   struct PortWatch {
     std::weak_ptr<project::remote::RemoteServerClient> client;
-    std::optional<std::set<std::uint16_t>> baseline;
+    project::remote::PortBaseline baseline;
     std::set<std::uint16_t> auto_forwarded;
     std::map<std::uint16_t, std::chrono::steady_clock::time_point> announced;
     project::remote::PortRange ephemeral;
