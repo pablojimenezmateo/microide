@@ -85,6 +85,36 @@ void TestAlertInAnUnfocusedWindowReachesTheDesktop() {
   Expect(!outcome.desktop.has_value(), "the setting turns it off");
 }
 
+void TestAnAgentNamedByItsTabIsNotNamedTwice() {
+  TerminalAlert alert = AgentAlert();
+  alert.notification = false;
+  alert.program_status = true;
+  alert.tab_on_screen = false;
+  alert.window_focused = false;
+  alert.terminal_label = "\xe2\x9c\xb3 Theme revamp";
+  alert.title = "\xe2\x9c\xb3 Theme revamp needs you";
+  alert.body = "Allow Edit(src/a.cpp)?";
+  alert.title_names_terminal = true;
+  TerminalAlertOutcome outcome = DecideTerminalAlert(alert);
+  Expect(outcome.toast == "\xe2\x9c\xb3 Theme revamp needs you \xe2\x80\x94 Allow Edit(src/a.cpp)?",
+         "a toast whose agent is named by its tab names the tab once: " + outcome.toast);
+  Expect(outcome.desktop.has_value() &&
+             outcome.desktop->summary == "alpha \xe2\x80\x94 \xe2\x9c\xb3 Theme revamp needs you" &&
+             outcome.desktop->body == "Allow Edit(src/a.cpp)?",
+         "so does the desktop notification: " + (outcome.desktop.has_value() ? outcome.desktop->summary + " / " +
+                                                                                   outcome.desktop->body
+                                                                             : std::string("<none>")));
+
+  alert.title = "Reviewer needs you";
+  alert.title_names_terminal = false;
+  outcome = DecideTerminalAlert(alert);
+  Expect(outcome.toast == "\xe2\x9c\xb3 Theme revamp: Reviewer needs you \xe2\x80\x94 Allow Edit(src/a.cpp)?",
+         "an agent named otherwise keeps the tab's name before it: " + outcome.toast);
+  Expect(outcome.desktop.has_value() && outcome.desktop->summary == "alpha \xe2\x80\x94 \xe2\x9c\xb3 Theme revamp" &&
+             outcome.desktop->body == "Reviewer needs you \xe2\x80\x94 Allow Edit(src/a.cpp)?",
+         "and the desktop notification names the tab in its summary");
+}
+
 void TestDesktopNotificationsAreSpaced() {
   std::uint64_t last = 0;
   Expect(AdmitDesktopNotification(0, last), "the first is posted, even at tick 0");
@@ -102,6 +132,7 @@ void RegisterTerminalAttentionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalAttention/UnfocusedWindowReachesTheDesktop",
           TestAlertInAnUnfocusedWindowReachesTheDesktop);
   AddTest(tests, "TerminalAttention/DesktopNotificationsAreSpaced", TestDesktopNotificationsAreSpaced);
+  AddTest(tests, "TerminalAttention/AnAgentNamedByItsTabIsNotNamedTwice", TestAnAgentNamedByItsTabIsNotNamedTwice);
 }
 
 }

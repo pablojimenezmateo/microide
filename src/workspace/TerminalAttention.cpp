@@ -13,7 +13,9 @@ TerminalAlertOutcome DecideTerminalAlert(const TerminalAlert& alert) {
     if (!alert.project_in_front && !alert.project_label.empty()) {
       outcome.toast.append(alert.project_label).append(" — ");
     }
-    outcome.toast.append(alert.terminal_label).append(": ");
+    if (!alert.title_names_terminal) {
+      outcome.toast.append(alert.terminal_label).append(": ");
+    }
     if (!alert.title.empty()) {
       outcome.toast.append(alert.title);
       if (!alert.body.empty()) {
@@ -29,14 +31,18 @@ TerminalAlertOutcome DecideTerminalAlert(const TerminalAlert& alert) {
   if (!alert.project_label.empty()) {
     desktop.summary.append(alert.project_label).append(" — ");
   }
-  desktop.summary.append(alert.terminal_label);
-  if (announces) {
+  if (announces && alert.title_names_terminal) {
+    desktop.summary.append(alert.title);
+    desktop.body.append(alert.body);
+  } else if (announces) {
+    desktop.summary.append(alert.terminal_label);
     desktop.body.append(alert.title);
     if (!alert.title.empty() && !alert.body.empty()) {
       desktop.body.append(" — ");
     }
     desktop.body.append(alert.body);
   } else {
+    desktop.summary.append(alert.terminal_label);
     desktop.body.append(kBellNotificationBody);
   }
   outcome.desktop = std::move(desktop);

@@ -9,6 +9,7 @@
 #include "util/PerformanceCounters.h"
 #include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/render/EditorRowUnits.h"
 #include "workspace/render/EmptyStateRowPaint.h"
 #include "workspace/render/KindLetter.h"
@@ -165,7 +166,7 @@ std::shared_ptr<const ScrollableListWrap> WrapSidebarListRows(std::uint64_t key,
     const float width = WrapWidth(row, row_width, text_renderer);
     const auto add = [&](std::string_view text, bool secondary, std::size_t max_lines) {
       const std::size_t start = wrap->lines.size();
-      text_renderer.ForEachWrappedLine(text, width, [&](std::string_view line) {
+      text_renderer.ForEachWrappedLine(text, width, kFactSeparator, [&](std::string_view line) {
         const auto at = static_cast<std::uint32_t>(line.data() - text.data());
         if (max_lines > 0 && wrap->lines.size() - start == max_lines) {
           ScrollableListLine& last = wrap->lines.back();

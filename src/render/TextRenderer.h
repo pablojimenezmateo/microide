@@ -49,7 +49,7 @@ class TextRenderer {
   std::string_view FitWholeSegmentsEphemeralView(std::string_view text, std::string_view separator,
                                                  float max_width) const;
   template <class Emit>
-  void ForEachWrappedLine(std::string_view text, float max_width, Emit&& emit) const {
+  void ForEachWrappedLine(std::string_view text, float max_width, std::string_view fact_separator, Emit&& emit) const {
     if (text.empty()) {
       return;
     }
@@ -59,6 +59,16 @@ class TextRenderer {
     while (word_start < text.size()) {
       const std::size_t space = text.find(' ', word_start);
       const std::size_t word_end = space == std::string_view::npos ? text.size() : space;
+      if (line_start != word_start && !fact_separator.empty() &&
+          text.compare(line_end, fact_separator.size(), fact_separator) == 0) {
+        const std::size_t next_fact = text.find(fact_separator, line_end + fact_separator.size());
+        const std::size_t fact_end = next_fact == std::string_view::npos ? text.size() : next_fact;
+        if (MeasureWidth(text.substr(line_start, fact_end - line_start)) > max_width &&
+            MeasureWidth(text.substr(word_start, fact_end - word_start)) <= max_width) {
+          emit(text.substr(line_start, line_end - line_start));
+          line_start = word_start;
+        }
+      }
       const std::string_view candidate = text.substr(line_start, word_end - line_start);
       if (line_start != word_start && MeasureWidth(candidate) > max_width) {
         emit(text.substr(line_start, line_end - line_start));

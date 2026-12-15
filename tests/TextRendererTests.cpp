@@ -3421,7 +3421,7 @@ void TestAWordWiderThanTheLineWrapsAtACharacter() {
   const float max_width = renderer.MeasureWidth("Install plugins");
   std::string joined;
   std::string failures;
-  renderer.ForEachWrappedLine(text, max_width, [&](std::string_view line) {
+  renderer.ForEachWrappedLine(text, max_width, {}, [&](std::string_view line) {
     if (renderer.MeasureWidth(line) > max_width) {
       failures += " [" + std::string(line) + "]";
     }
@@ -3432,6 +3432,24 @@ void TestAWordWiderThanTheLineWrapsAtACharacter() {
   std::erase(expected, ' ');
   std::erase(joined, ' ');
   Expect(joined == expected, "the wrapped lines keep every character, in order: " + joined);
+}
+
+void TestAFactThatFitsALineIsNotBrokenAcrossTwo() {
+  microide::render::TextRenderer renderer;
+  const auto lines_of = [&](std::string_view text, float max_width) {
+    std::string lines;
+    renderer.ForEachWrappedLine(text, max_width, " \xc2\xb7 ", [&](std::string_view line) {
+      lines.append("[").append(line).append("]");
+    });
+    return lines;
+  };
+  const std::string named = "Port fix review \xc2\xb7 2 of 2";
+  std::string lines = lines_of(named, renderer.MeasureWidth("Port fix review \xc2\xb7 2 of"));
+  Expect(lines == "[Port fix review][\xc2\xb7 2 of 2]", "a place that does not fit moves whole to the next line: " + lines);
+  lines = lines_of(named, renderer.MeasureWidth(named));
+  Expect(lines == "[" + named + "]", "a row that fits stays one line: " + lines);
+  lines = lines_of("a \xc2\xb7 bbb ccc ddd", renderer.MeasureWidth("a \xc2\xb7 bbb"));
+  Expect(lines == "[a \xc2\xb7 bbb][ccc ddd]", "a fact longer than a line wraps between its words: " + lines);
 }
 
 void TestTruncateToWidthEphemeralViewIsInvalidatedByNextCall() {
@@ -3574,6 +3592,7 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextRenderer/MeasureWidthDoesNotCacheOversizedStrings",
           TestMeasureWidthDoesNotCacheOversizedStrings);
   AddTest(tests, "TextRenderer/AWordWiderThanTheLineWrapsAtACharacter", TestAWordWiderThanTheLineWrapsAtACharacter);
+  AddTest(tests, "TextRenderer/AFactThatFitsALineIsNotBrokenAcrossTwo", TestAFactThatFitsALineIsNotBrokenAcrossTwo);
   AddTest(tests, "TextRenderer/TruncateToWidthEphemeralViewIsInvalidatedByNextCall",
           TestTruncateToWidthEphemeralViewIsInvalidatedByNextCall);
   AddTest(tests, "TextLayout identifier range at cursor", TestTextLayoutIdentifierRangeAt);

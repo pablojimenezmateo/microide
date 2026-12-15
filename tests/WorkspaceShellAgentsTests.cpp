@@ -329,6 +329,30 @@ void TestAnAgentsAlertNamesItAsItsRowDoes() {
   Expect(title == "Step needs you", "a child record keeps its own title: " + title);
 }
 
+void TestAnAgentsToastNamesItsTabOnce() {
+  AgentsFixture f;
+  const auto toasts = [&] {
+    std::string all;
+    for (const auto& row : WorkspaceShellTestAccess::ActiveNotifications(f.shell)) {
+      all.append(row.message).append("\n");
+    }
+    return all;
+  };
+  SetProgramTitle(f, 0, "\xe2\x9c\xb3 Theme revamp");
+  f.Report(f.Session(0), "state=blocked:kind=permission:app=claude-code:msg=QWxsb3cgRWRpdChzcmMvYS5jcHApPw");
+  std::string shown = toasts();
+  Expect(shown.find("\xe2\x9c\xb3 Theme revamp needs you \xe2\x80\x94 Allow Edit(src/a.cpp)?\n") != std::string::npos &&
+             shown.find("Theme revamp: ") == std::string::npos,
+         "an agent named by its tab is named once: " + shown);
+  f.Report(f.Session(0), "state=working:app=claude-code");
+  f.Report(f.Session(0),
+           "state=blocked:kind=permission:app=claude-code:title=UmV2aWV3ZXI:msg=QWxsb3cgRWRpdChzcmMvYS5jcHApPw");
+  shown = toasts();
+  Expect(shown.find("\xe2\x9c\xb3 Theme revamp: Reviewer needs you \xe2\x80\x94 Allow Edit(src/a.cpp)?\n") !=
+             std::string::npos,
+         "an agent with a title of its own keeps its tab before it: " + shown);
+}
+
 void TestTheExpandedLiveDockListsTheRosterUpToFortyPercent() {
   AgentsFixture f;
   f.Report(f.Session(0), "state=working:app=builder");
@@ -922,6 +946,7 @@ void RegisterWorkspaceShellAgentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Agents/AgentsThatReadTheSameAreToldApartWhateverNamedThem",
           TestAgentsThatReadTheSameAreToldApartWhateverNamedThem);
   AddTest(tests, "WorkspaceShell/Agents/AnAgentsAlertNamesItAsItsRowDoes", TestAnAgentsAlertNamesItAsItsRowDoes);
+  AddTest(tests, "WorkspaceShell/Agents/AnAgentsToastNamesItsTabOnce", TestAnAgentsToastNamesItsTabOnce);
   AddTest(tests, "WorkspaceShell/Agents/ATitleThatChangesTenTimesASecondRepaintsOnlyItsRow",
           TestATitleThatChangesTenTimesASecondRepaintsOnlyItsRow);
   AddTest(tests, "WorkspaceShell/Agents/ASettledRosterRebuildsNothingAndRepaintsItsRows",

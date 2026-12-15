@@ -105,6 +105,12 @@ std::string BaseAgentName(const ProjectWorkspaceState& state, std::size_t tab, c
   return TerminalTitleLabel(state, *terminal, *shown);
 }
 
+bool NamedByItsTab(const ProjectWorkspaceState& state, std::size_t tab, const TerminalPaneState& pane) {
+  const TerminalTabState* terminal = tab < state.terminal_tabs.size() ? state.terminal_tabs[tab].get() : nullptr;
+  const TerminalPaneState* shown = terminal != nullptr ? terminal->active() : nullptr;
+  return shown != nullptr && BaseAgentName(state, tab, pane) == TerminalTitleLabel(state, *terminal, *shown);
+}
+
 std::string ChildLabel(const ProgramStatusRecord& record) {
   if (!record.title.empty()) {
     return record.title;
@@ -267,13 +273,15 @@ std::optional<AgentStatusAlert> AgentStatusService::CacheProgramStatus(const Pro
     return std::nullopt;
   }
   const ProgramStatusRecord& record = pane.program_status[*alerting];
-  std::string who = !record.id.empty() && !record.title.empty() ? record.title : AgentName(state, tab, pane);
+  const bool child_titled = !record.id.empty() && !record.title.empty();
+  std::string who = child_titled ? record.title : AgentName(state, tab, pane);
   const std::string_view verb = record.state == ProgramState::Blocked ? " needs you"
                                 : record.state == ProgramState::Done  ? " finished"
                                                                       : " failed";
   std::string scratch;
   return AgentStatusAlert{.title = std::move(who).append(verb),
-                          .body = record.msg.empty() ? std::string(StatePhrase(record, scratch)) : record.msg};
+                          .body = record.msg.empty() ? std::string(StatePhrase(record, scratch)) : record.msg,
+                          .names_its_tab = !child_titled && NamedByItsTab(state, tab, pane)};
 }
 
 std::optional<std::uint64_t> AgentStatusService::RowSerial(std::string_view row_id) {

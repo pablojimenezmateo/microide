@@ -561,6 +561,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
               .bell = bell,
               .notification = notification.has_value(),
               .program_status = agent.has_value(),
+              .title_names_terminal = !notification.has_value() && agent.has_value() && agent->names_its_tab,
               .title = notification.has_value() ? std::string_view(notification->title)
                        : agent.has_value()      ? std::string_view(agent->title)
                                                 : std::string_view(),

@@ -36,6 +36,7 @@ struct AgentPaneLocation {
 struct AgentStatusAlert {
   std::string title;
   std::string body;
+  bool names_its_tab = false;
 };
 
 struct AgentRosterRecord {
