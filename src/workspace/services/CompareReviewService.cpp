@@ -148,13 +148,7 @@ CompareTabState* CompareReviewService::ActiveReviewTab() const {
 }
 
 void CompareReviewService::MarksChanged() {
-  for (EditorGroup& group : state_.editor_groups) {
-    for (TabEntry& tab : group.open_tabs) {
-      if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
-        ApplyBranchReviewPresentationMarkers(*tab.compare, state_.branch_review);
-      }
-    }
-  }
+  ApplyBranchReviewMarkersToEveryTab(state_.editor_groups, state_.branch_review);
   util::InvokeIfSet(operations_.persist);
   util::InvokeIfSet(operations_.request_frame);
   util::InvokeIfSet(operations_.request_frame);

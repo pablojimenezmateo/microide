@@ -26,7 +26,6 @@ void AssertNormalizedReviewPath(const std::filesystem::path& path);
 enum class BranchReviewMarkerStatus {
   Unreviewed,
   Reviewed,
-  ChangedSinceReviewed,
 };
 
 enum class BranchReviewNoteScope {

@@ -1133,6 +1133,137 @@ void TestAReviewedFileIsCheckedInItsTabItsRowAndTheHeader() {
          "b.cpp's header counts the review's files too: " + ReviewedFacts(shell));
 }
 
+std::string NumberedLines(std::string_view prefix, int count) {
+  std::string text;
+  for (int line = 1; line <= count; ++line) {
+    text += std::string(prefix) + std::to_string(line) + "\n";
+  }
+  return text;
+}
+
+std::string WithLine(std::string text, std::string_view line, std::string_view replacement) {
+  const std::string from = std::string(line) + "\n";
+  text.replace(text.find(from), from.size(), std::string(replacement) + "\n");
+  return text;
+}
+
+std::string ChangeMarks(WorkspaceShell& shell) {
+  const microide::workspace::CompareTabState* active = TestAccess::ActiveCompareOrNull(shell);
+  if (active == nullptr) {
+    return "no diff";
+  }
+  std::string marks = active->path.filename().string() + " ";
+  for (std::size_t hunk = 0; hunk < active->model.hunks.size(); ++hunk) {
+    const auto status = microide::workspace::CompareHunkReviewStatus(*active, static_cast<int>(hunk));
+    marks += status == microide::compare::BranchReviewMarkerStatus::Reviewed ? 'R' : '-';
+    marks += microide::workspace::CompareHunkToggleLabel(status) == "Unmark" ? 'u' : 'm';
+  }
+  marks += microide::workspace::CompareFileFullyReviewed(*active) ? " toggle on" : " toggle off";
+  return marks;
+}
+
+struct LongAndExtraReview {
+  TemporaryDirectory temp_dir;
+  std::filesystem::path repo_path;
+  WorkspaceShell shell;
+};
+
+void OpenLongAndExtraReview(LongAndExtraReview& review) {
+  review.repo_path = review.temp_dir.path() / "repo";
+  WriteFile(review.repo_path / "extra.cpp", NumberedLines("e", 12));
+  WriteFile(review.repo_path / "long.cpp", NumberedLines("l", 20));
+  InitializeGitRepo(review.repo_path);
+  CommitAll(review.repo_path, "base", "base commit");
+  RequireGitCommandSuccess(review.repo_path, {"checkout", "-b", "feature"}, "create feature branch");
+  WriteFile(review.repo_path / "extra.cpp", WithLine(NumberedLines("e", 12), "e2", "E2"));
+  WriteFile(review.repo_path / "long.cpp",
+            WithLine(WithLine(WithLine(NumberedLines("l", 20), "l3", "L3"), "l9", "L9"), "l15", "L15"));
+  CommitAll(review.repo_path, "feature edits", "feature commit");
+  TestAccess::SetProjectRoot(review.shell, review.repo_path);
+  Expect(TestAccess::ExecuteCommandLine(review.shell, "review-branch main"), "the branch review opens");
+  TestAccess::FlushPendingFileReads(review.shell);
+  TestAccess::SettleCompareLoads(review.shell);
+  TestAccess::SettleGitSidebarRefresh(review.shell);
+}
+
+void MarkExtraWholeAndLongChangeByChange(WorkspaceShell& shell) {
+  Expect(ChangeMarks(shell).starts_with("extra.cpp"), "the review opens on extra.cpp: " + ChangeMarks(shell));
+  Expect(TestAccess::ExecuteCommandLine(shell, "mark-branch-file-reviewed"), "extra.cpp is marked with the toggle");
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "on to long.cpp");
+  TestAccess::SettleCompareLoads(shell);
+  for (int change = 0; change < 3; ++change) {
+    if (change > 0) {
+      Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-change"), "on to the next change");
+    }
+    Expect(TestAccess::ExecuteCommandLine(shell, "mark-branch-hunk-reviewed"), "a change of long.cpp is marked");
+  }
+}
+
+void TestAMarkFollowsItsChangesTextOnEverySurface() {
+  LongAndExtraReview review;
+  OpenLongAndExtraReview(review);
+  WorkspaceShell& shell = review.shell;
+  MarkExtraWholeAndLongChangeByChange(shell);
+  Expect(ReviewedFacts(shell) == "Change 3 of 3 · 2 of 2 files reviewed | extra.cpp checked | long.cpp checked | "
+                                 "row extra.cpp checked | row long.cpp checked",
+         "both files read reviewed: " + ReviewedFacts(shell));
+  Expect(ChangeMarks(shell) == "long.cpp RuRuRu toggle on", "every change of long.cpp is marked: " + ChangeMarks(shell));
+
+  WriteFile(review.repo_path / "extra.cpp", WithLine(WithLine(NumberedLines("e", 12), "e2", "E2"), "e11", "E11"));
+  WriteFile(review.repo_path / "long.cpp",
+            "header 1\nheader 2\nheader 3\n" +
+                WithLine(WithLine(WithLine(WithLine(NumberedLines("l", 20), "l3", "L3"), "l9", "L9"), "l15", "L15"),
+                         "l20", "L20"));
+  CommitAll(review.repo_path, "later edits", "later commit");
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-branch main"), "the review runs again");
+  TestAccess::FlushPendingFileReads(shell);
+  TestAccess::SettleCompareLoads(shell);
+  TestAccess::SettleGitSidebarRefresh(shell);
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "on to long.cpp");
+  TestAccess::SettleCompareLoads(shell);
+
+  Expect(ChangeMarks(shell) == "long.cpp -mRuRuRu-m toggle off",
+         "the three changes whose text is the same keep their marks where they moved, the header and the new "
+         "change are unmarked, and the file is not reviewed: " +
+             ChangeMarks(shell));
+  Expect(ReviewedFacts(shell) == "Change 1 of 5 · 0 of 2 files reviewed | extra.cpp plain | long.cpp plain | "
+                                 "row extra.cpp plain | row long.cpp plain",
+         "the header count, the tabs and the rows agree that neither file is reviewed: " + ReviewedFacts(shell));
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-previous-file"), "back to extra.cpp");
+  TestAccess::SettleCompareLoads(shell);
+  Expect(ChangeMarks(shell) == "extra.cpp Ru-m toggle off",
+         "extra.cpp keeps its old change's mark and its new change is unmarked: " + ChangeMarks(shell));
+}
+
+void TestARestoredReviewTabCarriesItsMarkUnopened() {
+  TemporaryDirectory homes;
+  const std::filesystem::path home = homes.path() / "home";
+  const std::filesystem::path xdg_state_home = homes.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = homes.path() / "xdg-config-home";
+  std::filesystem::create_directories(home);
+  std::filesystem::create_directories(xdg_state_home);
+  std::filesystem::create_directories(xdg_config_home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  LongAndExtraReview review;
+  OpenLongAndExtraReview(review);
+  MarkExtraWholeAndLongChangeByChange(review.shell);
+  TestAccess::SaveConfigState(review.shell);
+  TestAccess::SaveSessionState(review.shell);
+
+  WorkspaceShell restored;
+  TestAccess::SetProjectRoot(restored, review.repo_path);
+  Expect(TestAccess::RestoreConfigState(restored), "the marks restore");
+  Expect(TestAccess::RestoreSessionState(restored), "the session restores");
+  const auto& tabs = TestAccess::OpenTabs(restored);
+  const auto extra = std::ranges::find_if(tabs, [](const auto& tab) {
+    return tab.compare.has_value() && tab.compare->path.filename() == "extra.cpp";
+  });
+  Expect(extra != tabs.end() && extra->compare->load_pending, "extra.cpp's tab is back and has not been opened");
+  Expect(ReviewedFacts(restored).find("extra.cpp checked | long.cpp checked") != std::string::npos,
+         "both review tabs carry their check without being opened: " + ReviewedFacts(restored));
+}
+
 void TestAChangeStepOutsideAReviewStopsAtTheFile() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -1201,6 +1332,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/AReviewTabSelectsItsRowInTheChangesView", TestAReviewTabSelectsItsRowInTheChangesView);
   AddTest(tests, "ReviewSession/AReviewedFileIsCheckedInItsTabItsRowAndTheHeader",
           TestAReviewedFileIsCheckedInItsTabItsRowAndTheHeader);
+  AddTest(tests, "ReviewSession/AMarkFollowsItsChangesTextOnEverySurface", TestAMarkFollowsItsChangesTextOnEverySurface);
+  AddTest(tests, "ReviewSession/ARestoredReviewTabCarriesItsMarkUnopened", TestARestoredReviewTabCarriesItsMarkUnopened);
   AddTest(tests, "ReviewSession/AChangeStepOutsideAReviewStopsAtTheFile", TestAChangeStepOutsideAReviewStopsAtTheFile);
   AddTest(tests, "ReviewSession/ALoadingDiffClaimsNoChangeCount", TestALoadingDiffClaimsNoChangeCount);
   AddTest(tests, "ReviewSession/TheGitMenuGroupsTheReviewCommands", TestTheGitMenuGroupsTheReviewCommands);

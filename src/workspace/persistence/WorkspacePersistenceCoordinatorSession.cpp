@@ -1,6 +1,7 @@
 #include "compare/CompareReviewTypes.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
 #include "workspace/git/CompareTabLoad.h"
+#include "workspace/git/CompareTabReview.h"
 
 #include <algorithm>
 #include <cmath>
@@ -240,6 +241,7 @@ std::optional<TabEntry> PersistenceCoordinator::RestoreCompareTab(
     }
     RepointCompareRightSideToReloadedBuffer(compare, *unsaved_right);
   }
+  ShowStoredReviewMark(compare, root, CurrentProjectState().branch_review);
   return compare_tab;
 }
 

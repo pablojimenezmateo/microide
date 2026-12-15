@@ -54,6 +54,8 @@ class BranchReviewStateService {
                        const std::filesystem::path& path,
                        const CompareModel& model,
                        bool reviewed);
+  bool ReconcileFileMark(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
+                         const CompareModel& model);
 
   void SetNote(const BranchReviewTargetIdentity& target,
                BranchReviewNoteScope scope,
@@ -78,7 +80,6 @@ class BranchReviewStateService {
                           const BranchReviewTargetIdentity* active_target);
 
   BranchReviewMarkerStatus FileStatus(const BranchReviewStateQueryInput& input) const;
-  BranchReviewMarkerStatus HunkStatus(const BranchReviewStateQueryInput& input) const;
 
   void ResolveHunkMarkers(const BranchReviewStateQueryInput& input,
                           std::vector<BranchReviewHunkMarker>* out,

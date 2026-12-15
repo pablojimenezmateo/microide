@@ -240,10 +240,15 @@ void PaintCompareHeader(const CompareControlPainter& control_painter,
   const CompareHeaderText line = LayOutCompareHeaderText(text, header.status, compare_tab, facts_buffer);
   const std::string_view primary = line.facts.substr(0, line.primary_length);
   text.DrawString(renderer, line.rect.x, line.text_y, theme.text_primary, primary);
-  if (primary.size() < line.facts.size()) {
-    text.DrawString(renderer, line.rect.x + text.MeasureWidth(primary), line.text_y, theme.text_secondary,
-                    line.facts.substr(primary.size()));
-  }
+  const std::size_t stable_end = std::max(primary.size(), line.stable_length);
+  const auto draw_secondary = [&](std::size_t from, std::size_t to) {
+    if (from < to) {
+      text.DrawString(renderer, line.rect.x + text.MeasureWidth(line.facts.substr(0, from)), line.text_y,
+                      theme.text_secondary, line.facts.substr(from, to - from));
+    }
+  };
+  draw_secondary(primary.size(), stable_end);
+  draw_secondary(stable_end, line.facts.size());
 }
 
 void PaintCompareHunkControls(const CompareControlPainter& control_painter,

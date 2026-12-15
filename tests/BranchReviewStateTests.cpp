@@ -20,6 +20,18 @@ using microide::compare::BranchReviewTargetIdentity;
 using microide::compare::BuildCompareModel;
 using microide::compare::ComputeBranchReviewHunkIdentity;
 using microide::compare::MakeBranchReviewTargetIdentity;
+
+namespace {
+
+BranchReviewMarkerStatus HunkStatusOf(const BranchReviewStateService& service, BranchReviewStateQueryInput query) {
+  std::vector<microide::compare::BranchReviewHunkMarker> markers;
+  service.ResolveHunkMarkers(query, &markers);
+  return query.selected_hunk_index >= 0 && static_cast<std::size_t>(query.selected_hunk_index) < markers.size()
+             ? markers[static_cast<std::size_t>(query.selected_hunk_index)].status
+             : BranchReviewMarkerStatus::Unreviewed;
+}
+
+}
 using microide::workspace::DecodeProjectConfigRecord;
 using microide::workspace::EncodeProjectConfigRecord;
 using microide::workspace::LoadBranchReviewStateFromPersisted;
@@ -67,7 +79,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "unmarking a hunk takes the file's mark back");
                      const BranchReviewStateQueryInput hunk1{.target = target, .path = path, .model = &model,
                                                              .selected_hunk_index = 1};
-                     Expect(service.HunkStatus(hunk1) == BranchReviewMarkerStatus::Reviewed,
+                     Expect(HunkStatusOf(service, hunk1) == BranchReviewMarkerStatus::Reviewed,
                             "and leaves the other hunk's mark alone");
                    }});
 
@@ -88,13 +100,13 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                          .model = &model,
                          .selected_hunk_index = 0,
                      };
-                     Expect(service.HunkStatus(query) == BranchReviewMarkerStatus::Reviewed,
+                     Expect(HunkStatusOf(service, query) == BranchReviewMarkerStatus::Reviewed,
                             "reviewed hunk should stay reviewed");
 
                      const auto changed_model = BuildCompareModel("old line\n", "changed line\n");
                      query.model = &changed_model;
-                     Expect(service.HunkStatus(query) == BranchReviewMarkerStatus::ChangedSinceReviewed,
-                            "edited hunk content should mark changed since reviewed");
+                     Expect(HunkStatusOf(service, query) == BranchReviewMarkerStatus::Unreviewed,
+                            "an edited change is unmarked");
                    }});
 
   tests.push_back({"BranchReviewState/ResolveHunkMarkersMatchesPerHunkOracle",
@@ -124,7 +136,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      const auto moved_model = BuildCompareModel(left, moved_right);
 
                      bool saw_reviewed = false;
-                     bool saw_changed = false;
                      bool saw_unreviewed = false;
                      bool saw_note = false;
 
@@ -143,14 +154,10 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                               "the resolve must produce one marker per hunk");
                        for (std::size_t i = 0; i < query_model.hunks.size(); ++i) {
                          query.selected_hunk_index = static_cast<int>(i);
-                         Expect(batched[i].status == service.HunkStatus(query),
-                                std::string("batched hunk status must match HunkStatus: ") + what);
                          Expect((batched[i].has_note && !batched[i].note_outdated) ==
                                     service.HasNote(query, BranchReviewNoteScope::Hunk),
                                 std::string("an up-to-date batched note must match HasNote: ") + what);
                          saw_reviewed |= batched[i].status == BranchReviewMarkerStatus::Reviewed;
-                         saw_changed |=
-                             batched[i].status == BranchReviewMarkerStatus::ChangedSinceReviewed;
                          saw_unreviewed |=
                              batched[i].status == BranchReviewMarkerStatus::Unreviewed;
                          saw_note |= batched[i].has_note;
@@ -181,7 +188,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      check("hunk notes", service, target, model);
                      check("hunk notes, content moved", service, target, moved_model);
 
-                     Expect(saw_reviewed && saw_changed && saw_unreviewed && saw_note,
+                     Expect(saw_reviewed && saw_unreviewed && saw_note,
                             "the fixture must exercise every marker status and a live note");
                    }});
 
@@ -216,6 +223,87 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "the hunk identities must differ so a changed hunk is not stale-reviewed");
                    }});
 
+  tests.push_back({"BranchReviewState/AMarkBelongsToItsChangesText",
+                   [] {
+                     std::string base;
+                     for (int line = 1; line <= 20; ++line) {
+                       base += "line " + std::to_string(line) + "\n";
+                     }
+                     const auto edit = [](std::string text, int line, std::string_view replacement) {
+                       const std::string from = "line " + std::to_string(line) + "\n";
+                       text.replace(text.find(from), from.size(), replacement);
+                       return text;
+                     };
+                     const std::string reviewed_text =
+                         edit(edit(edit(base, 3, "THREE\n"), 9, "NINE\n"), 15, "FIFTEEN\n");
+                     const auto reviewed = BuildCompareModel(base, reviewed_text);
+                     Expect(reviewed.hunks.size() == 3, "the fixture has three changes");
+                     std::string later_text = "header 1\nheader 2\nheader 3\n" + edit(reviewed_text, 20, "TWENTY\n");
+                     later_text.replace(later_text.find("NINE\n"), 5, "NINE?\n");
+                     const auto later = BuildCompareModel(base, later_text);
+                     Expect(later.hunks.size() == 5,
+                            "the later diff adds a header change, edits one change and adds another: " +
+                                std::to_string(later.hunks.size()));
+
+                     const std::filesystem::path path("long.cpp");
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "main", "WORKTREE", 1);
+                     BranchReviewStateService service;
+                     for (int hunk = 0; hunk < 3; ++hunk) {
+                       service.SetHunkReviewed(target, path, reviewed, hunk, true);
+                     }
+                     const BranchReviewStateQueryInput unloaded{.target = target, .path = path};
+                     Expect(service.FileStatus({.target = target, .path = path, .model = &reviewed}) ==
+                                    BranchReviewMarkerStatus::Reviewed &&
+                                service.FileStatus(unloaded) == BranchReviewMarkerStatus::Reviewed,
+                            "every change marked makes the file reviewed");
+
+                     const auto statuses = [&](const microide::compare::CompareModel& model) {
+                       std::vector<microide::compare::BranchReviewHunkMarker> markers;
+                       service.ResolveHunkMarkers({.target = target, .path = path, .model = &model}, &markers);
+                       std::string out;
+                       for (const auto& marker : markers) {
+                         out += marker.status == BranchReviewMarkerStatus::Reviewed ? 'R' : '-';
+                       }
+                       return out;
+                     };
+                     Expect(statuses(later) == "-R-R-",
+                            "a change whose text is the same keeps its mark where it moved; a new or edited one "
+                            "is unmarked: " +
+                                statuses(later));
+                     Expect(service.FileStatus({.target = target, .path = path, .model = &later}) ==
+                                BranchReviewMarkerStatus::Unreviewed,
+                            "a reviewed file that gains a change is no longer reviewed");
+                     Expect(service.ReconcileFileMark(target, path, later), "settling the later diff changes the state");
+                     Expect(service.FileStatus(unloaded) == BranchReviewMarkerStatus::Unreviewed,
+                            "once settled, a surface without the diff agrees the file is not reviewed");
+                     Expect(!service.ReconcileFileMark(target, path, later), "settling it again changes nothing");
+                     Expect(statuses(later) == "-R-R-", "the moved marks still read where they are");
+
+                     for (const int hunk : {0, 2, 4}) {
+                       service.SetHunkReviewed(target, path, later, hunk, true);
+                     }
+                     Expect(statuses(later) == "RRRRR" &&
+                                service.FileStatus(unloaded) == BranchReviewMarkerStatus::Reviewed,
+                            "marking the rest makes the file reviewed again: " + statuses(later));
+                     service.SetHunkReviewed(target, path, later, 1, false);
+                     Expect(statuses(later) == "R-RRR" &&
+                                service.FileStatus(unloaded) == BranchReviewMarkerStatus::Unreviewed,
+                            "unmarking a moved change unmarks it and the file: " + statuses(later));
+
+                     const std::filesystem::path extra("extra.cpp");
+                     const auto one_change = BuildCompareModel(base, edit(base, 5, "FIVE\n"));
+                     const auto two_changes = BuildCompareModel(base, edit(edit(base, 5, "FIVE\n"), 17, "SEVENTEEN\n"));
+                     service.SetFileReviewed(target, extra, one_change, true);
+                     std::vector<microide::compare::BranchReviewHunkMarker> markers;
+                     service.ResolveHunkMarkers({.target = target, .path = extra, .model = &two_changes}, &markers);
+                     Expect(markers.size() == 2 && markers[0].status == BranchReviewMarkerStatus::Reviewed &&
+                                markers[1].status == BranchReviewMarkerStatus::Unreviewed &&
+                                service.FileStatus({.target = target, .path = extra, .model = &two_changes}) ==
+                                    BranchReviewMarkerStatus::Unreviewed,
+                            "a file marked whole that gains a change keeps the old change's mark and is not reviewed");
+                   }});
+
   tests.push_back({"BranchReviewState/AFileMarkOutlivesRefreshesAndFollowsTheDiff",
                    [] {
                      const auto reviewed_model = microide::compare::BuildCompareModel("old\n", "new\n");
@@ -233,8 +321,8 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                                 BranchReviewMarkerStatus::Reviewed,
                             "the same diff still reads as reviewed");
                      Expect(service.FileStatus({.target = later, .path = "/repo/src/a.cpp", .model = &changed_model}) ==
-                                BranchReviewMarkerStatus::ChangedSinceReviewed,
-                            "a diff whose changed text moved reads as changed since reviewed");
+                                BranchReviewMarkerStatus::Unreviewed,
+                            "a diff whose change was edited is no longer reviewed");
                    }});
 
   tests.push_back({"BranchReviewState/FileReviewSurvivesTargetReload",
@@ -656,9 +744,9 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                                                            "AA\nb\nc\nd\ne\nf\ng\nh\ni\nJ\n");
                      std::vector<microide::compare::BranchReviewHunkMarker> markers;
                      service.ResolveHunkMarkers({.target = target, .path = "small.txt", .model = &edited}, &markers);
-                     Expect(markers.size() == 2 && markers[0].status == BranchReviewMarkerStatus::ChangedSinceReviewed &&
+                     Expect(markers.size() == 2 && markers[0].status == BranchReviewMarkerStatus::Unreviewed &&
                                 markers[1].status == BranchReviewMarkerStatus::Reviewed,
-                            "the edited hunk reads changed, the other still reviewed");
+                            "the edited hunk is unmarked, the other still reviewed");
                    }});
 
   tests.push_back({"BranchReviewState/ASentCommentIsLeftOutUntilItIsEdited",

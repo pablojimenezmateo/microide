@@ -114,8 +114,7 @@ CompareHeaderFactsText CompareHeaderFacts(const CompareTabState& compare_tab,
 }
 
 bool CompareFileFullyReviewed(const CompareTabState& compare_tab) {
-  return !compare_tab.model.hunks.empty() &&
-         compare_tab.review_reviewed_hunk_count >= compare_tab.model.hunks.size();
+  return CompareTabTakesReviewMarks(compare_tab) && compare_tab.review_file_reviewed;
 }
 
 compare::BranchReviewMarkerStatus CompareHunkReviewStatus(const CompareTabState& compare_tab, int hunk) {

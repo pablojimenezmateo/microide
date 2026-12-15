@@ -53,11 +53,6 @@ struct ModelHunkIndex {
   std::unordered_map<std::uint64_t, std::size_t> by_position;
 };
 
-bool FileDiffMoved(const BranchReviewFileReviewEntry& entry, const CompareModel* model) {
-  return model != nullptr && entry.reviewed_diff_fingerprint != 0 &&
-         entry.reviewed_diff_fingerprint != DiffContentFingerprint(*model);
-}
-
 ModelHunkIndex BuildModelHunkIndex(const CompareModel& model) {
   ModelHunkIndex index;
   index.keys.reserve(model.hunks.size());
@@ -100,23 +95,63 @@ const BranchReviewHunkIdentity* HunkIdentityOf(const BranchReviewNote& note,
   return PathsEqual(note.path, normalized_path) && PathsEqual(identity.path, normalized_path) ? &identity : nullptr;
 }
 
-bool AnyReviewedHunkContentMoved(const BranchReviewTargetState& target_state,
-                                 const std::filesystem::path& normalized_path,
-                                 const ModelHunkIndex& index) {
-  for (const BranchReviewHunkReviewEntry& entry : target_state.reviewed_hunks) {
-    if (!PathsEqual(entry.identity.path, normalized_path)) {
+const BranchReviewFileReviewEntry* FileEntryOf(const BranchReviewTargetState& target_state,
+                                               const std::filesystem::path& normalized_path) {
+  const auto found = std::ranges::find_if(target_state.reviewed_files, [&](const BranchReviewFileReviewEntry& entry) {
+    return PathsEqual(entry.path, normalized_path);
+  });
+  return found == target_state.reviewed_files.end() ? nullptr : &*found;
+}
+
+struct HunkMarkMatch {
+  static constexpr std::size_t kNoEntry = static_cast<std::size_t>(-1);
+  std::vector<std::size_t> entry_of_hunk;
+  std::vector<bool> moved;
+  bool whole_file = false;
+
+  [[nodiscard]] bool Marked(std::size_t hunk) const { return whole_file || entry_of_hunk[hunk] != kNoEntry; }
+  [[nodiscard]] bool AllMarked() const {
+    return whole_file || std::ranges::none_of(entry_of_hunk, [](std::size_t entry) { return entry == kNoEntry; });
+  }
+};
+
+HunkMarkMatch MatchHunkMarks(const BranchReviewTargetState& target_state, const std::filesystem::path& normalized_path,
+                             const ModelHunkIndex& index, const CompareModel& model) {
+  HunkMarkMatch match;
+  match.entry_of_hunk.assign(index.keys.size(), HunkMarkMatch::kNoEntry);
+  match.moved.assign(index.keys.size(), false);
+  if (const BranchReviewFileReviewEntry* file_entry = FileEntryOf(target_state, normalized_path);
+      file_entry != nullptr) {
+    match.whole_file = file_entry->reviewed_diff_fingerprint == 0 ||
+                       file_entry->reviewed_diff_fingerprint == DiffContentFingerprint(model);
+  }
+  std::vector<std::size_t> elsewhere;
+  for (std::size_t entry = 0; entry < target_state.reviewed_hunks.size(); ++entry) {
+    const BranchReviewHunkIdentity& identity = target_state.reviewed_hunks[entry].identity;
+    if (!PathsEqual(identity.path, normalized_path)) {
       continue;
     }
-    const auto it =
-        index.by_position.find(HunkPositionKey(entry.identity.old_start, entry.identity.new_start));
-    if (it == index.by_position.end()) {
-      continue;
-    }
-    if (!ContentKeysEqual(index.keys[it->second], entry.identity)) {
-      return true;
+    const auto at = index.by_position.find(HunkPositionKey(identity.old_start, identity.new_start));
+    if (at != index.by_position.end() && match.entry_of_hunk[at->second] == HunkMarkMatch::kNoEntry &&
+        ContentKeysEqual(index.keys[at->second], identity)) {
+      match.entry_of_hunk[at->second] = entry;
+    } else {
+      elsewhere.push_back(entry);
     }
   }
-  return false;
+  for (const std::size_t entry : elsewhere) {
+    const BranchReviewHunkIdentity& identity = target_state.reviewed_hunks[entry].identity;
+    for (std::size_t hunk = 0; hunk < index.keys.size(); ++hunk) {
+      const BranchReviewHunkContentKey& key = index.keys[hunk];
+      if (match.entry_of_hunk[hunk] == HunkMarkMatch::kNoEntry && key.content_hash == identity.content_hash &&
+          key.old_count == identity.old_count && key.new_count == identity.new_count) {
+        match.entry_of_hunk[hunk] = entry;
+        match.moved[hunk] = true;
+        break;
+      }
+    }
+  }
+  return match;
 }
 
 BranchReviewHunkIdentity WithNormalizedPath(const std::filesystem::path& repository_root,
@@ -318,7 +353,10 @@ void BranchReviewStateService::MarkHunkUnreviewed(const BranchReviewTargetIdenti
                                return HunkIdentitiesEqual(entry.identity, normalized);
                              }),
               hunks.end());
-  if (hunks.size() != before) {
+  const std::size_t files_removed = std::erase_if(target_state->reviewed_files, [&](const BranchReviewFileReviewEntry& entry) {
+    return PathsEqual(entry.path, normalized.path);
+  });
+  if (hunks.size() != before || files_removed != 0) {
     ++revision_;
   }
 }
@@ -498,26 +536,14 @@ void BranchReviewStateService::SetHunkReviewed(const BranchReviewTargetIdentity&
   if (hunk_index < 0 || static_cast<std::size_t>(hunk_index) >= model.hunks.size()) {
     return;
   }
+  ReconcileFileMark(target, path, model);
   const BranchReviewHunkIdentity identity = ComputeBranchReviewHunkIdentity(model, hunk_index, path);
-  if (!reviewed) {
+  if (reviewed) {
+    MarkHunkReviewed(target, identity);
+  } else {
     MarkHunkUnreviewed(target, identity);
-    MarkFileUnreviewed(target, path);
-    return;
   }
-  MarkHunkReviewed(target, identity);
-  const BranchReviewStateQueryInput query{.target = target, .path = path, .model = &model};
-  if (FileStatus(query) == BranchReviewMarkerStatus::Reviewed) {
-    return;
-  }
-  std::vector<BranchReviewHunkMarker> markers;
-  ResolveHunkMarkers(query, &markers);
-  const bool every_hunk_reviewed =
-      std::all_of(markers.begin(), markers.end(), [](const BranchReviewHunkMarker& marker) {
-        return marker.status == BranchReviewMarkerStatus::Reviewed;
-      });
-  if (every_hunk_reviewed) {
-    MarkFileReviewed(target, path, DiffContentFingerprint(model));
-  }
+  ReconcileFileMark(target, path, model);
 }
 
 void BranchReviewStateService::SetFileReviewed(const BranchReviewTargetIdentity& target,
@@ -550,6 +576,46 @@ void BranchReviewStateService::SetFileReviewed(const BranchReviewTargetIdentity&
   MarkFileReviewed(target, path, DiffContentFingerprint(model));
 }
 
+bool BranchReviewStateService::ReconcileFileMark(const BranchReviewTargetIdentity& target,
+                                                 const std::filesystem::path& path, const CompareModel& model) {
+  BranchReviewTargetState* target_state = FindMutableTarget(target);
+  if (target_state == nullptr || model.hunks.empty()) {
+    return false;
+  }
+  const std::filesystem::path normalized = NormalizeReviewPath(target.repository_root, path);
+  const ModelHunkIndex index = BuildModelHunkIndex(model);
+  const HunkMarkMatch match = MatchHunkMarks(*target_state, normalized, index, model);
+  bool changed = false;
+  for (std::size_t hunk = 0; hunk < match.moved.size(); ++hunk) {
+    if (match.moved[hunk]) {
+      target_state->reviewed_hunks[match.entry_of_hunk[hunk]].identity =
+          ComputeBranchReviewHunkIdentity(model, model.hunks[hunk], normalized);
+      changed = true;
+    }
+  }
+  auto& files = target_state->reviewed_files;
+  const auto file_entry =
+      std::ranges::find_if(files, [&](const BranchReviewFileReviewEntry& entry) { return PathsEqual(entry.path, normalized); });
+  if (match.AllMarked()) {
+    const std::uint64_t fingerprint = DiffContentFingerprint(model);
+    if (file_entry == files.end()) {
+      files.push_back(BranchReviewFileReviewEntry{
+          .path = normalized, .reviewed_diff_fingerprint = fingerprint, .reviewed_at_unix_ms = NowUnixMs()});
+      changed = true;
+    } else if (file_entry->reviewed_diff_fingerprint != fingerprint) {
+      file_entry->reviewed_diff_fingerprint = fingerprint;
+      changed = true;
+    }
+  } else if (file_entry != files.end()) {
+    files.erase(file_entry);
+    changed = true;
+  }
+  if (changed) {
+    ++revision_;
+  }
+  return changed;
+}
+
 BranchReviewMarkerStatus BranchReviewStateService::FileStatus(
     const BranchReviewStateQueryInput& input) const {
   const BranchReviewTargetState* target_state = FindTarget(input.target);
@@ -557,24 +623,13 @@ BranchReviewMarkerStatus BranchReviewStateService::FileStatus(
     return BranchReviewMarkerStatus::Unreviewed;
   }
   const std::filesystem::path normalized = NormalizeReviewPath(input.target.repository_root, input.path);
-  const BranchReviewFileReviewEntry* file_entry = nullptr;
-  for (const BranchReviewFileReviewEntry& entry : target_state->reviewed_files) {
-    if (PathsEqual(entry.path, normalized)) {
-      file_entry = &entry;
-      break;
-    }
+  if (input.model == nullptr || input.model->hunks.empty()) {
+    return FileEntryOf(*target_state, normalized) != nullptr ? BranchReviewMarkerStatus::Reviewed
+                                                              : BranchReviewMarkerStatus::Unreviewed;
   }
-  if (file_entry == nullptr) {
-    return BranchReviewMarkerStatus::Unreviewed;
-  }
-  if (FileDiffMoved(*file_entry, input.model)) {
-    return BranchReviewMarkerStatus::ChangedSinceReviewed;
-  }
-  if (input.model != nullptr &&
-      AnyReviewedHunkContentMoved(*target_state, normalized, BuildModelHunkIndex(*input.model))) {
-    return BranchReviewMarkerStatus::ChangedSinceReviewed;
-  }
-  return BranchReviewMarkerStatus::Reviewed;
+  return MatchHunkMarks(*target_state, normalized, BuildModelHunkIndex(*input.model), *input.model).AllMarked()
+             ? BranchReviewMarkerStatus::Reviewed
+             : BranchReviewMarkerStatus::Unreviewed;
 }
 
 void BranchReviewStateService::ResolveHunkMarkers(
@@ -598,45 +653,10 @@ void BranchReviewStateService::ResolveHunkMarkers(
   const std::filesystem::path normalized = NormalizeReviewPath(input.target.repository_root, input.path);
   const ModelHunkIndex index = BuildModelHunkIndex(*input.model);
 
-  std::vector<bool> has_own_entry(out->size(), false);
-  for (const BranchReviewHunkReviewEntry& entry : target_state->reviewed_hunks) {
-    if (!PathsEqual(entry.identity.path, normalized)) {
-      continue;
-    }
-    const auto it =
-        index.by_position.find(HunkPositionKey(entry.identity.old_start, entry.identity.new_start));
-    if (it == index.by_position.end() || has_own_entry[it->second]) {
-      continue;
-    }
-    has_own_entry[it->second] = true;
-    (*out)[it->second].status = ContentKeysEqual(index.keys[it->second], entry.identity)
-                                    ? BranchReviewMarkerStatus::Reviewed
-                                    : BranchReviewMarkerStatus::ChangedSinceReviewed;
-  }
-
-  const bool needs_file_fallback =
-      std::find(has_own_entry.begin(), has_own_entry.end(), false) != has_own_entry.end();
-  if (needs_file_fallback) {
-    BranchReviewMarkerStatus file_status = BranchReviewMarkerStatus::Unreviewed;
-    const BranchReviewFileReviewEntry* file_entry = nullptr;
-    for (const BranchReviewFileReviewEntry& entry : target_state->reviewed_files) {
-      if (PathsEqual(entry.path, normalized)) {
-        file_entry = &entry;
-        break;
-      }
-    }
-    if (file_entry != nullptr) {
-      file_status = FileDiffMoved(*file_entry, input.model) ||
-                            AnyReviewedHunkContentMoved(*target_state, normalized, index)
-                        ? BranchReviewMarkerStatus::ChangedSinceReviewed
-                        : BranchReviewMarkerStatus::Reviewed;
-    }
-    if (file_status != BranchReviewMarkerStatus::Unreviewed) {
-      for (std::size_t i = 0; i < out->size(); ++i) {
-        if (!has_own_entry[i]) {
-          (*out)[i].status = file_status;
-        }
-      }
+  const HunkMarkMatch match = MatchHunkMarks(*target_state, normalized, index, *input.model);
+  for (std::size_t hunk = 0; hunk < out->size(); ++hunk) {
+    if (match.Marked(hunk)) {
+      (*out)[hunk].status = BranchReviewMarkerStatus::Reviewed;
     }
   }
 
@@ -738,32 +758,6 @@ void BranchReviewStateService::ResolveLineNotes(const BranchReviewStateQueryInpu
         .stored_span = stored,
     });
   }
-}
-
-BranchReviewMarkerStatus BranchReviewStateService::HunkStatus(
-    const BranchReviewStateQueryInput& input) const {
-  if (input.model == nullptr || input.selected_hunk_index < 0) {
-    return BranchReviewMarkerStatus::Unreviewed;
-  }
-  const BranchReviewTargetState* target_state = FindTarget(input.target);
-  if (target_state == nullptr) {
-    return BranchReviewMarkerStatus::Unreviewed;
-  }
-  const BranchReviewHunkIdentity current = ComputeBranchReviewHunkIdentity(
-      *input.model, input.selected_hunk_index, NormalizeReviewPath(input.target.repository_root, input.path));
-  for (const BranchReviewHunkReviewEntry& entry : target_state->reviewed_hunks) {
-    if (!PathsEqual(entry.identity.path, current.path)) {
-      continue;
-    }
-    if (HunkIdentitiesEqual(entry.identity, current)) {
-      return BranchReviewMarkerStatus::Reviewed;
-    }
-    if (entry.identity.old_start == current.old_start &&
-        entry.identity.new_start == current.new_start) {
-      return BranchReviewMarkerStatus::ChangedSinceReviewed;
-    }
-  }
-  return FileStatus(input);
 }
 
 bool BranchReviewStateService::HasNote(const BranchReviewStateQueryInput& input,

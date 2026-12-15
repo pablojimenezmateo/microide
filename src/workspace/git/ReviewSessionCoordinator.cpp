@@ -149,6 +149,11 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
     }
   }
   const std::size_t not_opened = plan.to_open.size() - attempted;
+  if (stamp.kind != compare::ReviewKind::None) {
+    for (const std::filesystem::path& path : plan.reused) {
+      (void)open_one(path);
+    }
+  }
   StampReviewTabs(stamp, scoped_path_of);
 
   if (!targets.empty() && operations_.activate_tab) {

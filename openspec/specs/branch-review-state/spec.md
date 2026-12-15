@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Define branch review memory: reviewed files and hunks, optional notes, and
-changed-since-reviewed markers for branch compare workflows. State is project-scoped,
+Define branch review memory: reviewed files and hunks and optional notes for branch
+compare workflows. State is project-scoped,
 kept on the machine that made it, and rendered from prebuilt view-model fields; a remote
 project's also follows the user to their other machine (remote-connection-lifecycle,
 "A review follows the user between machines").
@@ -11,15 +11,19 @@ project's also follows the user to their other machine (remote-connection-lifecy
 ## Requirements
 
 ### Requirement: Branch Review Tracks Reviewed Files And Hunks
-MicroIDE SHALL support local branch-review state that records reviewed files and reviewed hunks for a repository/base/head review target. Review state SHALL distinguish reviewed, unreviewed, and changed-since-reviewed status.
+MicroIDE SHALL support local branch-review state that records reviewed files and reviewed hunks for a repository/base/head review target. A change is reviewed or not, and nothing else: one mark per change decides it, keyed to the change's text, so a mark follows its change when the lines around it move and a change whose text differs from what was marked is not reviewed. A file SHALL be reviewed exactly when every change in it is; marking a file reviewed marks each of its changes, and unmarking any change unmarks the file. The Changes row, the review's header count, the tab's check, the change's control and its gutter check SHALL all read that one state.
 
 #### Scenario: File marked reviewed
 - **WHEN** the user marks a file reviewed in branch review mode
 - **THEN** MicroIDE SHALL record the file review against the current repository, base ref, head identity, path, and diff generation
 
-#### Scenario: Hunk changed after review
-- **WHEN** a hunk was reviewed and later changes content or line identity
-- **THEN** MicroIDE SHALL show the hunk or containing file as changed since reviewed
+#### Scenario: A mark follows its change's text on every surface
+- **WHEN** the user marks a file of three changes reviewed, then edits one change, adds a new change above the others, commits, and runs the review again
+- **THEN** the two unchanged changes SHALL show as reviewed at their new lines, the edited and the new change SHALL show as not reviewed, and the file's row, tab and header count SHALL show the file as not reviewed
+
+#### Scenario: A restored review tab carries its mark before it is opened
+- **WHEN** the IDE restarts with a review's tabs restored and one of their files reviewed
+- **THEN** that file's tab SHALL show the check before the tab is visited, and the other's SHALL NOT
 
 ### Requirement: Review State Is Local Only
 Branch review state SHALL be local project data. MicroIDE SHALL NOT require hosted provider auth, network calls, or pull-request metadata to mark files or hunks reviewed.
@@ -111,7 +115,7 @@ MicroIDE SHALL support clearing review state for the active branch-review target
 - **THEN** MicroIDE SHALL prune oldest obsolete records by review-target key while preserving current target state
 
 ### Requirement: Review Markers Render From View Models
-Review marker rendering SHALL consume prebuilt view-model fields. Render translation units SHALL NOT query persistence, Git state, or review services during paint. A file is reviewed when its file mark is Reviewed (a file changed since it was reviewed is not). A reviewed file SHALL show a drawn check in its diff tab's leading slot in place of the diff glyph, and on its Changes row left of the status letter, in every section where the file has a row, in the colour of the status letter. The Changes rows SHALL show the marks of the review of the active diff tab, otherwise of the project's most recent review.
+Review marker rendering SHALL consume prebuilt view-model fields. Render translation units SHALL NOT query persistence, Git state, or review services during paint. A file is reviewed when every change in it is. A reviewed file SHALL show a drawn check in its diff tab's leading slot in place of the diff glyph, and on its Changes row left of the status letter, in every section where the file has a row, in the colour of the status letter. The Changes rows SHALL show the marks of the review of the active diff tab, otherwise of the project's most recent review.
 
 #### Scenario: A reviewed file is checked in its tab, its row and the header
 - **WHEN** a branch review shows a.cpp and b.cpp and the user marks a.cpp reviewed
@@ -123,7 +127,7 @@ Review marker rendering SHALL consume prebuilt view-model fields. Render transla
 
 #### Scenario: File list shows reviewed markers
 - **WHEN** the branch review file list renders files with mixed review status
-- **THEN** the renderer SHALL paint reviewed, unreviewed, and changed-since-reviewed indicators from row view-model fields
+- **THEN** the renderer SHALL paint reviewed and unreviewed indicators from row view-model fields
 
 ### Requirement: A Review Says What It Opened In One Sentence
 Opening a review (of a branch, a commit, the merge conflicts or the checkpoint) SHALL post one sentence in the toast voice: "Reviewing" and the number of files open for review, newly opened or kept from the last run, with what they changed from ("Reviewing 3 files changed from main"), or the one file by name when there is one ("Reviewing src/main.cpp, changed from main"). It SHALL then add, only when not zero, the tabs it closed from the last review, the tabs it kept for their unsaved changes, and the files it did not open past its cap. With nothing to review it SHALL say so ("No differences from main", "No changes in HEAD", "No merge conflicts", "No changes since the checkpoint"). No message SHALL carry a command id.

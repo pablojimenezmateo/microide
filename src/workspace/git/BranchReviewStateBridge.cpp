@@ -197,13 +197,7 @@ bool TakeRoamingReview(std::string_view text, ProjectWorkspaceState* state) {
   }
   LoadBranchReviewStateFromPersisted(mine, &state->branch_review);
   state->branch_review.PruneForRepository(state->root, nullptr);
-  for (EditorGroup& group : state->editor_groups) {
-    for (TabEntry& tab : group.open_tabs) {
-      if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
-        ApplyBranchReviewPresentationMarkers(*tab.compare, state->branch_review);
-      }
-    }
-  }
+  ApplyBranchReviewMarkersToEveryTab(state->editor_groups, state->branch_review);
   return true;
 }
 

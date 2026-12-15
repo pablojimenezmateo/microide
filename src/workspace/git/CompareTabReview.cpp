@@ -13,6 +13,7 @@
 #include "util/PerformanceTrace.h"
 #include "util/StringUtil.h"
 #include "workspace/WorkspaceUiText.h"
+#include "workspace/state/WorkspaceProjectState.h"
 
 namespace microide::workspace {
 
@@ -177,16 +178,53 @@ void ApplyCompareTabReviewMetadata(CompareTabState& compare_tab,
   compare_tab.semantic_file = compare::InferCompareSemanticFileMetadata(semantic_input);
 }
 
-bool CompareTabTakesReviewMarks(const CompareTabState& compare_tab) {
-  if (compare_tab.load_pending) {
-    return false;
-  }
+namespace {
+
+bool RefsTakeReviewMarks(const CompareTabState& compare_tab) {
   if (compare_tab.review_mode == compare::CompareReviewMode::Branch) {
     return true;
   }
   const std::string_view base = compare_tab.commit_hash;
   return compare_tab.review_mode == compare::CompareReviewMode::WorkingTree && !base.empty() && base != "HEAD" &&
          base != ":0" && base != "INDEX";
+}
+
+}
+
+bool CompareTabTakesReviewMarks(const CompareTabState& compare_tab) {
+  return !compare_tab.load_pending && RefsTakeReviewMarks(compare_tab);
+}
+
+void ShowStoredReviewMark(CompareTabState& compare_tab, const std::filesystem::path& repository_root,
+                          const compare::BranchReviewStateService& review_service) {
+  compare_tab.review_markers_valid = false;
+  if (repository_root.empty() || !RefsTakeReviewMarks(compare_tab)) {
+    compare_tab.review_file_reviewed = false;
+    return;
+  }
+  compare_tab.branch_target =
+      compare::MakeBranchReviewTargetIdentity(repository_root, compare_tab.commit_hash, compare_tab.right_ref,
+                                              compare_tab.branch_target.snapshot_generation);
+  compare_tab.review_file_reviewed =
+      review_service.FileStatus({.target = compare_tab.branch_target, .path = compare_tab.path}) ==
+      compare::BranchReviewMarkerStatus::Reviewed;
+}
+
+void ApplyBranchReviewMarkersToEveryTab(std::vector<EditorGroup>& groups,
+                                        compare::BranchReviewStateService& review_service) {
+  for (int pass = 0; pass < 2; ++pass) {
+    const std::uint64_t before = review_service.revision();
+    for (EditorGroup& group : groups) {
+      for (TabEntry& tab : group.open_tabs) {
+        if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
+          ApplyBranchReviewPresentationMarkers(*tab.compare, review_service);
+        }
+      }
+    }
+    if (review_service.revision() == before) {
+      return;
+    }
+  }
 }
 
 namespace {
@@ -232,6 +270,10 @@ std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
 void ApplyBranchReviewPresentationMarkers(
     CompareTabState& compare_tab,
     compare::BranchReviewStateService& review_service) {
+  if (compare_tab.load_pending) {
+    ShowStoredReviewMark(compare_tab, compare_tab.branch_target.repository_root, review_service);
+    return;
+  }
   if (!CompareTabTakesReviewMarks(compare_tab)) {
     compare_tab.review_markers_valid = false;
     compare_tab.review_reviewed_hunk_count = 0;
@@ -267,6 +309,7 @@ void ApplyBranchReviewPresentationMarkers(
       .path = compare_tab.path,
       .model = &compare_tab.model,
   };
+  review_service.ReconcileFileMark(compare_tab.branch_target, compare_tab.path, compare_tab.model);
   review_service.ResolveHunkMarkers(query, &compare_tab.review_hunk_markers, &compare_tab.review_detached_notes);
   review_service.ResolveLineNotes(query, &compare_tab.review_line_notes, &compare_tab.review_detached_notes);
   WriteBackMovedLineNotes(compare_tab, review_service);

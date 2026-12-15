@@ -570,8 +570,13 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
   } else {
     NormalizeCompareSelectionToModelRow(compare_tab);
   }
-  ApplyBranchReviewPresentationMarkers(compare_tab,
-                                       context_.current_project_state.branch_review);
+  compare::BranchReviewStateService& branch_review = context_.current_project_state.branch_review;
+  const std::uint64_t marks_before = branch_review.revision();
+  ApplyBranchReviewPresentationMarkers(compare_tab, branch_review);
+  if (branch_review.revision() != marks_before) {
+    ApplyBranchReviewMarkersToEveryTab(context_.current_project_state.editor_groups, branch_review);
+    RequestPreparedFrame();
+  }
   RefreshCompareReviewHeader(compare_tab);
   if (content_changed) {
     compare_tab.left_token_window.ResetFrom(

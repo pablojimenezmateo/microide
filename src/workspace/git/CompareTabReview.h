@@ -14,6 +14,8 @@
 
 namespace microide::workspace {
 
+struct EditorGroup;
+
 enum class CompareCollapsedContextAction {
   ShowPrevious,
   ShowAll,
@@ -39,6 +41,10 @@ bool CompareTabTakesReviewMarks(const CompareTabState& compare_tab);
 
 void ApplyBranchReviewPresentationMarkers(CompareTabState& compare_tab,
                                           compare::BranchReviewStateService& review_service);
+void ApplyBranchReviewMarkersToEveryTab(std::vector<EditorGroup>& groups,
+                                        compare::BranchReviewStateService& review_service);
+void ShowStoredReviewMark(CompareTabState& compare_tab, const std::filesystem::path& repository_root,
+                          const compare::BranchReviewStateService& review_service);
 
 std::size_t CompareTabPresentationRowCount(const CompareTabState& compare_tab);
 std::size_t CompareTabSelectedModelRow(const CompareTabState& compare_tab);

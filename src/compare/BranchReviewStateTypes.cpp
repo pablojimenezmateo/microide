@@ -116,8 +116,6 @@ std::string_view BranchReviewMarkerLabel(const BranchReviewMarkerStatus status) 
       return {};
     case BranchReviewMarkerStatus::Reviewed:
       return "reviewed";
-    case BranchReviewMarkerStatus::ChangedSinceReviewed:
-      return "changed";
   }
   return {};
 }
