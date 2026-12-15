@@ -92,7 +92,7 @@ class SidebarCoordinator {
                      WorkspacePluginRuntime& plugin_runtime,
                      Operations operations);
 
-  void ShowMode(SidebarMode mode, bool temporary = false);
+  bool ShowMode(SidebarMode mode, bool temporary = false);
   void ShowTree(const std::filesystem::path& root = {});
   void ShowSearch(std::string query = {}, bool temporary = false);
   void ShowProblems();
@@ -177,21 +177,18 @@ class SidebarCoordinator {
   SidebarMode ActiveSidebarMode() const;
   void RecomputePluginSidebarPlaceholder();
   void ScrollGitSectionToTop(GitSidebarEntry::Section section);
-  struct GitLineKey {
-    GitSidebarLine::Kind kind = GitSidebarLine::Kind::Empty;
-    GitSidebarEntry::Section section = GitSidebarEntry::Section::Changed;
-    std::string key;
-  };
   struct GitListPlace {
     bool current_view = false;
     bool at_top = false;
     std::optional<int> selected_row;
-    std::optional<GitLineKey> top_line;
+    std::optional<GitSidebarLineKey> top_line;
   };
   GitListPlace CurrentGitListPlace();
   void RestoreGitListPlace(const GitListPlace& place, bool selection_kept);
   void KeepSelectedGitLineOnScreen(int row);
-  void KeepGitLineAtTop(const GitLineKey& top_line);
+  void KeepGitLineAtTop(const GitSidebarLineKey& top_line);
+  void ParkShownPlace();
+  bool ResumeParkedPlace();
   std::optional<ScrollableListLayout> SidebarListLayout(
       std::size_t count, const std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)>& compute_layout);
   bool ListShown(SidebarMode mode) const;

@@ -3,6 +3,7 @@
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/coordinators/WorkspaceSidebarCoordinator.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "workspace/actions/WorkspaceActionCoordinator.h"
@@ -43,10 +44,10 @@ SidebarMode SidebarCoordinator::ActiveSidebarMode() const {
   return SidebarModeForViewId(state_.sidebar.view_id, plugin_runtime_.Host());
 }
 
-void SidebarCoordinator::ShowMode(SidebarMode mode, bool temporary) {
+bool SidebarCoordinator::ShowMode(SidebarMode mode, bool temporary) {
   if (mode == SidebarMode::None) {
     Close();
-    return;
+    return false;
   }
   if (mode != SidebarMode::Tree) {
     operations_.close_tree_context_menu();
@@ -68,6 +69,9 @@ void SidebarCoordinator::ShowMode(SidebarMode mode, bool temporary) {
       if (IsRetiredSidebarViewId(view->id) && !IsRetiredSidebarViewId(state_.sidebar.view_id)) {
         state_.sidebar.last_place = state_.sidebar.view_id;
       }
+      if (state_.sidebar.view_id != view->id) {
+        ParkShownPlace();
+      }
       state_.sidebar.view_id = std::string(view->id);
     }
   }
@@ -75,8 +79,37 @@ void SidebarCoordinator::ShowMode(SidebarMode mode, bool temporary) {
   util::InvokeIfSet(operations_.note_layout_inputs_changed);
   state_.sidebar.visible = true;
   state_.surface.focus = FocusTarget::Sidebar;
-  state_.sidebar.scroll_row = 0;
+  const bool resumed = ResumeParkedPlace();
   operations_.request_frame();
+  return resumed;
+}
+
+void SidebarCoordinator::ParkShownPlace() {
+  if (state_.sidebar.view_id.empty()) {
+    return;
+  }
+  std::erase_if(state_.sidebar.parked_places,
+                [this](const ParkedSidebarPlace& place) { return place.view_id == state_.sidebar.view_id; });
+  ParkedSidebarPlace& place = state_.sidebar.parked_places.emplace_back(
+      ParkedSidebarPlace{.view_id = state_.sidebar.view_id, .scroll_row = state_.sidebar.scroll_row});
+  if (const GitListPlace git = CurrentGitListPlace(); git.current_view && !git.at_top) {
+    place.git_top_line = git.top_line;
+  }
+}
+
+bool SidebarCoordinator::ResumeParkedPlace() {
+  const auto parked = std::ranges::find(state_.sidebar.parked_places, state_.sidebar.view_id, &ParkedSidebarPlace::view_id);
+  if (parked == state_.sidebar.parked_places.end()) {
+    state_.sidebar.scroll_row = 0;
+    return false;
+  }
+  const ParkedSidebarPlace place = std::move(*parked);
+  state_.sidebar.parked_places.erase(parked);
+  state_.sidebar.scroll_row = place.scroll_row;
+  if (place.git_top_line.has_value() && ActiveSidebarMode() == SidebarMode::Git) {
+    KeepGitLineAtTop(*place.git_top_line);
+  }
+  return true;
 }
 
 void SidebarCoordinator::ShowTree(const std::filesystem::path& root) {
@@ -107,8 +140,9 @@ void SidebarCoordinator::ShowSearch(std::string query, bool temporary) {
 
 void SidebarCoordinator::ShowProblems() {
   RefreshProblems();
-  ShowMode(SidebarMode::Problems, false);
-  RevealSelectedProblemsLine();
+  if (!ShowMode(SidebarMode::Problems, false)) {
+    RevealSelectedProblemsLine();
+  }
 }
 
 void SidebarCoordinator::ShowGit() {
@@ -118,14 +152,16 @@ void SidebarCoordinator::ShowGit() {
   }
   RefreshGit();
   RefreshHostSections();
-  ShowMode(SidebarMode::Git, false);
-  RevealSelectedGitLine();
+  if (!ShowMode(SidebarMode::Git, false)) {
+    RevealSelectedGitLine();
+  }
 }
 
 void SidebarCoordinator::ShowTests() {
   RefreshTests();
-  ShowMode(SidebarMode::Tests, false);
-  RevealSelectedTestsLine();
+  if (!ShowMode(SidebarMode::Tests, false)) {
+    RevealSelectedTestsLine();
+  }
 }
 
 void SidebarCoordinator::ShowOutline() {
@@ -145,8 +181,11 @@ bool SidebarCoordinator::ShowPlugin(std::string_view id, bool temporary) {
     return false;
   }
 
+  if (state_.sidebar.view_id != provider->id) {
+    ParkShownPlace();
+  }
   state_.sidebar.view_id = provider->id;
-  ShowMode(SidebarMode::Plugin, temporary);
+  (void)ShowMode(SidebarMode::Plugin, temporary);
   return RefreshPlugin();
 }
 
@@ -205,6 +244,7 @@ void SidebarCoordinator::RestorePrevious() {
     return;
   }
 
+  ParkShownPlace();
   state_.sidebar.view_id = state_.sidebar.prev_view_id;
   if (SidebarModeForViewId(state_.sidebar.view_id, plugin_runtime_.Host()) == SidebarMode::None) {
     state_.sidebar.view_id = kDefaultSidebarViewId;
@@ -214,7 +254,7 @@ void SidebarCoordinator::RestorePrevious() {
   state_.sidebar.visible = true;
   util::InvokeIfSet(operations_.note_layout_inputs_changed);
   state_.surface.focus = FocusTarget::Sidebar;
-  state_.sidebar.scroll_row = 0;
+  (void)ResumeParkedPlace();
   if (ActiveSidebarMode() == SidebarMode::Plugin) {
     RefreshPlugin();
   } else if (ActiveSidebarMode() == SidebarMode::Problems) {

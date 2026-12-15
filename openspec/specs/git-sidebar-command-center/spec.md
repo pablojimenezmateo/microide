@@ -88,7 +88,7 @@ When the Changes list refreshes, its selection SHALL stay on the same entry (the
 - **THEN** the first entry row shown is selected and the view does not move: a list at its top stays at its top, and a scrolled list keeps the line at its top
 
 ### Requirement: A Sidebar View Scrolls Only While It Is Shown
-The sidebar views share one scroll position. A view's refresh or selection change while another view is shown, or while the sidebar is closed, SHALL NOT move it: diagnostics arriving, a test run, a plugin or outline refresh, a Changes refresh, or the Files tree following the active editor scroll only their own view, and only while it is shown. Switching to a view starts it at its top and then reveals its selection (the Files view starts at its top only). Closing the sidebar and opening it again on the same view SHALL show what it showed when it closed; a Changes refresh that arrives while it is closed keeps the line at the top of the view, as it does while the view is shown. The Files tree SHALL show the active file only when a tab becomes active or the user asks to reveal it: saving the active file, reloading it after a change on disk, or its content arriving SHALL NOT scroll the tree.
+The sidebar views share one scroll position. A view's refresh or selection change while another view is shown, or while the sidebar is closed, SHALL NOT move it: diagnostics arriving, a test run, a plugin or outline refresh, a Changes refresh, or the Files tree following the active editor scroll only their own view, and only while it is shown. Switching to another view and back SHALL show what the view showed when it was left, as closing and opening the sidebar does; a Changes refresh that arrives while another view is shown keeps the line that was at the top of the view. Switching to a view for the first time starts it at its top and then reveals its selection (the Files view starts at its top only). Closing the sidebar and opening it again on the same view SHALL show what it showed when it closed; a Changes refresh that arrives while it is closed keeps the line at the top of the view, as it does while the view is shown. The Files tree SHALL show the active file only when a tab becomes active or the user asks to reveal it: saving the active file, reloading it after a change on disk, or its content arriving SHALL NOT scroll the tree.
 
 #### Scenario: Diagnostics arrive while the Files view is shown
 - **WHEN** the Files view is scrolled down and a language server publishes diagnostics
@@ -105,6 +105,10 @@ The sidebar views share one scroll position. A view's refresh or selection chang
 #### Scenario: A file opened in a new tab is shown in the Files tree
 - **WHEN** the Files view is shown and a file not yet open is opened from quick open, search results or go to definition
 - **THEN** its tab becomes active and the Files view selects the file and scrolls to show it, as switching to its tab does
+
+#### Scenario: The sidebar switches to another view and back
+- **WHEN** the Changes list is scrolled with its selection below the view, the sidebar switches to Files, which is scrolled, then to Changes, then to Files again
+- **THEN** each view shows what it showed when it was left; and when changes arrive above while Files is shown, Changes shows the same line at its top when it is shown again
 
 #### Scenario: The sidebar closes and opens again
 - **WHEN** the Changes list is scrolled with its selection below the view, the sidebar closes, changes arrive above the view, and the sidebar opens again

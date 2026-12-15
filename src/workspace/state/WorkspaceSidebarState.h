@@ -126,6 +126,18 @@ struct GitSidebarLine {
   bool offers_init = false;
 };
 
+struct GitSidebarLineKey {
+  GitSidebarLine::Kind kind = GitSidebarLine::Kind::Empty;
+  GitSidebarEntry::Section section = GitSidebarEntry::Section::Changed;
+  std::string key;
+};
+
+struct ParkedSidebarPlace {
+  std::string view_id;
+  int scroll_row = 0;
+  std::optional<GitSidebarLineKey> git_top_line;
+};
+
 struct ProblemsSidebarEntry {
   enum class Kind : std::uint8_t { File, Diagnostic };
   Kind kind = Kind::Diagnostic;
@@ -261,6 +273,7 @@ struct SidebarState {
   bool temporary = false;
   float width = kWorkspaceDefaultSidebarWidth;
   int scroll_row = 0;
+  std::vector<ParkedSidebarPlace> parked_places;
   bool dock_expanded = false;
   float dock_share = kSidebarDockDefaultShare;
   std::string dock_selected;

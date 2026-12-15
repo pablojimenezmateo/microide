@@ -779,7 +779,7 @@ SidebarCoordinator::GitListPlace SidebarCoordinator::CurrentGitListPlace() {
   }
   if (const auto top = static_cast<std::size_t>(list_layout->scroll_row); top < lines.size()) {
     place.top_line =
-        GitLineKey{.kind = lines[top].kind, .section = lines[top].section, .key = std::string(LineKeyOf(lines[top]))};
+        GitSidebarLineKey{.kind = lines[top].kind, .section = lines[top].section, .key = std::string(LineKeyOf(lines[top]))};
   }
   return place;
 }
@@ -806,7 +806,7 @@ void SidebarCoordinator::KeepSelectedGitLineOnScreen(int row) {
   }
 }
 
-void SidebarCoordinator::KeepGitLineAtTop(const GitLineKey& top_line) {
+void SidebarCoordinator::KeepGitLineAtTop(const GitSidebarLineKey& top_line) {
   const std::vector<GitSidebarLine>& lines = operations_.build_git_sidebar_lines();
   const auto list_layout = SidebarListLayout(lines.size(), operations_.compute_git_sidebar_list_layout);
   if (!list_layout.has_value()) {

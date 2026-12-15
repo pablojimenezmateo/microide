@@ -592,6 +592,31 @@ void TestWorkspaceShellReopeningTheSidebarShowsWhatItShowed() {
          "rows that arrived above while it was closed do not move what it shows: " + top + " -> " + f.TopLabel());
 }
 
+void TestWorkspaceShellSwitchingPlacesAndBackShowsWhatEachShowed() {
+  GitListFixture f;
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(f.shell, f.EntryOf(GitListFixture::Name('z', 39)));
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 4);
+  const std::string top = f.TopLabel();
+  const int scroll_row = f.ScrollRow();
+  Expect(scroll_row > 0, "the Changes list is scrolled, the selection below the view, reading from " + top);
+
+  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  WorkspaceShellTestAccess::SetSidebarScrollRow(f.shell, 7);
+  WorkspaceShellTestAccess::ShowGitSidebar(f.shell);
+  Expect(f.ScrollRow() == scroll_row && f.TopLabel() == top,
+         "back from Files, Changes shows what it showed: " + top + " -> " + f.TopLabel());
+
+  WorkspaceShellTestAccess::ShowTreeSidebar(f.shell);
+  Expect(WorkspaceShellTestAccess::SidebarScrollRow(f.shell) == 7,
+         "and Files shows what it showed: scroll row " + std::to_string(WorkspaceShellTestAccess::SidebarScrollRow(f.shell)));
+
+  f.ChangeTwelveAbove();
+  WorkspaceShellTestAccess::ShowGitSidebar(f.shell);
+  Expect(f.TopLabel() == top,
+         "rows that arrived above while another place was shown do not move what it shows: " + top + " -> " +
+             f.TopLabel());
+}
+
 void TestWorkspaceShellTheActiveFileChangingLeavesTheFilesViewWhereItWas() {
   GitListFixture f;
   const std::filesystem::path active = f.root / GitListFixture::Name('z', 39);
@@ -2347,6 +2372,8 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSwitchingTabsLeavesTheChangesViewScrollAlone);
   AddTest(tests, "WorkspaceShell/AFileOpenedInANewTabIsShownInTheFilesView",
           TestWorkspaceShellAFileOpenedInANewTabIsShownInTheFilesView);
+  AddTest(tests, "WorkspaceShell/SwitchingPlacesAndBackShowsWhatEachShowed",
+          TestWorkspaceShellSwitchingPlacesAndBackShowsWhatEachShowed);
   AddTest(tests, "WorkspaceShell/TheActiveFileChangingLeavesTheFilesViewWhereItWas",
           TestWorkspaceShellTheActiveFileChangingLeavesTheFilesViewWhereItWas);
   AddTest(tests, "WorkspaceShell/ReopeningTheSidebarShowsWhatItShowed",
