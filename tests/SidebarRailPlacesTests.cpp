@@ -4,6 +4,9 @@
 #include "support/FlowFixture.h"
 #include "workspace/SidebarRail.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -68,6 +71,22 @@ void TestHidingTheShownPlaceChangesNothingUntilItIsLeft() {
   Expect(RailPlaces(flow).back() == "tests", "Notes leaves the rail once it is left");
 }
 
+void TestARailBadgeGrowingAndShrinkingRepaintsWhatItCovered() {
+  FlowFixture flow{"main.c", "int main;\n"};
+  flow.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the file in its tab");
+  auto& git = Access::CurrentProjectState(flow.shell).sidebar.git;
+  for (const std::size_t count : {std::size_t{2}, std::size_t{62}, std::size_t{2}, std::size_t{100}, std::size_t{9}}) {
+    git.entries.assign(count, workspace::GitSidebarEntry{});
+    workspace::RenderInvalidation unannounced;
+    unannounced.rects.push_back(SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f});
+    flow.ExpectFresh(unannounced, "the Changes badge turning to " + std::to_string(count));
+    const std::optional<workspace::SidebarRailItemPaint> painted =
+        Access::PreparedRailItem(flow.shell, workspace::SidebarMode::Git);
+    Expect(painted.has_value() && painted->badge == std::min<std::size_t>(count, 100),
+           "the Changes item counts " + std::to_string(count) + " changes");
+  }
+}
+
 void TestEveryRailSettingDescriptionFitsItsRowAt1280() {
   FlowFixture flow{"main.c", "int main;\n", 1280, 720};
   Access::OpenSettingsTab(flow.shell);
@@ -106,6 +125,8 @@ void RegisterSidebarRailPlacesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SidebarRailPlaces/AHiddenPlaceIsOnTheRailWhileItIsShown", TestAHiddenPlaceIsOnTheRailWhileItIsShown);
   AddTest(tests, "SidebarRailPlaces/HidingTheShownPlaceChangesNothingUntilItIsLeft",
           TestHidingTheShownPlaceChangesNothingUntilItIsLeft);
+  AddTest(tests, "SidebarRailPlaces/ARailBadgeGrowingAndShrinkingRepaintsWhatItCovered",
+          TestARailBadgeGrowingAndShrinkingRepaintsWhatItCovered);
   AddTest(tests, "SidebarRailPlaces/EveryRailSettingDescriptionFitsItsRowAt1280",
           TestEveryRailSettingDescriptionFitsItsRowAt1280);
   AddTest(tests, "SettingsDescriptions/BothFontDescriptionsFitTheirRowsAt1280",

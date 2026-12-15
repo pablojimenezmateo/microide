@@ -50,6 +50,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -1244,7 +1245,7 @@ std::vector<GallerySection> GallerySections(const Theme& theme) {
       .cells = {
           ListCell(),
           RailCell("rail: Files active, Changes under the pointer", "tree",
-                   workspace::RailBadgeCounts{.changes = 3, .errors = 2, .failed_tests = 1, .needs_you = 1}, 2),
+                   workspace::RailBadgeCounts{.changes = 2, .errors = 62, .failed_tests = 100, .needs_you = 1}, 2),
           RailCell("rail: a plugin view active, conflicts", "deploy",
                    workspace::RailBadgeCounts{.changes = 128, .conflicts = true, .errors = 12}, 0),
       }});
@@ -1380,52 +1381,183 @@ void TestGalleryRendersEveryComponentInsideItsElement() {
   Expect(failures.empty(), "a gallery component drew outside its element, or drew nothing:" + failures);
 }
 
-void TestAOneDigitRailBadgeClearsItsGlyph() {
+struct RailDraws {
+  std::vector<workspace::RailItem> items;
+  std::vector<render::RecordedDraw> draws;
+};
+
+RailDraws RecordGalleryRail(const workspace::RailBadgeCounts& badges, float scale) {
+  const Theme theme = render::MakeDefaultTheme();
+  const SDL_FRect cell{0.0f, 0.0f, ui::kRailWidth + kGalleryRailPanelWidth, kGalleryRailHeight};
+  SoftwareCanvas canvas(static_cast<int>(std::ceil(cell.w * scale)), static_cast<int>(std::ceil(cell.h * scale)));
+  Expect(SDL_SetRenderScale(canvas.renderer(), scale, scale), "the rail canvas should take its scale");
+  TextRenderer text;
+  text.EnsureInitialized(canvas.renderer(), scale, scale);
+  const GalleryContext context{.renderer = canvas.renderer(), .theme = theme, .text = text};
+  RailDraws recorded;
+  {
+    const render::DrawRecorder recorder(recorded.draws, true);
+    const workspace::SidebarRailLayout rail = PaintGalleryRail(context, cell, "tree", badges, 99);
+    recorded.items.assign(rail.items.begin(), rail.items.end());
+  }
+  return recorded;
+}
+
+bool Within(const SDL_FRect& inner, const SDL_FRect& outer) {
+  constexpr float kEdge = 1.0f / 64.0f;
+  return inner.x >= outer.x - kEdge && inner.y >= outer.y - kEdge && inner.x + inner.w <= outer.x + outer.w + kEdge &&
+         inner.y + inner.h <= outer.y + outer.h + kEdge;
+}
+
+bool Overlaps(const SDL_FRect& a, const SDL_FRect& b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+std::vector<SDL_FRect> InkOf(const RailDraws& recorded, const SDL_FRect& item) {
+  std::vector<SDL_FRect> ink;
+  for (const render::RecordedDraw& draw : recorded.draws) {
+    const bool spans_the_item = draw.extent.h >= item.h - 0.5f;
+    if (Within(draw.extent, item) && !spans_the_item) {
+      ink.push_back(draw.extent);
+    }
+  }
+  return ink;
+}
+
+workspace::SidebarRailItemPaint PaintOf(const workspace::RailItem& item) {
+  return workspace::SidebarRailItemPaint{.rect = item.rect, .kind = item.kind, .mode = item.mode};
+}
+
+std::string DescribeScale(float scale) { return "at scale " + std::to_string(static_cast<int>(scale)); }
+
+void TestEveryRailGlyphDeclaresItsFirstInkedRow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
   EnsureDummySdlVideoInitialized();
-  const Theme theme = render::MakeDefaultTheme();
-  const SDL_FRect cell{0.0f, 0.0f, ui::kRailWidth + kGalleryRailPanelWidth, kGalleryRailHeight};
-  SoftwareCanvas canvas(static_cast<int>(cell.w), static_cast<int>(cell.h));
-  TextRenderer text;
-  text.EnsureInitialized(canvas.renderer());
-  const GalleryContext context{.renderer = canvas.renderer(), .theme = theme, .text = text};
-  SDL_FRect item{};
-  const auto fills_in_the_item = [&](const workspace::RailBadgeCounts& badges) {
-    std::vector<render::RecordedDraw> draws;
-    {
-      const render::DrawRecorder recorder(draws, true);
-      const workspace::SidebarRailLayout rail = PaintGalleryRail(context, cell, "tree", badges, 99);
-      const workspace::RailItem* changes = rail.FindView("git");
-      Expect(changes != nullptr, "the fixture rail shows the Changes item");
-      item = changes != nullptr ? changes->rect : SDL_FRect{};
+  for (const float scale : {1.0f, 2.0f}) {
+    const RailDraws recorded = RecordGalleryRail({}, scale);
+    Expect(recorded.items.size() >= 10, "the fixture rail shows its places, a plugin, the overflow, the dock and "
+                                        "Settings " + DescribeScale(scale));
+    for (const workspace::RailItem& item : recorded.items) {
+      const std::vector<SDL_FRect> ink = InkOf(recorded, item.rect);
+      float first = item.rect.y + item.rect.h;
+      for (const SDL_FRect& rect : ink) {
+        first = std::min(first, rect.y);
+      }
+      const float declared = workspace::RailItemInkTop(PaintOf(item));
+      Expect(!ink.empty() && std::fabs(declared - first) < 1.0f / 64.0f,
+             "rail item " + std::string(item.label) + " declares its glyph's first inked row " + DescribeScale(scale) +
+                 ": declared " + std::to_string(declared - item.rect.y) + ", drawn " +
+                 std::to_string(first - item.rect.y) + " below the item's top");
     }
-    std::vector<SDL_FRect> fills;
-    for (const render::RecordedDraw& draw : draws) {
-      const SDL_FRect& at = draw.extent;
-      if (draw.what.starts_with("fill at ") && at.x >= item.x && at.y >= item.y && at.x + at.w <= item.x + item.w &&
-          at.y + at.h <= item.y + item.h) {
-        fills.push_back(at);
+  }
+}
+
+void TestARailBadgeNeverCoversItsGlyph() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  constexpr float kClearance = 1.0f;
+  constexpr float kMostHeight = 12.0f;
+  const std::vector<std::pair<std::size_t, std::string>> counts = {{1, "1"}, {62, "62"}, {100, "99+"}};
+  for (const float scale : {1.0f, 2.0f}) {
+    const RailDraws plain = RecordGalleryRail({}, scale);
+    for (const auto& [count, shown] : counts) {
+      const RailDraws badged = RecordGalleryRail(
+          {.changes = count, .errors = count, .failed_tests = count, .needs_you = count}, scale);
+      std::size_t badge_items = 0;
+      for (const workspace::RailItem& item : badged.items) {
+        std::vector<render::RecordedDraw> badge;
+        for (const render::RecordedDraw& draw : badged.draws) {
+          const bool in_plain = std::any_of(plain.draws.begin(), plain.draws.end(),
+                                            [&](const render::RecordedDraw& seen) { return seen.hash == draw.hash; });
+          if (!in_plain && Within(draw.extent, item.rect)) {
+            badge.push_back(draw);
+          }
+        }
+        if (badge.empty()) {
+          continue;
+        }
+        ++badge_items;
+        const std::string what = "the " + shown + " badge on " + std::string(item.label) + " " + DescribeScale(scale);
+        const auto fill = std::find_if(badge.begin(), badge.end(),
+                                       [](const render::RecordedDraw& draw) { return draw.what.starts_with("fill"); });
+        const auto digits = std::find_if(badge.begin(), badge.end(), [&](const render::RecordedDraw& draw) {
+          return draw.what.starts_with(shown + " at ");
+        });
+        Expect(badge.size() == 2 && fill != badge.end() && digits != badge.end(),
+               what + " is one fill and its whole count, " + std::to_string(badge.size()) + " draws");
+        if (fill == badge.end() || digits == badge.end()) {
+          continue;
+        }
+        const SDL_FRect& at = fill->extent;
+        float ink_top = item.rect.y + item.rect.h;
+        for (const SDL_FRect& rect : InkOf(plain, item.rect)) {
+          ink_top = std::min(ink_top, rect.y);
+          Expect(!Overlaps(at, rect) && !Overlaps(digits->extent, rect),
+                 what + " leaves the glyph's ink whole: badge " + DescribeRect(at) + ", ink " + DescribeRect(rect));
+        }
+        Expect(at.y + at.h <= ink_top - kClearance + 1.0f / 64.0f,
+               what + " ends a pixel above the glyph's first inked row: badge " + DescribeRect(at) +
+                   ", ink from y=" + std::to_string(ink_top));
+        Expect(at.y >= item.rect.y + kClearance - 1.0f / 64.0f && at.h <= kMostHeight,
+               what + " starts a pixel below the item's top and is at most 12 px tall: " + DescribeRect(at));
+        Expect(std::fabs(at.x + at.w - (item.rect.x + item.rect.w - ui::kAccentBar)) < 1.0f / 64.0f,
+               what + " sits against the accent bar");
+        Expect(Within(digits->extent, at), what + "'s count stays inside its fill: " + DescribeRect(digits->extent));
+      }
+      Expect(badge_items == 4, "Changes, Problems, Tests and the dock carry the " + shown + " badge " +
+                                   DescribeScale(scale) + ", " + std::to_string(badge_items) + " did");
+    }
+  }
+}
+
+void TestABadgesCountFitsItsFillAndSitsInItsMiddle() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  for (const float scale : {1.0f, 2.0f}) {
+    const SDL_FRect cell{0.0f, 0.0f, ui::kRailWidth, 2.0f * ui::kRailItemHeight};
+    SoftwareCanvas canvas(static_cast<int>(cell.w * scale), static_cast<int>(cell.h * scale));
+    Expect(SDL_SetRenderScale(canvas.renderer(), scale, scale), "the canvas should take its scale");
+    TextRenderer text;
+    text.EnsureInitialized(canvas.renderer(), scale, scale);
+    const workspace::SidebarRailItemPaint changes{.rect = SDL_FRect{0.0f, ui::kRailItemHeight, ui::kRailWidth,
+                                                                     ui::kRailItemHeight},
+                                                  .kind = workspace::RailItemKind::Place,
+                                                  .mode = workspace::SidebarMode::Git};
+    const SDL_FRect fill = workspace::RailBadgeFill(changes, text.MeasureWidth("99+"));
+    const render::TextInkBand ink = text.CountInk();
+    Expect(fill.h >= ink.height + 1.0f, "the Changes badge leaves its count a pixel to spare " + DescribeScale(scale) +
+                                            ": fill " + std::to_string(fill.h) + ", count ink " +
+                                            std::to_string(ink.height));
+    const SDL_Color background{0, 0, 0, 255};
+    render::FillRect(canvas.renderer(), cell, background);
+    text.DrawCountInBand(canvas.renderer(), fill.x, fill, SDL_Color{255, 255, 255, 255}, "0123456789+");
+    SDL_FlushRenderer(canvas.renderer());
+    int first = -1;
+    int last = -1;
+    for (int y = 0; y < static_cast<int>(cell.h * scale); ++y) {
+      for (int x = 0; x < static_cast<int>(cell.w * scale); ++x) {
+        if (canvas.PixelAt(x, y).r > 0) {
+          first = first < 0 ? y : first;
+          last = y;
+          break;
+        }
       }
     }
-    return fills;
-  };
-  const std::size_t plain = fills_in_the_item({}).size();
-  for (const std::size_t count : {1u, 9u}) {
-    const std::vector<SDL_FRect> badged = fills_in_the_item({.changes = count});
-    Expect(badged.size() == plain + 1, "a count adds one fill to its rail item: the badge");
-    const SDL_FRect badge = badged.back();
-    const float strokes = 2.0f * kGlyphReach + 1.0f;
-    const SDL_FRect glyph{std::floor(item.x + item.w * 0.5f) - kGlyphReach,
-                          std::floor(item.y + item.h * 0.5f) - kGlyphReach, strokes, strokes};
-    const bool overlaps = badge.x < glyph.x + glyph.w && glyph.x < badge.x + badge.w &&
-                          badge.y < glyph.y + glyph.h && glyph.y < badge.y + badge.h;
-    Expect(!overlaps,
-           "a one-digit badge leaves its item's glyph whole: badge " + DescribeRect(badge) + ", glyph strokes " +
-               DescribeRect(glyph));
-    Expect(badge.x + badge.w <= item.x + item.w - ui::kAccentBar,
-           "the badge leaves the active item's accent bar uncovered");
+    const int fill_top = static_cast<int>(std::lround(fill.y * scale));
+    const int fill_bottom = static_cast<int>(std::lround((fill.y + fill.h) * scale)) - 1;
+    Expect(first >= fill_top && last <= fill_bottom,
+           "the count's ink stays inside its fill " + DescribeScale(scale) + ": ink rows " + std::to_string(first) +
+               ".." + std::to_string(last) + ", fill rows " + std::to_string(fill_top) + ".." +
+               std::to_string(fill_bottom));
+    Expect(std::abs((first - fill_top) - (fill_bottom - last)) <= 1,
+           "and sits in its middle " + DescribeScale(scale) + ": " + std::to_string(first - fill_top) + " rows above, " +
+               std::to_string(fill_bottom - last) + " below");
   }
 }
 
@@ -1452,7 +1584,10 @@ void RegisterComponentGalleryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ComponentGallery/RendersEveryComponentInsideItsElement",
           TestGalleryRendersEveryComponentInsideItsElement);
   AddTest(tests, "ComponentGallery/HoldsEveryGlyphPrimitive", TestGalleryHoldsEveryGlyphPrimitive);
-  AddTest(tests, "ComponentGallery/AOneDigitRailBadgeClearsItsGlyph", TestAOneDigitRailBadgeClearsItsGlyph);
+  AddTest(tests, "ComponentGallery/EveryRailGlyphDeclaresItsFirstInkedRow", TestEveryRailGlyphDeclaresItsFirstInkedRow);
+  AddTest(tests, "ComponentGallery/ARailBadgeNeverCoversItsGlyph", TestARailBadgeNeverCoversItsGlyph);
+  AddTest(tests, "ComponentGallery/ABadgesCountFitsItsFillAndSitsInItsMiddle",
+          TestABadgesCountFitsItsFillAndSitsInItsMiddle);
 }
 
 }

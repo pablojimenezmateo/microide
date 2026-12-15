@@ -98,11 +98,15 @@ The View menu SHALL list one row per built-in place, in rail order: Files, Searc
 - **THEN** the panel shows the Problems place
 
 ### Requirement: Rail badges come from kept counts
-The Changes item SHALL show a badge with the working-tree change count plus conflicts. The Problems item SHALL show the error count in the error tone. The Tests item SHALL show the failed-test count. A count of zero SHALL show no badge. Counts SHALL be read from values their producers keep up to date, never computed by scanning during a frame. A badge SHALL repaint only when its value or tone changes.
+The Changes item SHALL show a badge with the working-tree change count plus conflicts. The Problems item SHALL show the error count in the error tone. The Tests item SHALL show the failed-test count. A count of zero SHALL show no badge, and a count over 99 SHALL read "99+". A badge SHALL never cover its item's glyph: each rail glyph declares how many rows at the top of its box it leaves empty, and the badge's fill SHALL end at least 1 logical px above the glyph's first inked row, start at least 1 px below the item's top, and be at most 12 px tall; it SHALL be as wide as its count plus padding, right-aligned to the accent bar, and its count SHALL be centred on the fill and clipped to it, never shrunk. Counts SHALL be read from values their producers keep up to date, never computed by scanning during a frame. A badge SHALL repaint only when its value or tone changes.
 
 #### Scenario: A diagnostic arrives
 - **WHEN** the language server publishes one new error for an open file
 - **THEN** the Problems badge goes from 2 to 3, and the frame damages only that rail item
+
+#### Scenario: A two-digit count clears the glyph
+- **WHEN** the working tree goes from 2 changes to 62, then to 120, at scale 1 or 2
+- **THEN** the Changes badge reads 62, then 99+, every pixel of the branch glyph stays visible, and each frame paints what a full repaint paints
 
 ### Requirement: The live dock shows what is happening
 The sidebar SHALL end in a live dock when, and only when, a program status record exists in any open project or the current project's host is connected.

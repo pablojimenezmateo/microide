@@ -42,6 +42,7 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   float CharWidth() const override { return char_width_; }
   float LineHeight() const override { return line_height_; }
   TextClipPadding ClipPadding() const override { return clip_padding_; }
+  TextInkBand CountInk() const override { return count_ink_; }
   float MeasureWidth(std::string_view text) const override;
   std::optional<float> MeasureWidthIfCheap(std::string_view text) const override {
     if (font_ == nullptr || !CanUseFastAscii(text)) {
@@ -72,6 +73,8 @@ class SdlTtfTextBackend final : public TextRendererBackend {
     int max_left_padding = 0;
     int max_right_padding = 0;
     int max_advance = 0;
+    int count_ink_top = 0;
+    int count_ink_height = 0;
   };
   struct MetricsKey {
     std::string font_path;
@@ -126,6 +129,7 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   float char_width_ = 8.0f;
   float line_height_ = 14.0f;
   TextClipPadding clip_padding_{};
+  TextInkBand count_ink_{};
   float font_point_size_ = kDefaultFontPointSize;
   float presentation_scale_x_ = 1.0f;
   float presentation_scale_y_ = 1.0f;

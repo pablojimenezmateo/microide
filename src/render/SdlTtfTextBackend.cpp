@@ -12,7 +12,9 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -299,6 +301,24 @@ SdlTtfTextBackend::PixelMetrics SdlTtfTextBackend::MeasurePixelMetrics(TTF_Font*
         std::max(metrics.max_right_padding, std::max(0, maxx - std::max(advance, 0)));
     metrics.max_advance = std::max(metrics.max_advance, std::max(0, advance));
   }
+  const int ascent = TTF_GetFontAscent(font);
+  int count_top = std::numeric_limits<int>::max();
+  int count_bottom = std::numeric_limits<int>::min();
+  for (const char ch : std::string_view("0123456789+")) {
+    int minx = 0;
+    int maxx = 0;
+    int miny = 0;
+    int maxy = 0;
+    int advance = 0;
+    if (TTF_GetGlyphMetrics(font, static_cast<Uint32>(ch), &minx, &maxx, &miny, &maxy, &advance) && maxy > miny) {
+      count_top = std::min(count_top, ascent - maxy);
+      count_bottom = std::max(count_bottom, ascent - miny);
+    }
+  }
+  if (count_bottom > count_top) {
+    metrics.count_ink_top = count_top;
+    metrics.count_ink_height = count_bottom - count_top;
+  }
   cache.emplace(key, metrics);
   return metrics;
 }
@@ -336,6 +356,10 @@ void SdlTtfTextBackend::RefreshMetrics() {
   clip_padding_.right = static_cast<float>(max_right_padding_pixels) / scale_x;
   clip_padding_.top = 1.0f;
   clip_padding_.bottom = 1.0f;
+  count_ink_ = pixels.count_ink_height > 0
+                   ? TextInkBand{.top = static_cast<float>(pixels.count_ink_top) / scale_y,
+                                 .height = static_cast<float>(pixels.count_ink_height) / scale_y}
+                   : TextInkBand{.top = 0.0f, .height = line_height_};
 }
 
 float SdlTtfTextBackend::MeasureWidth(std::string_view text) const {

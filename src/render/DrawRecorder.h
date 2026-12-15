@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -37,6 +38,7 @@ class DrawRecorder {
     SDL_Color color{};
     SDL_Color background{};
     std::string_view text;
+    std::optional<SDL_FRect> extent;
   };
   void Text(SDL_Renderer* renderer, Op op, const TextDraw& draw);
 

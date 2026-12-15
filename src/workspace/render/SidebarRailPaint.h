@@ -51,6 +51,11 @@ struct SidebarRailInputs {
   std::function<void(const SDL_FRect&)> damage;
 };
 
+float RailGlyphEmptyTopRows(RailItemKind kind, SidebarMode mode);
+SDL_FRect RailGlyphBox(const SidebarRailItemPaint& item);
+float RailItemInkTop(const SidebarRailItemPaint& item);
+SDL_FRect RailBadgeFill(const SidebarRailItemPaint& item, float text_width);
+
 void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs& inputs);
 
 void PaintSidebarRail(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,

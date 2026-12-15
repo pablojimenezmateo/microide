@@ -22,6 +22,8 @@ namespace {
 constexpr float kGlyphSize = ui::kRowHeight - ui::kGapS;
 constexpr float kPluginTileSize = ui::kRowHeight - ui::kGapXs;
 constexpr std::uint32_t kBadgeCap = 99;
+constexpr float kBadgeClearance = ui::kGapXs / 2.0f;
+constexpr float kBadgeMaxHeight = ui::kGapL + ui::kGapXs;
 
 SDL_FRect CenteredSquare(const SDL_FRect& rect, float size) {
   return SDL_FRect{rect.x + std::floor((rect.w - size) * 0.5f), rect.y + std::floor((rect.h - size) * 0.5f), size,
@@ -68,15 +70,15 @@ void DrawBadge(SDL_Renderer* renderer, const render::Theme& theme, const render:
                const SidebarRailItemPaint& item) {
   std::array<char, 4> buffer{};
   const std::string_view text = BadgeText(item.badge, buffer);
-  const float text_width = text_renderer.MeasureWidth(text);
-  const float line_height = std::min(text_renderer.LineHeight(), item.rect.h * 0.5f);
-  const float width = std::min(item.rect.w - ui::kAccentBar, text_width + 2.0f * ui::kGapXs);
-  const SDL_FRect line{item.rect.x + item.rect.w - ui::kAccentBar - width, item.rect.y + ui::kGapXs, width,
-                       line_height};
-  const SDL_Color fill = ToneForeground(theme, item.badge_tone, theme.accent);
-  FillRect(renderer, SDL_FRect{line.x, line.y + ui::kGapXs, line.w, line.h - 2.0f * ui::kGapXs}, fill);
-  DrawCenteredTextOn(text_renderer, renderer, line, theme.chrome_background, fill,
-                     text_renderer.TruncateToWidthEphemeralView(text, line.w));
+  const SDL_FRect fill = RailBadgeFill(item, text_renderer.MeasureWidth(text));
+  if (fill.w <= 0.0f || fill.h <= 0.0f) {
+    return;
+  }
+  const SDL_Color color = ToneForeground(theme, item.badge_tone, theme.accent);
+  FillRect(renderer, fill, color);
+  const std::string_view shown = text_renderer.TruncateToWidthEphemeralView(text, fill.w);
+  const float x = fill.x + std::floor(std::max(0.0f, fill.w - text_renderer.MeasureWidth(shown)) * 0.5f);
+  text_renderer.DrawCountInBand(renderer, x, fill, theme.chrome_background, shown);
 }
 
 void DrawRailItem(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text_renderer,
@@ -93,10 +95,10 @@ void DrawRailItem(SDL_Renderer* renderer, const render::Theme& theme, const rend
   const SDL_Color ink = item.active ? theme.text_primary : item.hovered ? theme.text_secondary : theme.text_muted;
   switch (item.kind) {
     case RailItemKind::Place:
-      DrawPlaceGlyph(renderer, item.mode, CenteredSquare(item.rect, kGlyphSize), ink);
+      DrawPlaceGlyph(renderer, item.mode, RailGlyphBox(item), ink);
       break;
     case RailItemKind::Plugin: {
-      const SDL_FRect tile = CenteredSquare(item.rect, kPluginTileSize);
+      const SDL_FRect tile = RailGlyphBox(item);
       OutlineRect(renderer, tile, ink);
       const char letter[1] = {item.letter};
       DrawCenteredTextOn(text_renderer, renderer, tile, ink, fill,
@@ -104,13 +106,13 @@ void DrawRailItem(SDL_Renderer* renderer, const render::Theme& theme, const rend
       break;
     }
     case RailItemKind::Overflow:
-      DrawEllipsisGlyph(renderer, CenteredSquare(item.rect, kGlyphSize), ink);
+      DrawEllipsisGlyph(renderer, RailGlyphBox(item), ink);
       break;
     case RailItemKind::Dock:
-      DrawPromptGlyph(renderer, CenteredSquare(item.rect, kGlyphSize), ink);
+      DrawPromptGlyph(renderer, RailGlyphBox(item), ink);
       break;
     case RailItemKind::Settings:
-      DrawSettingsGlyph(renderer, CenteredSquare(item.rect, kGlyphSize), ink);
+      DrawSettingsGlyph(renderer, RailGlyphBox(item), ink);
       break;
   }
   if (item.badge > 0) {
@@ -155,6 +157,54 @@ char TileLetter(std::string_view label) {
   return '?';
 }
 
+}
+
+float RailGlyphEmptyTopRows(RailItemKind kind, SidebarMode mode) {
+  switch (kind) {
+    case RailItemKind::Plugin:
+      return 0.0f;
+    case RailItemKind::Overflow:
+      return 7.0f;
+    case RailItemKind::Dock:
+      return 4.0f;
+    case RailItemKind::Settings:
+      return 3.0f;
+    case RailItemKind::Place:
+      break;
+  }
+  switch (mode) {
+    case SidebarMode::Tree:
+      return 4.0f;
+    case SidebarMode::Search:
+      return 3.0f;
+    case SidebarMode::Git:
+      return 2.0f;
+    case SidebarMode::Outline:
+      return 4.0f;
+    case SidebarMode::Problems:
+      return 3.0f;
+    case SidebarMode::Tests:
+      return 4.0f;
+    case SidebarMode::Notes:
+      return 3.0f;
+    default:
+      return 0.0f;
+  }
+}
+
+SDL_FRect RailGlyphBox(const SidebarRailItemPaint& item) {
+  return CenteredSquare(item.rect, item.kind == RailItemKind::Plugin ? kPluginTileSize : kGlyphSize);
+}
+
+float RailItemInkTop(const SidebarRailItemPaint& item) {
+  return RailGlyphBox(item).y + RailGlyphEmptyTopRows(item.kind, item.mode);
+}
+
+SDL_FRect RailBadgeFill(const SidebarRailItemPaint& item, float text_width) {
+  const float top = item.rect.y + kBadgeClearance;
+  const float height = std::min(kBadgeMaxHeight, std::max(0.0f, RailItemInkTop(item) - kBadgeClearance - top));
+  const float width = std::min(item.rect.w - ui::kAccentBar, text_width + 2.0f * ui::kGapXs);
+  return SDL_FRect{item.rect.x + item.rect.w - ui::kAccentBar - width, top, width, height};
 }
 
 void PrepareSidebarRailFrame(PreparedFrameState& frame, const SidebarRailInputs& inputs) {

@@ -1,7 +1,9 @@
 #include "render/TextRenderer.h"
 
 #include "render/DrawRecorder.h"
+#include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
+#include "render/ScopedRenderClip.h"
 
 #include <algorithm>
 #include <optional>
@@ -117,6 +119,10 @@ float TextRenderer::LineHeight() const {
 
 TextClipPadding TextRenderer::ClipPadding() const {
   return backend_->ClipPadding();
+}
+
+TextInkBand TextRenderer::CountInk() const {
+  return backend_->CountInk();
 }
 
 float TextRenderer::MeasureWidth(std::string_view text) const {
@@ -308,6 +314,29 @@ void TextRenderer::NoteRuns(SDL_Renderer* renderer, const TextRun* runs, std::si
       NotePaint(renderer, SDL_FRect{runs[i].x, runs[i].y, MeasureWidth(runs[i].text), LineHeight()});
     }
   }
+}
+
+void TextRenderer::DrawCountInBand(SDL_Renderer* renderer, float x, const SDL_FRect& band, SDL_Color color,
+                                   std::string_view text) const {
+  if (renderer == nullptr || text.empty() || band.w <= 0.0f || band.h <= 0.0f) {
+    return;
+  }
+  const float width = MeasureWidth(text);
+  const TextInkBand ink = CountInk();
+  const float y =
+      SnapToDevicePixel(band.y + (band.h - ink.height) * 0.5f - ink.top, RendererDeviceScale(renderer).y);
+  const SDL_FRect drawn{x, band.y, std::min(width, band.x + band.w - x), band.h};
+  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
+    recorder->Text(renderer, DrawRecorder::Op::Text,
+                   {.x = x, .y = y, .width = width, .color = color, .text = text, .extent = drawn});
+    return;
+  }
+  ValidateCaches();
+  if (PaintOverrunRecordingEnabled()) {
+    NotePaint(renderer, drawn);
+  }
+  const ScopedRenderClip clip(renderer, drawn);
+  backend_->DrawString(renderer, texture_cache_, x, y, color, text);
 }
 
 void TextRenderer::DrawRuns(SDL_Renderer* renderer, const TextRun* runs,

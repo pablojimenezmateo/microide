@@ -101,8 +101,8 @@ void DrawRecorder::Text(SDL_Renderer* renderer, Op op, const TextDraw& draw) {
   std::uint64_t hash = Mix(Mix(kSeed, static_cast<std::uint64_t>(op)), FloatPair(draw.x, draw.y));
   hash = Mix(Mix(hash, ColorWord(draw.color)), ColorWord(draw.background));
   hash = Mix(hash, DrawContentHash(draw.text.data(), draw.text.size()));
-  Keep(renderer, SDL_FRect{draw.x, draw.y, draw.width < 1.0f ? 1.0f : draw.width, 1.0f}, hash, draw.text,
-       draw.color);
+  Keep(renderer, draw.extent.value_or(SDL_FRect{draw.x, draw.y, draw.width < 1.0f ? 1.0f : draw.width, 1.0f}), hash,
+       draw.text, draw.color);
 }
 
 }

@@ -24,6 +24,11 @@ struct TextClipPadding {
   float bottom = 0.0f;
 };
 
+struct TextInkBand {
+  float top = 0.0f;
+  float height = 0.0f;
+};
+
 struct TextRun {
   float x = 0.0f;
   float y = 0.0f;
@@ -64,6 +69,7 @@ class TextRendererBackend {
   virtual float CharWidth() const = 0;
   virtual float LineHeight() const = 0;
   virtual TextClipPadding ClipPadding() const { return {}; }
+  virtual TextInkBand CountInk() const { return TextInkBand{.top = 0.0f, .height = LineHeight()}; }
   virtual float MeasureWidth(std::string_view text) const = 0;
   virtual std::optional<float> MeasureWidthIfCheap(std::string_view text) const {
     (void) text;

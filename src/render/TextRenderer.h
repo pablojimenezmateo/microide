@@ -41,6 +41,7 @@ class TextRenderer {
   float CharWidth() const;
   float LineHeight() const;
   TextClipPadding ClipPadding() const;
+  TextInkBand CountInk() const;
   float MeasureWidth(std::string_view text) const;
   std::string_view BackendName() const;
   std::string TruncateToWidth(std::string_view text, float max_width) const;
@@ -95,6 +96,8 @@ class TextRenderer {
                   float y,
                   SDL_Color color,
                   std::string_view text) const;
+  void DrawCountInBand(SDL_Renderer* renderer, float x, const SDL_FRect& band, SDL_Color color,
+                       std::string_view text) const;
   void DrawRuns(SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const;
   void DrawEphemeralRuns(SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const;
   void NoteRuns(SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const;
