@@ -3,7 +3,14 @@
 #include "WorkspaceShellEventHelpers.h"
 #include "support/FlowFixture.h"
 #include "support/GitSidebarWait.h"
+#include "TestSupportSdl.h"
+#include "perf/AllocationCounter.h"
+#include "render/TextRenderer.h"
+#include "render/Theme.h"
+#include "support/SoftwareCanvas.h"
+#include "workspace/render/TreeSidebarPaint.h"
 
+#include <array>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -109,6 +116,64 @@ void TestAChangesRowTooltipAfterStagingReadsTheFramesOwnText() {
          "the cut changed-file name still shows whole from the frame's own text: " + tooltip_at(*long_rect));
 }
 
+void TestATreeSnapshotOwnsItsRowTextWithoutAllocatingOnceWarm() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 160);
+  const render::Theme theme{};
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer());
+  const std::array<std::string_view, 4> labels = {"src", "a.c", kLongName, "README.md"};
+  std::vector<project::TreeEntry> entries;
+  for (const std::string_view label : labels) {
+    entries.push_back(project::TreeEntry{.label = std::string(label), .is_directory = label == "src"});
+  }
+  workspace::ScrollableListLayout list;
+  list.list_rect = SDL_FRect{0.0f, 0.0f, 300.0f, 120.0f};
+  list.row_width = 300.0f;
+  list.row_step = 20.0f;
+  list.row_height = 18.0f;
+  list.visible_units = 6.0f;
+  list.visible_rows = 6;
+  workspace::TreeSidebarInputs inputs;
+  inputs.renderer = canvas.renderer();
+  inputs.visible = true;
+  inputs.entries = entries;
+  inputs.selected_index = entries.size();
+  inputs.list = list;
+  inputs.theme = &theme;
+  inputs.text_renderer = &text;
+  inputs.pointer_over = [](const SDL_FRect&) { return false; };
+  inputs.damage = [](const SDL_FRect&) {};
+  workspace::PreparedFrameState frame;
+  workspace::PrepareTreeSidebarFrame(frame, inputs);
+  const SDL_FRect a_row = frame.tree_sidebar.rows[1].rect;
+  entries.clear();
+  entries.shrink_to_fit();
+  Expect(frame.tree_sidebar.Label(frame.tree_sidebar.rows[1]) == "a.c" &&
+             frame.tree_sidebar.Label(frame.tree_sidebar.rows[2]) == kLongName,
+         "the snapshot keeps its rows' text after the entries it was prepared from are gone");
+  Expect(!workspace::CutTreeSidebarRowLabel(frame.tree_sidebar, SDL_FPoint{a_row.x + 4.0f, a_row.y + 4.0f}, text)
+              .has_value(),
+         "a hover reads the snapshot's own text once the entries are gone");
+  for (const std::string_view label : labels) {
+    entries.push_back(project::TreeEntry{.label = std::string(label), .is_directory = label == "src"});
+  }
+  inputs.entries = entries;
+  workspace::PrepareTreeSidebarFrame(frame, inputs);
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
+#endif
+  for (int round = 0; round < 16; ++round) {
+    workspace::PrepareTreeSidebarFrame(frame, inputs);
+  }
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationDelta delta = perf::Allocations::DeltaSince(before);
+  Expect(delta.allocations == 0,
+         "a warm tree frame copies its row text into the reused buffer without allocating, got " +
+             std::to_string(delta.allocations));
+#endif
+}
+
 void TestACutDetailShowsTheWholeRowInATooltip() {
   FlowFixture flow{"main.c", "int add;\nint run;\n"};
   Expect(Access::ExecuteCommandLine(flow.shell, "sidebar-show outline"), "the Outline shows");
@@ -145,6 +210,8 @@ void RegisterSidebarCutLabelTooltipTests(std::vector<TestCase>& tests) {
           TestACutChangedFileNameShowsWholeInATooltip);
   AddTest(tests, "SidebarCutLabelTooltip/AFileRowTooltipBetweenFramesReadsTheFramesOwnText",
           TestAFileRowTooltipBetweenFramesReadsTheFramesOwnText);
+  AddTest(tests, "SidebarCutLabelTooltip/ATreeSnapshotOwnsItsRowTextWithoutAllocatingOnceWarm",
+          TestATreeSnapshotOwnsItsRowTextWithoutAllocatingOnceWarm);
   AddTest(tests, "SidebarCutLabelTooltip/AChangesRowTooltipAfterStagingReadsTheFramesOwnText",
           TestAChangesRowTooltipAfterStagingReadsTheFramesOwnText);
 }
