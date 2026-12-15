@@ -1177,6 +1177,21 @@ void TestTextViewportSetLineEndingIsAnUndoableEdit() {
   Expect(viewport.lines().size() == 3 && viewport.lines()[1] == "two", "the text itself never changed");
 }
 
+void TestTextViewportUndoingALineEndingChangeKeepsAMixedFileMixed() {
+  TextViewport viewport;
+  viewport.LoadContent("unix\nwindows\r\nold mac\rend\n", "/tmp/eol-mixed.txt");
+  Expect(viewport.has_mixed_line_endings() && !viewport.dirty(), "a clean file with mixed endings");
+  Expect(viewport.SetLineEnding(viewport.line_ending()), "making the endings one style is an edit");
+  Expect(!viewport.has_mixed_line_endings() && viewport.dirty(), "one style now, and dirty");
+  Expect(viewport.Undo(), "undo takes the change back");
+  Expect(viewport.has_mixed_line_endings() && !viewport.dirty(),
+         "the file is mixed again, and clean at the save point");
+  Expect(viewport.Redo(), "redo redoes it");
+  Expect(!viewport.has_mixed_line_endings() && viewport.dirty(), "one style and dirty again");
+  Expect(viewport.Undo(), "and undo once more");
+  Expect(viewport.has_mixed_line_endings(), "mixed again after a redo and an undo");
+}
+
 void TestTextViewportLastAppliedEditTracksMultilineReplacement() {
   TextViewport viewport;
   viewport.LoadContent("alpha\nbeta\ngamma\n", "/tmp/applied-edit-range.txt");
@@ -6474,6 +6489,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverRandomHistories",
   AddTest(tests, "TextViewport/LastAppliedEditTracksInsertUndoRedo",
           TestTextViewportLastAppliedEditTracksInsertUndoRedo);
   AddTest(tests, "TextViewport/SetLineEndingIsAnUndoableEdit", TestTextViewportSetLineEndingIsAnUndoableEdit);
+  AddTest(tests, "TextViewport/UndoingALineEndingChangeKeepsAMixedFileMixed",
+          TestTextViewportUndoingALineEndingChangeKeepsAMixedFileMixed);
   AddTest(tests, "TextViewport/ReplaceAllClearsLastAppliedEdit",
           TestTextViewportReplaceAllClearsLastAppliedEdit);
   AddTest(tests, "TextViewport/ReplaceAllRangesCarriesTheCarets", TestTextViewportReplaceAllRangesCarriesTheCarets);

@@ -59,6 +59,7 @@ class TextViewportUndoHistory {
     std::vector<DisjointPart> extra_parts;
     std::optional<util::LineEnding> line_ending_before;
     std::optional<util::LineEnding> line_ending_after;
+    bool mixed_line_endings_before = false;
     ViewState before_state;
     ViewState after_state;
     std::size_t byte_size = 0;
