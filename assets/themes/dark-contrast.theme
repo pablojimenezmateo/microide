@@ -1,0 +1,92 @@
+# A microide colour theme (dev-docs/design/themes.md). A file in the themes folder
+# with this one's name replaces it, and Reload Themes applies an edit.
+#
+# selection_fill, search_match, search_match_active, row_highlight, chrome_active
+# and terminal.selection apply only with no folder open. With a project open they
+# are derived from that project's colour, one of project.0 to project.9, which
+# also tints accent: to change them in a project window, change project.N.
+#
+# A theme that fails the contrast check is refused, and the message names the
+# first pair that fails.
+dark-contrast High Contrast Dark
+
+window_background        #000000
+chrome_background        #0a0c10
+chrome_active            #1a2030
+chrome_text              #f2f5fa
+chrome_active_text       #ffffff
+chrome_text_secondary    #c8d1de
+surface_background       #06080b
+surface_raised           #12161e
+surface_text             #f2f5fa
+editor_background        #000000
+gutter_background        #000000
+overlay_background       #12161e
+overlay_backdrop         #000000c0
+border                   #6b7a92
+accent                   #8fb8ff
+text_primary             #f7f9fc
+text_secondary           #d0d8e4
+text_muted               #b4bfce
+text_disabled            #8792a2
+row_highlight            #141a26
+selection_fill           #2f6fb892
+search_match             #6a5a1064
+search_match_active      #a8860a74
+bracket_match_background #3f78b0b0
+cursor                   #ffffff
+syntax_keyword           #ff8fb0
+syntax_type              #8fd0ff
+syntax_string            #c2e896
+syntax_comment           #a9b6c8
+syntax_number            #f0c48a
+syntax_constant          #d6b8ff
+syntax_preprocessor      #f5d070
+syntax_operator          #9ee2f2
+line_number              #8c98aa
+current_line_number      #f2f5fa
+diff_added               #7ed48d
+diff_modified            #e6b866
+diff_deleted             #ff8f99
+diff_moved               #cba6ff
+diagnostic_error         #ff8f99
+diagnostic_warning       #f5d070
+diagnostic_info          #8fbcff
+diagnostic_hint          #9cecae
+breakpoint               #ff5c5c
+breakpoint_unverified    #a86a6ad0
+breakpoint_conditional   #f5d050
+debug_execution_line     #5a6a20a0
+debug_execution_arrow    #f5d070
+
+terminal.foreground      #f7f9fc
+terminal.background      #000000
+terminal.cursor          #ffffff
+terminal.selection       #2f6fb892
+terminal.ansi0           #000000
+terminal.ansi1           #ff7a85
+terminal.ansi2           #9fd870
+terminal.ansi3           #f0cc60
+terminal.ansi4           #7fb0ff
+terminal.ansi5           #d79aff
+terminal.ansi6           #6fd0ee
+terminal.ansi7           #d5dbe5
+terminal.ansi8           #8f9aab
+terminal.ansi9           #ff9aa2
+terminal.ansi10          #b8ea8a
+terminal.ansi11          #ffe07a
+terminal.ansi12          #a3c8ff
+terminal.ansi13          #e5b8ff
+terminal.ansi14          #9ae2f7
+terminal.ansi15          #ffffff
+
+project.0                #a2e2a2
+project.1                #d8ceec
+project.2                #fdcea6
+project.3                #ffff99
+project.4                #ced7ff
+project.5                #ffc3cb
+project.6                #f7ceac
+project.7                #d3d7dc
+project.8                #b0e2f4
+project.9                #f6c3e8

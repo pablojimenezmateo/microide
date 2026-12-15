@@ -185,8 +185,19 @@ std::string Replaced(std::string text, std::string_view from, std::string_view t
 void ExpectTheBuiltInsAreCompleteFilesInAFixedOrder() {
   const render::ThemeCatalog catalog = render::ThemeCatalog::Build({});
   Expect(catalog.Refusals().empty(), "every built-in theme file is complete");
-  Expect(catalog.Entries().size() == 2 && catalog.Entries()[0].id == "dark" && catalog.Entries()[1].id == "light",
-         "the built-ins come in their fixed order: dark, light");
+  std::vector<std::string> ids;
+  std::vector<std::string> names;
+  for (const render::ThemeEntry& entry : catalog.Entries()) {
+    ids.push_back(entry.id);
+    names.push_back(entry.definition.display_name);
+  }
+  Expect(ids == std::vector<std::string>{"dark", "light", "dark-soft", "dark-contrast"},
+         "the built-ins come in their fixed order: dark, light, dark-soft, dark-contrast");
+  Expect(names == std::vector<std::string>{"Dark", "Light", "Soft Dark", "High Contrast Dark"},
+         "each built-in's header names it");
+  Expect(catalog.Find("dark-soft")->definition.polarity == render::ThemePolarity::Dark &&
+             catalog.Find("dark-contrast")->definition.polarity == render::ThemePolarity::DarkContrast,
+         "Soft Dark is a dark theme and High Contrast Dark a dark-contrast one");
   Expect(catalog.Entries()[0].definition.display_name == "Dark" &&
              catalog.Entries()[0].definition.polarity == render::ThemePolarity::Dark,
          "dark's header names it Dark, a dark theme");
@@ -239,13 +250,14 @@ void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
   WriteFile(dir / "light.theme", "light Light\nnope #000000\n");
   WriteFile(dir / "notes.txt", "not a theme");
   WriteFile(dir / "huge.theme", "dark Huge\n# " + std::string(70u * 1024, 'x') + "\n");
+  WriteFile(dir / "sharp.theme", "dark-contrast Sharp\nnope #000000\n");
 
   const render::ThemeCatalog catalog = render::ThemeCatalog::Build(dir);
   std::vector<std::string> ids;
   for (const render::ThemeEntry& entry : catalog.Entries()) {
     ids.push_back(entry.id);
   }
-  Expect(ids == std::vector<std::string>{"dark", "light", "zebra", "apple"},
+  Expect(ids == std::vector<std::string>{"dark", "light", "dark-soft", "dark-contrast", "zebra", "apple"},
          "built-ins first in their order, then valid user themes by display name");
   Expect(catalog.Find("dark")->definition.theme.window_background.r == 0x0a && !catalog.Find("dark")->file.empty(),
          "a user file with a built-in's name replaces it in place");
@@ -260,6 +272,8 @@ void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
          "the message names the file, the line and the key");
 
   Expect(catalog.Resolve("broken").id == "light", "a refused light theme falls back to light");
+  Expect(catalog.Resolve("sharp").id == "dark-contrast",
+         "a refused high-contrast theme falls back to the high-contrast built-in, not to Dark");
   Expect(catalog.Resolve("gone").id == "dark", "an unknown name falls back to dark");
   Expect(catalog.Resolve("default").id == "dark", "the old name default is dark");
   Expect(catalog.Resolve("dukelight-tc").id == "light" && catalog.Resolve("sunny-day").id == "light" &&

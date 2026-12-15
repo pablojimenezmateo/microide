@@ -142,6 +142,11 @@ const ThemeRefusal* ThemeCatalog::FindRefusal(std::string_view id) const {
 }
 
 const ThemeEntry& ThemeCatalog::FallbackFor(ThemePolarity polarity) const {
+  for (const BuiltinThemeText& builtin : BuiltinThemeTexts()) {
+    if (const ThemeEntry* entry = Find(builtin.id); entry != nullptr && entry->definition.polarity == polarity) {
+      return *entry;
+    }
+  }
   if (const ThemeEntry* entry = Find(IsLightPolarity(polarity) ? "light" : "dark")) {
     return *entry;
   }

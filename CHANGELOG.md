@@ -74,6 +74,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Changed
 
+- **Soft Dark and High Contrast Dark.** Two more built-in themes: Soft Dark,
+  a dark theme in softer greys, and High Contrast Dark on black, held to the
+  stricter column of the contrast check. A high-contrast theme file that is
+  refused at startup falls back to High Contrast Dark rather than Dark.
 - **Every theme passes a contrast check.** Text, the accent, syntax, the
   selection and find washes, each diagnostic and diff tone, borders and the
   terminal palette are each held to a minimum contrast, stricter for a
@@ -84,7 +88,7 @@ project (see [README](README.md)); versions track meaningful shipped work.
   six of its project colours are lighter.
 - **Themes are files, and one theme is global.** A theme is a `.theme`
   file that sets all 78 colours: the roles, the terminal's colours and the ten
-  project colours. The built-ins are Dark and Light; put a file in
+  project colours. The built-ins are Dark, Light, Soft Dark and High Contrast Dark; put a file in
   `~/.config/microide/themes/` to add one, or to replace a built-in by giving
   it the same name, and run `theme-reload` (Reload Themes) after editing
   it. A file with a missing, unknown or repeated key, or a bad colour, is

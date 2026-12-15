@@ -125,16 +125,23 @@ def flow_sticky_scroll(app: q.App) -> None:
 
 
 def flow_themes(app: q.App) -> None:
-    """Toggle light/dark and step through colour schemes with files, a split and
-    the terminal on screen: every frame is clean and the layout holds."""
+    """Toggle light/dark and switch to every theme the app offers with files, a
+    split and the terminal on screen: every frame is clean, each switch applies
+    and the layout holds."""
     open_file(app, "src/scheduler.cpp")
     app.send("split-right", "src/main.cpp")
     for command in (("toggle-theme",), ("toggle-theme",), ("colorscheme", "list")):
         app.send(*command)
         step(app, " ".join(command), 0.5)
-    for name in ("default", "light", "dark"):
+    row = next(r for r in app.query("settings") if r["id"] == "editor.colorscheme")
+    themes = list(row.get("enumValues", []))
+    app.expect(themes[:4] == ["dark", "light", "dark-soft", "dark-contrast"],
+               f"the built-ins are offered first, in their order ({themes})")
+    for name in ("default", *themes, "dark"):
         app.send("colorscheme", name)
         step(app, f"colorscheme {name}", 0.5)
+        value = next(r for r in app.query("settings") if r["id"] == "editor.colorscheme").get("value")
+        app.expect(value == ("dark" if name == "default" else name), f"colorscheme {name} applies ({value})")
     app.expect(app.alive(), "the app survives every theme switch")
 
 

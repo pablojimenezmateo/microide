@@ -1016,7 +1016,8 @@ void TestAThemeKeptAfterARefusedReloadStaysInNameOrder() {
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
   WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme list");
   const std::string listed = WorkspaceShellTestAccess::CommandFeedbackText(shell);
-  Expect(listed == "Themes: Dark (dark), Light (light), Moss (moss), Paper (paper)",
+  Expect(listed == "Themes: Dark (dark), Light (light), Soft Dark (dark-soft), High Contrast Dark (dark-contrast), "
+                   "Moss (moss), Paper (paper)",
          "the kept theme keeps its place by name: " + listed);
 }
 

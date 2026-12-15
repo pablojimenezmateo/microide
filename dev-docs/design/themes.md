@@ -62,7 +62,10 @@ The reason is a warning toast, told once:
   use, nothing on screen changes: its last good colours stay until the file
   loads again (edit, reload, typo must not flip the window to another theme);
 - at startup only when the refused file is the saved theme. There are no last
-  good colours then, so the built-in of the file's polarity paints instead.
+  good colours then, so the first built-in of the file's polarity paints
+  instead (`ThemeCatalog::FallbackFor`): High Contrast Dark for a
+  `dark-contrast` file, Dark or Light otherwise, and Light for a
+  `light-contrast` file while there is no such built-in.
 
 A saved theme with no file paints Dark, and startup says so once:
 `Theme 'paper' was not found in the themes folder; using Dark.`
@@ -74,7 +77,8 @@ screen (`ThemeService::ActiveId`).
 
 ## Where themes come from
 
-- **Built-ins.** `assets/themes/<id>.theme` for each id in
+- **Built-ins.** `dark` (Dark), `light` (Light), `dark-soft` (Soft Dark) and
+  `dark-contrast` (High Contrast Dark): `assets/themes/<id>.theme` for each id in
   `MICROIDE_BUILTIN_THEME_IDS` (`CMakeLists.txt`), embedded at build time by
   `cmake/EmbedThemes.cmake` into `BuiltinThemes.cpp`. A built-in that does not
   parse aborts at startup, and `ThemeTests` parses every one. They come first, in
