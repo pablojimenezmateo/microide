@@ -8,6 +8,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-16
+
+Four built-in themes, with Soft Dark the new default, and themes you write
+yourself as files; a branch review you can step through file by file and mark,
+with comments on lines; notes, with a reading view for Markdown, findable from
+Quick Open; and a rail badge that no longer covers its icon.
+
 ### Added
 
 - **Notes.** A Notes place on the rail keeps Markdown notes for each project
@@ -22,6 +29,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
   and the attachments only it linked to. One filter searches names and
   contents, unsaved edits included, and while it has text it also lists the
   matches in every other project's notes. Notes need an open project.
+- **Go to Note.** Type `!` in Quick Open (`Ctrl+P`), or run Go to Note…, to
+  find a note by name and content, the way the Notes filter does: this
+  project's notes first, then General, then other projects'.
 - **A reading view for Markdown.** `Ctrl+K V` (Toggle Reading View) opens a
   read-only rendered view of a Markdown file in the group beside it, and
   closes it again; a note, a project file and a remote project's file all
@@ -42,6 +52,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A rail badge no longer covers its icon.** A two-digit count, and on
+  Changes even a one-digit one, painted over the top of the icon; the badge
+  now sits above the icon's first drawn row.
 - **A Settings or Keyboard Shortcuts tab's path row reads its title.** It
   read "Welcome".
 - **A host named after a word in an error is not an install failure.** The
@@ -74,6 +87,15 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Changed
 
+- **A review is something you step through.** A branch review, a review since
+  a checkpoint and a commit review each name themselves in their diff header,
+  and starting one closes the last review's tabs. Next and Previous File in
+  Review (`Shift+Alt+]`, `Shift+Alt+[`) move between its files, Next Change
+  runs on into the next file, and at either end the status bar says so
+  instead of wrapping. A reviewed file shows a check on its tab and its
+  Changes rows. Add Review Comment (`Ctrl+K C`) comments on the caret's line
+  or the selected lines of a change, and a comment is sent to the clipboard
+  or a terminal once: editing it makes it unsent again.
 - **Soft Dark is the default theme.** With no theme saved, microide now
   starts in Soft Dark instead of Dark, and the old name `default` and the old
   dark schemes map to it. Dark is still there under its name: a theme saved as
