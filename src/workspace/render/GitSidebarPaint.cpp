@@ -260,7 +260,8 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
         }
         const SDL_FRect area{row.rect.x + kSidebarRowLabelInset, row.rect.y,
                              std::max(0.0f, row.rect.w - 2.0f * kSidebarRowLabelInset), row.rect.h};
-        row.empty_layout = LayOutEmptyStateRow(area, EmptyStateRow{row.label, row.label_width, row.empty_action});
+        row.empty_layout =
+            LayOutEmptyStateRow(area, EmptyStateRow{row.label, row.label_width, row.empty_action, tr.LineHeight()});
         row.empty_action_hovered = row.empty_layout.action.has_value() && inputs.pointer_over(*row.empty_layout.action);
         break;
       }

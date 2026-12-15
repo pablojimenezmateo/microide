@@ -8,8 +8,12 @@ namespace microide::workspace {
 
 EmptyStateRowLayout LayOutEmptyStateRow(const SDL_FRect& area, const EmptyStateRow& row) {
   EmptyStateRowLayout layout;
+  if (area.h < row.line_height) {
+    return layout;
+  }
   const float width = std::max(0.0f, area.w);
-  layout.row = SDL_FRect{area.x, area.y, width, std::min(std::max(0.0f, area.h), ui::kControlHeight)};
+  const float row_height = std::max(ui::kControlHeight, row.line_height);
+  layout.row = SDL_FRect{area.x, area.y, width, std::min(std::max(0.0f, area.h), row_height)};
   const float action_width = row.action.has_value() ? row.action->label_width + 2.0f * ui::kGapL : 0.0f;
   const bool action_fits = row.action.has_value() && action_width + ui::kGapS <= width;
   const float sentence_room = action_fits ? width - action_width - ui::kGapS : width;

@@ -3,6 +3,7 @@
 
 #include "support/SoftwareCanvas.h"
 
+#include "render/PaintElement.h"
 #include "render/SurfacePrimitives.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
@@ -68,6 +69,46 @@ void TestTheActionIsHitOnlyInsideItsRect() {
   Expect(!workspace::EmptyStateActionAt(layout, row, on_sentence).has_value(), "a click on the sentence runs nothing");
 }
 
+void TestARowShorterThanALineLaysOutNothing() {
+  EmptyStateRow row = RowWithAction();
+  row.line_height = 18.0f;
+  const EmptyStateRowLayout thin = workspace::LayOutEmptyStateRow(SDL_FRect{kArea.x, kArea.y, kArea.w, 0.14f}, row);
+  Expect(thin.row.w == 0.0f && thin.row.h == 0.0f && !thin.action.has_value(),
+         "an area thinner than a line of text holds no row and no action");
+  Expect(!workspace::EmptyStateActionAt(thin, row, SDL_FPoint{kArea.x + 150.0f, kArea.y}).has_value(),
+         "and nothing there can be clicked");
+  const EmptyStateRowLayout fits = workspace::LayOutEmptyStateRow(SDL_FRect{kArea.x, kArea.y, kArea.w, 18.0f}, row);
+  Expect(fits.row.h == 18.0f && fits.action.has_value(), "an area one line tall holds the row");
+}
+
+void TestALineTallerThanAControlGivesTheRowItsHeight() {
+  EmptyStateRow row = RowWithAction();
+  row.line_height = workspace::ui::kControlHeight + 6.0f;
+  const EmptyStateRowLayout layout = workspace::LayOutEmptyStateRow(kArea, row);
+  Expect(layout.row.h == row.line_height && layout.sentence.h == row.line_height,
+         "a large font's line sets the row height, so its text stays inside the row");
+}
+
+void TestAThinAreaPaintsNoTextOutsideItsRow() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(340, 80);
+  const render::Theme theme = render::MakeDefaultTheme();
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer(), 1.0f, 1.0f);
+  EmptyStateRow row = RowWithAction();
+  row.sentence_width = text.MeasureWidth(row.sentence);
+  row.action->label_width = text.MeasureWidth(row.action->label);
+  row.line_height = text.LineHeight();
+  const bool recording = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  const EmptyStateRowLayout layout = workspace::LayOutEmptyStateRow(SDL_FRect{50.0f, 36.0f, 228.0f, 0.139f}, row);
+  workspace::PaintEmptyStateRow(canvas.renderer(), theme, text, layout, row, false, theme.window_background);
+  const std::vector<render::PaintOverrun> overruns = render::TakePaintOverruns();
+  render::SetPaintOverrunRecording(recording);
+  Expect(overruns.empty(), "a row squeezed below a line of text draws nothing outside its element (soak 79f83fc2e3ae)");
+}
+
 bool AnyPixel(const SoftwareCanvas& canvas, int width, int height, bool (*matches)(SDL_Color)) {
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
@@ -114,6 +155,10 @@ void RegisterEmptyStateRowTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EmptyStateRow/ANarrowRowDropsTheActionBeforeTheSentence",
           TestANarrowRowDropsTheActionBeforeTheSentence);
   AddTest(tests, "EmptyStateRow/TheActionIsHitOnlyInsideItsRect", TestTheActionIsHitOnlyInsideItsRect);
+  AddTest(tests, "EmptyStateRow/ARowShorterThanALineLaysOutNothing", TestARowShorterThanALineLaysOutNothing);
+  AddTest(tests, "EmptyStateRow/ALineTallerThanAControlGivesTheRowItsHeight",
+          TestALineTallerThanAControlGivesTheRowItsHeight);
+  AddTest(tests, "EmptyStateRow/AThinAreaPaintsNoTextOutsideItsRow", TestAThinAreaPaintsNoTextOutsideItsRow);
   AddTest(tests, "EmptyStateRow/TheRowPaintsInTheSecondaryToneNeverAnErrorTone",
           TestTheRowPaintsInTheSecondaryToneNeverAnErrorTone);
 }

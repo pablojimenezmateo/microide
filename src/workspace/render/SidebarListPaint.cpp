@@ -204,7 +204,8 @@ std::uint64_t PrepareEmptyStateRow(PreparedFrameState::SidebarListRowPaint& pain
   const float right_edge = painted.rect.x + painted.rect.w - kRowTextRightPadding;
   const EmptyStateRowLayout& layout = painted.empty_layout.emplace(LayOutEmptyStateRow(
       MakeRect(painted.label_x, painted.rect.y, std::max(0.0f, right_edge - painted.label_x), painted.rect.h),
-      EmptyStateRow{item.primary, text_renderer.MeasureWidth(item.primary), painted.empty_action}));
+      EmptyStateRow{item.primary, text_renderer.MeasureWidth(item.primary), painted.empty_action,
+                    text_renderer.LineHeight()}));
   painted.empty_action_hovered = layout.action.has_value() && pointer_over && pointer_over(*layout.action);
   PaintFingerprint fingerprint;
   fingerprint.Add(key).Add(layout.sentence).Add(painted.empty_action_hovered);

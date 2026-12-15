@@ -21,6 +21,7 @@ struct EmptyStateRow {
   std::string_view sentence;
   float sentence_width = 0.0f;
   std::optional<EmptyStateAction> action;
+  float line_height = 0.0f;
 };
 
 struct EmptyStateRowLayout {
@@ -35,9 +36,10 @@ struct PreparedEmptyState {
   std::string sentence;
   float sentence_width = 0.0f;
   std::optional<EmptyStateAction> action;
+  float line_height = 0.0f;
   bool action_hovered = false;
 
-  EmptyStateRow Row() const { return EmptyStateRow{sentence, sentence_width, action}; }
+  EmptyStateRow Row() const { return EmptyStateRow{sentence, sentence_width, action, line_height}; }
 };
 
 EmptyStateRowLayout LayOutEmptyStateRow(const SDL_FRect& area, const EmptyStateRow& row);

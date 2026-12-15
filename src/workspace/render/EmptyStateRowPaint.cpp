@@ -30,7 +30,7 @@ void PaintEmptyStateRow(SDL_Renderer* renderer, const render::Theme& theme, cons
 void PrepareEmptyState(PreparedEmptyState& out, const SDL_FRect& area, std::string_view sentence,
                        std::optional<EmptyStateOffer> offer, const render::TextRenderer& text_renderer,
                        const std::function<bool(const SDL_FRect&)>& pointer_over) {
-  out.shown = !sentence.empty() && area.w > 0.0f && area.h > 0.0f;
+  out.shown = !sentence.empty() && area.w > 0.0f && area.h > 0.0f && area.h >= text_renderer.LineHeight();
   if (!out.shown) {
     out.sentence.clear();
     out.action.reset();
@@ -40,6 +40,7 @@ void PrepareEmptyState(PreparedEmptyState& out, const SDL_FRect& area, std::stri
   }
   out.sentence.assign(sentence);
   out.sentence_width = text_renderer.MeasureWidth(sentence);
+  out.line_height = text_renderer.LineHeight();
   out.action.reset();
   if (offer.has_value()) {
     out.action = EmptyStateAction{
