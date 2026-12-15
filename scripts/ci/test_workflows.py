@@ -54,5 +54,49 @@ class DispatchInputTests(unittest.TestCase):
             self.assertFalse((work / "backtick").exists())
 
 
+class AptUpdateTests(unittest.TestCase):
+    def test_every_host_update_goes_through_the_script(self):
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for number, line in enumerate(workflow.read_text().splitlines(), 1):
+                if re.search(r"\bsudo apt-get\b.*\bupdate\b", line):
+                    self.fail(f"{workflow.name}:{number} updates apt directly; run scripts/ci/apt-update.sh")
+        self.assertIn("scripts/ci/apt-update.sh", (ROOT / ".github/workflows/checks.yml").read_text())
+
+    def run_script(self, sources, apt_exit=0):
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            sources_dir = work / "sources.list.d"
+            sources_dir.mkdir()
+            for name, text in sources.items():
+                (sources_dir / name).write_text(text)
+            bin_dir = work / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "sudo").write_text('#!/bin/sh\nexec "$@"\n')
+            (bin_dir / "apt-get").write_text(
+                f'#!/bin/sh\nls "$MICROIDE_APT_SOURCES_DIR" > "{work}/seen"\nexit {apt_exit}\n')
+            for tool in bin_dir.iterdir():
+                tool.chmod(0o755)
+            result = subprocess.run(
+                [str(ROOT / "scripts/ci/apt-update.sh")],
+                env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                     "MICROIDE_APT_SOURCES_DIR": str(sources_dir)},
+                capture_output=True, text=True, timeout=5)
+            seen = (work / "seen").read_text().split() if (work / "seen").exists() else None
+            return result.returncode, seen
+
+    def test_the_microsoft_source_is_dropped_before_the_update(self):
+        code, seen = self.run_script({
+            "microsoft-prod.list": "deb [arch=amd64] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n",
+            "ubuntu.sources": "URIs: http://archive.ubuntu.com/ubuntu/\n",
+        })
+        self.assertEqual(code, 0)
+        self.assertEqual(seen, ["ubuntu.sources"])
+
+    def test_an_archive_failure_still_fails_the_step(self):
+        code, seen = self.run_script({"ubuntu.sources": "URIs: http://archive.ubuntu.com/ubuntu/\n"}, apt_exit=100)
+        self.assertEqual(code, 100)
+        self.assertEqual(seen, ["ubuntu.sources"])
+
+
 if __name__ == "__main__":
     unittest.main()
