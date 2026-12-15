@@ -4725,6 +4725,9 @@ void TestWorkspaceShellShapingCapabilityTogglesGateExecutorCommandsAndIndentTab(
          "move-line-up should still dispatch when shaping line ops are disabled");
   Expect(line_vp.lines()[0] == "alpha" && line_vp.lines()[1] == "beta",
          "move-line-up must noop while editor.shaping.line_ops.enabled=false");
+  Expect(WorkspaceShellTestAccess::CommandPaletteOpen(shell) && SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE) &&
+             !WorkspaceShellTestAccess::CommandPaletteOpen(shell),
+         "the refused command leaves the palette open on it until Escape");
 
   line_vp.MoveCursorTo(0, 0);
   line_vp.MoveCursorTo(1, 4, true);
