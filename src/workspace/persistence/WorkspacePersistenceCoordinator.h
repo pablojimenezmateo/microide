@@ -55,6 +55,8 @@ class PersistenceCoordinator {
 
   bool ApplyColorscheme(std::string_view name, bool persist);
   void ReapplyColorscheme();
+  void PreviewColorscheme(std::string_view id);
+  void EndColorschemePreview();
   void LoadThemes();
   void ReloadThemes();
   bool ApplyUiScale(float scale, bool persist, bool log_feedback);

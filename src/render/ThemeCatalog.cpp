@@ -108,11 +108,7 @@ ThemeCatalog ThemeCatalog::Build(const std::filesystem::path& user_directory) {
       user_entries.push_back(std::move(entry));
     }
   }
-  std::sort(user_entries.begin(), user_entries.end(), [](const ThemeEntry& a, const ThemeEntry& b) {
-    const std::string left = util::ToLowerAscii(a.definition.display_name);
-    const std::string right = util::ToLowerAscii(b.definition.display_name);
-    return left != right ? left < right : a.id < b.id;
-  });
+  std::sort(user_entries.begin(), user_entries.end(), ComesBeforeInThemeList);
   std::move(user_entries.begin(), user_entries.end(), std::back_inserter(catalog.entries_));
   return catalog;
 }
@@ -133,6 +129,12 @@ const ThemeEntry& ThemeCatalog::FallbackFor(ThemePolarity polarity) const {
     return *entry;
   }
   return entries_.front();
+}
+
+bool ComesBeforeInThemeList(const ThemeEntry& a, const ThemeEntry& b) {
+  const std::string left = util::ToLowerAscii(a.definition.display_name);
+  const std::string right = util::ToLowerAscii(b.definition.display_name);
+  return left != right ? left < right : a.id < b.id;
 }
 
 const ThemeEntry& ThemeCatalog::Resolve(std::string_view requested) const {

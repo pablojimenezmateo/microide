@@ -305,7 +305,6 @@ struct QuickPickState {
   std::vector<QuickPickItem> items;
   std::vector<QuickPickItem> matches;
   std::size_t selected_index = 0;
-  std::string revert_value;
   struct View {
     std::filesystem::path path;
     std::size_t line = 0;

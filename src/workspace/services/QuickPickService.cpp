@@ -130,9 +130,7 @@ void QuickPickService::Preview() {
   const QuickPickItem& item = state_->matches[state_->selected_index];
   switch (state_->kind) {
     case QuickPickKind::ColorTheme:
-      if (operations_.apply_colorscheme) {
-        operations_.apply_colorscheme(item.value, false);
-      }
+      util::InvokeIfSet(operations_.preview_theme, item.value);
       break;
     case QuickPickKind::DocumentSymbol:
     case QuickPickKind::GoToLine:
@@ -154,16 +152,13 @@ void QuickPickService::Accept() {
     return;
   }
   const QuickPickItem item = state_->matches[state_->selected_index];
-  state_->revert_value.clear();
   const std::optional<QuickPickState::View> view = std::exchange(state_->revert_view, std::nullopt);
   switch (state_->kind) {
     case QuickPickKind::LaunchConfig:
       util::InvokeIfSet(operations_.start_launch_config, item.index);
       break;
     case QuickPickKind::ColorTheme:
-      if (operations_.apply_colorscheme) {
-        operations_.apply_colorscheme(item.value, true);
-      }
+      util::InvokeIfSet(operations_.choose_theme, item.value);
       break;
     case QuickPickKind::DocumentSymbol:
       if (operations_.reveal && view.has_value()) {
@@ -201,12 +196,8 @@ void QuickPickService::Cancel() {
       view.has_value() && operations_.restore_view) {
     operations_.restore_view(*view);
   }
-  if (state_->revert_value.empty()) {
-    return;
-  }
-  const std::string revert = std::exchange(state_->revert_value, {});
-  if (state_->kind == QuickPickKind::ColorTheme && operations_.apply_colorscheme) {
-    operations_.apply_colorscheme(revert, false);
+  if (state_->kind == QuickPickKind::ColorTheme) {
+    util::InvokeIfSet(operations_.end_theme_preview);
   }
 }
 
@@ -277,7 +268,6 @@ QuickPickState QuickPickService::ColorThemes(std::span<const std::string> ids,
   picker.kind = QuickPickKind::ColorTheme;
   picker.title = "Select Theme";
   picker.noun = "themes";
-  picker.revert_value = std::string(active);
   picker.items.reserve(ids.size());
   for (std::size_t i = 0; i < ids.size(); ++i) {
     const std::string& id = ids[i];

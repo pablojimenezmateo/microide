@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,6 +27,8 @@ class ThemeService {
   enum class Selection { Selected, Refused, Unknown };
   Selection Select(std::string_view requested);
   void SelectAtStartup(std::string_view requested);
+  void Preview(std::string_view id);
+  void EndPreview();
   void Apply(const std::filesystem::path& project_root);
 
   std::string_view ActiveId() const { return painted_.id; }
@@ -42,6 +45,7 @@ class ThemeService {
   void TellRefusal(const render::ThemeRefusal& refusal) const;
   void Tell(std::string message) const;
   void RebuildChoices();
+  const render::ThemeEntry& Held() const { return before_preview_ ? *before_preview_ : painted_; }
 
   render::Theme& theme_;
   Operations operations_;
@@ -49,6 +53,7 @@ class ThemeService {
   render::ThemeCatalog catalog_ = render::ThemeCatalog::Build({});
   std::string chosen_id_ = "dark";
   render::ThemeEntry painted_ = catalog_.Resolve(chosen_id_);
+  std::optional<render::ThemeEntry> before_preview_;
   std::string last_dark_id_ = "dark";
   std::string last_light_id_ = "light";
   std::vector<std::string> ids_;

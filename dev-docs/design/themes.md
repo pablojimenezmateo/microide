@@ -101,6 +101,10 @@ that file, not the mapping. An unknown id paints `dark`.
 `toggle-theme` goes to the theme of the other polarity used last in the session,
 or the built-in `dark` or `light` if none was.
 
+The picker (Select Theme…) previews each theme as the selection moves without
+choosing it: Escape puts back the theme painted before the picker opened, and
+only Enter changes the saved choice and the pair `toggle-theme` remembers.
+
 ### Migration from project-local schemes
 
 Older versions saved the scheme in each project's config (tag 5) and a project

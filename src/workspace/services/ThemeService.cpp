@@ -1,5 +1,7 @@
 #include "workspace/services/ThemeService.h"
 
+#include <cstddef>
+#include <span>
 #include <utility>
 
 #include "workspace/WorkspaceProjectPresentation.h"
@@ -22,6 +24,7 @@ void ThemeService::Load(const std::filesystem::path& user_directory) {
 }
 
 void ThemeService::Reload() {
+  before_preview_.reset();
   catalog_ = render::ThemeCatalog::Build(user_directory_);
   for (const render::ThemeRefusal& refusal : catalog_.Refusals()) {
     TellRefusal(refusal);
@@ -30,6 +33,7 @@ void ThemeService::Reload() {
 }
 
 ThemeService::Selection ThemeService::Select(std::string_view requested) {
+  EndPreview();
   if (const render::ThemeRefusal* refusal = catalog_.FindRefusal(requested)) {
     TellRefusal(*refusal);
     if (catalog_.Find(requested) == nullptr) {
@@ -57,6 +61,28 @@ void ThemeService::SelectAtStartup(std::string_view requested) {
     TellRefusal(*refusal);
   }
   PaintChosen(Moment::Startup);
+}
+
+void ThemeService::Preview(std::string_view id) {
+  const render::ThemeEntry* entry = catalog_.Find(id);
+  if (entry == nullptr && id == Held().id) {
+    entry = &Held();
+  }
+  if (entry == nullptr) {
+    return;
+  }
+  render::ThemeEntry previewed = *entry;
+  if (!before_preview_) {
+    before_preview_ = std::move(painted_);
+  }
+  painted_ = std::move(previewed);
+}
+
+void ThemeService::EndPreview() {
+  if (before_preview_) {
+    painted_ = std::move(*before_preview_);
+    before_preview_.reset();
+  }
 }
 
 void ThemeService::PaintChosen(Moment moment) {
@@ -118,10 +144,18 @@ void ThemeService::RebuildChoices() {
     ids_.push_back(entry.id);
     display_names_.push_back(entry.definition.display_name);
   }
-  if (catalog_.Find(painted_.id) == nullptr) {
-    ids_.push_back(painted_.id);
-    display_names_.push_back(painted_.definition.display_name);
+  const render::ThemeEntry& held = Held();
+  if (catalog_.Find(held.id) != nullptr) {
+    return;
   }
+  const std::span<const render::ThemeEntry> entries = catalog_.Entries();
+  std::size_t at = 0;
+  while (at < entries.size() &&
+         (entries[at].file.empty() || render::ComesBeforeInThemeList(entries[at], held))) {
+    ++at;
+  }
+  ids_.insert(ids_.begin() + static_cast<std::ptrdiff_t>(at), held.id);
+  display_names_.insert(display_names_.begin() + static_cast<std::ptrdiff_t>(at), held.definition.display_name);
 }
 
 }

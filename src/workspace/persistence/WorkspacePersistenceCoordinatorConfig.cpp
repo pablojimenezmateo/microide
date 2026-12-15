@@ -74,6 +74,16 @@ void PersistenceCoordinator::ReapplyColorscheme() {
   theme_service_.Apply(CurrentProjectState().root);
 }
 
+void PersistenceCoordinator::PreviewColorscheme(std::string_view id) {
+  theme_service_.Preview(id);
+  ReapplyColorscheme();
+}
+
+void PersistenceCoordinator::EndColorschemePreview() {
+  theme_service_.EndPreview();
+  ReapplyColorscheme();
+}
+
 void PersistenceCoordinator::LoadThemes() {
   theme_service_.Load(render::UserThemeDirectory());
   if (const std::string* chosen = settings_layer::Find(context_.user_settings, kColorschemeSetting)) {

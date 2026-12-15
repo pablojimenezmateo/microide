@@ -23,6 +23,8 @@ struct ThemeRefusal {
   ThemePolarity polarity = ThemePolarity::Dark;
 };
 
+bool ComesBeforeInThemeList(const ThemeEntry& a, const ThemeEntry& b);
+
 class ThemeCatalog {
  public:
   static ThemeCatalog Build(const std::filesystem::path& user_directory);

@@ -955,6 +955,66 @@ void TestReloadAppliesTheSavedThemeOnceItsFileIsBack() {
          "and the setting and the Settings row name it");
 }
 
+void OpenThemePickAndCancel(WorkspaceShell& shell, const char* typed) {
+  (void)shell.HandleEvent(KeyDownEvent(SDLK_K, SDL_KMOD_CTRL));
+  (void)shell.HandleEvent(KeyDownEvent(SDLK_T, SDL_KMOD_CTRL));
+  Expect(WorkspaceShellTestAccess::ControlUi(shell)["overlay"]["kind"].AsString() == "color-theme",
+         "Ctrl+K Ctrl+T opens the theme pick");
+  if (typed != nullptr) {
+    (void)shell.HandleEvent(TextInputEvent(typed));
+  }
+  (void)shell.HandleEvent(KeyDownEvent(SDLK_ESCAPE));
+}
+
+void TestCancellingThePickKeepsTheSavedTheme() {
+  ThemeFolderFixture folder;
+  folder.SaveChoice("paper");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::RestoreUserConfig(shell), "the saved choice is read");
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  OpenThemePickAndCancel(shell, nullptr);
+  folder.Write("paper", "light Paper", "#fafaf0");
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
+  Expect(PaintedEditorRed(shell) == 0xfa &&
+             WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?") == "paper",
+         "a cancelled pick leaves paper the saved theme, painted once its file is back: " +
+             WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?"));
+}
+
+void TestCancellingAPreviewKeepsTheToggleTarget() {
+  ThemeFolderFixture folder;
+  folder.Write("dusk", "dark Dusk", "#101820");
+  folder.Write("paper", "light Paper", "#fafaf0");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  const auto active = [&] { return WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme").value_or("?"); };
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme dusk");
+  OpenThemePickAndCancel(shell, "paper");
+  Expect(active() == "dusk", "Escape puts dusk back: " + active());
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "toggle-theme");
+  Expect(active() == "light", "a previewed theme is not a used one: toggle-theme goes to light, got " + active());
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "toggle-theme");
+  Expect(active() == "dusk", "and back to dusk, got " + active());
+}
+
+void TestAThemeKeptAfterARefusedReloadStaysInNameOrder() {
+  ThemeFolderFixture folder;
+  folder.Write("moss", "dark Moss", "#202040");
+  folder.Write("paper", "light Paper", "#fafaf0");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme moss");
+  folder.Write("moss", "dark Moss", "#202040", "bogus #000000\n");
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme list");
+  const std::string listed = WorkspaceShellTestAccess::CommandFeedbackText(shell);
+  Expect(listed == "Themes: Dark (dark), Light (light), Moss (moss), Paper (paper)",
+         "the kept theme keeps its place by name: " + listed);
+}
+
 void TestASavedThemeWithNoFileSaysSoOnceAtStartup() {
   ThemeFolderFixture folder;
   folder.SaveChoice("paper");
@@ -5056,6 +5116,11 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestReloadAppliesTheSavedThemeOnceItsFileIsBack);
   AddTest(tests, "WorkspaceShell/Theme/ASavedThemeWithNoFileSaysSoOnceAtStartup",
           TestASavedThemeWithNoFileSaysSoOnceAtStartup);
+  AddTest(tests, "WorkspaceShell/Theme/CancellingThePickKeepsTheSavedTheme", TestCancellingThePickKeepsTheSavedTheme);
+  AddTest(tests, "WorkspaceShell/Theme/CancellingAPreviewKeepsTheToggleTarget",
+          TestCancellingAPreviewKeepsTheToggleTarget);
+  AddTest(tests, "WorkspaceShell/Theme/AThemeKeptAfterARefusedReloadStaysInNameOrder",
+          TestAThemeKeptAfterARefusedReloadStaysInNameOrder);
   AddTest(tests, "WorkspaceShell/Theme/AUserLevelSchemeWinsOverTheProjectRecord",
           TestAUserLevelSchemeWinsOverTheProjectRecord);
   AddTest(tests, "WorkspaceShell/TerminalLayoutRevivesAcrossSessions",

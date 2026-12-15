@@ -22,7 +22,9 @@ class QuickPickService {
     std::function<bool()> showing;
     std::function<void()> list_changed;
     std::function<void(std::size_t)> start_launch_config;
-    std::function<void(std::string_view, bool persist)> apply_colorscheme;
+    std::function<void(std::string_view)> preview_theme;
+    std::function<void()> end_theme_preview;
+    std::function<void(std::string_view)> choose_theme;
     std::function<void(const std::filesystem::path&, std::size_t, std::size_t)> reveal;
     std::function<void(const QuickPickState::View&)> restore_view;
     std::function<void(QuickPickKind, const std::string& query)> requery;

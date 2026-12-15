@@ -510,9 +510,19 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
                 state.selected_launch_config_index = index;
                 shell->StartDebugging(state.launch_configs[index], state.root.generic_string());
               },
-          .apply_colorscheme =
-              [shell](std::string_view name, bool persist) {
-                (void)shell->MakePersistenceCoordinator().ApplyColorscheme(name, persist);
+          .preview_theme =
+              [shell](std::string_view id) {
+                shell->MakePersistenceCoordinator().PreviewColorscheme(id);
+                shell->RequestPreparedFrame();
+              },
+          .end_theme_preview =
+              [shell]() {
+                shell->MakePersistenceCoordinator().EndColorschemePreview();
+                shell->RequestPreparedFrame();
+              },
+          .choose_theme =
+              [shell](std::string_view id) {
+                (void)shell->MakePersistenceCoordinator().ApplyColorscheme(id, true);
                 shell->RequestPreparedFrame();
               },
           .reveal =
