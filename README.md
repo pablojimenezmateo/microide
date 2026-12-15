@@ -68,8 +68,9 @@ for what is actually measured, and what is not.
 - Undo/redo storing line-range patches rather than full-buffer snapshots; word-level undo coalescing
 - Durable writes with a save-time conflict guard and non-blocking external-change banner
 - Git blame shadow text — asynchronous, viewport-scoped, caret-local annotations with hover commit details
-- One global colour theme, chosen from the built-in Dark and Light or a user `.theme` file
-  (`dev-docs/design/themes.md`); project-local tab size, indent width, and soft-tabs preferences
+- One global colour theme, chosen from the built-in Soft Dark (the default), Dark, Light and
+  High Contrast Dark or a user `.theme` file (`dev-docs/design/themes.md`); project-local tab
+  size, indent width, and soft-tabs preferences
 - `.editorconfig` support: `indent_style`, `indent_size`, `tab_width`, `end_of_line`,
   `trim_trailing_whitespace`, and `insert_final_newline` are honored per file, with nearest-file
   and `root = true` precedence. It overrides both the configured indent and auto-detection, as in
@@ -253,13 +254,14 @@ for what is actually measured, and what is not.
 - Editor integration: ghost-text inline suggestions, host-owned buffer edits, and reactive editor
   events (`on_buffer_change` / `on_cursor_move` / `on_selection_change` / `on_buffer_close`)
 - Language providers: definition, references, signature help, document symbols
-- Presentation contributions: color themes, file-icon themes, rich status items (tone + progress)
+- Presentation contributions: file-icon themes, rich status items (tone + progress); colour
+  themes are files, not plugins
 - Host-owned registries: settings, keybindings, status items, menus, formatters, save participants,
   completion providers, code actions, tests, SCM, annotations
 - `plugins-reload` command; file-watch–triggered asset reload on Linux
 - Repo-owned dogfood examples: `plugins/eslint` (diagnostics), `plugins/eol-annotations`
   (decorations), `plugins/surface-preview` (content surfaces), `plugins/presentation-demo`
-  (themes/icons/status), `plugins/language-tools` (language providers), `plugins/todo-highlight`
+  (icons/status), `plugins/language-tools` (language providers), `plugins/todo-highlight`
   (decorations)
 
 ## Agent Control Channel

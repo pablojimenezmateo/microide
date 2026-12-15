@@ -190,11 +190,15 @@ The persisted-state reader SHALL tolerate legacy AI-related records that may exi
 - **THEN** load SHALL complete without failure, and the next successful save SHALL omit AI-only records
 
 ### Requirement: The colour theme is not project state
-A project config SHALL NOT record a colour scheme or a project colour. The reader SHALL read the colour scheme name older versions wrote (tag 5) only for a one-time migration and SHALL skip the project colour they wrote (tag 6). On the first start with no user-level `editor.colorscheme`, the front project's saved name, mapped to a theme id, SHALL become the user-level value; with no saved name the value SHALL be `dark`. A user-level value already present SHALL win, and the project record SHALL be ignored.
+A project config SHALL NOT record a colour scheme or a project colour. The reader SHALL read the colour scheme name older versions wrote (tag 5) only for a one-time migration and SHALL skip the project colour they wrote (tag 6). On the first start with no user-level `editor.colorscheme`, the front project's saved name, mapped to a theme id, SHALL become the user-level value; with no saved name the value SHALL be the default theme, `dark-soft`. A user-level value already present SHALL win, and the project record SHALL be ignored.
 
 #### Scenario: An old light scheme in the front project
 - **WHEN** the front project's config holds `dukelight-tc` and the user config has no colour scheme
 - **THEN** the user config records `light`, and the next save of the project config omits tags 5 and 6
+
+#### Scenario: An old dark scheme in the front project
+- **WHEN** the front project's config holds `monokai` and the user config has no colour scheme
+- **THEN** the user config records `dark-soft`, the default, not `dark`
 
 #### Scenario: A user value wins
 - **WHEN** the user config holds `light` and the front project's config holds `one-dark`
