@@ -1371,7 +1371,11 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
   }
   float text_left_padding = style.text_left_padding;
   const bool text_fits = rect.h >= text_renderer.LineHeight();
-  if (text_fits && show_badge && style.badge_size > 0.0f && style.badge_size <= rect.h && !badge_text.empty()) {
+  const auto fits_from_left = [&rect, &text_left_padding](float width) {
+    return text_left_padding + width <= rect.w;
+  };
+  if (text_fits && show_badge && style.badge_size > 0.0f && style.badge_size <= rect.h && !badge_text.empty() &&
+      fits_from_left(style.badge_size)) {
     const float badge_y =
         rect.y + std::floor(std::max(0.0f, rect.h - style.badge_size) * 0.5f);
     const SDL_FRect badge_rect{rect.x + style.text_left_padding, badge_y, style.badge_size,
@@ -1390,7 +1394,7 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
                                badge_color, badge_text);
     text_left_padding += style.badge_size + style.badge_gap;
   }
-  if (text_fits && leading_glyph != StripTabGlyph::None) {
+  if (text_fits && leading_glyph != StripTabGlyph::None && fits_from_left(kStripTabGlyphCell)) {
     const SDL_FRect glyph = MakeRect(rect.x + text_left_padding, rect.y, kStripTabGlyphCell, rect.h);
     const SDL_Color color = active ? palette.active_glyph : palette.inactive_glyph;
     if (leading_glyph == StripTabGlyph::List) {

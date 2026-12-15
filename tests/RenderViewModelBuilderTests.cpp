@@ -1521,20 +1521,29 @@ void TestAStripTabNeverDrawsOutsideItself() {
       StripTabStyle{.text_left_padding = 10.0f, .close_right_reserve = 46.0f},
       StripTabStyle{.text_left_padding = 10.0f, .close_right_reserve = 0.0f},
       StripTabStyle{.text_left_padding = 8.0f, .close_right_reserve = 40.0f},
+      StripTabStyle{.text_left_padding = 8.0f, .badge_size = 16.0f, .badge_gap = 6.0f, .close_right_reserve = 40.0f},
   };
+  using workspace::StripTabGlyph;
+  const StripTabGlyph glyphs[] = {StripTabGlyph::None, StripTabGlyph::List, StripTabGlyph::ReadingView,
+                                  StripTabGlyph::Changes};
   std::string failures;
   for (const StripTabStyle& style : styles) {
-    for (float width = 10.0f; width <= 130.0f; width += 1.0f) {
-      const SDL_FRect rect{20.0f, 10.0f, width, 30.0f};
-      {
-        const render::PaintElement tab(canvas.renderer(), rect, "tab");
-        DrawStripTab(text_renderer, canvas.renderer(), theme, rect, "Terminal", {}, {}, false, true, style, palette);
-      }
-      if (const auto overruns = render::TakePaintOverruns(); !overruns.empty() && failures.size() < 400) {
-        failures += " [padding " + std::to_string(static_cast<int>(style.text_left_padding)) + " reserve " +
-                    std::to_string(static_cast<int>(style.close_right_reserve)) + " width " +
-                    std::to_string(static_cast<int>(width)) + ": drew to x " +
-                    std::to_string(overruns.front().draw_rect.x + overruns.front().draw_rect.w) + "]";
+    for (const StripTabGlyph glyph : glyphs) {
+      for (float width = 1.0f; width <= 130.0f; width += 1.0f) {
+        const SDL_FRect rect{20.0f, 10.0f, width, 30.0f};
+        {
+          const render::PaintElement tab(canvas.renderer(), rect, "tab");
+          DrawStripTab(text_renderer, canvas.renderer(), theme, rect, "Terminal", "M", SDL_Color{200, 120, 40, 255},
+                       true, true, style, palette, false, {}, 0.0f, glyph);
+        }
+        if (const auto overruns = render::TakePaintOverruns(); !overruns.empty() && failures.size() < 400) {
+          failures += " [padding " + std::to_string(static_cast<int>(style.text_left_padding)) + " reserve " +
+                      std::to_string(static_cast<int>(style.close_right_reserve)) + " badge " +
+                      std::to_string(static_cast<int>(style.badge_size)) + " glyph " +
+                      std::to_string(static_cast<int>(glyph)) + " width " + std::to_string(static_cast<int>(width)) +
+                      ": drew to x " +
+                      std::to_string(overruns.front().draw_rect.x + overruns.front().draw_rect.w) + "]";
+        }
       }
     }
   }
