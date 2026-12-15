@@ -1093,6 +1093,7 @@
   void NoteActiveEditableEdit();
   void Notify(NotificationService::Tone tone, std::string message);
   void Notify(NotificationService::Request request);
+  ThemeService::Operations MakeThemeServiceOperations();
   void RequestRedrawRect(const SDL_FRect& rect);
   void RequestCursorPresent();
   void RequestOuterLayoutChangeRedraw(const WorkspaceLayout& previous_layout,
@@ -1318,7 +1319,7 @@
   bool font_families_cached_ = false;
   bool quit_requested_ = false;
   WorkspaceStartupOptions startup_options_;
-  ThemeService theme_service_{theme_, {.tell = [this](std::string message) { Notify(NotificationService::Tone::Warning, std::move(message)); }}};
+  ThemeService theme_service_{theme_, MakeThemeServiceOperations()};
   float ui_scale_ = 1.0f;
   float presentation_scale_x_ = 1.0f;
   float presentation_scale_y_ = 1.0f;

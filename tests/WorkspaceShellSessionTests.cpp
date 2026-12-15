@@ -26,6 +26,7 @@
 #include <cmath>
 #include <filesystem>
 #include <optional>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -856,10 +857,14 @@ std::string BuiltinThemeFileText(std::string_view id) {
   return {};
 }
 
+std::string WithThemeKey(std::string text, std::string_view key, std::string_view colour) {
+  const std::size_t line = text.find("\n" + std::string(key) + " ");
+  const std::size_t value = text.find('#', line);
+  return line == std::string::npos ? text : text.replace(value, 7, colour);
+}
+
 std::string WithWindowBackground(std::string text, std::string_view colour) {
-  const std::size_t key = text.find("window_background");
-  const std::size_t value = text.find('#', key);
-  return key == std::string::npos ? text : text.replace(value, 7, colour);
+  return WithThemeKey(std::move(text), "window_background", colour);
 }
 
 std::size_t CountToastsWith(const WorkspaceShell& shell, std::string_view text) {
@@ -1126,6 +1131,98 @@ void TestTheSettingsQueryNamesEachThemeAsTheRowShowsIt() {
   Expect(at < labels.size() &&
              WorkspaceShellTestAccess::SettingsRowDisplay(shell, "editor.colorscheme") == labels[at],
          "the label for the current value is the one the Settings row paints");
+}
+
+constexpr std::string_view kOneContrastWarning =
+    "red.theme: 1 contrast warning: no project open: diff_deleted on diff_deleted's wash over surface_background "
+    "4.38 < 4.50";
+
+void WriteThemeFailingOnePair(const ThemeFolderFixture& folder, std::string_view id, std::string_view name) {
+  std::string text = BuiltinThemeFileText("dark");
+  text.replace(text.find("dark Dark"), 9, "dark " + std::string(name));
+  WriteFile(folder.themes / (std::string(id) + ".theme"), WithThemeKey(text, "diff_deleted", "#e06060"));
+}
+
+std::size_t CountContrastToasts(const WorkspaceShell& shell) {
+  std::size_t count = 0;
+  for (const auto& notification : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
+    const std::string& message = notification.message;
+    count += message.find(".theme: ") != std::string::npos && message.find("contrast warning") != std::string::npos ? 1 : 0;
+  }
+  return count;
+}
+
+std::vector<std::string> ContrastChannel(const WorkspaceShell& shell) {
+  const std::vector<std::string>* lines = WorkspaceShellTestAccess::OutputChannelEntries(shell, "themes.contrast");
+  return lines != nullptr ? *lines : std::vector<std::string>{};
+}
+
+void TestAThemeFailingTheContrastCheckLoadsAndWarnsOnceWhenChosen() {
+  ThemeFolderFixture folder;
+  WriteThemeFailingOnePair(folder, "red", "Red");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  Expect(CountContrastToasts(shell) == 0, "loading the themes folder warns about nothing");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme red") &&
+             WorkspaceShellTestAccess::GetSettingValue(shell, "editor.colorscheme") == "red",
+         "a theme failing one contrast pair is in the catalog and can be chosen");
+  Expect(CountContrastToasts(shell) == 1 && CountToastsWith(shell, kOneContrastWarning) == 1,
+         "choosing it gives exactly one warning naming the count and the first pair");
+  bool details = false;
+  for (const auto& notification : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
+    if (notification.message == kOneContrastWarning) {
+      for (const auto& action : notification.actions) {
+        details = details || (action.id == workspace::ActionId::ShowOutput && action.args == std::vector<std::string>{"themes.contrast"});
+      }
+    }
+  }
+  Expect(details, "the warning's Details opens the theme contrast channel");
+  Expect(ContrastChannel(shell) ==
+             std::vector<std::string>{"red.theme: no project open: diff_deleted on diff_deleted's wash over "
+                                      "surface_background 4.38 < 4.50"},
+         "the channel lists every failing pair as microide_theme_check prints it");
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme dark");
+  Expect(CountContrastToasts(shell) == 1, "choosing a theme with no warnings adds none");
+}
+
+void TestAChosenThemeWithContrastWarningsStartsSilently() {
+  ThemeFolderFixture folder;
+  WriteThemeFailingOnePair(folder, "red", "Red");
+  folder.SaveChoice("red");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::RestoreUserConfig(shell), "the saved choice is read");
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  const SDL_Color deleted = WorkspaceShellTestAccess::PaintTheme(shell).diff_deleted;
+  Expect(deleted.r == 0xe0 && deleted.g == 0x60 && deleted.b == 0x60, "the saved theme paints at startup");
+  Expect(CountContrastToasts(shell) == 0, "and startup says nothing about its contrast");
+}
+
+void TestAReloadWarnsPerFileUpToThreeThenOnce() {
+  ThemeFolderFixture folder;
+  WriteThemeFailingOnePair(folder, "red", "Red");
+  WriteThemeFailingOnePair(folder, "rose", "Rose");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::LoadThemes(shell);
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
+  Expect(CountContrastToasts(shell) == 2 && CountToastsWith(shell, "rose.theme: 1 contrast warning") == 1,
+         "a reload warns once for each file with failing pairs");
+  Expect(ContrastChannel(shell).size() == 2, "and the channel lists both");
+  WriteThemeFailingOnePair(folder, "ruby", "Ruby");
+  WriteThemeFailingOnePair(folder, "rust", "Rust");
+  (void)WorkspaceShellTestAccess::ExpireNotificationsAt(shell, std::numeric_limits<std::uint64_t>::max() / 2);
+  Expect(CountContrastToasts(shell) == 0, "the first reload's warnings are gone before the second");
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
+  Expect(CountContrastToasts(shell) == 0 && CountToastsWith(shell, "4 themes have contrast warnings") == 1,
+         "more than three files give one toast instead of one each");
+  Expect(ContrastChannel(shell).size() == 4, "the channel lists every file's pairs, not the previous reload's too");
+  for (const char* id : {"red", "rose", "ruby", "rust"}) {
+    std::filesystem::remove(folder.themes / (std::string(id) + ".theme"));
+  }
+  WorkspaceShellTestAccess::ExecuteCommandLine(shell, "theme-reload");
+  Expect(ContrastChannel(shell).empty(), "a reload with no warnings leaves the channel empty");
 }
 
 void TestALiteralDarkStaysDark() {
@@ -5213,6 +5310,11 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Theme/AnOldDarkSchemeInTheFrontProjectBecomesSoftDark",
           TestAnOldDarkSchemeInTheFrontProjectBecomesSoftDark);
   AddTest(tests, "WorkspaceShell/Theme/ALiteralDarkStaysDark", TestALiteralDarkStaysDark);
+  AddTest(tests, "WorkspaceShell/Theme/AThemeFailingTheContrastCheckLoadsAndWarnsOnceWhenChosen",
+          TestAThemeFailingTheContrastCheckLoadsAndWarnsOnceWhenChosen);
+  AddTest(tests, "WorkspaceShell/Theme/AChosenThemeWithContrastWarningsStartsSilently",
+          TestAChosenThemeWithContrastWarningsStartsSilently);
+  AddTest(tests, "WorkspaceShell/Theme/AReloadWarnsPerFileUpToThreeThenOnce", TestAReloadWarnsPerFileUpToThreeThenOnce);
   AddTest(tests, "WorkspaceShell/Theme/TheSettingsQueryNamesEachThemeAsTheRowShowsIt",
           TestTheSettingsQueryNamesEachThemeAsTheRowShowsIt);
   AddTest(tests, "WorkspaceShell/Theme/AnOlderUserConfigWithoutAThemeAdoptsSoftDark",

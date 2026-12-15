@@ -84,14 +84,15 @@ project (see [README](README.md)); versions track meaningful shipped work.
   a dark theme in softer greys, and High Contrast Dark on black, held to the
   stricter column of the contrast check. A high-contrast theme file that is
   refused at startup falls back to High Contrast Dark rather than Dark.
-- **Every theme passes a contrast check.** Text, the accent, syntax, the
-  selection and find washes, each diagnostic and diff tone, borders and the
+- **Every built-in theme passes a contrast check.** Text, the accent, syntax,
+  the selection and find washes, each diagnostic and diff tone, borders and the
   terminal palette are each held to a minimum contrast, stricter for a
   high-contrast theme, and the check runs again under each of the ten project
   colours, which tint the accent and the selection, current-row and find washes.
-  A theme file that fails is refused, and the message names the first pair, its
-  ratio and its minimum. Light is retuned to pass, and Dark's search washes and
-  six of its project colours are lighter.
+  Light is retuned to pass, and Dark's search washes and six of its project
+  colours are lighter. Your own theme file that falls short still loads: on
+  Reload Themes and when you choose it, a warning names the file, how many pairs
+  fail and the first one, and its Details list them all.
 - **Themes are files, and one theme is global.** A theme is a `.theme`
   file that sets all 78 colours: the roles, the terminal's colours and the ten
   project colours. The built-ins are Dark, Light, Soft Dark and High Contrast Dark; put a file in

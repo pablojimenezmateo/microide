@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 #include "workspace/TabReorder.h"
 
@@ -9,6 +10,17 @@ namespace microide::workspace {
 
 const std::vector<std::string>* WorkspaceShell::OutputChannelEntries(std::string_view id) const {
   return output_channels_.Entries(id);
+}
+
+ThemeService::Operations WorkspaceShell::MakeThemeServiceOperations() {
+  return ThemeService::Operations{
+      .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
+      .clear_output = [this](std::string_view channel_id) { output_channels_.Clear(channel_id); },
+      .append_output =
+          [this](std::string_view channel_id, std::string_view label, std::string line) {
+            output_channels_.AppendLine(channel_id, label, std::move(line));
+          },
+  };
 }
 
 void WorkspaceShell::ShowOutputChannel(std::string_view channel_id) {

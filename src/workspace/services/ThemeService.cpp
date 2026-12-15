@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "render/ProjectAccent.h"
 #include "workspace/WorkspaceProjectPresentation.h"
@@ -30,6 +32,7 @@ void ThemeService::Reload() {
   for (const render::ThemeRefusal& refusal : catalog_.Refusals()) {
     TellRefusal(refusal);
   }
+  WarnAboutContrastAfterReload();
   PaintChosen(Moment::Reload);
 }
 
@@ -50,6 +53,10 @@ ThemeService::Selection ThemeService::Select(std::string_view requested) {
   }
   chosen_id_ = entry->id;
   Paint(*entry);
+  if (!entry->contrast_warnings.empty()) {
+    WriteContrastChannel();
+    WarnAboutContrast(*entry);
+  }
   return Selection::Selected;
 }
 
@@ -131,9 +138,56 @@ void ThemeService::TellRefusal(const render::ThemeRefusal& refusal) const {
   Tell(render::DescribeThemeRefusal(refusal));
 }
 
+void ThemeService::WriteContrastChannel() const {
+  if (operations_.clear_output) {
+    operations_.clear_output(kContrastChannelId);
+  }
+  if (!operations_.append_output) {
+    return;
+  }
+  for (const render::ThemeEntry& entry : catalog_.Entries()) {
+    for (std::string& line : render::ContrastWarningLines(entry)) {
+      operations_.append_output(kContrastChannelId, kContrastChannelLabel, std::move(line));
+    }
+  }
+}
+
+void ThemeService::WarnAboutContrast(const render::ThemeEntry& entry) const {
+  if (operations_.notify) {
+    operations_.notify(NotificationService::Request{.tone = NotificationService::Tone::Warning,
+                                                    .key = "theme.contrast." + entry.id,
+                                                    .message = render::DescribeContrastWarnings(entry),
+                                                    .actions = {DetailsAction(kContrastChannelId)}});
+  }
+}
+
+void ThemeService::WarnAboutContrastAfterReload() const {
+  WriteContrastChannel();
+  std::vector<const render::ThemeEntry*> warned;
+  for (const render::ThemeEntry& entry : catalog_.Entries()) {
+    if (!entry.contrast_warnings.empty()) {
+      warned.push_back(&entry);
+    }
+  }
+  if (warned.size() <= kMaxContrastToasts) {
+    for (const render::ThemeEntry* entry : warned) {
+      WarnAboutContrast(*entry);
+    }
+    return;
+  }
+  if (operations_.notify) {
+    operations_.notify(NotificationService::Request{
+        .tone = NotificationService::Tone::Warning,
+        .key = "theme.contrast",
+        .message = std::to_string(warned.size()) + " themes have contrast warnings",
+        .actions = {DetailsAction(kContrastChannelId)}});
+  }
+}
+
 void ThemeService::Tell(std::string message) const {
-  if (operations_.tell) {
-    operations_.tell(std::move(message));
+  if (operations_.notify) {
+    operations_.notify(
+        NotificationService::Request{.tone = NotificationService::Tone::Warning, .message = std::move(message)});
   }
 }
 

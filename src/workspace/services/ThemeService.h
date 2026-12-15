@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -11,14 +12,21 @@
 #include "render/Theme.h"
 #include "render/BuiltinThemeText.h"
 #include "render/ThemeCatalog.h"
+#include "workspace/services/NotificationService.h"
 
 namespace microide::workspace {
 
 class ThemeService {
  public:
   struct Operations {
-    std::function<void(std::string)> tell;
+    std::function<void(NotificationService::Request)> notify;
+    std::function<void(std::string_view channel_id)> clear_output;
+    std::function<void(std::string_view channel_id, std::string_view label, std::string line)> append_output;
   };
+
+  static constexpr std::string_view kContrastChannelId = "themes.contrast";
+  static constexpr std::string_view kContrastChannelLabel = "Theme contrast";
+  static constexpr std::size_t kMaxContrastToasts = 3;
 
   ThemeService(render::Theme& theme, Operations operations);
 
@@ -44,6 +52,9 @@ class ThemeService {
   void PaintChosen(Moment moment);
   void Paint(const render::ThemeEntry& entry);
   void TellRefusal(const render::ThemeRefusal& refusal) const;
+  void WriteContrastChannel() const;
+  void WarnAboutContrast(const render::ThemeEntry& entry) const;
+  void WarnAboutContrastAfterReload() const;
   void Tell(std::string message) const;
   void RebuildChoices();
   const render::ThemeEntry& Held() const { return before_preview_ ? *before_preview_ : painted_; }

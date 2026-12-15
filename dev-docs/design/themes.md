@@ -105,12 +105,25 @@ each diagnostic and diff tone on its 14% wash, borders, raised surfaces, and the
 terminal palette. A `*-contrast` polarity is held to a second, stricter column.
 The gate holds minimums only: how strong a wash or fill may be is the theme's
 choice, and the text rules on the washes already keep them behind the text.
-ThemeTests runs it on every built-in; a user file that fails it is refused at load
-like a file that does not parse, and the toast names the first failing pair:
+ThemeTests runs it on every built-in, which must pass. A user file that parses
+but fails it still loads and can be chosen: the built-ins sit close to the
+minimums, so almost any edit of a background trips some pair, and refusing the
+file would make its author fix one pair per reload. The app warns instead, with
+one toast naming the file, the count and the first failing pair:
 
 ```
-Theme not loaded: dim.theme: fails the contrast check: no project open: text_muted on editor_background 1.82 < 4.50
+dim.theme: 3 contrast warnings, first: no project open: text_muted on editor_background 1.82 < 4.50
 ```
+
+It warns on `theme-reload`, one toast per file with failing pairs (more than
+three files give one toast, `N themes have contrast warnings`), and when the
+theme is chosen (`colorscheme`, the picker's Enter, the Settings row, not a
+preview). Startup says nothing about contrast, even for the saved theme: the app
+keeps no record of what it warned about, so a warning at every start for an
+unchanged file is the alternative. Each toast's Details opens the `Theme contrast`
+output channel, which lists every failing pair of every user file, one per line
+as `microide_theme_check` prints them, and is rewritten at each reload. Only
+format faults and missing files are refused (see Refusal).
 
 With a folder open, the project's colour (`project.0` to `project.9`, picked by a
 hash of the root) is blended into `accent` and replaces `chrome_active`,
@@ -122,7 +135,7 @@ role ("project 4: …"). To change a project window's selection or find washes,
 change `project.N`; each built-in file says so in its header comment.
 
 `microide_theme_check <file.theme>...` (built with the app) prints every failing
-pair, where the app names only the first: the loop for a palette is to edit the
+pair, the same lines as the Details channel, without starting the app: the loop for a palette is to edit the
 file, run the check, then shoot it with the gallery.
 
 ## The gallery
@@ -179,9 +192,10 @@ both tags. A user-level value already present wins. See the
 ## Code
 
 - `render/ThemeFile`: `ParseThemeFile`, `ParseHexColor`, the polarity.
-- `render/ThemeCatalog`: built-ins plus the user folder, refusals, `Resolve`,
-  legacy names.
+- `render/ThemeCatalog`: built-ins plus the user folder, refusals, each user
+  file's contrast warnings and their wording, `Resolve`, legacy names.
 - `workspace/services/ThemeService`: the active theme, selection, reload,
-  toggle, the refusal toasts, and the project accent.
+  toggle, the refusal and contrast-warning toasts, the `Theme contrast` channel,
+  and the project accent.
 - `workspace/persistence/WorkspacePersistenceCoordinatorConfig.cpp`: the setting
   and the one-time migration.

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "render/ThemeFile.h"
+#include "render/ThemeGate.h"
 
 namespace microide::render {
 
@@ -14,6 +15,7 @@ struct ThemeEntry {
   std::string id;
   ThemeDefinition definition;
   std::filesystem::path file;
+  std::vector<ThemeGateFailure> contrast_warnings;
 };
 
 struct ThemeRefusal {
@@ -44,5 +46,7 @@ class ThemeCatalog {
 std::filesystem::path UserThemeDirectory();
 std::string_view LegacyThemeId(std::string_view name);
 std::string DescribeThemeRefusal(const ThemeRefusal& refusal);
+std::string DescribeContrastWarnings(const ThemeEntry& entry);
+std::vector<std::string> ContrastWarningLines(const ThemeEntry& entry);
 
 }

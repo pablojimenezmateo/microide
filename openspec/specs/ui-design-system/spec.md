@@ -115,11 +115,15 @@ A colour theme SHALL be one text file: a header line naming its polarity (`dark`
 - **THEN** it picks the same index as before themes held the colours
 
 ### Requirement: A colour theme passes the contrast gate
-Every theme SHALL keep each pair of the contrast gate (`render::CheckThemeGate`) at or above its minimum ratio: text on the surfaces it is drawn on, the accent as text and as a fill, the gutter, syntax on the editor and its washes, text on the selection, current-row and find washes, each tone on its wash, borders, raised surfaces and the terminal palette, with a stricter column for the `*-contrast` polarities. With a folder open, the project's colour SHALL tint the accent and SHALL replace the chrome-active, current-row, selection, find and terminal-selection colours, and the gate SHALL check the pairs that read those roles once for each of the ten project colours as well as for the file as written. Every built-in theme SHALL pass. A user theme file that fails SHALL be refused at load, and the refusal SHALL name the first failing pair, the project colour it fails under if any, its ratio and its minimum. Each built-in theme file SHALL say in a comment which of its roles apply only with no folder open.
+Every theme SHALL keep each pair of the contrast gate (`render::CheckThemeGate`) at or above its minimum ratio: text on the surfaces it is drawn on, the accent as text and as a fill, the gutter, syntax on the editor and its washes, text on the selection, current-row and find washes, each tone on its wash, borders, raised surfaces and the terminal palette, with a stricter column for the `*-contrast` polarities. With a folder open, the project's colour SHALL tint the accent and SHALL replace the chrome-active, current-row, selection, find and terminal-selection colours, and the gate SHALL check the pairs that read those roles once for each of the ten project colours as well as for the file as written. Every built-in theme SHALL pass. A user theme file that parses but fails SHALL still load and be offered, with a warning naming the file, the number of failing pairs and the first one: the project colour it fails under if any, its ratio and its minimum. The warning SHALL be shown on `theme-reload`, once per such file (one toast for all of them when there are more than three), and when the user chooses the theme, never on a preview and never at startup; its Details SHALL list every failing pair. Each built-in theme file SHALL say in a comment which of its roles apply only with no folder open.
 
 #### Scenario: A user theme too faint to read
 - **WHEN** a user theme file's `text_muted` is 1.82:1 on its editor background and the user runs `theme-reload`
-- **THEN** the file is not offered, and one toast says it fails the contrast check: no project open, `text_muted` on `editor_background`, 1.82 against 4.50
+- **THEN** the file is offered, and one toast names the file, its number of contrast warnings and the first: no project open, `text_muted` on `editor_background`, 1.82 against 4.50
+
+#### Scenario: Choosing a theme with contrast warnings
+- **WHEN** the user chooses a user theme that fails one pair of the gate
+- **THEN** it paints, one toast warns about that pair, and its Details lists it; a restart with that theme saved paints it and warns about nothing
 
 #### Scenario: A project colour too dark for the accent
 - **WHEN** a theme's `project.4` blends into an accent that reads 3.49:1 on the editor background

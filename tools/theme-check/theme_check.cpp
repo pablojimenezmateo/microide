@@ -27,7 +27,7 @@ bool CheckFile(const std::filesystem::path& path) {
   for (const microide::render::ThemeGateFailure& failure : failures) {
     std::printf("%s: %s\n", name.c_str(), microide::render::DescribeThemeGateFailure(failure).c_str());
   }
-  std::printf("%s: %zu failing pairs\n", name.c_str(), failures.size());
+  std::printf("%s: %zu failing %s\n", name.c_str(), failures.size(), failures.size() == 1 ? "pair" : "pairs");
   return failures.empty();
 }
 

@@ -73,19 +73,6 @@ ThemePolarity PolarityOrDark(std::string_view text) {
   return ReadThemeFilePolarity(text).value_or(ThemePolarity::Dark);
 }
 
-std::optional<ThemeDefinition> ParseAndGate(std::string_view text, std::string* reason) {
-  std::optional<ThemeDefinition> definition = ParseThemeFile(text, reason);
-  if (!definition.has_value()) {
-    return std::nullopt;
-  }
-  const std::vector<ThemeGateFailure> failures = CheckThemeGate(*definition);
-  if (failures.empty()) {
-    return definition;
-  }
-  *reason = "fails the contrast check: " + DescribeThemeGateFailure(failures.front());
-  return std::nullopt;
-}
-
 }
 
 ThemeCatalog ThemeCatalog::Build(const std::filesystem::path& user_directory) {
@@ -106,7 +93,7 @@ ThemeCatalog ThemeCatalog::Build(const std::filesystem::path& user_directory) {
     std::optional<std::string> text = ReadUserThemeText(file.path, &reason);
     std::optional<ThemeDefinition> definition;
     if (text.has_value()) {
-      definition = ParseAndGate(*text, &reason);
+      definition = ParseThemeFile(*text, &reason);
     }
     if (!definition.has_value()) {
       catalog.refusals_.push_back(ThemeRefusal{.id = std::move(file.id),
@@ -115,7 +102,11 @@ ThemeCatalog ThemeCatalog::Build(const std::filesystem::path& user_directory) {
                                                .polarity = text.has_value() ? PolarityOrDark(*text) : ThemePolarity::Dark});
       continue;
     }
-    ThemeEntry entry{.id = std::move(file.id), .definition = std::move(*definition), .file = std::move(file.path)};
+    std::vector<ThemeGateFailure> warnings = CheckThemeGate(*definition);
+    ThemeEntry entry{.id = std::move(file.id),
+                     .definition = std::move(*definition),
+                     .file = std::move(file.path),
+                     .contrast_warnings = std::move(warnings)};
     const auto builtin_end = catalog.entries_.begin() + static_cast<std::ptrdiff_t>(builtin_count);
     if (const auto same = std::find_if(catalog.entries_.begin(), builtin_end,
                                        [&](const ThemeEntry& builtin) { return builtin.id == entry.id; });
@@ -190,6 +181,26 @@ std::string_view LegacyThemeId(std::string_view name) {
     return kDefaultThemeId;
   }
   return {};
+}
+
+std::string DescribeContrastWarnings(const ThemeEntry& entry) {
+  const std::size_t count = entry.contrast_warnings.size();
+  if (count == 0) {
+    return {};
+  }
+  return entry.file.filename().string() + ": " + std::to_string(count) +
+         (count == 1 ? " contrast warning: " : " contrast warnings, first: ") +
+         DescribeThemeGateFailure(entry.contrast_warnings.front());
+}
+
+std::vector<std::string> ContrastWarningLines(const ThemeEntry& entry) {
+  std::vector<std::string> lines;
+  lines.reserve(entry.contrast_warnings.size());
+  const std::string file = entry.file.filename().string();
+  for (const ThemeGateFailure& failure : entry.contrast_warnings) {
+    lines.push_back(file + ": " + DescribeThemeGateFailure(failure));
+  }
+  return lines;
 }
 
 std::string DescribeThemeRefusal(const ThemeRefusal& refusal) {

@@ -214,18 +214,37 @@ void ExpectTheGateNamesThePairTheVariantAndTheColumn() {
          "a high-contrast theme is held to the second column: " + sharp);
 }
 
-void ExpectAUserThemeFailingTheGateIsRefusedNamingThePair() {
+void ExpectAUserThemeFailingTheGateLoadsWithItsWarnings() {
   TemporaryDirectory temp;
   const std::filesystem::path dir = temp.path() / "themes";
   WriteFile(dir / "dim.theme",
             Replaced(Replaced(BuiltinText("dark"), "dark Dark", "dark Dim"), "text_muted               #8b98ab",
                      "text_muted #3a4150"));
+  WriteFile(dir / "red.theme", Replaced(Replaced(BuiltinText("dark"), "dark Dark", "dark Red"),
+                                        "diff_deleted             #cd7a82", "diff_deleted #e06060"));
   const render::ThemeCatalog catalog = render::ThemeCatalog::Build(dir);
-  Expect(catalog.Find("dim") == nullptr && catalog.FindRefusal("dim") != nullptr, "a file failing the gate is refused");
-  const std::string told = catalog.FindRefusal("dim") != nullptr ? render::DescribeThemeRefusal(*catalog.FindRefusal("dim")) : "";
-  Expect(told == "Theme not loaded: dim.theme: fails the contrast check: no project open: text_muted on "
-                 "editor_background 1.82 < 4.50",
-         "the message names the file and the first failing pair: " + told);
+  const render::ThemeEntry* dim = catalog.Find("dim");
+  Expect(dim != nullptr && catalog.FindRefusal("dim") == nullptr, "a file failing the gate loads");
+  if (dim == nullptr) {
+    return;
+  }
+  const std::size_t count = dim->contrast_warnings.size();
+  Expect(count > 1, "and carries every failing pair");
+  const std::string told = render::DescribeContrastWarnings(*dim);
+  Expect(told == "dim.theme: " + std::to_string(count) +
+                     " contrast warnings, first: no project open: text_muted on editor_background 1.82 < 4.50",
+         "the warning names the file, the count and the first failing pair: " + told);
+  const std::vector<std::string> lines = render::ContrastWarningLines(*dim);
+  Expect(lines.size() == count && lines.front() == "dim.theme: no project open: text_muted on editor_background 1.82 < 4.50",
+         "the detail lines are one per pair, as microide_theme_check prints them");
+  const render::ThemeEntry* red = catalog.Find("red");
+  Expect(red != nullptr && render::DescribeContrastWarnings(*red) ==
+                               "red.theme: 1 contrast warning: no project open: diff_deleted on diff_deleted's wash "
+                               "over surface_background 4.38 < 4.50",
+         "one failing pair reads in the singular");
+  const render::ThemeEntry* dark = catalog.Find("dark");
+  Expect(dark != nullptr && dark->contrast_warnings.empty() && render::DescribeContrastWarnings(*dark).empty(),
+         "a built-in has no warnings");
 }
 
 }
@@ -235,7 +254,7 @@ void RegisterThemeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "Theme the gate names the pair, the variant and the column",
           ExpectTheGateNamesThePairTheVariantAndTheColumn);
   AddTest(tests, "Theme a user theme failing the gate is refused naming the pair",
-          ExpectAUserThemeFailingTheGateIsRefusedNamingThePair);
+          ExpectAUserThemeFailingTheGateLoadsWithItsWarnings);
   AddTest(tests, "Theme ANSI 256 colour clamps out-of-range indices",
           ExpectAnsi256ColorClampsOutOfRangeIndices);
   AddTest(tests, "Theme a project keeps the colour slot it had", ExpectAProjectKeepsTheColourSlotItHad);

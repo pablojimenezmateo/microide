@@ -6,8 +6,8 @@
 # are derived from that project's colour, one of project.0 to project.9, which
 # also tints accent: to change them in a project window, change project.N.
 #
-# A theme that fails the contrast check is refused, and the message names the
-# first pair that fails.
+# A theme that fails the contrast check still loads, with a warning that names
+# the first pair that fails; microide_theme_check lists every one.
 light Light
 
 window_background        #e7eaf0
