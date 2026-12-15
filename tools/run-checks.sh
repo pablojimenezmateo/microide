@@ -407,6 +407,28 @@ check_perf_tests() {
 #
 # Compile and link only — GCC already runs the tests, and running them twice buys
 # nothing this lane is for.
+# The dev PC has libsdl3-dev, so /usr/include/SDL3 is on every compiler's default
+# path; CI builds SDL from source and has no system copy. A target that includes an
+# SDL header without linking an SDL target therefore built in every local lane and
+# failed only in CI (microide_theme_check on 96371e92e; validation-traps.md). This
+# lane hides the system copies so it compiles as CI does. Where there are none (CI)
+# nothing is hidden; where bwrap is missing or refused, the note says this pass is
+# not CI's view.
+clang_build_ci_view() {
+  local hidden=() dir
+  for dir in /usr/include/SDL3 /usr/include/SDL3_ttf; do
+    [ -d "$dir" ] && hidden+=(--tmpfs "$dir")
+  done
+  CLANG_BUILD_WRAPPER=()
+  [ ${#hidden[@]} -eq 0 ] && return 0
+  if command -v bwrap >/dev/null 2>&1 && bwrap --dev-bind / / "${hidden[@]}" true 2>/dev/null; then
+    CLANG_BUILD_WRAPPER=(bwrap --dev-bind / / "${hidden[@]}")
+    echo "run-checks: clang-build hides the system SDL headers, as CI has none"
+  else
+    echo "run-checks: NOTE: bwrap is missing or refused, so clang-build sees the system SDL headers CI does not have; a pass here is not CI's view of an SDL include" >&2
+  fi
+}
+
 check_clang_build() {
   local build_dir="build/microide-clang"
   local log="${LOG_DIR}/microide-clang-build.log"
@@ -427,7 +449,8 @@ check_clang_build() {
   # compile failure, with nothing in the message saying the fix is to drop the PCH.
   # Detect exactly that string and rebuild the tree once from scratch; anything else
   # is a real failure and is reported as one.
-  run_logged "$log" bash -c '
+  clang_build_ci_view
+  run_logged "$log" "${CLANG_BUILD_WRAPPER[@]}" bash -c '
     set -e
     # pipefail, and it is load-bearing: the first pass is piped through log_tee, so
     # without it the `if` below tests the status of log_tee, which is always 0. The lane

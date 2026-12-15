@@ -94,7 +94,11 @@ tools/run-checks.sh all     # all four in sequence
 one that sets `MICROIDE_WARNINGS_AS_ERRORS=ON`. Every other lane is GCC (the
 sanitizer presets set no compiler), and `coverage` builds only `microide_tests` —
 so `src/app/main.cpp`, `microide_perf` and the three bench binaries are covered by
-nothing else. Run it after adding a source to a curated target list.
+nothing else. Run it after adding a source to a curated target list. It also
+compiles as CI does with respect to SDL: it runs under `bwrap` with the dev PC's
+`/usr/include/SDL3` and `SDL3_ttf` hidden, so a target that includes SDL without
+linking an SDL target fails here, not first in CI. Without a working `bwrap` it
+prints a NOTE saying the pass is not CI's view of an SDL include.
 
 `perf-canary` is a vacuity probe for the perf gate: it runs `perf_gate_canary`
 clean (must pass) and inflated 4x (must **fail**), so a gate that has stopped

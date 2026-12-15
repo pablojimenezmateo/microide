@@ -401,11 +401,13 @@ default path; CI builds SDL from source and has no system copy. A target that
 includes an SDL header without linking an SDL target (`SDL3::Headers` at least)
 therefore builds in every local lane and fails only in CI: `microide_theme_check`
 did, and on 96371e92e clang-build, asan, ubsan and tsan all stopped compiling it,
-so none of them ran a test. Hiding the system copy shows CI's view locally:
-`bwrap --dev-bind / / --tmpfs /usr/include/SDL3 --tmpfs /usr/include/SDL3_ttf`
-around a build makes the same include fail. Around the build only: under bwrap's
-user namespace `/tmp` reads as owned by uid 65534, and the remote server refuses
-a socket directory below it, so the remote tests fail there for that alone.
+so none of them ran a test. Closed locally: the `clang-build` lane now runs under
+`bwrap --dev-bind / / --tmpfs /usr/include/SDL3 --tmpfs /usr/include/SDL3_ttf`,
+so the same include fails there (`clang_build_ci_view` in `tools/run-checks.sh`;
+without a working `bwrap` it prints a NOTE instead). Around the build only: under
+bwrap's user namespace `/tmp` reads as owned by uid 65534, and the remote server
+refuses a socket directory below it, so the remote tests fail there for that
+alone, which is why no test lane runs under it.
 
 ### `git checkout <file>` on a `git mv`'d file restores pre-rewrite content
 
