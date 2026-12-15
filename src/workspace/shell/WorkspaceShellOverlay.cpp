@@ -505,10 +505,6 @@ void WorkspaceShell::ConfirmCommandPaletteSelection() {
       palette.selected_index < palette.matches.size()) {
     const CommandPaletteItem selected = palette.items[palette.matches[palette.selected_index]];
     if (!selected.refusal.empty()) {
-      DismissOverlay(true);
-      std::string said = selected.primary_label;
-      AppendHintSegment(said, selected.refusal);
-      Notify(NotificationService::Tone::Warning, said);
       return;
     }
     {

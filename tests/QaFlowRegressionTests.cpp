@@ -8172,12 +8172,15 @@ void TestStartDebuggingFromThePaletteLeavesTheSwitchOff() {
   Expect(!debugger_on(), "the debugger starts switched off");
   TestAccess::OpenCommandPalette(fixture.shell);
   (void)DispatchEvents(fixture.shell, {TextInputEvent("Start Debugging")});
+  Expect(TestAccess::CommandPaletteMatchLabelAt(fixture.shell, 0) == "Start Debugging",
+         "the palette lists Start Debugging: " + TestAccess::CommandPaletteMatchLabelAt(fixture.shell, 0));
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)});
   Expect(!debugger_on(), "Start Debugging never switches the debugger on behind the user's back");
-  const auto& said = TestAccess::ActiveNotifications(fixture.shell);
-  Expect(std::ranges::any_of(said, [](const auto& note) { return note.message.find("turn the debugger on first") != std::string::npos; }),
-         "Start Debugging refuses with its reason");
+  Expect(TestAccess::CommandPaletteOpen(fixture.shell) &&
+             TestAccess::CommandPaletteMatchLabelAt(fixture.shell, 0) == "Start Debugging",
+         "choosing it refuses: the palette stays open on it, its reason showing");
   Expect(!TestAccess::DebugSessionActive(fixture.shell), "no session starts");
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_F5)});
   Expect(!debugger_on() && !TestAccess::DebugSessionActive(fixture.shell), "nor does a stray F5");
 }
@@ -8187,7 +8190,9 @@ void TestThePaletteListsARefusedCommandWithItsReason() {
   return;
 #endif
   FlowFixture fixture("local.txt", "text\n");
+  TestAccess::AddTerminalTab(fixture.shell);
   fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  Expect(TestAccess::FocusIsPanel(fixture.shell), "a terminal has the keyboard");
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_P, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)),
                                        TextInputEvent("disconnect")});
   fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
@@ -8204,10 +8209,13 @@ void TestThePaletteListsARefusedCommandWithItsReason() {
          "the refused command is still the palette's match");
   const std::size_t before = TestAccess::ActiveNotifications(fixture.shell).size();
   (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)});
-  const auto& said = TestAccess::ActiveNotifications(fixture.shell);
-  Expect(said.size() == before + 1 && said.back().message == "Remote: Disconnect · connect to a host first",
-         "choosing it says why, and nothing else: '" + (said.empty() ? std::string() : said.back().message) + "'");
-  Expect(!TestAccess::CommandPaletteOpen(fixture.shell), "the palette closes on the choice");
+  Expect(TestAccess::CommandPaletteOpen(fixture.shell) &&
+             TestAccess::CommandPaletteMatchLabelAt(fixture.shell, 0) == "Remote: Disconnect",
+         "Enter on it does nothing: the palette stays open on it, its reason showing");
+  Expect(TestAccess::ActiveNotifications(fixture.shell).size() == before, "and nothing else is said");
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)});
+  Expect(!TestAccess::CommandPaletteOpen(fixture.shell) && TestAccess::FocusIsPanel(fixture.shell),
+         "Escape closes it and gives the keyboard back to the terminal");
 }
 
 void TestTheRemoteSegmentOpensTheRemoteMenu() {

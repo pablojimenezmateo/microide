@@ -50,11 +50,11 @@ While `debug.enabled` is false, the Debug menu SHALL show exactly one item, Enab
 - **THEN** it refuses with its reason and `debug.enabled` stays false
 
 ### Requirement: The palette keeps every command
-The command palette SHALL list every command regardless of context. A command that cannot run SHALL show its reason as dim detail and SHALL refuse with that reason when chosen.
+The command palette SHALL list every command regardless of context. A command that cannot run SHALL show its reason as dim detail; choosing it SHALL do nothing, as a disabled menu item does: the palette stays open on it with its reason showing, nothing else is said, and the keyboard stays where it was.
 
 #### Scenario: A hidden remote command in the palette
 - **WHEN** the user searches the palette for `Disconnect` in a local project
-- **THEN** `Remote: Disconnect` is listed with the dim reason `connect to a host first`, and choosing it shows that reason without acting
+- **THEN** `Remote: Disconnect` is listed with the dim reason `connect to a host first`, and Enter on it leaves the palette open on it without acting; Escape then closes the palette and gives the keyboard back to the terminal that had it
 
 ### Requirement: Context menus lead with what the target can do
 A context menu SHALL list first the actions that apply to the thing under the pointer, and SHALL show an item that depends on a prior selection or neighbour only when that exists.
