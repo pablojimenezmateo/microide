@@ -82,13 +82,12 @@ class GitRepository {
   bool FileIsTracked(const std::filesystem::path& relative_path) const;
   bool FileIsWorkingTreeClean(const std::filesystem::path& relative_path) const;
 
-  bool Stage(const std::filesystem::path& relative_path) const;
-  bool Unstage(const std::filesystem::path& relative_path,
-               bool may_be_staged_rename = true) const;
-  bool Discard(const std::filesystem::path& relative_path,
-               bool may_be_staged_rename = true) const;
-  bool StageAll() const;
-  bool DiscardAll(bool remove_untracked = true) const;
+  GitChange Stage(const std::filesystem::path& relative_path) const;
+  GitChange Unstage(const std::filesystem::path& relative_path, bool may_be_staged_rename = true) const;
+  GitChange Discard(const std::filesystem::path& relative_path, bool may_be_staged_rename = true) const;
+  GitChange StageAll() const;
+  GitChange DiscardAll(bool remove_untracked = true) const;
+  GitChange Mutate(const std::vector<std::string>& arguments) const;
 
  private:
   std::optional<std::filesystem::path> StagedRenameSource(

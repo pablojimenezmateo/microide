@@ -235,9 +235,13 @@ std::string WorkspaceActionContext::SelectedConflictedGitEntryPath() const {
   return git.entries[git.selected_index].path;
 }
 
+bool WorkspaceActionContext::HasSelectedGitEntry() const {
+  return state_.sidebar.git.selected_index < state_.sidebar.git.entries.size();
+}
+
 bool WorkspaceActionContext::ToggleStageSelectedGitEntry() {
   const auto& git = state_.sidebar.git;
-  if (git.selected_index >= git.entries.size()) {
+  if (!HasSelectedGitEntry()) {
     return false;
   }
   return DispatchSelectedGitSidebarAction(git.entries[git.selected_index].staged

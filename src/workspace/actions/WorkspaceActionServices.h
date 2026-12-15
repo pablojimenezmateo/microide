@@ -502,6 +502,7 @@ class WorkspaceActionContext {
   void BreakpointQuickActionFromMenu(ActionId id);
   void RemoveBreakpointFromMenu();
   bool DispatchSelectedGitSidebarAction(GitSidebarActionId action);
+  bool HasSelectedGitEntry() const;
   bool ToggleStageSelectedGitEntry();
   std::string SelectedConflictedGitEntryPath() const;
   editor::BreakpointStore& MutableBreakpointStore();

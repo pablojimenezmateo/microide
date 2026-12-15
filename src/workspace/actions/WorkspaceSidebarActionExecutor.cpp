@@ -247,6 +247,9 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       if (source != ActionSource::ContextMenu) {
         return DispatchResult::Unhandled;
       }
+      if (id == ActionId::GitStageToggleEntry && context_.HasSelectedGitEntry()) {
+        return context_.ToggleStageSelectedGitEntry() ? DispatchResult::Handled : reject({});
+      }
       const bool handled =
           id == ActionId::GitStageToggleEntry
               ? context_.ToggleStageSelectedGitEntry()

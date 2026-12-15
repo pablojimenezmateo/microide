@@ -35,6 +35,10 @@ Each Git sidebar row SHALL expose a typed action set based on row kind. Keyboard
 - **WHEN** a staged row is selected and the user presses `u`
 - **THEN** MicroIDE SHALL dispatch an unstage operation for that file and refresh repository state after completion
 
+#### Scenario: A row action git refuses says why, once
+- **WHEN** stage, unstage or discard of a row, or stage all or discard all, fails
+- **THEN** MicroIDE SHALL post one error notice naming the action, the row and the reason: git's own words (the `fatal:` or `error:` line, or its first line), that git did not finish in time, that the project is not a git repository, that the host has not said yet whether it is one, or that the path is outside the repository; no second, generic notice SHALL follow it. A mutation that git refuses because another git process holds `index.lock` SHALL be retried once after 150 ms before it fails
+
 ### Requirement: Row Action Availability Matrix Is Deterministic
 MicroIDE SHALL define and enforce a deterministic row-action availability matrix by row kind so the same shortcut always has a predictable enabled/disabled meaning.
 

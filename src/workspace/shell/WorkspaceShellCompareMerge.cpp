@@ -330,7 +330,8 @@ CompareInteractionCoordinator WorkspaceShell::MakeCompareInteractionCoordinator(
                   return true;
                 }
                 return project::GitStagePath(context_.current_project_state.root,
-                                             context_.current_project_state.launcher(), path);
+                                             context_.current_project_state.launcher(), path)
+                    .ok;
               },
           .refresh_git_sidebar = [this]() { RefreshGitSidebar(); },
           .request_compare_file_history =

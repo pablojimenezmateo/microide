@@ -8,15 +8,56 @@
 #include "util/StringUtil.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
+#include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
+#include <vector>
 
 namespace microide::project {
 
 namespace gitutil = microide::project::internal;
 
 namespace {
+
+constexpr auto kIndexLockRetryDelay = std::chrono::milliseconds(150);
+constexpr std::size_t kMaxReasonBytes = 240;
+
+bool IndexLockIsHeld(const internal::CommandResult& result) {
+  return !result.success() && result.output.find("index.lock") != std::string::npos &&
+         result.output.find("File exists") != std::string::npos;
+}
+
+std::string WhatGitSaid(const internal::CommandResult& result) {
+  if (result.timed_out) {
+    return "git did not finish in time";
+  }
+  std::string_view said;
+  std::string_view first;
+  for (std::string_view rest = result.output; !rest.empty() && said.empty();) {
+    const std::size_t end = rest.find('\n');
+    const std::string_view line = util::TrimAsciiWhitespaceView(rest.substr(0, end));
+    rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
+    for (const std::string_view prefix : {std::string_view("fatal: "), std::string_view("error: ")}) {
+      if (line.starts_with(prefix)) {
+        said = line.substr(prefix.size());
+      }
+    }
+    if (first.empty()) {
+      first = line;
+    }
+  }
+  std::string reason(said.empty() ? first : said);
+  if (reason.empty()) {
+    return "git exited with status " + std::to_string(result.exit_code);
+  }
+  if (util::TruncateUtf8ToByteBudget(reason, kMaxReasonBytes)) {
+    reason += "\xe2\x80\xa6";
+  }
+  return reason;
+}
 
 std::vector<std::string> OwnArguments(std::initializer_list<std::string_view> arguments) {
   std::vector<std::string> owned;
@@ -290,8 +331,20 @@ bool GitRepository::FileIsWorkingTreeClean(const std::filesystem::path& relative
   return result.success() && result.output.empty();
 }
 
-bool GitRepository::Stage(const std::filesystem::path& relative_path) const {
-  return ExecuteSucceeds({"add", "--", relative_path.generic_string()});
+GitChange GitRepository::Stage(const std::filesystem::path& relative_path) const {
+  return Mutate({"add", "--", relative_path.generic_string()});
+}
+
+GitChange GitRepository::Mutate(const std::vector<std::string>& arguments) const {
+  CommandResult result = Execute(arguments, false);
+  if (IndexLockIsHeld(result)) {
+    std::this_thread::sleep_for(kIndexLockRetryDelay);
+    result = Execute(arguments, false);
+  }
+  if (result.success()) {
+    return GitChange{.ok = true};
+  }
+  return GitChange{.ok = false, .reason = WhatGitSaid(result)};
 }
 
 std::optional<std::filesystem::path> GitRepository::StagedRenameSource(
@@ -322,70 +375,63 @@ std::optional<std::filesystem::path> GitRepository::StagedRenameSource(
   return std::nullopt;
 }
 
-bool GitRepository::Unstage(const std::filesystem::path& relative_path,
-                            bool may_be_staged_rename) const {
+GitChange GitRepository::Unstage(const std::filesystem::path& relative_path,
+                                 bool may_be_staged_rename) const {
   if (may_be_staged_rename) {
     if (const auto rename_source = StagedRenameSource(relative_path); rename_source.has_value()) {
-      return ExecuteSucceeds(std::vector<std::string>{
-          "restore", "--staged", "--", rename_source->generic_string(),
-          relative_path.generic_string()});
+      return Mutate({"restore", "--staged", "--", rename_source->generic_string(), relative_path.generic_string()});
     }
   }
   if (FileExistsAtRevision(relative_path)) {
-    return ExecuteSucceeds({"restore", "--staged", "--", relative_path.generic_string()});
+    return Mutate({"restore", "--staged", "--", relative_path.generic_string()});
   }
-  return ExecuteSucceeds({"rm", "--cached", "--", relative_path.generic_string()});
+  return Mutate({"rm", "--cached", "--", relative_path.generic_string()});
 }
 
-bool GitRepository::Discard(const std::filesystem::path& relative_path,
-                            bool may_be_staged_rename) const {
+GitChange GitRepository::Discard(const std::filesystem::path& relative_path,
+                                 bool may_be_staged_rename) const {
   if (may_be_staged_rename) {
     if (const auto rename_source = StagedRenameSource(relative_path); rename_source.has_value()) {
-      return ExecuteSucceeds(std::vector<std::string>{
-          "restore", "--source=HEAD", "--staged", "--worktree", "--",
-          rename_source->generic_string(), relative_path.generic_string()});
+      return Mutate({"restore", "--source=HEAD", "--staged", "--worktree", "--", rename_source->generic_string(),
+                     relative_path.generic_string()});
     }
   }
   if (FileExistsAtRevision(relative_path)) {
-    return ExecuteSucceeds(
-        {"restore", "--source=HEAD", "--staged", "--worktree", "--",
-         relative_path.generic_string()});
+    return Mutate({"restore", "--source=HEAD", "--staged", "--worktree", "--", relative_path.generic_string()});
   }
 
   std::error_code dir_error;
   const std::filesystem::file_status node_status =
       std::filesystem::symlink_status(root_ / relative_path, dir_error);
   if (node_status.type() == std::filesystem::file_type::none) {
-    return false;
+    return GitChange{.ok = false, .reason = "it is not on disk"};
   }
   if (std::filesystem::is_directory(node_status)) {
-    return false;
+    return GitChange{.ok = false, .reason = "it is a directory"};
   }
-  return ExecuteSucceeds(
-             {"rm", "-f", "--cached", "--ignore-unmatch", "--",
-              relative_path.generic_string()}) &&
-         ExecuteSucceeds({"clean", "-f", "--", relative_path.generic_string()});
+  GitChange removed = Mutate({"rm", "-f", "--cached", "--ignore-unmatch", "--", relative_path.generic_string()});
+  if (!removed.ok) {
+    return removed;
+  }
+  return Mutate({"clean", "-f", "--", relative_path.generic_string()});
 }
 
-bool GitRepository::StageAll() const {
-  return ExecuteSucceeds({"add", "-A", "--", "."});
+GitChange GitRepository::StageAll() const {
+  return Mutate({"add", "-A", "--", "."});
 }
 
-bool GitRepository::DiscardAll(bool remove_untracked) const {
-  if (HasHeadCommit()) {
-    const bool reset_and_restore =
-        ExecuteSucceeds({"reset", "--quiet", "HEAD", "--", "."}) &&
-        ExecuteSucceeds({"restore", "--source=HEAD", "--worktree", "--", "."});
-    if (!reset_and_restore) {
-      return false;
+GitChange GitRepository::DiscardAll(bool remove_untracked) const {
+  const std::vector<std::vector<std::string>> steps =
+      HasHeadCommit()
+          ? std::vector<std::vector<std::string>>{{"reset", "--quiet", "HEAD", "--", "."},
+                                                  {"restore", "--source=HEAD", "--worktree", "--", "."}}
+          : std::vector<std::vector<std::string>>{{"rm", "-r", "-f", "--cached", "--ignore-unmatch", "--", "."}};
+  for (const std::vector<std::string>& step : steps) {
+    if (GitChange done = Mutate(step); !done.ok) {
+      return done;
     }
-    return !remove_untracked || ExecuteSucceeds({"clean", "-fd", "--", "."});
   }
-
-  if (!ExecuteSucceeds({"rm", "-r", "-f", "--cached", "--ignore-unmatch", "--", "."})) {
-    return false;
-  }
-  return !remove_untracked || ExecuteSucceeds({"clean", "-fd", "--", "."});
+  return remove_untracked ? Mutate({"clean", "-fd", "--", "."}) : GitChange{.ok = true};
 }
 
 }

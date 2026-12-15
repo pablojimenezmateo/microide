@@ -131,11 +131,10 @@ std::string_view SidebarCoordinator::GitEntryLabel(const GitSidebarEntry& entry)
   return shown.empty() ? std::string_view("selection") : shown;
 }
 
-void SidebarCoordinator::ReportGitOperationFailure(const std::string_view verb,
-                                                   const GitSidebarEntry& entry) const {
+void SidebarCoordinator::ReportGitOperationFailure(const std::string_view verb, const GitSidebarEntry& entry,
+                                                   const std::string_view reason) const {
   ReportGitMessage(NotificationService::Tone::Error, "Failed to " + std::string(verb) + " " +
-                                                         std::string(GitEntryLabel(entry)) +
-                                                         " (see git output)");
+                                                         std::string(GitEntryLabel(entry)) + ": " + std::string(reason));
 }
 
 void SidebarCoordinator::MoveSimpleListSelection(
@@ -490,9 +489,8 @@ bool SidebarCoordinator::StageAllGitEntries() {
   std::sort(affected_paths.begin(), affected_paths.end());
   affected_paths.erase(std::unique(affected_paths.begin(), affected_paths.end()),
                        affected_paths.end());
-  if (!project::GitStageAll(project_root_, state_.launcher())) {
-    ReportGitMessage(NotificationService::Tone::Error,
-                     "Failed to stage all changes (see git output)");
+  if (const project::GitChange staged = project::GitStageAll(project_root_, state_.launcher()); !staged.ok) {
+    ReportGitMessage(NotificationService::Tone::Error, "Failed to stage all changes: " + staged.reason);
     return false;
   }
   for (const auto& path : affected_paths) {
@@ -564,9 +562,9 @@ bool SidebarCoordinator::DiscardAllGitEntries() {
     }
   }
 
-  if (!project::GitDiscardAll(project_root_, state_.launcher(), false)) {
-    ReportGitMessage(NotificationService::Tone::Error,
-                     "Failed to discard all changes (see git output)");
+  if (const project::GitChange discarded = project::GitDiscardAll(project_root_, state_.launcher(), false);
+      !discarded.ok) {
+    ReportGitMessage(NotificationService::Tone::Error, "Failed to discard all changes: " + discarded.reason);
     return false;
   }
 
@@ -600,8 +598,9 @@ bool SidebarCoordinator::StageGitEntry(const std::size_t entry_index) {
     ReportDisabledGitAction(GitSidebarActionId::Stage, entry_index);
     return false;
   }
-  if (!project::GitStagePath(project_root_, state_.launcher(), entry->path)) {
-    ReportGitOperationFailure("stage", *entry);
+  if (const project::GitChange staged = project::GitStagePath(project_root_, state_.launcher(), entry->path);
+      !staged.ok) {
+    ReportGitOperationFailure("stage", *entry, staged.reason);
     return false;
   }
   HandSelectionOnFromGitEntry(entry_index);
@@ -621,8 +620,10 @@ bool SidebarCoordinator::UnstageGitEntry(const std::size_t entry_index) {
     ReportDisabledGitAction(GitSidebarActionId::Unstage, entry_index);
     return false;
   }
-  if (!project::GitUnstagePath(project_root_, state_.launcher(), entry->path, entry->is_staged_rename)) {
-    ReportGitOperationFailure("unstage", *entry);
+  if (const project::GitChange unstaged =
+          project::GitUnstagePath(project_root_, state_.launcher(), entry->path, entry->is_staged_rename);
+      !unstaged.ok) {
+    ReportGitOperationFailure("unstage", *entry, unstaged.reason);
     return false;
   }
   HandSelectionOnFromGitEntry(entry_index);
@@ -661,20 +662,26 @@ bool SidebarCoordinator::DiscardGitEntry(const std::size_t entry_index,
   const bool staged_new_file = entry->status == project::GitFileStatus::Added &&
                                !entry->is_staged_rename;
   if (entry->section == GitSidebarEntry::Section::Untracked || staged_new_file) {
-    if (staged_new_file &&
-        !project::GitUnstagePath(project_root_, state_.launcher(), entry->path,
-                                false)) {
-      ReportGitOperationFailure("discard", *entry);
+    if (staged_new_file) {
+      if (const project::GitChange unstaged =
+              project::GitUnstagePath(project_root_, state_.launcher(), entry->path, false);
+          !unstaged.ok) {
+        ReportGitOperationFailure("discard", *entry, unstaged.reason);
+        return false;
+      }
+    }
+    if (const project::FileWriteGate::TreeResult trashed = state_.write_gate().ApplyTreeOp(
+            {.kind = project::FileWriteGate::TreeOp::Kind::Trash, .path = entry->path});
+        !trashed.ok) {
+      ReportGitOperationFailure("discard", *entry,
+                                trashed.error_message.empty() ? "it could not be moved to the trash"
+                                                              : trashed.error_message);
       return false;
     }
-    if (!state_.write_gate()
-             .ApplyTreeOp({.kind = project::FileWriteGate::TreeOp::Kind::Trash, .path = entry->path})
-             .ok) {
-      ReportGitOperationFailure("discard", *entry);
-      return false;
-    }
-  } else if (!project::GitDiscardPath(project_root_, state_.launcher(), entry->path, entry->is_staged_rename)) {
-    ReportGitOperationFailure("discard", *entry);
+  } else if (const project::GitChange discarded = project::GitDiscardPath(project_root_, state_.launcher(),
+                                                                           entry->path, entry->is_staged_rename);
+             !discarded.ok) {
+    ReportGitOperationFailure("discard", *entry, discarded.reason);
     return false;
   }
   HandSelectionOnFromGitEntry(entry_index);

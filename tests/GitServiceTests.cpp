@@ -13,10 +13,12 @@
 #include "workspace/git/WorkspaceGitOutgoingBase.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <unistd.h>
 
@@ -149,7 +151,7 @@ void TestGitWorkingTreeStatusAndActions() {
   Expect(saw_modified && saw_deleted && saw_untracked,
          "working tree fixture should include modified, deleted, and untracked files");
 
-  Expect(GitStagePath(repo_path, microide::platform::LocalProcessLauncher(), modified_file),
+  Expect(GitStagePath(repo_path, microide::platform::LocalProcessLauncher(), modified_file).ok,
          "git stage should succeed for modified file");
   entries = RequireWorkingTreeEntries(repo_path);
   const auto staged_it = std::find_if(entries.begin(), entries.end(), [&](const auto& entry) {
@@ -159,7 +161,7 @@ void TestGitWorkingTreeStatusAndActions() {
          "staged modified file should still appear in working tree view");
   Expect(staged_it->staged, "modified file should report staged after git add");
 
-  Expect(GitUnstagePath(repo_path, microide::platform::LocalProcessLauncher(), modified_file),
+  Expect(GitUnstagePath(repo_path, microide::platform::LocalProcessLauncher(), modified_file).ok,
          "git unstage should succeed for modified file");
   entries = RequireWorkingTreeEntries(repo_path);
   const auto unstaged_it = std::find_if(entries.begin(), entries.end(), [&](const auto& entry) {
@@ -169,16 +171,16 @@ void TestGitWorkingTreeStatusAndActions() {
          "unstaged modified file should still appear in working tree view");
   Expect(!unstaged_it->staged, "modified file should report unstaged after git unstage");
 
-  Expect(GitDiscardPath(repo_path, microide::platform::LocalProcessLauncher(), untracked_file),
+  Expect(GitDiscardPath(repo_path, microide::platform::LocalProcessLauncher(), untracked_file).ok,
          "discard should remove untracked file");
   Expect(!std::filesystem::exists(untracked_file), "discard should delete untracked file");
 
-  Expect(GitDiscardPath(repo_path, microide::platform::LocalProcessLauncher(), deleted_file),
+  Expect(GitDiscardPath(repo_path, microide::platform::LocalProcessLauncher(), deleted_file).ok,
          "discard should restore deleted tracked file");
   Expect(std::filesystem::exists(deleted_file),
          "discard should restore deleted tracked file on disk");
 
-  Expect(GitDiscardPath(repo_path, microide::platform::LocalProcessLauncher(), modified_file),
+  Expect(GitDiscardPath(repo_path, microide::platform::LocalProcessLauncher(), modified_file).ok,
          "discard should restore modified tracked file");
   Expect(ReadFile(modified_file) == ReadFile(base_dir / "README.md"),
          "discard should restore tracked file to HEAD content");
@@ -186,7 +188,7 @@ void TestGitWorkingTreeStatusAndActions() {
   const auto untracked_dir = repo_path / "untracked_pkg";
   std::filesystem::create_directories(untracked_dir);
   WriteFile(untracked_dir / "keep.txt", "precious\n");
-  Expect(!GitDiscardPath(repo_path, microide::platform::LocalProcessLauncher(), untracked_dir),
+  Expect(!GitDiscardPath(repo_path, microide::platform::LocalProcessLauncher(), untracked_dir).ok,
          "discarding an untracked directory row is refused, not a recursive clean");
   Expect(std::filesystem::exists(untracked_dir / "keep.txt"),
          "the untracked directory and its files survive a refused discard");
@@ -450,7 +452,7 @@ void TestGitBulkStageAndDiscard() {
   WriteFile(staged_added_file, "int staged = 1;\n");
   WriteFile(untracked_file, "temporary notes\n");
 
-  Expect(GitStageAll(repo_path, microide::platform::LocalProcessLauncher()),
+  Expect(GitStageAll(repo_path, microide::platform::LocalProcessLauncher()).ok,
          "git stage all should succeed");
   auto entries = RequireWorkingTreeEntries(repo_path);
   Expect(entries.size() == 4, "bulk stage fixture should still report four changes");
@@ -458,7 +460,7 @@ void TestGitBulkStageAndDiscard() {
     Expect(entry.staged, "git stage all should stage every working-tree entry");
   }
 
-  Expect(GitDiscardAll(repo_path, microide::platform::LocalProcessLauncher()),
+  Expect(GitDiscardAll(repo_path, microide::platform::LocalProcessLauncher()).ok,
          "git discard all should succeed");
   entries = RequireWorkingTreeEntries(repo_path);
   Expect(entries.empty(), "git discard all should leave a clean working tree");
@@ -482,7 +484,7 @@ void TestGitStageHonorsLiteralPathspecs() {
 
   const std::filesystem::path magic_rel(":(glob)weird.txt");
   WriteFile(repo_path / magic_rel, "content\n");
-  Expect(GitStagePath(repo_path, microide::platform::LocalProcessLauncher(), repo_path / magic_rel),
+  Expect(GitStagePath(repo_path, microide::platform::LocalProcessLauncher(), repo_path / magic_rel).ok,
          "staging a pathspec-magic-named file should succeed");
 
   const auto entries = RequireWorkingTreeEntries(repo_path);
@@ -507,7 +509,7 @@ void TestGitDiscardStagedRenameRestoresSource() {
          "git mv should stage a rename");
 
   GitRepository repo(repo_path, microide::platform::LocalProcessLauncher());
-  Expect(repo.Discard("new.txt"), "discarding a staged rename should succeed");
+  Expect(repo.Discard("new.txt").ok, "discarding a staged rename should succeed");
 
   Expect(std::filesystem::exists(old_file),
          "discarding a staged rename must restore the source file");
@@ -530,7 +532,7 @@ void TestGitDiscardStagedNewFileDeletedOnDisk() {
   std::filesystem::remove(repo_path / "added.txt");
 
   GitRepository repo(repo_path, microide::platform::LocalProcessLauncher());
-  Expect(repo.Discard("added.txt"), "discarding a staged new file gone from disk should succeed");
+  Expect(repo.Discard("added.txt").ok, "discarding a staged new file gone from disk should succeed");
   Expect(RequireWorkingTreeEntries(repo_path).empty(),
          "the discard leaves nothing staged and a clean tree");
 }
@@ -544,7 +546,7 @@ void TestGitUnstageStagedRenameResetsBothSides() {
   Expect(RunGitCommand(repo_path, {"mv", "old.txt", "new.txt"}) == 0, "git mv should stage a rename");
 
   GitRepository repo(repo_path, microide::platform::LocalProcessLauncher());
-  Expect(repo.Unstage("new.txt"), "unstaging a staged rename should succeed");
+  Expect(repo.Unstage("new.txt").ok, "unstaging a staged rename should succeed");
 
   for (const auto& entry : RequireWorkingTreeEntries(repo_path)) {
     Expect(!entry.staged, "unstaging a rename must leave nothing staged");
@@ -582,7 +584,7 @@ void TestGitDiscardRefusesAnUnstattableTarget() {
   bool discarded = true;
   if (induced) {
     GitRepository repo(repo_path, microide::platform::LocalProcessLauncher());
-    discarded = repo.Discard("locked/untracked.txt");
+    discarded = repo.Discard("locked/untracked.txt").ok;
   }
 
   std::error_code restore_error;
@@ -1294,7 +1296,51 @@ void TestGitBulkBlobLookupMatchesSingleReads() {
          "a cache built for another root reads as a miss");
 }
 
+void TestAStageThatMeetsAHeldIndexLockSaysWhatGitSaid() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "a.txt", "a\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base");
+  WriteFile(repo_path / "a.txt", "a changed\n");
+  const std::filesystem::path lock = repo_path / ".git" / "index.lock";
+  WriteFile(lock, "");
+  const microide::platform::ProcessLauncher& launcher = microide::platform::LocalProcessLauncher();
+  const auto held = GitStagePath(repo_path, launcher, repo_path / "a.txt");
+  Expect(!held.ok && held.reason.find("index.lock") != std::string::npos &&
+             held.reason.find("File exists") != std::string::npos && !held.reason.starts_with("fatal:"),
+         "a stage the lock refuses says git's own words: '" + held.reason + "'");
+
+  std::thread releaser([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    std::filesystem::remove(lock);
+  });
+  const auto retried = GitStagePath(repo_path, launcher, repo_path / "a.txt");
+  releaser.join();
+  Expect(retried.ok, "a lock another git process lets go of within the wait is retried once: '" + retried.reason + "'");
+  const auto entries = RequireWorkingTreeEntries(repo_path);
+  Expect(entries.size() == 1 && entries[0].staged, "and the file is staged");
+}
+
+void TestAMutationOutsideARepositorySaysWhy() {
+  TemporaryDirectory temp_dir;
+  const auto plain = temp_dir.path() / "plain";
+  WriteFile(plain / "a.txt", "a\n");
+  const microide::platform::ProcessLauncher& launcher = microide::platform::LocalProcessLauncher();
+  const auto not_a_repo = GitStagePath(plain, launcher, plain / "a.txt");
+  Expect(!not_a_repo.ok && not_a_repo.reason == "the project is not a git repository",
+         "a project that is not a repository says so: '" + not_a_repo.reason + "'");
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "a.txt", "a\n");
+  InitializeGitRepo(repo_path);
+  const auto outside = GitDiscardPath(repo_path, launcher, plain / "a.txt");
+  Expect(!outside.ok && outside.reason == "it is outside the repository",
+         "a path outside the repository says so: '" + outside.reason + "'");
+}
+
 void RegisterGitServiceTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "Git/AStageThatMeetsAHeldIndexLockSaysWhatGitSaid", TestAStageThatMeetsAHeldIndexLockSaysWhatGitSaid);
+  AddTest(tests, "Git/AMutationOutsideARepositorySaysWhy", TestAMutationOutsideARepositorySaysWhy);
   AddTest(tests, "Git/BaseReferenceRulesInTwoProcesses", TestGitBaseReferenceRulesInTwoProcesses);
   AddTest(tests, "Git/ReadFileAtRevisionSurfacesTruncation",
           TestGitReadFileAtRevisionSurfacesTruncation);

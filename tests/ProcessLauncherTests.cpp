@@ -288,14 +288,14 @@ void TestStatusServiceRunsThroughTheLauncherItIsGiven() {
 
   ScriptedProcessLauncher launcher;
   launcher.standing_response.exit_code = 0;
-  Expect(project::GitStageAll(root, launcher), "the staging call reports the scripted success");
+  Expect(project::GitStageAll(root, launcher).ok, "the staging call reports the scripted success");
   Expect(!launcher.runs.empty(),
          "the service ran git through the launcher it was given, not a local one it "
          "reached for itself");
   Expect(launcher.runs.front().front() == "git", "and the program it ran was git");
 
   ScriptedProcessLauncher failing = ScriptedProcessLauncher::MissingProgram();
-  Expect(!project::GitStageAll(root, failing), "a launcher that cannot run git fails the call");
+  Expect(!project::GitStageAll(root, failing).ok, "a launcher that cannot run git fails the call");
   Expect(!failing.runs.empty(), "having actually been asked");
 }
 

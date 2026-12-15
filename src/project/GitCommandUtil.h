@@ -12,6 +12,11 @@ namespace microide::project {
 
 enum class GitAvailability { Unknown, Repository, NotARepository };
 
+struct GitChange {
+  bool ok = false;
+  std::string reason;
+};
+
 class GitMetadataSource;
 
 }

@@ -286,6 +286,39 @@ void TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry() {
          "the discard context-menu action should open a confirmation prompt");
 }
 
+void TestWorkspaceShellAFailedStageSaysWhatGitSaidOnce() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "locked.txt";
+  WriteFile(source, "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "lock fixture", "lock fixture");
+  WriteFile(source, "two\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the lock fixture lists one changed entry");
+  WorkspaceShellTestAccess::RevealGitSidebarEntry(shell, 0);
+  WriteFile(root / ".git" / "index.lock", "");
+  (void)WorkspaceShellTestAccess::ExecuteContextMenuAction(shell, WorkspaceShell::ActionId::GitStageToggleEntry);
+  std::vector<std::string> said;
+  for (const auto& note : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
+    said.push_back(note.message);
+  }
+  const auto joined = [&] {
+    std::string all;
+    for (const std::string& line : said) {
+      all += " | " + line;
+    }
+    return all;
+  };
+  Expect(said.size() == 1 && said[0].starts_with("Failed to stage locked.txt: Unable to create") &&
+             said[0].find("index.lock") != std::string::npos,
+         "one toast, carrying git's own words:" + joined());
+}
+
 struct GitListFixture {
   TemporaryDirectory temp_dir;
   std::filesystem::path root = temp_dir.path() / "repo";
@@ -2312,6 +2345,7 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellADiffTabIsMarkedAndItsTooltipNamesBothSides);
   AddTest(tests, "WorkspaceShell/GitSidebarContextMenuActionsActOnSelectedEntry",
           TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry);
+  AddTest(tests, "WorkspaceShell/AFailedStageSaysWhatGitSaidOnce", TestWorkspaceShellAFailedStageSaysWhatGitSaidOnce);
   AddTest(tests, "WorkspaceShell/OpeningGitSidebarEntryAlsoInvalidatesSidebarSelection",
           TestWorkspaceShellOpeningGitSidebarEntryAlsoInvalidatesSidebarSelection);
   AddTest(tests, "WorkspaceShell/GitSidebarUntrackedEntryOpensEditor",
