@@ -249,6 +249,42 @@ public header (the escape parser's states and `Consume*Locked` steps, the
 host-mirror state the 2026-11 ledger already named), then set the cap at the
 result and keep it there.
 
+### TD-2026-12-16-473 — `idle wait` answers while a git gather or a file read is still in flight.
+
+`WorkspaceShell::CurrentIdleWaitState` counts DAP work, unsettled persistence
+writes, owed wakes and a degraded wake registration as in flight, but not the
+gathers on `file_io_.gathers` or the reads on the file readers. A driver that
+sends `review-branch` and then `idle {"wait": true}` gets its answer before the
+review's gather lands and reads a state with no review tabs yet (seen while
+measuring soak 7ff52075dc30). The fix: count in-flight gathers and reads
+(`BackgroundGatherService` would need a "has work in flight" query), add a
+test, and run the full qa lane on it, since every flow leans on that query.
+Report any flow that was relying on the early answer.
+
+### TD-2026-12-16-474 — relative XDG base-directory variables are resolved against the working directory.
+
+The XDG base-directory spec says a relative `XDG_STATE_HOME`,
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `XDG_CACHE_HOME` is invalid and must be
+ignored. `ResolveUserDirectory`'s `xdg` lambda in
+`src/platform/AppDirectories.cpp` uses it as given, so state lands under
+whatever directory the app was started in: a QA run that passed relative
+paths "lost" its restored tabs because each launch ran in a fresh `/tmp/mqa-*`.
+The fix is in that one reader (treat a non-absolute value as unset), plus a
+test.
+
+### TD-2026-12-16-475 — marking a file reviewed recounts every file of the review, at O(files × marks).
+
+`CountReviewedFiles` (`src/workspace/git/CompareTabReview.cpp`) calls
+`BranchReviewStateService::FileStatus` for each of the review's files. Each
+call copies the target, normalizes the path and scans the target's
+`reviewed_files` linearly. At 20,000 files one mark costs 15 ms and 198k
+allocations (`review_open_wide_branch`, phase `review.mark_file_wide_branch`),
+and the cost grows with every file already marked. The fix: walk
+`FindTarget(target)->reviewed_files` once and look each mark up with
+`ReviewFileList::IndexOf`, counting distinct indices other than the tab's own
+file (whose status uses its diff model). Re-record the scenario's baseline: the
+phase's allocations fall to the tab's own work.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and
