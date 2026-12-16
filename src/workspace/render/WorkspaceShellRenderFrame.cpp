@@ -980,22 +980,14 @@ void WorkspaceShell::PrepareEditorPaneMetrics(FramePrepPass& pass) {
               *viewport, viewport->visible_lines(),
               SettingFlagEnabled(GetSettingValue("editor.search.case_sensitive"), false));
       for (const editor::OccurrenceRange& range : ranges) {
-        std::uint64_t hash = util::Fnv1aByte(util::kFnv1aOffsetBasis, range.is_primary_seed ? 1u : 0u);
-        hash = util::Fnv1aByte(hash, static_cast<unsigned char>(range.kind));
-        hash = (hash ^ range.start_column) * util::kFnv1aPrime;
-        hash = (hash ^ range.end_column) * util::kFnv1aPrime;
-        lines.emplace_back(range.line_index, hash);
-      }
-      std::sort(lines.begin(), lines.end());
-      std::size_t kept = 0;
-      for (std::size_t i = 0; i < lines.size(); ++i) {
-        if (kept > 0 && lines[kept - 1].first == lines[i].first) {
-          lines[kept - 1].second = (lines[kept - 1].second ^ lines[i].second) * util::kFnv1aPrime;
-        } else {
-          lines[kept++] = lines[i];
+        if (lines.empty() || lines.back().first != range.line_index) {
+          lines.emplace_back(range.line_index, util::kFnv1aOffsetBasis);
         }
+        std::uint64_t& hash = lines.back().second;
+        hash = MixRowKey(hash, range.start_column);
+        hash = MixRowKey(hash, range.end_column);
+        hash = MixRowKey(hash, static_cast<std::uint64_t>(range.kind) << 1 | (range.is_primary_seed ? 1u : 0u));
       }
-      lines.resize(kept);
     }
     frame_state_.occurrence_viewport = viewport;
   }

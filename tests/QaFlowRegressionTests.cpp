@@ -3064,6 +3064,29 @@ void TestADiagnosticThatGainsAFixRepaintsItsGutter() {
                       "with its start (soak 8ea6e58967f8's replay)");
 }
 
+void TestTheOccurrencesOfAGrowingSelectionRepaintEveryRowTheyChange() {
+  std::string bytes;
+  for (int copy = 0; copy < 8; ++copy) {
+    for (int byte = 0; byte < 256; ++byte) {
+      bytes.push_back(static_cast<char>(byte));
+    }
+  }
+  FlowFixture fixture("binary.bin", bytes);
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  const std::size_t line = 2;
+  for (std::size_t start = 0; start + 3 < viewport.lines().LineLength(line); start += 7) {
+    viewport.MoveCursorTo(line, start);
+    for (std::size_t length = 0; length <= 3; ++length) {
+      viewport.MoveCursorTo(line, start + length, length > 0);
+      (void)fixture.shell.ConsumePendingRenderInvalidation();
+      workspace::RenderInvalidation nothing;
+      nothing.rects.push_back(SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f});
+      fixture.ExpectFresh(nothing, "a selection of " + std::to_string(length) + " bytes from column " +
+                                       std::to_string(start) + " of a binary line");
+    }
+  }
+}
+
 void TestEditorRowDamageFollowsEveryStateTransition() {
   std::string text;
   const char* const kLines[] = {"#include <vector>", "", "int count = 0;  // a counter", "struct Box {",
@@ -12684,6 +12707,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestADiagnosticThatGainsAFixRepaintsItsGutter);
   AddTest(tests, "QaFlowRegression/EditorRowDamageFollowsEveryStateTransition",
           TestEditorRowDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/TheOccurrencesOfAGrowingSelectionRepaintEveryRowTheyChange",
+          TestTheOccurrencesOfAGrowingSelectionRepaintEveryRowTheyChange);
   AddTest(tests, "QaFlowRegression/SidebarDamageFollowsEveryStateTransition",
           TestSidebarDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/MenuDamageFollowsEveryStateTransition",
