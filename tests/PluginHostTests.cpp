@@ -4074,7 +4074,7 @@ return ide.plugin({
   PluginHost host;
   host.SetCallbacks(MakePluginHostCallbacks());
   Expect(host.Reload(project_root,
-                     PluginHost::ProjectLocality{.launcher = &launcher, .write_gate = &gate}),
+                     PluginHost::ProjectLocality{.launcher = microide::project::BorrowLauncher(launcher), .write_gate = &gate}),
          "the locality fixture loads");
   std::string error;
   Expect(host.ExecuteCommand("locality.probe", {}, &error), "the probe runs: " + error);

@@ -28,6 +28,18 @@ class CancellationToken {
   std::shared_ptr<State> state_;
 
   friend class TaskExecutor;
+  friend class CancellationSource;
+};
+
+class CancellationSource {
+ public:
+  CancellationSource();
+
+  [[nodiscard]] CancellationToken Token() const { return CancellationToken(state_); }
+  void Cancel() const;
+
+ private:
+  std::shared_ptr<CancellationToken::State> state_;
 };
 
 class TaskExecutor {
@@ -45,6 +57,7 @@ class TaskExecutor {
   void WaitForIdle();
 
  private:
+  void StartWorkersLocked();
   void CancelAllLocked();
   bool IdleLocked() const;
   void NotifyIfIdleLocked();

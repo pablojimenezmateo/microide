@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "platform/ProcessLauncher.h"
+#include "util/TaskExecutor.h"
 
 namespace microide::project {
 
@@ -41,6 +42,7 @@ GitWorktreeState ParseGitWorktreeState(std::string_view porcelain_v2_z);
 
 inline constexpr std::size_t kMaxWorktreeStates = 32;
 std::vector<GitWorktree> ListGitWorktreesWithState(const std::filesystem::path& repository_root,
-                                                   const platform::ProcessLauncher& launcher);
+                                                   const platform::ProcessLauncher& launcher,
+                                                   const util::CancellationToken& cancel = {});
 
 }

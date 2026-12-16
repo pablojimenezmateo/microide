@@ -22,6 +22,7 @@ RuleResult CheckReactivationDoesNotReloadPlugins(const std::filesystem::path& re
 RuleResult CheckNoFallbackEditorViewportSymbols(const std::filesystem::path& repo_root);
 RuleResult CheckCoordinatorOperationsAreCalled(const std::filesystem::path& repo_root);
 RuleResult CheckRedrawHooksAreRequestFrame(const std::filesystem::path& repo_root);
+RuleResult CheckGitGathersRunOnTheGatherWorker(const std::filesystem::path& repo_root);
 RuleResult CheckFactoryHooksDoNotForwardToServices(const std::filesystem::path& repo_root);
 RuleResult CheckFactoryHooksDoNotForwardToServicesAtCap(const std::filesystem::path& repo_root,
                                                         std::size_t cap);

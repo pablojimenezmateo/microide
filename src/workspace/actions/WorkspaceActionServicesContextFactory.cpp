@@ -284,20 +284,14 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
     output_channels_.EnsureChannel(channel_id, label);
     ShowOutputChannel(channel_id);
   };
-  const auto run_off_shell_thread = [this](std::function<void()> gather, std::function<void()> apply) {
+  const auto run_off_shell_thread = [this](project::BackgroundGatherService::Gather gather,
+                                           std::function<void()> apply) {
     const std::filesystem::path root = context_.current_project_state.root;
-    (void)file_io_.reads.Begin({
-        .path = root,
-        .on_worker = [gather = std::move(gather)](std::string&) { gather(); },
-        .on_complete =
-            [this, root, apply = std::move(apply)](project::FileReadService::Completion completion) {
-              if (completion.status != project::FileReadService::Status::Cancelled &&
-                  context_.current_project_state.root == root) {
-                apply();
-                EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
-              }
-            },
-        .read_path = false,
+    file_io_.gathers.Begin(root, std::move(gather), [this, root, apply = std::move(apply)]() {
+      if (context_.current_project_state.root == root) {
+        apply();
+        EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
+      }
     });
   };
   const auto make_review = [this, run_off_shell_thread]() {

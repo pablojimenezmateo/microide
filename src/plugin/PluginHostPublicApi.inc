@@ -28,10 +28,10 @@ bool PluginHost::Reload(const std::filesystem::path& project_root, ProjectLocali
 
   PluginHostSnapshot snapshot = impl_->CaptureSnapshot();
   snapshot.project_root = next_project_root;
-  snapshot.project_launcher = locality.launcher;
+  snapshot.project_launcher = locality.launcher.get();
   snapshot.project_write_gate = locality.write_gate;
   auto load_body = [impl = impl_.get(), next_project_root, plugin_roots, locality]() {
-    impl->RunReloadLoad(next_project_root, plugin_roots, locality.launcher,
+    impl->RunReloadLoad(next_project_root, plugin_roots, locality.launcher.get(),
                         locality.write_gate);
   };
   if (needs_worker) {
@@ -71,13 +71,13 @@ void PluginHost::ReloadAsync(const std::filesystem::path& project_root,
 
   PluginHostSnapshot snapshot = impl_->CaptureSnapshot();
   snapshot.project_root = next_project_root;
-  snapshot.project_launcher = locality.launcher;
+  snapshot.project_launcher = locality.launcher.get();
   snapshot.project_write_gate = locality.write_gate;
   if (!needs_worker) {
     impl_->ExecuteWithContext(&snapshot, true, true,
                               [&]() {
                                 impl_->RunReloadLoad(next_project_root, plugin_roots,
-                                                     locality.launcher, locality.write_gate);
+                                                     locality.launcher.get(), locality.write_gate);
                               });
     impl_->SetReloadSummary();
     impl_->PublishContributionSnapshot();

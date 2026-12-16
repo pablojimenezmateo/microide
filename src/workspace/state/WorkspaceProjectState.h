@@ -829,6 +829,7 @@ struct ProjectWorkspaceState {
   project::ProjectId id;
   project::ProjectLocality locality;
   [[nodiscard]] const platform::ProcessLauncher& launcher() const { return *locality.launcher; }
+  [[nodiscard]] std::shared_ptr<const platform::ProcessLauncher> shared_launcher() const { return locality.launcher; }
   [[nodiscard]] project::FileWriteGate& write_gate() const { return *locality.write_gate; }
   bool initialized = false;
   bool restore_persistence_on_activate = false;

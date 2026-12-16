@@ -63,6 +63,7 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckNoFallbackEditorViewportSymbols", CheckNoFallbackEditorViewportSymbols},
       {"CheckCoordinatorOperationsAreCalled", CheckCoordinatorOperationsAreCalled},
       {"CheckRedrawHooksAreRequestFrame", CheckRedrawHooksAreRequestFrame},
+      {"CheckGitGathersRunOnTheGatherWorker", CheckGitGathersRunOnTheGatherWorker},
       {"CheckFactoryHooksDoNotForwardToServices", CheckFactoryHooksDoNotForwardToServices},
       {"CheckWorkspaceGitCallsRatchetDown", CheckWorkspaceGitCallsRatchetDown},
       {"CheckRenderTuDoesNotMaterializeStrings", CheckRenderTuDoesNotMaterializeStrings},

@@ -126,7 +126,7 @@ bool RemoteProject::Open(std::string* error) {
 }
 
 ProjectLocality RemoteProject::locality() const {
-  return ProjectLocality{.launcher = launcher_.get(), .write_gate = gate_.get()};
+  return ProjectLocality{.launcher = launcher_, .write_gate = gate_.get()};
 }
 
 void RemoteProject::OnSessionStatus(const RemoteHostSession::Status& status) {

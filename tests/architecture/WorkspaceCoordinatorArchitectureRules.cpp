@@ -7,6 +7,7 @@
 #include <array>
 #include <cctype>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 #include <filesystem>
@@ -773,6 +774,52 @@ const std::regex& ServiceForwardingHookPattern() {
 
 }
 
+RuleResult CheckGitGathersRunOnTheGatherWorker(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "a git gather runs on the gather worker, never on a file reader that project close flushes";
+  result.hard_fail = true;
+  const std::filesystem::path workspace_dir = repo_root / "src/workspace";
+  if (!RequireRuleTarget(result, workspace_dir)) {
+    return result;
+  }
+  const std::regex definition(R"(\brun_off_shell_thread\s*=\s*\[)");
+  const std::regex gather_post(R"(\bgathers\s*\.\s*Begin\s*\()");
+  const std::regex reader_post(R"(\b(?:reads|compare_builds)\s*\.\s*Begin\s*\()");
+  std::size_t definitions = 0;
+  for (const std::filesystem::path& path : SourceFilesUnder(workspace_dir)) {
+    const std::string text = ReadText(path);
+    const std::vector<bool> is_code = BuildCodeMask(text);
+    for (auto match = std::sregex_iterator(text.begin(), text.end(), definition); match != std::sregex_iterator();
+         ++match) {
+      const auto at = static_cast<std::size_t>(match->position());
+      if (at < is_code.size() && !is_code[at]) {
+        continue;
+      }
+      ++definitions;
+      const std::size_t open = text.find('{', at);
+      const std::optional<std::string> body =
+          open == std::string::npos ? std::nullopt : ExtractBraceDelimitedBody(text, open);
+      if (!body.has_value() || !std::regex_search(*body, gather_post) || std::regex_search(*body, reader_post)) {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = LineNumberAt(text, at),
+            .message = "run_off_shell_thread posts its git gather to file_io_.gathers: project close and switch "
+                       "flush the file readers, so a gather there holds the window for every git call it has left "
+                       "(soak 7ff52075dc30)",
+        });
+      }
+    }
+  }
+  if (definitions == 0) {
+    result.missing_targets.push_back(Violation{
+        .path = workspace_dir,
+        .line = 1,
+        .message = "found no `run_off_shell_thread = [` under src/workspace; this rule now scans nothing and cannot fail",
+    });
+  }
+  return result;
+}
+
 RuleResult CheckRedrawHooksAreRequestFrame(const std::filesystem::path& repo_root) {
   RuleResult result;
   result.label = "a hook that asks for a repaint is request_frame, never a per-surface request_*redraw";
@@ -937,6 +984,21 @@ void RunServiceDirectionRuleFixtures() {
   WriteFile(header, "struct Ops {};\n");
   Expect(!CheckRedrawHooksAreRequestFrame(root).missing_targets.empty(),
          "a tree with no request_frame hook must report a missing target, not pass");
+
+  const auto runner = root / "src/workspace/Runner.cpp";
+  WriteFile(runner, "void F() {\n  const auto run_off_shell_thread = [this](Gather gather, Apply apply) {\n"
+                    "    file_io_.reads.Begin({.on_worker = std::move(gather), .read_path = false});\n  };\n}\n");
+  Expect(CheckGitGathersRunOnTheGatherWorker(root).violations.size() == 1,
+         "the gather rule must flag a runner that posts to the file reader");
+  WriteFile(runner, "void F() {\n  const auto run_off_shell_thread = [this](Gather gather, Apply apply) {\n"
+                    "    file_io_.gathers.Begin(std::move(gather), [apply] { apply(); });\n  };\n"
+                    "  file_io_.reads.Begin({.path = path});\n}\n");
+  Expect(CheckGitGathersRunOnTheGatherWorker(root).violations.empty(),
+         "a runner on the gather worker passes, and a true file read elsewhere is not its business");
+  WriteFile(runner, "void F() {\n  file_io_.gathers.Begin(std::move(gather), apply);\n}\n");
+  Expect(!CheckGitGathersRunOnTheGatherWorker(root).missing_targets.empty(),
+         "a tree with no runner must report a missing target, not pass");
+  std::filesystem::remove(runner);
 
   WriteFile(factory,
             "Coord& WorkspaceShell::MakeCoord() {\n"

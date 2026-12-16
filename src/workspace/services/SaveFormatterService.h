@@ -64,14 +64,17 @@ class SaveFormatterService {
   util::TaskExecutor executor_{1};
 };
 
-inline void SettleTabIoBeforeLeavingAProject(SaveFormatterService& saves, project::FileIoServices& io) {
+inline void SettleTabIoBeforeLeavingAProject(SaveFormatterService& saves, project::FileIoServices& io,
+                                             const std::filesystem::path& leaving_root) {
   saves.FlushPendingRuns();
+  io.gathers.Cancel(leaving_root);
   io.reads.CancelAll();
   io.writes.Flush();
 }
 
-inline void SettleTabIoBeforeTeardown(SaveFormatterService& saves, project::FileIoServices& io) {
-  SettleTabIoBeforeLeavingAProject(saves, io);
+inline void SettleTabIoBeforeTeardown(SaveFormatterService& saves, project::FileIoServices& io,
+                                      const std::filesystem::path& closing_root) {
+  SettleTabIoBeforeLeavingAProject(saves, io, closing_root);
   io.reads.FlushPendingReads();
 }
 

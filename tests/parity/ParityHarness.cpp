@@ -217,9 +217,9 @@ RunResult RunUnder(const Scenario& scenario, Locality locality) {
         launcher == nullptr
             ? WorkspaceShellTestAccess::OpenProjectTabWithLocality(
                   shell, tree.root,
-                  project::ProjectLocality{&local_launcher, &project::LocalFileWriteGate()})
+                  project::ProjectLocality{project::BorrowLauncher(local_launcher), &project::LocalFileWriteGate()})
             : WorkspaceShellTestAccess::OpenProjectTabWithLocality(
-                  shell, tree.root, project::ProjectLocality{launcher, write_gate});
+                  shell, tree.root, project::ProjectLocality{project::BorrowLauncher(*launcher), write_gate});
     Expect(opened, "parity: the project opens under " + std::string(LocalityName(locality)));
     scenario.run(shell, tree, outcome);
   }

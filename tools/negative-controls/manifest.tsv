@@ -33,3 +33,4 @@ banner-painted-outside-the-strip.patch	microide_tests	build/microide/microide_te
 notes-io-outside-the-service.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckNotesFileOperationsGoThroughNotesService
 markdown-view-layout-on-the-shell-thread.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckMarkdownViewParsesOffTheShellThread
 snapshot-row-borrows-its-label.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckBetweenFrameReadsHoldNoBorrowedText
+git-gather-on-the-file-reader.patch	microide_tests	build/microide/microide_tests ReviewSession/AGatherHeldOnItsWorkerDoesNotHoldUpProjectClose

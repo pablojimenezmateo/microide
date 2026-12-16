@@ -188,10 +188,10 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
 }
 
 ReviewOpenOutcome ReviewSessionCoordinator::Dispatch(
-    std::function<void()> gather,
+    std::function<void(const util::CancellationToken&)> gather,
     std::function<ReviewOpenOutcome(ReviewSessionCoordinator&)> apply) {
   if (!operations_.run_off_shell_thread) {
-    gather();
+    gather(util::CancellationToken{});
     return apply(*this);
   }
   operations_.run_off_shell_thread(
@@ -226,13 +226,13 @@ struct Gathered {
 
 ReviewOpenOutcome ReviewSessionCoordinator::OpenConflictReview() {
   const std::filesystem::path root = state_.root;
-  const platform::ProcessLauncher* launcher = &state_.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher = state_.shared_launcher();
   auto gathered = std::make_shared<Gathered>();
   return Dispatch(
-      [root, launcher, gathered] {
+      [root, launcher, gathered](const util::CancellationToken& cancel) {
         const std::optional<std::vector<project::GitWorkingTreeEntry>> entries =
             project::CollectGitWorkingTreeEntries(root, *launcher);
-        if (!entries.has_value()) {
+        if (!entries.has_value() || cancel.IsCancellationRequested()) {
           return;
         }
         std::vector<std::filesystem::path> targets;
@@ -269,10 +269,10 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenConflictReview() {
 
 ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& ref_arg) {
   const std::filesystem::path root = state_.root;
-  const platform::ProcessLauncher* launcher = &state_.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher = state_.shared_launcher();
   auto gathered = std::make_shared<Gathered>();
   return Dispatch(
-      [root, launcher, gathered, ref_arg] {
+      [root, launcher, gathered, ref_arg](const util::CancellationToken& cancel) {
         gathered->ref = ref_arg;
         gathered->label = ref_arg;
         if (ref_arg.empty() || ref_arg == "origin") {
@@ -284,6 +284,9 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
           }
           gathered->ref = base->ref;
           gathered->label = base->label;
+        }
+        if (cancel.IsCancellationRequested()) {
+          return;
         }
         gathered->review_files =
             ReviewFileList(CollectReviewFiles(root, *launcher, compare::ReviewKind::Branch, gathered->ref).files);
@@ -316,13 +319,13 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
 
 ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& ref_arg) {
   const std::filesystem::path root = state_.root;
-  const platform::ProcessLauncher* launcher = &state_.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher = state_.shared_launcher();
   const std::string ref = ref_arg.empty() ? std::string("HEAD") : ref_arg;
   const std::string left_ref = ref + "~1";
   const std::string right_ref = ref;
   auto gathered = std::make_shared<Gathered>();
   return Dispatch(
-      [root, launcher, gathered, ref, left_ref, right_ref] {
+      [root, launcher, gathered, ref, left_ref, right_ref](const util::CancellationToken&) {
         gathered->review_files = ReviewFileList(CollectReviewFiles(root, *launcher, compare::ReviewKind::Commit, ref).files);
       },
       [gathered, ref, left_ref, right_ref](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
@@ -347,13 +350,16 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
 
 ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
   const std::filesystem::path root = state_.root;
-  const platform::ProcessLauncher* launcher = &state_.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher = state_.shared_launcher();
   auto gathered = std::make_shared<Gathered>();
   return Dispatch(
-      [root, launcher, gathered] {
+      [root, launcher, gathered](const util::CancellationToken& cancel) {
         const std::optional<std::string> checkpoint = project::ResolveGitReviewCheckpoint(root, *launcher);
         if (!checkpoint.has_value()) {
           gathered->error = "No checkpoint marked yet (Mark Review Checkpoint marks one)";
+          return;
+        }
+        if (cancel.IsCancellationRequested()) {
           return;
         }
         ReviewFilesCollection changed = CollectReviewFiles(root, *launcher, compare::ReviewKind::Checkpoint, *checkpoint);
@@ -391,10 +397,10 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
 
 ReviewOpenOutcome ReviewSessionCoordinator::MarkCheckpoint() {
   const std::filesystem::path root = state_.root;
-  const platform::ProcessLauncher* launcher = &state_.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher = state_.shared_launcher();
   auto marked = std::make_shared<project::GitSnapshotResult>();
   return Dispatch(
-      [root, launcher, marked] { *marked = project::MarkGitReviewCheckpoint(root, *launcher); },
+      [root, launcher, marked](const util::CancellationToken&) { *marked = project::MarkGitReviewCheckpoint(root, *launcher); },
       [marked](ReviewSessionCoordinator&) -> ReviewOpenOutcome {
         if (!marked->ok()) {
           return ReviewOpenOutcome{.ok = false, .message = marked->error};

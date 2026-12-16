@@ -735,8 +735,8 @@ bool WorkspaceActionContext::OpenWorktreePick() {
   }
   auto worktrees = std::make_shared<std::vector<project::GitWorktree>>();
   operations_.run_off_shell_thread(
-      [root = state_.root, launcher = &state_.launcher(), worktrees]() {
-        *worktrees = project::ListGitWorktreesWithState(root, *launcher);
+      [root = state_.root, launcher = state_.shared_launcher(), worktrees](const util::CancellationToken& cancel) {
+        *worktrees = project::ListGitWorktreesWithState(root, *launcher, cancel);
       },
       [this, opened = services_.quick_pick.open_count(), worktrees, open_command = std::move(open_command),
        target_prefix = std::move(target_prefix), current_root = std::move(current_root)]() {
@@ -763,7 +763,7 @@ bool WorkspaceActionContext::OpenCommitPick() {
   services_.quick_pick.Open(std::move(pick));
   auto commits = std::make_shared<std::vector<project::GitCommitEntry>>();
   operations_.run_off_shell_thread(
-      [root = state_.root, launcher = &state_.launcher(), commits]() {
+      [root = state_.root, launcher = state_.shared_launcher(), commits](const util::CancellationToken&) {
         *commits = project::CollectGitRecentCommits(root, *launcher, 100);
       },
       [this, opened = services_.quick_pick.open_count(), commits]() {

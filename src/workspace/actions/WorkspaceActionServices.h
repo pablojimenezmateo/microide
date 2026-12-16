@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "project/remote/FileVersionHistory.h"
+#include "util/TaskExecutor.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/actions/WorkspaceActionRequests.h"
 #include "workspace/CompareInput.h"
@@ -119,7 +120,8 @@ class WorkspaceActionContext {
     std::function<bool(std::string*)> discover_tests_for_active_buffer;
     std::function<bool(const std::vector<std::string>&, std::string*)> run_tests;
     std::function<bool(std::string*)> run_all_discovered_tests;
-    std::function<void(std::function<void()> gather, std::function<void()> apply)> run_off_shell_thread;
+    std::function<void(std::function<void(const util::CancellationToken&)> gather, std::function<void()> apply)>
+        run_off_shell_thread;
     std::function<ReviewOpenOutcome()> open_conflict_review;
     std::function<ReviewOpenOutcome(const std::string&)> open_branch_review;
     std::function<ReviewOpenOutcome(const std::string&)> open_commit_review;

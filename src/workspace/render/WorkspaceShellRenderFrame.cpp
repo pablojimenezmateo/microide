@@ -501,6 +501,9 @@ void WorkspaceShell::PrepareFrameState(FramePrepPass& pass) {
     if (file_io_.compare_builds.HasCompletions()) {
       file_io_.compare_builds.DrainCompletions();
     }
+    if (file_io_.gathers.HasCompletions()) {
+      file_io_.gathers.DrainCompletions();
+    }
   }
   MakeEditorTabService().ReconcileActiveCaretsWithDocuments();
   MakeEditorTabService().ObserveNavigationLocation();

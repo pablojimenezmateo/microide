@@ -50,6 +50,7 @@ void RegisterTerminalSearchTests(std::vector<TestCase>& tests);
 void RegisterTerminalHoverAffordanceTests(std::vector<TestCase>& tests);
 void RegisterWindowPresentationTests(std::vector<TestCase>& tests);
 void RegisterAsyncBufferWorkTests(std::vector<TestCase>& tests);
+void RegisterBackgroundGatherServiceTests(std::vector<TestCase>& tests);
 void RegisterFileReadServiceTests(std::vector<TestCase>& tests);
 void RegisterFileWriteServiceTests(std::vector<TestCase>& tests);
 void RegisterPhase3Tests(std::vector<TestCase>& tests);
@@ -142,6 +143,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterNotesLibraryTests(tests);
   RegisterFileIndexTests(tests);
   RegisterAsyncBufferWorkTests(tests);
+  RegisterBackgroundGatherServiceTests(tests);
   RegisterFileReadServiceTests(tests);
   RegisterFileWriteServiceTests(tests);
   RegisterPluginThreadTests(tests);

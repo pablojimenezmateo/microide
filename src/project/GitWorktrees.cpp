@@ -114,7 +114,8 @@ GitWorktreeState ParseGitWorktreeState(std::string_view porcelain_v2_z) {
 }
 
 std::vector<GitWorktree> ListGitWorktreesWithState(const std::filesystem::path& repository_root,
-                                                   const platform::ProcessLauncher& launcher) {
+                                                   const platform::ProcessLauncher& launcher,
+                                                   const util::CancellationToken& cancel) {
   std::vector<GitWorktree> worktrees = ListGitWorktrees(repository_root, launcher);
   const GitRepository repo(repository_root, launcher);
   std::size_t asked = 0;
@@ -122,7 +123,7 @@ std::vector<GitWorktree> ListGitWorktreesWithState(const std::filesystem::path& 
     if (worktree.bare || worktree.prunable || worktree.path.empty()) {
       continue;
     }
-    if (asked++ == kMaxWorktreeStates) {
+    if (asked++ == kMaxWorktreeStates || cancel.IsCancellationRequested()) {
       break;
     }
     const auto status = repo.Execute(

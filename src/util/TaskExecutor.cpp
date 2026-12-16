@@ -12,15 +12,24 @@ namespace microide::util {
 
 CancellationToken::CancellationToken(std::shared_ptr<State> state) : state_(std::move(state)) {}
 
+CancellationSource::CancellationSource() : state_(std::make_shared<CancellationToken::State>()) {}
+
+void CancellationSource::Cancel() const { state_->cancelled.store(true); }
+
 bool CancellationToken::IsCancellationRequested() const {
   return state_ != nullptr && state_->cancelled.load(std::memory_order_relaxed);
 }
 
 TaskExecutor::TaskExecutor(std::size_t thread_count) {
-  const std::size_t n = thread_count > 0 ? thread_count : 1;
-  active_states_.resize(n);
-  workers_.reserve(n);
-  for (std::size_t i = 0; i < n; ++i) {
+  active_states_.resize(thread_count > 0 ? thread_count : 1);
+}
+
+void TaskExecutor::StartWorkersLocked() {
+  if (!workers_.empty()) {
+    return;
+  }
+  workers_.reserve(active_states_.size());
+  for (std::size_t i = 0; i < active_states_.size(); ++i) {
     workers_.emplace_back(&TaskExecutor::WorkerMain, this, i);
   }
 }
@@ -53,6 +62,7 @@ void TaskExecutor::Submit(std::string coalesce_key, Task task) {
         }
       }
     }
+    StartWorkersLocked();
     AddPerformanceCounter(PerfCounterId::TaskExecutorTasksEnqueued);
     pending_.push_back(TaskEntry{.task = std::move(task),
                                  .state = std::move(state),

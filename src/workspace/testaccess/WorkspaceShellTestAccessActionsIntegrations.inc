@@ -431,7 +431,13 @@
     SettleFileWrites(shell);
     return drained;
   }
+  static void FlushFileReadsLeavingGathers(WorkspaceShell& shell) { shell.file_io_.reads.FlushPendingReads(); }
+  static void WaitForGathersLeavingTheirResults(WorkspaceShell& shell) {
+    shell.file_io_.gathers.WaitForGathersForTesting();
+  }
+  static bool GatherResultWaiting(const WorkspaceShell& shell) { return shell.file_io_.gathers.HasCompletions(); }
   static void FlushPendingFileReads(WorkspaceShell& shell) {
+    shell.file_io_.gathers.SettleForTesting();
     shell.file_io_.reads.FlushPendingReads();
   }
   static std::uint64_t BeginFileRead(WorkspaceShell& shell, project::FileReadService::Request request) {

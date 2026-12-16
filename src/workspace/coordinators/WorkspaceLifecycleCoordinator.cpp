@@ -228,6 +228,7 @@ void WorkspaceShell::RegisterLifecycleWakeEvents() {
   save_formatter_service_.SetWakeChannel(project_file_event_type_);
   file_io_.reads.SetWakeChannel(project_file_event_type_);
   file_io_.compare_builds.SetWakeChannel(project_file_event_type_);
+  file_io_.gathers.SetWakeChannel(project_file_event_type_);
   file_io_.writes.SetWakeChannel(project_file_event_type_);
   file_index_refresh_mailbox_.SetWakeChannel(project_file_event_type_);
   project_replace_mailbox_.SetWakeChannel(project_file_event_type_);
@@ -382,6 +383,7 @@ bool WorkspaceShell::Initialize(const std::filesystem::path& project_root) {
 }
 
 void WorkspaceShell::Shutdown() {
+  file_io_.gathers.CancelAll();
   file_io_.reads.CancelAllAndFlush();
   file_io_.compare_builds.CancelAllAndFlush();
   file_io_.writes.Flush();
@@ -390,7 +392,7 @@ void WorkspaceShell::Shutdown() {
 
 void WorkspaceShell::RequestQuit(bool forced) {
   MakeEditorTabService().WriteModifiedNotes();
-  SettleTabIoBeforeTeardown(save_formatter_service_, file_io_);
+  SettleTabIoBeforeTeardown(save_formatter_service_, file_io_, context_.current_project_state.root);
   if (forced && context_.prompts.dirty_visible) {
     DismissDirtyPrompt(false);
   }

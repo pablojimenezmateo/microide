@@ -433,6 +433,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/ProjectId.cpp
   src/project/LocalTreeOps.cpp
   src/project/NotesLibrary.cpp
+  src/project/BackgroundGatherService.cpp
   src/project/FileReadService.cpp
   src/project/FileWriteService.cpp
   src/project/FileWriteGate.cpp
@@ -1756,6 +1757,7 @@ add_executable(microide_kernel_tests
   tests/FileIndexWatcherContractTests.cpp
   tests/FileIndexWatcherTests.cpp
   tests/OpenFileWatcherTests.cpp
+  tests/BackgroundGatherServiceTests.cpp
   tests/FileReadServiceTests.cpp
   tests/FileWriteServiceTests.cpp
   tests/FileTreeOpsTests.cpp

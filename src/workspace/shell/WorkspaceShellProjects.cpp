@@ -36,7 +36,7 @@ ProjectCatalogService& WorkspaceShell::MakeProjectCatalogService() {
                      const project::ProjectLocality& locality) {
                 project::ProjectLocality resolved = locality;
                 const bool remote_project =
-                    id.IsRemote() && resolved.launcher == &platform::LocalProcessLauncher();
+                    id.IsRemote() && resolved.launcher.get() == &platform::LocalProcessLauncher();
                 if (remote_project) {
                   const auto remote = MakeRemoteHostService().LocalityFor(id);
                   if (!remote.has_value()) {
@@ -178,7 +178,7 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
     DismissOverlay();
   }
   MakeEditorTabService().WriteModifiedNotes();
-  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_);
+  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_, context_.current_project_state.root);
   const project::ProjectId id = project::ResolveProjectId(normalized_root);
   const bool opened =
       MakeProjectCatalogService().Open(id, normalized_root, restore_persistence, log_feedback,
@@ -193,7 +193,7 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
 bool WorkspaceShell::SwitchProject(std::size_t index, bool log_feedback) {
   (void) log_feedback;
   MakeEditorTabService().WriteModifiedNotes();
-  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_);
+  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_, context_.current_project_state.root);
   if (index >= context_.project_catalog.entries.size()) {
     return false;
   }
@@ -240,8 +240,8 @@ void WorkspaceShell::RequestCloseProject(std::size_t index) {
 }
 
 void WorkspaceShell::CloseProject(std::size_t index) {
-  SettleTabIoBeforeTeardown(save_formatter_service_, file_io_);
   const std::filesystem::path closed_root = ProjectCatalogRoot(index);
+  SettleTabIoBeforeTeardown(save_formatter_service_, file_io_, closed_root);
   if (ProjectWorkspaceState* state = context_.ProjectStateForRoot(closed_root); state != nullptr) {
     MakeTerminalPanelService().ReleaseHostTerminals(*state);
   }

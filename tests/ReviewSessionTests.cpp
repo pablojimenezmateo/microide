@@ -7,6 +7,7 @@
 #include "platform/ProcessLauncher.h"
 #include "project/GitRepository.h"
 #include "project/GitWorkingTreeSnapshot.h"
+#include "project/ProjectLocality.h"
 #include "util/JsonValue.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
@@ -16,9 +17,14 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -206,9 +212,9 @@ void TestReviewRunsItsGitOffTheShellThread() {
   TestAccess::SetProjectRoot(shell, repo_path);
   const std::uint64_t posted_before = TestAccess::PostedFileReadCount(shell);
   Expect(TestAccess::ExecuteCommandLine(shell, "review-commit"), "the command is accepted");
-  Expect(TestAccess::PostedFileReadCount(shell) == posted_before + 1 &&
+  Expect(TestAccess::PostedFileReadCount(shell) == posted_before &&
              CountTabsOfKind(shell, TabEntry::Kind::Compare) == 0,
-         "the git work is posted to the reader; no tab is built on the shell thread yet");
+         "the git work goes to the gather worker, not the file reader; no tab is built on the shell thread yet");
   TestAccess::FlushPendingFileReads(shell);
   Expect(CountTabsOfKind(shell, TabEntry::Kind::Compare) == 1,
          "the compare tab opens when the git work lands");
@@ -489,6 +495,184 @@ void TestWorktreePickListsTheTreesAndOpensTheChosenOne() {
   TestAccess::SelectAndConfirmLaunchConfig(shell, 1);
   Expect(TestAccess::ProjectRoot(shell) == agent_path.lexically_normal(),
          "choosing a tree opens it as the project: " + TestAccess::ProjectRoot(shell).string());
+}
+
+class GatedGitLauncher final : public platform::ProcessLauncher {
+ public:
+  static constexpr auto kGiveUpAfter = std::chrono::seconds(5);
+
+  GatedGitLauncher(std::string held_subcommand, std::shared_ptr<std::atomic<int>> runs)
+      : held_subcommand_(std::move(held_subcommand)), runs_(std::move(runs)) {}
+
+  std::vector<std::string> ResolveArgv(std::vector<std::string> argv) const override {
+    return local().ResolveArgv(std::move(argv));
+  }
+  std::filesystem::path ResolveWorkingDirectory(std::filesystem::path cwd) const override {
+    return local().ResolveWorkingDirectory(std::move(cwd));
+  }
+  std::filesystem::path LocalPathFromHost(std::filesystem::path host_path) const override {
+    return local().LocalPathFromHost(std::move(host_path));
+  }
+  platform::SubprocessResult Run(std::vector<std::string> argv, platform::SubprocessOptions options) const override {
+    runs_->fetch_add(1);
+    if (std::find(argv.begin(), argv.end(), held_subcommand_) != argv.end()) {
+      std::unique_lock lock(mutex_);
+      if (!held_) {
+        held_ = true;
+        changed_.notify_all();
+        gave_up_ = !changed_.wait_for(lock, kGiveUpAfter, [this] { return released_; });
+      }
+    }
+    return local().Run(std::move(argv), std::move(options));
+  }
+  bool is_local() const override { return true; }
+  std::string_view description() const override { return "local (one git call held)"; }
+
+  bool WaitUntilHeld() const {
+    std::unique_lock lock(mutex_);
+    return changed_.wait_for(lock, kGiveUpAfter, [this] { return held_; });
+  }
+  void Release() const {
+    const std::lock_guard lock(mutex_);
+    released_ = true;
+    changed_.notify_all();
+  }
+  bool GaveUp() const {
+    const std::lock_guard lock(mutex_);
+    return gave_up_;
+  }
+
+ private:
+  static const platform::ProcessLauncher& local() { return platform::LocalProcessLauncher(); }
+  std::string held_subcommand_;
+  std::shared_ptr<std::atomic<int>> runs_;
+  mutable std::mutex mutex_;
+  mutable std::condition_variable changed_;
+  mutable bool held_ = false;
+  mutable bool released_ = false;
+  mutable bool gave_up_ = false;
+};
+
+struct RepoWithTwoTrees {
+  explicit RepoWithTwoTrees(const std::filesystem::path& base)
+      : repo(base / "repo"), agent(base / "repo-agent") {
+    WriteFile(repo / "a.txt", "a1\n");
+    InitializeGitRepo(repo);
+    CommitAll(repo, "base", "base commit");
+    RequireGitCommandSuccess(repo, {"worktree", "add", "-b", "agent", agent.string()}, "add a linked working tree");
+  }
+  std::filesystem::path repo;
+  std::filesystem::path agent;
+};
+
+void TestAGatherHeldOnItsWorkerDoesNotHoldUpProjectClose() {
+  TemporaryDirectory temp_dir;
+  const RepoWithTwoTrees trees(temp_dir.path());
+  const GatedGitLauncher gate("status", std::make_shared<std::atomic<int>>(0));
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTabWithLocality(shell, trees.repo,
+                                                project::ProjectLocality{.launcher = project::BorrowLauncher(gate)}),
+         "the project opens");
+  Expect(TestAccess::ExecuteCommandLine(shell, "git-worktrees"), "git-worktrees is accepted");
+  Expect(gate.WaitUntilHeld(), "the worktree gather is inside its first git status");
+  TestAccess::CloseProject(shell, 0);
+  Expect(!gate.GaveUp(), "closing the project did not wait for the git call in flight");
+  gate.Release();
+}
+
+void TestAFileReadIsServedWhileAGatherIsHeld() {
+  TemporaryDirectory temp_dir;
+  const RepoWithTwoTrees trees(temp_dir.path());
+  const GatedGitLauncher gate("status", std::make_shared<std::atomic<int>>(0));
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTabWithLocality(shell, trees.repo,
+                                                project::ProjectLocality{.launcher = project::BorrowLauncher(gate)}),
+         "the project opens");
+  Expect(TestAccess::ExecuteCommandLine(shell, "git-worktrees"), "git-worktrees is accepted");
+  Expect(gate.WaitUntilHeld(), "the worktree gather is inside its first git status");
+  std::optional<project::FileReadService::Completion> read;
+  (void)TestAccess::BeginFileRead(
+      shell, {.path = trees.repo / "a.txt",
+              .on_complete = [&read](project::FileReadService::Completion completion) { read = std::move(completion); }});
+  TestAccess::FlushFileReadsLeavingGathers(shell);
+  Expect(read.has_value() && read->ok() && read->bytes == "a1\n" && !gate.GaveUp(),
+         "the file read is served while the git gather is still held");
+  gate.Release();
+}
+
+void TestAGatherCancelledByLeavingItsProjectRunsNoFurtherGitCall() {
+  TemporaryDirectory temp_dir;
+  const RepoWithTwoTrees trees(temp_dir.path());
+  const std::filesystem::path other = temp_dir.path() / "other";
+  WriteFile(other / "b.txt", "b\n");
+  const auto runs = std::make_shared<std::atomic<int>>(0);
+  const GatedGitLauncher gate("status", runs);
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTabWithLocality(shell, trees.repo,
+                                                project::ProjectLocality{.launcher = project::BorrowLauncher(gate)}),
+         "the project opens");
+  Expect(TestAccess::ExecuteCommandLine(shell, "git-worktrees"), "git-worktrees is accepted");
+  Expect(gate.WaitUntilHeld(), "the worktree gather is inside the first of its two git status calls");
+  Expect(TestAccess::OpenProjectTab(shell, other), "another project is opened over it");
+  const int runs_when_left = runs->load();
+  gate.Release();
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(runs->load() == runs_when_left,
+         "the second tree's git status never ran: " + std::to_string(runs->load() - runs_when_left));
+  Expect(TestAccess::ProjectRoot(shell) == other.lexically_normal() && TestAccess::QuickPickMatchLabels(shell).empty(),
+         "and the late result changed nothing in the project now open");
+}
+
+void TestClosingAnotherProjectLeavesTheOpenProjectsGatherRunning() {
+  TemporaryDirectory temp_dir;
+  const RepoWithTwoTrees trees(temp_dir.path());
+  const std::filesystem::path other = temp_dir.path() / "other";
+  WriteFile(other / "b.txt", "b\n");
+  const GatedGitLauncher gate("status", std::make_shared<std::atomic<int>>(0));
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTab(shell, other), "project B opens");
+  Expect(TestAccess::OpenProjectTabWithLocality(shell, trees.repo,
+                                                project::ProjectLocality{.launcher = project::BorrowLauncher(gate)}),
+         "project A opens beside it and is the one in front");
+  Expect(TestAccess::ExecuteCommandLine(shell, "git-worktrees"), "A's Switch Worktree pick is asked for");
+  Expect(gate.WaitUntilHeld(), "and its gather is inside its first git status");
+  TestAccess::CloseProject(shell, 0);
+  Expect(TestAccess::ProjectCount(shell) == 1 && TestAccess::ProjectRoot(shell) == trees.repo.lexically_normal(),
+         "B is closed and A is still in front");
+  gate.Release();
+  TestAccess::FlushPendingFileReads(shell);
+  const std::vector<std::string> labels = TestAccess::QuickPickMatchLabels(shell);
+  Expect(!TestAccess::QuickPick(shell).loading && labels == std::vector<std::string>({"repo", "repo-agent"}),
+         std::string("closing B left A's pick ") + (TestAccess::QuickPick(shell).loading ? "loading" : "loaded") +
+             " with " + std::to_string(labels.size()) + " trees; it should list both");
+}
+
+void TestAClosedProjectsLauncherLivesOnlyAsLongAsTheGitCallInFlight() {
+  TemporaryDirectory temp_dir;
+  const RepoWithTwoTrees trees(temp_dir.path());
+  const auto runs = std::make_shared<std::atomic<int>>(0);
+  auto owned = std::make_shared<const GatedGitLauncher>("status", runs);
+  const std::weak_ptr<const GatedGitLauncher> watched = owned;
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTabWithLocality(shell, trees.repo, project::ProjectLocality{.launcher = owned}),
+         "the project opens with a launcher only it owns, as a remote project does");
+  owned.reset();
+  Expect(TestAccess::ExecuteCommandLine(shell, "git-worktrees"), "git-worktrees is accepted");
+  Expect(watched.lock()->WaitUntilHeld(), "the worktree gather is inside its first git status");
+  TestAccess::CloseProject(shell, 0);
+  std::shared_ptr<const GatedGitLauncher> in_flight = watched.lock();
+  Expect(in_flight != nullptr, "the closed project's launcher is kept alive by the call still running through it");
+  if (in_flight == nullptr) {
+    return;
+  }
+  Expect(!in_flight->GaveUp(), "and closing did not wait for that call");
+  const int runs_when_closed = runs->load();
+  in_flight->Release();
+  in_flight.reset();
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(watched.expired(), "once that one call returns, nothing holds the closed project's launcher");
+  Expect(runs->load() == runs_when_closed,
+         "and no further git call ran through it: " + std::to_string(runs->load() - runs_when_closed));
 }
 
 void TestReviewCheckpointShowsWhatChangedSinceItWasMarked() {
@@ -1561,6 +1745,15 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/CheckpointLeavesSaveTemporariesOut", TestReviewCheckpointLeavesSaveTemporariesOut);
   AddTest(tests, "ReviewSession/WorktreePickListsTheTreesAndOpensTheChosenOne",
           TestWorktreePickListsTheTreesAndOpensTheChosenOne);
+  AddTest(tests, "ReviewSession/AGatherHeldOnItsWorkerDoesNotHoldUpProjectClose",
+          TestAGatherHeldOnItsWorkerDoesNotHoldUpProjectClose);
+  AddTest(tests, "ReviewSession/AFileReadIsServedWhileAGatherIsHeld", TestAFileReadIsServedWhileAGatherIsHeld);
+  AddTest(tests, "ReviewSession/AGatherCancelledByLeavingItsProjectRunsNoFurtherGitCall",
+          TestAGatherCancelledByLeavingItsProjectRunsNoFurtherGitCall);
+  AddTest(tests, "ReviewSession/ClosingAnotherProjectLeavesTheOpenProjectsGatherRunning",
+          TestClosingAnotherProjectLeavesTheOpenProjectsGatherRunning);
+  AddTest(tests, "ReviewSession/AClosedProjectsLauncherLivesOnlyAsLongAsTheGitCallInFlight",
+          TestAClosedProjectsLauncherLivesOnlyAsLongAsTheGitCallInFlight);
   AddTest(tests, "ReviewSession/ReviewRunsItsGitOffTheShellThread",
           TestReviewRunsItsGitOffTheShellThread);
   AddTest(tests, "ReviewSession/ConflictMergeOpensOffTheShellThread",

@@ -757,9 +757,9 @@ void TestWorkspaceShellExternalChangeReadsNoRefOnTheShellThread() {
   Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
          "the working-tree comparison against HEAD opens");
   ShellThreadSpawnCounter counter;
-  const microide::platform::ProcessLauncher* real_launcher =
+  const std::shared_ptr<const microide::platform::ProcessLauncher> real_launcher =
       WorkspaceShellTestAccess::CurrentProjectState(shell).locality.launcher;
-  WorkspaceShellTestAccess::CurrentProjectState(shell).locality.launcher = &counter;
+  WorkspaceShellTestAccess::CurrentProjectState(shell).locality.launcher = microide::project::BorrowLauncher(counter);
 
   WriteFile(source, "one\nTHREE\n");
   CommitAll(root, "three", "three");

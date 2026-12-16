@@ -634,6 +634,7 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged() {
   save_formatter_service_.DrainCompletions();
   file_io_.reads.DrainCompletions();
   file_io_.compare_builds.DrainCompletions();
+  file_io_.gathers.DrainCompletions();
   file_io_.writes.DrainCompletions();
   if (context_.save_continuations.HasSettled()) {
     MakeDirtyPromptCoordinator(MakeEditorTabService(), MakePromptSurfaceService()).RunSettledSaves();

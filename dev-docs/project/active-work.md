@@ -381,7 +381,8 @@ waiting on the user first, with needs-you marks on the project and terminal tabs
 > Seams to build on, not around: `platform::ProcessLauncher` (Run owns cwd
 > mapping; `LocalPathFromHost`; `ExpandWorkspaceFolder`), `project::ProjectLocality`
 > (fixed at `OpenProjectTab`), `project::GitMetadataFor`, `HostPathTranslator`,
-> `FileReadService` with `read_path = false` for off-thread waits, and
+> `FileReadService` with `read_path = false` for off-thread file waits (git
+> gathers go to `BackgroundGatherService`, cancelled per project without waiting), and
 > `tests/parity/` (loopback launcher, recording local launcher, spawn-count check,
 > shrink-only known gaps).
 >
