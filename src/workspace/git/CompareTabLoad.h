@@ -11,6 +11,7 @@
 #include "compare/CompareReviewTypes.h"
 #include "editor/TextViewport.h"
 #include "platform/ProcessLauncher.h"
+#include "workspace/state/ReviewFileList.h"
 #include "workspace/state/WorkspaceTabState.h"
 
 namespace microide::workspace {
@@ -42,7 +43,7 @@ struct CompareTabLoadResult {
   compare::CompareModel model;
   compare::CompareBuildOptions built_options;
   std::size_t left_line_count = 0;
-  std::optional<std::vector<std::filesystem::path>> review_files;
+  std::optional<ReviewFileList> review_files;
 };
 
 TabEntry MakeCompareStandIn(CompareTabState state);

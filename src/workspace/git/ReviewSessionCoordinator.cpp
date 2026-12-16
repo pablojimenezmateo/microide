@@ -30,6 +30,7 @@ std::string DisplayPath(const std::filesystem::path& path, const std::filesystem
 
 std::string BuildReviewSummary(const ReviewWording& wording,
                                const ReviewTabPlan& plan,
+                               const ReviewFileList& targets,
                                const std::vector<std::filesystem::path>& opened,
                                std::size_t not_opened,
                                const std::filesystem::path& root) {
@@ -39,7 +40,7 @@ std::string BuildReviewSummary(const ReviewWording& wording,
   }
   std::string message = "Reviewing ";
   if (reviewing == 1) {
-    message += DisplayPath(opened.empty() ? plan.reused.front() : opened.front(), root);
+    message += opened.empty() ? targets[plan.reused.front()].generic_string() : DisplayPath(opened.front(), root);
     message += wording.one;
   } else {
     message += std::to_string(reviewing) + " " + wording.many;
@@ -66,13 +67,13 @@ ReviewSessionCoordinator::ReviewSessionCoordinator(ProjectWorkspaceState& state,
 
 namespace {
 
-std::vector<std::filesystem::path> AbsoluteTargets(const std::filesystem::path& root, const ReviewFileList& files) {
-  std::vector<std::filesystem::path> targets;
-  targets.reserve(files.size());
-  for (const std::filesystem::path& relative : files) {
-    targets.push_back((root / relative).lexically_normal());
+std::optional<std::filesystem::path> RelativeWithin(const std::optional<std::filesystem::path>& path,
+                                                    const std::filesystem::path& root) {
+  if (!path.has_value()) {
+    return std::nullopt;
   }
-  return targets;
+  const std::optional<std::string> relative = util::RelativePathWithin(*path, root);
+  return relative.has_value() ? std::optional(std::filesystem::path(*relative).lexically_normal()) : std::nullopt;
 }
 
 }
@@ -87,11 +88,8 @@ void ReviewSessionCoordinator::StampReviewTabs(
     if (!tab.compare.has_value()) {
       continue;
     }
-    const std::optional<std::filesystem::path> scoped = scoped_path_of(tab);
-    const std::optional<std::string> relative =
-        scoped.has_value() ? util::RelativePathWithin(*scoped, state_.root) : std::nullopt;
-    const std::optional<std::size_t> index =
-        relative.has_value() ? stamp.files.IndexOf(std::filesystem::path(*relative).lexically_normal()) : std::nullopt;
+    const std::optional<std::filesystem::path> relative = RelativeWithin(scoped_path_of(tab), state_.root);
+    const std::optional<std::size_t> index = relative.has_value() ? stamp.files.IndexOf(*relative) : std::nullopt;
     if (!index.has_value()) {
       continue;
     }
@@ -105,26 +103,31 @@ void ReviewSessionCoordinator::StampReviewTabs(
 ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
     const ReviewWording& wording,
     const ReviewStamp& stamp,
-    const std::vector<std::filesystem::path>& targets,
+    const ReviewFileList& targets,
     const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of,
     const std::function<bool(const std::filesystem::path&)>& open_one) {
   util::InvokeIfSet(operations_.show_git_sidebar);
+
+  const std::filesystem::path& root = state_.root;
+  const auto absolute = [&root](const std::filesystem::path& relative) { return (root / relative).lexically_normal(); };
 
   const std::vector<TabEntry>& tabs = state_.focused_group().open_tabs;
   std::vector<ReviewTabRef> existing;
   existing.reserve(tabs.size());
   for (std::size_t i = 0; i < tabs.size(); ++i) {
-    std::optional<std::filesystem::path> scoped = scoped_path_of(tabs[i]);
+    const std::optional<std::filesystem::path> scoped = scoped_path_of(tabs[i]);
     const bool of_another_review = !scoped.has_value() && tabs[i].compare.has_value() &&
                                    tabs[i].compare->review_kind != compare::ReviewKind::None;
     if (!scoped.has_value() && !of_another_review) {
       continue;
     }
+    const std::filesystem::path& path = scoped.has_value() ? *scoped : tabs[i].compare->path;
+    std::optional<std::filesystem::path> relative = RelativeWithin(path, root);
     const bool dirty = operations_.tab_is_dirty && operations_.tab_is_dirty(i);
-    existing.push_back(ReviewTabRef{.path = scoped.has_value() ? std::move(*scoped) : tabs[i].compare->path,
+    existing.push_back(ReviewTabRef{.path = relative.has_value() ? std::move(*relative) : path,
                                     .index = i,
                                     .dirty = dirty,
-                                    .reusable = scoped.has_value()});
+                                    .reusable = scoped.has_value() && relative.has_value()});
   }
 
   const ReviewTabPlan plan = ComputeReviewTabPlan(existing, targets);
@@ -134,31 +137,25 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
   }
 
   std::vector<std::filesystem::path> opened;
-  const std::size_t open_budget =
-      std::min(plan.to_open.size(), kMaxReviewSessionOpenTabs);
+  const std::size_t open_budget = std::min(plan.to_open.size(), kMaxReviewSessionOpenTabs);
   opened.reserve(open_budget);
-
-  std::size_t attempted = 0;
-  for (const std::filesystem::path& path : plan.to_open) {
-    if (attempted >= kMaxReviewSessionOpenTabs) {
-      break;
-    }
-    ++attempted;
+  for (std::size_t attempt = 0; attempt < open_budget; ++attempt) {
+    std::filesystem::path path = absolute(targets[plan.to_open[attempt]]);
     if (open_one(path)) {
-      opened.push_back(path);
+      opened.push_back(std::move(path));
     }
   }
-  const std::size_t not_opened = plan.to_open.size() - attempted;
+  const std::size_t not_opened = plan.to_open.size() - open_budget;
   if (stamp.kind != compare::ReviewKind::None) {
-    for (const std::filesystem::path& path : plan.reused) {
-      (void)open_one(path);
+    for (const std::size_t target : plan.reused) {
+      (void)open_one(absolute(targets[target]));
     }
   }
   StampReviewTabs(stamp, scoped_path_of);
 
   if (!targets.empty() && operations_.activate_tab) {
-    const std::filesystem::path first = targets.front().lexically_normal();
-    const std::filesystem::path first_of_opened = opened.empty() ? std::filesystem::path{} : opened.front().lexically_normal();
+    const std::filesystem::path first = absolute(targets[0]);
+    const std::filesystem::path first_of_opened = opened.empty() ? std::filesystem::path{} : opened.front();
     const std::vector<TabEntry>& now_open = state_.focused_group().open_tabs;
     std::optional<std::size_t> first_opened;
     std::optional<std::size_t> first_target;
@@ -182,8 +179,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
 
   ReviewOpenOutcome outcome;
   outcome.ok = true;
-  outcome.message =
-      BuildReviewSummary(wording, plan, opened, not_opened, state_.root);
+  outcome.message = BuildReviewSummary(wording, plan, targets, opened, not_opened, root);
   return outcome;
 }
 
@@ -207,14 +203,18 @@ ReviewOpenOutcome ReviewSessionCoordinator::Dispatch(
 
 namespace {
 
-std::vector<std::filesystem::path> PrefetchSet(const std::vector<std::filesystem::path>& targets) {
-  const std::size_t count =
-      std::min(targets.size(), ReviewSessionCoordinator::kMaxReviewSessionOpenTabs * 2);
-  return {targets.begin(), targets.begin() + static_cast<std::ptrdiff_t>(count)};
+std::vector<std::filesystem::path> PrefetchSet(const std::filesystem::path& root, const ReviewFileList& targets) {
+  const std::size_t count = std::min(targets.size(), ReviewSessionCoordinator::kMaxReviewSessionOpenTabs * 2);
+  std::vector<std::filesystem::path> prefetch;
+  prefetch.reserve(count);
+  for (std::size_t target = 0; target < count; ++target) {
+    prefetch.push_back((root / targets[target]).lexically_normal());
+  }
+  return prefetch;
 }
 
 struct Gathered {
-  std::optional<std::vector<std::filesystem::path>> targets;
+  std::optional<ReviewFileList> targets;
   project::GitRevisionBlobCache prefetched;
   std::string ref;
   std::string label;
@@ -235,13 +235,14 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenConflictReview() {
         if (!entries.has_value() || cancel.IsCancellationRequested()) {
           return;
         }
-        std::vector<std::filesystem::path> targets;
+        std::vector<std::filesystem::path> conflicted;
         for (const project::GitWorkingTreeEntry& entry : *entries) {
           if (entry.conflicted) {
-            targets.push_back((root / entry.relative_path).lexically_normal());
+            conflicted.push_back(std::filesystem::path(entry.relative_path).lexically_normal());
           }
         }
-        gathered->prefetched.Prefetch(root, *launcher, {":1", ":2", ":3"}, PrefetchSet(targets));
+        ReviewFileList targets(std::move(conflicted));
+        gathered->prefetched.Prefetch(root, *launcher, {":1", ":2", ":3"}, PrefetchSet(root, targets));
         gathered->targets = std::move(targets);
       },
       [gathered](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
@@ -302,7 +303,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
                           .one = ", changed from " + label,
                           .none = "No differences from " + label},
             ReviewStamp{.kind = compare::ReviewKind::Branch, .files = gathered->review_files},
-            AbsoluteTargets(self.state_.root, gathered->review_files),
+            gathered->review_files,
             [ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == ref && tab.compare->right_ref == "WORKTREE") {
@@ -332,7 +333,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
         return self.RunReviewSession(
             ReviewWording{.many = "files changed in " + ref, .one = ", changed in " + ref, .none = "No changes in " + ref},
             ReviewStamp{.kind = compare::ReviewKind::Commit, .files = gathered->review_files},
-            AbsoluteTargets(self.state_.root, gathered->review_files),
+            gathered->review_files,
             [left_ref, right_ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == left_ref && tab.compare->right_ref == right_ref) {
@@ -380,7 +381,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
                           .one = ", changed since the checkpoint",
                           .none = "No changes since the checkpoint"},
             ReviewStamp{.kind = compare::ReviewKind::Checkpoint, .files = gathered->review_files},
-            AbsoluteTargets(self.state_.root, gathered->review_files),
+            gathered->review_files,
             [ref](const TabEntry& tab) -> std::optional<std::filesystem::path> {
               if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
                   tab.compare->commit_hash == ref && tab.compare->right_ref == "WORKTREE") {

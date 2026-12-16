@@ -172,7 +172,7 @@ The harness SHALL include `editor.content_revision_bumps`, `editor.syntax_revisi
 - **THEN** the harness CI gate SHALL fail the merge, treating this as a regression beyond tolerance independent of wall-time movement
 
 ### Requirement: Git Workstation Scenarios Are Covered
-The performance harness SHALL include deterministic scenarios for Git/diff/merge workstation workflows: `git_sidebar_refresh_large_repo`, `git_sidebar_refresh_many_untracked`, `diff_open_1000_file_changes`, `diff_next_hunk_large_file`, `diff_stage_hunk_large_patch`, `diff_stage_selected_lines`, `merge_open_many_conflicts`, `merge_next_conflict_large_file`, `merge_accept_hunk_interleaved`, `merge_edit_result_then_scroll`, `commit_open_with_large_staged_set`, `external_change_refresh_open_diff`, and `external_change_refresh_open_merge`.
+The performance harness SHALL include deterministic scenarios for Git/diff/merge workstation workflows: `git_sidebar_refresh_large_repo`, `git_sidebar_refresh_many_untracked`, `diff_open_1000_file_changes`, `diff_next_hunk_large_file`, `diff_stage_hunk_large_patch`, `diff_stage_selected_lines`, `merge_open_many_conflicts`, `merge_next_conflict_large_file`, `merge_accept_hunk_interleaved`, `merge_edit_result_then_scroll`, `commit_open_with_large_staged_set`, `external_change_refresh_open_diff`, `external_change_refresh_open_merge`, and `review_open_wide_branch`.
 
 #### Scenario: Workstation scenario set runs
 - **WHEN** `microide_perf_tests` runs the full reference suite

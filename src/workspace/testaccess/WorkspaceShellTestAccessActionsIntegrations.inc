@@ -436,6 +436,7 @@
     shell.file_io_.gathers.WaitForGathersForTesting();
   }
   static bool GatherResultWaiting(const WorkspaceShell& shell) { return shell.file_io_.gathers.HasCompletions(); }
+  static void ApplyGatherResults(WorkspaceShell& shell) { shell.file_io_.gathers.DrainCompletions(); }
   static void FlushPendingFileReads(WorkspaceShell& shell) {
     shell.file_io_.gathers.SettleForTesting();
     shell.file_io_.reads.FlushPendingReads();

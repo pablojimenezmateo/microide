@@ -1418,6 +1418,7 @@ Fixture roots:
 | `tests/perf/fixtures/git_large_diff_project/` | ~12k-line `src/large.cpp` working-tree diff |
 | `tests/perf/fixtures/git_large_staged_project/` | 800 staged modifications |
 | `tests/perf/fixtures/git_many_conflicts_project/` | 420-block three-way merge inputs (`base.cpp`, `current.cpp`, `incoming.cpp`) |
+| `tests/perf/fixtures/git_wide_branch_project/` | branch `wide` (checked out) adding 20 000 files over `main`, nested 10 × 8 × 250 |
 | `tests/perf/fixtures/git_large_status_project/` | 5 000 tracked files (generator only; refresh scenarios use `git_1000_changed_project` to avoid multi-minute project open) |
 
 Scenarios live in `tests/perf/GitWorkstationPerfScenarios.cpp`. Git-only paths use
@@ -1441,6 +1442,13 @@ Gate scenarios (each has `tests/perf/baselines/<scenario>.json`):
 - `commit_open_with_large_staged_set`: prime `git_large_staged_project`, open commit workflow
 - `external_change_refresh_open_diff`: open compare, simulate external file change, refresh
 - `external_change_refresh_open_merge`: open merge, simulate external change, refresh
+- `review_open_wide_branch`: prime `git_wide_branch_project`; gate the git view's snapshot apply
+  (20 000 Outgoing entries) and the shell-thread apply of `review-branch main` (`TA::ApplyGatherResults`
+  after the gather ran on its worker). The git gathers themselves are outside every phase: their
+  allocation counts follow subprocess read sizes, not the code. Fails if the snapshot and the frame
+  that shows it build the git view's rows more than once. The review's tab plan works on
+  `ReviewFileList`'s index, so the apply costs per opened tab, not per changed file; reintroducing a
+  `std::set<std::filesystem::path>` over the targets fails the phase's allocation gate (+58 %).
 
 Capture or refresh all Git workstation baselines on the reference runner (required before merge
 when baselines move):

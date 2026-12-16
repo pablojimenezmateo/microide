@@ -85,19 +85,21 @@ ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
 void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResult& result) {
   result.built_options = request.build_options;
   if (request.collect_review_kind != compare::ReviewKind::None) {
-    result.review_files =
+    result.review_files = ReviewFileList(
         CollectReviewFiles(request.root, *request.launcher, request.collect_review_kind,
                            request.collect_review_kind == compare::ReviewKind::Commit ? request.right_ref
                                                                                       : request.left_ref)
-            .files;
+            .files);
   } else if (request.collect_review_files == compare::CompareReviewMode::Commit) {
-    result.review_files = project::CollectGitCommitChangedFiles(request.root, *request.launcher, request.left_ref);
+    result.review_files =
+        ReviewFileList(project::CollectGitCommitChangedFiles(request.root, *request.launcher, request.left_ref));
   } else if (request.collect_review_files == compare::CompareReviewMode::Branch) {
-    std::vector<std::filesystem::path>& paths = result.review_files.emplace();
+    std::vector<std::filesystem::path> paths;
     for (const project::GitBranchFileEntry& entry :
          project::CollectGitBranchOutgoingFiles(request.root, *request.launcher, request.left_ref)) {
       paths.push_back(entry.relative_path);
     }
+    result.review_files = ReviewFileList(std::move(paths));
   }
 
   const std::filesystem::path& left_path = request.left_path.empty() ? request.path : request.left_path;

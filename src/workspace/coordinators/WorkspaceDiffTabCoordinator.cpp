@@ -49,12 +49,7 @@ std::size_t IndexOfReviewFile(const ReviewFileList& review_files,
   if (!relative.has_value()) {
     return 0;
   }
-  const std::filesystem::path relative_path =
-      std::filesystem::path(*relative).lexically_normal();
-  const auto found = std::find(review_files.begin(), review_files.end(), relative_path);
-  return found == review_files.end()
-             ? 0
-             : static_cast<std::size_t>(found - review_files.begin());
+  return review_files.IndexOf(std::filesystem::path(*relative).lexically_normal()).value_or(0);
 }
 
 std::optional<compare::CompareReviewMode> OwedReviewFiles(const CompareTabState& compare) {
@@ -698,7 +693,7 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
         MarkCompareModelBuilt(compare, result.built_options, result.left_line_count);
       }
       if (result.review_files.has_value()) {
-        compare.review_files = ReviewFileList(std::move(*result.review_files));
+        compare.review_files = std::move(*result.review_files);
         compare.review_file_index = IndexOfReviewFile(compare.review_files, compare.path, state_.root);
       }
       compare.right_viewport.TraceBufferIo(right_held ? "compare-load-held" : "compare-load");

@@ -1,6 +1,7 @@
 #include "perf/PerfHarness.h"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -11,6 +12,8 @@
 #include "platform/Subprocess.h"
 #include "project/GitStatusService.h"
 #include "workspace/git/CompareTabReview.h"
+#include "workspace/git/ReviewSessionCoordinator.h"
+#include "workspace/git/WorkspaceGitSidebarPresentation.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 namespace microide::tests::perf {
@@ -24,6 +27,8 @@ constexpr const char* k1000ChangedFixture = "tests/perf/fixtures/git_1000_change
 constexpr const char* kLargeDiffFixture = "tests/perf/fixtures/git_large_diff_project";
 constexpr const char* kLargeStagedFixture = "tests/perf/fixtures/git_large_staged_project";
 constexpr const char* kManyConflictsFixture = "tests/perf/fixtures/git_many_conflicts_project";
+constexpr const char* kWideBranchFixture = "tests/perf/fixtures/git_wide_branch_project";
+constexpr std::size_t kWideBranchFiles = 20000;
 
 void PrimeGitWorkstationFixture(ScenarioContext& context, const std::filesystem::path& fixture,
                                 const char* scenario_label) {
@@ -433,6 +438,42 @@ void RunExternalChangeRefreshOpenMerge(ScenarioContext& context) {
   }
 }
 
+void ExpectSidebarRebuilds(std::uint64_t before, std::uint64_t expected, const char* what) {
+  const std::uint64_t rebuilds = workspace::GitSidebarPresentationCacheMissesForTesting() - before;
+  if (rebuilds != expected) {
+    throw std::runtime_error(std::string("review_open_wide_branch: ") + what + ": rebuilt " +
+                             std::to_string(rebuilds) + " times, expected " + std::to_string(expected));
+  }
+}
+
+void RunReviewOpenWideBranch(ScenarioContext& context) {
+  PrimeGitWorkstationProject(context, kWideBranchFixture, "review_open_wide_branch");
+  workspace::WorkspaceShell& shell = context.Shell();
+  TA::PerfGatherGitSidebarRefreshSync(shell);
+  const std::uint64_t before_snapshot = workspace::GitSidebarPresentationCacheMissesForTesting();
+  context.Measure("git.snapshot_apply_wide_branch", [&] {
+    TA::PerfApplyGitSidebarRefresh(shell);
+    if (TA::GitSidebarEntries(shell).size() < kWideBranchFiles) {
+      throw std::runtime_error("review_open_wide_branch: the git view did not list the branch's files");
+    }
+  });
+  context.Measure("git.sidebar_first_frame_wide_branch", [&] { context.PumpFrames(1); });
+  ExpectSidebarRebuilds(before_snapshot, 1, "a snapshot and the frame that shows it build the rows once");
+
+  if (!context.ExecuteCommand("review-branch main")) {
+    throw std::runtime_error("review_open_wide_branch: review-branch did not dispatch");
+  }
+  TA::WaitForGathersLeavingTheirResults(shell);
+  context.Measure("review.apply_wide_branch", [&] {
+    TA::ApplyGatherResults(shell);
+    if (TA::OpenTabs(shell).size() < workspace::ReviewSessionCoordinator::kMaxReviewSessionOpenTabs ||
+        TA::ActiveCompareOrNull(shell) == nullptr) {
+      throw std::runtime_error("review_open_wide_branch: the review did not open on its first file");
+    }
+  });
+  context.PumpFrames(2);
+}
+
 #define REGISTER_GIT_WORKSTATION_SCENARIO(NAME, RUNNER)                       \
   const ScenarioRegistration g_perf_git_workstation_##NAME({                  \
       .name = #NAME,                                                          \
@@ -523,6 +564,15 @@ const ScenarioRegistration g_perf_git_workstation_external_change_refresh_open_m
     .run_by_default = true,
     .measurement_revision = 2,
     .run = RunExternalChangeRefreshOpenMerge,
+});
+
+const ScenarioRegistration g_perf_git_workstation_review_open_wide_branch({
+    .name = "review_open_wide_branch",
+    .smoke = false,
+    .baseline_gated = true,
+    .run_by_default = true,
+    .warmup_iterations = 1,
+    .run = RunReviewOpenWideBranch,
 });
 
 #undef REGISTER_GIT_WORKSTATION_SCENARIO

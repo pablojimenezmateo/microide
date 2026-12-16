@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the deterministic Git workstation perf fixtures (seven repositories).
+"""Generate the deterministic Git workstation perf fixtures (eight repositories).
 
     python3 tests/perf/generate_git_workstation_fixtures.py            # rewrite all + .sha256
     python3 tests/perf/generate_git_workstation_fixtures.py --ensure   # ctest setup form
@@ -256,6 +256,33 @@ def write_many_conflicts_project(root: Path) -> None:
     git(root, "commit", "-q", "-m", "add merge conflict inputs")
 
 
+WIDE_BRANCH_FILE_COUNT = 20000
+
+
+def write_wide_branch_project(root: Path) -> None:
+    """A branch adding 20,000 files over `main`, checked out: `review_open_wide_branch`'s tree.
+
+    The files sit ten directories by eight by 250 deep, so the git view's Outgoing
+    tree has real folders to sort and nest, and the review's file list is the size
+    at which a per-file cost on the shell thread becomes a visible stall.
+    """
+    init_repo(root)
+    (root / "README.md").write_text("wide branch fixture\n", encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    git(root, "checkout", "-q", "-b", "wide")
+    per_leaf = WIDE_BRANCH_FILE_COUNT // 80
+    for top in range(10):
+        for middle in range(8):
+            leaf = root / "wide" / f"d{top}" / f"e{middle}"
+            leaf.mkdir(parents=True, exist_ok=True)
+            for index in range(per_leaf):
+                (leaf / f"f{index:03d}.txt").write_text(
+                    f"wide d{top} e{middle} f{index:03d}\n", encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", f"add {WIDE_BRANCH_FILE_COUNT} files")
+
+
 FIXTURES = [
     ("git_status_project", write_status_project),
     ("git_large_status_project", write_large_status_project),
@@ -264,6 +291,7 @@ FIXTURES = [
     ("git_large_diff_project", write_large_diff_project),
     ("git_large_staged_project", write_large_staged_project),
     ("git_many_conflicts_project", write_many_conflicts_project),
+    ("git_wide_branch_project", write_wide_branch_project),
 ]
 
 

@@ -5,6 +5,8 @@
 #include <span>
 #include <vector>
 
+#include "workspace/state/ReviewFileList.h"
+
 namespace microide::workspace {
 
 struct ReviewTabRef {
@@ -15,13 +17,12 @@ struct ReviewTabRef {
 };
 
 struct ReviewTabPlan {
-  std::vector<std::filesystem::path> to_open;
+  std::vector<std::size_t> to_open;
   std::vector<std::size_t> to_close;
-  std::vector<std::filesystem::path> reused;
+  std::vector<std::size_t> reused;
   std::vector<std::filesystem::path> kept_dirty;
 };
 
-ReviewTabPlan ComputeReviewTabPlan(std::span<const ReviewTabRef> existing,
-                                   std::span<const std::filesystem::path> targets);
+ReviewTabPlan ComputeReviewTabPlan(std::span<const ReviewTabRef> existing, const ReviewFileList& targets);
 
 }

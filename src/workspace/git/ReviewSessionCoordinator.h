@@ -55,7 +55,7 @@ class ReviewSessionCoordinator {
   ReviewOpenOutcome RunReviewSession(
       const ReviewWording& wording,
       const ReviewStamp& stamp,
-      const std::vector<std::filesystem::path>& targets,
+      const ReviewFileList& targets,
       const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of,
       const std::function<bool(const std::filesystem::path&)>& open_one);
 
