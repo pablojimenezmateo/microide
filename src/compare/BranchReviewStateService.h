@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "compare/BranchReviewStateTypes.h"
@@ -80,6 +81,8 @@ class BranchReviewStateService {
                           const BranchReviewTargetIdentity* active_target);
 
   BranchReviewMarkerStatus FileStatus(const BranchReviewStateQueryInput& input) const;
+
+  bool FileMarkedReviewed(const BranchReviewTargetIdentity& target, std::string_view normalized_relative_path) const;
 
   void ResolveHunkMarkers(const BranchReviewStateQueryInput& input,
                           std::vector<BranchReviewHunkMarker>* out,

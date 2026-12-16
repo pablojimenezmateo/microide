@@ -579,10 +579,13 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
       }
     }
     label = [&lines](std::size_t index) { return lines[index].label; };
-    shown = [&lines, &entries = state.sidebar.git.entries](std::size_t index) {
+    shown = [&lines, &git = state.sidebar.git, &review = state.branch_review,
+             &entries = state.sidebar.git.entries](std::size_t index) {
       const GitSidebarLine& line = lines[index];
       std::string text = line.display_label.empty() ? line.label : line.display_label;
-      if (line.reviewed) {
+      const bool entry_line = line.kind == GitSidebarLine::Kind::Entry && line.entry_index >= 0 &&
+                              static_cast<std::size_t>(line.entry_index) < entries.size();
+      if (entry_line && GitSidebarEntryReviewed(git, review, entries[static_cast<std::size_t>(line.entry_index)])) {
         text += kFactSeparator;
         text += "reviewed";
       }
@@ -1073,8 +1076,7 @@ void WorkspaceShell::ControlUiFields(const WorkspaceLayout& layout, ControlUiEle
   }
   const SDL_FRect sidebar = layout.sidebar;
   const GitSidebarViewModel& git_vm =
-      CachedGitSidebarPresentation(context_.current_project_state.sidebar.git, context_.current_project_state.root,
-                                   context_.current_project_state.branch_review)
+      CachedGitSidebarPresentation(context_.current_project_state.sidebar.git, context_.current_project_state.root)
           .view_model;
   const git_sidebar_header::ChangesHeader header = GitChangesHeader(sidebar);
   std::string branch_label = git_vm.branch_button_label;

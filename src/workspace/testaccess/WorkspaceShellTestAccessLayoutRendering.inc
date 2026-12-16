@@ -223,6 +223,15 @@
     }
     return lines;
   }
+  static std::string PaintedGitEntryMarks(const WorkspaceShell& shell) {
+    std::string marks;
+    for (const auto& row : shell.frame_state_.git_panel.rows) {
+      if (row.kind == GitSidebarLine::Kind::Entry) {
+        marks += std::string(row.label) + (row.reviewed ? "=checked " : "=plain ");
+      }
+    }
+    return marks;
+  }
   static bool GitSectionActionsPainted(const WorkspaceShell& shell) {
     for (const auto& row : shell.frame_state_.git_panel.rows) {
       if (row.stage_all.w > 0.0f) {

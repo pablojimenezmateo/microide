@@ -178,15 +178,7 @@ void TestMarkingAnOutgoingFileReviewedMarksItsRow() {
     SoftwareCanvas canvas(kWidth, kHeight);
     TestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
   }
-  const auto& project = TestAccess::CurrentProjectState(shell);
-  const microide::workspace::GitSidebarViewModel view =
-      microide::workspace::BuildGitSidebarViewModel(project.sidebar.git, project.branch_review);
-  std::string markers;
-  for (const auto& section : view.sections) {
-    for (const auto& r : section.rows) {
-      markers += r.relative_path + (r.reviewed ? "=checked " : "=plain ");
-    }
-  }
+  const std::string markers = TestAccess::PaintedGitEntryMarks(shell);
   Expect(markers.find("r1.txt=checked") != std::string::npos,
          "the git view's row for r1.txt should carry the reviewed check: " + markers);
   std::string label;
@@ -2952,6 +2944,93 @@ void TestCompareRowDamageFollowsEveryStateTransition() {
       last_op = "step " + std::to_string(step) + " (" + op + ")";
       fixture.ExpectFresh(nothing, "seed " + std::to_string(seed) + " " + last_op);
     }
+  }
+}
+
+void TestGitSidebarRowDamageFollowsEveryStateTransition() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  constexpr int kOutgoing = 12;
+  FlowFixture fixture("base.txt", "base\n", [](const std::filesystem::path& root) {
+    InitializeGitRepo(root);
+    CommitAll(root, "base", "base");
+    RequireGitCommandSuccess(root, {"checkout", "-b", "qa-rows"}, "git checkout qa-rows");
+    for (int i = 0; i < kOutgoing; ++i) {
+      WriteFile(root / (i % 2 == 0 ? "src" : "docs") / ("f" + std::to_string(i) + ".txt"), "one\n");
+    }
+    CommitAll(root, "feature", "feature");
+  });
+  TestAccess::ShowGitSidebar(fixture.shell);
+  Expect(WaitForGitSidebarEntryCount(fixture.shell, kOutgoing), "the git view lists the outgoing files");
+  auto& project = TestAccess::CurrentProjectState(fixture.shell);
+  const auto target = microide::workspace::OutgoingBranchReviewTarget(project.sidebar.git, fixture.root);
+  Expect(target.has_value(), "the outgoing files have a review target");
+  if (!target) {
+    return;
+  }
+  TestAccess::SetFocusSidebar(fixture.shell);
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.PinCaret();
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  std::mt19937 rng(5u);
+  for (int step = 0; step < 60; ++step) {
+    auto& git = project.sidebar.git;
+    std::string op;
+    switch (rng() % 6) {
+      case 0: {
+        const bool down = rng() % 3 != 0;
+        (void)DispatchEvents(fixture.shell, {KeyDownEvent(down ? SDLK_DOWN : SDLK_UP)});
+        op = down ? "Down" : "Up";
+        break;
+      }
+      case 1:
+        git.selected_index = rng() % git.entries.size();
+        op = "select entry " + std::to_string(git.selected_index);
+        break;
+      case 2:
+        git.review_marks_target = git.review_marks_target.has_value()
+                                      ? std::optional<microide::compare::BranchReviewTargetIdentity>{}
+                                      : target;
+        op = git.review_marks_target.has_value() ? "show the review's marks" : "hide the review's marks";
+        break;
+      case 3: {
+        const auto& entry = git.entries[rng() % git.entries.size()];
+        if (project.branch_review.FileStatus(microide::compare::BranchReviewStateQueryInput{
+                .target = *target, .path = entry.relative_path}) == microide::compare::BranchReviewMarkerStatus::Reviewed) {
+          project.branch_review.ClearTarget(*target);
+          op = "clear every mark";
+        } else {
+          project.branch_review.MarkFileReviewed(*target, entry.relative_path);
+          op = "mark " + entry.relative_path;
+        }
+        break;
+      }
+      case 4: {
+        const std::string key = rng() % 2 == 0 ? "src" : "docs";
+        std::string found;
+        for (const auto& line :
+             microide::workspace::CachedGitSidebarPresentation(git, fixture.root).lines) {
+          if (line.kind == microide::workspace::GitSidebarLine::Kind::Directory && line.label == key) {
+            found = line.tree_node_key;
+          }
+        }
+        if (!found.empty() && !git.collapsed_directory_keys.erase(found)) {
+          git.collapsed_directory_keys.insert(found);
+        }
+        op = "fold or unfold " + key;
+        break;
+      }
+      default:
+        (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_PAGEDOWN)});
+        op = "page down";
+        break;
+    }
+    (void)fixture.shell.ConsumePendingRenderInvalidation();
+    workspace::RenderInvalidation nothing;
+    nothing.rects.push_back(SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f});
+    fixture.ExpectFresh(nothing, "step " + std::to_string(step) + " (" + op + ")");
   }
 }
 
@@ -12701,6 +12780,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/EditorRowsRepaintTheirIndentGuides", TestEditorRowsRepaintTheirIndentGuides);
   AddTest(tests, "QaFlowRegression/CompareRowDamageFollowsEveryStateTransition",
           TestCompareRowDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/GitSidebarRowDamageFollowsEveryStateTransition",
+          TestGitSidebarRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/MergeRowDamageFollowsEveryStateTransition",
           TestMergeRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/ADiagnosticThatGainsAFixRepaintsItsGutter",

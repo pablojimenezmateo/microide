@@ -60,7 +60,7 @@ void TestWorkspaceSharedGitSidebarLineHelpers() {
   };
   const BranchReviewStateService branch_review;
   const auto lines = BuildGitSidebarLines(BuildGitSidebarViewModel(
-      git_state, branch_review));
+      git_state));
   Expect(lines.size() == 7,
          "git sidebar lines should cover the populated groups and their tree rows only");
   Expect(lines[0].kind == GitSidebarLineKind::Header && lines[0].label == "Unstaged" && lines[0].count == "2",
@@ -94,7 +94,7 @@ void TestWorkspaceSharedGitSidebarEmptyStates() {
   clean_state.repo_available = true;
   const BranchReviewStateService clean_branch_review;
   const auto clean_lines = BuildGitSidebarLines(BuildGitSidebarViewModel(
-      clean_state, clean_branch_review));
+      clean_state));
   Expect(clean_lines.size() == 3,
          "a clean git sidebar should collapse to one line plus the outgoing group");
   Expect(clean_lines[0].kind == GitSidebarLineKind::Empty && clean_lines[0].label == "No changes.",
@@ -109,7 +109,7 @@ void TestWorkspaceSharedGitSidebarEmptyStates() {
   GitSidebarState no_repo_state;
   const BranchReviewStateService no_repo_branch_review;
   const auto no_repo_lines = BuildGitSidebarLines(BuildGitSidebarViewModel(
-      no_repo_state, no_repo_branch_review));
+      no_repo_state));
   Expect(no_repo_lines.size() == 1 && no_repo_lines[0].label == "Not a git repository.",
          "git sidebar should distinguish non-repositories from clean repositories");
 }
@@ -145,7 +145,7 @@ void TestWorkspaceSharedGitSidebarDirectoryCollapse() {
   };
   const BranchReviewStateService branch_review;
   const auto expanded_lines = BuildGitSidebarLines(BuildGitSidebarViewModel(
-      git_state, branch_review));
+      git_state));
   std::optional<std::string> src_key;
   for (const auto& line : expanded_lines) {
     if (line.kind == GitSidebarLineKind::Directory && line.label == "src") {
@@ -158,7 +158,7 @@ void TestWorkspaceSharedGitSidebarDirectoryCollapse() {
 
   std::unordered_set<std::string> collapsed{*src_key};
   const auto collapsed_lines = BuildGitSidebarLines(
-      BuildGitSidebarViewModel(git_state, branch_review),
+      BuildGitSidebarViewModel(git_state),
       &collapsed);
   Expect(std::none_of(collapsed_lines.begin(), collapsed_lines.end(),
                       [](const auto& line) { return line.kind == GitSidebarLineKind::Entry; }),

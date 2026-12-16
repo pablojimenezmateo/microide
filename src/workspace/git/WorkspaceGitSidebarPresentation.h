@@ -9,7 +9,6 @@
 #include <unordered_set>
 #include <vector>
 
-#include "compare/BranchReviewStateService.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/state/WorkspaceSidebarState.h"
 
@@ -39,15 +38,11 @@ struct GitSidebarPresentation {
   std::vector<GitSidebarLine> lines;
 };
 
-const GitSidebarPresentation& CachedGitSidebarPresentation(
-    const GitSidebarState& git,
-    const std::filesystem::path& root,
-    const compare::BranchReviewStateService& branch_review);
+const GitSidebarPresentation& CachedGitSidebarPresentation(const GitSidebarState& git,
+                                                           const std::filesystem::path& root);
 
-std::shared_ptr<const GitSidebarPresentation> SharedGitSidebarPresentation(
-    const GitSidebarState& git,
-    const std::filesystem::path& root,
-    const compare::BranchReviewStateService& branch_review);
+std::shared_ptr<const GitSidebarPresentation> SharedGitSidebarPresentation(const GitSidebarState& git,
+                                                                           const std::filesystem::path& root);
 
 void ResetGitSidebarPresentationCacheForTesting();
 std::uint64_t GitSidebarPresentationCacheHitsForTesting();

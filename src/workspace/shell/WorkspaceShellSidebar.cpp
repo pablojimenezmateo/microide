@@ -71,8 +71,7 @@ std::vector<std::string> WorkspaceShell::GitSidebarSummaryLines() const {
 
   const GitSidebarViewModel& view_model =
       workspace::CachedGitSidebarPresentation(context_.current_project_state.sidebar.git,
-                                              context_.current_project_state.root,
-                                              context_.current_project_state.branch_review)
+                                              context_.current_project_state.root)
           .view_model;
   lines.insert(lines.end(), view_model.summary_lines.begin(), view_model.summary_lines.end());
   if (!view_model.workflow_summary_line.empty()) {
@@ -81,8 +80,10 @@ std::vector<std::string> WorkspaceShell::GitSidebarSummaryLines() const {
   if (!view_model.commit_summary_line.empty()) {
     lines.push_back(view_model.commit_summary_line);
   }
-  if (!view_model.selection_summary_line.empty()) {
-    lines.push_back(view_model.selection_summary_line);
+  if (std::string selection =
+          BuildGitSidebarSelectionLines(context_.current_project_state.sidebar.git, view_model.commit_ready).summary;
+      !selection.empty()) {
+    lines.push_back(std::move(selection));
   }
   return lines;
 }
@@ -90,8 +91,7 @@ std::vector<std::string> WorkspaceShell::GitSidebarSummaryLines() const {
 float WorkspaceShell::GitSidebarSummaryHeight() const {
   const GitSidebarViewModel& view_model =
       workspace::CachedGitSidebarPresentation(context_.current_project_state.sidebar.git,
-                                              context_.current_project_state.root,
-                                              context_.current_project_state.branch_review)
+                                              context_.current_project_state.root)
           .view_model;
 
   return static_cast<float>(view_model.summary_lines.size()) * git_sidebar_header::kSummaryLineHeight;
@@ -265,8 +265,7 @@ SidebarRailLayout WorkspaceShell::SidebarRail(const WorkspaceLayout& layout) con
 
 const std::vector<GitSidebarLine>& WorkspaceShell::BuildGitSidebarLines() const {
   return workspace::CachedGitSidebarPresentation(context_.current_project_state.sidebar.git,
-                                                 context_.current_project_state.root,
-                                                 context_.current_project_state.branch_review)
+                                                 context_.current_project_state.root)
       .lines;
 }
 

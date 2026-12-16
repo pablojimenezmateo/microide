@@ -53,7 +53,6 @@ struct GitSidebarRowViewModel {
   std::string secondary_label;
   std::string primary_action_label;
   project::GitFileStatus status = project::GitFileStatus::Clean;
-  bool reviewed = false;
 };
 
 struct GitSidebarSectionViewModel {
@@ -71,8 +70,6 @@ struct GitSidebarViewModel {
   std::vector<std::string> summary_lines;
   std::string workflow_summary_line;
   std::string commit_summary_line;
-  std::string selection_summary_line;
-  std::string selection_action_line;
   std::string stale_banner;
   std::string error_banner;
   bool commit_ready = false;
@@ -110,8 +107,18 @@ std::string BuildGitStaleBanner(bool snapshot_stale, bool refreshing);
 
 std::string BuildGitRefreshErrorBanner(std::string_view refresh_error);
 
-GitSidebarViewModel BuildGitSidebarViewModel(const GitSidebarState& git_state,
-                                             const compare::BranchReviewStateService& branch_review);
+GitSidebarViewModel BuildGitSidebarViewModel(const GitSidebarState& git_state);
+
+struct GitSidebarSelectionLines {
+  std::string summary;
+  std::string action;
+};
+
+GitSidebarSelectionLines BuildGitSidebarSelectionLines(const GitSidebarState& git_state, bool commit_ready);
+
+bool GitSidebarEntryReviewed(const GitSidebarState& git_state,
+                             const compare::BranchReviewStateService& branch_review,
+                             const GitSidebarEntry& entry);
 
 std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry,
                                           std::string_view project_label);

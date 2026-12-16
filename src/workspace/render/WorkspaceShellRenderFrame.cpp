@@ -2491,6 +2491,11 @@ void WorkspaceShell::PrepareGitPanelSurface(FramePrepPass& pass) {
       .theme = &theme_,
       .text_renderer = &text_renderer_,
       .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
+      .entry_reviewed =
+          [&git = project_state.sidebar.git, &review = project_state.branch_review](const int entry_index) {
+            return entry_index >= 0 && static_cast<std::size_t>(entry_index) < git.entries.size() &&
+                   GitSidebarEntryReviewed(git, review, git.entries[static_cast<std::size_t>(entry_index)]);
+          },
       .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
   };
   if (git_visible && sidebar_vm.git_sidebar_lines != nullptr) {

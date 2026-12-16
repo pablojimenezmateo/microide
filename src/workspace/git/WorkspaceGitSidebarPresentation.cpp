@@ -85,7 +85,6 @@ void EmitGitSidebarTreeLines(const GitSidebarTreeNode& node,
         .tree_node_key = {},
         .depth = depth,
         .entry_index = row->entry_index,
-        .reviewed = row->reviewed,
     });
   }
 }
@@ -249,15 +248,12 @@ struct GitSidebarPresentationKey {
   std::uint64_t snapshot_generation = 0;
   std::uint64_t host_generation = 0;
   std::size_t entries_size = 0;
-  std::size_t selected_index = 0;
   bool repo_available = false;
   bool refreshing = false;
   bool snapshot_stale = false;
   bool supports_mutations = false;
   bool commit_open = false;
   bool commit_in_flight = false;
-  std::uint64_t review_revision = 0;
-  std::optional<compare::BranchReviewTargetIdentity> review_marks_target;
   std::string base_ref;
   std::string base_label;
   std::string error;
@@ -266,22 +262,18 @@ struct GitSidebarPresentationKey {
   std::unordered_set<std::string> collapsed;
 };
 
-GitSidebarPresentationKey CaptureGitSidebarPresentationKey(
-    const GitSidebarState& git, const std::filesystem::path& root,
-    const compare::BranchReviewStateService& branch_review) {
+GitSidebarPresentationKey CaptureGitSidebarPresentationKey(const GitSidebarState& git,
+                                                           const std::filesystem::path& root) {
   return GitSidebarPresentationKey{
       .snapshot_generation = git.snapshot_generation,
       .host_generation = git.host_generation,
       .entries_size = git.entries.size(),
-      .selected_index = git.selected_index,
       .repo_available = git.repo_available,
       .refreshing = git.refreshing,
       .snapshot_stale = git.snapshot_stale,
       .supports_mutations = git.supports_mutations,
       .commit_open = git.commit_workflow.open,
       .commit_in_flight = git.commit_workflow.operation_in_flight,
-      .review_revision = branch_review.revision(),
-      .review_marks_target = git.review_marks_target,
       .base_ref = git.base_ref,
       .base_label = git.base_label,
       .error = git.error,
@@ -291,19 +283,15 @@ GitSidebarPresentationKey CaptureGitSidebarPresentationKey(
   };
 }
 
-bool GitSidebarPresentationKeyMatches(const GitSidebarPresentationKey& key,
-                                      const GitSidebarState& git,
-                                      const std::filesystem::path& root,
-                                      const compare::BranchReviewStateService& branch_review) {
+bool GitSidebarPresentationKeyMatches(const GitSidebarPresentationKey& key, const GitSidebarState& git,
+                                      const std::filesystem::path& root) {
   return key.snapshot_generation == git.snapshot_generation && key.host_generation == git.host_generation &&
          key.entries_size == git.entries.size() &&
-         key.selected_index == git.selected_index &&
          key.repo_available == git.repo_available && key.refreshing == git.refreshing &&
          key.snapshot_stale == git.snapshot_stale &&
          key.supports_mutations == git.supports_mutations &&
          key.commit_open == git.commit_workflow.open &&
          key.commit_in_flight == git.commit_workflow.operation_in_flight &&
-         key.review_revision == branch_review.revision() && key.review_marks_target == git.review_marks_target &&
          key.base_ref == git.base_ref &&
          key.base_label == git.base_label && key.error == git.error &&
          key.refresh_error == git.refresh_error && key.root == root &&
@@ -322,29 +310,27 @@ thread_local std::uint64_t g_git_sidebar_cache_misses = 0;
 
 }
 
-std::shared_ptr<const GitSidebarPresentation> SharedGitSidebarPresentation(
-    const GitSidebarState& git, const std::filesystem::path& root,
-    const compare::BranchReviewStateService& branch_review) {
+std::shared_ptr<const GitSidebarPresentation> SharedGitSidebarPresentation(const GitSidebarState& git,
+                                                                           const std::filesystem::path& root) {
   GitSidebarPresentationCache& cache = g_git_sidebar_presentation_cache;
-  if (cache.valid && GitSidebarPresentationKeyMatches(cache.key, git, root, branch_review)) {
+  if (cache.valid && GitSidebarPresentationKeyMatches(cache.key, git, root)) {
     ++g_git_sidebar_cache_hits;
     return cache.presentation;
   }
   ++g_git_sidebar_cache_misses;
-  GitSidebarViewModel view_model = BuildGitSidebarViewModel(git, branch_review);
+  GitSidebarViewModel view_model = BuildGitSidebarViewModel(git);
   std::vector<GitSidebarLine> lines =
       BuildGitSidebarLines(view_model, &git.collapsed_directory_keys);
-  cache.key = CaptureGitSidebarPresentationKey(git, root, branch_review);
+  cache.key = CaptureGitSidebarPresentationKey(git, root);
   cache.presentation = std::make_shared<const GitSidebarPresentation>(
       GitSidebarPresentation{.view_model = std::move(view_model), .lines = std::move(lines)});
   cache.valid = true;
   return cache.presentation;
 }
 
-const GitSidebarPresentation& CachedGitSidebarPresentation(
-    const GitSidebarState& git, const std::filesystem::path& root,
-    const compare::BranchReviewStateService& branch_review) {
-  return *SharedGitSidebarPresentation(git, root, branch_review);
+const GitSidebarPresentation& CachedGitSidebarPresentation(const GitSidebarState& git,
+                                                           const std::filesystem::path& root) {
+  return *SharedGitSidebarPresentation(git, root);
 }
 
 void ResetGitSidebarPresentationCacheForTesting() {

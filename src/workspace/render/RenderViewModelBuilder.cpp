@@ -1277,8 +1277,7 @@ SidebarSurfaceViewModel RenderViewModelBuilder::BuildSidebarSurface() const {
   const std::vector<GitSidebarLine>* git_sidebar_lines = nullptr;
   if (mode == SidebarMode::Git && context_.current_project_state.sidebar.visible) {
     git_presentation = SharedGitSidebarPresentation(context_.current_project_state.sidebar.git,
-                                                    context_.current_project_state.root,
-                                                    context_.current_project_state.branch_review);
+                                                    context_.current_project_state.root);
     git_sidebar = &git_presentation->view_model;
     git_sidebar_lines = &git_presentation->lines;
   }

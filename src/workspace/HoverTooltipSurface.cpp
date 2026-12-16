@@ -315,8 +315,7 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
       const auto& git = context_.current_project_state.sidebar.git;
       found = GitSidebarHeaderTooltip(
           GitChangesHeader(layout.sidebar), GitSectionActionsOnScreen(layout.sidebar), git,
-          CachedGitSidebarPresentation(git, context_.current_project_state.root,
-                                       context_.current_project_state.branch_review)
+          CachedGitSidebarPresentation(git, context_.current_project_state.root)
               .view_model.commit_blocked_reason,
           ResolvedKeybindings(), x, y);
     }

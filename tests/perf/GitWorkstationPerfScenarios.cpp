@@ -29,6 +29,7 @@ constexpr const char* kLargeStagedFixture = "tests/perf/fixtures/git_large_stage
 constexpr const char* kManyConflictsFixture = "tests/perf/fixtures/git_many_conflicts_project";
 constexpr const char* kWideBranchFixture = "tests/perf/fixtures/git_wide_branch_project";
 constexpr std::size_t kWideBranchFiles = 20000;
+constexpr int kWideBranchSelectionSteps = 20;
 
 void PrimeGitWorkstationFixture(ScenarioContext& context, const std::filesystem::path& fixture,
                                 const char* scenario_label) {
@@ -460,6 +461,21 @@ void RunReviewOpenWideBranch(ScenarioContext& context) {
   context.Measure("git.sidebar_first_frame_wide_branch", [&] { context.PumpFrames(1); });
   ExpectSidebarRebuilds(before_snapshot, 1, "a snapshot and the frame that shows it build the rows once");
 
+  TA::SetFocusSidebar(shell);
+  context.PumpFrames(1);
+  const std::size_t selected_before = TA::CurrentProjectState(shell).sidebar.git.selected_index;
+  const std::uint64_t before_keys = workspace::GitSidebarPresentationCacheMissesForTesting();
+  context.Measure("git.select_down_wide_branch", [&] {
+    for (int key = 0; key < kWideBranchSelectionSteps; ++key) {
+      context.KeyDown(SDLK_DOWN);
+      context.PumpFrames(1);
+    }
+  });
+  if (TA::CurrentProjectState(shell).sidebar.git.selected_index != selected_before + kWideBranchSelectionSteps) {
+    throw std::runtime_error("review_open_wide_branch: Down did not move the git view's selection");
+  }
+  ExpectSidebarRebuilds(before_keys, 0, "moving the selection builds no rows");
+
   if (!context.ExecuteCommand("review-branch main")) {
     throw std::runtime_error("review_open_wide_branch: review-branch did not dispatch");
   }
@@ -471,7 +487,18 @@ void RunReviewOpenWideBranch(ScenarioContext& context) {
       throw std::runtime_error("review_open_wide_branch: the review did not open on its first file");
     }
   });
+  const std::uint64_t before_review_frames = workspace::GitSidebarPresentationCacheMissesForTesting();
   context.PumpFrames(2);
+  ExpectSidebarRebuilds(before_review_frames, 0, "showing the review's marks builds no rows");
+  TA::SettleCompareLoads(shell);
+  const std::uint64_t before_mark = workspace::GitSidebarPresentationCacheMissesForTesting();
+  context.Measure("review.mark_file_wide_branch", [&] {
+    if (!context.ExecuteCommand("mark-branch-file-reviewed")) {
+      throw std::runtime_error("review_open_wide_branch: the first file could not be marked reviewed");
+    }
+    context.PumpFrames(1);
+  });
+  ExpectSidebarRebuilds(before_mark, 0, "marking a file reviewed builds no rows");
 }
 
 #define REGISTER_GIT_WORKSTATION_SCENARIO(NAME, RUNNER)                       \

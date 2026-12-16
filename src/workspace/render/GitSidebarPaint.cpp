@@ -245,7 +245,7 @@ void LayOutGitList(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs
         row.label = line.display_label;
         row.detail = IsHostSection(line.section) ? std::string_view(row_vm->secondary_label) : std::string_view{};
         row.status = row_vm->status;
-        row.reviewed = line.reviewed;
+        row.reviewed = inputs.entry_reviewed && inputs.entry_reviewed(line.entry_index);
         row.selected = static_cast<std::size_t>(line.entry_index) == inputs.selected_entry;
         row.hovered = inputs.pointer_over(row.rect);
         break;

@@ -39,6 +39,30 @@ using microide::workspace::PersistedProjectConfigState;
 using microide::workspace::ToPersistedBranchReviewState;
 
 void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
+  tests.push_back({"BranchReviewState/FileMarkedReviewedAgreesWithFileStatus",
+                   [] {
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const BranchReviewTargetIdentity other =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "other-head", 1);
+                     BranchReviewStateService service;
+                     const auto agree = [&](const BranchReviewTargetIdentity& t, const std::string& path,
+                                            const bool expected, const char* what) {
+                       const bool status =
+                           service.FileStatus(microide::compare::BranchReviewStateQueryInput{.target = t, .path = path}) ==
+                           microide::compare::BranchReviewMarkerStatus::Reviewed;
+                       Expect(service.FileMarkedReviewed(t, path) == expected && status == expected,
+                              std::string(what) + ": " + path);
+                     };
+                     agree(target, "src/a.cpp", false, "nothing is marked on a target the service never saw");
+                     service.MarkFileReviewed(target, std::filesystem::path("/repo/src/./a.cpp"));
+                     agree(target, "src/a.cpp", true, "a mark made through an absolute path reads by its relative one");
+                     agree(target, "src/b.cpp", false, "another file stays unmarked");
+                     agree(target, "src", false, "the file's folder is not the file");
+                     agree(other, "src/a.cpp", false, "a mark belongs to its target");
+                     service.MarkFileUnreviewed(target, std::filesystem::path("src/a.cpp"));
+                     agree(target, "src/a.cpp", false, "an unmarked file reads unmarked");
+                   }});
   tests.push_back({"BranchReviewState/UnreviewMissingTargetIsNoOp",
                    [] {
                      const BranchReviewTargetIdentity target =

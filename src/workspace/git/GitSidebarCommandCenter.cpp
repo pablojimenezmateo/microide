@@ -449,10 +449,7 @@ std::string BuildGitUpstreamSummary(const GitSidebarState& git_state) {
          git_state.upstream_label;
 }
 
-GitSidebarViewModel BuildGitSidebarViewModel(
-    const GitSidebarState& git_state,
-    const compare::BranchReviewStateService& branch_review) {
-  const std::optional<compare::BranchReviewTargetIdentity>& review_target = git_state.review_marks_target;
+GitSidebarViewModel BuildGitSidebarViewModel(const GitSidebarState& git_state) {
   GitSidebarViewModel view_model;
   view_model.refreshing = git_state.refreshing;
   view_model.branch_button_label =
@@ -530,11 +527,6 @@ GitSidebarViewModel BuildGitSidebarViewModel(
               : BuildGitSidebarEntryTextModel(entry.relative_path, entry.section == GitSidebarEntry::Section::Staged);
       const GitSidebarActionAvailability actions = GitSidebarActionAvailabilityForEntry(
           entry, git_state.repo_available, git_state.supports_mutations);
-      const bool reviewed =
-          review_target.has_value() && !IsHostSection(entry.section) &&
-          branch_review.FileStatus(compare::BranchReviewStateQueryInput{.target = *review_target,
-                                                                        .path = entry.relative_path}) ==
-              compare::BranchReviewMarkerStatus::Reviewed;
       section_vm.rows.push_back(GitSidebarRowViewModel{
           .entry_index = static_cast<int>(i),
           .row_kind = RowKindFromSection(entry.section),
@@ -543,7 +535,6 @@ GitSidebarViewModel BuildGitSidebarViewModel(
           .secondary_label = std::move(text_model.secondary_label),
           .primary_action_label = GitSidebarPrimaryActionLabel(entry, actions),
           .status = entry.status,
-          .reviewed = reviewed,
       });
     }
 
@@ -556,21 +547,32 @@ GitSidebarViewModel BuildGitSidebarViewModel(
     view_model.sections.push_back(std::move(section_vm));
   }
 
+  return view_model;
+}
+
+GitSidebarSelectionLines BuildGitSidebarSelectionLines(const GitSidebarState& git_state, const bool commit_ready) {
   if (git_state.selected_index < git_state.entries.size()) {
     const GitSidebarEntry& selected_entry = git_state.entries[git_state.selected_index];
     const GitSidebarActionAvailability actions = GitSidebarActionAvailabilityForEntry(
         selected_entry, git_state.repo_available, git_state.supports_mutations);
     const std::string primary_action_label = GitSidebarPrimaryActionLabel(selected_entry, actions);
-    view_model.selection_summary_line =
-        GitSidebarSelectionSummaryLine(selected_entry, primary_action_label);
-    view_model.selection_action_line =
-        GitSidebarSelectionActionLine(selected_entry, actions, commit_ready);
-  } else if (git_state.repo_available) {
-    view_model.selection_summary_line = "Select a file to review or mutate.";
-    view_model.selection_action_line = "Enter default · r refresh";
+    return GitSidebarSelectionLines{
+        .summary = GitSidebarSelectionSummaryLine(selected_entry, primary_action_label),
+        .action = GitSidebarSelectionActionLine(selected_entry, actions, commit_ready),
+    };
   }
+  if (git_state.repo_available) {
+    return GitSidebarSelectionLines{.summary = "Select a file to review or mutate.",
+                                    .action = "Enter default · r refresh"};
+  }
+  return {};
+}
 
-  return view_model;
+bool GitSidebarEntryReviewed(const GitSidebarState& git_state,
+                             const compare::BranchReviewStateService& branch_review,
+                             const GitSidebarEntry& entry) {
+  return git_state.review_marks_target.has_value() && !IsHostSection(entry.section) &&
+         branch_review.FileMarkedReviewed(*git_state.review_marks_target, entry.relative_path);
 }
 
 }

@@ -1288,10 +1288,13 @@ std::string ReviewedFacts(WorkspaceShell& shell) {
   }
   const auto& project = TestAccess::CurrentProjectState(shell);
   const auto& presentation =
-      microide::workspace::CachedGitSidebarPresentation(project.sidebar.git, project.root, project.branch_review);
+      microide::workspace::CachedGitSidebarPresentation(project.sidebar.git, project.root);
   for (const auto& line : presentation.lines) {
     if (line.kind == microide::workspace::GitSidebarLine::Kind::Entry) {
-      facts += " | row " + line.label + (line.reviewed ? " checked" : " plain");
+      const bool reviewed = microide::workspace::GitSidebarEntryReviewed(
+          project.sidebar.git, project.branch_review,
+          project.sidebar.git.entries[static_cast<std::size_t>(line.entry_index)]);
+      facts += " | row " + line.label + (reviewed ? " checked" : " plain");
     }
   }
   return facts;

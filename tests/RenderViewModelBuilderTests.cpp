@@ -430,8 +430,7 @@ void TestTheFramesGitSidebarIsNotChangedByAMidFrameRebuild() {
   const std::vector<std::string> painted = frame.git_sidebar->summary_lines;
   Expect(!painted.empty(), "the stale snapshot shows its banner (the case under test)");
   state.sidebar.git.refreshing = true;
-  const auto& rebuilt = microide::workspace::CachedGitSidebarPresentation(state.sidebar.git, state.root,
-                                                                          state.branch_review);
+  const auto& rebuilt = microide::workspace::CachedGitSidebarPresentation(state.sidebar.git, state.root);
   Expect(rebuilt.view_model.summary_lines != painted, "the rebuild sees the new state");
   Expect(frame.git_sidebar->summary_lines == painted,
          "the frame still paints the git snapshot it was prepared with");

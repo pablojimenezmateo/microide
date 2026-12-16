@@ -125,7 +125,6 @@ struct GitSidebarLine {
   int depth = 0;
   int entry_index = -1;
   bool offers_init = false;
-  bool reviewed = false;
 };
 
 struct GitSidebarLineKey {

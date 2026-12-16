@@ -39,6 +39,7 @@ struct GitPanelInputs {
   const render::Theme* theme = nullptr;
   const render::TextRenderer* text_renderer = nullptr;
   std::function<bool(const SDL_FRect&)> pointer_over;
+  std::function<bool(int entry_index)> entry_reviewed;
   std::function<void(const SDL_FRect&)> damage;
 };
 

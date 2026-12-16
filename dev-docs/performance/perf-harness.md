@@ -1444,9 +1444,12 @@ Gate scenarios (each has `tests/perf/baselines/<scenario>.json`):
 - `external_change_refresh_open_merge`: open merge, simulate external change, refresh
 - `review_open_wide_branch`: prime `git_wide_branch_project`; gate the git view's snapshot apply
   (20 000 Outgoing entries) and the shell-thread apply of `review-branch main` (`TA::ApplyGatherResults`
-  after the gather ran on its worker). The git gathers themselves are outside every phase: their
-  allocation counts follow subprocess read sizes, not the code. Fails if the snapshot and the frame
-  that shows it build the git view's rows more than once. The review's tab plan works on
+  after the gather ran on its worker), 20 Down presses in the 20 000-row list, and marking the first
+  file reviewed. The git gathers themselves are outside every phase: their allocation counts follow
+  subprocess read sizes, not the code. Fails if the snapshot and the frame that shows it build the git
+  view's rows more than once, or if a Down press, showing the review's marks or marking a file builds
+  them at all: the rows are keyed by the snapshot and the folded folders only, and the selection and
+  the reviewed checks are applied per visible row when the panel prepares. The review's tab plan works on
   `ReviewFileList`'s index, so the apply costs per opened tab, not per changed file; reintroducing a
   `std::set<std::filesystem::path>` over the targets fails the phase's allocation gate (+58 %).
 

@@ -702,8 +702,7 @@ bool WorkspaceShell::GitCommitButtonEnabled() const {
   if (git.commit_workflow.open) {
     return commit_workflow_service_.CanExecuteCommit(git.commit_workflow);
   }
-  return workspace::CachedGitSidebarPresentation(git, context_.current_project_state.root,
-                                                 context_.current_project_state.branch_review)
+  return workspace::CachedGitSidebarPresentation(git, context_.current_project_state.root)
       .view_model.commit_ready;
 }
 

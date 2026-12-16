@@ -640,6 +640,15 @@ BranchReviewMarkerStatus BranchReviewStateService::FileStatus(
              : BranchReviewMarkerStatus::Unreviewed;
 }
 
+bool BranchReviewStateService::FileMarkedReviewed(const BranchReviewTargetIdentity& target,
+                                                  const std::string_view normalized_relative_path) const {
+  const BranchReviewTargetState* target_state = FindTarget(target);
+  return target_state != nullptr &&
+         std::ranges::any_of(target_state->reviewed_files, [&](const BranchReviewFileReviewEntry& entry) {
+           return entry.path.native() == normalized_relative_path;
+         });
+}
+
 void BranchReviewStateService::ResolveHunkMarkers(
     const BranchReviewStateQueryInput& input,
     std::vector<BranchReviewHunkMarker>* out,
