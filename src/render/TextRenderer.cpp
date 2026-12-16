@@ -136,8 +136,10 @@ float TextRenderer::MeasureWidth(std::string_view text) const {
     util::AddPerformanceCounter(util::PerfCounterId::RenderTextWidthCacheQueries);
     const std::string_view clipped =
         text.substr(0, util::Utf8ByteBudgetPrefixLength(text, kMaxMeasureBytes));
+    measured_bytes_ += clipped.size();
     return backend_->MeasureWidth(clipped);
   }
+  measured_bytes_ += text.size();
 
   if (const std::optional<float> cheap = backend_->MeasureWidthIfCheap(text); cheap.has_value()) {
     ++width_cache_queries_;
@@ -250,23 +252,40 @@ std::size_t TextRenderer::FittingSuffixStart(std::string_view text, float max_wi
 std::size_t TextRenderer::FittingPrefixLength(std::string_view text, float max_width) const {
   thread_local std::vector<std::size_t> boundaries;
   boundaries.clear();
-  for (std::size_t offset = 0; offset < text.size();) {
-    offset += util::Utf8SequenceLength(text, offset);
-    boundaries.push_back(offset);
+  std::size_t scanned = 0;
+  const auto scan_to = [&](std::size_t codepoints) {
+    while (boundaries.size() < codepoints && scanned < text.size()) {
+      scanned += util::Utf8SequenceLength(text, scanned);
+      boundaries.push_back(scanned);
+    }
+    return std::min(codepoints, boundaries.size());
+  };
+  const auto prefix_fits = [&](std::size_t codepoints) {
+    return MeasureWidth(text.substr(0, boundaries[codepoints - 1])) <= max_width;
+  };
+  std::size_t fit = 0;
+  std::size_t miss = 0;
+  for (std::size_t probe = 1; miss == 0; probe *= 2) {
+    const std::size_t count = scan_to(probe);
+    if (count <= fit) {
+      break;
+    }
+    if (prefix_fits(count)) {
+      fit = count;
+    } else {
+      miss = count;
+    }
   }
-  std::size_t fit_length = 0;
-  std::size_t low = 0;
-  std::size_t high = boundaries.size();
-  while (low < high) {
+  for (std::size_t low = fit + 1, high = miss; low < high;) {
     const std::size_t mid = low + (high - low) / 2;
-    if (MeasureWidth(text.substr(0, boundaries[mid])) <= max_width) {
-      fit_length = boundaries[mid];
+    if (prefix_fits(mid)) {
+      fit = mid;
       low = mid + 1;
     } else {
       high = mid;
     }
   }
-  return fit_length;
+  return fit == 0 ? 0 : boundaries[fit - 1];
 }
 
 std::size_t TextRenderer::FittingPrefixLengthOfAtLeastOneCodepoint(std::string_view text, float max_width) const {
@@ -277,12 +296,14 @@ TextRendererCacheStats TextRenderer::CacheStats() const {
   return TextRendererCacheStats{
       .width_cache_queries = width_cache_queries_,
       .width_cache_hits = width_cache_hits_,
+      .measured_bytes = measured_bytes_,
   };
 }
 
 void TextRenderer::ResetCacheStats() const {
   width_cache_queries_ = 0;
   width_cache_hits_ = 0;
+  measured_bytes_ = 0;
 }
 
 void TextRenderer::DrawString(SDL_Renderer* renderer,

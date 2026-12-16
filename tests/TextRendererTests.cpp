@@ -70,6 +70,10 @@ static_assert(!std::is_copy_constructible_v<microide::render::SurfaceTextureCach
 
 
 struct TextRendererTestAccess {
+  static std::size_t FittingPrefixLength(const microide::render::TextRenderer& renderer, std::string_view text,
+                                         float max_width) {
+    return renderer.FittingPrefixLength(text, max_width);
+  }
   static const microide::render::TextRendererBackend* Backend(const microide::render::TextRenderer& renderer) {
     return renderer.backend_.get();
   }
@@ -3438,6 +3442,7 @@ void TestAWordWiderThanTheLineWrapsAtACharacter() {
       failures += " [" + std::string(line) + "]";
     }
     joined += line;
+    return true;
   });
   Expect(failures.empty(), "every wrapped line fits the width; these do not:" + failures);
   std::string expected = text;
@@ -3446,12 +3451,67 @@ void TestAWordWiderThanTheLineWrapsAtACharacter() {
   Expect(joined == expected, "the wrapped lines keep every character, in order: " + joined);
 }
 
+void TestTheFittingPrefixIsTheLongestPrefixThatFits() {
+  microide::render::TextRenderer renderer;
+  const std::vector<std::string> texts{std::string(), "a", "expected a semicolon after this statement",
+                                       "\xc3\xb1" "and\xc3\xba \xe6\xbc\xa2\xe5\xad\x97 \xc3\xa9\xc3\xa9\xc3\xa9 ok",
+                                       std::string(300, 'x')};
+  for (const std::string& text : texts) {
+    const float full = renderer.MeasureWidth(text);
+    for (float max_width = -1.0f; max_width <= full + 8.0f; max_width += std::max(1.0f, full / 37.0f)) {
+      std::size_t expected = 0;
+      for (std::size_t at = 0; at < text.size();) {
+        at += microide::util::Utf8SequenceLength(text, at);
+        if (renderer.MeasureWidth(std::string_view(text).substr(0, at)) <= max_width) {
+          expected = at;
+        }
+      }
+      const std::size_t got = TextRendererTestAccess::FittingPrefixLength(renderer, text, max_width);
+      Expect(got == expected, "the fit of '" + text.substr(0, 40) + "' in " + std::to_string(max_width) + " is " +
+                                  std::to_string(expected) + " bytes, got " + std::to_string(got));
+    }
+  }
+}
+
+void TestAWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared() {
+  microide::render::TextRenderer renderer;
+  const std::string word(20000, 'x');
+  const float max_width = renderer.MeasureWidth(std::string(40, 'x'));
+  renderer.ResetCacheStats();
+  std::size_t lines = 0;
+  std::size_t kept = 0;
+  renderer.ForEachWrappedLine(word, max_width, {}, [&](std::string_view line) {
+    ++lines;
+    kept += line.size();
+    return true;
+  });
+  const std::size_t measured = renderer.CacheStats().measured_bytes;
+  Expect(kept == word.size() && lines >= word.size() / 40, "the word is cut into lines that keep all of it");
+  Expect(measured < 16 * word.size(), [&] {
+    return "cutting a " + std::to_string(word.size()) + "-byte word into " + std::to_string(lines) +
+           " lines measures a few bytes per line, not the rest of the word each time: measured " +
+           std::to_string(measured) + " bytes";
+  });
+
+  renderer.ResetCacheStats();
+  std::vector<std::string_view> taken;
+  renderer.ForEachWrappedLine(word, max_width, {}, [&](std::string_view line) {
+    taken.push_back(line);
+    return taken.size() < 2;
+  });
+  Expect(taken.size() == 2 && renderer.CacheStats().measured_bytes < 8192 + 2048, [&] {
+    return "a reader that keeps two lines stops the wrap there: " + std::to_string(taken.size()) + " lines, " +
+           std::to_string(renderer.CacheStats().measured_bytes) + " bytes measured";
+  });
+}
+
 void TestAFactThatFitsALineIsNotBrokenAcrossTwo() {
   microide::render::TextRenderer renderer;
   const auto lines_of = [&](std::string_view text, float max_width) {
     std::string lines;
     renderer.ForEachWrappedLine(text, max_width, " \xc2\xb7 ", [&](std::string_view line) {
       lines.append("[").append(line).append("]");
+      return true;
     });
     return lines;
   };
@@ -3606,6 +3666,10 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextRenderer/MeasureWidthDoesNotCacheOversizedStrings",
           TestMeasureWidthDoesNotCacheOversizedStrings);
   AddTest(tests, "TextRenderer/AWordWiderThanTheLineWrapsAtACharacter", TestAWordWiderThanTheLineWrapsAtACharacter);
+  AddTest(tests, "TextRenderer/TheFittingPrefixIsTheLongestPrefixThatFits",
+          TestTheFittingPrefixIsTheLongestPrefixThatFits);
+  AddTest(tests, "TextRenderer/AWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared",
+          TestAWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared);
   AddTest(tests, "TextRenderer/AFactThatFitsALineIsNotBrokenAcrossTwo", TestAFactThatFitsALineIsNotBrokenAcrossTwo);
   AddTest(tests, "TextRenderer/TruncateToWidthEphemeralViewIsInvalidatedByNextCall",
           TestTruncateToWidthEphemeralViewIsInvalidatedByNextCall);

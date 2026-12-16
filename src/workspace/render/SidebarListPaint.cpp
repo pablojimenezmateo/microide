@@ -171,12 +171,13 @@ std::shared_ptr<const ScrollableListWrap> WrapSidebarListRows(std::uint64_t key,
         if (max_lines > 0 && wrap->lines.size() - start == max_lines) {
           ScrollableListLine& last = wrap->lines.back();
           last.length = static_cast<std::uint32_t>(text.size()) - last.at;
-          return;
+          return false;
         }
         wrap->lines.push_back(ScrollableListLine{.item = static_cast<std::uint32_t>(i),
                                                  .at = at,
                                                  .length = static_cast<std::uint32_t>(line.size()),
                                                  .secondary = secondary});
+        return true;
       });
     };
     add(row.primary, false, row.max_lines);

@@ -2555,7 +2555,31 @@ void TestAWrappedSidebarRowFitsATrailingDetailWiderThanItself() {
                                                  : ": drew from x " + std::to_string(overruns.front().draw_rect.x)));
 }
 
+void TestADiagnosticRowWrapsOnlyTheLinesItShows() {
+  render::TextRenderer text;
+  const std::string message(20000, 'x');
+  const std::function<workspace::SidebarListRow(std::size_t)> row_at = [&](std::size_t) {
+    return workspace::SidebarListRow{.primary = message,
+                                     .secondary = "chaos 1:1",
+                                     .depth = 1,
+                                     .trailing = true,
+                                     .glyph = workspace::SidebarRowGlyph::Error,
+                                     .max_lines = 2};
+  };
+  text.ResetCacheStats();
+  const auto wrap = workspace::WrapSidebarListRows(1, 1, row_at, 220.0f, text);
+  Expect(wrap->lines.size() == 2 && wrap->lines[0].at == 0 &&
+             wrap->lines[1].at + wrap->lines[1].length == message.size(),
+         "a diagnostic keeps two lines, the second running to the end of its message for the painter to fit");
+  Expect(text.CacheStats().measured_bytes < 4 * 8192, [&] {
+    return "wrapping it measures what those two lines need, not the whole message (soak 7668ea621386): " +
+           std::to_string(text.CacheStats().measured_bytes) + " bytes";
+  });
+}
+
 void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RenderViewModelBuilder/ADiagnosticRowWrapsOnlyTheLinesItShows",
+          TestADiagnosticRowWrapsOnlyTheLinesItShows);
   AddTest(tests, "RenderViewModelBuilder/ASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole",
           TestASidebarMeterRowRepaintsWithItsFigureAndKeepsItsDetailWhole);
   AddTest(tests, "RenderViewModelBuilder/AWrappedSidebarRowFitsATrailingDetailWiderThanItself",

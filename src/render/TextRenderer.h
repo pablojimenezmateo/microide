@@ -24,6 +24,7 @@ namespace microide::render {
 struct TextRendererCacheStats {
   std::size_t width_cache_queries = 0;
   std::size_t width_cache_hits = 0;
+  std::size_t measured_bytes = 0;
 };
 
 class TextRenderer {
@@ -66,27 +67,42 @@ class TextRenderer {
         const std::size_t fact_end = next_fact == std::string_view::npos ? text.size() : next_fact;
         if (MeasureWidth(text.substr(line_start, fact_end - line_start)) > max_width &&
             MeasureWidth(text.substr(word_start, fact_end - word_start)) <= max_width) {
-          emit(text.substr(line_start, line_end - line_start));
+          if (!emit(text.substr(line_start, line_end - line_start))) {
+            return;
+          }
           line_start = word_start;
         }
       }
       const std::string_view candidate = text.substr(line_start, word_end - line_start);
       if (line_start != word_start && MeasureWidth(candidate) > max_width) {
-        emit(text.substr(line_start, line_end - line_start));
+        if (!emit(text.substr(line_start, line_end - line_start))) {
+          return;
+        }
         line_start = word_start;
       }
-      while (line_start == word_start && word_end > word_start &&
-             MeasureWidth(text.substr(word_start, word_end - word_start)) > max_width) {
-        const std::size_t piece = FittingPrefixLengthOfAtLeastOneCodepoint(text.substr(word_start, word_end - word_start),
-                                                                          max_width);
-        emit(text.substr(word_start, piece));
-        word_start += piece;
-        line_start = word_start;
+      if (line_start == word_start && word_end > word_start &&
+          MeasureWidth(text.substr(word_start, word_end - word_start)) > max_width) {
+        for (;;) {
+          const std::string_view rest = text.substr(word_start, word_end - word_start);
+          const std::size_t fits = FittingPrefixLength(rest, max_width);
+          if (fits == rest.size()) {
+            break;
+          }
+          const std::size_t piece = fits > 0 ? fits : FittingPrefixLengthOfAtLeastOneCodepoint(rest, max_width);
+          if (!emit(rest.substr(0, piece))) {
+            return;
+          }
+          word_start += piece;
+          line_start = word_start;
+          if (word_start == word_end) {
+            break;
+          }
+        }
       }
       line_end = word_end;
       word_start = space == std::string_view::npos ? text.size() : space + 1;
     }
-    emit(text.substr(line_start, text.size() - line_start));
+    (void)emit(text.substr(line_start, text.size() - line_start));
   }
   TextRendererCacheStats CacheStats() const;
   void ResetCacheStats() const;
@@ -147,6 +163,7 @@ class TextRenderer {
   mutable std::uint64_t width_cache_scale_epoch_ = 0;
   mutable std::size_t width_cache_queries_ = 0;
   mutable std::size_t width_cache_hits_ = 0;
+  mutable std::size_t measured_bytes_ = 0;
   mutable std::size_t metrics_generation_ = 0;
 
   friend struct ::microide::tests::TextRendererTestAccess;
