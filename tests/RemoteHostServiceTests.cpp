@@ -785,7 +785,16 @@ void TestASignInIsReachedFromTheHostSegment() {
 
   const std::size_t tabs = WorkspaceShellTestAccess::TerminalTabCount(shell);
   const std::size_t sign_in = WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell);
-  Expect(tabs >= 2 && sign_in == tabs - 1, "the sign-in terminal opened once, beside the project's own");
+  Expect(tabs >= 2 && sign_in == tabs - 1, [&] {
+    std::string kinds;
+    for (std::size_t tab = 0; tab < tabs; ++tab) {
+      kinds += (kinds.empty() ? "'" : ", '") + WorkspaceShellTestAccess::TerminalTabLabelPrefix(shell, tab) +
+               (WorkspaceShellTestAccess::TerminalTabSession(shell, tab).running() ? "' running" : "' stopped");
+    }
+    return "the sign-in terminal opened once, beside the project's own: " + std::to_string(tabs) +
+           " tabs, the active one " + std::to_string(sign_in) + ", label prefixes [" + kinds + "], segment '" +
+           segment().text + "'; " + WhatTheShellSaid(shell);
+  });
   Expect(WorkspaceShellTestAccess::ActivateTerminalTab(shell, 0), "the user looks at another terminal");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, segment().command + " " + segment().command_arg),
          "clicking the segment runs its command: " + WhatTheShellSaid(shell));
