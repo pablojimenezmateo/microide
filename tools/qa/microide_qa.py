@@ -3257,7 +3257,7 @@ class App:
                 log.seek(0, os.SEEK_END)
                 log.seek(max(0, log.tell() - 64 * 1024))
                 (folder / "log-tail-before-relaunch.txt").write_text(log.read().decode("utf-8", "replace"))
-        for name in ("stall-threads.txt", "stall-backtrace.txt"):
+        for name in ("stall-threads.txt", "stall-backtrace.txt", "window-size.txt"):
             if self.shots is not None and (self.shots / name).exists():
                 shutil.copy2(self.shots / name, folder / name)
         if self.crash_stack and any(f.kind == "crash" for f in found):

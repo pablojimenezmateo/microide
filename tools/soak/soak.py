@@ -1797,6 +1797,8 @@ def write_finding_md(bundle: Path) -> None:
         lines += ["## Stack (ours)", "", "```", stack.replace(" > ", "\n"), "```", ""]
     if (evidence / "stall-threads.txt").exists():
         lines += ["## Threads at the stall", "", "```", (evidence / "stall-threads.txt").read_text()[:4000], "```", ""]
+    if (evidence / "window-size.txt").exists():
+        lines += ["## Window size", "", "```", (evidence / "window-size.txt").read_text()[:1000], "```", ""]
     # The data oracle's byte evidence: where a clean buffer and its file part, with
     # both sides saved beside it as mismatch-<name>.buffer / .disk.
     for summary in sorted(evidence.glob("mismatch-*.txt")) if evidence.exists() else []:
