@@ -1128,20 +1128,31 @@ class App:
         if self.wayland or self.window is None:
             return
         width, height = self.size
+        began = time.monotonic()
+        # What each call of the sizing took: soak 3a409ed0f492 sent one ui query
+        # in 25 s and the app answered it at once, so the time went to the
+        # driver's own calls, which neither the app's log nor its recording see.
+        timings: collections.deque[str] = collections.deque(maxlen=24)
+
+        def timed(what: str, call: Callable[[], Any]) -> Any:
+            start = time.monotonic()
+            result = call()
+            timings.append(f"{start - began:7.2f} s  {what} took {time.monotonic() - start:.2f} s")
+            return result
 
         def request() -> float:
             # At the screen's corner first: the app centres its window on the
             # screen, and grown in place there it ran off the screen's edge, where
             # a click lands on nothing.
-            self._place_window_at_screen_corner()
-            self._resize_window(width, height)
+            timed("move to the corner", self._place_window_at_screen_corner)
+            timed(f"resize to {width}x{height}", lambda: self._resize_window(width, height))
             return time.monotonic()
 
         requested = [request()]
         seen: dict[str, Any] = {}
 
         def applied() -> bool:
-            window = self.ui().get("window") or {}
+            window = timed("ui query", self.ui).get("window") or {}
             seen.update(window)
             scale = (window.get("scale") or [1.0])[0] or 1.0
             if abs(window.get("width", 0) * scale - width) <= 2 and abs(window.get("height", 0) * scale - height) <= 2:
@@ -1160,7 +1171,8 @@ class App:
             if self.shots is not None:
                 self.shots.mkdir(parents=True, exist_ok=True)
                 (self.shots / "window-size.txt").write_text(
-                    f"asked {width}x{height}; the ui query last answered {json.dumps(seen)}\n")
+                    f"asked {width}x{height}; the ui query last answered {json.dumps(seen)}\n"
+                    "the sizing's calls, from its start:\n" + "".join(line + "\n" for line in timings))
             raise
         self.origin = self._window_origin()
 
