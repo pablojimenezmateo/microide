@@ -235,6 +235,12 @@ void WorkspaceShell::Notify(NotificationService::Request request) {
   }
 }
 
+void WorkspaceShell::DismissNotification(std::string_view key) {
+  if (notification_service_.DismissKey(key)) {
+    RequestFullRedraw();
+  }
+}
+
 void WorkspaceShell::RequestRedrawRect(const SDL_FRect& rect) {
   if (rect.w <= 0.0f || rect.h <= 0.0f) {
     return;

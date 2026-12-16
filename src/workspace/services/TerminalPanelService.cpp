@@ -11,6 +11,7 @@
 #include "workspace/TabReorder.h"
 #include "workspace/WorkspaceFileDrop.h"
 #include "workspace/services/StatusBarModelService.h"
+#include "util/InvokeIfSet.h"
 #include "util/StringUtil.h"
 
 namespace microide::workspace {
@@ -121,7 +122,7 @@ void TerminalPanelService::OpenTerminal(std::string command, bool focus_terminal
   const bool was_visible = PanelVisible();
   const bool panel_already_showing_terminal = state_.panel.content == PanelContentKind::Terminal;
   std::unique_ptr<TerminalPaneState> pane =
-      operations_.make_started_pane(std::move(command), {}, {}, std::move(cwd), {});
+      StartPane(std::move(command), {}, {}, std::move(cwd), {});
   (void)PushTerminalTab(std::move(pane), focus_terminal || panel_already_showing_terminal,
                         focus_terminal, was_visible);
 }
@@ -140,7 +141,7 @@ bool TerminalPanelService::OpenTerminalOn(std::shared_ptr<const platform::Proces
     }
   }
   const bool was_visible = PanelVisible();
-  return PushTerminalTab(operations_.make_started_pane(std::move(command), std::move(launcher),
+  return PushTerminalTab(StartPane(std::move(command), std::move(launcher),
                                                        std::move(label_prefix), {}, {}),
                          true, true, was_visible);
 }
@@ -150,7 +151,7 @@ bool TerminalPanelService::OpenTerminalAttached(terminal::HostIdentity identity)
     return false;
   }
   const bool was_visible = PanelVisible();
-  return PushTerminalTab(operations_.make_started_pane({}, {}, {}, {}, std::move(identity)),
+  return PushTerminalTab(StartPane({}, {}, {}, {}, std::move(identity)),
                          true, true, was_visible);
 }
 
@@ -190,6 +191,31 @@ bool TerminalPanelService::PushTerminalTab(std::unique_ptr<TerminalPaneState> pa
   return true;
 }
 
+std::unique_ptr<TerminalPaneState> TerminalPanelService::StartPane(
+    std::string command, std::shared_ptr<const platform::ProcessLauncher> launcher, std::string label_prefix,
+    std::filesystem::path cwd, terminal::HostIdentity attach) {
+  StartedTerminalPane started = operations_.make_started_pane(std::move(command), std::move(launcher),
+                                                              std::move(label_prefix), std::move(cwd),
+                                                              std::move(attach));
+  if (started.pane != nullptr || !started.failure.empty()) {
+    ReportStart(started.pane != nullptr, started.failure);
+  }
+  return std::move(started.pane);
+}
+
+void TerminalPanelService::ReportStart(bool started, const std::string& failure) {
+  if (started) {
+    util::InvokeIfSet(operations_.dismiss_notification, kOpenFailedNotificationKey);
+    return;
+  }
+  util::InvokeIfSet(operations_.notify, NotificationService::Request{
+                                            .tone = NotificationService::Tone::Warning,
+                                            .key = std::string(kOpenFailedNotificationKey),
+                                            .message = failure.empty() ? std::string("Could not open a terminal")
+                                                                       : "Could not open a terminal: " + failure,
+                                        });
+}
+
 void TerminalPanelService::OpenTerminalsForProjectInit() {
   TerminalLayoutRecord layout = std::move(state_.terminal_layout_to_revive);
   state_.terminal_layout_to_revive = {};
@@ -203,7 +229,7 @@ void TerminalPanelService::OpenTerminalsForProjectInit() {
           pane_record.cwd.clear();
         }
         std::unique_ptr<TerminalPaneState> pane =
-            operations_.make_started_pane(std::move(pane_record.command), {}, {},
+            StartPane(std::move(pane_record.command), {}, {},
                                           std::move(pane_record.cwd), std::move(pane_record.host));
         if (pane == nullptr) {
           continue;
@@ -519,7 +545,7 @@ bool TerminalPanelService::SplitActivePane() {
   if (tab == nullptr || tab->full() || (state_.root.empty() && (active == nullptr || !active->launcher))) {
     return false;
   }
-  std::unique_ptr<TerminalPaneState> pane = operations_.make_started_pane(
+  std::unique_ptr<TerminalPaneState> pane = StartPane(
       {}, active != nullptr ? active->launcher : nullptr,
       active != nullptr ? active->label_prefix : std::string(),
       active != nullptr && active->launcher == nullptr ? PaneWorkingDirectory(*active)
@@ -608,7 +634,9 @@ bool TerminalPanelService::RelaunchActivePane() {
   if (pane == nullptr || !CanRelaunch(*pane) || !operations_.relaunch_pane) {
     return false;
   }
-  if (!operations_.relaunch_pane(*pane)) {
+  const bool started = operations_.relaunch_pane(*pane);
+  ReportStart(started, pane->session.start_failure());
+  if (!started) {
     return false;
   }
   operations_.clear_terminal_selection();

@@ -176,7 +176,7 @@ class RemoteHostService {
       std::string_view spec, std::string* error);
   bool Reconnect(std::string_view host);
   bool ShowSignInTerminal(std::string_view host);
-  bool AwaitsSignIn() const;
+  bool AwaitsSignIn(std::string_view host = {}) const;
   void Disconnect(std::string_view host = {}, std::string_view reason = {});
   void PersistMirrors();
   bool StopServer(std::string_view host, bool restart);

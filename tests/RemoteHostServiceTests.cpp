@@ -11,6 +11,7 @@
 #include "util/Sha256.h"
 #include "util/TextFileIO.h"
 #include "workspace/services/RemoteHostService.h"
+#include "workspace/services/TerminalPanelService.h"
 #include "compare/BranchReviewStateService.h"
 #include "workspace/git/BranchReviewStateBridge.h"
 #include "workspace/persistence/RoamingReview.h"
@@ -22,9 +23,12 @@
 #include "workspace/persistence/PersistenceService.h"
 #include "project/remote/RemoteProject.h"
 #include "support/RetainedRedraw.h"
+#include "support/ScopedOpenFileLimit.h"
 #include "support/SoftwareCanvas.h"
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -804,8 +808,28 @@ void TestASignInIsReachedFromTheHostSegment() {
 
   WorkspaceShellTestAccess::CloseTerminalTab(shell, sign_in);
   Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs - 1, "the user closes the sign-in terminal");
+  constexpr std::string_view kOpenFailed = workspace::TerminalPanelService::kOpenFailedNotificationKey;
+  const auto open_failures = [&] {
+    const auto& rows = WorkspaceShellTestAccess::ActiveNotifications(shell);
+    return std::count_if(rows.begin(), rows.end(), [&](const auto& row) { return row.key == kOpenFailed; });
+  };
+  for (const std::string_view attempt : {"a terminal that cannot start says why", "and asking again does not stack"}) {
+    {
+      ScopedOpenFileLimit no_descriptors(0);
+      (void)WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-sign-in");
+    }
+    Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs - 1 && open_failures() == 1 &&
+               WorkspaceShellTestAccess::CommandFeedbackText(shell).empty(),
+           [&] { return std::string(attempt) + ", and only the warning says it: " + WhatTheShellSaid(shell); });
+  }
+  const auto* failure = FindRow(shell, kOpenFailed);
+  Expect(failure != nullptr && failure->tone == workspace::NotificationService::Tone::Warning &&
+             failure->message == "Could not open a terminal: " + std::string(std::strerror(EMFILE)),
+         [&] { return "one warning gives the system's reason: " + WhatTheShellSaid(shell); });
+  Expect(segment().command == "remote-sign-in", "the segment still offers the sign-in");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-sign-in"), "and asks for it again");
   Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs, "which opens a new one");
+  Expect(open_failures() == 0, [&] { return "and takes the warning down: " + WhatTheShellSaid(shell); });
 
   std::filesystem::remove(hold);
   Expect(WaitUntil(

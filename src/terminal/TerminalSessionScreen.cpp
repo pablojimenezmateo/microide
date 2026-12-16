@@ -554,6 +554,7 @@ void TerminalSession::ReseedForStartLocked(const std::filesystem::path& working_
                                            std::string launch_command) {
   working_directory_ = working_directory;
   launch_command_ = std::move(launch_command);
+  start_failure_.clear();
   program_title_.clear();
   failed_exit_code_ = 0;
   lines_ = {TerminalLine{}};

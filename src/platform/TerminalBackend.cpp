@@ -73,6 +73,14 @@ bool OverridesEntry(const std::vector<std::string>& overrides, std::string_view 
   return false;
 }
 
+TerminalStartResult StartFailure(int error) {
+  return TerminalStartResult{
+      .started = false,
+      .running = false,
+      .child_process_id = -1,
+      .failure = std::strerror(error),
+  };
+}
 
 class PosixTerminalBackend final : public TerminalBackend {
  public:
@@ -88,28 +96,23 @@ class PosixTerminalBackend final : public TerminalBackend {
     window_size.ws_col = static_cast<unsigned short>(std::min<std::size_t>(request.columns, 65535));
     int master_fd = -1;
     int slave_fd = -1;
-    const auto pty_failure = [&]() {
+    const auto pty_failure = [&](int error) {
       if (master_fd >= 0) {
         close(master_fd);
       }
-      return TerminalStartResult{
-          .started = false,
-          .running = false,
-          .child_process_id = -1,
-          .initial_output = "failed to allocate PTY for terminal session.",
-      };
+      return StartFailure(error);
     };
     master_fd = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (master_fd < 0 || grantpt(master_fd) != 0 || unlockpt(master_fd) != 0) {
-      return pty_failure();
+      return pty_failure(errno);
     }
     char slave_name[PATH_MAX];
-    if (ptsname_r(master_fd, slave_name, sizeof(slave_name)) != 0) {
-      return pty_failure();
+    if (const int error = ptsname_r(master_fd, slave_name, sizeof(slave_name)); error != 0) {
+      return pty_failure(error);
     }
     slave_fd = open(slave_name, O_RDWR | O_NOCTTY | O_CLOEXEC);
     if (slave_fd < 0) {
-      return pty_failure();
+      return pty_failure(errno);
     }
     (void)ioctl(master_fd, TIOCSWINSZ, &window_size);
 
@@ -148,14 +151,10 @@ class PosixTerminalBackend final : public TerminalBackend {
 
     const pid_t child_pid = ForkWithSignalsBlocked();
     if (child_pid < 0) {
+      const int error = errno;
       close(master_fd);
       close(slave_fd);
-      return TerminalStartResult{
-          .started = false,
-          .running = false,
-          .child_process_id = -1,
-          .initial_output = "failed to fork terminal session.",
-      };
+      return StartFailure(error);
     }
 
     if (child_pid == 0) {
@@ -186,14 +185,10 @@ class PosixTerminalBackend final : public TerminalBackend {
 
     int wake_pipe[2] = {-1, -1};
     if (!util::MakeCloexecPipe(wake_pipe, true)) {
+      const int error = errno;
       close(master_fd);
       RequestTerminalChildShutdown(child_pid);
-      return TerminalStartResult{
-          .started = false,
-          .running = false,
-          .child_process_id = -1,
-          .initial_output = "failed to allocate terminal wake pipe.",
-      };
+      return StartFailure(error);
     }
 
     callbacks_ = std::move(callbacks);
@@ -211,7 +206,7 @@ class PosixTerminalBackend final : public TerminalBackend {
         .started = true,
         .running = true,
         .child_process_id = static_cast<int>(child_pid),
-        .initial_output = {},
+        .failure = {},
     };
   }
 

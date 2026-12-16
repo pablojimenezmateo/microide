@@ -23,7 +23,7 @@ struct TerminalStartResult {
   bool started = false;
   bool running = false;
   int child_process_id = -1;
-  std::string initial_output;
+  std::string failure;
 };
 
 struct TerminalBackendCallbacks {

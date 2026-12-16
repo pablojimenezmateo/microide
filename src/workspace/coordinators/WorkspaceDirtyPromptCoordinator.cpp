@@ -292,11 +292,7 @@ DirtyPromptCoordinator WorkspaceShell::MakeDirtyPromptCoordinator(
           .close_project = [this](std::size_t index) { CloseProject(index); },
           .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
           .dismiss_notification =
-              [this](std::string_view key) {
-                if (notification_service_.DismissKey(key)) {
-                  RequestFullRedraw();
-                }
-              },
+              [this](std::string_view key) { DismissNotification(key); },
           .resume_path_mutation =
               [this](PromptSurfaceState pending) {
                 EditorTabService& tabs = MakeEditorTabService();

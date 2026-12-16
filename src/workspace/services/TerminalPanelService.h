@@ -13,6 +13,7 @@
 #include "workspace/TerminalReuse.h"
 #include "workspace/TerminalPaneLayout.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
 namespace microide::workspace {
@@ -25,8 +26,15 @@ struct TerminalAlertTarget {
   bool operator==(const TerminalAlertTarget&) const = default;
 };
 
+struct StartedTerminalPane {
+  std::unique_ptr<TerminalPaneState> pane;
+  std::string failure;
+};
+
 class TerminalPanelService {
  public:
+  static constexpr std::string_view kOpenFailedNotificationKey = "terminal.open-failed";
+
   struct Operations {
     std::function<std::optional<std::string>()> read_primary_selection_text;
     std::function<void()> clear_terminal_selection;
@@ -35,7 +43,7 @@ class TerminalPanelService {
     std::function<bool(std::string_view)> open_external_url;
     std::function<bool(const platform::ProcessLauncher&, std::string_view)> open_host_local_url;
     std::function<void()> sync_primary_selection_with_terminal_selection;
-    std::function<std::unique_ptr<TerminalPaneState>(
+    std::function<StartedTerminalPane(
         std::string command, std::shared_ptr<const platform::ProcessLauncher> launcher,
         std::string label_prefix, std::filesystem::path cwd, terminal::HostIdentity attach)>
         make_started_pane;
@@ -46,6 +54,8 @@ class TerminalPanelService {
     std::function<void()> note_layout_inputs_changed;
     std::function<void()> request_frame;
     std::function<bool()> revive_terminals;
+    std::function<void(NotificationService::Request)> notify;
+    std::function<void(std::string_view)> dismiss_notification;
   };
 
   TerminalPanelService(ProjectWorkspaceState& state, Operations operations);
@@ -128,6 +138,11 @@ class TerminalPanelService {
   bool PanelVisible() const { return state_.panel.content != PanelContentKind::None; }
   bool PanelShowsTerminal() const;
   bool PushTerminalTab(std::unique_ptr<TerminalPaneState> pane, bool show, bool focus, bool was_visible);
+  std::unique_ptr<TerminalPaneState> StartPane(std::string command,
+                                               std::shared_ptr<const platform::ProcessLauncher> launcher,
+                                               std::string label_prefix, std::filesystem::path cwd,
+                                               terminal::HostIdentity attach);
+  void ReportStart(bool started, const std::string& failure);
   void ShowTerminalContent(bool focus);
   void HidePanel();
 

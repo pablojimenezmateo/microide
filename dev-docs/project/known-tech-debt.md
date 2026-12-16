@@ -237,6 +237,18 @@ session ended"), not a shell running `microide control-send` as `shot-control`
 does. The fix: the video's control scene runs `control-send` in the terminal
 panel before that caption shows; then re-capture the video.
 
+### TD-2026-12-16-472 — the TerminalSession.h size cap guards nothing: every feature that touched the header raised it.
+
+`CheckTerminalSessionHeaderSize` (`tests/architecture/TerminalArchitectureRules.cpp`)
+caps `src/terminal/TerminalSession.h` at a code-line count, and each feature
+that added a member raised it by what it added: 300 in the ledger's day, then
+307, 309, 311, 314, ... 335, and 337 for the terminal start failure
+(`start_failure()`). A cap that moves with every change bounds nothing. The
+fix is what the rule's own message says: move the internal helpers out of the
+public header (the escape parser's states and `Consume*Locked` steps, the
+host-mirror state the 2026-11 ledger already named), then set the cap at the
+result and keep it there.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

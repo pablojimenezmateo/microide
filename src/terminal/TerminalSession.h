@@ -70,6 +70,7 @@ class TerminalSession {
   void SendBytes(std::string_view bytes);
   bool SendKeyPress(const KeyPress& press);
   bool running() const;
+  std::string start_failure() const;
   std::size_t LineCount() const;
   std::uint64_t ScrollbackTrimTotal() const;
   std::vector<TerminalLine> SnapshotLines() const;
@@ -267,6 +268,7 @@ class TerminalSession {
   std::shared_ptr<platform::TerminalBackend> backend_;
   std::filesystem::path working_directory_;
   std::string launch_command_;
+  std::string start_failure_;
   std::string program_title_;
   int failed_exit_code_ = 0;
   TerminalStyle current_style_;

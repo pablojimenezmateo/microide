@@ -215,11 +215,13 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteRemote(ActionId id, 
           }
           return DispatchResult::Handled;
         }
-        case ActionId::RemoteSignIn:
-          if (!hosts->ShowSignInTerminal(args.empty() ? std::string_view() : std::string_view(args[0]))) {
+        case ActionId::RemoteSignIn: {
+          const std::string_view host = args.empty() ? std::string_view() : std::string_view(args[0]);
+          if (!hosts->AwaitsSignIn(host)) {
             return reject("No host is waiting for a sign-in");
           }
-          return DispatchResult::Handled;
+          return hosts->ShowSignInTerminal(host) ? DispatchResult::Handled : reject("");
+        }
         case ActionId::RemoteCopyCommand: {
           if (args.size() < 2) {
             return reject("usage: remote-copy-command <host> <ssh|install|linger>");

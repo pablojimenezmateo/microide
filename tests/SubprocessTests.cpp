@@ -11,6 +11,7 @@
 #include "util/CrashPoint.h"
 #include "util/CrashPointControl.h"
 #include "util/PosixFd.h"
+#include "support/ScopedOpenFileLimit.h"
 
 #include <algorithm>
 
@@ -574,28 +575,6 @@ void TestCrashPointControlCountsPassesAndFiresItsRule() {
   CrashPointControl::Disarm();
   microide::util::SetCrashPointHook(nullptr);
 }
-
-class ScopedOpenFileLimit {
- public:
-  explicit ScopedOpenFileLimit(rlim_t soft) {
-    getrlimit(RLIMIT_NOFILE, &saved_);
-    saved_inherited_ = microide::platform::open_file_limit_detail::inherited_soft;
-    microide::platform::open_file_limit_detail::inherited_soft = RLIM_INFINITY;
-    rlimit lowered = saved_;
-    lowered.rlim_cur = soft;
-    setrlimit(RLIMIT_NOFILE, &lowered);
-  }
-  ~ScopedOpenFileLimit() {
-    setrlimit(RLIMIT_NOFILE, &saved_);
-    microide::platform::open_file_limit_detail::inherited_soft = saved_inherited_;
-  }
-  ScopedOpenFileLimit(const ScopedOpenFileLimit&) = delete;
-  ScopedOpenFileLimit& operator=(const ScopedOpenFileLimit&) = delete;
-
- private:
-  rlimit saved_{};
-  rlim_t saved_inherited_ = RLIM_INFINITY;
-};
 
 void TestOpenFileLimitIsRaisedForTheEditorAndRestoredForItsChildren() {
   rlimit hard{};

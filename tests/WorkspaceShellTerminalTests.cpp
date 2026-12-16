@@ -10,6 +10,7 @@
 #include "util/JsonValue.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/ListSelection.h"
+#include "workspace/services/TerminalPanelService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/WorkspaceTerminalSelection.h"
 
@@ -3638,9 +3639,84 @@ void TestWorkspaceShellProjectOpensWithTheKeyboardInTheEditor() {
   Expect(WorkspaceShellTestAccess::FocusIsEditor(shell), "but the keyboard starts in the editor");
 }
 
+void TestEveryTerminalTheUserAsksForSaysWhyItCouldNotStart() {
+  using workspace::NotificationService;
+  using workspace::TerminalPanelService;
+  workspace::ProjectWorkspaceState state;
+  state.root = "/project";
+  std::string failure = "Too many open files";
+  std::vector<NotificationService::Request> posted;
+  std::vector<std::string> dismissed;
+  NotificationService toasts;
+  TerminalPanelService panel(
+      state,
+      TerminalPanelService::Operations{
+          .clear_terminal_selection = [] {},
+          .make_started_pane = [&](std::string, std::shared_ptr<const platform::ProcessLauncher>, std::string,
+                                   std::filesystem::path, terminal::HostIdentity) -> workspace::StartedTerminalPane {
+            if (!failure.empty()) {
+              return {.pane = nullptr, .failure = failure};
+            }
+            auto pane = std::make_unique<workspace::TerminalPaneState>();
+            pane->launch_working_directory = state.root;
+            return {.pane = std::move(pane), .failure = {}};
+          },
+          .relaunch_pane = [&](workspace::TerminalPaneState&) { return failure.empty(); },
+          .note_layout_inputs_changed = [] {},
+          .request_frame = [] {},
+          .revive_terminals = [] { return true; },
+          .notify =
+              [&](NotificationService::Request request) {
+                (void)toasts.Show(request, 0);
+                posted.push_back(std::move(request));
+              },
+          .dismiss_notification =
+              [&](std::string_view key) {
+                (void)toasts.DismissKey(key);
+                dismissed.emplace_back(key);
+              },
+      });
+  const auto warned = [&](std::size_t count, std::string_view message) {
+    return posted.size() == count && posted.back().key == TerminalPanelService::kOpenFailedNotificationKey &&
+           posted.back().tone == NotificationService::Tone::Warning && posted.back().message == message;
+  };
+
+  panel.OpenTerminal();
+  Expect(state.terminal_tabs.empty() && warned(1, "Could not open a terminal: Too many open files"),
+         "a new terminal that cannot start says why");
+  Expect(!panel.OpenTerminalOn(nullptr, "ssh \xc2\xb7 ", "ssh host") &&
+             warned(2, "Could not open a terminal: Too many open files"),
+         "so does a terminal a service opens, under the same key, so the toast is replaced, not stacked");
+
+  failure.clear();
+  panel.OpenTerminal();
+  Expect(state.terminal_tabs.size() == 1 && dismissed.size() == 1 &&
+             dismissed.back() == TerminalPanelService::kOpenFailedNotificationKey,
+         "a terminal that starts takes the warning down");
+
+  failure = "Resource temporarily unavailable";
+  Expect(!panel.SplitActivePane() && warned(3, "Could not open a terminal: Resource temporarily unavailable"),
+         "a split that cannot start says why");
+  Expect(!panel.RelaunchActivePane() && warned(4, "Could not open a terminal"),
+         "and so does a relaunch, without a reason when the session has none");
+  Expect(toasts.Active().size() == 1, "every one of them is the same toast");
+
+  state.terminal_tabs.clear();
+  state.terminal_layout_to_revive.tabs.assign(3, workspace::TerminalTabRecord{.panes = {{}, {}}});
+  panel.OpenTerminalsForProjectInit();
+  Expect(posted.size() >= 10 && toasts.Active().size() == 1,
+         [&] {
+           return "a project whose six restored terminals all fail shows one toast, not one each: " +
+                  std::to_string(posted.size() - 4) + " failures, " + std::to_string(toasts.Active().size()) +
+                  " toast(s)";
+         });
+}
+
 }
 
 void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TerminalPanel/EveryTerminalTheUserAsksForSaysWhyItCouldNotStart",
+          TestEveryTerminalTheUserAsksForSaysWhyItCouldNotStart);
   AddTest(tests, "WorkspaceShell/TerminalSplitAddsPaneRightOfTheActiveOne",
           TestWorkspaceShellTerminalSplitAddsPaneRightOfTheActiveOne);
   AddTest(tests, "WorkspaceShell/TerminalPaneFocusShowsAHiddenPanel",

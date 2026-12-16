@@ -95,9 +95,9 @@ TerminalPanelService& WorkspaceShell::MakeTerminalPanelService() {
               [this, start_pane](std::string command,
                                  std::shared_ptr<const platform::ProcessLauncher> launcher,
                                  std::string label_prefix, std::filesystem::path cwd,
-                                 terminal::HostIdentity attach) -> std::unique_ptr<TerminalPaneState> {
+                                 terminal::HostIdentity attach) -> StartedTerminalPane {
                 if (context_.current_project_state.root.empty() && launcher == nullptr) {
-                  return nullptr;
+                  return {};
                 }
                 auto pane = std::make_unique<TerminalPaneState>();
                 pane->launcher = std::move(launcher);
@@ -105,13 +105,13 @@ TerminalPanelService& WorkspaceShell::MakeTerminalPanelService() {
                 if (!start_pane(*pane, context_.current_project_state.launcher(),
                                 cwd.empty() ? context_.current_project_state.root : cwd, command,
                                 std::move(attach))) {
-                  return nullptr;
+                  return {.pane = nullptr, .failure = pane->session.start_failure()};
                 }
                 if (pane->session.host_pending() && glue_->remote_host_service != nullptr) {
                   pane->session.SetPendingStatus(glue_->remote_host_service->PendingTerminalLine(
                       context_.current_project_state.root));
                 }
-                return pane;
+                return {.pane = std::move(pane), .failure = {}};
               },
           .make_host_pane =
               [start_pane](const ProjectWorkspaceState& state,
@@ -133,6 +133,9 @@ TerminalPanelService& WorkspaceShell::MakeTerminalPanelService() {
               [this]() {
                 return SettingFlagEnabled(GetSettingValue("terminal.restore_sessions"), true);
               },
+          .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
+          .dismiss_notification =
+              [this](std::string_view key) { DismissNotification(key); },
       });
   return *glue_->terminal_panel_service;
 }
@@ -155,11 +158,7 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
   glue_->remote_host_service = std::make_unique<RemoteHostService>(RemoteHostService::Operations{
       .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
       .dismiss_notification =
-          [this](std::string_view key) {
-            if (notification_service_.DismissKey(key)) {
-              RequestFullRedraw();
-            }
-          },
+          [this](std::string_view key) { DismissNotification(key); },
       .forget_recent_project =
           [this](const project::ProjectId& id) { recents_service_.ForgetProject(id); },
       .recent_projects = [this]() -> const std::vector<project::ProjectId>& {

@@ -1568,10 +1568,20 @@ bool RemoteHostService::ShowSignInTerminalFor(const remote::RemoteHostSession& s
                                    TerminalReuse::FocusRunning);
 }
 
+namespace {
+
+template <typename Entry>
+bool AwaitsSignInOn(const Entry& project, std::string_view host) {
+  return !project.closed && project.status.state == State::NeedsAuth &&
+         (host.empty() || project.host == host);
+}
+
+}
+
 bool RemoteHostService::ShowSignInTerminal(std::string_view host) {
   for (auto& [tree, project] : projects_) {
     (void)tree;
-    if (!project.closed && project.status.state == State::NeedsAuth && (host.empty() || project.host == host)) {
+    if (AwaitsSignInOn(project, host)) {
       project.auth_terminal_opened = ShowSignInTerminalFor(project.project->session());
       return project.auth_terminal_opened;
     }
@@ -1579,10 +1589,9 @@ bool RemoteHostService::ShowSignInTerminal(std::string_view host) {
   return false;
 }
 
-bool RemoteHostService::AwaitsSignIn() const {
-  return std::any_of(projects_.begin(), projects_.end(), [](const auto& entry) {
-    return !entry.second.closed && entry.second.status.state == State::NeedsAuth;
-  });
+bool RemoteHostService::AwaitsSignIn(std::string_view host) const {
+  return std::any_of(projects_.begin(), projects_.end(),
+                     [host](const auto& entry) { return AwaitsSignInOn(entry.second, host); });
 }
 
 bool RemoteHostService::Reconnect(std::string_view host) {

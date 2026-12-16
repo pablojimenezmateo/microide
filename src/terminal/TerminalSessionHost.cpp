@@ -189,6 +189,7 @@ bool TerminalSession::StartOnHost(const HostTerminalSource& source,
     host_.channel = channel;
     running_ = channel != nullptr;
     if (channel == nullptr) {
+      start_failure_ = error;
       lines_ = {MakeStatusLine("[could not open a terminal on the host: " + error + "]", false)};
       cursor_row_ = 0;
       cursor_column_ = 0;

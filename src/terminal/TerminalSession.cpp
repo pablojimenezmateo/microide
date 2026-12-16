@@ -163,8 +163,9 @@ bool TerminalSession::StartArgv(const platform::ProcessLauncher& launcher,
     std::scoped_lock lock(mutex_);
     child_pid_ = result.child_process_id;
     running_ = result.running;
-    if (!result.initial_output.empty()) {
-      AppendOutputLocked(result.initial_output);
+    start_failure_ = result.failure;
+    if (!result.failure.empty()) {
+      AppendOutputLocked("could not open a terminal: " + result.failure);
     }
   }
   FlushPendingReply();
@@ -337,6 +338,11 @@ void TerminalSession::SendBytes(std::string_view bytes) {
 bool TerminalSession::running() const {
   std::scoped_lock lock(mutex_);
   return running_;
+}
+
+std::string TerminalSession::start_failure() const {
+  std::scoped_lock lock(mutex_);
+  return start_failure_;
 }
 
 std::size_t TerminalSession::LineCount() const {

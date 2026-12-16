@@ -1093,6 +1093,7 @@
   void NoteActiveEditableEdit();
   void Notify(NotificationService::Tone tone, std::string message);
   void Notify(NotificationService::Request request);
+  void DismissNotification(std::string_view key);
   ThemeService::Operations MakeThemeServiceOperations();
   void RequestRedrawRect(const SDL_FRect& rect);
   void RequestCursorPresent();
