@@ -109,6 +109,9 @@
   static void EditorBannerKeepMyEdits(WorkspaceShell& shell, const std::filesystem::path& path) {
     shell.ActivateEditorBannerAction(EditorBannerAction::KeepMyEdits, path);
   }
+  static void EditorBannerDismiss(WorkspaceShell& shell, const std::filesystem::path& path) {
+    shell.ActivateEditorBannerAction(EditorBannerAction::Dismiss, path);
+  }
   static void EditorBannerRetry(WorkspaceShell& shell, const std::filesystem::path& path) {
     shell.ActivateEditorBannerAction(EditorBannerAction::Retry, path);
   }

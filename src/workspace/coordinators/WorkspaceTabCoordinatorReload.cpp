@@ -9,6 +9,7 @@
 #include "editor/ReloadLineMap.h"
 #include "util/PathMatch.h"
 #include "util/StringUtil.h"
+#include "util/TextFileIO.h"
 
 namespace microide::workspace {
 
@@ -63,14 +64,15 @@ bool TabCoordinator::RevertEditorTabsForPath(const std::filesystem::path& path) 
 
 void TabCoordinator::NoteDiskChangedUnderEditsForPath(const std::filesystem::path& path) {
   const std::filesystem::path normalized_path = path.lexically_normal();
+  const util::FileSignature on_disk = util::StatFileSignature(normalized_path);
   for (EditorGroup& group : state_.editor_groups) {
     for (TabEntry& tab : group.open_tabs) {
       if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value() &&
           util::SameAsNormalizedPath(tab.editor_state->viewport.path(), normalized_path)) {
-        tab.editor_state->viewport.NoteDiskChangedUnderEdits();
+        tab.editor_state->viewport.ReportDiskChangeUnderEdits(on_disk);
       } else if (editor::TextViewport* right = tab.kind == TabEntry::Kind::Compare ? LoadedBufferViewOf(tab) : nullptr;
                  right != nullptr && util::SameAsNormalizedPath(right->path(), normalized_path)) {
-        right->NoteDiskChangedUnderEdits();
+        right->ReportDiskChangeUnderEdits(on_disk);
       }
     }
   }

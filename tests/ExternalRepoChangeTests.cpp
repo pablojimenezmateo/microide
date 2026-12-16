@@ -1462,6 +1462,59 @@ void TestWorkspaceShellAnAutosaveWritesTheBufferAsItIs() {
 }
 
 
+void TestWorkspaceShellADismissedBannerStaysDownForTheChangeItReported() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "notes.txt";
+  WriteFile(file_path, "original\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
+         "the dismissed-banner fixture should open the project");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("dirty ");
+  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical),
+         "the file opens in a second pane");
+  const std::size_t edited_group = WorkspaceShellTestAccess::FocusedGroupIndex(shell);
+  WorkspaceShellTestAccess::FocusOtherEditorGroup(shell);
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  const std::size_t loaded_group = WorkspaceShellTestAccess::FocusedGroupIndex(shell);
+  Expect(edited_group != loaded_group, "the edit and the separately loaded view sit in different panes");
+  constexpr std::size_t kLoadedTab = 1;
+  Expect(!WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, kLoadedTab).dirty(),
+         "the separately loaded view of the file is clean");
+  DrainProjectChanges(shell);
+
+  const auto banner_raised_and_dismissed = [&](const char* what) {
+    Expect(WaitForExternalChangeBanner(shell, file_path, std::chrono::seconds(1)), what);
+    DrainProjectChanges(shell);
+    WorkspaceShellTestAccess::EditorBannerDismiss(shell, file_path);
+    Expect(!WorkspaceShellTestAccess::HasExternalChangeBanner(shell, file_path),
+           "the dismiss takes the banner down for both panes of the file");
+  };
+
+  WriteFile(file_path, "on disk\n");
+  banner_raised_and_dismissed("the change under the unsaved edit should raise the banner");
+  DispatchAndApply(shell, BuildModifiedBatch(root, "notes.txt"), "a late notice of the same write");
+  Expect(!WorkspaceShellTestAccess::HasExternalChangeBanner(shell, file_path),
+         "a late notice of the write the banner reported must not raise it again");
+  const editor::TextViewport& edited = WorkspaceShellTestAccess::GroupActiveViewport(shell, edited_group);
+  Expect(edited.dirty() && edited.lines()[0] == "dirty original", "the dismiss keeps the unsaved edit");
+  Expect(edited.SaveWouldOverwriteUnseenDisk(), "a save after the dismiss still warns that the disk changed");
+  Expect(WorkspaceShellTestAccess::FocusedGroupIndex(shell) == loaded_group &&
+             WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, kLoadedTab).lines()[0] == "on disk",
+         "the clean view follows the disk");
+
+  WriteFile(file_path, "on disk\n");
+  ForceDistinctModificationTime(file_path);
+  banner_raised_and_dismissed("the same text written again is a new disk state and raises the banner");
+
+  WriteFile(file_path, "on disk again, longer\n");
+  Expect(WaitForExternalChangeBanner(shell, file_path, std::chrono::seconds(1)),
+         "a later write is a new change and raises the banner again");
+}
+
 void TestWorkspaceShellUndoInADiffAfterADiskChangeDoesNotReadClean() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1540,6 +1593,8 @@ void RegisterExternalRepoChangeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ExternalRepoChange/AnAutosaveWritesTheBufferAsItIs", TestWorkspaceShellAnAutosaveWritesTheBufferAsItIs);
   AddTest(tests, "ExternalRepoChange/AutosaveFlushesNonFocusedGroupDirtyTab",
           TestWorkspaceShellAutosaveFlushesNonFocusedGroupDirtyTab);
+  AddTest(tests, "ExternalRepoChange/ADismissedBannerStaysDownForTheChangeItReported",
+          TestWorkspaceShellADismissedBannerStaysDownForTheChangeItReported);
   AddTest(tests, "ExternalRepoChange/ReloadsCleanBuffer",
           TestWorkspaceShellExternalChangeReloadsCleanBuffer);
   AddTest(tests, "ExternalRepoChange/AReloadKeepsTheCaretOnItsText", TestWorkspaceShellAReloadKeepsTheCaretOnItsText);

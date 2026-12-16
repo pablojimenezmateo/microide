@@ -283,6 +283,8 @@ class TextViewport {
   void AdoptDiskSignature(const util::FileSignature& signature);
   bool RevertToDiskContent(const TextViewport& disk);
   void NoteDiskChangedUnderEdits();
+  void ReportDiskChangeUnderEdits(const util::FileSignature& on_disk);
+  bool DiskChangeAlreadyReported(const util::FileSignature& current) const;
   bool DirtyWithACleanPosition() const;
   std::size_t cursor_line() const { return cursor_line_; }
   std::size_t cursor_column() const { return cursor_column_; }
@@ -528,6 +530,10 @@ class TextViewport {
   }
 
   static std::uint64_t NextDocumentRevisionBase();
+  struct DiskChangeReport {
+    util::FileSignature base;
+    util::FileSignature on_disk;
+  };
   struct DocumentState {
     std::filesystem::path path;
     std::string language_override;
@@ -549,6 +555,7 @@ class TextViewport {
     std::uint64_t layout_shape_revision = 0;
     std::uint64_t presentation_revision = 0;
     util::FileSignature disk_signature;
+    std::optional<DiskChangeReport> reported_disk_change;
     TextViewportUndoHistory undo_history;
   };
 

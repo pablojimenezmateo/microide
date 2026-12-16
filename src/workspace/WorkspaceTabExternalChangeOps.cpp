@@ -113,7 +113,8 @@ TabCoordinator::ExternalChangeVerdict TabCoordinator::ClassifyExternalChange(
       state_.editor_groups, path,
       [&](const editor::TextViewport& viewport, const util::FileSignature& signature,
           const std::filesystem::path&) {
-        if (viewport.save_in_flight() || signature.SameContentAs(viewport.disk_signature())) {
+        if (viewport.save_in_flight() || signature.SameContentAs(viewport.disk_signature()) ||
+            viewport.DiskChangeAlreadyReported(signature)) {
           return true;
         }
         if (!viewport.CouldConfirmDiskContent(signature)) {
@@ -139,7 +140,7 @@ bool TabCoordinator::ExternalChangeIsOwnEcho(const std::filesystem::path& path,
       state_.editor_groups, path,
       [&](const editor::TextViewport& viewport, const util::FileSignature& signature,
           const std::filesystem::path&) {
-        return signature.SameContentAs(viewport.disk_signature()) ||
+        return signature.SameContentAs(viewport.disk_signature()) || viewport.DiskChangeAlreadyReported(signature) ||
                (signature.SameStatAs(read_signature) &&
                 viewport.ConfirmDiskContentUnchanged(signature, disk_content_hash));
       });

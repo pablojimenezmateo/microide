@@ -466,6 +466,20 @@ void TextViewport::NoteDiskChangedUnderEdits() {
   }
 }
 
+void TextViewport::ReportDiskChangeUnderEdits(const util::FileSignature& on_disk) {
+  if (document_ == nullptr || !document_->dirty) {
+    return;
+  }
+  NoteDiskChangedUnderEdits();
+  document_->reported_disk_change = DiskChangeReport{.base = document_->disk_signature, .on_disk = on_disk};
+}
+
+bool TextViewport::DiskChangeAlreadyReported(const util::FileSignature& current) const {
+  const std::optional<DiskChangeReport>& report = document_->reported_disk_change;
+  return report.has_value() && report->base.SameStatAs(document_->disk_signature) &&
+         report->on_disk.SameStatAs(current);
+}
+
 bool TextViewport::DirtyWithACleanPosition() const {
   return document_ != nullptr && document_->dirty && document_->undo_history.HasSavedPosition();
 }
