@@ -31,5 +31,7 @@ object NativeBridge {
 
     @JvmStatic external fun authorizedKeys(keysDir: String, deviceName: String): String
 
+    @JvmStatic external fun jumpAuthorizedKeys(hostsPath: String, keysDir: String, id: String, deviceName: String): String
+
     @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey): String
 }

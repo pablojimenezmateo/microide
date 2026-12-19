@@ -100,6 +100,20 @@ bool WriteKeyFile(std::string_view keys_dir, std::string_view kind, std::string_
   return microide::util::WriteTextFileAtomically(KeyFile(keys_dir, kind, ".key"), text, error);
 }
 
+struct PublicKeys {
+  std::string terminal;
+  std::string background;
+};
+
+std::optional<PublicKeys> ReadPublicKeys(std::string_view keys_dir) {
+  std::optional<std::string> terminal = microide::util::ReadTextFile(KeyFile(keys_dir, "terminal", ".pub"));
+  std::optional<std::string> background = microide::util::ReadTextFile(KeyFile(keys_dir, "background", ".pub"));
+  if (!terminal.has_value() || !background.has_value()) {
+    return std::nullopt;
+  }
+  return PublicKeys{.terminal = std::move(*terminal), .background = std::move(*background)};
+}
+
 std::optional<std::string> NewHostId() {
   unsigned char bytes[kHostIdBytes];
   if (::getrandom(bytes, sizeof bytes, 0) != static_cast<ssize_t>(sizeof bytes)) {
@@ -319,13 +333,34 @@ char* mi_keys_list(const char* keys_dir) {
 }
 
 char* mi_authorized_keys(const char* keys_dir, const char* device_name) {
-  const std::optional<std::string> terminal = microide::util::ReadTextFile(KeyFile(Text(keys_dir), "terminal", ".pub"));
-  const std::optional<std::string> background =
-      microide::util::ReadTextFile(KeyFile(Text(keys_dir), "background", ".pub"));
-  if (!terminal.has_value() || !background.has_value()) {
+  const std::optional<PublicKeys> keys = ReadPublicKeys(Text(keys_dir));
+  if (!keys.has_value()) {
     return Refuse("Both keys must be made first");
   }
-  std::string block = mobile::AuthorizedKeysBlock(*terminal, *background, Text(device_name));
+  std::string block = mobile::AuthorizedKeysBlock(keys->terminal, keys->background, Text(device_name));
+  if (block.empty()) {
+    return Refuse("A saved public key is damaged");
+  }
+  return Done(JsonObject{{"block", std::move(block)}});
+}
+
+char* mi_jump_authorized_keys(const char* hosts_path, const char* keys_dir, const char* host_id,
+                              const char* device_name) {
+  std::string error;
+  const std::optional<mobile::HostsList> list = mobile::LoadHosts(Text(hosts_path), &error);
+  if (!list.has_value()) {
+    return Refuse(error);
+  }
+  const mobile::Host* host = mobile::FindHost(*list, Text(host_id));
+  if (host == nullptr || !host->jump.has_value()) {
+    return Refuse("This host has no jump host");
+  }
+  const std::optional<PublicKeys> keys = ReadPublicKeys(Text(keys_dir));
+  if (!keys.has_value()) {
+    return Refuse("Both keys must be made first");
+  }
+  std::string block = mobile::JumpAuthorizedKeysBlock(keys->terminal, keys->background, Text(device_name),
+                                                      host->target.address, host->target.port);
   if (block.empty()) {
     return Refuse("A saved public key is damaged");
   }

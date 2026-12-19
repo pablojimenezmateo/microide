@@ -73,6 +73,9 @@ class Bridge(filesDir: File, noBackupDir: File) {
     fun authorizedKeys(deviceName: String): String =
         answer(NativeBridge.authorizedKeys(keysDir, deviceName)).getString("block")
 
+    fun jumpAuthorizedKeys(id: String, deviceName: String): String =
+        answer(NativeBridge.jumpAuthorizedKeys(hostsPath, keysDir, id, deviceName)).getString("block")
+
     fun checkKey(id: String, kind: KeyKind, keystore: NamedKey): KeyCheck {
         val check = answer(NativeBridge.keyCheck(hostsPath, keysDir, id, kind.wire, keystore.key))
         val refusal = check.optJSONObject("host_key")?.let {

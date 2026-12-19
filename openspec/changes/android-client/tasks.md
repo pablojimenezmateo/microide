@@ -31,6 +31,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
   - [x] 3.1c The Gradle project builds, the first instrumentation tests pass on the emulator (hard links, `renameat2`, the seccomp filter in the app's domain; the bridge with a Keystore key)
   - [x] 3.1d Lane `android-build`
   - [ ] 3.1e Lane `android-qa`
+  - [x] 3.1f The look: the desktop's theme roles (generated from `assets/themes`), its font with its licence, its action styles, following the system's dark or light setting; no colour in a screen (unit test)
 - [ ] 3.2 The link that is given its stream (kernel), tested on Linux against a real server
 - [ ] 3.3 Hosts: add, edit, remove; address, port, user, optional jump host; host-key pinning and the changed-key refusal
   - [x] 3.3a In the bridge: the hosts record, its rules and the pin checks, tested on Linux
@@ -39,6 +40,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
   - [x] 3.4a In the bridge: both keys, Keystore wrapping, the unlock window, the `authorized_keys` block, a check that connects with each key and completes `server/hello` (its opener calls `ConnectFds` directly: replaced by 3.2)
   - [ ] 3.4b The keys screen and the unlock prompt, driven on the emulator by `android-qa` (run by hand once: make keys, window change behind the prompt, a check after the window)
   - [ ] 3.4c The check reports the key's scope (waits for 2.3)
+  - [x] 3.4d A jump host's own `authorized_keys` block: both keys may only forward to the host, run nothing, open no shell; tested on Linux through a jump set up with exactly that block
 - [ ] 3.5 Connection state per host: connecting, ready, reconnecting, too old/too new, no server, with what to do
 
 ## 4. Terminals (first usable version)

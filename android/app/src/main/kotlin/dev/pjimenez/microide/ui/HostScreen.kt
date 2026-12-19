@@ -1,12 +1,8 @@
 package dev.pjimenez.microide.ui
 
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,16 +10,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.Hop
 import dev.pjimenez.microide.bridge.Host
+import dev.pjimenez.microide.bridge.HostKeyRefusal
 import dev.pjimenez.microide.bridge.KeyCheck
 import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.bridge.KeystoreKeys
+import dev.pjimenez.microide.ui.theme.CodeBlock
+import dev.pjimenez.microide.ui.theme.CopyAction
+import dev.pjimenez.microide.ui.theme.Line
+import dev.pjimenez.microide.ui.theme.LocalPalette
+import dev.pjimenez.microide.ui.theme.Page
+import dev.pjimenez.microide.ui.theme.PrimaryAction
+import dev.pjimenez.microide.ui.theme.SectionTitle
+import dev.pjimenez.microide.ui.theme.TextAction
+import dev.pjimenez.microide.ui.theme.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,15 +44,18 @@ private sealed interface CheckState {
 private fun hopName(hop: Hop): String = if (hop == Hop.Jump) "the jump host" else "the host"
 
 @Composable
-fun HostScreen(bridge: Bridge, keys: KeyRing, id: String, unlock: suspend () -> Boolean, onEdit: (Host) -> Unit) {
+fun HostScreen(
+    bridge: Bridge,
+    keys: KeyRing,
+    id: String,
+    device: String,
+    unlock: suspend () -> Boolean,
+    onKeys: () -> Unit,
+) {
     var generation by remember { mutableIntStateOf(0) }
     val host = remember(generation) { runCatching { bridge.hosts().firstOrNull { it.id == id } }.getOrNull() }
     var state by remember { mutableStateOf<CheckState>(CheckState.Idle) }
     val scope = rememberCoroutineScope()
-    if (host == null) {
-        Text("This host is gone.")
-        return
-    }
 
     fun check(kind: KeyKind) {
         scope.launch {
@@ -65,51 +71,83 @@ fun HostScreen(bridge: Bridge, keys: KeyRing, id: String, unlock: suspend () -> 
         }
     }
 
-    Text(host.name.ifEmpty { host.target.address }, style = MaterialTheme.typography.titleLarge)
-    Text(host.target.label() + (host.jump?.let { " through ${it.label()}" } ?: ""))
-    Row {
-        Button(onClick = { check(KeyKind.Terminal) }, enabled = state !is CheckState.Running) { Text("Check terminal key") }
-        Spacer(Modifier.width(8.dp))
-        Button(onClick = { check(KeyKind.Background) }, enabled = state !is CheckState.Running) { Text("Check background key") }
+    Page {
+        if (host == null) {
+            Line("This host is gone.", Tone.Muted)
+            return@Page
+        }
+        Text(host.title(), color = LocalPalette.current.textPrimary, style = MaterialTheme.typography.titleLarge)
+        Line(host.route(), Tone.Muted)
+        SectionTitle("Check")
+        Row {
+            TextAction("Terminal key", enabled = state !is CheckState.Running) { check(KeyKind.Terminal) }
+            TextAction("Background key", enabled = state !is CheckState.Running) { check(KeyKind.Background) }
+        }
+        CheckResult(state, onTrust = { refusal, kind ->
+            runCatching { bridge.pin(id, refusal.hop, refusal.offered) }
+                .onSuccess {
+                    generation++
+                    check(kind)
+                }
+                .onFailure { state = CheckState.Failed(it.shown()) }
+        })
+        SetUp(bridge, keys, host, device, onKeys)
     }
-    TextButton(onClick = { onEdit(host) }) { Text("Edit") }
+}
 
-    when (val current = state) {
+@Composable
+private fun CheckResult(state: CheckState, onTrust: (HostKeyRefusal, KeyKind) -> Unit) {
+    when (state) {
         CheckState.Idle -> Unit
-        is CheckState.Running -> Text("Connecting with the ${current.kind.wire} key…")
-        is CheckState.Failed -> Text(current.message, color = MaterialTheme.colorScheme.error)
+        is CheckState.Running -> Line("Connecting with the ${state.kind.wire} key…", Tone.Muted)
+        is CheckState.Failed -> Line(state.message, Tone.Error)
         is CheckState.Done -> {
-            val check = current.check
+            val check = state.check
             val refusal = check.hostKey
             when {
-                check.ready -> Text("Ready: microide ${check.release}, protocol ${check.protocol}, with the ${current.kind.wire} key.")
+                check.ready -> Line("Ready: microide ${check.release}, protocol ${check.protocol}, with the ${state.kind.wire} key.", Tone.Ready)
                 refusal != null && refusal.pinned.isEmpty() -> {
-                    Text("First connection to ${hopName(refusal.hop)}. It offers this key:")
-                    Text(refusal.offered, fontFamily = FontFamily.Monospace)
-                    Text(
-                        "Compare it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` run on that machine.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Button(onClick = {
-                        runCatching { bridge.pin(id, refusal.hop, refusal.offered) }
-                            .onSuccess {
-                                generation++
-                                check(current.kind)
-                            }
-                            .onFailure { state = CheckState.Failed(it.shown()) }
-                    }) { Text("Trust this key") }
+                    Line("First connection to ${hopName(refusal.hop)}. It offers this key:")
+                    CodeBlock(refusal.offered)
+                    Line("Compare it with what this shows when run on that machine:", Tone.Muted, small = true)
+                    CodeBlock("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")
+                    PrimaryAction("Trust this key") { onTrust(refusal, state.kind) }
                 }
                 refusal != null -> {
-                    Text("The key of ${hopName(refusal.hop)} changed. Nothing was sent to it.", color = MaterialTheme.colorScheme.error)
-                    Text("Trusted: ${refusal.pinned}", fontFamily = FontFamily.Monospace)
-                    Text("Offered: ${refusal.offered}", fontFamily = FontFamily.Monospace)
-                    Text(
-                        "If the machine was reinstalled, forget the old key in the host's settings and connect again.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Line("The key of ${hopName(refusal.hop)} changed. Nothing was sent to it.", Tone.Error)
+                    CodeBlock("Trusted: ${refusal.pinned}\nOffered: ${refusal.offered}")
+                    Line("If the machine was reinstalled, forget the old key in the host's settings and connect again.", Tone.Muted, small = true)
                 }
-                else -> Text(check.message, color = MaterialTheme.colorScheme.error)
+                else -> Line(check.message, Tone.Error)
             }
         }
+    }
+}
+
+@Composable
+private fun SetUp(bridge: Bridge, keys: KeyRing, host: Host, device: String, onKeys: () -> Unit) {
+    val made = remember { runCatching { keys.missing().isEmpty() }.getOrDefault(false) }
+    if (!made) {
+        SectionTitle("Set up")
+        Line("Make the phone's keys first; this page then shows the lines to add on the host.", Tone.Muted)
+        TextAction("Keys", onClick = onKeys)
+        return
+    }
+    val hostBlock = remember { runCatching { bridge.authorizedKeys(device) } }
+    SectionTitle("On ${host.target.label()}")
+    AuthorizedKeysBlock(hostBlock)
+    val jump = host.jump ?: return
+    val jumpBlock = remember(host.id) { runCatching { bridge.jumpAuthorizedKeys(host.id, device) } }
+    SectionTitle("On ${jump.label()}")
+    Line("These lines let the phone pass through to ${host.target.address} and nothing else: no shell, no command.", Tone.Muted, small = true)
+    AuthorizedKeysBlock(jumpBlock)
+}
+
+@Composable
+private fun AuthorizedKeysBlock(block: Result<String>) {
+    block.onFailure { Line(it.shown(), Tone.Error) }.onSuccess {
+        Line("Add these lines to ~/.ssh/authorized_keys:", small = true)
+        CodeBlock(it.trimEnd())
+        CopyAction("authorized_keys", it)
     }
 }

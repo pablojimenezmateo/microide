@@ -1,113 +1,104 @@
 package dev.pjimenez.microide.ui
 
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.Endpoint
 import dev.pjimenez.microide.bridge.Hop
 import dev.pjimenez.microide.bridge.Host
+import dev.pjimenez.microide.ui.theme.AskFirst
+import dev.pjimenez.microide.ui.theme.Field
+import dev.pjimenez.microide.ui.theme.Line
+import dev.pjimenez.microide.ui.theme.Page
+import dev.pjimenez.microide.ui.theme.PrimaryAction
+import dev.pjimenez.microide.ui.theme.SectionTitle
+import dev.pjimenez.microide.ui.theme.TextToggle
+import dev.pjimenez.microide.ui.theme.Tone
 
 private class EndpointFields(endpoint: Endpoint?) {
-    var address by mutableStateOf(endpoint?.address.orEmpty())
-    var port by mutableStateOf((endpoint?.port ?: 22).toString())
-    var user by mutableStateOf(endpoint?.user.orEmpty())
+    val address = TextFieldState(endpoint?.address.orEmpty())
+    val port = TextFieldState((endpoint?.port ?: 22).toString())
+    val user = TextFieldState(endpoint?.user.orEmpty())
 
-    fun endpoint(): Endpoint = Endpoint(address.trim(), port.trim().toIntOrNull() ?: 0, user.trim())
+    fun endpoint(): Endpoint =
+        Endpoint(address.text.trim().toString(), port.text.trim().toString().toIntOrNull() ?: 0, user.text.trim().toString())
 }
 
 @Composable
 private fun EndpointEditor(fields: EndpointFields) {
-    OutlinedTextField(fields.address, { fields.address = it }, label = { Text("Address") }, singleLine = true)
-    OutlinedTextField(
-        fields.port,
-        { fields.port = it },
-        label = { Text("Port") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    Field("Address", fields.address, KeyboardType.Uri)
+    Field("Port", fields.port, KeyboardType.Number)
+    Field("User", fields.user)
+}
+
+@Composable
+private fun PinnedKey(label: String, fingerprint: String, onForget: () -> Unit) {
+    Line("$label $fingerprint", Tone.Muted, small = true)
+    AskFirst(
+        "Forget the $label",
+        "Forget it? The next connection shows the key it offers, to trust again.",
+        "Forget",
+        onForget,
     )
-    OutlinedTextField(fields.user, { fields.user = it }, label = { Text("User") }, singleLine = true)
 }
 
 @Composable
 fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit) {
-    var name by remember { mutableStateOf(host?.name.orEmpty()) }
+    val name = rememberTextFieldState(host?.name.orEmpty())
     val target = remember { EndpointFields(host?.target) }
     var throughJump by remember { mutableStateOf(host?.jump != null) }
     val jump = remember { EndpointFields(host?.jump) }
     var notesHub by remember { mutableStateOf(host?.notesHub ?: false) }
     var problem by remember { mutableStateOf("") }
 
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+    Page {
+        Field("Name", name)
         EndpointEditor(target)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(throughJump, { throughJump = it })
-            Spacer(Modifier.width(8.dp))
-            Text("Through a jump host")
+        Row {
+            TextToggle("Through a jump host", throughJump) { throughJump = it }
+            TextToggle("Notes hub", notesHub) { notesHub = it }
         }
         if (throughJump) {
+            SectionTitle("Jump host")
             EndpointEditor(jump)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(notesHub, { notesHub = it })
-            Text("Notes hub")
         }
         if (host != null) {
             if (host.target.pinnedKey.isNotEmpty()) {
-                Text("Host key ${host.target.pinnedKey}", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = {
+                PinnedKey("host key", host.target.pinnedKey) {
                     problem = runCatching { bridge.forgetKey(host.id, Hop.Target) }
                         .fold({ "The host key is forgotten; the next connection shows the key the host offers." }, { it.shown() })
-                }) { Text("Forget the host key") }
+                }
             }
             if (host.jump?.pinnedKey?.isNotEmpty() == true) {
-                Text("Jump host key ${host.jump.pinnedKey}", style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = {
+                PinnedKey("jump host key", host.jump.pinnedKey) {
                     problem = runCatching { bridge.forgetKey(host.id, Hop.Jump) }
                         .fold({ "The jump host key is forgotten." }, { it.shown() })
-                }) { Text("Forget the jump host key") }
+                }
             }
         }
         if (problem.isNotEmpty()) {
-            Text(problem, color = MaterialTheme.colorScheme.error)
+            Line(problem, Tone.Error)
         }
-        Row {
-            Button(onClick = {
-                val edited = Host(
-                    id = host?.id.orEmpty(),
-                    name = name.trim(),
-                    target = target.endpoint(),
-                    jump = if (throughJump) jump.endpoint() else null,
-                    notesHub = notesHub,
-                )
-                runCatching { bridge.putHost(edited) }.onSuccess { onDone() }.onFailure { problem = it.shown() }
-            }) { Text("Save") }
-            if (host != null) {
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = {
-                    runCatching { bridge.removeHost(host.id) }.onSuccess { onDone() }.onFailure { problem = it.shown() }
-                }) { Text("Remove") }
+        PrimaryAction("Save") {
+            val edited = Host(
+                id = host?.id.orEmpty(),
+                name = name.text.trim().toString(),
+                target = target.endpoint(),
+                jump = if (throughJump) jump.endpoint() else null,
+                notesHub = notesHub,
+            )
+            runCatching { bridge.putHost(edited) }.onSuccess { onDone() }.onFailure { problem = it.shown() }
+        }
+        if (host != null) {
+            AskFirst("Remove", "Remove ${host.title()} and the keys trusted for it?", "Remove") {
+                runCatching { bridge.removeHost(host.id) }.onSuccess { onDone() }.onFailure { problem = it.shown() }
             }
         }
     }

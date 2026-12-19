@@ -266,6 +266,21 @@ void TestTheAuthorizedKeysBlockRestrictsTheBackgroundKey() {
          "a key with a second line in it gives no block");
 }
 
+void TestTheJumpHostBlockOnlyForwardsToTheHost() {
+  const std::string options = "restrict,port-forwarding,permitopen=\"build.example:2222\",command=\"exit 1\" ";
+  const std::string expected = options + std::string(kTerminalKey) + " microide-terminal@phone\n" + options +
+                               std::string(kBackgroundKey) + " microide-background@phone\n";
+  const std::string block = mobile::JumpAuthorizedKeysBlock(kTerminalKey, kBackgroundKey, "phone", "build.example", 2222);
+  Expect(block == expected, "both keys may only forward to the one host, and run nothing:\n" + block);
+  Expect(mobile::JumpAuthorizedKeysBlock(kTerminalKey, kBackgroundKey, "phone", "fd00::7", 22)
+                 .find("permitopen=\"[fd00::7]:22\"") != std::string::npos,
+         "an IPv6 host is bracketed, as sshd reads it");
+  Expect(mobile::JumpAuthorizedKeysBlock(kTerminalKey, kBackgroundKey, "phone", "", 22).empty() &&
+             mobile::JumpAuthorizedKeysBlock(kTerminalKey, kBackgroundKey, "phone", "h", 0).empty() &&
+             mobile::JumpAuthorizedKeysBlock("ssh-rsa AAAA", kBackgroundKey, "phone", "h", 22).empty(),
+         "no block without a host to forward to or with a key that is not ed25519");
+}
+
 void TestTheAttachCommandExits127WithNoServer() {
   TemporaryDirectory home;
   const platform::SubprocessResult result = platform::RunSubprocess(
@@ -292,6 +307,7 @@ void RegisterMobileHostsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileHosts/AHostIsCheckedBeforeItIsSaved", TestAHostIsCheckedBeforeItIsSaved);
   AddTest(tests, "MobileHosts/TheHostsFileSavesLoadsAndSaysWhenItIsDamaged",
           TestTheHostsFileSavesLoadsAndSaysWhenItIsDamaged);
+  AddTest(tests, "MobileHosts/TheJumpHostBlockOnlyForwardsToTheHost", TestTheJumpHostBlockOnlyForwardsToTheHost);
   AddTest(tests, "MobileHosts/TheAuthorizedKeysBlockRestrictsTheBackgroundKey",
           TestTheAuthorizedKeysBlockRestrictsTheBackgroundKey);
   AddTest(tests, "MobileHosts/TheAttachCommandExits127WithNoServer", TestTheAttachCommandExits127WithNoServer);

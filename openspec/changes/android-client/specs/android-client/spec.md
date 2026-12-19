@@ -25,8 +25,12 @@ The first connection to a host or jump host SHALL show its key fingerprint and c
 The app SHALL create its ssh keys on the device, store their private halves encrypted by hardware-backed keys, exclude them from device backup, and offer no way to export a private key. It SHALL show the public halves as `authorized_keys` lines to copy.
 
 #### Scenario: Setting up a host
-- **WHEN** the user adds a host
-- **THEN** the app shows one block of two `authorized_keys` lines to add on the host and a check that connects with each key and reports what it may do
+- **WHEN** the user opens a host's page
+- **THEN** the app shows, under "On <host>", one block of two `authorized_keys` lines to add on that host, the terminal key's plain and the background key's restricted to its forced command, and a check that connects with each key and reports what it may do
+
+#### Scenario: Setting up a host behind a jump host
+- **WHEN** the user opens the page of a host reached through a jump host
+- **THEN** the app also shows, under "On <jump host>", a block of two lines that let each key only forward to that host's address and port, with no shell, no command and no pty, and through a jump set up with exactly that block both keys complete their check while neither can run a command, open a shell or forward anywhere else
 
 ### Requirement: The background key cannot reach a terminal
 The app SHALL use two keys. The terminal key SHALL require the user's fingerprint or PIN, valid for a settable window. The background key SHALL work once the phone has been unlocked since boot, and its `authorized_keys` line SHALL force a background-scope server link (see `remote-server-protocol`). Notes sync and terminal attention SHALL use the background key only.

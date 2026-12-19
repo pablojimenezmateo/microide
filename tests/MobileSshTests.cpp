@@ -148,8 +148,7 @@ class Fixture {
  public:
   Fixture()
       : target_(temp_.path() / "t", "AllowTcpForwarding no\n"),
-        jump_(temp_.path() / "j", "AllowTcpForwarding local\nPermitOpen 127.0.0.1:" + std::to_string(target_.port()) +
-                                      "\nForceCommand /bin/false\n") {
+        jump_(temp_.path() / "j", "") {
     for (const char* kind : {"terminal", "background"}) {
       const JsonValue made =
           Call(mi_keys_create(keys().c_str(), kind, (std::string("microide.") + kind).c_str(), XorTransform, &wrapper_));
@@ -158,7 +157,6 @@ class Fixture {
     const JsonValue block = Call(mi_authorized_keys(keys().c_str(), "test phone"));
     Expect(block["ok"].AsBool(), "the authorized_keys block is made");
     target_.Authorize(block["block"].AsString());
-    jump_.Authorize(block["block"].AsString());
     fs::create_directories(target_.InstalledServer().parent_path());
     for (fs::path dir = target_.InstalledServer().parent_path(); dir != target_.home(); dir = dir.parent_path()) {
       fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace);
@@ -191,7 +189,13 @@ class Fixture {
     }
     const JsonValue added = Call(mi_hosts_put(hosts().c_str(), util::SerializeJson(host).c_str()));
     Expect(added["ok"].AsBool(), "the host is added: " + added["error"].AsString());
-    return added["id"].AsString();
+    const std::string id = added["id"].AsString();
+    if (through_jump) {
+      const JsonValue block = Call(mi_jump_authorized_keys(hosts().c_str(), keys().c_str(), id.c_str(), "test phone"));
+      Expect(block["ok"].AsBool(), "the jump host's block is made: " + block["error"].AsString());
+      jump_.Authorize(block["block"].AsString());
+    }
+    return id;
   }
 
   JsonValue Pin(const std::string& id, const char* hop, const std::string& fingerprint) {
@@ -292,6 +296,66 @@ std::string OutputOf(const mobile::Host& host, const mobile::SecretBytes& key, s
   ::close(fd);
   (void)stream->WaitForExit(std::chrono::seconds(10));
   return output;
+}
+
+platform::SubprocessResult SshToJump(const Fixture& fixture, const fs::path& key_file,
+                                     const std::vector<std::string>& arguments, std::string input = {}) {
+  const passwd* user = ::getpwuid(::getuid());
+  std::vector<std::string> argv = {"ssh", "-F", "/dev/null", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+                                   "-o", "IdentityAgent=none", "-o", "StrictHostKeyChecking=no", "-o",
+                                   "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-i", key_file.string(),
+                                   "-p", std::to_string(fixture.jump().port()),
+                                   std::string(user->pw_name) + "@127.0.0.1"};
+  argv.insert(argv.end(), arguments.begin(), arguments.end());
+  platform::SubprocessOptions options;
+  options.stdin_text = std::move(input);
+  options.timeout_ms = 15000;
+  options.environment_overrides = {{"HOME", key_file.parent_path().string()}, {"SSH_AUTH_SOCK", std::nullopt}};
+  return platform::RunSubprocess(argv, options);
+}
+
+void TestTheJumpHostOnlyForwardsToItsHost() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(true);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool() &&
+             fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool(),
+         "both hops are pinned");
+  const JsonValue terminal = fixture.Check(id, "terminal");
+  Expect(terminal["ready"].AsBool(), "the terminal key reaches the host through the jump: " + terminal["message"].AsString());
+  const JsonValue background = fixture.Check(id, "background");
+  Expect(background["exit"]["known"].AsBool() && background["outcome"].AsString() != "key-refused" &&
+             background["outcome"].AsString() != "host-key-refused" &&
+             background["outcome"].AsString() != "unreachable",
+         "the background key reaches the host's forced attach through the jump: " + background["outcome"].AsString());
+
+  TemporaryDirectory home;
+  fs::permissions(home.path(), fs::perms::owner_all, fs::perm_options::replace);
+  const std::string target = "127.0.0.1:" + std::to_string(fixture.target().port());
+  for (const char* kind : {"terminal", "background"}) {
+    const fs::path key_file = home.path() / kind;
+    WriteFile(key_file, std::string(fixture.UnwrappedKey(kind).view()));
+    fs::permissions(key_file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace);
+    const std::string name(kind);
+    Expect(SshToJump(fixture, key_file, {"-W", target}).stdout_text.starts_with("SSH-2.0-"),
+           "the " + name + " key may forward to the host: its sshd answers through the jump");
+    const platform::SubprocessResult command = SshToJump(fixture, key_file, {"echo", "reached"});
+    Expect(command.stdout_text.find("reached") == std::string::npos && command.exit_code != 0,
+           "the " + name + " key runs no command on the jump: " + command.stdout_text);
+    const platform::SubprocessResult shell = SshToJump(fixture, key_file, {"-tt"}, "echo reached\nexit\n");
+    Expect(shell.stdout_text.find("reached") == std::string::npos,
+           "the " + name + " key opens no shell on the jump: " + shell.stdout_text);
+    const fs::path jump_log = fixture.jump().home().parent_path() / "sshd.log";
+    for (const auto& [host, port] : {std::pair<std::string, std::uint16_t>{"127.0.0.1", fixture.jump().port()},
+                                     std::pair<std::string, std::uint16_t>{"localhost", fixture.target().port()}}) {
+      const std::string elsewhere = host + ":" + std::to_string(port);
+      const platform::SubprocessResult forward = SshToJump(fixture, key_file, {"-W", elsewhere});
+      const std::string denial =
+          "to connect to host " + host + " port " + std::to_string(port) + ", but the request was denied";
+      Expect(forward.exit_code != 0 && forward.stdout_text.find("SSH-2.0-") == std::string::npos &&
+                 util::ReadTextFile(jump_log).value_or("").find(denial) != std::string::npos,
+             "the " + name + " key may not forward to " + elsewhere + ": the jump's sshd denies it");
+    }
+  }
 }
 
 void TestTheBackgroundKeyRunsOnlyTheForcedCommand() {
@@ -406,6 +470,7 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/AChangedHostKeyIsRefusedWithBothFingerprints",
           TestAChangedHostKeyIsRefusedWithBothFingerprints);
   AddTest(tests, "MobileSsh/AHostBehindAJumpHostAnswersHello", TestAHostBehindAJumpHostAnswersHello);
+  AddTest(tests, "MobileSsh/TheJumpHostOnlyForwardsToItsHost", TestTheJumpHostOnlyForwardsToItsHost);
   AddTest(tests, "MobileSsh/TheBackgroundKeyRunsOnlyTheForcedCommand", TestTheBackgroundKeyRunsOnlyTheForcedCommand);
   AddTest(tests, "MobileSsh/ANewUnlockWindowRewrapsTheSameKey", TestANewUnlockWindowRewrapsTheSameKey);
   AddTest(tests, "MobileSsh/AKeyTheHostDoesNotKnowIsRefused", TestAKeyTheHostDoesNotKnowIsRefused);

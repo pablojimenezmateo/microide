@@ -23,6 +23,8 @@ MI_EXPORT char* mi_keys_rewrap(const char* keys_dir, const char* kind, MiTransfo
                                const char* new_keystore_key, MiTransform wrap, void* wrap_context);
 MI_EXPORT char* mi_keys_list(const char* keys_dir);
 MI_EXPORT char* mi_authorized_keys(const char* keys_dir, const char* device_name);
+MI_EXPORT char* mi_jump_authorized_keys(const char* hosts_path, const char* keys_dir, const char* host_id,
+                                        const char* device_name);
 
 MI_EXPORT char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* host_id, const char* kind,
                    MiTransform unwrap, void* unwrap_context);

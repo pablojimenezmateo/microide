@@ -217,6 +217,12 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_authori
   return Answer(env, mi_authorized_keys(Utf(env, keys_dir).get(), Utf(env, device_name).get()));
 }
 
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_jumpAuthorizedKeys(
+    JNIEnv* env, jclass, jstring hosts_path, jstring keys_dir, jstring id, jstring device_name) {
+  return Answer(env, mi_jump_authorized_keys(Utf(env, hosts_path).get(), Utf(env, keys_dir).get(), Utf(env, id).get(),
+                                             Utf(env, device_name).get()));
+}
+
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keyCheck(JNIEnv* env, jclass,
                                                                                    jstring hosts_path, jstring keys_dir,
                                                                                    jstring id, jstring kind,

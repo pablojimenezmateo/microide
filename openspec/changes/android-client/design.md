@@ -122,6 +122,19 @@ line of the attach process, never from the client's hello.
 The phone opens notes links and the attention link with the background key and
 terminal links with the terminal key. Keys are excluded from Android backup.
 
+A jump host gets its own block, never the host's. On the jump both keys are only
+a way through: each line is
+`restrict,port-forwarding,permitopen="<host>:<port>",command="exit 1"`. `restrict`
+takes away the pty, agent and X11 forwarding and every forward, `port-forwarding`
+gives back local forwarding, `permitopen` narrows it to the one host, and the forced
+`exit 1` ends any session: `restrict` alone leaves `ssh jump <command>` running. The
+host's own lines would not work there (the background key's forced command and
+`restrict` forbid the forward) and would give the phone a shell on the bastion it
+never needs. sshd compares `permitopen` with the name the client asks for, without
+resolving it; the phone asks for exactly the address it saved, so the line matches,
+and an IPv6 address is bracketed. A host with a jump shows both blocks on its page,
+"On <host>" and "On <jump host>".
+
 Rejected: one key for everything (a background-usable key that can type), asking
 for a fingerprint on every background sync (impossible while the app is closed).
 
@@ -389,7 +402,8 @@ test-only library (`android/probe`), so it fails if either stops being true.
 (`{"ok": true, ...}` or `{"ok": false, "error": ...}`), freed by `mi_free`.
 Hosts: `mi_hosts_list`, `mi_hosts_put` (a new host's id is 16 random bytes),
 `mi_hosts_remove`, `mi_hosts_pin`, `mi_hosts_forget_key`. Keys: `mi_keys_create`,
-`mi_keys_rewrap`, `mi_keys_list`, `mi_authorized_keys`, `mi_key_check`. A call
+`mi_keys_rewrap`, `mi_keys_list`, `mi_authorized_keys`, `mi_jump_authorized_keys`
+(the block for one host's jump host), `mi_key_check`. A call
 that needs the private key takes a `MiTransform` callback, never key bytes, and
 no call returns key bytes: Kotlin cannot read a private key back through the
 ABI. Kotlin holds no rule about hosts or keys; it shows what the bridge returns
@@ -447,6 +461,28 @@ stay the same.
   server refuses until 2.3. Until then a background key check reaches the host
   and authenticates, and then reports the server's refusal (its usage line: a
   failed check shows the last line the attach wrote to stderr).
+
+## The look
+
+The app reads as microide, not as stock Material. Its colours are the desktop's
+theme roles: a Gradle task reads `assets/themes/dark-soft.theme` (the desktop's
+default) and `light.theme` and generates the app's two palettes and the window
+background resource, so a theme edit on the desktop reaches the app at its next
+build and the colours exist in one place. The app follows the system's dark or
+light setting. `ui/theme/` maps the roles onto Material's scheme for the few stock
+pieces left (text selection, the keyboard's cursor) and draws the controls the way
+the desktop does: one filled primary action per surface (`DrawPrimaryAction`'s
+accent fill, its pressed fill the desktop's hover blend), plain text actions in the
+accent, a toggle as a neutral fill under primary ink, the pick-one control with the
+accent bar under the chosen segment, a field as a `border` hairline that turns
+`accent` with focus, square corners. A destructive action is a plain action whose
+label ends in "…" and asks first. Touch targets are 48 dp; the desktop's sizes are
+for a pointer. A unit test fails any screen that names a colour or a stock Material
+control.
+
+The chrome font is the desktop's one font, JetBrains Mono Regular from
+`assets/fonts`, packaged as an asset with its SIL OFL 1.1 text (`OFL.txt`, which
+now ships beside it on the desktop too: the licence asks every copy to carry it).
 
 ## Risks / Trade-offs
 
