@@ -2,6 +2,8 @@
 
 #include "platform/FsOps.h"
 #include "project/FileWriteGate.h"
+#include "util/CrashPoint.h"
+#include "util/CrashPointControl.h"
 
 #include <filesystem>
 #include <vector>
@@ -339,7 +341,20 @@ void TestATreeBatchIsAllOrNothing() {
   Expect(CountEntries(root) == 4, "with no staging debris left behind");
 }
 
-void TestAnOverwritingRenameLeavesNoStagingEntry() {
+template <typename Body>
+void WithLinksAllowedAndRefused(Body body) {
+  body("");
+  util::CrashPointControl::Install();
+  std::string arm_error;
+  Expect(util::CrashPointControl::Arm("fail=EPERM:tree-op.linking-aside#0", &arm_error),
+         "the rule that refuses hard links arms: " + arm_error);
+  body(" (hard links refused)");
+  Expect(util::CrashPointControl::Read().armed_matches > 0, "the refused mode refused a hard link");
+  util::CrashPointControl::Disarm();
+  util::SetCrashPointHook(nullptr);
+}
+
+void ExpectAnOverwritingRenameLeavesNoStagingEntry(const std::string& mode) {
   TemporaryDirectory temp_dir;
   const auto root = temp_dir.path() / "workspace";
   std::filesystem::create_directories(root);
@@ -349,13 +364,17 @@ void TestAnOverwritingRenameLeavesNoStagingEntry() {
                           .path = root / "a.txt",
                           .new_path = root / "b.txt",
                           .overwrite = true});
-  Expect(result.ok, "an overwriting rename succeeds");
-  Expect(ReadFile(root / "b.txt") == "A", "the destination holds the source's bytes");
+  Expect(result.ok, "an overwriting rename succeeds" + mode);
+  Expect(ReadFile(root / "b.txt") == "A", "the destination holds the source's bytes" + mode);
   Expect(CountEntries(root) == 1 && result.staged_directories.empty(),
-         "and the replaced file is gone, not parked under a hidden name");
+         "and the replaced file is gone, not parked under a hidden name" + mode);
 }
 
-void TestAFailedBatchUndoesItsOverwrites() {
+void TestAnOverwritingRenameLeavesNoStagingEntry() {
+  WithLinksAllowedAndRefused(ExpectAnOverwritingRenameLeavesNoStagingEntry);
+}
+
+void ExpectAFailedBatchUndoesItsOverwrites(const std::string& mode) {
   TemporaryDirectory temp_dir;
   const auto root = temp_dir.path() / "workspace";
   WriteFile(root / "a.txt", "A");
@@ -372,14 +391,16 @@ void TestAFailedBatchUndoesItsOverwrites() {
       {.kind = TreeOp::Kind::Rename, .path = root / "missing.txt", .new_path = root / "occupied.txt"},
   };
   const auto result = microide::project::LocalFileWriteGate().ApplyTreeOps(ops);
-  Expect(!result.ok && result.failed_index == 3, "the batch fails at its last op");
-  Expect(ReadFile(root / "a.txt") == "A" && ReadFile(root / "b.txt") == "B", "the overwritten file is back");
+  Expect(!result.ok && result.failed_index == 3, "the batch fails at its last op" + mode);
+  Expect(ReadFile(root / "a.txt") == "A" && ReadFile(root / "b.txt") == "B", "the overwritten file is back" + mode);
   Expect(ReadFile(root / "from" / "inner.txt") == "FROM" && ReadFile(root / "to" / "inner.txt") == "TO" &&
              ReadFile(root / "to" / "only.txt") == "ONLY",
-         "the overwritten folder is back");
-  Expect(ReadFile(root / "c.txt") == "C", "the file a create emptied is back");
-  Expect(CountEntries(root) == 6, "with no staging debris left behind");
+         "the overwritten folder is back" + mode);
+  Expect(ReadFile(root / "c.txt") == "C", "the file a create emptied is back" + mode);
+  Expect(CountEntries(root) == 6, "with no staging debris left behind" + mode);
 }
+
+void TestAFailedBatchUndoesItsOverwrites() { WithLinksAllowedAndRefused(ExpectAFailedBatchUndoesItsOverwrites); }
 
 void TestANonRecursiveDeleteRefusesANonEmptyDirectory() {
   TemporaryDirectory temp_dir;

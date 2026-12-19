@@ -18,6 +18,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   back instead. Only when the project has no terminal on the host does a
   recorded one start a fresh shell. The host's row says how many were not
   reopened and why. A link that drops and comes back loses no terminal.
+- **Replacing a file is crash-safe on filesystems that refuse hard links.**
+  Renaming or creating a file over an existing one through the file tree, or
+  through a remote project's mirror, swaps the new file in in one step where
+  hard links are refused (as on Android). Before, a crash at the wrong moment
+  could leave no file under that name, only a hidden copy of the old one.
 
 ## [3.1.0] - 2026-12-16
 

@@ -29,12 +29,21 @@ namespace {
 
 constexpr std::string_view kHelperFlag = "--local-write-fault-client";
 
+constexpr std::string_view kLinksRefused = "+links-refused";
+constexpr std::string_view kLinkingAsideSite = "tree-op.linking-aside";
+
 std::atomic<std::size_t> g_steps{0};
 std::atomic<std::size_t> g_kill_at{std::numeric_limits<std::size_t>::max()};
+std::atomic<bool> g_refuse_links{false};
+std::atomic<std::size_t> g_links_refused{0};
 
-int KillAtStep(const char* , std::string_view ) {
+int KillAtStep(const char* site, std::string_view ) {
   if (g_steps.fetch_add(1) == g_kill_at.load()) {
     ::raise(SIGKILL);
+  }
+  if (g_refuse_links.load() && std::string_view(site) == kLinkingAsideSite) {
+    g_links_refused.fetch_add(1);
+    return EPERM;
   }
   return 0;
 }
@@ -50,6 +59,7 @@ struct HelperRun {
   bool killed = false;
   int exit_code = -1;
   std::size_t steps = 0;
+  std::size_t links_refused = 0;
 };
 
 HelperRun RunHelper(const std::filesystem::path& target, const std::filesystem::path& content_file,
@@ -82,8 +92,15 @@ HelperRun RunHelper(const std::filesystem::path& target, const std::filesystem::
   HelperRun run;
   run.killed = WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL;
   run.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-  if (const auto steps = util::ParseSize(printed.substr(0, printed.find('\n'))); steps.has_value()) {
+  const std::size_t line_end = printed.find('\n');
+  if (const auto steps = util::ParseSize(printed.substr(0, line_end)); steps.has_value()) {
     run.steps = *steps;
+  }
+  if (line_end != std::string::npos) {
+    const std::string rest = printed.substr(line_end + 1);
+    if (const auto refused = util::ParseSize(rest.substr(0, rest.find('\n'))); refused.has_value()) {
+      run.links_refused = *refused;
+    }
   }
   return run;
 }
@@ -242,7 +259,7 @@ std::optional<std::string> ContentAt(const std::filesystem::path& path) {
   return ReadAll(path);
 }
 
-std::string TreeStateProblem(const std::filesystem::path& dir, std::string_view mode) {
+std::string TreeStateProblem(const std::filesystem::path& dir, std::string_view mode, bool links_refused) {
   if (mode == "tree-rename-dir") {
     const auto at_to = ContentAt(dir / "to" / "inner.txt");
     const auto at_from = ContentAt(dir / "from" / "inner.txt");
@@ -265,29 +282,41 @@ std::string TreeStateProblem(const std::filesystem::path& dir, std::string_view 
   const auto at_from = ContentAt(dir / "from.txt");
   const bool old_state = at_to == "the overwritten file\n" && at_from == "the renamed file\n";
   const bool new_state = at_to == "the renamed file\n" && !at_from.has_value();
-  return old_state || new_state ? std::string() : "neither the old pair nor the renamed file";
+  const bool swapped = links_refused && at_to == "the renamed file\n" && at_from == "the overwritten file\n";
+  return old_state || new_state || swapped
+             ? std::string()
+             : "neither the old pair, the renamed file, nor (links refused) the renamed file with the old one under "
+               "the source's name";
 }
 
 void TestEveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree() {
-  for (const TreeCase& c : std::vector<TreeCase>{{"rename a file over a file", "tree-rename-file"},
-                                                 {"rename a folder over a folder", "tree-rename-dir"},
-                                                 {"create a file over a file", "tree-create-over"}}) {
-    TemporaryDirectory temp;
-    const std::filesystem::path dir = temp.path() / "project";
-    const std::filesystem::path unused = temp.path() / "unused";
-    WriteFile(unused, "");
-    SetUpTree(dir, c.mode);
-    const HelperRun clean = RunHelper(dir, unused, c.mode, std::numeric_limits<std::size_t>::max());
-    Expect(clean.exit_code == 0 && clean.steps > 0,
-           c.name + ": an undisturbed op succeeds and passes crash points (" + std::to_string(clean.steps) + ")");
-    Expect(TreeStateProblem(dir, c.mode).empty(), c.name + ": an undisturbed op leaves the new tree:" + DescribeTree(dir));
-    for (std::size_t step = 0; step < clean.steps; ++step) {
+  for (const bool links_refused : {false, true}) {
+    for (const TreeCase& c : std::vector<TreeCase>{{"rename a file over a file", "tree-rename-file"},
+                                                   {"rename a folder over a folder", "tree-rename-dir"},
+                                                   {"create a file over a file", "tree-create-over"}}) {
+      const std::string name = c.name + (links_refused ? " (hard links refused)" : "");
+      const std::string mode = c.mode + (links_refused ? std::string(kLinksRefused) : std::string());
+      TemporaryDirectory temp;
+      const std::filesystem::path dir = temp.path() / "project";
+      const std::filesystem::path unused = temp.path() / "unused";
+      WriteFile(unused, "");
       SetUpTree(dir, c.mode);
-      const HelperRun run = RunHelper(dir, unused, c.mode, step);
-      Expect(run.killed, c.name + ": the helper is killed at step " + std::to_string(step));
-      const std::string problem = TreeStateProblem(dir, c.mode);
-      Expect(problem.empty(), c.name + ": a kill at step " + std::to_string(step) + " of " +
-                                  std::to_string(clean.steps) + " left " + problem + ":" + DescribeTree(dir));
+      const HelperRun clean = RunHelper(dir, unused, mode, std::numeric_limits<std::size_t>::max());
+      Expect(clean.exit_code == 0 && clean.steps > 0,
+             name + ": an undisturbed op succeeds and passes crash points (" + std::to_string(clean.steps) + ")");
+      Expect(TreeStateProblem(dir, c.mode, links_refused).empty(),
+             name + ": an undisturbed op leaves the new tree:" + DescribeTree(dir));
+      const bool links_a_file = c.mode != "tree-rename-dir";
+      Expect((clean.links_refused > 0) == (links_refused && links_a_file),
+             name + ": hard links were refused " + std::to_string(clean.links_refused) + " times");
+      for (std::size_t step = 0; step < clean.steps; ++step) {
+        SetUpTree(dir, c.mode);
+        const HelperRun run = RunHelper(dir, unused, mode, step);
+        Expect(run.killed, name + ": the helper is killed at step " + std::to_string(step));
+        const std::string problem = TreeStateProblem(dir, c.mode, links_refused);
+        Expect(problem.empty(), name + ": a kill at step " + std::to_string(step) + " of " +
+                                    std::to_string(clean.steps) + " left " + problem + ":" + DescribeTree(dir));
+      }
     }
   }
 }
@@ -310,9 +339,12 @@ int RunLocalWriteFaultClient(int argc, char** argv) {
   g_kill_at.store(*kill_at);
   util::SetCrashPointHook(&KillAtStep);
   if (mode.starts_with("tree-")) {
-    const bool applied = ApplyTreeMode(target, mode);
+    const bool refuse_links = mode.ends_with(kLinksRefused);
+    g_refuse_links.store(refuse_links);
+    const bool applied =
+        ApplyTreeMode(target, refuse_links ? mode.substr(0, mode.size() - kLinksRefused.size()) : mode);
     util::SetCrashPointHook(nullptr);
-    std::printf("%zu\n", g_steps.load());
+    std::printf("%zu\n%zu\n", g_steps.load(), g_links_refused.load());
     std::fflush(stdout);
     return applied ? 0 : 1;
   }

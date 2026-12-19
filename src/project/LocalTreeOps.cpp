@@ -62,7 +62,7 @@ struct Undo {
     RestoreStaged,
     RecreateDirectory,
     Untrash,
-    RemoveStagedLink,
+    RemoveStaged,
     ExchangeBack,
   };
   Kind kind;
@@ -144,6 +144,9 @@ class Batch {
     if (overwrite && NodeExists(path) && !IsDirectoryNoFollow(path)) {
       if (const std::optional<fs::path> staged = LinkAside(path)) {
         return CreateEmptyOver(path, *staged);
+      }
+      if (std::optional<std::string> exchanged = ExchangeEmptyFileIn(path)) {
+        return *exchanged;
       }
     }
     if (overwrite && NodeExists(path)) {
@@ -298,18 +301,16 @@ class Batch {
 
   std::optional<std::string> ReplaceInOneStep(const fs::path& source, const fs::path& destination) {
     if (!IsDirectoryNoFollow(source) && !IsDirectoryNoFollow(destination)) {
-      const std::optional<fs::path> staged = LinkAside(destination);
-      if (!staged.has_value()) {
-        return std::nullopt;
+      if (const std::optional<fs::path> staged = LinkAside(destination)) {
+        if (::rename(source.c_str(), destination.c_str()) != 0) {
+          return std::string("Failed to rename the path");
+        }
+        util::CrashPoint("tree-op.replaced", destination.native());
+        undo_.push_back({Undo::Kind::RestoreStaged, destination, *staged});
+        undo_.push_back({Undo::Kind::RenameBack, destination, source});
+        resulting_path_ = destination;
+        return std::string();
       }
-      if (::rename(source.c_str(), destination.c_str()) != 0) {
-        return std::string("Failed to rename the path");
-      }
-      util::CrashPoint("tree-op.replaced", destination.native());
-      undo_.push_back({Undo::Kind::RestoreStaged, destination, *staged});
-      undo_.push_back({Undo::Kind::RenameBack, destination, source});
-      resulting_path_ = destination;
-      return std::string();
     }
     if (!platform::ExchangePaths(source, destination)) {
       return std::nullopt;
@@ -340,13 +341,32 @@ class Batch {
     return {};
   }
 
+  std::optional<std::string> ExchangeEmptyFileIn(const fs::path& path) {
+    const fs::path fresh = util::UniqueTemporaryPath(path);
+    if (ExclusiveCreateEmptyFile(fresh) <= 0) {
+      return "Failed to create the file";
+    }
+    if (!platform::ExchangePaths(fresh, path)) {
+      std::error_code error;
+      fs::remove(fresh, error);
+      return std::nullopt;
+    }
+    util::CrashPoint("tree-op.exchanged", path.native());
+    undo_.push_back({Undo::Kind::RemoveStaged, fresh, {}});
+    undo_.push_back({Undo::Kind::ExchangeBack, fresh, path});
+    staged_.push_back(fresh);
+    resulting_path_ = path;
+    return std::string();
+  }
+
   std::optional<fs::path> LinkAside(const fs::path& victim) {
     const fs::path staged = util::UniqueTemporaryPath(victim);
-    if (::linkat(AT_FDCWD, victim.c_str(), AT_FDCWD, staged.c_str(), 0) != 0) {
+    if (util::FaultPoint("tree-op.linking-aside", victim.native()) != 0 ||
+        ::linkat(AT_FDCWD, victim.c_str(), AT_FDCWD, staged.c_str(), 0) != 0) {
       return std::nullopt;
     }
     util::CrashPoint("tree-op.linked-aside", staged.native());
-    undo_.push_back({Undo::Kind::RemoveStagedLink, staged, {}});
+    undo_.push_back({Undo::Kind::RemoveStaged, staged, {}});
     staged_.push_back(staged);
     return staged;
   }
@@ -408,7 +428,7 @@ class Batch {
         case Undo::Kind::Untrash:
           (void)platform::MovePathNoOverwrite(it->b, it->a);
           break;
-        case Undo::Kind::RemoveStagedLink:
+        case Undo::Kind::RemoveStaged:
           fs::remove(it->a, error);
           break;
         case Undo::Kind::ExchangeBack:

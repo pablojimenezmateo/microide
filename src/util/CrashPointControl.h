@@ -166,7 +166,7 @@ class CrashPointControl {
     } else if (action.starts_with("fail=")) {
       const int code = ErrnoNamed(action.substr(5));
       if (code == 0) {
-        return Fail(error, "fail=<errno> needs ENOSPC, EIO, EACCES, EROFS, EDQUOT, EXDEV or a number");
+        return Fail(error, "fail=<errno> needs ENOSPC, EIO, EACCES, EROFS, EDQUOT, EXDEV, EPERM, EOPNOTSUPP or a number");
       }
       rule->action = Action::Fail;
       rule->error_code = code;
@@ -197,7 +197,8 @@ class CrashPointControl {
 
   static int ErrnoNamed(std::string_view name) {
     static constexpr std::pair<std::string_view, int> kNames[] = {
-        {"ENOSPC", ENOSPC}, {"EIO", EIO}, {"EACCES", EACCES}, {"EROFS", EROFS}, {"EDQUOT", EDQUOT}, {"EXDEV", EXDEV},
+        {"ENOSPC", ENOSPC}, {"EIO", EIO},       {"EACCES", EACCES},         {"EROFS", EROFS},
+        {"EDQUOT", EDQUOT}, {"EXDEV", EXDEV},   {"EPERM", EPERM},           {"EOPNOTSUPP", EOPNOTSUPP},
     };
     for (const auto& [known, code] : kNames) {
       if (name == known) {

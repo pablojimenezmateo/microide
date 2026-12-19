@@ -285,6 +285,22 @@ and the cost grows with every file already marked. The fix: walk
 file (whose status uses its diff model). Re-record the scenario's baseline: the
 phase's allocations fall to the tab's own work.
 
+### TD-2026-12-19-476 — an overwriting tree op is still two steps on a filesystem with neither hard links nor `RENAME_EXCHANGE`.
+
+An overwriting rename or create (`ApplyLocalTreeOps`, used by the file tree, path
+mutations, LSP workspace edits and a remote project's mirror) keeps the old file
+for the batch's undo by a hard link and replaces it in one `rename(2)`; where
+links are refused it swaps the new one in with `renameat2(RENAME_EXCHANGE)`. On a
+filesystem that supports neither (exFAT, some FUSE filesystems) it still sets the
+destination aside under its staging name (`.<name>.microide-staging.<pid>.<seq>`)
+first and then moves the new one in: a kill between the two renames leaves the
+destination missing, its old bytes only under the staging name, until someone
+renames it back. The fix would be a third tier: copy the old file aside, one copy
+of the file on those filesystems only, then replace in one `rename(2)`; the test
+is `LocalWriteFaultMatrix/EveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree`
+with both the link and the exchange refused by fault points. Not done because no
+supported setup needs it yet (feature minimalism, 2026-12-19).
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and
