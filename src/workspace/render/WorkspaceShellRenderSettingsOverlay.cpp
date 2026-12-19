@@ -117,12 +117,15 @@ void PaintSettingsCategories(const SettingsPainter& p, const PreparedFrameState:
         DrawFocusRing(p.renderer, cat.rect, theme.accent);
       }
     }
-    const float count_w = p.text.MeasureWidth(cat.count_text);
-    const float count_x = cat.rect.x + cat.rect.w - ui::kGapL - count_w;
-    p.text.DrawStringOn(p.renderer, count_x, cat.rect.y + 7.0f, theme.text_muted, background, cat.count_text);
-    p.text.DrawStringOn(p.renderer, cat.rect.x + 12.0f, cat.rect.y + 7.0f,
-                        cat.selected ? theme.text_primary : theme.text_muted, background,
-                        p.Truncate(cat.label, count_x - ui::kGapM - cat.rect.x - 12.0f));
+    const float label_x = cat.rect.x + 12.0f;
+    const float count_x = cat.rect.x + cat.rect.w - ui::kGapL - p.text.MeasureWidth(cat.count_text);
+    const bool count_fits = count_x >= label_x;
+    if (count_fits) {
+      p.text.DrawStringOn(p.renderer, count_x, cat.rect.y + 7.0f, theme.text_muted, background, cat.count_text);
+    }
+    const float label_right = count_fits ? count_x - ui::kGapM : cat.rect.x + cat.rect.w - ui::kGapL;
+    p.text.DrawStringOn(p.renderer, label_x, cat.rect.y + 7.0f, cat.selected ? theme.text_primary : theme.text_muted,
+                        background, p.Truncate(cat.label, label_right - label_x));
   }
   if (vm.category_scrollbar.has_value()) {
     DrawScrollbar(p.renderer, theme, vm.category_scrollbar->track, vm.category_scrollbar->thumb,

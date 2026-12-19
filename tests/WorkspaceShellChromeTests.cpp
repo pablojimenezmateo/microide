@@ -9,6 +9,7 @@
 
 #include "TerminalSessionTestAccess.h"
 #include "render/DrawRecorder.h"
+#include "render/PaintElement.h"
 #include "render/Theme.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "perf/AllocationCounter.h"
@@ -5190,6 +5191,50 @@ void TestWorkspaceShellEditorGroupRectsMemoFollowsTheTree() {
          "a divider moved left should shrink the left pane in the memo's next answer");
 }
 
+void TestWorkspaceShellSettingsCategoriesInASqueezedPaneDrawInsideTheirRows() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(520, 600);
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "main.txt", "alpha\n");
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "state", temp_dir.path() / "config");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 2600, 600);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "main.txt");
+  for (std::size_t panes = 1; panes < microide::workspace::kMaxEditorGroups; ++panes) {
+    Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical),
+           "one more pane");
+  }
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 520, 600);
+
+  const bool recording = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  std::string overruns;
+  for (const render::PaintOverrun& overrun : render::TakePaintOverruns()) {
+    if (overrun.element == "settings-category") {
+      overruns += " [drew x=" + std::to_string(overrun.draw_logical.x) + " w=" + std::to_string(overrun.draw_logical.w) +
+                  " outside x=" + std::to_string(overrun.element_logical.x) + " w=" +
+                  std::to_string(overrun.element_logical.w) + "]";
+    }
+  }
+  render::SetPaintOverrunRecording(recording);
+  float narrowest = 1e9f;
+  const microide::workspace::EditorGroupRectsLayout panes =
+      WorkspaceShellTestAccess::EditorGroupRectsFor(shell, WorkspaceShellTestAccess::CurrentLayout(shell));
+  for (const auto& group : panes.groups) {
+    narrowest = std::min(narrowest, group.editor_surface.w);
+  }
+  Expect(narrowest < 38.0f, "the fixture squeezes the settings pane below its count's width (" +
+                                std::to_string(narrowest) + ")");
+  Expect(overruns.empty(), "a category row too narrow for its count draws nothing outside itself (soak 31fbcb40e5bf):" +
+                               overruns);
+}
+
 void TestWorkspaceShellRenderBuildsEditorViewModelOncePerSimplePaneFrame() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(1280, 720);
@@ -6696,6 +6741,8 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellLayoutMemoTracksEveryInput);
   AddTest(tests, "WorkspaceShell/EditorGroupRectsMemoFollowsTheTree",
           TestWorkspaceShellEditorGroupRectsMemoFollowsTheTree);
+  AddTest(tests, "WorkspaceShell/SettingsCategoriesInASqueezedPaneDrawInsideTheirRows",
+          TestWorkspaceShellSettingsCategoriesInASqueezedPaneDrawInsideTheirRows);
   AddTest(tests, "WorkspaceShell/RenderBuildsEditorViewModelOncePerSimplePaneFrame",
           TestWorkspaceShellRenderBuildsEditorViewModelOncePerSimplePaneFrame);
   AddTest(tests, "WorkspaceShell/FoldingRefreshRunsOncePerPreparedFrame",
