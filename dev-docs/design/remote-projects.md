@@ -2024,6 +2024,24 @@ a process spawned as a child of ssh does not: it dies with the connection.
   leaves these) in the § 7.4a row. No idle reaper: a running terminal keeps its
   workspace open, and the listing -- in that row, in `Remote: Show Status`'s Host
   view (§ 7.9a) and in `microide-server status` -- is the answer to orphans.
+  **Revised (2026-12-17): the listing decides each recorded pane.** A pane
+  recorded with a host identity no longer starts on `Ready`: it waits for the
+  connect's one `server/status` reply, and so do the project's unrecorded pending
+  panes while one does (their open would otherwise race the listing and read as
+  "newer terminals"). `PlanHostPaneRevival` (`workspace/services/HostPaneRevival`,
+  pure) decides each fate -- same epoch and listed: attach; same epoch, not
+  listed: closed since this machine's last session, removed; another epoch with
+  a listed terminal under the root that the project's own panes do not already
+  hold (exited ones count): the project has newer terminals, removed, those
+  adopted; another epoch and none: fresh. `TerminalPanelService::ReviveRecordedHostPanes`
+  applies it without touching the panel; `RemoteHostService` adopts the unclaimed
+  ones and only then asks `HideEmptyTerminalPanel`, so the panel is hidden only
+  when no terminal is left, as the X on the last tab would. Counts go into
+  `HostTerminalClaims` for the row. A listing the client could not decode whole
+  (`ServerStatus::terminals_complete` false) proves no handle missing; no
+  listing (an older server, a failed status) falls back to the hello's epoch
+  alone. Before this, a laptop reopening a project the desktop had reworked got
+  a fresh shell for every stale record.
 - **What the server runs is accounted for, and costs nothing unasked**
   (remote-host-activity). `server/status` lists processes beside terminals
   (`{handle, root, argv (8 args x 256 bytes, kept at spawn), pid, cwd, kept,

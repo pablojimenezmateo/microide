@@ -8,6 +8,17 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reopening a remote project on another machine no longer brings back
+  terminals that were closed.** A host terminal recorded by this machine's
+  last session is reopened only when the host still lists it. One closed from
+  another machine is not reopened, and neither is one whose host server
+  restarted after the project got newer terminals: those newer terminals come
+  back instead. Only when the project has no terminal on the host does a
+  recorded one start a fresh shell. The host's row says how many were not
+  reopened and why. A link that drops and comes back loses no terminal.
+
 ## [3.1.0] - 2026-12-16
 
 Four built-in themes, with Soft Dark the new default, and themes you write

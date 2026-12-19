@@ -317,6 +317,16 @@ std::string FirstLine(std::string_view text) {
 }
 
 
+void EraseTerminalTab(ProjectWorkspaceState& state, std::size_t index) {
+  state.terminal_tabs.erase(state.terminal_tabs.begin() + static_cast<std::ptrdiff_t>(index));
+  if (state.terminal_tabs.empty()) {
+    state.active_terminal_tab_index = 0;
+    return;
+  }
+  const std::size_t active = state.active_terminal_tab_index;
+  state.active_terminal_tab_index = std::min(active > index ? active - 1 : active, state.terminal_tabs.size() - 1);
+}
+
 template <typename Visit>
 void ForEachProjectHostPane(ProjectWorkspaceState& state, Visit&& visit) {
   for (const std::unique_ptr<TerminalTabState>& tab : state.terminal_tabs) {
@@ -420,18 +430,97 @@ void TerminalPanelService::ReleaseHostTerminals(ProjectWorkspaceState& state) co
 }
 
 std::size_t TerminalPanelService::StartPendingHostPanes(ProjectWorkspaceState& state) {
+  bool recorded_waits = false;
+  ForEachProjectHostPane(state, [&](const TerminalPaneState& pane) {
+    recorded_waits = recorded_waits || (pane.session.host_pending() && !pane.session.host_identity().empty());
+  });
+  if (recorded_waits) {
+    return 0;
+  }
   std::size_t started = 0;
   const platform::ProcessLauncher& launcher = state.launcher();
   ForEachProjectHostPane(state, [&](TerminalPaneState& pane) {
     if (pane.session.host_pending() && pane.session.StartPendingOnHost(launcher)) {
       ++started;
-      pane.reattach_unreported = true;
     }
   });
   if (started != 0) {
     state.host_terminals_unrecorded = true;
   }
   return started;
+}
+
+HostTerminalClaims TerminalPanelService::ReviveRecordedHostPanes(ProjectWorkspaceState& state,
+                                                                 std::string_view epoch,
+                                                                 const std::optional<HostRootListing>& listing) {
+  struct RecordedPane {
+    std::size_t tab = 0;
+    std::size_t pane = 0;
+  };
+  std::vector<RecordedPane> where;
+  std::vector<terminal::HostIdentity> recorded;
+  std::vector<std::uint64_t> held;
+  std::vector<TerminalPaneState*> unrecorded;
+  for (std::size_t tab = 0; tab < state.terminal_tabs.size(); ++tab) {
+    const auto& panes = state.terminal_tabs[tab]->panes;
+    for (std::size_t pane = 0; pane < panes.size(); ++pane) {
+      if (panes[pane]->launcher != nullptr) {
+        continue;
+      }
+      const terminal::TerminalSession& session = panes[pane]->session;
+      terminal::HostIdentity identity = session.host_identity();
+      if (!session.host_pending()) {
+        if (!epoch.empty() && identity.epoch == epoch) {
+          held.push_back(identity.handle);
+        }
+      } else if (identity.empty()) {
+        unrecorded.push_back(panes[pane].get());
+      } else {
+        where.push_back(RecordedPane{.tab = tab, .pane = pane});
+        recorded.push_back(std::move(identity));
+      }
+    }
+  }
+  HostPaneRevivalPlan plan = PlanHostPaneRevival(recorded, epoch, listing, held);
+  const platform::ProcessLauncher& launcher = state.launcher();
+  for (std::size_t i = 0; i < where.size(); ++i) {
+    if (!PaneIsRemoved(plan.fates[i])) {
+      (void)state.terminal_tabs[where[i].tab]->panes[where[i].pane]->session.StartPendingOnHost(launcher);
+    }
+  }
+  for (TerminalPaneState* pane : unrecorded) {
+    (void)pane->session.StartPendingOnHost(launcher);
+  }
+  const bool current = &state == &state_;
+  bool selection_cleared = false;
+  for (std::size_t i = where.size(); i-- > 0;) {
+    if (!PaneIsRemoved(plan.fates[i])) {
+      continue;
+    }
+    if (current && !selection_cleared && where[i].tab == state.active_terminal_tab_index) {
+      operations_.clear_terminal_selection();
+      selection_cleared = true;
+    }
+    TerminalTabState& tab = *state.terminal_tabs[where[i].tab];
+    if (tab.pane_count() > 1) {
+      (void)tab.RemovePane(where[i].pane);
+    } else {
+      EraseTerminalTab(state, where[i].tab);
+    }
+  }
+  if (!where.empty() || !unrecorded.empty()) {
+    state.host_terminals_unrecorded = true;
+    if (current) {
+      operations_.note_layout_inputs_changed();
+      operations_.request_frame();
+    }
+  }
+  ForEachProjectHostPane(state, [&](const TerminalPaneState& pane) {
+    if (const terminal::HostIdentity identity = pane.session.host_identity(); !epoch.empty() && identity.epoch == epoch) {
+      plan.claims.handles.push_back(identity.handle);
+    }
+  });
+  return std::move(plan.claims);
 }
 
 void TerminalPanelService::SetPendingHostStatus(ProjectWorkspaceState& state, std::string_view line) {
@@ -456,32 +545,35 @@ void TerminalPanelService::CloseTerminalTab(std::size_t index) {
   if (index >= state_.terminal_tabs.size()) {
     return;
   }
-  const bool was_visible = PanelVisible();
-  state_.terminal_tabs.erase(state_.terminal_tabs.begin() + static_cast<std::ptrdiff_t>(index));
+  EraseTerminalTab(state_, index);
   if (state_.terminal_tabs.empty()) {
-    state_.active_terminal_tab_index = 0;
-    operations_.clear_terminal_selection();
-    if (state_.panel.content == PanelContentKind::Terminal) {
-      state_.panel.content = PanelContentKind::None;
-      state_.panel.restore_content = PanelContentKind::Terminal;
-    }
-    if (state_.surface.focus == FocusTarget::Panel) {
-      state_.surface.focus = FocusTarget::Editor;
-    }
-    if (PanelVisible() != was_visible) {
-      operations_.note_layout_inputs_changed();
-      operations_.request_frame();
-    } else {
-      operations_.request_frame();
-    }
+    HideEmptyTerminalPanel(state_);
     return;
   }
-  state_.active_terminal_tab_index =
-      std::min(state_.active_terminal_tab_index > index ? state_.active_terminal_tab_index - 1
-                                                        : state_.active_terminal_tab_index,
-               state_.terminal_tabs.size() - 1);
   operations_.note_layout_inputs_changed();
   operations_.request_frame();
+}
+
+void TerminalPanelService::HideEmptyTerminalPanel(ProjectWorkspaceState& state) {
+  if (!state.terminal_tabs.empty()) {
+    return;
+  }
+  const bool was_visible = state.panel.content != PanelContentKind::None;
+  state.active_terminal_tab_index = 0;
+  if (state.panel.content == PanelContentKind::Terminal) {
+    state.panel.content = PanelContentKind::None;
+    state.panel.restore_content = PanelContentKind::Terminal;
+  }
+  if (state.surface.focus == FocusTarget::Panel) {
+    state.surface.focus = FocusTarget::Editor;
+  }
+  if (&state == &state_) {
+    operations_.clear_terminal_selection();
+    if (PanelVisible() != was_visible) {
+      operations_.note_layout_inputs_changed();
+    }
+    operations_.request_frame();
+  }
 }
 
 bool TerminalPanelService::MoveActiveTerminalTabTo(std::size_t index) {

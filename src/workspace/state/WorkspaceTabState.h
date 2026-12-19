@@ -610,7 +610,6 @@ struct TerminalPaneState {
   std::string launch_command;
   std::shared_ptr<const platform::ProcessLauncher> launcher;
   std::string label_prefix;
-  bool reattach_unreported = false;
   std::uint64_t seen_host_handle = 0;
   std::uint64_t banner_scan_mark = 0;
   std::uint64_t seen_host_screen = 0;

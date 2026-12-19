@@ -2176,6 +2176,20 @@ void AppendForwards(std::string& text, const remote::RemoteHostSession& session)
   }
 }
 
+std::optional<HostRootListing> RootListing(const std::optional<remote::ServerStatus>& status,
+                                           std::string_view host_root) {
+  if (!status.has_value() || !status->terminals.has_value()) {
+    return std::nullopt;
+  }
+  HostRootListing listing{.handles = {}, .complete = status->terminals_complete};
+  for (const remote::ServerTerminal& terminal : *status->terminals) {
+    if (terminal.root == host_root) {
+      listing.handles.push_back(terminal.handle);
+    }
+  }
+  return listing;
+}
+
 }
 
 std::string RemoteHostService::PendingTerminalLine(const std::filesystem::path& root) const {
@@ -2216,11 +2230,13 @@ void RemoteHostService::ListHostTerminals(const std::filesystem::path& tree, Pro
   work_.Post([this, client, tree]() {
     std::string error;
     std::optional<remote::ServerStatus> status = client->Status(&error);
-    mailbox_.Post([this, tree, status = std::move(status)]() { OnHostTerminals(tree, status); });
+    mailbox_.Post([this, tree, hello_epoch = client->hello().daemon_epoch, status = std::move(status)]() {
+      OnHostTerminals(tree, hello_epoch, status);
+    });
   });
 }
 
-void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree,
+void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree, const std::string& hello_epoch,
                                         const std::optional<remote::ServerStatus>& status) {
   const auto it = projects_.find(tree);
   if (it == projects_.end() || it->second.closed) {
@@ -2228,8 +2244,12 @@ void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree,
   }
   Project& entry = it->second;
   const remote::RemoteProjectRecord record = entry.project->record();
+  const std::string epoch =
+      status.has_value() && !status->daemon_epoch.empty() ? status->daemon_epoch : hello_epoch;
   const HostTerminalClaims claims =
-      operations_.host_terminals_claimed ? operations_.host_terminals_claimed(tree) : HostTerminalClaims{};
+      operations_.revive_host_terminals
+          ? operations_.revive_host_terminals(tree, epoch, RootListing(status, record.host_root))
+          : HostTerminalClaims{};
   entry.unclaimed_terminals.clear();
   if (status.has_value()) {
     last_status_[record.host] = *status;
@@ -2250,10 +2270,6 @@ void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree,
       SettingFlagEnabled(operations_.setting ? operations_.setting("terminal.restore_sessions")
                                              : std::optional<std::string>(),
                          true)) {
-    const std::shared_ptr<remote::RemoteServerClient> client = entry.project->session().connection()->client();
-    const std::string epoch = status.has_value() && !status->daemon_epoch.empty() ? status->daemon_epoch
-                              : client != nullptr ? client->hello().daemon_epoch
-                                                  : std::string();
     std::erase_if(entry.unclaimed_terminals, [&](const remote::ServerTerminal& terminal) {
       const terminal::HostIdentity identity{.epoch = epoch, .handle = terminal.handle};
       if (identity.epoch.empty() || !operations_.attach_host_terminal(tree, identity, false)) {
@@ -2263,6 +2279,9 @@ void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree,
       return true;
     });
   }
+  if (claims.closed_elsewhere + claims.rebuilt > 0) {
+    util::InvokeIfSet(operations_.hide_empty_terminal_panel, tree);
+  }
   if (!operations_.notify) {
     return;
   }
@@ -2270,10 +2289,10 @@ void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree,
   const auto count = [](std::size_t n, std::string_view one, std::string_view many) {
     return std::to_string(n) + " " + std::string(n == 1 ? one : many);
   };
-  const std::size_t fresh = claims.server_restarted + claims.gone;
+  const std::size_t fresh = claims.started_fresh;
   const std::string adopted_text =
       adopted == 0 ? std::string() : count(adopted, "terminal", "terminals") + " left running with no tab, reopened";
-  if (fresh == 0 && entry.unclaimed_terminals.empty()) {
+  if (fresh == 0 && claims.closed_elsewhere == 0 && claims.rebuilt == 0 && entry.unclaimed_terminals.empty()) {
     util::InvokeIfSet(operations_.dismiss_notification, key);
     if (claims.reattached > 0 || adopted > 0) {
       std::string message = "Reattached to " + record.host + InProject(record.host, record.host_root) + ": ";
@@ -2296,14 +2315,20 @@ void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree,
     part(count(claims.reattached, "terminal", "terminals") + " reattached");
   }
   if (fresh > 0) {
-    std::string why = claims.gone == 0                ? "the host server restarted"
-                      : claims.server_restarted == 0 ? "the host no longer had them"
-                                                     : "the host server restarted or no longer had them";
+    std::string why = "the host server restarted";
     if (status.has_value() && status->session_survival.has_value() &&
         status->session_survival->kill_user_processes) {
       why += "; the host ends your processes at logout";
     }
     part(std::to_string(fresh) + " started fresh (" + why + ")");
+  }
+  if (claims.closed_elsewhere > 0) {
+    part(count(claims.closed_elsewhere, "terminal", "terminals") +
+         " not reopened (closed since this machine's last session)");
+  }
+  if (claims.rebuilt > 0) {
+    part(count(claims.rebuilt, "terminal", "terminals") +
+         " not reopened (the host server restarted and the project has newer terminals)");
   }
   if (adopted > 0) {
     part(adopted_text);

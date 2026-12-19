@@ -139,6 +139,101 @@ struct ScopedAppHomes {
 
 std::string Target(std::string_view name) { return "dev@" + std::string(name) + "-" + std::to_string(::getpid()); }
 
+struct Machine {
+  TemporaryDirectory dir;
+};
+
+struct OnMachine {
+  explicit OnMachine(const Machine& machine)
+      : state("XDG_STATE_HOME", (machine.dir.path() / "state").string()),
+        config("XDG_CONFIG_HOME", (machine.dir.path() / "config").string()) {}
+  ScopedEnvVar state;
+  ScopedEnvVar config;
+};
+
+std::vector<std::uint64_t> RootHandles(const FakeSshHost& host, const std::filesystem::path& root) {
+  std::vector<std::uint64_t> handles;
+  for (const remote::ServerTerminal& row : HostTerminals(host)) {
+    if (row.root == root.string()) {
+      handles.push_back(row.handle);
+    }
+  }
+  std::ranges::sort(handles);
+  return handles;
+}
+
+std::vector<std::uint64_t> TabHandles(WorkspaceShell& shell) {
+  std::vector<std::uint64_t> handles;
+  for (std::size_t i = 0; i < WorkspaceShellTestAccess::TerminalTabCount(shell); ++i) {
+    handles.push_back(WorkspaceShellTestAccess::TerminalTabSession(shell, i).host_identity().handle);
+  }
+  std::ranges::sort(handles);
+  return handles;
+}
+
+std::string Handles(const std::vector<std::uint64_t>& handles) {
+  std::string text;
+  for (const std::uint64_t handle : handles) {
+    text += (text.empty() ? "" : ",") + std::to_string(handle);
+  }
+  return "[" + text + "]";
+}
+
+std::vector<std::uint64_t> RecordHostTerminals(const Machine& machine, const FakeSshHost& host,
+                                               const std::string& open, std::size_t tabs) {
+  OnMachine on(machine);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the remote project opens");
+  for (std::size_t i = 1; i < tabs; ++i) {
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "term"), "another terminal tab");
+  }
+  Expect(PumpUntil(shell,
+                   [&] {
+                     for (std::size_t i = 0; i < tabs; ++i) {
+                       const TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, i);
+                       if (!session.running() || session.host_identity().handle == 0) {
+                         return false;
+                       }
+                     }
+                     return true;
+                   }),
+         "every terminal starts on the host");
+  std::vector<std::uint64_t> handles = TabHandles(shell);
+  shell.Shutdown();
+  return handles;
+}
+
+void CloseOnHost(const std::shared_ptr<remote::RemoteServerClient>& client, std::uint64_t handle) {
+  TerminalSession session;
+  auto channel = remote::RemoteTerminalChannel::Attach(client, handle, session,
+                                                       [](const std::filesystem::path& path) { return path; });
+  Expect(channel != nullptr, "another machine attaches to the terminal");
+  Expect(WaitUntil([&] { return session.running(); }, std::chrono::seconds(10)), "and sees it");
+  channel->Close();
+}
+
+std::vector<std::uint64_t> OpenOnHost(const std::shared_ptr<remote::RemoteServerClient>& client,
+                                      const std::filesystem::path& root, std::size_t count) {
+  std::vector<std::uint64_t> handles;
+  for (std::size_t i = 0; i < count; ++i) {
+    TerminalSession session;
+    auto channel = OpenRawHostTerminal(client, root, session);
+    handles.push_back(channel->handle());
+    channel->Detach();
+  }
+  std::ranges::sort(handles);
+  return handles;
+}
+
+void StopHostServer(const FakeSshHost& host) {
+  Expect(platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop", "--socket-dir", host.server_dir().string()},
+                                 platform::SubprocessOptions{.timeout_ms = 10000})
+             .success(),
+         "the host server stops");
+}
+
+
 void TestARemoteProjectOpensWithItsTerminal() {
   ScopedAppHomes homes;
   FakeSshHost host;
@@ -559,6 +654,8 @@ void TestHostTerminalLifetimeAndUnclaimedTerminals() {
     TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
     Expect(PumpUntil(shell, [&] { return session.running() && session.host_identity().handle != 0; }),
            "the exited tab revives as a fresh shell");
+    Expect(session.host_reattach() == terminal::HostReattach::None,
+           "through a plain open: it was recorded with no host terminal, so nothing asked to reattach it");
     opted_out = session.host_identity().handle;
     Expect(opted_out != exited, "a new one");
     Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "terminal.restore_sessions", "false"),
@@ -819,6 +916,306 @@ void TestAHostTerminalArmsTheCrashSafetyFlush() {
 
 }
 
+void TestTerminalsClosedOnAnotherMachineAreNotReopened() {
+  FakeSshHost host;
+  const std::filesystem::path root = host.home / "src" / "elsewhere";
+  WriteFile(root / "a.txt", "a\n");
+  const std::string target = Target("fake-elsewhere");
+  const std::string open = "remote-open " + target + ":" + root.string();
+  Machine laptop;
+  const std::vector<std::uint64_t> recorded = RecordHostTerminals(laptop, host, open, 4);
+  Expect(WaitUntil([&] { return RootHandles(host, root) == recorded; }, std::chrono::seconds(10)),
+         "the laptop's four terminals run on the host, attached to nobody");
+
+  std::vector<std::uint64_t> desktop;
+  {
+    auto client = ConnectRawClient(host, root);
+    for (const std::uint64_t handle : recorded) {
+      CloseOnHost(client, handle);
+    }
+    desktop = OpenOnHost(client, root, 2);
+  }
+  Expect(WaitUntil([&] { return RootHandles(host, root) == desktop; }, std::chrono::seconds(10)),
+         "the desktop closed them and works in two terminals of its own");
+
+  OnMachine on(laptop);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the laptop reopens the project");
+  Expect(PumpUntil(shell,
+                   [&] {
+                     return RowContaining(shell, "4 terminals not reopened (closed since this machine's last session)") != nullptr;
+                   },
+                   std::chrono::seconds(20)),
+         [&] { return "the host's row says the laptop's four were closed since its last session; tabs " +
+                      Handles(TabHandles(shell)); });
+  Expect(PumpUntil(shell, [&] { return TabHandles(shell) == desktop; }),
+         [&] { return "the laptop ends with the desktop's two terminals and no others: " + Handles(TabHandles(shell)); });
+  Expect(WorkspaceShellTestAccess::BottomPanelVisible(shell) &&
+             WorkspaceShellTestAccess::CurrentProjectState(shell).panel.content == workspace::PanelContentKind::Terminal,
+         "and the panel that showed the stale ones still shows them, never hidden in between");
+  Expect(RootHandles(host, root) == desktop,
+         [&] { return "and no shell was started for the closed ones: " + Handles(RootHandles(host, root)); });
+}
+
+void TestARestartedServerWithNewerTerminalsStartsNoStaleShells() {
+  FakeSshHost host;
+  const std::filesystem::path root = host.home / "src" / "rebuilt";
+  WriteFile(root / "a.txt", "a\n");
+  const std::string target = Target("fake-rebuilt");
+  const std::string open = "remote-open " + target + ":" + root.string();
+  Machine laptop;
+  Machine desktop;
+  (void)RecordHostTerminals(laptop, host, open, 4);
+  StopHostServer(host);
+  const std::vector<std::uint64_t> rebuilt = RecordHostTerminals(desktop, host, open, 2);
+  Expect(WaitUntil([&] { return RootHandles(host, root) == rebuilt; }, std::chrono::seconds(10)),
+         "after the restart the desktop rebuilt two terminals");
+
+  OnMachine on(laptop);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the laptop reopens the project");
+  Expect(PumpUntil(shell,
+                   [&] {
+                     return RowContaining(shell, "4 terminals not reopened (the host server restarted and the "
+                                                 "project has newer terminals)") != nullptr;
+                   },
+                   std::chrono::seconds(20)),
+         [&] { return "the host's row says why the laptop's four were not reopened; tabs " +
+                      Handles(TabHandles(shell)); });
+  Expect(PumpUntil(shell, [&] { return TabHandles(shell) == rebuilt; }),
+         [&] { return "the laptop ends with the desktop's two: " + Handles(TabHandles(shell)); });
+  Expect(WorkspaceShellTestAccess::BottomPanelVisible(shell), "on the panel that was showing");
+  Expect(RootHandles(host, root) == rebuilt,
+         [&] { return "and started no shell of its own: " + Handles(RootHandles(host, root)); });
+}
+
+void TestARestartedServerWithOnlyExitedTerminalsStartsNoStaleShells() {
+  FakeSshHost host;
+  const std::filesystem::path root = host.home / "src" / "exited";
+  WriteFile(root / "a.txt", "a\n");
+  const std::string target = Target("fake-exited");
+  const std::string open = "remote-open " + target + ":" + root.string();
+  Machine laptop;
+  Machine desktop;
+  (void)RecordHostTerminals(laptop, host, open, 2);
+  StopHostServer(host);
+  std::uint64_t build = 0;
+  {
+    OnMachine on(desktop);
+    WorkspaceShell shell;
+    PointAtFakeHost(shell, host);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the desktop opens the project");
+    TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+    Expect(PumpUntil(shell, [&] { return session.running() && session.host_identity().handle != 0; }),
+           "its terminal starts");
+    build = session.host_identity().handle;
+    session.SendBytes("sleep 1; echo BUILD-$((6*7)); exit\n");
+    shell.Shutdown();
+  }
+  Expect(WaitUntil(
+             [&] {
+               const auto rows = HostTerminals(host);
+               const auto* row = Listed(rows, build);
+               return row != nullptr && row->exited && RootHandles(host, root).size() == 1;
+             },
+             std::chrono::seconds(15)),
+         "the desktop's build finished after it quit: the project's only terminal has exited");
+
+  OnMachine on(laptop);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the laptop reopens the project");
+  Expect(PumpUntil(shell,
+                   [&] {
+                     return RowContaining(shell, "2 terminals not reopened (the host server restarted and the "
+                                                 "project has newer terminals)") != nullptr;
+                   },
+                   std::chrono::seconds(20)),
+         [&] { return "an exited terminal is newer too; tabs " + Handles(TabHandles(shell)); });
+  Expect(PumpUntil(shell, [&] { return TabHandles(shell) == std::vector<std::uint64_t>{build}; }),
+         [&] { return "the laptop shows only the desktop's finished build: " + Handles(TabHandles(shell)); });
+  TerminalSession& adopted = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+  Expect(PumpUntil(shell, [&] { return ScreenText(adopted).find("BUILD-42") != std::string::npos; }),
+         [&] { return "with its last output:\n" + ScreenText(adopted); });
+  Expect(RootHandles(host, root) == std::vector<std::uint64_t>{build},
+         [&] { return "and no fresh shell: " + Handles(RootHandles(host, root)); });
+}
+
+void TestABuildThatFinishedWhileClosedReattachesWithItsOutput() {
+  FakeSshHost host;
+  const std::filesystem::path root = host.home / "src" / "finished";
+  WriteFile(root / "a.txt", "a\n");
+  const std::string target = Target("fake-finished");
+  const std::string open = "remote-open " + target + ":" + root.string();
+  Machine laptop;
+  std::uint64_t build = 0;
+  {
+    OnMachine on(laptop);
+    WorkspaceShell shell;
+    PointAtFakeHost(shell, host);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the project opens");
+    TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+    Expect(PumpUntil(shell, [&] { return session.running() && session.host_identity().handle != 0; }),
+           "its terminal starts");
+    build = session.host_identity().handle;
+    session.SendBytes("sleep 1; echo DONE-$((5*5)); exit\n");
+    shell.Shutdown();
+  }
+  Expect(WaitUntil(
+             [&] {
+               const auto rows = HostTerminals(host);
+               const auto* row = Listed(rows, build);
+               return row != nullptr && row->exited && row->clients == 0;
+             },
+             std::chrono::seconds(15)),
+         "the build finished and its shell exited while microide was closed");
+
+  OnMachine on(laptop);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "reopen");
+  Expect(PumpUntil(shell, [&] { return RowContaining(shell, "Reattached to " + target) != nullptr; },
+                   std::chrono::seconds(20)),
+         "the row says it reattached");
+  Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == 1, "one tab");
+  TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
+  Expect(session.host_identity().handle == build, "the recorded terminal itself");
+  Expect(PumpUntil(shell, [&] { return ScreenText(session).find("DONE-25") != std::string::npos; }),
+         [&] { return "showing the build's last output:\n" + ScreenText(session); });
+  Expect(RootHandles(host, root) == std::vector<std::uint64_t>{build}, "and no fresh shell");
+}
+
+void TestASplitKeepsItsLivePaneWhenTheOtherWasClosedElsewhere() {
+  FakeSshHost host;
+  const std::filesystem::path root = host.home / "src" / "split";
+  WriteFile(root / "a.txt", "a\n");
+  const std::string target = Target("fake-split");
+  const std::string open = "remote-open " + target + ":" + root.string();
+  Machine laptop;
+  std::uint64_t kept = 0;
+  std::uint64_t closed = 0;
+  {
+    OnMachine on(laptop);
+    WorkspaceShell shell;
+    PointAtFakeHost(shell, host);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the project opens");
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "term-split"), "its terminal is split");
+    Expect(WorkspaceShellTestAccess::TerminalPaneCount(shell) == 2, "two panes in one tab");
+    TerminalSession& left = WorkspaceShellTestAccess::TerminalPaneSession(shell, 0);
+    TerminalSession& right = WorkspaceShellTestAccess::TerminalPaneSession(shell, 1);
+    Expect(PumpUntil(shell,
+                     [&] {
+                       return left.running() && right.running() && left.host_identity().handle != 0 &&
+                              right.host_identity().handle != 0;
+                     }),
+           "both panes start on the host");
+    kept = left.host_identity().handle;
+    closed = right.host_identity().handle;
+    shell.Shutdown();
+  }
+  {
+    auto client = ConnectRawClient(host, root);
+    CloseOnHost(client, closed);
+  }
+  Expect(WaitUntil([&] { return RootHandles(host, root) == std::vector<std::uint64_t>{kept}; },
+                   std::chrono::seconds(10)),
+         "another machine closed the right pane's terminal");
+
+  OnMachine on(laptop);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "reopen");
+  Expect(PumpUntil(shell,
+                   [&] {
+                     return RowContaining(shell, "1 terminal reattached") != nullptr &&
+                            RowContaining(shell, "1 terminal not reopened (closed since this machine's last session)") != nullptr;
+                   },
+                   std::chrono::seconds(20)),
+         "the row says one reattached and one was closed since this machine's last session");
+  Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == 1 && WorkspaceShellTestAccess::TerminalPaneCount(shell) == 1,
+         [&] { return "the tab keeps its live pane only: " + WorkspaceShellTestAccess::TerminalPanesSummary(shell); });
+  Expect(WorkspaceShellTestAccess::TerminalPaneSession(shell, 0).host_identity().handle == kept, "the live one");
+  Expect(RootHandles(host, root) == std::vector<std::uint64_t>{kept}, "and no fresh shell");
+}
+
+void TestARestartedServerWithNoTerminalsStartsEachFresh() {
+  FakeSshHost host;
+  const std::filesystem::path root = host.home / "src" / "fresh";
+  WriteFile(root / "a.txt", "a\n");
+  const std::string target = Target("fake-fresh");
+  const std::string open = "remote-open " + target + ":" + root.string();
+  Machine laptop;
+  const std::vector<std::uint64_t> recorded = RecordHostTerminals(laptop, host, open, 4);
+  StopHostServer(host);
+
+  OnMachine on(laptop);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the laptop reopens the project");
+  Expect(PumpUntil(shell,
+                   [&] { return RowContaining(shell, "4 started fresh (the host server restarted)") != nullptr; },
+                   std::chrono::seconds(20)),
+         [&] { return "the row says all four started fresh; tabs " + Handles(TabHandles(shell)); });
+  Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == recorded.size(), "in their four tabs");
+  Expect(PumpUntil(shell, [&] { return RootHandles(host, root).size() == 4 && RootHandles(host, root) == TabHandles(shell); }),
+         [&] { return "four fresh shells on the host, one per tab: host " + Handles(RootHandles(host, root)) +
+                      ", tabs " + Handles(TabHandles(shell)); });
+}
+
+void TestARestartedServerStartsTheProjectsOwnExitedTabFreshToo() {
+  FakeSshHost host;
+  const std::filesystem::path root = host.home / "src" / "ownexit";
+  WriteFile(root / "a.txt", "a\n");
+  const std::string target = Target("fake-ownexit");
+  const std::string open = "remote-open " + target + ":" + root.string();
+  Machine laptop;
+  {
+    OnMachine on(laptop);
+    WorkspaceShell shell;
+    PointAtFakeHost(shell, host);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the project opens");
+    for (int i = 1; i < 4; ++i) {
+      Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "term"), "another terminal tab");
+    }
+    Expect(PumpUntil(shell,
+                     [&] {
+                       for (std::size_t i = 0; i < 4; ++i) {
+                         const TerminalSession& session = WorkspaceShellTestAccess::TerminalTabSession(shell, i);
+                         if (!session.running() || session.host_identity().handle == 0) {
+                           return false;
+                         }
+                       }
+                       return true;
+                     }),
+           "four terminals start on the host");
+    TerminalSession& ended = WorkspaceShellTestAccess::TerminalTabSession(shell, 3);
+    ended.SendBytes("exit\n");
+    Expect(PumpUntil(shell, [&] { return ended.host_status().shell_exited; }), "the last one's shell exits");
+    shell.Shutdown();
+  }
+  StopHostServer(host);
+
+  OnMachine on(laptop);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the laptop reopens the project");
+  Expect(PumpUntil(shell,
+                   [&] { return RowContaining(shell, "3 started fresh (the host server restarted)") != nullptr; },
+                   std::chrono::seconds(20)),
+         [&] { return "the row counts the three recorded ones as started fresh; tabs " + Handles(TabHandles(shell)); });
+  Expect(RowContaining(shell, "not reopened") == nullptr,
+         "and none as not reopened: the tab whose shell had exited is no newer terminal of someone else's");
+  Expect(PumpUntil(shell,
+                   [&] {
+                     return WorkspaceShellTestAccess::TerminalTabCount(shell) == 4 && RootHandles(host, root).size() == 4 &&
+                            RootHandles(host, root) == TabHandles(shell);
+                   }),
+         [&] { return "four fresh shells, one per tab: host " + Handles(RootHandles(host, root)) + ", tabs " +
+                      Handles(TabHandles(shell)); });
+}
+
 void RegisterRemoteTerminalRestoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminalRestore/ARemoteProjectOpensWithItsTerminal", TestARemoteProjectOpensWithItsTerminal);
   AddTest(tests, "RemoteTerminalRestore/AHostTerminalStartsAtItsPanesSize", TestAHostTerminalStartsAtItsPanesSize);
@@ -838,6 +1235,20 @@ void RegisterRemoteTerminalRestoreTests(std::vector<TestCase>& tests) {
           TestAHostTerminalOpenedFromTheHostViewGoesToItsOwnProject);
   AddTest(tests, "RemoteTerminalRestore/AnUnclaimedTerminalIsAdoptedByItsBackgroundProject",
           TestAnUnclaimedTerminalIsAdoptedByItsBackgroundProject);
+  AddTest(tests, "RemoteTerminalRestore/TerminalsClosedOnAnotherMachineAreNotReopened",
+          TestTerminalsClosedOnAnotherMachineAreNotReopened);
+  AddTest(tests, "RemoteTerminalRestore/ARestartedServerWithNewerTerminalsStartsNoStaleShells",
+          TestARestartedServerWithNewerTerminalsStartsNoStaleShells);
+  AddTest(tests, "RemoteTerminalRestore/ARestartedServerWithOnlyExitedTerminalsStartsNoStaleShells",
+          TestARestartedServerWithOnlyExitedTerminalsStartsNoStaleShells);
+  AddTest(tests, "RemoteTerminalRestore/ABuildThatFinishedWhileClosedReattachesWithItsOutput",
+          TestABuildThatFinishedWhileClosedReattachesWithItsOutput);
+  AddTest(tests, "RemoteTerminalRestore/ASplitKeepsItsLivePaneWhenTheOtherWasClosedElsewhere",
+          TestASplitKeepsItsLivePaneWhenTheOtherWasClosedElsewhere);
+  AddTest(tests, "RemoteTerminalRestore/ARestartedServerWithNoTerminalsStartsEachFresh",
+          TestARestartedServerWithNoTerminalsStartsEachFresh);
+  AddTest(tests, "RemoteTerminalRestore/ARestartedServerStartsTheProjectsOwnExitedTabFreshToo",
+          TestARestartedServerStartsTheProjectsOwnExitedTabFreshToo);
 }
 
 }

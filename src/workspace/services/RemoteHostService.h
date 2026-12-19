@@ -25,6 +25,7 @@
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProtocol.h"
 #include "workspace/TerminalReuse.h"
+#include "workspace/services/HostPaneRevival.h"
 #include "workspace/persistence/RoamingSession.h"
 #include "terminal/TerminalHostChannel.h"
 #include "terminal/TerminalHostWire.h"
@@ -47,13 +48,6 @@ namespace microide::workspace {
 
 class RemoteHostService {
  public:
-  struct HostTerminalClaims {
-    std::vector<std::uint64_t> handles;
-    std::size_t reattached = 0;
-    std::size_t server_restarted = 0;
-    std::size_t gone = 0;
-  };
-
   struct Operations {
     std::function<void(NotificationService::Request)> notify;
     std::function<void(std::string_view key)> dismiss_notification;
@@ -71,7 +65,10 @@ class RemoteHostService {
     std::function<void(const std::filesystem::path& root)> project_reconnected;
     std::function<void(const std::filesystem::path& root)> start_host_terminals;
     std::function<void(const std::filesystem::path& root, std::string_view line)> host_terminals_waiting;
-    std::function<HostTerminalClaims(const std::filesystem::path& root)> host_terminals_claimed;
+    std::function<HostTerminalClaims(const std::filesystem::path& root, std::string_view epoch,
+                                     const std::optional<HostRootListing>& listing)>
+        revive_host_terminals;
+    std::function<void(const std::filesystem::path& root)> hide_empty_terminal_panel;
     std::function<bool(const std::filesystem::path& root, terminal::HostIdentity identity, bool focus)>
         attach_host_terminal;
     std::function<bool(const terminal::HostIdentity& identity, bool focus)> host_terminal_tab;
@@ -319,7 +316,7 @@ class RemoteHostService {
   void ForwardAutomatically(const std::string& host, PortWatch& watch, std::uint16_t port,
                             const std::string& owner_root, bool notify);
   void WaitForBanner(const std::string& host, PortWatch& watch, std::uint16_t port);
-  void OnHostTerminals(const std::filesystem::path& tree,
+  void OnHostTerminals(const std::filesystem::path& tree, const std::string& hello_epoch,
                        const std::optional<project::remote::ServerStatus>& status);
   void DropUnclaimed(std::string_view host, const std::vector<std::uint64_t>& handles);
   void UpdateActivitySubscription();

@@ -13,6 +13,7 @@
 #include "workspace/TerminalReuse.h"
 #include "workspace/TerminalPaneLayout.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/services/HostPaneRevival.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
@@ -98,6 +99,9 @@ class TerminalPanelService {
   static std::optional<TerminalAlertTarget> NextAlert(std::span<const ProjectWorkspaceState* const> projects,
                                                       std::size_t active);
   static std::size_t StartPendingHostPanes(ProjectWorkspaceState& state);
+  HostTerminalClaims ReviveRecordedHostPanes(ProjectWorkspaceState& state, std::string_view epoch,
+                                             const std::optional<HostRootListing>& listing);
+  void HideEmptyTerminalPanel(ProjectWorkspaceState& state);
   static void SetPendingHostStatus(ProjectWorkspaceState& state, std::string_view line);
   std::filesystem::path PaneWorkingDirectory(const TerminalPaneState& pane) const {
     return PaneWorkingDirectory(state_, pane);

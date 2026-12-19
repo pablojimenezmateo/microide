@@ -758,6 +758,9 @@ void TestServerStatusDecoderTrustsNothing() {
   Expect(status.daemon_epoch == "e1", "the epoch");
   Expect(status.session_survival.has_value() && status.session_survival->kill_user_processes,
          "the survival report");
+  Expect(!status.terminals_complete, "and the listing says rows were dropped, so a missing handle proves nothing");
+  Expect(parse(R"({"terminals":[{"handle":7,"root":"/srv/p","clients":0}]})").terminals_complete,
+         "a listing whose every row decodes is complete");
   Expect(status.terminals.has_value() && status.terminals->size() == 2,
          "only the two usable rows survive: " +
              std::to_string(status.terminals.has_value() ? status.terminals->size() : 0));
@@ -776,7 +779,8 @@ void TestServerStatusDecoderTrustsNothing() {
             R"(,"root":"/r","clients":0})";
   }
   many += "]}";
-  Expect(parse(many).terminals->size() == remote::kMaxListedTerminals, "a flood is capped");
+  Expect(parse(many).terminals->size() == remote::kMaxListedTerminals && !parse(many).terminals_complete,
+         "a flood is capped, and the capped listing is not complete");
 }
 
 void TestADetachedTerminalHoldsAnOnDemandServer() {

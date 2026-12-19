@@ -214,43 +214,18 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
               TerminalPanelService::SetPendingHostStatus(*state, line);
             }
           },
-      .host_terminals_claimed =
-          [this](const std::filesystem::path& root) {
-            RemoteHostService::HostTerminalClaims claims;
+      .revive_host_terminals =
+          [this](const std::filesystem::path& root, std::string_view epoch,
+                 const std::optional<HostRootListing>& listing) {
             ProjectWorkspaceState* state = context_.ProjectStateForRoot(root);
-            if (state == nullptr) {
-              return claims;
+            return state == nullptr ? HostTerminalClaims{}
+                                    : MakeTerminalPanelService().ReviveRecordedHostPanes(*state, epoch, listing);
+          },
+      .hide_empty_terminal_panel =
+          [this](const std::filesystem::path& root) {
+            if (ProjectWorkspaceState* state = context_.ProjectStateForRoot(root); state != nullptr) {
+              MakeTerminalPanelService().HideEmptyTerminalPanel(*state);
             }
-            for (const auto& tab : state->terminal_tabs) {
-              for (const auto& pane : tab->panes) {
-                if (pane == nullptr || pane->launcher != nullptr) {
-                  continue;
-                }
-                if (const terminal::HostIdentity identity = pane->session.host_identity(); !identity.empty()) {
-                  claims.handles.push_back(identity.handle);
-                }
-                if (!pane->reattach_unreported) {
-                  continue;
-                }
-                switch (pane->session.host_reattach()) {
-                  case terminal::HostReattach::Pending:
-                    continue;
-                  case terminal::HostReattach::Reattached:
-                    ++claims.reattached;
-                    break;
-                  case terminal::HostReattach::ServerRestarted:
-                    ++claims.server_restarted;
-                    break;
-                  case terminal::HostReattach::Gone:
-                    ++claims.gone;
-                    break;
-                  case terminal::HostReattach::None:
-                    break;
-                }
-                pane->reattach_unreported = false;
-              }
-            }
-            return claims;
           },
       .attach_host_terminal =
           [this, bring_project_forward](const std::filesystem::path& root, terminal::HostIdentity identity,

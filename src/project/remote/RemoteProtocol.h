@@ -189,6 +189,7 @@ struct ServerStatus {
   ServerHost host;
   std::vector<ServerWorkspace> workspaces;
   std::optional<std::vector<ServerTerminal>> terminals;
+  bool terminals_complete = true;
   std::optional<std::vector<ServerProcess>> processes;
 };
 inline constexpr std::size_t kMaxListedTerminals = 256;

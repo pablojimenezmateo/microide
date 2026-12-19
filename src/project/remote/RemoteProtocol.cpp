@@ -330,6 +330,7 @@ ServerStatus ServerStatusFromJson(const util::JsonValue& json) {
     std::vector<ServerTerminal>& rows = status.terminals.emplace();
     for (const util::JsonValue& row : terminals.AsArray()) {
       if (rows.size() >= kMaxListedTerminals) {
+        status.terminals_complete = false;
         break;
       }
       const std::optional<std::uint64_t> handle = ReadHandle(row["handle"]);
@@ -337,6 +338,7 @@ ServerStatus ServerStatusFromJson(const util::JsonValue& json) {
       const std::optional<std::int64_t> clients = ReadCount(row["clients"], kMaxClients);
       if (!row.IsObject() || !handle.has_value() || !root.IsString() ||
           root.AsString().size() > kMaxRootBytes || !clients.has_value()) {
+        status.terminals_complete = false;
         continue;
       }
       ServerTerminal terminal{.handle = *handle,

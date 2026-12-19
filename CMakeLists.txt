@@ -831,6 +831,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp
   src/workspace/WorkspaceOutputChannels.cpp
   src/workspace/services/RemoteHostService.cpp
+  src/workspace/services/HostPaneRevival.cpp
   src/workspace/services/NotesService.cpp
   src/workspace/services/RemoteHostServiceActivity.cpp
   src/workspace/services/RemoteHostServiceTerminalEdit.cpp
@@ -1448,6 +1449,7 @@ add_executable(microide_tests
   tests/parity/ParityTests.cpp
   tests/RemoteHostServiceTests.cpp
   tests/RemoteTerminalRestoreTests.cpp
+  tests/HostPaneRevivalTests.cpp
   tests/RemoteHostViewTests.cpp
   tests/PluginHostTests.cpp
   tests/LuaBudgetedPatternsTests.cpp

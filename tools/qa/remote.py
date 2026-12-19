@@ -91,6 +91,9 @@ What it checks, each as the user would see it, with the measured latencies:
          up pages the rest in from the host down to line 1
      T11 a terminal a second app instance is attached to is not offered as one
          with no tab; this instance's own orphan is
+     T14 a terminal another machine closed stays closed: B's session records
+         one, A closes it and works in two of its own, B relaunched starts no
+         shell and ends with exactly A's two, its row saying why
   W  idle cost                  the editor's idle on the local fixture, then connected and
                                 settled: CPU and wakeups per second of the editor (over its
                                 local baseline) and of the host's server, per thread, against
@@ -740,6 +743,12 @@ class Suite:
                 other_app.check("T11")
             app.check("T11")
 
+        # T14: two machines, one host. B's last session records a terminal; A
+        # closes it and works in two of its own; B, relaunched, reopens none of
+        # its stale record -- no fresh shell -- and ends with exactly A's two.
+        if self.second_app is not None:
+            self.run_terminals_closed_elsewhere()
+
         # T4 / T9: the host server restarted between quit and relaunch. Its own
         # precondition: a host terminal the quit records (T4 used to lean on
         # whatever tab T11 happened to leave open).
@@ -761,6 +770,62 @@ class Suite:
                     f"{started}")
         self.close_all_terminals()
         app.check("T")
+
+    def run_terminals_closed_elsewhere(self) -> None:
+        app, tok, host = self.app, self.token, self.host
+        self.close_all_terminals()
+        target = f"{host.name}:{host.root}"
+        with q.App.launch(**self.second_app) as b_app:
+            b = Suite(b_app, host, set())
+            b_app.send("remote-open", target)
+            msg, dt, ok = b.wait_ready(180)
+            b.mirror = next((Path(p["root"]) for p in b_app.query("projects") if p.get("host") == host.name), None)
+            b.close_all_terminals()
+            b.new_terminal(f"echo QA-T14-B-{tok}")
+            stale, _ = wait_for(lambda: next((p["hostHandle"] for p in b.panes() if p["hostHandle"]), 0), 30, 0.3)
+            mine: list[int] = []
+
+            def a_closes_it_and_works_in_two() -> None:
+                app.send("remote-attach-terminals", host.name, str(stale)); app.settle(0.5)
+                self.new_terminal(f"echo QA-T14-A1-{tok}")
+                handles = lambda: sorted(p["hostHandle"] for p in self.panes() if p["hostHandle"])
+                wait_for(lambda: len(handles()) == 2 or None, 30, 0.3)
+                app.send("term-prev"); app.send("term-close")
+                wait_for(lambda: stale not in [r["handle"] for r in self.host_terminals()] or None, 10, 0.3)
+                self.new_terminal(f"echo QA-T14-A2-{tok}")
+                wait_for(lambda: len(handles()) == 2 and stale not in handles() or None, 30, 0.3)
+                mine.extend(handles())
+                app.send("project-close"); app.settle(1.0)
+                wait_for(lambda: all(r["clients"] == 0 for r in self.host_terminals()) or None, 10, 0.3)
+
+            b_app.restart(b.mirror, between=a_closes_it_and_works_in_two)
+            msg, dt, ok = b.wait_ready(180)
+            row, dt = wait_for(lambda: next((n for n in b.notifs()
+                                             if "not reopened (closed since this machine's last session)" in n["message"]),
+                                            None), 30, 0.3)
+            settled, _ = wait_for(lambda: (lambda ps: ps if ps and not any(p["pending"] for p in ps) and
+                                           sorted(p["hostHandle"] for p in ps) == mine else None)(b.panes()),
+                                  20, 0.3)
+            listed = sorted(r["handle"] for r in self.host_terminals())
+            self.record("T14.closed-elsewhere-not-reopened",
+                        bool(stale) and len(mine) == 2 and settled is not None and listed == mine and
+                        row is not None and "1 terminal not reopened" in row["message"],
+                        f"stale={stale} a={mine} b={[p['hostHandle'] for p in b.panes()]} host={listed} "
+                        f"row={row['message'] if row else [n['message'] for n in b.notifs()]}")
+            panel = b_app.ui().get("panel", {})
+            self.record("T14.panel-shows-the-terminals",
+                        panel.get("visible") is True and panel.get("content") == "terminal" and
+                        len(b_app.query("terminals")) == 2,
+                        f"panel={panel} tabs={len(b_app.query('terminals'))}")
+            b_app.screenshot("T14-b-reopened")
+            b.close_all_terminals()
+            wait_for(lambda: not self.host_terminals() or None, 10, 0.3)
+            b_app.check("T14")
+        app.send("remote-open", target)
+        self.wait_ready(120)
+        self.all_started(20)
+        self.close_all_terminals()
+        app.check("T14")
 
     # ---- group V: the Host view (remote-host-activity) -------------------
     def host_status(self) -> dict:
