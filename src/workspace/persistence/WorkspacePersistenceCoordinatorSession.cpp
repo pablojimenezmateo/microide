@@ -471,6 +471,20 @@ std::optional<TabEntry> PersistenceCoordinator::RebuildTab(
     return RestoreMergeTab(persisted_tab, state.root);
   } else if (persisted_tab.kind == TabKindName(TabEntry::Kind::Settings)) {
     return MakeToolTab(TabEntry::Kind::Settings);
+void CloseGroupsRestoredEmpty(ProjectWorkspaceState& state) {
+  for (std::size_t g = state.editor_groups.size(); g-- > 0 && state.editor_groups.size() > 1;) {
+    if (!state.editor_groups[g].open_tabs.empty()) {
+      continue;
+    }
+    state.editor_groups.erase(state.editor_groups.begin() + static_cast<std::ptrdiff_t>(g));
+    state.editor_split.RemoveLeaf(g);
+    if (state.focused_group_index > g) {
+      --state.focused_group_index;
+    }
+  }
+  state.focused_group_index = std::min(state.focused_group_index, state.editor_groups.size() - 1);
+}
+
   } else if (persisted_tab.kind == TabKindName(TabEntry::Kind::Shortcuts)) {
     return MakeToolTab(TabEntry::Kind::Shortcuts);
   } else if (persisted_tab.kind == kPersistedReadingViewKind) {
@@ -589,6 +603,7 @@ void PersistenceCoordinator::RestoreSessionLayout(
                                   static_cast<std::uint8_t>(DebugPaneMode::Breakpoints)
                               ? static_cast<DebugPaneMode>(persisted_session.right_pane_mode)
                               : DebugPaneMode::CallStack;
+  CloseGroupsRestoredEmpty(state);
   if (persisted_session.right_pane_collapsed_sections.has_value()) {
     SetDebugPaneCollapsedSectionBits(state.debug_pane, *persisted_session.right_pane_collapsed_sections);
   }

@@ -5031,6 +5031,48 @@ void TestWorkspaceShellClosePromotesDeferredTabWithRestoredViewState() {
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(home);
   std::filesystem::create_directories(xdg_state_home);
+void TestWorkspaceShellAPaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty() {
+  using microide::workspace::EditorSplitOrientation;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path kept = root / "kept.txt";
+  const std::filesystem::path removed = root / "removed.txt";
+  WriteFile(kept, "kept\n");
+  WriteFile(removed, "removed\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(home);
+  std::filesystem::create_directories(xdg_state_home);
+  std::filesystem::create_directories(xdg_config_home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, kept);
+  WorkspaceShellTestAccess::OpenFile(shell, removed);
+  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, EditorSplitOrientation::Vertical),
+         "the second pane holds removed.txt alone");
+  Expect(WorkspaceShellTestAccess::EditorGroupCount(shell) == 2 && WorkspaceShellTestAccess::GroupTabCount(shell, 0) == 2 &&
+             WorkspaceShellTestAccess::GroupTabCount(shell, 1) == 1,
+         "two tabs on the left, one on the right");
+  WorkspaceShellTestAccess::SaveSessionState(shell);
+  std::filesystem::remove(removed);
+
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
+  WorkspaceShellTestAccess::ActivateCurrentTabAfterStateLoad(restored);
+  Expect(WorkspaceShellTestAccess::EditorGroupCount(restored) == 1,
+         "the pane whose only file is gone is closed, not restored empty beside the other (" +
+             std::to_string(WorkspaceShellTestAccess::EditorGroupCount(restored)) + " panes)");
+  Expect(WorkspaceShellTestAccess::EditorSplit(restored).leaf_count() == 1, "and the split has one leaf");
+  Expect(WorkspaceShellTestAccess::GroupTabCount(restored, 0) == 1 &&
+             WorkspaceShellTestAccess::FocusedGroupIndex(restored) == 0,
+         "the file that is still there is the one tab, in the focused pane");
+}
+
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
   ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
@@ -5258,6 +5300,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMergeResultDragSelectionTracksPointer);
   AddTest(tests, "WorkspaceShell/MergeResultDragSelectionSurvivesLeavingThePane",
           TestWorkspaceShellMergeResultDragSelectionSurvivesLeavingThePane);
+  AddTest(tests, "WorkspaceShell/APaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty",
+          TestWorkspaceShellAPaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty);
   AddTest(tests, "WorkspaceShell/MergeDividerDragUpdatesPaneFractions",
           TestWorkspaceShellMergeDividerDragUpdatesPaneFractions);
   AddTest(tests, "WorkspaceShell/MergeWheelScrollsRows",

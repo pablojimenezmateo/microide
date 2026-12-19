@@ -10,6 +10,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A pane whose only file is gone no longer comes back empty.** Restoring a
+  session closed the tabs of files deleted since, but kept their pane, empty,
+  beside the others.
 - **Reopening a remote project on another machine no longer brings back
   terminals that were closed.** A host terminal recorded by this machine's
   last session is reopened only when the host still lists it. One closed from
