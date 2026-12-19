@@ -6,6 +6,7 @@
 #include "compare/BranchReviewStateService.h"
 #include "compare/BranchReviewStateTypes.h"
 #include "compare/CompareModel.h"
+#include "perf/AllocationCounter.h"
 #include "workspace/git/BranchReviewPersistence.h"
 #include "workspace/git/BranchReviewStateBridge.h"
 #include "workspace/persistence/WorkspacePersistenceFormat.h"
@@ -723,6 +724,33 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                                 service.MostRecentTarget("/repo")->target == first,
                             "the review touched last");
                      Expect(service.MostRecentTarget("/elsewhere") == nullptr, "another repository's are not");
+                     Expect(service.MostRecentTarget("/work/../repo") != nullptr &&
+                                service.MostRecentTarget("/work/../repo")->target == first,
+                            "a root that is not written in its normal form finds the same review");
+                   }});
+
+  tests.push_back({"BranchReviewState/FindingTheMostRecentTargetAllocatesNothing",
+                   [] {
+                     BranchReviewStateService service;
+                     const std::filesystem::path root = "/home/someone/projects/a-repository-with-a-long-path";
+                     const BranchReviewTargetIdentity target = MakeBranchReviewTargetIdentity(root, "main", "HEAD", 1);
+                     service.SetNote(target, BranchReviewNoteScope::File, "a.txt", std::nullopt, "one");
+                     const microide::compare::BranchReviewTargetState* found = nullptr;
+#if MICROIDE_PERF_HARNESS_BUILD
+                     const microide::tests::perf::AllocationSnapshot before =
+                         microide::tests::perf::Allocations::Snapshot();
+#endif
+                     for (int i = 0; i < 10; ++i) {
+                       found = service.MostRecentTarget(root);
+                     }
+#if MICROIDE_PERF_HARNESS_BUILD
+                     const microide::tests::perf::AllocationDelta delta =
+                         microide::tests::perf::Allocations::DeltaSince(before);
+                     Expect(delta.allocations == 0,
+                            "the lookup runs every frame and should not allocate, got " +
+                                std::to_string(delta.allocations));
+#endif
+                     Expect(found != nullptr && found->target == target, "the review is found");
                    }});
 
   tests.push_back({"BranchReviewState/MarkingALargeFileKeepsOtherFilesMarks",

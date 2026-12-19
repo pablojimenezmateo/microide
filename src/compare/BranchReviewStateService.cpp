@@ -480,10 +480,7 @@ void BranchReviewStateService::PruneForRepository(
     const BranchReviewTargetIdentity* active_target) {
   ++revision_;
   std::filesystem::path normalized_storage;
-  const std::filesystem::path& normalized_root =
-      util::PathTextNeedsNormalizing(repository_root.native())
-          ? (normalized_storage = repository_root.lexically_normal())
-          : repository_root;
+  const std::filesystem::path& normalized_root = util::NormalizedPathView(repository_root, normalized_storage);
   const auto matches_root = [&normalized_root](const BranchReviewTargetState& state) {
     return util::SameAsNormalizedPath(state.target.repository_root, normalized_root);
   };
@@ -840,9 +837,10 @@ std::size_t BranchReviewStateService::MarkNotesSent(const BranchReviewTargetIden
 const BranchReviewTargetState* BranchReviewStateService::MostRecentTarget(
     const std::filesystem::path& repository_root) const {
   const BranchReviewTargetState* best = nullptr;
-  const std::filesystem::path root = repository_root.lexically_normal();
+  std::filesystem::path normalized_storage;
+  const std::filesystem::path& root = util::NormalizedPathView(repository_root, normalized_storage);
   for (const BranchReviewTargetState& state : targets_) {
-    if (state.target.repository_root.lexically_normal() != root) {
+    if (!util::SameAsNormalizedPath(state.target.repository_root, root)) {
       continue;
     }
     if (best == nullptr || state.last_accessed_unix_ms > best->last_accessed_unix_ms) {

@@ -398,18 +398,26 @@ bool CompareReviewService::ClearReview() {
   return true;
 }
 
-std::optional<compare::BranchReviewTargetIdentity> ReviewExportTarget(const ProjectWorkspaceState& state,
-                                                                      const CompareTabState* active_compare_tab) {
+namespace {
+
+const compare::BranchReviewTargetIdentity* ReviewExportTargetView(const ProjectWorkspaceState& state,
+                                                                  const CompareTabState* active_compare_tab) {
   if (active_compare_tab != nullptr && CompareTabTakesReviewMarks(*active_compare_tab)) {
-    return active_compare_tab->branch_target;
+    return &active_compare_tab->branch_target;
   }
   if (state.root.empty()) {
-    return std::nullopt;
+    return nullptr;
   }
-  if (const compare::BranchReviewTargetState* recent = state.branch_review.MostRecentTarget(state.root)) {
-    return recent->target;
-  }
-  return std::nullopt;
+  const compare::BranchReviewTargetState* recent = state.branch_review.MostRecentTarget(state.root);
+  return recent != nullptr ? &recent->target : nullptr;
+}
+
+}
+
+std::optional<compare::BranchReviewTargetIdentity> ReviewExportTarget(const ProjectWorkspaceState& state,
+                                                                      const CompareTabState* active_compare_tab) {
+  const compare::BranchReviewTargetIdentity* target = ReviewExportTargetView(state, active_compare_tab);
+  return target != nullptr ? std::optional(*target) : std::nullopt;
 }
 
 std::size_t ReviewCommentCount(const ProjectWorkspaceState& state, const CompareTabState* active_compare_tab,
@@ -423,9 +431,11 @@ std::optional<compare::BranchReviewTargetIdentity> CompareReviewService::ExportT
 }
 
 void CompareReviewService::ChooseSidebarMarksTarget() {
-  std::optional<compare::BranchReviewTargetIdentity> target = ExportTarget();
-  if (state_.sidebar.git.review_marks_target != target) {
-    state_.sidebar.git.review_marks_target = std::move(target);
+  const compare::BranchReviewTargetIdentity* target = ReviewExportTargetView(state_, ActiveTab());
+  std::optional<compare::BranchReviewTargetIdentity>& shown = state_.sidebar.git.review_marks_target;
+  const bool unchanged = target == nullptr ? !shown.has_value() : shown.has_value() && *shown == *target;
+  if (!unchanged) {
+    shown = target != nullptr ? std::optional(*target) : std::nullopt;
   }
 }
 
