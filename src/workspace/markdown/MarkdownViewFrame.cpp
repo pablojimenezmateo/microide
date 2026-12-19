@@ -40,9 +40,9 @@ const editor::TextViewport* SourceViewport(const ProjectWorkspaceState& state, c
 MarkdownFaceMetrics FaceMetrics(const render::TextRenderer& face) {
   return MarkdownFaceMetrics{.cell = face.CharWidth(),
                              .line = face.LineHeight(),
-                             .bold_cell = face.Face(render::FontStyle::Bold).CharWidth(),
-                             .italic_cell = face.Face(render::FontStyle::Italic).CharWidth(),
-                             .bold_italic_cell = face.Face(render::FontStyle::BoldItalic).CharWidth()};
+                             .bold_cell = face.Face(util::FontStyle::Bold).CharWidth(),
+                             .italic_cell = face.Face(util::FontStyle::Italic).CharWidth(),
+                             .bold_italic_cell = face.Face(util::FontStyle::BoldItalic).CharWidth()};
 }
 
 

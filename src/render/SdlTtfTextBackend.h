@@ -34,9 +34,9 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   void SetPresentationScale(float scale_x, float scale_y) override;
   void SetFontPointSize(float points) override;
   bool SetFontFamily(std::string_view family) override;
-  bool SetFontStyle(FontStyle style) override;
+  bool SetFontStyle(util::FontStyle style) override;
   std::vector<std::string> FixedWidthFontFamilies() const override;
-  static std::filesystem::path StyledFaceFile(const std::filesystem::path& regular, FontStyle style);
+  static std::filesystem::path StyledFaceFile(const std::filesystem::path& regular, util::FontStyle style);
   static std::string FontDisplayNameFromStemForTesting(std::string_view stem);
   static std::filesystem::path FaceCoveringCodepointForTesting(char32_t codepoint);
   float CharWidth() const override { return char_width_; }
@@ -123,7 +123,7 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   mutable std::vector<std::uint64_t> checked_codepoints_;
   std::filesystem::path font_path_;
   std::filesystem::path regular_font_path_;
-  FontStyle font_style_ = FontStyle::Regular;
+  util::FontStyle font_style_ = util::FontStyle::Regular;
   int synthetic_style_ = 0;
   std::string requested_font_family_;
   float char_width_ = 8.0f;

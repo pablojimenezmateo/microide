@@ -16,7 +16,7 @@ namespace microide::render {
 struct FontRequest {
   std::string family;
   float point_size = kDefaultFontPointSize;
-  FontStyle style = FontStyle::Regular;
+  util::FontStyle style = util::FontStyle::Regular;
 
   static float ClampPointSize(float points);
   bool operator==(const FontRequest&) const = default;

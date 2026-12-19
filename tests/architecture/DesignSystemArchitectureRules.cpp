@@ -22,7 +22,7 @@ const std::regex& SizeLiteralPattern() {
 
 const std::regex& ColorLiteralPattern() {
   static const std::regex pattern(
-      R"(\bSDL_Color\b(?:\s+[A-Za-z_][A-Za-z0-9_]*)?\s*(?:=\s*)?\{\s*(?:\.r\s*=\s*)?(?:0[xX][0-9a-fA-F]+|[0-9]+)\s*,)");
+      R"(\b(?:SDL_Color|(?:util::)?Rgba8)\b(?:\s+[A-Za-z_][A-Za-z0-9_]*)?\s*(?:=\s*)?\{\s*(?:\.r\s*=\s*)?(?:0[xX][0-9a-fA-F]+|[0-9]+)\s*,)");
   return pattern;
 }
 
@@ -69,7 +69,7 @@ constexpr LiteralRatchet kSizeRatchet{
 
 constexpr LiteralRatchet kColorRatchet{
     .label = "workspace chrome writes no more literal colours of its own than the cap",
-    .home = "src/render/ColorMath.cpp",
+    .home = "src/util/ColorMath.cpp",
     .pattern = ColorLiteralPattern,
     .home_matches_nothing =
         "the colour math writes no literal black or white; the pattern no longer matches a colour literal",
@@ -576,9 +576,10 @@ void RunColorRuleFixtures() {
             "constexpr SDL_Color kBlue{0x4f, 0x9c, 0xff, 0xff};\n"
             "SDL_Color shade = {0, 0, 0, 255};\n"
             "Draw(SDL_Color{.r = 1, .g = 2, .b = 3, .a = 255});\n"
-            "SDL_Color  spaced { 128 , 128 , 128 , 255 };\n");
-  Expect(CountChromeColorLiterals(root, nullptr) == 4,
-         "a named constant, a copy-list, designated members and a spaced spelling all count");
+            "SDL_Color  spaced { 128 , 128 , 128 , 255 };\n"
+            "constexpr util::Rgba8 kRed{0xe0, 0x40, 0x40, 0xff};\n");
+  Expect(CountChromeColorLiterals(root, nullptr) == 5,
+         "a named constant, a copy-list, designated members, a spaced spelling and a kernel colour all count");
 
   WriteFile(root / kColorRatchet.home, "Theme MakeTheme();\n");
   Expect(!CheckChromeColorLiteralsRatchetDownAtCap(root, 100).missing_targets.empty(),

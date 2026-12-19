@@ -13,6 +13,7 @@
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/WorkspaceTerminalSelection.h"
+#include "terminal/TerminalSelection.h"
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
@@ -567,8 +568,8 @@ void TestWorkspaceShellTerminalSelectionWashesCellsAndLineBreaks() {
   workspace::RenderInvalidation unrelated;
   unrelated.rects.push_back(SDL_FRect{0.0f, 0.0f, 8.0f, 8.0f});
   WorkspaceShellTestAccess::SetActiveTerminalSelectionForTest(
-      shell, workspace::TerminalSelectionPoint{.row = 0, .column = 0},
-      workspace::TerminalSelectionPoint{.row = 1, .column = 3});
+      shell, terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      terminal::TerminalSelectionPoint{.row = 1, .column = 3});
   const auto selected = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, unrelated);
   Expect(selected.count == 0, "the selection is painted by the next frame: " + DescribePixelDiff(selected));
   const SDL_Color washed_blank = pixel(0, 2);
@@ -606,8 +607,8 @@ void TestWorkspaceShellTerminalAlternateScreenDropsTheSelection() {
   (void)shell.ConsumePendingRenderInvalidation();
 
   WorkspaceShellTestAccess::SetActiveTerminalSelectionForTest(
-      shell, workspace::TerminalSelectionPoint{.row = 0, .column = 0},
-      workspace::TerminalSelectionPoint{.row = 0, .column = 5});
+      shell, terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      terminal::TerminalSelectionPoint{.row = 0, .column = 5});
   workspace::RenderInvalidation unrelated;
   unrelated.rects.push_back(SDL_FRect{0.0f, 0.0f, 8.0f, 8.0f});
   (void)PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, unrelated);
@@ -624,8 +625,8 @@ void TestWorkspaceShellTerminalAlternateScreenDropsTheSelection() {
          "Ctrl+C interrupts the program instead of copying the old selection");
 
   WorkspaceShellTestAccess::SetActiveTerminalSelectionForTest(
-      shell, workspace::TerminalSelectionPoint{.row = 0, .column = 0},
-      workspace::TerminalSelectionPoint{.row = 0, .column = 3});
+      shell, terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      terminal::TerminalSelectionPoint{.row = 0, .column = 3});
   (void)PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, unrelated);
   TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049l");
   const auto left = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, unrelated);
@@ -1506,8 +1507,8 @@ void TestWorkspaceShellTerminalGapOnScreenFillsAndTheSelectionFollows() {
   shell.Render(canvas.renderer(), 1280, 720);
   (void)shell.ConsumePendingRenderInvalidation();
   WorkspaceShellTestAccess::SetActiveTerminalSelectionForTest(
-      shell, workspace::TerminalSelectionPoint{.row = *kept, .column = 0},
-      workspace::TerminalSelectionPoint{.row = *below, .column = 13});
+      shell, terminal::TerminalSelectionPoint{.row = *kept, .column = 0},
+      terminal::TerminalSelectionPoint{.row = *below, .column = 13});
   Expect(WorkspaceShellTestAccess::ActiveTerminalSelectedText(shell).find("lines not received yet") !=
              std::string::npos,
          "before the fill the selection runs across the rule");
@@ -2096,7 +2097,7 @@ void TestWorkspaceShellTerminalWrappedLinkIsOneLink() {
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
   auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  const auto expect_span = [&](const std::optional<workspace::TerminalLinkSpan>& span, std::size_t row,
+  const auto expect_span = [&](const std::optional<terminal::TerminalLinkSpan>& span, std::size_t row,
                                std::size_t begin, std::size_t end_row, std::size_t end,
                                const std::string& what) {
     Expect(span.has_value() && span->row == row && span->begin_column == begin &&
@@ -2394,31 +2395,31 @@ microide::terminal::TerminalCell MakeEmptyCell() {
 }
 
 void TestWorkspaceShellSelectionPreservesInternalSpaces() {
-  using microide::workspace::ExtractTerminalSelectionText;
-  using microide::workspace::TerminalLineSliceText;
-  using microide::workspace::TerminalSelectionBounds;
-  using microide::workspace::TerminalSelectionPoint;
+  using microide::terminal::ExtractTerminalSelectionText;
+  using microide::terminal::TerminalLineSliceText;
+  using microide::terminal::TerminalSelectionBounds;
+  using microide::terminal::TerminalSelectionPoint;
 
   microide::terminal::TerminalLine line;
   line.cells = {MakeAsciiCell('A'), MakeEmptyCell(), MakeEmptyCell(), MakeAsciiCell('B')};
   const std::vector<microide::terminal::TerminalLine> lines = {line};
 
   const std::string whole_line =
-      TerminalLineSliceText(line, 0, line.cells.size(), false);
+      terminal::TerminalLineSliceText(line, 0, line.cells.size(), false);
   Expect(whole_line == "A  B", "whole-line copy should render empty cells as spaces");
 
-  const TerminalSelectionBounds selection{
-      .start = TerminalSelectionPoint{.row = 0, .column = 0},
-      .end = TerminalSelectionPoint{.row = 0, .column = line.cells.size()},
+  const terminal::TerminalSelectionBounds selection{
+      .start = terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      .end = terminal::TerminalSelectionPoint{.row = 0, .column = line.cells.size()},
   };
-  Expect(ExtractTerminalSelectionText(lines, selection) == whole_line,
+  Expect(terminal::ExtractTerminalSelectionText(lines, selection) == whole_line,
          "selection copy should preserve internal spaces exactly like whole-line copy");
 }
 
 void TestWorkspaceShellSelectionCopyDropsRowPaddingButNotWrappedBlanks() {
-  using microide::workspace::ExtractTerminalSelectionText;
-  using microide::workspace::TerminalSelectionBounds;
-  using microide::workspace::TerminalSelectionPoint;
+  using microide::terminal::ExtractTerminalSelectionText;
+  using microide::terminal::TerminalSelectionBounds;
+  using microide::terminal::TerminalSelectionPoint;
 
   const auto padded_row = [](std::string_view text, std::size_t width, bool wrapped) {
     microide::terminal::TerminalLine line;
@@ -2433,33 +2434,33 @@ void TestWorkspaceShellSelectionCopyDropsRowPaddingButNotWrappedBlanks() {
       padded_row("ef", 8, true),
       padded_row(" g h", 8, false),
   };
-  const TerminalSelectionBounds all{
-      .start = TerminalSelectionPoint{.row = 0, .column = 0},
-      .end = TerminalSelectionPoint{.row = 3, .column = 8},
+  const terminal::TerminalSelectionBounds all{
+      .start = terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      .end = terminal::TerminalSelectionPoint{.row = 3, .column = 8},
   };
-  const std::string copied = ExtractTerminalSelectionText(lines, all);
+  const std::string copied = terminal::ExtractTerminalSelectionText(lines, all);
   Expect(copied == "ab\ncd      ef\n g h",
          "row padding is dropped, wrapped blanks and leading blanks kept: [" + copied + "]");
 
-  const TerminalSelectionBounds into_padding{
-      .start = TerminalSelectionPoint{.row = 0, .column = 0},
-      .end = TerminalSelectionPoint{.row = 0, .column = 6},
+  const terminal::TerminalSelectionBounds into_padding{
+      .start = terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      .end = terminal::TerminalSelectionPoint{.row = 0, .column = 6},
   };
-  Expect(ExtractTerminalSelectionText(lines, into_padding) == "ab",
+  Expect(terminal::ExtractTerminalSelectionText(lines, into_padding) == "ab",
          "a selection that ends in the padding copies only the glyphs");
-  const TerminalSelectionBounds before_glyph{
-      .start = TerminalSelectionPoint{.row = 3, .column = 0},
-      .end = TerminalSelectionPoint{.row = 3, .column = 3},
+  const terminal::TerminalSelectionBounds before_glyph{
+      .start = terminal::TerminalSelectionPoint{.row = 3, .column = 0},
+      .end = terminal::TerminalSelectionPoint{.row = 3, .column = 3},
   };
-  Expect(ExtractTerminalSelectionText(lines, before_glyph) == " g ",
+  Expect(terminal::ExtractTerminalSelectionText(lines, before_glyph) == " g ",
          "blanks followed by a glyph on the row are kept");
 }
 
 void TestWorkspaceShellSelectionSkipsWideTrailingSpacer() {
-  using microide::workspace::ExtractTerminalSelectionText;
-  using microide::workspace::TerminalLineSliceText;
-  using microide::workspace::TerminalSelectionBounds;
-  using microide::workspace::TerminalSelectionPoint;
+  using microide::terminal::ExtractTerminalSelectionText;
+  using microide::terminal::TerminalLineSliceText;
+  using microide::terminal::TerminalSelectionBounds;
+  using microide::terminal::TerminalSelectionPoint;
 
   microide::terminal::TerminalCell lead;
   lead.SetUtf8("\xE4\xB8\xAD");
@@ -2472,16 +2473,16 @@ void TestWorkspaceShellSelectionSkipsWideTrailingSpacer() {
   const std::vector<microide::terminal::TerminalLine> lines = {line};
 
   const std::string whole_line =
-      TerminalLineSliceText(line, 0, line.cells.size(), false);
+      terminal::TerminalLineSliceText(line, 0, line.cells.size(), false);
   Expect(whole_line == "\xE4\xB8\xAD"
                        "X",
          "whole-line copy should skip the wide-trailing spacer");
 
-  const TerminalSelectionBounds selection{
-      .start = TerminalSelectionPoint{.row = 0, .column = 0},
-      .end = TerminalSelectionPoint{.row = 0, .column = line.cells.size()},
+  const terminal::TerminalSelectionBounds selection{
+      .start = terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      .end = terminal::TerminalSelectionPoint{.row = 0, .column = line.cells.size()},
   };
-  Expect(ExtractTerminalSelectionText(lines, selection) == whole_line,
+  Expect(terminal::ExtractTerminalSelectionText(lines, selection) == whole_line,
          "selection copy should skip the wide-trailing spacer exactly like whole-line copy");
 }
 

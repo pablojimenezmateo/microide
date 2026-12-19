@@ -12,12 +12,14 @@
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "terminal/TerminalCell.h"
+#include "terminal/TerminalLinks.h"
 #include "terminal/TerminalSearch.h"
 #include "util/InlineVector.h"
 #include "workspace/TerminalPaneLayout.h"
 #include "workspace/WorkspaceTerminalSelection.h"
+#include "terminal/TerminalSelection.h"
 #include "workspace/render/PreparedFrameState.h"
-#include "workspace/render/TerminalRowPaint.h"
+#include "terminal/TerminalRowPlan.h"
 
 namespace microide::workspace {
 
@@ -34,11 +36,11 @@ struct TerminalGridPaneInputs {
   std::span<const std::uint64_t> row_keys;
   std::span<const terminal::TerminalUnderlineColor> underline_colors;
   bool reverse_video = false;
-  std::optional<TerminalSelectionBounds> selection;
+  std::optional<terminal::TerminalSelectionBounds> selection;
   bool selection_live = false;
-  std::optional<TerminalLinkSpan> hovered_link;
+  std::optional<terminal::TerminalLinkSpan> hovered_link;
   std::span<const terminal::TerminalSearchMatch> find_matches;
-  std::size_t find_selected = TerminalRowEmphasis::kNoMatch;
+  std::size_t find_selected = terminal::TerminalRowEmphasis::kNoMatch;
   std::optional<SDL_FRect> caret_cell;
   terminal::TerminalCursorSnapshot cursor{};
   bool caret_owned = false;
@@ -62,7 +64,7 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
 
 void PaintTerminalGridPane(SDL_Renderer* renderer, const PreparedFrameState& frame, std::size_t pane,
                            const render::Theme& theme, const render::TextRenderer& terminal_text,
-                           TerminalRowPaintPlan& plan);
+                           terminal::TerminalRowPaintPlan& plan);
 
 void PaintTerminalGridCaret(SDL_Renderer* renderer, const PreparedFrameState& frame, std::size_t pane,
                             const render::Theme& theme, const render::TextRenderer& terminal_text);

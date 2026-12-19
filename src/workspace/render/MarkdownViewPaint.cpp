@@ -26,7 +26,7 @@ struct Faces {
                                        : span.face == MarkdownFace::Heading1 && heading1 != nullptr ? *heading1
                                        : span.face == MarkdownFace::Heading2 && heading2 != nullptr ? *heading2
                                                                                                      : ui;
-    return base.Face(render::FontStyleFor(span.bold, span.italic));
+    return base.Face(util::FontStyleFor(span.bold, span.italic));
   }
 };
 

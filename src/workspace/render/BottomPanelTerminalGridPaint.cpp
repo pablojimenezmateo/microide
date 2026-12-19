@@ -10,6 +10,7 @@
 #include "render/ScopedRenderClip.h"
 #include "workspace/render/BottomPanelTerminalGridPaint.h"
 #include "workspace/render/EditorRowUnits.h"
+#include "workspace/render/TerminalRowPaint.h"
 
 namespace microide::workspace {
 
@@ -35,21 +36,22 @@ std::uint64_t LineKey(const terminal::TerminalLine& line) {
                         line.cells.size() * sizeof(terminal::TerminalCell));
 }
 
-TerminalPaintPalette PanePalette(const TerminalGridPanePaint& pane, const render::Theme& theme) {
-  return TerminalPaintPalette{
-      .foreground = theme.terminal_foreground,
-      .background = theme.terminal_background,
-      .selection = pane.selection_live ? theme.terminal_selection : InactiveTerminalSelection(theme.terminal_selection),
-      .find_match = theme.search_match,
-      .find_current = theme.search_match_active,
+terminal::TerminalPaintPalette PanePalette(const TerminalGridPanePaint& pane, const render::Theme& theme) {
+  return terminal::TerminalPaintPalette{
+      .foreground = render::ToRgba8(theme.terminal_foreground),
+      .background = render::ToRgba8(theme.terminal_background),
+      .selection = pane.selection_live ? render::ToRgba8(theme.terminal_selection)
+                                       : terminal::InactiveTerminalSelection(render::ToRgba8(theme.terminal_selection)),
+      .find_match = render::ToRgba8(theme.search_match),
+      .find_current = render::ToRgba8(theme.search_match_active),
       .ansi = theme.terminal_ansi,
       .reverse_video = pane.reverse_video,
   };
 }
 
 void PaintRow(SDL_Renderer* renderer, const TerminalGridPanePaint& pane, const TerminalGridRowPaint& row,
-              const TerminalPaintPalette& palette, const render::TextRenderer& terminal_text,
-              TerminalRowPaintPlan& plan) {
+              const terminal::TerminalPaintPalette& palette, const render::TextRenderer& terminal_text,
+              terminal::TerminalRowPaintPlan& plan) {
   const terminal::TerminalLine& line = *row.line;
   const float x = pane.text_x;
   const float y = row.text_y;
@@ -58,46 +60,48 @@ void PaintRow(SDL_Renderer* renderer, const TerminalGridPanePaint& pane, const T
     return;
   }
   const auto columns = static_cast<std::size_t>(std::floor(pane.text_width / char_width));
-  PlanTerminalRow(line, columns, row.emphasis, palette, plan, pane.underline_colors);
+  terminal::PlanTerminalRow(line, columns, row.emphasis, palette, plan, pane.underline_colors);
   const float line_height = terminal_text.LineHeight();
   const auto column_x = [&](std::size_t column) { return x + static_cast<float>(column) * char_width; };
   const auto span_w = [&](std::size_t begin, std::size_t end) { return static_cast<float>(end - begin) * char_width; };
-  for (const TerminalRowPaintPlan::Fill& fill : plan.fills) {
+  for (const terminal::TerminalRowPaintPlan::Fill& fill : plan.fills) {
     FillRect(renderer, MakeRect(column_x(fill.begin), y - 1.0f, span_w(fill.begin, fill.end), line_height),
-                   fill.color);
+                   render::ToSdlColor(fill.color));
   }
-  for (const TerminalRowPaintPlan::TextRun& run : plan.text_runs) {
+  for (const terminal::TerminalRowPaintPlan::TextRun& run : plan.text_runs) {
     const render::TextRenderer& face = terminal_text.Face(run.face);
-    if (run.face == render::FontStyle::Regular || std::fabs(face.CharWidth() - char_width) < 0.01f) {
-      face.DrawString(renderer, column_x(run.column), y, run.color, plan.RunText(run));
+    if (run.face == util::FontStyle::Regular || std::fabs(face.CharWidth() - char_width) < 0.01f) {
+      face.DrawString(renderer, column_x(run.column), y, render::ToSdlColor(run.color), plan.RunText(run));
       continue;
     }
     for (std::size_t column = run.column; column < run.end && column < line.cells.size(); ++column) {
       const std::string_view glyph = line.cells[column].DisplayText();
       if (!glyph.empty() && glyph != " ") {
-        face.DrawString(renderer, column_x(column), y, run.color, glyph);
+        face.DrawString(renderer, column_x(column), y, render::ToSdlColor(run.color), glyph);
       }
     }
   }
   const float thickness = std::max(1.0f, std::round(line_height / 14.0f));
-  for (const TerminalRowPaintPlan::Decoration& stroke : plan.decorations) {
+  for (const terminal::TerminalRowPaintPlan::Decoration& stroke : plan.decorations) {
+    const SDL_Color stroke_color = render::ToSdlColor(stroke.color);
+    const SDL_Color underline_color = render::ToSdlColor(stroke.underline_color);
     const float run_x = column_x(stroke.begin);
     const float run_w = span_w(stroke.begin, stroke.end);
     if (stroke.bits & terminal::cell_attr::kStrikethrough) {
-      FillRect(renderer, MakeRect(run_x, y + std::round(line_height * 0.45f), run_w, thickness), stroke.color);
+      FillRect(renderer, MakeRect(run_x, y + std::round(line_height * 0.45f), run_w, thickness), stroke_color);
     }
     const float underline_y = y + line_height - thickness - 1.0f;
     if (stroke.bits & terminal::cell_attr::kUnderline) {
       switch (stroke.variant) {
         case terminal::TerminalUnderlineVariant::Straight:
-          FillRect(renderer, MakeRect(run_x, underline_y, run_w, thickness), stroke.underline_color);
+          FillRect(renderer, MakeRect(run_x, underline_y, run_w, thickness), underline_color);
           break;
         case terminal::TerminalUnderlineVariant::Curly: {
           const float amplitude = thickness * 1.5f;
           const float half = std::max(2.0f, thickness * 2.0f);
           const float top = underline_y - amplitude + thickness;
-          SDL_SetRenderDrawColor(renderer, stroke.underline_color.r, stroke.underline_color.g,
-                                 stroke.underline_color.b, stroke.underline_color.a);
+          SDL_SetRenderDrawColor(renderer, underline_color.r, underline_color.g, underline_color.b,
+                                 underline_color.a);
           bool up = true;
           for (float px = run_x; px < run_x + run_w; px += half, up = !up) {
             const float next = std::min(px + half, run_x + run_w);
@@ -115,7 +119,7 @@ void PaintRow(SDL_Renderer* renderer, const TerminalGridPanePaint& pane, const T
           const float pitch = dotted ? thickness * 2.0f : mark + std::max(2.0f, char_width * 0.25f);
           for (float px = run_x; px < run_x + run_w; px += pitch) {
             FillRect(renderer, MakeRect(px, underline_y, std::min(mark, run_x + run_w - px), thickness),
-                           stroke.underline_color);
+                           underline_color);
           }
           break;
         }
@@ -123,8 +127,8 @@ void PaintRow(SDL_Renderer* renderer, const TerminalGridPanePaint& pane, const T
     }
     if (stroke.bits & terminal::cell_attr::kDoubleUnderline) {
       FillRect(renderer, MakeRect(run_x, y + line_height - thickness * 3.0f - 1.0f, run_w, thickness),
-                     stroke.underline_color);
-      FillRect(renderer, MakeRect(run_x, underline_y, run_w, thickness), stroke.underline_color);
+                     underline_color);
+      FillRect(renderer, MakeRect(run_x, underline_y, run_w, thickness), underline_color);
     }
   }
   if (row.link_begin < row.link_end && row.link_begin < line.cells.size()) {
@@ -134,7 +138,7 @@ void PaintRow(SDL_Renderer* renderer, const TerminalGridPanePaint& pane, const T
         std::min(span_w(row.link_begin, row.link_end), std::max(0.0f, pane.text_x + pane.text_width - link_x));
     if (link_w > 0.0f) {
       FillRect(renderer, MakeRect(link_x, y + pane.line_height - link_thickness - 1.0f, link_w, link_thickness),
-                     ResolveTerminalCellColors(line.cells[row.link_begin].style, palette).foreground);
+                     render::ToSdlColor(terminal::ResolveTerminalCellColors(line.cells[row.link_begin].style, palette).foreground));
     }
   }
 }
@@ -249,7 +253,7 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
         row.rect = MakeRect(pane.body.x, text_y - 1.0f, pane.body.w, pane.line_height + 1.0f);
         row.text_y = text_y;
         row.line = &line;
-        row.emphasis = TerminalRowSelectionEmphasis(pane.selection, absolute);
+        row.emphasis = terminal::TerminalRowSelectionEmphasis(pane.selection, absolute);
         while (match_cursor < pane.find_matches.size() && pane.find_matches[match_cursor].row < absolute) {
           ++match_cursor;
         }
@@ -266,7 +270,7 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
         }
         if (pane.hovered_link.has_value() && pane.hovered_link->row <= absolute &&
             absolute <= pane.hovered_link->end_row) {
-          const TerminalLinkSpan& link = *pane.hovered_link;
+          const terminal::TerminalLinkSpan& link = *pane.hovered_link;
           row.link_begin = absolute == link.row ? link.begin_column : 0;
           row.link_end = absolute == link.end_row ? link.end_column : line.cells.size();
         }
@@ -326,23 +330,23 @@ void PaintTerminalGridCaret(SDL_Renderer* renderer, const PreparedFrameState& fr
   FillRect(renderer, shape_rect, theme.terminal_cursor);
   if (caret.glyph != nullptr) {
     terminal_text.DrawString(renderer, caret.cell.x, caret.cell.y + 1.0f,
-                             ResolveTerminalCellColors(caret.glyph->style, PanePalette(pane, theme)).background,
+                             render::ToSdlColor(terminal::ResolveTerminalCellColors(caret.glyph->style, PanePalette(pane, theme)).background),
                              caret.glyph->DisplayText());
   }
 }
 
 void PaintTerminalGridPane(SDL_Renderer* renderer, const PreparedFrameState& frame, std::size_t pane_index,
                            const render::Theme& theme, const render::TextRenderer& terminal_text,
-                           TerminalRowPaintPlan& plan) {
+                           terminal::TerminalRowPaintPlan& plan) {
   const PreparedFrameState::TerminalGridPaint& grid = frame.terminal_grid;
   if (!grid.visible || pane_index >= grid.panes.size()) {
     return;
   }
   const TerminalGridPanePaint& pane = grid.panes[pane_index];
-  const TerminalPaintPalette palette = PanePalette(pane, theme);
+  const terminal::TerminalPaintPalette palette = PanePalette(pane, theme);
   {
     const render::PaintElement element(renderer, pane.body, "terminal-body");
-    FillRect(renderer, pane.body, palette.base());
+    FillRect(renderer, pane.body, render::ToSdlColor(palette.base()));
   }
   const render::ScopedRenderClip body_clip(renderer, pane.body);
   std::optional<SDL_Rect> clip;

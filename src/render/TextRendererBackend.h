@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include "util/FontStyle.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -36,17 +38,6 @@ struct TextRun {
   std::string_view text;
 };
 
-enum class FontStyle : std::uint8_t {
-  Regular = 0,
-  Bold = 1,
-  Italic = 2,
-  BoldItalic = 3,
-};
-inline constexpr std::size_t kFontStyleCount = 4;
-inline constexpr FontStyle FontStyleFor(bool bold, bool italic) {
-  return static_cast<FontStyle>((bold ? 1 : 0) | (italic ? 2 : 0));
-}
-
 class TextRendererBackend {
  public:
   virtual ~TextRendererBackend() = default;
@@ -61,7 +52,7 @@ class TextRendererBackend {
     (void) family;
     return false;
   }
-  virtual bool SetFontStyle(FontStyle style) {
+  virtual bool SetFontStyle(util::FontStyle style) {
     (void) style;
     return false;
   }

@@ -127,7 +127,7 @@ class TextRenderer {
   const std::shared_ptr<TextBackendPool>& backend_pool() const { return pool_; }
   const FontRequest& font_request() const { return font_; }
 
-  const TextRenderer& Face(FontStyle style) const;
+  const TextRenderer& Face(util::FontStyle style) const;
 
   std::size_t MetricsGeneration() const {
     ValidateCaches();
@@ -152,7 +152,7 @@ class TextRenderer {
   };
 
   std::shared_ptr<TextBackendPool> pool_;
-  mutable std::array<std::unique_ptr<TextRenderer>, kFontStyleCount - 1> faces_;
+  mutable std::array<std::unique_ptr<TextRenderer>, util::kFontStyleCount - 1> faces_;
   std::shared_ptr<TextRendererBackend> backend_;
   FontRequest font_;
   bool initialized_ = false;

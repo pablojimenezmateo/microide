@@ -10,6 +10,7 @@
 #include "workspace/state/WorkspaceMenuState.h"
 #include "workspace/state/WorkspaceProjectState.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "terminal/TerminalSelection.h"
 
 namespace microide::workspace {
 
@@ -33,13 +34,13 @@ class PanelMouseCoordinator {
     std::function<SDL_FRect(const WorkspaceLayout&)> bottom_panel_content_rect;
     std::function<bool(float, float)> terminal_find_mouse_down;
     std::function<bool(std::string_view)> open_external_url;
-    std::function<std::optional<TerminalSelectionPoint>(int,
+    std::function<std::optional<terminal::TerminalSelectionPoint>(int,
                                                            int,
                                                            const std::vector<terminal::TerminalLine>&,
                                                            std::size_t)>
         terminal_selection_position_for_point;
     std::function<std::optional<WorkspaceLayout>()> current_workspace_layout;
-    std::function<std::optional<TerminalSelectionPoint>(int, int)> terminal_viewport_position_for_point;
+    std::function<std::optional<terminal::TerminalSelectionPoint>(int, int)> terminal_viewport_position_for_point;
     std::function<terminal::TerminalSession::MouseButton(Uint8)> terminal_mouse_button_for_sdl;
     std::function<const std::vector<std::string>*()> output_channel_entries;
     std::function<void(const std::filesystem::path&)> open_file;

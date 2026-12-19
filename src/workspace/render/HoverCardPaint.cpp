@@ -50,7 +50,7 @@ void PaintCard(SDL_Renderer* renderer, const CardPaint& card, const SDL_FRect& e
   for (const CardTextPaint& text : card.texts) {
     const render::TextRenderer& font = text.font == CardFont::Ui     ? text_renderer
                                        : text.font == CardFont::Code ? code_renderer
-                                                                     : code_renderer.Face(render::FontStyle::Bold);
+                                                                     : code_renderer.Face(util::FontStyle::Bold);
     if (text.on_card) {
       font.DrawStringOn(renderer, text.x, text.y, text.color, background, text.text);
     } else {

@@ -31,6 +31,7 @@
 #include "workspace/control/ControlMemoryQuery.h"
 #include "workspace/control/ControlProtocol.h"
 #include "workspace/WorkspaceTerminalSelection.h"
+#include "terminal/TerminalSelection.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/debug/WorkspaceDapManager.h"
@@ -1276,7 +1277,7 @@ util::JsonValue ControlChannelService::BuildTerminalOutput(const util::JsonValue
     if (i != 0) {
       text.push_back('\n');
     }
-    text += TerminalLineSliceText(lines[i], 0, lines[i].cells.size(), true);
+    text += terminal::TerminalLineSliceText(lines[i], 0, lines[i].cells.size(), true);
   }
   while (!text.empty() && text.back() == '\n') {
     text.pop_back();

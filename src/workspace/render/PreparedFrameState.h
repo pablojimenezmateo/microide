@@ -29,7 +29,7 @@
 #include "workspace/StripTabGlyph.h"
 #include "workspace/markdown/MarkdownLayout.h"
 #include "workspace/render/RenderViewModelBuilder.h"
-#include "workspace/render/TerminalRowPaint.h"
+#include "terminal/TerminalRowPlan.h"
 #include "workspace/EditorHoverTypes.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceInteractionState.h"
@@ -60,7 +60,7 @@ struct TerminalGridRowPaint {
   SDL_FRect rect{};
   float text_y = 0.0f;
   const terminal::TerminalLine* line = nullptr;
-  TerminalRowEmphasis emphasis;
+  terminal::TerminalRowEmphasis emphasis;
   std::size_t link_begin = 0;
   std::size_t link_end = 0;
 };

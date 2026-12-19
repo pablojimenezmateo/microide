@@ -48,7 +48,7 @@ LineRuns SplitAtActive(const SignatureHelpView& view, ByteRange line) {
                   .after = label.substr(active_end, line.end - active_end)};
 }
 
-const render::TextRenderer& BoldCode(const HoverCardFonts& fonts) { return fonts.code.Face(render::FontStyle::Bold); }
+const render::TextRenderer& BoldCode(const HoverCardFonts& fonts) { return fonts.code.Face(util::FontStyle::Bold); }
 
 float LineWidth(const SignatureHelpView& view, const HoverCardFonts& fonts, ByteRange line) {
   const LineRuns runs = SplitAtActive(view, line);

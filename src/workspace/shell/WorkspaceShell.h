@@ -122,7 +122,7 @@
 #include "workspace/WorkspaceProjectSearchRuntime.h"
 #include "workspace/state/WorkspacePromptState.h"
 #include "workspace/render/RenderViewModelBuilder.h"
-#include "workspace/render/TerminalRowPaint.h"
+#include "terminal/TerminalRowPlan.h"
 #include "workspace/render/TextInputVisual.h"
 #include "workspace/registries/WorkspaceStatusRegistry.h"
 #include "workspace/state/WorkspaceSidebarState.h"

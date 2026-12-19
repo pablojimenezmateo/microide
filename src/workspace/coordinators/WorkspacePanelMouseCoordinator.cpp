@@ -26,6 +26,8 @@
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 #include "workspace/WorkspaceOutputReference.h"
 #include "util/InvokeIfSet.h"
+#include "terminal/TerminalLinks.h"
+#include "terminal/TerminalSelection.h"
 
 namespace microide::workspace {
 
@@ -238,27 +240,27 @@ bool PanelMouseCoordinator::HandleButtonDown(const SDL_Event& event,
                 ? &terminal_lines[position->row - first_row]
                 : nullptr;
         const bool shift = (interaction_state_.key_modifiers & SDL_KMOD_SHIFT) != 0;
-        std::optional<TerminalSelectionBounds> expanded;
+        std::optional<terminal::TerminalSelectionBounds> expanded;
         if (event.button.clicks >= 2 && line != nullptr) {
           expanded = event.button.clicks == 2
-                         ? TerminalWordBoundsAt(*line, position->row, position->column)
-                         : TerminalLineBoundsAt(*line, position->row);
+                         ? terminal::TerminalWordBoundsAt(*line, position->row, position->column)
+                         : terminal::TerminalLineBoundsAt(*line, position->row);
         }
         if (shift && event.button.clicks == 1 && terminal_tab->selection_anchor.has_value() &&
             line != nullptr && !terminal_tab->session.WantsMouseCapture()) {
-          const TerminalSelectionEnds ends = ExtendTerminalSelection(
+          const terminal::TerminalSelectionEnds ends = terminal::ExtendTerminalSelection(
               terminal_tab->selection_unit, terminal_tab->selection_origin, *line, *position);
           terminal_tab->selection_anchor = ends.anchor;
           terminal_tab->selection_head = ends.head;
         } else if (expanded.has_value()) {
           terminal_tab->selection_unit =
-              event.button.clicks == 2 ? TerminalSelectionUnit::Word : TerminalSelectionUnit::Line;
+              event.button.clicks == 2 ? terminal::TerminalSelectionUnit::Word : terminal::TerminalSelectionUnit::Line;
           terminal_tab->selection_origin = *expanded;
           terminal_tab->selection_anchor = expanded->start;
           terminal_tab->selection_head = expanded->end;
         } else {
-          terminal_tab->selection_unit = TerminalSelectionUnit::Cell;
-          terminal_tab->selection_origin = TerminalSelectionBounds{.start = *position, .end = *position};
+          terminal_tab->selection_unit = terminal::TerminalSelectionUnit::Cell;
+          terminal_tab->selection_origin = terminal::TerminalSelectionBounds{.start = *position, .end = *position};
           terminal_tab->selection_anchor = *position;
           terminal_tab->selection_head = *position;
         }
@@ -489,8 +491,8 @@ bool PanelMouseCoordinator::HandleMotion(const SDL_Event& event) {
               static_cast<int>(std::lround(pointer.y)), terminal_lines, first_row);
           position.has_value() && position->row >= first_row &&
           position->row - first_row < terminal_lines.size()) {
-        const TerminalSelectionEnds ends =
-            ExtendTerminalSelection(terminal_tab->selection_unit, terminal_tab->selection_origin,
+        const terminal::TerminalSelectionEnds ends =
+            terminal::ExtendTerminalSelection(terminal_tab->selection_unit, terminal_tab->selection_origin,
                                     terminal_lines[position->row - first_row], *position);
         terminal_tab->selection_anchor = ends.anchor;
         terminal_tab->selection_head = ends.head;
@@ -512,7 +514,7 @@ bool PanelMouseCoordinator::HandleMotion(const SDL_Event& event) {
     }
     bool changed = false;
     for (std::size_t i = 0; i < tab->pane_count(); ++i) {
-      std::optional<TerminalLinkSpan> hovered;
+      std::optional<terminal::TerminalLinkSpan> hovered;
       if (link.has_value() && link->pane == i) {
         hovered = link->span;
       }

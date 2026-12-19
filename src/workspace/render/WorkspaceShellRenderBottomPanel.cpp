@@ -32,7 +32,6 @@
 #include "workspace/render/BottomPanelTerminalChromePaint.h"
 #include "workspace/render/BottomPanelTerminalGridPaint.h"
 #include "workspace/render/TabStripPaint.h"
-#include "workspace/render/TerminalRowPaint.h"
 
 namespace microide::workspace {
 

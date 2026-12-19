@@ -236,12 +236,12 @@ bool SdlTtfTextBackend::SetFontFamily(std::string_view family) {
   return true;
 }
 
-bool SdlTtfTextBackend::SetFontStyle(FontStyle style) {
+bool SdlTtfTextBackend::SetFontStyle(util::FontStyle style) {
   if (font_style_ == style || font_ == nullptr) {
     font_style_ = style;
     return false;
   }
-  const FontStyle previous = font_style_;
+  const util::FontStyle previous = font_style_;
   font_style_ = style;
   if (!OpenFaceForStyle()) {
     font_style_ = previous;
@@ -251,7 +251,7 @@ bool SdlTtfTextBackend::SetFontStyle(FontStyle style) {
 }
 
 bool SdlTtfTextBackend::OpenFaceForStyle() {
-  std::filesystem::path path = font_style_ == FontStyle::Regular
+  std::filesystem::path path = font_style_ == util::FontStyle::Regular
                                    ? regular_font_path_
                                    : StyledFaceFile(regular_font_path_, font_style_);
   int synthetic = TTF_STYLE_NORMAL;
@@ -910,8 +910,8 @@ std::string SdlTtfTextBackend::FontDisplayNameFromStemForTesting(std::string_vie
 }
 
 std::filesystem::path SdlTtfTextBackend::StyledFaceFile(const std::filesystem::path& regular,
-                                                     FontStyle style) {
-  if (regular.empty() || style == FontStyle::Regular) {
+                                                     util::FontStyle style) {
+  if (regular.empty() || style == util::FontStyle::Regular) {
     return {};
   }
   static std::map<std::pair<std::string, int>, std::filesystem::path> cache;

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "compare/BranchReviewStateTypes.h"
+#include "terminal/TerminalLinks.h"
 #include "util/Fnv1a.h"
 #include "platform/ProcessLauncher.h"
 #include "project/GitCompareService.h"
@@ -37,6 +38,7 @@
 #include "workspace/TerminalPaneLayout.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/WorkspaceTerminalSelection.h"
+#include "terminal/TerminalSelection.h"
 
 namespace microide::workspace {
 
@@ -561,16 +563,9 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
   return false;
 }
 
-struct TerminalLinkSpan {
-  std::size_t row = 0;
-  std::size_t begin_column = 0;
-  std::size_t end_row = 0;
-  std::size_t end_column = 0;
-  friend bool operator==(const TerminalLinkSpan&, const TerminalLinkSpan&) = default;
-};
 struct TerminalLinkHit {
   std::string target;
-  TerminalLinkSpan span;
+  terminal::TerminalLinkSpan span;
   std::size_t pane = 0;
 };
 
@@ -578,13 +573,13 @@ std::uint64_t NextTerminalPaneSerial();
 
 struct TerminalPaneState {
   terminal::TerminalSession session;
-  std::optional<TerminalLinkSpan> hovered_link;
+  std::optional<terminal::TerminalLinkSpan> hovered_link;
   terminal::TerminalLineRangeSnapshot visible_lines_snapshot;
   std::vector<std::uint64_t> visible_row_keys;
   terminal::TerminalCursorSnapshot frame_cursor{};
   std::size_t frame_line_count = 0;
   bool frame_reverse_video = false;
-  std::optional<TerminalSelectionBounds> frame_selection;
+  std::optional<terminal::TerminalSelectionBounds> frame_selection;
   bool frame_selection_live = false;
   std::size_t visible_lines_first_row = 0;
   std::size_t visible_lines_max_rows = 0;
@@ -592,10 +587,10 @@ struct TerminalPaneState {
   bool follow_tail = true;
   bool focus_events_active = false;
   bool mouse_selecting = false;
-  std::optional<TerminalSelectionPoint> selection_anchor;
-  std::optional<TerminalSelectionPoint> selection_head;
-  TerminalSelectionUnit selection_unit = TerminalSelectionUnit::Cell;
-  TerminalSelectionBounds selection_origin{};
+  std::optional<terminal::TerminalSelectionPoint> selection_anchor;
+  std::optional<terminal::TerminalSelectionPoint> selection_head;
+  terminal::TerminalSelectionUnit selection_unit = terminal::TerminalSelectionUnit::Cell;
+  terminal::TerminalSelectionBounds selection_origin{};
   static constexpr std::size_t kMaxPendingInputBytes = 1u * 1024 * 1024;
   std::string pending_input;
   bool pending_input_truncated = false;

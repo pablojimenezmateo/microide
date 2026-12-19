@@ -2,6 +2,7 @@
 
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/WorkspaceTerminalSelection.h"
+#include "terminal/TerminalSelection.h"
 
 #include <vector>
 
@@ -11,13 +12,13 @@ namespace {
 using microide::workspace::BottomPanelVisibleRowsForHeight;
 using microide::workspace::BuildLastTerminalCommandTranscript;
 using microide::workspace::ClampScrollRowToContent;
-using microide::workspace::ExtractTerminalSelectionText;
-using microide::workspace::NormalizeTerminalSelection;
+using microide::terminal::ExtractTerminalSelectionText;
+using microide::terminal::NormalizeTerminalSelection;
 using microide::workspace::TailScrollRowForContent;
 using microide::workspace::TerminalMouseButtonFromSdl;
-using microide::workspace::TerminalSelectionBounds;
-using microide::workspace::TerminalSelectionContainsCell;
-using microide::workspace::TerminalSelectionPoint;
+using microide::terminal::TerminalSelectionBounds;
+using microide::terminal::TerminalSelectionContainsCell;
+using microide::terminal::TerminalSelectionPoint;
 
 microide::terminal::TerminalLine MakeTerminalLine(std::string_view text) {
   microide::terminal::TerminalLine line;
@@ -42,14 +43,14 @@ void TestWorkspaceSharedTerminalPanelHelpers() {
 }
 
 void TestWorkspaceSharedTerminalSelectionHelpers() {
-  const auto normalized = NormalizeTerminalSelection(TerminalSelectionPoint{.row = 3, .column = 8},
-                                                     TerminalSelectionPoint{.row = 1, .column = 2});
+  const auto normalized = terminal::NormalizeTerminalSelection(terminal::TerminalSelectionPoint{.row = 3, .column = 8},
+                                                     terminal::TerminalSelectionPoint{.row = 1, .column = 2});
   Expect(normalized.has_value(), "terminal selection should normalize present endpoints");
   Expect(normalized->start.row == 1 && normalized->start.column == 2,
          "terminal selection should sort the start position");
   Expect(normalized->end.row == 3 && normalized->end.column == 8,
          "terminal selection should sort the end position");
-  Expect(!NormalizeTerminalSelection(std::nullopt, TerminalSelectionPoint{.row = 0, .column = 0})
+  Expect(!terminal::NormalizeTerminalSelection(std::nullopt, terminal::TerminalSelectionPoint{.row = 0, .column = 0})
               .has_value(),
          "terminal selection should require both endpoints");
 
@@ -58,19 +59,19 @@ void TestWorkspaceSharedTerminalSelectionHelpers() {
       MakeTerminalLine("bravo"),
       MakeTerminalLine("charlie"),
   };
-  const TerminalSelectionBounds selection{
-      .start = TerminalSelectionPoint{.row = 0, .column = 2},
-      .end = TerminalSelectionPoint{.row = 2, .column = 4},
+  const terminal::TerminalSelectionBounds selection{
+      .start = terminal::TerminalSelectionPoint{.row = 0, .column = 2},
+      .end = terminal::TerminalSelectionPoint{.row = 2, .column = 4},
   };
-  Expect(ExtractTerminalSelectionText(lines, selection) == "pha\nbravo\nchar",
+  Expect(terminal::ExtractTerminalSelectionText(lines, selection) == "pha\nbravo\nchar",
          "terminal selection text should span multiple rows");
-  Expect(TerminalSelectionContainsCell(selection, 0, 2),
+  Expect(terminal::TerminalSelectionContainsCell(selection, 0, 2),
          "terminal selection should include its start cell");
-  Expect(!TerminalSelectionContainsCell(selection, 0, 1),
+  Expect(!terminal::TerminalSelectionContainsCell(selection, 0, 1),
          "terminal selection should exclude cells before the start");
-  Expect(TerminalSelectionContainsCell(selection, 1, 3),
+  Expect(terminal::TerminalSelectionContainsCell(selection, 1, 3),
          "terminal selection should include full interior rows");
-  Expect(!TerminalSelectionContainsCell(selection, 2, 4),
+  Expect(!terminal::TerminalSelectionContainsCell(selection, 2, 4),
          "terminal selection should exclude the end column");
 
   std::vector<microide::terminal::TerminalLine> wrapped_lines = {
@@ -80,11 +81,11 @@ void TestWorkspaceSharedTerminalSelectionHelpers() {
   };
   wrapped_lines[1].wrapped_from_previous = true;
   wrapped_lines[2].wrapped_from_previous = false;
-  const TerminalSelectionBounds wrapped_selection{
-      .start = TerminalSelectionPoint{.row = 0, .column = 0},
-      .end = TerminalSelectionPoint{.row = 2, .column = 4},
+  const terminal::TerminalSelectionBounds wrapped_selection{
+      .start = terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      .end = terminal::TerminalSelectionPoint{.row = 2, .column = 4},
   };
-  Expect(ExtractTerminalSelectionText(wrapped_lines, wrapped_selection) == "foobarbaz\nnext",
+  Expect(terminal::ExtractTerminalSelectionText(wrapped_lines, wrapped_selection) == "foobarbaz\nnext",
          "soft-wrapped rows must join without an injected newline; hard breaks keep it");
 }
 
@@ -93,13 +94,13 @@ void TestWorkspaceSharedTerminalSelectionCopyByteBudget() {
   for (int i = 0; i < 50; ++i) {
     lines.push_back(MakeTerminalLine("row-" + std::to_string(i) + "-payload"));
   }
-  const TerminalSelectionBounds selection{
-      .start = TerminalSelectionPoint{.row = 0, .column = 0},
-      .end = TerminalSelectionPoint{.row = lines.size() - 1, .column = 8},
+  const terminal::TerminalSelectionBounds selection{
+      .start = terminal::TerminalSelectionPoint{.row = 0, .column = 0},
+      .end = terminal::TerminalSelectionPoint{.row = lines.size() - 1, .column = 8},
   };
 
-  const std::string full = ExtractTerminalSelectionText(lines, selection);
-  const std::string capped = ExtractTerminalSelectionText(lines, selection, 32);
+  const std::string full = terminal::ExtractTerminalSelectionText(lines, selection);
+  const std::string capped = terminal::ExtractTerminalSelectionText(lines, selection, 32);
   const std::string marker = "\n[selection truncated]";
 
   Expect(capped.size() < full.size(), "a small byte budget truncates the selection copy");
@@ -108,7 +109,7 @@ void TestWorkspaceSharedTerminalSelectionCopyByteBudget() {
   Expect(capped.size() >= marker.size() &&
              capped.compare(capped.size() - marker.size(), marker.size(), marker) == 0,
          "a truncated selection copy ends with the truncation marker");
-  const std::string small = ExtractTerminalSelectionText(lines, selection, 1u << 20);
+  const std::string small = terminal::ExtractTerminalSelectionText(lines, selection, 1u << 20);
   Expect(small == full && small.find("[selection truncated]") == std::string::npos,
          "a selection within the budget is copied verbatim without a marker");
 }

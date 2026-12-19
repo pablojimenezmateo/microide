@@ -502,6 +502,11 @@ set(MICROIDE_KERNEL_SOURCES
   src/terminal/TerminalSession.cpp
   src/terminal/TerminalHostFrameBuilder.cpp
   src/terminal/TerminalHostWire.cpp
+  src/terminal/TerminalHostInput.cpp
+  src/terminal/TerminalSelection.cpp
+  src/terminal/TerminalRowPlan.cpp
+  src/terminal/TerminalLinks.cpp
+  src/util/ColorMath.cpp
   src/terminal/TerminalPredictionOverlay.cpp
   src/terminal/TerminalSessionCsi.cpp
   src/terminal/TerminalSessionHost.cpp
@@ -637,7 +642,6 @@ set(MICROIDE_CORE_SOURCES
   src/render/PaintElement.cpp
   src/render/TextRendererBackend.cpp
   src/render/Theme.cpp
-  src/render/ColorMath.cpp
   src/render/PixelDiff.cpp
   src/render/ThemeFile.cpp
   src/render/ThemeCatalog.cpp
@@ -1141,7 +1145,6 @@ if(NOT MICROIDE_SERVER_ONLY)
   # needs SDL's headers, which a server-only build does not configure.
   add_executable(microide_theme_check
     tools/theme-check/theme_check.cpp
-    src/render/ColorMath.cpp
     src/render/ProjectAccent.cpp
     src/render/ThemeFile.cpp
     src/render/ThemeGate.cpp
@@ -1434,7 +1437,6 @@ add_executable(microide_tests
   tests/MainThreadMailboxTests.cpp
   tests/RenderViewModelBuilderTests.cpp
   tests/DerivedDamageTests.cpp
-  tests/TerminalWordSelectionTests.cpp
   tests/TerminalRowPaintTests.cpp
   tests/ThemeTests.cpp
   tests/TestMain.cpp
@@ -1710,6 +1712,8 @@ endif()
 add_executable(microide_kernel_tests
   $<TARGET_OBJECTS:microide_kernel>
   tests/KernelTestMain.cpp
+  tests/TerminalWordSelectionTests.cpp
+  tests/TerminalRowPlanTests.cpp
   tests/RemoteFrameTests.cpp
   tests/RemoteManifestTests.cpp
   tests/WorkspaceTreeTests.cpp
@@ -2067,7 +2071,7 @@ if(MICROIDE_FUZZ)
   # the parser is hand-rolled: a header, key and colour lines, refusal reasons
   # that quote the offending text.
   add_executable(ThemeFileParseFuzz
-    src/render/ColorMath.cpp
+    src/util/ColorMath.cpp
     src/render/ThemeFile.cpp
     src/util/StringUtil.cpp
     tests/fuzz/ThemeFileParseFuzz.cpp
@@ -2452,7 +2456,7 @@ add_executable(microide_diff_bench
   src/render/TextRendererBackend.cpp
   src/render/Theme.cpp
   src/util/AnsiPalette.cpp
-  src/render/ColorMath.cpp
+  src/util/ColorMath.cpp
   src/render/ThemeFile.cpp
   src/util/GitConflictMarkers.cpp
   src/util/PerformanceCounters.cpp

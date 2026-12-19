@@ -149,7 +149,7 @@
   using MergeHoverState = workspace::MergeHoverState;
   using MergeTabState = workspace::MergeTabState;
   using TabEntry = workspace::TabEntry;
-  using TerminalSelectionPoint = workspace::TerminalSelectionPoint;
+  using TerminalSelectionPoint = terminal::TerminalSelectionPoint;
   using TerminalPaneState = workspace::TerminalPaneState;
   using ProjectWorkspaceState = workspace::ProjectWorkspaceState;
   using DragTarget = workspace::DragTarget;
@@ -1355,7 +1355,7 @@
   float last_mouse_x_ = 0.0f;
   float last_mouse_y_ = 0.0f;
   bool last_mouse_position_valid_ = false;
-  mutable TerminalRowPaintPlan terminal_row_plan_;
+  mutable terminal::TerminalRowPaintPlan terminal_row_plan_;
   std::vector<editor::RowFillSpan> compare_right_fill_scratch_;
   editor::DecoratedTextRow compare_left_scratch_row_;
   editor::DecoratedTextRow compare_right_scratch_row_;

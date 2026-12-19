@@ -16,6 +16,7 @@
 #include "workspace/services/HostPaneRevival.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceProjectState.h"
+#include "terminal/TerminalSelection.h"
 
 namespace microide::workspace {
 
@@ -81,7 +82,7 @@ class TerminalPanelService {
   TerminalLayoutRecord CaptureLayout() const { return CaptureLayout(state_); }
   static TerminalLayoutRecord CaptureLayout(const ProjectWorkspaceState& state);
 
-  static std::optional<TerminalSelectionBounds> ActiveSelectionBounds(const ProjectWorkspaceState& state);
+  static std::optional<terminal::TerminalSelectionBounds> ActiveSelectionBounds(const ProjectWorkspaceState& state);
   static bool HasSelection(const ProjectWorkspaceState& state);
   static std::string SelectedText(const ProjectWorkspaceState& state);
   static bool HasLastCommand(const ProjectWorkspaceState& state);

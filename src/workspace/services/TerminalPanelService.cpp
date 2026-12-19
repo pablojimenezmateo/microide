@@ -13,6 +13,7 @@
 #include "workspace/services/StatusBarModelService.h"
 #include "util/InvokeIfSet.h"
 #include "util/StringUtil.h"
+#include "terminal/TerminalSelection.h"
 
 namespace microide::workspace {
 
@@ -901,14 +902,14 @@ void TerminalPanelService::NoteActiveTabShown() {
   }
 }
 
-std::optional<TerminalSelectionBounds> TerminalPanelService::ActiveSelectionBounds(const ProjectWorkspaceState& state) {
+std::optional<terminal::TerminalSelectionBounds> TerminalPanelService::ActiveSelectionBounds(const ProjectWorkspaceState& state) {
   const auto* terminal_tab = state.active_terminal_pane();
   if (terminal_tab == nullptr || !terminal_tab->selection_anchor.has_value() ||
       !terminal_tab->selection_head.has_value()) {
     return std::nullopt;
   }
 
-  return NormalizeTerminalSelection(terminal_tab->selection_anchor, terminal_tab->selection_head);
+  return terminal::NormalizeTerminalSelection(terminal_tab->selection_anchor, terminal_tab->selection_head);
 }
 
 bool TerminalPanelService::HasSelection(const ProjectWorkspaceState& state) {
@@ -930,7 +931,7 @@ std::string TerminalPanelService::SelectedText(const ProjectWorkspaceState& stat
   for (int attempt = 0;; ++attempt) {
     const std::uint64_t trims = session.ScrollbackTrimTotal();
     const std::uint64_t shifts = session.RowShiftSequence();
-    TerminalSelectionTextBuilder builder(*selection);
+    terminal::TerminalSelectionTextBuilder builder(*selection);
     bool next_row_continues = false;
     for (std::size_t row = selection->start.row; row <= selection->end.row;) {
       const std::size_t count = std::min(kChunkRows, selection->end.row - row + 1);
@@ -961,12 +962,12 @@ bool TerminalPanelService::SelectAll() {
   const std::size_t tail = std::min(line_count, std::max<std::size_t>(1, pane->session.rows()));
   const std::vector<terminal::TerminalLine> last_rows = pane->session.SnapshotLineRange(line_count - tail, tail);
   for (std::size_t index = last_rows.size(); index > 0; --index) {
-    if (const auto bounds = TerminalLineBoundsAt(last_rows[index - 1], line_count - tail + index - 1);
+    if (const auto bounds = terminal::TerminalLineBoundsAt(last_rows[index - 1], line_count - tail + index - 1);
         bounds.has_value()) {
       pane->mouse_selecting = false;
-      pane->selection_unit = TerminalSelectionUnit::Cell;
-      pane->selection_origin = TerminalSelectionBounds{.start = {0, 0}, .end = {0, 0}};
-      pane->selection_anchor = TerminalSelectionPoint{0, 0};
+      pane->selection_unit = terminal::TerminalSelectionUnit::Cell;
+      pane->selection_origin = terminal::TerminalSelectionBounds{.start = {0, 0}, .end = {0, 0}};
+      pane->selection_anchor = terminal::TerminalSelectionPoint{0, 0};
       pane->selection_head = bounds->end;
       SyncPrimarySelectionWithTerminalSelection();
       return true;
@@ -1007,11 +1008,11 @@ std::optional<std::string> TerminalPanelService::LastCommandText(const ProjectWo
   std::vector<std::string> rows;
   rows.reserve(lines.size());
   for (const auto& line : lines) {
-    rows.push_back(TerminalLineText(line));
+    rows.push_back(terminal::TerminalLineText(line));
   }
 
   std::string transcript = BuildLastTerminalCommandTranscript(
-      rows, TrimTrailingTerminalBlanks(terminal_tab->last_command_prompt_prefix),
+      rows, terminal::TrimTrailingTerminalBlanks(terminal_tab->last_command_prompt_prefix),
       FirstLine(terminal_tab->last_command_invocation), source_truncated);
 
   return transcript.empty() ? std::optional<std::string>(terminal_tab->last_command_invocation)

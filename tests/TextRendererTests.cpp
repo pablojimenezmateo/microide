@@ -1252,20 +1252,20 @@ void TestSdlTtfFontSizeSetBeforeInitializeIsKept() {
 }
 
 void TestSdlTtfStyledFacesResolveToTheFamilysFilesOrSynthesize() {
-  using microide::render::FontStyle;
+  using microide::util::FontStyle;
   using microide::render::SdlTtfTextBackend;
   TemporaryDirectory temp_dir;
   const std::filesystem::path regular = temp_dir.path() / "Fam-Regular.ttf";
   WriteFile(regular, "");
   WriteFile(temp_dir.path() / "Fam-Bold.ttf", "");
   WriteFile(temp_dir.path() / "Fam-Oblique.ttf", "");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, FontStyle::Bold) == temp_dir.path() / "Fam-Bold.ttf",
+  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Bold) == temp_dir.path() / "Fam-Bold.ttf",
          "-Regular's bold sibling is -Bold");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, FontStyle::Italic) == temp_dir.path() / "Fam-Oblique.ttf",
+  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Italic) == temp_dir.path() / "Fam-Oblique.ttf",
          "an -Oblique sibling is the italic");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, FontStyle::BoldItalic).empty(),
+  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::BoldItalic).empty(),
          "no bold italic file: synthesized");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, FontStyle::Regular).empty(), "regular is the file itself");
+  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Regular).empty(), "regular is the file itself");
 
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 60);
@@ -1288,7 +1288,7 @@ void TestSdlTtfStyledFacesResolveToTheFamilysFilesOrSynthesize() {
     return total;
   };
   const long regular_ink = ink(renderer);
-  const long bold_ink = ink(renderer.Face(FontStyle::Bold));
+  const long bold_ink = ink(renderer.Face(util::FontStyle::Bold));
   Expect(regular_ink > 0 && bold_ink > regular_ink + regular_ink / 20,
          "the bold face draws heavier: regular " + std::to_string(regular_ink) + ", bold " +
              std::to_string(bold_ink));
@@ -2431,14 +2431,14 @@ class FontTrackingBackend final : public microide::render::TextRendererBackend {
     family_ = std::string(family);
     return true;
   }
-  bool SetFontStyle(microide::render::FontStyle style) override {
+  bool SetFontStyle(microide::util::FontStyle style) override {
     if (style_ == style) {
       return false;
     }
     style_ = style;
     return true;
   }
-  microide::render::FontStyle style() const { return style_; }
+  microide::util::FontStyle style() const { return style_; }
   const std::string& family() const { return family_; }
   float point_size() const { return point_size_; }
   float CharWidth() const override { return point_size_ * scale_x_; }
@@ -2456,7 +2456,7 @@ class FontTrackingBackend final : public microide::render::TextRendererBackend {
   float point_size_ = microide::render::kDefaultFontPointSize;
   float scale_x_ = 1.0f;
   std::string family_;
-  microide::render::FontStyle style_ = microide::render::FontStyle::Regular;
+  microide::util::FontStyle style_ = microide::util::FontStyle::Regular;
   mutable std::size_t measure_width_calls_ = 0;
 };
 
@@ -2507,31 +2507,31 @@ void TestTextBackendPoolSharesABackendWhileFontsMatch() {
 }
 
 void TestTextRendererFacesAreMadeOnFirstUseAndFollowTheFont() {
-  using microide::render::FontStyle;
+  using microide::util::FontStyle;
   FontTrackingPool fixture;
   microide::render::TextRenderer terminal(fixture.pool);
   terminal.EnsureInitialized(nullptr);
   Expect(*fixture.created == 1, "the regular face alone at first");
-  Expect(&terminal.Face(FontStyle::Regular) == &terminal, "the regular face is the renderer itself");
+  Expect(&terminal.Face(util::FontStyle::Regular) == &terminal, "the regular face is the renderer itself");
   const auto backend_of = [](const microide::render::TextRenderer& renderer) {
     return static_cast<const FontTrackingBackend*>(
         microide::tests::TextRendererTestAccess::Backend(renderer));
   };
-  const microide::render::TextRenderer& bold = terminal.Face(FontStyle::Bold);
-  Expect(*fixture.created == 2 && backend_of(bold)->style() == FontStyle::Bold,
+  const microide::render::TextRenderer& bold = terminal.Face(util::FontStyle::Bold);
+  Expect(*fixture.created == 2 && backend_of(bold)->style() == util::FontStyle::Bold,
          "asking for bold makes one bold backend");
-  Expect(&terminal.Face(FontStyle::Bold) == &bold && *fixture.created == 2, "and keeps it");
+  Expect(&terminal.Face(util::FontStyle::Bold) == &bold && *fixture.created == 2, "and keeps it");
   Expect(terminal.SetFontPointSize(18.0f) && terminal.SetFontFamily("Mono B"), "the font changes");
-  const auto* bold_backend = backend_of(terminal.Face(FontStyle::Bold));
+  const auto* bold_backend = backend_of(terminal.Face(util::FontStyle::Bold));
   Expect(bold_backend->point_size() == 18.0f && bold_backend->family() == "Mono B" &&
-             bold_backend->style() == FontStyle::Bold,
+             bold_backend->style() == util::FontStyle::Bold,
          "the bold face follows the size and family, and stays bold");
   Expect(fixture.pool->LiveBackendCount() == 2, "no face nobody asked for was made");
   microide::render::TextRenderer other(fixture.pool);
   other.EnsureInitialized(nullptr);
   (void) other.SetFontPointSize(18.0f);
   (void) other.SetFontFamily("Mono B");
-  Expect(backend_of(other.Face(FontStyle::Bold)) == bold_backend,
+  Expect(backend_of(other.Face(util::FontStyle::Bold)) == bold_backend,
          "two renderers' bold faces of one font share a backend");
 }
 

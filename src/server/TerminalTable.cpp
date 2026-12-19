@@ -6,6 +6,7 @@
 
 #include "platform/ProcessLauncher.h"
 #include "project/remote/RemoteProtocol.h"
+#include "terminal/TerminalHostInput.h"
 #include "util/Log.h"
 #include "util/ThreadName.h"
 #include "util/ErrorOut.h"
@@ -273,7 +274,6 @@ void TerminalTable::Input(std::uint64_t connection, std::uint64_t handle,
     }
     terminal = it->second;
   }
-  using Kind = terminal::TerminalInputEvent::Kind;
   terminal::TerminalSession& session = terminal->session;
   {
     std::lock_guard lock(mutex_);
@@ -288,27 +288,7 @@ void TerminalTable::Input(std::uint64_t connection, std::uint64_t handle,
     }
   }
   for (const terminal::TerminalInputEvent& event : events) {
-    switch (event.kind) {
-      case Kind::Key:
-        (void)session.SendKeyPress(event.key);
-        break;
-      case Kind::Paste:
-        session.PasteText(event.text);
-        break;
-      case Kind::Bytes:
-        session.SendBytes(event.text);
-        break;
-      case Kind::MouseButton:
-        (void)session.SendMouseButton(event.button, event.pressed, event.row, event.column,
-                                      event.modifiers);
-        break;
-      case Kind::MouseMotion:
-        (void)session.SendMouseMotion(event.button, event.row, event.column, event.modifiers);
-        break;
-      case Kind::Focus:
-        session.SendFocusEvent(event.pressed);
-        break;
-    }
+    terminal::ApplyHostInput(session, event);
   }
   Notify();
 }

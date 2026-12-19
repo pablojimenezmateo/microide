@@ -926,11 +926,11 @@
     const WorkspaceLayout layout = CurrentLayout(shell);
     return microide::workspace::BottomPanelContentRect(layout);
   }
-  static std::optional<TerminalLinkSpan> TerminalHoveredLink(const WorkspaceShell& shell) {
+  static std::optional<terminal::TerminalLinkSpan> TerminalHoveredLink(const WorkspaceShell& shell) {
     const auto* pane = shell.ActiveTerminalPane();
     return pane != nullptr ? pane->hovered_link : std::nullopt;
   }
-  static std::optional<TerminalLinkSpan> TerminalPaneHoveredLink(const WorkspaceShell& shell,
+  static std::optional<terminal::TerminalLinkSpan> TerminalPaneHoveredLink(const WorkspaceShell& shell,
                                                                  std::size_t index) {
     const auto* tab = shell.context_.current_project_state.active_terminal_tab();
     return tab != nullptr && index < tab->pane_count() ? tab->panes[index]->hovered_link

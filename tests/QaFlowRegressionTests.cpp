@@ -54,6 +54,7 @@
 #include "workspace/WorkspaceTestController.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
+#include "terminal/TerminalSelection.h"
 
 namespace microide::tests {
 namespace {
@@ -2084,8 +2085,8 @@ void TestATerminalSelectionChangeWithNoDamageRepaints() {
   fixture.ExpectFresh(full, "the terminal");
   workspace::RenderInvalidation elsewhere;
   elsewhere.rects.push_back(SDL_FRect{2.0f, 2.0f, 4.0f, 4.0f});
-  TestAccess::SetActiveTerminalSelectionForTest(fixture.shell, workspace::TerminalSelectionPoint{0, 9},
-                                                workspace::TerminalSelectionPoint{0, 16});
+  TestAccess::SetActiveTerminalSelectionForTest(fixture.shell, terminal::TerminalSelectionPoint{0, 9},
+                                                terminal::TerminalSelectionPoint{0, 16});
   fixture.ExpectFresh(elsewhere, "a selection made with no damage of its own");
   TestAccess::SetActiveTerminalSelectionForTest(fixture.shell, std::nullopt, std::nullopt);
   fixture.ExpectFresh(elsewhere, "the selection cleared with no damage of its own");
@@ -10438,7 +10439,7 @@ void TestATerminalSelectionRepaintsTheRowsItCovers() {
   TestAccess::SetFocusPanel(fixture.shell);
   fixture.ExpectFresh(NothingAnnounced(), "the panel focused");
   const SDL_FRect panel = TestAccess::CurrentLayout(fixture.shell).bottom_panel;
-  using Point = workspace::TerminalSelectionPoint;
+  using Point = terminal::TerminalSelectionPoint;
   TestAccess::SetActiveTerminalSelectionForTest(fixture.shell, Point{0, 3}, Point{0, 16});
   const float one_row = DamagedShareOf(fixture, panel, NothingAnnounced());
   Expect(one_row > 0.0f && one_row < 0.2f, "a selection in one row repaints that row: " + std::to_string(one_row));
@@ -10583,7 +10584,7 @@ void TestOneTerminalPanesOutputLeavesTheOtherPaneAlone() {
   };
   TestAccess::SetFocusPanel(fixture.shell);
   fixture.ExpectFresh(NothingAnnounced(), "the panel focused");
-  using Point = workspace::TerminalSelectionPoint;
+  using Point = terminal::TerminalSelectionPoint;
   TestAccess::SetActiveTerminalSelectionForTest(fixture.shell, Point{0, 0}, Point{0, 6});
   fixture.ExpectFresh(NothingAnnounced(), "a selection in the active pane");
   const std::size_t was_active = TestAccess::ActiveTerminalPaneIndex(fixture.shell);
@@ -10612,7 +10613,7 @@ void TestTerminalRowsRepaintAtFractionalScales() {
       TerminalSessionTestAccess::AppendOutput(session, echo);
       fixture.ExpectFresh(TerminalWake(fixture), "an echo at scale " + scale);
     }
-    using Point = workspace::TerminalSelectionPoint;
+    using Point = terminal::TerminalSelectionPoint;
     TestAccess::SetActiveTerminalSelectionForTest(fixture.shell, Point{1, 0}, Point{1, 9});
     fixture.ExpectFresh(NothingAnnounced(), "a selection in the middle row at scale " + scale);
     TestAccess::SetActiveTerminalSelectionForTest(fixture.shell, Point{0, 2}, Point{2, 3});

@@ -89,8 +89,8 @@ bool TextRenderer::AcquireBackend() {
   return changed;
 }
 
-const TextRenderer& TextRenderer::Face(FontStyle style) const {
-  if (style == FontStyle::Regular || style == font_.style) {
+const TextRenderer& TextRenderer::Face(util::FontStyle style) const {
+  if (style == util::FontStyle::Regular || style == font_.style) {
     return *this;
   }
   std::unique_ptr<TextRenderer>& face = faces_[static_cast<std::size_t>(style) - 1];
