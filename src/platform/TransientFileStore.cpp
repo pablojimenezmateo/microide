@@ -46,7 +46,7 @@ std::optional<std::filesystem::path> StoreTransientFile(const std::filesystem::p
     }
   }
   static std::atomic<std::uint64_t> counter{0};
-  const std::string token = util::HashContent(name + "\n" + std::to_string(now.time_since_epoch().count()) + "\n" +
+  const std::string token = util::HashContent(name + "\n" + std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()) + "\n" +
                                               std::to_string(counter.fetch_add(1)))
                                 .Hex()
                                 .substr(0, 16);

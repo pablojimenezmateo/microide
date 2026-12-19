@@ -1,7 +1,9 @@
 #include "util/Parse.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 
 namespace microide::util {
 
@@ -22,6 +24,38 @@ std::optional<T> ParseExact(std::string_view text) {
   return value;
 }
 
+bool MagnitudeBelowOne(std::string_view text) {
+  if (!text.empty() && text.front() == '-') {
+    text.remove_prefix(1);
+  }
+  const std::size_t exponent_at = text.find_first_of("eE");
+  const std::string_view mantissa = text.substr(0, exponent_at);
+  const std::size_t point = std::min(mantissa.find('.'), mantissa.size());
+  const std::size_t first_digit = mantissa.find_first_of("123456789");
+  if (first_digit == std::string_view::npos) {
+    return true;
+  }
+  std::int64_t magnitude = first_digit < point ? static_cast<std::int64_t>(point - first_digit) - 1
+                                               : -static_cast<std::int64_t>(first_digit - point);
+  if (exponent_at == std::string_view::npos) {
+    return magnitude < 0;
+  }
+  std::string_view exponent_text = text.substr(exponent_at + 1);
+  const bool negative = !exponent_text.empty() && exponent_text.front() == '-';
+  if (!exponent_text.empty() && (exponent_text.front() == '-' || exponent_text.front() == '+')) {
+    exponent_text.remove_prefix(1);
+  }
+  constexpr std::int64_t kBeyondAnyMantissa = std::int64_t{1} << 40;
+  std::int64_t exponent = 0;
+  const auto [ptr, ec] =
+      std::from_chars(exponent_text.data(), exponent_text.data() + exponent_text.size(), exponent);
+  if (ec == std::errc::result_out_of_range || exponent > kBeyondAnyMantissa) {
+    return negative;
+  }
+  magnitude += negative ? -exponent : exponent;
+  return magnitude < 0;
+}
+
 template <typename T>
 std::optional<T> ParseRealExact(std::string_view text) {
   if (text.empty()) {
@@ -36,12 +70,10 @@ std::optional<T> ParseRealExact(std::string_view text) {
     return std::nullopt;
   }
   if (ec == std::errc::result_out_of_range) {
-    long double wide{};
-    const auto wide_result = std::from_chars(begin, end, wide, std::chars_format::general);
-    if (wide_result.ec != std::errc{} || wide_result.ptr != end) {
+    if (!MagnitudeBelowOne(text)) {
       return std::nullopt;
     }
-    value = static_cast<T>(wide);
+    value = text.front() == '-' ? -T{} : T{};
   } else if (ec != std::errc{}) {
     return std::nullopt;
   }

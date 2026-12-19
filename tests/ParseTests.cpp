@@ -69,9 +69,30 @@ void TestParseRealAcceptsSubnormalsAndRejectsOverflow() {
          "parse float should reject overflow to infinity");
 }
 
+void TestParseRealTellsUnderflowFromOverflowByMagnitude() {
+  const auto zero = microide::util::ParseDouble("1e-400");
+  Expect(zero.has_value() && *zero == 0.0 && !std::signbit(*zero), "1e-400 underflows to +0");
+  const auto negative_zero = microide::util::ParseDouble("-1E-400");
+  Expect(negative_zero.has_value() && *negative_zero == 0.0 && std::signbit(*negative_zero),
+         "-1E-400 underflows to -0");
+  Expect(microide::util::ParseDouble("12345e-410") == 0.0, "a long mantissa with a far negative exponent underflows");
+  Expect(microide::util::ParseDouble("0.000001e-400") == 0.0, "leading zeros after the point count toward underflow");
+  Expect(!microide::util::ParseDouble("0.00001e405").has_value(),
+         "leading zeros after the point do not hide an overflow");
+  Expect(!microide::util::ParseDouble("123456789e305").has_value(), "integer digits count toward overflow");
+  Expect(microide::util::ParseDouble("1e-99999999999999999999999") == 0.0,
+         "an exponent past int64 still underflows to zero");
+  Expect(!microide::util::ParseDouble("1e+99999999999999999999999").has_value(),
+         "an exponent past int64 still overflows");
+  Expect(microide::util::ParseFloat("1e-50") == 0.0f, "parse float underflows to zero");
+  Expect(!microide::util::ParseFloat("-1e39").has_value(), "parse float rejects a negative overflow");
+}
+
 }
 
 void RegisterParseTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "Parse/RealTellsUnderflowFromOverflowByMagnitude",
+          TestParseRealTellsUnderflowFromOverflowByMagnitude);
   AddTest(tests, "Parse/IntRejectsEmptyWhitespaceAndTrailingJunk",
           TestParseIntRejectsEmptyWhitespaceAndTrailingJunk);
   AddTest(tests, "Parse/IntRejectsOverflow", TestParseIntRejectsOverflow);

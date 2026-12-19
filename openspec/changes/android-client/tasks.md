@@ -1,0 +1,69 @@
+# Tasks
+
+Phases are shippable in order. Phases 1-4 depend on nothing unfinished; phase 5
+needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
+
+## 1. Spike (decides D1, D2; no product code kept unless it is the real thing)
+
+- [x] 1.1 Install a JDK, the Android command-line tools, a platform, the NDK and an x86_64 emulator image under the user's home; record versions and sizes in `dev-docs/`
+- [x] 1.2 Compile `microide_kernel` for `arm64-v8a` and `x86_64` Android; list every call that is missing or behaves differently and the seam each needs
+- [x] 1.3 Choose the ssh library: connect from the emulator to a private loopback sshd directly and through one jump, ed25519 key, pinned host key, exec the server's attach command, exit status
+- [x] 1.4 Hand the channel to `RemoteServerClient::ConnectFds`; complete `server/hello` from the emulator
+- [x] 1.5 Write the outcome into design.md (library, version pin, seams, what a link that is given its stream looks like) and stop for review
+
+## 2. Server and protocol groundwork (desktop repo, no Android code)
+
+- [ ] 2.1 `profile` in `server/hello`; the mobile minimum on the server and the server minimum on the mobile client; messages that say which side is too old
+- [ ] 2.2 The mobile profile's method list in the kernel and the recorded-frames compatibility test, both directions
+- [ ] 2.3 `attach --scope background`: the scope comes from the attach process, the server refuses every method outside it; tests for each refused family
+- [ ] 2.4 Server-wide terminal listing with attached clients and their device names
+- [ ] 2.5 The size claim; the pty takes the claimant's size as it does for input
+- [ ] 2.6 Desktop: a host terminal at another client's size says `In use on <device>` and claims the size back on a click or a key; `remote.py` scenario with two clients
+- [ ] 2.7 The activity subscription: bell and quiet-after-output events, no output, no attach, no size change; idle cost measured with `remote.py W/X`
+- [ ] 2.8 Specs `remote-server-protocol`, `remote-terminal`; fuzz the new decoders
+- [ ] 2.9 Lane turn; land in a desktop release
+
+## 3. The app's base
+
+- [ ] 3.1 `android/` Gradle project, `src/mobile/` bridge with its C ABI and JNI wrapper, lanes `android-build` and `android-qa`
+- [ ] 3.2 The link that is given its stream (kernel), tested on Linux against a real server
+- [ ] 3.3 Hosts: add, edit, remove; address, port, user, optional jump host; host-key pinning and the changed-key refusal
+- [ ] 3.4 Keys: make both keys, Keystore wrapping, the unlock window, the `authorized_keys` block, a check that connects with each key and reports its scope
+- [ ] 3.5 Connection state per host: connecting, ready, reconnecting, too old/too new, no server, with what to do
+
+## 4. Terminals (first usable version)
+
+- [ ] 4.1 The terminal list grouped by root, with command, directory, state and who holds it
+- [ ] 4.2 The terminal view: snapshot and damage through the bridge, the desktop's font, scrollback paging
+- [ ] 4.3 Input: soft keyboard, the key row with sticky modifiers, hardware keyboard, paste, selection, link taps, font size
+- [ ] 4.4 Open with a size claim; rotate and resize; background and foreground the app
+- [ ] 4.5 New terminal (root or home, login shell or saved command) and close with a question
+- [ ] 4.6 Drop, network change and reattach without losing output
+- [ ] 4.7 Attention: the setting, the foreground service, one notification per terminal, the same marks in the list; battery measured over a working day and recorded
+- [ ] 4.8 QA flows on the emulator against a private sshd, with a desktop client attached to the same terminal
+- [ ] 4.9 Signed APK script, install notes, first version to the user
+
+## 5. Notes (after desktop notes sync has landed)
+
+- [ ] 5.1 Storage and the phone's seams: Recently deleted, machine id, machine name
+- [ ] 5.2 Sync over a background-scope link; status line; the mass delete hold; conflict copies
+- [ ] 5.3 The tree, the filter, folders (new, rename, move, delete)
+- [ ] 5.4 The rendered view, tickable checkboxes, images from attachments
+- [ ] 5.5 The editor, its toolbar, saving on pause and on leaving
+- [ ] 5.6 Recently deleted: list, restore, 30-day removal
+- [ ] 5.7 Share target; camera and gallery attachments
+- [ ] 5.8 Periodic background sync; the 5 MB Wi-Fi rule
+- [ ] 5.9 QA flows with a PC client and the phone on one hub: both edit, merge, conflict copy, delete both ways, offline edits
+
+## 6. Reminders (after desktop reminders travel)
+
+- [ ] 6.1 Read reminders from the synced tree; exact alarms; re-arm after sync, edit and boot
+- [ ] 6.2 The notification with Snooze 15 min and Open Note; acknowledging writes the reminder's file
+- [ ] 6.3 Set, change and remove on the phone with the desktop's parser and preview
+- [ ] 6.4 QA: a reminder set on a PC rings on the phone with the app closed; a snooze on the phone moves it on the PC
+
+## Workflow follow-up
+
+- [x] Application id: `dev.pjimenez.microide` (decided by the user)
+- [ ] `product-vision` amended in the same change as phase 2
+- [ ] The APK version follows the microide version; the CHANGELOG gets an Android section

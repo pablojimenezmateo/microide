@@ -1,0 +1,376 @@
+# Design
+
+## Context
+
+Decided with the user on 2026-12-19, in five rounds of questions:
+
+| question | answer |
+| --- | --- |
+| what the phone does | read and edit notes; watch and type into host terminals |
+| how it reaches a host | ssh over the internet; per host, direct or through one jump host |
+| sign-in | a key made on the phone |
+| notes on the phone | a full local copy, offline edits, the desktop's sync rules |
+| which terminals | every terminal on the host, grouped by folder |
+| a terminal a PC still holds | the phone takes it over; the PC shows it and takes it back |
+| attention | bell, or quiet after output |
+| hosts | several; one of them is the notes hub |
+| capture | share to a note, photos into a note |
+| stack | Kotlin and Jetpack Compose over the existing C++ kernel |
+| background | reminders always; periodic notes sync on by default; terminal attention off by default |
+| note view | rendered, tap to edit |
+| versions | a compatibility window for the phone's part of the protocol |
+| deleted notes | in-app Recently deleted, 30 days |
+| unlock | fingerprint/PIN for terminals and key use; notes open without it |
+| new terminal | a known folder, then the login shell or a saved command |
+| devices | Android 13+, phones only |
+| order | terminals first |
+| background sync network | any network |
+| reminders | ring, snooze and set |
+| dev setup | SDK, NDK and emulator installed on the dev machine |
+| repo and install | same repo, sideloaded signed APK |
+
+Facts from the code that shape the design:
+
+- `microide_kernel` is SDL-free and holds the wire protocol, `MirrorSyncEngine`,
+  `NotesLibrary`, `NotesSyncPolicy`, `NoteReminders`, `MergeModel` and the terminal
+  model. `RemoteServerClient::ConnectFds(read_fd, write_fd)` already takes a byte
+  stream; only `RemoteHostSession` owns a spawned `ssh` (master, uname probe,
+  binary upload, attach command).
+- The server already lets several clients attach to one terminal, with the pty at
+  the size of the client that typed last (`remote-terminal`: "Two clients share
+  one pty at the size of the one typing"). The desktop simply does not offer a
+  terminal another client holds.
+- `server/hello` already carries a protocol version and a minimum on both sides.
+- The desktop installs and upgrades the server; client and server ship together.
+
+## Goals / Non-Goals
+
+**Goals**
+
+- One sync engine, one protocol, one set of note rules for PC and phone.
+- A phone that is stolen while unlocked cannot type into a host.
+- Usable on a mobile network: drops are normal, reattaching is automatic.
+- No battery cost for features that are off; the costly one is off by default.
+- A phone app a few releases behind or ahead still connects.
+
+**Non-Goals**
+
+- Anything the proposal lists as not in scope.
+- Exposing the notes to other Android apps as files.
+- A terminal multiplexer on the phone (splits, several panes on screen).
+
+## Decisions
+
+### D1. Native UI over the C++ kernel
+
+`android/` is a Gradle project: Kotlin, Jetpack Compose, `minSdk 33`, ABIs
+`arm64-v8a` and `x86_64` (the emulator). `libmicroide_mobile.so` is `microide_kernel`
+plus `src/mobile/`, a bridge with a small C ABI that JNI wraps. The bridge exposes
+coarse objects, not kernel types: a host link, a terminal session (screen snapshot
+and damage, input, resize), a notes store (list, read, write, the file operations),
+a notes sync (status, events), reminders (parse, label, next due).
+
+`src/mobile/` builds on Linux too, so its tests run in `microide_kernel_tests`
+without an emulator. Kotlin holds no sync, merge, name-validation or reminder
+logic of its own.
+
+Rejected: a Kotlin rewrite (two implementations of the sync rules to keep
+identical), the SDL app on Android (a desktop UI on a touch screen).
+
+The application id is `dev.pjimenez.microide` (the user's domain, decided
+2026-12-19). It cannot change once the app is installed anywhere.
+
+### D2. ssh in process, behind the byte-stream seam
+
+There is no `ssh` binary to spawn. The app embeds an ssh library and hands the
+kernel a connected channel through `ConnectFds`. A new kernel type, a link that is
+given its stream, replaces `RemoteHostSession` on the phone: it runs the server's
+attach command on an exec channel and nothing else (no uname probe, no upload).
+
+The library is chosen by the spike (task group 1) between a native one (libssh2)
+and a JVM one bridged by a socketpair. It must do: ed25519 keys, one jump host
+(`direct-tcpip`), host-key pinning with the fingerprint shown, keepalive, an exec
+channel with a clean exit status.
+
+Outcome (spike, 2026-12-19; details under *Spike outcome* below): **libssh 0.12**
+over **OpenSSL 3.5 LTS**, native, in `src/mobile/`, shipped as its own
+`libssh.so` (LGPL-2.1) beside `libmicroide_mobile.so`. libssh2 1.11.1 passed the
+same tests; it lost on its update story. The JVM option was not built: an ssh
+link in Kotlin could not be tested in `microide_kernel_tests` on Linux (D1) and
+would add a JNI hop for every byte.
+
+The phone never installs or upgrades the server. A host with no server, or one
+outside the window (D4), is reported with what to do: open the host once from
+microide on a PC.
+
+### D3. Two keys, and the host enforces the difference
+
+Background work must not need a fingerprint, and a key that works without one must
+not be able to type into a host. So the app makes two ed25519 keys per install:
+
+- the **terminal key**: its private half is encrypted by a Keystore key that
+  requires user authentication, with a validity window (setting, default 5 min);
+- the **background key**: encrypted by a Keystore key usable after first unlock.
+
+The host restricts the background key in `authorized_keys` with a forced command,
+`microide-server attach --scope background`, and `restrict`. The setup screen
+shows both `authorized_keys` lines as one block to copy. The server enforces the
+scope: a `background` link can sync the notes root and subscribe to terminal
+activity, and every other method is refused. The scope comes from the command
+line of the attach process, never from the client's hello.
+
+The phone opens notes links and the attention link with the background key and
+terminal links with the terminal key. Keys are excluded from Android backup.
+
+Rejected: one key for everything (a background-usable key that can type), asking
+for a fingerprint on every background sync (impossible while the app is closed).
+
+### D4. A compatibility window for the mobile profile
+
+`server/hello` gains `profile` (`desktop` by default, `mobile`). The server keeps
+a second minimum, the oldest mobile protocol it accepts, and the mobile client
+keeps its own minimum for servers. The rule: a protocol bump that does not change
+a method the mobile profile uses does not raise the mobile minimum, and a change
+to such a method is additive for at least three minor releases.
+
+The mobile profile's methods are a named list in the kernel. A test replays
+recorded hello-and-session frames of every supported mobile protocol version
+against the current server, and the current mobile client against recorded
+replies of every supported server; adding a method to the list or raising a
+minimum fails it until the recordings are updated on purpose.
+
+Outside the window either side says which is too old and what to update. The
+desktop profile is unchanged: lockstep.
+
+### D5. Terminals: list everything, claim the size, show who holds it
+
+- **Listing.** A `mobile` or `desktop` link asks for every terminal of the user's
+  server: handle, root, command, working directory, running or exited, attached
+  clients with their device names. The phone groups by root, most recent first.
+- **Taking over.** Opening a terminal attaches and sends a size claim, which acts
+  as input does today: the pty takes the claimant's size. This is the existing
+  "size follows the keyboard" rule with one new way to trigger it, so reading an
+  agent's output on a narrow phone does not need a keystroke first.
+- **The desktop.** A host terminal's tab whose pty is at another client's size
+  says so in its status line (`In use on <device>`) and claims the size back on a
+  click or a key. The desktop's rule of not adopting a terminal another client
+  holds is unchanged.
+- **The view.** The kernel's terminal model keeps the screen and scrollback; the
+  bridge hands Kotlin a snapshot plus damaged rows, drawn on a canvas with the
+  desktop's font. Input: the soft keyboard, a key row (Esc, Tab, Ctrl, Alt, arrows,
+  Home, End, PgUp, PgDn, `|`, `/`, `-`, `~`) with sticky modifiers, a hardware
+  keyboard, paste, selection, link taps, pinch to resize the font. Scrollback
+  pages from the server as on the desktop.
+- **Starting and closing.** New: pick a root the server knows, or home, then the
+  login shell or a command saved per host. Close asks, then ends the process.
+- **Links.** The app heartbeat and resume already handle drops; a network change
+  reconnects and reattaches without losing output.
+
+### D6. Attention without attaching
+
+The server gains a subscription: for every terminal, an event when it rings the
+bell and when it has gone quiet for the subscriber's quiet time after producing
+output. Events carry the handle, title and reason, never output. Subscribing
+attaches to nothing and changes no size.
+
+With the setting on, a foreground service (Android requires its ongoing
+notification) holds one background-scope link per host, with a relaxed heartbeat,
+and posts one notification per terminal. Tapping it opens the terminal, which
+asks for the fingerprint. With the app open the same events mark rows in the
+list. With the setting off no link and no service exist.
+
+### D7. Notes: the desktop's files, engine and rules
+
+- **Storage.** `files/notes/` in app-private storage, the same plain tree as a PC,
+  with `.sync/` beside it. All file operations go through `NotesLibrary`, so
+  names, attachments and moves follow the desktop's rules exactly.
+- **Sync.** `MirrorSyncEngine` with the notes policy, over a background-scope link
+  to the hub host. Same outcomes as a PC: union on first link, silent merges,
+  conflict copies named with the device's name, edit beats delete, the mass
+  delete hold (shown in the app with Keep Them and Delete Them).
+- **The seams a phone answers differently.** The trash is an in-app folder with
+  the original path and date, shown as Recently deleted and emptied after 30
+  days. The machine id is a random id made at install. The machine name is the
+  device's name, editable.
+- **When.** On opening the app, after an edit settles, on pull-to-refresh, live
+  while the app is open (the hub's watch), and about hourly while closed through
+  WorkManager on any network. An attachment over 5 MB waits for Wi-Fi in the
+  background and syncs on any network while the app is open.
+- **Reading and editing.** The tree as on the desktop (folders by name, notes
+  newest first), a filter over the whole tree. A note opens rendered; task
+  checkboxes can be ticked there. Edit shows the text with a small toolbar; it
+  saves when typing pauses and when the editor is left.
+- **Capture.** A share target appends text, a link or an image to the quick note
+  or a chosen note. Camera and gallery pictures are stored as attachments by
+  `NotesLibrary`.
+
+### D8. Reminders
+
+After reminders travel as files, the phone reads them from the synced tree and
+schedules each next due time as an exact alarm, re-armed after a sync, an edit
+and a reboot. A due reminder is a notification with Snooze 15 min and Open Note.
+Setting one uses `NoteReminders`' parser and label, so the typed phrases and the
+preview are the desktop's. Acknowledging or snoozing writes the reminder's
+file; other machines follow at their next sync.
+
+### D9. Building and testing here
+
+A JDK, the Android command-line tools, platform, NDK and an x86_64 emulator image
+go under the user's home on the dev machine. The emulator runs headless on KVM.
+
+- `android-build`: assemble, lint, JVM unit tests, the bridge's tests on Linux.
+- `android-qa`: flows on the emulator against a private loopback sshd (the
+  emulator reaches the dev machine at `10.0.2.2`), driven by instrumentation
+  tests and screenshots: connect, jump host, list, open, type, drop and reattach,
+  take over from a desktop client, and later the notes flows against two clients.
+
+Neither lane joins the soak at first. The APK is built and signed by a script the
+user runs; nothing publishes it.
+
+## Spike outcome (task group 1, 2026-12-19)
+
+Evidence, scripts and logs stay under `build/wt-android/build/` (spike code, thrown
+away); the toolchain is recorded in `dev-docs/platform/android-dev-setup.md`.
+
+### The kernel on bionic (1.2)
+
+`microide_kernel` compiles and links for `arm64-v8a` and `x86_64` at API 33 with
+three source fixes, all kept:
+
+| call | difference | fix |
+| --- | --- | --- |
+| `copy_file_range` | declared by bionic from API 34 only | `DurableFile`: below 34 the call is ENOSYS, so the existing read/write copy runs, as on a kernel without the call |
+| `std::from_chars(long double)` | absent from libc++ (the NDK's C++ library) | `Parse`: an out-of-range real is told apart by its decimal magnitude (below one: a signed zero; otherwise rejected), no wider type needed; test `Parse/RealTellsUnderflowFromOverflowByMagnitude` |
+| `file_clock` duration | `__int128` in libc++, so `std::to_string` is ambiguous | `TransientFileStore`: nanoseconds by `duration_cast` |
+
+Build-only: CMake accepts Android as a kernel-only host and takes the pinned PCRE2
+as the static server does (to be replaced by the `src/mobile` target in 3.1);
+`CMAKE_CXX_SCAN_FOR_MODULES=OFF` with the NDK.
+
+The x86_64 build runs on the emulator: the kernel link probe passes, and of the
+1292 kernel tests 1088 pass. The 205 that fail need what a phone never has or
+runs: the host server (89 of the mirror fault matrix, the server and terminal
+families: the server refuses `/data` as a socket parent), `git`, the `ssh`
+binary (`RemoteHostSession`), a control socket. Every test of the terminal model
+(152), `NotesLibrary` (27), `RemotePeer`, frames, `MirrorStore`, persistence, JSON
+and parsing passes.
+
+What differs at run time, and the seam each needs:
+
+- **Hard links are refused by SELinux** (shell domain on the emulator; the app's
+  own domain is untested). `LocalTreeOps` then replaces a file by setting the old
+  one aside first, and a kill in between leaves the destination only under its
+  staged name: `LocalWriteFaultMatrix/EveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree`
+  fails at step 0. Notes sync applies overwrites through this path. Seam: a
+  crash-safe replace that does not need `linkat` (the same gap exists on a
+  desktop filesystem without hard links). First thing the app's own tests check.
+- **A filesystem AF_UNIX socket cannot be bound** (shell domain). Only the
+  control channel binds one; the phone has none.
+- **No `HOME`, no XDG directories** (`HOME=/`, read-only). `AppDirectories`,
+  `NotesLibrary` and `platform::MovePathToTrash` resolve from the environment;
+  on the phone the bridge passes the app's files directory, the notes root and
+  the Recently deleted folder explicitly (D7).
+- **The machine name** is `localhost` from `gethostname`; it comes from the
+  device's name (D7).
+- Not exercised: the app's seccomp filter (the shell has none) over
+  `syscall(SYS_renameat2)` and the other raw calls; the app's SELinux domain.
+  Both are checked by the first instrumentation tests (3.1).
+
+### The ssh library (1.3)
+
+Both native candidates were cross-built with OpenSSL 3.5.10 and driven from the
+emulator by the same harness against two private sshds on this machine: a host
+on `127.0.0.1` and `127.0.0.2`, and a jump host allowed to forward only to
+`127.0.0.2`, which the emulator cannot reach directly. Each case ran with each
+library:
+
+| case | libssh2 1.11.1 | libssh 0.12.2 |
+| --- | --- | --- |
+| builds on bionic | unmodified | two fixes: `GLOB_TILDE` (ssh_config `Include`, unused; off at configure) and `S_IWRITE` (one line) |
+| ed25519 key made on the device | through OpenSSL (no key generation API) | `ssh_pki_generate_key` |
+| unpinned host: fingerprint shown, refused before auth | yes | yes |
+| changed host key: both fingerprints, refused before auth | yes | yes |
+| one jump, pinned at both hops | our code: `direct-tcpip` channel, socketpair, pump thread | built in (`SSH_OPTIONS_PROXYJUMP`, per-hop verify and auth callbacks) |
+| exec: exit 7, stderr kept apart, killed by TERM, 127 for a missing server | yes | yes |
+| keepalive | `keepalive@openssh.com`, answered | client side only `SSH_MSG_IGNORE` |
+| `server/hello` and `server/status` through `ConnectFds`, direct and through the jump | yes | yes |
+| size added, arm64 stripped, OpenSSL included | 4.50 MB | 4.65 MB |
+| licence | BSD-3 | LGPL-2.1: its own `.so` |
+| releases | last 2024-10-16; fixes land on master unreleased | 0.12.0 2026-02, 0.12.1 and 0.12.2 2026-07 (security releases); 0.11 maintained beside it |
+
+libssh is the choice: a security dependency must have releases to pin, and libssh
+ships security releases on two maintained branches while libssh2 has not released
+in 26 months. It also does the jump and key generation itself. Its missing
+answered keepalive costs nothing: the link's own heartbeat (`RemotePeer` pings)
+already finds a dead link end to end, through any jump.
+
+**Pin and update.** `libssh-0.12.2.tar.xz`
+(`49560f677d96e3706a904ac2de1116e25f3680937d51e5c92198fcba4a1c1e9f`, signed by the
+libssh release key `88A2 28D8 9B07 C2C7 7D0C 7809 03D5 DF8C FDD3 E8E7`) and
+`openssl-3.5.10.tar.gz`
+(`809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03`, signed by
+`C46E D3F2 CBEF DA1F DAAD A442 64ED 7B1D CCE7 1CB2`), fetched by URL and SHA-256
+as the pinned PCRE2 is, the two bionic fixes as a patch beside them. An update is
+a commit that changes URL, hash and patch and passes `android-build` and
+`android-qa`; the trigger is a libssh security release (libssh.org feed) or an
+OpenSSL advisory rated Moderate or higher. OpenSSL 3.5 is supported until
+2030-04.
+
+### The link that is given its stream (1.4)
+
+From the emulator the harness ran the server's attach command (the desktop's
+chain: the installed server, else `microide-server` on `PATH`, else exit 127)
+on an exec channel, joined the channel to one end of a socketpair with a pump
+thread, and handed the other end to `RemoteServerClient::ConnectFds` (one fd for
+both directions, which the transport supports and then owns). `server/hello`
+answered protocol 7 and the host's daemon epoch, `server/status` its pid, and
+closing the client ended the attach with exit status 0, directly and through the
+jump.
+
+In the kernel this is a link beside `RemoteHostSession`, SDL-free and testable on
+Linux:
+
+- It is given an **opener**: a function that, given the attach command, returns a
+  connected stream (an fd) and a way to read the remote exit status, or an error.
+  `src/mobile` implements it with libssh (pins, keys, the jump, the pump thread);
+  a Linux test implements it with a socketpair to a server it starts.
+- It runs the hello through `ConnectFds`, then keeps the link: on a closed link it
+  opens again with backoff and the terminals reattach.
+- It reports what the phone shows: connecting, ready, reconnecting, offline, too
+  old or too new (from the hello, D4), and no server (exit 127 before a hello),
+  each with what to do.
+- It shares the attach command with `RemoteHostSession`, so the two cannot drift.
+
+What `RemoteHostSession` does that the phone must not: spawn `ssh` and hold a
+ControlMaster (control directory, master checks, killing a hung master), wait for
+interactive auth, probe `uname -m`, upload, install or upgrade the server, offer
+`loginctl enable-linger`, forward ports, stop the server, and read `~/.ssh/config`.
+
+## Risks / Trade-offs
+
+- **The kernel on bionic.** Some calls may be missing or differ (`renameat2`,
+  timerfd, inotify limits, `/etc/machine-id`, the desktop trash). The spike
+  compiles the kernel for Android first and lists what needs a seam.
+- **An ssh library is a security dependency.** One more thing to keep patched.
+  The spike records the choice, its version pin and how it is updated.
+- **The compatibility window slows wire changes** to the methods the phone uses.
+  It is limited to a named list and three minor releases.
+- **The attention service costs battery** and shows a permanent notification. It
+  is off by default and measured before it ships.
+- **Exact alarms need a permission** the user can revoke; without it reminders are
+  inexact, and the app says so once.
+- **Two keys mean two lines to install** on each host. The setup screen makes it
+  one copy and verifies both by connecting.
+- **A phone taking a terminal over resizes a program** a PC user may be looking
+  at. The PC says who holds it; one click takes it back.
+
+## Migration Plan
+
+Nothing existing migrates. The server and desktop changes (D4, D5, D6, the scope
+of D3) ship in a desktop release before the first APK; an older server is simply
+outside the window and reported as such.
+
+## Open Questions
+
+- Whether the quiet time for attention defaults to 30 s or longer (settled by
+  using it).

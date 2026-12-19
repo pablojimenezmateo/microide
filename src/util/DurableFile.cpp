@@ -102,6 +102,21 @@ bool WriteFilePartsDurable(const std::filesystem::path& path, std::span<const st
   return true;
 }
 
+namespace {
+
+ssize_t CopyRangeInKernel(int from_fd, int to_fd) {
+#if defined(__ANDROID__) && __ANDROID_API__ < 34
+  (void)from_fd;
+  (void)to_fd;
+  errno = ENOSYS;
+  return -1;
+#else
+  return ::copy_file_range(from_fd, nullptr, to_fd, nullptr, 1u << 30, 0);
+#endif
+}
+
+}
+
 bool CopyDescriptorContents(int from_fd, int to_fd, std::error_code* error) {
   const auto fail = [error] {
     if (error != nullptr) {
@@ -110,7 +125,7 @@ bool CopyDescriptorContents(int from_fd, int to_fd, std::error_code* error) {
     return false;
   };
   for (;;) {
-    const ssize_t count = ::copy_file_range(from_fd, nullptr, to_fd, nullptr, 1u << 30, 0);
+    const ssize_t count = CopyRangeInKernel(from_fd, to_fd);
     if (count == 0) {
       return true;
     }
