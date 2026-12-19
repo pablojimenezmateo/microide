@@ -3,6 +3,7 @@
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 
+#include "render/PaintElement.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "workspace/render/DebugPaneHeaderPaint.h"
@@ -16,6 +17,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -441,6 +443,37 @@ void TestCollapsingAndExpandingDebugSectionsRepaintsWithNoDamageRequest() {
   }
 }
 
+void TestDebugPaneSectionHeadersInAShortPaneAreWholeOrAbsent() {
+  const render::Theme theme = render::MakeDefaultTheme();
+  SoftwareCanvas canvas(240, 200);
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer(), 1.0f, 1.0f);
+  std::array<workspace::DebugPaneSectionContent, workspace::kDebugPaneSectionCount> content{};
+  for (workspace::DebugPaneSectionContent& section : content) {
+    section.rows = 3;
+  }
+  const bool recording = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  for (int height = 0; height <= 160; ++height) {
+    const SDL_FRect pane{20.0f, 10.0f, 142.0f, static_cast<float>(height)};
+    const workspace::DebugPaneSectionsLayout layout = workspace::ComputeDebugPaneSections(pane, 17.0f, content);
+    (void)render::TakePaintOverruns();
+    for (std::size_t i = 0; i < workspace::kDebugPaneSectionCount; ++i) {
+      const SDL_FRect& header = layout.sections[i].header;
+      Expect(header.h == 0.0f || header.h == workspace::ui::kControlHeight,
+             "in a pane " + std::to_string(height) + " high a section header has its whole height or none (" +
+                 std::to_string(header.h) + ")");
+      Expect(header.y + header.h <= pane.y + pane.h, "and ends inside the pane");
+      workspace::PaintDebugSectionHeader(
+          canvas.renderer(), theme, text,
+          workspace::DebugSectionHeaderPaint{.rect = header, .mode = workspace::DebugPaneSectionAt(i), .label = "Watch"});
+    }
+    Expect(render::TakePaintOverruns().empty(),
+           "the headers of a pane " + std::to_string(height) + " high draw inside themselves (soak 388dadcc04ff)");
+  }
+  render::SetPaintOverrunRecording(recording);
+}
+
 using GlyphPaint = void (*)(SDL_Renderer*, const SDL_FRect&, SDL_Color);
 
 std::size_t GlyphSlotDifferences(DebugPaneMode mode, GlyphPaint expected) {
@@ -494,6 +527,8 @@ void RegisterDebugPaneRenderTests(std::vector<TestCase>& tests) {
           TestAPausedSessionShowsTheStackAndTheVariablesTogether);
   AddTest(tests, "DebugPaneRender/CollapsingAndExpandingSectionsRepaintsWithNoDamageRequest",
           TestCollapsingAndExpandingDebugSectionsRepaintsWithNoDamageRequest);
+  AddTest(tests, "DebugPaneRender/SectionHeadersInAShortPaneAreWholeOrAbsent",
+          TestDebugPaneSectionHeadersInAShortPaneAreWholeOrAbsent);
   AddTest(tests, "DebugPaneRender/AChangeInACollapsedSectionRepaintsOnlyItsCount",
           TestAChangeInACollapsedDebugSectionRepaintsOnlyItsCount);
 }

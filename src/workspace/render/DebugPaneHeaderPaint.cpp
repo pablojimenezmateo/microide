@@ -92,6 +92,9 @@ SDL_FRect DebugSectionHeaderGlyphRect(const SDL_FRect& header) {
 
 void PaintDebugSectionHeader(SDL_Renderer* renderer, const render::Theme& theme,
                              const render::TextRenderer& text_renderer, const DebugSectionHeaderPaint& header) {
+  if (header.rect.w <= 0.0f || header.rect.h <= 0.0f) {
+    return;
+  }
   const render::PaintElement element(renderer, header.rect, "debug-section-header");
   const SDL_Color background = header.hovered ? theme.row_highlight : theme.surface_raised;
   FillRect(renderer, header.rect, background);

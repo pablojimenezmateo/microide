@@ -81,7 +81,7 @@ DebugPaneSectionsLayout ComputeDebugPaneSections(
   const float bottom = area.y + area.h;
   float y = area.y;
   for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
-    const float header_height = std::clamp(bottom - y, 0.0f, ui::kControlHeight);
+    const float header_height = bottom - y >= ui::kControlHeight ? ui::kControlHeight : 0.0f;
     layout.sections[i].header = MakeRect(area.x, y, area.w, header_height);
     y += header_height;
     const float body_height = std::clamp(bottom - y, 0.0f, body_heights[i]);
