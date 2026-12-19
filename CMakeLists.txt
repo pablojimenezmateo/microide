@@ -3,13 +3,15 @@ cmake_minimum_required(VERSION 3.28)
 project(microide VERSION 3.1.0 LANGUAGES C CXX)
 
 # Linux is the only supported host: the platform layer (inotify, pidfd, /proc,
-# pipe2, PTYs, Landlock/seccomp) is written against it alone.
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+# pipe2, PTYs, Landlock/seccomp) is written against it alone. Android builds the
+# kernel and the phone app's bridge, nothing else (openspec/changes/android-client).
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$")
   message(FATAL_ERROR "microide builds on Linux only (CMAKE_SYSTEM_NAME is ${CMAKE_SYSTEM_NAME})")
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(GNUInstallDirs)
@@ -38,6 +40,18 @@ option(MICROIDE_SERVER_ONLY "Configure only microide-server (packaging, cross bu
 # resolves a user or a host name through NSS (it reads $HOME and getuid), which is
 # what makes a static glibc binary portable.
 option(MICROIDE_SERVER_STATIC "Link microide-server statically" OFF)
+# The phone app's native library, libmicroide_mobile (src/mobile), with the ssh
+# client it embeds: libssh and OpenSSL from pinned, hash-checked releases
+# (cmake/MobileBridge.cmake). On the desktop it also builds microide_mobile_tests,
+# what the android-build lane runs; off by default, so a desktop configure fetches
+# and builds none of it. An Android build is always this and the kernel, nothing
+# else: no SDL, fonts, Lua or server.
+option(MICROIDE_MOBILE_BRIDGE "Build libmicroide_mobile with its pinned libssh and OpenSSL, and microide_mobile_tests" OFF)
+set(MICROIDE_KERNEL_ONLY ${MICROIDE_SERVER_ONLY})
+if(ANDROID)
+  set(MICROIDE_MOBILE_BRIDGE ON)
+  set(MICROIDE_KERNEL_ONLY ON)
+endif()
 
 # When CMAKE_INTERPROCEDURAL_OPTIMIZATION is requested (e.g. via the
 # microide-perf preset or a release build), verify the toolchain actually
@@ -146,7 +160,7 @@ set(MICROIDE_SDL3_TTF_TARGET "")
 # system library it replaces was. A sandboxed packager with no network (the Nix
 # flake) passes -DFETCHCONTENT_TRY_FIND_PACKAGE_MODE=ALWAYS and supplies SDL with
 # the same patches applied.
-if(NOT MICROIDE_SERVER_ONLY)
+if(NOT MICROIDE_KERNEL_ONLY)
   set(FETCHCONTENT_TRY_FIND_PACKAGE_MODE NEVER CACHE STRING
       "ALWAYS takes SDL3 and SDL3_ttf from find_package instead of building them")
   include(FetchContent)
@@ -195,7 +209,7 @@ if(NOT MICROIDE_SERVER_ONLY)
 endif()
 
 set(MICROIDE_PCRE2_TARGET "")
-if(MICROIDE_SERVER_STATIC)
+if(MICROIDE_SERVER_STATIC OR ANDROID)
   # A static PCRE2 for the target architecture, from a pinned, hash-checked
   # upstream release: distributions ship no cross-architecture libpcre2.
   include(FetchContent)
@@ -293,7 +307,7 @@ set(MICROIDE_KERNEL_LIBS ${MICROIDE_PCRE2_TARGET} microide_blake3 microide_zstd)
 # `editor.font_family` setting. When absent, the backend falls back to a scan of
 # the standard font directories, so this is a soft dependency.
 set(MICROIDE_FONTCONFIG_TARGET "")
-if(PkgConfig_FOUND AND NOT MICROIDE_SERVER_ONLY)
+if(PkgConfig_FOUND AND NOT MICROIDE_KERNEL_ONLY)
   pkg_check_modules(FONTCONFIG QUIET IMPORTED_TARGET fontconfig)
   if(TARGET PkgConfig::FONTCONFIG)
     set(MICROIDE_FONTCONFIG_TARGET PkgConfig::FONTCONFIG)
@@ -302,7 +316,7 @@ endif()
 
 set(MICROIDE_LUA_TARGET "")
 
-if(MICROIDE_SERVER_ONLY)
+if(MICROIDE_KERNEL_ONLY)
   set(MICROIDE_ENABLE_LUA_PLUGINS OFF)
 endif()
 if(MICROIDE_ENABLE_LUA_PLUGINS)
@@ -1139,7 +1153,7 @@ add_test(NAME microide_kernel_link_probe COMMAND microide_kernel_link_probe)
 # (__lsan_is_turned_off): SDL unloads libX11 and the Vulkan driver at SDL_Quit,
 # and what their globals and threads held then reads as leaks in modules no
 # longer there to name or suppress.
-if(NOT MICROIDE_SERVER_ONLY)
+if(NOT MICROIDE_KERNEL_ONLY)
   # A theme file against the contrast gate: every failing pair with its ratio, the
   # lines the app's Details channel shows, without starting the app. For iterating
   # on a palette (dev-docs/design/themes.md). render/Theme.h names SDL_Color, so it
@@ -1168,36 +1182,41 @@ endif()
 # builds link it statically, one per architecture (MICROIDE_SERVER_STATIC via
 # tools/build-server.sh); dev and sanitizer builds link it normally so every lane
 # covers it.
-add_executable(microide-server
-  src/server/GitStatusSampler.cpp
-  src/server/HostActivity.cpp
-  src/server/ListenerOwners.cpp
-  src/server/ListeningPorts.cpp
-  src/server/ProcessActivity.cpp
-  src/server/ProcessTable.cpp
-  src/server/RemoteServer.cpp
-  src/server/RemoteServerWorkspace.cpp
-  src/server/ServerMain.cpp
-  src/server/TerminalTable.cpp
-  src/server/WorkspaceTree.cpp
-  src/server/WorkspaceWatch.cpp
-  $<TARGET_OBJECTS:microide_kernel>
-)
-target_include_directories(microide-server PRIVATE src)
-target_precompile_headers(microide-server PRIVATE ${MICROIDE_KERNEL_PCH_HEADERS})
-target_link_libraries(microide-server PRIVATE ${MICROIDE_KERNEL_LIBS})
-target_compile_definitions(microide-server PRIVATE MICROIDE_VERSION="${PROJECT_VERSION}")
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-  target_compile_options(microide-server PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers ${MICROIDE_EXTRA_WARNINGS})
-  if(MICROIDE_WARNINGS_AS_ERRORS)
-    target_compile_options(microide-server PRIVATE -Werror)
+if(NOT ANDROID)
+  add_executable(microide-server
+    src/server/GitStatusSampler.cpp
+    src/server/HostActivity.cpp
+    src/server/ListenerOwners.cpp
+    src/server/ListeningPorts.cpp
+    src/server/ProcessActivity.cpp
+    src/server/ProcessTable.cpp
+    src/server/RemoteServer.cpp
+    src/server/RemoteServerWorkspace.cpp
+    src/server/ServerMain.cpp
+    src/server/TerminalTable.cpp
+    src/server/WorkspaceTree.cpp
+    src/server/WorkspaceWatch.cpp
+    $<TARGET_OBJECTS:microide_kernel>
+  )
+  target_include_directories(microide-server PRIVATE src)
+  target_precompile_headers(microide-server PRIVATE ${MICROIDE_KERNEL_PCH_HEADERS})
+  target_link_libraries(microide-server PRIVATE ${MICROIDE_KERNEL_LIBS})
+  target_compile_definitions(microide-server PRIVATE MICROIDE_VERSION="${PROJECT_VERSION}")
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(microide-server PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers ${MICROIDE_EXTRA_WARNINGS})
+    if(MICROIDE_WARNINGS_AS_ERRORS)
+      target_compile_options(microide-server PRIVATE -Werror)
+    endif()
+  endif()
+  if(MICROIDE_SERVER_STATIC)
+    # Stripped too: it is copied to every host over ssh on install.
+    target_link_options(microide-server PRIVATE -static -s)
   endif()
 endif()
-if(MICROIDE_SERVER_STATIC)
-  # Stripped too: it is copied to every host over ssh on install.
-  target_link_options(microide-server PRIVATE -static -s)
-endif()
-if(MICROIDE_SERVER_ONLY)
+
+include(cmake/MobileBridge.cmake)
+
+if(MICROIDE_KERNEL_ONLY)
   # Everything below is the GUI, its tests and its tools.
   return()
 endif()
@@ -1821,6 +1840,8 @@ add_executable(microide_kernel_tests
   tests/WakePipeTests.cpp
   tests/WindowPresentationTests.cpp
   tests/AppDirectoriesTests.cpp
+  tests/MobileHostsTests.cpp
+  $<TARGET_OBJECTS:microide_mobile_core>
 )
 target_include_directories(microide_kernel_tests PRIVATE src tests)
 target_precompile_headers(microide_kernel_tests PRIVATE ${MICROIDE_KERNEL_PCH_HEADERS})
@@ -1912,6 +1933,13 @@ if(MICROIDE_FUZZ)
     tests/fuzz/DebugStateRecordFuzz.cpp
   )
   microide_configure_fuzz_target(DebugStateRecordFuzz)
+
+  add_executable(HostsRecordFuzz
+    src/mobile/HostsRecord.cpp
+    src/persistence/PersistedRecord.cpp
+    tests/fuzz/HostsRecordFuzz.cpp
+  )
+  microide_configure_fuzz_target(HostsRecordFuzz)
 
   add_executable(ProjectSessionRecordFuzz
     # The session record's buffer is an editor::DocumentSnapshot (TD-2026-11-02-429).

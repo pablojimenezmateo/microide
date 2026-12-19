@@ -1,0 +1,417 @@
+#include "TestSupport.h"
+
+#include <arpa/inet.h>
+#include <cerrno>
+#include <netinet/in.h>
+#include <pwd.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <variant>
+#include <vector>
+
+#include "mobile/HostsRecord.h"
+#include "mobile/HostsStore.h"
+#include "mobile/MobileBridge.h"
+#include "mobile/SecretBytes.h"
+#include "mobile/SshLink.h"
+#include "platform/Subprocess.h"
+#include "util/JsonValue.h"
+#include "util/TextFileIO.h"
+
+namespace microide::tests {
+
+namespace {
+
+namespace fs = std::filesystem;
+using util::JsonValue;
+
+struct Wrapper {
+  bool locked = false;
+  unsigned char mask = 0x5a;
+};
+
+int XorTransform(void* context, const unsigned char* input, std::size_t size, unsigned char** output,
+                 std::size_t* output_size) {
+  const Wrapper& wrapper = *static_cast<Wrapper*>(context);
+  if (wrapper.locked) {
+    return -1;
+  }
+  *output = static_cast<unsigned char*>(std::malloc(size == 0 ? 1 : size));
+  for (std::size_t i = 0; i < size; ++i) {
+    (*output)[i] = input[i] ^ wrapper.mask;
+  }
+  *output_size = size;
+  return 0;
+}
+
+JsonValue Call(char* text) {
+  std::optional<JsonValue> json = util::ParseJson(text != nullptr ? text : "");
+  mi_free(text);
+  Expect(json.has_value(), "the bridge answers JSON");
+  return json.value_or(JsonValue());
+}
+
+std::string Run(const std::vector<std::string>& argv) {
+  const platform::SubprocessResult result = platform::RunSubprocess(argv);
+  Expect(result.exit_code == 0, argv.front() + " ran: " + result.stderr_text);
+  return result.stdout_text;
+}
+
+fs::path SshdBinary() {
+  if (const char* configured = std::getenv("MICROIDE_TEST_SSHD"); configured != nullptr && *configured != '\0') {
+    return configured;
+  }
+  const char* home = std::getenv("HOME");
+  const fs::path unpacked = fs::path(home != nullptr ? home : "") / ".cache/microide-qa/sshd/root/usr/sbin/sshd";
+  Expect(fs::exists(unpacked), "an sshd to test against: tools/qa/local-sshd.sh unpack, or set MICROIDE_TEST_SSHD");
+  return unpacked;
+}
+
+std::uint16_t FreeLoopbackPort() {
+  const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t length = sizeof address;
+  Expect(::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0 &&
+             ::getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length) == 0,
+         "a free loopback port");
+  ::close(fd);
+  return ntohs(address.sin_port);
+}
+
+class Sshd {
+ public:
+  Sshd(const fs::path& dir, const std::string& extra_config) : dir_(dir), home_(dir / "home"), port_(FreeLoopbackPort()) {
+    fs::create_directories(home_);
+    fs::permissions(dir_.parent_path(), fs::perms::owner_all, fs::perm_options::replace);
+    fs::permissions(dir_, fs::perms::owner_all, fs::perm_options::replace);
+    fs::permissions(home_, fs::perms::owner_all, fs::perm_options::replace);
+    Run({"ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", (dir_ / "host_ed25519").string()});
+    const std::string listed = Run({"ssh-keygen", "-lf", (dir_ / "host_ed25519.pub").string()});
+    fingerprint_ = listed.substr(listed.find(' ') + 1, listed.find(' ', listed.find(' ') + 1) - listed.find(' ') - 1);
+    WriteFile(dir_ / "authorized_keys", "");
+    const passwd* user = ::getpwuid(::getuid());
+    WriteFile(dir_ / "sshd_config", "ListenAddress 127.0.0.1\nPort " + std::to_string(port_) + "\nHostKey " +
+                                       (dir_ / "host_ed25519").string() + "\nAuthorizedKeysFile " +
+                                       (dir_ / "authorized_keys").string() + "\nAllowUsers " + user->pw_name +
+                                       "\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+                                       "PubkeyAuthentication yes\nStrictModes no\nUsePAM no\nPidFile " +
+                                       (dir_ / "sshd.pid").string() + "\nSetEnv HOME=" + home_.string() + "\n" +
+                                       extra_config);
+    const std::string sshd = SshdBinary().string();
+    const std::string config = (dir_ / "sshd_config").string();
+    const std::string log = (dir_ / "sshd.log").string();
+    pid_ = ::fork();
+    if (pid_ == 0) {
+      ::setpgid(0, 0);
+      ::execl(sshd.c_str(), sshd.c_str(), "-D", "-f", config.c_str(), "-E", log.c_str(), static_cast<char*>(nullptr));
+      ::_exit(127);
+    }
+    Expect(WaitUntil([this] { return fs::exists(dir_ / "sshd.pid"); }, std::chrono::seconds(10)),
+           [&] { return "the private sshd listens: " + util::ReadTextFile(log).value_or(""); });
+  }
+  ~Sshd() {
+    ::kill(-pid_, SIGTERM);
+    ::waitpid(pid_, nullptr, 0);
+    (void)WaitUntil([this] { return ::kill(-pid_, 0) != 0 && errno == ESRCH; }, std::chrono::seconds(10));
+  }
+  Sshd(const Sshd&) = delete;
+  Sshd& operator=(const Sshd&) = delete;
+
+  std::uint16_t port() const { return port_; }
+  const std::string& fingerprint() const { return fingerprint_; }
+  const fs::path& home() const { return home_; }
+  void Authorize(const std::string& block) const { WriteFile(dir_ / "authorized_keys", block); }
+  fs::path InstalledServer() const { return home_ / ".local/share/microide/server/microide-server"; }
+
+ private:
+  fs::path dir_;
+  fs::path home_;
+  std::uint16_t port_;
+  std::string fingerprint_;
+  pid_t pid_ = -1;
+};
+
+class Fixture {
+ public:
+  Fixture()
+      : target_(temp_.path() / "t", "AllowTcpForwarding no\n"),
+        jump_(temp_.path() / "j", "AllowTcpForwarding local\nPermitOpen 127.0.0.1:" + std::to_string(target_.port()) +
+                                      "\nForceCommand /bin/false\n") {
+    for (const char* kind : {"terminal", "background"}) {
+      const JsonValue made =
+          Call(mi_keys_create(keys().c_str(), kind, (std::string("microide.") + kind).c_str(), XorTransform, &wrapper_));
+      Expect(made["ok"].AsBool(), std::string("the ") + kind + " key is made: " + made["error"].AsString());
+    }
+    const JsonValue block = Call(mi_authorized_keys(keys().c_str(), "test phone"));
+    Expect(block["ok"].AsBool(), "the authorized_keys block is made");
+    target_.Authorize(block["block"].AsString());
+    jump_.Authorize(block["block"].AsString());
+    fs::create_directories(target_.InstalledServer().parent_path());
+    for (fs::path dir = target_.InstalledServer().parent_path(); dir != target_.home(); dir = dir.parent_path()) {
+      fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace);
+    }
+    fs::create_symlink(MICROIDE_SERVER_BINARY, target_.InstalledServer());
+  }
+  ~Fixture() {
+    platform::SubprocessOptions options;
+    options.environment_overrides = {{"HOME", target_.home().string()},
+                                     {"MICROIDE_SERVER_SOCKET_DIR", std::nullopt},
+                                     {"MICROIDE_TERMINAL_HANDLE", std::nullopt}};
+    (void)platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop"}, options);
+  }
+
+  std::string keys() const { return (temp_.path() / "keys").string(); }
+  std::string hosts() const { return (temp_.path() / "hosts").string(); }
+  Wrapper& wrapper() { return wrapper_; }
+  const Sshd& target() const { return target_; }
+  const Sshd& jump() const { return jump_; }
+
+  std::string AddHost(bool through_jump, std::uint16_t port = 0) {
+    const passwd* user = ::getpwuid(::getuid());
+    util::JsonObject host{{"name", "test host"},
+                          {"address", "127.0.0.1"},
+                          {"port", static_cast<std::int64_t>(port != 0 ? port : target_.port())},
+                          {"user", user->pw_name}};
+    if (through_jump) {
+      host["jump"] = util::JsonObject{
+          {"address", "127.0.0.1"}, {"port", static_cast<std::int64_t>(jump_.port())}, {"user", user->pw_name}};
+    }
+    const JsonValue added = Call(mi_hosts_put(hosts().c_str(), util::SerializeJson(host).c_str()));
+    Expect(added["ok"].AsBool(), "the host is added: " + added["error"].AsString());
+    return added["id"].AsString();
+  }
+
+  JsonValue Pin(const std::string& id, const char* hop, const std::string& fingerprint) {
+    return Call(mi_hosts_pin(hosts().c_str(), id.c_str(), hop, fingerprint.c_str()));
+  }
+
+  JsonValue Check(const std::string& id, const char* kind = "terminal") {
+    return Call(mi_key_check(hosts().c_str(), keys().c_str(), id.c_str(), kind, XorTransform, &wrapper_));
+  }
+
+  mobile::SecretBytes UnwrappedKey(const char* kind) {
+    std::string saved = util::ReadTextFile(fs::path(keys()) / (std::string(kind) + ".key")).value_or("");
+    std::string wrapped = saved.substr(saved.find('\n') + 1);
+    mobile::WipeBytes(saved.data(), saved.size());
+    for (char& c : wrapped) {
+      c = static_cast<char>(static_cast<unsigned char>(c) ^ wrapper_.mask);
+    }
+    mobile::SecretBytes key(wrapped);
+    mobile::WipeBytes(wrapped.data(), wrapped.size());
+    return key;
+  }
+
+ private:
+  TemporaryDirectory temp_;
+  Sshd target_;
+  Sshd jump_;
+  Wrapper wrapper_;
+};
+
+void TestANewHostIsRefusedWithItsFingerprintShown() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  const JsonValue check = fixture.Check(id);
+  Expect(check["outcome"].AsString() == "host-key-refused", "an unpinned host is refused: " + check["message"].AsString());
+  Expect(check["host_key"]["hop"].AsString() == "target" && check["host_key"]["pinned"].AsString().empty() &&
+             check["host_key"]["offered"].AsString() == fixture.target().fingerprint(),
+         "with the fingerprint ssh-keygen shows for the host's key: " + check["host_key"]["offered"].AsString());
+}
+
+void TestAPinnedHostAnswersHelloWithTheTerminalKey() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the user accepts the key");
+  const JsonValue check = fixture.Check(id);
+  Expect(check["ready"].AsBool(), "the terminal key reaches the server: " + check["message"].AsString() + " " +
+                                      check["exit"]["stderr"].AsString());
+  Expect(check["protocol"].AsInt() > 0 && check["release"].AsString() == MICROIDE_VERSION,
+         "and the hello names the protocol and the release");
+  Expect(check["exit"]["known"].AsBool() && check["exit"]["code"].AsInt(-1) == 0,
+         "and the attach exits cleanly once the check closes it");
+}
+
+void TestAChangedHostKeyIsRefusedWithBothFingerprints() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  const std::string old_key = "SHA256:aOfqPT+mHMrfDcG/ifwVW4NY3L6hOeUICZ8Y7LRpxms";
+  Expect(fixture.Pin(id, "target", old_key)["ok"].AsBool(), "a key is pinned");
+  const JsonValue check = fixture.Check(id);
+  Expect(check["outcome"].AsString() == "host-key-refused" && check["host_key"]["pinned"].AsString() == old_key &&
+             check["host_key"]["offered"].AsString() == fixture.target().fingerprint(),
+         "a host whose key changed is refused, naming the pinned key and the offered one");
+  Expect(!fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
+         "and the new key cannot be pinned over the old one");
+  const std::string log = util::ReadTextFile(fixture.target().home().parent_path() / "sshd.log").value_or("");
+  Expect(log.find("Accepted publickey") == std::string::npos, "nothing was authenticated to the changed host:\n" + log);
+}
+
+void TestAHostBehindAJumpHostAnswersHello() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(true);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  const JsonValue unpinned_jump = fixture.Check(id);
+  Expect(unpinned_jump["outcome"].AsString() == "host-key-refused" &&
+             unpinned_jump["host_key"]["hop"].AsString() == "jump" &&
+             unpinned_jump["host_key"]["offered"].AsString() == fixture.jump().fingerprint(),
+         "an unpinned jump host is refused first, with its own fingerprint");
+  Expect(fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool(), "the jump host's key is pinned");
+  const JsonValue check = fixture.Check(id);
+  Expect(check["ready"].AsBool(), "the host behind the jump host answers hello: " + check["message"].AsString());
+  const std::string jump_log = util::ReadTextFile(fixture.jump().home().parent_path() / "sshd.log").value_or("");
+  Expect(jump_log.find("Accepted publickey") != std::string::npos, "the link went through the jump host");
+}
+
+std::string OutputOf(const mobile::Host& host, const mobile::SecretBytes& key, std::string_view command) {
+  auto opened = mobile::OpenExecStream(host, key, command);
+  Expect(std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened), "the key logs in");
+  if (!std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened)) {
+    return {};
+  }
+  auto& stream = std::get<std::unique_ptr<mobile::SshStream>>(opened);
+  const int fd = stream->TakeFd();
+  ::shutdown(fd, SHUT_WR);
+  std::string output;
+  char buffer[4096];
+  for (ssize_t n; (n = ::read(fd, buffer, sizeof buffer)) > 0;) {
+    output.append(buffer, static_cast<std::size_t>(n));
+  }
+  ::close(fd);
+  (void)stream->WaitForExit(std::chrono::seconds(10));
+  return output;
+}
+
+void TestTheBackgroundKeyRunsOnlyTheForcedCommand() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  std::string error;
+  const std::optional<mobile::HostsList> list = mobile::LoadHosts(fixture.hosts(), &error);
+  const mobile::Host& host = list->hosts.front();
+  Expect(OutputOf(host, fixture.UnwrappedKey("terminal"), "echo unrestricted") == "unrestricted\n",
+         "the terminal key runs the command the phone asks for");
+  Expect(OutputOf(host, fixture.UnwrappedKey("background"), "echo unrestricted").find("unrestricted") ==
+             std::string::npos,
+         "the background key does not: the host runs its forced command instead");
+  const JsonValue check = fixture.Check(id, "background");
+  Expect(check["exit"]["known"].AsBool() && check["outcome"].AsString() != "key-refused" &&
+             check["outcome"].AsString() != "host-key-refused" && check["outcome"].AsString() != "unreachable",
+         "a background key check authenticates and reaches the forced attach: " + check["outcome"].AsString() + " " +
+             check["exit"]["stderr"].AsString());
+}
+
+void TestANewUnlockWindowRewrapsTheSameKey() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  const std::string private_key(fixture.UnwrappedKey("terminal").view());
+  Wrapper next{.locked = true, .mask = 0x33};
+  const std::string keys = fixture.keys();
+  const std::string saved = util::ReadTextFile(fs::path(keys) / "terminal.key").value_or("");
+  Expect(!Call(mi_keys_rewrap(keys.c_str(), "terminal", XorTransform, &fixture.wrapper(), "microide.terminal.60",
+                           XorTransform, &next))["ok"]
+              .AsBool() &&
+             util::ReadTextFile(fs::path(keys) / "terminal.key").value_or("") == saved,
+         "a keystore that refuses the new wrap leaves the key as it was");
+  next.locked = false;
+  const JsonValue rewrapped =
+      Call(mi_keys_rewrap(keys.c_str(), "terminal", XorTransform, &fixture.wrapper(), "microide.terminal.60",
+                          XorTransform, &next));
+  Expect(rewrapped["ok"].AsBool(), "the key is wrapped again: " + rewrapped["error"].AsString());
+  const JsonValue listed = Call(mi_keys_list(keys.c_str()));
+  Expect(listed["terminal"]["keystore_key"].AsString() == "microide.terminal.60" &&
+             listed["background"]["keystore_key"].AsString() == "microide.background",
+         "the key file names the keystore key that now wraps it, in the same write");
+  fixture.wrapper().mask = next.mask;
+  Expect(std::string(fixture.UnwrappedKey("terminal").view()) == private_key,
+         "under the new keystore key it is the same private key");
+  Expect(fixture.Check(id)["ready"].AsBool(), "and it still reaches the server");
+}
+
+void TestAKeyTheHostDoesNotKnowIsRefused() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  fixture.target().Authorize("");
+  const JsonValue check = fixture.Check(id);
+  Expect(check["outcome"].AsString() == "key-refused", "a key the host does not list is refused: " +
+                                                          check["outcome"].AsString());
+  const std::string unreachable = fixture.AddHost(false, FreeLoopbackPort());
+  Expect(fixture.Check(unreachable)["outcome"].AsString() == "unreachable", "a port nothing listens on is unreachable");
+}
+
+void TestAHostWithNoServerIsReportedAsSuch() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  fs::remove(fixture.target().InstalledServer());
+  const JsonValue check = fixture.Check(id);
+  Expect(check["outcome"].AsString() == "no-server" && check["exit"]["code"].AsInt() == 127,
+         "a host without microide-server is reported as having none: " + check["outcome"].AsString());
+  Expect(check["message"].AsString().find("from microide on a PC") != std::string::npos,
+         "with what to do: " + check["message"].AsString());
+}
+
+void TestAServerThatCannotStartSaysWhy() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  fs::remove(fixture.target().InstalledServer());
+  WriteFile(fixture.target().InstalledServer(), "#!/bin/sh\necho 'starting' >&2\necho 'microide-server: cannot start here' >&2\nexit 1\n");
+  fs::permissions(fixture.target().InstalledServer(), fs::perms::owner_all, fs::perm_options::replace);
+  const JsonValue check = fixture.Check(id);
+  Expect(check["outcome"].AsString() == "failed" && check["message"].AsString() == "microide-server: cannot start here",
+         "the check shows the last thing the server said: " + check["message"].AsString());
+}
+
+void TestTheSavedKeyIsOnlyEverTheWrappedOne() {
+  Fixture fixture;
+  for (const char* kind : {"terminal", "background"}) {
+    const std::string saved = util::ReadTextFile(fs::path(fixture.keys()) / (std::string(kind) + ".key")).value_or("");
+    Expect(!saved.empty() && saved.find("PRIVATE KEY") == std::string::npos,
+           std::string("the ") + kind + " key file holds only what the keystore wrapped");
+    Expect(fixture.UnwrappedKey(kind).view().find("BEGIN OPENSSH PRIVATE KEY") != std::string_view::npos,
+           "which unwraps to the private key");
+  }
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  fixture.wrapper().locked = true;
+  const JsonValue locked = fixture.Check(id);
+  Expect(!locked["ok"].AsBool() && locked["error"].AsString() == "The key is locked",
+         "a key the keystore will not unwrap (the unlock window has passed) opens no link");
+  const JsonValue keys = Call(mi_keys_list(fixture.keys().c_str()));
+  Expect(keys["terminal"]["public_key"].AsString().starts_with("ssh-ed25519 ") &&
+             keys["terminal"]["keystore_key"].AsString() == "microide.terminal",
+         "the public halves and the keystore key names are readable");
+}
+
+}
+
+void RegisterMobileSshTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "MobileSsh/ANewHostIsRefusedWithItsFingerprintShown", TestANewHostIsRefusedWithItsFingerprintShown);
+  AddTest(tests, "MobileSsh/APinnedHostAnswersHelloWithTheTerminalKey", TestAPinnedHostAnswersHelloWithTheTerminalKey);
+  AddTest(tests, "MobileSsh/AChangedHostKeyIsRefusedWithBothFingerprints",
+          TestAChangedHostKeyIsRefusedWithBothFingerprints);
+  AddTest(tests, "MobileSsh/AHostBehindAJumpHostAnswersHello", TestAHostBehindAJumpHostAnswersHello);
+  AddTest(tests, "MobileSsh/TheBackgroundKeyRunsOnlyTheForcedCommand", TestTheBackgroundKeyRunsOnlyTheForcedCommand);
+  AddTest(tests, "MobileSsh/ANewUnlockWindowRewrapsTheSameKey", TestANewUnlockWindowRewrapsTheSameKey);
+  AddTest(tests, "MobileSsh/AKeyTheHostDoesNotKnowIsRefused", TestAKeyTheHostDoesNotKnowIsRefused);
+  AddTest(tests, "MobileSsh/AHostWithNoServerIsReportedAsSuch", TestAHostWithNoServerIsReportedAsSuch);
+  AddTest(tests, "MobileSsh/AServerThatCannotStartSaysWhy", TestAServerThatCannotStartSaysWhy);
+  AddTest(tests, "MobileSsh/TheSavedKeyIsOnlyEverTheWrappedOne", TestTheSavedKeyIsOnlyEverTheWrappedOne);
+}
+
+}

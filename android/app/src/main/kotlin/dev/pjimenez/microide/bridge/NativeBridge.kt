@@ -1,0 +1,35 @@
+package dev.pjimenez.microide.bridge
+
+import javax.crypto.SecretKey
+
+object NativeBridge {
+    init {
+        System.loadLibrary("microide_mobile")
+    }
+
+    @JvmStatic external fun hostsList(hostsPath: String): String
+
+    @JvmStatic external fun hostsPut(hostsPath: String, host: String): String
+
+    @JvmStatic external fun hostsRemove(hostsPath: String, id: String): String
+
+    @JvmStatic external fun hostsPin(hostsPath: String, id: String, hop: String, fingerprint: String): String
+
+    @JvmStatic external fun hostsForgetKey(hostsPath: String, id: String, hop: String): String
+
+    @JvmStatic external fun keysCreate(keysDir: String, kind: String, keystoreName: String, keystoreKey: SecretKey): String
+
+    @JvmStatic external fun keysRewrap(
+        keysDir: String,
+        kind: String,
+        oldKey: SecretKey,
+        newKeystoreName: String,
+        newKey: SecretKey,
+    ): String
+
+    @JvmStatic external fun keysList(keysDir: String): String
+
+    @JvmStatic external fun authorizedKeys(keysDir: String, deviceName: String): String
+
+    @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey): String
+}

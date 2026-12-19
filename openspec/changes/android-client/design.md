@@ -346,6 +346,108 @@ ControlMaster (control directory, master checks, killing a hung master), wait fo
 interactive auth, probe `uname -m`, upload, install or upgrade the server, offer
 `loginctl enable-linger`, forward ports, stop the server, and read `~/.ssh/config`.
 
+## The bridge, hosts and keys (3.1, 3.3, 3.4)
+
+### Build
+
+`MICROIDE_MOBILE_BRIDGE` is off by default on the desktop and forced on for
+Android. With it off a configure fetches and builds nothing new. The pure parts
+of `src/mobile` (`HostsRecord`, `AuthorizedKeys`) are the `microide_mobile_core`
+object library, built in every configure and tested in `microide_kernel_tests`.
+With the option on, `cmake/MobileBridge.cmake` builds OpenSSL and libssh from
+their pinned, hash-checked releases (the bionic fixes in
+`cmake/patches/libssh-bionic.patch`) and then:
+
+- on Android, `libmicroide_mobile.so`: the kernel, the core, the ssh parts and
+  the JNI glue, with only `mi_*` and `Java_*` exported; `libssh.so` (LGPL-2.1)
+  ships beside it with OpenSSL linked into it statically;
+- on the desktop, `microide_mobile_tests`: the same sources against private
+  sshds and the real `microide-server`.
+
+The Gradle project in `android/` (AGP 9.5, Kotlin 2.5, Compose, compileSdk 37.2,
+minSdk 33) builds the native side through AGP's CMake support from the
+repository's root `CMakeLists.txt`, with the SDK's CMake 4.4.5 and its staging
+directory under `build/android-cxx`. On Android the kernel and core objects are
+built with hidden visibility and the library links with a version script
+(`cmake/microide_mobile.map`), so it exports the 21 `mi_*` and `Java_*` entry
+points and nothing else; `libssh.so` links OpenSSL with `--exclude-libs,ALL` and
+`--gc-sections`, so no OpenSSL symbol is exported from it. Release sizes, arm64:
+`libmicroide_mobile.so` 0.92 MB, `libssh.so` 3.93 MB.
+
+### What the app's own domain allows (first instrumentation tests)
+
+On the API 33 emulator, as `untrusted_app`: `linkat` in the app's files fails
+with `EACCES` (SELinux), so a replace there takes the exchange path of
+`LocalTreeOps`; `renameat2` with `RENAME_EXCHANGE` and with `RENAME_NOREPLACE`
+returns under the app's seccomp filter and renames in place (the inode moves).
+`FileCallsInTheAppDomainTest` calls the kernel's own `platform/FsOps.cpp` through a
+test-only library (`android/probe`), so it fails if either stops being true.
+
+### The C ABI
+
+`src/mobile/MobileBridge.h`. Every call takes and returns JSON text
+(`{"ok": true, ...}` or `{"ok": false, "error": ...}`), freed by `mi_free`.
+Hosts: `mi_hosts_list`, `mi_hosts_put` (a new host's id is 16 random bytes),
+`mi_hosts_remove`, `mi_hosts_pin`, `mi_hosts_forget_key`. Keys: `mi_keys_create`,
+`mi_keys_rewrap`, `mi_keys_list`, `mi_authorized_keys`, `mi_key_check`. A call
+that needs the private key takes a `MiTransform` callback, never key bytes, and
+no call returns key bytes: Kotlin cannot read a private key back through the
+ABI. Kotlin holds no rule about hosts or keys; it shows what the bridge returns
+and owns only the Keystore keys, which only Android can.
+
+### Where the keys live and who unwraps them
+
+Each key is made on the device by libssh (`ssh_pki_generate_key`, ed25519) and
+stored in the app's `noBackupFilesDir/keys/`. The app sets `allowBackup="false"`
+and data extraction rules that exclude every domain from cloud backup and from
+device transfer, so neither keys nor hosts leave the phone that way:
+
+- `<kind>.pub`: the public line, `ssh-ed25519 ...`;
+- `<kind>.key`: one line naming the Keystore key that wraps it, then
+  `iv || AES-256-GCM(ciphertext || tag)` of the OpenSSH private key text.
+
+The Keystore keys are AES-256-GCM, made and held by Android Keystore (the TEE or
+StrongBox); their material never reaches the app. `microide.background` is
+usable after first unlock. `microide.terminal.<seconds>` requires user
+authentication (strong biometric or the device credential) and stays usable for
+`<seconds>` after it (60, 300 by default, or 900); the name carries the window.
+
+Only `src/mobile/JniBridge.cpp` wraps and unwraps. Kotlin hands it the Keystore
+key as an opaque `SecretKey`; the glue calls `javax.crypto.Cipher` with it. On
+unwrap the plaintext passes through one JVM `byte[]`, which the glue zeroes, into
+`SecretBytes` in native memory, which is wiped when the link has authenticated
+and the check returns. On make, the private key text is wiped as soon as it is
+wrapped.
+
+Changing the window makes a Keystore key with the new window, unwraps with the
+old, wraps with the new, and writes the key file naming the new Keystore key in
+one atomic replace; only then is the old Keystore key deleted. A crash at any
+point leaves a file that names a Keystore key that opens it. Because an
+auth-bound AES key needs the user for encryption too, making the terminal key
+and changing its window each ask for an unlock first.
+
+### Host keys
+
+A pin is the host key's SHA-256 fingerprint as `ssh-keygen -l` prints it. It is
+checked at each hop (the jump host, then the host) before any authentication; a
+refusal names the hop, the pinned and the offered fingerprint, and nothing is
+sent. An unpinned hop is refused the same way, with an empty pinned fingerprint,
+and the app offers to trust the offered key. A pin is replaced only after it is
+forgotten, and editing a host keeps a hop's pin only while its address and port
+stay the same.
+
+### Until 3.2 and 2.3
+
+- The server's attach command (`kServerChain`) is copied into
+  `src/mobile/AuthorizedKeys.cpp` from `RemoteHostSession.cpp`. 3.2 moves it to
+  one kernel place shared by both.
+- `CheckKey` opens the link and calls `RemoteServerClient::ConnectFds` directly;
+  3.2's link that is given its stream replaces it.
+- The background key's forced command is `attach --scope background`, which the
+  server refuses until 2.3. Until then a background key check reaches the host
+  and authenticates, and then reports the server's refusal (its usage line: a
+  failed check shows the last line the attach wrote to stderr).
+
 ## Risks / Trade-offs
 
 - **The kernel on bionic.** Some calls may be missing or differ (`renameat2`,

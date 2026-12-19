@@ -1,0 +1,34 @@
+#pragma once
+
+#include <stddef.h>
+
+#define MI_EXPORT __attribute__((visibility("default")))
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef int (*MiTransform)(void* context, const unsigned char* input, size_t input_size, unsigned char** output,
+                           size_t* output_size);
+
+MI_EXPORT char* mi_hosts_list(const char* hosts_path);
+MI_EXPORT char* mi_hosts_put(const char* hosts_path, const char* host_json);
+MI_EXPORT char* mi_hosts_remove(const char* hosts_path, const char* host_id);
+MI_EXPORT char* mi_hosts_pin(const char* hosts_path, const char* host_id, const char* hop, const char* fingerprint);
+MI_EXPORT char* mi_hosts_forget_key(const char* hosts_path, const char* host_id, const char* hop);
+
+MI_EXPORT char* mi_keys_create(const char* keys_dir, const char* kind, const char* keystore_key, MiTransform wrap,
+                               void* wrap_context);
+MI_EXPORT char* mi_keys_rewrap(const char* keys_dir, const char* kind, MiTransform unwrap, void* unwrap_context,
+                               const char* new_keystore_key, MiTransform wrap, void* wrap_context);
+MI_EXPORT char* mi_keys_list(const char* keys_dir);
+MI_EXPORT char* mi_authorized_keys(const char* keys_dir, const char* device_name);
+
+MI_EXPORT char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* host_id, const char* kind,
+                   MiTransform unwrap, void* unwrap_context);
+
+MI_EXPORT void mi_free(char* text);
+
+#ifdef __cplusplus
+}
+#endif

@@ -9,7 +9,10 @@ The toolchain for the Android client (`openspec/changes/android-client`), instal
 | command-line tools | 20.0 (`cmdline-tools;20.0`) | `~/Android/sdk/cmdline-tools/latest` | 166 MB |
 | platform tools (adb) | 37.0.3 | `~/Android/sdk/platform-tools` | 22 MB |
 | build tools | 36.0.0 | `~/Android/sdk/build-tools/36.0.0` | 147 MB |
-| platform | android-36 r2 (compileSdk) | `~/Android/sdk/platforms/android-36` | 146 MB |
+| platform | android-37.2 (compileSdk; current AndroidX needs 37.1 or later) | `~/Android/sdk/platforms/android-37.2` | 167 MB |
+| platform | android-36 r2 (the spike's; unused now) | `~/Android/sdk/platforms/android-36` | 146 MB |
+| CMake | 4.4.5 (`cmake;4.4.5`, with its ninja; the app's native build) | `~/Android/sdk/cmake/4.4.5` | 94 MB |
+| Gradle | 9.9.4, run through the project's wrapper (`android/gradlew`, distribution pinned by SHA-256); the unpacked copy only made the wrapper | `~/.gradle/wrapper`, `~/Android/gradle-9.9.4` | 150 MB each |
 | NDK | r29 (29.0.14206865) | `~/Android/sdk/ndk/29.0.14206865` | 2.4 GB |
 | emulator | 37.3.10 | `~/Android/sdk/emulator` | 853 MB |
 | system image | `system-images;android-33;default;x86_64` r2 (AOSP, minSdk) | `~/Android/sdk/system-images` | 4.2 GB |
@@ -58,19 +61,38 @@ addresses are not reachable from it, which is what makes a jump-host test honest
 The x86_64 image runs x86_64 code only: arm64-v8a builds are compiled and linked
 here but not run.
 
-## Cross-compiling the kernel
+## Building the app
 
 ```bash
-NDK=~/Android/sdk/ndk/29.0.14206865
-cmake -S . -B build/android-x86_64 -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
-  -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-33 \
-  -DMICROIDE_SERVER_ONLY=ON -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DMICROIDE_USE_CCACHE=OFF
-cmake --build build/android-x86_64 --target microide_kernel_link_probe
+tools/run-checks.sh android-build          # the lane: bridge tests on Linux, then Gradle
+cd android && ANDROID_HOME=~/Android/sdk JAVA_HOME=~/Android/jdk-21 \
+  ./gradlew assembleDebug                   # app/build/outputs/apk/debug/app-debug.apk
+ANDROID_SERIAL=emulator-5594 ./gradlew connectedDebugAndroidTest   # instrumentation, emulator up
 ```
 
-`CMAKE_CXX_SCAN_FOR_MODULES=OFF` for the reason the clang lane sets it: Ninja
-otherwise pairs the NDK's clang with the system's `clang-scan-deps`, which fails.
-A cross build of a third-party CMake project also needs
-`PKG_CONFIG_LIBDIR=<its prefix>/lib/pkgconfig`, or the host's pkg-config hands it
-Ubuntu's OpenSSL link flags.
+`android/local.properties` (not tracked) holds `sdk.dir`. Gradle builds
+`libmicroide_mobile.so` for both ABIs from the root `CMakeLists.txt` with the SDK's
+CMake, staging under `build/android-cxx`; OpenSSL and libssh are built there once
+per ABI and variant (about a minute each). `-Pmicroide.sshJobs=N` bounds their
+`make`/ninja jobs, which run outside Gradle's worker limit.
+
+The root `CMakeLists.txt` sets `CMAKE_CXX_SCAN_FOR_MODULES OFF` (the tree has no
+C++ modules): CMake would otherwise pair the NDK's clang with the system's
+`clang-scan-deps`, which fails. A cross build of a third-party CMake project also
+needs `PKG_CONFIG_LIBDIR=<its prefix>/lib/pkgconfig`, or the host's pkg-config
+hands it Ubuntu's OpenSSL link flags (`cmake/MobileBridge.cmake` does).
+
+## The bridge's tests on Linux
+
+`cmake -DMICROIDE_MOBILE_BRIDGE=ON` builds `microide_mobile_tests`, which runs the
+bridge against private sshds and the real `microide-server`. It needs an sshd
+binary: `MICROIDE_TEST_SSHD`, else the one `tools/qa/local-sshd.sh unpack` puts
+under `~/.cache/microide-qa/sshd` (unpacking only; it starts nothing).
+
+## A private sshd for the emulator
+
+The server's socket path must stay under AF_UNIX's 107 bytes, so a hand-made sshd
+for the emulator keeps its HOME short (`~/.cache/mas/<name>`), listens on
+`127.0.0.1` and is reached from the emulator as `10.0.2.2`. The emulator needs a
+screen lock before the app can make the terminal key
+(`adb shell locksettings set-pin 1111`; `locksettings clear --old 1111` after).

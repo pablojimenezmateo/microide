@@ -349,6 +349,34 @@ check_fuzz() {
   return $rc
 }
 
+# Android: the bridge's ssh tests on Linux in their own tree (MICROIDE_MOBILE_BRIDGE=ON,
+# against private sshds and the real server), then Gradle assembles the app and its
+# instrumentation APK, lints it and runs its JVM tests; Gradle builds libmicroide_mobile
+# for both ABIs from this CMakeLists.txt. Needs the toolchain of
+# dev-docs/platform/android-dev-setup.md (ANDROID_HOME and JAVA_HOME default to it)
+# and an sshd: MICROIDE_TEST_SSHD, else the one `tools/qa/local-sshd.sh unpack`
+# unpacks. Not part of `all` yet; the emulator flows are `android-qa`.
+check_android_build() {
+  local build_dir="build/microide-mobile"
+  local log="${LOG_DIR}/microide-android-build.log"
+  local android_home="${ANDROID_HOME:-$HOME/Android/sdk}"
+  local java_home="${JAVA_HOME:-$HOME/Android/jdk-21}"
+  run_logged "$log" bash -c '
+    set -e
+    sshd="${MICROIDE_TEST_SSHD:-$(tools/qa/local-sshd.sh unpack | tail -n1)}"
+    cmake -S . -B '"$build_dir"' -DMICROIDE_MOBILE_BRIDGE=ON -DMICROIDE_MOBILE_SSH_JOBS='"$JOBS"'
+    cmake --build '"$build_dir"' -j'"$JOBS"' --target microide_mobile_tests
+    env -u MICROIDE_SERVER_SOCKET_DIR -u MICROIDE_TERMINAL_HANDLE MICROIDE_TEST_SSHD="$sshd" \
+      '"$build_dir"'/microide/microide_mobile_tests
+    cd android
+    ANDROID_HOME='"$android_home"' JAVA_HOME='"$java_home"' ./gradlew --no-daemon --max-workers='"$JOBS"' \
+      -Pmicroide.sshJobs='"$JOBS"' assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest
+  '
+  local rc=$?
+  echo "run-checks: android-build finished (exit $rc); log at $log"
+  return $rc
+}
+
 # Allocation-discipline gate. A large body of assertions -- all of
 # PluginPresentationAllocationTests and EditorRenderViewModelAllocationTests, plus
 # parts of TextViewportTests -- is wrapped in `#if MICROIDE_PERF_HARNESS_BUILD`,
@@ -922,7 +950,7 @@ check_wake_race() {
 }
 
 usage() {
-  echo "usage: tools/run-checks.sh {tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|all}" >&2
+  echo "usage: tools/run-checks.sh {tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|all}" >&2
   echo "       tools/run-checks.sh qa            # GUI QA: scenario suite + 300-step monkey on Xvfb" >&2
   echo "       tools/run-checks.sh qa-asan       # the GUI QA suite + the monkey over seeds on the ASan build" >&2
   echo "       tools/run-checks.sh qa-remote     # remote-project scenarios against a loopback sshd, fast and slow link" >&2
@@ -938,6 +966,7 @@ usage() {
   echo "       tools/run-checks.sh coverage --update-floors  # re-record the floors" >&2
   echo "       tools/run-checks.sh perf-tests    # tests with allocation counting armed" >&2
   echo "       tools/run-checks.sh fuzz --list   # configure+build fuzz targets, list them, no runs" >&2
+  echo "       tools/run-checks.sh android-build # the bridge's ssh tests on Linux, then the app assembled and linted" >&2
   exit 2
 }
 
@@ -987,6 +1016,7 @@ main() {
     tsan)  check_sanitizer tsan ;;
     release) check_release ;;
     fuzz)  check_fuzz "${2:-run}" ;;
+    android-build) check_android_build ;;
     perf-tests) check_perf_tests ;;
     perf-canary) check_perf_canary ;;
     perf-gate) shift; check_perf_gate "$@" ;;

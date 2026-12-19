@@ -6,6 +6,7 @@
 namespace microide::tests {
 
 void RegisterAppDirectoriesTests(std::vector<TestCase>& tests);
+void RegisterMobileHostsTests(std::vector<TestCase>& tests);
 void RegisterTestSupportTests(std::vector<TestCase>& tests);
 void RegisterCompareModelPropertyTests(std::vector<TestCase>& tests);
 void RegisterCompareModelTests(std::vector<TestCase>& tests);
@@ -201,6 +202,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterFileIndexWatcherContractTests(tests);
   RegisterProjectChangeTests(tests);
   RegisterEditBatchOrderTests(tests);
+  RegisterMobileHostsTests(tests);
 }
 
 }

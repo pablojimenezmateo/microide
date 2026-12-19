@@ -1,0 +1,25 @@
+--- a/src/misc.c
++++ b/src/misc.c
+@@ -350,7 +350,7 @@
+         return 0;
+     }
+ 
+-    if (S_ISDIR(buffer.st_mode) && (buffer.st_mode & S_IWRITE)) {
++    if (S_ISDIR(buffer.st_mode) && (buffer.st_mode & S_IWUSR)) {
+         return 1;
+     }
+ 
+--- a/ConfigureChecks.cmake
++++ b/ConfigureChecks.cmake
+@@ -144,7 +144,10 @@
+ check_function_exists(memset_s HAVE_MEMSET_S)
+ 
+ if (HAVE_GLOB_H)
+-    check_struct_has_member(glob_t gl_flags glob.h HAVE_GLOB_GL_FLAGS_MEMBER)
++    check_symbol_exists(GLOB_TILDE glob.h HAVE_GLOB_TILDE)
++    if (HAVE_GLOB_TILDE)
++        check_struct_has_member(glob_t gl_flags glob.h HAVE_GLOB_GL_FLAGS_MEMBER)
++    endif (HAVE_GLOB_TILDE)
+     check_function_exists(glob HAVE_GLOB)
+ endif (HAVE_GLOB_H)
+ 

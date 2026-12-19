@@ -3,6 +3,7 @@
 #
 #   tools/qa/local-sshd.sh start   # prints the MQA_* variables to export
 #   tools/qa/local-sshd.sh stop
+#   tools/qa/local-sshd.sh unpack  # only unpacks sshd and prints its path; starts nothing
 #
 # Nothing is installed and no system service runs: `sshd` comes out of the
 # distribution's openssh-server package unpacked into the state directory, listens
@@ -159,8 +160,12 @@ case "${1:-}" in
   stop)
     stop
     ;;
+  unpack)
+    unpack_sshd
+    echo "$SSHD"
+    ;;
   *)
-    echo "usage: $0 start|stop" >&2
+    echo "usage: $0 start|stop|unpack" >&2
     exit 2
     ;;
 esac
